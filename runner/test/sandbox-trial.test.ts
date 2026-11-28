@@ -70,6 +70,24 @@ describe("a trial measures the tier; it does not take the manifest's word", () =
     expect(r.summary).not.toMatch(/the app did not answer|not proven:/);
   });
 
+  it("does not start the app when install failed, so a docker miss is not a next-start miss", async () => {
+    const port = 44904;
+    const ran = "ran-after-failed-install.txt";
+    const server = `node -e "require('fs').writeFileSync('${ran}','yes');require('http').createServer((q,r)=>{r.writeHead(200);r.end('ok')}).listen(${port},'127.0.0.1')"`;
+    const { dir, path, out } = setup(
+      manifest({
+        commands: { install: "echo install-miss; exit 1", build: OWN, run: server, test: OWN },
+        app_url: `http://127.0.0.1:${port}/`,
+      }),
+    );
+    const r = await trialSandbox({ manifestPath: path, workspace: dir, out, appWaitMs: 3000, screenshot: () => true, log: () => {} });
+    expect(r.steps.find((s) => s.step === "install")?.ok).toBe(false);
+    expect(r.steps.find((s) => s.step === "run")).toBeUndefined();
+    expect(existsSync(join(dir, ran))).toBe(false);
+    expect(r.summary).toContain("install failed");
+    expect(r.summary).not.toMatch(/the app did not answer|not proven:/);
+  });
+
   it("starts the app when a test already failed, and names both", async () => {
     const port = 44901;
     const server = `node -e "require('http').createServer((q,r)=>{r.writeHead(200);r.end('ok')}).listen(${port},'127.0.0.1')"`;
