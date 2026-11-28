@@ -15,7 +15,7 @@
 // user's, and is kept unless --force.
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, chmodSync, rmSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -98,6 +98,24 @@ for (const [src, dest] of PLAN) {
   for (const file of files(src)) shipped.add(join(dest, relative(src, file)));
 }
 
+/**
+ * Whether a destination path is factory machinery that every install replaces.
+ *
+ * into: the checkout the factory is being copied into.
+ * target: one file about to be written.
+ * Returns true for the runner, the shipped rules, and the factory workflows.
+ * The comparison uses forward slashes. Joining with a hard-coded "/" misses
+ * every owned file on Windows, and a second install then leaves the old
+ * runner in place.
+ */
+function isOwnedTarget(into, target) {
+  const rel = relative(into, target).split(sep).join("/");
+  return OWNED.some(({ dir, match }) => {
+    if (rel !== dir && !rel.startsWith(`${dir}/`)) return false;
+    return match(rel.slice(dir.length + 1));
+  });
+}
+
 const removed = [];
 for (const { dir, match } of OWNED) {
   const abs = join(into, dir);
@@ -120,7 +138,7 @@ for (const [src, dest] of PLAN) {
   for (const file of files(src)) {
     const target = join(into, dest, relative(src, file));
     // Owned files always take the new version; the user's are kept unless --force.
-    const owned = OWNED.some(({ dir, match }) => target.startsWith(join(into, dir) + "/") && match(relative(join(into, dir), target)));
+    const owned = isOwnedTarget(into, target);
     if (existsSync(target) && !force && !owned) {
       kept.push(relative(into, target));
       continue;

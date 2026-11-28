@@ -10,6 +10,8 @@ Schemas: reads `*/1`, writes `*/1`.
 
 ### Fixed
 
+- **A second install replaces the runner on Windows.** The owned-file check joined a path with a forward slash. On Windows that never matched `.factory/bin`, so an upgrade left the previous runner in the checkout. The journey writer then kept running the old scan.
+
 - **A listen port does not hold the writer.** `process.env.PORT` is the port the host assigns, and apps read it with a fallback. The settings scan treated it as a missing credential, so the journey and rules writers were skipped and the recipe never started. PORT is now on the built-in skip list, with PATH and NODE_ENV.
 
 - **A vendor login page is read before the server is stopped.** The boot used to fetch the page after it had already killed the process. On a fast runner that fetch lost the race, so a Clerk or Google login box was counted as a rendered screen. The page is read while the server is still answering.
