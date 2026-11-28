@@ -652,6 +652,19 @@ export async function trialSandbox(opts: {
         probes = await runProbes(m, url, cookies);
         for (const p of probes) log(`  probe ${p.dependency}: ${p.ok ? "ok" : "failed"}: ${p.detail}`);
       }
+      // Read the page before the process is killed. A fetch after SIGTERM
+      // loses the race on a fast runner, and a vendor login page is then
+      // recorded as a rendered screen.
+      try {
+        const res = await fetch(url);
+        const page = await res.text();
+        if (vendorLoginWaiting(page)) {
+          steps.push({
+            step: "test", command: null, ok: false, exit: null, seconds: 0,
+            tail: "a page is still waiting on a vendor login. The boot does not type into that page.",
+          });
+        }
+      } catch { /* the status was already recorded */ }
     }
     try { if (child.pid !== undefined) process.kill(-child.pid, "SIGTERM"); } catch { /* already gone */ }
   }
@@ -663,20 +676,8 @@ export async function trialSandbox(opts: {
     probes = (m.dependencies ?? []).map((d) => ({ dependency: d.name, path: d.probe?.path ?? "", signed_in: d.probe?.signed_in ?? false, ok: false, detail: "the app did not answer, so nothing was probed" }));
   }
 
-  // A page that is still a vendor's login box is a failed boot. The boot
-  // does not type into it. Names the app asked for go back to the screen.
-  if (url !== null && appStatus !== null) {
-    try {
-      const res = await fetch(url);
-      const page = await res.text();
-      if (vendorLoginWaiting(page)) {
-        steps.push({
-          step: "test", command: null, ok: false, exit: null, seconds: 0,
-          tail: "a page is still waiting on a vendor login. The boot does not type into that page.",
-        });
-      }
-    } catch { /* the status was already recorded */ }
-  }
+  // Names the app asked for go back to the screen. The vendor-login read
+  // already happened above, while the server was still up.
   const named = namesFromBootLog(steps.map((s) => s.tail).join("\n"));
 
   // renders still needs a page under 500 plus a screenshot. A 500 means the
