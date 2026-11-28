@@ -76,6 +76,27 @@ shape and the two that exist as examples.
    `runner/src/lib/prices.ts`. A step whose cost cannot be read is charged its
    whole reservation, never zero.
 
+## Live setup on a harness repo
+
+`tests/live/workflows/*.md` are factory-repo workflows compiled and run here
+(the credit-cap test). A setup chain is different: it dispatches the
+`factory-setup-*` workflows that an install copies into a dedicated private
+repository, with a real Claude Code writer. The driver is
+`node tests/live/setup/run.mjs`. It is not part of `npm test`.
+
+The harness (`ChampPhil/bsf-live-setup-harness`, overridable with
+`BSF_HARNESS_REPO`) needs these Actions secrets and one variable. The driver
+checks that the names exist and exits non-zero when one is missing. It never
+prints the values.
+
+- secret `ANTHROPIC_API_KEY` — the writer
+- secret `FACTORY_APP_PRIVATE_KEY` — the GitHub App private key
+- secret `FACTORY_SANDBOX_ENV` — dotenv blob for the boot; empty is a value, a missing secret is not
+- variable `FACTORY_APP_CLIENT_ID` — the App's client id
+
+The synthetic app is `tests/live/setup/fixture/`. The driver copies it and
+runs `install-factory.mjs` once. It does not uninstall between runs.
+
 ## Changing a schema
 
 `schema/SURFACE.json` holds the shape of every schema at the frozen major, and

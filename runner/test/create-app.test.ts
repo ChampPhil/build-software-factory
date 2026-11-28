@@ -235,6 +235,31 @@ describe("create-app.mjs local server", () => {
     expect(src).not.toContain("repos/${repo}/installation");
   });
 
+  it("a second copy on the same port exits instead of starting another listener", async () => {
+    // The first server in this block is already bound to PORT. A second
+    // create-app on that port used to sit there too, so the person had two
+    // Create pages. It has to exit and name the port.
+    const child = spawn("node", ["create-app.mjs", "--repo", "bsf-fixtures/ts-webapp", "--port", String(PORT), "--preview"], {
+      cwd: SCRIPTS,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let out = "";
+    child.stdout?.on("data", (d: Buffer) => { out += d.toString(); });
+    child.stderr?.on("data", (d: Buffer) => { out += d.toString(); });
+    const code = await new Promise<number | null>((resolve) => {
+      const timer = setTimeout(() => {
+        child.kill();
+        resolve(null);
+      }, 8000);
+      child.on("exit", (c) => {
+        clearTimeout(timer);
+        resolve(c);
+      });
+    });
+    expect(code).toBe(1);
+    expect(out).toMatch(/already in use/);
+  });
+
   // Last in this block on purpose: a handled callback closes the server.
   it("in preview, does not exchange a code even when the state is right", async () => {
     // The code is single-use, so exchanging it would spend it and create a

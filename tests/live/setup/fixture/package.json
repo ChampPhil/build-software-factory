@@ -1,0 +1,10 @@
+{
+  "name": "bsf-live-harness-app",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node dist/server.mjs",
+    "test": "node --test test/home.test.mjs"
+  }
+}
