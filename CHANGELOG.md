@@ -10,6 +10,8 @@ Schemas: reads `*/1`, writes `*/1`.
 
 ### Fixed
 
+- **The settings scan honors `.gitignore` and skips non-code extensions**, instead of walking every file and special-casing product folders. It lists directories with `withFileTypes`. The env screen prints `Scanning the repo for settings…` before any work, and a second overlapping copy of the screen for the same checkout exits instead of scanning again. Setup runs the screen once unless they changed a local env file.
+
 - **Each setup workflow step is one runner command**, so the chain can be tested without a model or GitHub. A fixture walk feeds the writer deliberately bad answers (a broken shape, a dropped journey, a pasted password, a missed boot) and checks that the full reason is recorded, the step starts again, and a good round still opens the pull request.
 - **Model answers that have a fixed shape are JSON, checked against that shape, and retried up to three times.** The journey list, the recipe's journey tests, the survey, and the classifier labels are filled into a written-down shape. Markdown is written by the program from the accepted JSON. An answer that still fails after three tries fails the step, and the shape errors are the reason.
 - **A setup failure keeps its full reason.** The retry is given that reason. "The same failure twice" compares the real reasons, not a fixed sentence. Three failures in a row of one step also stops.

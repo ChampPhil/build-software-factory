@@ -6,7 +6,9 @@
  *     setting the app looks up. This file does that by reading the source
  *     the same way every time. It does not start the app, and it does not
  *     read secret values. Running it again on the same files produces the
- *     same list.
+ *     same list. When the checkout is a git repository, `.gitignore` is
+ *     the authority for which files are scanned. Product folders are not
+ *     special-cased. Non-code extensions are never read.
  *
  * Key terms:
  *     - Configuration name: a setting the code looks up by a fixed name,
@@ -32,9 +34,17 @@
  *     - BUILTIN_SKIP: the starting names.
  */
 
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync, readdirSync, statSync, type Dirent } from "node:fs";
 import { extname, join, relative } from "node:path";
 
+/**
+ * Directory names that are never application source: package installs, VCS
+ * metadata, virtualenvs, compiler output, and the factory's own copy. This
+ * is not a list of product folders. When the checkout is a git repo,
+ * `.gitignore` decides which files are scanned; these names still skip a
+ * tracked install tree and `.factory`.
+ */
 const SKIP_DIRS = new Set([
   "node_modules", ".git", "dist", "build", "out", "vendor", "target", ".next",
   ".factory", "coverage", "__pycache__", ".venv", "venv",
@@ -113,9 +123,8 @@ const VENDORS: readonly { vendor: string; pattern: RegExp }[] = [
 /**
  * Walk the repo and collect configuration names.
  *
- * root: the repository root. Dependencies, git data, build output, and
- * .factory are not read. Dot directories such as .git and .claude are not
- * read either.
+ * root: the repository root. Ignored files, non-code extensions,
+ * install trees, and `.factory` are not read.
  * Returns the literal names, where each was first seen, files with a
  * computed lookup, and sign-in vendors. The order of names is the order
  * the files were visited; callers sort when they show the list.
@@ -133,41 +142,121 @@ export function scanConfigNames(root: string): ConfigNameScan {
       signIn.push({ vendor: v.vendor, where: rel });
     }
   };
+  const pkg = join(root, "package.json");
+  if (existsSync(pkg)) noteVendor(safeRead(pkg), "package.json");
+  for (const p of listScanFiles(root)) {
+    let info;
+    try {
+      info = statSync(p);
+    } catch {
+      continue;
+    }
+    if (!info.isFile() || info.size > 1_000_000) continue;
+    filesRead += 1;
+    const rel = relative(root, p).replace(/\\/g, "/");
+    readOne(p, rel, names, dynamic, noteVendor);
+  }
+  dynamic.sort();
+  return { names, dynamic, signIn, filesRead };
+}
+
+/**
+ * True when this basename is something the scan reads: application source,
+ * package.json (for sign-in vendors), or an env example.
+ *
+ * name: the file's basename, including the extension.
+ */
+function isScanFileName(name: string): boolean {
+  return name === "package.json" || EXAMPLE.test(name) || CODE_EXT.has(extname(name).toLowerCase());
+}
+
+/**
+ * Absolute paths of files the scan should open.
+ *
+ * Uses `git ls-files` when `root` is a git work tree, so `.gitignore` is
+ * the filter. Falls back to a `withFileTypes` walk when git is missing,
+ * so tests in a temp directory still find names.
+ *
+ * root: the checkout.
+ */
+function listScanFiles(root: string): string[] {
+  const fromGit = listScanFilesFromGit(root);
+  if (fromGit !== null) return fromGit;
+  return listScanFilesByWalk(root);
+}
+
+/**
+ * Source files git still sees: tracked files plus untracked files that are
+ * not ignored. Returns absolute paths, or null when `root` has no `.git`
+ * (so a temp-dir test is not scanned as part of some parent repo).
+ *
+ * root: the checkout.
+ */
+function listScanFilesFromGit(root: string): string[] | null {
+  if (!existsSync(join(root, ".git"))) return null;
+  try {
+    execFileSync("git", ["-C", root, "rev-parse", "--is-inside-work-tree"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+  } catch {
+    return null;
+  }
+  let raw = "";
+  try {
+    raw = execFileSync(
+      "git",
+      ["-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "."],
+      { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] },
+    );
+  } catch {
+    return null;
+  }
+  const files: string[] = [];
+  for (const rel of raw.split("\0")) {
+    if (rel === "") continue;
+    const parts = rel.split(/[\\/]/);
+    if (parts.some((p) => SKIP_DIRS.has(p))) continue;
+    const name = parts[parts.length - 1] ?? "";
+    if (!isScanFileName(name)) continue;
+    files.push(join(root, rel));
+  }
+  return files;
+}
+
+/**
+ * Fallback walk when git cannot list files. Skips only install, VCS, and
+ * compiler-output directory names — never a product folder. Skips a file
+ * whose extension is not source, before any extra `stat`.
+ *
+ * root: the checkout.
+ */
+function listScanFilesByWalk(root: string): string[] {
+  const files: string[] = [];
   const walk = (dir: string, depth: number): void => {
     if (depth > 12) return;
-    let entries: string[];
+    let entries: Dirent[];
     try {
-      entries = readdirSync(dir);
+      entries = readdirSync(dir, { withFileTypes: true });
     } catch {
       return;
     }
-    for (const name of entries) {
+    for (const ent of entries) {
+      const name = ent.name;
       if (SKIP_DIRS.has(name)) continue;
       if (name.startsWith(".") && !EXAMPLE.test(name)) continue;
       const p = join(dir, name);
-      let info;
-      try {
-        info = statSync(p);
-      } catch {
-        continue;
-      }
-      if (info.isDirectory()) {
+      if (ent.isDirectory()) {
         walk(p, depth + 1);
         continue;
       }
-      if (info.size > 1_000_000) continue;
-      const rel = relative(root, p).replace(/\\/g, "/");
-      if (name === "package.json" || EXAMPLE.test(name) || CODE_EXT.has(extname(name).toLowerCase())) {
-        filesRead += 1;
-        readOne(p, rel, names, dynamic, noteVendor);
-      }
+      if (!ent.isFile()) continue;
+      if (!isScanFileName(name)) continue;
+      files.push(p);
     }
   };
-  const pkg = join(root, "package.json");
-  if (existsSync(pkg)) noteVendor(safeRead(pkg), "package.json");
   walk(root, 0);
-  dynamic.sort();
-  return { names, dynamic, signIn, filesRead };
+  return files;
 }
 
 /**

@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFileSync, readdirSync, existsSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -108,6 +109,14 @@ describe("SKILL.md", () => {
   it("says every pipeline switch starts off", () => {
     expect(text).toMatch(/The pipeline switches stay off/);
     expect(text).toMatch(/Leave\s+those switches off/);
+  });
+
+  it("runs the env screen once, in the foreground, unless a local env file changed", () => {
+    expect(text).toContain("Scanning the repo for settings…");
+    expect(text).toMatch(/Do\s+not start a second copy/);
+    expect(text).toMatch(/Do not wait minutes on\s+it/);
+    expect(text).toMatch(/Do not run it again when\s+`FACTORY_SANDBOX_ENV` is already on the repo/);
+    expect(text).not.toMatch(/env-screen\.mjs[`\s]*\n\s*in the background/);
   });
 
   it("lists what the user does, and keeps it short", () => {
@@ -451,4 +460,33 @@ describe("mine-corrections --merge-into (the skill's update mode)", () => {
     expect(final.candidates.every((c) => c.status === "rejected")).toBe(true);
     rmSync(dir, { recursive: true, force: true });
   }, 120_000);
+});
+
+describe("env-screen.mjs", () => {
+  it("prints Scanning immediately and refuses a second overlapping copy", () => {
+    const src = readFileSync(join(SCRIPTS, "env-screen.mjs"), "utf8");
+    expect(src).toContain('console.error("Scanning the repo for settings…")');
+    expect(src).toContain("A settings scan is already running for this checkout");
+  });
+
+  it("exits 3 when another env-screen is already running for the same checkout", () => {
+    const root = mkdtempSync(join(tmpdir(), "bsf-env-lock-"));
+    const id = createHash("sha1").update(root).digest("hex").slice(0, 16);
+    const lock = join(tmpdir(), `bsf-env-screen-${id}.lock`);
+    writeFileSync(lock, String(process.pid));
+    try {
+      const { code, out } = node("env-screen.mjs", [
+        "--development",
+        "--root",
+        root,
+        "--repo",
+        "owner/name",
+      ]);
+      expect(code).toBe(3);
+      expect(out).toMatch(/already running/);
+      expect(out).toContain("Scanning the repo for settings");
+    } finally {
+      rmSync(lock, { force: true });
+    }
+  });
 });
