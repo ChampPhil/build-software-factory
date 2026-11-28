@@ -43,15 +43,23 @@ jobs:
           npm run db:reset
           npx next start -H 127.0.0.1 -p 3000 > server.log 2>&1 &
           for i in $(seq 1 60); do curl -fsS http://127.0.0.1:3000/api/health && break; sleep 1; done
-          curl -fsS http://127.0.0.1:3000/ | grep -q "invoices that get paid"
+          base=http://127.0.0.1:3000
           jar=$(mktemp)
-          csrf=$(curl -fsS -c "$jar" http://127.0.0.1:3000/api/auth/csrf | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).csrfToken')
+          expect() { # expect <what> <needle> <file>
+            if grep -q "$2" "$3"; then echo "ok: $1"; else echo "FAILED: $1 (wanted '$2')"; head -c 600 "$3"; exit 1; fi
+          }
+          curl -fsS "$base/" -o landing.html
+          expect "landing page" "invoices that get paid" landing.html
+          csrf=$(curl -fsS -c "$jar" "$base/api/auth/csrf" | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).csrfToken')
           curl -fsS -b "$jar" -c "$jar" -o /dev/null -X POST \
             --data-urlencode "csrfToken=$csrf" --data-urlencode "email=alice@acme.test" --data-urlencode "password=ledgerly-demo-pass" \
-            http://127.0.0.1:3000/api/auth/callback/credentials
-          curl -fsS -b "$jar" http://127.0.0.1:3000/dashboard | grep -q "Welcome back, Alice Moreno"
-          curl -fsS -b "$jar" http://127.0.0.1:3000/invoices/export | grep -q "INV-1001"
-          curl -fsS -b "$jar" http://127.0.0.1:3000/settings/billing | grep -q "connected in test mode"
-          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/invoices/export)" = "401"
+            "$base/api/auth/callback/credentials"
+          curl -fsS -b "$jar" "$base/dashboard" -o dashboard.html
+          expect "dashboard greets the signed-in user" "Welcome back, Alice Moreno" dashboard.html
+          curl -fsS -b "$jar" "$base/invoices/export" -o export.csv
+          expect "export has a sent invoice" "INV-1001" export.csv
+          curl -fsS -b "$jar" "$base/settings/billing" -o billing.html
+          expect "billing shows the Stripe mode" "connected in test mode" billing.html
+          test "$(curl -s -o /dev/null -w '%{http_code}' "$base/invoices/export")" = "401"
       - if: failure()
         run: cat server.log || true

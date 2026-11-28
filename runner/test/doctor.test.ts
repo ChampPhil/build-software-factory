@@ -352,6 +352,10 @@ describe("exec-bits", () => {
     mkdirSync(join(root, ".factory/bin"), { recursive: true });
     writeFileSync(join(root, ".factory/bin/bsf"), "#!/bin/sh\n");
     writeFileSync(join(root, ".factory/bin/bsf.cmd"), "@echo off\n");
+    // Data the launcher reads, never executed: a Windows install stages these
+    // 100644 and that is correct. Live setup stopped at `ready` on them.
+    writeFileSync(join(root, ".factory/bin/VERSION"), "0.1.1 abc123\n");
+    writeFileSync(join(root, ".factory/bin/runner.tgz"), "not really a tarball");
     git("init", "-q");
     git("add", ".factory/bin");
     git("update-index", `--chmod=${mode === "755" ? "+x" : "-x"}`, ".factory/bin/bsf");
@@ -363,6 +367,16 @@ describe("exec-bits", () => {
     expect(r.findings.some((f) => f.check === "exec-bits" && f.severity === "broken")).toBe(true);
     expect(details(r)).toContain(".factory/bin/bsf");
     expect(details(r)).not.toContain("bsf.cmd is");
+    expect(details(r)).not.toContain("VERSION");
+    expect(details(r)).not.toContain("runner.tgz");
+  });
+
+  it("is quiet when the launcher has the bit, though the packed runner and version stamp do not", async () => {
+    commitBin("755");
+    const modes = execFileSync("git", ["ls-files", "-s", ".factory/bin"], { cwd: root, encoding: "utf8" });
+    expect(modes).toMatch(/100644 \S+ 0\t\.factory\/bin\/runner\.tgz/);
+    expect(modes).toMatch(/100644 \S+ 0\t\.factory\/bin\/VERSION/);
+    expect((await runDoctor({ root })).findings.some((f) => f.check === "exec-bits")).toBe(false);
   });
 
   it("is quiet when the bit is set", async () => {

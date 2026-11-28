@@ -155,7 +155,11 @@ writeFileSync(
     'if exist "%CACHE%\\bsf.mjs" goto run',
     'set "STAGE=%TMPDIR%\\bsf-unpack.%RANDOM%%RANDOM%"',
     'mkdir "%STAGE%" >nul 2>&1',
-    'tar -xzf "%HERE%runner.tgz" -C "%STAGE%"',
+    // Windows' own tar, by full path. A Git-for-Windows `tar` earlier on PATH
+    // (Git Bash's usr\bin) reads `C:\...` as host:file and cannot unpack.
+    'set "TAR=tar"',
+    'if exist "%SystemRoot%\\System32\\tar.exe" set "TAR=%SystemRoot%\\System32\\tar.exe"',
+    '"%TAR%" -xzf "%HERE%runner.tgz" -C "%STAGE%"',
     "if errorlevel 1 goto tarfail",
     'mkdir "%CACHE%" >nul 2>&1',
     "if errorlevel 1 goto loser",

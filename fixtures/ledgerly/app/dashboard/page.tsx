@@ -13,7 +13,7 @@ export default async function Dashboard() {
   const overdue = invoices.filter((inv) => isOverdue(inv, today));
   return (
     <section>
-      <h1>Welcome back, {user.name}</h1>
+      <h1>{`Welcome back, ${user.name}`}</h1>
       <dl>
         <dt>Outstanding</dt>
         <dd data-testid="outstanding">{formatMoney(outstandingCents(invoices))}</dd>

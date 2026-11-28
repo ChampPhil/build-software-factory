@@ -407,6 +407,22 @@ function proveChain() {
   const kick = dispatch("factory-setup.yml");
   const conclusion = waitRun(kick, 15);
   check("start", conclusion === "success", `factory-setup.yml (ready and start) ended ${conclusion}`);
+  // A green factory-setup run can still have decided not to start (a doctor
+  // fault, a settings hold). Waiting an hour for a journeys run that is not
+  // coming hides that, so say it after four minutes.
+  const began = Date.now();
+  let first = null;
+  while (Date.now() - began < 4 * 60_000 && first === null) {
+    const row = latestRun("factory-setup-journeys.yml");
+    if (row !== null && Date.parse(row.createdAt) >= Date.parse(started) - 5000) first = row;
+    else sleep(10_000);
+  }
+  if (first === null) {
+    const log = gh(["run", "view", String(kick), "--repo", REPO, "--log"], { allowFail: true }).out;
+    const why = log.split(/\r?\n/).filter((l) => /broken|degraded|missing:|waiting|settings/i.test(l)).slice(0, 6).join(" | ");
+    check("start", false, `no journeys run began within four minutes. The setup run said: ${why || "(nothing matched)"}`);
+    return null;
+  }
   const steps = [
     ["journeys", "factory-setup-journeys.yml", "Save the journey list", 3],
     ["rules", "factory-setup-rules.yml", "Save the standard rules", 3],

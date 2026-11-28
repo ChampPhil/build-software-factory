@@ -2,11 +2,13 @@
 setlocal enableextensions
 set "HERE=%~dp0"
 if not defined TMPDIR set "TMPDIR=%TEMP%"
-set "CACHE=%TMPDIR%\bsf-29057ea56e8d"
+set "CACHE=%TMPDIR%\bsf-04a2edc8ada0"
 if exist "%CACHE%\bsf.mjs" goto run
 set "STAGE=%TMPDIR%\bsf-unpack.%RANDOM%%RANDOM%"
 mkdir "%STAGE%" >nul 2>&1
-tar -xzf "%HERE%runner.tgz" -C "%STAGE%"
+set "TAR=tar"
+if exist "%SystemRoot%\System32\tar.exe" set "TAR=%SystemRoot%\System32\tar.exe"
+"%TAR%" -xzf "%HERE%runner.tgz" -C "%STAGE%"
 if errorlevel 1 goto tarfail
 mkdir "%CACHE%" >nul 2>&1
 if errorlevel 1 goto loser

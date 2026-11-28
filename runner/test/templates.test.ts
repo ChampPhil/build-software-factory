@@ -6,6 +6,7 @@ import { join, dirname } from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
+import { execBitProblems } from "../src/commands/doctor.js";
 import { assertValid, validate } from "../src/lib/schema.js";
 import type { Policy } from "../src/lib/types.js";
 
@@ -636,6 +637,19 @@ describe("installer and the harness", () => {
     expect(staged.split(/\s+/)[0]).toBe("100755");
   });
 
+  it("leaves an install that the factory's own doctor finds no exec-bit fault in", () => {
+    // Live setup dispatched factory-setup.yml, whose `ready` job runs the
+    // doctor. The install staged the launcher executable but left the packed
+    // runner and version stamp 100644, and the doctor called that broken, so
+    // setup never started. Install, stage everything, ask the doctor.
+    const root = repoRoot();
+    const dir = mkdtempSync(join(tmpdir(), "bsf-doctor-"));
+    execFileSync("git", ["init", "-q", dir]);
+    execFileSync("node", [join(root, "skill/scripts/install-factory.mjs"), "--into", dir], { encoding: "utf8" });
+    execFileSync("git", ["-C", dir, "add", "-A"], { stdio: "ignore" });
+    expect(execBitProblems(dir)).toEqual([]);
+  });
+
   it("installs a launcher for Windows beside the POSIX one", () => {
     // Setup runs on the user's own machine, which is as often Windows as not.
     // A `sh` script there runs as nothing and exits 0, so `bsf dashboard-link`
@@ -656,6 +670,10 @@ describe("installer and the harness", () => {
     const digest = /bsf-([0-9a-f]{12})/.exec(sh)?.[1];
     expect(digest, "the POSIX launcher names a cache directory").toBeDefined();
     expect(cmd).toContain(`bsf-${digest ?? ""}`);
+    // A Git-for-Windows tar earlier on PATH cannot read a C:\ path, and the
+    // unpack fails. The launcher calls Windows' own tar by full path first.
+    expect(cmd).toContain("%SystemRoot%\\System32\\tar.exe");
+    expect(cmd).not.toMatch(/^tar /m);
   });
 });
 
