@@ -135,6 +135,27 @@ function gh(args, opts = {}) {
 }
 
 /**
+ * A read-only gh call that tolerates GitHub's short-lived API errors.
+ *
+ * GitHub answers 404 for a run it has only just created, and sometimes 5xx
+ * under load. Reading is safe to repeat; never use this for a command that
+ * changes something.
+ *
+ * args: arguments after `gh`.
+ * Returns the text of the first successful call; throws after six misses.
+ */
+function ghRead(args) {
+  let last = "";
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const done = run("gh", args, { allowFail: true });
+    if (done.code === 0) return done.out;
+    last = done.out;
+    sleep(5000);
+  }
+  throw new Error(`gh ${args.join(" ")} kept failing:\n${last}`);
+}
+
+/**
  * The runner launcher a person's agent would call: the skill's own copy.
  *
  * args: bsf arguments.
@@ -265,11 +286,11 @@ function dispatch(workflow) {
  * Returns the run id, status, conclusion and time, or null when none exists.
  */
 function latestRun(workflow) {
-  const listed = gh([
+  const listed = ghRead([
     "run", "list", "--repo", REPO, "--workflow", workflow, "--limit", "1",
     "--json", "databaseId,status,conclusion,createdAt",
   ]);
-  return JSON.parse(listed.out)[0] ?? null;
+  return JSON.parse(listed)[0] ?? null;
 }
 
 /**
@@ -282,7 +303,7 @@ function latestRun(workflow) {
 function waitRun(id, minutes = 30) {
   const deadline = Date.now() + minutes * 60_000;
   while (Date.now() < deadline) {
-    const view = JSON.parse(gh(["run", "view", String(id), "--repo", REPO, "--json", "status,conclusion"]).out);
+    const view = JSON.parse(ghRead(["run", "view", String(id), "--repo", REPO, "--json", "status,conclusion"]));
     if (view.status === "completed") return view.conclusion ?? "unknown";
     sleep(15_000);
   }
@@ -308,12 +329,12 @@ function savedFinish(workflow, after, finishName, tries = 3) {
     const deadline = Date.now() + 60 * 60_000;
     let row = null;
     while (Date.now() < deadline) {
-      const listed = gh([
+      const listed = ghRead([
         "run", "list", "--repo", REPO, "--workflow", workflow, "--limit", "8",
         "--json", "databaseId,status,conclusion,createdAt",
       ]);
       const stamp = Date.parse(since);
-      const fresh = JSON.parse(listed.out)
+      const fresh = JSON.parse(listed)
         .filter((r) => !seen.has(r.databaseId) && Date.parse(r.createdAt) >= stamp - 5000)
         .sort((a, b) => a.databaseId - b.databaseId);
       if (fresh.length > 0) {
@@ -325,7 +346,7 @@ function savedFinish(workflow, after, finishName, tries = 3) {
     if (row === null) return 0;
     seen.add(row.databaseId);
     if (row.status !== "completed") waitRun(row.databaseId, 60);
-    const view = JSON.parse(gh(["run", "view", String(row.databaseId), "--repo", REPO, "--json", "jobs"]).out);
+    const view = JSON.parse(ghRead(["run", "view", String(row.databaseId), "--repo", REPO, "--json", "jobs"]));
     const job = (view.jobs ?? []).find((j) => String(j.name).includes(finishName));
     if (job?.conclusion === "success") return attempt;
     since = row.createdAt;

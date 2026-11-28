@@ -677,6 +677,35 @@ describe("installer and the harness", () => {
   });
 });
 
+describe("setup workflows that push with the App's token", () => {
+  // `bsf setup start` pushes with a token in the remote URL. A checkout that
+  // persisted the job's read-only token puts an Authorization header on every
+  // request to github.com, and that header wins: the push got a 403 ("Write
+  // access to repository not granted") and the old setup's state branch was
+  // never deleted. So a job that mints the App token must not persist the
+  // checkout's own.
+  const files = readdirSync(WORKFLOWS).filter((f) => /^factory-setup(-[a-z]+)?\.yml$/.test(f));
+
+  for (const file of files) {
+    it(`${file}: no checkout persists credentials in a job that mints the App token`, () => {
+      const doc = parseYaml(readFileSync(join(WORKFLOWS, file), "utf8")) as {
+        jobs?: Record<string, { steps?: { uses?: string; with?: Record<string, unknown> }[] }>;
+      };
+      const offenders: string[] = [];
+      for (const [name, job] of Object.entries(doc.jobs ?? {})) {
+        const steps = job.steps ?? [];
+        if (!steps.some((s) => (s.uses ?? "").startsWith("actions/create-github-app-token"))) continue;
+        steps.forEach((s, i) => {
+          if ((s.uses ?? "").startsWith("actions/checkout") && s.with?.["persist-credentials"] !== false) {
+            offenders.push(`${name} step ${i + 1}`);
+          }
+        });
+      }
+      expect(offenders).toEqual([]);
+    });
+  }
+});
+
 describe("the budget in the workflows", () => {
   const AGENT_FILES = readdirSync(WORKFLOWS).filter((f) => /^factory-(role-.*|setup-agent)\.md$/.test(f));
   const fm = (f: string): Record<string, unknown> => {
