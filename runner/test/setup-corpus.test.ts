@@ -234,6 +234,23 @@ describe("a failed install, build, or service does not start the app", { timeout
     expect(report.summary).not.toMatch(/the app did not answer|not proven:/);
   });
 
+  it("does not start the app when the seed exits 1", async () => {
+    const port = 45138;
+    const ran = "ran-after-seed.txt";
+    const { dir, path, out } = setup(manifest({
+      commands: { install: "true", build: OWN, test: OWN, seed: "echo seed-miss; exit 1", run: server(port, ran) },
+      app_url: `http://127.0.0.1:${port}/`,
+    }));
+    const report = await trialSandbox({
+      manifestPath: path, workspace: dir, out, appWaitMs: 2500, screenshot: () => true, log: () => {},
+    });
+    expect(report.steps.find((s) => s.step === "seed")?.ok).toBe(false);
+    expect(report.steps.find((s) => s.step === "run")).toBeUndefined();
+    expect(existsSync(join(dir, ran))).toBe(false);
+    expect(report.summary).toContain("seed failed");
+    expect(report.summary).not.toMatch(/the app did not answer|not proven:/);
+  });
+
   it("does not start the app when a docker service fails to come up", async () => {
     // An invalid image name is refused by docker before any pull. When
     // docker itself is absent, the same step is still a failed install.
