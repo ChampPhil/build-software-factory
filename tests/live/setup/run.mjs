@@ -234,6 +234,10 @@ function resetTree(checkout) {
     filter: (src) => !skip.has(src.split(/[\\/]/).pop() ?? ""),
   });
   run("node", [join(FACTORY, "skill", "scripts", "install-factory.mjs"), "--into", checkout]);
+  // The harness spends real money on every run. The installed $35 ceiling was
+  // too low for repeated live runs, so the harness alone is raised to $50.
+  const definition = join(checkout, ".factory/definition/factory.yaml");
+  writeFileSync(definition, readFileSync(definition, "utf8").replace(/^(\s*monthly_usd:\s*)35\b/m, (_all, lead) => `${lead}50`));
   run("git", ["checkout", "main"], { cwd: checkout, allowFail: true });
   run("git", ["add", "-A"], { cwd: checkout });
   const dirty = run("git", ["diff", "--cached", "--quiet"], { cwd: checkout, allowFail: true });
