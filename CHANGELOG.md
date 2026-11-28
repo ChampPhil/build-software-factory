@@ -10,6 +10,8 @@ Schemas: reads `*/1`, writes `*/1`.
 
 ### Fixed
 
+- **A listen port does not hold the writer.** `process.env.PORT` is the port the host assigns, and apps read it with a fallback. The settings scan treated it as a missing credential, so the journey and rules writers were skipped and the recipe never started. PORT is now on the built-in skip list, with PATH and NODE_ENV.
+
 - **A vendor login page is read before the server is stopped.** The boot used to fetch the page after it had already killed the process. On a fast runner that fetch lost the race, so a Clerk or Google login box was counted as a rendered screen. The page is read while the server is still answering.
 - **A failed install does not start the app.** A docker image that would not pull, or an install command that exited non-zero, still spawned `commands.run`, so the writer spent the next round on `next start` with no `.next` instead of the install miss. The listen is skipped unless install and build succeeded; a red test suite still starts the server.
 - **A leftover "Setup stopped" issue does not end a new setup.** Uninstall leaves issues in the repository. The progress watch used to treat any open issue with that title as this run stopping, so a previous setup's issue made the watch exit while a recipe retry was still in flight. It now only counts an issue opened at or after the run that just finished.

@@ -29,6 +29,15 @@ describe("the configuration scan", () => {
     expect(wait.names.some((n) => n.name === "PATH")).toBe(false);
   });
 
+  it("does not hold a writer on PORT, the listen port the host sets", () => {
+    const root = mkdtempSync(join(tmpdir(), "bsf-scan-port-"));
+    mkdirSync(join(root, "src"));
+    writeFileSync(join(root, "src", "server.mjs"), "const port = Number(process.env.PORT ?? 3000);\nconst shown = process.env.NEXT_PUBLIC_SOME_KEY;\n");
+    const wait = buildWait(scanConfigNames(root), emptyDecisions(), new Set(["NEXT_PUBLIC_SOME_KEY"]), []);
+    expect(wait.names.some((n) => n.name === "PORT")).toBe(false);
+    expect(wait.waiting).toBe(0);
+  });
+
   it("does not read gitignored source, and does not read a non-code extension", () => {
     const root = mkdtempSync(join(tmpdir(), "bsf-scan-gi-"));
     execFileSync("git", ["-C", root, "init", "-q"], { stdio: "pipe" });

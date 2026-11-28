@@ -15,10 +15,11 @@
  *       such as process.env.DATABASE_URL or os.environ["CLERK_SECRET_KEY"].
  *     - Env example: a file such as .env.example. Its names are settings
  *       even when no source line reads them yet.
- *     - Built-in skip: PATH, HOME, CI, NODE_ENV, and the factory's own
- *       names. This is a starting list, not a complete one. A machine name
- *       it does not know, such as USER or TMPDIR, is left for the person
- *       to clear with "ignore this key".
+ *     - Built-in skip: PATH, HOME, CI, NODE_ENV, PORT, and the factory's own
+ *       names. PORT is the listen port the host assigns; apps read it with
+ *       a fallback, and it is not a credential. This is a starting list,
+ *       not a complete one. A machine name it does not know, such as USER
+ *       or TMPDIR, is left for the person to clear with "ignore this key".
  *     - Dynamic read: the code looks up a name that is computed while the
  *       program runs. The file is reported as unknown. It does not pause
  *       the factory, because a pause there would stop every repo that
@@ -53,7 +54,7 @@ const SKIP_DIRS = new Set([
 const CODE_EXT = new Set([".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".py", ".rb", ".go", ".rs", ".java", ".php"]);
 
 /** Names that are the machine or the factory, not an app setting. A start, not a complete list. */
-export const BUILTIN_SKIP = new Set(["PATH", "HOME", "CI", "NODE_ENV", "ANTHROPIC_API_KEY"]);
+export const BUILTIN_SKIP = new Set(["PATH", "HOME", "CI", "NODE_ENV", "PORT", "ANTHROPIC_API_KEY"]);
 
 const LITERAL = [
   /process\.env\.([A-Za-z_][A-Za-z0-9_]*)/g,
@@ -97,7 +98,7 @@ export interface ConfigNameScan {
  * Whether a name is on the starting skip list.
  *
  * name: the configuration name.
- * Returns true for PATH, HOME, CI, NODE_ENV, and the factory's own names.
+ * Returns true for PATH, HOME, CI, NODE_ENV, PORT, and the factory's own names.
  */
 export function isBuiltinSkip(name: string): boolean {
   if (BUILTIN_SKIP.has(name)) return true;
