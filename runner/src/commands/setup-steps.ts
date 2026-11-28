@@ -47,8 +47,8 @@
  */
 
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { isMachineOnly, loopbackPorts, namesFromBootLog } from "./boot-checks.js";
 import { missingCredentials } from "./credentials.js";
 import { NEXT_PATH, WAIT_PATH, type SetupNext, type WaitFile } from "./env-state.js";
@@ -645,6 +645,18 @@ export async function bootStep(world: SetupWorld): Promise<number> {
       code: "already-booted",
       detail: `The recipe is the same file that was booted last time, so booting it again would fail the same way.${last === "" ? "" : `\nThat boot ended like this:\n${last}`}`,
     }, "recipe");
+  }
+
+  // The recipe names its stand-in scripts by their final home (for example a
+  // sign_in command under .factory/sandbox/stubs). They are saved on the setup
+  // branch until the pull request, so put them there for this boot, or the
+  // boot cannot sign in and fails on a file the recipe did say it wrote.
+  const savedStubs = join(stateDir, "stubs");
+  if (existsSync(savedStubs)) {
+    const home = join(world.root, ".factory/sandbox/stubs");
+    rmSync(home, { recursive: true, force: true });
+    mkdirSync(dirname(home), { recursive: true });
+    cpSync(savedStubs, home, { recursive: true });
   }
 
   const trialPath = join(world.temp, "trial", "trial.json");

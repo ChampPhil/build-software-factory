@@ -260,6 +260,8 @@ interface Harness {
   hold: boolean;
   /** When non-zero, `doctor` says the install is incomplete. */
   doctorCode: number;
+  /** What the sign-in stand-in script held when a canned boot began, or null if it was not there. */
+  signInScriptAtBoot: string | null;
 }
 
 /**
@@ -289,6 +291,7 @@ function harness(work: string, gitClient: Git): Harness {
     live: false,
     hold: false,
     doctorCode: 0,
+    signInScriptAtBoot: null,
   };
   let t = 0;
   const world: SetupWorld = {
@@ -369,6 +372,8 @@ async function bsf(box: Harness, work: string, args: readonly string[]): Promise
       });
       return { code: 0, out: report.summary };
     }
+    const script = join(work, ".factory/sandbox/stubs/sign-in/mint.mjs");
+    box.signInScriptAtBoot = existsSync(script) ? readFileSync(script, "utf8") : null;
     const next = box.trials.shift() ?? cannedTrial("miss");
     writeFileSync(out, `${JSON.stringify(next, null, 2)}\n`);
     return { code: 0, out: next.summary };
@@ -558,6 +563,22 @@ describe("every setup step, on the synthetic status page", () => {
     expect(box.said.join("\n")).toMatch(/could not clear what the last setup saved/);
     expect(box.said.join("\n")).toMatch(/deletes are not allowed here/);
     expect(box.summaries.at(-1)).toMatch(/Setup could not start/);
+  });
+
+  it("puts the recipe's saved stand-in scripts where the recipe says they are before it boots", async () => {
+    // The live boot died on "Cannot find module .factory/sandbox/stubs/sign-in/mint.mjs":
+    // the writer's script sat on the setup branch until the pull request.
+    const { work, git: gitClient } = appRepo();
+    const box = harness(work, gitClient);
+    expect(await startStep(box.world, "")).toBe(0);
+    const state = gitClient.openState();
+    writeFileSync(join(state, "manifest.json"), `${JSON.stringify(manifest(0), null, 2)}\n`);
+    mkdirSync(join(state, "stubs/sign-in"), { recursive: true });
+    writeFileSync(join(state, "stubs/sign-in/mint.mjs"), "console.log('session');\n");
+    gitClient.saveState("A recipe with a sign-in script");
+    box.trials.push(cannedTrial("miss"));
+    expect(await bootStep(box.world)).toBe(1);
+    expect(box.signInScriptAtBoot).toBe("console.log('session');\n");
   });
 
   it("tells the recipe writer which env names point at the person's computer, never the values", async () => {
