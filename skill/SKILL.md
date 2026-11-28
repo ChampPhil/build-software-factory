@@ -245,9 +245,12 @@ setup is waiting on. Do not guess from a job name.
 A failed step runs again on its own, and is given the full reason. Do not
 run `factory-setup.yml` again, and do not start the journey list again, to
 repair a later step. The step's own workflow starts the one retry. If a
-newer run of that step appears, follow it. If an open issue is titled
-"Setup stopped", stop. The same failure happened twice, or the step failed
-three times in a row. Do not keep paying for the same boot.
+newer run of that step appears, follow it. If an open issue titled "Setup
+stopped" was opened during this setup (check `createdAt` against the run,
+or `bsf setup status`), stop. The same failure happened twice, or the step
+failed three times in a row. Do not keep paying for the same boot. An issue
+left over from a previous setup or uninstall does not count — uninstall
+leaves issues in place on purpose.
 
 | What failed | The one workflow to follow |
 | --- | --- |

@@ -10,6 +10,9 @@ Schemas: reads `*/1`, writes `*/1`.
 
 ### Fixed
 
+- **A leftover "Setup stopped" issue does not end a new setup.** Uninstall leaves issues in the repository. The progress watch used to treat any open issue with that title as this run stopping, so a previous setup's issue made the watch exit while a recipe retry was still in flight. It now only counts an issue opened at or after the run that just finished.
+- **Saving a writer round no longer waits on budget settle.** Finish needed the nested settle workflow. When that job never got a runner, GitHub marked finish failed without running it, and a valid recipe (already uploaded as `setup-round-1`) was thrown away. Finish now needs only the writer; an unsettled hold is still charged by the four-hour rollup.
+
 - **The settings scan honors `.gitignore` and skips non-code extensions**, instead of walking every file and special-casing product folders. It lists directories with `withFileTypes`. The env screen prints `Scanning the repo for settings…` before any work, and a second overlapping copy of the screen for the same checkout exits instead of scanning again. Setup runs the screen once unless they changed a local env file.
 
 - **Each setup workflow step is one runner command**, so the chain can be tested without a model or GitHub. A fixture walk feeds the writer deliberately bad answers (a broken shape, a dropped journey, a pasted password, a missed boot) and checks that the full reason is recorded, the step starts again, and a good round still opens the pull request.
