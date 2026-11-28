@@ -610,6 +610,19 @@ describe("installer and the harness", () => {
     expect(readFileSync(join(dir, ".github/workflows/factory-role-builder.md"), "utf8")).toContain("id: claude");
   });
 
+  it("replaces the runner on a second install", () => {
+    const root = repoRoot();
+    const dir = mkdtempSync(join(tmpdir(), "bsf-reinstall-"));
+    execFileSync("git", ["init", "-q", dir]);
+    const script = join(root, "skill/scripts/install-factory.mjs");
+    execFileSync("node", [script, "--into", dir], { encoding: "utf8" });
+    writeFileSync(join(dir, ".factory/bin/VERSION"), "stale\n");
+    execFileSync("node", [script, "--into", dir], { encoding: "utf8" });
+    expect(readFileSync(join(dir, ".factory/bin/VERSION"), "utf8")).toBe(
+      readFileSync(join(root, "skill/runner/VERSION"), "utf8"),
+    );
+  });
+
   it("stages the launcher executable in the git index, not just on disk", () => {
     // `chmod` alone is what the first live install did, and on Windows the
     // filesystem carries no execute bit for git to read: the file was
