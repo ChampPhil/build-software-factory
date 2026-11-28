@@ -560,6 +560,36 @@ describe("every setup step, on the synthetic status page", () => {
     expect(box.summaries.at(-1)).toMatch(/Setup could not start/);
   });
 
+  it("tells the recipe writer which env names point at the person's computer, never the values", async () => {
+    // The boot refuses a recipe that copies such a value, and the writer cannot
+    // read the env file. Without this it finds out only when the boot fails.
+    const { work, git: gitClient } = appRepo();
+    const box = harness(work, gitClient);
+    const before = process.env["FACTORY_SANDBOX_ENV"];
+    process.env["FACTORY_SANDBOX_ENV"] = [
+      "NEXTAUTH_URL=http://localhost:3000",
+      "DATABASE_URL=postgres://u:hunter2secret@127.0.0.1:5432/app",
+      "KEY_FILE=/Users/sam/keys/dev.pem",
+      "STRIPE_SECRET_KEY=sk_test_synthetic_0002",
+    ].join("\n");
+    try {
+      expect(await startStep(box.world, "")).toBe(0);
+      expect(await planStep(box.world, "recipe", "")).toBe(0);
+    } finally {
+      if (before === undefined) delete process.env["FACTORY_SANDBOX_ENV"];
+      else process.env["FACTORY_SANDBOX_ENV"] = before;
+    }
+    const planned = brief(box);
+    expect(planned["machine_only"]).toEqual([
+      { name: "NEXTAUTH_URL", loopback_ports: [3000] },
+      { name: "DATABASE_URL", loopback_ports: [5432] },
+      { name: "KEY_FILE", loopback_ports: [] },
+    ]);
+    const text = JSON.stringify(planned);
+    expect(text).not.toMatch(/hunter2secret|sk_test_synthetic|\/Users\/sam/);
+    expect(String(planned["machine_only_note"])).toMatch(/port the recipe starts/);
+  });
+
   it("walks every first-setup step, refuses the bad rounds, and opens the pull request", async () => {
     const { work, git: gitClient } = appRepo();
     const box = harness(work, gitClient);

@@ -49,10 +49,10 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { namesFromBootLog } from "./boot-checks.js";
+import { isMachineOnly, loopbackPorts, namesFromBootLog } from "./boot-checks.js";
 import { missingCredentials } from "./credentials.js";
 import { NEXT_PATH, WAIT_PATH, type SetupNext, type WaitFile } from "./env-state.js";
-import type { TrialReport } from "./sandbox.js";
+import { parseDotenv, type TrialReport } from "./sandbox.js";
 import {
   SETUP_RECORD_PATH, STEP_WORKFLOW, noteFailure, noteSuccess, readRecord, statusLines,
   type Failure, type SetupRecord, type SetupStage, type SetupStep,
@@ -422,6 +422,18 @@ export async function planStep(world: SetupWorld, step: "journeys" | "rules" | "
     const listed = lastJsonLine((await world.bsf(["env", "list"])).out);
     const names = Array.isArray(listed?.["names"]) ? (listed["names"] as { name?: string; decision?: string }[]) : [];
     brief["fakes"] = names.filter((n) => n.decision === "fake").map((n) => n.name);
+    // The writer cannot read the env file, so the boot's "these only work on
+    // the person's computer" refusal would be a surprise. Names and ports are
+    // safe to hand over; the values stay in the secret.
+    const blob = process.env["FACTORY_SANDBOX_ENV"];
+    if (blob !== undefined && blob !== "") {
+      const local = Object.entries(parseDotenv(blob)).filter(([, value]) => isMachineOnly(value));
+      brief["machine_only"] = local.map(([name, value]) => ({ name, loopback_ports: loopbackPorts(value) }));
+      brief["machine_only_note"] =
+        "The env file's values for these names point at the person's own computer. Do not read them from the secret. " +
+        "Give the sandbox's own address instead. A loopback address is fine only on a port the recipe starts " +
+        "(the app's port in app_url, or a service's port); the boot refuses any other.";
+    }
     brief["journeys"] = saved;
     brief["last_boot"] = lastBootFor(trial);
     if (request !== null && request.trim() !== "") {

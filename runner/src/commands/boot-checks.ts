@@ -169,17 +169,76 @@ export function isMachineOnly(value: string): boolean {
 /**
  * Names whose machine-only value was copied into the app unchanged.
  *
+ * A loopback address is fine when this boot starts something on that port:
+ * `NEXTAUTH_URL=http://localhost:3000` is right when the app listens on 3000,
+ * and a database URL on 5432 is right when the recipe starts a database
+ * there. Only an address nobody here started points at their computer.
+ *
  * secret: the parsed FACTORY_SANDBOX_ENV. Values are not included in the result.
  * env: the environment the recipe gives the app.
+ * started: ports this boot listens on (the app and the services), from
+ * `startedPorts`. Empty when the caller does not know.
  * Returns the names. An empty list means every machine-only value was replaced.
  */
-export function localValuesLeft(secret: Readonly<Record<string, string>>, env: Readonly<Record<string, string>>): readonly string[] {
+export function localValuesLeft(
+  secret: Readonly<Record<string, string>>,
+  env: Readonly<Record<string, string>>,
+  started: ReadonlySet<number> = new Set(),
+): readonly string[] {
   const left: string[] = [];
   for (const [name, value] of Object.entries(secret)) {
     if (!isMachineOnly(value)) continue;
-    if (env[name] === value) left.push(name);
+    if (env[name] === value && !onlyStartedLoopback(value, started)) left.push(name);
   }
   return left.sort();
+}
+
+/**
+ * The loopback ports a value names, so a writer can be told which ones to start.
+ *
+ * value: a machine-only value from the secret. It is not returned.
+ * Returns the port numbers after localhost, 127.0.0.1 or 0.0.0.0, in order,
+ * without repeats.
+ */
+export function loopbackPorts(value: string): readonly number[] {
+  const found = [...value.toLowerCase().matchAll(/(?:localhost|127\.0\.0\.1|0\.0\.0\.0):(\d+)/g)].map((m) => Number(m[1]));
+  return [...new Set(found)];
+}
+
+/**
+ * Ports this boot listens on.
+ *
+ * manifest: the recipe. Its app URL is the app's port; each service has one.
+ * Returns the port numbers.
+ */
+export function startedPorts(manifest: Pick<SandboxManifest, "app_url" | "services">): ReadonlySet<number> {
+  const ports = new Set<number>(manifest.services.map((s) => s.port));
+  try {
+    const url = new URL(manifest.app_url ?? "");
+    if (url.port !== "") ports.add(Number(url.port));
+  } catch {
+    // no app URL: only the services count
+  }
+  return ports;
+}
+
+/**
+ * Whether a value's only machine-only part is loopback on a started port.
+ *
+ * value: a machine-only value from the secret.
+ * started: ports this boot listens on.
+ * Returns true when it names loopback hosts with explicit ports and every
+ * such port is started. A file path, `host.docker.internal`, or a loopback
+ * address with a port nobody started returns false.
+ */
+function onlyStartedLoopback(value: string, started: ReadonlySet<number>): boolean {
+  const v = value.toLowerCase();
+  if (v.includes("host.docker.internal") || v.startsWith("file://") || /^[a-z]:[\\/]/i.test(v)) return false;
+  if (v.startsWith("/users/") || v.startsWith("/home/") || v.startsWith("/tmp/")) return false;
+  const hits = [...v.matchAll(/(?:localhost|127\.0\.0\.1|0\.0\.0\.0):(\d+)/g)];
+  const loopbackWords = (v.match(/localhost|127\.0\.0\.1|0\.0\.0\.0/g) ?? []).length;
+  if (hits.length === 0 || hits.length !== loopbackWords) return false;
+  return hits.every((m) => started.has(Number(m[1])));
 }
 
 /**
@@ -353,7 +412,7 @@ export function bootProblems(
   problems.push(...pastedSecrets(manifest.env));
   problems.push(...staticRecipeProblems(manifest, root));
   const env = resolveNames(manifest, secret);
-  const left = [...new Set([...localValuesLeft(secret, env), ...localValuesInConfig(root, secret)])];
+  const left = [...new Set([...localValuesLeft(secret, env, startedPorts(manifest)), ...localValuesInConfig(root, secret)])];
   if (left.length > 0) problems.push(`these values only work on the person's computer and were not replaced: ${left.join(", ")}`);
   const stub = stubWithoutFake(manifest, fake);
   if (stub !== null) problems.push(stub);
