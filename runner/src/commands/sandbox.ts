@@ -604,13 +604,17 @@ export async function trialSandbox(opts: {
 
   // Start the app even when a test already failed, so the next writer can
   // tell a broken server from a red suite. Do not start it when install
-  // never ran: `next start` on an unbuilt tree is not a signal about run.
+  // never ran, or when a service/install/build step already failed:
+  // `next start` on an unbuilt tree is not a signal about run.
+  const listenBlocked =
+    skippedInstall ||
+    steps.some((s) => !s.ok && s.step !== "test" && s.step !== "control");
   let appStatus: number | null = null;
   let shot: string | null = null;
   let signIn: { ok: boolean; detail: string } | undefined;
   let probes: readonly ProbeOutcome[] | undefined;
   const url = m.app_url ?? null;
-  if (!skippedInstall && m.commands.run !== null && url !== null) {
+  if (!listenBlocked && m.commands.run !== null && url !== null) {
     log(`trial run: ${m.commands.run}`);
     const child = spawn("bash", ["-c", m.commands.run], { cwd: opts.workspace, env: runEnv, detached: true });
     let output = "";
@@ -652,10 +656,10 @@ export async function trialSandbox(opts: {
     try { if (child.pid !== undefined) process.kill(-child.pid, "SIGTERM"); } catch { /* already gone */ }
   }
   // Declared but never reached, because the app did not answer: not proven.
-  // Skip this when install never ran: those sentences made the writer chase
-  // a dead server instead of the static recipe miss that skipped install.
-  if (!skippedInstall && m.sign_in !== undefined && signIn === undefined) signIn = { ok: false, detail: "the app did not answer, so no session was minted" };
-  if (!skippedInstall && probes === undefined && (m.dependencies ?? []).length > 0) {
+  // Skip this when install never ran or already failed: those sentences made
+  // the writer chase a dead server instead of the install miss.
+  if (!listenBlocked && m.sign_in !== undefined && signIn === undefined) signIn = { ok: false, detail: "the app did not answer, so no session was minted" };
+  if (!listenBlocked && probes === undefined && (m.dependencies ?? []).length > 0) {
     probes = (m.dependencies ?? []).map((d) => ({ dependency: d.name, path: d.probe?.path ?? "", signed_in: d.probe?.signed_in ?? false, ok: false, detail: "the app did not answer, so nothing was probed" }));
   }
 
@@ -684,7 +688,7 @@ export async function trialSandbox(opts: {
       ? `reached ${reached}${reached === m.tier ? ", as claimed" : `; the manifest claimed ${m.tier}`}`
       : `reached ${reached}: ${failedSteps.map((s) => `${s.step} failed${s.command === null ? "" : ` (${s.command})`}`).join("; ")}`;
   const listen =
-    skippedInstall || m.commands.run === null || url === null
+    listenBlocked || m.commands.run === null || url === null
       ? ""
       : appStatus === null
         ? `; the app did not answer at ${url}`
