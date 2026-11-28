@@ -340,9 +340,11 @@ export interface TrialReport {
 export interface CheckOutcome {
   readonly kind: "coverage" | "static";
   readonly name: string;
-  readonly ok: boolean;
-  readonly detail: string;
-}
+    readonly ok: boolean;
+    readonly detail: string;
+    /** For a coverage check that read a report: the total percent of lines covered. */
+    readonly total_pct?: number;
+  }
 
 /**
  * The tier the measured steps support. Mechanical, so the agent's claim is
@@ -588,6 +590,7 @@ export async function trialSandbox(opts: {
             : files === 0
               ? `no ${report.format} report with any file in it at ${report.path}`
               : `${report.format} report at ${report.path}: ${files} file(s), ${numbers?.total_pct ?? 0}% of lines`,
+          ...(r.status === 0 && files > 0 && numbers !== null ? { total_pct: numbers.total_pct } : {}),
         });
       }
     }

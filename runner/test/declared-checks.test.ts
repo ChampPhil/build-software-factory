@@ -86,7 +86,7 @@ describe("setup's trial runs the declared checks, and freeze drops what failed",
 
   it("keeps a coverage command that writes its report and drops a checker that writes no SARIF", async () => {
     const dir = candidate({
-      commands: { install: "true", build: OWN, run: null, test: OWN, coverage: `${OWN} && mkdir -p coverage && printf 'SF:a.js\\nDA:1,1\\nDA:2,0\\nend_of_record\\n' > coverage/lcov.info` },
+      commands: { install: "true", build: OWN, run: null, test: OWN, coverage: `${OWN} && mkdir -p coverage && printf 'SF:a.js\\nDA:1,1\\nDA:2,0\\nLF:2\\nLH:1\\nend_of_record\\n' > coverage/lcov.info` },
       coverage_report: { path: "coverage/lcov.info", format: "lcov" },
       static_checks: [{ name: "pmd", command: "true", sarif: "pmd.sarif", why: "w" }],
     });
@@ -94,6 +94,9 @@ describe("setup's trial runs the declared checks, and freeze drops what failed",
     const t = await trialSandbox({ manifestPath: join(dir, "candidate.json"), workspace: dir, out, log: () => {} });
     expect(t.checks?.map((c) => [c.name, c.ok])).toEqual([["coverage", true], ["pmd", false]]);
     expect(t.reached).toBe("build_and_test");
+    // One of the two lines is hit. Setup reads this number to set the floor.
+    expect(t.checks?.[0]?.total_pct).toBe(50);
+    expect(t.checks?.[1]?.total_pct).toBeUndefined();
     const { manifest } = freezeManifest([{ candidate: join(dir, "candidate.json"), trial: out }], "2026-11-21T00:00:00Z");
     expect((manifest["commands"] as Record<string, unknown>)["coverage"]).toBeDefined();
     expect(manifest["static_checks"]).toBeUndefined();

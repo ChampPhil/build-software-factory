@@ -39,6 +39,7 @@
  * EXPORTS
  *
  *   - prStep: the `bsf setup pr` step.
+ *   - coverageAfterSetup: the coverage file setup leaves, from what the boot measured.
  */
 
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -65,6 +66,32 @@ class PrFailure extends Error {
   ) {
     super(detail);
   }
+}
+
+/**
+ * The coverage file setup should leave, from what the boot measured.
+ *
+ * A repo that has tests must not start with a floor of 0, or the coverage
+ * gate fails the setup pull request itself ("the floor does not hold a change
+ * to any coverage"). The high mark is the measured total and the floor sits
+ * the file's tolerance below it.
+ *
+ * current: the parsed `.factory/guardrails/coverage.json` as installed.
+ * measured: the total percent of lines the boot's coverage run reported, or
+ *   null when it reported none (no tests, or the run failed).
+ * Returns the coverage file to write, or null to leave the file as it is.
+ */
+export function coverageAfterSetup(current: Record<string, unknown>, measured: number | null): Record<string, unknown> | null {
+  if (measured === null || !(measured > 0)) return null;
+  const tolerance = typeof current["tolerance_pts"] === "number" ? current["tolerance_pts"] : 1;
+  const oldFloor = typeof current["floor_pct"] === "number" ? current["floor_pct"] : 0;
+  const oldHigh = typeof current["high_pct"] === "number" ? current["high_pct"] : 0;
+  const high = Math.max(oldHigh, measured);
+  return {
+    ...current,
+    high_pct: high,
+    floor_pct: Math.max(oldFloor, Math.max(0, Math.round((high - tolerance) * 10) / 10)),
+  };
 }
 
 /**
@@ -206,6 +233,17 @@ async function openPull(world: SetupWorld): Promise<number> {
     const recorded = await need(["guardrails", "record"], "guardrails-not-recorded");
     guard = recorded.out.trim().split(/\r?\n/).find((l) => l.startsWith("baselined")) ?? recorded.out.trim().split(/\r?\n/)[0] ?? "";
     await need(["guardrails", "require-zero"], "guardrail-counts-not-zero");
+    // The floor is what the boot's coverage run measured, not the installed 0.
+    try {
+      const trialFile = JSON.parse(readFileSync(join(design, "trial.json"), "utf8")) as { checks?: { kind?: string; total_pct?: number }[] };
+      const measured = (trialFile.checks ?? []).find((c) => c.kind === "coverage" && typeof c.total_pct === "number")?.total_pct ?? null;
+      const coveragePath = join(root, ".factory/guardrails/coverage.json");
+      const next = coverageAfterSetup(JSON.parse(readFileSync(coveragePath, "utf8")) as Record<string, unknown>, measured);
+      if (next !== null) {
+        writeFileSync(coveragePath, `${JSON.stringify(next, null, 2)}\n`);
+        world.say(`the coverage floor is now ${String(next["floor_pct"])}% (the boot measured ${String(measured)}%)`);
+      }
+    } catch { /* no boot log or no coverage file: the floor stays as installed */ }
     try {
       const decided = JSON.parse(readFileSync(join(design, "guardrails.json"), "utf8")) as { installed?: unknown[]; skipped?: unknown[] };
       guard = `${guard}. Rules: ${(decided.installed ?? []).length} installed, ${(decided.skipped ?? []).length} left out`;
