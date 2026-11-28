@@ -1,0 +1,72 @@
+/**
+ * Tests the order a boot runs the recipe's commands in.
+ *
+ * The live boot of a database-backed app failed because the tests ran before
+ * the seed: the suite needed the migrated tables, the seed never ran, and
+ * sign-in then failed too. The order is install, build, seed, test, then the
+ * app starts.
+ *
+ * Exports:
+ *     None. Vitest tests.
+ */
+
+import { describe, expect, it } from "vitest";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { trialSandbox } from "../src/commands/sandbox.js";
+
+/**
+ * A checkout and recipe whose test passes only when the seed already ran.
+ *
+ * over: fields of `commands` to replace.
+ * Returns the folder, which holds the recipe as `candidate.json`.
+ */
+function recipe(over: Record<string, string | null>): string {
+  const dir = mkdtempSync(join(tmpdir(), "bsf-order-"));
+  const m = {
+    schema: "sandbox/1", tier: "build_and_test", tier_reason: null,
+    commands: {
+      install: "true",
+      build: "test -f candidate.json",
+      run: null,
+      // The suite needs the tables the seed creates.
+      test: "test -f seeded.flag && test -f candidate.json",
+      seed: "touch seeded.flag",
+      ...over,
+    },
+    app_url: null, env: [], services: [], egress: [], stubs: [], dropped: [],
+    capabilities: { exercised: ["x"], not_exercised: [] },
+    episode: [{ attempt: 1, tried: "t", observed: "o", changed: null }],
+    frozen_at: "2026-11-28T00:00:00Z",
+  };
+  writeFileSync(join(dir, "candidate.json"), JSON.stringify(m));
+  return dir;
+}
+
+describe("the order a boot runs the recipe in", () => {
+  it("seeds before the tests, so a suite that needs the database passes", async () => {
+    const dir = recipe({});
+    const t = await trialSandbox({ manifestPath: join(dir, "candidate.json"), workspace: dir, out: join(dir, "trial.json"), log: () => {} });
+    expect(t.steps.map((s) => [s.step, s.ok])).toEqual([
+      ["install", true], ["build", true], ["seed", true], ["test", true], ["control", true],
+    ]);
+    expect(t.reached).toBe("build_and_test");
+  });
+
+  it("stops at a failed seed and says so, without running tests that cannot pass", async () => {
+    const dir = recipe({ seed: "exit 7" });
+    const t = await trialSandbox({ manifestPath: join(dir, "candidate.json"), workspace: dir, out: join(dir, "trial.json"), log: () => {} });
+    const names = t.steps.map((s) => s.step);
+    expect(names).toContain("seed");
+    expect(names).not.toContain("test");
+    expect(t.steps.find((s) => s.step === "seed")).toMatchObject({ ok: false, exit: 7 });
+    expect(t.reached).toBe("static");
+  });
+
+  it("still tests a recipe that has no seed", async () => {
+    const dir = recipe({ seed: null, test: "test -f candidate.json" });
+    const t = await trialSandbox({ manifestPath: join(dir, "candidate.json"), workspace: dir, out: join(dir, "trial.json"), log: () => {} });
+    expect(t.steps.map((s) => s.step)).toEqual(["install", "build", "test", "control"]);
+  });
+});

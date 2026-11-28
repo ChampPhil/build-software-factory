@@ -543,12 +543,14 @@ export async function trialSandbox(opts: {
         steps.push({ step: "install", command: "start the stubs", ok: false, exit: null, seconds: 0, tail: (e as Error).message });
       }
     }
-    if (steps.every((s) => s.ok) && run("install", m.commands.install) && run("build", m.commands.build)) {
+    // The seed (migrations and records) runs before the tests, as the setup
+    // hook of Heroku CI's test-setup does, because a suite that talks to the
+    // database needs its tables. It used to run after the tests, so such a
+    // suite failed here and the seed never ran. The app starts after both.
+    const built = steps.every((s) => s.ok) && run("install", m.commands.install) && run("build", m.commands.build);
+    if (built && (!m.commands.seed || run("seed", m.commands.seed))) {
       run("test", m.commands.test);
     }
-    // The seed runs after the tests and before the app starts, so the click
-    // sees the private data directory the launch promised, not leftovers.
-    if (steps.every((s) => s.ok) && m.commands.seed) run("seed", m.commands.seed);
     // A command can pass without exercising anything — guarded on a file the
     // repo does not have, or an echo. The same build and test are run once
     // more in an empty directory: if they pass there too, they are not
