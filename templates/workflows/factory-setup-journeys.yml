@@ -124,9 +124,13 @@ jobs:
     secrets:
       FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
 
+  # Save as soon as the writer has finished. Settling the budget is a nested
+  # reusable workflow; when that job never gets a runner, GitHub marks every
+  # job that needs it failed without running it, and a valid round is thrown
+  # away. An unsettled hold is still charged by the four-hour rollup.
   finish:
     name: Save the journey list and start the recipe when the rules are saved too
-    needs: [writer, writer-budget]
+    needs: [writer]
     if: always() && needs.writer.result != 'skipped'
     runs-on: ubuntu-latest
     steps:

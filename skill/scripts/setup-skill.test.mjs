@@ -25,7 +25,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { APP_NAME_MAX, appName, repoShortLabel } from "./create-app.mjs";
-import { JOB_LINES, nextLine, pickRun, SPEAK_EVERY_MS } from "./progress.mjs";
+import { JOB_LINES, nextLine, pickRun, SPEAK_EVERY_MS, stoppedIssueForThisRun } from "./progress.mjs";
 import { pollGapError, waitFor } from "./wait-for.mjs";
 
 test("a hyphenated or underscored repository becomes initials", () => {
@@ -116,6 +116,30 @@ test("progress speaks on a stage change and again after one minute", () => {
   assert.equal(early.line, null);
   const again = nextLine(jobs, first.state, first.state.at + SPEAK_EVERY_MS);
   assert.equal(again.line, `${JOB_LINES.plan}.`);
+});
+
+test("a leftover Setup stopped issue from an earlier setup does not stop this run", () => {
+  const run = { createdAt: "2026-11-28T15:24:50Z" };
+  assert.equal(
+    stoppedIssueForThisRun([{ title: "Setup stopped", createdAt: "2026-11-28T15:04:57Z" }], run),
+    false,
+  );
+});
+
+test("a Setup stopped issue opened during this run does stop the watch", () => {
+  const run = { createdAt: "2026-11-28T15:24:50Z" };
+  assert.equal(
+    stoppedIssueForThisRun([{ title: "Setup stopped", createdAt: "2026-11-28T15:31:00Z" }], run),
+    true,
+  );
+});
+
+test("an unrelated open issue does not stop the watch", () => {
+  const run = { createdAt: "2026-11-28T15:24:50Z" };
+  assert.equal(
+    stoppedIssueForThisRun([{ title: "[aw] Setup: failed before agent execution started", createdAt: "2026-11-28T15:31:00Z" }], run),
+    false,
+  );
 });
 
 test("a few seconds is a real watch and a multi-minute gap is not", () => {

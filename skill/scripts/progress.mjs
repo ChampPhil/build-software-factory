@@ -22,6 +22,9 @@
  *     switches. The old run's finish is not reported as the result.
  *   - `--every` is how often it looks, in seconds. The default is 15. A gap
  *     of two minutes or more is a failed watch and the process exits 1.
+ *   - An open issue titled "Setup stopped" only stops this watch when it was
+ *     opened at or after the run that just finished. Uninstall leaves issues
+ *     in place, so an old stop from a previous setup must not end a new one.
  *
  *   node progress.mjs [--repo owner/name] [--every 15]
  *
@@ -35,6 +38,7 @@
  *   - currentJob: which stage is in progress.
  *   - nextLine: the sentence to print now, or none.
  *   - pickRun: which run to follow, given the recent list.
+ *   - stoppedIssueForThisRun: whether a "Setup stopped" issue is about this run.
  */
 
 import { execFileSync } from "node:child_process";
@@ -213,6 +217,28 @@ export function pickRun(runs, watchingId) {
   return { run: null, switched: false };
 }
 
+/**
+ * Whether an open "Setup stopped" issue is about this run.
+ *
+ * Uninstall leaves issues in the repository. A leftover issue from a previous
+ * setup has the same title, so matching on the title alone made this watch
+ * exit while a new setup was still retrying. The issue setup opens for a
+ * stop is created while that run is finishing, so it cannot be older than
+ * the run.
+ *
+ * issues: open issues, each with a title and createdAt.
+ * run: the run that just finished, with createdAt when GitHub queued it.
+ */
+export function stoppedIssueForThisRun(issues, run) {
+  const started = Date.parse(run.createdAt ?? "");
+  if (!Number.isFinite(started)) return false;
+  return issues.some((issue) => {
+    if (issue.title !== "Setup stopped") return false;
+    const opened = Date.parse(issue.createdAt ?? "");
+    return Number.isFinite(opened) && opened >= started;
+  });
+}
+
 function gh(args) {
   return execFileSync("gh", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 }
@@ -251,7 +277,7 @@ if (runningAsEntryPoint(import.meta.url)) {
     try {
       const runs = SETUP_WORKFLOWS.flatMap((workflow) => {
         const listed = JSON.parse(
-          gh(["run", "list", "--workflow", workflow, ...r, "--limit", "5", "--json", "databaseId,status,conclusion"]),
+          gh(["run", "list", "--workflow", workflow, ...r, "--limit", "5", "--json", "databaseId,status,conclusion,createdAt"]),
         );
         return listed.map((run) => ({ ...run, workflow }));
       });
@@ -285,8 +311,10 @@ if (runningAsEntryPoint(import.meta.url)) {
             console.log("That step finished. The next one starts on its own.");
           } else {
             await new Promise((res) => setTimeout(res, 20000));
-            const titles = JSON.parse(gh(["issue", "list", ...r, "--state", "open", "--limit", "20", "--json", "title"]));
-            if (titles.some((issue) => issue.title === "Setup stopped")) {
+            const issues = JSON.parse(
+              gh(["issue", "list", ...r, "--state", "open", "--limit", "20", "--json", "title,createdAt"]),
+            );
+            if (stoppedIssueForThisRun(issues, run)) {
               console.log("Setup stopped. The same failure happened twice.");
               process.exit(1);
             }
