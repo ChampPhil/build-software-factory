@@ -741,7 +741,10 @@ describe("the budget in the workflows", () => {
         expect(settle!.with!["key"], f).toBe(key);
         for (const [other, j] of Object.entries(wf.jobs)) {
           const needs = ([] as string[]).concat(j.needs ?? []);
-          if (other !== `${id}-budget` && needs.includes(id)) {
+          // Finish saves the round; it is not the next agent. If it also needed
+          // settle, a nested settle job that never got a runner made GitHub
+          // fail finish without running it, and a valid round was thrown away.
+          if (other !== `${id}-budget` && other !== "finish" && needs.includes(id)) {
             expect(needs, `${f}:${other} starts before ${id}'s hold is settled`).toContain(`${id}-budget`);
           }
         }
