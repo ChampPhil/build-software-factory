@@ -55,7 +55,7 @@ function manifest(over: Record<string, unknown> = {}): Record<string, unknown> {
     dependencies: [{
       name: "home-page",
       kind: "other",
-      stand_in: "inert",
+      stand_in: "stub",
       probe: { path: "/", signed_in: false },
       why: "the home page",
     }],

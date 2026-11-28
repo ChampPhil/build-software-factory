@@ -134,7 +134,10 @@ function readShaped(dir: string, name: string, shape: Shape): { readonly value: 
  * journeys: the journeys to look at. One with no `check` field is skipped.
  * manifest: the recipe.
  * Returns one sentence per problem. A recipe that starts no server has
- * nothing to click, so it has no problems of this kind.
+ * nothing to click, so it has no problems of this kind. An inert
+ * dependency is present so the app can start; the boot never requests
+ * it, so it cannot be what shows a journey was clicked. A probe with no
+ * path has nothing to request either.
  */
 function checkNameProblems(journeys: readonly Journey[], manifest: SandboxManifest): readonly string[] {
   if ((manifest.commands.run ?? "").trim() === "") return [];
@@ -151,6 +154,10 @@ function checkNameProblems(journeys: readonly Journey[], manifest: SandboxManife
       problems.push(`"${journey.name}": the check "${journey.check}" is not the name of an entry under "dependencies" in manifest.json`);
     } else if (dependency.probe === null) {
       problems.push(`"${journey.name}": the dependency "${journey.check}" has no probe, so the boot cannot show the journey was clicked`);
+    } else if (dependency.stand_in === "inert") {
+      problems.push(`"${journey.name}": the dependency "${journey.check}" is marked inert, so the boot never requests it and cannot show the journey was clicked`);
+    } else if (dependency.probe.path.trim() === "") {
+      problems.push(`"${journey.name}": the dependency "${journey.check}" has a probe with no path, so the boot has nothing to request`);
     }
   }
   return problems;

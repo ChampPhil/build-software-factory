@@ -22,7 +22,12 @@
  *       a missing retry as a factory bug.
  *     - Chain: journeys and rules, then the recipe finish starts, then the
  *       boot finish starts. The driver dispatches the first pair and then
- *       watches the runs the factory itself starts.
+ *       watches the runs the factory itself starts. A green run means each
+ *       finish job saved its step (a red agent conclusion is not a failure
+ *       when finish saved the round), a boot step printed that it met the
+ *       finish line, and setup status is done with a pull request. A boot
+ *       that misses a click is followed through the recipe retry, up to
+ *       three boots. An empty writer that is not retried fails this driver.
  *
  * Required on the harness, names only (values are never printed):
  *     - secret ANTHROPIC_API_KEY
@@ -206,42 +211,60 @@ function watch(id) {
 }
 
 /**
- * Runs of one workflow created after a moment.
+ * One workflow run, including its jobs.
  *
- * workflow: the file name.
- * after: ISO timestamp. Runs created before this are ignored.
- * Returns the newest matching run, or null.
+ * id: the run id.
+ * Returns the conclusion and the jobs GitHub lists.
  */
-function runAfter(workflow, after) {
-  const listed = gh([
-    "run", "list", "--repo", REPO, "--workflow", workflow, "--limit", "5",
-    "--json", "databaseId,status,conclusion,createdAt",
-  ]);
-  const runs = JSON.parse(listed.out);
-  const stamp = Date.parse(after);
-  const fresh = runs.filter((run) => Date.parse(run.createdAt) >= stamp - 5000);
-  fresh.sort((a, b) => b.databaseId - a.databaseId);
-  return fresh[0] ?? null;
+function runJobs(id) {
+  const viewed = gh(["run", "view", String(id), "--repo", REPO, "--json", "conclusion,status,jobs"]);
+  return JSON.parse(viewed.out);
 }
 
 /**
- * Wait until a workflow has a run that started around `after`, then watch it.
+ * Wait until a finish job has saved its step, following a retry.
  *
  * workflow: the file name.
- * after: ISO timestamp just before the previous step finished.
- * Returns the conclusion.
+ * after: ISO timestamp. Runs created before this are ignored.
+ * finishName: text the finish job's name contains.
+ * tries: how many runs of this workflow to follow. Three matches the
+ * factory's stop-after-three rule.
+ * Returns true when a finish job succeeded. A run whose finish job failed
+ * or was skipped is a miss; the next run is the retry.
  */
-function watchStarted(workflow, after) {
-  const deadline = Date.now() + 3 * 60_000;
-  let run = null;
-  while (Date.now() < deadline) {
-    run = runAfter(workflow, after);
-    if (run !== null) break;
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000);
+function savedFinish(workflow, after, finishName, tries = 3) {
+  const seen = new Set();
+  let since = after;
+  for (let attempt = 0; attempt < tries; attempt++) {
+    const deadline = Date.now() + 45 * 60_000;
+    let run = null;
+    while (Date.now() < deadline) {
+      const listed = gh([
+        "run", "list", "--repo", REPO, "--workflow", workflow, "--limit", "5",
+        "--json", "databaseId,status,conclusion,createdAt",
+      ]);
+      const runs = JSON.parse(listed.out);
+      const stamp = Date.parse(since);
+      const fresh = runs.filter((row) => !seen.has(row.databaseId) && Date.parse(row.createdAt) >= stamp - 5000);
+      fresh.sort((a, b) => a.databaseId - b.databaseId);
+      if (fresh.length > 0) {
+        run = fresh[0];
+        break;
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000);
+    }
+    if (run === null) return false;
+    seen.add(run.databaseId);
+    if (run.status !== "completed") watch(run.databaseId);
+    const view = runJobs(run.databaseId);
+    const job = (view.jobs ?? []).find((row) => String(row.name).includes(finishName));
+    if (job?.conclusion === "success") return true;
+    since = run.createdAt;
+    process.stderr.write(
+      `${workflow} run ${run.databaseId} did not save (finish ${job?.conclusion ?? "missing"}). Waiting for the retry.\n`,
+    );
   }
-  if (run === null) throw new Error(`${workflow} did not start`);
-  if (run.status === "completed") return run.conclusion ?? "unknown";
-  return watch(run.databaseId);
+  return false;
 }
 
 function main() {
@@ -259,33 +282,41 @@ function main() {
       return;
     }
     const started = new Date().toISOString();
-    const journeys = dispatch("factory-setup-journeys.yml");
-    const rules = dispatch("factory-setup-rules.yml");
-    const journeysConclusion = watch(journeys);
-    const rulesConclusion = watch(rules);
-    if (journeysConclusion !== "success" || rulesConclusion !== "success") {
+    dispatch("factory-setup-journeys.yml");
+    dispatch("factory-setup-rules.yml");
+    const journeysSaved = savedFinish("factory-setup-journeys.yml", started, "Save the journey list");
+    const rulesSaved = savedFinish("factory-setup-rules.yml", started, "Save the standard rules");
+    if (!journeysSaved || !rulesSaved) {
       process.stderr.write(
-        `The writer chain did not save both steps (journeys ${journeysConclusion}, rules ${rulesConclusion}).\n` +
-        "If the writer left no files, finish must record no-output, retry once, and stop on the same miss. A green writer job with no artifact is a factory bug.\n",
+        `The writer chain did not save both steps (journeys ${journeysSaved}, rules ${rulesSaved}).\n` +
+        "Finish must save a round that checkRound accepts even when the agent job is marked failed. " +
+        "If the writer left no files, finish must record no-output, retry once, and stop on the same miss.\n",
       );
       process.exitCode = 1;
       return;
     }
-    const recipe = watchStarted("factory-setup-recipe.yml", started);
-    if (recipe !== "success") {
-      process.stderr.write(`The recipe step ended ${recipe}.\n`);
+    if (!savedFinish("factory-setup-recipe.yml", started, "Save the recipe")) {
+      process.stderr.write("The recipe was not saved. A refused round must be retried with the full reason, then stopped.\n");
       process.exitCode = 1;
       return;
     }
-    const boot = watchStarted("factory-setup-boot.yml", started);
-    if (boot !== "success") {
-      process.stderr.write(`The boot step ended ${boot}.\n`);
+    let bootSaved = false;
+    let bootAfter = started;
+    for (let attempt = 0; attempt < 3 && !bootSaved; attempt++) {
+      bootSaved = savedFinish("factory-setup-boot.yml", bootAfter, "Boot the private copy", 1);
+      if (!bootSaved) bootAfter = new Date().toISOString();
+    }
+    if (!bootSaved) {
+      process.stderr.write("No boot met the finish line. A missed click must send the recipe back, and a later boot must pass.\n");
       process.exitCode = 1;
       return;
     }
     const status = run("node", [join(FACTORY, "runner", "dist", "cli.js"), "setup", "status", "--repo", REPO], { allowFail: true });
     process.stdout.write(status.out);
-    if (status.code !== 0) process.exitCode = status.code;
+    if (status.code !== 0 || !/Step: done/.test(status.out) || !/Pull request: #\d+/.test(status.out)) {
+      process.stderr.write("Setup status is not done with a pull request.\n");
+      process.exitCode = 1;
+    }
   } finally {
     rmSync(checkout, { recursive: true, force: true });
   }
