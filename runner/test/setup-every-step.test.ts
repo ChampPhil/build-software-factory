@@ -36,7 +36,7 @@
 
 import { spawnSync } from "node:child_process";
 import { createServer } from "node:net";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -508,6 +508,56 @@ describe("every setup step, on the synthetic status page", () => {
     expect(box.outputs["ready"]).toBe("true");
     expect(box.dispatches).toEqual(["factory-setup-journeys.yml", "factory-setup-rules.yml"]);
     expect(record(box).stage).toBe("journeys-and-rules");
+  });
+
+  it("clears what an earlier setup saved, so a second setup does not read the old app", async () => {
+    // Live setup on a repo that had been set up before: the state branch kept
+    // the first app's README and .env.example, the recipe check scanned them,
+    // and it refused a recipe for the new app over a name the new app never
+    // reads. Nothing said the branch was left behind.
+    const { work, git: gitClient } = appRepo();
+    const box = harness(work, gitClient);
+    expect(await startStep(box.world, "")).toBe(0);
+    expect(await planStep(box.world, "journeys", "")).toBe(0);
+    const dir = join(work, "rounds", "journeys");
+    writeRound(dir, { "journeys.json": JSON.stringify({ schema: "journeys/1", journeys: [journey()] }) });
+    expect(await finishStep(box.world, "journeys", dir, "", "success")).toBe(0);
+    expect(gitClient.fetchState(), "the first setup left a state branch").not.toBeNull();
+
+    box.said.length = 0;
+    expect(await startStep(box.world, "")).toBe(0);
+    expect(box.said.join("\n")).toMatch(/cleared what the last setup saved/);
+    expect(gitClient.fetchState(), "the second setup starts from nothing").toBeNull();
+  });
+
+  it("stops the start, and says why, when the old state branch cannot be cleared", async () => {
+    // A branch that stays is worse than a refused start: the next steps would
+    // read it as this app. The remote here refuses every delete, as a branch
+    // rule or a token without the scope would.
+    const { work, git: gitClient } = appRepo();
+    const box = harness(work, gitClient);
+    expect(await startStep(box.world, "")).toBe(0);
+    expect(await planStep(box.world, "journeys", "")).toBe(0);
+    const dir = join(work, "rounds", "journeys");
+    writeRound(dir, { "journeys.json": JSON.stringify({ schema: "journeys/1", journeys: [journey()] }) });
+    expect(await finishStep(box.world, "journeys", dir, "", "success")).toBe(0);
+
+    const hook = join(gitClient.remote, "hooks", "pre-receive");
+    mkdirSync(dirname(hook), { recursive: true });
+    writeFileSync(
+      hook,
+      "#!/bin/sh\nwhile read old new ref; do\n  case \"$new\" in 0000000000000000000000000000000000000000) echo \"deletes are not allowed here\" >&2; exit 1;; esac\ndone\n",
+    );
+    chmodSync(hook, 0o755);
+
+    box.dispatches.length = 0;
+    box.said.length = 0;
+    expect(await startStep(box.world, "")).toBe(1);
+    expect(box.outputs["ready"]).toBe("false");
+    expect(box.dispatches).toEqual([]);
+    expect(box.said.join("\n")).toMatch(/could not clear what the last setup saved/);
+    expect(box.said.join("\n")).toMatch(/deletes are not allowed here/);
+    expect(box.summaries.at(-1)).toMatch(/Setup could not start/);
   });
 
   it("walks every first-setup step, refuses the bad rounds, and opens the pull request", async () => {

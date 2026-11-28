@@ -325,7 +325,16 @@ export async function startStep(world: SetupWorld, request: string): Promise<num
   );
   await world.updateJson("env/recipe-started.json", () => ({ next: { token: "" }, result: true }), "A new setup can start the recipe");
   await world.updateJson<SetupNext, true>(NEXT_PATH, () => ({ next: { after_recipe: "boot" }, result: true }), "A new setup boots its recipe");
-  if (world.git.dropState()) world.say("cleared what the last setup saved");
+  const dropped = world.git.dropState();
+  if (dropped.outcome === "dropped") world.say("cleared what the last setup saved");
+  if (dropped.outcome === "stuck") {
+    // The leftover branch holds the last setup's files, and the next steps
+    // would read them as this app: a new setup must not start on top of it.
+    world.output("ready", "false");
+    world.summary(`### Setup could not start\n\nWhat the last setup saved could not be cleared:\n\n${dropped.why}`);
+    world.say(`could not clear what the last setup saved: ${dropped.why}`);
+    return 1;
+  }
   if (!(await settingsAnswered(world, "factory-setup.yml", { amend: request }))) {
     world.output("ready", "false");
     return 0;
