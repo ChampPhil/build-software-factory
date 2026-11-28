@@ -1,0 +1,56 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ledgerly
+          POSTGRES_PASSWORD: ledgerly
+          POSTGRES_DB: ledgerly
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U ledgerly" --health-interval 2s --health-timeout 2s --health-retries 20
+    env:
+      DATABASE_URL: postgres://ledgerly:ledgerly@localhost:5432/ledgerly
+      NEXTAUTH_URL: http://127.0.0.1:3000
+      NEXTAUTH_SECRET: ci-only-secret-not-used-anywhere-else
+      NEXT_PUBLIC_APP_NAME: Ledgerly
+      NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: pk_test_ci_placeholder
+      EMAIL_TRANSPORT: log
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run db:reset
+      - run: npm test
+      - run: npm run build
+      - name: Smoke test the built app
+        run: |
+          npm run db:reset
+          npx next start -H 127.0.0.1 -p 3000 > server.log 2>&1 &
+          for i in $(seq 1 60); do curl -fsS http://127.0.0.1:3000/api/health && break; sleep 1; done
+          curl -fsS http://127.0.0.1:3000/ | grep -q "invoices that get paid"
+          jar=$(mktemp)
+          csrf=$(curl -fsS -c "$jar" http://127.0.0.1:3000/api/auth/csrf | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).csrfToken')
+          curl -fsS -b "$jar" -c "$jar" -o /dev/null -X POST \
+            --data-urlencode "csrfToken=$csrf" --data-urlencode "email=alice@acme.test" --data-urlencode "password=ledgerly-demo-pass" \
+            http://127.0.0.1:3000/api/auth/callback/credentials
+          curl -fsS -b "$jar" http://127.0.0.1:3000/dashboard | grep -q "Welcome back, Alice Moreno"
+          curl -fsS -b "$jar" http://127.0.0.1:3000/invoices/export | grep -q "INV-1001"
+          curl -fsS -b "$jar" http://127.0.0.1:3000/settings/billing | grep -q "connected in test mode"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/invoices/export)" = "401"
+      - if: failure()
+        run: cat server.log || true
