@@ -142,7 +142,7 @@ function pushTree(checkout) {
   cpSync(join(FIXTURE, "src"), join(checkout, "src"), { recursive: true });
   cpSync(join(FIXTURE, "test"), join(checkout, "test"), { recursive: true });
   mkdirSync(join(checkout, "artifacts"), { recursive: true });
-  cpSync(join(FIXTURE, "decoy", "dump.ts"), join(checkout, "artifacts", "dump.ts"));
+  cpSync(join(FIXTURE, "decoy", "dump.ts.txt"), join(checkout, "artifacts", "dump.ts"));
   cpSync(join(FIXTURE, "decoy", "shot.png"), join(checkout, "shot.png"));
   run("node", [join(FACTORY, "skill", "scripts", "install-factory.mjs"), "--into", checkout]);
   run("node", ["--test", "test/home.test.mjs"], { cwd: checkout });
