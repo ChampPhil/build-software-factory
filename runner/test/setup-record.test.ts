@@ -94,4 +94,23 @@ describe("judgeBoot", () => {
       expect(v.detail).toContain("See home");
     }
   });
+
+  it("names an inert probe that requested no path", () => {
+    const v = judgeBoot(trial({
+      probes: [{ dependency: "Status page build", path: "", signed_in: false, ok: false, detail: "inert: present so the app starts, not exercised" }],
+    }), [{
+      name: "View the status board",
+      how_a_person_gets_there: "/",
+      what_proves_it: "Status",
+      signed_in: false,
+      check: "Status page build",
+    }]);
+    expect(v.kind).toBe("writer");
+    if (v.kind === "writer") {
+      expect(v.code).toBe("journeys-not-clicked");
+      expect(v.detail).toContain("Status page build");
+      expect(v.detail).toContain("no path was requested");
+      expect(v.detail).not.toMatch(/on  did not pass/);
+    }
+  });
 });

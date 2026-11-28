@@ -108,6 +108,31 @@ describe("checkRound", () => {
     if (!check.ok) expect(check.problems.join("\n")).toMatch(/thinner slice/);
   });
 
+  it("refuses a journey check that points at an inert dependency", () => {
+    const { dir } = round();
+    const tests = {
+      schema: "recipe-journeys/1",
+      tests: { "See home": { how_the_sandbox_tests_it: "open /", check: "home-page" } },
+    };
+    writeFileSync(join(dir, "recipe-journeys.json"), JSON.stringify(tests));
+    writeFileSync(join(dir, "manifest.json"), JSON.stringify(manifest()));
+    const inert = checkRound("recipe", dir, { root: dir, saved: [journey], skippedSignIn: [] });
+    expect(inert.ok).toBe(false);
+    if (!inert.ok) expect(inert.problems.join("\n")).toMatch(/marked inert/);
+
+    writeFileSync(join(dir, "manifest.json"), JSON.stringify(manifest({
+      dependencies: [{
+        name: "home-page",
+        kind: "other",
+        stand_in: "stub",
+        probe: { path: "/", signed_in: false },
+        why: "the home page",
+      }],
+    })));
+    const clicked = checkRound("recipe", dir, { root: dir, saved: [journey], skippedSignIn: [] });
+    expect(clicked.ok).toBe(true);
+  });
+
   it("saves a valid journey list as JSON and as markdown", () => {
     const { dir, state } = round();
     writeFileSync(join(dir, "journeys.json"), JSON.stringify({ schema: "journeys/1", journeys: [journey] }));

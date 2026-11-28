@@ -440,7 +440,7 @@ describe("checkRound for every focus, including a writer that left nothing", () 
       dependencies: [{
         name: "billing",
         kind: "other",
-        stand_in: "inert",
+        stand_in: "stub",
         probe: { path: "/billing", signed_in: false },
         why: "the billing page",
       }],

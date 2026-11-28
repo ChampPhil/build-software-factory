@@ -542,7 +542,8 @@ export function bootDetail(trial: TrialReport): string {
   }
   if (trial.sign_in !== undefined && !trial.sign_in.ok) lines.push("", `Sign-in did not produce a session: ${trial.sign_in.detail}`);
   for (const probe of (trial.probes ?? []).filter((p) => !p.ok)) {
-    lines.push("", `The check "${probe.dependency}" on ${probe.path} did not pass: ${probe.detail}`);
+    const where = probe.path.trim() === "" ? "(no path was requested)" : probe.path;
+    lines.push("", `The check "${probe.dependency}" on ${where} did not pass: ${probe.detail}`);
   }
   return lines.join("\n");
 }

@@ -10,6 +10,8 @@ Schemas: reads `*/1`, writes `*/1`.
 
 ### Fixed
 
+- **A journey check cannot name an inert dependency or a probe with no path.** The boot never requests an inert stand-in, so a recipe that used one as the proof a journey was clicked was saved and then failed the boot with an empty path. That recipe is refused before it is saved. A failed probe with no path is reported as "(no path was requested)".
+
 - **A second install replaces the runner on Windows.** The owned-file check joined a path with a forward slash. On Windows that never matched `.factory/bin`, so an upgrade left the previous runner in the checkout. The journey writer then kept running the old scan.
 
 - **A listen port does not hold the writer.** `process.env.PORT` is the port the host assigns, and apps read it with a fallback. The settings scan treated it as a missing credential, so the journey and rules writers were skipped and the recipe never started. PORT is now on the built-in skip list, with PATH and NODE_ENV.
