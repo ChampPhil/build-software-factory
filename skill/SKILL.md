@@ -140,12 +140,20 @@ resumes when the app is installed.
    machine. That file is stored as the GitHub secret `FACTORY_SANDBOX_ENV`.
    They do not paste it in the chat. You cannot see the values. Run
    `node scripts/env-screen.mjs --development --repo <owner>/<repo>`
-   in the background. Pass `--root` when you are not already in that
-   checkout.
+   once, in this checkout, in the foreground. Pass `--root` when you are
+   not already in that checkout. Do not start it in the background. Do
+   not start a second copy while one is running. Do not wait minutes on
+   it: it prints `Scanning the repo for settings…` immediately; if that
+   line does not appear, stop. Do not run it again when
+   `FACTORY_SANDBOX_ENV` is already on the repo and they have not changed
+   a local env file.
 
    When the script exits 0, every name the code reads was already in that
    file, and the file is saved. Do not ask them to go through the names.
    Do not replace any of those values with a stand-in. Continue.
+
+   When the script exits 3, a scan is already running for this checkout.
+   Do not start another. Wait for the first copy's output.
 
    When the script exits 2, the long job does not start. Do not invent a
    value. Do not decide for them. Do not replace a value with a stand-in

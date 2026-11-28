@@ -23,15 +23,22 @@
  *       .env.development.local.
  *     - The secret is written from a pipe. The value is not a command
  *       argument, so it does not show up in the process list.
+ *     - Prints "Scanning the repo for settings…" on stderr before any
+ *       work, so a first-run unpack is not a blank wait.
+ *     - A second overlapping copy for the same checkout exits 3 without
+ *       scanning. Local env files are still found even when gitignores
+ *       them; the code scan is what honors `.gitignore`.
  *
  *     node env-screen.mjs --development --repo owner/name
  *
  * Exits 0 when every name is covered. Exits 2 when names are still waiting.
- * Exits 1 when the secret could not be saved.
+ * Exits 1 when the secret could not be saved. Exits 3 when another copy
+ * is already running for this checkout.
  */
 
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -62,30 +69,80 @@ function envFiles(root) {
     if (depth > 6) return;
     let entries = [];
     try {
-      entries = readdirSync(dir);
+      entries = readdirSync(dir, { withFileTypes: true });
     } catch {
       return;
     }
-    for (const name of entries) {
+    for (const ent of entries) {
+      const name = ent.name;
       if (SKIP_DIR.has(name) || name.startsWith(".")) {
         if (!ENV_NAMES.has(name)) continue;
       }
       const path = join(dir, name);
-      let st;
-      try {
-        st = statSync(path);
-      } catch {
-        continue;
-      }
-      if (st.isDirectory()) {
+      if (ent.isDirectory()) {
         if (!SKIP_DIR.has(name) && !name.startsWith(".")) walk(path, depth + 1);
         continue;
       }
-      if (ENV_NAMES.has(name)) found.push(path);
+      if (ENV_NAMES.has(name) && ent.isFile()) found.push(path);
     }
   };
   walk(root, 0);
   return found.sort();
+}
+
+/**
+ * Path of the per-checkout lock that stops a second overlapping screen.
+ *
+ * root: the checkout.
+ */
+function lockPathFor(root) {
+  const id = createHash("sha1").update(root).digest("hex").slice(0, 16);
+  return join(tmpdir(), `bsf-env-screen-${id}.lock`);
+}
+
+/**
+ * True when that process id is still alive on this machine.
+ *
+ * pid: the id written into the lock file.
+ */
+function pidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Take a per-checkout lock so a second overlapping screen exits instead of
+ * scanning again. Returns the lock path when this process owns it, or null
+ * when another live screen is already running.
+ *
+ * root: the checkout.
+ */
+function takeScreenLock(root) {
+  const path = lockPathFor(root);
+  try {
+    writeFileSync(path, String(process.pid), { flag: "wx" });
+    return path;
+  } catch {
+    let existing = "";
+    try {
+      existing = readFileSync(path, "utf8").trim();
+    } catch {
+      return path;
+    }
+    const pid = Number(existing);
+    if (pidAlive(pid) && pid !== process.pid) return null;
+    try {
+      writeFileSync(path, String(process.pid));
+      return path;
+    } catch {
+      return null;
+    }
+  }
 }
 
 /**
@@ -136,40 +193,62 @@ if (repo === undefined) {
   repo = (viewed.stdout ?? "").trim();
 }
 
-const files = envFiles(root);
-const dir = mkdtempSync(join(tmpdir(), "bsf-env-"));
-const namesFile = join(dir, "names.txt");
-const keyLines = [];
-for (const file of files) {
-  for (const key of keysOf(readFileSync(file, "utf8"))) {
-    if (!keyLines.includes(key)) keyLines.push(key);
-  }
+console.error("Scanning the repo for settings…");
+const lock = takeScreenLock(root);
+if (lock === null) {
+  console.error("A settings scan is already running for this checkout. This copy is stopping.");
+  process.exit(3);
 }
-writeFileSync(namesFile, `${keyLines.join("\n")}\n`);
 
-const scan = bsf(["env", "scan", "--root", root, "--names-file", namesFile]);
-if (scan.status === 0 || development) {
-  const merged = files.map((file) => readFileSync(file, "utf8")).join("\n");
-  if (repo !== undefined && repo !== "" && files.length > 0) {
-    const set = spawnSync("gh", ["secret", "set", "FACTORY_SANDBOX_ENV", "--repo", repo], {
-      input: merged,
-      encoding: "utf8",
-    });
-    if (set.status !== 0) {
-      rmSync(dir, { recursive: true, force: true });
-      console.error("The development environment could not be saved on GitHub.");
-      process.exit(1);
+let exitCode = 2;
+try {
+  const files = envFiles(root);
+  const dir = mkdtempSync(join(tmpdir(), "bsf-env-"));
+  const namesFile = join(dir, "names.txt");
+  const keyLines = [];
+  for (const file of files) {
+    for (const key of keysOf(readFileSync(file, "utf8"))) {
+      if (!keyLines.includes(key)) keyLines.push(key);
     }
   }
-}
-rmSync(dir, { recursive: true, force: true });
+  writeFileSync(namesFile, `${keyLines.join("\n")}\n`);
 
-if (scan.status === 0) {
-  console.log("Every setting the code reads is in the development environment.");
-  process.exit(0);
+  const scan = bsf(["env", "scan", "--root", root, "--names-file", namesFile]);
+  if (scan.status === 0 || development) {
+    const merged = files.map((file) => readFileSync(file, "utf8")).join("\n");
+    if (repo !== undefined && repo !== "" && files.length > 0) {
+      const set = spawnSync("gh", ["secret", "set", "FACTORY_SANDBOX_ENV", "--repo", repo], {
+        input: merged,
+        encoding: "utf8",
+      });
+      if (set.status !== 0) {
+        rmSync(dir, { recursive: true, force: true });
+        console.error("The development environment could not be saved on GitHub.");
+        exitCode = 1;
+        process.exitCode = 1;
+        throw new Error("secret-save");
+      }
+    }
+  }
+  rmSync(dir, { recursive: true, force: true });
+
+  if (scan.status === 0) {
+    console.log("Every setting the code reads is in the development environment.");
+    exitCode = 0;
+  } else {
+    console.log("These settings have no decision yet. A value is not shown.");
+    for (const line of scan.out.split(/\r?\n/)) {
+      if (line.trim() !== "") console.log(line);
+    }
+    exitCode = 2;
+  }
+} catch (err) {
+  if (exitCode !== 1) throw err;
+} finally {
+  try {
+    unlinkSync(lock);
+  } catch {
+    // already gone
+  }
 }
-console.log("These settings have no decision yet. A value is not shown.");
-for (const line of scan.out.split(/\r?\n/)) {
-  if (line.trim() !== "") console.log(line);
-}
-process.exit(2);
+process.exit(exitCode);

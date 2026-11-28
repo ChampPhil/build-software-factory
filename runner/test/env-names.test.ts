@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -26,6 +27,34 @@ describe("the configuration scan", () => {
     expect(wait.names.some((n) => n.name === "USER")).toBe(true);
     expect(wait.waiting).toBe(1);
     expect(wait.names.some((n) => n.name === "PATH")).toBe(false);
+  });
+
+  it("does not read gitignored source, and does not read a non-code extension", () => {
+    const root = mkdtempSync(join(tmpdir(), "bsf-scan-gi-"));
+    execFileSync("git", ["-C", root, "init", "-q"], { stdio: "pipe" });
+    writeFileSync(join(root, ".gitignore"), "ignored.ts\nartifacts/\n*.png\n");
+    writeFileSync(join(root, "app.ts"), "const a = process.env.FROM_APP;\n");
+    writeFileSync(join(root, "ignored.ts"), "const b = process.env.FROM_IGNORED;\n");
+    mkdirSync(join(root, "artifacts"));
+    writeFileSync(join(root, "artifacts", "dump.ts"), "const c = process.env.FROM_ARTIFACTS;\n");
+    writeFileSync(join(root, "notes.md"), "const d = process.env.FROM_MD;\n");
+    execFileSync("git", ["-C", root, "add", "app.ts", ".gitignore"], { stdio: "pipe" });
+    const names = new Set(scanConfigNames(root).names.keys());
+    expect(names.has("FROM_APP")).toBe(true);
+    expect(names.has("FROM_IGNORED")).toBe(false);
+    expect(names.has("FROM_ARTIFACTS")).toBe(false);
+    expect(names.has("FROM_MD")).toBe(false);
+  });
+
+  it("still finds names with a withFileTypes walk when git is absent", () => {
+    const root = mkdtempSync(join(tmpdir(), "bsf-scan-walk-"));
+    mkdirSync(join(root, "src"));
+    writeFileSync(join(root, "src", "app.ts"), "const key = process.env.WALK_SECRET;\n");
+    writeFileSync(join(root, "shot.png"), "not code");
+    writeFileSync(join(root, "readme.md"), "process.env.FROM_MD\n");
+    const scan = scanConfigNames(root);
+    expect(scan.names.has("WALK_SECRET")).toBe(true);
+    expect(scan.names.has("FROM_MD")).toBe(false);
   });
 });
 

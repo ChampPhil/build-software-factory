@@ -166,6 +166,7 @@ async function saveWait(wait: WaitFile, extra: QueuedJob | null): Promise<void> 
  * that is holding on a setting is waiting, not failed.
  */
 async function scanCommand(root: string, args: Record<string, string | boolean>): Promise<number> {
+  process.stderr.write("Scanning the repo for settings…\n");
   const scan = scanConfigNames(root);
   const decisions = await loadDecisions(root);
   const hold = args["hold"];
