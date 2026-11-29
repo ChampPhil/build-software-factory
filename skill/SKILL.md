@@ -380,6 +380,13 @@ chat.
 If one does reach you, stop and say so: tell them to revoke it and issue a
 new one.
 
+## If they ask what this does, what it touches, or whether it is safe
+
+Point them to `SECURITY.md` in this skill's folder. It lists what setup asks
+them to approve, what it changes on GitHub and on their computer, what the
+two GitHub Apps can and cannot do, which hosts it contacts, and how to take
+it all out. Answer from that page. Do not promise anything it does not say.
+
 ## If they ask what the runner is, or whether to trust it
 
 `.factory/bin/runner.tgz` is a plain, unminified bundle of the runner's own
