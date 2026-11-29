@@ -8,6 +8,12 @@ sees in their upgrade pull request.
 
 Schemas: reads `*/1`, writes `*/1`.
 
+## v0.2.0 (2026-11-29)
+
+Schemas: reads `*/1`, writes `*/1`.
+
+The first release a person can install with `npx skills add ChampPhil/build-software-factory -g`. The runner moves from 0.1.1 to 0.2.0 so the tag, the packed runner and the version `bsf --version` prints agree.
+
 ### Changed
 
 - **The skill installs with one command, and no clone.** `npx skills add ChampPhil/build-software-factory -g` now gives a working skill. The installer used to read `templates/` and `rules/` from the repository root, which that command does not copy, so an installed skill failed on its first script. The skill now carries them in `skill/assets` (written by `npm run bundle:skill`, held in step with the sources by CI), and the installer reads only from inside the skill folder. CI installs the skill with the real `skills` CLI and runs the installer from the copy.
