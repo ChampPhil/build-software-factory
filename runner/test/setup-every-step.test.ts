@@ -396,7 +396,13 @@ async function bsf(box: Harness, work: string, args: readonly string[]): Promise
 function writeRound(dir: string, files: Record<string, string>): void {
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
-  for (const [name, body] of Object.entries(files)) {
+  // A recipe round carries the report the setup PR shows as its proof, which
+  // the check refuses to accept without. A test about something else gets a
+  // good one; pass "report/report.json" to say otherwise.
+  const withReport = "manifest.json" in files && !("report/report.json" in files)
+    ? { ...files, "report/report.json": JSON.stringify({ schema: "pr-report/1", summary: ["s"], blocks: [] }) }
+    : files;
+  for (const [name, body] of Object.entries(withReport)) {
     const path = join(dir, name);
     mkdirSync(join(path, ".."), { recursive: true });
     writeFileSync(path, body);

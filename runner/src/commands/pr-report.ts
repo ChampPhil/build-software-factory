@@ -795,6 +795,18 @@ export function readReportFile(file: string): { report: PrReport | null; clamped
   } catch (e) {
     return { report: null, clamped: [], why: `it is not JSON (${(e as Error).message})` };
   }
+  // A model sometimes writes a focus item as one sentence instead of
+  // { title, detail }. The meaning is whole, so it is read as the detail,
+  // under a title cut from its start, rather than failing the PR's check.
+  const focusList = (raw as { focus?: unknown } | null)?.focus;
+  if (Array.isArray(focusList)) {
+    (raw as { focus: unknown[] }).focus = (focusList as unknown[]).map((f): unknown => {
+      if (typeof f !== "string" || f.trim() === "") return f;
+      const text = f.trim();
+      const title = (text.split(/(?<=[.:;])\s/)[0] ?? text).slice(0, 80).trim();
+      return { title, detail: text };
+    });
+  }
   const clamped: string[] = [];
   for (const c of TEXT_CAPS) clampAt(raw, c.path, c.max, "", clamped);
   try {
