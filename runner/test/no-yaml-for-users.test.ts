@@ -34,8 +34,10 @@ const textFiles = [
   // skill/assets is a generated copy of templates/ and rules/. The role prompts
   // in it are written for agents and are not read by a person, as they were not
   // when this test only saw them under templates/; the issue forms, which are,
-  // are listed below from their source.
-  ...walk(join(ROOT, "skill"), (p) => /\.(md|mjs)$/.test(p) && !p.includes("/rules/") && !p.includes("/skill/assets/")),
+  // are listed below from their source. skill/runner/bsf.mjs is the runner's
+  // source bundled with its npm packages, whose own messages are not ours; the
+  // runner's own text is checked from runner/src below.
+  ...walk(join(ROOT, "skill"), (p) => /\.(md|mjs)$/.test(p) && !p.includes("/rules/") && !p.includes("/skill/assets/") && !p.includes("/skill/runner/")),
   ...walk(join(ROOT, "templates/issue-forms"), (p) => p.endsWith(".yml")),
   join(ROOT, "README.md"),
   join(ROOT, "runner/src/cli.ts"),
