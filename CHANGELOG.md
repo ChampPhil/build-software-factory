@@ -8,6 +8,9 @@ sees in their upgrade pull request.
 
 Schemas: reads `*/1`, writes `*/1`.
 
+- `bsf uninstall --apply` now copies the files in `.factory/` that git never
+  tracked into one `.tgz` outside the repository before it deletes the
+  folder, and prints where. If the copy fails, nothing is deleted.
 - The correction hook now works for every agent whose past sessions
   `bsf mine` reads: Claude Code, Cursor, Pi, Kilo Code and Hermes Agent
   (`bsf local-hook --install` finds the ones on the computer;
