@@ -12,7 +12,14 @@
 // `eslint .` linted the vendored JavaScript. Every ecosystem's linter,
 // formatter and type checker walks the tree differently, so asking each repo
 // to ignore a directory cannot work across many repos. Nothing in any
-// ecosystem reads inside a .tgz, so the runner ships as one:
+// ecosystem reads inside a .tgz, so the runner ships as one.
+//
+// That is the whole reason. Packing is not hiding: the archive holds an
+// ordinary, unminified esbuild bundle of runner/src plus schema/ and
+// vendor/gh-aw/, nothing else, and anyone can unpack it and read it. The
+// build is reproducible, so anyone can also rebuild it from the pinned commit
+// and compare (skill/references/verifying-the-runner.md says how), and CI
+// does exactly that on every pull request. The pieces:
 //
 //   bsf          a POSIX shell launcher (no extension, no language tooling
 //                claims it) that unpacks once, beside itself or in a temp dir
@@ -114,8 +121,10 @@ writeFileSync(
   join(out, "bsf"),
   [
     "#!/usr/bin/env sh",
-    "# Build Software Factory runner launcher. The runner itself is in runner.tgz,",
-    "# packed so that no linter, formatter or type checker in this repo reads it.",
+    "# Build Software Factory runner launcher. The runner is in runner.tgz: a plain,",
+    "# unminified bundle of runner/src that this script unpacks into a temp dir and",
+    "# runs with node. It is packed only so this repo's own linters and type",
+    "# checkers do not try to check generated code. To read it, run: tar -xzf runner.tgz",
     "set -eu",
     'here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)',
     'base="${TMPDIR:-/tmp}"',
