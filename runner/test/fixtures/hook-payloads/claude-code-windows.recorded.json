@@ -1,0 +1,9 @@
+{
+  "session_id": "1b1eb360-5845-4351-96dc-5833c68dfebc",
+  "transcript_path": "C:\\Users\\me\\.claude\\projects\\C--Users-me-AppData-Local-Temp-bsf-live-repo\\1b1eb360-5845-4351-96dc-5833c68dfebc.jsonl",
+  "cwd": "C:\\Users\\me\\AppData\\Local\\Temp\\bsf-live\\repo",
+  "prompt_id": "bc8b835c-0f8a-408c-a0bd-59d5300f56be",
+  "permission_mode": "default",
+  "hook_event_name": "UserPromptSubmit",
+  "prompt": "no, don't mock the database, use the real one in the tests."
+}

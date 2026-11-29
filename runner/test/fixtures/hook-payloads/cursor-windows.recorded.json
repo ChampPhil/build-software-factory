@@ -1,0 +1,16 @@
+{
+  "conversation_id": "4456bae5-730c-473e-8974-f01d6da41fea",
+  "generation_id": "410b68bb-f6f1-4d76-92af-d61c1edba4e5",
+  "model": "claude-sonnet-5-5-high",
+  "model_id": "claude-sonnet-5-5",
+  "model_params": [{ "id": "context", "value": "300k" }, { "id": "reasoning_effort", "value": "high" }],
+  "composer_mode": "agent",
+  "prompt": "no, never write a comment on every line, it is noisy. Just reply with the single word OK and do nothing else.",
+  "attachments": [],
+  "session_id": "4456bae5-730c-473e-8974-f01d6da41fea",
+  "hook_event_name": "beforeSubmitPrompt",
+  "cursor_version": "3.32.4",
+  "workspace_roots": ["/C:/Users/me/AppData/Local/Temp/bsf-live/repo"],
+  "user_email": "redacted@example.com",
+  "transcript_path": null
+}

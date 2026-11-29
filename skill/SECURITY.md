@@ -28,14 +28,40 @@ Nothing below happens without you. Setup asks, or shows you a link and waits.
 
 ## The local hook
 
-If you say yes, setup adds a small hook to a coding agent on your computer.
-When you correct the agent in a session ("don't mock the database"), the hook
-sends that one message to your repository as a work item, so the factory can
-turn it into a check. It sends only messages that read as corrections, with
-secrets removed and the text cut short. It never runs on a public repository.
-`bsf local-hook --sent` lists everything it has sent, and
+If you say yes, setup adds a small hook to the coding agents you use on your
+computer: Claude Code, Cursor, Pi, Kilo Code and Hermes Agent, whichever of them
+you have. When you correct an agent in a session ("don't mock the database"),
+the hook sends that one message to your repository as a work item, so the
+factory can turn it into a check. It sends only messages that read as
+corrections, with secrets removed and the text cut short. It never runs on a
+public repository. `bsf local-hook --sent` lists everything it has sent, and
 `bsf local-hook --uninstall` removes it. If you do not answer, it stays off.
 
+What the hook never does:
+
+- It never changes your message and never prints anything an agent could read
+  (Cursor requires one fixed reply, `{"continue":true}`).
+- It never makes the agent wait for the network: the work item is sent by a
+  separate process the agent does not wait for.
+- It does nothing in a folder you did not turn it on for, even though some of
+  these agents keep their hooks for every project you open.
+- It looks only at what you typed yourself, not at messages another tool or a
+  chat app wrote to the same agent.
+
+Where each one lives, so you can read it. Each is yours alone and is never
+committed to the repository:
+
+| Agent | Where the hook is | How it is started |
+| --- | --- | --- |
+| Claude Code | `.claude/settings.local.json` in the checkout | a `UserPromptSubmit` command hook |
+| Cursor | `~/.cursor/hooks.json` | a `beforeSubmitPrompt` command hook |
+| Hermes Agent | `~/.hermes/config.yaml` (Hermes asks you to approve it the first time) | a `pre_llm_call` shell hook |
+| Pi | `~/.pi/agent/extensions/bsf-local-hook.js` | an extension listening for `input` |
+| Kilo Code | `~/.config/kilo/plugin/bsf-local-hook.js` | a plugin using `chat.message` |
+
+For Cursor, Hermes, Pi and Kilo Code, the folders you turned it on for are
+listed in `~/.config/bsf/local-hook.json`, and removing the hook removes its
+entry there and nothing else in that agent's settings.
 ## What it changes
 
 On the repository:

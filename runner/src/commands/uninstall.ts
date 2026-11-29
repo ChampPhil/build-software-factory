@@ -80,6 +80,8 @@ export interface UninstallOptions {
   readonly apply?: boolean;
   /** The correction hook is present in this checkout. */
   readonly localHook?: boolean;
+  /** The agents the hook is installed for (Claude Code, Cursor, ...), as a person says them. */
+  readonly localHookAgents?: readonly string[];
 }
 
 export interface UninstallPlan {
@@ -101,8 +103,10 @@ export interface UninstallPlan {
    * whole file.
    */
   readonly dependabot: { readonly action: "keep" } | { readonly action: "edit"; readonly text: string } | { readonly action: "delete" };
-  /** Remove the correction hook from `.claude/settings.local.json`. */
+  /** Remove the correction hook from each agent that has it on this computer. */
   readonly localHook: boolean;
+  /** Which agents that is, named for the report. */
+  readonly localHookAgents: readonly string[];
   /**
    * A separate repository holding the factory's records, from
    * `data.repo` when `data.location` is `repo`. Null when records live here.
@@ -715,6 +719,7 @@ export async function planUninstall(opts: UninstallOptions & { readonly files: r
     variables: [...FACTORY_VARIABLES],
     dependabot,
     localHook: opts.localHook === true,
+    localHookAgents: opts.localHookAgents ?? [],
     dataRepo,
     localBranches: branches.local,
     trackingBranches: branches.tracking,
@@ -842,7 +847,10 @@ export function formatPlan(plan: UninstallPlan, applied: boolean): string {
     lines.push(`${verb} the factory's Actions secrets and variables: ${[...plan.secrets, ...plan.variables].join(", ")}.`);
     lines.push(`${applied ? "Kept" : "Would keep"} ${KEPT_SECRETS.join(", ")} on the repository: it may predate the factory or be used elsewhere.`);
   }
-  if (plan.localHook) lines.push(`${verb} the correction hook from .claude/settings.local.json on this computer.`);
+  if (plan.localHook) {
+    const which = plan.localHookAgents.length > 0 ? ` (${plan.localHookAgents.join(", ")})` : "";
+    lines.push(`${verb} the correction hook from the coding agents on this computer${which}. Only its own entry goes; the rest of each agent's settings is left as it is.`);
+  }
   if (plan.worktrees.length > 0) {
     lines.push(
       `${verb} extra git worktree(s) tied to the factory: ${plan.worktrees.map((w) => w.path).join(", ")}. One with changes that were never committed is kept.`,

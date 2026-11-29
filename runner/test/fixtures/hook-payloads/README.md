@@ -1,0 +1,1 @@
+These are payloads recorded from the real agents on a Windows machine on 2026-11-29 (Cursor 3.32.4 and Claude Code), with the account email and user name replaced. A hook is tested against what the agent really sends, not what its documentation says.

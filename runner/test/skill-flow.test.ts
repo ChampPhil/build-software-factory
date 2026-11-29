@@ -18,7 +18,7 @@ describe("the skill's first message and human steps (fixes 9, 10, 11)", () => {
   });
 
   it("asks the pull-request question first, in the agreed words, before any chore", () => {
-    const q = skill.indexOf("**The one question, before the first chore.**");
+    const q = skill.indexOf("**The first question, before the first chore.**");
     const firstChore = skill.indexOf("1. **The Anthropic key.**");
     expect(q).toBeGreaterThan(0);
     expect(q).toBeLessThan(firstChore);
@@ -28,6 +28,36 @@ describe("the skill's first message and human steps (fixes 9, 10, 11)", () => {
     // It is never a silent assumption, and it is not a fifth chore.
     expect(skill).toContain('Never treat "yes to setup" as the answer.');
     expect(skill).not.toContain("5. **One question.**");
+  });
+
+  it("asks the hook question second, in the agreed words, and never turns it on by default", () => {
+    const merge = skill.indexOf("do you want to merge them yourself?");
+    const hook = skill.indexOf("**The second question, in the same message as the first.**");
+    const firstChore = skill.indexOf("1. **The Anthropic key.**");
+    expect(merge).toBeGreaterThan(0);
+    expect(hook).toBeGreaterThan(merge);
+    expect(hook).toBeLessThan(firstChore);
+    for (const words of [
+      "Setup can also add a small hook to the coding agents you use on this",
+      "computer (<agents found>). When you correct an agent in a session (\"don't",
+      "mock the database\"), the hook sends that one message, with any secrets",
+      "removed, to this repository as a work item. The factory then turns it into",
+      "a check so agents stop making that mistake. Nothing else from your",
+      "sessions leaves this computer, and it never runs on a public repository.",
+      "You can see everything it sent with `bsf local-hook --sent`, and turn it",
+      "off at any time. Turn it on (recommended), or leave it off?",
+    ]) {
+      expect(skill).toContain(words);
+    }
+    expect(skill).toContain("No answer means off");
+    expect(skill).toContain("`runner/bsf local-hook --detect`");
+    // The pitch and every phase file agree: it is a choice, not a default.
+    expect(skill).toContain("if you turn it on");
+    expect(phase("phase-3-guardrails.md")).not.toMatch(/on by default, so a correction/);
+    expect(phase("phase-3-guardrails.md")).toContain("never on by default");
+    expect(phase("phase-5-define.md")).toContain("No answer\n   means no hook");
+    expect(phase("phase-6-instrument.md")).toContain("Do not ask again");
+    expect(phase("phase-6-instrument.md")).not.toMatch(/Offer, and only with the user/);
   });
 
   it("names the key, the App, the install and the env file, in that order", () => {

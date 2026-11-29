@@ -216,6 +216,7 @@ describe("what it says to the person", () => {
     variables: ["FACTORY_APP_ID"],
     dependabot: { action: "keep" },
     localHook: false,
+    localHookAgents: [],
     dataRepo: null,
     localBranches: [],
     trackingBranches: [],

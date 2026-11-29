@@ -44,12 +44,12 @@ Write the factory definition and install the workflows.
    and the pin line names a real release. If the install printed that no
    release is pinned, say so in the setup summary: upgrades will not open
    themselves until the factory publishes one.
-8. **Local session hooks** for Claude Code, and for any other agent CLI the
-   repo's developers use, found in the repo (these only capture past sessions
-   for correction mining; they run no factory step). Each hook asks its developer once, on first run on their machine,
-   whether to capture their sessions, and stores the answer locally. **No
-   answer means no capture.** On a public repo without the private data repo,
-   install the hooks but leave capture off.
+8. **The local correction hook**, for the coding agents on this computer
+   (Claude Code, Cursor, Pi, Kilo Code, Hermes Agent), and only if the person
+   said yes to the second question at the start. It runs no factory step: it
+   sends one message, redacted, when they correct an agent. **No answer
+   means no hook**, and a public repository never gets one. Phase 6 step 7
+   installs it; do not install it here and do not ask again.
 9. **Trigger sources**: note any Slack or Linear GitHub integration already
    installed; otherwise print the two-minute steps. Both are free.
 
