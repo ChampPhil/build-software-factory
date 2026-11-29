@@ -22,7 +22,7 @@ import { trialSandbox } from "../src/commands/sandbox.js";
  * over: fields of `commands` to replace.
  * Returns the folder, which holds the recipe as `candidate.json`.
  */
-function recipe(over: Record<string, string | null>): string {
+function recipe(over: Record<string, string | null>, top: Record<string, unknown> = {}): string {
   const dir = mkdtempSync(join(tmpdir(), "bsf-order-"));
   const m = {
     schema: "sandbox/1", tier: "build_and_test", tier_reason: null,
@@ -39,6 +39,7 @@ function recipe(over: Record<string, string | null>): string {
     capabilities: { exercised: ["x"], not_exercised: [] },
     episode: [{ attempt: 1, tried: "t", observed: "o", changed: null }],
     frozen_at: "2026-11-28T00:00:00Z",
+    ...top,
   };
   writeFileSync(join(dir, "candidate.json"), JSON.stringify(m));
   return dir;
@@ -62,6 +63,19 @@ describe("the order a boot runs the recipe in", () => {
     expect(names).not.toContain("test");
     expect(t.steps.find((s) => s.step === "seed")).toMatchObject({ ok: false, exit: 7 });
     expect(t.reached).toBe("static");
+  });
+
+  it("seeds again before coverage, so a suite that changes its rows still measures", async () => {
+    // The test consumes the draft the seed makes, as a test that sends a draft
+    // does. Without a second seed the coverage run starts with no draft.
+    const dir = recipe({
+      seed: "echo draft > draft.txt",
+      test: "test -f draft.txt && rm draft.txt",
+      coverage: "test -f draft.txt && rm draft.txt && mkdir -p coverage && printf 'SF:a.ts\\nDA:1,1\\nLF:1\\nLH:1\\nend_of_record\\n' > coverage/lcov.info",
+    }, { coverage_report: { path: "coverage/lcov.info", format: "lcov" } });
+    const t = await trialSandbox({ manifestPath: join(dir, "candidate.json"), workspace: dir, out: join(dir, "trial.json"), log: () => {} });
+    expect(t.steps.find((s) => s.step === "test")).toMatchObject({ ok: true });
+    expect(t.checks?.find((c) => c.kind === "coverage")).toMatchObject({ ok: true, total_pct: 100 });
   });
 
   it("still tests a recipe that has no seed", async () => {

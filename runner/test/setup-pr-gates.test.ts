@@ -103,6 +103,16 @@ describe("the coverage gate on the setup pull request", () => {
     expect(result.conclusion).toBe("success");
   });
 
+  it("does not fail setup for a floor of 0 it could not measure, but still fails everyone after it", async () => {
+    // The boot dropped coverage, so the PR carries floor 0 and no report.
+    const zero = { ...floor, high_pct: 0, floor_pct: 0 };
+    const bare = mkdtempSync(join(tmpdir(), "bsf-setup-zero-"));
+    const setup = await runCoverageGate({ root: bare, current: zero, changedFiles: [], repoHasTests: true, pipeline: "setup" });
+    expect(setup.conclusion).toBe("neutral");
+    const later = await runCoverageGate({ root: bare, current: zero, changedFiles: [], repoHasTests: true });
+    expect(later.conclusion).toBe("failure");
+  });
+
   it("still fails setup when the total falls below the floor it set", async () => {
     const result = await runCoverageGate({ root: checkout(), ...common, current: { ...floor, floor_pct: 90 }, pipeline: "setup" });
     expect(result.conclusion).toBe("failure");

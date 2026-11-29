@@ -581,6 +581,14 @@ export async function trialSandbox(opts: {
       if (report === undefined) {
         checks.push({ kind: "coverage", name: "coverage", ok: false, detail: "commands.coverage is set but coverage_report says nowhere to read it" });
       } else {
+        // The test run just ran against the seeded data, and a test that
+        // changes rows (sends a draft, closes an invoice) leaves it different
+        // for the coverage run, which runs the suite again. Seed again so
+        // both runs start from the same data.
+        if (m.commands.seed) {
+          log(`trial seed again, before coverage: ${m.commands.seed}`);
+          spawnSync("bash", ["-c", m.commands.seed], { cwd: opts.workspace, env: runEnv, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: 10 * 60 * 1000 });
+        }
         log(`trial coverage: ${m.commands.coverage}`);
         const r = spawnSync("bash", ["-c", m.commands.coverage], { cwd: opts.workspace, env: runEnv, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: 30 * 60 * 1000 });
         const numbers = readCoverage(opts.workspace, report);

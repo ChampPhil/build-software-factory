@@ -359,7 +359,11 @@ export async function runCoverageGate(args: {
 }): Promise<CoverageGateResult> {
   const coverage = readCoverage(args.root, args.report);
   const skips = await countSkips(args.root);
-  const floorHole = zeroFloorWithTests(args.current.floor_pct, args.repoHasTests === true);
+  // The setup PR is the change that sets the floor. When the boot could not
+  // measure coverage the floor stays 0 and the PR says so; failing the setup
+  // PR for that would ask it to fix what only a later change can (a catch-22).
+  // Every later change is still held to the hole.
+  const floorHole = args.pipeline === "setup" ? null : zeroFloorWithTests(args.current.floor_pct, args.repoHasTests === true);
   if (floorHole !== null) {
     return {
       conclusion: "failure",
