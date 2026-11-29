@@ -67,6 +67,13 @@ const WINDOWS = process.platform === "win32";
  */
 const REFUSAL = process.argv.includes("--budget-refusal");
 
+/**
+ * `--refusal-only` (with `--budget-refusal`): stop once the journeys and rules
+ * writers have saved. The rest of the chain is not what this checks, so it is
+ * cancelled and any hold it had is released.
+ */
+const REFUSAL_ONLY = REFUSAL && process.argv.includes("--refusal-only");
+
 /** How many runs of one writer workflow a chain may take. Refusals use some. */
 const WRITER_TRIES = REFUSAL ? 5 : 3;
 
@@ -516,6 +523,7 @@ function proveChain() {
     const took = savedFinish(workflow, started, finish, tries);
     check(name, took > 0, took > 0 ? `saved by a real Claude run (run ${took} of ${tries})` : "no run saved this step");
     if (took === 0) return null;
+    if (REFUSAL_ONLY && name === "rules") return null;
   }
   let boot = 0;
   let after = started;
@@ -688,15 +696,26 @@ function releaseBudgetHold(checkout, key) {
 /**
  * The failures the factory has recorded for the two parallel writers.
  *
+ * since: ISO time the probe began. Older failures belong to an earlier run.
  * Returns { journeys, rules, stage }: each a list of the failure codes in a
  * row, and the stage word, read from the setup record on the data ref.
  */
-function recordedFailures() {
+function recordedFailures(since) {
   const text = readRemote("env/setup.json", "refs/factory/data");
   if (text === null) return { journeys: [], rules: [], stage: "none" };
   const record = JSON.parse(text);
-  const codes = (step) => (record.failures?.[step] ?? []).map((f) => f.code);
-  return { journeys: codes("journeys"), rules: codes("rules"), stage: record.stage ?? "none", detail: record.last_failure?.detail ?? "" };
+  // Only failures from after the probe began count: the record still holds
+  // the last run's failures until the new start clears them, and counting
+  // those once made the watcher let the hold go at once.
+  const stamp = Date.parse(since);
+  const codes = (step) => (record.failures?.[step] ?? []).filter((f) => Date.parse(f.at) >= stamp).map((f) => f.code);
+  const lastAt = Date.parse(record.last_failure?.at ?? "1970-01-01T00:00:00Z");
+  return {
+    journeys: codes("journeys"),
+    rules: codes("rules"),
+    stage: record.stage === "stopped" && lastAt >= stamp ? "stopped" : record.stage ?? "none",
+    detail: record.last_failure?.detail ?? "",
+  };
 }
 
 /**
@@ -704,6 +723,7 @@ function recordedFailures() {
  *
  * checkout, key: as above.
  * out: a file the result is written to as JSON.
+ * since: ISO time the probe began; failures before it are ignored.
  * The main process is busy following the chain, so this runs beside it. It
  * waits for one writer to have been refused twice in a row (the case that
  * used to stop setup), checks that setup did not stop, then releases the hold
@@ -711,11 +731,11 @@ function recordedFailures() {
  * after the second takes about a minute to reach its own hold. Polls every
  * eight seconds for that reason.
  */
-function watchRefusals(checkout, key, out) {
+function watchRefusals(checkout, key, out, since) {
   const result = { seenTwice: false, stoppedAtTwo: null, journeys: [], rules: [], released: null, note: "" };
   const deadline = Date.now() + 40 * 60_000;
   while (Date.now() < deadline) {
-    const now = recordedFailures();
+    const now = recordedFailures(since);
     result.journeys = now.journeys;
     result.rules = now.rules;
     if (now.stage === "stopped") {
@@ -742,7 +762,8 @@ function watchRefusals(checkout, key, out) {
  * out: the file the watcher writes its result to.
  */
 function startRefusalWatcher(checkout, key, out) {
-  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), "--watch-refusals", checkout, key, out], {
+  const since = new Date().toISOString();
+  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), "--watch-refusals", checkout, key, out, since], {
     stdio: "ignore",
     env: process.env,
     windowsHide: true,
@@ -773,10 +794,28 @@ function proveRefusals(out) {
   check("the hold was let go", /not run|released|already/i.test(String(seen.released)), String(seen.released));
 }
 
+/**
+ * Cancel every run still going on the harness and release the holds they took.
+ *
+ * checkout: the harness clone.
+ * Used when a check stops the chain early, so nothing keeps spending or holding.
+ */
+function stopEverything(checkout) {
+  for (const status of ["in_progress", "queued"]) {
+    const listed = JSON.parse(ghRead(["run", "list", "--repo", REPO, "--status", status, "--json", "databaseId"]));
+    for (const row of listed) gh(["run", "cancel", String(row.databaseId), "--repo", REPO], { allowFail: true });
+  }
+  sleep(20_000);
+  const text = readRemote("budget.json", "refs/factory/data");
+  const held = text === null ? [] : (JSON.parse(text).inflight ?? []).map((f) => f.key);
+  for (const key of held) releaseBudgetHold(checkout, key);
+  process.stdout.write(`stopped the chain; released ${held.length} hold(s)\n`);
+}
+
 function main() {
   if (process.argv.includes("--watch-refusals")) {
     const at = process.argv.indexOf("--watch-refusals");
-    watchRefusals(process.argv[at + 1], process.argv[at + 2], process.argv[at + 3]);
+    watchRefusals(process.argv[at + 1], process.argv[at + 2], process.argv[at + 3], process.argv[at + 4]);
     return;
   }
   const missing = missingCredentials();
@@ -875,6 +914,7 @@ function main() {
         releaseBudgetHold(checkout, heldKey);
         proveRefusals(watched);
       }
+      if (REFUSAL_ONLY) stopEverything(checkout);
     }
   } catch (err) {
     check("driver", false, String(err instanceof Error ? err.message : err).slice(0, 600));
