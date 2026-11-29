@@ -129,8 +129,9 @@ Every setup installs, and installs fully:
 - **Every rule candidate** from the assessment, de-duplicated, each verified
   in step 7. A candidate left pending means setup is not finished. An
   add-the-rule card is not the install path.
-- **The local correction hook**, on by default, so a correction the person makes
-  in a local session becomes a candidate rule.
+- **The local correction hook**, only if the person said yes to the second
+  question at the start (it is never on by default), so a correction they make
+  in a local session becomes a candidate rule. Phase 6 step 7 installs it.
 
 Then the setup removes every existing violation. Linter autofixes run after
 the format commit. What is left is fixed by hand, until the counts are zero.

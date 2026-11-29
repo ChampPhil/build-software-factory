@@ -212,16 +212,22 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       After a push to main: did anything reach main without passing the gates,
       and is every compiled role workflow current with its source?
 
-  bsf local-hook [--repo OWNER/NAME]
+  bsf local-hook [--agent NAME] [--repo OWNER/NAME] [--repo-path PATH]
       The correction hook for a local agent session. Reads the message from
-      stdin as the harness gives it, and when it is a correction hands it to
-      the factory, which turns it into hardening work. Prints nothing and never
-      fails, because a hook's output can reach the agent.
-  bsf local-hook --install [--repo OWNER/NAME] [--repo-path PATH] [--allow-public]
-  bsf local-hook --uninstall [--repo-path PATH]
-      Turn the hook on or off for this checkout, in .claude/settings.local.json
-      (yours alone, not the team's). A public repository is refused unless
-      --allow-public, because what you correct is then visible there.
+      stdin as the agent gives it, and when it is a correction hands it to
+      the factory, which turns it into hardening work. Prints nothing (Cursor
+      alone gets {"continue":true}), never fails and never waits for the
+      network, because a hook's output can reach the agent and the agent waits
+      for its hook. NAME is claude-code, cursor, pi, kilo-code or hermes-agent.
+  bsf local-hook --detect [--repo-path PATH]
+      Which of those agents are on this computer: one line each, the NAME, a\n      tab, then how to say it aloud.
+  bsf local-hook --install [--agent NAME] [--repo OWNER/NAME] [--repo-path PATH] [--allow-public]
+  bsf local-hook --uninstall [--agent NAME] [--repo-path PATH]
+      Turn the hook on or off for this checkout: for every agent found on this
+      computer, or for the one named. It lives in each agent's own personal
+      settings (yours alone, not the team's), and only for this folder. A
+      public repository is refused unless --allow-public, because what you
+      correct is then visible there.
   bsf local-hook --sent
       What this machine has sent, with when and to which repository. Kept in
       your own cache, never anywhere else.
@@ -2617,22 +2623,19 @@ async function uninstallCommand(args: Args): Promise<number> {
   const tracked = execFileSync("git", ["-C", root, "ls-files"], { encoding: "utf8" })
     .split("\n")
     .filter((l: string) => l !== "");
-  // Read the hook before anything is deleted. A broken settings file is left
-  // alone: uninstall still has the rest of the factory to remove.
-  const lh = await import("./commands/local-hook.js");
-  const hookFile = lh.settingsPath(root);
-  let hookNext: Record<string, unknown> | null = null;
-  try {
-    hookNext = lh.withoutHook(lh.readSettings(hookFile));
-  } catch {
-    hookNext = null;
-  }
+  // Find the hooks before anything is deleted, for every agent that has one.
+  // A settings file that cannot be read is left alone: uninstall still has the
+  // rest of the factory to remove.
+  const agents = await import("./commands/local-hook-agents.js");
+  const hookEnv = agents.realEnv();
+  const hooked = agents.installedAgents(hookEnv, root);
   const plan = await planUninstall({
     gh,
     branch,
     root,
     files: tracked,
-    localHook: hookNext !== null,
+    localHook: hooked.length > 0,
+    localHookAgents: hooked.map((a) => agents.AGENT_LABEL[a]),
     ...(args["purge-data"] === true ? { purgeData: true } : {}),
   });
 
@@ -2652,9 +2655,8 @@ async function uninstallCommand(args: Args): Promise<number> {
     }
     const removed = removeLocalFactory(root);
     if (removed !== null) process.stdout.write(`removed ${LOCAL_FACTORY_DIR}/ on this computer\n`);
-    if (hookNext !== null) {
-      writeFileSync(hookFile, `${JSON.stringify(hookNext, null, 2)}\n`);
-      process.stdout.write(`removed the correction hook from ${hookFile}\n`);
+    for (const r of agents.uninstallAll(hookEnv, root)) {
+      if (r.changed) process.stdout.write(`${r.note}\n`);
     }
     // Before the branches: git will not delete a branch a worktree has out.
     const trees = removeFactoryWorktrees(root);
@@ -3263,20 +3265,32 @@ async function localHookCommand(args: Args): Promise<number> {
   const repoPath = typeof args["repo-path"] === "string" ? args["repo-path"] : process.cwd();
   const repo = typeof args["repo"] === "string" ? args["repo"] : process.env["GITHUB_REPOSITORY"];
 
+  const agents = await import("./commands/local-hook-agents.js");
+  const named = args["agent"];
+  if (named !== undefined && !agents.isHookAgent(named)) {
+    die(`unknown agent ${String(named)}. One of: ${agents.HOOK_AGENTS.join(", ")}`);
+  }
+
+  // Which agents this computer has, for setup to name them in its question.
+  if (args["detect"] === true) {
+    const found = agents.detectAgents(agents.realEnv(), repoPath);
+    for (const a of found) process.stdout.write(`${a}\t${agents.AGENT_LABEL[a]}\n`);
+    return 0;
+  }
+
   if (args["install"] === true || args["uninstall"] === true) {
-    const file = lh.settingsPath(repoPath);
-    const current = lh.readSettings(file);
+    const env = agents.realEnv();
     if (args["uninstall"] === true) {
-      const next = lh.withoutHook(current);
-      if (next === null) {
+      const results = named === undefined ? agents.uninstallAll(env, repoPath) : [agents.uninstallAgent(named, { env, repoPath })];
+      const changed = results.filter((r) => r.changed);
+      if (changed.length === 0) {
         process.stdout.write("the correction hook is not installed here\n");
         return 0;
       }
-      writeFileSync(file, `${JSON.stringify(next, null, 2)}\n`);
-      process.stdout.write(`removed the correction hook from ${file}\n`);
+      for (const r of changed) process.stdout.write(`${r.note}\n`);
       return 0;
     }
-    if (repo === undefined || repo === "") die("usage: bsf local-hook --install --repo OWNER/NAME");
+    if (repo === undefined || repo === "") die("usage: bsf local-hook --install --repo OWNER/NAME [--agent NAME]");
     const info = await new GitHub({ repo }).get<{ private?: boolean }>(`repos/${repo}`);
     if (info.private !== true && args["allow-public"] !== true) {
       die(
@@ -3284,17 +3298,16 @@ async function localHookCommand(args: Args): Promise<number> {
           `Run again with --allow-public if that is fine, or use a private repo.`,
       );
     }
-    const next = lh.withHook(current, lh.hookCommand(repo));
-    if (next === null) {
-      process.stdout.write("the correction hook is already installed here\n");
+    const targets = named === undefined ? agents.detectAgents(env, repoPath) : [named];
+    if (targets.length === 0) {
+      process.stdout.write("no coding agent found on this computer, so there is nothing to install the hook into\n");
       return 0;
     }
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, `${JSON.stringify(next, null, 2)}\n`);
+    const at = nowIso();
+    for (const t of targets) process.stdout.write(`${agents.installAgent(t, { env, repo, repoPath, at }).note}\n`);
     process.stdout.write(
-      `installed the correction hook in ${file}\n` +
-        `From now on a message to your agent that corrects it is sent to ${repo} as a hardening request, redacted and cut short. ` +
-        `Remove it any time with: bsf local-hook --uninstall\n`,
+      `From now on a message to ${targets.length === 1 ? "that agent" : "those agents"} that corrects it is sent to ${repo} as a hardening request, ` +
+        `redacted and cut short. See what was sent with: bsf local-hook --sent. Remove it any time with: bsf local-hook --uninstall\n`,
     );
     return 0;
   }
@@ -3307,22 +3320,50 @@ async function localHookCommand(args: Args): Promise<number> {
     return 0;
   }
 
-  // Hook mode. Nothing here may print or fail: the harness can feed a hook's
-  // output to the agent, and a broken hook must never break a session.
-  try {
-    if (repo === undefined || repo === "") return 0;
+  const readStdin = async (): Promise<string> => {
     const chunks: Buffer[] = [];
     for await (const c of process.stdin) chunks.push(c as Buffer);
-    const input = lh.parseHookInput(Buffer.concat(chunks).toString("utf8"));
-    const capture = lh.captureLocal(input, process.env["USER"] ?? "local", nowIso());
-    if (!capture.send || capture.key === undefined || capture.title === undefined || capture.body === undefined) return 0;
-    if (lh.alreadySent(capture.key)) return 0;
-    await new GitHub({ repo }).dispatchWorkflow("factory-intake.yml", undefined, {
-      kind: "correction",
-      title: capture.title,
-      body: capture.body,
+    return Buffer.concat(chunks).toString("utf8");
+  };
+
+  // The slow half, started by hook mode in a process the agent is not waiting
+  // for: tell the factory, then remember it so the same words are not sent twice.
+  if (args["deliver"] === true) {
+    try {
+      const d = JSON.parse(await readStdin()) as { repo?: string; key?: string; title?: string; body?: string };
+      if (typeof d.repo !== "string" || typeof d.key !== "string" || typeof d.title !== "string" || typeof d.body !== "string") return 0;
+      if (lh.alreadySent(d.key)) return 0;
+      await new GitHub({ repo: d.repo }).dispatchWorkflow("factory-intake.yml", undefined, {
+        kind: "correction",
+        title: d.title,
+        body: d.body,
+      });
+      lh.markSent(d.key, undefined, { at: nowIso(), title: d.title, repo: d.repo });
+    } catch {
+      // Silent by design.
+    }
+    return 0;
+  }
+
+  // Hook mode. Nothing here may print or fail: the harness can feed a hook's
+  // output to the agent, and a broken hook must never break a session. Cursor
+  // alone needs a reply, and gets it first so nothing below can delay it.
+  const agent = typeof named === "string" && agents.isHookAgent(named) ? named : "claude-code";
+  if (agent === "cursor") process.stdout.write('{"continue":true}');
+  try {
+    if (repo === undefined || repo === "") return 0;
+    const run = agents.runHook({
+      agent,
+      stdin: await readStdin(),
+      ...(typeof args["repo-path"] === "string" ? { repoPath: args["repo-path"] } : {}),
+      consents: agents.readConsents(),
+      who: process.env["USER"] ?? process.env["USERNAME"] ?? "local",
+      now: nowIso(),
     });
-    lh.markSent(capture.key, undefined, { at: nowIso(), title: capture.title, repo });
+    const c = run.capture;
+    if (!c.send || c.key === undefined || c.title === undefined || c.body === undefined) return 0;
+    if (lh.alreadySent(c.key)) return 0;
+    agents.deliverInBackground({ node: process.execPath, script: process.argv[1] ?? "" }, { repo, key: c.key, title: c.title, body: c.body });
   } catch {
     // Silent by design.
   }

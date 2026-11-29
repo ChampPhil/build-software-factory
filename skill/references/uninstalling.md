@@ -88,7 +88,9 @@ themselves. Do not print the command as an optional follow-up.
    entry in `.github/dependabot.yml` (the file goes only when that entry
    was the whole of it). It deletes the whole `.factory/` folder on this
    computer, including files git never tracked, and removes the correction
-   hook from `.claude/settings.local.json` when that hook is installed. It
+   hook from each coding agent that has it (Claude Code, Cursor, Pi, Kilo
+   Code, Hermes Agent). Only the factory's own entry goes; the rest of each
+   agent's settings is left exactly as it was. It
    deletes every local branch named `factory/`, except the one checked out,
    and    every local bookmark such as `origin/factory/setup`. Before the branches
    it removes the factory's extra git worktrees (one with a `factory/`

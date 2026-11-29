@@ -66,10 +66,10 @@ These are the ways it works:
   skills, AGENTS.md, CLAUDE.md), a refactor, or a wider net for what formal
   and runtime verification look for. You can start that by telling the chief
   of staff what you want prevented, such as excess comments. Every couple of
-  days the factory also hardens itself, from your local conversations with
-  coding agents (Claude Code, Cursor, and the rest) and from corrections you
-  left on pull requests. A hook on your machine starts hardening when you
-  say something you want hardened.
+  days the factory also hardens itself, from corrections you left on pull
+  requests and, if you turn it on, from your local conversations with coding
+  agents (Claude Code, Cursor, and the rest). With that switched on, a hook on
+  your machine starts hardening when you say something you want hardened.
 - **User-triggered factory improvement.** Tell the chief of staff how you
   want the factory itself to change. It turns that into a check or a change
   to the factory's own definition, and you review the pull request.
@@ -93,7 +93,7 @@ A few plain sentences about what you will do. Then machine work. Do not
 repeat the pitch as a checklist. Do not send the dashboard link yet. That
 link belongs in the closing message, after setup is actually finished.
 
-**The one question, before the first chore.** Do the pull requests setup
+**The first question, before the first chore.** Do the pull requests setup
 itself opens merge on their own? Ask it right after they say yes, before
 any chore and before the app exists, so they agree to it before anything is
 installed. Ask it in these words, as a two-choice question when your tool
@@ -115,6 +115,37 @@ gardening, hardening, a change to the factory's own definition, and fixing
 a merge conflict all start with a person merging. Each has a switch. Leave
 those switches off. Never invent that they chose automatic merge for those.
 Never write "you chose automatic merge" for them.
+
+**The second question, in the same message as the first.** Ask it as its own
+two-choice question, right after the merge question, before the first chore
+(the first choice is the recommended one). It is about a hook on their own
+computer, so it is only asked when it can apply:
+
+- If the repository is public, do not ask. Say in one sentence that the
+  hook stays off, because what a person corrects would be written where
+  anyone can read it.
+- Otherwise find the coding agents on this computer with the runner that
+  ships beside this file, run from their repository:
+  `runner/bsf local-hook --detect` (on Windows `runner\bsf.cmd local-hook --detect`).
+  It prints one line per agent: an id, a tab, then the name to say aloud.
+  If it prints none, do not ask, and say in one sentence that no coding
+  agent was found.
+- Otherwise ask it in these words, with the names it printed filled in
+  (for example "Claude Code and Cursor", or "Claude Code, Cursor and Pi"):
+
+> Setup can also add a small hook to the coding agents you use on this
+> computer (<agents found>). When you correct an agent in a session ("don't
+> mock the database"), the hook sends that one message, with any secrets
+> removed, to this repository as a work item. The factory then turns it into
+> a check so agents stop making that mistake. Nothing else from your
+> sessions leaves this computer, and it never runs on a public repository.
+> You can see everything it sent with `bsf local-hook --sent`, and turn it
+> off at any time. Turn it on (recommended), or leave it off?
+
+Add nothing to it. No answer means off, and you say so in one sentence.
+Remember the answer; phase 6 step 7 applies it, and you do not ask again.
+The hook is never on by default and is never installed for anyone who did
+not say yes.
 
 Human steps are one at a time, almost all at the start. Name the one chore.
 Start a background watch for that chore alone. Wake when the watch exits.

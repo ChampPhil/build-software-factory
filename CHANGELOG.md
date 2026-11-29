@@ -8,6 +8,15 @@ sees in their upgrade pull request.
 
 Schemas: reads `*/1`, writes `*/1`.
 
+- The correction hook now works for every agent whose past sessions
+  `bsf mine` reads: Claude Code, Cursor, Pi, Kilo Code and Hermes Agent
+  (`bsf local-hook --install` finds the ones on the computer;
+  `--detect`, `--agent NAME` and `--uninstall` are new). It is asked as a
+  second question at the start of setup, next to the merge question, and is
+  off unless the person says yes. Each hook returns at once (the factory is
+  told by a separate process), acts only in the folders the person turned it
+  on for, and `bsf uninstall` removes only its own entry from each agent.
+
 - `bsf uninstall` now also removes the `assessment.md` and `assessment.json`
   setup leaves at the repository root (only when they still have the
   factory's own headings), the `factory-setup-agent` and `agentic-workflows`

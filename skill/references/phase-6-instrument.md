@@ -152,16 +152,28 @@ the ones in `baselines.json`. The floor is the coverage the suite measured.
 If tests exist and the floor is 0, setup is not finished. An empty counts
 file while violations remain means setup is not finished.
 
-## 7. Offer the local correction hook
+## 7. Apply the answer to the hook question
 
-Corrections made in a developer's own Claude Code sessions are as valuable as
-PR comments. Offer, and only with the user's consent, to run
-`bsf local-hook --install`. It writes to `.claude/settings.local.json` (personal,
-not committed), sends only prompts that read as corrections, redacts secrets,
-and refuses public repos unless the user passes `--allow-public`. Say plainly
-what leaves their machine. If they decline, nothing is lost: PR corrections
-are still captured.
+The person was asked once, at the start, whether to add the correction hook to
+the coding agents on their computer. Do not ask again, and do not offer it
+here. Apply what they said:
 
+- **Yes.** Run `bsf local-hook --install --repo <owner>/<repo>`. With no
+  `--agent` it installs for every agent found on this computer (Claude Code,
+  Cursor, Pi, Kilo Code, Hermes Agent), each in that agent's own personal
+  settings, never in a file the team shares, and only for this folder. Read
+  back what it printed and tell them which agents got it. If it says it left a
+  settings file alone because it could not read it, say which file and move on.
+  If Hermes is one of them, tell them Hermes will ask them to approve the hook
+  the first time it runs.
+- **No, or no answer.** Install nothing. Say so in one sentence.
+- **Public repository.** Nothing is installed; the question was not asked.
+
+It sends only messages that read as corrections, redacts secrets, and refuses
+public repositories. Say plainly what leaves their machine if they ask:
+`bsf local-hook --sent` shows all of it, and `bsf local-hook --uninstall`
+turns it off. If they declined, nothing is lost: PR corrections are still
+captured.
 ## What to watch for
 
 - **Re-running setup must not reset the records.** If the data ref exists,
