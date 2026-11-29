@@ -380,6 +380,13 @@ chat.
 If one does reach you, stop and say so: tell them to revoke it and issue a
 new one.
 
+## If they ask what the runner is, or whether to trust it
+
+`.factory/bin/runner.tgz` is a plain, unminified bundle of the runner's own
+source, packed so a repository's linters do not read it. It does not hide
+anything and can be checked against the source. Tell them that, and point
+them to `references/verifying-the-runner.md` for how to unpack and verify it.
+
 ## If they want it removed
 
 "Uninstall the software factory", "remove this", "get rid of it" — read

@@ -1,6 +1,8 @@
 #!/usr/bin/env sh
-# Build Software Factory runner launcher. The runner itself is in runner.tgz,
-# packed so that no linter, formatter or type checker in this repo reads it.
+# Build Software Factory runner launcher. The runner is in runner.tgz: a plain,
+# unminified bundle of runner/src that this script unpacks into a temp dir and
+# runs with node. It is packed only so this repo's own linters and type
+# checkers do not try to check generated code. To read it, run: tar -xzf runner.tgz
 set -eu
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 base="${TMPDIR:-/tmp}"
