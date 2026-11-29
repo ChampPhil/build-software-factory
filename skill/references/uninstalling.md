@@ -90,7 +90,16 @@ themselves. Do not print the command as an optional follow-up.
    computer, including files git never tracked, and removes the correction
    hook from `.claude/settings.local.json` when that hook is installed. It
    deletes every local branch named `factory/`, except the one checked out,
-   and every local bookmark such as `origin/factory/setup`. It
+   and    every local bookmark such as `origin/factory/setup`. Before the branches
+   it removes the factory's extra git worktrees (one with a `factory/`
+   branch out, or one inside `.factory/`); a worktree with uncommitted
+   changes is kept and named, and you tell the person what to do with it. It
+   deletes the `assessment.md` and `assessment.json` that setup wrote at the
+   repository root, but only when they still have the factory's own
+   headings, never a document of the same name that is theirs. It deletes
+   the `factory-setup-agent` label and `agentic-workflows`, the label gh-aw
+   puts on its issues, unless the repository has gh-aw workflows of its own,
+   in which case that one stays and the plan says so. It
    deletes the factory's Actions secrets and variables: `FACTORY_SANDBOX_ENV`
    (a copy of their local `.env`) and the Apps' private keys. It leaves
    `ANTHROPIC_API_KEY` on the repository, because that key may have been
