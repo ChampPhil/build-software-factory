@@ -8,6 +8,16 @@
 #
 # This is detection, not prevention. Setup says so plainly rather than
 # implying the factory is enforcing something it cannot.
+#
+# Where the code that judges comes from: the runner and the definition are read
+# from the default branch, never from the commit being audited, because a
+# commit can edit them. That leaves one honest gap: a change that edits the
+# runner AND reached the default branch without review is itself the new
+# default branch. It is why the factory's own paths are protected files that a
+# person must approve. What this workflow does with its token is bounded: it
+# records, opens an issue, and where enabled opens a revert pull request. Its
+# token is scoped to this repository and has no workflows permission, so it
+# cannot edit the workflows that judge.
 name: factory-audit
 
 on:
