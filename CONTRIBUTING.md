@@ -127,20 +127,37 @@ what changed:
   conclusion ~17s, the finish job ~30-50s, budget settle ~35s. Boot is ~165s
   and the PR step ~150s; the gates add ~145s. So a chain is ~25 minutes
   whatever the model does. Do not wait it out; run the cheaper checks first.
-- **The writer's run goes red even when it worked.** gh-aw reports
+- **A writer must end with a `noop`.** gh-aw reports
   `missing_terminal_safe_output` when the writer finishes without a safe
-  output, so the run's conclusion job fails and a `[aw]` issue may be opened,
-  yet the finish job saves the round. Read the finish job, not the run
-  conclusion. A writer that is told to end with a `noop` output would stop
-  the noise.
+  output, so the run's conclusion job fails and a `[aw]` issue opens, even
+  though the finish job saved the round. The setup agent's prompt now ends
+  every run with one `noop` (as the triage role's does), and
+  `report-as-issue: false` keeps those from piling onto the shared "No-Op
+  Runs" issue. Turning that off removes the only expiry source gh-aw saw, so
+  the compiler writes `GH_AW_ACTION_FAILURE_ISSUE_EXPIRES_HOURS: "0"` into
+  every lock; that is expected, not drift. Old `[aw]` issues on a harness stay
+  until someone closes them.
+- **Recompiling locks on Windows.** Pin the compiler CI uses
+  (`gh extension remove aw; gh extension install github/gh-aw --pin v1.3.1`),
+  compile in a scratch repo as `.github/workflows/ghaw-compile.yml` does, and
+  write the locks with LF line endings. The `ghaw-compiled` artifact of the
+  PR's compile run is the same output if you would rather copy it.
 - **Budget holds, not spend, run out first.** Each writer step holds its
   worst case ($12.15 at the 1000-credit cap) until it settles, and journeys
   and rules run in parallel, so two holds are $24.30. With about $26 spent on
   a $50 month, a step is refused with "could pass the budget" until a hold
   settles. The refused step retries by itself. The finish job now records
-  that as `budget-refused` (the writer's key is in neither the in-flight nor
-  the settled list of `budget.json`), which names the budget and does not
-  count as "the same reason twice"; three in a row still stop setup. The
+  that as `budget-refused` (the refused key is listed under `refused` in
+  `budget.json`), which names the budget and does not count as "the same
+  reason twice"; three in a row still stop setup. Do not infer a refusal from
+  the in-flight and settled lists: a refused writer's threat-detection job
+  still spends a few cents and is settled, so its key can be in `settled`
+  when the finish job reads. `node tests/live/setup/run.mjs --budget-refusal
+  --refusal-only` plants a hold, proves the refusals are named and setup
+  recovers, then stops after the journeys and rules writers (about 20
+  minutes; without `--refusal-only` it runs the whole chain). The probe's
+  watcher only counts failures from after it began: the setup record keeps
+  the last run's failures until a new start clears them. The
   harness cap is $70 (the owner's choice) so refusals are rare. Check
   `budget.json` on `refs/factory/data` before blaming a step.
 - **Killing a driver leaves chains running on GitHub.** Cancel in-flight runs
