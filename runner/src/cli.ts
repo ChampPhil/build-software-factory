@@ -343,8 +343,10 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf setup pr
   bsf setup status [--repo OWNER/NAME] [--json]
   bsf sandbox dry-run   (start the sandbox and serve the app, as the checker will)
-  bsf sandbox start
+  bsf sandbox start [--serve] [--always-host] [--info-file PATH]
       Bring up the frozen sandbox: its services, its closed environment, its install.
+  bsf sandbox walkthrough-check --file PATH --dir DIR
+      Validate the Stage 2 Playwright AI walkthrough report and on-disk screenshots.
   bsf sandbox check [--file PATH]
       Validate a sandbox manifest.
   bsf sandbox trial --candidate PATH --out PATH
@@ -2839,7 +2841,8 @@ async function sandboxCommandCli(second: string | undefined, args: Args): Promis
       return 0;
     }
     const loaded = loadManifest(process.cwd());
-    const host = loaded.kind === "ok" && needsHost(loaded.manifest);
+    const alwaysHost = args["always-host"] === true;
+    const host = loaded.kind === "ok" && (alwaysHost || needsHost(loaded.manifest));
     const r = await startSandbox({
       root: process.cwd(),
       workspace: process.env["GITHUB_WORKSPACE"] ?? process.cwd(),
@@ -2852,17 +2855,18 @@ async function sandboxCommandCli(second: string | undefined, args: Args): Promis
     );
     setOutput("tier", r.tier);
     // --serve: a role that looks at the app. Where the sandbox needs the
-    // runner, the app runs here, with its services and stubs, and the role's
-    // host-access variant reaches it; the agent finds the address in
-    // app.json. Elsewhere the agent runs the app itself, as before.
+    // runner (or --always-host is passed by the setup walkthrough), the app
+    // runs here, with its services and stubs, and the agent finds the address
+    // and minted session_file in app.json. Elsewhere the agent runs the app itself.
     setOutput("host_access", String(host));
     if (args["serve"] === true && loaded.kind === "ok" && host) {
       const workspace = process.env["GITHUB_WORKSPACE"] ?? process.cwd();
+      const infoFile = typeof args["info-file"] === "string" ? args["info-file"] : "/tmp/gh-aw/agent/bsf/app.json";
       const served = await serveOnHost({
         manifest: loaded.manifest,
         workspace,
         env: r.resolvedEnv,
-        infoFile: "/tmp/gh-aw/agent/bsf/app.json",
+        infoFile,
         log: (l) => process.stdout.write(`${l}\n`),
       });
       setOutput("app_url", served.url ?? "");
@@ -2875,6 +2879,19 @@ async function sandboxCommandCli(second: string | undefined, args: Args): Promis
       }
     }
     return 0;
+  }
+  if (second === "walkthrough-check") {
+    const file = typeof args["file"] === "string" ? args["file"] : "/tmp/gh-aw/agent/bsf/walkthrough/report.json";
+    const dir = typeof args["dir"] === "string" ? args["dir"] : dirname(file);
+    const { checkWalkthroughFile, formatWalkthroughResult } = await import("./commands/walkthrough.js");
+    const result = checkWalkthroughFile(file, dir);
+    const formatted = formatWalkthroughResult(result);
+    if (result.ok) {
+      process.stdout.write(`${formatted}\n`);
+      return 0;
+    }
+    process.stderr.write(`${formatted}\n`);
+    return 1;
   }
   if (second === "ui-paths") {
     // `bsf sandbox ui-paths [--file PATH]`: record which files are the UI, so

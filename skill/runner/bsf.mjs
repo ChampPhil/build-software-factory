@@ -7637,7 +7637,7 @@ function apiCallCount() {
 }
 function execWithInput(file, args, opts) {
   if (file === "gh") apiCalls++;
-  return new Promise((resolve3, reject) => {
+  return new Promise((resolve4, reject) => {
     const child = spawn(file, [...args], { env: opts.env, stdio: ["pipe", "pipe", "pipe"] });
     let killed = false;
     const timer = setTimeout(
@@ -7668,7 +7668,7 @@ function execWithInput(file, args, opts) {
       clearTimeout(timer);
       if (killed) return;
       if (overflow) reject(new Error(`output exceeded ${opts.maxBuffer} bytes`));
-      else if (code === 0) resolve3({ stdout });
+      else if (code === 0) resolve4({ stdout });
       else reject(Object.assign(new Error(stderr.trim() || `${file} exited ${String(code)}`), { stderr }));
     });
     child.stdin.on("error", () => void 0);
@@ -10881,7 +10881,7 @@ var require_compile = __commonJS({
       const schOrFunc = root.refs[ref];
       if (schOrFunc)
         return schOrFunc;
-      let _sch = resolve3.call(this, root, ref);
+      let _sch = resolve4.call(this, root, ref);
       if (_sch === void 0) {
         const schema = (_a = root.localRefs) === null || _a === void 0 ? void 0 : _a[ref];
         const { schemaId } = this.opts;
@@ -10908,7 +10908,7 @@ var require_compile = __commonJS({
     function sameSchemaEnv(s1, s2) {
       return s1.schema === s2.schema && s1.root === s2.root && s1.baseId === s2.baseId;
     }
-    function resolve3(root, ref) {
+    function resolve4(root, ref) {
       let sch;
       while (typeof (sch = this.refs[ref]) == "string")
         ref = sch;
@@ -11772,7 +11772,7 @@ var require_fast_uri = __commonJS({
       }
       return uri;
     }
-    function resolve3(baseURI, relativeURI, options) {
+    function resolve4(baseURI, relativeURI, options) {
       const schemelessOptions = options ? Object.assign({ scheme: "null" }, options) : { scheme: "null" };
       const {
         parsed: baseParsed,
@@ -11808,50 +11808,50 @@ var require_fast_uri = __commonJS({
       schemelessOptions.skipEscape = true;
       return serialize(resolved, schemelessOptions);
     }
-    function resolveComponent(base, relative8, options, skipNormalization) {
+    function resolveComponent(base, relative9, options, skipNormalization) {
       const target = {};
       if (!skipNormalization) {
         base = parse3(serialize(base, options), options);
-        relative8 = parse3(serialize(relative8, options), options);
+        relative9 = parse3(serialize(relative9, options), options);
       }
       options = options || {};
-      if (!options.tolerant && relative8.scheme) {
-        target.scheme = relative8.scheme;
-        target.userinfo = relative8.userinfo;
-        target.host = relative8.host;
-        target.port = relative8.port;
-        target.path = removeDotSegments(relative8.path || "");
-        target.query = relative8.query;
+      if (!options.tolerant && relative9.scheme) {
+        target.scheme = relative9.scheme;
+        target.userinfo = relative9.userinfo;
+        target.host = relative9.host;
+        target.port = relative9.port;
+        target.path = removeDotSegments(relative9.path || "");
+        target.query = relative9.query;
       } else {
-        if (relative8.userinfo !== void 0 || relative8.host !== void 0 || relative8.port !== void 0) {
-          target.userinfo = relative8.userinfo;
-          target.host = relative8.host;
-          target.port = relative8.port;
-          target.path = removeDotSegments(relative8.path || "");
-          target.query = relative8.query;
+        if (relative9.userinfo !== void 0 || relative9.host !== void 0 || relative9.port !== void 0) {
+          target.userinfo = relative9.userinfo;
+          target.host = relative9.host;
+          target.port = relative9.port;
+          target.path = removeDotSegments(relative9.path || "");
+          target.query = relative9.query;
         } else {
-          if (!relative8.path) {
+          if (!relative9.path) {
             target.path = base.path;
-            if (relative8.query !== void 0) {
-              target.query = relative8.query;
+            if (relative9.query !== void 0) {
+              target.query = relative9.query;
             } else {
               target.query = base.query;
             }
           } else {
-            if (relative8.path[0] === "/") {
-              target.path = removeDotSegments(relative8.path);
+            if (relative9.path[0] === "/") {
+              target.path = removeDotSegments(relative9.path);
             } else {
               const baseHasAuthority = base.userinfo !== void 0 || base.host !== void 0 || base.port !== void 0;
               if (baseHasAuthority && !base.path) {
-                target.path = "/" + relative8.path;
+                target.path = "/" + relative9.path;
               } else if (!base.path) {
-                target.path = relative8.path;
+                target.path = relative9.path;
               } else {
-                target.path = base.path.slice(0, base.path.lastIndexOf("/") + 1) + relative8.path;
+                target.path = base.path.slice(0, base.path.lastIndexOf("/") + 1) + relative9.path;
               }
               target.path = base.scheme === void 0 && !baseHasAuthority && target.path[0] !== "/" ? removeDotSegmentsRelative(target.path) : removeDotSegments(target.path);
             }
-            target.query = relative8.query;
+            target.query = relative9.query;
           }
           target.userinfo = base.userinfo;
           target.host = base.host;
@@ -11859,7 +11859,7 @@ var require_fast_uri = __commonJS({
         }
         target.scheme = base.scheme;
       }
-      target.fragment = relative8.fragment;
+      target.fragment = relative9.fragment;
       return target;
     }
     function equal(uriA, uriB, options) {
@@ -12163,7 +12163,7 @@ var require_fast_uri = __commonJS({
     var fastUri = {
       SCHEMES,
       normalize: normalize5,
-      resolve: resolve3,
+      resolve: resolve4,
       resolveComponent,
       equal,
       serialize,
@@ -17053,7 +17053,7 @@ function fromCoberturaish(root, file) {
     const byFile = {};
     const lines = {};
     const sources = [...text.matchAll(/<source>([^<]+)<\/source>/g)].map((m) => (m[1] ?? "").trim());
-    const resolve3 = (f) => {
+    const resolve4 = (f) => {
       if (isAbsolute(f)) return rel(root, f);
       for (const src of sources) {
         const abs = isAbsolute(src) ? join5(src, f) : join5(root, src, f);
@@ -17063,7 +17063,7 @@ function fromCoberturaish(root, file) {
     };
     const classRe = /<class[^>]*filename="([^"]+)"[\s\S]*?<\/class>/g;
     for (const m of text.matchAll(classRe)) {
-      const path2 = resolve3(m[1] ?? "");
+      const path2 = resolve4(m[1] ?? "");
       const block = m[0];
       let covered = 0;
       let total = 0;
@@ -23942,12 +23942,12 @@ async function startStubs(stubs, root, env, logDir, log) {
   }
 }
 function listening(port) {
-  return new Promise((resolve3) => {
+  return new Promise((resolve4) => {
     const sock = connect({ port, host: "127.0.0.1" }, () => {
       sock.destroy();
-      resolve3(true);
+      resolve4(true);
     });
-    sock.on("error", () => resolve3(false));
+    sock.on("error", () => resolve4(false));
   });
 }
 var HOST, SYSTEM_BUNDLE, FRONT_SOURCE;
@@ -24913,17 +24913,17 @@ function toEnvFile(env) {
   return Object.keys(env).sort().map((k) => `export ${k}=${q(env[k] ?? "")}`).join("\n") + "\n";
 }
 function portOpen(port) {
-  return new Promise((resolve3) => {
+  return new Promise((resolve4) => {
     const s = connect2({ host: "127.0.0.1", port });
     s.setTimeout(1e3);
     s.once("connect", () => {
       s.destroy();
-      resolve3(true);
+      resolve4(true);
     });
-    s.once("error", () => resolve3(false));
+    s.once("error", () => resolve4(false));
     s.once("timeout", () => {
       s.destroy();
-      resolve3(false);
+      resolve4(false);
     });
   });
 }
@@ -29212,7 +29212,7 @@ function githubWorld(root) {
       if (open.some((issue) => issue.title === title)) return;
       await gh.send("POST", `repos/${repo}/issues`, { title, body });
     },
-    bsf: (args, env = {}) => new Promise((resolve3) => {
+    bsf: (args, env = {}) => new Promise((resolve4) => {
       const child = spawn4(process.execPath, [cli, ...args], { cwd: root, env: { ...process.env, ...env } });
       let out = "";
       child.stdout.on("data", (chunk) => {
@@ -29223,8 +29223,8 @@ function githubWorld(root) {
         out += chunk.toString();
         process.stderr.write(chunk);
       });
-      child.on("error", (err) => resolve3({ code: 1, out: `${out}${err.message}` }));
-      child.on("close", (code) => resolve3({ code: code ?? 1, out }));
+      child.on("error", (err) => resolve4({ code: 1, out: `${out}${err.message}` }));
+      child.on("close", (code) => resolve4({ code: code ?? 1, out }));
     }),
     findSetupPull: async () => {
       const open = await gh.get(`repos/${repo}/pulls?state=open&per_page=100`);
@@ -31495,6 +31495,192 @@ var init_scratch = __esm({
   "src/commands/scratch.ts"() {
     "use strict";
     SCRATCH_PATH = ".factory/sandbox/scratch.json";
+  }
+});
+
+// src/commands/walkthrough.ts
+var walkthrough_exports = {};
+__export(walkthrough_exports, {
+  checkWalkthroughFile: () => checkWalkthroughFile,
+  formatWalkthroughResult: () => formatWalkthroughResult,
+  validateWalkthroughReport: () => validateWalkthroughReport
+});
+import { existsSync as existsSync39, readFileSync as readFileSync41, statSync as statSync14 } from "node:fs";
+import { isAbsolute as isAbsolute2, relative as relative8, resolve as resolve3 } from "node:path";
+function safeArtifactPath(baseDir, rel2) {
+  if (rel2.trim() === "" || isAbsolute2(rel2)) return null;
+  const base = resolve3(baseDir);
+  const full = resolve3(base, rel2);
+  const diff = relative8(base, full);
+  if (diff === "" || diff.startsWith("..") || isAbsolute2(diff)) return null;
+  return full;
+}
+function asStringArray(value) {
+  if (!Array.isArray(value)) return null;
+  const out = [];
+  for (const item of value) {
+    if (typeof item !== "string") return null;
+    out.push(item);
+  }
+  return out;
+}
+function validateWalkthroughReport(raw, artifactDir) {
+  const errors = [];
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+    return { ok: false, errors: ["walkthrough report must be a JSON object"], report: null };
+  }
+  const doc = raw;
+  if (doc["schema"] !== "setup-walkthrough/1") {
+    errors.push(`expected schema "setup-walkthrough/1", got ${JSON.stringify(doc["schema"])}`);
+  }
+  const verdict = doc["verdict"];
+  if (verdict !== "pass" && verdict !== "fail") {
+    errors.push(`verdict must be "pass" or "fail", got ${JSON.stringify(verdict)}`);
+  }
+  const summary2 = doc["summary"];
+  if (typeof summary2 !== "string" || summary2.trim() === "") {
+    errors.push("summary must be a non-empty string");
+  }
+  const consoleErrors = asStringArray(doc["console_errors"]);
+  if (consoleErrors === null) {
+    errors.push("console_errors must be an array of strings");
+  }
+  const failedRequests = asStringArray(doc["failed_requests"]);
+  if (failedRequests === null) {
+    errors.push("failed_requests must be an array of strings");
+  }
+  const rawJourneys = doc["journeys"];
+  const journeys = [];
+  if (!Array.isArray(rawJourneys) || rawJourneys.length === 0) {
+    errors.push("journeys must be a non-empty array");
+  } else {
+    rawJourneys.forEach((entry, index) => {
+      if (entry === null || typeof entry !== "object" || Array.isArray(entry)) {
+        errors.push(`journeys[${index}] must be an object`);
+        return;
+      }
+      const j = entry;
+      const name = typeof j["name"] === "string" && j["name"].trim() !== "" ? j["name"].trim() : null;
+      const signedIn = typeof j["signed_in"] === "boolean" ? j["signed_in"] : null;
+      const ok = typeof j["ok"] === "boolean" ? j["ok"] : null;
+      const stepsTaken = asStringArray(j["steps_taken"]);
+      const observed = typeof j["observed"] === "string" ? j["observed"].trim() : null;
+      const screenshot = j["screenshot"] === null || typeof j["screenshot"] === "string" ? j["screenshot"] : void 0;
+      const error = j["error"] === null || typeof j["error"] === "string" ? j["error"] : void 0;
+      if (name === null) errors.push(`journeys[${index}].name must be a non-empty string`);
+      if (signedIn === null) errors.push(`journeys[${index}].signed_in must be a boolean`);
+      if (ok === null) errors.push(`journeys[${index}].ok must be a boolean`);
+      if (stepsTaken === null || stepsTaken.length === 0) {
+        errors.push(`journeys[${index}].steps_taken must be a non-empty array of strings`);
+      }
+      if (observed === null || observed === "") {
+        errors.push(`journeys[${index}].observed must be a non-empty string`);
+      }
+      if (screenshot === void 0) {
+        errors.push(`journeys[${index}].screenshot must be a relative path string or null`);
+      }
+      if (error === void 0) {
+        errors.push(`journeys[${index}].error must be a string or null`);
+      }
+      if (name !== null && signedIn !== null && ok !== null && stepsTaken !== null && stepsTaken.length > 0 && observed !== null && observed !== "" && screenshot !== void 0 && error !== void 0) {
+        journeys.push({
+          name,
+          signed_in: signedIn,
+          ok,
+          steps_taken: stepsTaken,
+          observed,
+          screenshot,
+          error
+        });
+      }
+    });
+  }
+  if (errors.length > 0) {
+    return { ok: false, errors, report: null };
+  }
+  const report = {
+    schema: "setup-walkthrough/1",
+    verdict,
+    summary: summary2.trim(),
+    console_errors: consoleErrors,
+    failed_requests: failedRequests,
+    journeys
+  };
+  if (report.verdict !== "pass") {
+    errors.push(`walkthrough verdict was "fail": ${report.summary}`);
+  }
+  if (report.console_errors.length > 0) {
+    errors.push(`fatal browser console errors (${report.console_errors.length}): ${report.console_errors.slice(0, 5).join(" | ")}`);
+  }
+  let validScreenshots = 0;
+  for (const j of report.journeys) {
+    if (!j.ok) {
+      errors.push(`journey "${j.name}" failed: ${j.error ?? j.observed}`);
+    }
+    if (j.screenshot !== null) {
+      const full = safeArtifactPath(artifactDir, j.screenshot);
+      if (full === null) {
+        errors.push(`journey "${j.name}" screenshot path escapes artifact dir: ${j.screenshot}`);
+      } else if (!existsSync39(full)) {
+        errors.push(`journey "${j.name}" screenshot file not found: ${j.screenshot}`);
+      } else {
+        const st = statSync14(full);
+        if (!st.isFile() || st.size === 0) {
+          errors.push(`journey "${j.name}" screenshot file is empty: ${j.screenshot}`);
+        } else {
+          validScreenshots += 1;
+        }
+      }
+    }
+  }
+  if (validScreenshots === 0) {
+    errors.push("walkthrough recorded zero valid screenshot files on disk");
+  }
+  return { ok: errors.length === 0, errors, report };
+}
+function checkWalkthroughFile(reportFile, artifactDir) {
+  if (!existsSync39(reportFile)) {
+    return {
+      ok: false,
+      errors: [`walkthrough report not found at ${reportFile} \u2014 the Playwright walkthrough agent did not finish writing report.json`],
+      report: null
+    };
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(readFileSync41(reportFile, "utf8"));
+  } catch (err) {
+    return {
+      ok: false,
+      errors: [`walkthrough report at ${reportFile} is not valid JSON: ${err.message}`],
+      report: null
+    };
+  }
+  return validateWalkthroughReport(parsed, artifactDir);
+}
+function formatWalkthroughResult(result) {
+  if (result.ok && result.report !== null) {
+    const lines2 = [
+      `walkthrough passed: ${result.report.journeys.length} journey(s) verified \u2014 ${result.report.summary}`,
+      ...result.report.journeys.map((j) => `  [ok] ${j.name} (${j.screenshot ?? "no screenshot"}): ${j.observed}`)
+    ];
+    return lines2.join("\n");
+  }
+  const lines = [
+    `walkthrough failed (${result.errors.length} issue(s)):`,
+    ...result.errors.map((e) => `  - ${e}`)
+  ];
+  if (result.report !== null && result.report.failed_requests.length > 0) {
+    lines.push(`failed requests (${result.report.failed_requests.length}):`);
+    for (const req of result.report.failed_requests.slice(0, 10)) {
+      lines.push(`  - ${req}`);
+    }
+  }
+  return lines.join("\n");
+}
+var init_walkthrough = __esm({
+  "src/commands/walkthrough.ts"() {
+    "use strict";
   }
 });
 
@@ -36434,7 +36620,7 @@ function toYaml(doc) {
 }
 
 // src/cli.ts
-import { readFileSync as readFileSync41, appendFileSync as appendFileSync5, writeFileSync as writeFileSync24, mkdirSync as mkdirSync23, existsSync as existsSync39, readdirSync as readdirSync21, statSync as statSync14, rmSync as rmSync8 } from "node:fs";
+import { readFileSync as readFileSync42, appendFileSync as appendFileSync5, writeFileSync as writeFileSync24, mkdirSync as mkdirSync23, existsSync as existsSync40, readdirSync as readdirSync21, statSync as statSync15, rmSync as rmSync8 } from "node:fs";
 import { dirname as dirname19, join as join41 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 var VERSION = "0.3.0";
@@ -36699,8 +36885,10 @@ var USAGE2 = `bsf ${VERSION} \u2014 Build Software Factory runner
   bsf setup pr
   bsf setup status [--repo OWNER/NAME] [--json]
   bsf sandbox dry-run   (start the sandbox and serve the app, as the checker will)
-  bsf sandbox start
+  bsf sandbox start [--serve] [--always-host] [--info-file PATH]
       Bring up the frozen sandbox: its services, its closed environment, its install.
+  bsf sandbox walkthrough-check --file PATH --dir DIR
+      Validate the Stage 2 Playwright AI walkthrough report and on-disk screenshots.
   bsf sandbox check [--file PATH]
       Validate a sandbox manifest.
   bsf sandbox trial --candidate PATH --out PATH
@@ -36850,7 +37038,7 @@ async function main(argv) {
       if (!SCHEMA_NAMES.includes(name)) {
         die(`unknown schema ${name}. Run \`bsf schemas\` for the list.`);
       }
-      const text = readFileSync41(file, "utf8");
+      const text = readFileSync42(file, "utf8");
       const doc = file.endsWith(".json") ? JSON.parse(text) : parseYaml3(text);
       try {
         assertValid(name, doc);
@@ -36894,11 +37082,11 @@ async function main(argv) {
     case "enforcement": {
       if (second !== "detect") die("usage: bsf enforcement detect [--file PATH]");
       const file = typeof args["file"] === "string" ? args["file"] : ".factory/definition/factory.yaml";
-      if (!existsSync39(file)) die(`${file} does not exist`);
+      if (!existsSync40(file)) die(`${file} does not exist`);
       const gh = new GitHub({ repo: requireRepo() });
       const { detectEnforcement: detectEnforcement2, withBranchProtection: withBranchProtection2 } = await Promise.resolve().then(() => (init_enforcement(), enforcement_exports));
       const value = await detectEnforcement2(gh, await gh.defaultBranch());
-      writeFileSync24(file, withBranchProtection2(readFileSync41(file, "utf8"), value));
+      writeFileSync24(file, withBranchProtection2(readFileSync42(file, "utf8"), value));
       process.stdout.write(`enforcement: branch_protection ${value}${value === "off" ? " (this plan cannot require checks; the factory audits instead)" : ""}
 `);
       return 0;
@@ -36948,9 +37136,9 @@ async function main(argv) {
       const incoming = args["incoming"];
       const out = args["out"];
       if (typeof incoming !== "string" || typeof out !== "string") die("usage: bsf context merge-intent --existing PATH --incoming PATH --out PATH");
-      const existing = typeof args["existing"] === "string" && existsSync39(args["existing"]) ? readFileSync41(args["existing"], "utf8") : null;
+      const existing = typeof args["existing"] === "string" && existsSync40(args["existing"]) ? readFileSync42(args["existing"], "utf8") : null;
       const { mergeProductIntent: mergeProductIntent2 } = await Promise.resolve().then(() => (init_product_intent(), product_intent_exports));
-      writeFileSync24(out, mergeProductIntent2(existing, readFileSync41(incoming, "utf8")));
+      writeFileSync24(out, mergeProductIntent2(existing, readFileSync42(incoming, "utf8")));
       return 0;
     }
     case "contribute-corrections":
@@ -36991,7 +37179,7 @@ async function main(argv) {
       const checks = candidate.kind === "ok" ? candidate.manifest.static_checks ?? [] : [];
       const env = closedEnv(process.cwd());
       const { results, unavailable } = await runStaticTools2(process.cwd(), env === null ? { checks } : { checks, env });
-      const existing = existsSync39(out) ? JSON.parse(readFileSync41(out, "utf8")) : { schema: "baselines/1", rules: {} };
+      const existing = existsSync40(out) ? JSON.parse(readFileSync42(out, "utf8")) : { schema: "baselines/1", rules: {} };
       const next = baselinesFrom2(existing, measuredCounts2(results), nowIso());
       const { assertValid: assertValid2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
       assertValid2("baselines", next);
@@ -37152,9 +37340,9 @@ function baseRef(args) {
 function gateEvent() {
   let p = {};
   const path2 = process.env["GITHUB_EVENT_PATH"];
-  if (path2 !== void 0 && existsSync39(path2)) {
+  if (path2 !== void 0 && existsSync40(path2)) {
     try {
-      p = JSON.parse(readFileSync41(path2, "utf8"));
+      p = JSON.parse(readFileSync42(path2, "utf8"));
     } catch {
     }
   }
@@ -37317,7 +37505,7 @@ var FACTORY_REQUIRED_CHECKS = ["factory/policy", GATES_CHECK];
 function runnerVersion() {
   try {
     const here2 = dirname19(fileURLToPath2(import.meta.url));
-    return readFileSync41(join41(here2, "VERSION"), "utf8").trim();
+    return readFileSync42(join41(here2, "VERSION"), "utf8").trim();
   } catch {
     return `${VERSION} source`;
   }
@@ -37367,7 +37555,7 @@ async function measuredHealth(gh, cfg) {
   } catch {
   }
   try {
-    const garden = readFileSync41(join41(process.env["GITHUB_WORKSPACE"] ?? process.cwd(), ".github/workflows/factory-garden.yml"), "utf8");
+    const garden = readFileSync42(join41(process.env["GITHUB_WORKSPACE"] ?? process.cwd(), ".github/workflows/factory-garden.yml"), "utf8");
     out.gardening_schedule_active = /^\s*schedule:/m.test(garden) && cfg.pipelines?.["gardening"]?.max_prs_per_run !== 0;
   } catch {
   }
@@ -37754,11 +37942,11 @@ roles: ${roles.join(" -> ") || "(none)"}
     const waitMin = typeof args["wait-min"] === "string" ? Number(args["wait-min"]) : 0;
     const steps = [];
     const stepsDir = typeof args["steps-dir"] === "string" ? args["steps-dir"] : void 0;
-    if (stepsDir !== void 0 && existsSync39(stepsDir)) {
+    if (stepsDir !== void 0 && existsSync40(stepsDir)) {
       const walk4 = (d) => readdirSync21(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk4(join41(d, e.name)) : e.name.endsWith(".json") ? [join41(d, e.name)] : []);
       for (const f of walk4(stepsDir)) {
         try {
-          steps.push(JSON.parse(readFileSync41(f, "utf8")));
+          steps.push(JSON.parse(readFileSync42(f, "utf8")));
         } catch {
           process.stdout.write(`  ${f} is not a StepReport; left out
 `);
@@ -37957,9 +38145,9 @@ async function budgetSettleCommand(args) {
   let agentUsd = creditsToUsd(str3("agent-aic"));
   let pipeline = str3("pipeline");
   const measuredPath = str3("measured");
-  if (measuredPath !== void 0 && existsSync39(measuredPath)) {
+  if (measuredPath !== void 0 && existsSync40(measuredPath)) {
     try {
-      const m = JSON.parse(readFileSync41(measuredPath, "utf8"));
+      const m = JSON.parse(readFileSync42(measuredPath, "utf8"));
       if (m.key === key && typeof m.agent_usd === "number") agentUsd = m.agent_usd;
       if (m.key === key && pipeline === void 0 && typeof m.pipeline === "string") pipeline = m.pipeline;
     } catch {
@@ -38301,7 +38489,7 @@ async function reviewCommand(second, args) {
   if (second === "route") {
     const file = args["failures"];
     if (typeof file !== "string") die("usage: bsf review route --failures PATH");
-    const failures = JSON.parse(readFileSync41(file, "utf8"));
+    const failures = JSON.parse(readFileSync42(file, "utf8"));
     const r = await runReviewRoute({
       gh,
       now: nowIso(),
@@ -38340,7 +38528,7 @@ async function syncCommand(args) {
   return 0;
 }
 async function policyOrNull(root) {
-  if (!existsSync39(resolveRead(root, POLICY_PATH))) return { policy: null, invalid: null };
+  if (!existsSync40(resolveRead(root, POLICY_PATH))) return { policy: null, invalid: null };
   try {
     return { policy: await loadPolicy(new DiskLoader(root)), invalid: null };
   } catch (err) {
@@ -38482,7 +38670,7 @@ async function brainstormTurnCommand(sub, workItem, args) {
     }
     let raw;
     try {
-      raw = JSON.parse(readFileSync41(file, "utf8"));
+      raw = JSON.parse(readFileSync42(file, "utf8"));
     } catch (e) {
       die(`cannot read the frame at ${file}: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -38658,15 +38846,15 @@ async function recompilePrepareCommand() {
   const root = process.cwd();
   const domainsFile = join41(root, ".factory/sandbox/research-domains.txt");
   const spec = join41(root, ".github/workflows/factory-role-spec.md");
-  if (!existsSync39(domainsFile) || !existsSync39(spec)) {
+  if (!existsSync40(domainsFile) || !existsSync40(spec)) {
     process.stdout.write("nothing to apply: no research hosts, or no spec role\n");
     setOutput("changed", "false");
     return 0;
   }
-  const { hosts, rejected } = parseHosts2(readFileSync41(domainsFile, "utf8"));
+  const { hosts, rejected } = parseHosts2(readFileSync42(domainsFile, "utf8"));
   for (const r of rejected) process.stderr.write(`ignored, not a hostname: ${r}
 `);
-  const { text, added } = addAllowedHosts2(readFileSync41(spec, "utf8"), hosts);
+  const { text, added } = addAllowedHosts2(readFileSync42(spec, "utf8"), hosts);
   if (added.length > 0) writeFileSync24(spec, text);
   process.stdout.write(added.length > 0 ? `spec may now research: ${added.join(", ")}
 ` : "every research host is already allowed\n");
@@ -38700,12 +38888,12 @@ async function journeysCommand(second) {
   return 0;
 }
 function guardrailsRequireZero(file) {
-  if (!existsSync39(file)) {
+  if (!existsSync40(file)) {
     process.stdout.write(`guardrail counts were not recorded at ${file}
 `);
     return 1;
   }
-  const doc = JSON.parse(readFileSync41(file, "utf8"));
+  const doc = JSON.parse(readFileSync42(file, "utf8"));
   const total = Object.values(doc.rules ?? {}).reduce((sum2, rule) => sum2 + (typeof rule.count === "number" ? rule.count : 0), 0);
   if (total > 0) {
     process.stdout.write(`${total} violation(s) remain. Setup is not finished until the count is zero.
@@ -38738,7 +38926,8 @@ async function sandboxCommandCli(second, args) {
       return 0;
     }
     const loaded = loadManifest(process.cwd());
-    const host = loaded.kind === "ok" && needsHost(loaded.manifest);
+    const alwaysHost = args["always-host"] === true;
+    const host = loaded.kind === "ok" && (alwaysHost || needsHost(loaded.manifest));
     const r = await startSandbox({
       root: process.cwd(),
       workspace: process.env["GITHUB_WORKSPACE"] ?? process.cwd(),
@@ -38753,11 +38942,12 @@ async function sandboxCommandCli(second, args) {
     setOutput("host_access", String(host));
     if (args["serve"] === true && loaded.kind === "ok" && host) {
       const workspace = process.env["GITHUB_WORKSPACE"] ?? process.cwd();
+      const infoFile = typeof args["info-file"] === "string" ? args["info-file"] : "/tmp/gh-aw/agent/bsf/app.json";
       const served = await serveOnHost({
         manifest: loaded.manifest,
         workspace,
         env: r.resolvedEnv,
-        infoFile: "/tmp/gh-aw/agent/bsf/app.json",
+        infoFile,
         log: (l) => process.stdout.write(`${l}
 `)
       });
@@ -38770,11 +38960,26 @@ async function sandboxCommandCli(second, args) {
     }
     return 0;
   }
+  if (second === "walkthrough-check") {
+    const file = typeof args["file"] === "string" ? args["file"] : "/tmp/gh-aw/agent/bsf/walkthrough/report.json";
+    const dir = typeof args["dir"] === "string" ? args["dir"] : dirname19(file);
+    const { checkWalkthroughFile: checkWalkthroughFile2, formatWalkthroughResult: formatWalkthroughResult2 } = await Promise.resolve().then(() => (init_walkthrough(), walkthrough_exports));
+    const result = checkWalkthroughFile2(file, dir);
+    const formatted = formatWalkthroughResult2(result);
+    if (result.ok) {
+      process.stdout.write(`${formatted}
+`);
+      return 0;
+    }
+    process.stderr.write(`${formatted}
+`);
+    return 1;
+  }
   if (second === "ui-paths") {
     const file = typeof args["file"] === "string" ? args["file"] : ".factory/sandbox/manifest.json";
-    if (!existsSync39(file)) die(`${file} does not exist`);
+    if (!existsSync40(file)) die(`${file} does not exist`);
     const { detectUiPaths: detectUiPaths2 } = await Promise.resolve().then(() => (init_ui_paths(), ui_paths_exports));
-    const manifest = JSON.parse(readFileSync41(file, "utf8"));
+    const manifest = JSON.parse(readFileSync42(file, "utf8"));
     const found = detectUiPaths2(process.cwd());
     writeFileSync24(file, `${JSON.stringify({ ...manifest, ui_paths: found }, null, 2)}
 `);
@@ -38784,9 +38989,9 @@ async function sandboxCommandCli(second, args) {
   }
   if (second === "secrets") {
     const file = typeof args["file"] === "string" ? args["file"] : ".factory/sandbox/manifest.json";
-    if (!existsSync39(file)) die(`${file} does not exist`);
+    if (!existsSync40(file)) die(`${file} does not exist`);
     const { pastedSecrets: pastedSecrets2 } = await Promise.resolve().then(() => (init_placeholders(), placeholders_exports));
-    const parsed = JSON.parse(readFileSync41(file, "utf8"));
+    const parsed = JSON.parse(readFileSync42(file, "utf8"));
     const problems = pastedSecrets2(Array.isArray(parsed.env) ? parsed.env : []);
     if (problems.length > 0) {
       for (const line of problems) process.stderr.write(`${line}
@@ -38833,14 +39038,14 @@ async function sandboxCommandCli(second, args) {
   if (second === "report") {
     const from = args["from"];
     if (typeof from !== "string") die("usage: bsf sandbox report --from PATH [--work-item ID]");
-    if (!existsSync39(from)) {
+    if (!existsSync40(from)) {
       process.stdout.write("no sandbox report: the sandbox was enough for this step\n");
       return 0;
     }
     const { inadequacyProblems: inadequacyProblems2 } = await Promise.resolve().then(() => (init_sandbox(), sandbox_exports));
     let report;
     try {
-      report = JSON.parse(readFileSync41(from, "utf8"));
+      report = JSON.parse(readFileSync42(from, "utf8"));
     } catch (e) {
       die(`${from}: ${e.message}`);
     }
@@ -39035,9 +39240,9 @@ function textFiles(root, tracked) {
   for (const f of tracked) {
     try {
       const full = join41(root, f);
-      const size2 = statSync14(full).size;
+      const size2 = statSync15(full).size;
       if (size2 === 0 || size2 > 1e6) continue;
-      const head = readFileSync41(full).subarray(0, 8e3);
+      const head = readFileSync42(full).subarray(0, 8e3);
       if (head.includes(0)) continue;
       out.push(f);
     } catch {
@@ -39077,9 +39282,9 @@ async function dashboardCommand(args) {
   process.stdout.write(`${server.url}
 `);
   process.stdout.write("Serving the dashboard on this machine only. Ctrl-C to stop.\n");
-  await new Promise((resolve3) => {
+  await new Promise((resolve4) => {
     const stop = () => {
-      void server.close().then(() => resolve3());
+      void server.close().then(() => resolve4());
     };
     process.once("SIGINT", stop);
     process.once("SIGTERM", stop);
@@ -39231,10 +39436,10 @@ async function localHookCommand(args) {
 async function contributeCorrectionsCommand(args) {
   const file = typeof args["from"] === "string" ? args["from"] : typeof args["out"] === "string" ? args["out"] : "factory-contribution.json";
   if (args["submit"] === true) {
-    if (!existsSync39(file)) {
+    if (!existsSync40(file)) {
       die(`${file} does not exist. Run \`bsf contribute-corrections\` first, read it, then --submit.`);
     }
-    const contribution = JSON.parse(readFileSync41(file, "utf8"));
+    const contribution = JSON.parse(readFileSync42(file, "utf8"));
     if (contribution.schema !== "contribution/1") {
       die(`${file} is not a contribution file`);
     }
@@ -39315,7 +39520,7 @@ function schemaSurfaceCommand(args) {
 `);
     return 0;
   }
-  if (!existsSync39(frozenPath)) {
+  if (!existsSync40(frozenPath)) {
     die(`${frozenPath} does not exist; run bsf schema-surface --freeze once to record the frozen shape`);
   }
   const drift = compareSurface(readFrozen(frozenPath).surface, live);
@@ -39353,7 +39558,7 @@ function migrateCommand(paths, args) {
   if (paths.length === 0) {
     die("usage: bsf migrate PATHS... [--apply]   (or --support)");
   }
-  const files2 = paths.map((path2) => ({ path: path2, text: readFileSync41(path2, "utf8") }));
+  const files2 = paths.map((path2) => ({ path: path2, text: readFileSync42(path2, "utf8") }));
   const plan = planMigration(files2);
   for (const p of plan.current) process.stdout.write(`current: ${p}
 `);
@@ -39463,7 +39668,7 @@ async function specCheckCommand(args) {
   if (typeof file !== "string") die("usage: bsf spec check --file PATH [--pipeline P]");
   let spec;
   try {
-    spec = JSON.parse(readFileSync41(file, "utf8"));
+    spec = JSON.parse(readFileSync42(file, "utf8"));
   } catch (e) {
     process.stderr.write(`${file} is not JSON: ${e.message}
 `);
@@ -39506,7 +39711,7 @@ async function writeTriageCommand(id, args) {
   const { writeTriage: writeTriage2, triageProblems: triageProblems2 } = await Promise.resolve().then(() => (init_run_lifecycle(), run_lifecycle_exports));
   let result;
   try {
-    result = JSON.parse(readFileSync41(from, "utf8"));
+    result = JSON.parse(readFileSync42(from, "utf8"));
   } catch (e) {
     die(`${from}: ${e.message}`);
   }
@@ -39583,7 +39788,7 @@ async function reportCommand(second, args) {
     const trialDir = typeof args["trial-dir"] === "string" ? args["trial-dir"] : "";
     const out = typeof args["out"] === "string" ? args["out"] : "";
     if (dir === "" || out === "") die("usage: bsf report setup --dir D --trial-dir T --tier X --out BODY [--extra FILE]");
-    const extra = typeof args["extra"] === "string" && existsSync39(args["extra"]) ? JSON.parse(readFileSync41(args["extra"], "utf8")) : {};
+    const extra = typeof args["extra"] === "string" && existsSync40(args["extra"]) ? JSON.parse(readFileSync42(args["extra"], "utf8")) : {};
     const { renderSetupReport: renderSetupReport2 } = await Promise.resolve().then(() => (init_pr_report(), pr_report_exports));
     const r = await renderSetupReport2({
       gh,
@@ -39608,9 +39813,9 @@ async function reportCommand(second, args) {
     const file = typeof args["problems"] === "string" ? args["problems"] : "";
     if (!Number.isInteger(pr) || pr <= 0 || file === "") die("usage: bsf report check --pr N --problems FILE [--degraded FILE]");
     const notesFile = typeof args["degraded"] === "string" ? args["degraded"] : "";
-    const notes = notesFile !== "" && existsSync39(notesFile) ? JSON.parse(readFileSync41(notesFile, "utf8")) : [];
+    const notes = notesFile !== "" && existsSync40(notesFile) ? JSON.parse(readFileSync42(notesFile, "utf8")) : [];
     const { reportCheck: reportCheck2 } = await Promise.resolve().then(() => (init_pr_report(), pr_report_exports));
-    await reportCheck2(gh, pr, JSON.parse(readFileSync41(file, "utf8")), notes);
+    await reportCheck2(gh, pr, JSON.parse(readFileSync42(file, "utf8")), notes);
     return 0;
   }
   die("usage: bsf report store ... | publish ... | setup ... | check ...");
@@ -39634,7 +39839,7 @@ async function addStandingGoals(path2, lane) {
     const { activeGoals: activeGoals2, goalLines: goalLines2, readGoals: readGoals2 } = await Promise.resolve().then(() => (init_standing_goals(), standing_goals_exports));
     const lines = goalLines2(activeGoals2(await readGoals2(new FactoryStore4(new GitHub({ repo: requireRepo() }))), nowIso(), lane));
     if (lines.length === 0) return;
-    const doc = JSON.parse(readFileSync41(path2, "utf8"));
+    const doc = JSON.parse(readFileSync42(path2, "utf8"));
     writeFileSync24(path2, `${JSON.stringify({ ...doc, standing_goals: lines }, null, 2)}
 `);
   } catch {
@@ -39907,7 +40112,7 @@ async function scoreCommand(args) {
   if (typeof runsPath !== "string" || typeof out !== "string") {
     die("usage: bsf score --runs PATH --out PATH [--repeat N]");
   }
-  const runs = JSON.parse(readFileSync41(runsPath, "utf8"));
+  const runs = JSON.parse(readFileSync42(runsPath, "utf8"));
   const rubrics = loadRubrics(".factory/definition/rubrics");
   if (rubrics.length === 0) die("the factory has no rubrics installed");
   const grader = process.env["FACTORY_GRADER_PROVIDER"] ?? "anthropic:messages:claude-haiku-5-5";
