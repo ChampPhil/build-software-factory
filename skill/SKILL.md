@@ -304,19 +304,30 @@ The GitHub boot starts only after the secret exists, the development
 environment is saved, and the app is installed on this repository. It does
 not start while a name the code reads is still unsettled. A bootstrap pull
 request merging must not start a cloud setup run. Push your setup branch
-with `.factory/sandbox/manifest.json` and run the deterministic, zero-LLM
-boot directly against your branch:
+with `.factory/sandbox/manifest.json` and run the two-stage boot directly
+against your branch:
 
 ```
 gh workflow run factory-setup-boot.yml -f ref=<setup-branch>
 ```
 
-The private copy is not finished until `factory-setup-boot.yml` has run on
+Stage 1 (`boot`) runs the fast, deterministic, zero-LLM `bsf sandbox trial`
+(services, build, seed, tests, app health, cookie minting, and probes).
+Only once Stage 1 passes at `renders` does Stage 2 (`walkthrough`) run a
+Claude + Playwright agent on the exact `serveOnHost` + `session.json`
+verifier path to click through every finish-line journey in Chromium, verify
+zero fatal console/auth errors, and upload per-journey screenshots in the
+`setup-boot-walkthrough` artifact. While iterating rapidly on a broken
+Stage 1 boot, you can pass `-f skip_walkthrough=true` if needed, then run a
+full two-stage boot (without `skip_walkthrough`) before leaving Phase 2.
+
+The private copy is not finished until `factory-setup-boot.yml` has passed
+both Stage 1 (`boot`) and — for any web app — Stage 2 (`walkthrough`) on
 the GitHub computer, every journey still on the finish line has been
-clicked, the repository's own tests have run, and a pull request is open
-whose recipe contains no secret values. A library, or a repo with no
-server, is finished when its own tests have run. It does not get a
-made-up website.
+clicked in Chromium with screenshots, the repository's own tests have run,
+and a pull request is open whose recipe contains no secret values. A
+library, or a repo with no server, is finished when its own tests have run.
+It does not get a made-up website.
 
 Before starting the boot, say in everyday words that GitHub is booting a
 private copy of the app to run its tests and click the main journeys, and
@@ -330,7 +341,9 @@ workflow without reading why it failed. As soon as `factory-setup-boot.yml`
 1. Pull the raw evidence immediately:
    - `gh run view <run-id> --log-failed`
    - `gh run download <run-id> -n setup-boot-trial` (read `trial.json` and
-     screenshots)
+     Stage 1 screenshot)
+   - `gh run download <run-id> -n setup-boot-walkthrough` (when Stage 2 ran,
+     read `report.json`, console/network errors, and per-journey screenshots)
 2. Diagnose the real root cause and fix it directly on your setup branch
    without interrupting the person:
    - **Recipe, seed, sign-in, or probe bug:** edit `.factory/sandbox/*`,

@@ -1,10 +1,17 @@
 # Boot the recipe and click every journey still on the finish line.
 #
 # Two modes:
-#   1. Local-first setup (`inputs.ref` set): boots `.factory/sandbox/manifest.json`
-#      directly from that setup branch with zero LLM calls, uploads `setup-boot-trial`
-#      (`trial.json` + screenshots), and exits non-zero when the finish line is missed
-#      so the local setup agent can pull the exact log and fix the recipe or workflow.
+#   1. Local-first setup (`inputs.ref` set):
+#      - Stage 1 (`boot`): boots `.factory/sandbox/manifest.json` directly from
+#        that setup branch with zero LLM calls (`bsf sandbox trial --require-met`),
+#        uploads `setup-boot-trial` (`trial.json` + screenshot), and fails fast
+#        if the infrastructure/build/tests/app/probes miss.
+#      - Stage 2 (`walkthrough`, gated on `needs: boot` + `reached == 'renders'`):
+#        runs Claude + Playwright on the exact production `serveOnHost` +
+#        `session.json` path to click through every finish-line journey in
+#        Chromium, upload `setup-boot-walkthrough` (`report.json` + per-journey
+#        screenshots), and fail loudly on broken auth, blank renders, console
+#        errors, or failed UI flows.
 #   2. Post-setup unattended amendment (`inputs.ref` empty): runs `bsf setup boot`
 #      against the saved state branch and dispatches the recipe writer on a miss.
 name: factory-setup-boot
@@ -14,6 +21,16 @@ on:
     inputs:
       ref:
         description: Setup branch or commit to boot directly (empty for cloud setup-state mode)
+        required: false
+        default: ''
+        type: string
+      skip_walkthrough:
+        description: Skip the Stage 2 AI Playwright journey walkthrough after Stage 1 trial succeeds
+        required: false
+        default: false
+        type: boolean
+      model:
+        description: Override the model used for the Stage 2 Playwright walkthrough (empty reads factory.yaml)
         required: false
         default: ''
         type: string
@@ -27,9 +44,13 @@ concurrency:
 
 jobs:
   boot:
-    name: Boot the private copy and click the journeys
+    name: Boot the private copy and run sandbox trial
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    outputs:
+      reached: ${{ steps.trial.outputs.reached }}
+      has_anthropic_key: ${{ steps.meta.outputs.has_anthropic_key }}
+      model: ${{ steps.models.outputs.model_builder || 'claude-sonnet-4-6' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -74,7 +95,8 @@ jobs:
           permission-issues: write
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
-      - name: Boot the branch recipe directly (local-first setup)
+      - name: Boot the branch recipe directly (Stage 1 deterministic trial)
+        id: trial
         if: inputs.ref != ''
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
@@ -83,6 +105,17 @@ jobs:
           mkdir -p "$RUNNER_TEMP/trial"
           bsf sandbox secrets --file .factory/sandbox/manifest.json
           bsf sandbox trial --candidate .factory/sandbox/manifest.json --out "$RUNNER_TEMP/trial/trial.json" --require-met
+      - name: Record Stage 2 walkthrough eligibility
+        id: meta
+        if: inputs.ref != ''
+        env:
+          HAS_ANTHROPIC_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+        run: echo "has_anthropic_key=$HAS_ANTHROPIC_KEY" >> "$GITHUB_OUTPUT"
+      - name: Read the walkthrough model from factory.yaml if present
+        id: models
+        if: inputs.ref != ''
+        continue-on-error: true
+        run: bsf models
       - name: Upload the branch boot report and screenshots
         if: always() && inputs.ref != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -97,3 +130,26 @@ jobs:
           FACTORY_SANDBOX_ENV: ${{ secrets.FACTORY_SANDBOX_ENV }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: bsf setup boot
+
+  walkthrough:
+    name: Click through journeys with Playwright AI agent (Stage 2)
+    needs: boot
+    if: >-
+      inputs.ref != '' &&
+      inputs.skip_walkthrough != true &&
+      needs.boot.outputs.reached == 'renders' &&
+      needs.boot.outputs.has_anthropic_key == 'true'
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      id-token: write
+      issues: write
+      pull-requests: read
+    uses: ./.github/workflows/factory-setup-walkthrough.lock.yml
+    with:
+      ref: ${{ inputs.ref }}
+      model: ${{ inputs.model || needs.boot.outputs.model }}
+    secrets:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      FACTORY_SANDBOX_ENV: ${{ secrets.FACTORY_SANDBOX_ENV }}

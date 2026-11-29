@@ -148,9 +148,16 @@ gh workflow run factory-setup-boot.yml -f ref=<setup-branch>
    into workspace `.agent.env` / `.runtime.env` for untrusted agent
    containers).
 
-3. **Autonomous repair.** If `factory-setup-boot.yml` (or any check or
-   workflow) fails, immediately pull `gh run view <run-id> --log-failed` and
-   download the `setup-boot-trial` artifact (`trial.json` and screenshots).
+3. **Autonomous repair across both boot stages.** `factory-setup-boot.yml`
+   runs Stage 1 (`boot`, deterministic zero-LLM `bsf sandbox trial`) and —
+   once Stage 1 passes at `renders` — Stage 2 (`walkthrough`, Claude +
+   Playwright running on the exact `serveOnHost` + `session.json` verifier
+   path to click through every finish-line journey in Chromium and verify
+   per-journey screenshots via `bsf sandbox walkthrough-check`). If either
+   stage (or any check or workflow) fails, immediately pull
+   `gh run view <run-id> --log-failed` and download `setup-boot-trial`
+   (`trial.json` and Stage 1 screenshot) plus `setup-boot-walkthrough`
+   (`report.json`, console/network errors, and per-journey screenshots).
    Diagnose the exact cause, edit `.factory/sandbox/*`, repo code, or
    `.github/workflows/factory-*.{md,yml}` (recompiling with `gh aw compile`
    after editing a `.md` role) directly on your setup branch, push, and

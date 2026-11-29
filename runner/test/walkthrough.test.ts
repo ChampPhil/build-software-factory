@@ -1,0 +1,301 @@
+import { describe, it, expect, afterAll } from "vitest";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { execFileSync } from "node:child_process";
+import { parse as parseYaml } from "yaml";
+import {
+  checkWalkthroughFile,
+  formatWalkthroughResult,
+  validateWalkthroughReport,
+  type WalkthroughReport,
+} from "../src/commands/walkthrough.js";
+import { HOST_APP_PORT, needsHost, serveOnHost, startSandbox, stopServing, type SandboxManifest } from "../src/commands/sandbox.js";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const CLI = join(ROOT, "runner/dist/cli.js");
+
+function makeArtifactDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), "bsf-wt-"));
+  mkdirSync(join(dir, "screenshots"), { recursive: true });
+  // Minimal valid 1x1 PNG bytes so size > 0 and real binary file exists.
+  const png = Buffer.from(
+    "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082",
+    "hex",
+  );
+  writeFileSync(join(dir, "screenshots/dashboard.png"), png);
+  return dir;
+}
+
+function validReport(): WalkthroughReport {
+  return {
+    schema: "setup-walkthrough/1",
+    verdict: "pass",
+    summary: "Loaded test session, verified dashboard rendering, and created a new item.",
+    console_errors: [],
+    failed_requests: [],
+    journeys: [
+      {
+        name: "Create item from dashboard",
+        signed_in: true,
+        ok: true,
+        steps_taken: ["Loaded session.json", "Opened /dashboard", "Submitted new item form", "Reloaded page"],
+        observed: "Item persisted across reload with zero console errors",
+        screenshot: "screenshots/dashboard.png",
+        error: null,
+      },
+    ],
+  };
+}
+
+describe("Stage 2 setup walkthrough report validation", () => {
+  it("passes when verdict is pass, every journey is ok, zero console errors, and screenshots exist", () => {
+    const dir = makeArtifactDir();
+    const res = validateWalkthroughReport(validReport(), dir);
+    expect(res.ok, res.errors.join("\n")).toBe(true);
+    expect(res.errors).toEqual([]);
+    expect(formatWalkthroughResult(res)).toContain("walkthrough passed: 1 journey(s) verified");
+  });
+
+  it("rejects verdict=fail even when screenshots exist", () => {
+    const dir = makeArtifactDir();
+    const res = validateWalkthroughReport({ ...validReport(), verdict: "fail", summary: "Auth bounced to /sign-in" }, dir);
+    expect(res.ok).toBe(false);
+    expect(res.errors.some((e) => e.includes('verdict was "fail"'))).toBe(true);
+  });
+
+  it("rejects a failed journey even if top-level verdict claims pass", () => {
+    const dir = makeArtifactDir();
+    const bad = {
+      ...validReport(),
+      journeys: [
+        { ...validReport().journeys[0]!, ok: false, error: "Save button returned HTTP 500" },
+      ],
+    };
+    const res = validateWalkthroughReport(bad, dir);
+    expect(res.ok).toBe(false);
+    expect(res.errors.some((e) => e.includes("Save button returned HTTP 500"))).toBe(true);
+  });
+
+  it("rejects fatal browser console errors", () => {
+    const dir = makeArtifactDir();
+    const res = validateWalkthroughReport(
+      { ...validReport(), console_errors: ["Uncaught TypeError: Cannot read properties of undefined"] },
+      dir,
+    );
+    expect(res.ok).toBe(false);
+    expect(res.errors.some((e) => e.includes("fatal browser console errors"))).toBe(true);
+  });
+
+  it("rejects missing, empty, or path-traversal screenshot paths", () => {
+    const dir = makeArtifactDir();
+    writeFileSync(join(dir, "screenshots/empty.png"), "");
+
+    const missing = validateWalkthroughReport(
+      { ...validReport(), journeys: [{ ...validReport().journeys[0]!, screenshot: "screenshots/nope.png" }] },
+      dir,
+    );
+    expect(missing.ok).toBe(false);
+    expect(missing.errors.some((e) => e.includes("not found"))).toBe(true);
+
+    const empty = validateWalkthroughReport(
+      { ...validReport(), journeys: [{ ...validReport().journeys[0]!, screenshot: "screenshots/empty.png" }] },
+      dir,
+    );
+    expect(empty.ok).toBe(false);
+    expect(empty.errors.some((e) => e.includes("empty"))).toBe(true);
+
+    const escape = validateWalkthroughReport(
+      { ...validReport(), journeys: [{ ...validReport().journeys[0]!, screenshot: "../outside.png" }] },
+      dir,
+    );
+    expect(escape.ok).toBe(false);
+    expect(escape.errors.some((e) => e.includes("escapes artifact dir"))).toBe(true);
+  });
+
+  it("reports missing or invalid JSON files cleanly via checkWalkthroughFile", () => {
+    const dir = makeArtifactDir();
+    const absent = checkWalkthroughFile(join(dir, "missing.json"), dir);
+    expect(absent.ok).toBe(false);
+    expect(absent.errors[0]).toContain("not found");
+
+    const badJsonPath = join(dir, "bad.json");
+    writeFileSync(badJsonPath, "{not-json");
+    const badJson = checkWalkthroughFile(badJsonPath, dir);
+    expect(badJson.ok).toBe(false);
+    expect(badJson.errors[0]).toContain("not valid JSON");
+  });
+
+  it("runs end-to-end through `bsf sandbox walkthrough-check` CLI", () => {
+    const dir = makeArtifactDir();
+    const reportPath = join(dir, "report.json");
+    writeFileSync(reportPath, JSON.stringify(validReport(), null, 2));
+
+    const out = execFileSync(process.execPath, [CLI, "sandbox", "walkthrough-check", "--file", reportPath, "--dir", dir], {
+      encoding: "utf8",
+    });
+    expect(out).toContain("walkthrough passed: 1 journey(s) verified");
+
+    // Flip verdict to fail and assert non-zero exit with failed_requests included
+    writeFileSync(
+      reportPath,
+      JSON.stringify({ ...validReport(), verdict: "fail", failed_requests: ["POST /api/items -> 500"] }, null, 2),
+    );
+    let failed = false;
+    let stderr = "";
+    try {
+      execFileSync(process.execPath, [CLI, "sandbox", "walkthrough-check", "--file", reportPath, "--dir", dir], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+    } catch (err) {
+      failed = true;
+      stderr = String((err as { stderr?: Buffer | string }).stderr ?? "");
+    }
+    expect(failed).toBe(true);
+    expect(stderr).toContain("walkthrough failed");
+    expect(stderr).toContain("POST /api/items -> 500");
+  });
+});
+
+describe("Stage 2 always-host serveOnHost + session.json path on a synthetic app", () => {
+  afterAll(() => stopServing());
+
+  it("serves an app with no services/secrets on HOST_APP_PORT and mints session.json", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "bsf-wt-app-"));
+    mkdirSync(join(dir, ".factory/sandbox"), { recursive: true });
+    const port = 43400 + (Date.now() % 400);
+
+    // Synthetic multi-route app requiring a session cookie on /dashboard
+    writeFileSync(
+      join(dir, "server.mjs"),
+      [
+        'import { createServer } from "node:http";',
+        'const items = ["Seeded welcome item"];',
+        'createServer((req, res) => {',
+        '  const cookie = req.headers.cookie || "";',
+        '  const authed = cookie.includes("session=test-user-42");',
+        '  if (req.url === "/dashboard") {',
+        '    if (!authed) { res.writeHead(302, { Location: "/sign-in" }); res.end(); return; }',
+        '    res.writeHead(200, { "Content-Type": "text/html" });',
+        '    res.end(`<html><body><h1>Dashboard</h1><ul id="items">${items.map(i => `<li>${i}</li>`).join("")}</ul></body></html>`);',
+        '    return;',
+        '  }',
+        '  res.writeHead(200, { "Content-Type": "text/html" });',
+        '  res.end("<html><body><h1>Sign In</h1></body></html>");',
+        `}).listen(${port}, "0.0.0.0");`,
+      ].join("\n"),
+    );
+
+    const manifest: SandboxManifest = {
+      schema: "sandbox/1",
+      tier: "renders",
+      commands: { install: null, build: null, run: "node server.mjs", test: null },
+      app_url: `http://localhost:${port}/`,
+      env: [],
+      services: [],
+      sign_in: {
+        command: `node -e 'console.log(JSON.stringify({ cookies: [{ name: "session", value: "test-user-42", path: "/" }] }))'`,
+        why: "authenticate synthetic test user",
+      },
+    };
+    writeFileSync(
+      join(dir, ".factory/sandbox/manifest.json"),
+      JSON.stringify(
+        {
+          ...manifest,
+          tier_reason: null,
+          egress: [],
+          stubs: [],
+          dropped: [],
+          capabilities: { exercised: ["dashboard"], not_exercised: [] },
+          episode: [{ attempt: 1, tried: "boot synthetic app", observed: "200 OK" }],
+          frozen_at: "2026-11-29T00:00:00Z",
+        },
+        null,
+        2,
+      ),
+    );
+
+    // An app with no services, secrets, or sign_in would NOT trigger needsHost,
+    // which is why Stage 2 passes `--always-host`; with sign_in it also serves on host.
+    const { sign_in: _omittedSignIn, ...withoutSignIn } = manifest;
+    expect(needsHost(withoutSignIn)).toBe(false);
+    expect(needsHost(manifest)).toBe(true);
+
+    const started = await startSandbox({ root: dir, workspace: dir, keepSecretsOffWorkspace: true });
+    const infoFile = join(dir, "app.json");
+    const served = await serveOnHost({
+      manifest,
+      workspace: dir,
+      env: started.resolvedEnv,
+      infoFile,
+      log: () => {},
+    });
+
+    expect(served.url).toBe(`http://host.docker.internal:${HOST_APP_PORT}/`);
+
+    const info = JSON.parse(readFileSync(infoFile, "utf8")) as { url: string; session_file: string | null };
+    expect(info.url).toBe(`http://host.docker.internal:${HOST_APP_PORT}/`);
+    expect(info.session_file).toBeTruthy();
+    expect(existsSync(info.session_file!)).toBe(true);
+
+    // Unauthenticated /dashboard redirects; authenticated with minted cookie returns 200 + Dashboard HTML
+    const unauth = await fetch(`http://127.0.0.1:${HOST_APP_PORT}/dashboard`, { redirect: "manual" });
+    expect(unauth.status).toBe(302);
+
+    const state = JSON.parse(readFileSync(info.session_file!, "utf8")) as {
+      cookies: { name: string; value: string }[];
+    };
+    const cookieHeader = state.cookies.map((c) => `${c.name}=${c.value}`).join("; ");
+    const authed = await fetch(`http://127.0.0.1:${HOST_APP_PORT}/dashboard`, { headers: { Cookie: cookieHeader } });
+    expect(authed.status).toBe(200);
+    expect(await authed.text()).toContain("Seeded welcome item");
+  }, 60_000);
+});
+
+describe("Stage 2 workflow contracts (factory-setup-boot.yml + factory-setup-walkthrough.md)", () => {
+  it("factory-setup-walkthrough.md uses full outbound egress, Playwright, always-host serve, and walkthrough-check", () => {
+    const md = readFileSync(join(ROOT, "templates/workflows/factory-setup-walkthrough.md"), "utf8");
+    const fmRaw = /^---\r?\n([\s\S]*?)\r?\n---/.exec(md)?.[1] ?? "";
+    const fm = parseYaml(fmRaw) as Record<string, unknown>;
+
+    expect(fm["strict"]).toBe(false);
+    expect((fm["network"] as { allowed?: string[] })?.allowed).toEqual(["*"]);
+    expect(fm["tools"]).toHaveProperty("playwright");
+    const sandbox = fm["sandbox"] as { agent?: { id?: string; runtime?: string; "allow-host-ports"?: number[] } };
+    expect(sandbox?.agent?.id).toBe("awf");
+    expect(sandbox?.agent?.runtime).toBe("docker-sudo-iptables");
+    expect(sandbox?.agent?.["allow-host-ports"]).toContain(HOST_APP_PORT);
+
+    expect(md).toContain("bsf sandbox start --serve --always-host");
+    expect(md).toContain("bsf sandbox walkthrough-check");
+    expect(md).toContain("setup-boot-walkthrough");
+    expect(existsSync(join(ROOT, "templates/compiled/factory-setup-walkthrough.lock.yml"))).toBe(true);
+  });
+
+  it("factory-setup-boot.yml gates Stage 2 walkthrough on Stage 1 boot reaching renders", () => {
+    const raw = readFileSync(join(ROOT, "templates/workflows/factory-setup-boot.yml"), "utf8");
+    const doc = parseYaml(raw) as {
+      on: { workflow_dispatch: { inputs: Record<string, unknown> } };
+      jobs: {
+        boot: { outputs?: Record<string, string> };
+        walkthrough?: { needs?: string; if?: string; uses?: string };
+      };
+    };
+
+    expect(doc.on.workflow_dispatch.inputs).toHaveProperty("ref");
+    expect(doc.on.workflow_dispatch.inputs).toHaveProperty("skip_walkthrough");
+    expect(doc.on.workflow_dispatch.inputs).toHaveProperty("model");
+    expect(doc.jobs.boot.outputs).toHaveProperty("reached");
+    expect(doc.jobs.boot.outputs).toHaveProperty("has_anthropic_key");
+
+    expect(doc.jobs.walkthrough).toBeDefined();
+    expect(doc.jobs.walkthrough?.needs).toBe("boot");
+    expect(doc.jobs.walkthrough?.if).toContain("needs.boot.outputs.reached == 'renders'");
+    expect(doc.jobs.walkthrough?.if).toContain("needs.boot.outputs.has_anthropic_key == 'true'");
+    expect(doc.jobs.walkthrough?.if).toContain("inputs.skip_walkthrough != true");
+    expect(doc.jobs.walkthrough?.uses).toBe("./.github/workflows/factory-setup-walkthrough.lock.yml");
+  });
+});
