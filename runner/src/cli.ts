@@ -21,7 +21,7 @@ import { scanAssetHosts } from "./commands/asset-hosts.js";
 import {
   scanProse, renderProse, budgetVerdict, budgetBytes, alwaysLoaded, proseBaseSizes, prosePayload,
 } from "./commands/repo-prose.js";
-import { planUninstall, applyUninstall, formatPlan, removeLocalFactory, removeLocalFactoryBranches, removeFactoryWorktrees, LOCAL_FACTORY_DIR } from "./commands/uninstall.js";
+import { planUninstall, applyUninstall, formatPlan, removeLocalFactory, removeLocalFactoryBranches, removeFactoryWorktrees, backUpUntracked, LOCAL_FACTORY_DIR } from "./commands/uninstall.js";
 import { readBrainstorm, render as renderBrainstorm } from "./commands/brainstorm.js";
 import { byFileOf } from "./commands/gates.js";
 import { parseYaml } from "./lib/yaml.js";
@@ -2641,6 +2641,16 @@ async function uninstallCommand(args: Args): Promise<number> {
 
   const apply = args["apply"] === true;
   if (apply) {
+    // Save what only this computer has before anything is deleted. If the copy
+    // cannot be made, this throws and nothing is removed.
+    const saved = backUpUntracked(root);
+    if (saved.archive !== null) {
+      process.stdout.write(
+        `saved a copy of ${saved.files.length} file(s) in ${LOCAL_FACTORY_DIR}/ that git never tracked, before deleting them: ${saved.archive}\n` +
+          `It may hold your sandbox environment values, so keep it private and delete it when you no longer need it.\n`,
+      );
+    }
+    for (const s of saved.skipped) process.stdout.write(`did not copy ${s.path}: ${s.why}\n`);
     // Workflows, issue forms and the Dependabot file live outside the folder.
     // The folder itself is removed as a directory so untracked files go with
     // the tracked ones.

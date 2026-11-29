@@ -41,8 +41,9 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync } from "node:fs";
-import { join, resolve, sep } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import type { GitHub } from "../lib/github.js";
 import { FactoryStore } from "../lib/store.js";
 import { parseYaml } from "../lib/yaml.js";
@@ -565,6 +566,120 @@ export function removeFactoryWorktrees(root: string): {
   return { removed, kept };
 }
 
+/** Files over this size are not copied into the backup: they are caches and downloads, not someone''s work. */
+const BACKUP_FILE_CAP_BYTES = 5 * 1024 * 1024;
+
+/**
+ * What `backUpUntracked` did.
+ *
+ * - `archive`: the `.tgz` that holds the copy, or null when there was nothing to copy.
+ * - `files`: the paths saved, relative to the checkout.
+ * - `skipped`: paths left out and why (too large, or inside `node_modules`), so
+ *   nothing is silently lost.
+ */
+export interface UntrackedBackup {
+  readonly archive: string | null;
+  readonly files: readonly string[];
+  readonly skipped: readonly { readonly path: string; readonly why: string }[];
+}
+
+/**
+ * Save a copy of the files in `.factory/` that git never tracked, before the
+ * folder is deleted.
+ *
+ * Uninstall removes the whole folder, including a sandbox environment file, a
+ * setup note and anything else only this computer has. Those are recoverable
+ * from nowhere else. This writes them to one archive outside the repository
+ * (next to the checkout, or in the home folder when that is not writable), so a
+ * person who uninstalls and then wishes they had not loses nothing. Ignored
+ * files count too: `git ls-files --others` without an ignore filter lists them.
+ *
+ * - `root`: the checkout the factory was installed into.
+ * - `opts.into`: the folder to put the archive in. Defaults to the checkout's parent.
+ * - `opts.now`: the time, for the archive's name.
+ */
+export function backUpUntracked(root: string, opts: { readonly into?: string; readonly now?: Date } = {}): UntrackedBackup {
+  const dir = join(root, LOCAL_FACTORY_DIR);
+  if (!existsSync(dir)) return { archive: null, files: [], skipped: [] };
+
+  let listed: string[];
+  try {
+    listed = execFileSync("git", ["-C", root, "ls-files", "--others", "-z", "--", LOCAL_FACTORY_DIR], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })
+      .split("\0")
+      .filter((p) => p !== "");
+  } catch {
+    // Not a git checkout: nothing is tracked, so everything in the folder is the person's.
+    listed = walk(dir).map((p) => p.slice(root.length + 1).split(sep).join("/"));
+  }
+
+  const files: string[] = [];
+  const skipped: { path: string; why: string }[] = [];
+  for (const p of listed) {
+    // Git lists a nested checkout (a worktree) as one folder with a trailing slash.
+    if (p.endsWith("/")) {
+      skipped.push({ path: p, why: "a separate git checkout, kept or removed as a worktree" });
+      continue;
+    }
+    if (p.split("/").includes("node_modules")) {
+      skipped.push({ path: p, why: "inside node_modules" });
+      continue;
+    }
+    let size = 0;
+    try {
+      size = statSync(join(root, p)).size;
+    } catch {
+      continue;
+    }
+    if (size > BACKUP_FILE_CAP_BYTES) {
+      skipped.push({ path: p, why: `larger than ${BACKUP_FILE_CAP_BYTES / 1024 / 1024} MB` });
+      continue;
+    }
+    files.push(p);
+  }
+  if (files.length === 0) return { archive: null, files: [], skipped };
+
+  const stamp = (opts.now ?? new Date()).toISOString().replace(/[:.]/g, "-");
+  const name = `${basename(resolve(root))}-factory-untracked-${stamp}.tgz`;
+  const homes = [opts.into ?? dirname(resolve(root)), homedir()];
+  const list = join(mkdtempSync(join(tmpdir(), "bsf-backup-")), "files.txt");
+  writeFileSync(list, `${files.join("\n")}\n`);
+  let lastError = "";
+  for (const into of homes) {
+    const archive = join(into, name);
+    try {
+      mkdirSync(into, { recursive: true });
+      execFileSync(tarBinary(), ["-czf", archive, "-C", root, "-T", list], { stdio: "pipe" });
+      rmSync(dirname(list), { recursive: true, force: true });
+      return { archive, files, skipped };
+    } catch (e) {
+      lastError = e instanceof Error ? e.message : String(e);
+    }
+  }
+  rmSync(dirname(list), { recursive: true, force: true });
+  throw new Error(`could not save a copy of the files git never tracked in ${LOCAL_FACTORY_DIR}/ (${lastError}). Nothing was deleted.`);
+}
+
+/**
+ * The `tar` to run. On Windows that is the one Windows ships, because the `tar`
+ * that comes with Git for Windows reads `C:\...` as a machine called `C`.
+ */
+export function tarBinary(platform: NodeJS.Platform = process.platform): string {
+  if (platform !== "win32") return "tar";
+  const system = join(process.env["SystemRoot"] ?? "C:\\Windows", "System32", "tar.exe");
+  return existsSync(system) ? system : "tar";
+}
+
+/** Every file under `dir`, as absolute paths. */
+function walk(dir: string): string[] {
+  const out: string[] = [];
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, e.name);
+    if (e.isDirectory()) out.push(...walk(p));
+    else out.push(p);
+  }
+  return out;
+}
+
 export function removeLocalFactory(root: string): string | null {
   const dir = join(root, LOCAL_FACTORY_DIR);
   if (!existsSync(dir)) return null;
@@ -832,8 +947,8 @@ export function formatPlan(plan: UninstallPlan, applied: boolean): string {
   lines.push(`${verb} ${plan.files.length} file(s): the workflows, .factory/, the issue forms, and the survey files setup left (assessment.md, assessment.json).`);
   lines.push(
     applied
-      ? "Removed the .factory/ folder on this computer, including anything that was never committed."
-      : "Would remove the .factory/ folder on this computer, including anything that was never committed.",
+      ? "Removed the .factory/ folder on this computer, including anything that was never committed. A copy of those files was saved first, outside the repository: the path is printed above."
+      : "Would remove the .factory/ folder on this computer, including anything that was never committed. A copy of those files is saved first, outside the repository, and its path printed.",
   );
   if (plan.labels.length > 0) lines.push(`${verb} ${plan.labels.length} label(s): ${plan.labels.join(", ")}.`);
   if (plan.dropProtectionEntirely) {
