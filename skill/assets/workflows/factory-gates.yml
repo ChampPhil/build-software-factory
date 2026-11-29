@@ -63,6 +63,9 @@ jobs:
       - name: Put the trusted runner on PATH
         id: trusted
         shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           # The PR that installs the factory is the one PR with no judge on
           # the default branch yet. There is nothing trusted to judge it with,
@@ -80,9 +83,9 @@ jobs:
           # replaces, which may not understand the PR's workflows, and there is
           # no app change to judge. factory/policy holds it for a trusted
           # human's approval, which is the check that matters here.
-          if [ "${{ github.event_name }}" = pull_request ] && [ -f .factory/bin/VERSION ] &&
+          if [ "$EVENT_NAME" = pull_request ] && [ -f .factory/bin/VERSION ] &&
              ! cmp -s .factory/bin/VERSION .factory-trusted/.factory/bin/VERSION; then
-            others=$(git diff --name-only "${{ github.event.pull_request.base.sha }}...HEAD" |
+            others=$(git diff --name-only "$BASE_SHA...HEAD" |
               grep -vE '^(\.factory/|\.github/workflows/factory-)' || true)
             if [ -z "$others" ]; then
               echo "installed=false" >> "$GITHUB_OUTPUT"
@@ -253,7 +256,8 @@ jobs:
         if: needs.plan.outputs.coverage == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bsf gates coverage --pr "${{ github.event.pull_request.number }}" --report-check factory/gate-coverage
+          PR: ${{ github.event.pull_request.number }}
+        run: bsf gates coverage --pr "$PR" --report-check factory/gate-coverage
 
   agent-verification:
     needs: [plan, verification]

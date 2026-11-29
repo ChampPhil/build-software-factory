@@ -95,8 +95,14 @@ jobs:
         env:
           FACTORY_SANDBOX_ENV: ${{ secrets.FACTORY_SANDBOX_ENV }}
           GH_TOKEN: ${{ steps.token.outputs.token }}
+          FORCE: ${{ inputs.force }}
         run: |
-          if bsf env scan --hold factory-review.yml --inputs '{"force":"${{ inputs.force }}"}'; then
+          # The input goes in as an environment variable, never into the script
+          # text: a value pasted into a script is run as commands, and this step
+          # holds a repository-write token. jq builds the JSON, so a quote in it
+          # stays data.
+          inputs=$(jq -cn --arg force "${FORCE:-}" '{force: $force}')
+          if bsf env scan --hold factory-review.yml --inputs "$inputs"; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
           else
             echo "ready=false" >> "$GITHUB_OUTPUT"
