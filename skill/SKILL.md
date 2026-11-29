@@ -93,6 +93,29 @@ A few plain sentences about what you will do. Then machine work. Do not
 repeat the pitch as a checklist. Do not send the dashboard link yet. That
 link belongs in the closing message, after setup is actually finished.
 
+**The one question, before the first chore.** Do the pull requests setup
+itself opens merge on their own? Ask it right after they say yes, before
+any chore and before the app exists, so they agree to it before anything is
+installed. Ask it in these words, as a two-choice question when your tool
+offers one (the first choice is the recommended one):
+
+> Setup will open a few pull requests that install the factory's workflows
+> and checks. Merge them automatically once checks pass (recommended), or
+> do you want to merge them yourself?
+
+Say what they are agreeing to in that one sentence and add nothing to it.
+Never treat "yes to setup" as the answer. If they do not answer it, ask it
+once more with the first chore; if they still do not, the answer is
+automatic, because that is what the recommended choice means, and you say
+so in one sentence. If they say they will merge setup pull requests
+themselves, they will. Do not ask again.
+
+That answer is only about pull requests setup itself opens. Product work,
+gardening, hardening, a change to the factory's own definition, and fixing
+a merge conflict all start with a person merging. Each has a switch. Leave
+those switches off. Never invent that they chose automatic merge for those.
+Never write "you chose automatic merge" for them.
+
 Human steps are one at a time, almost all at the start. Name the one chore.
 Start a background watch for that chore alone. Wake when the watch exits.
 Then name the next chore. The person never has to type that they finished.
@@ -192,18 +215,8 @@ resumes when the app is installed.
    tests. If they skip it, that journey comes off the finish line. The rest
    of setup still finishes. Do not open Google, Clerk's login page, or any
    other vendor's login.
-5. **One question.** Do the pull requests setup itself opens merge on their
-   own? Ask it in everyday words, after the app is installed. If they only
-   said yes to setup, the answer is yes: those pull requests merge on their
-   own. Say that in one sentence so it is not a silent assumption. If they
-   say they will merge setup pull requests by hand, they will. Do not ask
-   again.
-
-That default is only for pull requests setup itself opens. Product work,
-gardening, hardening, a change to the factory's own definition, and fixing
-a merge conflict all start with a person merging. Each has a switch. Leave
-those switches off. Never invent that they chose automatic merge for those.
-Never write "you chose automatic merge" for them.
+The pull-request question was asked before the first chore. Do not ask it
+again here, and do not ask it as a fifth chore.
 
 ## The long job waits
 
@@ -335,7 +348,7 @@ just so a check can see the recipe.
 | Paste the local env file into `FACTORY_SANDBOX_ENV`, not in the chat | Run the screen. It does not print the values. Values already in that file are development settings unless they say one is a production credential |
 | For a name the code reads that is not in that file: add the value to the file, say it is a production credential, or say the app does not need it | Ask that in everyday words, with the name and the file. Do not start the long job until they answer. Do not decide for them |
 | Press **Create**, then **Install**, on this repository only | Everything around it, via `scripts/create-app.mjs` |
-| Say if they want to merge setup's own pull requests by hand | Otherwise those merge on their own. The other pipelines wait for a person |
+| Answer one question, first: merge setup's own pull requests automatically (recommended) or by hand | Automatic, unless they said by hand. The other pipelines wait for a person either way |
 | Merge a setup pull request, only if they said they would | Watch that pull request and wake when it merges |
 | Sign in to the dashboard, once, from the link in the closing message | Give that link only when setup is actually finished |
 
