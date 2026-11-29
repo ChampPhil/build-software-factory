@@ -31,14 +31,22 @@ const REFS = join(SKILL, "references");
 const PHASES = [1, 2, 3, 4, 5, 6, 7] as const;
 
 /**
- * `noGh` puts a `gh` on PATH that always fails, so a test can prove a script
- * works with no GitHub credentials — the condition CI actually runs under.
+ * `noGh` makes the real `gh` signed out, so a test can prove a script works
+ * with no GitHub credentials — the condition CI actually runs under.
+ *
+ * It does that with the environment rather than a fake `gh` on PATH. A fake is
+ * a shell script joined to PATH with ":", which means nothing on Windows (PATH
+ * uses ";" there and an extensionless script is not runnable), so the signed-in
+ * `gh.exe` ran instead and the tests read this machine's real GitHub activity.
+ * An empty config folder holds no login on any OS, and the token variables are
+ * removed so none of them can stand in for one.
+ *
+ * Returns the environment to run the script in.
  */
-function noGhPath(): string {
-  const dir = mkdtempSync(join(tmpdir(), "bsf-no-gh-"));
-  const shim = join(dir, "gh");
-  writeFileSync(shim, '#!/bin/sh\necho "gh: not logged in" >&2\nexit 1\n', { mode: 0o755 });
-  return dir;
+function signedOutGhEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env, GH_CONFIG_DIR: mkdtempSync(join(tmpdir(), "bsf-no-gh-")) };
+  for (const name of ["GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GH_HOST"]) delete env[name];
+  return env;
 }
 
 function node(
@@ -46,10 +54,7 @@ function node(
   args: string[],
   opts: { cwd?: string; noGh?: boolean } = {},
 ): { out: string; code: number } {
-  const env =
-    opts.noGh === true
-      ? { ...process.env, PATH: `${noGhPath()}:${process.env["PATH"] ?? ""}` }
-      : process.env;
+  const env = opts.noGh === true ? signedOutGhEnv() : process.env;
   try {
     const out = execFileSync("node", [join(SCRIPTS, script), ...args], {
       encoding: "utf8", stdio: "pipe", cwd: opts.cwd ?? ROOT, env,
