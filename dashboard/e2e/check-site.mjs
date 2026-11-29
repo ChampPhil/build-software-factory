@@ -304,10 +304,15 @@ try {
   {
     const { page, context } = await open(browser, base, emptyFactory({ pulls: 403, "actions/": 403 }));
     await signIn(page, base);
-    await page.getByText(/missing permissions/).waitFor();
-    const text = await page.locator("body").innerText();
-    check(/Pull requests/.test(text) && /Actions/.test(text), "names Pull requests and Actions");
-    check(!/Issues,|Contents,/.test(text.split("missing permissions")[1].split("\n")[0]), "does not name permissions that are fine");
+    // Two permissions are missing, and the page names the first with the one
+    // thing to do about it (lib/permissions.ts, missingPermissionSentence), not
+    // a list: "one read should tell them the one thing to do". The unit test of
+    // checkAccess holds that both are found; this holds what a person is shown.
+    const problem = page.getByText(/This token is missing the .* permission/);
+    await problem.waitFor();
+    const said = await problem.innerText();
+    check(/Pull requests/.test(said) && /Read and write/.test(said), "names the first missing permission and the level to give it");
+    check(!/Issues|Contents/.test(said), "does not name permissions that are fine");
     check((await page.getByText("Waiting on you").count()) === 0, "stays on the sign-in page");
     await context.close();
   }
@@ -346,9 +351,9 @@ try {
     await button.waitFor();
     ok("the GitHub button is the main way in");
     check(!(await page.getByPlaceholder("github_pat_…").isVisible()), "the token form is tucked away until asked for");
-    await page.getByText("Use a token instead").click();
+    await page.getByText("Or use a token").click();
     check(await page.getByPlaceholder("github_pat_…").isVisible(), "and opens on request");
-    await page.getByText("Use a token instead").click();
+    await page.getByText("Or use a token").click();
     await button.click();
     await page.getByText("Waiting on you").first().waitFor();
     ok("one click, and the person is in");
@@ -359,8 +364,11 @@ try {
     check(createHash("sha256").update(verifier).digest("base64url") === challenge, "the verifier sent at exchange matches the challenge sent at start (PKCE)");
     check(calls.exchange[0].body.code === "testcode12345" && Object.keys(calls.exchange[0].body).sort().join() === "code,code_verifier", "the exchange carries the code and verifier, nothing else");
     check(calls.exchange[0].origin === base, "the exchange comes from the dashboard's own origin");
-    const stored = await page.evaluate(() => ({ t: sessionStorage.getItem("bsf.token"), r: sessionStorage.getItem("bsf.refresh"), e: sessionStorage.getItem("bsf.expires"), s: sessionStorage.getItem("bsf.oauth.state"), v: sessionStorage.getItem("bsf.oauth.verifier") }));
-    check(stored.t?.startsWith("ghu_") && stored.r?.startsWith("ghr_") && Number(stored.e) > Date.now(), "the token, refresh token and expiry are kept for this tab");
+    // The sign-in lives in localStorage so every tab of the sitting shares it
+    // (lib/session.ts); the trip to GitHub and back keeps its one-time state
+    // and verifier in this tab's sessionStorage.
+    const stored = await page.evaluate(() => ({ t: localStorage.getItem("bsf.token"), r: localStorage.getItem("bsf.refresh"), e: localStorage.getItem("bsf.expires"), s: sessionStorage.getItem("bsf.oauth.state"), v: sessionStorage.getItem("bsf.oauth.verifier") }));
+    check(stored.t?.startsWith("ghu_") && stored.r?.startsWith("ghr_") && Number(stored.e) > Date.now(), "the token, refresh token and expiry are kept for this browser sitting");
     check(stored.s === null && stored.v === null, "the one-time state and verifier are spent");
     await visitAll(page, base, "sso");
     const tokenHosts = [...seen.hosts.keys()].filter((h) => h.endsWith("WITH TOKEN"));
@@ -418,7 +426,9 @@ try {
     await page.goto(`${base}/`);
     await page.getByText("Waiting on you").first().waitFor();
     check(calls.refresh.length === 1 && calls.refresh[0].refresh_token.startsWith("ghr_o"), "the old refresh token was exchanged once, before any request");
-    const stored = await page.evaluate(() => ({ t: sessionStorage.getItem("bsf.token"), r: sessionStorage.getItem("bsf.refresh") }));
+    // The sign-in planted in this tab's sessionStorage is the older layout; the
+    // page moves it into the shared store, and the renewed pair is written there.
+    const stored = await page.evaluate(() => ({ t: localStorage.getItem("bsf.token"), r: localStorage.getItem("bsf.refresh") }));
     check(stored.t?.startsWith("ghu_n") && stored.r?.startsWith("ghr_m"), "the new pair replaced the old one");
     await context.close();
   }
@@ -437,7 +447,7 @@ try {
     await page.goto(`${base}/`);
     await page.getByText(/sign-in with GitHub ended/).waitFor();
     ok("says the sign-in ended and offers to sign in again");
-    check((await page.evaluate(() => sessionStorage.getItem("bsf.token"))) === null, "and nothing stale is left stored");
+    check((await page.evaluate(() => [sessionStorage.getItem("bsf.token"), localStorage.getItem("bsf.token")])).every((v) => v === null), "and nothing stale is left stored");
     await context.close();
   }
 

@@ -25,6 +25,10 @@ export default tseslint.config(
       "skill/runner/**",
       "runner/dist-bundle/**",
       "fixtures/**",
+      // What a live setup run dumps while it runs. The fixture's own .gitignore
+      // keeps it out of git, so it exists only on a machine that ran one, and
+      // is outside every tsconfig.
+      "tests/live/setup/fixture/artifacts/**",
     ],
   },
   ...tseslint.configs.recommendedTypeChecked,
