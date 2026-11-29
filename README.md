@@ -108,7 +108,7 @@ flowchart TD
   proof --> you[You approve the proof]
 ```
 
-Product work, gardening, and hardening start with you merging, until you turn that pipeline's switch on. Setup's own pull requests are the exception: they merge on their own unless you say you will merge them by hand.
+Product work, gardening, and hardening start with you merging, until you turn that pipeline's switch on. Setup's own pull requests are the exception, and setup asks you first, before anything is installed: merge them automatically once checks pass (recommended), or merge them yourself.
 
 The monthly budget defaults to **$35**, split into product work 60%, gardening 25%, and reviews and practices 15%. Before any agent step starts, the factory reserves the most that step could cost. The step starts only when the month's spend, the reservations already held, and this step's reservation all fit. The mechanism is in [Budget](docs/Budget.md). The agents that do this work run on Claude Code, the harness whose spend that cap is proven to stop ([Architecture](docs/Architecture.md)).
 
@@ -148,7 +148,7 @@ cd path/to/your-repo
 | --- | --- |
 | Paste `ANTHROPIC_API_KEY` on GitHub, on the Actions secrets page | Gives you that page, then watches for the secret |
 | Press **Create**, then **Install**, on this repository only | Opens the two GitHub App pages |
-| Say if you want to merge setup's own pull requests by hand | Otherwise those merge on their own. The other pipelines wait for a person |
+| Answer one question, first: merge setup's own pull requests automatically (recommended) or by hand | Automatic, unless you said by hand. The other pipelines wait for a person either way |
 | Merge a setup pull request, only if you said you would | Watches that pull request |
 | Sign in to the dashboard once, from the link at the end | Gives that link when setup is finished |
 

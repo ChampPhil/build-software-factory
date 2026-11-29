@@ -17,14 +17,26 @@ describe("the skill's first message and human steps (fixes 9, 10, 11)", () => {
     expect(skill).toContain("link belongs in the closing message");
   });
 
-  it("names the key, the App, the install, the env file and the one question, in that order", () => {
+  it("asks the pull-request question first, in the agreed words, before any chore", () => {
+    const q = skill.indexOf("**The one question, before the first chore.**");
+    const firstChore = skill.indexOf("1. **The Anthropic key.**");
+    expect(q).toBeGreaterThan(0);
+    expect(q).toBeLessThan(firstChore);
+    expect(skill).toContain("Setup will open a few pull requests that install the factory's workflows");
+    expect(skill).toContain("Merge them automatically once checks pass (recommended), or");
+    expect(skill).toContain("do you want to merge them yourself?");
+    // It is never a silent assumption, and it is not a fifth chore.
+    expect(skill).toContain('Never treat "yes to setup" as the answer.');
+    expect(skill).not.toContain("5. **One question.**");
+  });
+
+  it("names the key, the App, the install and the env file, in that order", () => {
     const a = skill.indexOf("1. **The Anthropic key.**");
     const b = skill.indexOf("2. **Create the GitHub App.**");
     const c = skill.indexOf("3. **Install it on this repository only.**");
     const d = skill.indexOf("4. **The development environment.**");
-    const e = skill.indexOf("5. **One question.**");
     expect(a).toBeGreaterThan(0);
-    expect(a < b && b < c && c < d && d < e).toBe(true);
+    expect(a < b && b < c && c < d).toBe(true);
     expect(skill).toContain("settings/secrets/actions/new");
     expect(skill).toContain("ANTHROPIC_API_KEY");
     expect(skill).toContain("console.anthropic.com/settings/keys");
