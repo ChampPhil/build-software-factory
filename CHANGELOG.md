@@ -8,6 +8,7 @@ sees in their upgrade pull request.
 
 Schemas: reads `*/1`, writes `*/1`.
 
+- The skill now ships the runner as plain files (`skill/runner/bsf.mjs`, `schema/`, `vendor/`) instead of `runner.tgz`, so what it installs can be read in the skill. The installer packs them into `.factory/bin/runner.tgz` in the repository, as before, and refuses a copy that does not match `VERSION`. `VERSION` and the runner pin now carry a digest of the runner's files, not of the archive, so an archive packed on any machine verifies. Upgrading an existing install: re-run the skill's install; the old pin workflow would copy the plain files into `.factory/bin`, which still runs but puts JavaScript in the tree, and re-running replaces it with the archive.
 - The setup trial workflow no longer takes `FACTORY_SANDBOX_ENV`: the commands in an agent-written manifest run with no repository secret.
 - `bsf uninstall --apply` now copies the files in `.factory/` that git never
   tracked into one `.tgz` outside the repository before it deletes the

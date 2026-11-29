@@ -14,3 +14,7 @@
 
 # The packed runner is binary; never let a line-ending filter near it.
 *.tgz binary
+
+# The plain runner the skill ships is checked by a digest of its bytes (the installer
+# refuses a copy that does not match VERSION), so no line-ending filter may touch it.
+skill/runner/** -text

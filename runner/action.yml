@@ -1,7 +1,7 @@
 name: Build Software Factory runner
 description: >
   The pin Dependabot upgrades. It reports which runner release this reference
-  points at and the checksum of the packed runner inside it, and does nothing
+  points at and the digest of the runner's files in it, and does nothing
   else: no network, no secrets, no writes. A repository's workflows keep running
   the vendored copy in .factory/bin, taken from the default branch; this action
   exists so that a new release shows up as an ordinary, reviewable pull request.
@@ -10,7 +10,9 @@ outputs:
     description: The release's VERSION line (version and bundle hash)
     value: ${{ steps.report.outputs.version }}
   sha256:
-    description: sha256 of the packed runner in this release
+    description: >
+      Digest of the runner's files (bsf.mjs, schema, vendor): the sha256 of
+      each file's sha256sum line, in byte order
     value: ${{ steps.report.outputs.sha256 }}
 runs:
   using: composite
@@ -21,4 +23,9 @@ runs:
         set -euo pipefail
         dir="${{ github.action_path }}/../skill/runner"
         echo "version=$(head -n1 "$dir/VERSION")" >> "$GITHUB_OUTPUT"
-        echo "sha256=$(sha256sum "$dir/runner.tgz" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+        sha="$(cd "$dir" && find bsf.mjs schema vendor -type f | LC_ALL=C sort | xargs -d '\n' sha256sum | sha256sum | cut -d' ' -f1)"
+        # A release whose VERSION names a different runner than the files it
+        # ships is not one to point a repository at.
+        want="$(head -n1 "$dir/VERSION" | cut -d' ' -f2)"
+        case "$sha" in "$want"*) ;; *) echo "::error::skill/runner does not match its VERSION ($want recorded, ${sha:0:12} found)"; exit 1 ;; esac
+        echo "sha256=$sha" >> "$GITHUB_OUTPUT"

@@ -10,7 +10,7 @@
 # runner is a protected path.
 #
 # Nothing here executes code from the new release: the pinned action only reads
-# two values out of it, and `sync` copies files. The new runner first runs after
+# two values out of it, and `sync` copies and packs files. The new runner first runs after
 # a person has merged it.
 name: factory-runner-pin
 
@@ -54,7 +54,17 @@ jobs:
           PINNED_SHA256: ${{ steps.pinned.outputs.sha256 }}
         run: |
           have_version="$(head -n1 .factory/bin/VERSION 2>/dev/null || true)"
-          have_sha256="$(sha256sum .factory/bin/runner.tgz 2>/dev/null | cut -d' ' -f1 || true)"
+          # The digest of the files in the vendored runner: sha256sum of each
+          # file's sha256sum line, in byte order. It is taken from the files
+          # themselves (unpacked from runner.tgz), not from the archive's bytes,
+          # which depend on the gzip that made them.
+          look="$(mktemp -d)"
+          if [ -f .factory/bin/bsf.mjs ]; then
+            cp -R .factory/bin/bsf.mjs .factory/bin/schema .factory/bin/vendor "$look"/ 2>/dev/null || true
+          elif [ -f .factory/bin/runner.tgz ]; then
+            tar -xzf .factory/bin/runner.tgz -C "$look" 2>/dev/null || true
+          fi
+          have_sha256="$(cd "$look" && find bsf.mjs schema vendor -type f 2>/dev/null | LC_ALL=C sort | xargs -r -d '\n' sha256sum | sha256sum | cut -d' ' -f1)"
           if [ "$have_version" = "$PINNED_VERSION" ] && [ "$have_sha256" = "$PINNED_SHA256" ]; then
             echo "stale=false" >> "$GITHUB_OUTPUT"
             echo "The vendored runner is the pinned release ($PINNED_VERSION)." >> "$GITHUB_STEP_SUMMARY"
@@ -109,11 +119,21 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # Only the factory's own launchers and the packed runner; files are
-          # copied, never run.
+          # Only the factory's own launchers and runner; files are copied and
+          # packed, never run. The release ships the runner as plain files; the
+          # repository gets bsf.mjs, schema/ and vendor/ in one archive so the
+          # repository's own linters and type checkers do not read them.
+          src=.runner-release/skill/runner
           rm -rf .factory/bin
           mkdir -p .factory/bin
-          cp -R .runner-release/skill/runner/. .factory/bin/
+          if [ -f "$src/bsf.mjs" ]; then
+            cp "$src/bsf" "$src/bsf.cmd" "$src/VERSION" .factory/bin/
+            tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --format=gnu -C "$src" -cf - bsf.mjs schema vendor | gzip -n -9 > .factory/bin/runner.tgz
+          else
+            # A release from before the runner shipped as plain files already
+            # holds runner.tgz.
+            cp -R "$src/." .factory/bin/
+          fi
           rm -rf .runner-release
       - name: Mint the recompiler's token
         if: steps.app.outputs.present == 'true'

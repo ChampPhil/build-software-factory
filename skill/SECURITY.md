@@ -120,9 +120,11 @@ you give it; it has no server that stores your data.
 
 ## The runner
 
-`.factory/bin/runner.tgz` is a plain bundle of the runner's own source, packed
-so a repository's linters do not read it. It can be unpacked, read, and
-rebuilt from source: see `references/verifying-the-runner.md`.
+The runner is plain, unminified JavaScript: `runner/bsf.mjs` in this skill's
+folder, with its schemas beside it. When setup installs it, the same files are
+packed into `.factory/bin/runner.tgz` so a repository's linters do not read
+them. It can be read in the skill, unpacked in the repository, and rebuilt from
+source: see `references/verifying-the-runner.md`.
 
 ## Taking it out
 
