@@ -31,8 +31,9 @@
  *       app's CI and `factory-setup.yml` on purpose, in the order a person
  *       would.
  *     - The harness is reset with ordinary commits. This driver never
- *       uninstalls: uninstall deletes the repository's Actions secrets,
- *       including the Anthropic key.
+ *       uninstalls: uninstall deletes the factory's own Actions secrets
+ *       (FACTORY_SANDBOX_ENV and the App private keys), which this harness
+ *       needs. It leaves ANTHROPIC_API_KEY, which may predate the factory.
  *     - The env screen replaces the harness's FACTORY_SANDBOX_ENV with the
  *       synthetic one. That is the point of the step.
  *

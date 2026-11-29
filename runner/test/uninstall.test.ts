@@ -7,8 +7,10 @@ import { execFileSync } from "node:child_process";
 import {
   factoryPaths, checksToDrop, formatPlan, removeLocalFactory, removeLocalFactoryBranches,
   isFactoryIssueForm, isFactoryBranchName, isFactoryTrackingName, stripFactoryDependabot, dataRepoFromFactoryYaml,
+  FACTORY_SECRETS, KEPT_SECRETS, applyUninstall, planUninstall,
   type UninstallPlan, type InstallRecord,
 } from "../src/commands/uninstall.js";
+import type { GitHub } from "../src/lib/github.js";
 
 /**
  * Nobody installs something into their repository that they cannot get out
@@ -208,7 +210,7 @@ describe("what it says to the person", () => {
     dataRef: "kept",
     appInstallationId: 42,
     appSettingsUrl: "https://github.com/settings/installations/42",
-    secrets: ["ANTHROPIC_API_KEY"],
+    secrets: [...FACTORY_SECRETS],
     variables: ["FACTORY_APP_ID"],
     dependabot: { action: "keep" },
     localHook: false,
@@ -224,8 +226,15 @@ describe("what it says to the person", () => {
     const out = formatPlan(plan(), false);
     expect(out).toContain("Your pull requests, commits and issues are untouched");
     expect(out).toContain("Keeping the run record");
-    expect(out).toContain("ANTHROPIC_API_KEY");
     expect(out).toContain("Would remove the .factory/ folder on this computer");
+  });
+
+  it("names the secrets it removes and the Anthropic key it keeps", () => {
+    const planned = formatPlan(plan(), false);
+    expect(planned).toMatch(/Would remove the factory's Actions secrets and variables: .*FACTORY_SANDBOX_ENV/);
+    expect(planned).not.toMatch(/Would remove the factory's Actions secrets[^\n]*ANTHROPIC_API_KEY/);
+    expect(planned).toContain("Would keep ANTHROPIC_API_KEY on the repository");
+    expect(formatPlan(plan(), true)).toContain("Kept ANTHROPIC_API_KEY on the repository");
   });
 
   it("says the folder on this computer was removed once it has run", () => {
@@ -243,5 +252,63 @@ describe("what it says to the person", () => {
   it("reads as a plan, not as a result, until it has run", () => {
     expect(formatPlan(plan(), false)).toContain("Would remove");
     expect(formatPlan(plan(), true)).toContain("Removed");
+  });
+});
+
+describe("which Actions secrets uninstall deletes and which it leaves", () => {
+  /** A GitHub client that records what was deleted and answers no read, as a repo with nothing set would. */
+  const fakeGh = (): { gh: GitHub; deleted: string[] } => {
+    const deleted: string[] = [];
+    const gh = {
+      repo: "o/r",
+      get: async () => {
+        throw new Error("404");
+      },
+      send: async (method: string, path: string) => {
+        if (method === "DELETE") deleted.push(path);
+        return undefined;
+      },
+    } as unknown as GitHub;
+    return { gh, deleted };
+  };
+
+  it("lists FACTORY_SANDBOX_ENV as the factory's own and ANTHROPIC_API_KEY as kept", () => {
+    // The sandbox env is a copy of the developer's .env; it holds real credentials and has no other use.
+    expect(FACTORY_SECRETS).toContain("FACTORY_SANDBOX_ENV");
+    // The Anthropic key may predate the factory and be used elsewhere.
+    expect(FACTORY_SECRETS).not.toContain("ANTHROPIC_API_KEY");
+    expect(KEPT_SECRETS).toEqual(["ANTHROPIC_API_KEY"]);
+  });
+
+  it("deletes FACTORY_SANDBOX_ENV and the App keys, and never touches ANTHROPIC_API_KEY", async () => {
+    const { gh, deleted } = fakeGh();
+    const root = mkdtempSync(join(tmpdir(), "bsf-uninstall-secrets-"));
+    try {
+      const plan = await planUninstall({ gh, root, branch: "main", files: [] });
+      expect(plan.secrets).toContain("FACTORY_SANDBOX_ENV");
+      expect(plan.secrets).not.toContain("ANTHROPIC_API_KEY");
+      await applyUninstall(gh, "main", plan);
+      const secrets = deleted.filter((p) => p.includes("/actions/secrets/")).map((p) => p.split("/").pop());
+      expect(secrets).toContain("FACTORY_SANDBOX_ENV");
+      expect(secrets).toContain("FACTORY_APP_PRIVATE_KEY");
+      expect(secrets).not.toContain("ANTHROPIC_API_KEY");
+      expect(deleted.some((p) => p.includes("ANTHROPIC"))).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("tells the person the Anthropic key was left, and how to remove it if it was the factory's alone", async () => {
+    const { gh } = fakeGh();
+    const root = mkdtempSync(join(tmpdir(), "bsf-uninstall-note-"));
+    try {
+      const plan = await planUninstall({ gh, root, branch: "main", files: [] });
+      const note = plan.leftForYou.find((l) => l.includes("ANTHROPIC_API_KEY")) ?? "";
+      expect(note).toMatch(/left on the repository/);
+      expect(note).toMatch(/may have been there before the factory/);
+      expect(note).toMatch(/console\.anthropic\.com/);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

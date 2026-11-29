@@ -91,8 +91,10 @@ themselves. Do not print the command as an optional follow-up.
    hook from `.claude/settings.local.json` when that hook is installed. It
    deletes every local branch named `factory/`, except the one checked out,
    and every local bookmark such as `origin/factory/setup`. It
-   deletes the factory's Actions secrets and variables, including
-   `ANTHROPIC_API_KEY` on the repository. It does the API work for labels
+   deletes the factory's Actions secrets and variables: `FACTORY_SANDBOX_ENV`
+   (a copy of their local `.env`) and the Apps' private keys. It leaves
+   `ANTHROPIC_API_KEY` on the repository, because that key may have been
+   there before the factory and other things may use it. It does the API work for labels
    and branch protection. It does not commit. If the history
    ref is still there after a yes, you delete it yourself:
 
@@ -153,9 +155,11 @@ themselves. Do not print the command as an optional follow-up.
    - **Uninstall the GitHub App.** Only a repository admin can, at the
      settings page the command names. Until they do, the App is installed
      but has nothing to run.
-   - **Revoke the Anthropic API key** if they made one for this repository
-     and use it nowhere else. Removing the secret from the repository does
-     not revoke the key.
+   - **Decide about the Anthropic API key.** Uninstall left the
+     `ANTHROPIC_API_KEY` secret on the repository. If they made that key
+     only for this factory and use it nowhere else, they delete the secret
+     there and revoke the key at Anthropic. Deleting the secret does not
+     revoke the key. If it was theirs before, there is nothing to do.
 
    Those two are not the three questions. Do not add a fourth item that
    tells them to delete history, branches, or issues.

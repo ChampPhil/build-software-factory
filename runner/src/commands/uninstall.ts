@@ -26,6 +26,11 @@
  * question a careful developer asks, and a project that cannot answer it has
  * not earned the install.
  *
+ * Secrets: it deletes the ones that exist only because of the factory
+ * (FACTORY_SANDBOX_ENV, a copy of the developer's `.env`, and the Apps' private
+ * keys) and leaves ANTHROPIC_API_KEY, which may predate the factory and may be
+ * used by other things. The plan names that and tells the person how to remove it.
+ *
  * Two things it cannot do itself, and says so rather than pretending:
  *   - The GitHub App can only be uninstalled by someone who administers the
  *     repository. This prints the exact page and then checks.
@@ -116,12 +121,25 @@ export interface UninstallPlan {
 }
 
 /**
- * Actions secrets setup stores for the factory.
+ * Actions secrets that exist only because the factory was set up, which uninstall deletes.
  *
- * The Anthropic key is revoked at Anthropic by the person who created it.
- * The copy in this repository is the factory's, and uninstall deletes it.
+ * FACTORY_SANDBOX_ENV is a copy of the developer's local `.env`, stored so the
+ * sandbox can boot the app; it has no other use, and it holds real
+ * credentials, so it must not outlive the factory. The two App private keys
+ * belong to the factory's GitHub Apps.
+ *
+ * ANTHROPIC_API_KEY is deliberately not here. See KEPT_SECRETS.
  */
-export const FACTORY_SECRETS = ["ANTHROPIC_API_KEY", "FACTORY_APP_PRIVATE_KEY", "RECOMPILER_APP_PRIVATE_KEY"] as const;
+export const FACTORY_SECRETS = ["FACTORY_SANDBOX_ENV", "FACTORY_APP_PRIVATE_KEY", "RECOMPILER_APP_PRIVATE_KEY"] as const;
+
+/**
+ * Actions secrets setup uses but does not own, which uninstall leaves in place.
+ *
+ * The Anthropic key may have been on the repository before the factory, and
+ * other workflows or tools may use it. Deleting a credential the factory did
+ * not create is not uninstall's call: the person decides, and the plan says so.
+ */
+export const KEPT_SECRETS = ["ANTHROPIC_API_KEY"] as const;
 
 /** Actions variables setup stores for the factory App and the recompiler App. */
 export const FACTORY_VARIABLES = ["FACTORY_APP_CLIENT_ID", "FACTORY_APP_ID", "RECOMPILER_APP_CLIENT_ID"] as const;
@@ -481,8 +499,9 @@ export async function planUninstall(opts: UninstallOptions & { readonly files: r
     );
   }
   leftForYou.push(
-    "If you created an Anthropic key for this factory and use it nowhere else, revoke it at https://console.anthropic.com/settings/keys. " +
-      "The copy stored on the repository is deleted with the other factory secrets.",
+    `${KEPT_SECRETS.join(", ")} is left on the repository: it may have been there before the factory, and other workflows may use it. ` +
+      "If you made it only for this factory, delete the secret in the repository's Actions secrets and revoke the key at " +
+      "https://console.anthropic.com/settings/keys.",
   );
 
   const branches = listFactoryBranches(opts.root);
@@ -629,6 +648,7 @@ export function formatPlan(plan: UninstallPlan, applied: boolean): string {
   else if (plan.dependabot.action === "edit") lines.push(`${verb} the factory's runner entry from .github/dependabot.yml. The other entries stay.`);
   if (plan.secrets.length > 0) {
     lines.push(`${verb} the factory's Actions secrets and variables: ${[...plan.secrets, ...plan.variables].join(", ")}.`);
+    lines.push(`${applied ? "Kept" : "Would keep"} ${KEPT_SECRETS.join(", ")} on the repository: it may predate the factory or be used elsewhere.`);
   }
   if (plan.localHook) lines.push(`${verb} the correction hook from .claude/settings.local.json on this computer.`);
   const localOnly = plan.localBranches.filter((b) => b !== plan.currentFactoryBranch);
