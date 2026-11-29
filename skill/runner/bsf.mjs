@@ -36306,7 +36306,7 @@ function toYaml(doc) {
 import { readFileSync as readFileSync41, appendFileSync as appendFileSync5, writeFileSync as writeFileSync24, mkdirSync as mkdirSync23, existsSync as existsSync39, readdirSync as readdirSync21, statSync as statSync14, rmSync as rmSync8 } from "node:fs";
 import { dirname as dirname19, join as join41 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-var VERSION = "0.2.0";
+var VERSION = "0.3.0";
 var USAGE2 = `bsf ${VERSION} \u2014 Build Software Factory runner
 
   bsf policy --pr N [--report-check NAME]

@@ -6,7 +6,11 @@ sees in their upgrade pull request.
 
 ## Unreleased
 
+## v0.3.0 (2026-11-29)
+
 Schemas: reads `*/1`, writes `*/1`.
+
+What is in the skill is now readable, and a few things it does on a person's computer are safer: the runner is plain files in the skill, the correction hook covers every agent that `bsf mine` reads and is asked about up front, and uninstall saves what git never tracked before deleting it.
 
 - The skill now ships the runner as plain files (`skill/runner/bsf.mjs`, `schema/`, `vendor/`) instead of `runner.tgz`, so what it installs can be read in the skill. The installer packs them into `.factory/bin/runner.tgz` in the repository, as before, and refuses a copy that does not match `VERSION`. `VERSION` and the runner pin now carry a digest of the runner's files, not of the archive, so an archive packed on any machine verifies. Upgrading an existing install: re-run the skill's install; the old pin workflow would copy the plain files into `.factory/bin`, which still runs but puts JavaScript in the tree, and re-running replaces it with the archive.
 - The setup trial workflow no longer takes `FACTORY_SANDBOX_ENV`: the commands in an agent-written manifest run with no repository secret.
