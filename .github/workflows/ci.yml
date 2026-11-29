@@ -119,6 +119,34 @@ jobs:
           node "$skilldir/scripts/install-factory.mjs" --into /tmp/target
           ./.factory/bin/bsf --version
 
+  # The dashboard in a real browser (dashboard/e2e), against a stand-in for
+  # GitHub's API. It was never run here, and drifted: the sign-in wording and
+  # where the session is stored both changed, and four checks went stale
+  # without anything failing. The unit tests cannot see what only a browser
+  # shows (the dialog, the copy button, the headers, where the token goes).
+  dashboard-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: build the dashboard
+        run: npm -w @bsf/dashboard run build
+      # Playwright is not a dependency of the repository: it is a tool for this
+      # one job, installed beside it and pinned.
+      - name: install the browser
+        run: |
+          npm install --prefix /tmp/pw playwright@1.65.1
+          /tmp/pw/node_modules/.bin/playwright install --with-deps chromium
+      - name: run the browser checks
+        env:
+          PLAYWRIGHT_PATH: /tmp/pw/node_modules/playwright
+        run: node dashboard/e2e/check-site.mjs
+
   # The gates, run for real against the fixture repos and their actual tools.
   # Separate because it installs the fixtures, which the main job does not:
   # they are not workspaces, so `npm ci` at the root skips them. Without this

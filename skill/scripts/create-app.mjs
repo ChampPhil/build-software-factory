@@ -652,7 +652,16 @@ export function runningAsEntryPoint(moduleUrl, argv1 = process.argv[1]) {
   // treats a backslash as one when it is itself running on Windows — and this
   // check has to give the same answer wherever it is read from.
   const lastSegment = (p) => p.split(/[\\/]/).pop() ?? p;
-  if (lastSegment(argv1) === lastSegment(fileURLToPath(moduleUrl))) return true;
+  // A URL with no drive letter (file:///a/x.mjs) is not a path on Windows, and
+  // fileURLToPath throws on it. A module URL that names no file here is not
+  // the file being run, so the answer is no rather than a crash at import.
+  let ownPath;
+  try {
+    ownPath = fileURLToPath(moduleUrl);
+  } catch {
+    return false;
+  }
+  if (lastSegment(argv1) === lastSegment(ownPath)) return true;
   const real = (p) => {
     try {
       return realpathSync(p);
