@@ -203,6 +203,18 @@
             "enum": [
               "port"
             ]
+          },
+          "command": {
+            "description": "Optional arguments passed after the image to `docker run` (for images like MinIO or Inngest that require a subcommand).",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "entrypoint": {
+            "description": "Optional `--entrypoint` override passed to `docker run`.",
+            "type": "string",
+            "minLength": 1
           }
         }
       }

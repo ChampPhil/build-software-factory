@@ -1,5 +1,5 @@
 {
-  "frozen_at": "2026-11-26",
+  "frozen_at": "2026-11-29",
   "schema_major": 1,
   "note": "The shape of every schema at the frozen major. `bsf schema-surface --check` compares the live schemas against this and fails on a breaking change. Regenerate with `bsf schema-surface --freeze` only alongside an additive change, or alongside a major bump that ships a migration in `bsf migrate`.",
   "surface": {
@@ -3094,6 +3094,8 @@
       "/properties/services/items": {
         "type": "object",
         "properties": [
+          "command",
+          "entrypoint",
           "env",
           "image",
           "name",
@@ -3137,6 +3139,16 @@
         "enum": [
           "\"port\""
         ]
+      },
+      "/properties/services/items/properties/command": {
+        "type": "array"
+      },
+      "/properties/services/items/properties/command/items": {
+        "type": "string"
+      },
+      "/properties/services/items/properties/entrypoint": {
+        "type": "string",
+        "minLength": 1
       },
       "/properties/egress": {
         "type": "array"

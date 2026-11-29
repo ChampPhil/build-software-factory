@@ -108,8 +108,9 @@ findings are still unlabelled.
 Write `.factory/guardrails/classes.json` as
 `{"labels":[{"id":"...","kind":"rule"|"once"|"noise","enforcement":"api_change"|"static_rule"|"verification"|"context","quote":"a span copied from the finding"}]}`
 and run `bsf mine-corrections --classes .factory/guardrails/classes.json`.
-A quote that is not in the finding is refused. If `ANTHROPIC_API_KEY` is set
-and you pass no classes file, the miner asks the model itself.
+A quote that is not in the finding is refused. Always label the pending
+findings yourself (the local setup agent) and pass `--classes` — never
+outsource classification to `ANTHROPIC_API_KEY`.
 
 ## The survey has to be complete
 

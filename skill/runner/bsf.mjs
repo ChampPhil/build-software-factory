@@ -24591,9 +24591,9 @@ function thinnerTest(declared, actual) {
   return null;
 }
 function coversPackageTest(cmd, declared) {
-  if (!/^(npm|pnpm|yarn|bun) (run )?test( |$)/.test(cmd)) return false;
+  if (declared === "pytest" || declared === "go test ./..." || declared === "cargo test") return false;
   if (cmd.includes(" -- ")) return false;
-  return declared !== "pytest" && declared !== "go test ./..." && declared !== "cargo test";
+  return /(?:^|&&|;|\()\s*(?:cd\s+[^&;()]+\s*&&\s*)?(npm|pnpm|yarn|bun)\s+(?:run\s+)?test(?=$|\s|\)|;|&&)/.test(cmd);
 }
 function isMachineOnly(value) {
   const v = value.toLowerCase();
@@ -24824,8 +24824,10 @@ __export(sandbox_exports, {
   applyProof: () => applyProof,
   clearContainer: () => clearContainer,
   closedEnv: () => closedEnv,
+  dockerRunArgs: () => dockerRunArgs,
   freezeManifest: () => freezeManifest,
   hostAppCommand: () => hostAppCommand,
+  httpProbe: () => httpProbe,
   httpStatus: () => httpStatus,
   inadequacyKey: () => inadequacyKey,
   inadequacyProblems: () => inadequacyProblems,
@@ -24840,6 +24842,7 @@ __export(sandbox_exports, {
   shellBase: () => shellBase,
   startSandbox: () => startSandbox,
   stopServing: () => stopServing,
+  stripHostSecrets: () => stripHostSecrets,
   tailOfFile: () => tailOfFile,
   tierAtLeast: () => tierAtLeast,
   toEnvFile: () => toEnvFile,
@@ -24927,6 +24930,28 @@ function portOpen(port) {
 function clearContainer(name) {
   spawnSync3("docker", ["rm", "-f", name], { stdio: "ignore" });
 }
+function dockerRunArgs(svc) {
+  const args = ["run", "-d", "--rm", "--name", `bsf-${svc.name}`, "-p", `127.0.0.1:${svc.port}:${svc.port}`];
+  for (const [k, v] of Object.entries(svc.env ?? {})) args.push("-e", `${k}=${v}`);
+  if (svc.entrypoint !== void 0 && svc.entrypoint.trim() !== "") {
+    args.push("--entrypoint", svc.entrypoint);
+  }
+  args.push(svc.image);
+  if (svc.command !== void 0 && svc.command.length > 0) {
+    args.push(...svc.command);
+  }
+  return args;
+}
+function stripHostSecrets(m, env) {
+  const secretNames = new Set(
+    m.env.filter((v) => v.secret !== void 0 || v.kind === "test_mode").map((v) => v.name)
+  );
+  const out = {};
+  for (const [k, v] of Object.entries(env)) {
+    if (!secretNames.has(k)) out[k] = v;
+  }
+  return out;
+}
 async function startSandbox(opts) {
   const log = opts.log ?? ((l) => process.stdout.write(`${l}
 `));
@@ -24941,9 +24966,7 @@ async function startSandbox(opts) {
   if (missing.length > 0) throw new Error(`the sandbox needs values that are not set: ${missing.join(", ")}`);
   for (const svc of m.services) {
     clearContainer(`bsf-${svc.name}`);
-    const args = ["run", "-d", "--rm", "--name", `bsf-${svc.name}`, "-p", `127.0.0.1:${svc.port}:${svc.port}`];
-    for (const [k, v] of Object.entries(svc.env ?? {})) args.push("-e", `${k}=${v}`);
-    args.push(svc.image);
+    const args = dockerRunArgs(svc);
     log(`starting ${svc.name} (${svc.image}) on ${svc.port}`);
     execFileSync4("docker", args, { stdio: "inherit" });
     const deadline = Date.now() + 9e4;
@@ -24956,9 +24979,10 @@ async function startSandbox(opts) {
   const interception = applyInterception(stubDir, m.stubs ?? [], log);
   if (interception !== null) Object.assign(env, interception.env);
   await startStubs(m.stubs ?? [], opts.workspace, { ...shellBase(), ...env }, join10(stubDir, "logs"), log);
+  const workspaceEnv = opts.keepSecretsOffWorkspace === true ? stripHostSecrets(m, env) : env;
   const file = join10(opts.workspace, RUNTIME_ENV);
   mkdirSync2(join10(opts.workspace, ".factory/sandbox"), { recursive: true });
-  writeFileSync3(file, toEnvFile(env), { mode: 384 });
+  writeFileSync3(file, toEnvFile(workspaceEnv), { mode: 384 });
   const exclude = join10(opts.workspace, ".git/info/exclude");
   if (existsSync8(join10(opts.workspace, ".git"))) {
     mkdirSync2(join10(opts.workspace, ".git/info"), { recursive: true });
@@ -24985,7 +25009,13 @@ async function startSandbox(opts) {
     });
     if (seeded.status !== 0) throw new Error(`seed failed (exit ${seeded.status ?? "signal"}): ${m.commands.seed}`);
   }
-  return { tier: m.tier, services: m.services.map((s) => s.name), envNames: Object.keys(env).sort(), envFile: RUNTIME_ENV };
+  return {
+    tier: m.tier,
+    services: m.services.map((s) => s.name),
+    envNames: Object.keys(workspaceEnv).sort(),
+    envFile: RUNTIME_ENV,
+    resolvedEnv: { ...env }
+  };
 }
 function tierAtLeast(a, b) {
   return TIER_RANK[a] >= TIER_RANK[b];
@@ -25021,20 +25051,43 @@ function loopbackAlternate(url2) {
   else return null;
   return parsed.toString();
 }
-async function httpStatus(url2) {
-  const once = async (target) => {
+function describeFetchError(err) {
+  if (!(err instanceof Error)) return String(err);
+  const cause = err.cause;
+  const causeCode = cause !== null && typeof cause === "object" && "code" in cause && typeof cause.code === "string" ? cause.code : null;
+  const causeMsg = cause instanceof Error ? cause.message : null;
+  const parts = [err.name || "Error"];
+  if (causeCode !== null) parts.push(causeCode);
+  else if (causeMsg !== null && causeMsg !== err.message) parts.push(causeMsg);
+  else if (err.message) parts.push(err.message);
+  return parts.join(": ");
+}
+async function httpProbe(url2, timeoutMs = 5e3) {
+  const once = async (target, limitMs) => {
+    const t0 = Date.now();
     try {
-      const r = await fetch(target, { redirect: "manual", signal: AbortSignal.timeout(5e3) });
-      return r.status;
-    } catch {
-      return null;
+      const r = await fetch(target, { redirect: "manual", signal: AbortSignal.timeout(Math.max(100, limitMs)) });
+      return { status: r.status, url: target, elapsedMs: Date.now() - t0, error: null };
+    } catch (err) {
+      return { status: null, url: target, elapsedMs: Date.now() - t0, error: describeFetchError(err) };
     }
   };
-  const first = await once(url2);
-  if (first !== null) return first;
+  const first = await once(url2, timeoutMs);
+  if (first.status !== null) return first;
   const alt = loopbackAlternate(url2);
-  if (alt === null) return null;
-  return once(alt);
+  if (alt === null) return first;
+  const second = await once(alt, timeoutMs);
+  if (second.status !== null) return second;
+  return {
+    status: null,
+    url: first.url,
+    elapsedMs: first.elapsedMs,
+    error: `${first.error ?? "no response"} (${first.elapsedMs}ms); alternate ${second.url}: ${second.error ?? "no response"} (${second.elapsedMs}ms)`
+  };
+}
+async function httpStatus(url2) {
+  const res = await httpProbe(url2);
+  return res.status;
 }
 function shellSingleQuote(command) {
   return `'${command.replace(/'/g, `'"'"'`)}'`;
@@ -25107,9 +25160,7 @@ ${r.stderr ?? ""}`)
   } else {
     for (const svc of m.services) {
       clearContainer(`bsf-${svc.name}`);
-      const args = ["run", "-d", "--rm", "--name", `bsf-${svc.name}`, "-p", `127.0.0.1:${svc.port}:${svc.port}`];
-      for (const [k, v] of Object.entries(svc.env ?? {})) args.push("-e", `${k}=${v}`);
-      args.push(svc.image);
+      const args = dockerRunArgs(svc);
       const r = spawnSync3("docker", args, { encoding: "utf8" });
       let up = r.status === 0;
       const deadline = Date.now() + 9e4;
@@ -25217,14 +25268,20 @@ ${r.stderr ?? ""}`)}` : files2 === 0 ? `no ${report2.format} report with any fil
     });
     const t0 = Date.now();
     const deadline = t0 + (opts.appWaitMs ?? 18e4);
+    let lastProbe = null;
     while (Date.now() < deadline) {
-      appStatus = await httpStatus(url2);
+      const remaining = Math.max(250, deadline - Date.now());
+      lastProbe = await httpProbe(url2, Math.min(5e3, remaining));
+      appStatus = lastProbe.status;
       if (appStatus !== null) break;
       if (child.exitCode !== null) break;
-      await new Promise((res) => setTimeout(res, 2e3));
+      const sleepMs = Math.min(2e3, deadline - Date.now());
+      if (sleepMs <= 0) break;
+      await new Promise((res) => setTimeout(res, sleepMs));
     }
     const answered = appStatus !== null;
-    const listenNote = answered ? `the app answered ${appStatus}` : `${url2} did not answer`;
+    const probeDetail = lastProbe?.error ? ` (last probe: ${lastProbe.error})` : "";
+    const listenNote = answered ? `the app answered ${appStatus}` : `${url2} did not answer${probeDetail}`;
     steps.push({
       step: "run",
       command: m.commands.run,
@@ -25418,10 +25475,10 @@ function inadequacyKey(r) {
   return createHash4("sha256").update(norm).digest("hex").slice(0, 16);
 }
 function needsHost(m) {
-  return m.services.length > 0 || (m.stubs ?? []).some((s) => (s.hosts ?? []).length > 0) || m.sign_in !== void 0;
+  return m.services.length > 0 || (m.stubs ?? []).some((s) => (s.hosts ?? []).length > 0) || m.sign_in !== void 0 || m.env.some((v) => v.secret !== void 0 || v.kind === "test_mode");
 }
 function agentEnv(m, env) {
-  const out = { ...env };
+  const out = stripHostSecrets(m, env);
   m.services.slice(0, HOST_SERVICE_PORTS.length).forEach((svc, i) => {
     const to = `host.docker.internal:${HOST_SERVICE_PORTS[i]}`;
     const re = new RegExp(`(127\\.0\\.0\\.1|localhost):${svc.port}(?![0-9])`, "g");
@@ -25468,14 +25525,17 @@ async function serveOnHost(opts) {
     sup.unref();
     const deadline = Date.now() + (m.commands.build === null ? 12e4 : 48e4);
     let status = null;
+    let lastProbe = null;
     while (Date.now() < deadline) {
-      status = await httpStatus(m.app_url);
+      lastProbe = await httpProbe(m.app_url);
+      status = lastProbe.status;
       if (status !== null) break;
       if (supervisorExit !== null) break;
       await new Promise((r) => setTimeout(r, 2e3));
     }
     if (status === null) {
-      failure = supervisorExit === 3 ? "the app restarted itself in a loop (see the log tail)" : `the app did not answer at ${m.app_url}`;
+      const probeDetail = lastProbe?.error ? ` (last probe: ${lastProbe.error})` : "";
+      failure = supervisorExit === 3 ? "the app restarted itself in a loop (see the log tail)" : `the app did not answer at ${m.app_url}${probeDetail}`;
       opts.log(`${failure} (see ${logDir}/app.log)`);
       logTail = tailOfFile(join10(logDir, "app.log"), 200);
       try {
@@ -27383,6 +27443,60 @@ var init_setup_record = __esm({
   }
 });
 
+// src/commands/output-safe.ts
+function hiddenLines(blob) {
+  if (blob === void 0 || blob === "") return [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const line of blob.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (trimmed !== "") seen.add(trimmed);
+  }
+  return [...seen].sort((a, b) => b.length - a.length);
+}
+function cleanString(text, lines) {
+  let out = text;
+  for (const line of lines) {
+    if (out.includes(line)) out = out.split(line).join("\u2026");
+  }
+  return out;
+}
+function scrubHidden(value, lines) {
+  if (typeof value === "string") return cleanString(value, lines);
+  if (Array.isArray(value)) return value.map((v) => scrubHidden(v, lines));
+  if (value !== null && typeof value === "object") {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) out[cleanString(k, lines)] = scrubHidden(v, lines);
+    return out;
+  }
+  return value;
+}
+function containsHidden(text, lines) {
+  return lines.some((line) => text.includes(line));
+}
+function safeBriefOutputs(brief, blob) {
+  const lines = hiddenLines(blob);
+  const failure = brief["last_failure"];
+  const shortBrief = {
+    focus: brief["focus"],
+    last_failure: failure === null || failure === void 0 ? null : {
+      step: failure.step,
+      code: failure.code,
+      detail: "The full reason was left out of this brief because GitHub hides text that matches the saved env file. Read the setup status the same way the person would, then rebuild from the repository."
+    },
+    note: "short brief"
+  };
+  const short = JSON.stringify(shortBrief);
+  const original = JSON.stringify(brief);
+  if (!containsHidden(original, lines)) return { full: original, short, scrubbed: false };
+  const cleaned = JSON.stringify(scrubHidden(brief, lines));
+  return { full: containsHidden(cleaned, lines) ? short : cleaned, short, scrubbed: true };
+}
+var init_output_safe = __esm({
+  "src/commands/output-safe.ts"() {
+    "use strict";
+  }
+});
+
 // src/lib/ui-paths.ts
 var ui_paths_exports = {};
 __export(ui_paths_exports, {
@@ -28534,6 +28648,20 @@ var init_setup_round = __esm({
 });
 
 // src/commands/setup-steps.ts
+var setup_steps_exports = {};
+__export(setup_steps_exports, {
+  bootDetail: () => bootDetail,
+  bootStep: () => bootStep,
+  detectTerminalApiError: () => detectTerminalApiError,
+  failStep: () => failStep,
+  finishStep: () => finishStep,
+  judgeBoot: () => judgeBoot,
+  passStep: () => passStep,
+  planStep: () => planStep,
+  readyStep: () => readyStep,
+  startStep: () => startStep,
+  statusStep: () => statusStep
+});
 import { createHash as createHash5 } from "node:crypto";
 import { cpSync as cpSync2, existsSync as existsSync32, mkdirSync as mkdirSync16, readFileSync as readFileSync35, rmSync as rmSync4, writeFileSync as writeFileSync17 } from "node:fs";
 import { dirname as dirname14, join as join34 } from "node:path";
@@ -28783,10 +28911,28 @@ async function planStep(world, step, input) {
       }
     }
   }
+  const outputs = safeBriefOutputs(brief, process.env["FACTORY_SANDBOX_ENV"]);
   world.output("ready", "true");
-  world.output("amend", JSON.stringify(brief));
+  world.output("amend", outputs.full);
+  world.output("amend_short", outputs.short);
   world.say(`the writer's job: ${focus}`);
+  if (outputs.scrubbed) world.say("some lines of the saved env file matched words in the brief, so those words were taken out of it");
   return 0;
+}
+function detectTerminalApiError(from) {
+  const diagDir = join34(from, "_agent-diag");
+  const candidates = [join34(diagDir, "agent-errors.jsonl"), join34(diagDir, "agent-stdio.log")];
+  const terminalPattern = /(API Error:\s*(?:400|401|403)[^\r\n]*|You have reached your specified API usage limits[^\r\n]*|credit balance is too low[^\r\n]*|invalid[_ ]x-api-key[^\r\n]*|authentication_error[^\r\n]*|permission_error[^\r\n]*|billing[^\r\n]*limit[^\r\n]*)/i;
+  for (const file of candidates) {
+    if (!existsSync32(file)) continue;
+    try {
+      const text = readFileSync35(file, "utf8");
+      const m = terminalPattern.exec(text);
+      if (m?.[1] !== void 0) return m[1].trim().slice(0, 400);
+    } catch {
+    }
+  }
+  return null;
 }
 async function finishStep(world, step, from, input, writer) {
   const record = await currentRecord(world);
@@ -28806,6 +28952,19 @@ async function finishStep(world, step, from, input, writer) {
         code: BUDGET_REFUSED,
         detail: "this step's budget hold was refused, so no writer ran. The monthly budget had no room for the step's worst case while other steps still held theirs. It starts again by itself; if it keeps happening, wait for held steps to settle or raise the monthly budget on the factory's settings page."
       }, step);
+    }
+    const apiError = detectTerminalApiError(from);
+    if (apiError !== null) {
+      return failStep(
+        world,
+        {
+          step,
+          code: "api-limit",
+          detail: `The model API rejected this run with a non-retryable error: ${apiError}
+Fix the API key or billing/usage limit on your provider account before running this step again.`
+        },
+        null
+      );
     }
     const lines = [...check.problems];
     if (check.code === "no-output") lines.push(`The writer's job ended as: ${writer === "" ? "unknown" : writer}.`);
@@ -29001,6 +29160,7 @@ var init_setup_steps = __esm({
     init_credentials();
     init_budget();
     init_env_state();
+    init_output_safe();
     init_sandbox();
     init_setup_record();
     init_setup_round();
@@ -35899,35 +36059,6 @@ function admitLabels(pending, labels) {
   }
   return out;
 }
-function anthropicClassifier(apiKey, model, fetchFn = fetch) {
-  return async (system, user) => {
-    try {
-      const res = await fetchFn("https://api.anthropic.com/v1/messages", {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
-        body: JSON.stringify({
-          model,
-          max_tokens: 4e3,
-          system,
-          messages: [{ role: "user", content: user }],
-          tools: [{
-            name: "label_findings",
-            description: "Label every finding you were given. Cover every id.",
-            input_schema: LABELS_SHAPE
-          }],
-          tool_choice: { type: "tool", name: "label_findings" }
-        })
-      });
-      if (!res.ok) return null;
-      const body = await res.json();
-      const tool = (body.content ?? []).find((c) => c.type === "tool_use");
-      const text = tool?.input !== void 0 ? JSON.stringify(tool.input) : (body.content ?? []).filter((c) => c.type === "text").map((c) => c.text ?? "").join("");
-      return { text, tokensIn: body.usage?.input_tokens ?? 0, tokensOut: body.usage?.output_tokens ?? 0 };
-    } catch {
-      return null;
-    }
-  };
-}
 var CLASSIFY_SYSTEM = `You sort findings from a repository's history. Each finding might be a lasting rule, a one-off bug, or noise.
 
 Reply with one JSON object and nothing else:
@@ -36009,7 +36140,7 @@ async function assembleMine(opts) {
       pending = [];
     }
   } else if (!classified) {
-    lines.push(`${pending.length} finding(s) still need a label. Pass --classes or set ANTHROPIC_API_KEY. A fix subject is not a rule until a label says so.`);
+    lines.push(`${pending.length} finding(s) still need a label. Write .factory/guardrails/classes.json and re-run with --classes. A fix subject is not a rule until a label says so.`);
   }
   const summary2 = miningSummary(opts.counts);
   lines.push(summary2);
@@ -38606,25 +38737,26 @@ async function sandboxCommandCli(second, args) {
       setOutput("tier", "none");
       return 0;
     }
+    const loaded = loadManifest(process.cwd());
+    const host = loaded.kind === "ok" && needsHost(loaded.manifest);
     const r = await startSandbox({
       root: process.cwd(),
       workspace: process.env["GITHUB_WORKSPACE"] ?? process.cwd(),
-      ...process.env["FACTORY_SANDBOX_ENV"] === void 0 ? {} : { secretBlob: process.env["FACTORY_SANDBOX_ENV"] }
+      ...process.env["FACTORY_SANDBOX_ENV"] === void 0 ? {} : { secretBlob: process.env["FACTORY_SANDBOX_ENV"] },
+      ...args["serve"] === true && host ? { keepSecretsOffWorkspace: true } : {}
     });
     process.stdout.write(
       `sandbox up: tier ${r.tier}; services ${r.services.join(", ") || "none"}; ${r.envNames.length} variable(s) in ${r.envFile}
 `
     );
     setOutput("tier", r.tier);
-    const loaded = loadManifest(process.cwd());
-    const host = loaded.kind === "ok" && needsHost(loaded.manifest);
     setOutput("host_access", String(host));
     if (args["serve"] === true && loaded.kind === "ok" && host) {
       const workspace = process.env["GITHUB_WORKSPACE"] ?? process.cwd();
       const served = await serveOnHost({
         manifest: loaded.manifest,
         workspace,
-        env: closedEnv(workspace) ?? {},
+        env: r.resolvedEnv,
         infoFile: "/tmp/gh-aw/agent/bsf/app.json",
         log: (l) => process.stdout.write(`${l}
 `)
@@ -38671,17 +38803,18 @@ async function sandboxCommandCli(second, args) {
       return 1;
     }
     const workspace = process.env["GITHUB_WORKSPACE"] ?? process.cwd();
-    await startSandbox({
+    const started = await startSandbox({
       root: process.cwd(),
       workspace,
-      ...process.env["FACTORY_SANDBOX_ENV"] === void 0 ? {} : { secretBlob: process.env["FACTORY_SANDBOX_ENV"] }
+      ...process.env["FACTORY_SANDBOX_ENV"] === void 0 ? {} : { secretBlob: process.env["FACTORY_SANDBOX_ENV"] },
+      keepSecretsOffWorkspace: needsHost(loaded.manifest)
     });
     const { mkdtempSync: mkdtempSync5 } = await import("node:fs");
     const { tmpdir: tmpdir5 } = await import("node:os");
     const served = await serveOnHost({
       manifest: loaded.manifest,
       workspace,
-      env: closedEnv(workspace) ?? {},
+      env: started.resolvedEnv,
       infoFile: join41(mkdtempSync5(join41(tmpdir5(), "bsf-dry-")), "app.json"),
       log: (l) => process.stdout.write(`${l}
 `)
@@ -38766,6 +38899,12 @@ async function sandboxCommandCli(second, args) {
     setOutput("reached", r.reached);
     setOutput("claimed", r.claimed);
     setOutput("met", String(trialMet(r)));
+    if (args["require-met"] === true && !trialMet(r)) {
+      const { bootDetail: bootDetail2 } = await Promise.resolve().then(() => (init_setup_steps(), setup_steps_exports));
+      process.stderr.write(`${bootDetail2(r)}
+`);
+      return 1;
+    }
     return 0;
   }
   if (second === "freeze") {
@@ -39707,7 +39846,6 @@ ${s.opening === "" ? "" : `      ${s.opening}
   const split = splitFindings({ session: report.corrections, repo: fromRepo, github: fromGithubReal });
   const mergeInto = typeof args["merge-into"] === "string" ? args["merge-into"] : void 0;
   const out = typeof args["out"] === "string" ? args["out"] : mergeInto ?? ".factory/guardrails/candidates.json";
-  const key = process.env["ANTHROPIC_API_KEY"];
   const classes = typeof args["classes"] === "string" ? args["classes"] : void 0;
   const done = await assembleMine({
     session: report,
@@ -39723,7 +39861,6 @@ ${s.opening === "" ? "" : `      ${s.opening}
     },
     notes: [report.note, fromGithubReal.note],
     ...classes === void 0 ? {} : { classesPath: classes },
-    ...key && classes === void 0 ? { complete: anthropicClassifier(key, "claude-haiku-5-5") } : {},
     out,
     reportPath: join41(repoPath, ".factory/guardrails/mining-report.json"),
     ...mergeInto === void 0 ? {} : { mergeInto },

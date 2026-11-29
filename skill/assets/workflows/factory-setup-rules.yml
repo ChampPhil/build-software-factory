@@ -17,6 +17,7 @@ jobs:
     outputs:
       model_builder: ${{ steps.models.outputs.model_builder }}
       amend: ${{ steps.go.outputs.amend }}
+      amend_short: ${{ steps.go.outputs.amend_short }}
       ready: ${{ steps.go.outputs.ready }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -108,7 +109,8 @@ jobs:
       budget_key: ${{ github.run_id }}-${{ github.run_attempt }}-writer
       model: ${{ needs.plan.outputs.model_builder }}
       round: 9
-      amend: ${{ needs.plan.outputs.amend }}
+      # If GitHub drops the full brief, the short one still reaches the writer.
+      amend: ${{ needs.plan.outputs.amend || needs.plan.outputs.amend_short }}
     secrets:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}

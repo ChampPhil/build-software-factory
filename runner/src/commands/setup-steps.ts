@@ -53,6 +53,7 @@ import { isMachineOnly, loopbackPorts, namesFromBootLog } from "./boot-checks.js
 import { missingCredentials } from "./credentials.js";
 import { BUDGET_PATH } from "./budget.js";
 import { NEXT_PATH, WAIT_PATH, type SetupNext, type WaitFile } from "./env-state.js";
+import { safeBriefOutputs } from "./output-safe.js";
 import { parseDotenv, type TrialReport } from "./sandbox.js";
 import {
   BUDGET_REFUSED, SETUP_RECORD_PATH, STEP_WORKFLOW, noteFailure, noteSuccess, readRecord, statusLines,
@@ -465,9 +466,17 @@ export async function planStep(world: SetupWorld, step: "journeys" | "rules" | "
       }
     }
   }
+  // GitHub drops a job output that contains any line of a secret it can see,
+  // and the writer then starts with no brief. The env secret's comment lines
+  // did exactly that. Remove those lines from the brief, and also write a
+  // short brief of fixed words that the workflow falls back on if the full one
+  // still goes missing.
+  const outputs = safeBriefOutputs(brief, process.env["FACTORY_SANDBOX_ENV"]);
   world.output("ready", "true");
-  world.output("amend", JSON.stringify(brief));
+  world.output("amend", outputs.full);
+  world.output("amend_short", outputs.short);
   world.say(`the writer's job: ${focus}`);
+  if (outputs.scrubbed) world.say("some lines of the saved env file matched words in the brief, so those words were taken out of it");
   return 0;
 }
 
@@ -488,6 +497,35 @@ export async function planStep(world: SetupWorld, step: "journeys" | "rules" | "
  * Returns 0 when the step was saved, 1 when it was started again, 2 when
  * setup stopped.
  */
+/**
+ * Inspect the writer's downloaded round directory for non-retryable model API
+ * failures (usage/spend limits, exhausted credits, invalid API key, permission
+ * errors) written by gh-aw into `_agent-diag/`.
+ *
+ * Returning the exact provider error lets `finishStep` stop immediately with a
+ * clear message instead of retrying blindly and reporting "the writer left no files".
+ *
+ * @param from Directory where the writer's `setup-round-*` artifact was downloaded.
+ * @returns The matched provider error line when a terminal API failure occurred, or null.
+ */
+export function detectTerminalApiError(from: string): string | null {
+  const diagDir = join(from, "_agent-diag");
+  const candidates = [join(diagDir, "agent-errors.jsonl"), join(diagDir, "agent-stdio.log")];
+  const terminalPattern =
+    /(API Error:\s*(?:400|401|403)[^\r\n]*|You have reached your specified API usage limits[^\r\n]*|credit balance is too low[^\r\n]*|invalid[_ ]x-api-key[^\r\n]*|authentication_error[^\r\n]*|permission_error[^\r\n]*|billing[^\r\n]*limit[^\r\n]*)/i;
+  for (const file of candidates) {
+    if (!existsSync(file)) continue;
+    try {
+      const text = readFileSync(file, "utf8");
+      const m = terminalPattern.exec(text);
+      if (m?.[1] !== undefined) return m[1].trim().slice(0, 400);
+    } catch {
+      /* ignore unreadable diagnostic file */
+    }
+  }
+  return null;
+}
+
 export async function finishStep(
   world: SetupWorld,
   step: "journeys" | "rules" | "recipe",
@@ -519,6 +557,20 @@ export async function finishStep(
           "while other steps still held theirs. It starts again by itself; if it keeps happening, wait for held steps to settle " +
           "or raise the monthly budget on the factory's settings page.",
       }, step);
+    }
+    const apiError = detectTerminalApiError(from);
+    if (apiError !== null) {
+      return failStep(
+        world,
+        {
+          step,
+          code: "api-limit",
+          detail:
+            `The model API rejected this run with a non-retryable error: ${apiError}\n` +
+            "Fix the API key or billing/usage limit on your provider account before running this step again.",
+        },
+        null,
+      );
     }
     const lines = [...check.problems];
     if (check.code === "no-output") lines.push(`The writer's job ended as: ${writer === "" ? "unknown" : writer}.`);

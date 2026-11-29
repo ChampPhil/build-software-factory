@@ -243,12 +243,20 @@ post-steps:
       name: budget-${{ inputs.budget_key || format('{0}-{1}-x', github.run_id, github.run_attempt) }}
       path: /tmp/gh-aw/bsf-budget/measure.json
       if-no-files-found: ignore
+  - name: Copy writer error diagnostics for finishStep
+    if: always()
+    shell: bash
+    run: |
+      mkdir -p /tmp/gh-aw/agent/bsf/setup/_agent-diag
+      if [ -f /tmp/gh-aw/agent-errors.jsonl ]; then cp /tmp/gh-aw/agent-errors.jsonl /tmp/gh-aw/agent/bsf/setup/_agent-diag/agent-errors.jsonl; fi
+      if [ -f /tmp/gh-aw/agent-stdio.log ]; then tail -n 120 /tmp/gh-aw/agent-stdio.log > /tmp/gh-aw/agent/bsf/setup/_agent-diag/agent-stdio.log; fi
   - name: Keep this round's design for the trial
+    if: always()
     uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
     with:
       name: setup-round-${{ inputs.round }}
       path: /tmp/gh-aw/agent/bsf/setup/
-      if-no-files-found: error
+      if-no-files-found: ignore
 ---
 
 # Setup
@@ -326,10 +334,18 @@ shows the journey was clicked; empty only when this recipe starts no server.
 Then do these in order, and do not install guardrails:
 
 1. If the repo already has a way to start its local services, use that. Do not
-   invent a second database beside the one the repo starts. `commands.seed`
+   invent a second database beside the one the repo starts. Images that need
+   a subcommand (such as MinIO `["server", "/data"]` or Inngest) can pass
+   `command` and `entrypoint` on the service entry. `commands.seed`
    writes a marker into the empty store this boot creates, and one journey's
    probe shows that marker. An app with no stored data leaves `commands.seed`
-   null. Bind the server to `127.0.0.1` and set `app_url` to that same host.
+   null. Bind the server to `0.0.0.0` or `localhost` and set `app_url` to
+   `http://localhost:<port>/...` (avoid `-H 127.0.0.1` on Next.js/Clerk,
+   where `127.0.0.1` vs `localhost` triggers an infinite middleware proxy
+   loop). For Python seed or sign-in scripts run from the repo root, set
+   `PYTHONPATH=.` and send a non-default `User-Agent` header (or use `httpx`
+   / `requests`) when calling Clerk or other Cloudflare-fronted APIs so
+   Cloudflare does not reject `Python-urllib` with HTTP 403.
    Keep every `cd` in a subshell, as the launch rules below say.
 2. `commands.test` is the test script the repo already declares. If the repo
    declares both a package test and pytest, run both. Do not narrow the
@@ -534,10 +550,10 @@ that on the runner.
 Set `tier` to what you believe the trial will reach: `renders` if the app will
 start and show its main screen, `build_and_test` if it will build and test but
 not start, `static` if neither. Set `app_url` to the page a person would land
-on. Bind the server on `127.0.0.1` and use that same host and port in
-`app_url` (`http://127.0.0.1:<port>/...`). On the runner, `localhost` is a
-different socket from `127.0.0.1`, and a check of one does not reach a server
-bound to the other. Any `cd` in `commands.build` or `commands.run` sits in a
+on. Bind the server on `0.0.0.0` or `localhost` and set `app_url` to
+`http://localhost:<port>/...` — do not force `-H 127.0.0.1` (frameworks such
+as Next.js with `@clerk/nextjs` normalize request URLs to `localhost` and
+enter an infinite self-proxy loop when bound to `127.0.0.1`). Any `cd` in `commands.build` or `commands.run` sits in a
 subshell, `(cd dir && cmd)`, so the process that stays up still starts at the
 repository root. A type-check is its own command. It is not the start of the
 server command. Fill `capabilities` honestly: what verification here can exercise, and

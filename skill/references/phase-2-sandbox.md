@@ -71,16 +71,25 @@ repair the recipe and rerun. Do not build a thinner pull request by hand
 and move on. Do not cancel a second factory-setup run that still has to
 commit the checkers.
 
-## When the long job starts
+## When the GitHub boot starts (local-first setup)
 
-The long GitHub setup job starts only after the Anthropic secret exists and
-the GitHub App is installed on this repository. A bootstrap pull request
-merging must not start that job. If a run appears because that pull request
-merged, and the secret or the app is not in place yet, that run is not the
-job. Do not follow it. Do not treat it as setup. If that early run is still
-going and it blocks the real one, cancel the early run only. Do not cancel
-a later run that still has to commit the checkers. Start the job yourself,
-with `gh workflow run factory-setup.yml`, only after the key, the app, and the development environment are in place. A later failure follows that one step's workflow. It does not start `factory-setup.yml` again.
+During initial interactive setup, **you** (the local setup agent) author
+the journeys, standard rules, and sandbox recipe (`.factory/sandbox/manifest.json`
+plus seed/sign-in/probes) directly on the setup branch (`factory/setup`).
+Do not dispatch cloud `factory-setup.yml`, `factory-setup-journeys.yml`,
+`factory-setup-rules.yml`, or `factory-setup-recipe.yml` for initial setup —
+`factory-setup-recipe.yml` is kept only for post-setup unattended amendments.
+
+The deterministic GitHub boot (`factory-setup-boot.yml`) starts only after
+the Anthropic secret exists, the GitHub App is installed on this repository,
+and the development environment is saved. A bootstrap pull request merging
+must not start a cloud setup run. You may run fast local static, syntax,
+and unit checks when tools already exist on the machine, then push your
+setup branch and boot on GitHub with zero LLM calls:
+
+```
+gh workflow run factory-setup-boot.yml -f ref=<setup-branch>
+```
 
 ## How you get there
 
@@ -109,34 +118,44 @@ with `gh workflow run factory-setup.yml`, only after the key, the app, and the d
    back and say they merged. If setup pull requests merge on their own, merge
    this one when its checks are green, and still watch until it has merged.
 
-2. **The long job, after the secret and the app.** It reads the repository's
-   start command, Compose file, migrations, and seed. It writes a feature
-   map of the main journeys, from the user's side, with the steps and the
-   traps. It writes how to start the app, how to check that this boot is
-   usable, how to drive a journey, how to keep the proof, and how to delete
-   the scratch data while leaving the screenshots. It builds an image that
-   already has the toolchains, Docker, and a browser, and it runs that start
-   command until a person could use the app. Migrations are applied. The
-   seed is loaded.
+2. **Author the journeys and recipe locally, then boot on GitHub.** Read
+   the repository's start command, Compose file, migrations, and seed. Write
+   the feature map of the main journeys, from the user's side, with the
+   steps and the traps. Write `.factory/sandbox/manifest.json` (how to start
+   the app, services — including optional `command` and `entrypoint` for
+   images like MinIO or Inngest — migrations/seed, sign-in, journey probes,
+   and proof). Run `bsf sandbox secrets --file .factory/sandbox/manifest.json`
+   and any fast local syntax/unit checks available, push your setup branch,
+   and run `gh workflow run factory-setup-boot.yml -f ref=<setup-branch>`.
 
-   The start command binds to `127.0.0.1`, and the address the check uses is
-   that same host. A directory change sits in a subshell, `(cd dir && cmd)`,
-   so the server still starts at the repository root. A type-check is its
-   own command, not the start of the server command.
+   Bind the server to `0.0.0.0` or `localhost` and set `app_url` to
+   `http://localhost:<port>/...` — do not force `-H 127.0.0.1` (frameworks
+   such as Next.js with `@clerk/nextjs` normalize request URLs to `localhost`
+   and enter an infinite self-proxy loop when bound to `127.0.0.1`). For
+   Python seed or sign-in scripts run from the repo root, set `PYTHONPATH=.`
+   and pass a non-default `User-Agent` header (or use `httpx` / `requests`)
+   when calling Cloudflare-fronted APIs such as Clerk. A directory change
+   sits in a subshell, `(cd dir && cmd)`, so the server still starts at the
+   repository root. A type-check is its own command, not the start of the
+   server command.
 
-   The image boots on a virtual machine the GitHub Actions job starts. The
-   factory's own credentials stay outside that machine. The same image can
-   boot on a hypervisor service when someone wants that boundary. The
-   definition of the app is the same in both places.
+   The sandbox runs on a GitHub Actions virtual machine (`ubuntu-latest`)
+   with full outbound network access so the app and Playwright reach auth,
+   payment, and CDN assets without domain guessing, while secret-backed
+   `test_mode` variables stay strictly on the runner host (never written
+   into workspace `.agent.env` / `.runtime.env` for untrusted agent
+   containers).
 
-   While it runs, start `node scripts/progress.mjs` in the background and
-   relay each line as one plain sentence. It speaks once a minute, not only
-   when the stage changes. If it exits at once, or a minute passes with no
-   line, it is on an old run. Start it again so it follows the live one.
-
-3. **Repair.** A failed lock-in stays your job. Repair and rerun until the
-   pull request contains the private copy, the checkers, and the switch-on.
-   A hand-built pull request of the sandbox alone does not close the run.
+3. **Autonomous repair.** If `factory-setup-boot.yml` (or any check or
+   workflow) fails, immediately pull `gh run view <run-id> --log-failed` and
+   download the `setup-boot-trial` artifact (`trial.json` and screenshots).
+   Diagnose the exact cause, edit `.factory/sandbox/*`, repo code, or
+   `.github/workflows/factory-*.{md,yml}` (recompiling with `gh aw compile`
+   after editing a `.md` role) directly on your setup branch, push, and
+   re-run `gh workflow run factory-setup-boot.yml -f ref=<setup-branch>`.
+   A failed lock-in stays your job. Repair and rerun until the pull request
+   contains the private copy, the checkers, and the switch-on. A hand-built
+   pull request of the sandbox alone does not close the run.
 
 ## The environment is closed
 
