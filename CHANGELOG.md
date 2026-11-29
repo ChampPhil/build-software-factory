@@ -8,6 +8,7 @@ sees in their upgrade pull request.
 
 Schemas: reads `*/1`, writes `*/1`.
 
+- The setup trial workflow no longer takes `FACTORY_SANDBOX_ENV`: the commands in an agent-written manifest run with no repository secret.
 - `bsf uninstall --apply` now copies the files in `.factory/` that git never
   tracked into one `.tgz` outside the repository before it deletes the
   folder, and prints where. If the copy fails, nothing is deleted.

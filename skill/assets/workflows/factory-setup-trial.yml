@@ -10,9 +10,6 @@ on:
       round:
         required: true
         type: number
-    secrets:
-      FACTORY_SANDBOX_ENV:
-        required: false
     outputs:
       met:
         description: Whether the measured tier matched the claim
@@ -61,10 +58,12 @@ jobs:
           DESIGN: ${{ runner.temp }}/design
         run: |
           if [ -d "$DESIGN/stubs" ]; then mkdir -p .factory/sandbox && rm -rf .factory/sandbox/stubs && cp -R "$DESIGN/stubs" .factory/sandbox/stubs; fi
+      # No repository secret is passed here. The candidate manifest is written
+      # by an agent, so its commands run with an empty secret set; a variable
+      # that needs a secret is reported as missing instead of being filled in.
       - name: Trial
         id: trial
         env:
-          FACTORY_SANDBOX_ENV: ${{ secrets.FACTORY_SANDBOX_ENV }}
           DESIGN: ${{ runner.temp }}/design
         run: |
           mkdir -p "$RUNNER_TEMP/trial"
