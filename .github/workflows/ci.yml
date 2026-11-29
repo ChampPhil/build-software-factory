@@ -101,7 +101,9 @@ jobs:
 
       - name: the CLI finds exactly one skill
         run: |
-          npx --yes skills@1.9.1 add . --list | tee /tmp/list.txt
+          # The CLI colours its output; strip that before matching, or a bold
+          # "1" between the words defeats the match.
+          npx --yes skills@1.9.1 add . --list | sed 's/\x1b\[[0-9;?]*[a-zA-Z]//g' | tee /tmp/list.txt
           grep -q "Found 1 skill" /tmp/list.txt
           grep -q "build-software-factory" /tmp/list.txt
 
