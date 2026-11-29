@@ -37,7 +37,7 @@
  *
  * EXPORTS
  *
- *   - SETUP_RECORD_PATH, MAX_FAILURES, STEP_WORKFLOW.
+ *   - SETUP_RECORD_PATH, MAX_FAILURES, STEP_WORKFLOW, BUDGET_REFUSED.
  *   - SetupStep, SetupStage, Failure, SetupRecord.
  *   - emptyRecord, readRecord, sameReason, noteFailure, noteSuccess,
  *     statusLines.
@@ -45,6 +45,9 @@
 
 /** Where the record lives on the factory's data ref. */
 export const SETUP_RECORD_PATH = "env/setup.json";
+
+/** The failure code for a writer the budget would not start. */
+export const BUDGET_REFUSED = "budget-refused";
 
 /** How many times in a row one step may fail before setup stops. */
 export const MAX_FAILURES = 3;
@@ -153,6 +156,10 @@ function comparable(detail: string): string {
  * b: another failure of the same step.
  */
 export function sameReason(a: Failure, b: Failure): boolean {
+  // A refused budget hold is the budget's state, and it changes as other
+  // steps settle, so two in a row is not "the same reason": the limit of three
+  // in a row still applies.
+  if (a.code === BUDGET_REFUSED && b.code === BUDGET_REFUSED) return false;
   return a.step === b.step && a.code === b.code && comparable(a.detail) === comparable(b.detail);
 }
 

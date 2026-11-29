@@ -51,15 +51,35 @@ import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } fr
 import { dirname, join } from "node:path";
 import { isMachineOnly, loopbackPorts, namesFromBootLog } from "./boot-checks.js";
 import { missingCredentials } from "./credentials.js";
+import { BUDGET_PATH } from "./budget.js";
 import { NEXT_PATH, WAIT_PATH, type SetupNext, type WaitFile } from "./env-state.js";
 import { parseDotenv, type TrialReport } from "./sandbox.js";
 import {
-  SETUP_RECORD_PATH, STEP_WORKFLOW, noteFailure, noteSuccess, readRecord, statusLines,
+  BUDGET_REFUSED, SETUP_RECORD_PATH, STEP_WORKFLOW, noteFailure, noteSuccess, readRecord, statusLines,
   type Failure, type SetupRecord, type SetupStage, type SetupStep,
 } from "./setup-record.js";
 import { acceptRound, focusOf, savedJourneys, type Focus } from "./setup-round.js";
 import type { Journey } from "./setup-shapes.js";
 import type { SetupWorld } from "./setup-world.js";
+
+/**
+ * Whether this run's writer never held any of the monthly budget.
+ *
+ * world: the outside world; the budget ledger is in its record store.
+ * Returns true only when the ledger exists, this run's writer key is in
+ * neither its in-flight holds nor its settled list, and the run is a GitHub
+ * run (the key is built from the run's id and attempt). A refused hold is
+ * recorded nowhere, so absence from both is how a refusal shows. Anything
+ * unknown answers false, which keeps the plain "writer left no files" reason.
+ */
+async function writerNeverHeldBudget(world: SetupWorld): Promise<boolean> {
+  const run = process.env["GITHUB_RUN_ID"];
+  if (run === undefined || run === "") return false;
+  const key = `${run}-${process.env["GITHUB_RUN_ATTEMPT"] ?? "1"}-writer`;
+  const doc = await world.readJson<{ inflight?: { key?: string }[]; settled?: string[] }>(BUDGET_PATH);
+  if (doc === null) return false;
+  return !(doc.inflight ?? []).some((f) => f.key === key) && !(doc.settled ?? []).includes(key);
+}
 
 /** The stage setup is in while a given step runs. */
 const STAGE_OF: Readonly<Record<SetupStep, SetupStage>> = {
@@ -485,6 +505,20 @@ export async function finishStep(
     skippedSignIn: focus === "journeys" ? await skippedSignIn(world) : [],
   });
   if (!check.ok) {
+    if (check.code === "no-output" && (await writerNeverHeldBudget(world))) {
+      // The budget refused the writer's hold, so no writer ran. That is the
+      // budget's state, not the step's fault, and it clears when the other
+      // steps settle: say so, and do not let it count as "the same reason
+      // twice" (which stops setup) when the retry lands a moment too soon.
+      return failStep(world, {
+        step,
+        code: BUDGET_REFUSED,
+        detail:
+          "this step's budget hold was refused, so no writer ran. The monthly budget had no room for the step's worst case " +
+          "while other steps still held theirs. It starts again by itself; if it keeps happening, wait for held steps to settle " +
+          "or raise the monthly budget on the factory's settings page.",
+      }, step);
+    }
     const lines = [...check.problems];
     if (check.code === "no-output") lines.push(`The writer's job ended as: ${writer === "" ? "unknown" : writer}.`);
     return failStep(world, { step, code: check.code, detail: lines.join("\n") }, step);

@@ -617,6 +617,50 @@ describe("every setup step, on the synthetic status page", () => {
     expect(String(planned["machine_only_note"])).toMatch(/port the recipe starts/);
   });
 
+  it("does not stop setup when the budget refused a writer twice, and names the budget as the reason", async () => {
+    // Live: two parallel writers each hold $12.15 of worst case, so one was
+    // refused, and its retry landed before the other settled and was refused
+    // too. Two "no files" failures in a row stopped setup for good.
+    const { work, git: gitClient } = appRepo();
+    const box = harness(work, gitClient);
+    process.env["GITHUB_RUN_ID"] = "777";
+    process.env["GITHUB_RUN_ATTEMPT"] = "1";
+    try {
+      // The ledger exists and holds other steps, but not this run's writer.
+      box.store.set("budget.json", { inflight: [{ key: "other-1-writer" }], settled: ["old-1-writer"] });
+      expect(await startStep(box.world, "")).toBe(0);
+      const none = join(work, "rounds", "journeys-none");
+      expect(await finishStep(box.world, "journeys", none, "", "failure")).toBe(1);
+      expect(record(box).last_failure?.code).toBe("budget-refused");
+      expect(record(box).last_failure?.detail ?? "").toMatch(/budget hold was refused/);
+      // The same refusal again is not "the same reason twice": it retries.
+      expect(await finishStep(box.world, "journeys", none, "", "failure")).toBe(1);
+      expect(record(box).stage).not.toBe("stopped");
+      // A third in a row still stops, so a budget that never frees is not retried forever.
+      expect(await finishStep(box.world, "journeys", none, "", "failure")).toBe(2);
+      expect(record(box).stage).toBe("stopped");
+    } finally {
+      delete process.env["GITHUB_RUN_ID"];
+      delete process.env["GITHUB_RUN_ATTEMPT"];
+    }
+  });
+
+  it("keeps the plain reason when the writer did hold the budget but left no files", async () => {
+    const { work, git: gitClient } = appRepo();
+    const box = harness(work, gitClient);
+    process.env["GITHUB_RUN_ID"] = "778";
+    process.env["GITHUB_RUN_ATTEMPT"] = "1";
+    try {
+      box.store.set("budget.json", { inflight: [{ key: "778-1-writer" }], settled: [] });
+      expect(await startStep(box.world, "")).toBe(0);
+      expect(await finishStep(box.world, "journeys", join(work, "rounds", "journeys-none"), "", "failure")).toBe(1);
+      expect(record(box).last_failure?.code).toBe("no-output");
+    } finally {
+      delete process.env["GITHUB_RUN_ID"];
+      delete process.env["GITHUB_RUN_ATTEMPT"];
+    }
+  });
+
   it("walks every first-setup step, refuses the bad rounds, and opens the pull request", async () => {
     const { work, git: gitClient } = appRepo();
     const box = harness(work, gitClient);
