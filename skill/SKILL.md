@@ -89,9 +89,18 @@ Do not add a word to that line. Do not add another paragraph after it.
 
 ## After they say yes
 
-A few plain sentences about what you will do. Then machine work. Do not
-repeat the pitch as a checklist. Do not send the dashboard link yet. That
-link belongs in the closing message, after setup is actually finished.
+A few plain sentences about what you will do — taking **about an hour** in
+total (about ten minutes of their input at the start, with the rest running
+automatically). Give a brief plain-English overview of the whole setup arc
+(reading the repo and past corrections, building and proving a private copy
+of the app on GitHub, adding automated checkers, cleaning up what those
+checkers flag, defining the factory's roles and workflows, setting up spend
+limits and tracking, and running a live smoke-test pull request) and define
+any unfamiliar words in one line each (`private copy`, `journey`, `recipe`,
+`boot`, `checkers`, `smoke test`) without exposing phase numbers or internal
+file names. Then machine work. Do not repeat the pitch as a checklist. Do
+not send the dashboard link yet. That link belongs in the closing message,
+after setup is actually finished.
 
 **The first question, before the first chore.** Do the pull requests setup
 itself opens merge on their own? Ask it right after they say yes, before
@@ -217,22 +226,26 @@ resumes when the app is installed.
 
    Two asks, in this order, in everyday words.
 
-   First, the file you saved. One short paragraph, not a list of every
-   name in it. Say that the private copy uses the same env file their app
-   uses on this machine, that you saved it as `FACTORY_SANDBOX_ENV`, and
-   that you cannot see the values. Say you are treating every value in it
-   as a development setting. Ask them to name any one that is a real
-   production credential. Only that name gets a stand-in. If they say none
-   of them are production, leave every value as it is.
+   First, the file you saved. Say that the private copy uses the same env
+   file their app uses on this machine, that you saved it as
+   `FACTORY_SANDBOX_ENV`, and that you cannot see the values. Group the
+   variable names by purpose (`Group 1: ...`, `Group 2: ...`), and **list
+   every variable name under its group** (names only, never values) with a
+   one-line description of what each group is for so they can see every
+   setting they are approving. Say you are treating every value in it as a
+   development setting. Ask them to name any one that is a real production
+   credential. Only that name gets a stand-in. If they say none of them are
+   production, leave every value as it is.
 
    Second, the names the script printed, which are not in that file. Say
    that the code looks these up and they are not in the env file, so the
-   private copy cannot start until each one is settled. Show the name and
-   the file it came from, then ask them to pick one of these for each name:
-   add the value to the same env file the app already uses, and do not
-   paste it in the chat; this is a real production credential, so the
-   private copy should use a stand-in for this name only; or the app does
-   not need this, so stop asking about it.
+   private copy cannot start until each one is settled. Group them by
+   purpose and **show every missing variable name and the file it came
+   from**, then ask them to pick one of these for each name: add the value
+   to the same env file the app already uses, and do not paste it in the
+   chat; this is a real production credential, so the private copy should
+   use a stand-in for this name only; or the app does not need this, so
+   stop asking about it.
 
    After they answer, remember it before the long job. A stand-in is
    `fake` and "stop asking" is `ignore`, names only. Set `DECISIONS` to
@@ -249,58 +262,79 @@ resumes when the app is installed.
 The pull-request question was asked before the first chore. Do not ask it
 again here, and do not ask it as a fifth chore.
 
-## The long job waits
+## Local-first authoring and the GitHub boot
 
-The long GitHub setup job starts only after the secret exists, the
-development environment is saved, and the app is installed on this
-repository. The job does not start while a name the code reads is still
-unsettled. A bootstrap pull request merging must not
-start that job. If a run appears because that pull request merged, and the
-secret or the app was not in place yet, that run has not started the job.
-Do not follow it. Do not treat its failure as the end. If that early run is
-still going and it is blocking the real one, cancel the early run only.
-Start the job yourself only after both are true:
+During initial setup, **you** (the local agent) author the journeys
+(`.factory/definition/context/feature-map.md`), standard rules, checkers,
+and sandbox recipe (`.factory/sandbox/manifest.json` plus any seed,
+sign-in, or probe scripts) directly on your setup branch (`factory/setup`).
+Do not outsource initial authoring to cloud `factory-setup.yml`,
+`factory-setup-journeys.yml`, `factory-setup-rules.yml`, or
+`factory-setup-recipe.yml` — those burn the person's API credits while
+running blind without your context. Cloud `factory-setup-recipe.yml` is
+kept only for unattended post-setup amendments after the factory is live.
+
+You may run fast local static, syntax, and unit checks when the needed
+toolchains are already installed on this machine, while always keeping
+Docker and the full private-copy boot on GitHub Actions so the person
+needs no local Docker setup and raw `FACTORY_SANDBOX_ENV` values never
+leave GitHub.
+
+The GitHub boot starts only after the secret exists, the development
+environment is saved, and the app is installed on this repository. It does
+not start while a name the code reads is still unsettled. A bootstrap pull
+request merging must not start a cloud setup run. Push your setup branch
+with `.factory/sandbox/manifest.json` and run the deterministic, zero-LLM
+boot directly against your branch:
 
 ```
-gh workflow run factory-setup.yml
+gh workflow run factory-setup-boot.yml -f ref=<setup-branch>
 ```
 
-The private copy is not finished until it has run on the GitHub computer,
-every journey still on the finish line has been clicked, the repository's
-own tests have run, and a pull request is open whose recipe contains no
-secret values. A library, or a repo with no server, is finished when its
-own tests have run. It does not get a made-up website.
+The private copy is not finished until `factory-setup-boot.yml` has run on
+the GitHub computer, every journey still on the finish line has been
+clicked, the repository's own tests have run, and a pull request is open
+whose recipe contains no secret values. A library, or a repo with no
+server, is finished when its own tests have run. It does not get a
+made-up website.
 
-Before it starts, say what the long run will do, in everyday words: it
-lists the top journeys, builds a private copy and clicks those journeys,
-and checks the standard rules. Say a line will arrive every minute.
+Before starting the boot, say in everyday words that GitHub is booting a
+private copy of the app to run its tests and click the main journeys, and
+that you will fix any snags automatically.
 
-The watch follows that live run, not an older one. Relay every line it
-prints, including a line that repeats the same step. Those lines are
-already everyday words. Do not add Computer 0, Computer A, Computer B,
-report_incomplete, tier, freeze, or a job id. A minute with no line means
-the watch is stuck. Start it again on the live run. Relaying the line is not the end of
-the turn: if the run has stopped, start the repair in that same turn.
+**Autonomous repair when anything fails (never twiddle your thumbs):**
+Do not passively wait on cloud retries or blindly re-dispatch a failing
+workflow without reading why it failed. As soon as `factory-setup-boot.yml`
+(or any check or smoke-test run) fails:
 
-When you need to know where setup is, run `bsf setup status --repo OWNER/NAME`.
-It prints the current step, the last failure with its full reason, and what
+1. Pull the raw evidence immediately:
+   - `gh run view <run-id> --log-failed`
+   - `gh run download <run-id> -n setup-boot-trial` (read `trial.json` and
+     screenshots)
+2. Diagnose the real root cause and fix it directly on your setup branch
+   without interrupting the person:
+   - **Recipe, seed, sign-in, or probe bug:** edit `.factory/sandbox/*`,
+     run `bsf sandbox secrets --file .factory/sandbox/manifest.json`, push,
+     and re-run `gh workflow run factory-setup-boot.yml -f ref=<setup-branch>`.
+   - **Factory workflow or role bug:** edit `.github/workflows/factory-*.yml`
+     or `.github/workflows/factory-*.md` directly on the setup branch, run
+     `gh aw compile` whenever you edit a `.md` workflow, push, and re-test.
+   - **Checker, lint, test, or audit failure:** fix the rule, config, or
+     offending code on the setup branch and re-run.
+3. Keep hard safety boundaries: never weaken a gate, drop a journey, skip
+   tests, fake a key, print raw secret values, or push directly to the
+   default branch. Escalate to the person only for a genuine human-only
+   blocker (missing/rejected external credential, OAuth consent, or an
+   exhausted API billing/quota limit — surface the exact error immediately
+   instead of retrying).
+
+When checking post-setup cloud amendment status, `bsf setup status --repo OWNER/NAME`
+prints the current step, the last failure with its full reason, and what
 setup is waiting on. Do not guess from a job name.
 
-A failed step runs again on its own, and is given the full reason. Do not
-run `factory-setup.yml` again, and do not start the journey list again, to
-repair a later step. The step's own workflow starts the one retry. If a
-newer run of that step appears, follow it. If an open issue titled "Setup
-stopped" was opened during this setup (check `createdAt` against the run,
-or `bsf setup status`), stop. The same failure happened twice, or the step
-failed three times in a row. Do not keep paying for the same boot. An issue
-left over from a previous setup or uninstall does not count — uninstall
-leaves issues in place on purpose.
-
-| What failed | The one workflow to follow |
+| Post-setup amendment step | Workflow |
 | --- | --- |
-| The journey list | `factory-setup-journeys.yml` |
-| The standard rules | `factory-setup-rules.yml` |
-| The recipe | `factory-setup-recipe.yml` |
+| The recipe (unattended post-setup amendment only) | `factory-setup-recipe.yml` |
 | The boot | `factory-setup-boot.yml` |
 | The pull request | `factory-setup-pr.yml` |
 
@@ -386,7 +420,9 @@ just so a check can see the recipe.
 Nothing else is theirs. If you are about to ask for something not on that
 list, work it out, say what you decided, and move on.
 
-Nothing runs on their machine. They need no Docker and no toolchain.
+Nothing heavy runs on their machine: they need no Docker and no extra
+toolchain (you may run fast local static/syntax/unit checks when tools are
+already installed, while Docker and full app boots always run on GitHub).
 
 **The person never opens, edits, or is told to edit a configuration file.**
 Settings they may change later (budget, shares, merge by itself, cleanup)
@@ -516,10 +552,15 @@ Install the factory's own files with `scripts/install-factory.mjs` on a
 branch. Write their answers into the product intent in their own words.
 Open the bootstrap pull request. Merging it does not start the long job.
 
-After the secret exists and the app is installed, start the long job. It
-builds the private copy and proves the journeys. A failed lock-in is
-repaired and rerun. Do not freeze a partial trial. Do not tell the person
-a tier. Tell them, in everyday words, whether the app's real journeys ran.
+After the secret exists and the app is installed, write the journeys and
+sandbox recipe locally on your setup branch (`factory/setup`), run quick
+local static/syntax checks if tools exist, push, and boot on GitHub with
+`gh workflow run factory-setup-boot.yml -f ref=<setup-branch>`. A failed lock-in is
+repaired and rerun by pulling the raw boot log and `trial.json`, fixing
+the recipe or workflow on the branch, and re-running boot until green.
+Do not freeze a partial trial. Do not ship a private-copy-only pull request.
+Do not tell the person a tier. Tell them, in everyday words, whether the
+app's real journeys ran.
 
 You do not design a thinner copy yourself. Never let it inherit real
 credentials — not the person's, not production's.

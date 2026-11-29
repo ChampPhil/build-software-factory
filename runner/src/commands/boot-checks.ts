@@ -139,17 +139,18 @@ export function thinnerTest(declared: readonly string[], actual: string | null):
 }
 
 /**
- * Whether a package-manager test command runs the declared script.
+ * Whether a package-manager test command runs the declared script, either as
+ * the whole command or as one segment of a compound command (e.g.
+ * `pytest && (cd frontend && npm test)`).
  *
- * cmd: the recipe's test command.
- * declared: the script from package.json, such as "vitest run".
- * Returns true when the recipe is `npm test` (or pnpm, yarn, bun) and does
- * not add a filter. The package manager then runs the declared script.
+ * @param cmd The recipe's `commands.test`.
+ * @param declared One declared test script from the repository, such as `"vitest run"`.
+ * @returns True when a shell segment invokes `npm|pnpm|yarn|bun [run] test` without a `--` filter.
  */
 function coversPackageTest(cmd: string, declared: string): boolean {
-  if (!/^(npm|pnpm|yarn|bun) (run )?test( |$)/.test(cmd)) return false;
+  if (declared === "pytest" || declared === "go test ./..." || declared === "cargo test") return false;
   if (cmd.includes(" -- ")) return false;
-  return declared !== "pytest" && declared !== "go test ./..." && declared !== "cargo test";
+  return /(?:^|&&|;|\()\s*(?:cd\s+[^&;()]+\s*&&\s*)?(npm|pnpm|yarn|bun)\s+(?:run\s+)?test(?=$|\s|\)|;|&&)/.test(cmd);
 }
 
 /**

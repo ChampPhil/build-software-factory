@@ -74,13 +74,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         # The same compiler version the release's locks were made with.
         run: gh extension install github/gh-aw --pin v1.3.1
-      # Strict, and without --approve: a recompile that adds a secret the last
-      # compile did not have is shown in the PR, where a person approves it.
+      # Without --approve: a recompile that adds a secret the last compile did
+      # not have is shown in the PR, where a person approves it. Per-workflow
+      # strict mode stays on by default for every role except builder/verifier,
+      # which explicitly set `strict: false` for full outbound sandbox access.
       - name: Compile
         if: steps.app.outputs.present == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh aw compile --strict
+        run: gh aw compile
       # Like every step after the first, only when the recompiler App is set
       # up: the runner is put on PATH only then, and without the App this job
       # is meant to do nothing. Ungated, it failed every push to main that

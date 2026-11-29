@@ -64,7 +64,7 @@ import { runTestsGate, manifestDropsTests } from "./commands/tests-gate.js";
 import { mineCorrections, listSessions, clusterCorrections, candidatesFrom } from "./commands/mine.js";
 import { mineRepo } from "./commands/mine-repo.js";
 import { mineGithub, ghAt, filesInCommit, repoSlug } from "./commands/mine-github.js";
-import { assembleMine, anthropicClassifier, splitFindings } from "./commands/mine-classify.js";
+import { assembleMine, splitFindings } from "./commands/mine-classify.js";
 import { assessCheck, writeSurvey } from "./commands/assess-check.js";
 import { runScorers, loadRubrics } from "./commands/score.js";
 import { readFileSync, appendFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync, rmSync } from "node:fs";
@@ -2838,10 +2838,13 @@ async function sandboxCommandCli(second: string | undefined, args: Args): Promis
       setOutput("tier", "none");
       return 0;
     }
+    const loaded = loadManifest(process.cwd());
+    const host = loaded.kind === "ok" && needsHost(loaded.manifest);
     const r = await startSandbox({
       root: process.cwd(),
       workspace: process.env["GITHUB_WORKSPACE"] ?? process.cwd(),
       ...(process.env["FACTORY_SANDBOX_ENV"] === undefined ? {} : { secretBlob: process.env["FACTORY_SANDBOX_ENV"] }),
+      ...(args["serve"] === true && host ? { keepSecretsOffWorkspace: true } : {}),
     });
     process.stdout.write(
       `sandbox up: tier ${r.tier}; services ${r.services.join(", ") || "none"}; ` +
@@ -2852,15 +2855,13 @@ async function sandboxCommandCli(second: string | undefined, args: Args): Promis
     // runner, the app runs here, with its services and stubs, and the role's
     // host-access variant reaches it; the agent finds the address in
     // app.json. Elsewhere the agent runs the app itself, as before.
-    const loaded = loadManifest(process.cwd());
-    const host = loaded.kind === "ok" && needsHost(loaded.manifest);
     setOutput("host_access", String(host));
     if (args["serve"] === true && loaded.kind === "ok" && host) {
       const workspace = process.env["GITHUB_WORKSPACE"] ?? process.cwd();
       const served = await serveOnHost({
         manifest: loaded.manifest,
         workspace,
-        env: closedEnv(workspace) ?? {},
+        env: r.resolvedEnv,
         infoFile: "/tmp/gh-aw/agent/bsf/app.json",
         log: (l) => process.stdout.write(`${l}\n`),
       });
@@ -2914,17 +2915,18 @@ async function sandboxCommandCli(second: string | undefined, args: Args): Promis
       return 1;
     }
     const workspace = process.env["GITHUB_WORKSPACE"] ?? process.cwd();
-    await startSandbox({
+    const started = await startSandbox({
       root: process.cwd(),
       workspace,
       ...(process.env["FACTORY_SANDBOX_ENV"] === undefined ? {} : { secretBlob: process.env["FACTORY_SANDBOX_ENV"] }),
+      keepSecretsOffWorkspace: needsHost(loaded.manifest),
     });
     const { mkdtempSync } = await import("node:fs");
     const { tmpdir } = await import("node:os");
     const served = await serveOnHost({
       manifest: loaded.manifest,
       workspace,
-      env: closedEnv(workspace) ?? {},
+      env: started.resolvedEnv,
       infoFile: join(mkdtempSync(join(tmpdir(), "bsf-dry-")), "app.json"),
       log: (l) => process.stdout.write(`${l}\n`),
     });
@@ -3007,6 +3009,11 @@ async function sandboxCommandCli(second: string | undefined, args: Args): Promis
     // Met: the tier claimed, and every dependency proven. Short of either,
     // the next round reads what failed and tries again.
     setOutput("met", String(trialMet(r)));
+    if (args["require-met"] === true && !trialMet(r)) {
+      const { bootDetail } = await import("./commands/setup-steps.js");
+      process.stderr.write(`${bootDetail(r)}\n`);
+      return 1;
+    }
     // A trial that ran is a success even when it fell short: its report is
     // the output, and the next design round reads it.
     return 0;
@@ -4047,7 +4054,6 @@ async function mineCommand(args: Args): Promise<number> {
     typeof args["out"] === "string"
       ? args["out"]
       : (mergeInto ?? ".factory/guardrails/candidates.json");
-  const key = process.env["ANTHROPIC_API_KEY"];
   const classes = typeof args["classes"] === "string" ? args["classes"] : undefined;
   const done = await assembleMine({
     session: report,
@@ -4063,7 +4069,6 @@ async function mineCommand(args: Args): Promise<number> {
     },
     notes: [report.note, fromGithubReal.note],
     ...(classes === undefined ? {} : { classesPath: classes }),
-    ...(key && classes === undefined ? { complete: anthropicClassifier(key, "claude-haiku-5-5") } : {}),
     out,
     reportPath: join(repoPath, ".factory/guardrails/mining-report.json"),
     ...(mergeInto === undefined ? {} : { mergeInto }),

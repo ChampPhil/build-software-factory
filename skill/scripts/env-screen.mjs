@@ -42,6 +42,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSy
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { cleanEnvBlob } from "./env-blob.mjs";
 
 const SKIP_DIR = new Set(["node_modules", ".git", "dist", "build", "out", "vendor", "target", ".next", ".factory", "coverage", "__pycache__", ".venv", "venv"]);
 const ENV_NAMES = new Set([".env", ".env.local", ".env.development", ".env.development.local"]);
@@ -215,7 +216,9 @@ try {
 
   const scan = bsf(["env", "scan", "--root", root, "--names-file", namesFile]);
   if (scan.status === 0 || development) {
-    const merged = files.map((file) => readFileSync(file, "utf8")).join("\n");
+    // Only the setting lines are saved. GitHub hides every line of a secret in
+    // every later log and job output, so comment lines would hide every `#`.
+    const merged = cleanEnvBlob(files.map((file) => readFileSync(file, "utf8")));
     if (repo !== undefined && repo !== "" && files.length > 0) {
       const set = spawnSync("gh", ["secret", "set", "FACTORY_SANDBOX_ENV", "--repo", repo], {
         input: merged,

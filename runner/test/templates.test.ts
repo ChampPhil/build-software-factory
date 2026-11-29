@@ -222,10 +222,15 @@ describe("role workflows", () => {
         }
       });
 
-      it("reaches the model API and every common package ecosystem", () => {
-        // npm and PyPI only meant a Go, Rust, Ruby, Java or .NET repo could
-        // not install its own dependencies inside the agent's sandbox.
+      it("reaches the model API and every common package ecosystem (or full outbound for sandbox roles)", () => {
+        // Builder and verifier run the real app + Playwright and use full
+        // outbound access (`["*"]`) so external auth/payment/CDN assets work
+        // without brittle domain guessing; other roles keep explicit ecosystems.
         const net = fm["network"] as { allowed?: string[] } | undefined;
+        if (role === "builder" || role === "verifier") {
+          expect(net?.allowed).toEqual(["*"]);
+          return;
+        }
         expect(net?.allowed).toContain("api.anthropic.com");
         for (const eco of ["node", "python", "go", "rust", "ruby", "java", "dotnet"]) {
           expect(net?.allowed, eco).toContain(eco);

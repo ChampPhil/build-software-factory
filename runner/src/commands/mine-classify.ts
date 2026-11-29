@@ -461,7 +461,7 @@ export async function assembleMine(opts: {
       pending = [];
     }
   } else if (!classified) {
-    lines.push(`${pending.length} finding(s) still need a label. Pass --classes or set ANTHROPIC_API_KEY. A fix subject is not a rule until a label says so.`);
+    lines.push(`${pending.length} finding(s) still need a label. Write .factory/guardrails/classes.json and re-run with --classes. A fix subject is not a rule until a label says so.`);
   }
 
   const summary = miningSummary(opts.counts);

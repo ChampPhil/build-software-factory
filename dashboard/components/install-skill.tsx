@@ -96,7 +96,7 @@ export function InstallSteps() {
       <li>
         <h3>Open your repository and tell your agent</h3>
         <CopyLine text={SETUP_REQUEST} label="What to say to your agent" />
-        <p className="install-hint">It does the rest and tells you the one thing it needs at each step. About ten minutes.</p>
+        <p className="install-hint">It does the rest and tells you the one thing it needs at each step. About an hour (roughly ten minutes of your input up front).</p>
       </li>
     </ol>
   );

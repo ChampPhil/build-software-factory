@@ -73,20 +73,14 @@ permissions:
   contents: read
   pull-requests: read
 
+# Full outbound network access for the sandbox and Playwright so real pages
+# load auth/payment/CDN assets without brittle domain-guessing. AWF stays
+# enabled (`api-proxy` protects ANTHROPIC_API_KEY, Squid logs egress), and
+# host-served sandboxes keep test_mode secrets out of workspace `.agent.env`.
+strict: false
 network:
-  # Every common package ecosystem, so the app's dependencies install in any
-  # repo. Extra hosts a sandbox manifest needs are added by a recompile at setup.
   allowed:
-    - api.anthropic.com
-    - defaults
-    - node
-    - python
-    - go
-    - rust
-    - ruby
-    - java
-    - dotnet
-    - playwright
+    - "*"
 
 sandbox:
   agent:

@@ -51,6 +51,8 @@ export interface SandboxManifest {
     readonly image: string;
     readonly port: number;
     readonly env?: Readonly<Record<string, string>>;
+    readonly command?: readonly string[];
+    readonly entrypoint?: string;
     readonly why: string;
   }[];
   readonly stubs?: readonly InterceptedStub[];
@@ -213,12 +215,64 @@ export function clearContainer(name: string): void {
   spawnSync("docker", ["rm", "-f", name], { stdio: "ignore" });
 }
 
+/**
+ * Build the `docker run` argument vector for a declared sandbox service.
+ *
+ * Keeps container naming, port mapping, environment variables, and optional
+ * entrypoint/command overrides identical between `startSandbox` and `trialSandbox`.
+ *
+ * @param svc Service definition from `.factory/sandbox/manifest.json`.
+ * @returns Argument list to pass to `docker`.
+ */
+export function dockerRunArgs(svc: SandboxManifest["services"][number]): string[] {
+  const args = ["run", "-d", "--rm", "--name", `bsf-${svc.name}`, "-p", `127.0.0.1:${svc.port}:${svc.port}`];
+  for (const [k, v] of Object.entries(svc.env ?? {})) args.push("-e", `${k}=${v}`);
+  if (svc.entrypoint !== undefined && svc.entrypoint.trim() !== "") {
+    args.push("--entrypoint", svc.entrypoint);
+  }
+  args.push(svc.image);
+  if (svc.command !== undefined && svc.command.length > 0) {
+    args.push(...svc.command);
+  }
+  return args;
+}
+
+/**
+ * Strip secret-backed and test_mode variables from an environment map before it
+ * is written into a workspace file mounted inside an untrusted agent container.
+ *
+ * Host processes (the app server, seed script, and session minter) receive the
+ * full environment in memory, while workspace `.runtime.env` / `.agent.env`
+ * files only expose non-secret configuration and forwarded service URLs.
+ *
+ * @param m The validated sandbox manifest declaring which variables are secret or test_mode.
+ * @param env Resolved environment map for the sandbox.
+ * @returns A shallow copy of `env` omitting every secret-backed and `test_mode` variable.
+ */
+export function stripHostSecrets(
+  m: SandboxManifest,
+  env: Readonly<Record<string, string>>,
+): Record<string, string> {
+  const secretNames = new Set(
+    m.env
+      .filter((v) => v.secret !== undefined || v.kind === "test_mode")
+      .map((v) => v.name),
+  );
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(env)) {
+    if (!secretNames.has(k)) out[k] = v;
+  }
+  return out;
+}
+
 export async function startSandbox(opts: {
   readonly root: string;
   readonly workspace: string;
   readonly secretBlob?: string;
+  /** When true, keep secret-backed/test_mode values out of workspace `.runtime.env`. */
+  readonly keepSecretsOffWorkspace?: boolean;
   readonly log?: (line: string) => void;
-}): Promise<StartReport> {
+}): Promise<StartReport & { readonly resolvedEnv: Record<string, string> }> {
   const log = opts.log ?? ((l: string) => process.stdout.write(`${l}\n`));
   const loaded = loadManifest(opts.root);
   if (loaded.kind === "missing") {
@@ -232,9 +286,7 @@ export async function startSandbox(opts: {
 
   for (const svc of m.services) {
     clearContainer(`bsf-${svc.name}`);
-    const args = ["run", "-d", "--rm", "--name", `bsf-${svc.name}`, "-p", `127.0.0.1:${svc.port}:${svc.port}`];
-    for (const [k, v] of Object.entries(svc.env ?? {})) args.push("-e", `${k}=${v}`);
-    args.push(svc.image);
+    const args = dockerRunArgs(svc);
     log(`starting ${svc.name} (${svc.image}) on ${svc.port}`);
     execFileSync("docker", args, { stdio: "inherit" });
     const deadline = Date.now() + 90_000;
@@ -252,10 +304,12 @@ export async function startSandbox(opts: {
 
   // Written into the workspace so the agent's shell can source it, and kept
   // out of every commit by the repo's own exclude file, so a value can never
-  // ride along in a diff.
+  // ride along in a diff. When serving an untrusted agent container, secret
+  // values stay strictly on the runner host and are stripped here.
+  const workspaceEnv = opts.keepSecretsOffWorkspace === true ? stripHostSecrets(m, env) : env;
   const file = join(opts.workspace, RUNTIME_ENV);
   mkdirSync(join(opts.workspace, ".factory/sandbox"), { recursive: true });
-  writeFileSync(file, toEnvFile(env), { mode: 0o600 });
+  writeFileSync(file, toEnvFile(workspaceEnv), { mode: 0o600 });
   const exclude = join(opts.workspace, ".git/info/exclude");
   if (existsSync(join(opts.workspace, ".git"))) {
     mkdirSync(join(opts.workspace, ".git/info"), { recursive: true });
@@ -290,7 +344,13 @@ export async function startSandbox(opts: {
     if (seeded.status !== 0) throw new Error(`seed failed (exit ${seeded.status ?? "signal"}): ${m.commands.seed}`);
   }
 
-  return { tier: m.tier, services: m.services.map((s) => s.name), envNames: Object.keys(env).sort(), envFile: RUNTIME_ENV };
+  return {
+    tier: m.tier,
+    services: m.services.map((s) => s.name),
+    envNames: Object.keys(workspaceEnv).sort(),
+    envFile: RUNTIME_ENV,
+    resolvedEnv: { ...env },
+  };
 }
 
 /* ========================================================================== *
@@ -402,6 +462,82 @@ function loopbackAlternate(url: string): string | null {
 }
 
 /**
+ * Detailed outcome of a single HTTP liveness probe against the app server.
+ *
+ * Captures the status code when a response arrives, or the exact network/timeout
+ * error and elapsed milliseconds when the probe fails so callers can distinguish
+ * a 5s hang (such as a proxy loop) from an immediate connection refusal.
+ *
+ * @property status HTTP status code when the server answered, or null on failure.
+ * @property url The exact URL attempted (initial or loopback alternate).
+ * @property elapsedMs Milliseconds elapsed before the attempt completed or failed.
+ * @property error Human-readable error summary when `status` is null, otherwise null.
+ */
+export interface HttpProbeResult {
+  readonly status: number | null;
+  readonly url: string;
+  readonly elapsedMs: number;
+  readonly error: string | null;
+}
+
+/**
+ * Format an unknown fetch error into a compact diagnostic string including any
+ * nested Node/undici socket error code (e.g. `ECONNREFUSED`, `ECONNRESET`).
+ *
+ * @param err The caught exception thrown by `fetch`.
+ * @returns Short diagnostic string naming the error type, code, and message.
+ */
+function describeFetchError(err: unknown): string {
+  if (!(err instanceof Error)) return String(err);
+  const cause = (err as { cause?: unknown }).cause;
+  const causeCode =
+    cause !== null && typeof cause === "object" && "code" in cause && typeof (cause as { code?: unknown }).code === "string"
+      ? (cause as { code: string }).code
+      : null;
+  const causeMsg = cause instanceof Error ? cause.message : null;
+  const parts = [err.name || "Error"];
+  if (causeCode !== null) parts.push(causeCode);
+  else if (causeMsg !== null && causeMsg !== err.message) parts.push(causeMsg);
+  else if (err.message) parts.push(err.message);
+  return parts.join(": ");
+}
+
+/**
+ * Probe `url` over HTTP and return its status or detailed failure diagnostics.
+ *
+ * A status of 500 or higher still counts as an answer. When the host is
+ * `localhost` or `127.0.0.1` and the first attempt fails, the alternate loopback
+ * host is tried on the same port and path.
+ *
+ * @param url The manifest's `app_url` to probe.
+ * @param timeoutMs Per-attempt HTTP timeout in milliseconds (defaults to 5000).
+ * @returns Structured probe result with status (or null), URL, elapsed ms, and error detail.
+ */
+export async function httpProbe(url: string, timeoutMs = 5000): Promise<HttpProbeResult> {
+  const once = async (target: string, limitMs: number): Promise<HttpProbeResult> => {
+    const t0 = Date.now();
+    try {
+      const r = await fetch(target, { redirect: "manual", signal: AbortSignal.timeout(Math.max(100, limitMs)) });
+      return { status: r.status, url: target, elapsedMs: Date.now() - t0, error: null };
+    } catch (err) {
+      return { status: null, url: target, elapsedMs: Date.now() - t0, error: describeFetchError(err) };
+    }
+  };
+  const first = await once(url, timeoutMs);
+  if (first.status !== null) return first;
+  const alt = loopbackAlternate(url);
+  if (alt === null) return first;
+  const second = await once(alt, timeoutMs);
+  if (second.status !== null) return second;
+  return {
+    status: null,
+    url: first.url,
+    elapsedMs: first.elapsedMs,
+    error: `${first.error ?? "no response"} (${first.elapsedMs}ms); alternate ${second.url}: ${second.error ?? "no response"} (${second.elapsedMs}ms)`,
+  };
+}
+
+/**
  * The HTTP status at `url`, or null when nothing accepted the connection.
  *
  * A status of 500 or higher still counts: a process is listening and the page
@@ -409,22 +545,12 @@ function loopbackAlternate(url: string): string | null {
  * 127.0.0.1 and the first attempt throws, the other host is tried on the same
  * port and path.
  *
- * url: the manifest's app_url, or the same URL with the other loopback host.
+ * @param url The manifest's app_url, or the same URL with the other loopback host.
+ * @returns HTTP status code or null when unreachable.
  */
 export async function httpStatus(url: string): Promise<number | null> {
-  const once = async (target: string): Promise<number | null> => {
-    try {
-      const r = await fetch(target, { redirect: "manual", signal: AbortSignal.timeout(5000) });
-      return r.status;
-    } catch {
-      return null;
-    }
-  };
-  const first = await once(url);
-  if (first !== null) return first;
-  const alt = loopbackAlternate(url);
-  if (alt === null) return null;
-  return once(alt);
+  const res = await httpProbe(url);
+  return res.status;
 }
 
 /**
@@ -518,9 +644,7 @@ export async function trialSandbox(opts: {
   } else {
     for (const svc of m.services) {
       clearContainer(`bsf-${svc.name}`);
-      const args = ["run", "-d", "--rm", "--name", `bsf-${svc.name}`, "-p", `127.0.0.1:${svc.port}:${svc.port}`];
-      for (const [k, v] of Object.entries(svc.env ?? {})) args.push("-e", `${k}=${v}`);
-      args.push(svc.image);
+      const args = dockerRunArgs(svc);
       const r = spawnSync("docker", args, { encoding: "utf8" });
       let up = r.status === 0;
       const deadline = Date.now() + 90_000;
@@ -635,14 +759,20 @@ export async function trialSandbox(opts: {
     child.stderr?.on("data", (d: Buffer) => { output += d.toString(); });
     const t0 = Date.now();
     const deadline = t0 + (opts.appWaitMs ?? 180_000);
+    let lastProbe: HttpProbeResult | null = null;
     while (Date.now() < deadline) {
-      appStatus = await httpStatus(url);
+      const remaining = Math.max(250, deadline - Date.now());
+      lastProbe = await httpProbe(url, Math.min(5000, remaining));
+      appStatus = lastProbe.status;
       if (appStatus !== null) break;
       if (child.exitCode !== null) break;
-      await new Promise((res) => setTimeout(res, 2000));
+      const sleepMs = Math.min(2000, deadline - Date.now());
+      if (sleepMs <= 0) break;
+      await new Promise((res) => setTimeout(res, sleepMs));
     }
     const answered = appStatus !== null;
-    const listenNote = answered ? `the app answered ${appStatus}` : `${url} did not answer`;
+    const probeDetail = lastProbe?.error ? ` (last probe: ${lastProbe.error})` : "";
+    const listenNote = answered ? `the app answered ${appStatus}` : `${url} did not answer${probeDetail}`;
     steps.push({ step: "run", command: m.commands.run, ok: answered, exit: child.exitCode,
       seconds: Math.round((Date.now() - t0) / 1000),
       tail: tailOf(`${output}\n${listenNote}`) });
@@ -906,15 +1036,38 @@ export const AGENT_ENV = ".factory/sandbox/.agent.env";
  * at a third party's own address. Then the app is run on the runner and the
  * role uses its host-access variant to reach it.
  */
+/**
+ * Whether the sandbox needs the runner itself: services, stubs answering at a
+ * third party's own address, sign-in minting, or secret-backed test_mode
+ * credentials. Running on the host keeps raw secrets strictly outside the
+ * untrusted agent container's filesystem.
+ *
+ * @param m The validated sandbox manifest.
+ * @returns True when the app should be served from the runner host.
+ */
 export function needsHost(m: SandboxManifest): boolean {
-  // A signed-in session is minted on the runner, in the sandbox's own
-  // environment, so an app with sign-in is served from there too.
-  return m.services.length > 0 || (m.stubs ?? []).some((s) => (s.hosts ?? []).length > 0) || m.sign_in !== undefined;
+  // Services, intercepted stubs, sign-in minting, or secret-backed test_mode
+  // variables all run on the runner host so raw secrets never enter the
+  // untrusted agent container's filesystem.
+  return (
+    m.services.length > 0 ||
+    (m.stubs ?? []).some((s) => (s.hosts ?? []).length > 0) ||
+    m.sign_in !== undefined ||
+    m.env.some((v) => v.secret !== undefined || v.kind === "test_mode")
+  );
 }
 
-/** The closed environment as the agent's container sees it: 127.0.0.1:<service> becomes host.docker.internal:<forward>. */
+/**
+ * The closed environment as the agent's container sees it: secret-backed and
+ * `test_mode` credentials are stripped (they stay on the runner host), and
+ * `127.0.0.1:<service>` / `localhost:<service>` become `host.docker.internal:<forward>`.
+ *
+ * @param m The validated sandbox manifest.
+ * @param env Full resolved sandbox environment on the runner host.
+ * @returns Container-safe environment map with host secrets removed and service ports rewritten.
+ */
 export function agentEnv(m: SandboxManifest, env: Record<string, string>): Record<string, string> {
-  const out: Record<string, string> = { ...env };
+  const out: Record<string, string> = stripHostSecrets(m, env);
   m.services.slice(0, HOST_SERVICE_PORTS.length).forEach((svc, i) => {
     const to = `host.docker.internal:${HOST_SERVICE_PORTS[i]}`;
     const re = new RegExp(`(127\\.0\\.0\\.1|localhost):${svc.port}(?![0-9])`, "g");
@@ -980,8 +1133,10 @@ export async function serveOnHost(opts: {
     // app with no build step either answers soon or is not going to.
     const deadline = Date.now() + (m.commands.build === null ? 120_000 : 480_000);
     let status: number | null = null;
+    let lastProbe: HttpProbeResult | null = null;
     while (Date.now() < deadline) {
-      status = await httpStatus(m.app_url);
+      lastProbe = await httpProbe(m.app_url);
+      status = lastProbe.status;
       // Any status, including 500, means a process accepted the connection.
       if (status !== null) break;
       // The supervisor gave up (a restart loop): waiting longer changes nothing.
@@ -989,10 +1144,11 @@ export async function serveOnHost(opts: {
       await new Promise((r) => setTimeout(r, 2000));
     }
     if (status === null) {
+      const probeDetail = lastProbe?.error ? ` (last probe: ${lastProbe.error})` : "";
       failure =
         supervisorExit === 3
           ? "the app restarted itself in a loop (see the log tail)"
-          : `the app did not answer at ${m.app_url}`;
+          : `the app did not answer at ${m.app_url}${probeDetail}`;
       opts.log(`${failure} (see ${logDir}/app.log)`);
       logTail = tailOfFile(join(logDir, "app.log"), 200);
       // The agent can only read its own folder, so the log goes there too.

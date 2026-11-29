@@ -86,22 +86,15 @@ permissions:
   pull-requests: read
   issues: read
 
-# gh-aw's firewall: the model API and package registries only.
+# Full outbound network access for the sandbox and Playwright so apps can load
+# external auth/payment/CDN assets (Clerk, Turnstile, Stripe, etc.) without
+# guessing every domain up front. AWF stays enabled (`api-proxy` keeps
+# ANTHROPIC_API_KEY outside the container, Squid logs egress), and host-served
+# sandboxes keep test_mode secrets out of workspace `.agent.env` / `.runtime.env`.
+strict: false
 network:
-  # Every common package ecosystem, so installing dependencies works in any
-  # repo. A repo whose sandbox manifest needs more hosts is recompiled at
-  # setup with them added; this is a compile-time literal.
   allowed:
-    - api.anthropic.com
-    - defaults
-    - node
-    - python
-    - go
-    - rust
-    - ruby
-    - java
-    - dotnet
-    - playwright
+    - "*"
 
 sandbox:
   agent:

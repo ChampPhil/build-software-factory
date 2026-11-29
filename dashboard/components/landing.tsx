@@ -124,7 +124,7 @@ export function Landing({ onSignIn, onDemo }: { onSignIn: () => void; onDemo: ()
           <h2>Tonight, file an issue.</h2>
           <p>
             Install the skill in your coding agent, open your repository and ask it to set up the software factory. It walks
-            you through the rest in about ten minutes.
+            you through the rest in about an hour.
           </p>
           <div className="acts">
             <button className="btn go big" type="button" onClick={() => setInstalling(true)}>

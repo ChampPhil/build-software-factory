@@ -1,12 +1,22 @@
 # Boot the recipe and click every journey still on the finish line.
 #
-# A miss sends the writer back with this log. The same recipe is not booted
-# again. A missing or rejected name goes back to the screen, and the writer
-# is not asked to invent the value.
+# Two modes:
+#   1. Local-first setup (`inputs.ref` set): boots `.factory/sandbox/manifest.json`
+#      directly from that setup branch with zero LLM calls, uploads `setup-boot-trial`
+#      (`trial.json` + screenshots), and exits non-zero when the finish line is missed
+#      so the local setup agent can pull the exact log and fix the recipe or workflow.
+#   2. Post-setup unattended amendment (`inputs.ref` empty): runs `bsf setup boot`
+#      against the saved state branch and dispatches the recipe writer on a miss.
 name: factory-setup-boot
 
 on:
   workflow_dispatch:
+    inputs:
+      ref:
+        description: Setup branch or commit to boot directly (empty for cloud setup-state mode)
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -23,6 +33,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: ${{ inputs.ref || github.event.repository.default_branch }}
           fetch-depth: 0
           persist-credentials: false
       - name: Fetch the factory runner from the default branch
@@ -38,7 +49,11 @@ jobs:
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/bsf"
-          cp -R .factory-trusted/.factory/bin/. "$RUNNER_TEMP/bsf/"
+          if [ -d .factory-trusted/.factory/bin ]; then
+            cp -R .factory-trusted/.factory/bin/. "$RUNNER_TEMP/bsf/"
+          elif [ -d .factory/bin ]; then
+            cp -R .factory/bin/. "$RUNNER_TEMP/bsf/"
+          fi
           rm -rf .factory-trusted
           echo "$RUNNER_TEMP/bsf" >> "$GITHUB_PATH"
           chmod +x "$RUNNER_TEMP/bsf/"*
@@ -59,7 +74,24 @@ jobs:
           permission-issues: write
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
+      - name: Boot the branch recipe directly (local-first setup)
+        if: inputs.ref != ''
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          FACTORY_SANDBOX_ENV: ${{ secrets.FACTORY_SANDBOX_ENV }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/trial"
+          bsf sandbox secrets --file .factory/sandbox/manifest.json
+          bsf sandbox trial --candidate .factory/sandbox/manifest.json --out "$RUNNER_TEMP/trial/trial.json" --require-met
+      - name: Upload the branch boot report and screenshots
+        if: always() && inputs.ref != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: setup-boot-trial
+          path: ${{ runner.temp }}/trial
+          if-no-files-found: ignore
       - name: Boot, then decide who runs next
+        if: inputs.ref == ''
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           FACTORY_SANDBOX_ENV: ${{ secrets.FACTORY_SANDBOX_ENV }}
