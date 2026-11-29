@@ -24,8 +24,14 @@ description of a red pull request. The person is not asked what to do about
 a failure, and is not asked to come back.
 
 The only turns that wait are the named human chores at the start: the
-Anthropic key, Create, and Install. Those already have a background watch.
-When the watch exits, the next action starts immediately.
+Anthropic key, Create, and Install (plus any manual pull-request merge if
+they chose to merge setup pull requests themselves). For every human chore,
+remember that **the person cannot see your internal thinking or collapsed
+tool output — they only see your visible chat reply.** Start the fast
+background watch first, do **not** await or sleep on it in the same turn,
+and immediately end your turn with a visible chat reply stating the one
+chore clearly. When the watch detects the chore is done, it exits and
+automatically wakes you up so the next action starts immediately.
 
 A progress ping relays one sentence, then checks that setup is still moving.
 If the run failed, a pull request is red, or the watch died, that same turn
@@ -156,33 +162,47 @@ Remember the answer; phase 6 step 7 applies it, and you do not ask again.
 The hook is never on by default and is never installed for anyone who did
 not say yes.
 
-Human steps are one at a time, almost all at the start. Name the one chore.
-Start a background watch for that chore alone. Wake when the watch exits.
-Then name the next chore. The person never has to type that they finished.
+Human steps are one at a time, almost all at the start. **The person never
+reads your chain-of-thought or collapsed tool output — they only read your
+visible chat reply.** For every human chore that a script can verify:
+
+1. **Start the fast-polling background watch first** (polling every few
+   seconds, e.g. `wait-for.mjs` default 5s, or `create-app.mjs`).
+2. **Do not await, sleep on, or block for the watch to exit in the same
+   turn** — if you wait inside the same turn, the person never receives the
+   reply telling them what to do.
+3. **Immediately end your turn with a visible chat reply** naming that one
+   chore (with the clickable URL / secret name / PR link).
+4. **Let the background loop wake you automatically** the moment the chore
+   is finished so you continue right away.
+
+The person never has to type that they finished.
 Do not list the later chores in the same message. Do not end a turn on
 "tell me when you're done".
 
 The chores, in this order:
 
 1. **The Anthropic key.** They paste it on GitHub, into the Actions secret
-   named `ANTHROPIC_API_KEY`. They do not paste it in the chat. Give them
-   the page
-   `https://github.com/<owner>/<repo>/settings/secrets/actions/new`
-   and the name. A key from https://console.anthropic.com/settings/keys.
-   As you name this chore, start
+   named `ANTHROPIC_API_KEY`. They do not paste it in the chat. Start
    `node scripts/wait-for.mjs secret ANTHROPIC_API_KEY`
-   in the background. It checks every few seconds. Do not pass an interval
-   of a minute or more. A multi-minute gap is a failed watch: start it
-   again. When it exits 0, name the next chore.
-2. **Create the GitHub App.** Run
+   in the background (do not await it in the same turn), then immediately
+   end your turn with a visible reply giving them the page
+   `https://github.com/<owner>/<repo>/settings/secrets/actions/new`
+   and the name (a key from https://console.anthropic.com/settings/keys).
+   The watch checks every few seconds. Do not pass an interval of a minute
+   or more. A multi-minute gap is a failed watch: start it again. When it
+   exits 0 and wakes you, move immediately to the next chore.
+2. **Create the GitHub App.** Start
    `node scripts/create-app.mjs --repo <owner>/<repo>`
-   in the background. It prints one link and does not open a browser. Put
-   that link in the message. They open it and press **Create**. You
-   do not. Opening the link again goes to the Create page again. They
-   press **Create** on one of those tabs. Do not download the link to
-   check it. If the script says the GitHub CLI cannot reach the API, run it
-   again. A signed-in `gh` is enough; the next call usually works. Do not
-   start a second copy of the script while the first is still waiting.
+   in the background. It prints one link and does not open a browser. Read
+   only that printed link (do not wait for the script to exit), leave the
+   script running in the background as your watch, and immediately end your
+   turn with that link in your visible chat reply. They open it and press
+   **Create**. You do not. Opening the link again goes to the Create page
+   again. They press **Create** on one of those tabs. Do not download the
+   link to check it. If the script says the GitHub CLI cannot reach the API,
+   run it again. A signed-in `gh` is enough; the next call usually works. Do
+   not start a second copy of the script while the first is still waiting.
    Only one can listen.
 3. **Install it on this repository only.** After they press **Create**,
    that same tab moves to the install page. The page is already on **Only
@@ -346,16 +366,24 @@ that still has to gain the checkers. Do not close that one as a duplicate.
 
 ## Watches
 
-Anything you can see yourself, you wait for yourself.
+Anything you can see yourself, you wait for yourself. Remember that the
+person does not see your chain-of-thought or tool logs: whenever a watch is
+waiting on a human chore, start the fast-polling background watch first, do
+not await it in the same turn, and immediately end your turn with a visible
+chat reply naming the chore so the background process wakes you as soon as
+they finish.
 
 - Secret: `node scripts/wait-for.mjs secret ANTHROPIC_API_KEY` every few
-  seconds, started when you name that chore.
+  seconds, started in the background (not awaited in the same turn) right
+  before ending your turn with the visible chore reply.
 - A setup pull request the person must merge:
   `node scripts/wait-for.mjs pr-merged <number>`
-  started when you ask them to merge it. Every such pull request gets that
-  watch. Do not tell them to come back and say they merged. If setup pull
-  requests merge on their own, you merge when the checks are green, and you
-  still watch until the merge has happened so you can continue.
+  started in the background (not awaited in the same turn) right before
+  ending your turn with the visible message asking them to merge it. Every
+  such pull request gets that watch. Do not tell them to come back and say
+  they merged. If setup pull requests merge on their own, you merge when the
+  checks are green, and you still watch until the merge has happened so you
+  can continue.
 - The long run: `node scripts/progress.mjs` in the background once that run
   is the live one. Relay each line as one plain sentence, including when
   the sentence is the same as the last one. It prints a line a minute for
