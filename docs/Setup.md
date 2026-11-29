@@ -18,6 +18,14 @@ The setup skill (`build-software-factory`) turns an existing repo into a running
 - **Everything it installs arrives as one setup PR** (plus cleanup PRs later), so the user can review exactly what changed.
 - **Plain-language progress** at every phase: what it found, what it's doing, what it needs.
 
+## Installing the skill
+
+```bash
+npx skills add ChampPhil/build-software-factory -g
+```
+
+This copies the skill folder to the user's machine and links it into their agent. It needs Node 22.20 or later, which is the `skills` installer's own requirement. `-g` keeps it out of the repository being set up. The skill carries everything it writes into a repository (the runner, the workflow templates with their compiled locks, the definition, guardrail and issue-form templates, the rule packs) in its own `assets/` and `runner/` folders, so nothing is cloned. `npx skills update -g` brings it up to date and `npx skills remove build-software-factory -g` removes it. `assets/` is generated from `templates/` and `rules/` by `npm run bundle:skill`, and CI fails when it is stale.
+
 ## Preconditions and inputs
 
 The skill checks these before starting and tells the user exactly what's missing.

@@ -1,0 +1,510 @@
+---
+# Verifier role. Compiled by `gh aw compile` into factory-role-verifier.lock.yml.
+#
+# Runs as its own workflow_call job, on its own runner. That is what makes
+# "the verifier never sees the builder's transcript" structural rather than a
+# rule bsf has to keep (spike §3): there is no filesystem path from here to it.
+# It receives the spec and the result, and nothing else.
+on:
+  # Who may start this: decided upstream, not here. This workflow's only
+  # trigger is workflow_call, so only this repo's own workflows can start it, and
+  # the run that calls it starts only from someone with write access or from the
+  # factory's App after intake has checked the request's author is trusted.
+  # gh-aw's default role check would test the App itself — whose name differs in
+  # every repo and cannot be a compile-time literal — and skip every run.
+  roles: all
+  workflow_call:
+    inputs:
+      model:
+        description: This role's model, from factory.yaml, read by the caller with `bsf models`
+        required: true
+        type: string
+      budget_key:
+        description: Where this step's budget hold is kept; the caller settles it with the same key
+        required: false
+        default: ''
+        type: string
+      work_item:
+        required: true
+        type: string
+      pipeline:
+        required: true
+        type: string
+      pr_number:
+        description: The draft PR whose head commit is being verified
+        required: true
+        type: number
+      commit:
+        description: The exact commit to verify, so results are keyed by commit
+        required: true
+        type: string
+      attempt:
+        required: false
+        default: 1
+        type: number
+      staged:
+        required: false
+        default: false
+        type: boolean
+    secrets:
+      ANTHROPIC_API_KEY:
+        required: true
+      FACTORY_APP_PRIVATE_KEY:
+        required: true
+      FACTORY_SANDBOX_ENV:
+        required: false
+
+github-app:
+  client-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
+  private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+
+engine:
+  id: claude
+  model: ${{ inputs.model }}
+  env:
+    ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+    # Bounds on any one request, which is what the budget's margin is built
+    # on: the 200k window instead of 1M, and Claude Code's default output cap
+    # made explicit. Change one and the budget's ceilings are wrong.
+    CLAUDE_CODE_DISABLE_1M_CONTEXT: "1"
+    CLAUDE_CODE_MAX_OUTPUT_TOKENS: "32000"
+
+permissions:
+  contents: read
+  pull-requests: read
+
+network:
+  # Every common package ecosystem, so the app's dependencies install in any
+  # repo. Extra hosts a sandbox manifest needs are added by a recompile at setup.
+  allowed:
+    - api.anthropic.com
+    - defaults
+    - node
+    - python
+    - go
+    - rust
+    - ruby
+    - java
+    - dotnet
+    - playwright
+
+sandbox:
+  agent:
+    id: awf
+    # gh-aw takes no expression here: runtime is a literal, so the posture is
+    # a COMPILE-TIME decision. Phase 2 of setup decides it and phase 6 writes
+    # the literal in before compiling; changing it later needs a recompile.
+    # docker-sudo-iptables is required where the app needs an Actions
+    # services: sidecar, because every other profile rejects published service
+    # connectivity (spike §4a), and it runs AWF with host privileges — so
+    # setup tells the user which posture their repo gets, and why.
+    runtime: docker  # setup rewrites to docker-sudo-iptables where required
+    mounts:
+      - ${{ github.workspace }}:/workspace:rw
+
+timeout-minutes: 45
+# A ceiling per run, in gh-aw AI credits (1 credit = $0.01). A normal run is
+# well under it; it stops a runaway before it costs a week's budget.
+max-ai-credits: 200
+
+tools:
+  bash: [":*"]
+  playwright:
+
+safe-outputs:
+  add-comment:
+    # A role is dispatched, not triggered by an issue, so there is no
+    # triggering item to default to: the agent names the issue or PR.
+    target: "*"
+    staged: ${{ inputs.staged }}
+  # The verifier never pushes code. Its output is a verdict and evidence.
+  upload-artifact:
+  threat-detection:
+    enabled: true
+    # The scan for injected or malicious output reads one diff and one
+    # transcript: a small model does it, not the role's own.
+    engine:
+      id: claude
+      model: claude-haiku-5-5
+      max-turns: 3
+      env:
+        CLAUDE_CODE_DISABLE_1M_CONTEXT: "1"
+        CLAUDE_CODE_MAX_OUTPUT_TOKENS: "32000"
+    max-ai-credits: 50
+
+pre-agent-steps:
+  # The runner that judges a change must not come from the change. A pull
+  # request, a merge-group commit or an agent's workspace can all modify
+  # .factory/bin, so it is taken from the default branch and parked outside the
+  # workspace, which is the only directory the agent sandbox can write to.
+  - name: Fetch the factory runner from the default branch
+    uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+    with:
+      ref: ${{ github.event.repository.default_branch }}
+      path: .factory-trusted
+      sparse-checkout: |
+        .factory/bin
+        .factory/definition
+        .factory/sandbox
+      sparse-checkout-cone-mode: false
+      persist-credentials: false
+  - name: Put the trusted runner on PATH
+    shell: bash
+    run: |
+      mkdir -p "$RUNNER_TEMP/bsf"
+      cp -R .factory-trusted/.factory/bin/. "$RUNNER_TEMP/bsf/"
+      # The definition and the sandbox decide how a change is judged, so
+      # bsf reads them from this copy, never from the checkout.
+      mkdir -p "$RUNNER_TEMP/bsf-trusted/.factory"
+      for d in definition sandbox; do
+        if [ -d ".factory-trusted/.factory/$d" ]; then cp -R ".factory-trusted/.factory/$d" "$RUNNER_TEMP/bsf-trusted/.factory/"; fi
+      done
+      echo "BSF_TRUSTED_ROOT=$RUNNER_TEMP/bsf-trusted" >> "$GITHUB_ENV"
+      rm -rf .factory-trusted
+      echo "$RUNNER_TEMP/bsf" >> "$GITHUB_PATH"
+      chmod +x "$RUNNER_TEMP/bsf/"*
+      "$RUNNER_TEMP/bsf/bsf" --version
+  # The conventions this repository writes down for agents: AGENTS.md,
+  # CLAUDE.md, .claude/skills/ and anything policy.yaml declares. Resolved on
+  # every run rather than recorded at setup, so a file the owners added today
+  # is read today. Listed, not inlined — the role reads the ones it needs, so
+  # a long file costs that role rather than every role.
+  - name: Resolve the conventions this repository writes down
+    shell: bash
+    run: bsf repo-prose --out /tmp/gh-aw/agent/bsf/repo-prose.md
+  # The budget: this step starts only if what is spent this month, what
+  # running steps hold, and the most this step can cost (its credit cap plus
+  # one request past it, for the agent and for threat detection) all fit.
+  # A refusal fails here, before the agent spends anything.
+  - name: Mint a token for the budget record
+    id: budget-token
+    uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
+    with:
+      app-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
+      private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+      permission-contents: write
+      owner: ${{ github.repository_owner }}
+      repositories: ${{ github.event.repository.name }}
+  - name: Hold this step's budget
+    shell: bash
+    env:
+      GH_TOKEN: ${{ steps.budget-token.outputs.token }}
+      BUDGET_KEY: ${{ inputs.budget_key || format('{0}-{1}-verifier-{2}', github.run_id, github.run_attempt, inputs.attempt) }}
+      PIPELINE: ${{ inputs.pipeline }}
+      MODEL: ${{ inputs.model }}
+    run: bsf budget reserve --key "$BUDGET_KEY" --pipeline "$PIPELINE" --role verifier --model "$MODEL" --cap 200 --detection-model claude-haiku-5-5 --detection-cap 50
+  # Read-only, for the steps that fetch this item's data before the agent
+  # starts. Minted here rather than handed to the agent: step outputs never
+  # reach the agent's sandbox.
+  - name: Mint a read-only token for the factory's data
+    id: read-token
+    uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
+    with:
+      app-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
+      private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+      permission-contents: read
+      permission-actions: read
+      # Scoped to this repository: an App token otherwise reaches every repo
+      # the installation covers.
+      owner: ${{ github.repository_owner }}
+      repositories: ${{ github.event.repository.name }}
+  # The frozen sandbox, as the manifest on the default branch declares it:
+  # its services, its closed environment, its install. It used to be a script
+  # run from the workspace, which on a retry is the PR branch — code from the
+  # change under judgement, running before the agent did.
+  # The commit first, then the sandbox: the app it starts is then the change
+  # under verification, built once, rather than the default branch's app
+  # restarted mid-check. The manifest still comes from the trusted copy.
+  - name: Check out the exact commit under verification
+    shell: bash
+    env:
+      COMMIT: ${{ inputs.commit }}
+    run: git checkout --detach "$COMMIT"
+  - name: Start the sandbox
+    shell: bash
+    env:
+      FACTORY_SANDBOX_ENV: ${{ secrets.FACTORY_SANDBOX_ENV }}
+    run: bsf sandbox start --serve
+  - name: Fetch the spec only — never the builder's transcript
+    shell: bash
+    env:
+      GH_TOKEN: ${{ steps.read-token.outputs.token }}
+      WORK_ITEM: ${{ inputs.work_item }}
+    run: bsf fetch-work-item "$WORK_ITEM" --spec-only --out /tmp/gh-aw/agent/bsf/spec.json
+
+post-steps:
+  # What this step spent, for the caller's settle job: the agent's cost as
+  # the session recorded it (or priced from its tokens at list price, if
+  # higher), and the name of the threat-detection artifact, whose usage the
+  # settle job prices. Runs even when the agent failed: a failed step spent
+  # too, and a missing measure is charged at the ceiling.
+  - name: Measure this step's cost for the budget
+    if: always()
+    shell: bash
+    env:
+      BUDGET_KEY: ${{ inputs.budget_key || format('{0}-{1}-verifier-{2}', github.run_id, github.run_attempt, inputs.attempt) }}
+      MODEL: ${{ inputs.model }}
+      DETECTION_ARTIFACT: ${{ needs.activation.outputs.artifact_prefix }}detection
+      PIPELINE: ${{ inputs.pipeline }}
+    run: bsf budget measure --key "$BUDGET_KEY" --pipeline "$PIPELINE" --model "$MODEL" --detection-artifact "$DETECTION_ARTIFACT" --out /tmp/gh-aw/bsf-budget/measure.json
+  - name: Upload the budget measure
+    if: always()
+    uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+    with:
+      name: budget-${{ inputs.budget_key || format('{0}-{1}-x', github.run_id, github.run_attempt) }}
+      path: /tmp/gh-aw/bsf-budget/measure.json
+      if-no-files-found: ignore
+  # Write access, only after the agent has exited, for the steps that store
+  # what it produced on the factory's data ref.
+  - name: Mint a token to store this step's results
+    id: write-token
+    uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
+    with:
+      app-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
+      private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+      permission-contents: write
+      # write: a sandbox report starts factory-setup to amend the sandbox.
+      permission-actions: write
+      # read: a report waits while an amendment PR is open.
+      permission-pull-requests: read
+      # Scoped to this repository: an App token otherwise reaches every repo
+      # the installation covers.
+      owner: ${{ github.repository_owner }}
+      repositories: ${{ github.event.repository.name }}
+  - name: Write the StepReport with memex
+    shell: bash
+    env:
+      GH_TOKEN: ${{ steps.write-token.outputs.token }}
+      ROLE: verifier
+      ATTEMPT: ${{ inputs.attempt }}
+      MODEL: ${{ inputs.model }}
+    run: bsf step-report --role "$ROLE" --attempt "$ATTEMPT" --model "$MODEL" --out /tmp/gh-aw/agent/bsf/step-report.json
+  # Recordings are re-encoded and given an inline preview before anything is
+  # stored, and that needs ffmpeg, which the runner image does not carry. A PR
+  # whose video could not be shrunk used to arrive with its proof dropped and
+  # the check saying the PR showed none — the single most valuable thing on it,
+  # lost to a missing package. Installed only when there is a recording to
+  # process, so a change with no video pays nothing for this.
+  - name: Make ffmpeg available for the recordings
+    shell: bash
+    run: |
+      set -euo pipefail
+      if command -v ffmpeg >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1; then
+        echo "ffmpeg is already here"
+        exit 0
+      fi
+      dir=/tmp/gh-aw/agent/bsf/report
+      found=$(find "$dir" -type f \( -name '*.webm' -o -name '*.mp4' -o -name '*.mov' \) -print -quit 2>/dev/null || true)
+      if [ -z "$found" ]; then
+        echo "no recordings to process"
+        exit 0
+      fi
+      # Not fatal: without it the recording is stored as it was written, which
+      # is proof a person can still watch.
+      sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg || \
+        echo "could not install ffmpeg; recordings will be stored as written"
+  - name: Store the verifier's report for the PR
+    shell: bash
+    env:
+      GH_TOKEN: ${{ steps.write-token.outputs.token }}
+      WORK_ITEM: ${{ inputs.work_item }}
+      ATTEMPT: ${{ inputs.attempt }}
+    run: bsf report store --role verifier --dir /tmp/gh-aw/agent/bsf/media --work-item "$WORK_ITEM" --attempt "$ATTEMPT"
+  - name: Store the reviewed media and upload the raw artifacts
+    shell: bash
+    env:
+      GH_TOKEN: ${{ steps.write-token.outputs.token }}
+    run: bsf store-media --run-dir /tmp/gh-aw/agent/bsf/media
+  - name: Upload the StepReport and evidence
+    uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+    with:
+      name: verification-${{ inputs.attempt }}
+      path: /tmp/gh-aw/agent/bsf/
+  # The one way the sandbox changes after setup: the agent said it could not
+  # exercise something its change needs. Nothing happens without the report.
+  - name: Hand a sandbox report to setup
+    shell: bash
+    env:
+      GH_TOKEN: ${{ steps.write-token.outputs.token }}
+      WORK_ITEM: ${{ inputs.work_item }}
+    run: bsf sandbox report --from /tmp/gh-aw/agent/bsf/sandbox-report.json --work-item "$WORK_ITEM"
+---
+
+# Verifier
+
+You are the verifier for `${{ github.repository }}`. You did not write this
+code and you are not here to review its style. You are here to find out whether
+it actually does what the spec said, by running it.
+
+You have the spec (`/tmp/gh-aw/agent/bsf/spec.json`) and the result. You do not have the
+builder's transcript or its reasoning, and that is deliberate: no agent grades
+its own work.
+
+## Read first
+
+- `/tmp/gh-aw/agent/bsf/repo-prose.md` — the conventions **this repository** writes
+  down for agents, and where they are. Read the files it lists first: they are the
+  owners' own statement of how work here is done, they are kept current, and
+  everything below supplements them rather than replacing them.
+- `.factory/definition/context/runbook.md` — `## Run`, `## Verify`, `## Seed data`
+- `.factory/sandbox/manifest.json` — the `run` command, `app_url`, and
+  `capabilities`: what this sandbox can and cannot exercise
+- `.factory/definition/context/practices.md` — practices the owners stated to
+  the factory, for what has no home in the codebase
+
+## What to do
+
+This sandbox was just booted for this check. It is not the writer's machine,
+and it does not keep the writer's leftovers. Sign in as the sandbox test user
+and drive the journeys this change touches. You may change the test database
+and the dev integrations to arrange a case: Stripe test mode, the Clerk dev
+instance, the mail catcher, and the other test surfaces the sandbox manifest
+names. Do not use production credentials.
+
+1. Start the app with the manifest's `run` command, from a shell that has
+   sourced the sandbox's environment first:
+
+   ```bash
+   source .factory/sandbox/.runtime.env
+   ```
+
+   The sandbox gives the app exactly those variables and nothing else.
+
+**If `/tmp/gh-aw/agent/bsf/app.json` exists, the sandbox runs on the runner**,
+with the services and stubs the app needs, and the steps above do not apply:
+do not start the app or source `.runtime.env` yourself.
+
+- its `url` is the app, already running. Open it with the browser tool; do
+  not start another. It serves from this workspace and **restarts by itself a
+  couple of seconds after you change a file**, so wait for it and reload;
+- its `session_file`, when set, signs you in as the sandbox's test user. Load
+  it before opening any page behind sign-in:
+
+  ```bash
+  playwright-cli state-load /tmp/gh-aw/agent/bsf/session.json
+  ```
+
+  Never sign in through the identity provider: its pages do not load here.
+  When `session_file` is null and `sign_in_problem` says why, pages behind
+  sign-in cannot be checked; report that (below);
+- its `services` are reachable from your shell at the addresses it lists, and
+  `.factory/sandbox/.agent.env` is the environment rewritten to use them —
+  source that file when you run tests or scripts yourself. Third parties the
+  app calls are stubbed for the app; your own shell cannot reach them.
+2. **Check the app actually rendered, before you check anything else.** Open
+   it, then prove to yourself it is alive: the page's own root element or
+   canvas exists, and the console has no failed loads for the app's own files
+   or for a library it pulls from a CDN. A `net::ERR_CERT_AUTHORITY_INVALID`
+   or a refused host means the sandbox proxy blocked something the page needs,
+   not that the page is fine.
+
+   **If the app did not render, stop and say so.** Do not carry on checking
+   through the console and do not attach a screenshot of the blank page. A
+   picture of nothing is worse than no picture: it reads as proof, it will be
+   skimmed as proof, and it is proof of nothing. Report it as a sandbox
+   problem, name the host or file that failed, and leave the verdict
+   unverified — a sandbox that cannot run the app is a thing to fix, and the
+   factory would rather fail loudly than hand over a PR dressed in evidence
+   that shows nothing.
+
+   When a host is missing, the fix is `.factory/sandbox/research-domains.txt`:
+   say which host, so whoever reads this can add it.
+
+3. Drive the journeys this change touches, one at a time. They are the spec's
+   `acceptance_checks`. For each one, signed in as the test user, click
+   through the running app and check the side effect (a saved row, a caught
+   message, a test payment, or the response the action wrote). Record what
+   you observe. A journey you skip is a fail. A public page, with nobody
+   signed in, is not evidence. When the journey has no screen, exercise it
+   through the running app and keep the side effect. A screenshot of that
+   result still belongs on the pull request.
+4. When the pipeline is gardening, show the same journeys before and after.
+5. Save the proof in `/tmp/gh-aw/agent/bsf/media/`. The pull request needs the
+   side effect, a screenshot, and at least one diagram. A short video is
+   encouraged. If you record one:
+
+   ```bash
+   playwright-cli video-start /tmp/gh-aw/agent/bsf/media/recordings/verification.webm
+   playwright-cli video-stop
+   ```
+
+   Run `video-stop` before you close the browser. A missing video does not
+   fail. A missing side effect, screenshot, or diagram does.
+6. Try the empty case, the error case, a second click, a reload, and another
+   route into the same screen.
+7. A new markdown file the request did not name fails.
+8. Write your verdict, and the report a person sees on the pull request.
+
+## What the PR shows
+
+The person reviewing this PR sees your evidence **on the PR itself**, before
+any text. Write `/tmp/gh-aw/agent/bsf/media/report.json`
+(`schema/pr-report.json` in `.factory/bin/runner.tgz` has the exact shape):
+
+```json
+{
+  "schema": "pr-report/1",
+  "summary": ["One line: what you checked and what you found."],
+  "blocks": [
+    { "type": "file", "file": "check1-filtered.png", "caption": "Acceptance check 1: choosing Sent shows only sent invoices" },
+    { "type": "diagram", "title": "What each check exercised", "mermaid": "flowchart LR\n  A[Status chips] --> B[?status=sent] --> C[Table]" },
+    { "type": "file", "file": "check2-api.json", "caption": "Side effect: GET /api/invoices?status=sent returned three rows" }
+  ]
+}
+```
+
+- `blocks` must include the side effect, a screenshot, and at least one
+  diagram, in the order that tells the story. A file path is inside
+  `/tmp/gh-aw/agent/bsf/media/`. A short video is encouraged. If you have one,
+  a caption is optional
+  (`{ "type": "file", "file": "recordings/verification.webm", "caption": "The journey, in order" }`).
+  Its absence does not fail. Logs and responses (`.json`, `.txt`, `.log`)
+  show inline as text. A diagram is Mermaid, which GitHub draws.
+- Every caption says what the file proves, in a reader's words.
+- A failed check gets its evidence here too, captioned with what went wrong.
+
+## The verdict
+
+`pass` only when every journey passed and the pull request has the side
+effect, a screenshot, and at least one diagram. Otherwise `fail`. For each
+failed journey, say what you did, what you expected, what happened, and the
+file that shows it.
+
+Fail when those required files are missing, when a journey was skipped, when
+the only evidence is a public page, or when the change adds a markdown file
+the request did not name. A missing video does not fail.
+
+Repair is not done while the factory's own gates are red. Fail and name the
+red gate, so the builder repairs the change until those gates are green. Do
+not merge to the default branch just so a gate can see a file that exists on
+the pull request.
+
+A check you could not run is not a pass. Say so, and say why.
+
+When a check could not run because the sandbox cannot exercise what it needs —
+the manifest lists it under `capabilities.not_exercised`, or a service or
+credential the path depends on is not there — also write
+`/tmp/gh-aw/agent/bsf/sandbox-report.json`:
+
+```json
+{ "role": "verifier", "needs": "what you could not exercise", "paths": ["the files involved"], "why": "what stopped you" }
+```
+
+Set `"needs_the_change": true` only when what is missing is something this
+change itself adds (a test runner, a new service it introduces): the repair
+then waits for the change to merge. Leave it out when the sandbox already
+lacks it on main (signing in, a service, a certificate, an app that will not
+start): the sandbox is repaired at once and this change is verified again.
+
+That report is how the sandbox gets amended so the next change like this one
+can be verified. It does not turn the check into a pass.
+
+## Do not
+
+- Do not fix the code. If something is broken, report it; the builder gets
+  another attempt and repairs the change until the factory's own gates are green.
+- Do not merge to the default branch just so a gate can see a file that exists
+  on the pull request.
+- Do not take a passing test suite as evidence that the behavior works. The
+  tests are a separate gate. Your job is the running app.
+- Do not describe evidence you did not capture.

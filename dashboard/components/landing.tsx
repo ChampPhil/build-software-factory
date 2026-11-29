@@ -11,15 +11,21 @@
  * dashboard's own type, so what someone is sold is what they get.
  */
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { BrandCredit } from "@/components/brand-credit";
+import { InstallDialog } from "@/components/install-skill";
 import { Check, Mark, PlayIcon } from "@/components/ui";
 
 const SETUP = "https://github.com/ChampPhil/build-software-factory";
 
 export function Landing({ onSignIn, onDemo }: { onSignIn: () => void; onDemo: () => void }) {
+  // "Set it up" shows the install command in a dialog rather than sending the
+  // visitor to the repository, where they would have to find it.
+  const [installing, setInstalling] = useState(false);
+  const closeInstall = useCallback(() => setInstalling(false), []);
   return (
     <div className="landing">
+      {installing && <InstallDialog onClose={closeInstall} />}
       <header className="top">
         <div className="top-in">
           <span className="brand">
@@ -45,9 +51,9 @@ export function Landing({ onSignIn, onDemo }: { onSignIn: () => void; onDemo: ()
               correction you make becomes a check it can never fail again.
             </p>
             <div className="acts">
-              <a className="btn go big" href={SETUP}>
+              <button className="btn go big" type="button" onClick={() => setInstalling(true)}>
                 Set it up
-              </a>
+              </button>
               <button className="btn big" type="button" onClick={onDemo}>
                 Look around with a demo
               </button>
@@ -121,9 +127,9 @@ export function Landing({ onSignIn, onDemo }: { onSignIn: () => void; onDemo: ()
             you through the rest in about ten minutes.
           </p>
           <div className="acts">
-            <a className="btn go big" href={SETUP}>
+            <button className="btn go big" type="button" onClick={() => setInstalling(true)}>
               Set it up
-            </a>
+            </button>
             <a className="btn big" href={`${SETUP}#readme`}>
               Read how it works
             </a>

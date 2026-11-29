@@ -8,6 +8,11 @@ sees in their upgrade pull request.
 
 Schemas: reads `*/1`, writes `*/1`.
 
+### Changed
+
+- **The skill installs with one command, and no clone.** `npx skills add ChampPhil/build-software-factory -g` now gives a working skill. The installer used to read `templates/` and `rules/` from the repository root, which that command does not copy, so an installed skill failed on its first script. The skill now carries them in `skill/assets` (written by `npm run bundle:skill`, held in step with the sources by CI), and the installer reads only from inside the skill folder. CI installs the skill with the real `skills` CLI and runs the installer from the copy.
+- **The landing page's "Set it up" shows the command.** Both buttons open a dialog with the install command and the sentence to say to the agent, each with a copy button, instead of linking to the repository. A factory with no data shows the same two steps. The README and Setup doc no longer ask anyone to clone the repository or link a folder.
+
 ### Fixed
 
 - **A journey check cannot name an inert dependency or a probe with no path.** The boot never requests an inert stand-in, so a recipe that used one as the proof a journey was clicked was saved and then failed the boot with an empty path. That recipe is refused before it is saved. A failed probe with no path is reported as "(no path was requested)".

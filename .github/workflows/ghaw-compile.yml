@@ -97,7 +97,7 @@ jobs:
           diff -r tests/live/compiled /tmp/want/live >> /tmp/locks.diff || stale=1
           if [ "$stale" = "1" ]; then
             head -c 20000 /tmp/locks.diff
-            echo "::error::templates/compiled or tests/live/compiled is stale. For a prompt-only change run: node scripts/lock-hash.mjs --write. Otherwise copy the lock files from this run's ghaw-compiled artifact."
+            echo "::error::templates/compiled or tests/live/compiled is stale. For a prompt-only change run: node scripts/lock-hash.mjs --write. Otherwise copy the lock files from this run's ghaw-compiled artifact. Either way, then run: npm run bundle:skill (the skill carries a copy)."
             exit 1
           fi
           echo "the committed locks match"

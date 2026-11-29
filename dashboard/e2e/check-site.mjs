@@ -217,7 +217,30 @@ try {
     ok("a stranger gets the landing page, not a sign-in form");
     check((await page.getByPlaceholder("owner/name").count()) === 0, "the landing does not demand a repository up front");
 
-    // The link setup hands over names a repository, and skips it.
+      // "Set it up" puts the install command in front of the visitor, ready to
+      // copy, rather than sending them to a code host to find it.
+      await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: base });
+      await page.getByRole("button", { name: "Set it up" }).first().click();
+      const dialog = page.getByRole("dialog", { name: /Set up your software factory/ });
+      await dialog.waitFor();
+      const command = "npx skills add ChampPhil/build-software-factory -g";
+      check((await dialog.getByText(command, { exact: true }).count()) === 1, "Set it up shows the install command");
+      await dialog.getByRole("button", { name: "Copy", exact: true }).first().click();
+      await dialog.getByRole("button", { name: "Copied", exact: true }).waitFor();
+      check((await page.evaluate(() => navigator.clipboard.readText())) === command, "the copy button puts exactly the command on the clipboard");
+      if (shotsDir !== null) {
+        await mkdir(shotsDir, { recursive: true });
+        await page.screenshot({ path: join(shotsDir, "landing-install-dialog.png") });
+      }
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+      ok("Escape closes it");
+      await page.getByRole("button", { name: "Set it up" }).last().click();
+      await dialog.waitFor();
+      ok("the closing Set it up opens it too");
+      await page.keyboard.press("Escape");
+
+      // The link setup hands over names a repository, and skips it.
     await page.goto(`${base}/?repo=acme%2Fwidgets`);
     await page.getByPlaceholder("owner/name").waitFor();
     ok("a link carrying a repository goes straight to sign-in");

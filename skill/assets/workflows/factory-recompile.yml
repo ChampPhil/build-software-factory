@@ -1,0 +1,121 @@
+# Recompile the role workflows in this repo, and open a PR with the result.
+#
+# A role's engine, network and sandbox posture are compile-time literals in
+# gh-aw. The skill ships the roles precompiled for the defaults; this applies
+# what the frozen sandbox chose for this repo — today, the documentation hosts
+# of its stack, for the spec role's research — and recompiles. Also run it by
+# hand after editing a role's source.
+#
+# Needs the recompiler App, which may write workflow files. Without it this
+# does nothing and says so: the roles keep their defaults.
+name: factory-recompile
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - ".factory/sandbox/research-domains.txt"
+      - ".github/workflows/factory-role-*.md"
+      - ".github/workflows/factory-setup-agent.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: factory-recompile
+  cancel-in-progress: true
+
+jobs:
+  recompile:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Is the recompiler App installed?
+        id: app
+        env:
+          CLIENT_ID: ${{ vars.RECOMPILER_APP_CLIENT_ID }}
+        run: |
+          if [ -z "$CLIENT_ID" ]; then
+            echo "The recompiler App is not set up, so the roles keep their precompiled defaults." >> "$GITHUB_STEP_SUMMARY"
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.app.outputs.present == 'true'
+        with:
+          persist-credentials: false
+      - name: Fetch the factory runner from the default branch
+        if: steps.app.outputs.present == 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: .factory-trusted
+          sparse-checkout: |
+            .factory/bin
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Put the trusted runner on PATH
+        if: steps.app.outputs.present == 'true'
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/bsf"
+          cp -R .factory-trusted/.factory/bin/. "$RUNNER_TEMP/bsf/"
+          rm -rf .factory-trusted
+          echo "$RUNNER_TEMP/bsf" >> "$GITHUB_PATH"
+          chmod +x "$RUNNER_TEMP/bsf/"*
+          "$RUNNER_TEMP/bsf/bsf" --version
+      - name: Apply the sandbox's choices to the role sources
+        if: steps.app.outputs.present == 'true'
+        run: bsf recompile-prepare
+      - name: Install gh-aw
+        if: steps.app.outputs.present == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # The same compiler version the release's locks were made with.
+        run: gh extension install github/gh-aw --pin v1.3.1
+      # Strict, and without --approve: a recompile that adds a secret the last
+      # compile did not have is shown in the PR, where a person approves it.
+      - name: Compile
+        if: steps.app.outputs.present == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh aw compile --strict
+      # Like every step after the first, only when the recompiler App is set
+      # up: the runner is put on PATH only then, and without the App this job
+      # is meant to do nothing. Ungated, it failed every push to main that
+      # touched research-domains.txt, the setup PR's own merge included.
+      - name: Stop if the credentials this job needs are missing
+        if: steps.app.outputs.present == 'true'
+        env:
+          HAS_APP_ID: ${{ vars.FACTORY_APP_CLIENT_ID != '' }}
+          HAS_APP_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY != '' }}
+        run: bsf credentials check --need app
+      - name: Mint the recompiler's token
+        if: steps.app.outputs.present == 'true'
+        id: token
+        uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
+        with:
+          app-id: ${{ vars.RECOMPILER_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RECOMPILER_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+      - name: Open a pull request if anything changed
+        if: steps.app.outputs.present == 'true'
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          BASE: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          git add .github/workflows
+          if git diff --cached --quiet; then echo "nothing to recompile"; exit 0; fi
+          branch="factory/recompile-${GITHUB_RUN_ID}"
+          git config user.name "factory-recompiler[bot]"
+          git config user.email "factory-recompiler[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git commit -q -m "Recompile the factory's role workflows"
+          git push -q "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$branch"
+          gh api "repos/${GITHUB_REPOSITORY}/pulls" -f title="Recompile the factory's role workflows" \
+            -f head="$branch" -f base="$BASE" \
+            -f body="Applies this repo's frozen sandbox choices to the role sources and recompiles them with gh-aw. The diff shows any change to what a role may reach or which secrets it reads." \
+            --jq .html_url

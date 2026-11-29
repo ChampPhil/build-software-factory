@@ -118,29 +118,22 @@ The factory reuses existing tools wherever one fits, and the map of what is reus
 
 ## Start
 
-You need a GitHub repository you administer, the [`gh` CLI](https://cli.github.com) signed in, Node 20 or later, and a coding agent that can load a skill folder ([Claude Code](https://code.claude.com), Cursor, Codex, or similar). The Anthropic key goes on GitHub, as the Actions secret `ANTHROPIC_API_KEY`. It does not go in the chat.
+You need a GitHub repository you administer, the [`gh` CLI](https://cli.github.com) signed in, Node 22.20 or later (the installer below needs it), and a coding agent that can load a skill ([Claude Code](https://code.claude.com), Cursor, Codex, or similar). The Anthropic key goes on GitHub, as the Actions secret `ANTHROPIC_API_KEY`. It does not go in the chat.
 
-**1. Get the factory and give your agent the skill.**
-
-The skill is linked, because its scripts install the factory's templates from the clone beside it.
-
-PowerShell (Windows):
-
-```powershell
-git clone https://github.com/ChampPhil/build-software-factory "$HOME\build-software-factory"
-New-Item -ItemType Directory -Force "$HOME\.claude\skills" | Out-Null
-New-Item -ItemType Junction -Path "$HOME\.claude\skills\build-software-factory" -Target "$HOME\build-software-factory\skill"
-```
-
-bash (macOS, Linux):
+**1. Add the skill to your agent.** One command, run from anywhere:
 
 ```bash
-git clone https://github.com/ChampPhil/build-software-factory ~/build-software-factory
-mkdir -p ~/.claude/skills
-ln -s ~/build-software-factory/skill ~/.claude/skills/build-software-factory
+npx skills add ChampPhil/build-software-factory -g
 ```
 
-Those commands link it for Claude Code. For another agent, link the same `skill` folder into that agent's skills folder (Cursor: `~/.cursor/skills/build-software-factory`, Codex: `~/.codex/skills/build-software-factory`).
+`-g` installs it for you, once, instead of into the repository you are standing in, so nothing from the skill lands in your project. The installer asks which agents to add it to. To skip the question, add `-a claude-code` (or `cursor`, `codex`). You do not clone this repository: the skill carries everything it installs.
+
+To update or remove it later:
+
+```bash
+npx skills update -g
+npx skills remove build-software-factory -g
+```
 
 **2. In your repository, ask the agent to set it up.**
 
@@ -182,6 +175,7 @@ npm test          # the runner's and the dashboard's tests
 npm run lint
 npm run typecheck
 npm run schema-check   # the schemas against their frozen shape
+npm run bundle:skill   # after changing templates/ or rules/: refresh the copy the skill carries
 ```
 
 `CONTRIBUTING.md` covers adding a rule pack. A new harness for the factory's own agents is only worth adding once a live test shows gh-aw's credit cap stops it (see `tests/live`).

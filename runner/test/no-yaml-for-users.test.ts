@@ -31,7 +31,11 @@ function walk(dir: string, keep: (p: string) => boolean, out: string[] = []): st
 const textFiles = [
   ...walk(join(ROOT, "dashboard/app"), (p) => /\.tsx?$/.test(p)),
   ...walk(join(ROOT, "dashboard/components"), (p) => /\.tsx?$/.test(p)),
-  ...walk(join(ROOT, "skill"), (p) => /\.(md|mjs)$/.test(p) && !p.includes("/rules/")),
+  // skill/assets is a generated copy of templates/ and rules/. The role prompts
+  // in it are written for agents and are not read by a person, as they were not
+  // when this test only saw them under templates/; the issue forms, which are,
+  // are listed below from their source.
+  ...walk(join(ROOT, "skill"), (p) => /\.(md|mjs)$/.test(p) && !p.includes("/rules/") && !p.includes("/skill/assets/")),
   ...walk(join(ROOT, "templates/issue-forms"), (p) => p.endsWith(".yml")),
   join(ROOT, "README.md"),
   join(ROOT, "runner/src/cli.ts"),
