@@ -46,7 +46,7 @@
  *     `npm test`. Exit 0 only when every step's evidence passed.
  */
 
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -60,6 +60,15 @@ const REPO = process.env.BSF_HARNESS_REPO ?? "ChampPhil/bsf-live-setup-harness";
 const SECRETS = ["ANTHROPIC_API_KEY", "FACTORY_APP_PRIVATE_KEY"];
 const VARS = ["FACTORY_APP_CLIENT_ID"];
 const WINDOWS = process.platform === "win32";
+
+/**
+ * `--budget-refusal`: before the chain starts, hold most of the month's
+ * budget so the parallel writers are refused, and prove setup rides that out.
+ */
+const REFUSAL = process.argv.includes("--budget-refusal");
+
+/** How many runs of one writer workflow a chain may take. Refusals use some. */
+const WRITER_TRIES = REFUSAL ? 5 : 3;
 
 /** What the person answers on the settings screen. Names only, never values. */
 const DECISIONS = {
@@ -499,8 +508,8 @@ function proveChain() {
     return null;
   }
   const steps = [
-    ["journeys", "factory-setup-journeys.yml", "Save the journey list", 3],
-    ["rules", "factory-setup-rules.yml", "Save the standard rules", 3],
+    ["journeys", "factory-setup-journeys.yml", "Save the journey list", WRITER_TRIES],
+    ["rules", "factory-setup-rules.yml", "Save the standard rules", WRITER_TRIES],
     ["recipe", "factory-setup-recipe.yml", "Save the recipe", 3],
   ];
   for (const [name, workflow, finish, tries] of steps) {
@@ -634,7 +643,142 @@ function proveMerge(pr) {
  *
  * Returns nothing. Sets a non-zero exit code on any failed evidence.
  */
+/**
+ * The environment the runner needs to reach the harness's budget record.
+ *
+ * Returns GITHUB_REPOSITORY and a token from the signed-in `gh`. The token is
+ * only passed to the child process; it is never printed.
+ */
+function budgetEnv() {
+  return { GITHUB_REPOSITORY: REPO, GH_TOKEN: gh(["auth", "token"]).out.trim() };
+}
+
+/**
+ * Hold most of the month's budget on the harness, so a writer's own hold is refused.
+ *
+ * checkout: the harness clone; the runner reads its factory.yaml for the limit.
+ * Returns the key of the planted hold, or null when the hold was not made.
+ * The hold is a pretend step of the setup pipeline, sized by a credit cap of
+ * 2900 (about $30). With about $30 already spent and a $70 month, a writer's
+ * $12.15 no longer fits. The key is new each time, because a released key is
+ * remembered as settled and can never be held again.
+ */
+function plantBudgetHold(checkout) {
+  const key = `refusal-probe-${Date.now()}`;
+  const done = bsf(
+    ["budget", "reserve", "--key", key, "--pipeline", "setup", "--role", "setup", "--model", "claude-sonnet-5-5", "--cap", "2900"],
+    { cwd: checkout, env: budgetEnv(), allowFail: true },
+  );
+  check("planted hold", done.code === 0 && /reserved/.test(done.out), done.out.trim().split(/\r?\n/).pop() ?? "");
+  return done.code === 0 ? key : null;
+}
+
+/**
+ * Let go of a planted hold without charging anything.
+ *
+ * checkout: the harness clone.
+ * key: the key `plantBudgetHold` returned.
+ * Returns the line the runner printed. Safe to call twice.
+ */
+function releaseBudgetHold(checkout, key) {
+  const done = bsf(["budget", "settle", "--key", key, "--not-run"], { cwd: checkout, env: budgetEnv(), allowFail: true });
+  return done.out.trim().split(/\r?\n/).pop() ?? "";
+}
+
+/**
+ * The failures the factory has recorded for the two parallel writers.
+ *
+ * Returns { journeys, rules, stage }: each a list of the failure codes in a
+ * row, and the stage word, read from the setup record on the data ref.
+ */
+function recordedFailures() {
+  const text = readRemote("env/setup.json", "refs/factory/data");
+  if (text === null) return { journeys: [], rules: [], stage: "none" };
+  const record = JSON.parse(text);
+  const codes = (step) => (record.failures?.[step] ?? []).map((f) => f.code);
+  return { journeys: codes("journeys"), rules: codes("rules"), stage: record.stage ?? "none", detail: record.last_failure?.detail ?? "" };
+}
+
+/**
+ * Watch the record from a second process, and let the hold go at the right moment.
+ *
+ * checkout, key: as above.
+ * out: a file the result is written to as JSON.
+ * The main process is busy following the chain, so this runs beside it. It
+ * waits for one writer to have been refused twice in a row (the case that
+ * used to stop setup), checks that setup did not stop, then releases the hold
+ * quickly: a third refusal in a row is meant to stop setup, and the retry
+ * after the second takes about a minute to reach its own hold. Polls every
+ * eight seconds for that reason.
+ */
+function watchRefusals(checkout, key, out) {
+  const result = { seenTwice: false, stoppedAtTwo: null, journeys: [], rules: [], released: null, note: "" };
+  const deadline = Date.now() + 40 * 60_000;
+  while (Date.now() < deadline) {
+    const now = recordedFailures();
+    result.journeys = now.journeys;
+    result.rules = now.rules;
+    if (now.stage === "stopped") {
+      result.stoppedAtTwo = now.journeys.length < 3 && now.rules.length < 3;
+      result.note = `setup stopped with ${now.journeys.length} journeys and ${now.rules.length} rules failures`;
+      break;
+    }
+    if (now.journeys.length >= 2 || now.rules.length >= 2) {
+      result.seenTwice = true;
+      result.stoppedAtTwo = false;
+      result.detail = now.detail;
+      break;
+    }
+    sleep(8000);
+  }
+  result.released = releaseBudgetHold(checkout, key);
+  writeFileSync(out, JSON.stringify(result));
+}
+
+/**
+ * Start the watcher as a second process, so the chain can be followed meanwhile.
+ *
+ * checkout, key: as above.
+ * out: the file the watcher writes its result to.
+ */
+function startRefusalWatcher(checkout, key, out) {
+  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), "--watch-refusals", checkout, key, out], {
+    stdio: "ignore",
+    env: process.env,
+    windowsHide: true,
+  });
+  child.unref();
+}
+
+/**
+ * Prove what the watcher saw: the budget was named, setup did not stop, setup recovered.
+ *
+ * out: the watcher's result file.
+ * Returns nothing; evidence is recorded.
+ */
+function proveRefusals(out) {
+  if (!existsSync(out)) {
+    check("budget refusal", false, "the watcher wrote no result");
+    return;
+  }
+  const seen = JSON.parse(readFileSync(out, "utf8"));
+  const all = [...seen.journeys, ...seen.rules];
+  check("budget refusal seen twice", seen.seenTwice, `journeys failures: [${seen.journeys.join(", ")}]; rules failures: [${seen.rules.join(", ")}]`);
+  check(
+    "refusals are named, not 'no output'",
+    all.length > 0 && all.every((code) => code === "budget-refused"),
+    `codes recorded while the hold was in place: ${[...new Set(all)].join(", ") || "(none)"}`,
+  );
+  check("setup did not stop at two refusals", seen.stoppedAtTwo === false, seen.note === "" ? "setup was still running when the hold was released" : seen.note);
+  check("the hold was let go", /not run|released|already/i.test(String(seen.released)), String(seen.released));
+}
+
 function main() {
+  if (process.argv.includes("--watch-refusals")) {
+    const at = process.argv.indexOf("--watch-refusals");
+    watchRefusals(process.argv[at + 1], process.argv[at + 2], process.argv[at + 3]);
+    return;
+  }
   const missing = missingCredentials();
   if (missing.length > 0) {
     process.stderr.write(
@@ -714,9 +858,23 @@ function main() {
     plantLocalState(checkout);
     proveFixtureCi();
     proveEnvScreen(checkout);
-    if (proveChain() !== null) {
-      const pr = provePullRequest();
-      if (pr !== null) proveMerge(pr);
+    let heldKey = null;
+    const watched = join(checkout, "..", `refusals-${Date.now()}.json`);
+    if (REFUSAL) {
+      heldKey = plantBudgetHold(checkout);
+      if (heldKey !== null) startRefusalWatcher(checkout, heldKey, watched);
+    }
+    try {
+      if (proveChain() !== null) {
+        const pr = provePullRequest();
+        if (pr !== null) proveMerge(pr);
+      }
+    } finally {
+      // Never leave a pretend hold on the harness's budget.
+      if (heldKey !== null) {
+        releaseBudgetHold(checkout, heldKey);
+        proveRefusals(watched);
+      }
     }
   } catch (err) {
     check("driver", false, String(err instanceof Error ? err.message : err).slice(0, 600));
