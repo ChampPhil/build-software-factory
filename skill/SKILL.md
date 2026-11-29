@@ -420,10 +420,12 @@ it all out. Answer from that page. Do not promise anything it does not say.
 
 ## If they ask what the runner is, or whether to trust it
 
-`.factory/bin/runner.tgz` is a plain, unminified bundle of the runner's own
-source, packed so a repository's linters do not read it. It does not hide
-anything and can be checked against the source. Tell them that, and point
-them to `references/verifying-the-runner.md` for how to unpack and verify it.
+The runner is plain, unminified JavaScript: `runner/bsf.mjs` in this skill's
+folder, beside its schemas. The install copies the same files into the
+repository as `.factory/bin/runner.tgz`, packed so the repository's linters
+do not read them. Nothing is hidden, and it can be checked against the
+source. Tell them that, and point them to `references/verifying-the-runner.md`
+for how to read it and verify it.
 
 ## If they want it removed
 

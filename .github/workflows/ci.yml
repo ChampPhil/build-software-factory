@@ -64,11 +64,15 @@ jobs:
           }
 
       # And it runs on its own, with no node_modules and nothing of this repo
-      # beside it — which is how every user's runner meets it.
+      # beside it — which is how every user's runner meets it. It goes in the
+      # way a user's does: the installer packs it into .factory/bin/runner.tgz,
+      # so no loose JavaScript lands in the repository for its linters to find.
       - name: the vendored runner works in isolation
         run: |
-          mkdir -p /tmp/iso/.factory && cp -R skill/runner /tmp/iso/.factory/bin
-          cd /tmp/iso && git init -q
+          mkdir -p /tmp/iso && cd /tmp/iso && git init -q
+          node "$GITHUB_WORKSPACE/skill/scripts/install-factory.mjs" --into /tmp/iso
+          test -f .factory/bin/runner.tgz
+          test -z "$(find . -name '*.mjs' -not -path './.git/*' -not -path './.factory/rules/*')" || { echo "::error::loose JavaScript in the installed repository"; find . -name '*.mjs' -not -path './.git/*'; exit 1; }
           ./.factory/bin/bsf --version
           ./.factory/bin/bsf schema-surface --check
 

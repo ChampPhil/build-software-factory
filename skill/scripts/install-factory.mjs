@@ -15,6 +15,8 @@
 // user's, and is kept unless --force.
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, chmodSync, rmSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { gzipSync } from "node:zlib";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -59,7 +61,6 @@ if (!existsSync(join(into, ".git"))) {
 
 /** [source, destination-in-repo]. Directories are copied file by file; later entries win. */
 const PLAN = [
-  [join(skill, "runner"), ".factory/bin"],
   [join(assets, "definition"), ".factory/definition"],
   [join(assets, "guardrails"), ".factory/guardrails"],
   // The rule packs setup installs from: each rule with the code it must fail
@@ -82,6 +83,106 @@ function files(dir) {
   return out;
 }
 
+// The runner. The skill ships it as plain files in skill/runner (bsf.mjs,
+// schema/, vendor/, two launchers and VERSION). A repository gets the same
+// thing with bsf.mjs, schema/ and vendor/ packed into runner.tgz, because a
+// linter or type checker that walks the repository would otherwise read the
+// runner's JavaScript and fail the repository's own CI. Nothing reads inside
+// an archive. The pack is only a container for the same plain files.
+const runnerSrc = join(skill, "runner");
+const RUNNER_LOOSE = ["bsf", "bsf.cmd", "VERSION"];
+const RUNNER_DEST = ".factory/bin";
+
+/**
+ * The runner's files that go into the archive, as forward-slash paths relative
+ * to `dir`, sorted as bytes (the order `LC_ALL=C sort` gives).
+ *
+ * dir: a runner directory holding bsf.mjs, schema/ and vendor/.
+ */
+function runnerTreeFiles(dir) {
+  const walk = (rel) => {
+    if (!statSync(join(dir, rel)).isDirectory()) return [rel];
+    return readdirSync(join(dir, rel)).flatMap((name) => walk(`${rel}/${name}`));
+  };
+  return ["bsf.mjs", ...walk("schema"), ...walk("vendor")].sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
+}
+
+/**
+ * The SHA-256 of the lines `<sha256 of file>  <path>` for the runner's files:
+ * what `sha256sum` prints for them, so a shell can recompute it. It does not
+ * depend on how the files were archived. runner/scripts/bundle.mjs computes
+ * the same value for VERSION.
+ *
+ * dir: a runner directory holding bsf.mjs, schema/ and vendor/.
+ * Returns the 64-character hex digest.
+ */
+function runnerTreeDigest(dir) {
+  const lines = runnerTreeFiles(dir).map((rel) => `${createHash("sha256").update(readFileSync(join(dir, rel))).digest("hex")}  ${rel}\n`);
+  return createHash("sha256").update(lines.join("")).digest("hex");
+}
+
+/**
+ * One tar header block (ustar) for a regular file.
+ *
+ * path: the file's path inside the archive, forward slashes. A path over 100
+ *   characters is split at a slash into the prefix field.
+ * size: the file's length in bytes.
+ * Returns a 512-byte Buffer.
+ */
+function tarHeader(path, size) {
+  let name = path;
+  let prefix = "";
+  if (Buffer.byteLength(name) > 100) {
+    const cut = path.split("/").map((_, i, parts) => parts.slice(0, i + 1).join("/")).filter((p) => p !== path && Buffer.byteLength(p) <= 155 && Buffer.byteLength(path.slice(p.length + 1)) <= 100).pop();
+    if (cut === undefined) throw new Error(`${path} is too long for a tar header`);
+    prefix = cut;
+    name = path.slice(cut.length + 1);
+  }
+  const h = Buffer.alloc(512);
+  const put = (text, at, len) => h.write(text.slice(0, len), at, "latin1");
+  const octal = (n, len) => `${n.toString(8).padStart(len - 1, "0")}\0`;
+  put(name, 0, 100);
+  put(octal(0o644, 8), 100, 8);
+  put(octal(0, 8), 108, 8);
+  put(octal(0, 8), 116, 8);
+  put(octal(size, 12), 124, 12);
+  put(octal(0, 12), 136, 12);
+  put("        ", 148, 8);
+  put("0", 156, 1);
+  put("ustar\0", 257, 6);
+  put("00", 263, 2);
+  put(prefix, 345, 155);
+  let sum = 0;
+  for (const b of h) sum += b;
+  put(`${sum.toString(8).padStart(6, "0")}\0 `, 148, 8);
+  return h;
+}
+
+/**
+ * The runner's files packed as a gzipped tar: bsf.mjs, schema/ and vendor/ at
+ * the top level, which is where the launchers expect them.
+ *
+ * It is written here, not left to the `tar` on the machine, because setup runs
+ * on Windows as often as not and the tars there differ in flags and in how
+ * they read `C:\`. It is deterministic for one gzip build: sorted names, fixed
+ * time, owner and mode, and a fixed gzip header. Other builds of gzip may
+ * compress to different bytes, so the archive is checked by its tree digest.
+ *
+ * dir: a runner directory holding bsf.mjs, schema/ and vendor/.
+ * Returns the .tgz as a Buffer.
+ */
+function packRunner(dir) {
+  const parts = [];
+  for (const rel of runnerTreeFiles(dir)) {
+    const data = readFileSync(join(dir, rel));
+    parts.push(tarHeader(rel, data.length), data, Buffer.alloc((512 - (data.length % 512)) % 512));
+  }
+  parts.push(Buffer.alloc(1024));
+  const gz = gzipSync(Buffer.concat(parts), { level: 9 });
+  gz.fill(0, 4, 8);
+  gz[9] = 3;
+  return gz;
+}
 /**
  * What the factory owns outright, and so replaces whole on an upgrade:
  * anything here that the new version no longer ships is removed, or an
@@ -95,7 +196,7 @@ const OWNED = [
   { dir: ".github/workflows", match: (name) => /^factory-.*\.(md|ya?ml)$/.test(name) },
 ];
 
-const shipped = new Set();
+const shipped = new Set([...RUNNER_LOOSE, "runner.tgz"].map((f) => join(RUNNER_DEST, f)));
 for (const [src, dest] of PLAN) {
   if (!existsSync(src)) continue;
   for (const file of files(src)) shipped.add(join(dest, relative(src, file)));
@@ -155,6 +256,33 @@ for (const [src, dest] of PLAN) {
     mkdirSync(dirname(target), { recursive: true });
     cpSync(file, target);
   }
+}
+// The runner goes in last of the copies, and always: it is the factory's own and
+// is replaced whole. Before anything is packed, the files are checked against the
+// digest VERSION records, so a skill folder that was edited or half-copied stops
+// here instead of installing a runner that matches nothing.
+if (!existsSync(join(runnerSrc, "bsf.mjs"))) {
+  console.error(
+    `missing runner/bsf.mjs in the skill folder; the skill is incomplete. ` +
+      `Reinstall it with: npx skills add ChampPhil/build-software-factory -g. ` +
+      `(In a checkout of the factory's repository, run: npm -w @bsf/runner run bundle)`,
+  );
+  process.exit(1);
+}
+const recorded = readFileSync(join(runnerSrc, "VERSION"), "utf8").trim().split(/\s+/)[1];
+const digest = runnerTreeDigest(runnerSrc);
+if (recorded === undefined || !digest.startsWith(recorded)) {
+  console.error(
+    `skill/runner does not match its VERSION (${recorded ?? "no digest"} recorded, ${digest.slice(0, 12)} found). ` +
+      `Reinstall the skill with: npx skills add ChampPhil/build-software-factory -g`,
+  );
+  process.exit(1);
+}
+for (const f of [...RUNNER_LOOSE, "runner.tgz"]) written.push(join(RUNNER_DEST, f));
+if (!dryRun) {
+  mkdirSync(join(into, RUNNER_DEST), { recursive: true });
+  for (const f of RUNNER_LOOSE) cpSync(join(runnerSrc, f), join(into, RUNNER_DEST, f));
+  writeFileSync(join(into, RUNNER_DEST, "runner.tgz"), packRunner(runnerSrc));
 }
 // The runner upgrade path (docs/Architecture.md, "Upgrades open themselves"). The pin
 // workflow and the Dependabot entry exist only for a published release: a pin

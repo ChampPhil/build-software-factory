@@ -1,5 +1,4 @@
-// Builds the runner as a self-contained directory that setup copies into a
-// user's repo at .factory/bin/.
+// Builds the runner as a plain directory: what the skill ships in skill/runner.
 //
 // Why vendored rather than fetched: every pipeline step calls `bsf`, and a
 // user's runner has to get it from somewhere. Fetching at run time ties every
@@ -8,35 +7,49 @@
 // works in private repos, needs no egress at run time, and upgrades through
 // factory-sync like the rest of the definition.
 //
-// Why packed: the first install on a real repo broke that repo's own CI. Its
-// `eslint .` linted the vendored JavaScript. Every ecosystem's linter,
-// formatter and type checker walks the tree differently, so asking each repo
-// to ignore a directory cannot work across many repos. Nothing in any
-// ecosystem reads inside a .tgz, so the runner ships as one.
+// What the skill ships is plain: bsf.mjs is an ordinary, unminified esbuild
+// bundle of runner/src, beside schema/ and vendor/gh-aw/, so anyone reading the
+// skill reads the runner. Nothing in the skill is an archive.
 //
-// That is the whole reason. Packing is not hiding: the archive holds an
-// ordinary, unminified esbuild bundle of runner/src plus schema/ and
-// vendor/gh-aw/, nothing else, and anyone can unpack it and read it. The
-// build is reproducible, so anyone can also rebuild it from the pinned commit
-// and compare (skill/references/verifying-the-runner.md says how), and CI
-// does exactly that on every pull request. The pieces:
+// What a user's repository gets is packed. The first install on a real repo
+// broke that repo's own CI: its `eslint .` linted the vendored JavaScript.
+// Every ecosystem's linter, formatter and type checker walks the tree
+// differently, so asking each repo to ignore a directory cannot work across
+// many repos. Nothing in any ecosystem reads inside a .tgz, so the installer
+// (skill/scripts/install-factory.mjs) packs bsf.mjs, schema/ and vendor/ into
+// .factory/bin/runner.tgz when it copies the runner in. The pin workflow does
+// the same when it brings an install up to a release. The archive is not
+// compared byte for byte, because gzip output can differ between zlib
+// versions; it is compared by a digest of the files inside it (below).
 //
+// The pieces written here:
+//
+//   bsf.mjs      the runner, one file
+//   schema/      the JSON schemas it validates against
+//   vendor/      a few gh-aw helper scripts, copied unchanged
 //   bsf          a POSIX shell launcher (no extension, no language tooling
-//                claims it) that unpacks once, beside itself or in a temp dir
+//                claims it). Beside a bsf.mjs it runs that; otherwise it
+//                unpacks runner.tgz once into a temp dir and runs from there
 //   bsf.cmd      the same launcher for Windows. Setup runs from the user's own
 //                machine, which is as often Windows as not, and a `sh` script
 //                there runs as nothing at all and exits 0 — so every local
 //                `bsf` command looked like it had succeeded and printed
 //                nothing. Both launchers ship, always, on every platform:
 //                which one a repo needs is not known when the bundle is built.
-//   runner.tgz   bsf.mjs + schema/ + vendor/gh-aw/, packed deterministically
-//   VERSION      package version and a hash of runner.tgz
+//   VERSION      package version and the first 12 hex characters of the tree
+//                digest
 //
-// Pass --unpacked to get the plain directory instead, for tests.
+// The tree digest is the SHA-256 of the lines `<sha256 of file>  <path>`, one
+// for each file in bsf.mjs, schema/ and vendor/, sorted by path as bytes. It is
+// what `sha256sum` prints for those files, so it can be recomputed with a shell
+// one-liner on any Linux machine, and it does not depend on how the files were
+// archived.
+//
+// The build is reproducible, so anyone can rebuild skill/runner from the pinned
+// commit and compare (skill/references/verifying-the-runner.md says how), and CI
+// does exactly that on every pull request.
 import { build } from "esbuild";
-import { cpSync, mkdirSync, rmSync, writeFileSync, chmodSync, readFileSync, mkdtempSync } from "node:fs";
-import { execFileSync } from "node:child_process";
-import { tmpdir } from "node:os";
+import { cpSync, mkdirSync, rmSync, writeFileSync, chmodSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -44,14 +57,10 @@ import { fileURLToPath } from "node:url";
 const runner = join(dirname(fileURLToPath(import.meta.url)), "..");
 const repo = join(runner, "..");
 const args = process.argv.slice(2);
-const unpacked = args.includes("--unpacked");
 const out = args.find((a) => !a.startsWith("--")) ?? join(runner, "dist-bundle");
 
-// Built into a staging directory; packed into `out` unless --unpacked.
-const stage = unpacked ? out : mkdtempSync(join(tmpdir(), "bsf-stage-"));
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
-mkdirSync(stage, { recursive: true });
 
 await build({
   // Pinned so the output does not depend on where this is run from: esbuild
@@ -63,7 +72,7 @@ await build({
   platform: "node",
   format: "esm",
   target: "node20",
-  outfile: join(stage, "bsf.mjs"),
+  outfile: join(out, "bsf.mjs"),
   // The CJS packages inlined into an ESM bundle call require() for Node
   // built-ins; give them one. No shebang here: cli.ts carries its own and
   // esbuild keeps it on line 1, so a second one is a syntax error.
@@ -77,39 +86,47 @@ await build({
   logLevel: "warning",
 });
 
-cpSync(join(repo, "schema"), join(stage, "schema"), { recursive: true });
-cpSync(join(runner, "vendor", "gh-aw"), join(stage, "vendor", "gh-aw"), { recursive: true });
-chmodSync(join(stage, "bsf.mjs"), 0o755);
+cpSync(join(repo, "schema"), join(out, "schema"), { recursive: true });
+cpSync(join(runner, "vendor", "gh-aw"), join(out, "vendor", "gh-aw"), { recursive: true });
+chmodSync(join(out, "bsf.mjs"), 0o755);
 
 const version = JSON.parse(readFileSync(join(runner, "package.json"), "utf8")).version;
 
-if (unpacked) {
-  writeFileSync(join(out, "bsf"), '#!/usr/bin/env sh\nexec node "$(dirname "$0")/bsf.mjs" "$@"\n');
-  chmodSync(join(out, "bsf"), 0o755);
-  writeFileSync(join(out, "bsf.cmd"), ["@echo off", 'node "%~dp0bsf.mjs" %*', "exit /b %errorlevel%", ""].join("\r\n"));
-  const digest = createHash("sha256").update(readFileSync(join(out, "bsf.mjs"))).digest("hex").slice(0, 12);
-  writeFileSync(join(out, "VERSION"), `${version} ${digest}\n`);
-  console.log(`bundled (unpacked) into ${out}`);
-  process.exit(0);
+/**
+ * The files the digest covers, as paths relative to `dir` with forward slashes.
+ *
+ * dir: a runner directory holding bsf.mjs, schema/ and vendor/.
+ * Returns the paths sorted as bytes, which is the order `LC_ALL=C sort` gives.
+ */
+function treeFiles(dir) {
+  const walk = (rel) => {
+    const abs = join(dir, rel);
+    if (!statSync(abs).isDirectory()) return [rel];
+    return readdirSync(abs).flatMap((name) => walk(`${rel}/${name}`));
+  };
+  const all = ["bsf.mjs", ...walk("schema"), ...walk("vendor")];
+  return all.sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
 }
 
-// Deterministic: sorted names, fixed mtime and owner, and gzip without a
-// timestamp, so unchanged source gives byte-identical output.
-const tarball = join(out, "runner.tgz");
-const tar = execFileSync(
-  "tar",
-  ["--sort=name", "--mtime=@0", "--owner=0", "--group=0", "--numeric-owner", "--format=gnu", "-C", stage, "-cf", "-", "bsf.mjs", "schema", "vendor"],
-  { maxBuffer: 64 * 1024 * 1024 },
-);
-writeFileSync(tarball, execFileSync("gzip", ["-n", "-9"], { input: tar, maxBuffer: 64 * 1024 * 1024 }));
-rmSync(stage, { recursive: true, force: true });
+/**
+ * The tree digest of a runner directory (described at the top of this file).
+ *
+ * dir: a runner directory holding bsf.mjs, schema/ and vendor/.
+ * Returns the full 64-character hex digest.
+ */
+function treeDigest(dir) {
+  const lines = treeFiles(dir).map((rel) => `${createHash("sha256").update(readFileSync(join(dir, rel))).digest("hex")}  ${rel}\n`);
+  return createHash("sha256").update(lines.join("")).digest("hex");
+}
 
-const digest = createHash("sha256").update(readFileSync(tarball)).digest("hex").slice(0, 12);
+const digest = treeDigest(out).slice(0, 12);
 writeFileSync(join(out, "VERSION"), `${version} ${digest}\n`);
 
-// Unpacks once per version into the temp dir — never beside itself, which
-// would put the runner's JavaScript back into the user's working tree where
-// their tools would find it.
+// Runs the plain bsf.mjs beside itself when there is one (the skill's own copy,
+// and an install an older pin workflow upgraded). Otherwise unpacks runner.tgz
+// once per version into the temp dir — never beside itself, which would put the
+// runner's JavaScript back into the user's working tree where their tools
+// would find it.
 //
 // Lock-free and portable. Each caller extracts into a private directory;
 // `mkdir` is atomic everywhere, so exactly one caller wins the shared
@@ -121,12 +138,14 @@ writeFileSync(
   join(out, "bsf"),
   [
     "#!/usr/bin/env sh",
-    "# Build Software Factory runner launcher. The runner is in runner.tgz: a plain,",
-    "# unminified bundle of runner/src that this script unpacks into a temp dir and",
-    "# runs with node. It is packed only so this repo's own linters and type",
-    "# checkers do not try to check generated code. To read it, run: tar -xzf runner.tgz",
+    "# Build Software Factory runner launcher. Next to a bsf.mjs it runs that.",
+    "# Otherwise the runner is in runner.tgz: a plain, unminified bundle of",
+    "# runner/src that this script unpacks into a temp dir and runs with node.",
+    "# It is packed in a repository only so that repository's linters and type",
+    "# checkers do not check generated code. To read it, run: tar -xzf runner.tgz",
     "set -eu",
     'here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)',
+    'if [ -f "$here/bsf.mjs" ]; then exec node "$here/bsf.mjs" "$@"; fi',
     'base="${TMPDIR:-/tmp}"',
     `dir="$base/bsf-${digest}"`,
     'if [ ! -f "$dir/bsf.mjs" ]; then',
@@ -159,6 +178,7 @@ writeFileSync(
     "@echo off",
     "setlocal enableextensions",
     'set "HERE=%~dp0"',
+    'if exist "%HERE%bsf.mjs" goto direct',
     'if not defined TMPDIR set "TMPDIR=%TEMP%"',
     `set "CACHE=%TMPDIR%\\bsf-${digest}"`,
     'if exist "%CACHE%\\bsf.mjs" goto run',
@@ -183,6 +203,9 @@ writeFileSync(
     ":tarfail",
     "echo bsf: could not unpack runner.tgz. It needs tar, which Windows has shipped since 10 1803. 1>&2",
     "exit /b 1",
+    ":direct",
+    'node "%HERE%bsf.mjs" %*',
+    "exit /b %errorlevel%",
     ":run",
     'node "%CACHE%\\bsf.mjs" %*',
     "exit /b %errorlevel%",

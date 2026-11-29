@@ -1,6 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { describe, it, expect } from "vitest";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, existsSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, existsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { createRequire } from "node:module";
@@ -59,15 +59,11 @@ describe("default factory.yaml", () => {
     expect(res.ok).toBe(true);
   });
 
-  it("validates against the schema packed in the runner the install copies", () => {
-    // Source schema and the tarball can drift: the unit test above reads
-    // schema/factory.json, and `bsf models` on a user's machine reads the
-    // copy inside skill/runner/runner.tgz.
-    const dir = mkdtempSync(join(tmpdir(), "bsf-packed-schema-"));
-    // A relative archive path so GNU tar on Windows does not treat `C:` as a host.
-    const archive = join(dir, "runner.tgz");
-    copyFileSync(join(ROOT, "skill/runner/runner.tgz"), archive);
-    execFileSync("tar", ["-xzf", "runner.tgz", "schema"], { cwd: dir });
+  it("validates against the schema the skill's runner ships", () => {
+    // Source schema and the copy in the skill can drift: the unit test above
+    // reads schema/factory.json, and `bsf models` on a user's machine reads the
+    // copy in skill/runner/schema (packed into runner.tgz at install; the
+    // skill-package tests check that archive holds exactly these files).
     const ajvMod = require("ajv/dist/2020.js") as { default?: new (opts: object) => AjvLike } | (new (opts: object) => AjvLike);
     const Ajv2020 = typeof ajvMod === "function" ? ajvMod : ajvMod.default;
     if (Ajv2020 === undefined) throw new Error("ajv did not export a constructor");
@@ -76,13 +72,13 @@ describe("default factory.yaml", () => {
     if (addFormats === undefined) throw new Error("ajv-formats did not export a function");
     const ajv = new Ajv2020({ allErrors: true, strict: true });
     addFormats(ajv);
-    const schemaDir = join(dir, "schema");
+    const schemaDir = join(ROOT, "skill/runner/schema");
     for (const file of readdirSync(schemaDir)) {
       if (!file.endsWith(".json") || file === "SURFACE.json") continue;
       ajv.addSchema(JSON.parse(readFileSync(join(schemaDir, file), "utf8")) as object, file);
     }
     const check = ajv.getSchema("factory.json");
-    if (check === undefined) throw new Error("packed schema/factory.json did not register");
+    if (check === undefined) throw new Error("skill/runner/schema/factory.json did not register");
     if (!check(doc)) throw new Error(JSON.stringify(check.errors, null, 2));
   });
 

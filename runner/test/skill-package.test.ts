@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll } from "vitest";
-import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 // @ts-expect-error plain JavaScript module with no type declarations
@@ -73,6 +74,114 @@ describe("the skill folder carries the factory's own files", () => {
   });
 });
 
+/**
+ * The `tar` to unpack with. On Windows that is the one Windows ships: the tar
+ * that comes with Git for Windows reads `C:\...` as a machine called `C`.
+ */
+function tarCommand(): string {
+  const system = join(process.env["SystemRoot"] ?? "C:\\Windows", "System32", "tar.exe");
+  return process.platform === "win32" && existsSync(system) ? system : "tar";
+}
+
+/**
+ * The digest of a runner directory's files: sha256 of the lines
+ * `<sha256 of file>  <path>` for bsf.mjs, schema/ and vendor/, sorted as bytes.
+ * The same recipe as `sha256sum`, so a shell can recompute it.
+ *
+ * dir: a folder holding bsf.mjs, schema/ and vendor/.
+ */
+function treeDigest(dir: string): string {
+  const paths = ["bsf.mjs", ...listFiles(join(dir, "schema")).map((p) => `schema/${p}`), ...listFiles(join(dir, "vendor")).map((p) => `vendor/${p}`)];
+  paths.sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
+  const lines = paths.map((p) => `${createHash("sha256").update(readFileSync(join(dir, p))).digest("hex")}  ${p}\n`);
+  return createHash("sha256").update(lines.join("")).digest("hex");
+}
+
+describe("the runner the skill ships is plain files, and the install packs it", () => {
+  const runnerDir = join(skill, "runner");
+  const install = (into: string, script = join(skill, "scripts/install-factory.mjs")) =>
+    spawnSync("node", [script, "--into", into], { encoding: "utf8" });
+
+  it("holds no archive, and bsf.mjs is readable text", () => {
+    const names = listFiles(runnerDir);
+    expect(names.filter((n) => /\.(tgz|tar|gz|zip|bz2|xz)$/i.test(n))).toEqual([]);
+    expect(names).toEqual(expect.arrayContaining(["bsf", "bsf.cmd", "bsf.mjs", "VERSION"]));
+    const js = readFileSync(join(runnerDir, "bsf.mjs"));
+    expect(js.includes(0), "bsf.mjs has a NUL byte, so it is not text").toBe(false);
+    expect(js.subarray(0, 2).toString()).toBe("#!");
+    expect(js.toString("utf8").split("\n").length, "bsf.mjs is minified into few lines").toBeGreaterThan(1000);
+  });
+
+  it("records the digest of its own files in VERSION", () => {
+    const [version, short] = readFileSync(join(runnerDir, "VERSION"), "utf8").trim().split(/\s+/);
+    expect(version).toMatch(/^\d+\.\d+\.\d+/);
+    expect(treeDigest(runnerDir).startsWith(short ?? "no digest")).toBe(true);
+  });
+
+  it("installs launchers, VERSION and one archive, with no loose runner JavaScript", () => {
+    const into = gitRepo();
+    const r = install(into);
+    expect(r.status, r.stderr).toBe(0);
+    expect(listFiles(join(into, ".factory/bin"))).toEqual(["VERSION", "bsf", "bsf.cmd", "runner.tgz"]);
+    for (const f of ["bsf", "bsf.cmd", "VERSION"]) {
+      expect(readFileSync(join(into, ".factory/bin", f)).equals(readFileSync(join(runnerDir, f))), `${f} was changed on the way in`).toBe(true);
+    }
+    const loose = listFiles(into).filter((p) => /\.(mjs|cjs|js)$/.test(p) && !p.startsWith(".git/") && !p.startsWith(".factory/rules/"));
+    expect(loose, "the install left runner JavaScript in the repository").toEqual([]);
+  });
+
+  it("packs exactly the skill's files: unpacked, they have the recorded digest", () => {
+    const into = gitRepo();
+    expect(install(into).status).toBe(0);
+    const out = mkdtempSync(join(tmpdir(), "bsf-skillpkg-unpack-"));
+    execFileSync(tarCommand(), ["-xzf", join(into, ".factory/bin/runner.tgz"), "-C", out]);
+    expect(listFiles(out)).toEqual(listFiles(runnerDir).filter((p) => !["bsf", "bsf.cmd", "VERSION"].includes(p)));
+    expect(treeDigest(out)).toBe(treeDigest(runnerDir));
+    expect(readFileSync(join(out, "bsf.mjs")).equals(readFileSync(join(runnerDir, "bsf.mjs")))).toBe(true);
+  });
+
+  it("packs the same bytes every time", () => {
+    const a = gitRepo();
+    const b = gitRepo();
+    expect(install(a).status).toBe(0);
+    expect(install(b).status).toBe(0);
+    expect(readFileSync(join(a, ".factory/bin/runner.tgz")).equals(readFileSync(join(b, ".factory/bin/runner.tgz")))).toBe(true);
+  });
+
+  it("the installed launcher runs the packed runner", () => {
+    const into = gitRepo();
+    expect(install(into).status).toBe(0);
+    const cache = mkdtempSync(join(tmpdir(), "bsf-skillpkg-cache-"));
+    const win = process.platform === "win32";
+    const r = spawnSync(join(into, ".factory/bin", win ? "bsf.cmd" : "bsf"), ["--version"], { encoding: "utf8", shell: win, env: { ...process.env, TMPDIR: cache } });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout.trim()).toMatch(/^\d+\.\d+\.\d+/);
+    expect(existsSync(join(cache, `bsf-${(readFileSync(join(runnerDir, "VERSION"), "utf8").trim().split(/\s+/)[1])}`, "bsf.mjs"))).toBe(true);
+  });
+
+  it("an upgrade removes loose runner files an older install left, and replaces the archive", () => {
+    const into = gitRepo();
+    mkdirSync(join(into, ".factory/bin"), { recursive: true });
+    writeFileSync(join(into, ".factory/bin/bsf.mjs"), "// loose\n");
+    writeFileSync(join(into, ".factory/bin/runner.tgz"), "an older archive");
+    const r = install(into);
+    expect(r.status, r.stderr).toBe(0);
+    expect(listFiles(join(into, ".factory/bin"))).toEqual(["VERSION", "bsf", "bsf.cmd", "runner.tgz"]);
+    expect(readFileSync(join(into, ".factory/bin/runner.tgz")).length).toBeGreaterThan(1000);
+  });
+
+  it("refuses a runner whose files do not match its VERSION", () => {
+    const parent = mkdtempSync(join(tmpdir(), "bsf-skillpkg-tampered-"));
+    const copy = join(parent, "skill");
+    cpSync(skill, copy, { recursive: true });
+    appendFileSync(join(copy, "runner/bsf.mjs"), "\n// edited after it was built\n");
+    const into = gitRepo();
+    const r = install(into, join(copy, "scripts/install-factory.mjs"));
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain("does not match its VERSION");
+    expect(existsSync(join(into, ".factory/bin/runner.tgz"))).toBe(false);
+  });
+});
 describe("the skill works with nothing of this repository beside it", () => {
   let installed: string;
   beforeAll(() => {

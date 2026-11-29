@@ -1,8 +1,9 @@
 @echo off
 setlocal enableextensions
 set "HERE=%~dp0"
+if exist "%HERE%bsf.mjs" goto direct
 if not defined TMPDIR set "TMPDIR=%TEMP%"
-set "CACHE=%TMPDIR%\bsf-b7554d539895"
+set "CACHE=%TMPDIR%\bsf-630338374087"
 if exist "%CACHE%\bsf.mjs" goto run
 set "STAGE=%TMPDIR%\bsf-unpack.%RANDOM%%RANDOM%"
 mkdir "%STAGE%" >nul 2>&1
@@ -23,6 +24,9 @@ exit /b %errorlevel%
 :tarfail
 echo bsf: could not unpack runner.tgz. It needs tar, which Windows has shipped since 10 1803. 1>&2
 exit /b 1
+:direct
+node "%HERE%bsf.mjs" %*
+exit /b %errorlevel%
 :run
 node "%CACHE%\bsf.mjs" %*
 exit /b %errorlevel%

@@ -7,7 +7,7 @@
 // skill/RUNNER_PIN as "<owner/repo> <sha of the tag's commit> <tag>", which is
 // what the installer pins in every user's factory-runner-pin.yml and what
 // Dependabot then keeps current. The pin has to name a commit that is on GitHub
-// and that holds the packed runner a user would install, so this refuses a tag
+// and that holds the runner a user would install, so this refuses a tag
 // whose skill/runner differs from the working tree's: the skill would install
 // one runner and pin another.
 import { execFileSync } from "node:child_process";
@@ -29,7 +29,7 @@ if (repo === undefined) {
   console.error(`cannot read owner/repo from the origin remote: ${remote}`);
   process.exit(1);
 }
-for (const f of ["runner/action.yml", "skill/runner/VERSION", "skill/runner/runner.tgz"]) {
+for (const f of ["runner/action.yml", "skill/runner/VERSION", "skill/runner/bsf.mjs"]) {
   try {
     git("cat-file", "-e", `${sha}:${f}`);
   } catch {
