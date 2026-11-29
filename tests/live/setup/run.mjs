@@ -248,6 +248,27 @@ function resetTree(checkout) {
 }
 
 /**
+ * Put this checkout's factory on the harness without touching its setup state.
+ *
+ * checkout: the harness clone.
+ * Re-runs the installer (factory-owned files take the new version; the
+ * user's definition and context files are kept) and pushes the result to
+ * main with [skip ci]. The setup state lives on its own branch and is not
+ * touched, so the steps already saved stay saved.
+ * Returns true when anything changed.
+ */
+function upgradeFactory(checkout) {
+  run("git", ["checkout", "main"], { cwd: checkout, allowFail: true });
+  run("node", [join(FACTORY, "skill", "scripts", "install-factory.mjs"), "--into", checkout]);
+  run("git", ["add", "-A"], { cwd: checkout });
+  const dirty = run("git", ["diff", "--cached", "--quiet"], { cwd: checkout, allowFail: true });
+  if (dirty.code === 0) return false;
+  run("git", ["commit", "-m", "Upgrade the harness's factory to this checkout [skip ci]"], { cwd: checkout });
+  run("git", ["push", "origin", "main"], { cwd: checkout });
+  return true;
+}
+
+/**
  * Make the checkout look like a developer's machine.
  *
  * checkout: the harness clone.
@@ -616,6 +637,52 @@ function main() {
   }
   const sha = run("git", ["rev-parse", "--short", "HEAD"], { cwd: FACTORY }).out.trim();
   process.stdout.write(`factory ${sha} -> ${REPO}\n`);
+  // `--from boot|pr` re-runs only the late steps of a chain that already
+  // saved its earlier ones. Fixing the last step must not cost the whole
+  // chain again: it is ~25 minutes and real money each time.
+  const fromIndex = process.argv.indexOf("--from");
+  if (fromIndex !== -1) {
+    const from = process.argv[fromIndex + 1];
+    if (from !== "boot" && from !== "pr") {
+      process.stderr.write("--from takes boot or pr\n");
+      process.exitCode = 1;
+      return;
+    }
+    const checkout = mkdtempSync(join(tmpdir(), "bsf-harness-"));
+    try {
+      cloneHarness(checkout);
+      const upgraded = upgradeFactory(checkout);
+      check("upgrade", true, upgraded ? "the harness runs this checkout's factory now; saved setup state is untouched" : "the harness already runs this checkout's factory");
+      const started = new Date().toISOString();
+      const first = dispatch(`factory-setup-${from}.yml`);
+      if (from === "boot") {
+        check("boot", savedFinish("factory-setup-boot.yml", started, "Boot the private copy", 1) > 0, "the private copy met the finish line");
+      }
+      // The boot's finish starts the pull-request step by itself.
+      const began = Date.now();
+      let prRun = from === "pr" ? first : null;
+      while (prRun === null && Date.now() - began < 5 * 60_000) {
+        const row = latestRun("factory-setup-pr.yml");
+        if (row !== null && Date.parse(row.createdAt) >= Date.parse(started) - 5000) prRun = row.databaseId;
+        else sleep(10_000);
+      }
+      if (prRun === null) check("pull request", false, "no pull-request step began after the boot");
+      else {
+        const done = waitRun(prRun, 30);
+        check("pull request", done === "success", `factory-setup-pr.yml ended ${done}`);
+        const pr = provePullRequest();
+        if (pr !== null) proveMerge(pr);
+      }
+    } catch (err) {
+      check("driver", false, String(err instanceof Error ? err.message : err).slice(0, 600));
+    } finally {
+      rmSync(checkout, { recursive: true, force: true });
+    }
+    const failedFrom = evidence.filter((e) => !e.ok);
+    process.stdout.write(`\n${evidence.length - failedFrom.length} passed, ${failedFrom.length} failed\n`);
+    if (failedFrom.length > 0) process.exitCode = 1;
+    return;
+  }
   // `--resume-pr` picks up a run whose chain already reached a pull request
   // (the driver itself died after that point): it proves the pull request and
   // the merge only, and starts nothing, resets nothing.
