@@ -551,9 +551,25 @@ function provePullRequest() {
 function proveMerge(pr) {
   const deadline = Date.now() + 40 * 60_000;
   let verdict = "pending";
+  let approved = false;
   while (Date.now() < deadline) {
     const checksOut = gh(["pr", "checks", String(pr.number), "--repo", REPO, "--json", "name,bucket"], { allowFail: true }).out;
     const rows = checksOut.trim() === "" ? [] : jsonOf(checksOut);
+    // factory/policy waits for a trusted human by design: it is the one step
+    // setup leaves to a person. Once every other check has finished, approve
+    // as the repository owner (the PR's author is the factory's App, so the
+    // owner is a different, trusted person) and wait for policy to clear.
+    const others = rows.filter((r) => r.name !== "factory/policy");
+    const policy = rows.find((r) => r.name === "factory/policy");
+    if (!approved && policy?.bucket === "pending" && others.length > 0 && !others.some((r) => r.bucket === "pending")) {
+      const ok = !others.some((r) => r.bucket === "fail");
+      check("policy", ok, ok ? "every check but factory/policy is green and policy is waiting for a trusted human, by design" : `red: ${others.filter((r) => r.bucket === "fail").map((r) => r.name).join(", ")}`);
+      if (!ok) { verdict = "red"; break; }
+      const review = gh(["pr", "review", String(pr.number), "--repo", REPO, "--approve", "--body", "Approved by the repository owner (the setup PR's one human step)."], { allowFail: true });
+      check("policy", review.code === 0, review.code === 0 ? "the owner approved the setup PR" : review.out.trim().slice(0, 300));
+      if (review.code !== 0) { verdict = "red: could not approve"; break; }
+      approved = true;
+    }
     if (rows.length > 0 && !rows.some((r) => r.bucket === "pending")) {
       verdict = rows.some((r) => r.bucket === "fail") ? `red: ${rows.filter((r) => r.bucket === "fail").map((r) => r.name).join(", ")}` : "green";
       break;

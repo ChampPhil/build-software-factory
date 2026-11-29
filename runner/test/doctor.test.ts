@@ -238,6 +238,13 @@ describe("what only the API can tell us", () => {
     expect(f?.repair).toBeNull();
   });
 
+  it("does not call a missing COPILOT_GITHUB_TOKEN broken, since a Claude factory never needs it", async () => {
+    // The live harness runs real Claude with only ANTHROPIC_API_KEY and the App key.
+    const gh = fakeGh({ secrets: { secrets: [{ name: "FACTORY_APP_PRIVATE_KEY" }, { name: "ANTHROPIC_API_KEY" }] } });
+    const r = await runDoctor({ root, gh: gh as never });
+    expect(broken(r).map((f) => f.detail).join(" ")).not.toContain("COPILOT_GITHUB_TOKEN");
+  });
+
   it("catches a missing variable", async () => {
     const r = await runDoctor({ root, gh: fakeGh({ variables: { variables: [] } }) as never });
     expect(broken(r).map((f) => f.detail).join(" ")).toContain("FACTORY_APP_CLIENT_ID");
@@ -277,6 +284,13 @@ describe("rolesOf and rubricsOf", () => {
       "gardening.yaml",
       "shared.yaml",
     ]);
+  });
+
+  it("expect a rubric only for pipelines that are scored", () => {
+    // The shipped factory.yaml names these too, as settings; none has a rubric.
+    const shipped = { pipelines: { product_work: {}, gardening: {}, hardening: {}, definition_change: {}, conflict_fix: {}, concurrency: {}, shares: {} } };
+    expect(rubricsOf(shipped)).toEqual(["product_work.yaml", "gardening.yaml", "hardening.yaml", "shared.yaml"]);
+    expect(rubricsOf(null)).not.toContain("definition.yaml");
   });
 
   it("check everything when the config says nothing, rather than nothing", () => {
