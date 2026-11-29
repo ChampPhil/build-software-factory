@@ -118,6 +118,31 @@ describe("reserve", () => {
     expect(spent).toBeLessThanOrEqual(35);
   });
 
+  it("remembers a refused key, so the setup finish can tell a refused writer from one that ran", () => {
+    // Live: a refused writer's threat-detection job still spent $0.07 and was
+    // settled, which put its key in `settled`. Only `refused` says it never ran.
+    const full: BudgetDoc = { ...emptyBudget(NOW), spent_usd: { setup: 34 } };
+    const refused = reserve(full, step({ key: "r1-1-writer", pipeline: "setup", role: "setup" }), LIMITS, NOW);
+    expect(refused.ok).toBe(false);
+    expect(refused.doc.refused).toEqual(["r1-1-writer"]);
+    const settledAfter = settle(refused.doc, { key: "r1-1-writer", agentUsd: null, detectionUsd: 0.0749, pipeline: "setup" }, NOW).doc;
+    expect(settledAfter.settled).toContain("r1-1-writer");
+    expect(settledAfter.refused).toEqual(["r1-1-writer"]);
+    // A step that holds is not marked, and a repeat of a charged step is not a refusal.
+    expect(reserve(null, step(), LIMITS, NOW).doc.refused).toBeUndefined();
+    const once = okDoc(reserve(null, step(), LIMITS, NOW));
+    const charged = settle(once, { key: step().key, agentUsd: 1, detectionUsd: 0.01 }, NOW).doc;
+    expect(reserve(charged, step(), LIMITS, NOW).doc.refused).toBeUndefined();
+  });
+
+  it("keeps only the most recent refused keys", () => {
+    let doc: BudgetDoc = { ...emptyBudget(NOW), spent_usd: { setup: 34 } };
+    for (let i = 0; i < 60; i++) doc = reserve(doc, step({ key: `k${i}`, pipeline: "setup", role: "setup" }), LIMITS, NOW).doc;
+    expect(doc.refused).toHaveLength(50);
+    expect(doc.refused?.at(-1)).toBe("k59");
+    expect(doc.refused).not.toContain("k0");
+  });
+
   it("charges setup against the total only", () => {
     const r = reserve(null, step({ pipeline: "setup", role: "setup", capCredits: 1000 }), LIMITS, NOW);
     expect(r.ok).toBe(true);

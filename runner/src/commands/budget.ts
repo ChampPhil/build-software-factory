@@ -45,6 +45,14 @@ export interface BudgetDoc {
   readonly inflight: readonly InFlight[];
   /** Keys settled recently, so a repeated settle charges nothing twice. */
   readonly settled: readonly string[];
+  /**
+   * Keys whose hold was refused, most recent last and kept short. A refused
+   * step never ran, but its threat-detection job can still spend a little and
+   * be settled, which puts its key in `settled` too; so neither `inflight`
+   * nor `settled` can say "this step was refused". This list can. Absent in
+   * older records, which means none.
+   */
+  readonly refused?: readonly string[];
   readonly updated_at: string;
 }
 
@@ -133,7 +141,29 @@ export type ReserveOutcome =
   | { readonly ok: true; readonly doc: BudgetDoc; readonly reason: string; readonly holdUsd: number }
   | { readonly ok: false; readonly doc: BudgetDoc; readonly reason: string };
 
+/** How many refused keys the record keeps. */
+const REFUSED_KEEP = 50;
+
+/**
+ * Hold the most a step can cost, or refuse and remember that it was refused.
+ *
+ * current: the budget record, or null when there is none yet.
+ * req: the step asking: its key, pipeline, role, model and credit caps.
+ * limits: the monthly budget and the shares.
+ * now: the current time as an ISO timestamp.
+ * Returns ok with the record that includes the hold, or not ok with a record
+ * that lists this key under `refused`, so the setup finish job can tell a
+ * writer the budget turned away from one that ran and left nothing.
+ */
 export function reserve(current: BudgetDoc | null, req: ReserveRequest, limits: BudgetLimits, now: string): ReserveOutcome {
+  const out = reserveOrRefuse(current, req, limits, now);
+  // A key that was already charged did run; refusing a repeat is not a refusal of the step.
+  if (out.ok || out.doc.settled.includes(req.key)) return out;
+  const kept = (out.doc.refused ?? []).filter((k) => k !== req.key);
+  return { ...out, doc: { ...out.doc, refused: [...kept, req.key].slice(-REFUSED_KEEP), updated_at: now } };
+}
+
+function reserveOrRefuse(current: BudgetDoc | null, req: ReserveRequest, limits: BudgetLimits, now: string): ReserveOutcome {
   const doc = rollMonth(current ?? emptyBudget(now), now);
   // The same step asking twice (a re-run of the job) holds once.
   const existing = doc.inflight.find((f) => f.key === req.key);

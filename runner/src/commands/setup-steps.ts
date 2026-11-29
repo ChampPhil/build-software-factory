@@ -63,22 +63,23 @@ import type { Journey } from "./setup-shapes.js";
 import type { SetupWorld } from "./setup-world.js";
 
 /**
- * Whether this run's writer never held any of the monthly budget.
+ * Whether the budget turned this run's writer away before it started.
  *
  * world: the outside world; the budget ledger is in its record store.
- * Returns true only when the ledger exists, this run's writer key is in
- * neither its in-flight holds nor its settled list, and the run is a GitHub
- * run (the key is built from the run's id and attempt). A refused hold is
- * recorded nowhere, so absence from both is how a refusal shows. Anything
- * unknown answers false, which keeps the plain "writer left no files" reason.
+ * Returns true only when this is a GitHub run (the writer's key is built from
+ * the run's id and attempt) and the ledger lists that key under `refused`,
+ * which the writer's own budget step wrote when it was refused. The ledger's
+ * holds and settled list cannot say this: a refused writer's threat-detection
+ * job still spends a little and is settled, which puts the key in `settled`
+ * when that job wins the race against this one. Anything unknown answers
+ * false, which keeps the plain "writer left no files" reason.
  */
-async function writerNeverHeldBudget(world: SetupWorld): Promise<boolean> {
+async function writerWasRefused(world: SetupWorld): Promise<boolean> {
   const run = process.env["GITHUB_RUN_ID"];
   if (run === undefined || run === "") return false;
   const key = `${run}-${process.env["GITHUB_RUN_ATTEMPT"] ?? "1"}-writer`;
-  const doc = await world.readJson<{ inflight?: { key?: string }[]; settled?: string[] }>(BUDGET_PATH);
-  if (doc === null) return false;
-  return !(doc.inflight ?? []).some((f) => f.key === key) && !(doc.settled ?? []).includes(key);
+  const doc = await world.readJson<{ refused?: string[] }>(BUDGET_PATH);
+  return doc !== null && (doc.refused ?? []).includes(key);
 }
 
 /** The stage setup is in while a given step runs. */
@@ -505,7 +506,7 @@ export async function finishStep(
     skippedSignIn: focus === "journeys" ? await skippedSignIn(world) : [],
   });
   if (!check.ok) {
-    if (check.code === "no-output" && (await writerNeverHeldBudget(world))) {
+    if (check.code === "no-output" && (await writerWasRefused(world))) {
       // The budget refused the writer's hold, so no writer ran. That is the
       // budget's state, not the step's fault, and it clears when the other
       // steps settle: say so, and do not let it count as "the same reason

@@ -626,8 +626,10 @@ describe("every setup step, on the synthetic status page", () => {
     process.env["GITHUB_RUN_ID"] = "777";
     process.env["GITHUB_RUN_ATTEMPT"] = "1";
     try {
-      // The ledger exists and holds other steps, but not this run's writer.
-      box.store.set("budget.json", { inflight: [{ key: "other-1-writer" }], settled: ["old-1-writer"] });
+      // The writer's hold was refused, and its threat-detection job spent a
+      // little and was settled before this job read the ledger, so the key is
+      // in `settled` as well. Only `refused` can tell it from a writer that ran.
+      box.store.set("budget.json", { inflight: [{ key: "other-1-writer" }], settled: ["old-1-writer", "777-1-writer"], refused: ["777-1-writer"] });
       expect(await startStep(box.world, "")).toBe(0);
       const none = join(work, "rounds", "journeys-none");
       expect(await finishStep(box.world, "journeys", none, "", "failure")).toBe(1);
@@ -651,7 +653,8 @@ describe("every setup step, on the synthetic status page", () => {
     process.env["GITHUB_RUN_ID"] = "778";
     process.env["GITHUB_RUN_ATTEMPT"] = "1";
     try {
-      box.store.set("budget.json", { inflight: [{ key: "778-1-writer" }], settled: [] });
+      // It held, ran, was settled, and left no files: nothing refused it.
+      box.store.set("budget.json", { inflight: [], settled: ["778-1-writer"], refused: ["some-other-1-writer"] });
       expect(await startStep(box.world, "")).toBe(0);
       expect(await finishStep(box.world, "journeys", join(work, "rounds", "journeys-none"), "", "failure")).toBe(1);
       expect(record(box).last_failure?.code).toBe("no-output");

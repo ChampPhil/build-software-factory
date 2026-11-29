@@ -1866,7 +1866,8 @@ async function budgetReserveCommand(args: Args): Promise<number> {
         detectionModel: str("detection-model") ?? "claude-haiku-5-5",
         detectionCapCredits: Number(str("detection-cap") ?? "0"),
       }, limits, now);
-      return { next: r.ok && r.doc !== base ? r.doc : null, result: r };
+      // A refusal is written too: it records the key under `refused`.
+      return { next: r.doc !== base ? r.doc : null, result: r };
     },
     `budget: reserve ${key}`,
   );
