@@ -101,7 +101,11 @@ network:
 # agent produced before anything downstream acts on it: the trial and the
 # setup PR wait for this whole workflow, detection included, to succeed.
 safe-outputs:
+  # The writer ends every run with one noop (see the prompt). gh-aw would
+  # also post each one as a comment on a shared "No-Op Runs" issue; the
+  # finish job already says what the step saved, so that issue is only noise.
   noop:
+    report-as-issue: false
   threat-detection:
     enabled: true
     engine:
@@ -272,6 +276,13 @@ bsf setup submit --dir /tmp/gh-aw/agent/bsf/setup
 Exit 0 means accepted. Exit 1 lists what to correct; correct exactly those
 and run it again. You get three answers. Exit 2 means stop; do not change
 the files again.
+
+**Always end the run the same way.** When `bsf setup submit` has answered
+(accepted, or told you to stop), call the `noop` safe output once, with one
+line saying what you saved. The files are what the factory reads; the noop is
+only how you tell gh-aw that finishing without a comment or label was
+deliberate. A run that saves its files and then ends with no safe output is
+reported by gh-aw as a failure, and nobody can tell that from a crash.
 
 **The journey list** — `"focus":"journeys"`. Write only `journeys.json`:
 

@@ -745,6 +745,20 @@ describe("the budget in the workflows", () => {
     expect(lock).not.toContain('group: "gh-aw-factory-setup-agent-${{ github.run_id }}"');
   });
 
+  it("the setup agent ends every run with a noop, so gh-aw does not report a saved round as a failure", () => {
+    // Live: a writer that saved its files and ended with no safe output made
+    // gh-aw's conclusion job fail with `missing_terminal_safe_output`, so
+    // the run was red and an [aw] issue opened, though setup had saved the step.
+    const prompt = readFileSync(join(WORKFLOWS, "factory-setup-agent.md"), "utf8");
+    expect(prompt).toMatch(/call the `noop` safe output once/);
+    const safe = fm("factory-setup-agent.md")["safe-outputs"] as { noop?: { "report-as-issue"?: boolean } };
+    expect(safe.noop, "the noop output must stay allowed").toBeDefined();
+    // gh-aw would otherwise post every noop on one shared issue forever.
+    expect(safe.noop?.["report-as-issue"]).toBe(false);
+    const lock = readFileSync(join(ROOT, "templates/compiled/factory-setup-agent.lock.yml"), "utf8");
+    expect(lock).toContain('GH_AW_NOOP_REPORT_AS_ISSUE: "false"');
+  });
+
   it("the budget's table of caps matches every role workflow", async () => {
     const { ROLE_CAPS, DETECTION } = await import("../src/commands/budget.js");
     for (const f of AGENT_FILES) {
