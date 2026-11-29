@@ -352,14 +352,18 @@ export async function runCoverageGate(args: {
   readonly report?: SandboxManifest["coverage_report"];
   /** The lines the change adds, per file, for line-level diff coverage. */
   readonly changedLines?: Readonly<Record<string, ReadonlySet<number>>>;
-  /** The PR's pipeline, from the ledger. Gardening and hardening change no behaviour on purpose. */
+  /** The PR's pipeline, from the ledger, or "setup" for the setup PR. Gardening, hardening and setup change no behaviour on purpose. */
   readonly pipeline?: string;
   /** True when the manifest has a test command or the checkout has a test directory. */
   readonly repoHasTests?: boolean;
 }): Promise<CoverageGateResult> {
   const coverage = readCoverage(args.root, args.report);
   const skips = await countSkips(args.root);
-  const floorHole = zeroFloorWithTests(args.current.floor_pct, args.repoHasTests === true);
+  // The setup PR is the change that sets the floor. When the boot could not
+  // measure coverage the floor stays 0 and the PR says so; failing the setup
+  // PR for that would ask it to fix what only a later change can (a catch-22).
+  // Every later change is still held to the hole.
+  const floorHole = args.pipeline === "setup" ? null : zeroFloorWithTests(args.current.floor_pct, args.repoHasTests === true);
   if (floorHole !== null) {
     return {
       conclusion: "failure",
@@ -412,7 +416,10 @@ export async function runCoverageGate(args: {
   // The pipeline already encodes the intent: a gardening or hardening PR
   // changes no behaviour, so there is no new behaviour for tests to cover.
   // The total floor and the skip cap still apply.
-  const behaviourPreserving = args.pipeline === "gardening" || args.pipeline === "hardening";
+  // The setup PR is the same kind of change: the standard rules' lint fixes
+  // touch source files on purpose, so it is held to the floor it just set and
+  // not to diff coverage on those lines.
+  const behaviourPreserving = args.pipeline === "gardening" || args.pipeline === "hardening" || args.pipeline === "setup";
   const verdict = checkCoverage(args.current, {
     // Nothing measurable in the changed files is not zero coverage: it means
     // the change touched nothing the report covers, such as a config file.

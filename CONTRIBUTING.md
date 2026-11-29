@@ -94,8 +94,63 @@ prints the values.
 - secret `FACTORY_SANDBOX_ENV` — dotenv blob for the boot; empty is a value, a missing secret is not
 - variable `FACTORY_APP_CLIENT_ID` — the App's client id
 
-The synthetic app is `tests/live/setup/fixture/`. The driver copies it and
-runs `install-factory.mjs` once. It does not uninstall between runs.
+The synthetic app is Ledgerly, `fixtures/ledgerly/` (Postgres with a seed,
+sign-in, a browser-side public key, server secrets, real tests, lint, decoy
+files). Its stand-in `.env` is `tests/live/setup/inputs/ledgerly.env`; every
+value is made up. The driver resets the harness to Ledgerly with a fresh
+install (it never uninstalls, because uninstall deletes the Actions secrets),
+runs the real settings screen on that env file, then dispatches the chain.
+`FACTORY_SANDBOX_ENV` does not have to exist beforehand: the screen saves it.
+
+### Do not rerun everything to check the last step
+
+A full chain takes about 25 minutes and costs real money, and most of that is
+fixed overhead (see the timings below), so slowness here is a bug. Re-run only
+what changed:
+
+- `node tests/live/setup/run.mjs --from pr` puts this checkout's factory on the
+  harness (the saved setup state is untouched) and re-runs only the
+  pull-request step, then proves and merges the PR. `--from boot` does the
+  same from the boot. Use these after a fix to a late step.
+- `node tests/live/setup/run.mjs --resume-pr` re-proves a PR that already
+  exists and starts nothing.
+- Reproduce a failure in a unit or integration test first. Only a full run
+  proves the chain, and a green one is what counts, so run it once after the
+  fixes, not after each.
+
+### Findings from live runs (keep these current)
+
+- **Where the time goes.** A writer step is about 8 minutes of wall clock for
+  about 10 seconds of Claude API time and 10 cents. The rest is GitHub Actions
+  overhead, one job after another: plan ~35s, activation ~20s, agent ~150s
+  (container pull and start), threat detection ~80s, safe outputs ~15s,
+  conclusion ~17s, the finish job ~30-50s, budget settle ~35s. Boot is ~165s
+  and the PR step ~150s; the gates add ~145s. So a chain is ~25 minutes
+  whatever the model does. Do not wait it out; run the cheaper checks first.
+- **The writer's run goes red even when it worked.** gh-aw reports
+  `missing_terminal_safe_output` when the writer finishes without a safe
+  output, so the run's conclusion job fails and a `[aw]` issue may be opened,
+  yet the finish job saves the round. Read the finish job, not the run
+  conclusion. A writer that is told to end with a `noop` output would stop
+  the noise.
+- **Budget holds, not spend, run out first.** Each writer step holds its
+  worst case ($12.15 at the 1000-credit cap) until it settles, and journeys
+  and rules run in parallel, so two holds are $24.30. With about $26 spent on
+  a $50 month, a step is refused with "could pass the budget" until a hold
+  settles. The refused step then retries by itself and each retry uses one of
+  its three attempts, so two refusals cost about 30 minutes and look like a
+  hang. The harness cap is $70 (the owner's choice) for that reason. Check
+  `budget.json` on `refs/factory/data` before blaming a step.
+- **Killing a driver leaves chains running on GitHub.** Cancel in-flight runs
+  and close stale setup PRs before a new run. The driver does this; a manual
+  `gh workflow run` does not.
+- **The setup PR is judged by the runner on the default branch.** A fix to the
+  gates only applies once the harness's `main` has it, which is what
+  `--from` installs.
+- **Windows.** Put Git bash on `PATH` for the driver
+  (`C:\Program Files\Git\bin` and `...\usr\bin`), never chain with `&&` in
+  PowerShell, and parse `gh pr view --json` output through a tolerant parser
+  because it can end with a `hint:` paragraph.
 
 ## Changing a schema
 

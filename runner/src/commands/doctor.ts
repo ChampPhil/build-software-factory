@@ -134,9 +134,23 @@ export function execBitProblems(root: string): string[] | null {
   const bad: string[] = [];
   for (const line of out.split("\n")) {
     const m = /^(\d{6}) \S+ \d\t(.+)$/.exec(line);
-    if (m !== null && m[1] !== "100755" && !m[2]!.endsWith(".cmd")) bad.push(m[2]!);
+    if (m !== null && m[1] !== "100755" && isLauncher(m[2]!)) bad.push(m[2]!);
   }
   return bad;
+}
+
+/**
+ * True when a path under `.factory/bin` is a program a workflow runs.
+ *
+ * The folder also holds data the launcher reads (the packed runner and its
+ * version stamp) and the Windows launcher; none of those are executed on
+ * GitHub's Linux machines, so none need the execute bit.
+ *
+ * path: the repository-relative path from `git ls-files`.
+ */
+function isLauncher(path: string): boolean {
+  const name = path.split("/").pop() ?? path;
+  return !name.endsWith(".cmd") && !name.endsWith(".tgz") && name !== "VERSION";
 }
 
 /** Re-commit the modes: stage the bit, which the caller then commits. */
@@ -343,8 +357,14 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
       return false;
     }
   })();
+  // COPILOT_GITHUB_TOKEN is declared `required: false` by every compiled role
+  // workflow: gh-aw hands it only to its check for an OAuth token, and the
+  // Claude engine runs on ANTHROPIC_API_KEY. The live harness runs real Claude
+  // without it, so reporting it broken made a working factory fail doctor.
   const optional = (name: string): boolean =>
-    (name === "FACTORY_SANDBOX_ENV" && !needsSandboxSecret) || (name.startsWith("RECOMPILER_APP_") && !recompilerOn);
+    (name === "FACTORY_SANDBOX_ENV" && !needsSandboxSecret) ||
+    (name.startsWith("RECOMPILER_APP_") && !recompilerOn) ||
+    name === "COPILOT_GITHUB_TOKEN";
   const fromWorkflows = referenced.secrets.filter((s) => !optional(s));
   const REQUIRED_SECRETS = fromWorkflows.length > 0 ? fromWorkflows : FALLBACK_SECRETS;
   const requiredVars = referenced.vars.filter((v) => !optional(v));
@@ -420,11 +440,20 @@ export function rolesOf(config: unknown): readonly RoleName[] {
   return named.length === 0 ? ROLES : named;
 }
 
-/** One rubric per configured pipeline, plus the shared one. */
+/**
+ * The pipelines whose runs the scorer grades, so the only ones with a rubric.
+ * factory.yaml's `pipelines` block also holds settings for pipelines that are
+ * never scored (definition_change, conflict_fix) or are not pipelines at all
+ * (concurrency, shares); a rubric for those does not exist and is not missing.
+ */
+const SCORED_PIPELINES = ["product_work", "gardening", "hardening"] as const;
+
+/** One rubric per scored pipeline the config names, plus the shared one. */
 export function rubricsOf(config: unknown): readonly string[] {
   const pipelines = (config as { pipelines?: Record<string, unknown> } | null)?.pipelines;
   const names = pipelines === undefined || pipelines === null ? [] : Object.keys(pipelines);
-  const wanted = names.length === 0 ? ["product_work", "gardening", "hardening", "definition"] : names;
+  const scored = names.filter((n) => (SCORED_PIPELINES as readonly string[]).includes(n));
+  const wanted = scored.length === 0 ? [...SCORED_PIPELINES] : scored;
   return [...wanted.map((n) => `${n}.yaml`), "shared.yaml"];
 }
 

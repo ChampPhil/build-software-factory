@@ -238,6 +238,13 @@ describe("what only the API can tell us", () => {
     expect(f?.repair).toBeNull();
   });
 
+  it("does not call a missing COPILOT_GITHUB_TOKEN broken, since a Claude factory never needs it", async () => {
+    // The live harness runs real Claude with only ANTHROPIC_API_KEY and the App key.
+    const gh = fakeGh({ secrets: { secrets: [{ name: "FACTORY_APP_PRIVATE_KEY" }, { name: "ANTHROPIC_API_KEY" }] } });
+    const r = await runDoctor({ root, gh: gh as never });
+    expect(broken(r).map((f) => f.detail).join(" ")).not.toContain("COPILOT_GITHUB_TOKEN");
+  });
+
   it("catches a missing variable", async () => {
     const r = await runDoctor({ root, gh: fakeGh({ variables: { variables: [] } }) as never });
     expect(broken(r).map((f) => f.detail).join(" ")).toContain("FACTORY_APP_CLIENT_ID");
@@ -277,6 +284,13 @@ describe("rolesOf and rubricsOf", () => {
       "gardening.yaml",
       "shared.yaml",
     ]);
+  });
+
+  it("expect a rubric only for pipelines that are scored", () => {
+    // The shipped factory.yaml names these too, as settings; none has a rubric.
+    const shipped = { pipelines: { product_work: {}, gardening: {}, hardening: {}, definition_change: {}, conflict_fix: {}, concurrency: {}, shares: {} } };
+    expect(rubricsOf(shipped)).toEqual(["product_work.yaml", "gardening.yaml", "hardening.yaml", "shared.yaml"]);
+    expect(rubricsOf(null)).not.toContain("definition.yaml");
   });
 
   it("check everything when the config says nothing, rather than nothing", () => {
@@ -352,6 +366,10 @@ describe("exec-bits", () => {
     mkdirSync(join(root, ".factory/bin"), { recursive: true });
     writeFileSync(join(root, ".factory/bin/bsf"), "#!/bin/sh\n");
     writeFileSync(join(root, ".factory/bin/bsf.cmd"), "@echo off\n");
+    // Data the launcher reads, never executed: a Windows install stages these
+    // 100644 and that is correct. Live setup stopped at `ready` on them.
+    writeFileSync(join(root, ".factory/bin/VERSION"), "0.1.1 abc123\n");
+    writeFileSync(join(root, ".factory/bin/runner.tgz"), "not really a tarball");
     git("init", "-q");
     git("add", ".factory/bin");
     git("update-index", `--chmod=${mode === "755" ? "+x" : "-x"}`, ".factory/bin/bsf");
@@ -363,6 +381,16 @@ describe("exec-bits", () => {
     expect(r.findings.some((f) => f.check === "exec-bits" && f.severity === "broken")).toBe(true);
     expect(details(r)).toContain(".factory/bin/bsf");
     expect(details(r)).not.toContain("bsf.cmd is");
+    expect(details(r)).not.toContain("VERSION");
+    expect(details(r)).not.toContain("runner.tgz");
+  });
+
+  it("is quiet when the launcher has the bit, though the packed runner and version stamp do not", async () => {
+    commitBin("755");
+    const modes = execFileSync("git", ["ls-files", "-s", ".factory/bin"], { cwd: root, encoding: "utf8" });
+    expect(modes).toMatch(/100644 \S+ 0\t\.factory\/bin\/runner\.tgz/);
+    expect(modes).toMatch(/100644 \S+ 0\t\.factory\/bin\/VERSION/);
+    expect((await runDoctor({ root })).findings.some((f) => f.check === "exec-bits")).toBe(false);
   });
 
   it("is quiet when the bit is set", async () => {

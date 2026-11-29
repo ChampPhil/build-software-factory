@@ -47,12 +47,12 @@
  */
 
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { namesFromBootLog } from "./boot-checks.js";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { isMachineOnly, loopbackPorts, namesFromBootLog } from "./boot-checks.js";
 import { missingCredentials } from "./credentials.js";
 import { NEXT_PATH, WAIT_PATH, type SetupNext, type WaitFile } from "./env-state.js";
-import type { TrialReport } from "./sandbox.js";
+import { parseDotenv, type TrialReport } from "./sandbox.js";
 import {
   SETUP_RECORD_PATH, STEP_WORKFLOW, noteFailure, noteSuccess, readRecord, statusLines,
   type Failure, type SetupRecord, type SetupStage, type SetupStep,
@@ -325,7 +325,16 @@ export async function startStep(world: SetupWorld, request: string): Promise<num
   );
   await world.updateJson("env/recipe-started.json", () => ({ next: { token: "" }, result: true }), "A new setup can start the recipe");
   await world.updateJson<SetupNext, true>(NEXT_PATH, () => ({ next: { after_recipe: "boot" }, result: true }), "A new setup boots its recipe");
-  if (world.git.dropState()) world.say("cleared what the last setup saved");
+  const dropped = world.git.dropState();
+  if (dropped.outcome === "dropped") world.say("cleared what the last setup saved");
+  if (dropped.outcome === "stuck") {
+    // The leftover branch holds the last setup's files, and the next steps
+    // would read them as this app: a new setup must not start on top of it.
+    world.output("ready", "false");
+    world.summary(`### Setup could not start\n\nWhat the last setup saved could not be cleared:\n\n${dropped.why}`);
+    world.say(`could not clear what the last setup saved: ${dropped.why}`);
+    return 1;
+  }
   if (!(await settingsAnswered(world, "factory-setup.yml", { amend: request }))) {
     world.output("ready", "false");
     return 0;
@@ -413,6 +422,18 @@ export async function planStep(world: SetupWorld, step: "journeys" | "rules" | "
     const listed = lastJsonLine((await world.bsf(["env", "list"])).out);
     const names = Array.isArray(listed?.["names"]) ? (listed["names"] as { name?: string; decision?: string }[]) : [];
     brief["fakes"] = names.filter((n) => n.decision === "fake").map((n) => n.name);
+    // The writer cannot read the env file, so the boot's "these only work on
+    // the person's computer" refusal would be a surprise. Names and ports are
+    // safe to hand over; the values stay in the secret.
+    const blob = process.env["FACTORY_SANDBOX_ENV"];
+    if (blob !== undefined && blob !== "") {
+      const local = Object.entries(parseDotenv(blob)).filter(([, value]) => isMachineOnly(value));
+      brief["machine_only"] = local.map(([name, value]) => ({ name, loopback_ports: loopbackPorts(value) }));
+      brief["machine_only_note"] =
+        "The env file's values for these names point at the person's own computer. Do not read them from the secret. " +
+        "Give the sandbox's own address instead. A loopback address is fine only on a port the recipe starts " +
+        "(the app's port in app_url, or a service's port); the boot refuses any other.";
+    }
     brief["journeys"] = saved;
     brief["last_boot"] = lastBootFor(trial);
     if (request !== null && request.trim() !== "") {
@@ -624,6 +645,18 @@ export async function bootStep(world: SetupWorld): Promise<number> {
       code: "already-booted",
       detail: `The recipe is the same file that was booted last time, so booting it again would fail the same way.${last === "" ? "" : `\nThat boot ended like this:\n${last}`}`,
     }, "recipe");
+  }
+
+  // The recipe names its stand-in scripts by their final home (for example a
+  // sign_in command under .factory/sandbox/stubs). They are saved on the setup
+  // branch until the pull request, so put them there for this boot, or the
+  // boot cannot sign in and fails on a file the recipe did say it wrote.
+  const savedStubs = join(stateDir, "stubs");
+  if (existsSync(savedStubs)) {
+    const home = join(world.root, ".factory/sandbox/stubs");
+    rmSync(home, { recursive: true, force: true });
+    mkdirSync(dirname(home), { recursive: true });
+    cpSync(savedStubs, home, { recursive: true });
   }
 
   const trialPath = join(world.temp, "trial", "trial.json");

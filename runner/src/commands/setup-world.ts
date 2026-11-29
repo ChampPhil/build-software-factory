@@ -197,11 +197,16 @@ export class Git {
    *
    * A branch left by an earlier setup would otherwise make the new one think
    * a step was already saved, or that its recipe was already booted.
-   * Returns true when there was a branch and it was deleted.
+   * Returns `none` when there was no branch, `dropped` when it was deleted,
+   * and `stuck` with git's own explanation when it could not be. A branch
+   * that stays carries the last setup's files into this one, so the caller
+   * must not carry on as if it were gone.
    */
-  dropState(): boolean {
-    if (this.fetchState() === null) return false;
-    return this.try(["push", "--quiet", this.remote, `:refs/heads/${STATE_BRANCH}`]).code === 0;
+  dropState(): { readonly outcome: "none" | "dropped" } | { readonly outcome: "stuck"; readonly why: string } {
+    if (this.fetchState() === null) return { outcome: "none" };
+    const pushed = this.try(["push", "--quiet", this.remote, `:refs/heads/${STATE_BRANCH}`]);
+    if (pushed.code === 0) return { outcome: "dropped" };
+    return { outcome: "stuck", why: pushed.out.trim() || "git refused the delete and said nothing" };
   }
 
   /**

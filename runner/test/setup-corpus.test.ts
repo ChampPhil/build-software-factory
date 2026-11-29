@@ -423,6 +423,8 @@ describe("checkRound for every focus, including a writer that left nothing", () 
   it("accepts an amendment whose recipe is ready, and does not copy an env file", () => {
     const { dir, state } = round();
     writeFileSync(join(dir, "manifest.json"), JSON.stringify(manifest()));
+    mkdirSync(join(dir, "report"));
+    writeFileSync(join(dir, "report", "report.json"), JSON.stringify({ schema: "pr-report/1", summary: ["s"], blocks: [] }));
     mkdirSync(join(dir, "stubs"));
     writeFileSync(join(dir, "stubs", ".env"), "SECRET=nope\n");
     writeFileSync(join(dir, "stubs", "ok.txt"), "kept\n");

@@ -6,6 +6,7 @@ import { join, dirname } from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
+import { execBitProblems } from "../src/commands/doctor.js";
 import { assertValid, validate } from "../src/lib/schema.js";
 import type { Policy } from "../src/lib/types.js";
 
@@ -636,6 +637,19 @@ describe("installer and the harness", () => {
     expect(staged.split(/\s+/)[0]).toBe("100755");
   });
 
+  it("leaves an install that the factory's own doctor finds no exec-bit fault in", () => {
+    // Live setup dispatched factory-setup.yml, whose `ready` job runs the
+    // doctor. The install staged the launcher executable but left the packed
+    // runner and version stamp 100644, and the doctor called that broken, so
+    // setup never started. Install, stage everything, ask the doctor.
+    const root = repoRoot();
+    const dir = mkdtempSync(join(tmpdir(), "bsf-doctor-"));
+    execFileSync("git", ["init", "-q", dir]);
+    execFileSync("node", [join(root, "skill/scripts/install-factory.mjs"), "--into", dir], { encoding: "utf8" });
+    execFileSync("git", ["-C", dir, "add", "-A"], { stdio: "ignore" });
+    expect(execBitProblems(dir)).toEqual([]);
+  });
+
   it("installs a launcher for Windows beside the POSIX one", () => {
     // Setup runs on the user's own machine, which is as often Windows as not.
     // A `sh` script there runs as nothing and exits 0, so `bsf dashboard-link`
@@ -656,7 +670,40 @@ describe("installer and the harness", () => {
     const digest = /bsf-([0-9a-f]{12})/.exec(sh)?.[1];
     expect(digest, "the POSIX launcher names a cache directory").toBeDefined();
     expect(cmd).toContain(`bsf-${digest ?? ""}`);
+    // A Git-for-Windows tar earlier on PATH cannot read a C:\ path, and the
+    // unpack fails. The launcher calls Windows' own tar by full path first.
+    expect(cmd).toContain("%SystemRoot%\\System32\\tar.exe");
+    expect(cmd).not.toMatch(/^tar /m);
   });
+});
+
+describe("setup workflows that push with the App's token", () => {
+  // `bsf setup start` pushes with a token in the remote URL. A checkout that
+  // persisted the job's read-only token puts an Authorization header on every
+  // request to github.com, and that header wins: the push got a 403 ("Write
+  // access to repository not granted") and the old setup's state branch was
+  // never deleted. So a job that mints the App token must not persist the
+  // checkout's own.
+  const files = readdirSync(WORKFLOWS).filter((f) => /^factory-setup(-[a-z]+)?\.yml$/.test(f));
+
+  for (const file of files) {
+    it(`${file}: no checkout persists credentials in a job that mints the App token`, () => {
+      const doc = parseYaml(readFileSync(join(WORKFLOWS, file), "utf8")) as {
+        jobs?: Record<string, { steps?: { uses?: string; with?: Record<string, unknown> }[] }>;
+      };
+      const offenders: string[] = [];
+      for (const [name, job] of Object.entries(doc.jobs ?? {})) {
+        const steps = job.steps ?? [];
+        if (!steps.some((s) => (s.uses ?? "").startsWith("actions/create-github-app-token"))) continue;
+        steps.forEach((s, i) => {
+          if ((s.uses ?? "").startsWith("actions/checkout") && s.with?.["persist-credentials"] !== false) {
+            offenders.push(`${name} step ${i + 1}`);
+          }
+        });
+      }
+      expect(offenders).toEqual([]);
+    });
+  }
 });
 
 describe("the budget in the workflows", () => {

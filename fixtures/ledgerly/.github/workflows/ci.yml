@@ -1,0 +1,65 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ledgerly
+          POSTGRES_PASSWORD: ledgerly
+          POSTGRES_DB: ledgerly
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U ledgerly" --health-interval 2s --health-timeout 2s --health-retries 20
+    env:
+      DATABASE_URL: postgres://ledgerly:ledgerly@localhost:5432/ledgerly
+      NEXTAUTH_URL: http://127.0.0.1:3000
+      NEXTAUTH_SECRET: ci-only-secret-not-used-anywhere-else
+      NEXT_PUBLIC_APP_NAME: Ledgerly
+      NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: pk_test_ci_placeholder
+      EMAIL_TRANSPORT: log
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run db:reset
+      - run: npm test
+      - run: npm run build
+      - name: Smoke test the built app
+        run: |
+          npm run db:reset
+          npx next start -H 127.0.0.1 -p 3000 > server.log 2>&1 &
+          for i in $(seq 1 60); do curl -fsS http://127.0.0.1:3000/api/health && break; sleep 1; done
+          base=http://127.0.0.1:3000
+          jar=$(mktemp)
+          expect() { # expect <what> <needle> <file>
+            if grep -q "$2" "$3"; then echo "ok: $1"; else echo "FAILED: $1 (wanted '$2')"; head -c 600 "$3"; exit 1; fi
+          }
+          curl -fsS "$base/" -o landing.html
+          expect "landing page" "invoices that get paid" landing.html
+          csrf=$(curl -fsS -c "$jar" "$base/api/auth/csrf" | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).csrfToken')
+          curl -fsS -b "$jar" -c "$jar" -o /dev/null -X POST \
+            --data-urlencode "csrfToken=$csrf" --data-urlencode "email=alice@acme.test" --data-urlencode "password=ledgerly-demo-pass" \
+            "$base/api/auth/callback/credentials"
+          curl -fsS -b "$jar" "$base/dashboard" -o dashboard.html
+          expect "dashboard greets the signed-in user" "Welcome back, Alice Moreno" dashboard.html
+          curl -fsS -b "$jar" "$base/invoices/export" -o export.csv
+          expect "export has a sent invoice" "INV-1001" export.csv
+          curl -fsS -b "$jar" "$base/settings/billing" -o billing.html
+          expect "billing shows the Stripe mode" "connected in test mode" billing.html
+          test "$(curl -s -o /dev/null -w '%{http_code}' "$base/invoices/export")" = "401"
+      - if: failure()
+        run: cat server.log || true

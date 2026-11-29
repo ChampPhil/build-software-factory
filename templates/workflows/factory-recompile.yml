@@ -81,7 +81,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh aw compile --strict
+      # Like every step after the first, only when the recompiler App is set
+      # up: the runner is put on PATH only then, and without the App this job
+      # is meant to do nothing. Ungated, it failed every push to main that
+      # touched research-domains.txt, the setup PR's own merge included.
       - name: Stop if the credentials this job needs are missing
+        if: steps.app.outputs.present == 'true'
         env:
           HAS_APP_ID: ${{ vars.FACTORY_APP_CLIENT_ID != '' }}
           HAS_APP_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY != '' }}

@@ -14,6 +14,12 @@ function round(): { dir: string; state: string } {
   return { dir, state };
 }
 
+/** Write `report/report.json` into a round. */
+function writeReport(dir: string, report: unknown): void {
+  mkdirSync(join(dir, "report"), { recursive: true });
+  writeFileSync(join(dir, "report", "report.json"), JSON.stringify(report));
+}
+
 const journey: Journey = {
   name: "See home",
   how_a_person_gets_there: "/home",
@@ -129,8 +135,52 @@ describe("checkRound", () => {
         why: "the home page",
       }],
     })));
+    writeReport(dir, { schema: "pr-report/1", summary: ["s"], blocks: [] });
     const clicked = checkRound("recipe", dir, { root: dir, saved: [journey], skippedSignIn: [] });
     expect(clicked.ok).toBe(true);
+  });
+
+  describe("the report the setup PR shows as its proof", () => {
+    /** A recipe round that passes every check except, maybe, the report. */
+    function recipeRound(): string {
+      const { dir } = round();
+      writeFileSync(join(dir, "manifest.json"), JSON.stringify(manifest({
+        dependencies: [{ name: "home-page", kind: "other", stand_in: "stub", probe: { path: "/", signed_in: false }, why: "the home page" }],
+      })));
+      writeFileSync(join(dir, "recipe-journeys.json"), JSON.stringify({
+        schema: "recipe-journeys/1",
+        tests: { "See home": { how_the_sandbox_tests_it: "open /", check: "home-page" } },
+      }));
+      return dir;
+    }
+    const check = (dir: string) => checkRound("recipe", dir, { root: dir, saved: [journey], skippedSignIn: [] });
+
+    it("is required, so the PR's own report check cannot fail for want of one", () => {
+      const result = check(recipeRound());
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.problems.join("\n")).toMatch(/report\/report\.json was not written/);
+    });
+
+    it("is refused when it does not match the schema, with what is wrong", () => {
+      const dir = recipeRound();
+      writeReport(dir, { schema: "pr-report/1", summary: ["s"], blocks: "not a list" });
+      const result = check(dir);
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.problems.join("\n")).toMatch(/report\/report\.json cannot be used/);
+    });
+
+    it("accepts a focus item written as one sentence, which a model sometimes does", () => {
+      const dir = recipeRound();
+      writeReport(dir, { schema: "pr-report/1", summary: ["s"], blocks: [], focus: ["The Stripe stub fakes every charge. Nothing real is billed.", "Resend is inert."] });
+      expect(check(dir).ok).toBe(true);
+    });
+
+    it("is required of an amendment too", () => {
+      const { dir } = round();
+      writeFileSync(join(dir, "manifest.json"), JSON.stringify(manifest()));
+      const result = checkRound("amendment", dir, { root: dir, saved: [], skippedSignIn: [] });
+      expect(result.ok).toBe(false);
+    });
   });
 
   it("saves a valid journey list as JSON and as markdown", () => {

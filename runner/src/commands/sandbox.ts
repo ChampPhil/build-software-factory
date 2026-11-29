@@ -340,9 +340,11 @@ export interface TrialReport {
 export interface CheckOutcome {
   readonly kind: "coverage" | "static";
   readonly name: string;
-  readonly ok: boolean;
-  readonly detail: string;
-}
+    readonly ok: boolean;
+    readonly detail: string;
+    /** For a coverage check that read a report: the total percent of lines covered. */
+    readonly total_pct?: number;
+  }
 
 /**
  * The tier the measured steps support. Mechanical, so the agent's claim is
@@ -541,12 +543,14 @@ export async function trialSandbox(opts: {
         steps.push({ step: "install", command: "start the stubs", ok: false, exit: null, seconds: 0, tail: (e as Error).message });
       }
     }
-    if (steps.every((s) => s.ok) && run("install", m.commands.install) && run("build", m.commands.build)) {
+    // The seed (migrations and records) runs before the tests, as the setup
+    // hook of Heroku CI's test-setup does, because a suite that talks to the
+    // database needs its tables. It used to run after the tests, so such a
+    // suite failed here and the seed never ran. The app starts after both.
+    const built = steps.every((s) => s.ok) && run("install", m.commands.install) && run("build", m.commands.build);
+    if (built && (!m.commands.seed || run("seed", m.commands.seed))) {
       run("test", m.commands.test);
     }
-    // The seed runs after the tests and before the app starts, so the click
-    // sees the private data directory the launch promised, not leftovers.
-    if (steps.every((s) => s.ok) && m.commands.seed) run("seed", m.commands.seed);
     // A command can pass without exercising anything — guarded on a file the
     // repo does not have, or an echo. The same build and test are run once
     // more in an empty directory: if they pass there too, they are not
@@ -577,6 +581,14 @@ export async function trialSandbox(opts: {
       if (report === undefined) {
         checks.push({ kind: "coverage", name: "coverage", ok: false, detail: "commands.coverage is set but coverage_report says nowhere to read it" });
       } else {
+        // The test run just ran against the seeded data, and a test that
+        // changes rows (sends a draft, closes an invoice) leaves it different
+        // for the coverage run, which runs the suite again. Seed again so
+        // both runs start from the same data.
+        if (m.commands.seed) {
+          log(`trial seed again, before coverage: ${m.commands.seed}`);
+          spawnSync("bash", ["-c", m.commands.seed], { cwd: opts.workspace, env: runEnv, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: 10 * 60 * 1000 });
+        }
         log(`trial coverage: ${m.commands.coverage}`);
         const r = spawnSync("bash", ["-c", m.commands.coverage], { cwd: opts.workspace, env: runEnv, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: 30 * 60 * 1000 });
         const numbers = readCoverage(opts.workspace, report);
@@ -588,6 +600,7 @@ export async function trialSandbox(opts: {
             : files === 0
               ? `no ${report.format} report with any file in it at ${report.path}`
               : `${report.format} report at ${report.path}: ${files} file(s), ${numbers?.total_pct ?? 0}% of lines`,
+          ...(r.status === 0 && files > 0 && numbers !== null ? { total_pct: numbers.total_pct } : {}),
         });
       }
     }

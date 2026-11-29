@@ -321,10 +321,64 @@ export function zeroFloorWithTests(floorPct: number, repoHasTests: boolean): str
 
 /* -------------------------------------------------- which gates to run, and once */
 
+/**
+ * Whether a pull request is the factory's own setup (or sandbox amendment).
+ *
+ * Setup is the change that installs the baselines, the sandbox and the
+ * standard rules the other gates compare later changes against. It has no
+ * work item and no spec, and it changes no behaviour on purpose, so the gates
+ * must not ask it for what only a later change can supply.
+ *
+ * headRef: the PR's head branch.
+ * authorIsBot: whether the PR's author is a bot. Anyone can name a branch
+ *   `factory/setup-...`, so the author has to be a bot as well.
+ * pr: the PR number, or 0 when the gate is not running for a PR.
+ * Returns true for a setup branch opened by the factory's App.
+ */
+export function isSetupChange(headRef: string, authorIsBot: boolean, pr: number): boolean {
+  return headRef.startsWith("factory/setup-") && headRef !== "factory/setup-state" && (pr === 0 || authorIsBot);
+}
+
+/**
+ * What each check does to the setup pull request, one line per check.
+ *
+ * Every check the factory reports on a PR has a row. A new check without one
+ * fails `setup-pr-gates.test.ts`, so whoever adds it decides, in the same
+ * change, what it asks of the one PR that installs the baselines. This is the
+ * guard against a gate demanding of setup what only a later change supplies.
+ */
+export const SETUP_PR_CHECKS: Readonly<Record<string, string>> = {
+  "factory/gate-static": "applies: setup records the baselines in the same PR, so the ratchet starts at no new findings",
+  "factory/gate-tests": "applies: the recipe's own tests must pass",
+  "factory/gate-coverage": "applies to the floor only: setup sets the floor from the boot's measure, and diff coverage is waived (pipeline setup)",
+  "factory/gates": "applies: the verdict over the planned gates, and agent verification is not planned for setup",
+  "factory/policy": "holds for a trusted person's approval: the one human step, and it waits rather than fails",
+  "factory/pr-report": "applies: the report the setup PR itself carries",
+};
+
+/**
+ * The PR a native merge queue's temporary branch carries.
+ *
+ * The queue runs the gates on `gh-readonly-queue/BASE/pr-N-SHA`, so the event
+ * names no PR and no author. A setup PR has to be recognised there too, or
+ * its checks pass on the PR and fail in the queue.
+ *
+ * headRef: the merge group's head ref.
+ * Returns the PR number, or null when the ref is not a queue branch.
+ */
+export function queuedPullNumber(headRef: string): number | null {
+  const found = /^(?:refs\/heads\/)?gh-readonly-queue\/.+\/pr-(\d+)-[0-9a-f]+$/.exec(headRef);
+  return found === null ? null : Number(found[1]);
+}
+
 export interface GateRunRequest {
   readonly commit: string;
-  /** A factory branch, or a human's PR. */
-  readonly actor: "agent" | "human";
+  /**
+   * A factory branch, a human's PR, or the factory's own setup PR. Setup is
+   * held to the static rules, the tests and the coverage floor, and to
+   * nothing that needs a spec or a work item.
+   */
+  readonly actor: "agent" | "human" | "setup";
   readonly labels: readonly string[];
   /** Commits whose gate results are already recorded. */
   readonly alreadyChecked: Readonly<Record<string, readonly ("static" | "verification")[]>>;
@@ -361,6 +415,15 @@ export function planGates(req: GateRunRequest): GatePlan {
 
   const runStatic = !done.has("static");
   const verificationDone = done.has("verification");
+
+  if (req.actor === "setup") {
+    // The setup PR is the change that installs the sandbox and the baselines.
+    // No spec exists to verify it against, and the verifier would fail it for
+    // want of one, so its gates are the deterministic ones. A person approves
+    // it under policy.
+    reasons.push("setup PR: static rules, tests and the coverage floor; no agent verification, because there is no spec to check it against");
+    return { static: runStatic, tests: !verificationDone, coverage: !verificationDone, agentVerification: false, reasons };
+  }
 
   if (req.actor === "human") {
     const labelled = req.labels.includes(req.verifyLabel);

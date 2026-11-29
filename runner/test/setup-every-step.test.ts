@@ -36,7 +36,7 @@
 
 import { spawnSync } from "node:child_process";
 import { createServer } from "node:net";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -260,6 +260,8 @@ interface Harness {
   hold: boolean;
   /** When non-zero, `doctor` says the install is incomplete. */
   doctorCode: number;
+  /** What the sign-in stand-in script held when a canned boot began, or null if it was not there. */
+  signInScriptAtBoot: string | null;
 }
 
 /**
@@ -289,6 +291,7 @@ function harness(work: string, gitClient: Git): Harness {
     live: false,
     hold: false,
     doctorCode: 0,
+    signInScriptAtBoot: null,
   };
   let t = 0;
   const world: SetupWorld = {
@@ -369,6 +372,8 @@ async function bsf(box: Harness, work: string, args: readonly string[]): Promise
       });
       return { code: 0, out: report.summary };
     }
+    const script = join(work, ".factory/sandbox/stubs/sign-in/mint.mjs");
+    box.signInScriptAtBoot = existsSync(script) ? readFileSync(script, "utf8") : null;
     const next = box.trials.shift() ?? cannedTrial("miss");
     writeFileSync(out, `${JSON.stringify(next, null, 2)}\n`);
     return { code: 0, out: next.summary };
@@ -391,7 +396,13 @@ async function bsf(box: Harness, work: string, args: readonly string[]): Promise
 function writeRound(dir: string, files: Record<string, string>): void {
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
-  for (const [name, body] of Object.entries(files)) {
+  // A recipe round carries the report the setup PR shows as its proof, which
+  // the check refuses to accept without. A test about something else gets a
+  // good one; pass "report/report.json" to say otherwise.
+  const withReport = "manifest.json" in files && !("report/report.json" in files)
+    ? { ...files, "report/report.json": JSON.stringify({ schema: "pr-report/1", summary: ["s"], blocks: [] }) }
+    : files;
+  for (const [name, body] of Object.entries(withReport)) {
     const path = join(dir, name);
     mkdirSync(join(path, ".."), { recursive: true });
     writeFileSync(path, body);
@@ -508,6 +519,102 @@ describe("every setup step, on the synthetic status page", () => {
     expect(box.outputs["ready"]).toBe("true");
     expect(box.dispatches).toEqual(["factory-setup-journeys.yml", "factory-setup-rules.yml"]);
     expect(record(box).stage).toBe("journeys-and-rules");
+  });
+
+  it("clears what an earlier setup saved, so a second setup does not read the old app", async () => {
+    // Live setup on a repo that had been set up before: the state branch kept
+    // the first app's README and .env.example, the recipe check scanned them,
+    // and it refused a recipe for the new app over a name the new app never
+    // reads. Nothing said the branch was left behind.
+    const { work, git: gitClient } = appRepo();
+    const box = harness(work, gitClient);
+    expect(await startStep(box.world, "")).toBe(0);
+    expect(await planStep(box.world, "journeys", "")).toBe(0);
+    const dir = join(work, "rounds", "journeys");
+    writeRound(dir, { "journeys.json": JSON.stringify({ schema: "journeys/1", journeys: [journey()] }) });
+    expect(await finishStep(box.world, "journeys", dir, "", "success")).toBe(0);
+    expect(gitClient.fetchState(), "the first setup left a state branch").not.toBeNull();
+
+    box.said.length = 0;
+    expect(await startStep(box.world, "")).toBe(0);
+    expect(box.said.join("\n")).toMatch(/cleared what the last setup saved/);
+    expect(gitClient.fetchState(), "the second setup starts from nothing").toBeNull();
+  });
+
+  it("stops the start, and says why, when the old state branch cannot be cleared", async () => {
+    // A branch that stays is worse than a refused start: the next steps would
+    // read it as this app. The remote here refuses every delete, as a branch
+    // rule or a token without the scope would.
+    const { work, git: gitClient } = appRepo();
+    const box = harness(work, gitClient);
+    expect(await startStep(box.world, "")).toBe(0);
+    expect(await planStep(box.world, "journeys", "")).toBe(0);
+    const dir = join(work, "rounds", "journeys");
+    writeRound(dir, { "journeys.json": JSON.stringify({ schema: "journeys/1", journeys: [journey()] }) });
+    expect(await finishStep(box.world, "journeys", dir, "", "success")).toBe(0);
+
+    const hook = join(gitClient.remote, "hooks", "pre-receive");
+    mkdirSync(dirname(hook), { recursive: true });
+    writeFileSync(
+      hook,
+      "#!/bin/sh\nwhile read old new ref; do\n  case \"$new\" in 0000000000000000000000000000000000000000) echo \"deletes are not allowed here\" >&2; exit 1;; esac\ndone\n",
+    );
+    chmodSync(hook, 0o755);
+
+    box.dispatches.length = 0;
+    box.said.length = 0;
+    expect(await startStep(box.world, "")).toBe(1);
+    expect(box.outputs["ready"]).toBe("false");
+    expect(box.dispatches).toEqual([]);
+    expect(box.said.join("\n")).toMatch(/could not clear what the last setup saved/);
+    expect(box.said.join("\n")).toMatch(/deletes are not allowed here/);
+    expect(box.summaries.at(-1)).toMatch(/Setup could not start/);
+  });
+
+  it("puts the recipe's saved stand-in scripts where the recipe says they are before it boots", async () => {
+    // The live boot died on "Cannot find module .factory/sandbox/stubs/sign-in/mint.mjs":
+    // the writer's script sat on the setup branch until the pull request.
+    const { work, git: gitClient } = appRepo();
+    const box = harness(work, gitClient);
+    expect(await startStep(box.world, "")).toBe(0);
+    const state = gitClient.openState();
+    writeFileSync(join(state, "manifest.json"), `${JSON.stringify(manifest(0), null, 2)}\n`);
+    mkdirSync(join(state, "stubs/sign-in"), { recursive: true });
+    writeFileSync(join(state, "stubs/sign-in/mint.mjs"), "console.log('session');\n");
+    gitClient.saveState("A recipe with a sign-in script");
+    box.trials.push(cannedTrial("miss"));
+    expect(await bootStep(box.world)).toBe(1);
+    expect(box.signInScriptAtBoot).toBe("console.log('session');\n");
+  });
+
+  it("tells the recipe writer which env names point at the person's computer, never the values", async () => {
+    // The boot refuses a recipe that copies such a value, and the writer cannot
+    // read the env file. Without this it finds out only when the boot fails.
+    const { work, git: gitClient } = appRepo();
+    const box = harness(work, gitClient);
+    const before = process.env["FACTORY_SANDBOX_ENV"];
+    process.env["FACTORY_SANDBOX_ENV"] = [
+      "NEXTAUTH_URL=http://localhost:3000",
+      "DATABASE_URL=postgres://u:hunter2secret@127.0.0.1:5432/app",
+      "KEY_FILE=/Users/sam/keys/dev.pem",
+      "STRIPE_SECRET_KEY=sk_test_synthetic_0002",
+    ].join("\n");
+    try {
+      expect(await startStep(box.world, "")).toBe(0);
+      expect(await planStep(box.world, "recipe", "")).toBe(0);
+    } finally {
+      if (before === undefined) delete process.env["FACTORY_SANDBOX_ENV"];
+      else process.env["FACTORY_SANDBOX_ENV"] = before;
+    }
+    const planned = brief(box);
+    expect(planned["machine_only"]).toEqual([
+      { name: "NEXTAUTH_URL", loopback_ports: [3000] },
+      { name: "DATABASE_URL", loopback_ports: [5432] },
+      { name: "KEY_FILE", loopback_ports: [] },
+    ]);
+    const text = JSON.stringify(planned);
+    expect(text).not.toMatch(/hunter2secret|sk_test_synthetic|\/Users\/sam/);
+    expect(String(planned["machine_only_note"])).toMatch(/port the recipe starts/);
   });
 
   it("walks every first-setup step, refuses the bad rounds, and opens the pull request", async () => {

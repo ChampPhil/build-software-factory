@@ -54,6 +54,7 @@ import { join } from "node:path";
 import { MAX_ATTEMPTS, readAttempts, readJsonAnswer, recordAttempt, shapeProblems, type Shape } from "../lib/structured.js";
 import { pastedSecrets } from "../lib/placeholders.js";
 import { appHasSignIn, staticRecipeProblems } from "./boot-checks.js";
+import { REPORT_FILE, readReportFile } from "./pr-report.js";
 import { loadManifestAt, type SandboxManifest } from "./sandbox.js";
 import type { SetupStep } from "./setup-record.js";
 import {
@@ -164,6 +165,23 @@ function checkNameProblems(journeys: readonly Journey[], manifest: SandboxManife
 }
 
 /**
+ * What is wrong with the report the writer left for the setup PR.
+ *
+ * dir: the round. The report is `report/report.json` in it.
+ * Returns one sentence per problem, none when the report can be used. A
+ * report that is missing, is not JSON, or does not match the PR report
+ * schema is a problem; text over a limit is not (it is shortened later).
+ */
+function reportProblems(dir: string): readonly string[] {
+  const file = join(dir, "report", REPORT_FILE);
+  if (!existsSync(file)) {
+    return ["report/report.json was not written; the setup PR shows its proof from this report (see \"What the setup PR shows\")"];
+  }
+  const read = readReportFile(file);
+  return read.report === null ? [`report/report.json cannot be used: ${read.why}`] : [];
+}
+
+/**
  * Check one round against the shapes and rules for its focus.
  *
  * focus: which job the writer was given.
@@ -206,7 +224,14 @@ export function checkRound(focus: Focus, dir: string, ctx: RoundContext): RoundC
   if (pasted.length > 0) return bad("password-in-recipe", pasted);
   const notReady = staticRecipeProblems(loaded.manifest, ctx.root);
   if (notReady.length > 0) return bad("shape", notReady.map((p) => `manifest.json ${p}`));
-  if (focus === "amendment") return { ok: true, journeys: null };
+  // The setup PR's proof is the writer's report. One the PR cannot use fails
+  // the PR's own report check, which only a new setup run could fix, so it is
+  // refused here (after the recipe's own checks), where the writer is told
+  // what is wrong and can correct it.
+  if (focus === "amendment") {
+    const unusable = reportProblems(dir);
+    return unusable.length > 0 ? bad("shape", unusable) : { ok: true, journeys: null };
+  }
 
   if (focus === "recipe") {
     if (ctx.saved.length === 0) return bad("no-journeys", ["no journey list is saved, so the recipe has nothing to test"]);
@@ -216,6 +241,8 @@ export function checkRound(focus: Focus, dir: string, ctx: RoundContext): RoundC
     const journeys = withSandboxTests(ctx.saved, tests);
     const problems = checkNameProblems(journeys, loaded.manifest);
     if (problems.length > 0) return bad("shape", problems.map((p) => `recipe-journeys.json ${p}`));
+    const unusable = reportProblems(dir);
+    if (unusable.length > 0) return bad("shape", unusable);
     return { ok: true, journeys: { schema: "journeys/1", journeys } };
   }
 
