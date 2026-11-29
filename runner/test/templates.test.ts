@@ -559,12 +559,10 @@ describe("factory-gates on a PR that upgrades the factory", () => {
     git("commit", "-qm", "change");
     const out = join(dir, "out");
     writeFileSync(out, "");
-    const body = script
-      .replaceAll("${{ github.event_name }}", "pull_request")
-      .replaceAll("${{ github.event.pull_request.base.sha }}", base);
-    spawnSync("bash", ["-c", body], {
+    // The step reads these two from its env: block, as it does on GitHub.
+    spawnSync("bash", ["-c", script], {
       cwd: dir,
-      env: { ...process.env, GITHUB_OUTPUT: out, GITHUB_ENV: join(dir, "env"), GITHUB_PATH: join(dir, "path"), GITHUB_STEP_SUMMARY: join(dir, "sum"), RUNNER_TEMP: join(dir, "tmp") },
+      env: { ...process.env, EVENT_NAME: "pull_request", BASE_SHA: base, GITHUB_OUTPUT: out, GITHUB_ENV: join(dir, "env"), GITHUB_PATH: join(dir, "path"), GITHUB_STEP_SUMMARY: join(dir, "sum"), RUNNER_TEMP: join(dir, "tmp") },
     });
     return readFileSync(out, "utf8");
   }
