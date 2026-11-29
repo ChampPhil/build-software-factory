@@ -388,7 +388,14 @@ function savedFinish(workflow, after, finishName, tries = 3) {
         row = fresh[0];
         break;
       }
-      sleep(10_000);
+      // A stopped setup starts no retry. Waiting an hour for one hid a stop
+      // for 25 minutes once, so say it as soon as it is true.
+      const status = setupStatus();
+      if (/Step: stopped/.test(status)) {
+        process.stderr.write(`setup stopped while waiting for ${workflow}:\n${status.split(/\r?\n/).slice(0, 4).join("\n")}\n`);
+        return 0;
+      }
+      sleep(20_000);
     }
     if (row === null) return 0;
     seen.add(row.databaseId);
