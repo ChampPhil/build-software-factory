@@ -8,7 +8,7 @@ import {
 } from "./lib/config.js";
 import { runStaticGate, runCoverageGate, repoHasTests, checkedFromCheckRuns, summarizeGates, GATES_CHECK, type JobResult } from "./commands/gates-run.js";
 import { runPolicyCommand } from "./commands/policy-run.js";
-import { planGates } from "./commands/gates.js";
+import { isSetupChange, planGates, queuedPullNumber } from "./commands/gates.js";
 import { SCHEMA_NAMES, assertValid, type SchemaName, SCHEMA_DIR } from "./lib/schema.js";
 import { runIntakeCommand, recordIntakeCommand } from "./commands/intake-run.js";
 import { runRollupCommand, squashMedia } from "./commands/rollup-run.js";
@@ -785,7 +785,10 @@ async function main(argv: readonly string[]): Promise<number> {
       // can name a branch factory/, so the author has to be a bot as well.
       const isFactoryChange = ev.headRef.startsWith("factory/") && (ev.pr === 0 || ev.authorIsBot);
       const actor =
-        args["actor"] === "human" ? "human" : args["actor"] === "agent" ? "agent" : isFactoryChange ? "agent" : "human";
+        args["actor"] === "human" ? "human"
+          : args["actor"] === "agent" ? "agent"
+            : (await isSetupGate(ev)) ? "setup"
+              : isFactoryChange ? "agent" : "human";
       const labels = typeof args["labels"] === "string" ? args["labels"].split(",") : ev.labels;
       const policy = await loadPolicy(new DiskLoader()).catch(() => null);
       const verifyLabel =
@@ -914,6 +917,28 @@ function gateEvent(): GateEvent {
   return { sha, pr: 0, headRef: p.merge_group?.head_ref ?? ref, authorIsBot: false, labels: [] };
 }
 
+/**
+ * Whether the gates are running for the factory's own setup PR.
+ *
+ * ev: the event the gate is running for.
+ * Returns true for the setup PR itself, and for the native merge queue's
+ * temporary branch of one. A queue branch names only the PR's number, so the
+ * PR is read from GitHub; when it cannot be read the answer is false, which
+ * holds the change to every gate.
+ */
+async function isSetupGate(ev: GateEvent): Promise<boolean> {
+  if (isSetupChange(ev.headRef, ev.authorIsBot, ev.pr)) return true;
+  const queued = queuedPullNumber(ev.headRef);
+  const repo = process.env["GITHUB_REPOSITORY"];
+  if (queued === null || repo === undefined || repo === "") return false;
+  try {
+    const pull = await new GitHub({ repo }).pull(queued);
+    return isSetupChange(pull.head.ref ?? "", pull.user.type === "Bot" || /\[bot\]$/.test(pull.user.login), queued);
+  } catch {
+    return false;
+  }
+}
+
 function headSha(): string {
   return gateEvent().sha;
 }
@@ -976,7 +1001,11 @@ async function gatesCoverage(args: Args): Promise<number> {
   // the coverage floor but not to diff coverage (fix 20).
   let pipeline: string | undefined;
   const prNumber = Number(args["pr"]);
-  if (prNumber > 0 && process.env["GITHUB_REPOSITORY"] !== undefined && process.env["GITHUB_REPOSITORY"] !== "") {
+  // The setup PR has no ledger entry. It is the change that sets the floor and
+  // the lint fixes, so it is held to the floor and not to diff coverage.
+  if (await isSetupGate(gateEvent())) {
+    pipeline = "setup";
+  } else if (prNumber > 0 && process.env["GITHUB_REPOSITORY"] !== undefined && process.env["GITHUB_REPOSITORY"] !== "") {
     try {
       const { FactoryStore } = await import("./lib/store.js");
       const store = new FactoryStore(new GitHub({ repo: process.env["GITHUB_REPOSITORY"] }));

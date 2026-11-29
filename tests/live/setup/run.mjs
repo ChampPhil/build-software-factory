@@ -284,6 +284,26 @@ function dispatch(workflow) {
 }
 
 /**
+ * Parse the JSON a `gh` command printed.
+ *
+ * text: the command's output. `gh pr view` and `gh pr checks` print a plain
+ *   "hint:" paragraph before or after the JSON, which breaks a bare parse.
+ * Returns the parsed value, read from the first line that starts the JSON.
+ */
+function jsonOf(text) {
+  const lines = text.split(/\r?\n/);
+  const start = lines.findIndex((l) => /^\s*[[{]/.test(l));
+  if (start < 0) throw new Error(`no JSON in gh output: ${text.slice(0, 200)}`);
+  const body = lines.slice(start).join("\n");
+  for (let end = lines.length; end > start; end--) {
+    try {
+      return JSON.parse(lines.slice(start, end).join("\n"));
+    } catch { /* drop one more trailing line and try again */ }
+  }
+  return JSON.parse(body);
+}
+
+/**
  * The newest run of one workflow.
  *
  * workflow: the file name.
@@ -484,7 +504,7 @@ function provePullRequest() {
   const number = Number(/Pull request: #(\d+)/.exec(status)?.[1] ?? 0);
   check("pull request", number > 0 && /Step: done/.test(status), `setup status ${number > 0 ? `is done with pull request #${number}` : "never reached done"}`);
   if (number === 0) return null;
-  const pr = JSON.parse(gh(["pr", "view", String(number), "--repo", REPO, "--json", "headRefName,files"]).out);
+  const pr = jsonOf(gh(["pr", "view", String(number), "--repo", REPO, "--json", "headRefName,files"]).out);
   const branch = pr.headRefName;
   const files = pr.files.map((f) => f.path);
   process.stdout.write(`      files: ${files.join(", ")}\n`);
@@ -532,7 +552,8 @@ function proveMerge(pr) {
   const deadline = Date.now() + 40 * 60_000;
   let verdict = "pending";
   while (Date.now() < deadline) {
-    const rows = JSON.parse(gh(["pr", "checks", String(pr.number), "--repo", REPO, "--json", "name,bucket"], { allowFail: true }).out || "[]");
+    const checksOut = gh(["pr", "checks", String(pr.number), "--repo", REPO, "--json", "name,bucket"], { allowFail: true }).out;
+    const rows = checksOut.trim() === "" ? [] : jsonOf(checksOut);
     if (rows.length > 0 && !rows.some((r) => r.bucket === "pending")) {
       verdict = rows.some((r) => r.bucket === "fail") ? `red: ${rows.filter((r) => r.bucket === "fail").map((r) => r.name).join(", ")}` : "green";
       break;
@@ -579,6 +600,21 @@ function main() {
   }
   const sha = run("git", ["rev-parse", "--short", "HEAD"], { cwd: FACTORY }).out.trim();
   process.stdout.write(`factory ${sha} -> ${REPO}\n`);
+  // `--resume-pr` picks up a run whose chain already reached a pull request
+  // (the driver itself died after that point): it proves the pull request and
+  // the merge only, and starts nothing, resets nothing.
+  if (process.argv.includes("--resume-pr")) {
+    try {
+      const pr = provePullRequest();
+      if (pr !== null) proveMerge(pr);
+    } catch (err) {
+      check("driver", false, String(err instanceof Error ? err.message : err).slice(0, 600));
+    }
+    const failedOnResume = evidence.filter((e) => !e.ok);
+    process.stdout.write(`\n${evidence.length - failedOnResume.length} passed, ${failedOnResume.length} failed\n`);
+    if (failedOnResume.length > 0) process.exitCode = 1;
+    return;
+  }
   const checkout = mkdtempSync(join(tmpdir(), "bsf-harness-"));
   try {
     cloneHarness(checkout);

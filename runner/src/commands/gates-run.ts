@@ -352,7 +352,7 @@ export async function runCoverageGate(args: {
   readonly report?: SandboxManifest["coverage_report"];
   /** The lines the change adds, per file, for line-level diff coverage. */
   readonly changedLines?: Readonly<Record<string, ReadonlySet<number>>>;
-  /** The PR's pipeline, from the ledger. Gardening and hardening change no behaviour on purpose. */
+  /** The PR's pipeline, from the ledger, or "setup" for the setup PR. Gardening, hardening and setup change no behaviour on purpose. */
   readonly pipeline?: string;
   /** True when the manifest has a test command or the checkout has a test directory. */
   readonly repoHasTests?: boolean;
@@ -412,7 +412,10 @@ export async function runCoverageGate(args: {
   // The pipeline already encodes the intent: a gardening or hardening PR
   // changes no behaviour, so there is no new behaviour for tests to cover.
   // The total floor and the skip cap still apply.
-  const behaviourPreserving = args.pipeline === "gardening" || args.pipeline === "hardening";
+  // The setup PR is the same kind of change: the standard rules' lint fixes
+  // touch source files on purpose, so it is held to the floor it just set and
+  // not to diff coverage on those lines.
+  const behaviourPreserving = args.pipeline === "gardening" || args.pipeline === "hardening" || args.pipeline === "setup";
   const verdict = checkCoverage(args.current, {
     // Nothing measurable in the changed files is not zero coverage: it means
     // the change touched nothing the report covers, such as a config file.
