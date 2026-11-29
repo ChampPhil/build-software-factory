@@ -8,6 +8,13 @@ sees in their upgrade pull request.
 
 Schemas: reads `*/1`, writes `*/1`.
 
+- `bsf uninstall` now also removes the `assessment.md` and `assessment.json`
+  setup leaves at the repository root (only when they still have the
+  factory's own headings), the `factory-setup-agent` and `agentic-workflows`
+  labels (the second stays when the repository has gh-aw workflows of its
+  own), and the factory's extra git worktrees (never forced: one with
+  uncommitted work is kept and named).
+
 ## v0.2.0 (2026-11-29)
 
 Schemas: reads `*/1`, writes `*/1`.

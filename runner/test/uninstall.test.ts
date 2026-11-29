@@ -8,8 +8,10 @@ import {
   factoryPaths, checksToDrop, formatPlan, removeLocalFactory, removeLocalFactoryBranches,
   isFactoryIssueForm, isFactoryBranchName, isFactoryTrackingName, stripFactoryDependabot, dataRepoFromFactoryYaml,
   FACTORY_SECRETS, KEPT_SECRETS, applyUninstall, planUninstall,
+  isFactorySurvey, factorySurveyFiles, hasOtherGhAwWorkflows, listFactoryWorktrees, removeFactoryWorktrees,
   type UninstallPlan, type InstallRecord,
 } from "../src/commands/uninstall.js";
+import { renderSurvey } from "../src/commands/setup-shapes.js";
 import type { GitHub } from "../src/lib/github.js";
 
 /**
@@ -218,6 +220,7 @@ describe("what it says to the person", () => {
     localBranches: [],
     trackingBranches: [],
     currentFactoryBranch: null,
+    worktrees: [],
     leftForYou: ["Uninstall the GitHub App."],
     ...over,
   });
@@ -309,6 +312,191 @@ describe("which Actions secrets uninstall deletes and which it leaves", () => {
       expect(note).toMatch(/console\.anthropic\.com/);
     } finally {
       rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("the survey setup leaves at the repository root", () => {
+  const survey = renderSurvey({}, null);
+  const surveyJson = JSON.stringify({ schema: "survey/1", coverage: "x" });
+
+  it("recognises the factory's assessment.md and assessment.json", () => {
+    expect(isFactorySurvey("assessment.md", survey)).toBe(true);
+    expect(isFactorySurvey("assessment.md", survey.replace(/\n/g, "\r\n"))).toBe(true);
+    expect(isFactorySurvey("assessment.json", surveyJson)).toBe(true);
+  });
+
+  it("leaves a document of the same name that is somebody's own", () => {
+    expect(isFactorySurvey("assessment.md", "# Assessment of the Q3 vendors\n\n## Summary\n")).toBe(false);
+    // A "Survey" with only some of the factory's headings is not the factory's.
+    expect(isFactorySurvey("assessment.md", "# Survey\n\n## Coverage\n\nhello\n")).toBe(false);
+    expect(isFactorySurvey("assessment.json", JSON.stringify({ schema: "something/2" }))).toBe(false);
+    expect(isFactorySurvey("assessment.json", "[1, 2")).toBe(false);
+    expect(isFactorySurvey("notes.md", survey)).toBe(false);
+  });
+
+  it("finds them whether or not git tracks them, and puts them in the plan's files", async () => {
+    const root = mkdtempSync(join(tmpdir(), "bsf-uninstall-survey-"));
+    try {
+      writeFileSync(join(root, "assessment.md"), survey);
+      writeFileSync(join(root, "assessment.json"), surveyJson);
+      expect(factorySurveyFiles(root)).toEqual(["assessment.md", "assessment.json"]);
+      const gh = { repo: "o/r", get: async () => { throw new Error("404"); }, send: async () => undefined } as unknown as GitHub;
+      const plan = await planUninstall({ gh, root, branch: "main", files: [] });
+      expect(plan.files).toEqual(expect.arrayContaining(["assessment.md", "assessment.json"]));
+
+      writeFileSync(join(root, "assessment.md"), "# My own assessment\n");
+      expect(factorySurveyFiles(root)).toEqual(["assessment.json"]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("the labels setup and gh-aw add", () => {
+  const ghWithLabels = (names: string[]): { gh: GitHub; deleted: string[] } => {
+    const deleted: string[] = [];
+    const gh = {
+      repo: "o/r",
+      get: async (path: string) => {
+        if (path.includes("/labels")) return names.map((name) => ({ name }));
+        throw new Error("404");
+      },
+      send: async (method: string, path: string) => {
+        if (method === "DELETE" && path.includes("/labels/")) deleted.push(decodeURIComponent(path.split("/labels/")[1] ?? ""));
+        return undefined;
+      },
+    } as unknown as GitHub;
+    return { gh, deleted };
+  };
+  const root = () => mkdtempSync(join(tmpdir(), "bsf-uninstall-labels-"));
+
+  it("deletes factory-setup-agent and agentic-workflows, and leaves labels it does not own", async () => {
+    const { gh, deleted } = ghWithLabels(["bug", "factory:accept", "factory-runner-upgrade", "factory-setup-agent", "agentic-workflows", "help wanted"]);
+    const dir = root();
+    try {
+      const plan = await planUninstall({ gh, root: dir, branch: "main", files: [".github/workflows/factory-setup.lock.yml"] });
+      await applyUninstall(gh, "main", plan);
+      expect(deleted.sort()).toEqual(["agentic-workflows", "factory-runner-upgrade", "factory-setup-agent", "factory:accept"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps agentic-workflows when the repository has gh-aw workflows of its own, and says so", async () => {
+    const { gh, deleted } = ghWithLabels(["agentic-workflows", "factory-setup-agent"]);
+    const dir = root();
+    try {
+      const plan = await planUninstall({
+        gh, root: dir, branch: "main",
+        files: [".github/workflows/factory-setup.lock.yml", ".github/workflows/daily-triage.lock.yml"],
+      });
+      await applyUninstall(gh, "main", plan);
+      expect(deleted).toEqual(["factory-setup-agent"]);
+      expect(plan.leftForYou.some((l) => l.includes("agentic-workflows is kept"))).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("tells the factory's own gh-aw workflows from anyone else's", () => {
+    expect(hasOtherGhAwWorkflows([".github/workflows/factory-role-triage.lock.yml"])).toBe(false);
+    expect(hasOtherGhAwWorkflows([".github/workflows/ci.yml", ".github/workflows/factory-x.lock.yml"])).toBe(false);
+    expect(hasOtherGhAwWorkflows([".github/workflows/daily-triage.lock.yml"])).toBe(true);
+  });
+});
+
+describe("extra git worktrees tied to the factory", () => {
+  /** A repository with one commit, and a folder beside it to hold worktrees. */
+  const repo = (): { root: string; side: string; git: (...a: string[]) => string } => {
+    const base = mkdtempSync(join(tmpdir(), "bsf-uninstall-wt-"));
+    const root = join(base, "repo");
+    mkdirSync(root);
+    const git = (...a: string[]): string => execFileSync("git", ["-C", root, ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    git("init", "--quiet", "-b", "main");
+    git("config", "user.email", "t@t");
+    git("config", "user.name", "t");
+    writeFileSync(join(root, "README.md"), "keep\n");
+    git("add", "-A");
+    git("commit", "--quiet", "-m", "init");
+    return { root, side: base, git };
+  };
+  const names = (list: readonly { path: string }[]): string[] => list.map((w) => w.path.split(/[\\/]/).pop() ?? "").sort();
+
+  it("lists a worktree with a factory/ branch out and one inside .factory/, and no other", () => {
+    const { root, side, git } = repo();
+    try {
+      git("worktree", "add", "-b", "factory/setup", join(side, "wt-factory"));
+      git("worktree", "add", "-b", "feature/mine", join(side, "wt-mine"));
+      mkdirSync(join(root, ".factory"));
+      git("worktree", "add", "-b", "scratch", join(root, ".factory", "wt-inside"));
+      const found = listFactoryWorktrees(root);
+      expect(names(found)).toEqual(["wt-factory", "wt-inside"]);
+      expect(found.find((w) => w.path.endsWith("wt-factory"))?.branch).toBe("factory/setup");
+    } finally {
+      rmSync(side, { recursive: true, force: true });
+    }
+  });
+
+  it("does not list the checkout it is run from, even when that is a linked worktree", () => {
+    const { root, side, git } = repo();
+    try {
+      const linked = join(side, "wt-factory");
+      git("worktree", "add", "-b", "factory/setup", linked);
+      expect(names(listFactoryWorktrees(linked))).toEqual([]);
+      expect(names(listFactoryWorktrees(root))).toEqual(["wt-factory"]);
+    } finally {
+      rmSync(side, { recursive: true, force: true });
+    }
+  });
+
+  it("removes the clean ones, keeps one with uncommitted work and says why, and frees the branch", () => {
+    const { root, side, git } = repo();
+    try {
+      git("worktree", "add", "-b", "factory/clean", join(side, "wt-clean"));
+      git("worktree", "add", "-b", "factory/dirty", join(side, "wt-dirty"));
+      git("worktree", "add", "-b", "feature/mine", join(side, "wt-mine"));
+      writeFileSync(join(side, "wt-dirty", "unsaved.txt"), "somebody's work\n");
+      const out = removeFactoryWorktrees(root);
+      expect(names(out.removed.map((path) => ({ path })))).toEqual(["wt-clean"]);
+      expect(out.kept.map((k) => k.path.split(/[\\/]/).pop())).toEqual(["wt-dirty"]);
+      expect(out.kept[0]?.why).not.toBe("");
+      expect(existsSync(join(side, "wt-clean"))).toBe(false);
+      expect(existsSync(join(side, "wt-dirty", "unsaved.txt"))).toBe(true);
+      expect(existsSync(join(side, "wt-mine"))).toBe(true);
+      // With its worktree gone, the branch can finally be deleted.
+      const branches = removeLocalFactoryBranches(root);
+      expect(branches.deletedLocal).toContain("factory/clean");
+      expect(branches.deletedLocal).not.toContain("factory/dirty");
+    } finally {
+      rmSync(side, { recursive: true, force: true });
+    }
+  });
+
+  it("prunes a worktree whose folder is already gone, as deleting .factory/ leaves it", () => {
+    const { root, side, git } = repo();
+    try {
+      mkdirSync(join(root, ".factory"));
+      git("worktree", "add", "-b", "scratch", join(root, ".factory", "wt-inside"));
+      rmSync(join(root, ".factory"), { recursive: true, force: true });
+      const out = removeFactoryWorktrees(root);
+      expect(out.kept).toEqual([]);
+      expect(git("worktree", "list", "--porcelain")).not.toContain("wt-inside");
+    } finally {
+      rmSync(side, { recursive: true, force: true });
+    }
+  });
+
+  it("puts them in the plan and says so", async () => {
+    const { root, side, git } = repo();
+    try {
+      git("worktree", "add", "-b", "factory/setup", join(side, "wt-factory"));
+      const gh = { repo: "o/r", get: async () => { throw new Error("404"); }, send: async () => undefined } as unknown as GitHub;
+      const plan = await planUninstall({ gh, root, branch: "main", files: [] });
+      expect(names(plan.worktrees)).toEqual(["wt-factory"]);
+      expect(formatPlan(plan, false)).toContain("Would remove extra git worktree(s) tied to the factory");
+    } finally {
+      rmSync(side, { recursive: true, force: true });
     }
   });
 });

@@ -42,10 +42,11 @@
 
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve, sep } from "node:path";
 import type { GitHub } from "../lib/github.js";
 import { FactoryStore } from "../lib/store.js";
 import { parseYaml } from "../lib/yaml.js";
+import { ASSESSMENT_SECTIONS } from "./assess-check.js";
 
 /**
  * The factory's folder in a checkout.
@@ -116,6 +117,12 @@ export interface UninstallPlan {
    * the checkout moves to another branch.
    */
   readonly currentFactoryBranch: string | null;
+  /**
+   * Extra git worktrees tied to the factory: one with a `factory/` branch
+   * checked out, or one that lives under `.factory/`. They are removed before
+   * the branches, because git will not delete a branch a worktree has out.
+   */
+  readonly worktrees: readonly { readonly path: string; readonly branch: string | null }[];
   /** Things a person has to finish, in the order they should do them. */
   readonly leftForYou: readonly string[];
 }
@@ -151,6 +158,89 @@ export const FACTORY_VARIABLES = ["FACTORY_APP_CLIENT_ID", "FACTORY_APP_ID", "RE
  * factory labels use a colon, so a prefix check never sees this one.
  */
 export const FACTORY_EXTRA_LABELS = ["factory-runner-upgrade"] as const;
+
+/**
+ * The label the setup agent's own workflow puts on the issues and pull
+ * requests it opens, named after that workflow. Nothing else uses it.
+ */
+export const FACTORY_SETUP_LABELS = ["factory-setup-agent"] as const;
+
+/**
+ * The label gh-aw, the workflow compiler the factory's roles are built with,
+ * puts on the issues its workflows open (the "[aw] No-Op Runs" issue and the
+ * failure reports).
+ *
+ * It is gh-aw's, not the factory's: a repository can use gh-aw workflows of
+ * its own, and deleting the label would strip it from their issues. So it is
+ * deleted only when no other gh-aw workflow is left in the repository.
+ */
+export const GHAW_LABEL = "agentic-workflows";
+
+/**
+ * Whether the repository keeps a gh-aw workflow that is not the factory's.
+ *
+ * files: the files git tracks.
+ * Returns true when a compiled `.lock.yml` workflow other than the factory's
+ * is there, which means `agentic-workflows` still has a user.
+ */
+export function hasOtherGhAwWorkflows(files: readonly string[]): boolean {
+  return files.some((f) => /^\.github\/workflows\/(?!factory-)[^/]+\.lock\.yml$/.test(f));
+}
+
+/** The two files setup writes at the repository root to describe what it found. */
+export const FACTORY_SURVEY_FILES = ["assessment.md", "assessment.json"] as const;
+
+/**
+ * Whether a file is the survey setup wrote, rather than someone's own document of that name.
+ *
+ * `assessment.json` is the factory's when it names the `survey/1` shape.
+ * `assessment.md` is the factory's when it is titled "Survey" and carries all
+ * six of the headings the factory requires. A person's own `assessment.md`
+ * will not have that set.
+ *
+ * path: `assessment.md` or `assessment.json`, relative to the repository root.
+ * text: the file's contents.
+ * Returns true only for the factory's own survey.
+ */
+export function isFactorySurvey(path: string, text: string): boolean {
+  if (path === "assessment.json") {
+    try {
+      return (JSON.parse(text) as { schema?: unknown } | null)?.schema === "survey/1";
+    } catch {
+      return false;
+    }
+  }
+  if (path === "assessment.md") {
+    const norm = text.replace(/\r\n/g, "\n");
+    return /^# Survey\s*$/m.test(norm) && ASSESSMENT_SECTIONS.every((title) => new RegExp(`^## ${title}\\s*$`, "m").test(norm));
+  }
+  return false;
+}
+
+/**
+ * The factory's survey files in this checkout.
+ *
+ * Setup deletes them when its pull request merges, so they are only here when
+ * a setup stopped before that, or when its pull request left them behind.
+ * They describe the repository as it was then, and a later setup would read
+ * them as the current state.
+ *
+ * root: the checkout the factory was installed into.
+ * Returns the names of the ones that are the factory's, whether or not git tracks them.
+ */
+export function factorySurveyFiles(root: string): readonly string[] {
+  const found: string[] = [];
+  for (const rel of FACTORY_SURVEY_FILES) {
+    let text: string;
+    try {
+      text = readFileSync(join(root, rel), "utf8");
+    } catch {
+      continue;
+    }
+    if (isFactorySurvey(rel, text)) found.push(rel);
+  }
+  return found;
+}
 
 /**
  * Issue forms setup copies in, identified by the name and description it writes.
@@ -388,6 +478,89 @@ export function removeLocalFactoryBranches(root: string): {
   return { deletedLocal, deletedTracking, keptCurrent: listed.current };
 }
 
+/** A path as comparable text: absolute, forward slashes, and lower case where the filesystem ignores case. */
+function comparablePath(p: string): string {
+  const abs = resolve(p).split(sep).join("/");
+  return process.platform === "win32" ? abs.toLowerCase() : abs;
+}
+
+/**
+ * Extra git worktrees tied to the factory.
+ *
+ * A worktree is another folder with its own branch checked out, made from the
+ * same repository. Setup and its repair runs make them, and they are left
+ * behind when a run is stopped. Two kinds are the factory's: one with a
+ * `factory/` branch checked out, and one that lives inside `.factory/`. The
+ * main checkout, and the folder `root` is itself, are never listed. A worktree
+ * for any other branch is the person's.
+ *
+ * root: the checkout the factory was installed into.
+ * Returns each worktree's path and the branch it has out (null when detached).
+ */
+export function listFactoryWorktrees(root: string): readonly { readonly path: string; readonly branch: string | null }[] {
+  let text: string;
+  try {
+    text = execFileSync("git", ["-C", root, "worktree", "list", "--porcelain"], { encoding: "utf8" });
+  } catch {
+    return [];
+  }
+  let here = comparablePath(root);
+  try {
+    here = comparablePath(execFileSync("git", ["-C", root, "rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim());
+  } catch {
+    // Keep the path we were given.
+  }
+  const inside = `${comparablePath(join(root, LOCAL_FACTORY_DIR))}/`;
+  const found: { path: string; branch: string | null }[] = [];
+  // The first block is the main working tree; every later block is a linked one.
+  text
+    .split(/\r?\n\r?\n/)
+    .slice(1)
+    .forEach((block) => {
+      const path = /^worktree (.+)$/m.exec(block)?.[1];
+      if (path === undefined) return;
+      const branch = /^branch refs\/heads\/(.+)$/m.exec(block)?.[1] ?? null;
+      const there = comparablePath(path);
+      if (there === here) return;
+      if ((branch !== null && isFactoryBranchName(branch)) || `${there}/`.startsWith(inside)) found.push({ path, branch });
+    });
+  return found;
+}
+
+/**
+ * Remove the factory's extra worktrees on this computer.
+ *
+ * It never forces. A worktree with changes that were not committed, or one
+ * that is locked, is kept and named, because those changes are somebody's work
+ * and deleting a branch is not a reason to lose them. Stale entries whose
+ * folder is already gone (deleting `.factory/` does that) are pruned first.
+ *
+ * root: the checkout the factory was installed into.
+ * Returns the paths removed, and the ones kept with git's own reason.
+ */
+export function removeFactoryWorktrees(root: string): {
+  readonly removed: readonly string[];
+  readonly kept: readonly { readonly path: string; readonly why: string }[];
+} {
+  try {
+    execFileSync("git", ["-C", root, "worktree", "prune"], { stdio: "ignore" });
+  } catch {
+    // Nothing to prune, or not a repository.
+  }
+  const removed: string[] = [];
+  const kept: { path: string; why: string }[] = [];
+  for (const w of listFactoryWorktrees(root)) {
+    try {
+      execFileSync("git", ["-C", root, "worktree", "remove", "--", w.path], { stdio: "pipe" });
+      removed.push(w.path);
+    } catch (e) {
+      const stderr = String((e as { stderr?: Buffer | string }).stderr ?? "").trim();
+      kept.push({ path: w.path, why: stderr.split("\n")[0] ?? "git would not remove it" });
+    }
+  }
+  return { removed, kept };
+}
+
 export function removeLocalFactory(root: string): string | null {
   const dir = join(root, LOCAL_FACTORY_DIR);
   if (!existsSync(dir)) return null;
@@ -416,7 +589,10 @@ export async function planUninstall(opts: UninstallOptions & { readonly files: r
   const store = new FactoryStore(opts.gh);
   const record = await store.get<InstallRecord>(INSTALL_RECORD, "install-record").catch(() => null);
 
-  const files = [...new Set([...factoryPaths(opts.files), ...factoryIssueForms(opts.root)])];
+  const files = [...new Set([...factoryPaths(opts.files), ...factoryIssueForms(opts.root), ...factorySurveyFiles(opts.root)])];
+  // The label gh-aw puts on its issues is only the factory's to delete when no
+  // other gh-aw workflow of the repository's own is left to use it.
+  const keepGhAwLabel = hasOtherGhAwWorkflows(opts.files);
 
   let dependabot: UninstallPlan["dependabot"] = { action: "keep" };
   try {
@@ -437,7 +613,15 @@ export async function planUninstall(opts: UninstallOptions & { readonly files: r
   const labels = await opts.gh
     .get<readonly { readonly name: string }[]>(`repos/${opts.gh.repo}/labels?per_page=100`)
     .then((ls) =>
-      ls.map((l) => l.name).filter((n) => n.startsWith("factory:") || (FACTORY_EXTRA_LABELS as readonly string[]).includes(n)),
+      ls
+        .map((l) => l.name)
+        .filter(
+          (n) =>
+            n.startsWith("factory:") ||
+            (FACTORY_EXTRA_LABELS as readonly string[]).includes(n) ||
+            (FACTORY_SETUP_LABELS as readonly string[]).includes(n) ||
+            (n === GHAW_LABEL && !keepGhAwLabel),
+        ),
     )
     .catch(() => []);
 
@@ -504,6 +688,13 @@ export async function planUninstall(opts: UninstallOptions & { readonly files: r
       "https://console.anthropic.com/settings/keys.",
   );
 
+  if (keepGhAwLabel) {
+    leftForYou.push(
+      `The label ${GHAW_LABEL} is kept: this repository has gh-aw workflows of its own that use it. ` +
+        "Delete it in the repository's labels if it is no longer wanted.",
+    );
+  }
+
   const branches = listFactoryBranches(opts.root);
   if (branches.current !== null) {
     leftForYou.push(
@@ -528,6 +719,7 @@ export async function planUninstall(opts: UninstallOptions & { readonly files: r
     localBranches: branches.local,
     trackingBranches: branches.tracking,
     currentFactoryBranch: branches.current,
+    worktrees: listFactoryWorktrees(opts.root),
     leftForYou,
   };
 }
@@ -632,7 +824,7 @@ async function deleteFactoryRefs(gh: GitHub, repo: string): Promise<void> {
 export function formatPlan(plan: UninstallPlan, applied: boolean): string {
   const lines: string[] = [];
   const verb = applied ? "Removed" : "Would remove";
-  lines.push(`${verb} ${plan.files.length} file(s): the workflows, .factory/, and the issue forms.`);
+  lines.push(`${verb} ${plan.files.length} file(s): the workflows, .factory/, the issue forms, and the survey files setup left (assessment.md, assessment.json).`);
   lines.push(
     applied
       ? "Removed the .factory/ folder on this computer, including anything that was never committed."
@@ -651,6 +843,11 @@ export function formatPlan(plan: UninstallPlan, applied: boolean): string {
     lines.push(`${applied ? "Kept" : "Would keep"} ${KEPT_SECRETS.join(", ")} on the repository: it may predate the factory or be used elsewhere.`);
   }
   if (plan.localHook) lines.push(`${verb} the correction hook from .claude/settings.local.json on this computer.`);
+  if (plan.worktrees.length > 0) {
+    lines.push(
+      `${verb} extra git worktree(s) tied to the factory: ${plan.worktrees.map((w) => w.path).join(", ")}. One with changes that were never committed is kept.`,
+    );
+  }
   const localOnly = plan.localBranches.filter((b) => b !== plan.currentFactoryBranch);
   if (localOnly.length > 0) lines.push(`${verb} local branch(es) on this computer: ${localOnly.join(", ")}.`);
   if (plan.trackingBranches.length > 0) {

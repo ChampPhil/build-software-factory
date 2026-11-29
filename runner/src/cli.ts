@@ -21,7 +21,7 @@ import { scanAssetHosts } from "./commands/asset-hosts.js";
 import {
   scanProse, renderProse, budgetVerdict, budgetBytes, alwaysLoaded, proseBaseSizes, prosePayload,
 } from "./commands/repo-prose.js";
-import { planUninstall, applyUninstall, formatPlan, removeLocalFactory, removeLocalFactoryBranches, LOCAL_FACTORY_DIR } from "./commands/uninstall.js";
+import { planUninstall, applyUninstall, formatPlan, removeLocalFactory, removeLocalFactoryBranches, removeFactoryWorktrees, LOCAL_FACTORY_DIR } from "./commands/uninstall.js";
 import { readBrainstorm, render as renderBrainstorm } from "./commands/brainstorm.js";
 import { byFileOf } from "./commands/gates.js";
 import { parseYaml } from "./lib/yaml.js";
@@ -2656,6 +2656,10 @@ async function uninstallCommand(args: Args): Promise<number> {
       writeFileSync(hookFile, `${JSON.stringify(hookNext, null, 2)}\n`);
       process.stdout.write(`removed the correction hook from ${hookFile}\n`);
     }
+    // Before the branches: git will not delete a branch a worktree has out.
+    const trees = removeFactoryWorktrees(root);
+    for (const path of trees.removed) process.stdout.write(`removed git worktree ${path}\n`);
+    for (const k of trees.kept) process.stdout.write(`kept git worktree ${k.path}: ${k.why}. Commit or discard what is in it, then run \`git worktree remove\` on it.\n`);
     const branches = removeLocalFactoryBranches(root);
     for (const name of branches.deletedLocal) process.stdout.write(`removed local branch ${name}\n`);
     for (const name of branches.deletedTracking) process.stdout.write(`removed local bookmark ${name}\n`);
