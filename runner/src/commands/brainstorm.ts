@@ -30,6 +30,7 @@
 import type { GitHub } from "../lib/github.js";
 import { FactoryStore } from "../lib/store.js";
 import { redact } from "./mine.js";
+import { untrustedBlock } from "../lib/untrusted.js";
 
 export const brainstormPath = (workItem: string): string => `brainstorms/${workItem}.json`;
 
@@ -215,7 +216,8 @@ export function render(b: Brainstorm | null): string {
   }
   const lines: string[] = [`The conversation so far (${b.turns.length} turn${b.turns.length === 1 ? "" : "s"}):`, ""];
   for (const t of b.turns) {
-    lines.push(`${t.who === "factory" ? "You asked" : "They answered"}: ${t.text}`);
+    // What they typed is outside text, so it sits inside the boundary; what the factory asked is its own.
+    lines.push(t.who === "factory" ? `You asked: ${t.text}` : `They answered:\n${untrustedBlock("their answer", t.text)}`);
   }
   lines.push("");
   if (b.understood !== null) {
