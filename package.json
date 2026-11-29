@@ -11,6 +11,7 @@
     "test": "npm -w @bsf/runner test && npm -w @bsf/dashboard test",
     "typecheck": "npm -w @bsf/runner run typecheck && npm -w @bsf/dashboard run typecheck",
     "build": "npm -w @bsf/runner run build && npm -w @bsf/dashboard run build",
+    "bundle:skill": "node scripts/bundle-skill.mjs",
     "lint": "eslint .",
     "schema-check": "node runner/dist/cli.js schema-surface --check"
   },

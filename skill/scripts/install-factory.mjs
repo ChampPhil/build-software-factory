@@ -20,7 +20,10 @@ import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const skill = join(here, "..");
-const repoRoot = join(skill, "..");
+// The factory's own files travel inside the skill folder (skill/assets, written
+// by scripts/bundle-skill.mjs). `npx skills add` copies only this folder onto a
+// person's machine, so nothing here may read from outside it.
+const assets = join(skill, "assets");
 
 function arg(name) {
   const i = process.argv.indexOf(`--${name}`);
@@ -57,16 +60,16 @@ if (!existsSync(join(into, ".git"))) {
 /** [source, destination-in-repo]. Directories are copied file by file; later entries win. */
 const PLAN = [
   [join(skill, "runner"), ".factory/bin"],
-  [join(repoRoot, "templates/definition"), ".factory/definition"],
-  [join(repoRoot, "templates/guardrails"), ".factory/guardrails"],
+  [join(assets, "definition"), ".factory/definition"],
+  [join(assets, "guardrails"), ".factory/guardrails"],
   // The rule packs setup installs from: each rule with the code it must fail
   // on and the code it must pass.
-  [join(repoRoot, "rules"), ".factory/rules"],
+  [join(assets, "rules"), ".factory/rules"],
   // The four request forms: a form field replaces the label a person would
   // otherwise have to know.
-  [join(repoRoot, "templates/issue-forms"), ".github/ISSUE_TEMPLATE"],
-  [join(repoRoot, "templates/workflows"), ".github/workflows"],
-  [join(repoRoot, "templates/compiled"), ".github/workflows"],
+  [join(assets, "issue-forms"), ".github/ISSUE_TEMPLATE"],
+  [join(assets, "workflows"), ".github/workflows"],
+  [join(assets, "compiled"), ".github/workflows"],
 ];
 
 function files(dir) {
@@ -132,7 +135,11 @@ const written = [];
 const kept = [];
 for (const [src, dest] of PLAN) {
   if (!existsSync(src)) {
-    console.error(`missing ${relative(repoRoot, src)}; build it first`);
+    console.error(
+      `missing ${relative(skill, src)} in the skill folder; the skill is incomplete. ` +
+        `Reinstall it with: npx skills add ChampPhil/build-software-factory -g. ` +
+        `(In a checkout of the factory's repository, run: npm run bundle:skill)`,
+    );
     process.exit(1);
   }
   for (const file of files(src)) {
@@ -166,7 +173,7 @@ if (pin === null) {
   );
 } else if (!dryRun) {
   const [, repo, sha, version] = pin;
-  const tmpl = readFileSync(join(repoRoot, "templates/runner-pin/factory-runner-pin.yml"), "utf8");
+  const tmpl = readFileSync(join(assets, "runner-pin/factory-runner-pin.yml"), "utf8");
   mkdirSync(dirname(pinWorkflow), { recursive: true });
   writeFileSync(pinWorkflow, tmpl.replaceAll("__RUNNER_REPO__", repo).replaceAll("__RUNNER_SHA__", sha).replaceAll("__RUNNER_VERSION__", version));
   console.log(`pinned the runner at ${repo}@${sha.slice(0, 12)} (${version}) in ${relative(into, pinWorkflow)}`);

@@ -1,0 +1,109 @@
+# Factory config. Part of the factory definition, so changes need a trusted
+# human's approval. Setup fills in the placeholders.
+schema: factory/1
+
+harness: claude-code
+
+# Model per step. A person chooses these; the review never changes them.
+# Reasoning goes where the decisions are made — the spec says what to build
+# and how to check it — and cheaper models do the work the spec lays out.
+models:
+  # Routes each request a person makes and writes its goal. One small call, no tools.
+  chief_of_staff: claude-haiku-5-5
+  triage: claude-haiku-5-5
+  spec: claude-opus-5-5
+  builder: claude-sonnet-5-5
+  verifier: claude-haiku-5-5
+  gardener: claude-sonnet-5-5
+  hardener: claude-sonnet-5-5
+  scorer: claude-haiku-5-5
+
+# Product work, gardening, hardening, definition changes, and conflict
+# rebuilds start with auto-merge off. Setup pull requests are not these pipelines.
+pipelines:
+  product_work:
+    auto_merge: false
+  gardening:
+    auto_merge: false
+    schedule: "0 6 * * *"
+    # One cleanup PR a night: steady, reviewable, and cheap.
+    max_prs_per_run: 1
+  hardening:
+    auto_merge: false
+  # A change to the factory's own definition. Off: a person merges it.
+  definition_change:
+    auto_merge: false
+  # A rebuild after main moved under an open pull request. Off: a person merges it.
+  conflict_fix:
+    auto_merge: false
+
+# The review grades recent runs and files what it finds as hardening work. The
+# first one runs once 3 days have passed since the first run, however few runs
+# there are; later ones are skipped under skip_below_runs.
+review:
+  every_days: 3
+  run_early_at_runs: 50
+  skip_below_runs: 5
+
+limits:
+  retry_cap: 3
+  # The longest any one role may run. The builder's write, run, look, fix
+  # loop is the longest; each role workflow's timeout stays within this.
+  step_time_budget_sec: 4500
+  concurrency:
+    max_runs: 5
+
+budget:
+  # The most the factory spends on models in a month: a ceiling, not an
+  # estimate. Every agent step reserves the most it could cost before it
+  # starts, and does not start if that could pass this or its share (below),
+  # so the factory may stop with a little left but never spends past it.
+  monthly_usd: 35
+  # Defaults to the plan's included minutes; null on public repos, where
+  # standard runners are free.
+  monthly_actions_minutes: 2000
+  shares:
+    product_work: 60
+    gardening: 25
+    review_and_benchmarks: 15
+  # Kept for compatibility and not read: product work may use what the
+  # other shares leave, and nothing passes monthly_usd.
+  product_work_hard_stop_pct: 110
+
+triggers:
+  issues: true
+  comments: true
+  ci_failure_on_main: true
+  dashboard_dispatch: true
+
+data:
+  location: same_repo
+  repo: null
+  # auto = capture local sessions only when the data store is private.
+  sessions: auto
+  media_retention_months: 12
+
+enforcement:
+  merge_queue: auto
+  branch_protection: auto
+  audit_revert_pr: false
+
+# Set at setup. docker-sudo-iptables only where the app needs an Actions
+# services: sidecar, because every other AWF profile rejects published service
+# connectivity. That profile runs AWF with host privileges, so setup tells the
+# user which posture their repo gets.
+sandbox:
+  agent_runtime: docker
+
+human_prs:
+  gates: deterministic
+  verify_label: "factory:verify"
+
+existing_ci:
+  test_check: null
+  wait_minutes: 15
+
+# The second, minimal App that recompiles gh-aw lock files in Actions. Without
+# it, the skill's repair mode is the upgrade path.
+recompiler:
+  enabled: false

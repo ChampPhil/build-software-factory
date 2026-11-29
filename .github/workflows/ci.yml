@@ -72,6 +72,51 @@ jobs:
           ./.factory/bin/bsf --version
           ./.factory/bin/bsf schema-surface --check
 
+  # The skill is installed with `npx skills add ChampPhil/build-software-factory`,
+  # which copies only the skill's folder onto a person's machine. This job does
+  # that with the real CLI (pinned, so a new release of it cannot change what
+  # this checks), then runs the installer from the copy. The unit tests hold the
+  # same property with a plain folder copy; this is the one that would notice the
+  # CLI skipping a file or finding a second skill.
+  skill-installs-from-the-cli:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DISABLE_TELEMETRY: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      # skill/assets is the copy of templates/ and rules/ the skill carries.
+      # Rebuilding is deterministic, so a byte difference means stale.
+      - name: the skill's bundled files match the templates and rules
+        run: |
+          node scripts/bundle-skill.mjs /tmp/assets-check
+          diff -r skill/assets /tmp/assets-check || {
+            echo "::error::skill/assets is stale. Run: npm run bundle:skill"
+            exit 1
+          }
+
+      - name: the CLI finds exactly one skill
+        run: |
+          npx --yes skills@1.9.1 add . --list | tee /tmp/list.txt
+          grep -q "Found 1 skill" /tmp/list.txt
+          grep -q "build-software-factory" /tmp/list.txt
+
+      - name: install it the way a user does, then run the installer from the copy
+        run: |
+          export HOME=/tmp/home && mkdir -p "$HOME"
+          npx --yes skills@1.9.1 add . -g -a claude-code -y
+          skilldir="$HOME/.claude/skills/build-software-factory"
+          test -f "$skilldir/SKILL.md"
+          mkdir /tmp/target && cd /tmp/target && git init -q
+          git config user.email ci@example.com && git config user.name ci
+          git commit -q --allow-empty -m init
+          node "$skilldir/scripts/install-factory.mjs" --into /tmp/target
+          ./.factory/bin/bsf --version
+
   # The gates, run for real against the fixture repos and their actual tools.
   # Separate because it installs the fixtures, which the main job does not:
   # they are not workspaces, so `npm ci` at the root skips them. Without this

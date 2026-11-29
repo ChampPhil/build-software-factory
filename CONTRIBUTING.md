@@ -137,6 +137,15 @@ what changed:
   the compiler writes `GH_AW_ACTION_FAILURE_ISSUE_EXPIRES_HOURS: "0"` into
   every lock; that is expected, not drift. Old `[aw]` issues on a harness stay
   until someone closes them.
+- **The skill carries its own copy of the templates.** `npx skills add` copies
+  only `skill/`, so the installer reads `skill/assets`, which
+  `npm run bundle:skill` writes from `templates/` and `rules/` (the same way
+  `skill/runner` is written from the runner source). Change a template, a
+  compiled lock or a rule and you must rerun it, or CI fails with "skill/assets
+  is stale". A new folder to install goes in `BUNDLE` in
+  `scripts/bundle-skill.mjs` and in the installer's `PLAN`; the
+  `skill-package` test fails if the two lists disagree. Nothing in `skill/`
+  may read a file from outside it.
 - **Recompiling locks on Windows.** Pin the compiler CI uses
   (`gh extension remove aw; gh extension install github/gh-aw --pin v1.3.1`),
   compile in a scratch repo as `.github/workflows/ghaw-compile.yml` does, and

@@ -1,3 +1,4 @@
+import { InstallSteps } from "@/components/install-skill";
 
 const README = "https://github.com/ChampPhil/build-software-factory#readme";
 
@@ -26,14 +27,15 @@ export function EmptyFactoryNote({ installed }: { installed: boolean | null }) {
   return (
     <div className="callout">
       <p>
-      There is no factory on this repository yet. Setup is done by Claude Code, from your own
-      machine: give it the setup skill and ask it to set up the software factory on this repository.
-      The steps are in the{" "}
+      There is no factory on this repository yet. Setup is done by your coding agent, from your own
+      machine: add the setup skill with the command below, then ask it to set up the software factory
+      on this repository. The steps are in the{" "}
       <a href={README} target="_blank" rel="noopener noreferrer">
         project README
       </a>
       . This page fills in once setup has run.
     </p>
+      <InstallSteps />
     </div>
   );
 }
