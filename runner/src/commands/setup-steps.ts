@@ -516,7 +516,7 @@ export async function finishStep(
         detail:
           "this step's budget hold was refused, so no writer ran. The monthly budget had no room for the step's worst case " +
           "while other steps still held theirs. It starts again by itself; if it keeps happening, wait for held steps to settle " +
-          "or raise budget.monthly_usd in factory.yaml.",
+          "or raise the monthly budget on the factory's settings page.",
       }, step);
     }
     const lines = [...check.problems];
