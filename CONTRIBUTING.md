@@ -137,9 +137,11 @@ what changed:
   worst case ($12.15 at the 1000-credit cap) until it settles, and journeys
   and rules run in parallel, so two holds are $24.30. With about $26 spent on
   a $50 month, a step is refused with "could pass the budget" until a hold
-  settles. The refused step then retries by itself and each retry uses one of
-  its three attempts, so two refusals cost about 30 minutes and look like a
-  hang. The harness cap is $70 (the owner's choice) for that reason. Check
+  settles. The refused step retries by itself. The finish job now records
+  that as `budget-refused` (the writer's key is in neither the in-flight nor
+  the settled list of `budget.json`), which names the budget and does not
+  count as "the same reason twice"; three in a row still stop setup. The
+  harness cap is $70 (the owner's choice) so refusals are rare. Check
   `budget.json` on `refs/factory/data` before blaming a step.
 - **Killing a driver leaves chains running on GitHub.** Cancel in-flight runs
   and close stale setup PRs before a new run. The driver does this; a manual
