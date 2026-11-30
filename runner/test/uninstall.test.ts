@@ -1,11 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import {
-  factoryPaths, checksToDrop, formatPlan, removeLocalFactory, removeLocalFactoryBranches, backUpUntracked, tarBinary,
+  factoryPaths, checksToDrop, formatPlan, removeLocalFactory, removeLocalFactoryBranches,
   isFactoryIssueForm, isFactoryBranchName, isFactoryTrackingName, stripFactoryDependabot, dataRepoFromFactoryYaml,
   FACTORY_SECRETS, KEPT_SECRETS, applyUninstall, planUninstall,
   isFactorySurvey, factorySurveyFiles, hasOtherGhAwWorkflows, listFactoryWorktrees, removeFactoryWorktrees,
@@ -184,93 +184,6 @@ describe("the folder on this computer", () => {
   });
 });
 
-describe("saving what git never tracked, before .factory/ is deleted", () => {
-  const git = (cwd: string, ...args: string[]): string => execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8", stdio: "pipe" });
-
-  /** A real checkout with one tracked file in .factory/ and untracked and ignored files beside it. */
-  function checkout(): { root: string; out: string } {
-    const root = mkdtempSync(join(tmpdir(), "bsf-bk-root-"));
-    const out = mkdtempSync(join(tmpdir(), "bsf-bk-out-"));
-    git(root, "init", "-q", "-b", "main");
-    mkdirSync(join(root, ".factory", "bin"), { recursive: true });
-    mkdirSync(join(root, ".factory", "sandbox"), { recursive: true });
-    writeFileSync(join(root, ".factory", "bin", "bsf"), "launcher");
-    writeFileSync(join(root, ".gitignore"), ".factory/sandbox/\n");
-    git(root, "add", "-A");
-    git(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init");
-    return { root, out };
-  }
-
-  it("copies untracked and ignored files, not tracked ones, into one archive outside the repository", () => {
-    const { root, out } = checkout();
-    writeFileSync(join(root, ".factory", ".setup-state.json"), '{"step":4}');
-    writeFileSync(join(root, ".factory", "sandbox", "local.env"), "DB_URL=postgres://localhost/dev");
-
-    const saved = backUpUntracked(root, { into: out, now: new Date("2026-11-29T12:00:00Z") });
-    expect(saved.archive).not.toBeNull();
-    expect(saved.archive!.startsWith(out)).toBe(true);
-    expect(saved.archive!.startsWith(root)).toBe(false);
-    expect([...saved.files].sort()).toEqual([".factory/.setup-state.json", ".factory/sandbox/local.env"]);
-
-    // Read it back as the person would.
-    const back = mkdtempSync(join(tmpdir(), "bsf-bk-back-"));
-    execFileSync(tarBinary(), ["-xzf", saved.archive!, "-C", back]);
-    expect(readFileSync(join(back, ".factory", ".setup-state.json"), "utf8")).toBe('{"step":4}');
-    expect(readFileSync(join(back, ".factory", "sandbox", "local.env"), "utf8")).toBe("DB_URL=postgres://localhost/dev");
-    expect(existsSync(join(back, ".factory", "bin", "bsf"))).toBe(false);
-
-    for (const d of [root, out, back]) rmSync(d, { recursive: true, force: true });
-  });
-
-  it("leaves out caches and big files, and says so", () => {
-    const { root, out } = checkout();
-    writeFileSync(join(root, ".factory", "keep.txt"), "mine");
-    mkdirSync(join(root, ".factory", "sandbox", "node_modules", "x"), { recursive: true });
-    writeFileSync(join(root, ".factory", "sandbox", "node_modules", "x", "i.js"), "cache");
-    writeFileSync(join(root, ".factory", "sandbox", "big.bin"), Buffer.alloc(6 * 1024 * 1024));
-
-    const saved = backUpUntracked(root, { into: out });
-    expect(saved.files).toEqual([".factory/keep.txt"]);
-    expect(saved.skipped.map((s) => s.path).sort()).toEqual([".factory/sandbox/big.bin", ".factory/sandbox/node_modules/x/i.js"]);
-    expect(saved.skipped.find((s) => s.path.endsWith("big.bin"))?.why).toMatch(/larger than 5 MB/);
-
-    for (const d of [root, out]) rmSync(d, { recursive: true, force: true });
-  });
-
-  it("does not copy a worktree's whole checkout", () => {
-    const { root, out } = checkout();
-    writeFileSync(join(root, ".factory", "keep.txt"), "mine");
-    git(root, "worktree", "add", "-q", "-b", "factory/wt", join(root, ".factory", "wt"));
-    writeFileSync(join(root, ".factory", "wt", "big-file.txt"), "work in progress");
-
-    const saved = backUpUntracked(root, { into: out });
-    expect(saved.files.filter((p) => p.includes("/wt"))).toEqual([]);
-    expect(saved.files).toContain(".factory/keep.txt");
-
-    git(root, "worktree", "remove", "--force", join(root, ".factory", "wt"));
-    for (const d of [root, out]) rmSync(d, { recursive: true, force: true });
-  });
-
-  it("makes no archive when there is nothing git did not track, or no folder", () => {
-    const { root, out } = checkout();
-    expect(backUpUntracked(root, { into: out })).toEqual({ archive: null, files: [], skipped: [] });
-    rmSync(join(root, ".factory"), { recursive: true, force: true });
-    expect(backUpUntracked(root, { into: out }).archive).toBeNull();
-    expect(readdirSync(out)).toEqual([]);
-    for (const d of [root, out]) rmSync(d, { recursive: true, force: true });
-  });
-
-  it("works in a folder that is not a git checkout", () => {
-    const root = mkdtempSync(join(tmpdir(), "bsf-bk-nogit-"));
-    const out = mkdtempSync(join(tmpdir(), "bsf-bk-out-"));
-    mkdirSync(join(root, ".factory"), { recursive: true });
-    writeFileSync(join(root, ".factory", "note.txt"), "hello");
-    const saved = backUpUntracked(root, { into: out });
-    expect(saved.files).toEqual([".factory/note.txt"]);
-    expect(saved.archive).not.toBeNull();
-    for (const d of [root, out]) rmSync(d, { recursive: true, force: true });
-  });
-});
 describe("branch protection", () => {
   it("removes only the checks the factory added", () => {
     // A check somebody else added is theirs. sync-settings only ever adds, so
@@ -328,8 +241,11 @@ describe("what it says to the person", () => {
     expect(formatPlan(plan(), true)).toContain("Kept ANTHROPIC_API_KEY on the repository");
   });
 
-  it("says the folder on this computer was removed once it has run", () => {
-    expect(formatPlan(plan(), true)).toContain("Removed the .factory/ folder on this computer");
+  it("says the folder on this computer was removed once it has run, without saving a backup copy", () => {
+    const out = formatPlan(plan(), true);
+    expect(out).toContain("Removed the .factory/ folder on this computer");
+    expect(out).not.toMatch(/copy of those files/i);
+    expect(formatPlan(plan(), false)).not.toMatch(/copy of those files/i);
   });
 
   it("says what is left for a person, since the App is not ours to remove", () => {

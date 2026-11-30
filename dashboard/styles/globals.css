@@ -881,3 +881,83 @@ details.token[open] summary { margin-bottom: 1rem; }
 @media (prefers-reduced-motion: reduce) {
   .lp-log li, .lp-ready, .lp-night::before { transition: none; }
 }
+
+/* ---------- Environment settings (/env/) ---------- */
+.env-head { padding-top: 1.15rem; }
+.env-list { display: grid; gap: .9rem; }
+.env-card { background: var(--sheet); border-radius: var(--r-media); padding: 1.35rem 1.5rem 1.3rem; box-shadow: inset 0 0 0 1px var(--rule); display: grid; gap: .85rem; transition: box-shadow .18s ease; }
+.env-card.env-missing { box-shadow: inset 4px 0 0 var(--you), inset 0 0 0 1px var(--rule); }
+.env-card.env-replace { box-shadow: inset 4px 0 0 var(--stop), inset 0 0 0 1px var(--rule); }
+.env-card.is-staged { box-shadow: inset 4px 0 0 var(--done), inset 0 0 0 1.5px color-mix(in oklab, var(--done) 45%, var(--rule)); }
+.env-card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap; }
+.env-meta { display: grid; gap: .35rem; min-width: 0; }
+.env-name { margin: 0; font-size: 1.12rem; line-height: 1.25; font-weight: 700; }
+.env-name code { font-size: .95em; font-weight: 650; padding: .15em .5em; border-radius: 7px; }
+.env-sub { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .75rem; }
+.env-loc { font: .86rem var(--mono); color: var(--ink-3); overflow-wrap: anywhere; }
+.env-badges { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.env-staged { background: var(--done-wash); color: var(--done); }
+.env-note { margin: 0; font-size: .92rem; line-height: 1.45; }
+.env-choices { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; padding-top: .15rem; }
+.env-choice { display: inline-flex; align-items: center; gap: .4rem; border: 1px solid var(--rule); background: var(--paper); color: var(--ink-2); border-radius: var(--r-ctl); padding: .45rem .9rem; min-height: 2.35rem; font-weight: 600; font-size: .92rem; cursor: pointer; line-height: 1.2; transition: background .15s ease, border-color .15s ease, color .15s ease; }
+.env-choice:hover { border-color: var(--ink-3); color: var(--ink); background: var(--sheet); }
+.env-choice-use[aria-pressed="true"] { background: var(--you); border-color: var(--you); color: var(--you-ink); }
+.env-choice-fake[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.env-choice-ignore[aria-pressed="true"] { background: var(--ink-2); border-color: var(--ink-2); color: var(--sheet); }
+.env-choice-undo { background: transparent; border-style: dashed; }
+.env-choice-undo[aria-pressed="true"] { background: var(--you-wash); border-style: solid; border-color: var(--you); color: var(--you); }
+
+.env-empty { max-width: 44rem; }
+.env-empty-head { display: flex; align-items: center; gap: .6rem; margin-bottom: .5rem; }
+.env-empty-head h2 { margin: 0; }
+
+.env-extras { margin-top: 2.5rem; }
+.env-extras .sect { margin-top: 0; }
+.env-extra-card { margin-bottom: 1rem; }
+.env-extra-head { display: flex; justify-content: space-between; align-items: center; gap: .75rem; flex-wrap: wrap; margin-bottom: .5rem; }
+.env-extra-head h3 { margin: 0; font-size: 1.08rem; font-weight: 680; }
+.env-chips { display: flex; flex-wrap: wrap; gap: .35rem; }
+.env-dynamic-list { list-style: none; margin: .75rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: .45rem; }
+
+.env-upload { margin-top: 2.25rem; background: var(--sheet); border-radius: var(--r-media); padding: 1.45rem 1.6rem; box-shadow: inset 0 0 0 1px var(--rule); display: grid; gap: .85rem; }
+.env-upload-head { display: flex; justify-content: space-between; align-items: center; gap: .75rem; flex-wrap: wrap; }
+.env-upload-title { display: inline-flex; align-items: center; gap: .55rem; }
+.env-upload-title h2 { margin: 0; font-size: 1.15rem; font-weight: 680; }
+.env-icon { color: var(--done); flex: none; }
+.env-upload > p { margin: 0; max-width: var(--measure); }
+.env-drop { display: grid; justify-items: center; text-align: center; gap: .3rem; padding: 1.5rem 1.25rem; border: 1.5px dashed var(--rule); border-radius: var(--r-ctl); background: var(--paper); cursor: pointer; transition: border-color .15s ease, background .15s ease; }
+.env-drop:hover, .env-drop.is-drag { border-color: var(--you); background: var(--you-wash); }
+.env-drop:has(input:focus-visible) { outline: 2.5px solid var(--you); outline-offset: 2px; }
+.env-drop-icon { color: var(--you); margin-bottom: .15rem; }
+.env-drop-copy { font-size: .98rem; color: var(--ink-2); }
+.env-drop-copy b { color: var(--ink); }
+.env-file-ready { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; padding: .9rem 1.1rem; border-radius: var(--r-ctl); background: var(--done-wash); }
+.env-file-info { display: flex; align-items: center; gap: .7rem; min-width: 0; }
+.env-file-info span { display: grid; gap: .1rem; min-width: 0; }
+.env-file-info b { overflow-wrap: anywhere; }
+
+.env-feedback { margin-top: 1.1rem; margin-bottom: 0; }
+.env-savebar { position: sticky; bottom: 1rem; margin: 1.5rem 0 0; border-radius: var(--r-media); border-top: 0; background: color-mix(in oklab, var(--sheet) 94%, transparent); box-shadow: var(--shadow), 0 0 0 1px var(--rule); }
+.env-savebar .in { padding: .95rem 1.25rem; }
+.env-savebar .what { display: grid; gap: .15rem; color: var(--ink-2); font-size: .95rem; }
+.env-savebar .what b { color: var(--ink); }
+.env-save-hint { color: var(--ink-3); font-size: .85rem; }
+
+.env-stats { margin-top: .9rem; }
+.env-stats dd { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--ink); text-align: right; }
+.env-guide { margin: 0; display: grid; gap: .85rem; }
+.env-guide dt { font-weight: 650; color: var(--ink); font-size: .95rem; }
+.env-guide dd { margin: .15rem 0 0; color: var(--ink-2); font-size: .9rem; line-height: 1.45; }
+
+@media (max-width: 760px) {
+  .env-card { padding: 1.15rem 1.15rem 1.1rem; }
+  .env-upload { padding: 1.2rem 1.15rem; }
+  .env-savebar { bottom: .5rem; margin: 1.25rem 0 0; }
+  .env-savebar .in { padding: .85rem 1rem; }
+  .env-savebar .what { display: grid; flex-basis: 100%; }
+  .env-savebar .btn.quiet { display: inline-flex; }
+  .env-savebar .btn.go { flex: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .env-card, .env-choice, .env-drop { transition: none; }
+}

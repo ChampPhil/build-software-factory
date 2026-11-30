@@ -380,7 +380,7 @@ export function SettingsBlock({ count }: { count: number }) {
       <div className="body">
         <p>A factory job is paused until each one is used, faked, or ignored. The queued work starts on its own once the list is clear.</p>
         <div className="acts">
-          <Link className="btn" href="/env">Open the settings screen</Link>
+          <Link className="btn" href="/env/">Open the settings screen</Link>
         </div>
       </div>
     </article>
