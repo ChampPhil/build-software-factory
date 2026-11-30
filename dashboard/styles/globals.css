@@ -225,7 +225,8 @@ h3.sub { font-size: 1.05rem; margin: 1.5rem 0 .5rem; }
 /* ---------- Landed ---------- */
 .landed { margin-top: 3.5rem; }
 .done-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .25rem 2rem; }
-.done { text-decoration: none; display: flex; gap: .7rem; align-items: baseline; padding: .7rem 0; border-top: 1px solid var(--rule); }
+/* Landed rows only. A bare .done also matches the outcome pill (.badge.done) and stretches it. */
+.done-list .done { text-decoration: none; display: flex; gap: .7rem; align-items: baseline; padding: .7rem 0; border-top: 1px solid var(--rule); }
 .done .ic { translate: 0 3px; }
 .done h3 { margin: 0; font-size: 1.02rem; font-weight: 620; line-height: 1.3; }
 .done p { margin: .2rem 0 0; color: var(--ink-3); font-size: .9rem; }
