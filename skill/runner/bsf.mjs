@@ -25458,7 +25458,9 @@ async function waitForServiceReady(svc, timeoutMs = 9e4) {
           encoding: "utf8",
           timeout: 5e3
         });
-        if (running.status === 0 && running.stdout.trim() === "true" && await portOpen(svc.port)) {
+        const state = running.stdout.trim().toLowerCase();
+        const containerAlive = running.status === 0 && state !== "false" && state !== "exited" && state !== "dead";
+        if (containerAlive && await portOpen(svc.port)) {
           return true;
         }
       }
