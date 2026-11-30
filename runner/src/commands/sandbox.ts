@@ -522,6 +522,20 @@ export interface CheckOutcome {
   }
 
 /**
+ * The report's sentence about the listen. Takes the status as a parameter so
+ * the sentence is typed from the value the listen recorded, including when
+ * that write happened inside a nested function.
+ *
+ * @param status - The HTTP status the process answered with, or null when it never answered.
+ * @param address - The URL the trial probed.
+ * @returns A clause to append to the trial summary.
+ */
+function listenSentence(status: number | null, address: string): string {
+  if (status === null) return `; the app did not answer at ${address}`;
+  return `; the app answered ${status}`;
+}
+
+/**
  * The tier the measured steps support. Mechanical, so the agent's claim is
  * checked rather than believed: build_and_test needs every declared install,
  * build and test command to pass; renders needs the app answering at its URL
@@ -1056,15 +1070,10 @@ function stopChild(child: ReturnType<typeof spawn>): void {
     failedSteps.length === 0
       ? `reached ${reached}${reached === m.tier ? ", as claimed" : `; the manifest claimed ${m.tier}`}`
       : `reached ${reached}: ${failedSteps.map((s) => `${s.step} failed${s.command === null ? "" : ` (${s.command})`}`).join("; ")}`;
-  // The listen writes this from inside hear(), which this function's control
-  // flow cannot see, so the annotation keeps the status a number or null.
-  const heardStatus: number | null = appStatus;
   const listen =
     listenBlocked || m.commands.run === null || url === null
       ? ""
-      : heardStatus === null
-        ? `; the app did not answer at ${url}`
-        : `; the app answered ${heardStatus}`;
+      : listenSentence(appStatus, url);
   const summary = summaryBody + listen;
   const failedChecks = checks.filter((c) => !c.ok);
   const unproven = [
