@@ -47,7 +47,7 @@ const MANIFESTS = join(HERE, "..", "manifests");
 /* ----------------------------------------------------------------- arguments */
 
 function parseArgs(argv) {
-  const args = { port: 8787, recompiler: false, dryRun: false, preview: false };
+  const args = { port: 8787, recompiler: false, dryRun: false, preview: false, force: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--repo") args.repo = argv[++i];
@@ -56,6 +56,7 @@ function parseArgs(argv) {
     else if (a === "--recompiler") args.recompiler = true;
     else if (a === "--dry-run") args.dryRun = true;
     else if (a === "--preview") args.preview = true;
+    else if (a === "--force") args.force = true;
     else if (a === "--help" || a === "-h") args.help = true;
     else throw new Error(`unknown argument: ${a}`);
   }
@@ -77,6 +78,8 @@ Create the factory's GitHub App and store its credentials on the repo.
                       posts to, the state check — but stop before exchanging
                       a code. Creates nothing, stores nothing, and needs no
                       gh login, so you can read what it will do first
+  --force             Create a new App even if FACTORY_APP_CLIENT_ID is already
+                      set on the repository (otherwise skips to avoid duplicates)
 `;
 
 /* --------------------------------------------------------------------- utils */
@@ -394,6 +397,21 @@ async function main() {
       fail(`${repoOwner} is a user account, not an organization. Drop --org.`);
     }
 
+    // Avoid creating duplicate GitHub Apps if credentials are already stored on
+    // the repo (e.g. after an install timeout or re-run). Pass --force to create
+    // and overwrite with a brand-new App.
+    const varName = args.recompiler ? "RECOMPILER_APP_CLIENT_ID" : "FACTORY_APP_CLIENT_ID";
+    const existingClientId = gh(["variable", "get", varName, "--repo", args.repo], { allowFail: true });
+    if (existingClientId && !args.force) {
+      const settingsUrl = args.org
+        ? `https://github.com/organizations/${args.org}/settings/apps`
+        : "https://github.com/settings/apps";
+      log(`✓ ${varName} is already set on ${args.repo} (${existingClientId}).`);
+      log(`  Skipping App creation so a duplicate GitHub App is not created.`);
+      log(`  Make sure that App is installed on ${args.repo} only at: ${settingsUrl}`);
+      log(`  (Pass --force only if you intentionally want to create a new App and overwrite its credentials.)`);
+      return;
+    }
   }
 
   if (args.dryRun) {
@@ -449,8 +467,8 @@ async function main() {
 
   if (installationId === null) {
     fail(
-      `the App was created and its credentials stored, but it is not installed on ${args.repo} yet. ` +
-        `Install it at ${result.installUrl}, then run this command again — it will see the existing App.`,
+      `the App was created and its credentials were stored on ${args.repo}, but it is not installed on ${args.repo} yet. ` +
+        `Finish installing it on ${args.repo} only at ${result.installUrl} — do NOT pass --force or create a second App.`,
     );
   }
   const check = await confirmInstallation({

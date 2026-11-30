@@ -38,7 +38,7 @@
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -149,19 +149,77 @@ function takeScreenLock(root) {
 /**
  * The names in one env file. The values are dropped.
  *
- * text: the file. A line that is not KEY=value is skipped.
+ * text: the file. Leading `export ` is stripped, and continuation lines inside
+ *   multi-line quoted values are skipped so private keys do not pollute names.
  * Returns the names.
  */
 function keysOf(text) {
   const keys = [];
-  for (const line of text.split(/\r?\n/)) {
-    const trimmed = line.trim();
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i += 1) {
+    const trimmed = lines[i].trim();
     if (trimmed === "" || trimmed.startsWith("#")) continue;
-    const eq = trimmed.indexOf("=");
-    if (eq <= 0) continue;
-    keys.push(trimmed.slice(0, eq).trim());
+    const match = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$/.exec(trimmed);
+    if (match === null) continue;
+    keys.push(match[1]);
+    const val = match[2].trimStart();
+    if ((val.startsWith('"') || val.startsWith("'")) && val.indexOf(val[0], 1) === -1) {
+      const q = val[0];
+      while (i + 1 < lines.length) {
+        i += 1;
+        if (lines[i].indexOf(q) !== -1) break;
+      }
+    }
   }
   return keys;
+}
+
+/**
+ * Group variable names by their leading service/domain prefix (names only, never values).
+ *
+ * names: sorted or discovered environment variable names.
+ * Returns a map from group label to sorted variable names in that group.
+ */
+function groupKeyNames(names) {
+  const groups = new Map();
+  for (const name of [...names].sort()) {
+    const clean = name.replace(/^(NEXT_PUBLIC|VITE|REACT_APP|NUXT_PUBLIC|PUBLIC)_/, "");
+    const prefix = clean.includes("_") ? clean.split("_")[0] : "APP";
+    const list = groups.get(prefix) ?? [];
+    list.push(name);
+    groups.set(prefix, list);
+  }
+  return groups;
+}
+
+/**
+ * Load keys marked `fake` or `ignore` from `.factory/env-decisions.json` when present.
+ *
+ * root: repository checkout root.
+ * Returns a Set of variable names that must not be uploaded to FACTORY_SANDBOX_ENV.
+ */
+function decisionExcludes(root) {
+  const path = join(root, ".factory", "env-decisions.json");
+  if (!existsSync(path)) return new Set();
+  try {
+    const parsed = JSON.parse(readFileSync(path, "utf8"));
+    const out = new Set();
+    for (const k of Array.isArray(parsed.fake) ? parsed.fake : []) out.add(String(k));
+    for (const k of Array.isArray(parsed.ignore) ? parsed.ignore : []) out.add(String(k));
+    return out;
+  } catch {
+    return new Set();
+  }
+}
+
+/**
+ * Quote one argument for Windows `cmd.exe /d /s /c`.
+ *
+ * arg: raw argument string.
+ * Returns safely double-quoted argument string.
+ */
+function winQuote(arg) {
+  return `"${String(arg).replace(/"/g, '""')}"`;
 }
 
 /**
@@ -171,25 +229,32 @@ function keysOf(text) {
  * Returns the status and the text it wrote.
  */
 function bsf(args) {
-  const run = spawnSync(runnerPath(), args, {
-    encoding: "utf8",
-    // Windows only runs the .cmd launcher through a shell. The arguments stay
-    // a list, and the output is names, never values.
-    shell: process.platform === "win32",
-  });
+  const runner = runnerPath();
+  const run =
+    process.platform === "win32"
+      ? spawnSync("cmd.exe", ["/d", "/s", "/c", `"${[winQuote(runner), ...args.map(winQuote)].join(" ")}"`], {
+          encoding: "utf8",
+          windowsVerbatimArguments: true,
+        })
+      : spawnSync(runner, args, { encoding: "utf8" });
   return { status: run.status ?? 1, out: `${run.stdout ?? ""}${run.stderr ?? ""}` };
 }
 
 const argv = process.argv.slice(2);
 if (argv.includes("--help") || argv.includes("-h")) {
-  console.log("usage: node env-screen.mjs --development --repo owner/name\nSaves the local env files as FACTORY_SANDBOX_ENV. Prints names only.");
+  console.log(
+    "usage: node env-screen.mjs [--development] [--list-only] [--exclude K1,K2] [--repo owner/name] [--root dir]\n" +
+      "Prints grouped local env key names (never values) and missing code keys. Without --list-only, saves non-excluded keys as FACTORY_SANDBOX_ENV.",
+  );
   process.exit(0);
 }
 const at = (flag) => (argv.includes(flag) ? argv[argv.indexOf(flag) + 1] : undefined);
 const development = argv.includes("--development");
+const listOnly = argv.includes("--list-only");
+const excludeArg = at("--exclude") ?? "";
 const root = at("--root") ?? process.cwd();
 let repo = at("--repo");
-if (repo === undefined) {
+if (repo === undefined && !listOnly) {
   const viewed = spawnSync("gh", ["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"], { encoding: "utf8" });
   repo = (viewed.stdout ?? "").trim();
 }
@@ -206,20 +271,34 @@ try {
   const files = envFiles(root);
   const dir = mkdtempSync(join(tmpdir(), "bsf-env-"));
   const namesFile = join(dir, "names.txt");
+  const excluded = decisionExcludes(root);
+  for (const raw of excludeArg.split(",").map((s) => s.trim()).filter(Boolean)) {
+    excluded.add(raw);
+  }
   const keyLines = [];
   for (const file of files) {
     for (const key of keysOf(readFileSync(file, "utf8"))) {
-      if (!keyLines.includes(key)) keyLines.push(key);
+      if (!excluded.has(key) && !keyLines.includes(key)) keyLines.push(key);
     }
   }
   writeFileSync(namesFile, `${keyLines.join("\n")}\n`);
 
   const scan = bsf(["env", "scan", "--root", root, "--names-file", namesFile]);
-  if (scan.status === 0 || development) {
-    // Only the setting lines are saved. GitHub hides every line of a secret in
-    // every later log and job output, so comment lines would hide every `#`.
-    const merged = cleanEnvBlob(files.map((file) => readFileSync(file, "utf8")));
-    if (repo !== undefined && repo !== "" && files.length > 0) {
+  if (scan.status !== 0 && scan.status !== 2) {
+    rmSync(dir, { recursive: true, force: true });
+    console.error("bsf env scan failed unexpectedly:");
+    if (scan.out.trim() !== "") console.error(scan.out.trim());
+    exitCode = 1;
+    process.exitCode = 1;
+    throw new Error("scan-failed");
+  }
+
+  let uploaded = false;
+  if (!listOnly && (scan.status === 0 || development)) {
+    // Only the non-excluded setting lines are saved. GitHub hides every line of
+    // a secret in every later log and job output, so comment lines would hide `#`.
+    const merged = cleanEnvBlob(files.map((file) => readFileSync(file, "utf8")), excluded);
+    if (repo !== undefined && repo !== "" && files.length > 0 && merged !== "") {
       const set = spawnSync("gh", ["secret", "set", "FACTORY_SANDBOX_ENV", "--repo", repo], {
         input: merged,
         encoding: "utf8",
@@ -231,12 +310,30 @@ try {
         process.exitCode = 1;
         throw new Error("secret-save");
       }
+      uploaded = true;
     }
   }
   rmSync(dir, { recursive: true, force: true });
 
+  // ALWAYS print grouped key names (names only, never values) on both exit 0 and exit 2
+  // so the setup agent can present them to the user and verify none are production keys.
+  if (keyLines.length > 0) {
+    const header = uploaded
+      ? `Saved ${keyLines.length} local variable name(s) into FACTORY_SANDBOX_ENV (names only, grouped):`
+      : `Found ${keyLines.length} local variable name(s) (not uploaded yet; names only, grouped):`;
+    console.log(header);
+    for (const [group, names] of groupKeyNames(keyLines)) {
+      console.log(`  [${group}] ${names.join(", ")}`);
+    }
+  } else {
+    console.log("No local .env variable names were found to include in FACTORY_SANDBOX_ENV.");
+  }
+  if (excluded.size > 0) {
+    console.log(`Excluded (fake/ignore): ${[...excluded].sort().join(", ")}`);
+  }
+
   if (scan.status === 0) {
-    console.log("Every setting the code reads is in the development environment.");
+    console.log("Every setting the code reads is covered by the local env or existing decisions.");
     exitCode = 0;
   } else {
     console.log("These settings have no decision yet. A value is not shown.");

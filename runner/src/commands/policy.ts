@@ -140,6 +140,36 @@ export function settingsApproval(ctx: PolicyContext): { readonly ok: boolean; re
   return { ok: true, note: `Settings change by ${pr.author}, a trusted person: ${e.changed.join(", ")}. Counted as their approval because only settings a person may change were touched.` };
 }
 
+/**
+ * Whether an initial local-first `factory/setup` PR authored by a trusted human
+ * counts as their own approval before the factory manifest exists on default_branch.
+ *
+ * GitHub forbids approving your own pull request, which otherwise permanently
+ * deadlocks solo-developer public or paid repositories on the initial Setup PR.
+ * Once `.factory/sandbox/manifest.json` lands on the default branch,
+ * `solo_setup_edit` is never populated again.
+ *
+ * @param ctx - Policy evaluation context containing `policy`, `pr`, and `appLogins`.
+ * @returns Approval status and explanatory note for the check summary.
+ */
+function soloSetupApproval(ctx: PolicyContext): { readonly ok: boolean; readonly note: string | null } {
+  const { policy, pr } = ctx;
+  const e = pr.solo_setup_edit;
+  if (e === undefined) return { ok: false, note: null };
+  const why = (reason: string) => ({ ok: false, note: `Initial setup PR not self-approved: ${reason}.` });
+  if (pr.pipeline !== undefined) return why("a factory pipeline made this PR");
+  if (pr.from_fork) return why("it comes from a fork");
+  if (e.author_is_bot || /\[bot\]$/.test(pr.author) || (ctx.appLogins ?? []).includes(pr.author) || (policy.trust.integration_bots ?? []).includes(pr.author)) {
+    return why("its author is not a person");
+  }
+  if (!policy.trust.associations.includes(e.author_association)) return why("its author is not a trusted person");
+  if (policy.trust.require_write_access !== false && !e.author_has_write) return why("its author does not have write access");
+  return {
+    ok: true,
+    note: `Initial local-first setup PR authored by ${pr.author}, a trusted person with write access (before sandbox manifest lands on default branch). Counted as their approval so solo repositories do not deadlock on GitHub's no-self-approval rule.`,
+  };
+}
+
 export function runPolicy(ctx: PolicyContext): PolicyResult {
   const { policy, pr } = ctx;
   const failures: PolicyFailure[] = [];
@@ -147,7 +177,9 @@ export function runPolicy(ctx: PolicyContext): PolicyResult {
 
   const settings = settingsApproval(ctx);
   if (settings.note !== null) notes.push(settings.note);
-  const approvedByHuman = hasTrustedHumanApproval(ctx) || settings.ok;
+  const soloSetup = soloSetupApproval(ctx);
+  if (soloSetup.note !== null) notes.push(soloSetup.note);
+  const approvedByHuman = hasTrustedHumanApproval(ctx) || settings.ok || soloSetup.ok;
 
   const appChanges = appRequestedChanges(ctx);
   if (appChanges.length > 0) {

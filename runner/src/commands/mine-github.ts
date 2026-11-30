@@ -115,6 +115,40 @@ export function parseGhJson<T>(raw: string): readonly T[] {
   }
 }
 
+/** Maximum concurrent `gh` subprocesses during GitHub history mining. */
+const GH_CONCURRENCY = 8;
+/** Cap on PRs inspected for review comments so active repos do not stall Phase 1. */
+const MAX_REVIEW_PRS = 50;
+/** Cap on closed bug issues inspected for timelines so active repos do not stall Phase 1. */
+const MAX_BUG_ISSUES = 50;
+
+/**
+ * Run an async mapper over `items` with bounded concurrency, preserving input order.
+ *
+ * @param items - Input items to process.
+ * @param limit - Maximum number of concurrent worker tasks.
+ * @param fn - Async mapper applied to each item.
+ * @returns Mapped outputs in the same order as `items`.
+ */
+async function mapConcurrent<T, R>(
+  items: readonly T[],
+  limit: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < items.length) {
+      const idx = next;
+      next += 1;
+      results[idx] = await fn(items[idx]!);
+    }
+  };
+  const workers = Array.from({ length: Math.min(limit, items.length) }, () => worker());
+  await Promise.all(workers);
+  return results;
+}
+
 /**
  * Review comments whose file changed again after the comment.
  *
@@ -142,14 +176,17 @@ export async function findAppliedReviews(opts: {
     byPr.set(n, list);
   }
 
-  const out: ReviewFinding[] = [];
-  for (const [pr, notes] of byPr) {
+  // Inspect the most recent PRs first with bounded concurrency so active repos
+  // never stall for minutes spawning hundreds of sequential `gh` processes.
+  const entries = [...byPr.entries()].sort((a, b) => b[0] - a[0]).slice(0, MAX_REVIEW_PRS);
+  const perPr = await mapConcurrent(entries, GH_CONCURRENCY, async ([pr, notes]) => {
     let commits: readonly PrCommit[] = [];
     try {
       commits = parseGhJson<PrCommit>(await opts.gh(["api", "--paginate", `repos/${opts.repo}/pulls/${pr}/commits?per_page=100`]));
     } catch {
-      continue;
+      return [] as ReviewFinding[];
     }
+    const found: ReviewFinding[] = [];
     for (const note of notes) {
       const later = commits.filter((commit) => {
         const date = commit.commit?.committer?.date;
@@ -164,7 +201,7 @@ export async function findAppliedReviews(opts: {
         if (files.includes(note.path ?? "")) hit = true;
       }
       if (sawFiles && !hit) continue;
-      out.push({
+      found.push({
         id: `review:${note.id}`,
         pr,
         path: note.path ?? "",
@@ -172,8 +209,9 @@ export async function findAppliedReviews(opts: {
         at: note.created_at ?? "",
       });
     }
-  }
-  return out;
+    return found;
+  });
+  return perPr.flat();
 }
 
 /**
@@ -187,35 +225,39 @@ export async function findClosedBugs(opts: { readonly repo: string; readonly gh:
   let listed = "";
   try {
     listed = await opts.gh([
-    "issue", "list", "--repo", opts.repo, "--state", "closed", "--label", "bug",
-    "--limit", "300", "--json", "number,title",
+      "issue", "list", "--repo", opts.repo, "--state", "closed", "--label", "bug",
+      "--limit", String(MAX_BUG_ISSUES), "--json", "number,title",
     ]);
   } catch {
     // No `bug` label, or issues are disabled. The search ran and found none.
     return [];
   }
-  const issues = parseGhJson<{ number?: number; title?: string }>(listed).filter((i) => typeof i.number === "number");
-  const out: BugFinding[] = [];
-  for (const issue of issues.slice(0, 300)) {
+  const issues = parseGhJson<{ number?: number; title?: string }>(listed)
+    .filter((i) => typeof i.number === "number")
+    .slice(0, MAX_BUG_ISSUES);
+  const perIssue = await mapConcurrent<
+    { number?: number; title?: string },
+    BugFinding | null
+  >(issues, GH_CONCURRENCY, async (issue) => {
     let timeline = "";
     try {
       timeline = await opts.gh(["api", "--paginate", `repos/${opts.repo}/issues/${issue.number}/timeline?per_page=100`]);
     } catch {
-      continue;
+      return null;
     }
     const commit = parseGhJson<{ commit_id?: string | null }>(timeline)
       .map((e) => e.commit_id)
       .find((id) => typeof id === "string" && /^[0-9a-f]{7,40}$/i.test(id)) ?? null;
-    if (commit === null) continue;
+    if (commit === null) return null;
     const title = (issue.title ?? "").trim();
-    out.push({
+    return {
       id: `bug:${issue.number}`,
       issue: issue.number ?? 0,
       commit,
       text: title === "" ? `bug #${issue.number} closed by ${commit.slice(0, 8)}` : title,
-    });
-  }
-  return out;
+    };
+  });
+  return perIssue.filter((x): x is BugFinding => x !== null);
 }
 
 /**

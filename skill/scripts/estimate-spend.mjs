@@ -246,7 +246,15 @@ if (args.visibility !== null && args.plan !== null) {
     );
   }
   isPrivate = args.visibility === null ? info.private === true : args.visibility === "private";
-  planName = args.plan ?? info.owner?.plan?.name ?? null;
+  let detectedPlan = args.plan ?? info.owner?.plan?.name ?? null;
+  if (detectedPlan === null) {
+    // GET /repos/{owner}/{repo} returns a Simple User without .plan; query /orgs/{owner} or /user.
+    const ownerEndpoint =
+      info.owner?.type === "Organization" && info.owner?.login ? `orgs/${info.owner.login}` : "user";
+    const ownerInfo = ghJson(ownerEndpoint);
+    detectedPlan = ownerInfo?.plan?.name ?? null;
+  }
+  planName = detectedPlan;
 }
 
 const activity = countRecentActivity(repo, args.days);

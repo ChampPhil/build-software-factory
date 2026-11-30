@@ -85,13 +85,14 @@ export async function waitFor(
   const start = now();
   let lastSaid = start;
   for (;;) {
-    let ok = false;
+    let outcome = false;
     try {
-      ok = (await check()) === true;
+      outcome = await check();
     } catch {
-      ok = false;
+      outcome = false;
     }
-    if (ok) return true;
+    if (outcome === true) return true;
+    if (outcome === "abort") return false;
     const t = now();
     if (t - start >= timeoutMs) return false;
     if (t - lastSaid >= 60000) {
@@ -106,16 +107,30 @@ function gh(args) {
   return execFileSync("gh", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 }
 
-/** The checks the command line offers. Each returns a function that answers true/false. */
-export function checkFor(kind, target, repo) {
+/**
+ * Build a poll checker for `pr-merged`, `secret`, or `workflow-success`.
+ *
+ * kind: watch type (`pr-merged`, `secret`, or `workflow-success`).
+ * target: PR number, secret name, or workflow file name.
+ * repo: optional `owner/name`.
+ * opts: optional `{ after?: string }` ISO timestamp so `workflow-success` ignores stale pre-dispatch runs.
+ * Returns `{ label, check }` where `check()` returns `true` on success, `false` to keep waiting, or `"abort"` to fail fast.
+ */
+export function checkFor(kind, target, repo, opts = {}) {
   const r = repo ? ["--repo", repo] : [];
+  const afterMs = typeof opts.after === "string" && opts.after !== "" ? Date.parse(opts.after) : Number.NaN;
   switch (kind) {
     case "pr-merged":
       return {
         label: `PR #${target} to be merged`,
         check: () => {
           const o = JSON.parse(gh(["pr", "view", String(target), ...r, "--json", "state,mergedAt"]));
-          return o.state === "MERGED" && o.mergedAt != null;
+          if (o.state === "MERGED" && o.mergedAt != null) return true;
+          if (o.state === "CLOSED") {
+            console.error(`PR #${target} was closed without merging.`);
+            return "abort";
+          }
+          return false;
         },
       };
     case "secret":
@@ -127,8 +142,21 @@ export function checkFor(kind, target, repo) {
       return {
         label: `${target} to finish successfully`,
         check: () => {
-          const runs = JSON.parse(gh(["run", "list", "--workflow", target, ...r, "--limit", "1", "--json", "status,conclusion"]));
-          return runs.length > 0 && runs[0].status === "completed" && runs[0].conclusion === "success";
+          const runs = JSON.parse(
+            gh(["run", "list", "--workflow", target, ...r, "--limit", "5", "--json", "status,conclusion,createdAt"]),
+          );
+          const eligible = Number.isFinite(afterMs)
+            ? runs.filter((run) => Date.parse(run.createdAt ?? "") >= afterMs)
+            : runs;
+          if (eligible.length === 0) return false;
+          const latest = eligible[0];
+          if (latest.status !== "completed") return false;
+          if (latest.conclusion === "success") return true;
+          if (Number.isFinite(afterMs)) {
+            console.error(`${target} finished with ${latest.conclusion ?? "failure"}.`);
+            return "abort";
+          }
+          return false;
         },
       };
     default:
@@ -143,6 +171,7 @@ function parse(argv) {
     if (a === "--repo") out.repo = argv[++i];
     else if (a === "--interval") out.intervalMs = Number(argv[++i]) * 1000;
     else if (a === "--timeout") out.timeoutMs = Number(argv[++i]) * 1000;
+    else if (a === "--after") out.after = argv[++i];
     else out.positional.push(a);
   }
   return out;
@@ -171,9 +200,9 @@ if (runningAsEntryPoint(import.meta.url)) {
     process.exit(1);
   }
   const [kind, target] = a.positional;
-  const spec = kind === undefined || target === undefined ? null : checkFor(kind, target, a.repo);
+  const spec = kind === undefined || target === undefined ? null : checkFor(kind, target, a.repo, { after: a.after });
   if (spec === null) {
-    console.error("usage: node wait-for.mjs pr-merged N | secret NAME | workflow-success FILE.yml [--repo owner/name] [--interval S] [--timeout S]");
+    console.error("usage: node wait-for.mjs pr-merged N | secret NAME | workflow-success FILE.yml [--repo owner/name] [--after ISO] [--interval S] [--timeout S]");
     process.exit(2);
   }
   console.log(`waiting for ${spec.label}…`);

@@ -6,12 +6,11 @@
 # stops. This file does not write the recipe.
 name: factory-setup
 
+# Local-first setup runs from the user's coding agent and dispatches
+# `factory-setup-boot.yml` directly. `factory-setup.yml` stays manual-only
+# (`workflow_dispatch`) so merging a bootstrap PR never starts a competing
+# cloud setup run or burns Anthropic credits automatically.
 on:
-  push:
-    branches: [main, master]
-    paths:
-      - '.factory/definition/**'
-      - '.factory/bin/**'
   workflow_dispatch:
     inputs:
       amend:

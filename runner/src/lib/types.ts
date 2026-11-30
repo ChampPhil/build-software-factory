@@ -131,6 +131,16 @@ export interface PullRequestFacts {
     /** True when the garden workflow is untouched, or only its cron line changed. */
     readonly workflow_ok: boolean;
   };
+  /**
+   * Set when a same-repo PR from `factory/setup` arrives before `.factory/sandbox/manifest.json`
+   * exists on the default branch. Lets a solo trusted owner's initial setup PR pass policy
+   * without deadlocking on GitHub's ban on self-approving pull requests.
+   */
+  readonly solo_setup_edit?: {
+    readonly author_association: Association;
+    readonly author_is_bot: boolean;
+    readonly author_has_write: boolean;
+  };
 }
 
 /**

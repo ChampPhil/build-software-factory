@@ -40,6 +40,7 @@ export interface SandboxManifest {
   readonly coverage_report?: { readonly path: string; readonly format: "lcov" | "cobertura" | "istanbul-summary" };
   readonly static_checks?: readonly StaticCheck[];
   readonly app_url?: string | null;
+  readonly app_ports?: readonly number[];
   readonly env: readonly {
     readonly name: string;
     readonly kind: string;
@@ -51,6 +52,9 @@ export interface SandboxManifest {
     readonly name: string;
     readonly image: string;
     readonly port: number;
+    readonly container_port?: number;
+    readonly extra_ports?: readonly number[];
+    readonly ready_command?: string;
     readonly env?: Readonly<Record<string, string>>;
     readonly command?: readonly string[];
     readonly entrypoint?: string;
@@ -161,12 +165,45 @@ export function closedEnv(workspace: string): Record<string, string> | null {
 
 export function parseDotenv(text: string): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const line of text.split("\n")) {
-    const m = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/.exec(line);
-    if (m?.[1] === undefined || line.trim().startsWith("#")) continue;
-    let v = m[2] ?? "";
-    if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) v = v.slice(1, -1);
-    out[m[1]] = v;
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i] ?? "";
+    const trimmed = line.trim();
+    if (trimmed === "" || trimmed.startsWith("#")) continue;
+    const m = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/.exec(line);
+    if (m?.[1] === undefined) continue;
+    const key = m[1];
+    const raw = (m[2] ?? "").trimStart();
+    if (raw.startsWith('"') || raw.startsWith("'")) {
+      const quote = raw[0]!;
+      const inner = raw.slice(1);
+      // Support multi-line quoted values (such as PEM private keys or JSON certs).
+      const findClosing = (s: string): number => {
+        for (let k = 0; k < s.length; k += 1) {
+          if (s[k] === quote && (quote === "'" || s[k - 1] !== "\\")) return k;
+        }
+        return -1;
+      };
+      let closeIdx = findClosing(inner);
+      if (closeIdx !== -1) {
+        out[key] = inner.slice(0, closeIdx);
+      } else {
+        const parts = [inner];
+        while (i + 1 < lines.length) {
+          i += 1;
+          const next = lines[i] ?? "";
+          closeIdx = findClosing(next);
+          if (closeIdx !== -1) {
+            parts.push(next.slice(0, closeIdx));
+            break;
+          }
+          parts.push(next);
+        }
+        out[key] = parts.join("\n");
+      }
+    } else {
+      out[key] = raw.trimEnd();
+    }
   }
   return out;
 }
@@ -233,16 +270,64 @@ export function clearContainer(name: string): void {
 }
 
 /**
+ * Wait for a sandbox Docker container service to become genuinely ready to accept traffic.
+ *
+ * First waits for the TCP port to accept connections, then either runs `svc.ready_command`
+ * inside the container until exit 0 or performs a brief stability re-check so Docker's
+ * userland `docker-proxy` immediate-accept race does not fail `commands.seed`.
+ *
+ * @param svc - Service definition from `.factory/sandbox/manifest.json`.
+ * @param timeoutMs - Maximum milliseconds to wait before reporting failure.
+ * @returns True when the service is ready, false on timeout.
+ */
+async function waitForServiceReady(
+  svc: SandboxManifest["services"][number],
+  timeoutMs = 90_000,
+): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  const container = `bsf-${svc.name}`;
+  while (Date.now() <= deadline) {
+    if (await portOpen(svc.port)) {
+      if (svc.ready_command !== undefined && svc.ready_command.trim() !== "") {
+        const probe = spawnSync("docker", ["exec", container, "sh", "-c", svc.ready_command], {
+          encoding: "utf8",
+          timeout: 15_000,
+        });
+        if (probe.status === 0) return true;
+      } else {
+        // Brief stability settle: confirm container is still running and port stays open
+        // after docker-proxy's initial TCP accept before DB/service init finishes.
+        await new Promise((res) => setTimeout(res, 600));
+        const running = spawnSync("docker", ["inspect", "-f", "{{.State.Running}}", container], {
+          encoding: "utf8",
+          timeout: 5_000,
+        });
+        if (running.status === 0 && running.stdout.trim() === "true" && (await portOpen(svc.port))) {
+          return true;
+        }
+      }
+    }
+    await new Promise((res) => setTimeout(res, 1000));
+  }
+  return false;
+}
+
+/**
  * Build the `docker run` argument vector for a declared sandbox service.
  *
- * Keeps container naming, port mapping, environment variables, and optional
- * entrypoint/command overrides identical between `startSandbox` and `trialSandbox`.
+ * Keeps container naming, port mapping (`port:container_port` plus `extra_ports`),
+ * environment variables, and optional entrypoint/command overrides identical between
+ * `startSandbox` and `trialSandbox`.
  *
  * @param svc Service definition from `.factory/sandbox/manifest.json`.
  * @returns Argument list to pass to `docker`.
  */
 export function dockerRunArgs(svc: SandboxManifest["services"][number]): string[] {
-  const args = ["run", "-d", "--rm", "--name", `bsf-${svc.name}`, "-p", `127.0.0.1:${svc.port}:${svc.port}`];
+  const targetPort = svc.container_port ?? svc.port;
+  const args = ["run", "-d", "--rm", "--name", `bsf-${svc.name}`, "-p", `127.0.0.1:${svc.port}:${targetPort}`];
+  for (const extra of svc.extra_ports ?? []) {
+    if (extra !== svc.port) args.push("-p", `127.0.0.1:${extra}:${extra}`);
+  }
   for (const [k, v] of Object.entries(svc.env ?? {})) args.push("-e", `${k}=${v}`);
   if (svc.entrypoint !== undefined && svc.entrypoint.trim() !== "") {
     args.push("--entrypoint", svc.entrypoint);
@@ -306,10 +391,8 @@ export async function startSandbox(opts: {
     const args = dockerRunArgs(svc);
     log(`starting ${svc.name} (${svc.image}) on ${svc.port}`);
     execFileSync("docker", args, { stdio: "inherit" });
-    const deadline = Date.now() + 90_000;
-    while (!(await portOpen(svc.port))) {
-      if (Date.now() > deadline) throw new Error(`${svc.name} did not open port ${svc.port} within 90s`);
-      await new Promise((r) => setTimeout(r, 1000));
+    if (!(await waitForServiceReady(svc, 90_000))) {
+      throw new Error(`${svc.name} did not become ready on port ${svc.port} within 90s`);
     }
   }
 
@@ -453,9 +536,32 @@ export function provenCount(t: TrialReport): number {
   return (t.probes ?? []).filter((p) => p.ok && p.status !== "inert").length + (t.sign_in?.ok === true ? 1 : 0);
 }
 
-function tailOf(buf: Buffer | string | null | undefined, lines = 40): string {
-  const text = (buf ?? "").toString();
-  return text.split("\n").slice(-lines).join("\n").slice(-6000);
+/**
+ * Extract a diagnostic head+tail excerpt from command output so neither the
+ * top error header (e.g. pytest collection crash / Webpack error) nor the
+ * bottom summary is lost behind large trailing dumps.
+ *
+ * @param buf - Raw stdout/stderr buffer or string.
+ * @param tailLines - Number of trailing lines to retain (default 40).
+ * @param headLines - Number of leading lines to retain when output exceeds head+tail (default 25).
+ * @returns Combined excerpt bounded to 14,000 characters.
+ */
+export function tailOf(
+  buf: Buffer | string | null | undefined,
+  tailLines = 40,
+  headLines = 25,
+): string {
+  const text = (buf ?? "").toString().trim();
+  if (text === "") return "";
+  const all = text.split(/\r?\n/);
+  if (all.length <= headLines + tailLines) {
+    if (text.length <= 14_000) return text;
+    return `${text.slice(0, 5_000)}\n... [truncated ${text.length - 13_000} chars] ...\n${text.slice(-8_000)}`;
+  }
+  const head = all.slice(0, headLines).join("\n").slice(0, 5_000);
+  const tail = all.slice(-tailLines).join("\n").slice(-8_000);
+  const omitted = all.length - headLines - tailLines;
+  return `${head}\n... [${omitted} line(s) omitted] ...\n${tail}`;
 }
 
 /**
@@ -663,12 +769,7 @@ export async function trialSandbox(opts: {
       clearContainer(`bsf-${svc.name}`);
       const args = dockerRunArgs(svc);
       const r = spawnSync("docker", args, { encoding: "utf8" });
-      let up = r.status === 0;
-      const deadline = Date.now() + 90_000;
-      while (up && !(await portOpen(svc.port))) {
-        if (Date.now() > deadline) { up = false; break; }
-        await new Promise((res) => setTimeout(res, 1000));
-      }
+      const up = r.status === 0 && (await waitForServiceReady(svc, 90_000));
       if (!up) {
         steps.push({ step: "install", command: `docker run ${svc.image}`, ok: false, exit: r.status, seconds: 0,
           tail: tailOf(`${r.stdout ?? ""}\n${r.stderr ?? ""}\n${svc.name} did not open port ${svc.port}`) });
@@ -726,23 +827,38 @@ export async function trialSandbox(opts: {
         // changes rows (sends a draft, closes an invoice) leaves it different
         // for the coverage run, which runs the suite again. Seed again so
         // both runs start from the same data.
+        let reseedErr: string | null = null;
         if (m.commands.seed) {
           log(`trial seed again, before coverage: ${m.commands.seed}`);
-          spawnSync("bash", ["-c", m.commands.seed], { cwd: opts.workspace, env: runEnv, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: 10 * 60 * 1000 });
+          const reseed = spawnSync("bash", ["-c", m.commands.seed], {
+            cwd: opts.workspace,
+            env: runEnv,
+            encoding: "utf8",
+            maxBuffer: 64 * 1024 * 1024,
+            timeout: 10 * 60 * 1000,
+          });
+          if (reseed.status !== 0) {
+            reseedErr = `pre-coverage seed failed (exit ${String(reseed.status)}): ${tailOf(`${reseed.stdout ?? ""}\n${reseed.stderr ?? ""}`)}`;
+            log(reseedErr);
+          }
         }
-        log(`trial coverage: ${m.commands.coverage}`);
-        const r = spawnSync("bash", ["-c", m.commands.coverage], { cwd: opts.workspace, env: runEnv, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: 30 * 60 * 1000 });
-        const numbers = readCoverage(opts.workspace, report);
-        const files = numbers === null ? 0 : Object.keys(numbers.by_file).length;
-        checks.push({
-          kind: "coverage", name: "coverage", ok: r.status === 0 && files > 0,
-          detail: r.status !== 0
-            ? `exit ${String(r.status)}: ${tailOf(`${r.stdout ?? ""}\n${r.stderr ?? ""}`)}`
-            : files === 0
-              ? `no ${report.format} report with any file in it at ${report.path}`
-              : `${report.format} report at ${report.path}: ${files} file(s), ${numbers?.total_pct ?? 0}% of lines`,
-          ...(r.status === 0 && files > 0 && numbers !== null ? { total_pct: numbers.total_pct } : {}),
-        });
+        if (reseedErr !== null) {
+          checks.push({ kind: "coverage", name: "coverage", ok: false, detail: reseedErr });
+        } else {
+          log(`trial coverage: ${m.commands.coverage}`);
+          const r = spawnSync("bash", ["-c", m.commands.coverage], { cwd: opts.workspace, env: runEnv, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: 30 * 60 * 1000 });
+          const numbers = readCoverage(opts.workspace, report);
+          const files = numbers === null ? 0 : Object.keys(numbers.by_file).length;
+          checks.push({
+            kind: "coverage", name: "coverage", ok: r.status === 0 && files > 0,
+            detail: r.status !== 0
+              ? `exit ${String(r.status)}: ${tailOf(`${r.stdout ?? ""}\n${r.stderr ?? ""}`)}`
+              : files === 0
+                ? `no ${report.format} report with any file in it at ${report.path}`
+                : `${report.format} report at ${report.path}: ${files} file(s), ${numbers?.total_pct ?? 0}% of lines`,
+            ...(r.status === 0 && files > 0 && numbers !== null ? { total_pct: numbers.total_pct } : {}),
+          });
+        }
       }
     }
     for (const check of m.static_checks ?? []) {

@@ -34,7 +34,7 @@ import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
 import type { SandboxManifest } from "./sandbox.js";
 import { isBuiltinSkip, isClientName, scanConfigNames } from "./env-names.js";
-import { finishLineJourneys } from "./env-state.js";
+import { finishLineJourneys, parseDecisions } from "./env-state.js";
 import { pastedSecrets } from "../lib/placeholders.js";
 
 /**
@@ -46,6 +46,29 @@ import { pastedSecrets } from "../lib/placeholders.js";
  * Returns one command per declared suite. An empty list means the repo
  * declares no tests.
  */
+/**
+ * Whether a Python repository actually configures or uses pytest.
+ *
+ * Returns true when `pytest.ini` or `conftest.py` exists, or when
+ * `pyproject.toml` / `setup.cfg` references `pytest` (avoiding false positives
+ * on repos that only use `pyproject.toml` for ruff, poetry, or `unittest`).
+ *
+ * @param root - Repository checkout root.
+ * @returns True when pytest is configured in the repository.
+ */
+function repoUsesPytest(root: string): boolean {
+  if (existsSync(join(root, "pytest.ini")) || existsSync(join(root, "conftest.py"))) return true;
+  for (const name of ["pyproject.toml", "setup.cfg"]) {
+    const file = join(root, name);
+    if (!existsSync(file)) continue;
+    try {
+      const content = readFileSync(file, "utf8");
+      if (/\bpytest\b/i.test(content)) return true;
+    } catch { /* unreadable */ }
+  }
+  return false;
+}
+
 export function repoTestCommands(root: string): readonly string[] {
   const commands: string[] = [];
   const pkg = readTestScript(join(root, "package.json"));
@@ -54,7 +77,7 @@ export function repoTestCommands(root: string): readonly string[] {
   if (nested !== null && !commands.includes(nested)) commands.push(nested);
   if (existsSync(join(root, "go.mod"))) commands.push("go test ./...");
   if (existsSync(join(root, "Cargo.toml"))) commands.push("cargo test");
-  if (existsSync(join(root, "pyproject.toml")) || existsSync(join(root, "pytest.ini")) || existsSync(join(root, "setup.cfg"))) commands.push("pytest");
+  if (repoUsesPytest(root)) commands.push("pytest");
   const composer = readTestScript(join(root, "composer.json"));
   if (composer !== null && !commands.includes(composer)) commands.push(composer);
   return commands;
@@ -82,16 +105,20 @@ function readTestScript(path: string): string | null {
  * depth: how many directories down. The search stops at 3.
  * Returns the first test script, or null.
  */
+const NESTED_PKG_SKIP = new Set([
+  "node_modules", "dist", "build", "examples", "example", "docs", "fixtures", "templates", "vendor", "coverage",
+]);
+
 function findNestedPackageTest(dir: string, depth: number): string | null {
   if (depth > 3) return null;
   let entries: string[];
   try {
-    entries = readdirSync(dir);
+    entries = readdirSync(dir).sort();
   } catch {
     return null;
   }
   for (const name of entries) {
-    if (name === "node_modules" || name.startsWith(".") || name === "dist" || name === "build") continue;
+    if (NESTED_PKG_SKIP.has(name) || name.startsWith(".")) continue;
     const path = join(dir, name);
     let info;
     try {
@@ -117,6 +144,8 @@ function findNestedPackageTest(dir: string, depth: number): string | null {
  * Returns a sentence when the recipe skips a declared suite or narrows one
  * with a file or a filter. Null when it runs each declared script whole.
  */
+const CONFIG_FLAGS = new Set(["-c", "--config", "--jest-config", "--setupFiles", "--tsconfig", "--project"]);
+
 export function thinnerTest(declared: readonly string[], actual: string | null): string | null {
   if (declared.length === 0) return null;
   if (actual === null || actual.trim() === "") return "the repo has a test script and the recipe does not run it";
@@ -127,7 +156,11 @@ export function thinnerTest(declared: readonly string[], actual: string | null):
     }
   }
   if (/ -- |(?:^|\s)(?:-k|-m|--filter)\s/.test(cmd)) return "the recipe runs a thinner slice than the repo's own test script";
-  for (const tok of cmd.split(/\s+/)) {
+  const tokens = cmd.split(/\s+/);
+  for (let i = 0; i < tokens.length; i += 1) {
+    const tok = tokens[i] ?? "";
+    const prev = i > 0 ? (tokens[i - 1] ?? "") : "";
+    if (CONFIG_FLAGS.has(prev) || /^--config=/.test(tok)) continue;
     if (/\.(py|ts|tsx|js|jsx|go|rb)$/.test(tok) || /\/(tests?|__tests__)\//.test(tok)) {
       return "the recipe runs a thinner slice than the repo's own test script";
     }
@@ -182,13 +215,30 @@ export function localValuesLeft(
   secret: Readonly<Record<string, string>>,
   env: Readonly<Record<string, string>>,
   started: ReadonlySet<number> = new Set(),
+  explicitSelfLoopback: ReadonlySet<string> = new Set(),
 ): readonly string[] {
   const left: string[] = [];
   for (const [name, value] of Object.entries(secret)) {
     if (!isMachineOnly(value)) continue;
-    if (env[name] === value && !onlyStartedLoopback(value, started)) left.push(name);
+    if (env[name] !== value) continue;
+    if (onlyStartedLoopback(value, started)) continue;
+    if (explicitSelfLoopback.has(name) && isPureLoopbackUrl(value)) continue;
+    left.push(name);
   }
   return left.sort();
+}
+
+/**
+ * Whether a value is strictly a localhost/127.0.0.1/0.0.0.0 URL (never a local file path or host.docker.internal).
+ *
+ * @param value - Candidate environment variable value.
+ * @returns True when the value is a loopback URL without local filesystem references.
+ */
+function isPureLoopbackUrl(value: string): boolean {
+  const v = value.toLowerCase().trim();
+  if (v.includes("host.docker.internal") || v.startsWith("file://") || /^[a-z]:[\\/]/i.test(v)) return false;
+  if (v.startsWith("/users/") || v.startsWith("/home/") || v.startsWith("/tmp/")) return false;
+  return /^https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0)(?::\d+)?(?:\/|$)/.test(v);
 }
 
 /**
@@ -206,11 +256,17 @@ export function loopbackPorts(value: string): readonly number[] {
 /**
  * Ports this boot listens on.
  *
- * manifest: the recipe. Its app URL is the app's port; each service has one.
+ * manifest: the recipe. Its app URL, optional `app_ports`, and each service's
+ *   `port` + `extra_ports` all count as started loopback ports.
  * Returns the port numbers.
  */
-export function startedPorts(manifest: Pick<SandboxManifest, "app_url" | "services">): ReadonlySet<number> {
-  const ports = new Set<number>(manifest.services.map((s) => s.port));
+export function startedPorts(manifest: Pick<SandboxManifest, "app_url" | "app_ports" | "services">): ReadonlySet<number> {
+  const ports = new Set<number>();
+  for (const svc of manifest.services) {
+    ports.add(svc.port);
+    for (const extra of svc.extra_ports ?? []) ports.add(extra);
+  }
+  for (const extra of manifest.app_ports ?? []) ports.add(extra);
   try {
     const url = new URL(manifest.app_url ?? "");
     if (url.port !== "") ports.add(Number(url.port));
@@ -264,7 +320,8 @@ export function localValuesInConfig(root: string, secret: Readonly<Record<string
       return;
     }
     for (const name of entries) {
-      if (name === "node_modules" || name === ".git" || name === ".next" || name === "dist" || name.startsWith(".")) continue;
+      const isCheckedDotEnv = /^\.env($|\.(?!local$|development\.local$))/i.test(name);
+      if (name === "node_modules" || name === ".git" || name === ".next" || name === "dist" || (name.startsWith(".") && !isCheckedDotEnv)) continue;
       const path = join(dir, name);
       let info;
       try {
@@ -380,13 +437,34 @@ export function stubPolicyProblem(manifest: SandboxManifest, root: string): read
  * @param secret Parsed key/value pairs from `FACTORY_SANDBOX_ENV`.
  * @returns One sentence naming ignored/downgraded keys, or null when all applicable keys are wired.
  */
+/**
+ * Read variable names the user explicitly marked `fake` or `ignore` in `.factory/env-decisions.json`.
+ *
+ * @param root - Repository checkout root.
+ * @returns Set of variable names that the user chose not to wire as real dev credentials.
+ */
+function excludedByDecisions(root: string): ReadonlySet<string> {
+  const path = join(root, ".factory", "env-decisions.json");
+  if (!existsSync(path)) return new Set();
+  try {
+    const decisions = parseDecisions(JSON.parse(readFileSync(path, "utf8")) as unknown);
+    return new Set([...decisions.fake, ...decisions.ignore]);
+  } catch {
+    return new Set();
+  }
+}
+
 export function unusedSandboxKeysProblem(
   manifest: SandboxManifest,
   root: string,
   secret: Readonly<Record<string, string>>,
+  fake: readonly string[] | null = null,
 ): string | null {
+  const decisionSkipped = excludedByDecisions(root);
+  const explicitlySkipped = new Set([...decisionSkipped, ...(fake ?? [])]);
   const entries = Object.entries(secret).filter(
-    ([name, value]) => value.trim() !== "" && !isBuiltinSkip(name) && !isMachineOnly(value),
+    ([name, value]) =>
+      value.trim() !== "" && !isBuiltinSkip(name) && !isMachineOnly(value) && !explicitlySkipped.has(name),
   );
   if (entries.length === 0) return null;
   const repoNames = scanConfigNames(root).names;
@@ -702,15 +780,25 @@ export function bootProblems(
   manifest: SandboxManifest,
   root: string,
   secret: Readonly<Record<string, string>>,
-  _fake: readonly string[] | null = null,
+  fake: readonly string[] | null = null,
 ): readonly string[] {
   const problems: string[] = [];
   problems.push(...pastedSecrets(manifest.env));
   problems.push(...staticRecipeProblems(manifest, root));
   const env = resolveNames(manifest, secret);
-  const left = [...new Set([...localValuesLeft(secret, env, startedPorts(manifest)), ...localValuesInConfig(root, secret)])];
+  const explicitSelfLoopback = new Set(
+    manifest.env
+      .filter((e) => e.kind === "self" && e.value !== undefined && e.secret === undefined)
+      .map((e) => e.name),
+  );
+  const left = [
+    ...new Set([
+      ...localValuesLeft(secret, env, startedPorts(manifest), explicitSelfLoopback),
+      ...localValuesInConfig(root, secret),
+    ]),
+  ];
   if (left.length > 0) problems.push(`these values only work on the person's computer and were not replaced: ${left.join(", ")}`);
-  const unused = unusedSandboxKeysProblem(manifest, root, secret);
+  const unused = unusedSandboxKeysProblem(manifest, root, secret, fake);
   if (unused !== null) problems.push(unused);
   // Re-run excuse check with secret context so "no provider keys" is caught when FACTORY_SANDBOX_ENV is non-empty.
   for (const p of defeatistExcuseProblem(manifest, secret)) {

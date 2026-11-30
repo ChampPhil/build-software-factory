@@ -85,6 +85,10 @@ export const JOB_LINES = {
   "Write the recipe": "Writing how the private copy starts and how each journey is tested",
   "Boot the saved recipe": "Starting the boot of the saved recipe",
   "Boot the private copy and click the journeys": "Starting a private copy and clicking through the journeys",
+  boot: "Booting the private copy and running the sandbox trial (Stage 1)",
+  "Boot the private copy and run sandbox trial": "Booting the private copy and running the sandbox trial (Stage 1)",
+  walkthrough: "Clicking through user journeys in Playwright (Stage 2)",
+  "Click through journeys with Playwright AI agent (Stage 2)": "Clicking through user journeys in Playwright (Stage 2)",
   "Open the setup pull request": "Opening the setup pull request",
   "Keep the journey list and start the recipe when the rules are saved too": "Saving the journey list",
   "Keep the standard rules and start the recipe when the journeys are saved too": "Saving the standard rules",
@@ -257,11 +261,13 @@ function runningAsEntryPoint(moduleUrl, argv1 = process.argv[1]) {
 if (runningAsEntryPoint(import.meta.url)) {
   const argv = process.argv.slice(2);
   if (argv.includes("--help") || argv.includes("-h")) {
-    console.log("usage: node progress.mjs [--repo owner/name] [--every 15]\nPrints one plain sentence a minute while the live setup run is going. Exits 0 when that run succeeds, 1 if it fails.");
+    console.log("usage: node progress.mjs [--repo owner/name] [--workflow file.yml] [--every 15]\nPrints one plain sentence a minute while the live setup run is going. Exits 0 when that run succeeds, 1 if it fails.");
     process.exit(0);
   }
   const at = (flag) => (argv.includes(flag) ? argv[argv.indexOf(flag) + 1] : undefined);
   const repo = at("--repo");
+  const workflowArg = at("--workflow");
+  const workflows = workflowArg ? [workflowArg] : SETUP_WORKFLOWS;
   const r = repo ? ["--repo", repo] : [];
   const everySec = Number(at("--every") ?? 15);
   // A multi-minute sleep cannot print a line a minute, so it is a failed watch.
@@ -275,7 +281,7 @@ if (runningAsEntryPoint(import.meta.url)) {
   let announced = null;
   for (;;) {
     try {
-      const runs = SETUP_WORKFLOWS.flatMap((workflow) => {
+      const runs = workflows.flatMap((workflow) => {
         const listed = JSON.parse(
           gh(["run", "list", "--workflow", workflow, ...r, "--limit", "5", "--json", "databaseId,status,conclusion,createdAt"]),
         );
@@ -303,12 +309,23 @@ if (runningAsEntryPoint(import.meta.url)) {
         // Only the run we have been following. An old completed run never reaches here on the first look.
         if (run.status === "completed" && announced !== run.databaseId) {
           announced = run.databaseId;
-          if (run.conclusion === "success" && run.workflow === "factory-setup-pr.yml") {
-            console.log("The long run on GitHub has finished.");
+          const isTerminal =
+            workflowArg !== undefined ||
+            run.workflow === "factory-setup-pr.yml" ||
+            run.workflow === "factory-setup-boot.yml";
+          if (run.conclusion === "success" && isTerminal) {
+            console.log(
+              run.workflow === "factory-setup-boot.yml"
+                ? "The sandbox boot and walkthrough finished."
+                : "The long run on GitHub has finished.",
+            );
             process.exit(0);
           }
           if (run.conclusion === "success") {
             console.log("That step finished. The next one starts on its own.");
+          } else if (workflowArg !== undefined || run.workflow === "factory-setup-boot.yml") {
+            console.log(`The ${run.workflow} run finished with ${run.conclusion ?? "failure"}.`);
+            process.exit(1);
           } else {
             await new Promise((res) => setTimeout(res, 20000));
             const issues = JSON.parse(

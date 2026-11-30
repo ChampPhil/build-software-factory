@@ -331,11 +331,22 @@ export function zeroFloorWithTests(floorPct: number, repoHasTests: boolean): str
  *
  * headRef: the PR's head branch.
  * authorIsBot: whether the PR's author is a bot. Anyone can name a branch
- *   `factory/setup-...`, so the author has to be a bot as well.
+ *   `factory/setup-...`, so the author has to be a bot as well once setup has
+ *   landed on the default branch.
  * pr: the PR number, or 0 when the gate is not running for a PR.
- * Returns true for a setup branch opened by the factory's App.
+ * setupFinished: whether `.factory/sandbox/manifest.json` already exists on the
+ *   default branch. Before initial setup lands, local-first `factory/setup` PRs
+ *   opened by the human user are recognized as setup PRs.
+ * Returns true for a setup branch opened by the factory's App or a local-first
+ *   `factory/setup` branch before initial setup has merged.
  */
-export function isSetupChange(headRef: string, authorIsBot: boolean, pr: number): boolean {
+export function isSetupChange(
+  headRef: string,
+  authorIsBot: boolean,
+  pr: number,
+  setupFinished = true,
+): boolean {
+  if (headRef === "factory/setup" && !setupFinished) return true;
   return headRef.startsWith("factory/setup-") && headRef !== "factory/setup-state" && (pr === 0 || authorIsBot);
 }
 

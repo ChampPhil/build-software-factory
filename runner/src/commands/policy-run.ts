@@ -85,7 +85,36 @@ export async function gatherPullFacts(
   const pipeline = (await pipelineFromLedger(gh, pr.number)) ?? pipelineFromLabels(labels);
   const withPipeline = pipeline === undefined ? facts : { ...facts, pipeline };
   const settings_edit = await settingsEdit(gh, pr, files, labels, fromFork, trusted);
-  return settings_edit === undefined ? withPipeline : { ...withPipeline, settings_edit };
+  const withSettings = settings_edit === undefined ? withPipeline : { ...withPipeline, settings_edit };
+  const solo_setup_edit = await soloSetupEdit(gh, pr, fromFork, trusted);
+  return solo_setup_edit === undefined ? withSettings : { ...withSettings, solo_setup_edit };
+}
+
+/**
+ * Facts for a first-time local-first `factory/setup` PR before the sandbox
+ * manifest exists on the default branch. Returns undefined for forks, any other
+ * branch, or once setup has already landed on the default branch.
+ *
+ * @param gh - Authenticated GitHub client for the target repository.
+ * @param pr - Pull request payload from GitHub.
+ * @param fromFork - True when the PR head comes from a fork.
+ * @param trusted - Trusted author associations from `policy.yaml`.
+ * @returns Author trust facts for the initial setup PR, or undefined.
+ */
+async function soloSetupEdit(
+  gh: GitHub,
+  pr: Awaited<ReturnType<GitHub["pull"]>>,
+  fromFork: boolean,
+  trusted: readonly string[],
+): Promise<PullRequestFacts["solo_setup_edit"] | undefined> {
+  if (fromFork || pr.head.ref !== "factory/setup") return undefined;
+  const finished = await gh.setupFinished().catch(() => true);
+  if (finished) return undefined;
+  return {
+    author_association: (await effectiveAssociation(gh, pr.user.login, pr.author_association, trusted)) as Association,
+    author_has_write: await hasWriteAccess(gh, pr.user.login),
+    author_is_bot: pr.user.type === "Bot" || /\[bot\]$/.test(pr.user.login),
+  };
 }
 
 /** GitHub calls a read-only invitee a COLLABORATOR, so the permission itself is read. A failed read is no. */

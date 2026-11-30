@@ -1,5 +1,6 @@
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { execFileSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join, relative } from "node:path";
 import type { Baselines, Coverage, Policy } from "../lib/types.js";
 import {
   scanProse, budgetVerdict, budgetBytes, alwaysLoaded, proseBaseSizes, prosePayload,
@@ -13,6 +14,7 @@ import {
   runEslint,
   runRuff,
   eslintSuppressions,
+  parseEslintSuppressions,
   readCoverage,
   diffCoverage,
   countSkips,
@@ -53,6 +55,8 @@ export interface StaticGateInput {
    * base, then main. A file that is the same size there is not a failure.
    */
   readonly proseBase?: string;
+  /** Optional explicit before-state ESLint suppression counts (tests / caller override). */
+  readonly nativeSuppressionsBefore?: Readonly<Record<string, number>>;
 }
 
 export interface StaticGateResult {
@@ -138,6 +142,113 @@ function gemfileHas(root: string, gem: string): boolean {
   }
 }
 
+const SUBPKG_SKIP = new Set([
+  "node_modules", ".git", ".factory", "dist", "build", "out", "vendor", "target",
+  ".next", "coverage", "__pycache__", ".venv", "venv", "fixtures", "examples", "docs",
+]);
+
+/**
+ * Discover monorepo subpackage directories (up to depth 2) matching a predicate.
+ *
+ * Allows `runStaticTools()` to run ESLint, Ruff, Clippy, or Go vet in repositories
+ * whose apps live under `frontend/`, `backend/`, `apps/*`, or `packages/*` instead
+ * of the repository root.
+ *
+ * @param root - Repository root directory.
+ * @param match - Predicate returning true when a candidate directory hosts the tool.
+ * @returns Absolute paths of matching subpackage directories in deterministic order.
+ */
+function findSubpackageRoots(root: string, match: (dir: string) => boolean): readonly string[] {
+  const found: string[] = [];
+  const walk = (dir: string, depth: number): void => {
+    if (depth > 2) return;
+    let entries;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const ent of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      if (!ent.isDirectory() || SUBPKG_SKIP.has(ent.name) || ent.name.startsWith(".")) continue;
+      const full = join(dir, ent.name);
+      if (match(full)) {
+        found.push(full);
+        continue;
+      }
+      walk(full, depth + 1);
+    }
+  };
+  walk(root, 1);
+  return found;
+}
+
+/**
+ * Re-root a `ToolRunResult` from a subpackage directory back to repository-root paths.
+ *
+ * @param root - Repository root directory.
+ * @param subRoot - Subpackage directory where the linter ran.
+ * @param result - Raw tool result with paths relative to `subRoot`.
+ * @returns Tool result with normalized POSIX paths relative to `root`.
+ */
+function prefixToolResult(root: string, subRoot: string, result: ToolRunResult): ToolRunResult {
+  const prefix = relative(root, subRoot).replace(/\\/g, "/");
+  if (prefix === "" || prefix === ".") return result;
+  const joinRel = (file: string): string => `${prefix}/${file.replace(/^\.\//, "")}`;
+  const counts: Record<string, Record<string, number>> = {};
+  for (const [rule, byFile] of Object.entries(result.counts)) {
+    const target: Record<string, number> = {};
+    counts[rule] = target;
+    for (const [file, n] of Object.entries(byFile)) {
+      const joined = joinRel(file);
+      target[joined] = (target[joined] ?? 0) + n;
+    }
+  }
+  const findings = result.findings.map((f) => ({ ...f, file: joinRel(f.file) }));
+  return { ...result, counts, findings };
+}
+
+/**
+ * Read `eslint-suppressions.json` at the comparison base ref so weakening checks
+ * compare base suppressions against PR suppressions instead of self-comparing.
+ *
+ * @param root - Repository checkout root.
+ * @param baseRef - Optional git ref to read the base suppression file from.
+ * @returns Suppression counts at base, or current counts when `root` is not a git repo.
+ */
+function baseEslintSuppressions(root: string, baseRef?: string): Readonly<Record<string, number>> {
+  const candidates = [
+    ...(baseRef ? [baseRef] : []),
+    ...(process.env["GITHUB_BASE_REF"] ? [`origin/${process.env["GITHUB_BASE_REF"]}`] : []),
+    "origin/main",
+    "origin/master",
+  ];
+  try {
+    execFileSync("git", ["rev-parse", "--git-dir"], { cwd: root, stdio: "ignore" });
+  } catch {
+    // Non-git temp fixtures fall back to current suppressions.
+    return eslintSuppressions(root);
+  }
+  for (const ref of candidates) {
+    try {
+      execFileSync("git", ["rev-parse", "--verify", "--quiet", ref], { cwd: root, stdio: "ignore" });
+    } catch {
+      continue;
+    }
+    try {
+      const raw = execFileSync("git", ["show", `${ref}:eslint-suppressions.json`], {
+        cwd: root,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      });
+      return parseEslintSuppressions(raw);
+    } catch {
+      // File did not exist at base ref: base had 0 suppressions.
+      return {};
+    }
+  }
+  return eslintSuppressions(root);
+}
+
 /** Every static checker that applies to this repo, run once: what the gate judges and what setup baselines. */
 export async function runStaticTools(
   root: string,
@@ -154,21 +265,44 @@ export async function runStaticTools(
     else results.push(r);
   }
 
-  if (existsSync(join(root, "node_modules", "eslint", "bin", "eslint.js"))) {
-    const r = await runEslint(root);
+  const hasEslint = (dir: string): boolean => existsSync(join(dir, "node_modules", "eslint", "bin", "eslint.js"));
+  const eslintDirs = hasEslint(root) ? [root] : findSubpackageRoots(root, hasEslint);
+  for (const dir of eslintDirs) {
+    const r = await runEslint(dir);
     if (r.unavailable) unavailable.push({ tool: "eslint", detail: r.detail });
-    else results.push(r);
+    else results.push(dir === root ? r : prefixToolResult(root, dir, r));
   }
-  if (existsSync(join(root, "pyproject.toml")) || existsSync(join(root, "ruff.toml"))) {
-    const r = await runRuff(root);
+
+  const hasRuff = (dir: string): boolean =>
+    existsSync(join(dir, "pyproject.toml")) || existsSync(join(dir, "ruff.toml"));
+  const ruffDirs = hasRuff(root) ? [root] : findSubpackageRoots(root, hasRuff);
+  for (const dir of ruffDirs) {
+    const r = await runRuff(dir);
     if (r.unavailable) unavailable.push({ tool: "ruff", detail: r.detail });
-    else results.push(r);
+    else results.push(dir === root ? r : prefixToolResult(root, dir, r));
   }
+
   // Each language's own linter, where the repo is in that language. Before
   // these, a Rust, Go or Ruby repo ran nothing and the gate said success.
   const native: [string, () => Promise<ToolRunResult>][] = [];
-  if (existsSync(join(root, "Cargo.toml"))) native.push(["clippy", () => runClippy(root)]);
-  if (existsSync(join(root, "go.mod"))) native.push(["go-vet", () => runGoVet(root)]);
+  const cargoDirs = existsSync(join(root, "Cargo.toml"))
+    ? [root]
+    : findSubpackageRoots(root, (d) => existsSync(join(d, "Cargo.toml")));
+  for (const dir of cargoDirs) {
+    native.push(["clippy", async () => {
+      const r = await runClippy(dir);
+      return dir === root ? r : prefixToolResult(root, dir, r);
+    }]);
+  }
+  const goDirs = existsSync(join(root, "go.mod"))
+    ? [root]
+    : findSubpackageRoots(root, (d) => existsSync(join(d, "go.mod")));
+  for (const dir of goDirs) {
+    native.push(["go-vet", async () => {
+      const r = await runGoVet(dir);
+      return dir === root ? r : prefixToolResult(root, dir, r);
+    }]);
+  }
   if (existsSync(join(root, "Gemfile")) && (existsSync(join(root, ".rubocop.yml")) || gemfileHas(root, "rubocop"))) {
     native.push(["rubocop", () => runRubocop(root)]);
   }
@@ -220,7 +354,7 @@ export async function runStaticGate(input: StaticGateInput): Promise<StaticGateR
         baselines: input.baselineBefore,
         coverage: input.coverageBefore,
         rules: Object.keys(countsFromBaselines(input.baselineBefore)),
-        nativeSuppressions: eslintSuppressions(root),
+        nativeSuppressions: input.nativeSuppressionsBefore ?? baseEslintSuppressions(root, input.proseBase),
       },
       after: {
         baselines: input.baselineAfter,

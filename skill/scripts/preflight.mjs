@@ -9,7 +9,7 @@
  * Usage: node preflight.mjs [--repo owner/name] [--json]
  */
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
@@ -209,6 +209,34 @@ function checkGh(repo) {
   record("repo-admin", true, "you have admin on this repo");
 }
 
+function probePrivateBranchProtection(repo, defaultBranch) {
+  // GET /repos/{owner}/{repo} returns a Simple User object that omits owner.plan.
+  // Probing branch protection directly matches runner/src/lib/enforcement.ts:
+  // 403 ("Upgrade to GitHub Pro") => free plan; 200 or 404 ("Branch not protected") => paid plan.
+  const r = spawnSync("gh", ["api", `repos/${repo}/branches/${encodeURIComponent(defaultBranch)}/protection`], {
+    encoding: "utf8",
+  });
+  if (r.status === 0) return true;
+  const errText = `${r.stdout ?? ""}${r.stderr ?? ""}`;
+  if (/upgrade to github pro|make this repository public|403/i.test(errText)) return false;
+  if (/branch not protected|404/i.test(errText)) return true;
+  return null;
+}
+
+function detectPlanName(info) {
+  if (info.owner?.plan?.name) return info.owner.plan.name;
+  const ownerLogin = info.owner?.login;
+  const endpoint = info.owner?.type === "Organization" && ownerLogin ? `orgs/${ownerLogin}` : "user";
+  const raw = run("gh", ["api", endpoint]);
+  if (raw === null) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed?.plan?.name ?? null;
+  } catch {
+    return null;
+  }
+}
+
 function checkPlanAndVisibility(repo) {
   if (repo === null) return null;
   const json = run("gh", ["api", `repos/${repo}`]);
@@ -221,12 +249,14 @@ function checkPlanAndVisibility(repo) {
   }
   const isPrivate = info.private === true;
   const plan = info.owner?.type === "Organization" ? "organization" : "user";
-  // The plan name is only exposed on some tokens, so treat its absence as
-  // unknown rather than as free.
-  const planName = info.owner?.plan?.name ?? null;
+  const defaultBranch = info.default_branch ?? "main";
+  const canProtect = isPrivate ? probePrivateBranchProtection(repo, defaultBranch) : true;
+  const planName = isPrivate ? detectPlanName(info) : (info.owner?.plan?.name ?? null);
 
   const enforcement =
-    !isPrivate || (planName !== null && planName !== "free") ? "branch_protection" : "audit";
+    !isPrivate || canProtect === true || (canProtect === null && planName !== null && planName !== "free")
+      ? "branch_protection"
+      : "audit";
 
   record(
     "enforcement",

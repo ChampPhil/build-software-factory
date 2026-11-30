@@ -23,6 +23,27 @@ A status sentence is on the way to the next action. Do not end a turn on
 description of a red pull request. The person is not asked what to do about
 a failure, and is not asked to come back.
 
+**Enforced local setup state machine (`bsf setup next`):**
+Do not rely on memory to track where setup is across long runs, notifications,
+or context compactions. Run `bsf setup next` at the start of setup and after
+every completed step, chore, or system notification:
+
+- Record each finished step with `bsf setup complete <step>` (and user
+  environment confirmation with `bsf setup confirm-env`). It enforces strict
+  step order and blocks skipping the grouped environment review.
+- Record every `factory-setup-boot.yml` run with
+  `bsf setup record-boot --stage 1|2 --status pass|fail --error "<summary>"`.
+  If two consecutive boots fail with the same error fingerprint, a **circuit
+  breaker** fires — stop pushing blind tweaks, download `setup-boot-trial`
+  (`trial.json`), and read the full head+tail error plus the failing app/test
+  source file before touching anything else.
+- Never stop or end your turn until `bsf setup next` prints `SETUP_COMPLETE`
+  (or explicitly pauses on a human gate).
+- **Never resurrect old `.factory/` files from git history** on a fresh
+  install (`git checkout <old-sha> -- .factory/`, old `manifest.json`, or old
+  `env-decisions.json`). Always screen the current environment and design the
+  current sandbox fresh.
+
 The only steps that wait on a person are the named human chores at the
 start: the Anthropic key, Create, and Install (plus any manual pull-request
 merge if they chose to merge setup pull requests themselves). For every
@@ -228,8 +249,10 @@ your turn when the app is installed.
 4. **The development environment.** The private copy of the app runs on a
    GitHub computer. It uses the env file the app already loads on their
    machine. That file is stored as the GitHub secret `FACTORY_SANDBOX_ENV`.
-   They do not paste it in the chat. You cannot see the values. Run
-   `node scripts/env-screen.mjs --development --repo <owner>/<repo>`
+   They do not paste it in the chat. You cannot see the values.
+
+   **Step 4a — List first, never upload before confirming production keys:**
+   Run `node scripts/env-screen.mjs --list-only --repo <owner>/<repo>`
    once, in this checkout, in the foreground. Pass `--root` when you are
    not already in that checkout. Do not start it in the background. Do
    not start a second copy while one is running. Do not wait minutes on
@@ -238,49 +261,51 @@ your turn when the app is installed.
    `FACTORY_SANDBOX_ENV` is already on the repo and they have not changed
    a local env file.
 
-   When the script exits 0, every name the code reads was already in that
-   file, and the file is saved. Do not ask them to go through the names.
-   Do not replace any of those values with a stand-in. Continue.
-
    When the script exits 3, a scan is already running for this checkout.
-   Do not start another. Wait for the first copy's output.
+   Do not start another. Wait for the first copy's output. When it exits 1,
+   diagnose the error — do not treat a crash as missing keys.
 
-   When the script exits 2, the long job does not start. Do not invent a
-   value. Do not decide for them. Do not replace a value with a stand-in
-   on your own, and do not drop a name on your own. The script's words
-   (`missing`, and the choice names you record later) are for you. They
-   do not go in the message. Do not hand them a bare list.
+   **Step 4b — ALWAYS present grouped key names on BOTH exit 0 and exit 2:**
+   The script prints every local variable name grouped by prefix (names only,
+   never values) AND any missing names the code reads. Whether it exited 0
+   or 2, **never skip this review** and never read `.env` directly. Do not
+   invent a value, decide for them, replace a value with a stand-in on your
+   own, or drop a name on your own. The script's words (`missing`, and the
+   choice names you record later) are for you. They do not go in the message.
 
-   Two asks, in this order, in everyday words.
+   Two asks, in this order, in everyday words:
 
-   First, the file you saved. Say that the private copy uses the same env
-   file their app uses on this machine, that you saved it as
+   First, the local env file names the script printed. Say that the private
+   copy will use the same env file their app uses on this machine, stored as
    `FACTORY_SANDBOX_ENV`, and that you cannot see the values. Group the
    variable names by purpose (`Group 1: ...`, `Group 2: ...`), and **list
    every variable name under its group** (names only, never values) with a
    one-line description of what each group is for so they can see every
-   setting they are approving. Say you are treating every value in it as a
+   setting they are approving. Say you will treat every value in it as a
    development setting. Ask them to name any one that is a real production
-   credential. Only that name gets a stand-in. If they say none of them are
-   production, leave every value as it is.
+   credential. Only that name gets excluded from upload and replaced with a
+   stand-in. If they say none of them are production, every development value
+   stays as it is.
 
-   Second, the names the script printed, which are not in that file. Say
-   that the code looks these up and they are not in the env file, so the
-   private copy cannot start until each one is settled. Group them by
-   purpose and **show every missing variable name and the file it came
-   from**, then ask them to pick one of these for each name: add the value
-   to the same env file the app already uses, and do not paste it in the
-   chat; this is a real production credential, so the private copy should
-   use a stand-in for this name only; or the app does not need this, so
-   stop asking about it.
+   Second, if the script exited 2 (missing names not in the env file), group
+   those missing names by purpose and **show every missing variable name and
+   the file it came from**, then ask them to pick one of these for each name:
+   add the value to the same env file the app already uses (never paste it in
+   the chat); this is a real production credential, so the private copy
+   should use a stand-in for this name only; or the app does not need this,
+   so stop asking about it.
 
-   After they answer, remember it before the long job. A stand-in is
-   `fake` and "stop asking" is `ignore`, names only. Set `DECISIONS` to
-   JSON with those arrays, set `GITHUB_REPOSITORY` to the repo, set
-   `RESUME` to `false`, and run `bsf env apply`. Do not put a value in
-   that JSON, and do not say those words to them. A value they added
-   belongs in the local env file; run the screen again so it saves that
-   file. Do not print the file.
+   **Step 4c — Save decisions, upload excluding production keys, and unlock the gate:**
+   After they answer, record any `fake` (stand-in) or `ignore` ("stop asking")
+   names via `DECISIONS='{"fake":[...],"ignore":[...]}'` + `GITHUB_REPOSITORY`
+   + `RESUME=false` + `bsf env apply` (names only, never values). Then run
+   `node scripts/env-screen.mjs --development --repo <owner>/<repo>` (it
+   automatically excludes any key marked `fake`/`ignore` in
+   `.factory/env-decisions.json`, or pass `--exclude KEY1,KEY2`) so ONLY
+   approved development keys are uploaded into `FACTORY_SANDBOX_ENV`. Finally,
+   run `bsf setup confirm-env` to record their explicit confirmation and
+   unlock the `env_review` hard gate.
+
    A journey that logs in on someone else's site is on this screen too. They
    connect the test account once, or paste the token that vendor gives for
    tests. If they skip it, that journey comes off the finish line. The rest
@@ -366,8 +391,17 @@ workflow without reading why it failed. As soon as `factory-setup-boot.yml`
    - **Factory workflow or role bug:** edit `.github/workflows/factory-*.yml`
      or `.github/workflows/factory-*.md` directly on the setup branch, run
      `gh aw compile` whenever you edit a `.md` workflow, push, and re-test.
+     *(Note: GitHub `workflow_dispatch` executes `factory-setup-boot.yml` and
+     its `uses: ./.github/workflows/factory-setup-walkthrough.lock.yml` from
+     the default branch unless dispatched with `--ref <setup-branch>` — edits
+     to `.factory/sandbox/*`, `.factory/bin/*`, and `factory-role-*.md` test
+     directly from `<setup-branch>` via `-f ref=<setup-branch>`.)*
    - **Checker, lint, test, or audit failure:** fix the rule, config, or
      offending code on the setup branch and re-run.
+   - **Record every boot attempt:** after each `factory-setup-boot.yml` run,
+     call `bsf setup record-boot --stage 1|2 --status pass|fail --error "<summary>"`.
+     If two consecutive boots fail with the same error, honor the circuit
+     breaker and inspect full logs + app/test source before pushing again.
 3. Keep hard safety boundaries: never weaken a gate, drop a journey, skip
    tests, fake a key, print raw secret values, or push directly to the
    default branch. Escalate to the person only for a genuine human-only
@@ -409,13 +443,13 @@ exits 0 — do not end your turn while waiting.
   them to come back and say they merged. If setup pull requests merge on
   their own, you merge when the checks are green, and you still watch until
   the merge has happened so you can continue.
-- The long run: `node scripts/progress.mjs` in the background once that run
-  is the live one. Relay each line as one plain sentence, including when
-  the sentence is the same as the last one. It prints a line a minute for
-  as long as the run is going. The sentence is the work, in everyday words.
-  If the watch exits at once, or a minute passes with no line, it
-  is stuck on an old run. Start it again so it follows the live one. If the
-  run it was following has failed, repair that failure in the same turn.
+- The boot / long run: watch directly with `gh run watch <run-id> --exit-status`
+  or run `node scripts/progress.mjs --workflow factory-setup-boot.yml` once
+  that run is the live one. Relay each line as one plain sentence, including
+  when the sentence is the same as the last one. It prints a line a minute for
+  as long as the run is going and exits cleanly when `factory-setup-boot.yml`
+  completes. If the run it was following has failed, record it via
+  `bsf setup record-boot` and repair that failure in the same turn.
 
 Do with `gh` and `git` anything that can be done with them. To see whether
 a pull request merged: `gh pr view N --json state`.

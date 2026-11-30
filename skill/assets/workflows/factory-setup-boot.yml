@@ -50,7 +50,7 @@ jobs:
     outputs:
       reached: ${{ steps.trial.outputs.reached }}
       has_anthropic_key: ${{ steps.meta.outputs.has_anthropic_key }}
-      model: ${{ steps.models.outputs.model_builder || 'claude-sonnet-4-6' }}
+      model: ${{ steps.models.outputs.model_builder || 'claude-sonnet-5-5' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -66,11 +66,15 @@ jobs:
             .factory/bin
           sparse-checkout-cone-mode: false
           persist-credentials: false
-      - name: Put the trusted runner on PATH
+      - name: Put the runner on PATH
         shell: bash
+        env:
+          INPUT_REF: ${{ inputs.ref }}
         run: |
           mkdir -p "$RUNNER_TEMP/bsf"
-          if [ -d .factory-trusted/.factory/bin ]; then
+          if [ -n "$INPUT_REF" ] && [ -d .factory/bin ]; then
+            cp -R .factory/bin/. "$RUNNER_TEMP/bsf/"
+          elif [ -d .factory-trusted/.factory/bin ]; then
             cp -R .factory-trusted/.factory/bin/. "$RUNNER_TEMP/bsf/"
           elif [ -d .factory/bin ]; then
             cp -R .factory/bin/. "$RUNNER_TEMP/bsf/"
