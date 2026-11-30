@@ -494,7 +494,7 @@ details.file summary .fname { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 details.token { margin-top: 1.5rem; color: var(--ink-2); }
 details.token summary { cursor: pointer; width: fit-content; }
 .fallback { margin-top: .9rem; display: grid; gap: .6rem; }
-.signin .r { background: var(--film); color: #fff; display: flex; flex-direction: column; justify-content: center; padding: clamp(1.5rem, 5vw, 5rem); gap: 1.25rem; }
+.signin .r { background: var(--film); color: #fff; position: sticky; top: 0; align-self: start; height: 100dvh; display: flex; flex-direction: column; justify-content: center; padding: clamp(1.5rem, 5vw, 5rem); gap: 1.25rem; }
 .signin .r .film { border-radius: var(--r-media); overflow: hidden; }
 .signin .r p { font-family: var(--voice); font-size: 1.35rem; line-height: 1.4; margin: 0; color: #e8e9e6; max-width: 34ch; }
 .signin .r small { color: #a3a8b0; }
@@ -606,7 +606,7 @@ details.token summary { cursor: pointer; width: fit-content; }
   .done .mini { width: 38%; flex: none; }
   .two, .money-hero, .signin { grid-template-columns: 1fr; }
   .money-hero { gap: 2rem; }
-  .signin .r { padding: 1.5rem 1rem 2.5rem; }
+  .signin .r { position: static; height: auto; padding: 1.5rem 1rem 2.5rem; }
   .signin .r p { font-size: 1.1rem; }
   .tr.th { display: none; }
   .table .tr { grid-template-columns: minmax(0, 1fr) auto !important; gap: .25rem .75rem; }
