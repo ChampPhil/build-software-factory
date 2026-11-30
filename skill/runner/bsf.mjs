@@ -26092,6 +26092,10 @@ async function serveOnHost(opts) {
       }
     } else {
       forward(HOST_APP_PORT, appPort);
+      const fwdDeadline = Date.now() + 5e3;
+      while (Date.now() < fwdDeadline && !await portOpen(HOST_APP_PORT)) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
       url2 = `${target.protocol}//host.docker.internal:${HOST_APP_PORT}${target.pathname}${target.search}`;
       opts.log(
         status >= 500 ? `the app answered ${status} at ${m.app_url}; the agent reaches it at ${url2}` : `the app answers at ${m.app_url}; the agent reaches it at ${url2}`

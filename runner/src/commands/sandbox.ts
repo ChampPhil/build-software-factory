@@ -1281,6 +1281,12 @@ export async function serveOnHost(opts: {
       }
     } else {
       forward(HOST_APP_PORT, appPort);
+      // Wait briefly for the detached port-forwarder Node process to bind HOST_APP_PORT
+      // before returning, so immediate callers (Playwright or tests) never hit ECONNREFUSED.
+      const fwdDeadline = Date.now() + 5_000;
+      while (Date.now() < fwdDeadline && !(await portOpen(HOST_APP_PORT))) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
       url = `${target.protocol}//host.docker.internal:${HOST_APP_PORT}${target.pathname}${target.search}`;
       opts.log(
         status >= 500
