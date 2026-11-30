@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { existsSync, mkdtempSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { trialSandbox, reachedTier } from "../src/commands/sandbox.js";
+import { trialSandbox, reachedTier, trialMet } from "../src/commands/sandbox.js";
 
 /** A command that passes only where the repo is: the trial's control runs it in an empty directory. */
 const OWN = "test -f candidate.json";
@@ -100,8 +100,10 @@ describe("a trial measures the tier; it does not take the manifest's word", () =
     const r = await trialSandbox({ manifestPath: path, workspace: dir, out, appWaitMs: 8000, screenshot: () => true, log: () => {} });
     expect(r.steps.find((s) => s.step === "test")?.ok).toBe(false);
     expect(r.steps.find((s) => s.step === "run")?.ok).toBe(true);
+    expect(r.steps.findIndex((s) => s.step === "run")).toBeLessThan(r.steps.findIndex((s) => s.step === "test"));
     expect(r.app_status).toBe(200);
-    expect(r.reached).toBe("static");
+    expect(r.reached).toBe("renders");
+    expect(trialMet(r)).toBe(false);
     expect(r.summary).toContain("test failed");
     expect(r.summary).toContain("answered 200");
   });
@@ -164,6 +166,11 @@ describe("reachedTier", () => {
   it("needs both the app answering and a screenshot for renders", () => {
     expect(reachedTier([ok("build")], true, false)).toBe("build_and_test");
     expect(reachedTier([ok("build")], true, true)).toBe("renders");
+  });
+  it("does not treat a red suite as proof the process never started", () => {
+    const failed = { step: "test" as const, command: "x", ok: false, exit: 1, seconds: 0, tail: "" };
+    expect(reachedTier([ok("build"), failed], true, true)).toBe("renders");
+    expect(reachedTier([ok("build"), failed], false, false)).toBe("static");
   });
 });
 

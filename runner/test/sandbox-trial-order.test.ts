@@ -3,8 +3,10 @@
  *
  * The live boot of a database-backed app failed because the tests ran before
  * the seed: the suite needed the migrated tables, the seed never ran, and
- * sign-in then failed too. The order is install, build, seed, test, then the
- * app starts.
+ * sign-in then failed too. The order is install, build, seed, then the suite.
+ * When the recipe also has a run command and a URL, the process is heard
+ * after the seed and before the suite, then stopped so the tests can bind
+ * the same port.
  *
  * Exports:
  *     None. Vitest tests.
@@ -82,5 +84,27 @@ describe("the order a boot runs the recipe in", () => {
     const dir = recipe({ seed: null, test: "test -f candidate.json" });
     const t = await trialSandbox({ manifestPath: join(dir, "candidate.json"), workspace: dir, out: join(dir, "trial.json"), log: () => {} });
     expect(t.steps.map((s) => s.step)).toEqual(["install", "build", "test", "control"]);
+  });
+
+  it("hears the process after the seed and before the suite, then lets the suite bind that port", async () => {
+    const port = 44922;
+    const dir = recipe({
+      seed: "touch seeded.flag",
+      run: `node -e "require('http').createServer((q,r)=>{r.writeHead(200);r.end('ok')}).listen(${port},'127.0.0.1')"`,
+      test: `node -e "fetch('http://127.0.0.1:${port}/').then(()=>process.exit(1)).catch(()=>process.exit(0))"`,
+    }, { app_url: `http://127.0.0.1:${port}/` });
+    const t = await trialSandbox({
+      manifestPath: join(dir, "candidate.json"),
+      workspace: dir,
+      out: join(dir, "trial.json"),
+      appWaitMs: 8000,
+      screenshot: () => true,
+      log: () => {},
+    });
+    const names = t.steps.map((s) => s.step);
+    expect(names.indexOf("seed")).toBeLessThan(names.indexOf("run"));
+    expect(names.indexOf("run")).toBeLessThan(names.indexOf("test"));
+    expect(t.steps.find((s) => s.step === "run")).toMatchObject({ ok: true });
+    expect(t.steps.find((s) => s.step === "test")).toMatchObject({ ok: true });
   });
 });

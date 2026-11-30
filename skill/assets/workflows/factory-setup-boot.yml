@@ -108,6 +108,25 @@ jobs:
           permission-issues: write
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
+      - name: Install the file tracer the command cache uses
+        if: inputs.ref != ''
+        shell: bash
+        run: |
+          # strace tells the trial which files a command opened. It is a
+          # property of this runner, not of the repo, and it is skipped when
+          # the image already has it.
+          if ! command -v strace >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y strace
+          fi
+      - name: Restore command outputs from the last trial
+        if: inputs.ref != ''
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: .factory/sandbox/command-cache
+          key: bsf-command-cache-${{ github.run_id }}
+          restore-keys: |
+            bsf-command-cache-
       - name: Boot the branch recipe directly (Stage 1 deterministic trial)
         id: trial
         if: inputs.ref != ''
@@ -136,6 +155,13 @@ jobs:
           name: setup-boot-trial
           path: ${{ runner.temp }}/trial
           if-no-files-found: ignore
+      - name: Save command outputs for the next trial
+        if: always() && inputs.ref != ''
+        continue-on-error: true
+        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: .factory/sandbox/command-cache
+          key: bsf-command-cache-${{ github.run_id }}
       - name: Boot, then decide who runs next
         if: inputs.ref == ''
         env:
