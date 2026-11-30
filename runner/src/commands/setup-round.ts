@@ -53,7 +53,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statS
 import { join } from "node:path";
 import { MAX_ATTEMPTS, readAttempts, readJsonAnswer, recordAttempt, shapeProblems, type Shape } from "../lib/structured.js";
 import { pastedSecrets } from "../lib/placeholders.js";
-import { appHasSignIn, staticRecipeProblems } from "./boot-checks.js";
+import { staticRecipeProblems } from "./boot-checks.js";
 import { REPORT_FILE, readReportFile } from "./pr-report.js";
 import { loadManifestAt, type SandboxManifest } from "./sandbox.js";
 import type { SetupStep } from "./setup-record.js";
@@ -157,8 +157,8 @@ function checkNameProblems(journeys: readonly Journey[], manifest: SandboxManife
       problems.push(`"${journey.name}": the dependency "${journey.check}" has no probe, so the boot cannot show the journey was clicked`);
     } else if (dependency.stand_in === "inert") {
       problems.push(`"${journey.name}": the dependency "${journey.check}" is marked inert, so the boot never requests it and cannot show the journey was clicked`);
-    } else if (dependency.probe.path.trim() === "") {
-      problems.push(`"${journey.name}": the dependency "${journey.check}" has a probe with no path, so the boot has nothing to request`);
+    } else if ((dependency.probe.path ?? dependency.probe.url ?? "").trim() === "") {
+      problems.push(`"${journey.name}": the dependency "${journey.check}" has a probe with no path or url, so the boot has nothing to request`);
     }
   }
   return problems;
@@ -200,9 +200,6 @@ export function checkRound(focus: Focus, dir: string, ctx: RoundContext): RoundC
     const file = read.value as JourneysFile;
     const twice = duplicateNames(file.journeys);
     if (twice.length > 0) return bad("shape", twice.map((name) => `journeys.json: two journeys are named "${name}"`));
-    if (ctx.skippedSignIn.length === 0 && appHasSignIn(ctx.root) && !file.journeys.some((j) => j.signed_in)) {
-      return bad("missing-signed-in-journey", ['this app has sign-in, and no journey in journeys.json has "signed_in": true']);
-    }
     return { ok: true, journeys: file };
   }
 

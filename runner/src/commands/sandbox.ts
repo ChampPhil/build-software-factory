@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import { resolveRead } from "../lib/config.js";
 import { validate } from "../lib/schema.js";
 import { SUPERVISOR_SOURCE } from "./supervisor-source.js";
-import { bootProblems, namesFromBootLog, vendorLoginWaiting } from "./boot-checks.js";
+import { bootProblems, namesFromBootLog } from "./boot-checks.js";
 
 /**
  * `bsf sandbox start` — bring up the frozen sandbox for a role.
@@ -26,6 +26,7 @@ import { bootProblems, namesFromBootLog, vendorLoginWaiting } from "./boot-check
 export interface SandboxManifest {
   readonly schema: "sandbox/1";
   readonly tier: "renders" | "build_and_test" | "static";
+  readonly tier_reason?: string | null;
   readonly commands: {
     readonly install: string | null;
     readonly build: string | null;
@@ -56,6 +57,7 @@ export interface SandboxManifest {
     readonly why: string;
   }[];
   readonly stubs?: readonly InterceptedStub[];
+  readonly dropped?: readonly { readonly from: string; readonly what: string; readonly why: string }[];
   readonly dependencies?: readonly Dependency[];
   readonly sign_in?: { readonly command: string; readonly why: string };
   readonly capabilities?: {
@@ -74,8 +76,23 @@ export interface Dependency {
   readonly why: string;
 }
 
+/**
+ * HTTP probe verifying a dependency in the running sandbox.
+ *
+ * Targets either a path on the running app's origin (`path`) or a direct
+ * loopback service endpoint (`url` on `localhost`/`127.0.0.1:<port>`).
+ *
+ * @property path Relative path on `app_url` (e.g. `/api/health`).
+ * @property url Direct loopback URL on a started service port (e.g. `http://127.0.0.1:8288/health`).
+ * @property method HTTP method (`GET` or `POST`, defaults to `GET`).
+ * @property body Optional request body payload.
+ * @property content_type Optional `Content-Type` header for request bodies.
+ * @property signed_in Whether to send the cookies minted by `sign_in`.
+ * @property expect_text Optional substring required in the 2xx response body.
+ */
 export interface Probe {
-  readonly path: string;
+  readonly path?: string;
+  readonly url?: string;
   readonly method?: "GET" | "POST";
   readonly body?: string;
   readonly content_type?: string;
@@ -431,9 +448,9 @@ export function trialMet(t: TrialReport): boolean {
   return t.reached === t.claimed && proofComplete(t);
 }
 
-/** How much of the app a trial proved: its working probes, and sign-in. */
+/** How much of the app a trial proved: its working non-inert probes, and sign-in. */
 export function provenCount(t: TrialReport): number {
-  return (t.probes ?? []).filter((p) => p.ok).length + (t.sign_in?.ok === true ? 1 : 0);
+  return (t.probes ?? []).filter((p) => p.ok && p.status !== "inert").length + (t.sign_in?.ok === true ? 1 : 0);
 }
 
 function tailOf(buf: Buffer | string | null | undefined, lines = 40): string {
@@ -793,21 +810,8 @@ export async function trialSandbox(opts: {
       }
       if ((m.dependencies ?? []).length > 0) {
         probes = await runProbes(m, url, cookies);
-        for (const p of probes) log(`  probe ${p.dependency}: ${p.ok ? "ok" : "failed"}: ${p.detail}`);
+        for (const p of probes) log(`  probe ${p.dependency}: ${p.ok ? (p.status ?? "ok") : "failed"}: ${p.detail}`);
       }
-      // Read the page before the process is killed. A fetch after SIGTERM
-      // loses the race on a fast runner, and a vendor login page is then
-      // recorded as a rendered screen.
-      try {
-        const res = await fetch(url);
-        const page = await res.text();
-        if (vendorLoginWaiting(page)) {
-          steps.push({
-            step: "test", command: null, ok: false, exit: null, seconds: 0,
-            tail: "a page is still waiting on a vendor login. The boot does not type into that page.",
-          });
-        }
-      } catch { /* the status was already recorded */ }
     }
     try { if (child.pid !== undefined) process.kill(-child.pid, "SIGTERM"); } catch { /* already gone */ }
   }
@@ -816,11 +820,10 @@ export async function trialSandbox(opts: {
   // the writer chase a dead server instead of the install miss.
   if (!listenBlocked && m.sign_in !== undefined && signIn === undefined) signIn = { ok: false, detail: "the app did not answer, so no session was minted" };
   if (!listenBlocked && probes === undefined && (m.dependencies ?? []).length > 0) {
-    probes = (m.dependencies ?? []).map((d) => ({ dependency: d.name, path: d.probe?.path ?? "", signed_in: d.probe?.signed_in ?? false, ok: false, detail: "the app did not answer, so nothing was probed" }));
+    probes = (m.dependencies ?? []).map((d) => ({ dependency: d.name, path: d.probe?.url ?? d.probe?.path ?? "", signed_in: d.probe?.signed_in ?? false, ok: false, status: "failed" as const, detail: "the app did not answer, so nothing was probed" }));
   }
 
-  // Names the app asked for go back to the screen. The vendor-login read
-  // already happened above, while the server was still up.
+  // Names the app asked for go back to the screen.
   const named = namesFromBootLog(steps.map((s) => s.tail).join("\n"));
 
   // renders still needs a page under 500 plus a screenshot. A 500 means the
@@ -978,7 +981,7 @@ export function applyProof(kept: Record<string, unknown>, t: TrialReport, droppe
   if (deps.length > 0) {
     kept["dependencies"] = deps.map((d) => {
       const p = (t.probes ?? []).find((x) => x.dependency === d.name);
-      const proven = p?.ok === true;
+      const proven = p?.ok === true && p?.status !== "inert";
       if (!proven && !listed(d.name)) notEx.push({ what: d.name, why: p?.detail ?? "not probed" });
       return { ...d, proven };
     });
@@ -1024,9 +1027,9 @@ export function inadequacyKey(r: InadequacyReport): string {
 
 /* ------------------------------------------------------------- host access */
 
-/** The runner ports a host-access role may reach: the app, then up to three services. See scripts/host-variants.mjs. */
+/** The runner ports a host-access role may reach: the app, then up to six services. See scripts/host-variants.mjs. */
 export const HOST_APP_PORT = 8787;
-export const HOST_SERVICE_PORTS = [8788, 8789, 8790] as const;
+export const HOST_SERVICE_PORTS = [8788, 8789, 8790, 8791, 8792, 8793] as const;
 
 /** The environment for the agent's own shell: every service address rewritten to where the container reaches it. */
 export const AGENT_ENV = ".factory/sandbox/.agent.env";

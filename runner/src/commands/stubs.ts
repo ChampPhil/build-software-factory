@@ -24,6 +24,7 @@ import { join } from "node:path";
 export interface InterceptedStub {
   readonly name: string;
   readonly path: string;
+  readonly replaces?: string;
   readonly hosts?: readonly string[];
   readonly port?: number;
   readonly start?: string;

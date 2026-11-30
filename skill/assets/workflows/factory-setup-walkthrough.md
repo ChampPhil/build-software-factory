@@ -52,10 +52,10 @@ sandbox:
   agent:
     id: awf
     # Always uses the host-access runtime so Stage 2 proves the exact
-    # `serveOnHost` + `session.json` verifier path on port 8787 regardless of
-    # whether the manifest declares Docker services or external secrets.
+    # `serveOnHost` + `session.json` verifier path on port 8787 and up to
+    # six forwarded backing services regardless of manifest complexity.
     runtime: docker-sudo-iptables
-    allow-host-ports: [8787, 8788, 8789, 8790]
+    allow-host-ports: [8787, 8788, 8789, 8790, 8791, 8792, 8793]
     mounts:
       - ${{ github.workspace }}:/workspace:rw
 
@@ -149,7 +149,7 @@ finish line.
    - If `session_file` is null and `sign_in_problem` is non-null, record that exact failure in your report if any journey requires sign-in.
 2. Read `.factory/definition/context/feature-map.md` (if present) and `.factory/sandbox/manifest.json` (`app_url`, `capabilities`, `dependencies`, `sign_in`) to determine every user journey on the finish line.
 
-## 2. Open the app in Playwright Chromium and verify real rendering
+## 2. Open the app in Playwright Chromium and verify real rendering & auth
 
 1. If `session_file` is set in `/tmp/gh-aw/agent/bsf/app.json`, load it before visiting any authenticated route:
 
@@ -157,20 +157,22 @@ finish line.
    playwright-cli state-load /tmp/gh-aw/agent/bsf/session.json
    ```
 
-   Never try to log in through an external identity provider UI (Clerk, Auth0, Google, GitHub OAuth).
+   Never try to interactively log in through an external identity provider UI (CAPTCHAs, MFA, personal accounts).
 2. Open the app `url` in Playwright and verify it truly rendered:
-   - Check that the root UI mounted and is not a blank page, error boundary, or unexpected redirect loop back to a vendor login screen.
-   - Capture any uncaught `pageerror`, fatal browser console errors, or failed 4xx/5xx/network requests for the app's own assets or API endpoints.
+   - Check that the root UI mounted and is not a blank page, error boundary, or stuck behind an unexpected login wall for ANY auth provider (whether third-party or custom).
+   - Capture any uncaught `pageerror`, fatal browser console errors, or failed 4xx/5xx/network requests for the app's own assets or `/api` backend endpoints — even if the frontend catches and hides the error behind a fallback UI.
 
-## 3. Click through EVERY finish-line journey and capture screenshots
+## 3. Click through EVERY finish-line journey, verify backend fidelity, and capture screenshots
 
 Drive each journey one by one in Chromium:
 - Navigate and interact with the real UI (click buttons/links, fill forms, submit actions, reload to verify persistence when applicable).
+- **Prove real backend persistence (not just static pixels):** when the app has a database or backend API, execute at least one real UI mutation (create/update/toggle a record), reload the page, and confirm the persisted change returns from the backend.
+- **Audit backing services & stubs:** confirm declared backing services (queues, object stores, workers, caches) and any local stateful stubs respond cleanly when exercised, and report any hollow/broken backend integration in `fidelity_audit.defeatist_gaps`.
 - Verify the real observable outcome (new/updated UI state, saved record, API response, or caught side effect).
 - Save a full-page PNG screenshot for every UI journey under:
   `/tmp/gh-aw/agent/bsf/walkthrough/screenshots/<slug>.png`
   (use a short lowercase alphanumeric/hyphen filename, e.g. `screenshots/dashboard-overview.png`).
-- Do **not** invent or skip a journey. If a journey breaks (blank screen, auth bounce, broken button, 500 API response, hydration crash), still save a screenshot of the broken state so the setup agent can see it, mark that journey `"ok": false` with the exact diagnosis in `"error"`, and set the overall `"verdict"` to `"fail"`.
+- Do **not** invent or skip a journey. If a journey breaks (blank screen, auth bounce to any login screen, broken button, 500 API response, hydration crash), still save a screenshot of the broken state so the setup agent can see it, mark that journey `"ok": false` with the exact diagnosis in `"error"`, and set the overall `"verdict"` to `"fail"`.
 
 ## 4. Write the structured report
 
@@ -183,6 +185,12 @@ Write `/tmp/gh-aw/agent/bsf/walkthrough/report.json` with **exactly** this JSON 
   "summary": "Plain-English summary of every journey clicked through and any issues found.",
   "console_errors": [],
   "failed_requests": [],
+  "fidelity_audit": {
+    "services_verified": ["postgres", "inngest"],
+    "backend_mutations_verified": ["Created item on /dashboard and confirmed it persisted after reload"],
+    "stubs_exercised": [],
+    "defeatist_gaps": []
+  },
   "journeys": [
     {
       "name": "Short journey name",

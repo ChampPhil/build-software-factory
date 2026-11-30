@@ -114,6 +114,38 @@ describe("Stage 2 setup walkthrough report validation", () => {
     expect(escape.errors.some((e) => e.includes("escapes artifact dir"))).toBe(true);
   });
 
+  it("validates fidelity_audit and fails loudly on defeatist_gaps", () => {
+    const dir = makeArtifactDir();
+    const withCleanAudit = validateWalkthroughReport(
+      {
+        ...validReport(),
+        fidelity_audit: {
+          services_verified: ["postgres", "queue"],
+          backend_mutations_verified: ["Created item and confirmed persistence after reload"],
+          stubs_exercised: ["billing-stub"],
+          defeatist_gaps: [],
+        },
+      },
+      dir,
+    );
+    expect(withCleanAudit.ok, withCleanAudit.errors.join("\n")).toBe(true);
+
+    const withGap = validateWalkthroughReport(
+      {
+        ...validReport(),
+        fidelity_audit: {
+          services_verified: ["postgres"],
+          backend_mutations_verified: [],
+          stubs_exercised: [],
+          defeatist_gaps: ["Background worker process was not started; job enqueue returned 503"],
+        },
+      },
+      dir,
+    );
+    expect(withGap.ok).toBe(false);
+    expect(withGap.errors.some((e) => e.includes("fidelity audit found backend/sandbox gap"))).toBe(true);
+  });
+
   it("reports missing or invalid JSON files cleanly via checkWalkthroughFile", () => {
     const dir = makeArtifactDir();
     const absent = checkWalkthroughFile(join(dir, "missing.json"), dir);

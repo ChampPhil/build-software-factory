@@ -120,26 +120,47 @@ gh workflow run factory-setup-boot.yml -f ref=<setup-branch>
    setup pull requests merge on their own, merge this one when its checks
    are green, and still watch until it has merged.
 
-2. **Author the journeys and recipe locally, then boot on GitHub.** Read
-   the repository's start command, Compose file, migrations, and seed. Write
+2. **Author the journeys and high-fidelity recipe locally, then boot on GitHub.** Read
+   the repository's start command, Compose files, migrations, and seed. Write
    the feature map of the main journeys, from the user's side, with the
-   steps and the traps. Write `.factory/sandbox/manifest.json` (how to start
-   the app, services — including optional `command` and `entrypoint` for
-   images like MinIO or Inngest — migrations/seed, sign-in, journey probes,
-   and proof). Run `bsf sandbox secrets --file .factory/sandbox/manifest.json`
-   and any fast local syntax/unit checks available, push your setup branch,
+   steps and the traps. Write `.factory/sandbox/manifest.json` following the
+   **4-Tier Fidelity Hierarchy** (never recycle a stale offline recipe, drop
+   backing containers/workers, or wave away integrations with `"no egress"` /
+   `"not needed to render"` / `"third parties not stubbed"`):
+
+   1. **Real local containers & worker processes** — run every backing
+      container from `docker-compose*.yml` in `services[]` (with `command`
+      and `entrypoint` as needed; probe local service ports via
+      `probe.url`, e.g. `http://127.0.0.1:<port>/health`) and run repo
+      background workers alongside the web/API servers in `commands.run`.
+   2. **Real dev/test keys from `FACTORY_SANDBOX_ENV`** — wire every
+      non-machine-only key present in `FACTORY_SANDBOX_ENV` that the repo
+      reads via `{ kind: "test_mode", secret: "<NAME>" }`. Never omit an
+      available dev key or downgrade it to `inert`.
+   3. **Stateful local HTTP/HTTPS stubs** — for any third-party API without
+      a dev key in `FACTORY_SANDBOX_ENV`, write a realistic stateful local
+      stub under `.factory/sandbox/stubs/<name>/` declaring `hosts`, `port`,
+      and `start` so `stubs.ts` intercepts HTTPS/HTTP traffic with its
+      run-local CA.
+   4. **Last-resort `inert`** — only for third parties with no local
+      container, no key in `FACTORY_SANDBOX_ENV`, and genuinely out-of-scope
+      interactive vendor UI.
+
+   Run `bsf sandbox secrets --file .factory/sandbox/manifest.json` and
+   `bsf sandbox check --file .factory/sandbox/manifest.json` locally (<1s
+   pre-flight catching schema, Compose-parity, and anti-defeatism issues)
+   plus any fast local syntax/unit checks available, push your setup branch,
    and run `gh workflow run factory-setup-boot.yml -f ref=<setup-branch>`.
 
    Bind the server to `0.0.0.0` or `localhost` and set `app_url` to
-   `http://localhost:<port>/...` — do not force `-H 127.0.0.1` (frameworks
-   such as Next.js with `@clerk/nextjs` normalize request URLs to `localhost`
-   and enter an infinite self-proxy loop when bound to `127.0.0.1`). For
-   Python seed or sign-in scripts run from the repo root, set `PYTHONPATH=.`
-   and pass a non-default `User-Agent` header (or use `httpx` / `requests`)
-   when calling Cloudflare-fronted APIs such as Clerk. A directory change
-   sits in a subshell, `(cd dir && cmd)`, so the server still starts at the
-   repository root. A type-check is its own command, not the start of the
-   server command.
+   `http://localhost:<port>/...` — do not force `-H 127.0.0.1` (some web
+   frameworks normalize request URLs to `localhost` and self-proxy loop when
+   bound only to `127.0.0.1`). For Python seed or sign-in scripts run by file
+   path from the repo root, set `PYTHONPATH=.` and pass a non-default
+   `User-Agent` header (or use `httpx` / `requests`) when calling WAF-fronted
+   APIs. A directory change sits in a subshell, `(cd dir && cmd)`, so the
+   server still starts at the repository root. A type-check is its own
+   command, not the start of the server command.
 
    The sandbox runs on a GitHub Actions virtual machine (`ubuntu-latest`)
    with full outbound network access so the app and Playwright reach auth,

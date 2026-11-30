@@ -115,36 +115,23 @@ export function isClientName(name: string): boolean {
   return name.startsWith("NEXT_PUBLIC_") || name.startsWith("VITE_") || name.startsWith("PUBLIC_") || name.startsWith("REACT_APP_");
 }
 
-const VENDORS: readonly { vendor: string; pattern: RegExp }[] = [
-  { vendor: "Clerk", pattern: /@clerk\/|clerk-js|clerk\.com/ },
-  { vendor: "Google", pattern: /accounts\.google\.com|google-auth|@react-oauth\/google/ },
-  { vendor: "NextAuth", pattern: /next-auth|@auth\/core|@auth0\// },
-];
-
 /**
- * Walk the repo and collect configuration names.
+ * Walk the repo and collect literal configuration names across languages.
  *
- * root: the repository root. Ignored files, non-code extensions,
- * install trees, and `.factory` are not read.
- * Returns the literal names, where each was first seen, files with a
- * computed lookup, and sign-in vendors. The order of names is the order
- * the files were visited; callers sort when they show the list.
+ * Kept intentionally stack- and vendor-agnostic: no hardcoded third-party auth
+ * or vendor regex lists live here. Semantic identification of auth providers
+ * and external integrations belongs to the setup agent reading the codebase.
+ *
+ * @param root The repository root. Ignored files, non-code extensions, install
+ *   trees, and `.factory` are skipped.
+ * @returns The literal names, where each was first seen, dynamic lookup files,
+ *   empty `signIn` list (preserved for WaitFile shape compatibility), and file count.
  */
 export function scanConfigNames(root: string): ConfigNameScan {
   const names = new Map<string, string>();
   const dynamic: string[] = [];
   const signIn: SignInVendor[] = [];
-  const seenVendor = new Set<string>();
   let filesRead = 0;
-  const noteVendor = (text: string, rel: string): void => {
-    for (const v of VENDORS) {
-      if (seenVendor.has(v.vendor) || !v.pattern.test(text)) continue;
-      seenVendor.add(v.vendor);
-      signIn.push({ vendor: v.vendor, where: rel });
-    }
-  };
-  const pkg = join(root, "package.json");
-  if (existsSync(pkg)) noteVendor(safeRead(pkg), "package.json");
   for (const p of listScanFiles(root)) {
     let info;
     try {
@@ -155,7 +142,7 @@ export function scanConfigNames(root: string): ConfigNameScan {
     if (!info.isFile() || info.size > 1_000_000) continue;
     filesRead += 1;
     const rel = relative(root, p).replace(/\\/g, "/");
-    readOne(p, rel, names, dynamic, noteVendor);
+    readOne(p, rel, names, dynamic);
   }
   dynamic.sort();
   return { names, dynamic, signIn, filesRead };
@@ -263,22 +250,19 @@ function listScanFilesByWalk(root: string): string[] {
 /**
  * Read one source file for literal configuration names.
  *
- * path: absolute path of the file.
- * rel: path relative to the repo, using forward slashes.
- * names: map filled with the first place each name was seen.
- * dynamic: list filled when the file looks up a computed name.
- * noteVendor: called with the file text so a sign-in library is recorded once.
+ * @param path Absolute path of the file.
+ * @param rel Path relative to the repo, using forward slashes.
+ * @param names Map filled with the first place each name was seen.
+ * @param dynamic List filled when the file looks up a computed name.
  */
 function readOne(
   path: string,
   rel: string,
   names: Map<string, string>,
   dynamic: string[],
-  noteVendor: (text: string, rel: string) => void,
 ): void {
   const text = safeRead(path);
   if (text === "") return;
-  noteVendor(text, rel);
   const base = rel.slice(rel.lastIndexOf("/") + 1);
   if (EXAMPLE.test(base)) {
     text.split(/\r?\n/).forEach((line, i) => {

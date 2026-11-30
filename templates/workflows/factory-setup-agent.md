@@ -359,9 +359,26 @@ as needed. Do not install guardrails. The last failure, if any, is in the
 amend under `last_failure`.
 
 The app and the browser on the boot can reach the public internet. There is
-no list of allowed hosts. Leave `egress` empty. A local stand-in, and a hosts
-redirect onto that stand-in, exists only for a name the amend lists as marked
-to fake. Do not stub a vendor that has a development key.
+no list of allowed hosts. Leave `egress` empty. Follow the **4-Tier Fidelity
+Hierarchy** — never wave away backend subsystems with `"no egress"`,
+`"cannot run offline"`, `"not needed to render"`, or `"third parties not
+stubbed"`:
+
+1. **Real local containers & worker processes** — start every backing
+   container from the repo's `docker-compose*.yml` in `services[]` (with
+   `command`/`entrypoint` as needed) and run repo background workers alongside
+   the web/API servers in `commands.run`.
+2. **Real dev/test keys from `FACTORY_SANDBOX_ENV`** — wire every
+   non-machine-only key present in `FACTORY_SANDBOX_ENV` that the repo's code
+   reads using `{ kind: "test_mode", secret: "<NAME>" }`. Never ignore an
+   available dev key or downgrade it to `inert`.
+3. **Stateful local HTTP/HTTPS stubs** — whenever a third-party API has no
+   dev key in `FACTORY_SANDBOX_ENV`, write a realistic stateful local server
+   under `.factory/sandbox/stubs/<name>/` and declare `hosts`, `port`, and
+   `start` so the runner's `stubs.ts` intercepts HTTPS/HTTP traffic via
+   `/etc/hosts` and a run-local CA.
+4. **Last-resort `inert`** — only for third parties with no local container,
+   no key in `FACTORY_SANDBOX_ENV`, and genuinely out-of-scope interactive UI.
 
 A secret is a name in the `secret` field, looked up in `FACTORY_SANDBOX_ENV`,
 or a value this boot created: a local address, a plain flag, or a plain word.
@@ -373,14 +390,18 @@ A value that only the owner's machine can reach (`localhost`, `127.0.0.1` for
 something this boot did not start, a file on their disk, a Windows drive path)
 is replaced by something this boot starts. Names the browser bundle reads
 (`NEXT_PUBLIC_`, `VITE_`, `PUBLIC_`, `REACT_APP_`) are set for the build, not
-only for the server. `bsf setup submit` refuses a recipe that omits those
-names, that runs a thinner test than the repo already declares, that starts
-a store with no seeded marker, or that invents a fake website. Correct those
-at submit. The boot does not skip install and then start the server.
+only for the server. `bsf sandbox check` and `bsf setup submit` refuse a
+recipe that omits those names, runs a thinner test than the repo already
+declares, starts a database service with no seeded marker, drops Compose
+backing/worker services without a valid technical reason, ignores dev keys
+from `FACTORY_SANDBOX_ENV`, or uses false defeatist excuses. Correct those
+before booting. The boot does not skip install and then start the server.
 
-Do not open a vendor's login page and do not type into one. The boot uses the
-test token or the connection from the first screen. A page that is still
-waiting on a vendor login widget fails the boot.
+Do not interactively log in through an external identity provider UI (CAPTCHAs,
+MFA, personal accounts). Use `sign_in` to mint a deterministic test session
+the way the app's own auth makes one, or wire test-mode credentials from
+`FACTORY_SANDBOX_ENV`. Stage 1 verifies authenticated routes via HTTP status
+and redirect protocol checks, and Stage 2 verifies live rendering in Chromium.
 
 `previous/` may contain `seed-round-0`. That is an empty earlier round, not a
 design. Read `trial.json` in the amend when it is there: it is the last boot.
@@ -453,16 +474,19 @@ genuinely work:
   credentials) and point the variable at `127.0.0.1:<port>`. A migration that
   runs at build time then migrates the throwaway, which is exactly what should
   happen.
-- **`stub`** — only for a name the amend lists as marked to fake. Write a
-  small local server under `stubs/<name>/` and, when the client library has a
-  fixed host, give the stub `hosts`, a `port` and a `start` command. Do not
-  stub anything else. The boot refuses a stub that is not for a faked name.
+- **`stub`** — a realistic local stand-in under `.factory/sandbox/stubs/<name>/`
+  when a third party has no dev key in `FACTORY_SANDBOX_ENV` (or for build-time
+  hooks). When the client library calls a fixed external host, give the stub
+  `hosts`, a `port`, and a `start` command so `stubs.ts` intercepts HTTPS/HTTP
+  traffic cleanly with a run-local CA.
 - **`test_mode`** — a real development or test credential. Set `secret` to
   the name. Do not set `value`. The boot looks the name up in
-  `FACTORY_SANDBOX_ENV`. You never see the value.
-- **`inert`** — present so the app starts; any path needing it will not work
-  here. Use it last, and list what it costs under `capabilities.not_exercised`.
-  Sign-in is never a reason for `inert`: see "Sign-in" below.
+  `FACTORY_SANDBOX_ENV` (kept strictly on the runner host, never written into
+  the untrusted agent container's workspace). You never see the value.
+- **`inert`** — last resort ONLY, when no local container, no dev key in
+  `FACTORY_SANDBOX_ENV`, and no local stub applies. Record the concrete scope
+  cost under `capabilities.not_exercised` without false `"no egress"` or
+  `"offline"` excuses. Sign-in is never a reason for `inert`: see "Sign-in".
 
 **No credential of the owner's goes in the recipe.** A secret is a name. The
 value stays in the GitHub secret. A value you write is a local address, a
@@ -485,39 +509,42 @@ what crashed:
   "why": "team pages read follows and users from it" }
 ```
 
-`stand_in` is how the sandbox stands in for it, simplest first: the app's own
-`test_mode`; a `session` (sign-in, below); a `service` you run; a `stub`;
-`inert` last. `probe` is a request to the running app that **only succeeds
-when that stand-in works**: a page that reads the database, a page that calls
-the stubbed API and shows what it returned. The trial sends it, follows the
-app's own redirects, and passes it only when the app ends on that same path
-with a 2xx (and `expect_text`, if given). Pick a probe that would fail if the
-stand-in were missing. Use `null` only when no request can show it (an email
-sent only by a scheduled job), and say so in `why`.
+`stand_in` is how the sandbox stands in for it, highest fidelity first:
+a `service` you run; `test_mode` (real dev key from `FACTORY_SANDBOX_ENV`);
+a `session` (sign-in, below); a stateful local `stub`; `inert` last. `probe`
+is either an app-origin request (`path`) or a direct loopback service request
+(`url`, e.g. `http://127.0.0.1:8288/health` or `http://127.0.0.1:9000/minio/health/live`)
+that **only succeeds when that stand-in works**. The trial follows same-origin
+redirects and passes it only when the target ends on that same path with a
+2xx (and `expect_text`, if given). Runtime `service` and runtime `stub`
+dependencies MUST declare a working `probe`; `probe: null` is valid only for
+pure build-time stubs (verified by `commands.build`) or justified `inert` entries.
 
-A round is not done until every probe passes. What still fails after the last
-round is frozen as not exercised, with what happened, so no role is told the
-sandbox can do something it cannot.
+A round is not done until every runtime probe passes. What still fails after
+the last round is frozen as not exercised, with what happened, so no role is
+told the sandbox can do something it cannot.
 
 ### External hosts the app loads to render
 
 A page that front-loads a library from a CDN loads it from the public
-internet. The boot can reach it. Do not stub it and do not add it to `egress`.
+internet. The boot can reach it. Do not stub CDN asset hosts and do not add
+them to `egress`.
 
 ```bash
 .factory/bin/bsf scan-asset-hosts --why
 ```
 
-That command lists the hosts. Leave them as real hosts. A stub is only for a
-name marked to fake.
+That command lists the hosts. Leave them as real hosts. Use local stateful
+stubs only for third-party APIs that lack dev keys in `FACTORY_SANDBOX_ENV`.
 
 ## Sign-in
 
-The boot can open the app. It does not open Google, Clerk's login page, or
-any other vendor's login, and it does not type into a login widget. A page
-that is still waiting on one fails the boot. Use the test token or the
-connection from the first screen: a `test_mode` secret whose name is the
-credential, or a session the app can mint for its own test user.
+Do not interactively type into a third-party vendor login page (CAPTCHAs,
+MFA, personal accounts). Use `test_mode` credentials from
+`FACTORY_SANDBOX_ENV` or mint a deterministic test session via `sign_in` the
+way the app's own auth makes one. For Python seed or sign-in scripts invoked
+by file path, run with `PYTHONPATH=.` and set an explicit `User-Agent` header
+when calling WAF-fronted APIs.
 
 When any page needs a signed-in user, write `sign_in`: a command that prints
 a session for a throwaway test user, made **the way the app's own auth makes

@@ -2992,12 +2992,37 @@ async function sandboxCommandCli(second: string | undefined, args: Args): Promis
   if (second === "check") {
     const file = typeof args["file"] === "string" ? args["file"] : undefined;
     const loaded = file === undefined ? loadManifest(process.cwd()) : loadManifestAt(file);
-    if (loaded.kind === "ok") {
-      process.stdout.write(`valid sandbox manifest, tier ${loaded.manifest.tier}\n`);
-      return 0;
+    if (loaded.kind !== "ok") {
+      process.stderr.write(loaded.kind === "missing" ? "no sandbox manifest\n" : `invalid:\n  ${loaded.errors.join("\n  ")}\n`);
+      return 1;
     }
-    process.stderr.write(loaded.kind === "missing" ? "no sandbox manifest\n" : `invalid:\n  ${loaded.errors.join("\n  ")}\n`);
-    return 1;
+    const { bootProblems, staticRecipeProblems } = await import("./commands/boot-checks.js");
+    const { pastedSecrets } = await import("./lib/placeholders.js");
+    const { parseDotenv } = await import("./commands/sandbox.js");
+    const workspace = process.cwd();
+    const envNamesFile = typeof args["env-names"] === "string" ? args["env-names"] : undefined;
+    const secretMap: Record<string, string> = process.env["FACTORY_SANDBOX_ENV"]
+      ? parseDotenv(process.env["FACTORY_SANDBOX_ENV"])
+      : {};
+    if (envNamesFile !== undefined && existsSync(envNamesFile)) {
+      for (const line of readFileSync(envNamesFile, "utf8").split(/\r?\n/)) {
+        const name = line.trim();
+        if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && secretMap[name] === undefined) {
+          // Placeholder non-machine-only marker so local pre-flight can verify key utilization without secret values.
+          secretMap[name] = "__present_in_sandbox_env__";
+        }
+      }
+    }
+    const problems =
+      Object.keys(secretMap).length > 0
+        ? bootProblems(loaded.manifest, workspace, secretMap)
+        : [...pastedSecrets(loaded.manifest.env), ...staticRecipeProblems(loaded.manifest, workspace)];
+    if (problems.length > 0 && args["schema-only"] !== true) {
+      process.stderr.write(`sandbox manifest failed pre-flight checks (${problems.length}):\n  - ${problems.join("\n  - ")}\n`);
+      return 1;
+    }
+    process.stdout.write(`valid sandbox manifest, tier ${loaded.manifest.tier}\n`);
+    return 0;
   }
   if (second === "trial") {
     const candidate = args["candidate"];
