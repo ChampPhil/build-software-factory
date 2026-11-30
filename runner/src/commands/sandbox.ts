@@ -1058,13 +1058,13 @@ function stopChild(child: ReturnType<typeof spawn>): void {
       : `reached ${reached}: ${failedSteps.map((s) => `${s.step} failed${s.command === null ? "" : ` (${s.command})`}`).join("; ")}`;
   // The listen writes this from inside hear(), which this function's control
   // flow cannot see, so the annotation keeps the status a number or null.
-  const heard: number | null = appStatus;
+  const heardStatus: number | null = appStatus;
   const listen =
     listenBlocked || m.commands.run === null || url === null
       ? ""
-      : heard === null
+      : heardStatus === null
         ? `; the app did not answer at ${url}`
-        : `; the app answered ${heard}`;
+        : `; the app answered ${heardStatus}`;
   const summary = summaryBody + listen;
   const failedChecks = checks.filter((c) => !c.ok);
   const unproven = [
