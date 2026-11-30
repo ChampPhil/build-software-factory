@@ -23,15 +23,16 @@ A status sentence is on the way to the next action. Do not end a turn on
 description of a red pull request. The person is not asked what to do about
 a failure, and is not asked to come back.
 
-The only turns that wait are the named human chores at the start: the
-Anthropic key, Create, and Install (plus any manual pull-request merge if
-they chose to merge setup pull requests themselves). For every human chore,
-remember that **the person cannot see your internal thinking or collapsed
-tool output — they only see your visible chat reply.** Start the fast
-background watch first, do **not** await or sleep on it in the same turn,
-and immediately end your turn with a visible chat reply stating the one
-chore clearly. When the watch detects the chore is done, it exits and
-automatically wakes you up so the next action starts immediately.
+The only steps that wait on a person are the named human chores at the
+start: the Anthropic key, Create, and Install (plus any manual pull-request
+merge if they chose to merge setup pull requests themselves). For every
+human chore, remember that **the person cannot see your internal thinking
+(chain-of-thought) or collapsed tool output — they only see your normal
+visible chat text.** Surface the one chore clearly in visible chat text
+(with the exact clickable link or secret name) **and wait for the watch to
+exit 0 in the same turn** — do **not** end your turn, because ending a turn
+puts many agent harnesses to sleep and forces the person to type back
+manually even after the watch finishes.
 
 A progress ping relays one sentence, then checks that setup is still moving.
 If the run failed, a pull request is red, or the watch died, that same turn
@@ -164,17 +165,20 @@ not say yes.
 
 Human steps are one at a time, almost all at the start. **The person never
 reads your chain-of-thought or collapsed tool output — they only read your
-visible chat reply.** For every human chore that a script can verify:
+visible chat text.** For every human chore that a script can verify:
 
-1. **Start the fast-polling background watch first** (polling every few
-   seconds, e.g. `wait-for.mjs` default 5s, or `create-app.mjs`).
-2. **Do not await, sleep on, or block for the watch to exit in the same
-   turn** — if you wait inside the same turn, the person never receives the
-   reply telling them what to do.
-3. **Immediately end your turn with a visible chat reply** naming that one
-   chore (with the clickable URL / secret name / PR link).
-4. **Let the background loop wake you automatically** the moment the chore
-   is finished so you continue right away.
+1. **Surface the one chore in visible chat text** (with the clickable URL /
+   secret name / PR link) so the person sees what to do immediately — never
+   leave it only inside internal thinking or tool output.
+2. **Wait for the user to finish the chore in the same turn** using the
+   fast-polling watch (`wait-for.mjs` default 5s, or `create-app.mjs`). Do
+   **not** end your turn while waiting on a verifiable chore, because ending
+   the turn prevents many agent harnesses from waking automatically when the
+   script exits.
+3. **If your shell tool hits a per-call timeout** before the user finishes,
+   keep waiting on the same watch in the same turn without restarting
+   `create-app.mjs` or ending the turn.
+4. **Continue immediately** the moment the watch exits 0.
 
 The person never has to type that they finished.
 Do not list the later chores in the same message. Do not end a turn on
@@ -183,41 +187,44 @@ Do not list the later chores in the same message. Do not end a turn on
 The chores, in this order:
 
 1. **The Anthropic key.** They paste it on GitHub, into the Actions secret
-   named `ANTHROPIC_API_KEY`. They do not paste it in the chat. Start
-   `node scripts/wait-for.mjs secret ANTHROPIC_API_KEY`
-   in the background (do not await it in the same turn), then immediately
-   end your turn with a visible reply giving them the page
+   named `ANTHROPIC_API_KEY`. They do not paste it in the chat. In the same
+   turn, output visible chat text giving them the page
    `https://github.com/<owner>/<repo>/settings/secrets/actions/new`
-   and the name (a key from https://console.anthropic.com/settings/keys).
-   The watch checks every few seconds. Do not pass an interval of a minute
-   or more. A multi-minute gap is a failed watch: start it again. When it
-   exits 0 and wakes you, move immediately to the next chore.
+   and the name (a key from https://console.anthropic.com/settings/keys),
+   and run `node scripts/wait-for.mjs secret ANTHROPIC_API_KEY` in the
+   foreground (do not end your turn; if the tool hits a per-call timeout,
+   keep waiting until it exits 0). The watch checks every few seconds. Do
+   not pass an interval of a minute or more. A multi-minute gap is a failed
+   watch: start it again. When it exits 0, move immediately to the next
+   chore.
 2. **Create the GitHub App.** Start
    `node scripts/create-app.mjs --repo <owner>/<repo>`
-   in the background. It prints one link and does not open a browser. Read
-   only that printed link (do not wait for the script to exit), leave the
-   script running in the background as your watch, and immediately end your
-   turn with that link in your visible chat reply. They open it and press
-   **Create**. You do not. Opening the link again goes to the Create page
-   again. They press **Create** on one of those tabs. Do not download the
-   link to check it. If the script says the GitHub CLI cannot reach the API,
-   run it again. A signed-in `gh` is enough; the next call usually works. Do
-   not start a second copy of the script while the first is still waiting.
-   Only one can listen.
+   so you can read the single `http://localhost:<port>/start` link it prints
+   (it does not open a browser). As soon as that link appears, output
+   visible chat text containing that link and telling them to open it and
+   press **Create**, and **in that same turn wait on that running
+   `create-app.mjs` process until it exits 0** (do not end your turn). They
+   open it and press **Create**. You do not. Opening the link again goes to
+   the Create page again. They press **Create** on one of those tabs. Do not
+   download the link to check it. If the script says the GitHub CLI cannot
+   reach the API, run it again. A signed-in `gh` is enough; the next call
+   usually works. Do not start a second copy of the script while the first
+   is still waiting. Only one can listen.
 3. **Install it on this repository only.** After they press **Create**,
    that same tab moves to the install page. The page is already on **Only
    select repositories**, with this repository selected. They press
    **Install**. Do not put the install link in the message, and do not
    open another tab. If they say that tab was closed, then paste the
-   install link the script printed. The script is the background loop:
-   when the install is in place it exits and you continue. Do not ask
-   them to come back and say they installed it. If the install covers
-   every repository, the script stops with the exact fix.
+   install link the script printed. The same `create-app.mjs` process waits
+   for the install (via redirect or 5-second API polling) and exits 0 as
+   soon as the install is in place so you continue immediately in the same
+   turn. Do not ask them to come back and say they installed it. If the
+   install covers every repository, the script stops with the exact fix.
 
 **Do not control their browser.** Do not click, type, or fill the GitHub
 page. Do not use browser tools, computer use, or any automation on their
-desktop for this chore. They open the one link. The background loop
-resumes when the app is installed.
+desktop for this chore. They open the one link. The waiting script resumes
+your turn when the app is installed.
 4. **The development environment.** The private copy of the app runs on a
    GitHub computer. It uses the env file the app already loads on their
    machine. That file is stored as the GitHub secret `FACTORY_SANDBOX_ENV`.
@@ -388,22 +395,20 @@ that still has to gain the checkers. Do not close that one as a duplicate.
 
 Anything you can see yourself, you wait for yourself. Remember that the
 person does not see your chain-of-thought or tool logs: whenever a watch is
-waiting on a human chore, start the fast-polling background watch first, do
-not await it in the same turn, and immediately end your turn with a visible
-chat reply naming the chore so the background process wakes you as soon as
-they finish.
+waiting on a human chore, surface the chore clearly in visible chat text
+first and then wait on the fast-polling watch in the same turn until it
+exits 0 — do not end your turn while waiting.
 
-- Secret: `node scripts/wait-for.mjs secret ANTHROPIC_API_KEY` every few
-  seconds, started in the background (not awaited in the same turn) right
-  before ending your turn with the visible chore reply.
-- A setup pull request the person must merge:
-  `node scripts/wait-for.mjs pr-merged <number>`
-  started in the background (not awaited in the same turn) right before
-  ending your turn with the visible message asking them to merge it. Every
-  such pull request gets that watch. Do not tell them to come back and say
-  they merged. If setup pull requests merge on their own, you merge when the
-  checks are green, and you still watch until the merge has happened so you
-  can continue.
+- Secret: output the visible chat message with the secret URL and name,
+  then run `node scripts/wait-for.mjs secret ANTHROPIC_API_KEY` (every few
+  seconds) and wait for it to exit 0 in the same turn.
+- A setup pull request the person must merge: output the visible chat
+  message with the PR link asking them to merge it, then run
+  `node scripts/wait-for.mjs pr-merged <number>` and wait for it to exit 0
+  in the same turn. Every such pull request gets that watch. Do not tell
+  them to come back and say they merged. If setup pull requests merge on
+  their own, you merge when the checks are green, and you still watch until
+  the merge has happened so you can continue.
 - The long run: `node scripts/progress.mjs` in the background once that run
   is the live one. Relay each line as one plain sentence, including when
   the sentence is the same as the last one. It prints a line a minute for
@@ -703,6 +708,7 @@ switches are on.
   private copy, the checkers, the zero counts, the green audit, and the
   green smoke-test pull request are all true.
 - **Do not drive their browser to create or install the GitHub App.** Give
-  them the create link once. They click. The same tab moves to Install.
-  Do not send either link again unless they say the tab was closed. A
-  background watch resumes when it is done.
+  them the create link once in visible chat text. They click. The same tab
+  moves to Install. Do not send either link again unless they say the tab
+  was closed. Wait on the running `create-app.mjs` process in the same turn
+  until it exits 0.

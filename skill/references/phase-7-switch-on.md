@@ -38,13 +38,12 @@ Setup is still open while any of these is true:
    copy reads the recipe in this pull request. Do not merge to the default
    branch so that check can see the recipe.
 3. **The pull request merges when it is green.** If they said they will merge
-   setup pull requests by hand, start
-   `node scripts/wait-for.mjs pr-merged <number>` in the background (do not
-   await it in the same turn) and immediately end your turn with a visible
-   reply naming this one pull request. Wake when it exits. Do not tell them
-   to come back and say they merged. If they only said yes to setup, merge
-   it yourself when the checks are green, and still watch until the merge
-   has happened.
+   setup pull requests by hand, surface this one pull request link in visible
+   chat text asking them to merge it, and in the same turn run
+   `node scripts/wait-for.mjs pr-merged <number>` and wait until it exits 0
+   (do not end your turn). Do not tell them to come back and say they merged.
+   If they only said yes to setup, merge it yourself when the checks are
+   green, and still watch until the merge has happened.
 
    On merge, `factory-sync` adds the factory's required checks where the
    plan allows, keeping every existing protection rule. The tree is already
