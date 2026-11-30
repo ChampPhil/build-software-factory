@@ -441,7 +441,10 @@ async function main() {
   log("");
   log("  Waiting for the install… (this continues by itself)");
 
-  const installationId = await waitForInstall({ installedAt: result.installedAt });
+  const installationId = await waitForInstall({
+    installedAt: result.installedAt,
+    poll: () => findInstallationId({ pem: result.app.pem, clientId: result.app.client_id, repo: args.repo }),
+  });
   result.close();
 
   if (installationId === null) {
@@ -461,17 +464,92 @@ async function main() {
 }
 
 /**
- * Wait for the installation id. GitHub's setup_url redirect carries it, so
- * there is nothing to poll: the local /installed page resolves this promise.
- * Resolves null if nothing arrives in the time allowed.
+ * Look up an existing installation id for the newly created GitHub App via
+ * the App's own JWT. Acts as a polling fallback when the browser finishes the
+ * install without hitting the local `/installed` redirect (for example in a
+ * different browser profile or if the tab closed early).
+ *
+ * @param {object} options
+ * @param {string} options.pem the newly created App's PEM private key
+ * @param {string} options.clientId the newly created App's client id (used as JWT `iss`)
+ * @param {string} options.repo target repository in `owner/name` format
+ * @param {typeof fetch} [options.fetchImpl] fetch implementation, injectable for tests
+ * @returns {Promise<string | null>} numeric installation id as a string, or null when not installed yet
  */
-async function waitForInstall({ installedAt, forMs = 15 * 60 * 1000 }) {
-  let timer;
-  const timeout = new Promise((r) => {
-    timer = setTimeout(() => r(null), forMs);
+export async function findInstallationId({ pem, clientId, repo, fetchImpl = fetch }) {
+  const jwt = appJwt({ pem, clientId });
+  const res = await fetchImpl("https://api.github.com/app/installations", {
+    headers: {
+      authorization: `Bearer ${jwt}`,
+      accept: "application/vnd.github+json",
+      "user-agent": "bsf-create-app",
+    },
   });
-  const id = await Promise.race([installedAt, timeout]);
-  clearTimeout(timer);
+  if (!res.ok) return null;
+  const list = await res.json();
+  if (!Array.isArray(list) || list.length === 0) return null;
+  const owner = String(repo ?? "").split("/")[0]?.toLowerCase() ?? "";
+  const matched = list.find((inst) => String(inst?.account?.login ?? "").toLowerCase() === owner) ?? list[0];
+  return matched?.id === undefined || matched?.id === null ? null : String(matched.id);
+}
+
+/**
+ * Wait for the GitHub App installation id from either the local `/installed`
+ * redirect or a periodic GitHub API poll, whichever completes first. Resolves
+ * to `null` if neither succeeds before `forMs` elapses.
+ *
+ * @param {object} options
+ * @param {Promise<string | null>} options.installedAt resolves when GitHub redirects to `/installed`
+ * @param {() => Promise<string | null>} [options.poll] fallback check that queries GitHub for an installation id
+ * @param {number} [options.pollIntervalMs] milliseconds between fallback polls. Default 5000.
+ * @param {number} [options.forMs] maximum time to wait in milliseconds. Default 15 minutes.
+ * @param {(ms: number) => Promise<void>} [options.sleep] injectable delay helper for tests
+ * @returns {Promise<string | null>} numeric installation id as a string, or null on timeout
+ */
+export async function waitForInstall({
+  installedAt,
+  poll,
+  pollIntervalMs = 5000,
+  forMs = 15 * 60 * 1000,
+  sleep,
+}) {
+  let stopped = false;
+  let deadlineTimer;
+  let sleepTimer;
+  const delay =
+    sleep ??
+    ((ms) =>
+      new Promise((r) => {
+        sleepTimer = setTimeout(r, ms);
+      }));
+
+  const timeout = new Promise((r) => {
+    deadlineTimer = setTimeout(() => r(null), forMs);
+  });
+
+  const branches = [installedAt, timeout];
+  if (typeof poll === "function") {
+    branches.push(
+      (async () => {
+        while (!stopped) {
+          await delay(pollIntervalMs);
+          if (stopped) return null;
+          try {
+            const id = await poll();
+            if (id) return String(id);
+          } catch {
+            // Transient network error while polling; keep waiting.
+          }
+        }
+        return null;
+      })(),
+    );
+  }
+
+  const id = await Promise.race(branches);
+  stopped = true;
+  clearTimeout(deadlineTimer);
+  clearTimeout(sleepTimer);
   return id ?? null;
 }
 

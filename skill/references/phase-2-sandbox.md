@@ -113,11 +113,11 @@ gh workflow run factory-setup-boot.yml -f ref=<setup-branch>
    ```
 
    Merging it does not start the long job. If the person is merging setup
-   pull requests by hand, start `node scripts/wait-for.mjs pr-merged <number>`
-   in the background (do not await it in the same turn) and immediately end
-   your turn with a visible reply asking them to merge it so the watch wakes
-   you when they do. Do not tell them to come back and say they merged. If
-   setup pull requests merge on their own, merge this one when its checks
+   pull requests by hand, surface the pull request link in visible chat text
+   asking them to merge it, and in the same turn run
+   `node scripts/wait-for.mjs pr-merged <number>` and wait until it exits 0
+   (do not end your turn). Do not tell them to come back and say they merged.
+   If setup pull requests merge on their own, merge this one when its checks
    are green, and still watch until it has merged.
 
 2. **Author the journeys and high-fidelity recipe locally, then boot on GitHub.** Read

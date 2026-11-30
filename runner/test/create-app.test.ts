@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 // @ts-expect-error -- a plain .mjs script with no type declarations; the
 // helpers under test are pure, and importing them is only possible because
 // the script now guards its own entry point.
-import { appName, APP_NAME_MAX, slugForAppName, runningAsEntryPoint, installUrlFor, appJwt, confirmInstallation } from "../../skill/scripts/create-app.mjs";
+import { appName, APP_NAME_MAX, slugForAppName, runningAsEntryPoint, installUrlFor, appJwt, confirmInstallation, findInstallationId, waitForInstall } from "../../skill/scripts/create-app.mjs";
 // @ts-expect-error -- plain .mjs helpers, no declarations
 import { waitFor, checkFor } from "../../skill/scripts/wait-for.mjs";
 // @ts-expect-error -- plain .mjs helpers, no declarations
@@ -470,6 +470,59 @@ describe("installing the App on exactly one repository", () => {
     const r = await confirmInstallation({ installationId: 5, repo: "o/r", jwt: "j", fetchImpl: fakeFetch("selected", ["o/other"]) });
     expect(r.ok).toBe(false);
     expect(r.message).toContain("not on o/r");
+  });
+
+  it("finds the installation id by repo owner through the App JWT API fallback", async () => {
+    const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    const pem = privateKey.export({ type: "pkcs1", format: "pem" }) as string;
+    const calls: string[] = [];
+    const fetchImpl = (async (url: string) => {
+      calls.push(url);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => [
+          { id: 10, account: { login: "someone-else" } },
+          { id: 42, account: { login: "ChampPhil" } },
+        ],
+      };
+    }) as unknown as typeof fetch;
+
+    const id = await findInstallationId({ pem, clientId: "Iv1.abc", repo: "champphil/app", fetchImpl });
+    expect(id).toBe("42");
+    expect(calls).toEqual(["https://api.github.com/app/installations"]);
+  });
+
+  it("waitForInstall resolves from the polling fallback even if the local redirect never arrives", async () => {
+    let polls = 0;
+    const neverRedirect = new Promise<string | null>(() => {});
+    const id = await waitForInstall({
+      installedAt: neverRedirect,
+      poll: async () => {
+        polls += 1;
+        return polls >= 3 ? "99" : null;
+      },
+      pollIntervalMs: 1,
+      forMs: 5000,
+      sleep: async () => {},
+    });
+    expect(id).toBe("99");
+    expect(polls).toBe(3);
+  });
+
+  it("waitForInstall resolves immediately from the local redirect without waiting for polls", async () => {
+    let polls = 0;
+    const id = await waitForInstall({
+      installedAt: Promise.resolve("77"),
+      poll: async () => {
+        polls += 1;
+        return "99";
+      },
+      pollIntervalMs: 5000,
+      forMs: 5000,
+    });
+    expect(id).toBe("77");
+    expect(polls).toBe(0);
   });
 });
 

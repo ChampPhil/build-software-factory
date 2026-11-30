@@ -124,11 +124,15 @@ describe("SKILL.md", () => {
     expect(text).not.toMatch(/env-screen\.mjs[`\s]*\n\s*in the background/);
   });
 
-  it("clarifies that human chores must send a visible reply while a fast background watch wakes the agent", () => {
-    expect(text).toMatch(/visible chat reply/i);
+  it("surfaces human chores in visible chat text and waits in the same turn instead of ending the turn", () => {
+    // Users do not read hidden chain-of-thought or collapsed tool output, and
+    // ending a turn puts many agent harnesses to sleep instead of waking them
+    // when the watch script exits.
+    expect(text).toMatch(/visible chat text/i);
     expect(text).toMatch(/cannot see your internal thinking|never\s+reads your chain-of-thought/i);
-    expect(text).toMatch(/immediately end your turn/i);
-    expect(text).toMatch(/do\s+\*\*not\*\*\s+await|Do not await/i);
+    expect(text).toMatch(/wait[\s\S]{0,60}in the same turn/i);
+    expect(text).toMatch(/do\s+\*\*not\*\*\s+end your turn|do not end your turn/i);
+    expect(text).not.toMatch(/immediately end your turn/i);
   });
 
   it("lists what the user does, and keeps it short", () => {
@@ -136,15 +140,6 @@ describe("SKILL.md", () => {
     const rows = table.split("\n").filter((l) => l.startsWith("|") && !l.includes("---"));
     // Doc 05's overview table: six user actions, plus the header.
     expect(rows.length).toBeLessThanOrEqual(8);
-  });
-
-  it("clarifies that users only see visible chat replies and agents must end the turn while the fast background watch runs", () => {
-    // Users do not read hidden chain-of-thought or collapsed tool output; if an
-    // agent blocks awaiting a watch in the same turn, the user never sees the chore.
-    expect(text).toMatch(/visible chat reply/i);
-    expect(text).toMatch(/do not\s+await/i);
-    expect(text).toMatch(/end your turn/i);
-    expect(text).toMatch(/background watch.*wakes you|wake you automatically/i);
   });
 });
 

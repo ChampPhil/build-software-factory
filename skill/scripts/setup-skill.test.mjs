@@ -24,7 +24,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { APP_NAME_MAX, appName, repoShortLabel } from "./create-app.mjs";
+import { APP_NAME_MAX, appName, repoShortLabel, waitForInstall } from "./create-app.mjs";
 import { JOB_LINES, nextLine, pickRun, SPEAK_EVERY_MS, stoppedIssueForThisRun } from "./progress.mjs";
 import { pollGapError, waitFor } from "./wait-for.mjs";
 
@@ -166,4 +166,17 @@ test("waitFor refuses a multi-minute gap without polling", async () => {
   assert.equal(ok, false);
   assert.equal(calls, 0);
   assert.match(said.join(" "), /failed watch/);
+});
+
+test("waitForInstall resolves via polling fallback when the redirect never arrives", async () => {
+  let polls = 0;
+  const id = await waitForInstall({
+    installedAt: new Promise(() => {}),
+    poll: async () => (++polls >= 2 ? "12345" : null),
+    pollIntervalMs: 1,
+    forMs: 5000,
+    sleep: async () => {},
+  });
+  assert.equal(id, "12345");
+  assert.equal(polls, 2);
 });

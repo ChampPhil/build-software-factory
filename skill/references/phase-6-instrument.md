@@ -74,11 +74,11 @@ Offer it; do not insist.
 ## 3. The model API key
 
 Already set at the start, as the Actions secret `ANTHROPIC_API_KEY`. Confirm
-it is in `gh secret list`. Do not ask for it again. If it is missing, start
-`node scripts/wait-for.mjs secret ANTHROPIC_API_KEY` in the background (do
-not await it in the same turn) and immediately end your turn with a visible
-reply naming that one chore so the watch wakes you as soon as it is saved.
-It checks every few seconds. A multi-minute gap is a failed watch.
+it is in `gh secret list`. Do not ask for it again. If it is missing, surface
+that one chore in visible chat text (with the GitHub secret link and name)
+and in the same turn run `node scripts/wait-for.mjs secret ANTHROPIC_API_KEY`
+and wait until it exits 0 (do not end your turn). It checks every few seconds.
+A multi-minute gap is a failed watch.
 
 **Never ask the user for the key, and never accept it if they offer it.** Not
 in the conversation, not in a file, not as an argument you pass on. Whatever

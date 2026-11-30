@@ -144,11 +144,10 @@ themselves. Do not print the command as an optional follow-up.
 
 5. **Commit and open a pull request.** The workflows sit under protected
    paths, so removing them is a change a person should see and merge,
-   exactly like installing them was. Start
-   `node scripts/wait-for.mjs pr-merged <number>` in the background (do not
-   await it in the same turn) and immediately end your turn with a visible
-   reply asking them to merge it so the watch wakes you automatically. Do
-   not tell them to come back and say they merged.
+   exactly like installing them was. Surface the pull request link in visible
+   chat text asking them to merge it, and in the same turn run
+   `node scripts/wait-for.mjs pr-merged <number>` and wait until it exits 0
+   (do not end your turn). Do not tell them to come back and say they merged.
 
 6. **After they merge, clear this checkout.** Switch to the default branch
    and pull. Merging removed `.factory/` on GitHub. This computer still has
