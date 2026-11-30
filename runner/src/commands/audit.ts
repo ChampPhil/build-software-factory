@@ -76,7 +76,15 @@ interface CheckRun {
  * commit really had bypassed the gates was buried in noise nobody could act
  * on.
  */
-const BLOCKING_KINDS = new Set(["direct_push", "gate_failed_but_merged", "gate_not_run", "app_login_stale", "stale_lock"]);
+const BLOCKING_KINDS = new Set([
+  "direct_push",
+  "gate_failed_but_merged",
+  "gate_not_run",
+  "app_login_stale",
+  "stale_lock",
+  "lock_file_stale",
+  "lock_file_missing",
+]);
 
 export function blockingFindings(findings: readonly AuditFinding[]): readonly AuditFinding[] {
   return findings.filter((f) => BLOCKING_KINDS.has(f.kind));
@@ -281,7 +289,7 @@ export async function staleLockFiles(root: string, dir: string): Promise<readonl
   const findings: AuditFinding[] = [];
   const hashes = loadHasher();
 
-  for (const file of readdirSync(full).filter((f) => f.startsWith("factory-role-") && f.endsWith(".md"))) {
+  for (const file of readdirSync(full).filter((f) => f.startsWith("factory-") && f.endsWith(".md"))) {
     const md = join(full, file);
     const lock = join(full, file.replace(/\.md$/, ".lock.yml"));
     if (!existsSync(lock)) {

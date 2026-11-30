@@ -1,0 +1,656 @@
+/**
+ * setup-state.ts — deterministic local setup state machine stored at `.factory/setup-state.json`.
+ *
+ * WHY THIS EXISTS
+ *
+ * Factory setup is a 12-step, ~30-minute multi-chore workflow spanning local
+ * scripts, human approvals, and GitHub Actions boots. Relying on prose memory
+ * across dozens of tool calls and context compactions causes weaker models to
+ * execute steps out of order, skip the grouped environment-key review,
+ * resurrect pre-uninstall `.factory/` files from git history, spin blindly on
+ * identical CI failures, or stop mid-turn after a status summary.
+ *
+ * This module persists a small, git-excluded JSON state file and exposes
+ * `bsf setup next`, `bsf setup complete <step>`, `bsf setup confirm-env`,
+ * `bsf setup record-boot`, `bsf setup local-status`, and `bsf setup reset` so
+ * any coding agent has one mechanical source of truth after every action.
+ */
+
+import { createHash } from "node:crypto";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+
+/** Relative path of the local setup state file inside a target repository. */
+export const SETUP_STATE_REL = ".factory/setup-state.json";
+
+/** Ordered identifiers for every step of the local-first factory setup. */
+export const LOCAL_SETUP_STEPS = [
+  "preflight",
+  "user_choices",
+  "anthropic_key",
+  "github_app",
+  "env_review",
+  "assess",
+  "bootstrap_pr",
+  "sandbox_boot_stage1",
+  "sandbox_boot_stage2",
+  "guardrails_and_cleanup",
+  "define_and_instrument",
+  "switch_on_and_smoke",
+] as const;
+
+/** Union of valid local setup step names. */
+export type LocalSetupStep = (typeof LOCAL_SETUP_STEPS)[number];
+
+/**
+ * Metadata describing one step in the local setup state machine.
+ *
+ * @property id - Canonical step identifier matching `LOCAL_SETUP_STEPS`.
+ * @property number - 1-based step number displayed to the agent and user.
+ * @property title - Short plain-English title of the step.
+ * @property instruction - Exact next command or action the agent should execute.
+ * @property humanGate - True when this step requires explicit user input before advancing.
+ */
+export interface LocalStepSpec {
+  readonly id: LocalSetupStep;
+  readonly number: number;
+  readonly title: string;
+  readonly instruction: string;
+  readonly humanGate: boolean;
+}
+
+/**
+ * Recorded outcome of one `factory-setup-boot.yml` attempt for circuit-breaker tracking.
+ *
+ * @property attempt - 1-based sequential boot attempt counter.
+ * @property stage - Which stage (`1` deterministic trial or `2` Playwright walkthrough) ran.
+ * @property status - Outcome of the boot (`pass` or `fail`).
+ * @property runId - Optional GitHub Actions run ID for traceability.
+ * @property errorHash - Short SHA-256 fingerprint of the normalized failure string (null on pass).
+ * @property errorSummary - First 240 chars of the error text (null on pass).
+ * @property at - ISO timestamp when this boot attempt was recorded.
+ */
+export interface BootAttemptRecord {
+  readonly attempt: number;
+  readonly stage: 1 | 2;
+  readonly status: "pass" | "fail";
+  readonly runId: string | null;
+  readonly errorHash: string | null;
+  readonly errorSummary: string | null;
+  readonly at: string;
+}
+
+/**
+ * Persisted local setup state stored in `.factory/setup-state.json`.
+ *
+ * @property version - Schema version (`1`).
+ * @property createdAt - ISO timestamp when setup state was initialized.
+ * @property updatedAt - ISO timestamp of the latest state mutation.
+ * @property completed - Map of step IDs to ISO completion timestamps.
+ * @property notes - Optional short notes attached when completing a step.
+ * @property choices - User preferences recorded during `user_choices` (`autoMerge`, `localHook`).
+ * @property envConfirmed - True only after explicit user confirmation via `bsf setup confirm-env`.
+ * @property bootAttempts - Chronological log of `factory-setup-boot.yml` runs.
+ * @property lastErrorHash - Fingerprint of the most recent failing boot error (null after a pass).
+ * @property consecutiveSameError - Count of consecutive failing boots with identical `errorHash`.
+ * @property circuitBreakerTripped - True when `consecutiveSameError >= 2`; cleared by a new error or pass.
+ */
+export interface LocalSetupState {
+  readonly version: 1;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly completed: Readonly<Partial<Record<LocalSetupStep, string>>>;
+  readonly notes: Readonly<Partial<Record<LocalSetupStep, string>>>;
+  readonly choices: {
+    readonly autoMerge?: "on" | "off";
+    readonly localHook?: "on" | "off";
+  };
+  readonly envConfirmed: boolean;
+  readonly bootAttempts: readonly BootAttemptRecord[];
+  readonly lastErrorHash: string | null;
+  readonly consecutiveSameError: number;
+  readonly circuitBreakerTripped: boolean;
+}
+
+/** Static step catalog in exact execution order. */
+export const STEP_SPECS: readonly LocalStepSpec[] = [
+  {
+    id: "preflight",
+    number: 1,
+    title: "Preflight checks",
+    instruction:
+      "Run `node <skill>/scripts/preflight.mjs` to verify clean working tree, gh auth, and repo plan, then run `bsf setup complete preflight`.",
+    humanGate: false,
+  },
+  {
+    id: "user_choices",
+    number: 2,
+    title: "Record user preferences",
+    instruction:
+      "Ask the user for auto-merge (`on`/`off`) and local correction hook (`on`/`off`), then run `bsf setup complete user_choices --auto-merge <on|off> --local-hook <on|off>`.",
+    humanGate: true,
+  },
+  {
+    id: "anthropic_key",
+    number: 3,
+    title: "Verify ANTHROPIC_API_KEY",
+    instruction:
+      "Confirm `ANTHROPIC_API_KEY` exists on the repository (or guide the user to add it and wait via `wait-for.mjs secret`), then run `bsf setup complete anthropic_key`.",
+    humanGate: true,
+  },
+  {
+    id: "github_app",
+    number: 4,
+    title: "Install Factory GitHub App",
+    instruction:
+      "Run `node <skill>/scripts/create-app.mjs` (never create a duplicate App if `FACTORY_APP_CLIENT_ID` is already set) and verify installation on this repo only, then run `bsf setup complete github_app`.",
+    humanGate: true,
+  },
+  {
+    id: "env_review",
+    number: 5,
+    title: "Screen & confirm FACTORY_SANDBOX_ENV [HARD GATE]",
+    instruction:
+      "Run `node <skill>/scripts/env-screen.mjs --list-only` (or `--development`), show the user EVERY grouped key name (names only, never values) plus missing keys, ask if any local key is a real production credential, upload excluding any `fake`/`ignore` keys, and after explicit user confirmation run `bsf setup confirm-env`.",
+    humanGate: true,
+  },
+  {
+    id: "assess",
+    number: 6,
+    title: "Mine history & write assessment",
+    instruction:
+      "Run `bsf mine-corrections`, classify findings locally into `classes.json`, write `assessment.json` + `assessment.md`, verify with `bsf assess check`, then run `bsf setup complete assess`.",
+    humanGate: false,
+  },
+  {
+    id: "bootstrap_pr",
+    number: 7,
+    title: "Install factory & merge bootstrap PR",
+    instruction:
+      "Run `node <skill>/scripts/install-factory.mjs`, open the bootstrap PR (NEVER restore old `.factory/` files from git history), wait for merge, pull default branch, then run `bsf setup complete bootstrap_pr`.",
+    humanGate: true,
+  },
+  {
+    id: "sandbox_boot_stage1",
+    number: 8,
+    title: "Sandbox design & Stage 1 deterministic boot",
+    instruction:
+      "Design `.factory/sandbox/manifest.json` on `factory/setup`, verify locally with `bsf sandbox check`, push, dispatch `gh workflow run factory-setup-boot.yml -f ref=factory/setup`, watch to completion, and record the result via `bsf setup record-boot --stage 1 --status <pass|fail> [--error \"...\"]`.",
+    humanGate: false,
+  },
+  {
+    id: "sandbox_boot_stage2",
+    number: 9,
+    title: "Stage 2 Playwright journey walkthrough",
+    instruction:
+      "Verify Stage 2 Playwright walkthrough passes on `factory-setup-boot.yml` (or record N/A for non-UI repos), then run `bsf setup complete sandbox_boot_stage2`.",
+    humanGate: false,
+  },
+  {
+    id: "guardrails_and_cleanup",
+    number: 10,
+    title: "Prove guardrails & zero baselines",
+    instruction:
+      "Prove rules on bad/good examples, run format/lint cleanup so baseline counts reach 0, verify `bsf gates static`, then run `bsf setup complete guardrails_and_cleanup`.",
+    humanGate: false,
+  },
+  {
+    id: "define_and_instrument",
+    number: 11,
+    title: "Compile roles, init data refs & instrument",
+    instruction:
+      "Compile any modified `factory-*.md` workflows (`gh aw compile`), initialize `refs/factory/data`, run spend estimate + optional local hook, verify `bsf audit`, then run `bsf setup complete define_and_instrument`.",
+    humanGate: false,
+  },
+  {
+    id: "switch_on_and_smoke",
+    number: 12,
+    title: "Merge setup PR, green audit & smoke-test PR",
+    instruction:
+      "Open and merge the `factory/setup` PR, confirm `factory-audit` is green on the default branch, run the smoke-test PR, then run `bsf setup complete switch_on_and_smoke`.",
+    humanGate: true,
+  },
+];
+
+/**
+ * Type guard verifying that a string is a valid `LocalSetupStep`.
+ *
+ * @param value - Candidate step string from CLI input.
+ * @returns True when `value` is one of the 12 canonical step IDs.
+ */
+export function isLocalSetupStep(value: string): value is LocalSetupStep {
+  return (LOCAL_SETUP_STEPS as readonly string[]).includes(value);
+}
+
+/**
+ * Normalize an error message into a stable 12-character hex fingerprint for circuit breaking.
+ *
+ * Strips timestamps, hex SHAs, line-specific run IDs, and extra whitespace so two
+ * consecutive boots failing for the exact same root cause produce the same hash.
+ *
+ * @param raw - Raw failure text from `trial.json` or `gh run view --log-failed`.
+ * @returns 12-character lowercase hex digest of the normalized error text.
+ */
+export function fingerprintBootError(raw: string): string {
+  const normalized = raw
+    .toLowerCase()
+    .replace(/\d{4}-\d{2}-\d{2}t\d{2}:\d{2}:\d{2}(?:\.\d+)?z?/g, "<ts>")
+    .replace(/\b[0-9a-f]{7,40}\b/g, "<hex>")
+    .replace(/\b\d{6,}\b/g, "<num>")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 600);
+  return createHash("sha256").update(normalized).digest("hex").slice(0, 12);
+}
+
+/**
+ * Ensure `.factory/setup-state.json` is listed in `.git/info/exclude` so git never stages it.
+ *
+ * Operates only when `.git/info` exists (silently skips non-git folders or worktrees
+ * where `.git` is a file pointing elsewhere).
+ *
+ * @param root - Repository root directory.
+ */
+export function ensureStateExcludedFromGit(root: string): void {
+  const excludePath = join(root, ".git", "info", "exclude");
+  if (!existsSync(dirname(excludePath))) return;
+  try {
+    const current = existsSync(excludePath) ? readFileSync(excludePath, "utf8") : "";
+    const lines = current.split(/\r?\n/).map((l) => l.trim());
+    if (lines.includes(SETUP_STATE_REL)) return;
+    const prefix = current.length > 0 && !current.endsWith("\n") ? "\n" : "";
+    appendFileSync(excludePath, `${prefix}${SETUP_STATE_REL}\n`, "utf8");
+  } catch {
+    // Non-fatal: e.g. read-only .git metadata.
+  }
+}
+
+/**
+ * Create a fresh, empty `LocalSetupState` object.
+ *
+ * @param now - Optional ISO timestamp override (defaults to current clock).
+ * @returns Initialized state with zero completed steps.
+ */
+export function emptyLocalSetupState(now = new Date().toISOString()): LocalSetupState {
+  return {
+    version: 1,
+    createdAt: now,
+    updatedAt: now,
+    completed: {},
+    notes: {},
+    choices: {},
+    envConfirmed: false,
+    bootAttempts: [],
+    lastErrorHash: null,
+    consecutiveSameError: 0,
+    circuitBreakerTripped: false,
+  };
+}
+
+/**
+ * Read `.factory/setup-state.json` from `root`, returning a fresh state if absent or unreadable.
+ *
+ * @param root - Repository root directory.
+ * @param now - Optional ISO timestamp for newly initialized state.
+ * @returns Parsed `LocalSetupState` or a fresh state when the file does not exist yet.
+ */
+export function loadLocalSetupState(root: string, now = new Date().toISOString()): LocalSetupState {
+  const file = join(root, SETUP_STATE_REL);
+  if (!existsSync(file)) return emptyLocalSetupState(now);
+  try {
+    const parsed = JSON.parse(readFileSync(file, "utf8")) as Partial<LocalSetupState>;
+    if (parsed.version !== 1) return emptyLocalSetupState(now);
+    return {
+      version: 1,
+      createdAt: typeof parsed.createdAt === "string" ? parsed.createdAt : now,
+      updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : now,
+      completed: parsed.completed ?? {},
+      notes: parsed.notes ?? {},
+      choices: parsed.choices ?? {},
+      envConfirmed: parsed.envConfirmed === true,
+      bootAttempts: Array.isArray(parsed.bootAttempts) ? parsed.bootAttempts : [],
+      lastErrorHash: typeof parsed.lastErrorHash === "string" ? parsed.lastErrorHash : null,
+      consecutiveSameError: typeof parsed.consecutiveSameError === "number" ? parsed.consecutiveSameError : 0,
+      circuitBreakerTripped: parsed.circuitBreakerTripped === true,
+    };
+  } catch {
+    return emptyLocalSetupState(now);
+  }
+}
+
+/**
+ * Persist `LocalSetupState` to `.factory/setup-state.json` and exclude it from git.
+ *
+ * @param root - Repository root directory.
+ * @param state - State snapshot to persist.
+ */
+export function saveLocalSetupState(root: string, state: LocalSetupState): void {
+  const file = join(root, SETUP_STATE_REL);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, `${JSON.stringify(state, null, 2)}\n`, "utf8");
+  ensureStateExcludedFromGit(root);
+}
+
+/**
+ * Delete `.factory/setup-state.json` if present.
+ *
+ * @param root - Repository root directory.
+ */
+export function removeLocalSetupState(root: string): void {
+  const file = join(root, SETUP_STATE_REL);
+  if (existsSync(file)) rmSync(file, { force: true });
+}
+
+/**
+ * Return the first uncompleted step specification, or null when all 12 steps are done.
+ *
+ * @param state - Current local setup state.
+ * @returns The next `LocalStepSpec` to execute, or null when complete.
+ */
+export function nextPendingStep(state: LocalSetupState): LocalStepSpec | null {
+  for (const spec of STEP_SPECS) {
+    if (state.completed[spec.id] === undefined) return spec;
+  }
+  return null;
+}
+
+/**
+ * Detect whether pre-uninstall `.factory/` files were resurrected on disk out of order.
+ *
+ * Checks for `.factory/sandbox/manifest.json` before `bootstrap_pr` is done or
+ * `.factory/env-decisions.json` before `env_review` is confirmed.
+ *
+ * @param root - Repository root directory.
+ * @param state - Current local setup state.
+ * @returns List of plain-English warnings (empty when clean).
+ */
+export function detectResurrectedFiles(root: string, state: LocalSetupState): readonly string[] {
+  const warnings: string[] = [];
+  if (state.completed.env_review === undefined && existsSync(join(root, ".factory/env-decisions.json"))) {
+    warnings.push(
+      "WARNING: `.factory/env-decisions.json` exists on disk before `env_review` was confirmed. " +
+        "Do NOT restore old `.factory/` files from git history (`git checkout <old-sha> -- .factory/`). " +
+        "Delete the stale file or re-confirm every grouped key with the user before running `bsf setup confirm-env`.",
+    );
+  }
+  if (state.completed.bootstrap_pr === undefined && existsSync(join(root, ".factory/sandbox/manifest.json"))) {
+    warnings.push(
+      "WARNING: `.factory/sandbox/manifest.json` exists on disk before `bootstrap_pr` completed. " +
+        "Never resurrect an old sandbox manifest from git history on a fresh install — design it fresh after bootstrap merges.",
+    );
+  }
+  return warnings;
+}
+
+/**
+ * Result returned by any local setup state-machine CLI action.
+ *
+ * @property code - Process exit code (`0` ok, `1` blocked/circuit-breaker, `2` usage error).
+ * @property lines - Lines to print to stdout/stderr.
+ */
+export interface LocalSetupResult {
+  readonly code: number;
+  readonly lines: readonly string[];
+}
+
+/**
+ * Evaluate and report the single next step for `bsf setup next`.
+ *
+ * When all 12 steps are complete, prints `SETUP_COMPLETE` and removes
+ * `.factory/setup-state.json`. Otherwise prints exact next instructions, any
+ * resurrection or circuit-breaker alerts, and `SETUP NOT COMPLETE — DO NOT END TURN`.
+ *
+ * @param root - Repository root directory.
+ * @param now - Optional ISO timestamp override.
+ * @returns Exit code and output lines.
+ */
+export function runSetupNext(root: string, now = new Date().toISOString()): LocalSetupResult {
+  const state = loadLocalSetupState(root, now);
+  const next = nextPendingStep(state);
+  if (next === null) {
+    removeLocalSetupState(root);
+    return {
+      code: 0,
+      lines: [
+        "SETUP_COMPLETE",
+        "All 12 setup steps are complete and `.factory/setup-state.json` has been cleaned up.",
+      ],
+    };
+  }
+  // Ensure the state file exists and is git-excluded as soon as setup begins.
+  if (!existsSync(join(root, SETUP_STATE_REL))) saveLocalSetupState(root, state);
+
+  const doneCount = Object.keys(state.completed).length;
+  const lines: string[] = [
+    `SETUP STEP ${next.number}/${STEP_SPECS.length}: ${next.id} — ${next.title} (${doneCount} completed)`,
+    `NEXT ACTION: ${next.instruction}`,
+  ];
+  for (const w of detectResurrectedFiles(root, state)) lines.push(w);
+
+  if (state.circuitBreakerTripped && next.id === "sandbox_boot_stage1") {
+    lines.push(
+      `CIRCUIT BREAKER ACTIVE: ${state.consecutiveSameError} consecutive boots failed with the exact same error (${state.lastErrorHash ?? "unknown"}).`,
+      "DO NOT push another blind tweak. Download `setup-boot-trial` (`trial.json`), inspect the FULL head+tail error output AND the failing route/test source code, identify the root cause, and explain the exact fix before dispatching another boot.",
+    );
+  }
+
+  if (next.humanGate) {
+    lines.push(
+      "HUMAN GATE: Ask the user (or run the same-turn chore watch) before completing this step. Do not skip or guess.",
+    );
+  } else {
+    lines.push("SETUP NOT COMPLETE — DO NOT END TURN. Execute NEXT ACTION now, then run `bsf setup next` again.");
+  }
+  return { code: 0, lines };
+}
+
+/**
+ * Mark a step complete while enforcing strict prerequisite ordering and the `env_review` hard gate.
+ *
+ * @param root - Repository root directory.
+ * @param step - Target step identifier to mark complete.
+ * @param opts - Optional note, user choices, and timestamp override.
+ * @returns Exit code (`0` on success, `1` if prerequisite missing, `2` if invalid step).
+ */
+export function runSetupComplete(
+  root: string,
+  step: string,
+  opts: {
+    readonly note?: string;
+    readonly autoMerge?: string;
+    readonly localHook?: string;
+    readonly allowEnvGate?: boolean;
+    readonly now?: string;
+  } = {},
+): LocalSetupResult {
+  if (!isLocalSetupStep(step)) {
+    return {
+      code: 2,
+      lines: [`Unknown setup step "${step}". Valid steps: ${LOCAL_SETUP_STEPS.join(", ")}`],
+    };
+  }
+  if (step === "env_review" && opts.allowEnvGate !== true) {
+    return {
+      code: 1,
+      lines: [
+        "BLOCKED: `env_review` is a hard gate and can only be completed via `bsf setup confirm-env` AFTER showing the user the grouped FACTORY_SANDBOX_ENV keys and receiving explicit confirmation.",
+      ],
+    };
+  }
+  const now = opts.now ?? new Date().toISOString();
+  const state = loadLocalSetupState(root, now);
+  const idx = LOCAL_SETUP_STEPS.indexOf(step);
+  const missing = LOCAL_SETUP_STEPS.slice(0, idx).filter((prev) => state.completed[prev] === undefined);
+  if (missing.length > 0) {
+    return {
+      code: 1,
+      lines: [
+        `BLOCKED: Cannot complete "${step}" out of order. Complete prerequisite step(s) first: ${missing.join(", ")}`,
+        `Run \`bsf setup next\` to see the current required step.`,
+      ],
+    };
+  }
+
+  const autoMergeVal: "on" | "off" | undefined =
+    opts.autoMerge === "on" || opts.autoMerge === "off" ? opts.autoMerge : state.choices.autoMerge;
+  const localHookVal: "on" | "off" | undefined =
+    opts.localHook === "on" || opts.localHook === "off" ? opts.localHook : state.choices.localHook;
+  const nextChoices: LocalSetupState["choices"] = {
+    ...(autoMergeVal !== undefined ? { autoMerge: autoMergeVal } : {}),
+    ...(localHookVal !== undefined ? { localHook: localHookVal } : {}),
+  };
+  const updated: LocalSetupState = {
+    ...state,
+    updatedAt: now,
+    completed: { ...state.completed, [step]: now },
+    notes: opts.note ? { ...state.notes, [step]: opts.note } : state.notes,
+    choices: nextChoices,
+    envConfirmed: step === "env_review" ? true : state.envConfirmed,
+  };
+  saveLocalSetupState(root, updated);
+
+  const followUp = runSetupNext(root, now);
+  return {
+    code: 0,
+    lines: [`Completed step "${step}".`, ...followUp.lines],
+  };
+}
+
+/**
+ * Record explicit user confirmation of the grouped `FACTORY_SANDBOX_ENV` review (`env_review` hard gate).
+ *
+ * @param root - Repository root directory.
+ * @param note - Optional short summary of user confirmation (e.g. `"confirmed 24 dev keys, 2 marked fake"`).
+ * @param now - Optional ISO timestamp override.
+ * @returns Exit code and next-step instructions.
+ */
+export function runSetupConfirmEnv(root: string, note = "user confirmed grouped env keys", now = new Date().toISOString()): LocalSetupResult {
+  return runSetupComplete(root, "env_review", { note, allowEnvGate: true, now });
+}
+
+/**
+ * Record the outcome of a `factory-setup-boot.yml` run and enforce the 2-strike identical-error circuit breaker.
+ *
+ * @param root - Repository root directory.
+ * @param opts - Boot outcome (`pass`/`fail`), stage (`1` or `2`), optional error text, run ID, and timestamp.
+ * @returns Exit code (`0` on pass or first fail, `1` when circuit breaker trips, `2` on invalid input).
+ */
+export function runSetupRecordBoot(
+  root: string,
+  opts: {
+    readonly status: string;
+    readonly stage?: number;
+    readonly error?: string;
+    readonly runId?: string;
+    readonly now?: string;
+  },
+): LocalSetupResult {
+  if (opts.status !== "pass" && opts.status !== "fail") {
+    return { code: 2, lines: ["usage: bsf setup record-boot --status pass|fail [--stage 1|2] [--error TEXT] [--run-id ID]"] };
+  }
+  const stage: 1 | 2 = opts.stage === 2 ? 2 : 1;
+  const now = opts.now ?? new Date().toISOString();
+  const state = loadLocalSetupState(root, now);
+  const stepId: LocalSetupStep = stage === 2 ? "sandbox_boot_stage2" : "sandbox_boot_stage1";
+  const idx = LOCAL_SETUP_STEPS.indexOf(stepId);
+  const missing = LOCAL_SETUP_STEPS.slice(0, idx).filter((prev) => state.completed[prev] === undefined);
+  if (missing.length > 0) {
+    return {
+      code: 1,
+      lines: [`BLOCKED: Cannot record Stage ${stage} boot before completing: ${missing.join(", ")}`],
+    };
+  }
+
+  const attemptNum = state.bootAttempts.length + 1;
+  if (opts.status === "pass") {
+    const record: BootAttemptRecord = {
+      attempt: attemptNum,
+      stage,
+      status: "pass",
+      runId: opts.runId ?? null,
+      errorHash: null,
+      errorSummary: null,
+      at: now,
+    };
+    const updated: LocalSetupState = {
+      ...state,
+      updatedAt: now,
+      completed: { ...state.completed, [stepId]: now },
+      bootAttempts: [...state.bootAttempts, record],
+      lastErrorHash: null,
+      consecutiveSameError: 0,
+      circuitBreakerTripped: false,
+    };
+    saveLocalSetupState(root, updated);
+    const followUp = runSetupNext(root, now);
+    return { code: 0, lines: [`Recorded Stage ${stage} boot PASS (attempt #${attemptNum}).`, ...followUp.lines] };
+  }
+
+  const errText = (opts.error ?? "boot failed (no error text supplied)").trim();
+  const hash = fingerprintBootError(errText);
+  const same = state.lastErrorHash === hash ? state.consecutiveSameError + 1 : 1;
+  const tripped = same >= 2;
+  const record: BootAttemptRecord = {
+    attempt: attemptNum,
+    stage,
+    status: "fail",
+    runId: opts.runId ?? null,
+    errorHash: hash,
+    errorSummary: errText.slice(0, 240),
+    at: now,
+  };
+  const updated: LocalSetupState = {
+    ...state,
+    updatedAt: now,
+    bootAttempts: [...state.bootAttempts, record],
+    lastErrorHash: hash,
+    consecutiveSameError: same,
+    circuitBreakerTripped: tripped,
+  };
+  saveLocalSetupState(root, updated);
+
+  if (tripped) {
+    return {
+      code: 1,
+      lines: [
+        `CIRCUIT BREAKER TRIGGERED: Stage ${stage} boot failed ${same} consecutive times with the exact same error fingerprint (${hash}).`,
+        `Error summary: ${record.errorSummary}`,
+        "STOP pushing blind tweaks. Download `setup-boot-trial` (`trial.json`), read the FULL head+tail error output AND the failing app/test source file, diagnose the root cause, and explain the exact fix before dispatching another boot.",
+        "SETUP NOT COMPLETE — DO NOT END TURN.",
+      ],
+    };
+  }
+  return {
+    code: 0,
+    lines: [
+      `Recorded Stage ${stage} boot FAIL (attempt #${attemptNum}, fingerprint ${hash}).`,
+      "Inspect the failure output, fix the root cause on `factory/setup`, push, and re-run `factory-setup-boot.yml`.",
+      "SETUP NOT COMPLETE — DO NOT END TURN.",
+    ],
+  };
+}
+
+/**
+ * Render a concise status summary of all 12 local setup steps.
+ *
+ * @param root - Repository root directory.
+ * @returns Exit code `0` and formatted progress lines.
+ */
+export function runSetupLocalStatus(root: string): LocalSetupResult {
+  const state = loadLocalSetupState(root);
+  const lines: string[] = [
+    `Local setup progress (${Object.keys(state.completed).length}/${STEP_SPECS.length} complete):`,
+  ];
+  for (const spec of STEP_SPECS) {
+    const doneAt = state.completed[spec.id];
+    const mark = doneAt !== undefined ? "[x]" : "[ ]";
+    const note = state.notes[spec.id] ? ` — ${state.notes[spec.id]}` : "";
+    lines.push(`  ${mark} ${spec.number}. ${spec.id}: ${spec.title}${note}`);
+  }
+  if (state.bootAttempts.length > 0) {
+    lines.push(
+      `Boot attempts: ${state.bootAttempts.length} (consecutive same error: ${state.consecutiveSameError}${state.circuitBreakerTripped ? ", CIRCUIT BREAKER ACTIVE" : ""})`,
+    );
+  }
+  return { code: 0, lines };
+}

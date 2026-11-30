@@ -98,14 +98,14 @@ pre-agent-steps:
         .factory/bin
       sparse-checkout-cone-mode: false
       persist-credentials: false
-  - name: Put the trusted runner on PATH
+  - name: Put the runner on PATH
     shell: bash
     run: |
       mkdir -p "$RUNNER_TEMP/bsf"
-      if [ -d .factory-trusted/.factory/bin ]; then
-        cp -R .factory-trusted/.factory/bin/. "$RUNNER_TEMP/bsf/"
-      elif [ -d .factory/bin ]; then
+      if [ -d .factory/bin ]; then
         cp -R .factory/bin/. "$RUNNER_TEMP/bsf/"
+      elif [ -d .factory-trusted/.factory/bin ]; then
+        cp -R .factory-trusted/.factory/bin/. "$RUNNER_TEMP/bsf/"
       fi
       rm -rf .factory-trusted
       echo "$RUNNER_TEMP/bsf" >> "$GITHUB_PATH"

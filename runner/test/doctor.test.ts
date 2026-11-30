@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -31,9 +31,8 @@ async function install(dir: string): Promise<void> {
     computeFrontmatterHash(p: string, o: object): Promise<string>;
     computeBodyHash(p: string, o: object): Promise<string>;
   };
-  for (const role of ["triage", "brainstorm", "spec", "builder", "verifier", "gardener", "hardener", "scorer", "builder-host", "verifier-host"]) {
-    const md = join(dir, `.github/workflows/factory-role-${role}.md`);
-    if (!existsSync(md)) continue;
+  for (const file of readdirSync(join(dir, ".github/workflows")).filter((f) => f.startsWith("factory-") && f.endsWith(".md"))) {
+    const md = join(dir, ".github/workflows", file);
     const fm = await hashes.computeFrontmatterHash(md, {});
     const body = await hashes.computeBodyHash(md, {});
     writeFileSync(

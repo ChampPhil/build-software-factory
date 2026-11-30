@@ -116,11 +116,15 @@ export async function runEslint(root: string, paths: readonly string[] = ["."]):
  * comments. The gates count these: a suppression added without a reason is a
  * weakening, and the total is capped.
  */
-export function eslintSuppressions(root: string): Readonly<Record<string, number>> {
-  const file = join(root, "eslint-suppressions.json");
-  if (!existsSync(file)) return {};
+/**
+ * Parse an ESLint `eslint-suppressions.json` text into rule suppression counts.
+ *
+ * @param raw - Raw JSON text of `eslint-suppressions.json`.
+ * @returns Map from `eslint:<rule>` to total suppression count across files.
+ */
+export function parseEslintSuppressions(raw: string): Readonly<Record<string, number>> {
   try {
-    const doc = JSON.parse(readFileSync(file, "utf8")) as Record<string, Record<string, { count: number }>>;
+    const doc = JSON.parse(raw) as Record<string, Record<string, { count: number }>>;
     const out: Record<string, number> = {};
     for (const [path, rules] of Object.entries(doc)) {
       for (const [rule, entry] of Object.entries(rules)) {
@@ -130,6 +134,16 @@ export function eslintSuppressions(root: string): Readonly<Record<string, number
       }
     }
     return out;
+  } catch {
+    return {};
+  }
+}
+
+export function eslintSuppressions(root: string): Readonly<Record<string, number>> {
+  const file = join(root, "eslint-suppressions.json");
+  if (!existsSync(file)) return {};
+  try {
+    return parseEslintSuppressions(readFileSync(file, "utf8"));
   } catch {
     return {};
   }
@@ -148,10 +162,31 @@ interface RuffFinding {
  * A tool as the repo installed it, where it did: a project's own linter lives
  * in its virtualenv or node_modules, not on the runner's PATH, and a gate that
  * looks only on PATH reports the tool missing on every PR.
+ *
+ * Checks Unix (`bin/`) and Windows (`Scripts/*.exe`, `node_modules/.bin/*.cmd`)
+ * locations before falling back to PATH.
+ *
+ * @param root - Repository or subpackage directory.
+ * @param name - Bare executable name (e.g. `"ruff"`, `"eslint"`).
+ * @returns Resolved executable path or `name` to resolve via PATH.
  */
 export function localTool(root: string, name: string): string {
-  for (const dir of [".venv/bin", "venv/bin", "node_modules/.bin"]) {
-    const p = join(root, dir, name);
+  const candidates =
+    process.platform === "win32"
+      ? [
+          join(root, ".venv", "Scripts", `${name}.exe`),
+          join(root, "venv", "Scripts", `${name}.exe`),
+          join(root, "node_modules", ".bin", `${name}.cmd`),
+          join(root, ".venv", "bin", name),
+          join(root, "venv", "bin", name),
+          join(root, "node_modules", ".bin", name),
+        ]
+      : [
+          join(root, ".venv", "bin", name),
+          join(root, "venv", "bin", name),
+          join(root, "node_modules", ".bin", name),
+        ];
+  for (const p of candidates) {
     if (existsSync(p)) return p;
   }
   return name;

@@ -38,11 +38,25 @@ import { GitHub } from "../lib/github.js";
 import { prStep } from "./setup-pr.js";
 import type { SetupStep } from "./setup-record.js";
 import { submitRound } from "./setup-round.js";
+import {
+  removeLocalSetupState,
+  runSetupComplete,
+  runSetupConfirmEnv,
+  runSetupLocalStatus,
+  runSetupNext,
+  runSetupRecordBoot,
+} from "./setup-state.js";
 import { bootStep, failStep, finishStep, planStep, readyStep, startStep, statusStep } from "./setup-steps.js";
 import { githubWorld, type SetupWorld } from "./setup-world.js";
 
 const USAGE = [
   "usage:",
+  "  bsf setup next [--root DIR]",
+  "  bsf setup complete STEP [--note TEXT] [--auto-merge on|off] [--local-hook on|off] [--root DIR]",
+  "  bsf setup confirm-env [--note TEXT] [--root DIR]",
+  "  bsf setup record-boot --status pass|fail [--stage 1|2] [--error TEXT] [--run-id ID] [--root DIR]",
+  "  bsf setup local-status [--root DIR]",
+  "  bsf setup reset [--root DIR]",
   "  bsf setup ready --trusted DIR",
   "  bsf setup start [--amend TEXT]",
   "  bsf setup plan --step journeys|rules|recipe [--amend TEXT]",
@@ -50,7 +64,7 @@ const USAGE = [
   "  bsf setup finish --step journeys|rules|recipe --from DIR [--amend TEXT] [--writer RESULT]",
   "  bsf setup boot",
   "  bsf setup pr",
-  "  bsf setup status [--repo OWNER/NAME] [--json]",
+  "  bsf setup status [--repo OWNER/NAME] [--json] [--local]",
 ].join("\n");
 
 /**
@@ -58,15 +72,63 @@ const USAGE = [
  *
  * second: the subcommand, as listed at the top of this file.
  * args: the flags for that subcommand.
- * Returns 0 on success, 1 when a step was started again, 2 when setup has
+ * rest: optional positional arguments after `second` (e.g. step name for `complete`).
+ * Returns 0 on success, 1 when a step was started again or blocked, 2 when setup has
  * stopped or the command line is wrong.
  */
-export async function setupCommand(second: string | undefined, args: Record<string, string | boolean>): Promise<number> {
+export async function setupCommand(
+  second: string | undefined,
+  args: Record<string, string | boolean>,
+  rest: readonly string[] = [],
+): Promise<number> {
   const text = (name: string): string => {
     const value = args[name];
     return typeof value === "string" ? value : "";
   };
   const root = text("root") === "" ? process.cwd() : text("root");
+
+  if (second === "next") {
+    const result = runSetupNext(root);
+    for (const line of result.lines) process.stdout.write(`${line}\n`);
+    return result.code;
+  }
+  if (second === "complete") {
+    const stepName = text("step") !== "" ? text("step") : (rest[0] ?? "");
+    if (stepName === "") return usage();
+    const result = runSetupComplete(root, stepName, {
+      ...(text("note") !== "" ? { note: text("note") } : {}),
+      ...(text("auto-merge") !== "" ? { autoMerge: text("auto-merge") } : {}),
+      ...(text("local-hook") !== "" ? { localHook: text("local-hook") } : {}),
+    });
+    for (const line of result.lines) process.stdout.write(`${line}\n`);
+    return result.code;
+  }
+  if (second === "confirm-env") {
+    const result = runSetupConfirmEnv(root, text("note") !== "" ? text("note") : undefined);
+    for (const line of result.lines) process.stdout.write(`${line}\n`);
+    return result.code;
+  }
+  if (second === "record-boot") {
+    const stageRaw = text("stage");
+    const result = runSetupRecordBoot(root, {
+      status: text("status"),
+      ...(stageRaw !== "" ? { stage: Number(stageRaw) } : {}),
+      ...(text("error") !== "" ? { error: text("error") } : {}),
+      ...(text("run-id") !== "" ? { runId: text("run-id") } : {}),
+    });
+    for (const line of result.lines) process.stdout.write(`${line}\n`);
+    return result.code;
+  }
+  if (second === "local-status" || (second === "status" && args["local"] === true)) {
+    const result = runSetupLocalStatus(root);
+    for (const line of result.lines) process.stdout.write(`${line}\n`);
+    return result.code;
+  }
+  if (second === "reset") {
+    removeLocalSetupState(root);
+    process.stdout.write("Reset local setup state (.factory/setup-state.json removed).\n");
+    return 0;
+  }
 
   if (second === "submit") {
     if (text("dir") === "") return usage();

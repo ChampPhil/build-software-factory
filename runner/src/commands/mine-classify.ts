@@ -207,8 +207,9 @@ export function labelProblems(value: unknown, pending: readonly AmbiguousItem[])
       problems.push(`/labels/${i}: "${id}" is not an id from the findings`);
       return;
     }
-    if (quote.length < 12) {
-      problems.push(`/labels/${i}: the quote is shorter than 12 characters`);
+    const minQuote = Math.min(12, finding.text.trim().length);
+    if (quote.length === 0 || quote.length < minQuote) {
+      problems.push(`/labels/${i}: the quote is shorter than ${minQuote} characters`);
     } else if (!finding.text.includes(quote)) {
       problems.push(`/labels/${i}: the quote is not copied from finding "${id}"`);
     }

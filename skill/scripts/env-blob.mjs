@@ -39,10 +39,12 @@ function opensQuote(value) {
  *
  * files: the contents of each env file, shallowest first. Later files win,
  * the way the sandbox reads them.
+ * exclude: optional set of variable names to omit (for example production keys
+ * marked `fake` or `ignore` so they are never uploaded to GitHub).
  * Returns one setting per line, joined by newlines, with a final newline.
  * Returns an empty string when no file has a setting.
  */
-export function cleanEnvBlob(files) {
+export function cleanEnvBlob(files, exclude = new Set()) {
   const kept = [];
   for (const text of files) {
     const lines = text.split(/\r?\n/);
@@ -50,17 +52,19 @@ export function cleanEnvBlob(files) {
       const line = lines[i];
       const trimmed = line.trim();
       if (trimmed === "" || trimmed.startsWith("#")) continue;
-      const match = /^(?:export\s+)?[A-Za-z_][A-Za-z0-9_]*\s*=(.*)$/.exec(trimmed);
+      const match = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$/.exec(trimmed);
       if (match === null) continue;
-      kept.push(line);
-      let value = match[1].trimStart();
+      const key = match[1];
+      const value = match[2].trimStart();
+      const block = [line];
       // A quote that is still open carries on to the next lines.
       while (opensQuote(value) && i + 1 < lines.length) {
         i += 1;
-        kept.push(lines[i]);
+        block.push(lines[i]);
         const closes = lines[i].indexOf(value[0]) !== -1;
         if (closes) break;
       }
+      if (!exclude.has(key)) kept.push(...block);
     }
   }
   return kept.length === 0 ? "" : `${kept.join("\n")}\n`;

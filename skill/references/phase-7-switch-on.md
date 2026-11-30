@@ -28,8 +28,10 @@ Setup is still open while any of these is true:
 1. **Open the setup pull request** from the setup branch, pushed with the
    person's own credentials. The app cannot push workflow files, by design.
    It holds the checkers, the format as its own commit, the lint fixes
-   after that, the factory definition, the workflows, the hooks, and the
-   assessment. If one pull request would be unreviewable, you already named
+   after that, the factory definition, the workflows, and the hooks — and
+   **deletes root `assessment.md`** (which the user already reviewed on the
+   bootstrap PR) so unrequested markdown does not stay on the default branch.
+   If one pull request would be unreviewable, you already named
    the sequence and opened them in order. This is the last of that sequence,
    not a sandbox-only pull request with the checkers postponed.
 2. **Run the checks on the setup pull request itself.** If a check is red,
@@ -37,6 +39,11 @@ Setup is still open while any of these is true:
    request that is red on its own checks. The check that judges the private
    copy reads the recipe in this pull request. Do not merge to the default
    branch so that check can see the recipe.
+   (On solo-developer public or paid repos, `factory/policy` automatically
+   recognizes a first-time `factory/setup` PR authored by a trusted human
+   with write access before `.factory/sandbox/manifest.json` exists on the
+   default branch, so solo owners do not deadlock on GitHub's ban on
+   self-approving pull requests.)
 3. **The pull request merges when it is green.** If they said they will merge
    setup pull requests by hand, surface this one pull request link in visible
    chat text asking them to merge it, and in the same turn run
@@ -52,11 +59,12 @@ Setup is still open while any of these is true:
    only those.
 
    Then check the assessment file is gone from the default branch, because
-   it is unrequested markdown and the merge is meant to delete it:
+   it is unrequested markdown and the setup PR deleted it:
 
    ```
+   DEFAULT_BRANCH=$(gh repo view --json defaultBranchRef -q .defaultBranchRef.name)
    git fetch origin
-   git cat-file -e origin/main:assessment.md
+   git cat-file -e "origin/$DEFAULT_BRANCH:assessment.md"
    ```
 
    That should fail (non-zero exit: the file is gone). If it is still there,

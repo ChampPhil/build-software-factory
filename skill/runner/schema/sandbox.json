@@ -94,6 +94,15 @@
         "null"
       ]
     },
+    "app_ports": {
+      "description": "Additional loopback ports started inside commands.run alongside app_url (for multi-process apps such as a web frontend on 3000 and an API server on 8000).",
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 65535
+      }
+    },
     "env": {
       "description": "Every variable the sandbox is given, and nothing else is: the environment is closed, so a variable missing here is absent in the sandbox rather than inherited from the runner, and the app fails loudly instead of reaching something real.",
       "type": "array",
@@ -213,6 +222,26 @@
           },
           "entrypoint": {
             "description": "Optional `--entrypoint` override passed to `docker run`.",
+            "type": "string",
+            "minLength": 1
+          },
+          "container_port": {
+            "description": "Optional container-side port when different from the host-published `port` (e.g. `port: 5433, container_port: 5432`).",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "extra_ports": {
+            "description": "Optional additional ports to publish on 127.0.0.1 (for multi-port images such as MinIO 9000 + 9001).",
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            }
+          },
+          "ready_command": {
+            "description": "Optional readiness command executed inside the container (`docker exec <name> sh -c <ready_command>`) after TCP port open, preventing docker-proxy startup races.",
             "type": "string",
             "minLength": 1
           }

@@ -603,7 +603,7 @@ async function main(argv: readonly string[]): Promise<number> {
     case "credentials":
       return (await import("./commands/credentials.js")).credentialsCommand(second, args);
     case "setup":
-      return (await import("./commands/setup-command.js")).setupCommand(second, args);
+      return (await import("./commands/setup-command.js")).setupCommand(second, args, command.slice(2));
     case "practice":
       return practiceCommand(second, command.slice(2));
     case "recompile-prepare":
@@ -935,13 +935,20 @@ function gateEvent(): GateEvent {
  * holds the change to every gate.
  */
 async function isSetupGate(ev: GateEvent): Promise<boolean> {
-  if (isSetupChange(ev.headRef, ev.authorIsBot, ev.pr)) return true;
-  const queued = queuedPullNumber(ev.headRef);
   const repo = process.env["GITHUB_REPOSITORY"];
-  if (queued === null || repo === undefined || repo === "") return false;
+  const gh = repo !== undefined && repo !== "" ? new GitHub({ repo }) : null;
+  const setupFinished = gh === null ? true : await gh.setupFinished().catch(() => true);
+  if (isSetupChange(ev.headRef, ev.authorIsBot, ev.pr, setupFinished)) return true;
+  const queued = queuedPullNumber(ev.headRef);
+  if (queued === null || gh === null) return false;
   try {
-    const pull = await new GitHub({ repo }).pull(queued);
-    return isSetupChange(pull.head.ref ?? "", pull.user.type === "Bot" || /\[bot\]$/.test(pull.user.login), queued);
+    const pull = await gh.pull(queued);
+    return isSetupChange(
+      pull.head.ref ?? "",
+      pull.user.type === "Bot" || /\[bot\]$/.test(pull.user.login),
+      queued,
+      setupFinished,
+    );
   } catch {
     return false;
   }
