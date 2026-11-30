@@ -294,12 +294,17 @@ describe("Stage 2 workflow contracts (factory-setup-boot.yml + factory-setup-wal
     const fm = parseYaml(fmRaw) as Record<string, unknown>;
 
     expect(fm["strict"]).toBe(false);
-    expect((fm["network"] as { allowed?: string[] })?.allowed).toEqual(["*"]);
+    const net = fm["network"] as { allowed?: string[]; "allowed-input"?: boolean };
+    expect(net.allowed).not.toContain("*");
+    expect(net["allowed-input"]).toBeUndefined();
+    expect(net.allowed).toEqual(["cdn.playwright.dev", "playwright.download.prss.microsoft.com"]);
     expect(fm["tools"]).toHaveProperty("playwright");
     const sandbox = fm["sandbox"] as { agent?: { id?: string; runtime?: string; "allow-host-ports"?: number[] } };
     expect(sandbox?.agent?.id).toBe("awf");
     expect(sandbox?.agent?.runtime).toBe("docker-sudo-iptables");
     expect(sandbox?.agent?.["allow-host-ports"]).toContain(HOST_APP_PORT);
+    expect(md).not.toContain('- "*"');
+    expect(md).toContain("FACTORY_EGRESS_HOSTS");
 
     expect(md).toContain("bsf sandbox start --serve --always-host");
     expect(md).toContain("bsf sandbox walkthrough-check");
@@ -320,11 +325,13 @@ describe("Stage 2 workflow contracts (factory-setup-boot.yml + factory-setup-wal
     expect(doc.on.workflow_dispatch.inputs).toHaveProperty("ref");
     expect(doc.on.workflow_dispatch.inputs).toHaveProperty("skip_walkthrough");
     expect(doc.on.workflow_dispatch.inputs).toHaveProperty("model");
+    expect(doc.on.workflow_dispatch.inputs).toHaveProperty("stage");
     expect(doc.jobs.boot.outputs).toHaveProperty("reached");
     expect(doc.jobs.boot.outputs).toHaveProperty("has_anthropic_key");
 
     expect(doc.jobs.walkthrough).toBeDefined();
     expect(doc.jobs.walkthrough?.needs).toBe("boot");
+    expect(doc.jobs.walkthrough?.if).toContain("inputs.stage == 'walkthrough'");
     expect(doc.jobs.walkthrough?.if).toContain("needs.boot.outputs.reached == 'renders'");
     expect(doc.jobs.walkthrough?.if).toContain("needs.boot.outputs.has_anthropic_key == 'true'");
     expect(doc.jobs.walkthrough?.if).toContain("inputs.skip_walkthrough != true");

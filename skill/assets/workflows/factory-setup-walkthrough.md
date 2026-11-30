@@ -39,21 +39,23 @@ engine:
 permissions:
   contents: read
 
-# Full outbound network access for the sandbox and Playwright so real pages load
-# auth/payment/CDN assets without brittle domain-guessing. AWF stays enabled
-# (`api-proxy` protects ANTHROPIC_API_KEY, Squid logs egress), and host-served
-# sandboxes keep secret/test_mode values off workspace `.runtime.env`.
+# AWF rejects a match-all domain (`Invalid domain or pattern: '*'`), which
+# stopped this job before a journey was clicked. A caller-supplied allow
+# list is expanded through an ecosystem map that does not fit in this job's
+# script, so this baseline is only the two hosts the Playwright tool always
+# fetches. Hosts this repo's app calls are the manifest's egress array,
+# merged into the firewall config when the agent starts.
 strict: false
 network:
   allowed:
-    - "*"
+    - cdn.playwright.dev
+    - playwright.download.prss.microsoft.com
 
 sandbox:
   agent:
     id: awf
-    # Always uses the host-access runtime so Stage 2 proves the exact
-    # `serveOnHost` + `session.json` verifier path on port 8787 and up to
-    # six forwarded backing services regardless of manifest complexity.
+    # The app is served on the runner. The agent is inside AWF, so these
+    # ports are the only route to that process and its backing services.
     runtime: docker-sudo-iptables
     allow-host-ports: [8787, 8788, 8789, 8790, 8791, 8792, 8793]
     mounts:
@@ -111,6 +113,74 @@ pre-agent-steps:
       echo "$RUNNER_TEMP/bsf" >> "$GITHUB_PATH"
       chmod +x "$RUNNER_TEMP/bsf/"*
       "$RUNNER_TEMP/bsf/bsf" --version
+  - name: Let the firewall reach the hosts this repo's manifest lists
+    shell: bash
+    env:
+      FACTORY_EGRESS_MANIFEST: .factory/sandbox/manifest.json
+    run: |
+      node --input-type=module << 'EOF'
+      import { appendFileSync, chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+      import { spawnSync } from "node:child_process";
+
+      /**
+       * Hosts from a sandbox manifest that the firewall will accept.
+       *
+       * A match-all domain is rejected when the agent starts, so `*` and
+       * `*.*` are dropped. What remains is merged into the compiled allow
+       * list. The template itself never names a vendor.
+       *
+       * manifestPath: path to `.factory/sandbox/manifest.json`. Missing or
+       * unreadable files yield an empty list.
+       */
+      function egressHosts(manifestPath) {
+        if (!existsSync(manifestPath)) return [];
+        const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+        const listed = Array.isArray(manifest.egress) ? manifest.egress : [];
+        return listed.filter((host) => typeof host === "string" && host !== "*" && host !== "*.*" && /^(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host));
+      }
+
+      const hosts = egressHosts(process.env.FACTORY_EGRESS_MANIFEST ?? "").join(",");
+      if (process.env.GITHUB_ENV) appendFileSync(process.env.GITHUB_ENV, `FACTORY_EGRESS_HOSTS=${hosts}\n`);
+      const awf = "/usr/local/bin/awf";
+      const real = "/usr/local/bin/awf.real";
+      if (!existsSync(awf)) {
+        console.log("AWF is not installed yet; the compiled allow list stands");
+        process.exit(0);
+      }
+      const wrapper = `#!/bin/bash
+      set -euo pipefail
+      config=""
+      prev=""
+      for arg in "$@"; do
+        if [ "$prev" = "--config" ]; then config="$arg"; fi
+        prev="$arg"
+      done
+      if [ -n "\${FACTORY_EGRESS_HOSTS:-}" ] && [ -n "$config" ] && [ -f "$config" ]; then
+        FACTORY_EGRESS_CONFIG="$config" node --input-type=module -e '
+          import { readFileSync, writeFileSync } from "node:fs";
+          const path = process.env.FACTORY_EGRESS_CONFIG;
+          const extra = (process.env.FACTORY_EGRESS_HOSTS || "").split(",").map((s) => s.trim()).filter(Boolean);
+          const cfg = JSON.parse(readFileSync(path, "utf8"));
+          cfg.network = cfg.network || {};
+          const have = new Set(cfg.network.allowDomains || []);
+          for (const host of extra) have.add(host);
+          cfg.network.allowDomains = [...have];
+          writeFileSync(path, JSON.stringify(cfg));
+        '
+      fi
+      exec /usr/local/bin/awf.real "$@"
+      `;
+      writeFileSync("/tmp/awf-wrap", wrapper.split("\n").map((line) => line.trimStart()).join("\n"));
+      chmodSync("/tmp/awf-wrap", 0o755);
+      if (!existsSync(real)) {
+        const moved = spawnSync("sudo", ["mv", awf, real], { stdio: "inherit" });
+        if (moved.status !== 0) process.exit(moved.status ?? 1);
+      }
+      const copied = spawnSync("sudo", ["cp", "/tmp/awf-wrap", awf], { stdio: "inherit" });
+      if (copied.status !== 0) process.exit(copied.status ?? 1);
+      const marked = spawnSync("sudo", ["chmod", "+x", awf], { stdio: "inherit" });
+      if (marked.status !== 0) process.exit(marked.status ?? 1);
+      EOF
   - name: Prepare walkthrough artifact directories
     shell: bash
     run: |

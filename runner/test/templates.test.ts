@@ -222,13 +222,18 @@ describe("role workflows", () => {
         }
       });
 
-      it("reaches the model API and every common package ecosystem (or full outbound for sandbox roles)", () => {
-        // Builder and verifier run the real app + Playwright and use full
-        // outbound access (`["*"]`) so external auth/payment/CDN assets work
-        // without brittle domain guessing; other roles keep explicit ecosystems.
-        const net = fm["network"] as { allowed?: string[] } | undefined;
+      it("reaches the model API and every common package ecosystem", () => {
+        // Builder and verifier also load the repo's app. AWF rejects a
+        // match-all domain, so they use this same ecosystem baseline.
+        // Hosts that belong to one repo are the manifest's egress list,
+        // passed in at runtime, not written into the template.
+        const net = fm["network"] as { allowed?: string[]; "allowed-input"?: boolean } | undefined;
         if (role === "builder" || role === "verifier") {
-          expect(net?.allowed).toEqual(["*"]);
+          expect(net?.allowed).not.toContain("*");
+          expect(net?.["allowed-input"]).toBeUndefined();
+          for (const host of ["cdn.playwright.dev", "playwright.download.prss.microsoft.com"]) {
+            expect(net?.allowed, host).toContain(host);
+          }
           return;
         }
         expect(net?.allowed).toContain("api.anthropic.com");
