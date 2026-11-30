@@ -31,7 +31,13 @@ import { captureLocal, hookCommand, parseHookInput, readSettings, settingsPath, 
  *    agent's settings exactly as they were.
  */
 
-/** The agents with a hook here: the same five whose past sessions `bsf mine` reads. */
+/**
+ * The agents that can take a local hook.
+ *
+ * Mining reads Claude Code and Cursor only. The other three still have a
+ * hook adapter, and their past chats are not read until a machine we can
+ * test has those transcripts.
+ */
 export type HookAgent = "claude-code" | "cursor" | "pi" | "kilo-code" | "hermes-agent";
 
 /** Every agent with a hook, in the order setup names them. */

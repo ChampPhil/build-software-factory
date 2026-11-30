@@ -295,9 +295,11 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
 
   bsf mine-corrections [--exclude ID,ID] [--out PATH] [--source NAME]
                        [--merge-into PATH] [--classes PATH]
-      Read the sessions the user did not exclude and find the moments they
-      corrected an agent. Each one is a rule they already wanted. Writes
-      guardrail candidates; reports and continues if memex is not installed.
+      Read the Claude Code and Cursor sessions the user did not exclude and
+      find the moments they corrected an agent. Each one is a rule they
+      already wanted. Installs the pinned memex when it is missing. Writes
+      guardrail candidates. A checkout with no transcripts for those two
+      tools is reported by the folders that were searched.
       With --merge-into, the existing list is kept and only genuinely new
       problems are added — what the skill's update mode needs, since one the
       user already rejected must not be offered again.

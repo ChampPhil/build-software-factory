@@ -61,7 +61,7 @@ time.
 
 | Source | Where | What counts |
 | --- | --- | --- |
-| Past agent sessions | memex, across all five harnesses | A turn that rejects or redirects the agent ("no", "don't", "instead", "that's wrong"), or an undo of an agent edit |
+| Past agent sessions | Claude Code and Cursor transcripts for this checkout, read by a pinned memex | A turn that rejects or redirects the agent ("no", "don't", "instead", "that's wrong"), or an undo of an agent edit |
 | PR review comments | every merged and closed PR | A comment that asked for a change the author then made |
 | Reverts | `git log` | Any revert, plus what it reverted |
 | Fix commits | `git log` | A fix/hotfix touching code changed in the previous 14 days |
