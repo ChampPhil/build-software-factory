@@ -102,7 +102,8 @@ describe("SKILL.md", () => {
   it("says a private copy that fails is repaired and rerun, never shipped thinner", () => {
     // A factory that cannot verify produces confident unverified PRs, so
     // continuing past a failed private copy is the worst available outcome.
-    expect(text).toMatch(/A failed lock-in is\s+repaired and rerun/);
+    expect(text).toMatch(/A failed lock-in is\s+repaired by `references\/repair\.md`/);
+    expect(text).toMatch(/re-run the boot/);
     expect(text).toMatch(/Do not freeze a partial trial/);
     expect(text).toMatch(/Do not\s+ship a private-copy-only pull request/);
   });
