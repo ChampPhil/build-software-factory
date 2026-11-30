@@ -373,7 +373,14 @@ that you will fix any snags automatically.
 
 **Autonomous repair when anything fails (never twiddle your thumbs):**
 Do not passively wait on cloud retries or blindly re-dispatch a failing
-workflow without reading why it failed. As soon as `factory-setup-boot.yml`
+workflow without reading why it failed. Read `references/repair.md` and
+follow it before the first edit. It is the repair method: the questions,
+when one stand-in is yielded, and the cases of a bad repair beside the
+repair that boots. A sandbox that boots, realistic except for one named
+yield, is ahead of a sandbox that never boots. A small edit is only for a
+wrong fact inside an approach that can work. The same approach failing
+twice means yield that one stand-in, or fix a factory failure. Do not
+tweak and push a third time. As soon as `factory-setup-boot.yml`
 (or any check or smoke-test run) fails:
 
 1. Pull the raw evidence immediately:
@@ -643,8 +650,11 @@ After the secret exists and the app is installed, write the journeys and
 sandbox recipe locally on your setup branch (`factory/setup`), run quick
 local static/syntax checks if tools exist, push, and boot on GitHub with
 `gh workflow run factory-setup-boot.yml -f ref=<setup-branch>`. A failed lock-in is
-repaired and rerun by pulling the raw boot log and `trial.json`, fixing
-the recipe or workflow on the branch, and re-running boot until green.
+repaired by `references/repair.md`: pull the raw boot log and `trial.json`,
+keep every stand-in that already passed, and either correct the one wrong
+fact or yield the one stand-in that cannot exist here. Then re-run the boot.
+A sandbox that boots, realistic except for that named yield, is ahead of a
+sandbox that never boots.
 Do not freeze a partial trial. Do not ship a private-copy-only pull request.
 Do not tell the person a tier. Tell them, in everyday words, whether the
 app's real journeys ran.
