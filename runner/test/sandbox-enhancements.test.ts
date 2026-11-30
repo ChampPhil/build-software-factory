@@ -253,14 +253,22 @@ describe("local-only mine-corrections message", () => {
 });
 
 describe("full outbound egress templates & local-first boot workflow", () => {
-  it("gives builder and verifier role templates full outbound access with strict: false", () => {
+  it("gives builder and verifier a baseline ecosystem list, not a match-all domain", () => {
     for (const role of ["builder", "builder-host", "verifier", "verifier-host"]) {
       const raw = readFileSync(join(ROOT, `templates/workflows/factory-role-${role}.md`), "utf8");
       const m = /^---\n([\s\S]*?)\n---/.exec(raw);
       expect(m?.[1]).toBeDefined();
-      const fm = parseYaml(m![1]!) as { strict?: boolean; network?: { allowed?: string[] } };
+      const fm = parseYaml(m![1]!) as {
+        strict?: boolean;
+        network?: { allowed?: string[]; "allowed-input"?: boolean };
+        sandbox?: { agent?: { id?: string } };
+      };
       expect(fm.strict).toBe(false);
-      expect(fm.network?.allowed).toEqual(["*"]);
+      expect(fm.network?.allowed).not.toContain("*");
+      expect(fm.network?.["allowed-input"]).toBeUndefined();
+      expect(fm.sandbox?.agent?.id).toBe("awf");
+      expect(raw).not.toContain('- "*"');
+      expect(raw).toContain("FACTORY_EGRESS_HOSTS");
     }
   });
 

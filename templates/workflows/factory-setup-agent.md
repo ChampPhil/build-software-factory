@@ -358,8 +358,12 @@ Then do these in order, and do not install guardrails:
 as needed. Do not install guardrails. The last failure, if any, is in the
 amend under `last_failure`.
 
-The app and the browser on the boot can reach the public internet. There is
-no list of allowed hosts. Leave `egress` empty. Follow the **4-Tier Fidelity
+The boot trial runs on the runner, which can reach the public internet. The
+journey walkthrough and the builder run inside a firewall that rejects a
+match-all domain. Put every host the running app calls — and that you did
+not replace with a local stub — in `egress`, as the host only
+(`api.example.com`, never a URL and never `*`). The walkthrough is given
+that list when it starts. Follow the **4-Tier Fidelity**
 Hierarchy** — never wave away backend subsystems with `"no egress"`,
 `"cannot run offline"`, `"not needed to render"`, or `"third parties not
 stubbed"`:

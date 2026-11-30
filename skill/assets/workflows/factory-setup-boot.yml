@@ -29,6 +29,14 @@ on:
         required: false
         default: false
         type: boolean
+      stage:
+        description: boot runs the trial and then the walkthrough; walkthrough retries only the journey click after a green trial
+        required: false
+        default: boot
+        type: choice
+        options:
+          - boot
+          - walkthrough
       model:
         description: Override the model used for the Stage 2 Playwright walkthrough (empty reads factory.yaml)
         required: false
@@ -45,6 +53,7 @@ concurrency:
 jobs:
   boot:
     name: Boot the private copy and run sandbox trial
+    if: inputs.stage != 'walkthrough'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     outputs:
@@ -138,11 +147,17 @@ jobs:
   walkthrough:
     name: Click through journeys with Playwright AI agent (Stage 2)
     needs: boot
+    # always(): a skipped boot (stage=walkthrough) must not skip this job.
+    # A walkthrough-only dispatch does not rebuild the trial. The caller is
+    # asserting the trial for this ref already reached renders.
     if: >-
+      always() &&
       inputs.ref != '' &&
       inputs.skip_walkthrough != true &&
-      needs.boot.outputs.reached == 'renders' &&
-      needs.boot.outputs.has_anthropic_key == 'true'
+      (
+        inputs.stage == 'walkthrough' ||
+        (needs.boot.result == 'success' && needs.boot.outputs.reached == 'renders' && needs.boot.outputs.has_anthropic_key == 'true')
+      )
     permissions:
       actions: read
       checks: read
@@ -153,7 +168,7 @@ jobs:
     uses: ./.github/workflows/factory-setup-walkthrough.lock.yml
     with:
       ref: ${{ inputs.ref }}
-      model: ${{ inputs.model || needs.boot.outputs.model }}
+      model: ${{ inputs.model || needs.boot.outputs.model || 'claude-sonnet-5-5' }}
     secrets:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       FACTORY_SANDBOX_ENV: ${{ secrets.FACTORY_SANDBOX_ENV }}
