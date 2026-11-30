@@ -89,7 +89,7 @@ sandbox:
     # ports the agent may reach there. Chosen only when the frozen manifest
     # needs the runner; it is weaker isolation, and setup says so.
     runtime: docker-sudo-iptables
-    allow-host-ports: [8787, 8788, 8789, 8790]
+    allow-host-ports: [8787, 8788, 8789, 8790, 8791, 8792, 8793]
     id: awf
     # gh-aw takes no expression here: runtime is a literal, so the posture is
     # a COMPILE-TIME decision. Phase 2 of setup decides it and phase 6 writes
@@ -386,13 +386,15 @@ do not start the app or source `.runtime.env` yourself.
   playwright-cli state-load /tmp/gh-aw/agent/bsf/session.json
   ```
 
-  Never sign in through the identity provider: its pages do not load here.
-  When `session_file` is null and `sign_in_problem` says why, pages behind
-  sign-in cannot be checked; report that (below);
+  Always load the pre-minted `session_file` rather than typing into an
+  interactive vendor login page (CAPTCHAs, MFA, personal accounts). When
+  `session_file` is null and `sign_in_problem` says why, pages behind sign-in
+  cannot be checked; report that (below);
 - its `services` are reachable from your shell at the addresses it lists, and
   `.factory/sandbox/.agent.env` is the environment rewritten to use them —
-  source that file when you run tests or scripts yourself. Third parties the
-  app calls are stubbed for the app; your own shell cannot reach them.
+  source that file when you run tests or scripts yourself. The running app on
+  the host holds any `test_mode` secrets and any intercepted local stubs, and
+  both the app and Playwright have outbound egress for dev APIs and CDN assets.
 2. **Check the app actually rendered, before you check anything else.** Open
    it, then prove to yourself it is alive: the page's own root element or
    canvas exists, and the console has no failed loads for the app's own files

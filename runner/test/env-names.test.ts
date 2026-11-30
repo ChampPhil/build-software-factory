@@ -3,7 +3,16 @@ import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { fakeWebsiteProblem, namesFromBootLog, stubWithoutFake, thinnerTest, vendorLoginWaiting } from "../src/commands/boot-checks.js";
+import {
+  bootProblems,
+  defeatistExcuseProblem,
+  droppedComposeServicesProblem,
+  namesFromBootLog,
+  storeMarkerProblem,
+  stubPolicyProblem,
+  thinnerTest,
+  unusedSandboxKeysProblem,
+} from "../src/commands/boot-checks.js";
 import { envCommand } from "../src/commands/env-command.js";
 import { scanConfigNames } from "../src/commands/env-names.js";
 import { buildWait, emptyDecisions } from "../src/commands/env-state.js";
@@ -68,28 +77,189 @@ describe("the configuration scan", () => {
 });
 
 describe("the boot checks", () => {
-  it("refuses a thinner test and a vendor login page", () => {
+  it("refuses a thinner test and does not hardcode auth vendors in env-names scan", () => {
     expect(thinnerTest(["npm test", "pytest"], "npm test && pytest")).toBeNull();
     expect(thinnerTest(["pytest"], "pytest tests/one -k owned")).not.toBeNull();
-    expect(vendorLoginWaiting('<div data-clerk-component="SignIn">')).toBe(true);
-    expect(vendorLoginWaiting("<p>hello</p>")).toBe(false);
     expect(looksLikePastedSecret("/api/backend/customer-workspaces/owned")).toBe(false);
+
+    // env-names stays strictly vendor-agnostic: no hardcoded Clerk/Google/NextAuth table.
+    const root = mkdtempSync(join(tmpdir(), "bsf-scan-novendors-"));
+    writeFileSync(join(root, "package.json"), JSON.stringify({ dependencies: { "@clerk/nextjs": "5.0.0" } }));
+    expect(scanConfigNames(root).signIn).toEqual([]);
   });
 
-  it("sends a missing name back to the screen and does not invent it", () => {
-    const named = namesFromBootLog("Error: CLERK_SECRET_KEY is not set");
-    expect(named.missing).toContain("CLERK_SECRET_KEY");
-    const manifest = {
+  it("sends a missing name back to the screen and validates stubs structurally without fake-key gates", () => {
+    const named = namesFromBootLog("Error: API_SECRET_KEY is not set");
+    expect(named.missing).toContain("API_SECRET_KEY");
+
+    const root = mkdtempSync(join(tmpdir(), "bsf-stubs-"));
+    mkdirSync(join(root, ".factory", "sandbox", "stubs"), { recursive: true });
+    writeFileSync(join(root, ".factory", "sandbox", "stubs", "billing.mjs"), "// stub\n");
+
+    const validStubManifest = {
+      schema: "sandbox/1",
       tier: "renders",
-      commands: { run: null, test: "pytest" },
-      app_url: null,
-      stubs: [{ name: "clerk" }],
+      commands: { install: "true", build: "true", run: "node server.mjs", test: "true" },
+      app_url: "http://localhost:3000",
+      env: [],
+      services: [],
+      stubs: [
+        { name: "billing", path: "stubs/billing.mjs", hosts: ["api.billing.example"], port: 9100, start: "node stubs/billing.mjs" },
+      ],
     } as unknown as SandboxManifest;
-    expect(stubWithoutFake(manifest, [])).toContain("fake");
-    expect(stubWithoutFake(manifest, null)).toBeNull();
-    const invented = { ...manifest, commands: { ...manifest.commands, run: "python -m http.server 3000" } };
-    expect(fakeWebsiteProblem(invented)).toContain("fake website");
-    expect(fakeWebsiteProblem(manifest)).toBeNull();
+    expect(stubPolicyProblem(validStubManifest, root)).toEqual([]);
+
+    const missingStart = {
+      ...validStubManifest,
+      stubs: [{ name: "billing", path: "stubs/billing.mjs", hosts: ["api.billing.example"] }],
+    } as unknown as SandboxManifest;
+    expect(stubPolicyProblem(missingStart, root).join("\n")).toContain("missing a runnable start command or port");
+
+    const missingFile = {
+      ...validStubManifest,
+      stubs: [{ name: "missing", path: "stubs/nope.mjs" }],
+    } as unknown as SandboxManifest;
+    expect(stubPolicyProblem(missingFile, root).join("\n")).toContain("missing file");
+  });
+
+  it("enforces stack-agnostic database seeding without hardcoded database brand names", () => {
+    const dbNoSeed = {
+      schema: "sandbox/1",
+      tier: "renders",
+      commands: { install: "true", build: "true", run: "true", test: "true" },
+      app_url: "http://localhost:3000",
+      env: [],
+      services: [{ name: "acme-store", image: "acme/custom-db:2", port: 7777, ready: "port" }],
+      dependencies: [{ name: "AcmeDB", kind: "database", stand_in: "service", probe: { path: "/api/health", signed_in: false }, why: "store" }],
+    } as unknown as SandboxManifest;
+    expect(storeMarkerProblem(dbNoSeed)).toContain("does not seed it");
+
+    const dbSeedNoMarker = { ...dbNoSeed, commands: { ...dbNoSeed.commands, seed: "node seed.mjs" } } as unknown as SandboxManifest;
+    expect(storeMarkerProblem(dbSeedNoMarker)).toContain("expect_text");
+
+    const dbSeedWithMarker = {
+      ...dbSeedNoMarker,
+      dependencies: [{ name: "AcmeDB", kind: "database", stand_in: "service", probe: { path: "/api/health", signed_in: false, expect_text: "AcmeSeeded" }, why: "store" }],
+    } as unknown as SandboxManifest;
+    expect(storeMarkerProblem(dbSeedWithMarker)).toBeNull();
+  });
+
+  it("rejects recipes that ignore or downgrade available FACTORY_SANDBOX_ENV keys read by the repo", () => {
+    const root = mkdtempSync(join(tmpdir(), "bsf-unused-keys-"));
+    writeFileSync(join(root, "app.ts"), "const a = process.env.ACME_AI_KEY;\nconst b = process.env.ACME_PAY_KEY;\n");
+    const secret = {
+      ACME_AI_KEY: "test_ai_key_123",
+      ACME_PAY_KEY: "test_pay_key_456",
+      LOCAL_DB: "http://127.0.0.1:5432",
+      UNREFERENCED_KEY: "not_in_repo_code",
+    };
+
+    const defeatist = {
+      schema: "sandbox/1",
+      tier: "renders",
+      commands: { install: "true", build: "true", run: "true", test: "true" },
+      app_url: "http://localhost:3000",
+      env: [
+        { name: "ACME_AI_KEY", kind: "inert", value: "fake", why: "not exercised" },
+      ],
+      services: [],
+    } as unknown as SandboxManifest;
+    const problem = unusedSandboxKeysProblem(defeatist, root, secret);
+    expect(problem).toContain("ACME_AI_KEY");
+    expect(problem).toContain("ACME_PAY_KEY");
+    expect(problem).not.toContain("LOCAL_DB");
+    expect(problem).not.toContain("UNREFERENCED_KEY");
+
+    const wired = {
+      ...defeatist,
+      env: [
+        { name: "ACME_AI_KEY", kind: "test_mode", secret: "ACME_AI_KEY", why: "real dev key" },
+        { name: "ACME_PAY_KEY", kind: "test_mode", secret: "ACME_PAY_KEY", why: "real test key" },
+      ],
+    } as unknown as SandboxManifest;
+    expect(unusedSandboxKeysProblem(wired, root, secret)).toBeNull();
+  });
+
+  it("enforces Compose service & worker parity structurally via YAML topology (zero hardcoded image names)", () => {
+    const root = mkdtempSync(join(tmpdir(), "bsf-compose-"));
+    mkdirSync(join(root, "deployment"), { recursive: true });
+    writeFileSync(
+      join(root, "deployment", "docker-compose.yml"),
+      [
+        "services:",
+        "  web:",
+        "    build: .",
+        "    ports: ['3000:3000']",
+        "  acme-store:",
+        "    image: acme/store:4",
+        "    ports: ['7432:7432']",
+        "  acme-broker:",
+        "    image: acme/broker:1",
+        "    ports: ['8288:8288']",
+        "  acme-init:",
+        "    image: acme/cli:1",
+        "    entrypoint: '/bin/sh -c \"setup && exit 0\"'",
+        "  bg-worker:",
+        "    build: .",
+        "    command: ['node', 'scripts/run_background_worker.mjs']",
+      ].join("\n"),
+    );
+
+    const droppedManifest = {
+      schema: "sandbox/1",
+      tier: "renders",
+      commands: { install: "true", build: "true", run: "node web.mjs", test: "true" },
+      app_url: "http://localhost:3000",
+      env: [],
+      services: [{ name: "acme-store", image: "acme/store:4", port: 7432, ready: "port" }],
+      dropped: [{ from: "docker-compose.yml", what: "acme-broker and bg-worker", why: "not needed to render" }],
+    } as unknown as SandboxManifest;
+    const msg = droppedComposeServicesProblem(droppedManifest, root);
+    expect(msg).toContain("acme-broker");
+    expect(msg).toContain("bg-worker");
+    expect(msg).not.toContain("acme-store");
+    expect(msg).not.toContain("acme-init");
+
+    const fullManifest = {
+      ...droppedManifest,
+      commands: { ...droppedManifest.commands, run: "node scripts/run_background_worker.mjs & exec node web.mjs" },
+      services: [
+        { name: "acme-store", image: "acme/store:4", port: 7432, ready: "port" },
+        { name: "acme-broker", image: "acme/broker:1", port: 8288, ready: "port" },
+      ],
+      dropped: [],
+    } as unknown as SandboxManifest;
+    expect(droppedComposeServicesProblem(fullManifest, root)).toBeNull();
+  });
+
+  it("rejects provably false defeatist excuses about factory runtime capabilities", () => {
+    const manifest = {
+      schema: "sandbox/1",
+      tier: "renders",
+      tier_reason: "External paths cannot run offline.",
+      commands: { install: "true", build: "true", run: "true", test: "true" },
+      app_url: "http://localhost:3000",
+      env: [],
+      services: [],
+      capabilities: {
+        exercised: ["landing"],
+        not_exercised: [
+          { what: "LLM", why: "No provider keys or egress" },
+          { what: "Billing", why: "Third parties not stubbed" },
+        ],
+      },
+    } as unknown as SandboxManifest;
+
+    const errs = defeatistExcuseProblem(manifest, { OPENAI_API_KEY: "sk-test-123" });
+    expect(errs.length).toBeGreaterThanOrEqual(3);
+    expect(errs.join("\n")).toContain("cannot run offline");
+    expect(errs.join("\n")).toMatch(/no provider keys/i);
+    expect(errs.join("\n")).toContain("Third parties not stubbed");
+
+    // bootProblems bundles all anti-defeatism checks together
+    const root = mkdtempSync(join(tmpdir(), "bsf-boot-all-"));
+    const all = bootProblems(manifest, root, { OPENAI_API_KEY: "sk-test-123" });
+    expect(all.some((p) => p.includes("cannot run offline"))).toBe(true);
   });
 });
 

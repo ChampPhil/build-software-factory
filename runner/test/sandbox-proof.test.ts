@@ -96,19 +96,30 @@ describe("a dependency's probe", () => {
     expect((await runProbe("http://localhost:3000", { ...dep, probe: null }, { path: "/teams", signed_in: false }, [], fetcher)).ok).toBe(true);
   });
 
-  it("does not count inert dependencies, or ones with no probe, as proven", async () => {
-    const { fetcher } = app({ "/": { status: 200 } });
+  it("distinguishes inert, build-only stubs, missing runtime probes, and direct loopback service URL probes", async () => {
+    const { fetcher } = app({ "/": { status: 200 }, "/health": { status: 200, body: "ready" } });
     const m: SandboxManifest = {
       ...base,
+      stubs: [{ name: "build-fonts", path: "stubs/fonts.js" }],
       dependencies: [
         { name: "home", kind: "other", stand_in: "service", probe: { path: "/", signed_in: false }, why: "w" },
         { name: "email", kind: "email", stand_in: "inert", probe: null, why: "w" },
-        { name: "cron", kind: "other", stand_in: "stub", probe: null, why: "w" },
+        { name: "fonts", kind: "other", stand_in: "stub", probe: null, why: "build-time hook" },
+        { name: "queue", kind: "queue", stand_in: "service", probe: { url: "http://127.0.0.1:8288/health", signed_in: false, expect_text: "ready" }, why: "local queue" },
+        { name: "unprobed-svc", kind: "other", stand_in: "service", probe: null, why: "missing probe" },
       ],
     };
     const out = await runProbes(m, "http://localhost:3000", [], fetcher);
-    expect(out.map((p) => p.ok)).toEqual([true, false, false]);
+    expect(out.map((p) => p.status)).toEqual(["ok", "inert", "build_verified", "ok", "missing_probe"]);
+    expect(out.map((p) => p.ok)).toEqual([true, true, true, true, false]);
     expect(proofComplete({ probes: out })).toBe(false);
+    // Without the unprobed runtime service, justified inert + build-verified stub + real probes pass proofComplete
+    expect(proofComplete({ probes: out.slice(0, 4) })).toBe(true);
+
+    // Non-loopback probe.url is rejected
+    const remote = await runProbe("http://localhost:3000", { ...dep, probe: null }, { url: "https://example.com/health", signed_in: false }, [], fetcher);
+    expect(remote.ok).toBe(false);
+    expect(remote.detail).toContain("localhost or 127.0.0.1");
   });
 });
 

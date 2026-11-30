@@ -303,9 +303,15 @@ leave GitHub.
 The GitHub boot starts only after the secret exists, the development
 environment is saved, and the app is installed on this repository. It does
 not start while a name the code reads is still unsettled. A bootstrap pull
-request merging must not start a cloud setup run. Push your setup branch
-with `.factory/sandbox/manifest.json` and run the two-stage boot directly
-against your branch:
+request merging must not start a cloud setup run. Never recycle a stale
+offline recipe, drop backing services/workers from `docker-compose*.yml`,
+or ignore real dev keys saved in `FACTORY_SANDBOX_ENV` — follow the 4-Tier
+Fidelity Hierarchy in `references/phase-2-sandbox.md`. Before pushing, run
+both `bsf sandbox secrets --file .factory/sandbox/manifest.json` and
+`bsf sandbox check --file .factory/sandbox/manifest.json` locally (<1s
+pre-flight) to catch structural, Compose-parity, or anti-defeatism issues
+before burning a CI run. Then push your setup branch and run the two-stage
+boot directly against your branch:
 
 ```
 gh workflow run factory-setup-boot.yml -f ref=<setup-branch>
@@ -347,7 +353,8 @@ workflow without reading why it failed. As soon as `factory-setup-boot.yml`
 2. Diagnose the real root cause and fix it directly on your setup branch
    without interrupting the person:
    - **Recipe, seed, sign-in, or probe bug:** edit `.factory/sandbox/*`,
-     run `bsf sandbox secrets --file .factory/sandbox/manifest.json`, push,
+     run `bsf sandbox secrets --file .factory/sandbox/manifest.json` and
+     `bsf sandbox check --file .factory/sandbox/manifest.json`, push,
      and re-run `gh workflow run factory-setup-boot.yml -f ref=<setup-branch>`.
    - **Factory workflow or role bug:** edit `.github/workflows/factory-*.yml`
      or `.github/workflows/factory-*.md` directly on the setup branch, run

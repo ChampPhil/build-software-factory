@@ -418,13 +418,15 @@ do not start the app or source `.runtime.env` yourself.
   playwright-cli state-load /tmp/gh-aw/agent/bsf/session.json
   ```
 
-  Never sign in through the identity provider: its pages do not load here.
-  When `session_file` is null and `sign_in_problem` says why, pages behind
-  sign-in cannot be checked; report that (below);
+  Always load the pre-minted `session_file` rather than typing into an
+  interactive vendor login page (CAPTCHAs, MFA, personal accounts). When
+  `session_file` is null and `sign_in_problem` says why, pages behind sign-in
+  cannot be checked; report that (below);
 - its `services` are reachable from your shell at the addresses it lists, and
   `.factory/sandbox/.agent.env` is the environment rewritten to use them —
-  source that file when you run tests or scripts yourself. Third parties the
-  app calls are stubbed for the app; your own shell cannot reach them.
+  source that file when you run tests or scripts yourself. The running app on
+  the host holds any `test_mode` secrets and any intercepted local stubs, and
+  both the app and Playwright have outbound egress for dev APIs and CDN assets.
 
 ## How to work
 

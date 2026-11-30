@@ -495,10 +495,9 @@
           "probe": {
             "oneOf": [
               {
-                "description": "How the trial proves this dependency works in the sandbox: a request to the running app that only succeeds when the stand-in works. It passes when the app answers 2xx at this same path, without redirecting elsewhere, and shows expect_text if given.",
+                "description": "How the trial proves this dependency works in the sandbox: either an app-origin request (`path`) or a direct loopback service request (`url` on a started service port). Passes when the target answers 2xx without redirecting elsewhere, and includes `expect_text` if given.",
                 "type": "object",
                 "required": [
-                  "path",
                   "signed_in"
                 ],
                 "additionalProperties": false,
@@ -506,6 +505,10 @@
                   "path": {
                     "type": "string",
                     "pattern": "^/"
+                  },
+                  "url": {
+                    "type": "string",
+                    "pattern": "^https?://(127\\.0\\.0\\.1|localhost):[0-9]+"
                   },
                   "method": {
                     "type": "string",
@@ -547,7 +550,7 @@
       }
     },
     "sign_in": {
-      "description": "How the roles get a signed-in session without going through the identity provider, whose pages their browser cannot reach. The command runs from the repo root in the sandbox's environment once the app answers, and prints JSON: {\"cookies\": [{\"name\", \"value\", \"path\"?, \"httpOnly\"?, \"secure\"?, \"sameSite\"?}]} \u2014 a session for a throwaway test user, made the way the app's own auth makes one (a row in the sandbox database, a token signed with the sandbox's own secret). The runner sets each cookie's domain.",
+      "description": "How the roles get a deterministic signed-in test session without interactive human login (CAPTCHAs, MFA, or personal credentials). The command runs from the repo root in the sandbox's environment once the app answers, and prints JSON: {\"cookies\": [{\"name\", \"value\", \"path\"?, \"httpOnly\"?, \"secure\"?, \"sameSite\"?}]} \u2014 a session for a throwaway test user, minted via the app's own auth mechanism or test-mode credentials. The runner sets each cookie's domain.",
       "type": "object",
       "required": [
         "command",

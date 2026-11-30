@@ -5,6 +5,7 @@
  */
 
 import { describe, it, expect } from "vitest";
+import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -278,9 +279,81 @@ describe("full outbound egress templates & local-first boot workflow", () => {
     expect(skill).toContain("list\n   every variable name under its group");
     expect(skill).toContain("about an hour");
     expect(skill).toContain("gh aw compile");
+    expect(skill).toContain("bsf sandbox check --file .factory/sandbox/manifest.json");
     const install = readFileSync(join(ROOT, "dashboard/components/install-skill.tsx"), "utf8");
     const landing = readFileSync(join(ROOT, "dashboard/components/landing.tsx"), "utf8");
     expect(install).toContain("About an hour");
     expect(landing).toContain("about an hour");
+  });
+
+  it("bsf sandbox check catches defeatist manifests and unused env keys locally before GitHub dispatch", () => {
+    const cli = join(ROOT, "runner/dist/cli.js");
+    const dir = mkdtempSync(join(tmpdir(), "bsf-check-cli-"));
+    writeFileSync(join(dir, "app.ts"), "const k = process.env.ACME_DEV_KEY;\n");
+    writeFileSync(join(dir, "env-names.txt"), "ACME_DEV_KEY\n");
+    const manifestPath = join(dir, "manifest.json");
+    const baseManifest = {
+      schema: "sandbox/1",
+      tier: "renders",
+      tier_reason: "External APIs cannot run offline.",
+      commands: { install: "true", build: "true", run: "node app.mjs", test: "true" },
+      app_url: "http://localhost:3000",
+      env: [{ name: "ACME_DEV_KEY", kind: "inert", value: "dummy", why: "not exercised" }],
+      services: [],
+      egress: [],
+      stubs: [],
+      dropped: [],
+      capabilities: { exercised: ["home"], not_exercised: [{ what: "API", why: "No provider keys or egress" }] },
+      episode: [{ attempt: 1, tried: "t", observed: "o", changed: null }],
+      frozen_at: "2026-11-30T00:00:00Z",
+    };
+    writeFileSync(manifestPath, JSON.stringify(baseManifest, null, 2));
+
+    let failed = false;
+    let stderr = "";
+    try {
+      execFileSync(process.execPath, [cli, "sandbox", "check", "--file", manifestPath, "--env-names", join(dir, "env-names.txt")], {
+        cwd: dir,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+    } catch (err) {
+      failed = true;
+      stderr = String((err as { stderr?: Buffer | string }).stderr ?? "");
+    }
+    expect(failed).toBe(true);
+    expect(stderr).toContain("ACME_DEV_KEY");
+    expect(stderr).toContain("cannot run offline");
+
+    // Clean high-fidelity manifest passes pre-flight
+    writeFileSync(
+      manifestPath,
+      JSON.stringify(
+        {
+          ...baseManifest,
+          tier_reason: null,
+          env: [{ name: "ACME_DEV_KEY", kind: "test_mode", secret: "ACME_DEV_KEY", why: "real dev key" }],
+          capabilities: { exercised: ["home", "api"], not_exercised: [] },
+        },
+        null,
+        2,
+      ),
+    );
+    const okOut = execFileSync(process.execPath, [cli, "sandbox", "check", "--file", manifestPath, "--env-names", join(dir, "env-names.txt")], {
+      cwd: dir,
+      encoding: "utf8",
+    });
+    expect(okOut).toContain("valid sandbox manifest, tier renders");
+  });
+
+  it("expands host-access workflow ports to 6 forwarded services (8788-8793)", () => {
+    for (const file of [
+      "templates/workflows/factory-role-builder-host.md",
+      "templates/workflows/factory-role-verifier-host.md",
+      "templates/workflows/factory-setup-walkthrough.md",
+    ]) {
+      const raw = readFileSync(join(ROOT, file), "utf8");
+      expect(raw).toContain("8793");
+    }
   });
 });

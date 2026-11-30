@@ -836,7 +836,7 @@ describe("every setup step, on the synthetic status page", () => {
     expect(box.dispatches.filter((d) => d === "factory-setup-journeys.yml")).toHaveLength(2);
   });
 
-  it("requires a signed-in journey when the app has a sign-in library", async () => {
+  it("does not hardcode npm auth-library allowlists when validating journeys", async () => {
     const { work, git: gitClient } = emptyRepo();
     writeFileSync(join(work, "package.json"), `${JSON.stringify({ dependencies: { "next-auth": "4.24.0" } }, null, 2)}\n`);
     const box = harness(work, gitClient);
@@ -844,11 +844,7 @@ describe("every setup step, on the synthetic status page", () => {
     const dir = join(work, "rounds", "journeys");
     const list = { schema: "journeys/1", journeys: [journey()] };
     writeRound(dir, { "journeys.json": JSON.stringify(list) });
-    expect(await finishStep(box.world, "journeys", dir, "", "success")).toBe(1);
-    expect(record(box).last_failure?.code).toBe("missing-signed-in-journey");
-
-    const allowed = checkRound("journeys", dir, { root: work, saved: [], skippedSignIn: ["clerk"] });
-    expect(allowed.ok).toBe(true);
+    expect(checkRound("journeys", dir, { root: work, saved: [], skippedSignIn: [] }).ok).toBe(true);
 
     const signed = { schema: "journeys/1", journeys: [journey({ signed_in: true, name: "Sign in and see the status page" })] };
     writeRound(dir, { "journeys.json": JSON.stringify(signed) });

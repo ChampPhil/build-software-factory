@@ -19,8 +19,8 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const HOST_APP_PORT = 8787;
-/** The app, then up to three services forwarded for the agent's own shell. */
-export const HOST_PORTS = [8787, 8788, 8789, 8790];
+/** The app, then up to six services forwarded for the agent's own shell. */
+export const HOST_PORTS = [8787, 8788, 8789, 8790, 8791, 8792, 8793];
 export const ROLES = ["builder", "verifier"];
 const DIR = join(dirname(fileURLToPath(import.meta.url)), "../../templates/workflows");
 

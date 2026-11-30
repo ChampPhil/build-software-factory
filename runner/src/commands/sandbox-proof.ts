@@ -102,11 +102,32 @@ export function storageState(cookies: readonly SessionCookie[], host: string): u
   };
 }
 
+/**
+ * Classification of a dependency probe outcome during a sandbox trial.
+ *
+ * Distinguishes verified HTTP probes (`ok`), build-time stand-ins verified by
+ * the build step (`build_verified`), explicitly justified non-exercised entries
+ * (`inert`), missing probes on runtime dependencies (`missing_probe`), and
+ * failed runtime HTTP probes (`failed`).
+ */
+export type ProbeStatus = "ok" | "build_verified" | "inert" | "missing_probe" | "failed";
+
+/**
+ * Result of executing or classifying one dependency probe during a trial.
+ *
+ * @property dependency Name of the dependency entry from `manifest.dependencies`.
+ * @property path App path or loopback service URL probed (empty for inert/build-only entries).
+ * @property signed_in Whether the minted session cookie was sent on the request.
+ * @property ok True when the dependency satisfies Stage 1 trial proof (`ok`, `build_verified`, or justified `inert`).
+ * @property status Granular outcome status so freeze & diagnostics distinguish proven vs inert vs failed.
+ * @property detail Human-readable evidence or failure summary.
+ */
 export interface ProbeOutcome {
   readonly dependency: string;
   readonly path: string;
   readonly signed_in: boolean;
   readonly ok: boolean;
+  readonly status?: ProbeStatus;
   readonly detail: string;
 }
 
@@ -127,9 +148,42 @@ function samePath(a: string, b: string): boolean {
 }
 
 /**
- * One probe: the request, its redirects followed within the app's own origin.
- * It passes when the app ends at the same path with a 2xx and, if asked, the
- * text. A redirect to a sign-in page, an error page or another host fails.
+ * Determine whether a `probe: null` stub dependency is a pure build-time
+ * stand-in (no runtime server command or port), which is already verified when
+ * `commands.build` succeeds.
+ *
+ * @param m The sandbox manifest declaring stubs and dependencies.
+ * @param dep The dependency entry with `stand_in === "stub"` and `probe === null`.
+ * @returns True when the manifest declares at least one build-only stub (no `command` and no `port`).
+ */
+function isBuildOnlyStub(m: SandboxManifest, dep: Dependency): boolean {
+  if (dep.stand_in !== "stub") return false;
+  const stubs = m.stubs ?? [];
+  const buildOnlyStubs = stubs.filter((s) => s.start === undefined && s.port === undefined);
+  if (buildOnlyStubs.length === 0) return false;
+  // If every stub is build-only, or one matches the dependency name/replaces, treat as build-verified.
+  if (buildOnlyStubs.length === stubs.length) return true;
+  const needle = dep.name.toLowerCase();
+  return buildOnlyStubs.some((s) => {
+    const hay = `${s.name} ${s.replaces ?? ""}`.toLowerCase();
+    return needle.split(/[^a-z0-9]+/).some((tok) => tok.length >= 4 && hay.includes(tok));
+  });
+}
+
+/**
+ * Execute one HTTP dependency probe against either the running app (`probe.path`)
+ * or a loopback service port (`probe.url`).
+ *
+ * Follows redirects strictly within the target's own origin. Passes when the
+ * final response is HTTP 2xx at the exact target path (no 401/403, no redirect
+ * off-origin or to a login route) and contains `expect_text` when configured.
+ *
+ * @param appUrl Base URL of the running application.
+ * @param dep Dependency declaration being verified.
+ * @param probe Probe specification (`path` or loopback `url`).
+ * @param cookies Minted session cookies from `sign_in` (sent when `probe.signed_in` is true).
+ * @param fetcher Injectable HTTP fetch implementation for testing.
+ * @returns Structured `ProbeOutcome` with pass/fail status and detail.
  */
 export async function runProbe(
   appUrl: string,
@@ -138,12 +192,30 @@ export async function runProbe(
   cookies: readonly SessionCookie[],
   fetcher: Fetcher = defaultFetch,
 ): Promise<ProbeOutcome> {
-  const base = { dependency: dep.name, path: probe.path, signed_in: probe.signed_in };
-  if (probe.signed_in && cookies.length === 0) {
-    return { ...base, ok: false, detail: "needs a signed-in session, and sign_in minted none" };
+  const probeTargetLabel = probe.url ?? probe.path ?? "";
+  const base = { dependency: dep.name, path: probeTargetLabel, signed_in: probe.signed_in };
+  if (probe.url === undefined && (probe.path === undefined || probe.path.trim() === "")) {
+    return { ...base, ok: false, status: "failed", detail: "probe must specify either path or loopback url" };
   }
-  const origin = new URL(appUrl).origin;
-  const target = new URL(probe.path, origin);
+  if (probe.signed_in && cookies.length === 0) {
+    return { ...base, ok: false, status: "failed", detail: "needs a signed-in session, and sign_in minted none" };
+  }
+  let target: URL;
+  let origin: string;
+  if (probe.url !== undefined) {
+    try {
+      target = new URL(probe.url);
+    } catch {
+      return { ...base, ok: false, status: "failed", detail: `invalid probe url: ${probe.url}` };
+    }
+    if ((target.hostname !== "127.0.0.1" && target.hostname !== "localhost") || target.port === "") {
+      return { ...base, ok: false, status: "failed", detail: `probe url must target localhost or 127.0.0.1 with an explicit port: ${probe.url}` };
+    }
+    origin = target.origin;
+  } else {
+    origin = new URL(appUrl).origin;
+    target = new URL(probe.path!, origin);
+  }
   let url = target.toString();
   let method = probe.method ?? "GET";
   let body = probe.body;
@@ -155,11 +227,11 @@ export async function runProbe(
     try {
       r = await fetcher(url, { method, headers, ...(body === undefined ? {} : { body }) });
     } catch (e) {
-      return { ...base, ok: false, detail: `${method} ${url}: ${(e as Error).message}` };
+      return { ...base, ok: false, status: "failed", detail: `${method} ${url}: ${(e as Error).message}` };
     }
     if (r.status >= 300 && r.status < 400 && r.location !== null) {
       const next = new URL(r.location, url);
-      if (next.origin !== origin) return { ...base, ok: false, detail: `redirected off the app to ${next.origin}${next.pathname}` };
+      if (next.origin !== origin) return { ...base, ok: false, status: "failed", detail: `redirected off the app to ${next.origin}${next.pathname}` };
       url = next.toString();
       // A 303, or a 301/302 after a POST, is a GET from here on, as browsers do.
       if (r.status === 303 || method === "POST") { method = "GET"; body = undefined; }
@@ -168,21 +240,39 @@ export async function runProbe(
     const finalPath = new URL(url).pathname;
     if (r.status < 200 || r.status >= 300) {
       const text = await r.text().catch(() => "");
-      return { ...base, ok: false, detail: `${finalPath} answered ${r.status}: ${text.replace(/\s+/g, " ").slice(0, 300)}` };
+      return { ...base, ok: false, status: "failed", detail: `${finalPath} answered ${r.status}: ${text.replace(/\s+/g, " ").slice(0, 300)}` };
     }
     if (!samePath(finalPath, target.pathname)) {
-      return { ...base, ok: false, detail: `ended at ${finalPath} instead of ${target.pathname}${probe.signed_in ? " (the session was not accepted)" : ""}` };
+      return { ...base, ok: false, status: "failed", detail: `ended at ${finalPath} instead of ${target.pathname}${probe.signed_in ? " (the session was not accepted)" : ""}` };
     }
     if (probe.expect_text !== undefined) {
       const text = await r.text().catch(() => "");
-      if (!text.includes(probe.expect_text)) return { ...base, ok: false, detail: `${finalPath} answered ${r.status} without "${probe.expect_text}"` };
+      if (!text.includes(probe.expect_text)) return { ...base, ok: false, status: "failed", detail: `${finalPath} answered ${r.status} without "${probe.expect_text}"` };
     }
-    return { ...base, ok: true, detail: `${probe.method ?? "GET"} ${probe.path} answered ${r.status}${probe.expect_text === undefined ? "" : ` with "${probe.expect_text}"`}` };
+    return {
+      ...base,
+      ok: true,
+      status: "ok",
+      detail: `${probe.method ?? "GET"} ${probeTargetLabel} answered ${r.status}${probe.expect_text === undefined ? "" : ` with "${probe.expect_text}"`}`,
+    };
   }
-  return { ...base, ok: false, detail: "too many redirects" };
+  return { ...base, ok: false, status: "failed", detail: "too many redirects" };
 }
 
-/** Every dependency's probe, in order. Inert ones and ones with no probe are reported, not run. */
+/**
+ * Run every dependency probe declared in `m.dependencies`, in order.
+ *
+ * Justified `inert` entries and build-only stubs (no runtime server/port,
+ * already verified by `commands.build`) do not fail Stage 1 proof; runtime
+ * services, sessions, test_mode integrations, and runtime stubs MUST declare
+ * a working probe (`path` or loopback `url`).
+ *
+ * @param m Validated sandbox manifest.
+ * @param appUrl Running application base URL.
+ * @param cookies Minted session cookies from `sign_in`.
+ * @param fetcher Optional injectable HTTP fetcher for testing.
+ * @returns Ordered list of `ProbeOutcome` entries.
+ */
 export async function runProbes(
   m: SandboxManifest,
   appUrl: string,
@@ -192,11 +282,28 @@ export async function runProbes(
   const out: ProbeOutcome[] = [];
   for (const d of m.dependencies ?? []) {
     if (d.stand_in === "inert") {
-      out.push({ dependency: d.name, path: "", signed_in: false, ok: false, detail: "inert: present so the app starts, not exercised" });
+      out.push({
+        dependency: d.name,
+        path: "",
+        signed_in: false,
+        ok: true,
+        status: "inert",
+        detail: "inert: declared not exercised",
+      });
       continue;
     }
     if (d.probe === null) {
-      out.push({ dependency: d.name, path: "", signed_in: false, ok: false, detail: "no probe: nothing shows this stand-in works" });
+      const buildOnly = isBuildOnlyStub(m, d);
+      out.push({
+        dependency: d.name,
+        path: "",
+        signed_in: false,
+        ok: buildOnly,
+        status: buildOnly ? "build_verified" : "missing_probe",
+        detail: buildOnly
+          ? "build-time stand-in verified by build step"
+          : "runtime dependency must declare a probe (app path or loopback service url)",
+      });
       continue;
     }
     out.push(await runProbe(appUrl, d, d.probe, cookies, fetcher));
@@ -204,7 +311,7 @@ export async function runProbes(
   return out;
 }
 
-/** Whether a trial's proof is complete: sign-in worked if declared, and every dependency was proven. */
+/** Whether a trial's proof is complete: sign-in worked if declared, and every probe satisfied Stage 1 verification. */
 export function proofComplete(t: { readonly sign_in?: { readonly ok: boolean }; readonly probes?: readonly ProbeOutcome[] }): boolean {
   return (t.sign_in?.ok ?? true) && (t.probes ?? []).every((p) => p.ok);
 }

@@ -27,12 +27,29 @@ export interface WalkthroughJourney {
 }
 
 /**
+ * Backend fidelity audit emitted by the Stage 2 setup walkthrough agent so a
+ * hollow frontend shell cannot pass Phase 2 while backend services, workers,
+ * persistence, or stubs are missing or broken.
+ *
+ * @property services_verified Backing services confirmed reachable/healthy during the walkthrough.
+ * @property backend_mutations_verified End-to-end UI actions verified to persist across reload or API check.
+ * @property stubs_exercised Local stateful stubs observed handling real app requests.
+ * @property defeatist_gaps Any critical backend gap, skipped service, or unexercised core flow (non-empty fails the gate).
+ */
+export interface WalkthroughFidelityAudit {
+  readonly services_verified: readonly string[];
+  readonly backend_mutations_verified: readonly string[];
+  readonly stubs_exercised: readonly string[];
+  readonly defeatist_gaps: readonly string[];
+}
+
+/**
  * Structured report written by the Stage 2 setup walkthrough agent
  * (`setup-walkthrough/1`) after driving every finish-line journey in Chromium.
  *
  * Checked mechanically by `bsf sandbox walkthrough-check` so a blank render,
- * broken auth cookie, console crash, or hallucinated screenshot path fails
- * loudly before setup moves past Phase 2.
+ * broken auth cookie, console crash, defeatist backend gap, or hallucinated
+ * screenshot path fails loudly before setup moves past Phase 2.
  *
  * @property schema Fixed schema tag (`"setup-walkthrough/1"`).
  * @property verdict Overall walkthrough outcome (`"pass"` or `"fail"`).
@@ -40,6 +57,7 @@ export interface WalkthroughJourney {
  * @property console_errors Fatal browser console errors or uncaught page errors observed.
  * @property failed_requests Failed app or API network requests observed in Chromium.
  * @property journeys Per-journey outcomes recorded in execution order.
+ * @property fidelity_audit Optional backend fidelity verification summary emitted by Stage 2.
  */
 export interface WalkthroughReport {
   readonly schema: "setup-walkthrough/1";
@@ -48,6 +66,7 @@ export interface WalkthroughReport {
   readonly console_errors: readonly string[];
   readonly failed_requests: readonly string[];
   readonly journeys: readonly WalkthroughJourney[];
+  readonly fidelity_audit?: WalkthroughFidelityAudit;
 }
 
 /**
@@ -196,6 +215,37 @@ export function validateWalkthroughReport(raw: unknown, artifactDir: string): Wa
     });
   }
 
+  let fidelityAudit: WalkthroughFidelityAudit | undefined;
+  if (doc["fidelity_audit"] !== undefined) {
+    const rawAudit = doc["fidelity_audit"];
+    if (rawAudit === null || typeof rawAudit !== "object" || Array.isArray(rawAudit)) {
+      errors.push("fidelity_audit must be an object when present");
+    } else {
+      const a = rawAudit as Record<string, unknown>;
+      const servicesVerified = asStringArray(a["services_verified"]);
+      const backendMutationsVerified = asStringArray(a["backend_mutations_verified"]);
+      const stubsExercised = asStringArray(a["stubs_exercised"]);
+      const defeatistGaps = asStringArray(a["defeatist_gaps"]);
+      if (servicesVerified === null) errors.push("fidelity_audit.services_verified must be an array of strings");
+      if (backendMutationsVerified === null) errors.push("fidelity_audit.backend_mutations_verified must be an array of strings");
+      if (stubsExercised === null) errors.push("fidelity_audit.stubs_exercised must be an array of strings");
+      if (defeatistGaps === null) errors.push("fidelity_audit.defeatist_gaps must be an array of strings");
+      if (
+        servicesVerified !== null &&
+        backendMutationsVerified !== null &&
+        stubsExercised !== null &&
+        defeatistGaps !== null
+      ) {
+        fidelityAudit = {
+          services_verified: servicesVerified,
+          backend_mutations_verified: backendMutationsVerified,
+          stubs_exercised: stubsExercised,
+          defeatist_gaps: defeatistGaps,
+        };
+      }
+    }
+  }
+
   if (errors.length > 0) {
     return { ok: false, errors, report: null };
   }
@@ -207,6 +257,7 @@ export function validateWalkthroughReport(raw: unknown, artifactDir: string): Wa
     console_errors: consoleErrors!,
     failed_requests: failedRequests!,
     journeys,
+    ...(fidelityAudit === undefined ? {} : { fidelity_audit: fidelityAudit }),
   };
 
   if (report.verdict !== "pass") {
@@ -214,6 +265,11 @@ export function validateWalkthroughReport(raw: unknown, artifactDir: string): Wa
   }
   if (report.console_errors.length > 0) {
     errors.push(`fatal browser console errors (${report.console_errors.length}): ${report.console_errors.slice(0, 5).join(" | ")}`);
+  }
+  if (report.fidelity_audit !== undefined && report.fidelity_audit.defeatist_gaps.length > 0) {
+    errors.push(
+      `fidelity audit found backend/sandbox gap(s) (${report.fidelity_audit.defeatist_gaps.length}): ${report.fidelity_audit.defeatist_gaps.join(" | ")}`,
+    );
   }
   let validScreenshots = 0;
   for (const j of report.journeys) {

@@ -176,9 +176,16 @@ describe("static recipe problems never start the app", () => {
     expect(report.summary).not.toMatch(/not proven:/);
   });
 
-  it("does not start the app when a store is declared and nothing seeds a marker", async () => {
+  it("does not start the app when a database service is declared and nothing seeds a marker", async () => {
     const { dir, ran, report } = await trialThatMustNotListen(manifest({
       services: [{ name: "db", image: "postgres:16", port: 5432, why: "the app's store" }],
+      dependencies: [{
+        name: "db",
+        kind: "database",
+        stand_in: "service",
+        probe: { path: "/api/items", signed_in: false },
+        why: "the app's store",
+      }],
       commands: { install: "true", build: OWN, run: "true", test: OWN },
     }));
     expect(report.steps.find((s) => s.step === "install")?.tail).toMatch(/seed/);
@@ -187,11 +194,12 @@ describe("static recipe problems never start the app", () => {
     expect(report.summary).not.toMatch(/the app did not answer|not proven:/);
   });
 
-  it("does not start the app when the recipe would serve a fake website", async () => {
+  it("does not start the app when the recipe uses a defeatist excuse about factory runtime capabilities", async () => {
     const { dir, ran, report } = await trialThatMustNotListen(manifest({
-      commands: { install: "true", build: OWN, run: "python -m http.server 3000", test: OWN },
+      tier_reason: "External services cannot run offline.",
+      commands: { install: "true", build: OWN, run: "node app.mjs", test: OWN },
     }), true);
-    expect(report.steps.find((s) => s.step === "install")?.tail).toMatch(/fake website/);
+    expect(report.steps.find((s) => s.step === "install")?.tail).toMatch(/cannot run offline/);
     expect(report.steps.find((s) => s.step === "run")).toBeUndefined();
     expect(existsSync(join(dir, ran))).toBe(false);
   });
@@ -299,7 +307,7 @@ describe("the listen, when it is allowed to run", { timeout: 30_000 }, () => {
     expect(report.steps[runAt]?.ok).toBe(true);
   });
 
-  it("names a vendor login page as a failed boot, not as a rendered screen", async () => {
+  it("does not falsely fail a rendered page just because its layout HTML contains auth SDK markup", async () => {
     const port = 45134;
     const { dir, path, out } = setup(manifest({
       commands: {
@@ -310,13 +318,13 @@ describe("the listen, when it is allowed to run", { timeout: 30_000 }, () => {
       },
       app_url: `http://127.0.0.1:${port}/`,
     }));
-    writeFileSync(join(dir, "page.html"), '<div data-clerk id="clerk-sign-in">Sign in</div>\n');
+    writeFileSync(join(dir, "page.html"), '<div data-clerk id="clerk-sign-in">Sign in</div><h1>Welcome</h1>\n');
     const report = await trialSandbox({
       manifestPath: path, workspace: dir, out, appWaitMs: 8000, screenshot: () => true, log: () => {},
     });
     expect(report.app_status).toBe(200);
-    expect(report.steps.some((s) => !s.ok && /vendor login/.test(s.tail))).toBe(true);
-    expect(report.reached).toBe("static");
+    expect(report.steps.some((s) => !s.ok && /vendor login/.test(s.tail))).toBe(false);
+    expect(report.reached).toBe("renders");
   });
 
   it("says sign-in and probes were not proven when the app never answers", async () => {

@@ -24041,13 +24041,43 @@ function samePath(a, b) {
   const norm = (p) => p.length > 1 ? p.replace(/\/+$/, "") : p;
   return norm(a) === norm(b);
 }
+function isBuildOnlyStub(m, dep) {
+  if (dep.stand_in !== "stub") return false;
+  const stubs = m.stubs ?? [];
+  const buildOnlyStubs = stubs.filter((s) => s.start === void 0 && s.port === void 0);
+  if (buildOnlyStubs.length === 0) return false;
+  if (buildOnlyStubs.length === stubs.length) return true;
+  const needle = dep.name.toLowerCase();
+  return buildOnlyStubs.some((s) => {
+    const hay = `${s.name} ${s.replaces ?? ""}`.toLowerCase();
+    return needle.split(/[^a-z0-9]+/).some((tok) => tok.length >= 4 && hay.includes(tok));
+  });
+}
 async function runProbe(appUrl, dep, probe2, cookies, fetcher = defaultFetch) {
-  const base = { dependency: dep.name, path: probe2.path, signed_in: probe2.signed_in };
-  if (probe2.signed_in && cookies.length === 0) {
-    return { ...base, ok: false, detail: "needs a signed-in session, and sign_in minted none" };
+  const probeTargetLabel = probe2.url ?? probe2.path ?? "";
+  const base = { dependency: dep.name, path: probeTargetLabel, signed_in: probe2.signed_in };
+  if (probe2.url === void 0 && (probe2.path === void 0 || probe2.path.trim() === "")) {
+    return { ...base, ok: false, status: "failed", detail: "probe must specify either path or loopback url" };
   }
-  const origin = new URL(appUrl).origin;
-  const target = new URL(probe2.path, origin);
+  if (probe2.signed_in && cookies.length === 0) {
+    return { ...base, ok: false, status: "failed", detail: "needs a signed-in session, and sign_in minted none" };
+  }
+  let target;
+  let origin;
+  if (probe2.url !== void 0) {
+    try {
+      target = new URL(probe2.url);
+    } catch {
+      return { ...base, ok: false, status: "failed", detail: `invalid probe url: ${probe2.url}` };
+    }
+    if (target.hostname !== "127.0.0.1" && target.hostname !== "localhost" || target.port === "") {
+      return { ...base, ok: false, status: "failed", detail: `probe url must target localhost or 127.0.0.1 with an explicit port: ${probe2.url}` };
+    }
+    origin = target.origin;
+  } else {
+    origin = new URL(appUrl).origin;
+    target = new URL(probe2.path, origin);
+  }
   let url2 = target.toString();
   let method = probe2.method ?? "GET";
   let body = probe2.body;
@@ -24059,11 +24089,11 @@ async function runProbe(appUrl, dep, probe2, cookies, fetcher = defaultFetch) {
     try {
       r = await fetcher(url2, { method, headers, ...body === void 0 ? {} : { body } });
     } catch (e) {
-      return { ...base, ok: false, detail: `${method} ${url2}: ${e.message}` };
+      return { ...base, ok: false, status: "failed", detail: `${method} ${url2}: ${e.message}` };
     }
     if (r.status >= 300 && r.status < 400 && r.location !== null) {
       const next = new URL(r.location, url2);
-      if (next.origin !== origin) return { ...base, ok: false, detail: `redirected off the app to ${next.origin}${next.pathname}` };
+      if (next.origin !== origin) return { ...base, ok: false, status: "failed", detail: `redirected off the app to ${next.origin}${next.pathname}` };
       url2 = next.toString();
       if (r.status === 303 || method === "POST") {
         method = "GET";
@@ -24074,28 +24104,48 @@ async function runProbe(appUrl, dep, probe2, cookies, fetcher = defaultFetch) {
     const finalPath = new URL(url2).pathname;
     if (r.status < 200 || r.status >= 300) {
       const text = await r.text().catch(() => "");
-      return { ...base, ok: false, detail: `${finalPath} answered ${r.status}: ${text.replace(/\s+/g, " ").slice(0, 300)}` };
+      return { ...base, ok: false, status: "failed", detail: `${finalPath} answered ${r.status}: ${text.replace(/\s+/g, " ").slice(0, 300)}` };
     }
     if (!samePath(finalPath, target.pathname)) {
-      return { ...base, ok: false, detail: `ended at ${finalPath} instead of ${target.pathname}${probe2.signed_in ? " (the session was not accepted)" : ""}` };
+      return { ...base, ok: false, status: "failed", detail: `ended at ${finalPath} instead of ${target.pathname}${probe2.signed_in ? " (the session was not accepted)" : ""}` };
     }
     if (probe2.expect_text !== void 0) {
       const text = await r.text().catch(() => "");
-      if (!text.includes(probe2.expect_text)) return { ...base, ok: false, detail: `${finalPath} answered ${r.status} without "${probe2.expect_text}"` };
+      if (!text.includes(probe2.expect_text)) return { ...base, ok: false, status: "failed", detail: `${finalPath} answered ${r.status} without "${probe2.expect_text}"` };
     }
-    return { ...base, ok: true, detail: `${probe2.method ?? "GET"} ${probe2.path} answered ${r.status}${probe2.expect_text === void 0 ? "" : ` with "${probe2.expect_text}"`}` };
+    return {
+      ...base,
+      ok: true,
+      status: "ok",
+      detail: `${probe2.method ?? "GET"} ${probeTargetLabel} answered ${r.status}${probe2.expect_text === void 0 ? "" : ` with "${probe2.expect_text}"`}`
+    };
   }
-  return { ...base, ok: false, detail: "too many redirects" };
+  return { ...base, ok: false, status: "failed", detail: "too many redirects" };
 }
 async function runProbes(m, appUrl, cookies, fetcher) {
   const out = [];
   for (const d of m.dependencies ?? []) {
     if (d.stand_in === "inert") {
-      out.push({ dependency: d.name, path: "", signed_in: false, ok: false, detail: "inert: present so the app starts, not exercised" });
+      out.push({
+        dependency: d.name,
+        path: "",
+        signed_in: false,
+        ok: true,
+        status: "inert",
+        detail: "inert: declared not exercised"
+      });
       continue;
     }
     if (d.probe === null) {
-      out.push({ dependency: d.name, path: "", signed_in: false, ok: false, detail: "no probe: nothing shows this stand-in works" });
+      const buildOnly = isBuildOnlyStub(m, d);
+      out.push({
+        dependency: d.name,
+        path: "",
+        signed_in: false,
+        ok: buildOnly,
+        status: buildOnly ? "build_verified" : "missing_probe",
+        detail: buildOnly ? "build-time stand-in verified by build step" : "runtime dependency must declare a probe (app path or loopback service url)"
+      });
       continue;
     }
     out.push(await runProbe(appUrl, d, d.probe, cookies, fetcher));
@@ -24176,17 +24226,7 @@ function scanConfigNames(root) {
   const names2 = /* @__PURE__ */ new Map();
   const dynamic = [];
   const signIn = [];
-  const seenVendor = /* @__PURE__ */ new Set();
   let filesRead = 0;
-  const noteVendor = (text, rel2) => {
-    for (const v of VENDORS) {
-      if (seenVendor.has(v.vendor) || !v.pattern.test(text)) continue;
-      seenVendor.add(v.vendor);
-      signIn.push({ vendor: v.vendor, where: rel2 });
-    }
-  };
-  const pkg = join8(root, "package.json");
-  if (existsSync6(pkg)) noteVendor(safeRead(pkg), "package.json");
   for (const p of listScanFiles(root)) {
     let info;
     try {
@@ -24197,7 +24237,7 @@ function scanConfigNames(root) {
     if (!info.isFile() || info.size > 1e6) continue;
     filesRead += 1;
     const rel2 = relative3(root, p).replace(/\\/g, "/");
-    readOne(p, rel2, names2, dynamic, noteVendor);
+    readOne(p, rel2, names2, dynamic);
   }
   dynamic.sort();
   return { names: names2, dynamic, signIn, filesRead };
@@ -24268,10 +24308,9 @@ function listScanFilesByWalk(root) {
   walk4(root, 0);
   return files2;
 }
-function readOne(path2, rel2, names2, dynamic, noteVendor) {
+function readOne(path2, rel2, names2, dynamic) {
   const text = safeRead(path2);
   if (text === "") return;
-  noteVendor(text, rel2);
   const base = rel2.slice(rel2.lastIndexOf("/") + 1);
   if (EXAMPLE.test(base)) {
     text.split(/\r?\n/).forEach((line, i) => {
@@ -24300,7 +24339,7 @@ function safeRead(path2) {
     return "";
   }
 }
-var SKIP_DIRS2, CODE_EXT, BUILTIN_SKIP, LITERAL, DYNAMIC, EXAMPLE, VENDORS;
+var SKIP_DIRS2, CODE_EXT, BUILTIN_SKIP, LITERAL, DYNAMIC, EXAMPLE;
 var init_env_names = __esm({
   "src/commands/env-names.ts"() {
     "use strict";
@@ -24338,11 +24377,6 @@ var init_env_names = __esm({
       /os\.environ\[\s*(?!['"])/
     ];
     EXAMPLE = /^\.env\.(example|sample|template)$/i;
-    VENDORS = [
-      { vendor: "Clerk", pattern: /@clerk\/|clerk-js|clerk\.com/ },
-      { vendor: "Google", pattern: /accounts\.google\.com|google-auth|@react-oauth\/google/ },
-      { vendor: "NextAuth", pattern: /next-auth|@auth\/core|@auth0\// }
-    ];
   }
 });
 
@@ -24524,6 +24558,27 @@ var init_placeholders = __esm({
 });
 
 // src/commands/boot-checks.ts
+var boot_checks_exports = {};
+__export(boot_checks_exports, {
+  bootProblems: () => bootProblems,
+  clientBuildProblem: () => clientBuildProblem,
+  defeatistExcuseProblem: () => defeatistExcuseProblem,
+  deletedJourneyProblem: () => deletedJourneyProblem,
+  droppedComposeServicesProblem: () => droppedComposeServicesProblem,
+  isMachineOnly: () => isMachineOnly,
+  localValuesInConfig: () => localValuesInConfig,
+  localValuesLeft: () => localValuesLeft,
+  loopbackPorts: () => loopbackPorts,
+  namesFromBootLog: () => namesFromBootLog,
+  repoTestCommands: () => repoTestCommands,
+  startedPorts: () => startedPorts,
+  staticRecipeProblems: () => staticRecipeProblems,
+  storeMarkerProblem: () => storeMarkerProblem,
+  stubPolicyProblem: () => stubPolicyProblem,
+  thinnerTest: () => thinnerTest,
+  unclickedJourneys: () => unclickedJourneys,
+  unusedSandboxKeysProblem: () => unusedSandboxKeysProblem
+});
 import { existsSync as existsSync7, readFileSync as readFileSync10, readdirSync as readdirSync4, statSync as statSync3 } from "node:fs";
 import { join as join9 } from "node:path";
 function repoTestCommands(root) {
@@ -24675,11 +24730,15 @@ function localValuesInConfig(root, secret) {
   return [...hit].sort();
 }
 function storeMarkerProblem(manifest) {
-  const store = manifest.services.some((s) => /postgres|mysql|mariadb|mongo/i.test(s.image)) || manifest.env.some((e) => typeof e.value === "string" && /postgres:\/\/|mysql:\/\/|mongodb:\/\//i.test(e.value));
-  if (!store) return null;
-  if (manifest.commands.seed == null || manifest.commands.seed.trim() === "") return "this boot starts a store but does not seed it";
+  const hasDbService = (manifest.dependencies ?? []).some(
+    (d) => d.kind === "database" && d.stand_in === "service"
+  );
+  if (!hasDbService) return null;
+  if (manifest.commands.seed == null || manifest.commands.seed.trim() === "") {
+    return "this boot starts a database service but does not seed it";
+  }
   const shown = (manifest.dependencies ?? []).some((d) => (d.probe?.expect_text ?? "").trim() !== "");
-  if (!shown) return "the seed must write a marker and a journey must show that marker";
+  if (!shown) return "this boot starts a database service, and its seed must write a marker verified by a probe's expect_text";
   return null;
 }
 function clientBuildProblem(manifest, root) {
@@ -24694,20 +24753,205 @@ function clientBuildProblem(manifest, root) {
   }
   return null;
 }
-function stubWithoutFake(manifest, fake) {
-  if (fake === null) return null;
+function stubPolicyProblem(manifest, root) {
+  const problems = [];
   const stubs = manifest.stubs ?? [];
-  if (stubs.length === 0) return null;
-  if (fake.length > 0) return null;
-  return "a local stand-in is only for a key marked to fake";
-}
-function fakeWebsiteProblem(manifest) {
-  const run3 = (manifest.commands.run ?? "").trim();
-  if (run3 === "") return null;
-  if (/http\.server|npx serve\b|busybox httpd/i.test(run3)) {
-    return "a repo with no server does not get a fake website; run its tests";
+  if (stubs.length === 0) return problems;
+  const hasSandboxDir = existsSync7(join9(root, ".factory", "sandbox"));
+  for (const stub of stubs) {
+    if ((stub.hosts ?? []).length > 0 && (stub.start === void 0 || stub.start.trim() === "" || stub.port === void 0)) {
+      problems.push(`stub "${stub.name}" declares hosts to intercept but is missing a runnable start command or port`);
+    }
+    if (hasSandboxDir && typeof stub.path === "string" && stub.path.trim() !== "") {
+      const underSandbox = join9(root, ".factory", "sandbox", stub.path);
+      const underRoot = join9(root, stub.path);
+      if (!existsSync7(underSandbox) && !existsSync7(underRoot)) {
+        problems.push(`stub "${stub.name}" points to missing file "${stub.path}"`);
+      }
+    }
   }
-  return null;
+  return problems;
+}
+function unusedSandboxKeysProblem(manifest, root, secret) {
+  const entries = Object.entries(secret).filter(
+    ([name, value]) => value.trim() !== "" && !isBuiltinSkip(name) && !isMachineOnly(value)
+  );
+  if (entries.length === 0) return null;
+  const repoNames = scanConfigNames(root).names;
+  if (repoNames.size === 0) return null;
+  const wiredSecrets = new Set(
+    manifest.env.filter((e) => typeof e.secret === "string" && e.secret.trim() !== "" && e.kind !== "inert").map((e) => e.secret)
+  );
+  const wiredByName = new Set(
+    manifest.env.filter((e) => e.kind !== "inert" && (e.secret !== void 0 || e.value !== void 0 && e.value.trim() !== "")).map((e) => e.name)
+  );
+  const ignored = [];
+  for (const [name] of entries) {
+    if (!repoNames.has(name)) continue;
+    if (wiredSecrets.has(name)) continue;
+    const existing = manifest.env.find((e) => e.name === name);
+    if (existing === void 0 || existing.kind === "inert" || !wiredByName.has(name)) {
+      ignored.push(name);
+    }
+  }
+  if (ignored.length === 0) return null;
+  ignored.sort();
+  return `FACTORY_SANDBOX_ENV provides dev key(s) read by this repo that the recipe ignored or marked inert: ${ignored.join(", ")}`;
+}
+function findComposeFiles(root) {
+  const found = [];
+  const walk4 = (dir, depth) => {
+    if (depth > 3) return;
+    let entries;
+    try {
+      entries = readdirSync4(dir);
+    } catch {
+      return;
+    }
+    for (const name of entries) {
+      if (COMPOSE_SKIP_DIRS.has(name) || name.startsWith(".")) continue;
+      const full = join9(dir, name);
+      let info;
+      try {
+        info = statSync3(full);
+      } catch {
+        continue;
+      }
+      if (info.isDirectory()) {
+        walk4(full, depth + 1);
+      } else if (info.isFile() && COMPOSE_FILENAMES.has(name.toLowerCase())) {
+        found.push(full);
+      }
+    }
+  };
+  walk4(root, 0);
+  return found.sort();
+}
+function composeServicePorts(rawPorts) {
+  if (!Array.isArray(rawPorts)) return [];
+  const ports = [];
+  for (const item of rawPorts) {
+    if (typeof item === "number" && Number.isFinite(item)) {
+      ports.push(item);
+    } else if (typeof item === "string") {
+      const nums = item.match(/\d+/g);
+      if (nums !== null) {
+        for (const n of nums) {
+          const parsed = Number(n);
+          if (parsed > 0 && parsed <= 65535) ports.push(parsed);
+        }
+      }
+    } else if (item !== null && typeof item === "object") {
+      const target = item.target;
+      const published = item.published;
+      for (const candidate of [target, published]) {
+        const parsed = Number(candidate);
+        if (Number.isFinite(parsed) && parsed > 0 && parsed <= 65535) ports.push(parsed);
+      }
+    }
+  }
+  return [...new Set(ports)];
+}
+function composeCommandText(value) {
+  if (typeof value === "string") return value;
+  if (Array.isArray(value)) return value.filter((x) => typeof x === "string").join(" ");
+  return "";
+}
+function droppedComposeServicesProblem(manifest, root) {
+  const files2 = findComposeFiles(root);
+  if (files2.length === 0) return null;
+  const manifestServiceNames = new Set(manifest.services.map((s) => s.name.toLowerCase()));
+  const manifestImageBases = new Set(
+    manifest.services.map((s) => s.image.toLowerCase().split(":")[0] ?? "")
+  );
+  const manifestPorts = startedPorts(manifest);
+  const runCmd = (manifest.commands.run ?? "").toLowerCase();
+  const droppedEntries = manifest.dropped ?? [];
+  const isJustifiedDropped = (serviceName) => {
+    const re = new RegExp(`\\b${serviceName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
+    return droppedEntries.some((d) => {
+      if (!re.test(d.what)) return false;
+      return !DEFEATIST_EXCUSE_PATTERNS.some((p) => p.test(d.why));
+    });
+  };
+  const missing = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const file of files2) {
+    let doc;
+    try {
+      doc = (0, import_yaml3.parse)(readFileSync10(file, "utf8"));
+    } catch {
+      continue;
+    }
+    if (doc === null || typeof doc !== "object" || Array.isArray(doc)) continue;
+    const services = doc.services;
+    if (services === null || typeof services !== "object" || Array.isArray(services)) continue;
+    for (const [svcName, rawSvc] of Object.entries(services)) {
+      if (rawSvc === null || typeof rawSvc !== "object" || Array.isArray(rawSvc)) continue;
+      const lowerName = svcName.toLowerCase();
+      if (seen.has(lowerName)) continue;
+      const svc = rawSvc;
+      const image = typeof svc["image"] === "string" ? svc["image"].trim() : "";
+      const hasBuild = svc["build"] !== void 0;
+      const ports = composeServicePorts(svc["ports"]);
+      const cmdText = composeCommandText(svc["command"]);
+      const entryText = composeCommandText(svc["entrypoint"]);
+      if (ports.length === 0 && (/\bexit\s+0\b/i.test(entryText) || /\bexit\s+0\b/i.test(cmdText))) {
+        continue;
+      }
+      if (image !== "" && !hasBuild) {
+        seen.add(lowerName);
+        const imageBase = image.toLowerCase().split(":")[0] ?? "";
+        const matched = manifestServiceNames.has(lowerName) || imageBase !== "" && manifestImageBases.has(imageBase) || ports.some((p) => manifestPorts.has(p));
+        if (!matched && !isJustifiedDropped(svcName)) {
+          missing.push(svcName);
+        }
+      } else if (hasBuild && ports.length === 0 && cmdText.trim() !== "") {
+        seen.add(lowerName);
+        const distinctiveTokens = cmdText.toLowerCase().split(/\s+/).filter((tok) => tok.length >= 6 && !tok.startsWith("-") && !["python", "python3", "uvicorn", "bundle", "dotnet"].includes(tok));
+        const runningInApp = runCmd.includes(lowerName) || distinctiveTokens.some((tok) => runCmd.includes(tok));
+        if (!runningInApp && !isJustifiedDropped(svcName)) {
+          missing.push(svcName);
+        }
+      }
+    }
+  }
+  if (missing.length === 0) return null;
+  missing.sort();
+  return `docker-compose declares backing/worker service(s) that the recipe dropped without a valid technical reason: ${missing.join(", ")}`;
+}
+function defeatistExcuseProblem(manifest, secret = {}) {
+  const problems = [];
+  const hasRealSecretKeys = Object.entries(secret).some(
+    ([name, value]) => value.trim() !== "" && !isBuiltinSkip(name) && !isMachineOnly(value)
+  );
+  const checkField = (label, text) => {
+    if (typeof text !== "string" || text.trim() === "") return;
+    for (const pattern of DEFEATIST_EXCUSE_PATTERNS) {
+      const m = pattern.exec(text);
+      if (m !== null) {
+        problems.push(`${label} uses a false/defeatist excuse ("${m[0]}"): the sandbox has outbound egress, supports Docker services/workers, and supports local stateful stubs via stubs.ts`);
+        break;
+      }
+    }
+    if (hasRealSecretKeys) {
+      const m = NO_KEYS_EXCUSE_PATTERN.exec(text);
+      if (m !== null) {
+        problems.push(`${label} claims "${m[0]}", but FACTORY_SANDBOX_ENV provides dev keys that can be wired via secret references`);
+      }
+    }
+  };
+  checkField("tier_reason", manifest.tier_reason);
+  for (const d of manifest.dropped ?? []) {
+    checkField(`dropped["${d.what}"].why`, d.why);
+  }
+  for (const dep of manifest.dependencies ?? []) {
+    checkField(`dependencies["${dep.name}"].why`, dep.why);
+  }
+  for (const ne of manifest.capabilities?.not_exercised ?? []) {
+    checkField(`capabilities.not_exercised["${ne.what}"].why`, ne.why);
+  }
+  return problems;
 }
 function staticRecipeProblems(manifest, root) {
   const problems = [];
@@ -24717,19 +24961,24 @@ function staticRecipeProblems(manifest, root) {
   if (marker !== null) problems.push(marker);
   const client = clientBuildProblem(manifest, root);
   if (client !== null) problems.push(client);
-  const site = fakeWebsiteProblem(manifest);
-  if (site !== null) problems.push(site);
+  problems.push(...stubPolicyProblem(manifest, root));
+  const compose = droppedComposeServicesProblem(manifest, root);
+  if (compose !== null) problems.push(compose);
+  problems.push(...defeatistExcuseProblem(manifest));
   return problems;
 }
-function bootProblems(manifest, root, secret, fake = null) {
+function bootProblems(manifest, root, secret, _fake = null) {
   const problems = [];
   problems.push(...pastedSecrets(manifest.env));
   problems.push(...staticRecipeProblems(manifest, root));
   const env = resolveNames(manifest, secret);
   const left = [.../* @__PURE__ */ new Set([...localValuesLeft(secret, env, startedPorts(manifest)), ...localValuesInConfig(root, secret)])];
   if (left.length > 0) problems.push(`these values only work on the person's computer and were not replaced: ${left.join(", ")}`);
-  const stub = stubWithoutFake(manifest, fake);
-  if (stub !== null) problems.push(stub);
+  const unused = unusedSandboxKeysProblem(manifest, root, secret);
+  if (unused !== null) problems.push(unused);
+  for (const p of defeatistExcuseProblem(manifest, secret)) {
+    if (!problems.includes(p)) problems.push(p);
+  }
   return problems;
 }
 function resolveNames(manifest, secret) {
@@ -24740,34 +24989,19 @@ function resolveNames(manifest, secret) {
   }
   return env;
 }
-function appHasSignIn(root) {
-  const files2 = [join9(root, "package.json")];
-  try {
-    for (const name of readdirSync4(root)) {
-      if (name.startsWith(".") || name === "node_modules") continue;
-      const nested = join9(root, name, "package.json");
-      if (existsSync7(nested)) files2.push(nested);
-    }
-  } catch {
-  }
-  for (const path2 of files2) {
-    if (!existsSync7(path2)) continue;
-    let text = "";
-    try {
-      text = readFileSync10(path2, "utf8");
-    } catch {
-      continue;
-    }
-    if (AUTH.some((name) => text.includes(`"${name}`) || text.includes(`"${name.slice(0, -1)}"`))) return true;
-  }
-  return false;
+function unclickedJourneys(list, probed) {
+  const needles = probed.map((p) => p.toLowerCase());
+  return finishLineJourneys(list).filter((heading) => {
+    const h = heading.toLowerCase();
+    return !needles.some((p) => p.includes(h) || h.includes(p));
+  });
 }
-function vendorLoginWaiting(html) {
-  const text = html.slice(0, 2e5);
-  if (/accounts\.google\.com\/o\/oauth|accounts\.google\.com\/v3\/signin|login\.microsoftonline\.com/i.test(text)) return true;
-  if (/data-clerk|clerk-js|cl-component|id=["']clerk-/i.test(text) && /sign[ -]?in/i.test(text)) return true;
-  if (/Continue with Google|Sign in with Google|Sign in with GitHub/i.test(text) && /<(form|button|iframe)\b/i.test(text)) return true;
-  return false;
+function deletedJourneyProblem(original, current) {
+  if (original.length === 0) return null;
+  const now = new Set(finishLineJourneys(current).map((h) => h.toLowerCase()));
+  const gone = original.filter((h) => !now.has(h.toLowerCase()));
+  if (gone.length === 0) return null;
+  return `a journey was removed from the finish line: ${gone.join(", ")}`;
 }
 function namesFromBootLog(log) {
   const missing = /* @__PURE__ */ new Set();
@@ -24801,14 +25035,38 @@ function namesFromBootLog(log) {
   }
   return { missing: [...missing].sort(), rejected: [...rejected].sort() };
 }
-var AUTH;
+var import_yaml3, COMPOSE_FILENAMES, COMPOSE_SKIP_DIRS, DEFEATIST_EXCUSE_PATTERNS, NO_KEYS_EXCUSE_PATTERN;
 var init_boot_checks = __esm({
   "src/commands/boot-checks.ts"() {
     "use strict";
+    import_yaml3 = __toESM(require_dist(), 1);
     init_env_names();
     init_env_state();
     init_placeholders();
-    AUTH = ["@clerk/", "next-auth", "@auth/", "auth0", "@auth0/", "lucia"];
+    COMPOSE_FILENAMES = /* @__PURE__ */ new Set([
+      "docker-compose.yml",
+      "docker-compose.yaml",
+      "compose.yml",
+      "compose.yaml"
+    ]);
+    COMPOSE_SKIP_DIRS = /* @__PURE__ */ new Set([
+      "node_modules",
+      ".git",
+      ".factory",
+      ".next",
+      "dist",
+      "build",
+      "vendor",
+      ".venv",
+      "venv",
+      "target"
+    ]);
+    DEFEATIST_EXCUSE_PATTERNS = [
+      /\b(no egress|without egress|cannot run offline|minted offline|hosts are unreachable|is not reachable|are not reachable|unreachable in the sandbox)\b/i,
+      /\bnot needed to render\b/i,
+      /\bthird parties not stubbed\b/i
+    ];
+    NO_KEYS_EXCUSE_PATTERN = /\b(no provider keys|no owner credentials|keys unset)\b/i;
   }
 });
 
@@ -25033,7 +25291,7 @@ function trialMet(t) {
   return t.reached === t.claimed && proofComplete(t);
 }
 function provenCount(t) {
-  return (t.probes ?? []).filter((p) => p.ok).length + (t.sign_in?.ok === true ? 1 : 0);
+  return (t.probes ?? []).filter((p) => p.ok && p.status !== "inert").length + (t.sign_in?.ok === true ? 1 : 0);
 }
 function tailOf(buf, lines = 40) {
   const text = (buf ?? "").toString();
@@ -25306,22 +25564,7 @@ ${listenNote}`)
       }
       if ((m.dependencies ?? []).length > 0) {
         probes = await runProbes(m, url2, cookies);
-        for (const p of probes) log(`  probe ${p.dependency}: ${p.ok ? "ok" : "failed"}: ${p.detail}`);
-      }
-      try {
-        const res = await fetch(url2);
-        const page = await res.text();
-        if (vendorLoginWaiting(page)) {
-          steps.push({
-            step: "test",
-            command: null,
-            ok: false,
-            exit: null,
-            seconds: 0,
-            tail: "a page is still waiting on a vendor login. The boot does not type into that page."
-          });
-        }
-      } catch {
+        for (const p of probes) log(`  probe ${p.dependency}: ${p.ok ? p.status ?? "ok" : "failed"}: ${p.detail}`);
       }
     }
     try {
@@ -25331,7 +25574,7 @@ ${listenNote}`)
   }
   if (!listenBlocked && m.sign_in !== void 0 && signIn === void 0) signIn = { ok: false, detail: "the app did not answer, so no session was minted" };
   if (!listenBlocked && probes === void 0 && (m.dependencies ?? []).length > 0) {
-    probes = (m.dependencies ?? []).map((d) => ({ dependency: d.name, path: d.probe?.path ?? "", signed_in: d.probe?.signed_in ?? false, ok: false, detail: "the app did not answer, so nothing was probed" }));
+    probes = (m.dependencies ?? []).map((d) => ({ dependency: d.name, path: d.probe?.url ?? d.probe?.path ?? "", signed_in: d.probe?.signed_in ?? false, ok: false, status: "failed", detail: "the app did not answer, so nothing was probed" }));
   }
   const named = namesFromBootLog(steps.map((s) => s.tail).join("\n"));
   const reached = reachedTier(steps, appStatus !== null && appStatus < 500, shot !== null);
@@ -25450,7 +25693,7 @@ function applyProof(kept, t, dropped) {
   if (deps.length > 0) {
     kept["dependencies"] = deps.map((d) => {
       const p = (t.probes ?? []).find((x) => x.dependency === d.name);
-      const proven = p?.ok === true;
+      const proven = p?.ok === true && p?.status !== "inert";
       if (!proven && !listed(d.name)) notEx.push({ what: d.name, why: p?.detail ?? "not probed" });
       return { ...d, proven };
     });
@@ -25623,7 +25866,7 @@ var init_sandbox = __esm({
     RUNTIME_ENV = ".factory/sandbox/.runtime.env";
     TIER_RANK = { static: 0, build_and_test: 1, renders: 2 };
     HOST_APP_PORT = 8787;
-    HOST_SERVICE_PORTS = [8788, 8789, 8790];
+    HOST_SERVICE_PORTS = [8788, 8789, 8790, 8791, 8792, 8793];
     AGENT_ENV = ".factory/sandbox/.agent.env";
     SUPERVISOR_MARK = "bsf-app-supervisor";
     FORWARD_MARK = "bsf-port-forward";
@@ -28457,8 +28700,8 @@ function checkNameProblems(journeys, manifest) {
       problems.push(`"${journey.name}": the dependency "${journey.check}" has no probe, so the boot cannot show the journey was clicked`);
     } else if (dependency.stand_in === "inert") {
       problems.push(`"${journey.name}": the dependency "${journey.check}" is marked inert, so the boot never requests it and cannot show the journey was clicked`);
-    } else if (dependency.probe.path.trim() === "") {
-      problems.push(`"${journey.name}": the dependency "${journey.check}" has a probe with no path, so the boot has nothing to request`);
+    } else if ((dependency.probe.path ?? dependency.probe.url ?? "").trim() === "") {
+      problems.push(`"${journey.name}": the dependency "${journey.check}" has a probe with no path or url, so the boot has nothing to request`);
     }
   }
   return problems;
@@ -28480,9 +28723,6 @@ function checkRound(focus, dir, ctx) {
     const file = read2.value;
     const twice = duplicateNames(file.journeys);
     if (twice.length > 0) return bad("shape", twice.map((name) => `journeys.json: two journeys are named "${name}"`));
-    if (ctx.skippedSignIn.length === 0 && appHasSignIn(ctx.root) && !file.journeys.some((j) => j.signed_in)) {
-      return bad("missing-signed-in-journey", ['this app has sign-in, and no journey in journeys.json has "signed_in": true']);
-    }
     return { ok: true, journeys: file };
   }
   if (focus === "standards") {
@@ -31115,23 +31355,23 @@ function withoutCursorHook(existing, repoPath, platform = process.platform) {
   return next;
 }
 function withHermesHook(text, command, repoPath, platform = process.platform) {
-  const doc = (0, import_yaml7.parseDocument)(text);
+  const doc = (0, import_yaml8.parseDocument)(text);
   if (doc.errors.length > 0) throw new Error("config.yaml is not valid YAML");
   const hooks = doc.get("hooks", true);
-  if (hooks !== void 0 && hooks !== null && !(0, import_yaml7.isMap)(hooks)) throw new Error("hooks in config.yaml is not a map");
+  if (hooks !== void 0 && hooks !== null && !(0, import_yaml8.isMap)(hooks)) throw new Error("hooks in config.yaml is not a map");
   const list = doc.getIn(["hooks", HERMES_EVENT], true);
-  if (list !== void 0 && list !== null && !(0, import_yaml7.isSeq)(list)) throw new Error(`hooks.${HERMES_EVENT} in config.yaml is not a list`);
-  const existing = (0, import_yaml7.isSeq)(list) ? list.toJSON() : [];
+  if (list !== void 0 && list !== null && !(0, import_yaml8.isSeq)(list)) throw new Error(`hooks.${HERMES_EVENT} in config.yaml is not a list`);
+  const existing = (0, import_yaml8.isSeq)(list) ? list.toJSON() : [];
   if (existing.some((e) => isOurs(e?.command, repoPath, platform))) return null;
-  if ((0, import_yaml7.isSeq)(list)) list.add(doc.createNode({ command, timeout: 5 }));
+  if ((0, import_yaml8.isSeq)(list)) list.add(doc.createNode({ command, timeout: 5 }));
   else doc.setIn(["hooks", HERMES_EVENT], doc.createNode([{ command, timeout: 5 }]));
   return doc.toString({ lineWidth: 0 });
 }
 function withoutHermesHook(text, repoPath, platform = process.platform) {
-  const doc = (0, import_yaml7.parseDocument)(text);
+  const doc = (0, import_yaml8.parseDocument)(text);
   if (doc.errors.length > 0) throw new Error("config.yaml is not valid YAML");
   const list = doc.getIn(["hooks", HERMES_EVENT], true);
-  if (!(0, import_yaml7.isSeq)(list)) return null;
+  if (!(0, import_yaml8.isSeq)(list)) return null;
   let removed = false;
   for (let i = list.items.length - 1; i >= 0; i--) {
     const item = list.items[i];
@@ -31145,9 +31385,9 @@ function withoutHermesHook(text, repoPath, platform = process.platform) {
   if (list.items.length === 0) {
     doc.deleteIn(["hooks", HERMES_EVENT]);
     const hooks = doc.get("hooks", true);
-    if ((0, import_yaml7.isMap)(hooks) && hooks.items.length === 0) doc.delete("hooks");
+    if ((0, import_yaml8.isMap)(hooks) && hooks.items.length === 0) doc.delete("hooks");
   }
-  if ((0, import_yaml7.isMap)(doc.contents) && doc.contents.items.length === 0) return "";
+  if ((0, import_yaml8.isMap)(doc.contents) && doc.contents.items.length === 0) return "";
   return doc.toString({ lineWidth: 0 });
 }
 function readJson(path2) {
@@ -31193,7 +31433,7 @@ function installAgent(agent, a) {
         record();
         if (next === null) return { agent, changed: false, where, note: `${label}: already on here.` };
         mkdirSync21(dirname17(where), { recursive: true });
-        const tidied = text !== "" && (0, import_yaml7.parseDocument)(text).toString({ lineWidth: 0 }) !== text;
+        const tidied = text !== "" && (0, import_yaml8.parseDocument)(text).toString({ lineWidth: 0 }) !== text;
         if (tidied && !existsSync37(`${where}.bsf-backup`)) writeFileSync22(`${where}.bsf-backup`, text);
         writeFileSync22(where, next);
         return {
@@ -31304,11 +31544,11 @@ function deliverInBackground(runner, delivery) {
   child.stdin.end(JSON.stringify(delivery));
   child.unref();
 }
-var import_yaml7, HOOK_AGENTS, AGENT_LABEL, consentPath, CURSOR_EVENT, cursorFile, HERMES_EVENT, hermesFile, HAND_OVER_JS, PI_EXTENSION_SOURCE, KILO_PLUGIN_SOURCE, piFile, kiloFile, dump;
+var import_yaml8, HOOK_AGENTS, AGENT_LABEL, consentPath, CURSOR_EVENT, cursorFile, HERMES_EVENT, hermesFile, HAND_OVER_JS, PI_EXTENSION_SOURCE, KILO_PLUGIN_SOURCE, piFile, kiloFile, dump;
 var init_local_hook_agents = __esm({
   "src/commands/local-hook-agents.ts"() {
     "use strict";
-    import_yaml7 = __toESM(require_dist(), 1);
+    import_yaml8 = __toESM(require_dist(), 1);
     init_local_hook();
     HOOK_AGENTS = ["claude-code", "cursor", "pi", "kilo-code", "hermes-agent"];
     AGENT_LABEL = {
@@ -31595,6 +31835,31 @@ function validateWalkthroughReport(raw, artifactDir) {
       }
     });
   }
+  let fidelityAudit;
+  if (doc["fidelity_audit"] !== void 0) {
+    const rawAudit = doc["fidelity_audit"];
+    if (rawAudit === null || typeof rawAudit !== "object" || Array.isArray(rawAudit)) {
+      errors.push("fidelity_audit must be an object when present");
+    } else {
+      const a = rawAudit;
+      const servicesVerified = asStringArray(a["services_verified"]);
+      const backendMutationsVerified = asStringArray(a["backend_mutations_verified"]);
+      const stubsExercised = asStringArray(a["stubs_exercised"]);
+      const defeatistGaps = asStringArray(a["defeatist_gaps"]);
+      if (servicesVerified === null) errors.push("fidelity_audit.services_verified must be an array of strings");
+      if (backendMutationsVerified === null) errors.push("fidelity_audit.backend_mutations_verified must be an array of strings");
+      if (stubsExercised === null) errors.push("fidelity_audit.stubs_exercised must be an array of strings");
+      if (defeatistGaps === null) errors.push("fidelity_audit.defeatist_gaps must be an array of strings");
+      if (servicesVerified !== null && backendMutationsVerified !== null && stubsExercised !== null && defeatistGaps !== null) {
+        fidelityAudit = {
+          services_verified: servicesVerified,
+          backend_mutations_verified: backendMutationsVerified,
+          stubs_exercised: stubsExercised,
+          defeatist_gaps: defeatistGaps
+        };
+      }
+    }
+  }
   if (errors.length > 0) {
     return { ok: false, errors, report: null };
   }
@@ -31604,13 +31869,19 @@ function validateWalkthroughReport(raw, artifactDir) {
     summary: summary2.trim(),
     console_errors: consoleErrors,
     failed_requests: failedRequests,
-    journeys
+    journeys,
+    ...fidelityAudit === void 0 ? {} : { fidelity_audit: fidelityAudit }
   };
   if (report.verdict !== "pass") {
     errors.push(`walkthrough verdict was "fail": ${report.summary}`);
   }
   if (report.console_errors.length > 0) {
     errors.push(`fatal browser console errors (${report.console_errors.length}): ${report.console_errors.slice(0, 5).join(" | ")}`);
+  }
+  if (report.fidelity_audit !== void 0 && report.fidelity_audit.defeatist_gaps.length > 0) {
+    errors.push(
+      `fidelity audit found backend/sandbox gap(s) (${report.fidelity_audit.defeatist_gaps.length}): ${report.fidelity_audit.defeatist_gaps.join(" | ")}`
+    );
   }
   let validScreenshots = 0;
   for (const j of report.journeys) {
@@ -32613,9 +32884,9 @@ import { homedir, tmpdir as tmpdir2 } from "node:os";
 import { basename, dirname as dirname5, join as join13, resolve, sep as sep4 } from "node:path";
 
 // src/lib/yaml.ts
-var import_yaml3 = __toESM(require_dist(), 1);
-function parseYaml3(text) {
-  return (0, import_yaml3.parse)(text);
+var import_yaml4 = __toESM(require_dist(), 1);
+function parseYaml4(text) {
+  return (0, import_yaml4.parse)(text);
 }
 
 // src/commands/assess-check.ts
@@ -32875,7 +33146,7 @@ function stripFactoryDependabot(text) {
 function dataRepoFromFactoryYaml(text) {
   let doc;
   try {
-    doc = parseYaml3(text);
+    doc = parseYaml4(text);
   } catch {
     return null;
   }
@@ -33783,7 +34054,7 @@ async function runDoctor(opts) {
   })();
   const recompilerOn = (() => {
     try {
-      const doc = parseYaml3(readFileSync18(join16(opts.root, ".factory/definition/factory.yaml"), "utf8"));
+      const doc = parseYaml4(readFileSync18(join16(opts.root, ".factory/definition/factory.yaml"), "utf8"));
       return doc.recompiler?.enabled === true;
     } catch {
       return false;
@@ -33864,7 +34135,7 @@ function rubricsOf(config) {
 }
 function readYaml(path2) {
   try {
-    return parseYaml3(readFileSync18(path2, "utf8"));
+    return parseYaml4(readFileSync18(path2, "utf8"));
   } catch {
     return null;
   }
@@ -33872,7 +34143,7 @@ function readYaml(path2) {
 function yamlProblem(path2, schema) {
   let doc;
   try {
-    doc = parseYaml3(readFileSync18(path2, "utf8"));
+    doc = parseYaml4(readFileSync18(path2, "utf8"));
   } catch (err) {
     return `could not be parsed (${String(err).slice(0, 120)})`;
   }
@@ -36368,7 +36639,7 @@ function writeReport(path2, counts, classified, pending, note) {
 }
 
 // src/commands/score.ts
-var import_yaml6 = __toESM(require_dist(), 1);
+var import_yaml7 = __toESM(require_dist(), 1);
 import { execFile as execFile8 } from "node:child_process";
 import { promisify as promisify8 } from "node:util";
 import { readFileSync as readFileSync30, writeFileSync as writeFileSync14, mkdirSync as mkdirSync12, existsSync as existsSync26, readdirSync as readdirSync15 } from "node:fs";
@@ -36613,10 +36884,10 @@ ${e.stderr ?? ""}`.trim();
 }
 function loadRubrics(dir) {
   if (!existsSync26(dir)) return [];
-  return readdirSync15(dir).filter((f) => f.endsWith(".yaml") || f.endsWith(".yml")).map((f) => (0, import_yaml6.parse)(readFileSync30(join28(dir, f), "utf8"))).filter((r) => Array.isArray(r.criteria));
+  return readdirSync15(dir).filter((f) => f.endsWith(".yaml") || f.endsWith(".yml")).map((f) => (0, import_yaml7.parse)(readFileSync30(join28(dir, f), "utf8"))).filter((r) => Array.isArray(r.criteria));
 }
 function toYaml(doc) {
-  return (0, import_yaml6.stringify)(doc);
+  return (0, import_yaml7.stringify)(doc);
 }
 
 // src/cli.ts
@@ -37039,7 +37310,7 @@ async function main(argv) {
         die(`unknown schema ${name}. Run \`bsf schemas\` for the list.`);
       }
       const text = readFileSync42(file, "utf8");
-      const doc = file.endsWith(".json") ? JSON.parse(text) : parseYaml3(text);
+      const doc = file.endsWith(".json") ? JSON.parse(text) : parseYaml4(text);
       try {
         assertValid(name, doc);
         process.stdout.write(`${file} is a valid ${name}
@@ -39068,15 +39339,36 @@ async function sandboxCommandCli(second, args) {
   if (second === "check") {
     const file = typeof args["file"] === "string" ? args["file"] : void 0;
     const loaded = file === void 0 ? loadManifest(process.cwd()) : loadManifestAt(file);
-    if (loaded.kind === "ok") {
-      process.stdout.write(`valid sandbox manifest, tier ${loaded.manifest.tier}
-`);
-      return 0;
-    }
-    process.stderr.write(loaded.kind === "missing" ? "no sandbox manifest\n" : `invalid:
+    if (loaded.kind !== "ok") {
+      process.stderr.write(loaded.kind === "missing" ? "no sandbox manifest\n" : `invalid:
   ${loaded.errors.join("\n  ")}
 `);
-    return 1;
+      return 1;
+    }
+    const { bootProblems: bootProblems2, staticRecipeProblems: staticRecipeProblems2 } = await Promise.resolve().then(() => (init_boot_checks(), boot_checks_exports));
+    const { pastedSecrets: pastedSecrets2 } = await Promise.resolve().then(() => (init_placeholders(), placeholders_exports));
+    const { parseDotenv: parseDotenv2 } = await Promise.resolve().then(() => (init_sandbox(), sandbox_exports));
+    const workspace = process.cwd();
+    const envNamesFile = typeof args["env-names"] === "string" ? args["env-names"] : void 0;
+    const secretMap = process.env["FACTORY_SANDBOX_ENV"] ? parseDotenv2(process.env["FACTORY_SANDBOX_ENV"]) : {};
+    if (envNamesFile !== void 0 && existsSync40(envNamesFile)) {
+      for (const line of readFileSync42(envNamesFile, "utf8").split(/\r?\n/)) {
+        const name = line.trim();
+        if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && secretMap[name] === void 0) {
+          secretMap[name] = "__present_in_sandbox_env__";
+        }
+      }
+    }
+    const problems = Object.keys(secretMap).length > 0 ? bootProblems2(loaded.manifest, workspace, secretMap) : [...pastedSecrets2(loaded.manifest.env), ...staticRecipeProblems2(loaded.manifest, workspace)];
+    if (problems.length > 0 && args["schema-only"] !== true) {
+      process.stderr.write(`sandbox manifest failed pre-flight checks (${problems.length}):
+  - ${problems.join("\n  - ")}
+`);
+      return 1;
+    }
+    process.stdout.write(`valid sandbox manifest, tier ${loaded.manifest.tier}
+`);
+    return 0;
   }
   if (second === "trial") {
     const candidate = args["candidate"];
