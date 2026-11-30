@@ -23,7 +23,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const OUT = join(here, "..", "out");
 const shotsDir = process.argv.includes("--shots") ? process.argv[process.argv.indexOf("--shots") + 1] : null;
 
-const PAGES = ["/", "/requests/", "/request/?id=wi-0143", "/request/?id=wi-0146&tab=pr", "/request/?id=wi-0145", "/runs/", "/runs/?id=run-0028", "/guardrails/", "/spend/", "/factory/"];
+const PAGES = ["/", "/env/", "/requests/", "/request/?id=wi-0143", "/request/?id=wi-0146&tab=pr", "/request/?id=wi-0145", "/runs/", "/runs/?id=run-0028", "/guardrails/", "/spend/", "/factory/"];
 /** Addresses from the old dashboard, which must still land on a page. */
 const MOVED = { "/dashboard/": "/spend/", "/live/": "/", "/work/": "/requests/", "/improvement/": "/guardrails/", "/sessions/": "/guardrails/" };
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".woff2": "font/woff2" };

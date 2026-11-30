@@ -87,7 +87,7 @@ themselves. Do not print the command as an optional follow-up.
    whose name and description are still the factory's, and the factory's
    entry in `.github/dependabot.yml` (the file goes only when that entry
    was the whole of it). It deletes the whole `.factory/` folder on this
-   computer, including files git never tracked. Before that it copies those untracked files (not caches, not files over 5 MB, not a separate git checkout) into one `.tgz` outside the repository, next to it or in the home folder, and prints the path. Tell the person where it is and that it may hold their sandbox environment values, so it is theirs to keep private or delete. If the copy cannot be made, nothing is deleted. The command also removes the correction
+   computer, including files git never tracked. The command also removes the correction
    hook from each coding agent that has it (Claude Code, Cursor, Pi, Kilo
    Code, Hermes Agent). Only the factory's own entry goes; the rest of each
    agent's settings is left exactly as it was. It
