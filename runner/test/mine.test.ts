@@ -1,10 +1,57 @@
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it, expect } from "vitest";
 import {
   scoreCorrection, redact, parseHits, clusterCorrections, mineCorrections,
-  memexAvailable, CORRECTION_THRESHOLD, QUERIES, type Correction,
-  candidatesFrom, proposedFix, listSessions,
+  memexAvailable, CORRECTION_THRESHOLD, type Correction,
+  candidatesFrom, proposedFix, listSessions, type MineOptions,
 } from "../src/commands/mine.js";
+import { encodeClaudeProject, encodeCursorProject } from "../src/commands/mine-stores.js";
 import { assertValid } from "../src/lib/schema.js";
+
+/**
+ * A temporary home with one transcript for `repoName`.
+ *
+ * The folder name is whatever the encoder produces for that path, so the
+ * fixture follows the same rule as a real checkout. `kind` picks Claude's
+ * layout or Cursor's.
+ */
+function fixtureHome(opts: {
+  repoName: string;
+  kind?: "claude" | "cursor";
+  session?: string;
+  lines: readonly string[];
+}): { repo: string; historyRoots: NonNullable<MineOptions["historyRoots"]> } {
+  const home = mkdtempSync(join(tmpdir(), "bsf-mine-"));
+  const repo = join(home, "work", opts.repoName);
+  mkdirSync(repo, { recursive: true });
+  const session = opts.session ?? "11111111-1111-4111-8111-111111111111";
+  const body = opts.lines.join("\n") + "\n";
+  if ((opts.kind ?? "claude") === "cursor") {
+    const dir = join(home, ".cursor", "projects", encodeCursorProject(repo), "agent-transcripts", session);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, `${session}.jsonl`), body);
+  } else {
+    const dir = join(home, ".claude", "projects", encodeClaudeProject(repo));
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, `${session}.jsonl`), body);
+  }
+  return { repo, historyRoots: { home } };
+}
+
+function userLine(text: string): string {
+  return JSON.stringify({ type: "user", message: { role: "user", content: text } });
+}
+
+function assistantLine(text: string): string {
+  return JSON.stringify({ type: "assistant", message: { role: "assistant", content: text } });
+}
+
+const memexOk = async (args: readonly string[]): Promise<string> => {
+  if (args[0] === "--version" || args[0] === "session") return "memex 0.36.0";
+  throw new Error(args.join(" "));
+};
 
 describe("scoreCorrection", () => {
   const over = (text: string): boolean => scoreCorrection(text).confidence >= CORRECTION_THRESHOLD;
@@ -101,17 +148,11 @@ describe("redact", () => {
     // A mined correction is written into the repo's guardrail candidates,
     // committed and pushed. If redaction happened on the way out, the secret
     // would already be in the file.
-    const run = async (args: readonly string[]): Promise<string> => {
-      if (args[0] === "--version") return "memex 1.0.0";
-      return JSON.stringify({
-        role: "user",
-        text: "no, don't hardcode ghp_abcdefghijklmnopqrstuvwxyz0123456789 in the config",
-        session_id: "s1",
-        turn_id: 1,
-        source: "claude",
-      });
-    };
-    const r = await mineCorrections({ repoPath: "/repo", runMemex: run });
+    const home = fixtureHome({
+      repoName: "demo_app",
+      lines: [userLine("no, don't hardcode ghp_abcdefghijklmnopqrstuvwxyz0123456789 in the config")],
+    });
+    const r = await mineCorrections({ ...home, repoPath: home.repo, runMemex: memexOk });
     expect(r.corrections[0]?.text).toContain("[github-token]");
     expect(JSON.stringify(r)).not.toContain("ghp_abcdef");
   });
@@ -140,80 +181,96 @@ describe("parseHits", () => {
 
 describe("mineCorrections", () => {
   it("reports memex missing without failing, so setup can continue", async () => {
+    const home = fixtureHome({
+      repoName: "demo_app",
+      lines: [userLine("no, don't do that")],
+    });
     const run = async (): Promise<string> => {
       throw new Error("ENOENT");
     };
-    const r = await mineCorrections({ repoPath: "/repo", runMemex: run });
+    const r = await mineCorrections({ ...home, repoPath: home.repo, runMemex: run });
     expect(r.available).toBe(false);
     expect(r.corrections).toHaveLength(0);
     expect(r.note).toContain("not installed");
   });
 
   it("only keeps the user's own turns", async () => {
+    const home = fixtureHome({
+      repoName: "demo_app",
+      lines: [
+        assistantLine("no, don't do that, I already reverted it"),
+        userLine("can you add a CSV export"),
+      ],
+    });
+    const r = await mineCorrections({ ...home, repoPath: home.repo, runMemex: memexOk });
+    expect(r.corrections).toHaveLength(0);
+  });
+
+  it("reads the checkout it was given and not a different one", async () => {
+    const home = mkdtempSync(join(tmpdir(), "bsf-mine-"));
+    const write = (name: string, text: string): string => {
+      const repo = join(home, "work", name);
+      mkdirSync(repo, { recursive: true });
+      const dir = join(home, ".claude", "projects", encodeClaudeProject(repo));
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "11111111-1111-4111-8111-111111111111.jsonl"), userLine(text) + "\n");
+      return repo;
+    };
+    const mine = write("demo_app", "no, don't put the migration in the build");
+    write("other_app", "no, don't hardcode the API base url");
+    const r = await mineCorrections({ repoPath: mine, historyRoots: { home }, runMemex: memexOk });
+    expect(r.corrections).toHaveLength(1);
+    expect(r.corrections[0]?.text).toContain("migration");
+    expect(r.corrections[0]?.text).not.toContain("API base");
+  });
+
+  it("asks memex for each session id and still scores the transcript", async () => {
+    const home = fixtureHome({
+      repoName: "demo_app",
+      lines: [userLine("no, don't do that")],
+    });
     const seen: string[][] = [];
     const run = async (args: readonly string[]): Promise<string> => {
-      if (args[0] === "--version") return "memex";
       seen.push([...args]);
-      return "";
+      if (args[0] === "--version" || args[0] === "session") return "memex 0.36.0";
+      throw new Error(args.join(" "));
     };
-    await mineCorrections({ repoPath: "/repo", runMemex: run });
-    // An agent apologizing is not a correction.
-    for (const args of seen) expect(args).toContain("--role");
-    for (const args of seen) expect(args[args.indexOf("--role") + 1]).toBe("user");
-  });
-
-  it("scopes the search to this repository", async () => {
-    const seen: string[][] = [];
-    const run = async (args: readonly string[]): Promise<string> => {
-      if (args[0] === "--version") return "memex";
-      seen.push([...args]);
-      return "";
-    };
-    await mineCorrections({ repoPath: "/home/p/trinsports", runMemex: run });
-    expect(seen[0]?.[seen[0].indexOf("--cwd") + 1]).toBe("/home/p/trinsports");
-  });
-
-  it("runs every query, so one phrasing's ranking does not decide everything", async () => {
-    let searches = 0;
-    const run = async (args: readonly string[]): Promise<string> => {
-      if (args[0] === "--version") return "memex";
-      searches++;
-      return "";
-    };
-    const r = await mineCorrections({ repoPath: "/repo", runMemex: run });
-    expect(searches).toBe(QUERIES.length);
-    expect(r.searched).toBe(QUERIES.length);
-  });
-
-  it("survives one query failing", async () => {
-    let n = 0;
-    const run = async (args: readonly string[]): Promise<string> => {
-      if (args[0] === "--version") return "memex";
-      n++;
-      if (n === 2) throw new Error("unknown source");
-      return JSON.stringify({ role: "user", text: "no, don't do that", session_id: `s${n}`, turn_id: n });
-    };
-    const r = await mineCorrections({ repoPath: "/repo", runMemex: run });
-    expect(r.corrections.length).toBeGreaterThan(0);
-  });
-
-  it("does not report the same turn twice when several queries find it", async () => {
-    const run = async (args: readonly string[]): Promise<string> => {
-      if (args[0] === "--version") return "memex";
-      return JSON.stringify({ role: "user", text: "no, don't do that", session_id: "s1", turn_id: 7 });
-    };
-    const r = await mineCorrections({ repoPath: "/repo", runMemex: run });
+    const r = await mineCorrections({ ...home, repoPath: home.repo, runMemex: run });
+    expect(r.searched).toBe(1);
+    expect(seen.some((args) => args[0] === "session" && args[1] === "11111111-1111-4111-8111-111111111111")).toBe(true);
     expect(r.corrections).toHaveLength(1);
   });
 
-  it("drops turns below the threshold, whatever the search ranked them", async () => {
+  it("survives memex failing to read one session", async () => {
+    const home = fixtureHome({
+      repoName: "demo_app",
+      lines: [userLine("no, don't do that")],
+    });
     const run = async (args: readonly string[]): Promise<string> => {
-      if (args[0] === "--version") return "memex";
-      return JSON.stringify({ role: "user", text: "can you add a CSV export", session_id: "s1", turn_id: 1 });
+      if (args[0] === "--version") return "memex 0.36.0";
+      throw new Error("session unreadable");
     };
-    const r = await mineCorrections({ repoPath: "/repo", runMemex: run });
+    const r = await mineCorrections({ ...home, repoPath: home.repo, runMemex: run });
+    expect(r.corrections).toHaveLength(1);
+  });
+
+  it("does not report the same turn twice", async () => {
+    const home = fixtureHome({
+      repoName: "demo_app",
+      lines: [userLine("no, don't do that")],
+    });
+    const r = await mineCorrections({ ...home, repoPath: home.repo, runMemex: memexOk });
+    expect(r.corrections).toHaveLength(1);
+  });
+
+  it("drops turns below the threshold", async () => {
+    const home = fixtureHome({
+      repoName: "demo_app",
+      lines: [userLine("can you add a CSV export")],
+    });
+    const r = await mineCorrections({ ...home, repoPath: home.repo, runMemex: memexOk });
     expect(r.corrections).toHaveLength(0);
-    expect(r.note).toContain("no corrections");
+    expect(r.note).toContain("No corrections");
   });
 });
 
@@ -386,63 +443,56 @@ describe("candidates from corrections", () => {
 });
 
 describe("consent before reading", () => {
-  it("listing reads no session contents beyond the opening line", async () => {
-    const calls: string[][] = [];
-    const run = async (args: readonly string[]): Promise<string> => {
-      if (args[0] === "--version") return "memex";
-      calls.push([...args]);
-      return JSON.stringify({ session_id: "s1", source: "claude", ts: 1763600000000, text: "add a CSV export" });
+  it("listing shows the opening line and does not call memex", async () => {
+    const home = fixtureHome({
+      repoName: "demo_app",
+      lines: [userLine("add a CSV export"), userLine("no, don't do that later")],
+    });
+    let calls = 0;
+    const run = async (): Promise<string> => {
+      calls++;
+      return "";
     };
-    const r = await listSessions({ repoPath: "/repo", runMemex: run });
+    const r = await listSessions({ ...home, repoPath: home.repo, runMemex: run });
     expect(r.sessions[0]?.opening).toBe("add a CSV export");
-    // `sessions`, not `search`: no query is run against their content.
-    expect(calls.every((c) => c[0] === "sessions")).toBe(true);
+    expect(r.sessions[0]?.opening).not.toContain("later");
+    expect(calls).toBe(0);
   });
 
   it("redacts even the opening line it shows", async () => {
-    const run = async (args: readonly string[]): Promise<string> => {
-      if (args[0] === "--version") return "memex";
-      return JSON.stringify({ session_id: "s1", text: "token = ghp_abcdefghijklmnopqrstuvwxyz0123456789" });
-    };
-    const r = await listSessions({ repoPath: "/repo", runMemex: run });
+    const home = fixtureHome({
+      repoName: "demo_app",
+      lines: [userLine("token = ghp_abcdefghijklmnopqrstuvwxyz0123456789")],
+    });
+    const r = await listSessions({ ...home, repoPath: home.repo });
     expect(r.sessions[0]?.opening).not.toContain("ghp_abcdef");
   });
 
-  it("says nothing was read when memex is absent", async () => {
-    const r = await listSessions({ repoPath: "/repo", runMemex: async () => { throw new Error("ENOENT"); } });
-    expect(r.available).toBe(false);
+  it("names the folders it looked in when this checkout has no transcripts", async () => {
+    const home = mkdtempSync(join(tmpdir(), "bsf-mine-"));
+    const repo = join(home, "work", "empty_repo");
+    mkdirSync(repo, { recursive: true });
+    const r = await listSessions({ repoPath: repo, historyRoots: { home } });
     expect(r.sessions).toHaveLength(0);
+    expect(r.note).toContain(encodeClaudeProject(repo));
+    expect(r.note).toContain(encodeCursorProject(repo));
   });
 
   it("mining skips the sessions the user excluded", async () => {
-    const run = async (args: readonly string[]): Promise<string> => {
-      if (args[0] === "--version") return "memex";
-      return [
-        JSON.stringify({ role: "user", text: "no, don't do that", session_id: "keep", turn_id: 1 }),
-        JSON.stringify({ role: "user", text: "no, don't do this either", session_id: "private", turn_id: 1 }),
-      ].join("\n");
-    };
-    const r = await mineCorrections({ repoPath: "/repo", runMemex: run, excludeSessions: ["private"] });
+    const home = mkdtempSync(join(tmpdir(), "bsf-mine-"));
+    const repo = join(home, "work", "demo_app");
+    mkdirSync(repo, { recursive: true });
+    const dir = join(home, ".claude", "projects", encodeClaudeProject(repo));
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "keep.jsonl"), userLine("no, don't do that") + "\n");
+    writeFileSync(join(dir, "private.jsonl"), userLine("no, don't do this either") + "\n");
+    const r = await mineCorrections({
+      repoPath: repo,
+      historyRoots: { home },
+      runMemex: memexOk,
+      excludeSessions: ["private"],
+    });
     expect(r.corrections.map((c) => c.session)).toEqual(["keep"]);
-  });
-
-  it("drops a turn whose session cannot be identified, once anything is excluded", async () => {
-    // The user excluded something, and this might be it.
-    const run = async (args: readonly string[]): Promise<string> => {
-      if (args[0] === "--version") return "memex";
-      return JSON.stringify({ role: "user", text: "no, don't do that", turn_id: 1 });
-    };
-    const r = await mineCorrections({ repoPath: "/repo", runMemex: run, excludeSessions: ["private"] });
-    expect(r.corrections).toHaveLength(0);
-  });
-
-  it("keeps an unidentifiable turn when nothing was excluded", async () => {
-    const run = async (args: readonly string[]): Promise<string> => {
-      if (args[0] === "--version") return "memex";
-      return JSON.stringify({ role: "user", text: "no, don't do that", turn_id: 1 });
-    };
-    const r = await mineCorrections({ repoPath: "/repo", runMemex: run });
-    expect(r.corrections).toHaveLength(1);
   });
 });
 
