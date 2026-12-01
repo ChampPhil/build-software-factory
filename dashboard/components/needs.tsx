@@ -6,7 +6,11 @@ import { conversationLive, useBrainstorm, useCheckRuns, useIssueComments, usePul
 import { questionFrom } from "@/lib/questions";
 import { isFrameTurn, plain, questionOf, sentence } from "@/lib/frame";
 import type { Need } from "@/lib/view";
-import { ago, pipeName, statusLabel, summaryOf, usd } from "@/lib/view";
+import { ago, dur, pipeName, statusLabel, stepName, summaryOf, usd } from "@/lib/view";
+import type { LiveFile } from "@/lib/types";
+import { plainText } from "@/lib/markdown";
+import { ruleName } from "@/lib/rules";
+import { Prose } from "@/components/prose";
 import { evidenceOf } from "@/lib/evidence";
 import type { IssueSummary } from "@/lib/github";
 import { useApp } from "@/components/app";
@@ -25,6 +29,10 @@ export function NeedCard({ need, title, cost, issues }: { need: Need; title: Tit
       return <ReviewCard number={need.pull.number} workItem={need.item?.work_item ?? null} title={title(need.item?.work_item, need.pull.title)} sha={need.pull.head.sha} opened={need.pull.created_at} cost={cost(need.item?.work_item ?? null)} />;
     case "practice":
       return <PracticeCard number={need.pull.number} title={need.pull.title} opened={need.pull.created_at} />;
+    case "failed":
+      return <FailedCard id={need.item.work_item} number={need.pull.number} title={title(need.item.work_item, need.pull.title)} failures={need.failures} opened={need.pull.created_at} cost={cost(need.item.work_item)} />;
+    case "stalled":
+      return <StalledCard id={need.item.work_item} title={title(need.item.work_item, need.item.work_item)} live={need.live} since={need.live?.started_at ?? need.item.created_at} cost={cost(need.item.work_item)} />;
     case "escalated":
       return <EscalatedCard id={need.item.work_item} title={title(need.item.work_item, need.item.work_item)} target={need.item.pr ?? issueFrom(need.item.source_ref)} issue={issueFrom(need.item.source_ref)} cost={cost(need.item.work_item)} since={need.item.created_at} />;
     case "trust": {
@@ -88,7 +96,7 @@ function QuestionCard({ id, issue, title, since }: { id: string; issue: number |
           {sentence(b.frame.named)}
         </p>
       )}
-      <p className="voice">{question === null ? "The factory has a question about this request." : isFrameTurn(plain(question)) ? questionOf(plain(question)) : plain(question)}</p>
+      <Prose className="voice" text={question === null ? "The factory has a question about this request." : isFrameTurn(plain(question)) ? questionOf(plain(question)) : plain(question)} />
       {issue === null ? (
         <p className="muted">This came from somewhere without an issue, so there&rsquo;s nowhere to answer it. Send it again as a new request.</p>
       ) : sent ? (
@@ -201,7 +209,7 @@ function ReviewCard({ number, workItem, title, sha, opened, cost }: { number: nu
           <span>
             {running ? <Spin /> : failed ? <Cross /> : <Check />} {running ? "Checks running" : failed ? "A check failed" : "Checks passed"}
           </span>
-          {cost !== null && (
+          {cost !== null && cost > 0 && (
             <span>
               <b>{usd(cost)}</b> to build
             </span>
@@ -246,6 +254,122 @@ function PracticeCard({ number, title, opened }: { number: number; title: string
   );
 }
 
+/**
+ * A draft pull request the verifier failed, with nothing working on it any more.
+ *
+ * The page used to call this "In review" and nothing said the work had failed its checks. It now says so,
+ * quotes each failing check in red, and offers the three things a person can do about it.
+ *
+ * id: the work item id.
+ * number: the draft pull request's number.
+ * title: the request's title.
+ * failures: the verifier's failing lines, with their FAIL labels removed.
+ * opened: when the pull request was opened.
+ * cost: what the request has spent so far, or null when unknown.
+ */
+function FailedCard({ id, number, title, failures, opened, cost }: { id: string; number: number; title: string; failures: readonly string[]; opened: string; cost: number | null }) {
+  const { client, act, ask } = useApp();
+  return (
+    <article className="item alarm">
+      <div className="where">
+        <span className="tag stop">Stalled: verification failed</span>
+        <span>PR #{number}</span>
+        <span>opened {ago(opened)}</span>
+      </div>
+      <h3>
+        <Link href={requestHref(id, "pr")}>{title}</Link>
+      </h3>
+      <p className="voice small">The factory built this and stopped. The sandbox check found {failures.length === 1 ? "a problem" : `${failures.length} problems`}, and nothing is working on it now.</p>
+      <ul className="verdict" aria-label="What failed">
+        {failures.slice(0, 4).map((f, i) => (
+          <li key={i}>
+            <Cross /> <span>{f}</span>
+          </li>
+        ))}
+        {failures.length > 4 && <li className="muted">{failures.length - 4} more on the pull request.</li>}
+      </ul>
+      <div className="acts">
+        <button className="btn go" type="button" onClick={() => void act(() => client.retryRequest(id), "Asked the factory to try again.", `retry:${id}`)}>
+          Ask the factory to try again
+        </button>
+        <Link className="btn" href={requestHref(id, "pr")}>
+          Open the pull request
+        </Link>
+        <button
+          className="btn quiet"
+          type="button"
+          onClick={() => void (async () => {
+            const ok = await ask({ title: `Close #${number} without merging?`, body: "The branch stays. The request goes back to the factory, which won't try this attempt again.", confirm: "Close it", noText: true, danger: true });
+            if (ok !== null) await act(() => client.closePull(number), `Closed #${number} without merging.`, `pr-gone:${number}`);
+          })()}
+        >
+          Close it
+        </button>
+      </div>
+      {cost !== null && cost > 0 && (
+        <div className="facts">
+          <span>
+            <b>{usd(cost)}</b> spent so far
+          </span>
+        </div>
+      )}
+    </article>
+  );
+}
+
+/**
+ * A run that stopped reporting. Shown instead of a spinner that would otherwise go on for hours.
+ *
+ * id: the work item id.
+ * title: the request's title.
+ * live: the stalled run's status file, or null when the ledger says running but no file exists.
+ * since: when the run began, used for "no progress for 2 h 31 min".
+ * cost: what the request has spent so far, or null when unknown.
+ */
+function StalledCard({ id, title, live, since, cost }: { id: string; title: string; live: LiveFile | null; since: string | undefined; cost: number | null }) {
+  const { client, act, ask } = useApp();
+  const last = live === null ? "" : stepName(live.step).toLowerCase();
+  return (
+    <article className="item alarm">
+      <div className="where">
+        <span className="tag stop">Stopped responding</span>
+        <span>No progress for {since === undefined ? "hours" : dur((Date.now() - Date.parse(since)) / 1000)}</span>
+      </div>
+      <h3>
+        <Link href={requestHref(id, "runs")}>{title}</Link>
+      </h3>
+      <p className="voice small">
+        {last === "" ? "The factory says it is running this, but nothing has reported for hours." : `The last thing it reported was ${last}. Nothing has reported since.`} It is probably stuck or was cancelled on GitHub.
+      </p>
+      <div className="acts">
+        <button className="btn go" type="button" onClick={() => void act(() => client.retryRequest(id), "Started again now.", `retry:${id}`)}>
+          Retry now
+        </button>
+        <button
+          className="btn quiet"
+          type="button"
+          onClick={() => void (async () => {
+            const why = await ask({ title: "Drop this request?", body: "The factory stops working on it and closes its pull request with your reason.", placeholder: "Why", confirm: "Drop it", danger: true });
+            if (why !== null) await act(() => client.dropRequests([id], why), "Dropped. Its pull request closes in a minute.");
+          })()}
+        >
+          Drop it
+        </button>
+        <Link className="btn quiet" href={requestHref(id, "runs")}>
+          See the runs
+        </Link>
+      </div>
+      {cost !== null && cost > 0 && (
+        <div className="facts">
+          <span>
+            <b>{usd(cost)}</b> spent so far
+          </span>
+        </div>
+      )}
+    </article>
+  );
+}
+
 function EscalatedCard({ id, title, target, issue, cost, since }: { id: string; title: string; target: number | null; issue: number | null; cost: number | null; since: string | undefined }) {
   const { client, act, ask, version } = useApp();
   const comments = useIssueComments(client, target, version);
@@ -260,7 +384,7 @@ function EscalatedCard({ id, title, target, issue, cost, since }: { id: string; 
       <h3>
         <Link href={requestHref(id)}>{title}</Link>
       </h3>
-      <p className="voice small">{said ?? "It used its attempts without passing the gates, and stopped rather than guess."}</p>
+      <Prose className="voice small" text={said ?? "It used its attempts without passing the gates, and stopped rather than guess."} />
       <div className="acts">
         <Link className="btn" href={requestHref(id, "runs")}>
           Read what it tried
@@ -288,7 +412,7 @@ function EscalatedCard({ id, title, target, issue, cost, since }: { id: string; 
           Drop it
         </button>
       </div>
-      {cost !== null && (
+      {cost !== null && cost > 0 && (
         <div className="facts">
           <span>
             <b>{usd(cost)}</b> spent trying
@@ -345,9 +469,9 @@ function CandidateCard({ c }: { c: Extract<Need, { kind: "candidate" }>["candida
         <span>seen {c.occurrences} {c.occurrences === 1 ? "time" : "times"}</span>
       </div>
       <h3>
-        <Link href="/guardrails/">{c.problem_class}</Link>
+        <Link href="/guardrails/">{ruleName(c.problem_class)}</Link>
       </h3>
-      {c.sources[0]?.quote !== undefined && <p className="voice small">&ldquo;{c.sources[0].quote}&rdquo;</p>}
+      {c.sources[0]?.quote !== undefined && <p className="voice small">&ldquo;{plainText(c.sources[0].quote)}&rdquo;</p>}
       <p className="muted small">Adding it starts a hardening run that writes {fix}, with an example it must catch.</p>
       <div className="acts">
         <button className="btn" type="button" onClick={() => void act(() => client.decideCandidate(c.id, "accept"), "Accepted. Hardening starts shortly.", `candidate-decided:${c.id}`)}>

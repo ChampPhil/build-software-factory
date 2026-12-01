@@ -6,14 +6,20 @@ import { oneTimeSetupUsd, spendAsideFromSetup, spendFromBudget } from "@/lib/spe
 import { failedFactoryAudit, type AuditWorkflowRun } from "@/lib/audit";
 import { liveGoals } from "@/lib/routing";
 import { readSettings } from "@/lib/settings";
-import { countWord, day, hourLocal, issueOf, needsFrom, pct, pipeName, requestIds, titleOf, usd, whenLine, ago, clock } from "@/lib/view";
+import { workItemOfNeed } from "@/lib/truth";
+import { countWord, day, hourLocal, issueOf, pct, pipeName, requestIds, titleOf, usd, whenLine, ago, clock } from "@/lib/view";
+import { reasonText } from "@/lib/reasons";
 import type { LiveFile, WorkItemDoc } from "@/lib/types";
 import { useApp } from "@/components/app";
+import { useTitle } from "@/components/title";
 import { NeedCard, SettingsBlock } from "@/components/needs";
 import { RunLine } from "@/components/run-view";
 import { RequestForm } from "@/components/request-form";
 import { EmptyFactoryNote } from "@/components/empty-factory";
-import { Bar, Check, Loading, Out, Problem } from "@/components/ui";
+import { Bar, Check, EmptyState, Out, Part, Problem, Skel } from "@/components/ui";
+
+/** How many merges it takes before "needed no edits" is a rate worth quoting rather than a single example. */
+const MIN_MERGES_FOR_RATE = 5;
 
 /**
  * The briefing: the page a person opens first, every time.
@@ -22,10 +28,14 @@ import { Bar, Check, Loading, Out, Problem } from "@/components/ui";
  * is happening, and what landed while I was away. Everything that needs a
  * person can be dealt with on this page; the rest of the dashboard is for
  * when they want to look closer.
+ *
+ * Nothing is judged until every record it depends on has arrived: the ledger, the live runs, the
+ * pull requests and the work item files. Until then the page draws its final layout with grey bars,
+ * so it can never say "Nothing needs you" or show a raw id for something that is merely loading.
  */
 export default function Briefing() {
   const app = useApp();
-  const { client, ledger, index, live, pulls, issues, guardrails, installed } = app;
+  const { client, ledger, index, live, issues, installed, needs, stalled } = app;
   const L = ledger.state === "ready" ? ledger.data : null;
   const ids = requestIds(L);
   const docs = useWorkItems(client, ids);
@@ -59,15 +69,13 @@ export default function Briefing() {
   const settings = useWaitingSettings(client, app.version);
   const budgetFile = useBudget(client, app.version);
   const waitingSettings = settings.state === "ready" ? (settings.data?.waiting ?? 0) : 0;
-  const needs = needsFrom({
-    ledger: L,
-    pulls: pulls.state === "ready" ? pulls.data : [],
-    issues: issueList,
-    candidates: guardrails.state === "ready" ? (guardrails.data.candidates?.candidates ?? []) : [],
-  });
   const liveNow = live.state === "ready" ? live.data : [];
-  // Build one unified in-flight list so `runningCount` in the lede and `Going now` never disagree.
+  useTitle(needs.length > 0 ? `(${needs.length}) Briefing` : "Briefing");
+
+  // One in-flight list, so the count in the opening line and the "Happening now" list can never disagree.
   const liveItems = new Set(liveNow.map((g) => g.work_item));
+  // A request already on the Waiting on you list (stalled, stuck, failed) is not also "running".
+  const needing = new Set(needs.flatMap((n) => { const id = workItemOfNeed(n); return id === null ? [] : [id]; }));
   const openIssueNums = new Set(
     (L?.open ?? []).flatMap((o) => {
       const n = issueOf(o.source_ref);
@@ -100,7 +108,7 @@ export default function Briefing() {
     };
   });
   const ledgerRunningGoing = (L?.open ?? [])
-    .filter((o) => o.status === "running" && !liveItems.has(o.work_item))
+    .filter((o) => o.status === "running" && !liveItems.has(o.work_item) && !needing.has(o.work_item))
     .map((o) => ({
       live: {
         schema: "live/1",
@@ -121,28 +129,21 @@ export default function Briefing() {
   const landed = (L?.recent ?? []).filter((r) => r.status === "merged" && r.merged_at !== undefined).slice(0, 6);
   const overnight = landed.filter((r) => Date.parse(r.merged_at ?? "") > day1).length;
 
-  if (ledger.state === "loading") {
-    return (
-      <main className="wrap">
-        <section className="lede">
-          <p className="when">{whenLine()}</p>
-          <h1>Waiting on you</h1>
-        </section>
-        <Loading what="the factory's records" />
-      </main>
-    );
-  }
+  // Everything the page judges must have arrived. An errored record counts as arrived: the page then says what it knows.
+  const loaded = app.ready && docs.state !== "loading";
 
   if (ledger.state === "error") {
     return (
       <main className="wrap">
         <section className="lede">
-          <h1>Waiting on you</h1>
+          <h1>The briefing could not load.</h1>
         </section>
         <Problem error={ledger.error} retry={ledger.retry} />
       </main>
     );
   }
+
+  if (!loaded) return <BriefingSkeleton />;
 
   if (untouched) {
     const suggestion = first.state === "ready" ? first.data : null;
@@ -182,7 +183,6 @@ export default function Briefing() {
   const queued = (L?.open ?? []).filter((o) => o.status === "queued");
   const queue = L?.merge_queue ?? [];
   const m = index.state === "ready" ? index.data?.metrics : undefined;
-  const budget = m?.budget_usd ?? 0;
   const budgetSpent = budgetFile.state === "ready" ? spendFromBudget(budgetFile.data?.spent_usd) : null;
   const setupUsd = oneTimeSetupUsd(budgetFile.state === "ready" ? budgetFile.data?.spent_usd : undefined);
   const shownSpend = budgetSpent ?? m?.spend_usd ?? 0;
@@ -190,6 +190,12 @@ export default function Briefing() {
   const goalList = liveGoals(goals.state === "ready" ? goals.data : null);
   const read = app.settings.state === "ready" && app.settings.data !== null ? readSettings(app.settings.data) : null;
   const hour = typeof read?.["gardening_hour"] === "number" ? read["gardening_hour"] : null;
+  // The index may not carry a budget; the setting the Factory page edits always does.
+  const settingBudget = typeof read?.["monthly_budget"] === "number" ? read["monthly_budget"] : 0;
+  const budget = (m?.budget_usd ?? 0) > 0 ? (m?.budget_usd ?? 0) : settingBudget;
+  const merged = m?.merged ?? 0;
+  const happening = going.length > 0 || requeuedFailures.length > 0 || setupRun !== undefined;
+  const nothingWaiting = needs.length === 0 && audit === null && waitingSettings === 0;
 
   return (
     <main className="wrap">
@@ -213,9 +219,14 @@ export default function Briefing() {
       </section>
       <div className="cols">
         <div className="main-col">
-          {(going.length > 0 || requeuedFailures.length > 0) && (
+          {happening && (
             <section className="in-progress-main" aria-labelledby="in-progress-h">
-              <h2 className="part" id="in-progress-h">Happening now</h2>
+              <Part id="in-progress-h" count={going.length}>Happening now</Part>
+              {setupRun !== undefined && (
+                <p className="setup-line">
+                  <a href={setupRun.html_url}>{setupSentence.state === "ready" && setupSentence.data !== null ? setupSentence.data : "Setup is running."}</a>
+                </p>
+              )}
               {going.map((g) => (
                 <RunLine key={g.live.run} live={g.live} title={g.title} href={g.href} requestKind={g.requestKind} />
               ))}
@@ -228,45 +239,47 @@ export default function Briefing() {
                   <h3 title={title(f.work_item, f.work_item)}>
                     <Link href={`/request/?id=${encodeURIComponent(f.work_item)}`}>{title(f.work_item, f.work_item)}</Link>
                   </h3>
-                  <p>{f.last_error}</p>
+                  <p>{reasonText(f.last_error) || f.last_error}</p>
                 </article>
               ))}
             </section>
           )}
-          <h2 className="part">Waiting on you</h2>
-          {waitingSettings > 0 && <SettingsBlock count={waitingSettings} />}
-          {needs.length === 0 && audit === null && waitingSettings === 0 ? (
-            <p className="all-clear">
-              When something needs you, it shows up here first: a question to answer, a change to merge, or a request that got stuck.{" "}
-              <button className="link" type="button" onClick={() => app.compose()}>
-                Ask for something new
-              </button>
-            </p>
-          ) : (
-            <section className="needs" aria-label="Waiting on you">
-              {audit !== null && <AuditAlarm run={audit} />}
-              {needs.map((n, i) => (
-                <NeedCard key={`${n.kind}-${i}`} need={n} title={title} cost={cost} issues={issueList} />
-              ))}
-            </section>
-          )}
+          <section className="waiting" aria-labelledby="waiting-h">
+            <Part id="waiting-h" count={attention + (waitingSettings > 0 ? 1 : 0)}>Waiting on you</Part>
+            {waitingSettings > 0 && <SettingsBlock count={waitingSettings} />}
+            {nothingWaiting ? (
+              <EmptyState title="Nothing is waiting on you.">
+                A question to answer, a change to merge or a request that got stuck shows up here first.
+                <div className="acts">
+                  <button className="btn" type="button" onClick={() => app.compose()}>
+                    Ask for something new
+                  </button>
+                </div>
+              </EmptyState>
+            ) : (
+              <div className="needs" aria-label="Waiting on you">
+                {audit !== null && <AuditAlarm run={audit} />}
+                {needs.map((n, i) => (
+                  <NeedCard key={`${n.kind}-${i}`} need={n} title={title} cost={cost} issues={issueList} />
+                ))}
+              </div>
+            )}
+          </section>
           {landed.length > 0 && (
             <section className="landed" id="landed" aria-labelledby="landed-h">
-              <h2 className="part" id="landed-h">Landed recently</h2>
-              <ul className="done-list">
+              <Part id="landed-h" count={landed.length}>Landed recently</Part>
+              <ul className={landed.length >= 6 ? "done-list wide" : "done-list"}>
                 {landed.map((r) => {
                   const c = cost(r.work_item);
                   return (
                     <li key={r.work_item}>
                       <Link className="done" href={`/request/?id=${encodeURIComponent(r.work_item)}`}>
                         <Check />
-                        <span>
-                          <h3>{title(r.work_item, r.work_item)}</h3>
-                          <p>
-                            Merged {clock(r.merged_at)}
-                            {r.pr != null ? ` in #${r.pr}` : ""}
-                            {c !== null ? `, ${usd(c)}` : ""}.
-                          </p>
+                        <span className="done-title">{title(r.work_item, r.work_item)}</span>
+                        <span className="done-facts">
+                          Merged {clock(r.merged_at)}
+                          {r.pr != null ? ` · #${r.pr}` : ""}
+                          {c !== null && c > 0 ? ` · ${usd(c)}` : ""}
                         </span>
                       </Link>
                     </li>
@@ -277,21 +290,6 @@ export default function Briefing() {
           )}
         </div>
         <aside className="rail" aria-label="The factory right now">
-          <section>
-            <h2 className="part">Going now</h2>
-            {going.length === 0 && setupRun === undefined ? (
-              <p className="muted">Nothing is running.</p>
-            ) : (
-              <>
-                {setupRun !== undefined && (
-                  <p>
-                    <a href={setupRun.html_url}>{setupSentence.state === "ready" && setupSentence.data !== null ? setupSentence.data : "Setup is running."}</a>
-                  </p>
-                )}
-                {going.map((g) => <RunLine key={g.live.run} live={g.live} title={g.title} href={g.href} requestKind={g.requestKind} />)}
-              </>
-            )}
-          </section>
           {(queued.length > 0 || queue.length > 0) && (
             <section>
               <h2 className="part">Up next</h2>
@@ -325,7 +323,9 @@ export default function Briefing() {
                   <b>{usd(shownSpend)}</b>
                   {budget > 0 ? ` of your ${usd(budget)} budget.` : " spent."}
                   {setupUsd > 0 && ` ${usd(setupUsd)} of that was one-time setup. ${usd(sinceSetup)} is the factory working since then.`}
-                  {m.automation_rate !== undefined && ` ${pct(m.automation_rate)} of merges needed no edits.`} <Link href="/spend/">Spend</Link>
+                  {m.automation_rate !== undefined && merged >= MIN_MERGES_FOR_RATE && ` ${pct(m.automation_rate)} of merges needed no edits.`}
+                  {m.automation_rate !== undefined && merged > 0 && merged < MIN_MERGES_FOR_RATE && ` ${merged === 1 ? "One merge" : `${countWord(merged)} merges`} so far.`}{" "}
+                  <Link href="/spend/">Spend</Link>
                 </p>
               </div>
             </section>
@@ -353,6 +353,48 @@ export default function Briefing() {
               <p className="muted">Gardening tidies the code nightly{hour === null ? "" : ` at ${hourLocal(hour)}`}, and lowers the guardrail baselines a little each time.</p>
             </section>
           )}
+        </aside>
+      </div>
+      {stalled.length > 0 && <span className="vh" role="status">{stalled.length} {stalled.length === 1 ? "run has" : "runs have"} stopped responding.</span>}
+    </main>
+  );
+}
+
+/**
+ * The briefing's final layout drawn in grey, shown until every record the page judges has arrived.
+ *
+ * It keeps the page from jumping when the real text lands, and from claiming "Nothing needs you" or
+ * naming a request by its raw id for the second or two the records take to load.
+ */
+function BriefingSkeleton() {
+  return (
+    <main className="wrap" aria-busy="true">
+      <section className="lede">
+        <p className="when">{whenLine()}</p>
+        <h1>
+          <Skel size="head" />
+          <span className="vh">Reading the factory&rsquo;s records</span>
+        </h1>
+        <p className="rest">
+          <Skel size="long" />
+        </p>
+      </section>
+      <div className="cols">
+        <div className="main-col">
+          <h2 className="part">
+            <span>Waiting on you</span>
+          </h2>
+          <div className="skel-card">
+            <Skel size="short" />
+            <Skel size="long" />
+            <Skel size="mid" />
+          </div>
+        </div>
+        <aside className="rail" aria-hidden="true">
+          <section>
+            <Skel size="short" />
+            <Skel size="long" />
+          </section>
         </aside>
       </div>
     </main>

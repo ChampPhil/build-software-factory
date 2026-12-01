@@ -337,12 +337,12 @@ try {
     await page.locator("#nr-goal").fill("Clicking Annual updates all three plan prices");
     await page.getByRole("button", { name: "Send to the factory" }).click();
     await page.waitForURL((u) => u.pathname === "/request/" && u.searchParams.get("issue") === "71", { timeout: 5000 });
-    await page.getByText(/Title: Add an annual pricing toggle/).waitFor();
+    await page.getByText(/Add an annual pricing toggle/).first().waitFor();
     const talkText = await page.locator("main").innerText();
     check(
-      /Kind: Feature/.test(talkText) &&
-        /Full request: Show Monthly and Annual side-by-side/.test(talkText) &&
-        /How you'll know: Clicking Annual updates all three plan prices/.test(talkText) &&
+      /Feature/.test(talkText) &&
+        /Show Monthly and Annual side-by-side/.test(talkText) &&
+        /Clicking Annual updates all three plan prices/.test(talkText) &&
         !/\*\*/.test(talkText),
       "immediately opens the conversation with the full structured opening turn and no raw Markdown",
     );
@@ -355,6 +355,151 @@ try {
     const runsAfter = await page.locator("main").innerText();
     check(/Picking this up/.test(runsAfter), "Runs page immediately shows the starting request before any PR exists");
     check(seen.pageErrors.length === 0 && seen.consoleErrors.length === 0, `send-flow: no browser errors ${[...seen.pageErrors, ...seen.consoleErrors].join(" | ")}`);
+    await context.close();
+  }
+
+  console.log("3d. The state the audit found: stale live files, a failed draft pull request, Markdown in the factory's words");
+  {
+    const now = Date.now();
+    const iso = (msAgo) => new Date(now - msAgo).toISOString();
+    const H = 3_600_000;
+    const put = (obj) => ({ content: Buffer.from(JSON.stringify(obj)).toString("base64"), encoding: "base64", sha: "b".repeat(40) });
+    const files = {
+      "ledger.json": {
+        schema: "ledger/1", updated_at: iso(60_000), merge_queue: [], recent: [],
+        open: [
+          { work_item: "wi-72", pipeline: "product_work", request_kind: "feature", status: "in_review", pr: 72, source_ref: "#72", created_at: iso(30 * H) },
+          { work_item: "wi-old", pipeline: "product_work", request_kind: "feature", status: "running", pr: null, source_ref: "#70", created_at: iso(9 * H) },
+        ],
+      },
+      "index.json": {
+        schema: "index/1", updated_at: iso(60_000), factory: { runner: "0.3.0", harness: "claude-code" },
+        metrics: { window_days: 30, runs: 1, merged: 1, automation_rate: 1, spend_usd: 4.2 },
+        recent_runs: ["run-fin"],
+      },
+      "runs/run-fin.json": { schema: "run/1", id: "run-fin", work_item: "wi-72", pipeline: "product_work", actor: { kind: "agent", harness: "claude-code" }, started_at: iso(29 * H), ended_at: iso(29 * H - 1000), duration_sec: 1, outcome: "draft_pr", pr: 72, cost_usd: 0, steps: [], gates: [] },
+      "work-items/wi-72.json": { id: "wi-72", created_at: iso(30 * H), pipeline: "product_work", request_kind: "feature", title: "Update the loading screens", body: null, status: "in_review", pr: 72, parent: null, source: { kind: "issue", ref: "#72", actor: "maya" },
+        routing: { by: "chief_of_staff", reason: "triage failed: unusable output, no JSON in reply", at: iso(30 * H) } },
+      "work-items/wi-old.json": { id: "wi-old", created_at: iso(9 * H), pipeline: "product_work", request_kind: "feature", title: "Add a dark mode toggle", body: null, status: "running", pr: null, parent: null, source: { kind: "issue", ref: "#70", actor: "maya" } },
+      "reports/wi-72/verifier.json": { role: "verifier", attempt: 1, media_prefix: "", report: { blocks: [{ type: "file", file: "a.png", caption: "FAIL: the loading screen never appears" }, { type: "file", file: "b.png", caption: "PASS: the page still opens" }] } },
+      // Two live files nobody deleted: one for a run that finished, one for a request that died 9 hours ago.
+      "live/run-fin.json": { schema: "live/1", run: "run-fin", work_item: "wi-72", pipeline: "product_work", step: "verifier", started_at: iso(29 * H) },
+      "live/run-old.json": { schema: "live/1", run: "run-old", work_item: "wi-old", pipeline: "product_work", step: "builder", started_at: iso(9 * H) },
+    };
+    const pr72 = { number: 72, title: "Update the loading screens", draft: true, state: "open", merged: false, html_url: "https://github.com/acme/widgets/pull/72", created_at: iso(29 * H), updated_at: iso(29 * H), user: { login: "factory[bot]", type: "Bot" }, labels: [{ name: "factory:product-work" }], head: { ref: "factory/wi-72", sha: "c".repeat(40) }, base: { ref: "main" }, body: "## Summary\n\n> **Adds** the loading screens\n\n- `Spinner` component", additions: 4, deletions: 1, changed_files: 1, mergeable_state: "clean" };
+    const handler = (route, url) => {
+      const p = url.pathname.replace(/^\/repos\/acme\/widgets\/?/, "");
+      if (p === "") return json(route, { permissions: { push: true, admin: true }, default_branch: "main", private: true });
+      if (p === "contents/.factory/definition/factory.yaml") return json(route, { content: Buffer.from("schema: factory/1\nbudget:\n  monthly_usd: 35\n").toString("base64"), encoding: "base64", sha: "a".repeat(40) });
+      if (p === "contents/live") return json(route, ["run-fin", "run-old"].map((n) => ({ name: `${n}.json`, type: "file" })));
+      if (p.startsWith("contents/")) {
+        const file = decodeURIComponent(p.slice("contents/".length));
+        return files[file] === undefined ? json(route, { message: "Not Found" }, 404) : json(route, put(files[file]));
+      }
+      if (p === "pulls/72") return json(route, pr72);
+      if (p === "pulls/72/files") return json(route, []);
+      if (p === "pulls") return json(route, [pr72]);
+      if (p.startsWith("pulls") || p.startsWith("issues")) return json(route, []);
+      if (p.startsWith("actions/workflows")) return json(route, { total_count: 0, workflows: [] });
+      if (p.startsWith("actions/runs")) return json(route, { total_count: 0, workflow_runs: [] });
+      if (p.includes("check-runs")) return json(route, { total_count: 0, check_runs: [] });
+      if (p.startsWith("git/ref/factory/data")) return json(route, { object: { sha: "d".repeat(40) } });
+      if (p.startsWith("git/matching-refs")) return json(route, []);
+      if (p.startsWith("collaborators")) return json(route, [{ login: "me", role_name: "admin", permissions: { admin: true, push: true } }]);
+      return json(route, { message: "Not Found" }, 404);
+    };
+    const { page, context, seen } = await open(browser, base, handler);
+    await signIn(page, base);
+    await page.getByText("Waiting on you").first().waitFor();
+    await page.getByText(/Stopped responding/).first().waitFor({ timeout: 15000 });
+    const home = await page.locator("main").innerText();
+    check(/Two things need you\./.test(home), "the Briefing counts what needs a person, from one list");
+    check(/Stalled: verification failed/.test(home) && /the loading screen never appears/.test(home), "a draft the verifier failed is a card that says what failed");
+    check(/Stopped responding/.test(home) && /Add a dark mode toggle/.test(home), "a run with no news for 9 hours is a card, not a spinner");
+    check(/Nothing is running\./.test(home), "no stale live file is counted as running");
+    check((await page.locator(".live-run, .run-line").count()) === 0, "and none is drawn as a running row");
+    check(!/Nothing needs you/.test(home), "and the page does not claim nothing needs you");
+
+    const tabCount = async () => (await page.getByRole("tab", { name: /Needs you/ }).innerText()).replace(/\s+/g, " ");
+    await page.goto(`${base}/requests/`);
+    await page.getByRole("tab", { name: /Needs you/ }).waitFor();
+    await page.waitForFunction(() => /Needs you\s*2/.test(document.body.innerText), null, { timeout: 15000 }).catch(() => {});
+    check(/Needs you 2/.test(await tabCount()), "Requests shows the same count for Needs you");
+    const inProgress = (await page.getByRole("tab", { name: /In progress/ }).innerText()).replace(/\s+/g, " ");
+    check(/In progress 0/.test(inProgress), "and nothing under In progress");
+
+    const looksRaw = (text) => /(^|\n)\s*#{1,4}\s|\*\*|`|(^|\n)\s*>\s/.test(text);
+    const auditPages = ["/", "/requests/", "/request/?id=wi-72&tab=pr", "/request/?id=wi-72&tab=activity", "/request/?id=wi-old", "/runs/", "/runs/?id=run-fin", "/spend/", "/factory/", "/guardrails/"];
+    for (const path of auditPages) {
+      await page.goto(base + path);
+      await page.locator("main").first().waitFor();
+      await page.waitForTimeout(1200);
+      const text = await page.locator("main").innerText();
+      check(!looksRaw(text), `audit ${path}: no raw Markdown showing`);
+      for (const re of BAD_TEXT) if (re.test(text)) fail(`audit ${path}: shows "${text.match(re)[0]}"`);
+      check(!/internal|no JSON|unusable/i.test(text), `audit ${path}: no runner jargon`);
+    }
+
+    await page.goto(`${base}/runs/?id=run-fin`);
+    await page.waitForTimeout(1200);
+    check(!/so far/.test(await page.locator("main").innerText()), "a run that has a finished record never says it is still going");
+
+    // The tab names the page it is on, and what needs attention.
+    await page.goto(`${base}/`);
+    await page.waitForFunction(() => /^\(2\) Briefing/.test(document.title), null, { timeout: 15000 }).catch(() => {});
+    check(/^\(2\) Briefing/.test(await page.title()), `the tab title leads with the count (${await page.title()})`);
+    await page.goto(`${base}/runs/`);
+    await page.waitForFunction(() => /^Runs/.test(document.title), null, { timeout: 5000 }).catch(() => {});
+    check(/^Runs/.test(await page.title()), `and each page names its own tab (${await page.title()})`);
+
+    // The account menu behaves like a menu.
+    await page.goto(`${base}/`);
+    const avatar = page.getByRole("button", { name: "Your account and settings" });
+    await avatar.click();
+    check((await page.getByRole("menu").count()) === 1, "the account menu opens");
+    await page.keyboard.press("Escape");
+    check((await page.getByRole("menu").count()) === 0, "Escape closes it");
+    check(await avatar.evaluate((el) => el === document.activeElement), "and focus goes back to the avatar");
+    await avatar.click();
+    await page.getByRole("button", { name: /New request/ }).click();
+    check((await page.getByRole("menu").count()) === 0, "a header button is not covered by the menu's backdrop");
+    await page.keyboard.press("Escape");
+
+    // A wrong address is a page of the site, not a bare error.
+    await page.goto(`${base}/no-such-page/`);
+    await page.waitForTimeout(600);
+    const lost = await page.locator("main").innerText();
+    check(/doesn.t exist/.test(lost) && (await page.getByRole("link", { name: "Go to the briefing" }).count()) === 1, "an unknown address gets the site's own 404");
+    check((await page.locator('.nav [aria-current="page"]').count()) === 0, "and no nav item is marked current on it");
+
+    // Themes and the phone: nothing spills sideways, and every section can be reached.
+    for (const scheme of ["light", "dark"]) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const [w, h] of [[1280, 900], [390, 844]]) {
+        await page.setViewportSize({ width: w, height: h });
+        for (const path of ["/", "/requests/", "/runs/", "/request/?id=wi-72&tab=pr", "/guardrails/", "/spend/", "/factory/"]) {
+          await page.goto(base + path);
+          await page.locator("main").first().waitFor();
+          await page.waitForTimeout(900);
+          const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+          check(over <= 1, `${scheme} ${w}px ${path}: no sideways overflow (${over}px)`);
+          if (shotsDir !== null) {
+            await mkdir(shotsDir, { recursive: true });
+            await page.screenshot({ path: join(shotsDir, `audit-${scheme}-${w}-${path === "/" ? "home" : path.replace(/[/?=&]+/g, "-").replace(/^-|-$/g, "")}.png`), fullPage: true });
+          }
+        }
+      }
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${base}/`);
+    await page.waitForTimeout(800);
+    for (const label of ["Briefing", "Requests", "Runs", "Guardrails", "Spend", "Factory"]) {
+      const link = page.locator(".nav a", { hasText: label });
+      await link.scrollIntoViewIfNeeded();
+      const box = await link.boundingBox();
+      check(box !== null && box.x >= -1 && box.x + box.width <= 391, `phone: the ${label} link can be scrolled to and is on screen`);
+    }
+    check(seen.pageErrors.length === 0, `audit state: no page errors ${seen.pageErrors.join(" | ")}`);
     await context.close();
   }
 

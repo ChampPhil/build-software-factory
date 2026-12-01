@@ -11,7 +11,9 @@ import { repoBarLabel } from "@/lib/repo-label";
 import { isDemo } from "@/lib/demo";
 import { completeGithubLogin, needsRefresh, refreshSession, REFRESH_MARGIN_MS } from "@/lib/github-login";
 import { GitHubClient } from "@/lib/github";
-import { useClient, useFactorySettings, useGuardrails, useIndex, useIssues, useLedger, useLive, usePulls, useWorkItems } from "@/lib/data";
+import { useClient, useFactorySettings, useGuardrails, useIndex, useIssues, useLedger, useLive, usePulls, useVerdicts, useWorkItems, type Loaded } from "@/lib/data";
+import { settleLive, signalsFrom } from "@/lib/truth";
+import type { LiveFile } from "@/lib/types";
 import { runAction, sweep, type Held, type HeldData } from "@/lib/optimistic";
 import { issueOf, needsFrom, requestsFrom, requestIds, statusName } from "@/lib/view";
 import type { FirstRequest, PendingRequest } from "@/lib/request";
@@ -31,12 +33,12 @@ const NAV = [
   { href: "/factory/", label: "Factory" },
 ] as const;
 
-/** Which top-level section a path belongs to, so a request's page lights up Requests. */
+/** Which top-level section a path belongs to, so a request's page lights up Requests. A path that is no section (the 404 page) lights up none. */
 function sectionOf(path: string): string {
   const p = path.endsWith("/") ? path : `${path}/`;
   if (p === "/") return "/";
   if (p.startsWith("/request")) return "/requests/";
-  return NAV.find((n) => n.href !== "/" && p.startsWith(n.href))?.href ?? "/";
+  return NAV.find((n) => n.href !== "/" && p.startsWith(n.href))?.href ?? "";
 }
 
 type Theme = "system" | "light" | "dark";
@@ -274,7 +276,7 @@ function SignedIn({
 
   const index = useIndex(client, version);
   const ledger = useLedger(client, true, version);
-  const live = useLive(client, version);
+  const liveRaw = useLive(client, version);
   const pulls = usePulls(client, version);
   const issues = useIssues(client, version);
   const guardrails = useGuardrails(client);
@@ -408,12 +410,35 @@ function SignedIn({
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
-  const needs = needsFrom({
-    ledger: ledger.state === "ready" ? ledger.data : null,
+  // What is really going. A live file an older runner never deleted is dropped here, once, for every page.
+  const ledgerData = ledger.state === "ready" ? ledger.data : null;
+  const finishedRunIds = index.state === "ready" ? (index.data?.recent_runs ?? []) : [];
+  const settled = useMemo(
+    () => (liveRaw.state === "ready" && ledger.state !== "loading" && index.state !== "loading" ? settleLive({ live: liveRaw.data, finishedRunIds, ledger: ledgerData }) : null),
+    // `finishedRunIds` and `ledgerData` are derived from `index` and `ledger`, which are listed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [liveRaw, ledger, index],
+  );
+  const live: Loaded<readonly LiveFile[]> =
+    liveRaw.state === "error" ? liveRaw : liveRaw.state === "ready" && settled !== null ? { state: "ready", data: settled.active, at: liveRaw.at } : { state: "loading" };
+
+  // Drafts the factory may have given up on: their verifier report says whether the checks failed.
+  const draftNumbers = new Set(pulls.state === "ready" ? pulls.data.filter((p) => p.draft).map((p) => p.number) : []);
+  const verdictIds = (ledgerData?.open ?? []).filter((o) => o.status === "in_review" && o.pr != null && draftNumbers.has(o.pr)).map((o) => o.work_item);
+  const verdicts = useVerdicts(client, verdictIds);
+
+  const needsList = needsFrom({
+    ledger: ledgerData,
     pulls: pulls.state === "ready" ? pulls.data : [],
     issues: issues.state === "ready" ? issues.data : [],
     candidates: guardrails.state === "ready" ? (guardrails.data.candidates?.candidates ?? []) : [],
-  }).length;
+    live: { active: settled?.active ?? [], stalled: settled?.stalled ?? [] },
+    verdicts: verdicts.state === "ready" ? verdicts.data : {},
+  });
+  const needs = needsList.length;
+  const signals = signalsFrom(needsList, settled?.active ?? []);
+  const ready =
+    [index, ledger, liveRaw, pulls, issues].every((r) => r.state !== "loading") && settled !== null && (verdictIds.length === 0 || verdicts.state !== "loading");
 
   if (client === null) {
     return (
@@ -427,7 +452,7 @@ function SignedIn({
   }
 
   const app: App = {
-    repo: session.repo, demo, client, version, bump, index, ledger, live, pulls, issues, guardrails, settings, installed,
+    repo: session.repo, demo, client, version, bump, index, ledger, live, stalled: settled?.stalled ?? [], needs: needsList, signals, ready, pulls, issues, guardrails, settings, installed,
     toast, act, held: (key) => key in held, ask, compose: (initial) => setComposing(initial ?? null),
     pendingRequests, recordSentRequest,
   };
@@ -467,7 +492,7 @@ function SignedIn({
       <div id="content">{children}</div>
       <footer className="foot">
         <BrandCredit />
-        <small className="muted" title="The build this page is running">Build {(process.env["NEXT_PUBLIC_BUILD_SHA"] ?? "dev").slice(0, 7)}</small>
+        <BuildStamp />
       </footer>
       {composing !== false && (
         <Dialog title="New request" onClose={() => setComposing(false)} size="sheet">
@@ -477,6 +502,27 @@ function SignedIn({
       {palette && <Palette onClose={() => setPalette(false)} onCompose={() => { setPalette(false); setComposing(null); }} />}
       {layer}
     </AppProvider>
+  );
+}
+
+/**
+ * The footer's build stamp: the short commit this page was built from, linked to that commit.
+ *
+ * Without it a person cannot tell a stale deploy from a current one. A local build has no commit and
+ * reads "dev", unlinked.
+ */
+function BuildStamp() {
+  const sha = process.env["NEXT_PUBLIC_BUILD_SHA"] ?? "dev";
+  const short = sha.slice(0, 7);
+  return sha === "dev" ? (
+    <small className="muted" title="A local build">Build dev</small>
+  ) : (
+    <small className="muted">
+      Build{" "}
+      <a href={`https://github.com/ChampPhil/build-software-factory/commit/${sha}`} target="_blank" rel="noopener noreferrer" title="The commit this page was built from">
+        <code>{short}</code>
+      </a>
+    </small>
   );
 }
 
@@ -497,10 +543,44 @@ function TopBar({
   const here = sectionOf(path);
   const [owner, name] = repo.split("/");
   const [menu, setMenu] = useState(false);
+  const wrap = useRef<HTMLDivElement>(null);
+  const avatar = useRef<HTMLButtonElement>(null);
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState("");
   const [theme, setTheme] = useState<Theme>("system");
   useEffect(() => setTheme(readTheme()), []);
+  // The account menu behaves like a menu: Escape closes it and gives focus back to the avatar, the arrow keys
+  // move between its items, and a press anywhere outside closes it without covering the header buttons.
+  useEffect(() => {
+    if (!menu) return;
+    const items = (): HTMLElement[] => Array.from(wrap.current?.querySelectorAll<HTMLElement>('[role="menuitem"], .pop input, .pop button') ?? []);
+    items()[0]?.focus();
+    const key = (e: KeyboardEvent): void => {
+      if (e.key === "Escape") {
+        setMenu(false);
+        avatar.current?.focus();
+      } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        const all = items();
+        if (all.length === 0) return;
+        e.preventDefault();
+        const at = all.indexOf(document.activeElement as HTMLElement);
+        all[(at + (e.key === "ArrowDown" ? 1 : -1) + all.length) % all.length]?.focus();
+      }
+    };
+    const away = (e: MouseEvent): void => {
+      if (wrap.current !== null && !wrap.current.contains(e.target as Node)) setMenu(false);
+    };
+    document.addEventListener("keydown", key);
+    document.addEventListener("mousedown", away);
+    return () => {
+      document.removeEventListener("keydown", key);
+      document.removeEventListener("mousedown", away);
+    };
+  }, [menu]);
+  // On a phone the six sections do not all fit; keep the current one in view so the scrolling nav never opens on a hidden page.
+  useEffect(() => {
+    document.querySelector<HTMLElement>(".nav [aria-current=\"page\"]")?.scrollIntoView({ inline: "center", block: "nearest" });
+  }, [path]);
   const shownName = repoBarLabel(name ?? "");
 
   return (
@@ -535,14 +615,13 @@ function TopBar({
           <span aria-hidden="true">+</span>
           <span className="lbl">New request</span>
         </button>
-        <div className="menu-wrap">
-          <button className="avatar" type="button" aria-haspopup="menu" aria-expanded={menu} aria-label="Your account and settings" onClick={() => setMenu((m) => !m)}>
+        <div className="menu-wrap" ref={wrap}>
+          <button ref={avatar} className="avatar" type="button" aria-haspopup="menu" aria-expanded={menu} aria-label="Your account and settings" onClick={() => setMenu((m) => !m)}>
             {(owner ?? "?").slice(0, 2).toUpperCase()}
             <Chev />
           </button>
           {menu && (
             <>
-              <div className="scrim clear" onClick={() => setMenu(false)} aria-hidden="true" />
               <div className="pop" role="menu">
                 <p className="muted small">Connected to <b>{repo}</b></p>
                 {!demo && (

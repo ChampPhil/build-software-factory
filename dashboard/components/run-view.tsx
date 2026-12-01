@@ -4,7 +4,7 @@ import Link from "next/link";
 import type { LiveFile, RunFile } from "@/lib/types";
 import type { WorkflowRunSummary } from "@/lib/github";
 import { costMismatch } from "@/lib/metrics";
-import { clock, dur, pathFor, since, stepName, STEP_SHORT, usd, shortRun, outcomeName } from "@/lib/view";
+import { clock, dur, pathFor, since, stepName, STEP_SHORT, usd, outcomeName } from "@/lib/view";
 import { Check, Cross, OutcomeBadge, Pending, Spin, Tries } from "@/components/ui";
 
 const model = (m: string | undefined): string => (m ?? "").replace(/^claude-/, "");
@@ -125,10 +125,21 @@ export function LiveRun({ live, title, requestKind }: { live: LiveFile; title?: 
           <span className="fig">{usd(live.cost_usd_so_far)}</span>
           <span>spent so far</span>
         </div>
-        <div>
-          <span className="fig">{shortRun(live.run)}</span>
-          <span>run</span>
-        </div>
+        {live.attempt !== undefined ? (
+          <div>
+            <span className="fig">
+              {live.attempt} of {live.of ?? 3}
+            </span>
+            <span>attempt</span>
+          </div>
+        ) : (
+          <div>
+            <button className="fig mono copy" type="button" title={`Copy the run id (${live.run})`} onClick={() => void navigator.clipboard?.writeText(live.run)}>
+              {live.run.slice(-6)}
+            </button>
+            <span>run</span>
+          </div>
+        )}
       </div>
     </section>
   );

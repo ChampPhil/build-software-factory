@@ -1,6 +1,7 @@
-import type { LedgerFile, LedgerOpenItem, Pipeline, RequestKindName, WorkItemDoc, CandidatesFile, RunFile } from "./types";
+import type { LedgerFile, LedgerOpenItem, LiveFile, Pipeline, RequestKindName, WorkItemDoc, CandidatesFile, RunFile } from "./types";
 import type { IssueSummary, PullSummary } from "./github";
 import { inferKindFromTitle, type PendingRequest } from "./request";
+import { plainText } from "./markdown";
 
 /**
  * The words the dashboard uses for the factory's states, and the few
@@ -36,6 +37,8 @@ export const STATUS: Readonly<Record<string, string>> = {
   waiting_trust: "Waiting for your OK",
   needs_info: "Question for you",
   closed: "Closed",
+  stalled: "Stopped responding",
+  verify_failed: "Stalled: verification failed",
 };
 export const statusName = (s: string): string => STATUS[s] ?? s.replace(/_/g, " ");
 
@@ -92,6 +95,8 @@ export function toneOf(status: string): Tone {
     case "waiting_trust":
       return "you";
     case "escalated":
+    case "stalled":
+    case "verify_failed":
       return "stop";
     case "starting":
     case "running":
@@ -106,6 +111,13 @@ export function toneOf(status: string): Tone {
 
 export const OPEN_STATUSES: readonly string[] = ["starting", "queued", "running", "in_review", "queued_to_merge", "escalated", "waiting_trust", "needs_info"];
 export const NEEDS_STATUSES: readonly string[] = ["needs_info", "in_review", "escalated", "waiting_trust"];
+
+/**
+ * How long a run may go without finishing before the dashboard stops calling it "running" and asks a
+ * person. A builder step alone may take 75 minutes and a request has up to three attempts, so this
+ * is deliberately generous: three hours. The runner's own reaper uses six.
+ */
+export const STALL_MS = 3 * 3_600_000;
 export const CLOSED_STATUSES: readonly string[] = ["duplicate", "rejected", "closed"];
 
 export const OUTCOME: Readonly<Record<string, string>> = {
@@ -117,6 +129,7 @@ export const OUTCOME: Readonly<Record<string, string>> = {
   escalated: "Handed to you",
   duplicate: "Duplicate",
   failed: "Failed",
+  stalled: "Stopped responding",
   cancelled: "Cancelled",
   rejected: "Turned down",
   no_action: "Nothing to do",
@@ -124,7 +137,7 @@ export const OUTCOME: Readonly<Record<string, string>> = {
 export const outcomeName = (o: string): string => OUTCOME[o] ?? o.replace(/_/g, " ");
 export function outcomeTone(o: string): Tone {
   if (o === "merged") return "done";
-  if (o === "failed" || o === "escalated") return "stop";
+  if (o === "failed" || o === "escalated" || o === "stalled") return "stop";
   if (o === "needs_info") return "you";
   if (o === "running") return "busy";
   return "";
@@ -145,6 +158,40 @@ export const STEP: Readonly<Record<string, string>> = {
   merge: "Merging",
 };
 export const stepName = (s: string): string => STEP[s] ?? s;
+
+/** What each factory workflow is called to a person; the file names are for the runner. */
+const WORKFLOW: Readonly<Record<string, string>> = {
+  audit: "Audit",
+  "budget-settle": "Settle spend",
+  conflicts: "Fix conflicts",
+  drop: "Drop a request",
+  garden: "Nightly tidy",
+  gates: "Gates",
+  intake: "Read requests",
+  merge: "Merge",
+  policy: "Protect files",
+  recompile: "Recompile workflows",
+  review: "Self-review",
+  rollup: "Write figures",
+  run: "Build a request",
+  setup: "Setup",
+  sync: "Sync main",
+  "brainstorm": "Talk it through",
+  triage: "Read a request",
+};
+
+/**
+ * The plain-English name of a factory workflow, from its run name or its file path.
+ *
+ * `factory-budget-settle`, `factory-budget-settle.yml` and `.github/workflows/factory-budget-settle.yml`
+ * all become "Settle spend". Anything unknown is kept as a readable version of its own name.
+ *
+ * raw: the workflow's name or path as GitHub reports it.
+ */
+export function workflowName(raw: string): string {
+  const key = (raw.split("/").pop() ?? raw).replace(/\.ya?ml$/, "").replace(/^factory-/, "");
+  return WORKFLOW[key] ?? key.replace(/[-_]/g, " ").replace(/^./, (c) => c.toUpperCase());
+}
 export const STEP_SHORT: Readonly<Record<string, string>> = {
   starting: "Start", queued: "Queue",
   triage: "Read", brainstorm: "Talk", spec: "Spec", builder: "Build", verifier: "Verify", gate: "Gate",
@@ -352,10 +399,40 @@ export function sortRequests(list: readonly Request[]): readonly Request[] {
 }
 
 export type RequestFilter = "open" | "needs" | "running" | "merged" | "closed" | "all";
-export const REQUEST_FILTERS: readonly { readonly id: RequestFilter; readonly label: string; readonly fits: (r: Request) => boolean }[] = [
+
+/**
+ * Which requests are waiting on a person and which have a run going, worked out once from the
+ * same records the Briefing reads, so every page counts the same things.
+ *
+ * needing: ids of requests that appear on the Waiting on you list (a question, a change to merge, a
+ *   stuck or stalled request, a draft whose checks failed, someone new asking).
+ * running: ids of requests with a live run that is still making progress.
+ */
+export interface Signals {
+  readonly needing: ReadonlySet<string>;
+  readonly running: ReadonlySet<string>;
+}
+
+/** No signals at all: used before the records have loaded, and in tests that only care about status. */
+export const NO_SIGNALS: Signals = { needing: new Set(), running: new Set() };
+
+/** True when this request is on the Waiting on you list. The one definition the Briefing, Requests tabs and nav share. */
+export const needsYou = (r: Pick<Request, "id">, s: Signals): boolean => s.needing.has(r.id);
+
+/** Statuses that mean the factory itself is working or about to. */
+const WORKING_STATUSES: readonly string[] = ["starting", "running", "queued", "queued_to_merge"];
+
+/**
+ * True when the factory is working on this request: the ledger says so, or a live run that is still
+ * making progress exists. A request that needs a person is never also "in progress".
+ */
+export const inFlight = (r: Pick<Request, "id" | "status">, s: Signals): boolean =>
+  !s.needing.has(r.id) && (s.running.has(r.id) || WORKING_STATUSES.includes(r.status));
+
+export const REQUEST_FILTERS: readonly { readonly id: RequestFilter; readonly label: string; readonly fits: (r: Request, s: Signals) => boolean }[] = [
   { id: "open", label: "Open", fits: (r) => r.open },
-  { id: "needs", label: "Needs you", fits: (r) => NEEDS_STATUSES.includes(r.status) },
-  { id: "running", label: "In progress", fits: (r) => ["starting", "running", "queued", "queued_to_merge"].includes(r.status) },
+  { id: "needs", label: "Needs you", fits: (r, s) => needsYou(r, s) },
+  { id: "running", label: "In progress", fits: (r, s) => inFlight(r, s) },
   { id: "merged", label: "Merged", fits: (r) => r.status === "merged" },
   { id: "closed", label: "Closed", fits: (r) => !r.open && r.status !== "merged" },
   { id: "all", label: "All", fits: () => true },
@@ -367,6 +444,10 @@ export type Need =
   | { readonly kind: "question"; readonly item: LedgerOpenItem; readonly issue: number | null }
   | { readonly kind: "review"; readonly pull: PullSummary; readonly item: LedgerOpenItem | null }
   | { readonly kind: "practice"; readonly pull: PullSummary }
+  /** A draft pull request the verifier failed, with the factory no longer working on it. `failures` are the failing lines, quoted. */
+  | { readonly kind: "failed"; readonly item: LedgerOpenItem; readonly pull: PullSummary; readonly failures: readonly string[] }
+  /** A run that stopped reporting progress. `live` is its status file, or null when the ledger says running and no file exists. */
+  | { readonly kind: "stalled"; readonly item: LedgerOpenItem; readonly live: LiveFile | null }
   | { readonly kind: "escalated"; readonly item: LedgerOpenItem; readonly pull: PullSummary | null }
   | { readonly kind: "trust"; readonly item: LedgerOpenItem; readonly issue: number | null }
   | { readonly kind: "outside"; readonly issue: IssueSummary }
@@ -378,12 +459,23 @@ export type Need =
  * a question first, because a person answering is the only thing holding that
  * request; then finished work to merge; then work that stopped; then strangers
  * asking; then rules the factory could add.
+ *
+ * A request whose verifier failed on a draft pull request, and a run that stopped reporting progress,
+ * are waiting on a person too: nothing else will move them. `live` and `verdicts` are optional, so a
+ * caller that has not read them yet still gets the rest of the list.
+ *
+ * input.live: the live runs, already split into those making progress and those stalled (see `settleLive`).
+ * input.verdicts: the failing verifier lines for a work item, by id (see `verdictOf`). Absent or empty means none failed.
+ * input.now: the clock, for tests.
  */
 export function needsFrom(input: {
   readonly ledger: LedgerFile | null;
   readonly pulls: readonly PullSummary[];
   readonly issues: readonly IssueSummary[];
   readonly candidates: readonly CandidatesFile["candidates"][number][];
+  readonly live?: { readonly active: readonly LiveFile[]; readonly stalled: readonly LiveFile[] };
+  readonly verdicts?: Readonly<Record<string, readonly string[]>>;
+  readonly now?: Date;
 }): readonly Need[] {
   const open = input.ledger?.open ?? [];
   const byPr = new Map(open.flatMap((o) => (o.pr == null ? [] : [[o.pr, o] as const])));
@@ -401,9 +493,29 @@ export function needsFrom(input: {
       out.push({ kind: "review", pull, item: byPr.get(pull.number) ?? null });
     }
   }
+  // A draft the verifier failed, with no run working on it, will not move by itself.
+  const working = new Set((input.live?.active ?? []).map((l) => l.work_item));
+  for (const item of open.filter((o) => o.status === "in_review" && o.pr != null)) {
+    const pull = factory.find((p) => p.number === item.pr);
+    const failures = input.verdicts?.[item.work_item] ?? [];
+    if (pull !== undefined && pull.draft && !working.has(item.work_item) && failures.length > 0) out.push({ kind: "failed", item, pull, failures });
+  }
   for (const pull of factory.filter((p) => has(p.labels, "factory:definition"))) out.push({ kind: "practice", pull });
   for (const item of open.filter((o) => o.status === "escalated")) {
     out.push({ kind: "escalated", item, pull: item.pr == null ? null : (factory.find((p) => p.number === item.pr) ?? null) });
+  }
+  // A run that stopped reporting: its status file is old, or the ledger says running and no status file exists past the stall limit.
+  const stalledItems = new Set<string>();
+  for (const live of input.live?.stalled ?? []) {
+    const item = open.find((o) => o.work_item === live.work_item);
+    if (item === undefined || stalledItems.has(item.work_item)) continue;
+    stalledItems.add(item.work_item);
+    out.push({ kind: "stalled", item, live });
+  }
+  const clock = (input.now ?? new Date()).getTime();
+  for (const item of open.filter((o) => (o.status === "running" || o.status === "starting") && !working.has(o.work_item) && !stalledItems.has(o.work_item))) {
+    const began = Date.parse(item.created_at ?? "");
+    if (Number.isFinite(began) && clock - began > STALL_MS) out.push({ kind: "stalled", item, live: null });
   }
   const trustIssues = new Set<number>();
   for (const item of open.filter((o) => o.status === "waiting_trust")) {
@@ -539,7 +651,9 @@ export function summaryOf(body: string | null | undefined, max = 5): readonly st
     const line = raw.trim();
     if (line.startsWith("#") && lines.length > 0) break;
     if (line === "" || line.startsWith("#") || line.startsWith("<!--") || line.startsWith("|") || line.startsWith("```")) continue;
-    const clean = line.replace(/^[-*]\s+/, "").replace(/\*\*(.+?)\*\*/g, "$1").replace(/`([^`]+)`/g, "$1").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1");
+    // A description written as a block quote starts every line with ">"; bullets and numbers are marks too.
+    const bare = line.replace(/^(>\s*)+/, "").replace(/^[-*]\s+/, "").replace(/^\d+[.)]\s+/, "");
+    const clean = plainText(bare);
     if (clean !== "") lines.push(clean);
     if (lines.length >= max) break;
   }

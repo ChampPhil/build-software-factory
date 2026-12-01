@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import type { GitHubClient } from "@/lib/github";
 import { evidenceOf, type EvidenceItem } from "@/lib/evidence";
 import type { StoredRoleReport } from "@/lib/types";
-import { PlayIcon } from "@/components/ui";
+import { Check, Cross, PlayIcon } from "@/components/ui";
 
 /**
  * The proof a verifier kept: the recording first, then stills. Files live on
@@ -43,6 +43,25 @@ function useMedia(client: GitHubClient, path: string | null): { url: string | nu
   return state;
 }
 
+/**
+ * The words under a recording or screenshot.
+ *
+ * The verifier writes captions such as "FAIL: the loading screen never appears". The leading verdict
+ * becomes a red cross or a green tick, so a reviewer sees the result before reading the sentence.
+ *
+ * text: the caption as the verifier wrote it.
+ */
+function Caption({ text }: { text: string }) {
+  const m = /^\s*(FAIL(?:ED)?|PASS(?:ED)?)\b\s*[:\-\u2013\u2014]?\s*(.*)$/i.exec(text);
+  if (m === null) return <figcaption className="caption">{text}</figcaption>;
+  const failed = /^fail/i.test(m[1] ?? "");
+  return (
+    <figcaption className={failed ? "caption verdict-fail" : "caption verdict-pass"}>
+      {failed ? <Cross /> : <Check />} <span>{m[2] === "" ? (failed ? "Failed" : "Passed") : m[2]}</span>
+    </figcaption>
+  );
+}
+
 /** A recording, with its poster and a play button until someone asks for it. */
 export function Film({ client, item }: { client: GitHubClient; item: EvidenceItem }) {
   const [open, setOpen] = useState(false);
@@ -71,7 +90,7 @@ export function Film({ client, item }: { client: GitHubClient; item: EvidenceIte
           </>
         )}
       </div>
-      <figcaption className="caption">{item.caption}</figcaption>
+      <Caption text={item.caption} />
     </figure>
   );
 }
@@ -81,7 +100,7 @@ function Still({ client, item }: { client: GitHubClient; item: EvidenceItem }) {
   return (
     <figure className="still">
       <div className="block-img">{img.url !== null ? <img src={img.url} alt={item.caption} /> : <p className="muted small">{img.error ?? "Loading…"}</p>}</div>
-      <figcaption className="caption">{item.caption}</figcaption>
+      <Caption text={item.caption} />
     </figure>
   );
 }

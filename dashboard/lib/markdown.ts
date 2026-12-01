@@ -1,0 +1,343 @@
+/**
+ * Purpose:
+ *   A small, dependency-free Markdown reader for the text the factory and GitHub hand the dashboard:
+ *   factory conversation turns, pull request comments and pull request descriptions. It turns a
+ *   string into plain data (blocks and inline pieces) that `components/prose.tsx` draws as React
+ *   elements, and that `plainText` flattens into one clean line for places that cannot show
+ *   formatting (a title, a list row, a search result).
+ *
+ * Why not render HTML:
+ *   The text comes from agents and strangers. This reader never produces HTML and never passes any
+ *   through: a `<script>` in a comment is just the characters `<script>`. Links are limited to
+ *   `http` and `https` addresses.
+ *
+ * Key terms:
+ *   - Block: a paragraph, heading, list, quote, code block, table or rule.
+ *   - Inline: a run of text inside a block: plain text, `code`, **bold**, *emphasis* or a link.
+ *   - Soft break: a single newline inside a paragraph. Chat text keeps it as a line break.
+ *
+ * Exports:
+ *   - `Inline`, `Block`, `ListItem`: the shapes the reader produces.
+ *   - `parseInline`: one line of text into inline pieces.
+ *   - `parseMarkdown`: a whole body into blocks.
+ *   - `plainText`: a whole body into one line of plain words with no Markdown marks.
+ */
+
+/** One piece of text inside a block. */
+export type Inline =
+  | { readonly t: "text"; readonly v: string }
+  | { readonly t: "code"; readonly v: string }
+  | { readonly t: "strong"; readonly c: readonly Inline[] }
+  | { readonly t: "em"; readonly c: readonly Inline[] }
+  | { readonly t: "link"; readonly href: string; readonly c: readonly Inline[] }
+  | { readonly t: "br" };
+
+/** One list entry. `checked` is null for an ordinary bullet and true or false for a `[x]` / `[ ]` task. */
+export interface ListItem {
+  readonly checked: boolean | null;
+  readonly c: readonly Inline[];
+}
+
+/** One block of a document. */
+export type Block =
+  | { readonly t: "p"; readonly c: readonly Inline[] }
+  | { readonly t: "h"; readonly level: 1 | 2 | 3 | 4; readonly c: readonly Inline[] }
+  | { readonly t: "list"; readonly ordered: boolean; readonly items: readonly ListItem[] }
+  | { readonly t: "quote"; readonly blocks: readonly Block[] }
+  | { readonly t: "code"; readonly v: string }
+  | { readonly t: "table"; readonly head: readonly (readonly Inline[])[]; readonly rows: readonly (readonly (readonly Inline[])[])[] }
+  | { readonly t: "hr" };
+
+const ESCAPABLE = /[\\`*_{}[\]()#+\-.!>|~]/;
+const URL_AT_START = /^https?:\/\/[^\s<>()]*[^\s<>().,;:!?'"*_]/;
+
+/**
+ * Reads one stretch of text into inline pieces.
+ *
+ * Understands backtick code, `**bold**` / `__bold__`, `*emphasis*` / `_emphasis_`, `[text](https://…)`
+ * links, bare `https://…` addresses and backslash escapes. Anything it does not recognise stays as
+ * text, so an unmatched `*` is simply a star.
+ *
+ * @param s - Text with no newlines in it (newlines are turned into breaks by `parseMarkdown`).
+ * @returns The inline pieces in order.
+ */
+export function parseInline(s: string): readonly Inline[] {
+  const out: Inline[] = [];
+  let buf = "";
+  const flush = (): void => {
+    if (buf !== "") {
+      out.push({ t: "text", v: buf });
+      buf = "";
+    }
+  };
+  let i = 0;
+  while (i < s.length) {
+    const ch = s[i]!;
+    const rest = s.slice(i);
+
+    if (ch === "\\" && i + 1 < s.length && ESCAPABLE.test(s[i + 1]!)) {
+      buf += s[i + 1];
+      i += 2;
+      continue;
+    }
+
+    if (ch === "`") {
+      const m = /^(`+)([\s\S]*?[^`])\1(?!`)/.exec(rest);
+      if (m !== null) {
+        flush();
+        out.push({ t: "code", v: m[2]!.trim() });
+        i += m[0].length;
+        continue;
+      }
+    }
+
+    if (rest.startsWith("**") || rest.startsWith("__")) {
+      const mark = rest.slice(0, 2);
+      const end = s.indexOf(mark, i + 2);
+      if (end > i + 2 && !/\s/.test(s[i + 2]!) && !/\s/.test(s[end - 1]!)) {
+        flush();
+        out.push({ t: "strong", c: parseInline(s.slice(i + 2, end)) });
+        i = end + 2;
+        continue;
+      }
+    }
+
+    if (ch === "*" && i + 1 < s.length && !/[\s*]/.test(s[i + 1]!)) {
+      const end = s.indexOf("*", i + 1);
+      if (end > i + 1 && !/\s/.test(s[end - 1]!)) {
+        flush();
+        out.push({ t: "em", c: parseInline(s.slice(i + 1, end)) });
+        i = end + 1;
+        continue;
+      }
+    }
+
+    if (ch === "_" && (i === 0 || /[^A-Za-z0-9_]/.test(s[i - 1]!)) && i + 1 < s.length && !/[\s_]/.test(s[i + 1]!)) {
+      let end = s.indexOf("_", i + 1);
+      while (end !== -1 && /[A-Za-z0-9]/.test(s[end + 1] ?? "")) end = s.indexOf("_", end + 1);
+      if (end > i + 1 && !/\s/.test(s[end - 1]!)) {
+        flush();
+        out.push({ t: "em", c: parseInline(s.slice(i + 1, end)) });
+        i = end + 1;
+        continue;
+      }
+    }
+
+    if (ch === "[") {
+      const m = /^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/.exec(rest);
+      if (m !== null) {
+        flush();
+        out.push({ t: "link", href: m[2]!, c: parseInline(m[1]!) });
+        i += m[0].length;
+        continue;
+      }
+    }
+
+    if (ch === "h" && (i === 0 || /[\s([]/.test(s[i - 1]!))) {
+      const m = URL_AT_START.exec(rest);
+      if (m !== null) {
+        flush();
+        out.push({ t: "link", href: m[0], c: [{ t: "text", v: m[0] }] });
+        i += m[0].length;
+        continue;
+      }
+    }
+
+    buf += ch;
+    i++;
+  }
+  flush();
+  return out;
+}
+
+/** Splits `a\nb` into inline pieces with a break between the lines. */
+function lines(text: string, breaks: boolean): readonly Inline[] {
+  const out: Inline[] = [];
+  text.split("\n").forEach((line, n) => {
+    if (n > 0) out.push(breaks ? { t: "br" } : { t: "text", v: " " });
+    out.push(...parseInline(line.trim()));
+  });
+  return out;
+}
+
+const FENCE = /^\s*(```|~~~)/;
+const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
+const BULLET = /^(\s*)([-*+])\s+(.*)$/;
+const NUMBERED = /^(\s*)(\d+)[.)]\s+(.*)$/;
+const RULE = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/;
+const QUOTE = /^\s{0,3}>\s?(.*)$/;
+const ROW = /^\s*\|.*\|\s*$/;
+const DIVIDER = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
+
+const cells = (row: string): string[] => row.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
+
+/**
+ * Reads a whole Markdown body into blocks.
+ *
+ * Hidden `<!-- … -->` markers are dropped. A single newline inside a paragraph becomes a line break
+ * when `breaks` is true (the way chat text reads) and a space when it is false (the way a pull
+ * request description reads).
+ *
+ * @param md - The Markdown text.
+ * @param options - `breaks`: keep single newlines as line breaks. Defaults to true.
+ * @returns Blocks in document order. Empty for blank input.
+ */
+export function parseMarkdown(md: string | null | undefined, options: { readonly breaks?: boolean } = {}): readonly Block[] {
+  const breaks = options.breaks ?? true;
+  const src = (md ?? "").replace(/\r\n?/g, "\n").replace(/<!--[\s\S]*?-->/g, "").split("\n");
+  const blocks: Block[] = [];
+  let para: string[] = [];
+  const endPara = (): void => {
+    if (para.length > 0) {
+      blocks.push({ t: "p", c: lines(para.join("\n"), breaks) });
+      para = [];
+    }
+  };
+
+  let i = 0;
+  while (i < src.length) {
+    const line = src[i]!;
+
+    if (line.trim() === "") {
+      endPara();
+      i++;
+      continue;
+    }
+
+    const fence = FENCE.exec(line);
+    if (fence !== null) {
+      endPara();
+      const body: string[] = [];
+      i++;
+      while (i < src.length && !src[i]!.trim().startsWith(fence[1]!)) body.push(src[i++]!);
+      i++;
+      blocks.push({ t: "code", v: body.join("\n") });
+      continue;
+    }
+
+    const heading = HEADING.exec(line);
+    if (heading !== null) {
+      endPara();
+      blocks.push({ t: "h", level: Math.min(4, heading[1]!.length) as 1 | 2 | 3 | 4, c: parseInline(heading[2]!) });
+      i++;
+      continue;
+    }
+
+    if (RULE.test(line) && para.length === 0) {
+      blocks.push({ t: "hr" });
+      i++;
+      continue;
+    }
+
+    if (QUOTE.test(line)) {
+      endPara();
+      const inner: string[] = [];
+      while (i < src.length && QUOTE.test(src[i]!)) {
+        inner.push(QUOTE.exec(src[i]!)![1]!);
+        i++;
+      }
+      blocks.push({ t: "quote", blocks: parseMarkdown(inner.join("\n"), options) });
+      continue;
+    }
+
+    if (ROW.test(line) && i + 1 < src.length && DIVIDER.test(src[i + 1]!)) {
+      endPara();
+      const head = cells(line).map((c) => parseInline(c));
+      i += 2;
+      const rows: (readonly Inline[])[][] = [];
+      while (i < src.length && ROW.test(src[i]!)) rows.push(cells(src[i++]!).map((c) => parseInline(c)));
+      blocks.push({ t: "table", head, rows });
+      continue;
+    }
+
+    const bullet = BULLET.exec(line);
+    const numbered = bullet === null ? NUMBERED.exec(line) : null;
+    if (bullet !== null || numbered !== null) {
+      endPara();
+      const ordered = numbered !== null;
+      const items: ListItem[] = [];
+      while (i < src.length) {
+        const m = (ordered ? NUMBERED : BULLET).exec(src[i]!);
+        if (m === null || RULE.test(src[i]!)) break;
+        let text = m[3]!;
+        i++;
+        // Wrapped and nested lines belong to the item above them.
+        while (i < src.length && src[i]!.trim() !== "" && /^\s{2,}\S/.test(src[i]!) && !BULLET.test(src[i]!) && !NUMBERED.test(src[i]!)) text += ` ${src[i++]!.trim()}`;
+        const task = /^\[([ xX])\]\s+(.*)$/.exec(text);
+        items.push(task === null ? { checked: null, c: parseInline(text) } : { checked: task[1] !== " ", c: parseInline(task[2]!) });
+        // A nested bullet keeps its text on the parent list, one level flat.
+        while (i < src.length && (ordered ? BULLET : NUMBERED).test(src[i]!) && /^\s{2,}/.test(src[i]!)) {
+          const nested = (ordered ? BULLET : NUMBERED).exec(src[i++]!)!;
+          items.push({ checked: null, c: parseInline(nested[3]!) });
+        }
+      }
+      blocks.push({ t: "list", ordered, items });
+      continue;
+    }
+
+    para.push(line);
+    i++;
+  }
+  endPara();
+  return blocks;
+}
+
+/** The words of some inline pieces, with every mark removed. */
+function inlineWords(parts: readonly Inline[]): string {
+  return parts
+    .map((p) => {
+      switch (p.t) {
+        case "text":
+        case "code":
+          return p.v;
+        case "br":
+          return " ";
+        case "strong":
+        case "em":
+        case "link":
+          return inlineWords(p.c);
+      }
+    })
+    .join("");
+}
+
+/** The words of a block, with every mark removed. */
+function blockWords(b: Block): string[] {
+  switch (b.t) {
+    case "p":
+    case "h":
+      return [inlineWords(b.c)];
+    case "list":
+      return b.items.map((it) => inlineWords(it.c));
+    case "quote":
+      return b.blocks.flatMap(blockWords);
+    case "code":
+      return [b.v.replace(/\s+/g, " ").trim()];
+    case "table":
+      return [...b.head.map(inlineWords), ...b.rows.flatMap((r) => r.map(inlineWords))];
+    case "hr":
+      return [];
+  }
+}
+
+/**
+ * Turns Markdown into plain words on one line: no `#`, `>`, `**`, backticks, bullets, link
+ * addresses or hidden markers. Used wherever formatting cannot be shown, such as a title, a
+ * one-line list row or the name of an installed rule.
+ *
+ * @param md - Markdown text, or null.
+ * @param max - Optional length limit. Longer text is cut at a word and ends with an ellipsis.
+ * @returns The words, separated by single spaces.
+ */
+export function plainText(md: string | null | undefined, max?: number): string {
+  const text = parseMarkdown(md, { breaks: false })
+    .flatMap(blockWords)
+    .map((s) => s.trim())
+    .filter((s) => s !== "")
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (max === undefined || text.length <= max) return text;
+  const cut = text.slice(0, max);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), Math.floor(max * 0.6))).replace(/[\s.,;:]+$/, "")}…`;
+}

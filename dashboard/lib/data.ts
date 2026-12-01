@@ -2,6 +2,7 @@
 
 import type { BudgetFile, StepRecord } from "./spend";
 import { isFactoryHealthIssue } from "./view";
+import { verdictOf } from "./truth";
 import { routingCandidates } from "./routing";
 import { FACTORY_YAML } from "./settings";
 
@@ -262,6 +263,31 @@ export function useVerifierReport(client: GitHubClient | null, workItem: string 
       ? null
       : () => client.fileFromRef<StoredRoleReport>(`reports/${workItem}/verifier.json`);
   return usePolled(load, 60_000, [client?.repo, workItem]);
+}
+
+/**
+ * The failing verifier lines for a set of requests, keyed by work item id.
+ *
+ * Reads `reports/<id>/verifier.json` for each id and keeps only the lines the verifier marked FAIL
+ * (see `verdictOf`). A request whose report is missing or has no failing line is simply absent. Null
+ * load, so no read at all, when `ids` is empty; callers treat that as "nothing to wait for".
+ *
+ * client: the signed-in GitHub client, or null before sign-in.
+ * ids: work items to read, usually in-review requests whose pull request is still a draft.
+ */
+export function useVerdicts(client: GitHubClient | null, ids: readonly string[]): Loaded<Readonly<Record<string, readonly string[]>>> {
+  const key = ids.join(",");
+  const load =
+    client === null || ids.length === 0
+      ? null
+      : async () => {
+          const reports = await Promise.all(ids.map(async (id) => [id, await client.fileFromRef<StoredRoleReport>(`reports/${id}/verifier.json`).catch(() => null)] as const));
+          return Object.fromEntries(reports.flatMap(([id, r]) => {
+            const failures = verdictOf(r).failures;
+            return failures.length === 0 ? [] : [[id, failures] as const];
+          }));
+        };
+  return usePolled(load, 60_000, [client?.repo, key]);
 }
 
 /** What the factory asked, for each item waiting on an answer. Keyed by issue number. */

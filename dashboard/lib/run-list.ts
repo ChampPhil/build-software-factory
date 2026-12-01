@@ -52,7 +52,8 @@ function pullNumber(pr: number | null | undefined): number | null {
 /**
  * Computes the rows shown on the Runs page:
  *   1. Just-sent `pending` requests not yet recorded in `ledger.json`.
- *   2. Active `live` jobs from `refs/factory/data` `live/`.
+ *   2. Active `live` jobs from `refs/factory/data` `live/` (a live job whose run already has a finished
+ *      record is not listed: the finished record wins), then `stalled` live jobs, listed as stopped.
  *   3. Open `ledger` items that are actively `running`, `needs_info`, `queued`, `escalated`, or have an open PR
  *      and do not already have an active `live` row (active/queued ledger state precedes historical run files,
  *      while PR-only ledger fallbacks come after finished run files so finished run metadata wins).
@@ -91,6 +92,15 @@ export function visibleRuns(input: {
     readonly last_error?: string | null;
   }[];
   readonly pending?: readonly PendingRequest[];
+  /** Live runs that stopped reporting (see `settleLive`). Listed with outcome `stalled`, never as running. */
+  readonly stalled?: readonly {
+    readonly run: string;
+    readonly work_item: string;
+    readonly pipeline: string;
+    readonly step?: string;
+    readonly started_at: string;
+    readonly cost_usd_so_far?: number;
+  }[];
 }): readonly ListedRun[] {
   const rows: ListedRun[] = [];
   const openRefs = new Set(
@@ -115,7 +125,12 @@ export function visibleRuns(input: {
     });
   }
 
+  const fileIds = new Set(input.files.map((f) => f.id));
+
+  // A finished record always outranks a live file for the same run: a status file an older runner never
+  // deleted must not hide how the run really ended.
   for (const l of input.live) {
+    if (fileIds.has(l.run)) continue;
     rows.push({
       id: l.run,
       work_item: l.work_item,
@@ -130,11 +145,24 @@ export function visibleRuns(input: {
     });
   }
 
-  const fileIds = new Set(input.files.map((f) => f.id));
-  const liveRunIds = new Set(input.live.map((l) => l.run));
+  // A run that stopped reporting is listed as stopped, not running.
+  for (const l of input.stalled ?? []) {
+    if (fileIds.has(l.run)) continue;
+    rows.push({
+      id: l.run,
+      work_item: l.work_item,
+      pipeline: l.pipeline,
+      outcome: "stalled",
+      ...(l.step === undefined ? {} : { step: l.step }),
+      started_at: l.started_at,
+      duration_sec: null,
+      cost: l.cost_usd_so_far ?? 0,
+      pr: null,
+      source: "live",
+    });
+  }
 
   for (const r of input.files) {
-    if (liveRunIds.has(r.id)) continue;
     const pr = r.pr ?? null;
     // A finished run that opened a PR is not a failure. The work is waiting.
     rows.push({
@@ -152,7 +180,7 @@ export function visibleRuns(input: {
 
   // Anything already drawn, by work item, so the ledger does not repeat an item already covered by live or run files
   // UNLESS the item is currently queued/running/waiting again after an earlier run file.
-  const liveWorkItems = new Set(input.live.map((l) => l.work_item));
+  const liveWorkItems = new Set([...input.live, ...(input.stalled ?? [])].map((l) => l.work_item));
   const shownWorkItems = new Set(rows.map((r) => r.work_item));
 
   for (const item of input.open) {
