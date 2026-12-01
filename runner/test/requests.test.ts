@@ -57,6 +57,11 @@ describe("how intake reads a request", () => {
   it("sends a harden request to hardening", () => {
     expect(decide(issue({ labels: ["factory:harden"] })).workItem?.pipeline).toBe("hardening");
   });
+  it("records request_kind on Feature and Bug requests, and leaves bare issues unset", () => {
+    expect(decide(issue({ title: "[Feature] Match skeleton shapes" })).workItem?.request_kind).toBe("feature");
+    expect(decide(issue({ title: "[Bug] Crash on save" })).workItem?.request_kind).toBe("bug");
+    expect(decide(issue({ title: "Plain issue with no form prefix" })).workItem?.request_kind).toBeUndefined();
+  });
 });
 
 describe("the acknowledgement", () => {
@@ -66,6 +71,14 @@ describe("the acknowledgement", () => {
     expect(a?.body).toContain("change to the product");
     expect(a?.body).toContain("Users can download a CSV.");
     expect(a?.body).toContain("one question here before it writes any code");
+  });
+  it("tells Feature and Bug requests that the conversation is open rather than saying next it reads the request", () => {
+    const featAck = acknowledgement(decide(issue({ title: "[Feature] Match skeleton shapes" })), "factory:accept");
+    const bugAck = acknowledgement(decide(issue({ title: "[Bug] Crash on save" })), "factory:accept");
+    expect(featAck?.body).toContain("The conversation is open.");
+    expect(featAck?.body).not.toContain("Next it reads the request.");
+    expect(bugAck?.body).toContain("The conversation is open.");
+    expect(bugAck?.body).not.toContain("Next it reads the request.");
   });
   it("explains an untrusted author's wait and what unblocks it", () => {
     const a = acknowledgement(decide(issue({ actor_association: "NONE" })), "factory:accept");

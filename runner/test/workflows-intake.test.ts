@@ -52,8 +52,14 @@ describe("bot noise (fix 5)", () => {
     }
   });
 
-  it("policy skips labels it does not judge", () => {
-    const cond = String(wf("factory-policy.yml")["jobs"]["policy"]["if"]);
+  it("policy skips labels it does not judge, and scopes concurrency to the job so skipped labels never cancel an active check", () => {
+    const policyWf = wf("factory-policy.yml");
+    expect(policyWf["concurrency"]).toBeUndefined();
+    expect(policyWf["jobs"]["policy"]["concurrency"]).toEqual({
+      group: "factory-policy-${{ github.event.pull_request.number }}",
+      "cancel-in-progress": true,
+    });
+    const cond = String(policyWf["jobs"]["policy"]["if"]);
     expect(cond).toContain("factory:hardening");
     expect(cond).not.toContain("factory:cleared");
     expect(cond).not.toContain("factory:escalated");
@@ -65,14 +71,19 @@ describe("bot noise (fix 5)", () => {
   });
 });
 
-describe("factory-run routes on state (fix 7)", () => {
+describe("factory-run routes on state (fix 7 + direct brainstorm)", () => {
   const run = wf("factory-run.yml")["jobs"];
-  it("exposes skip_triage and brainstorm_open from plan", () => {
+  it("exposes skip_triage, brainstorm_open, and needs_reproduce from plan", () => {
     expect(run["plan"]["outputs"]["skip_triage"]).toBeDefined();
     expect(run["plan"]["outputs"]["brainstorm_open"]).toBeDefined();
+    expect(run["plan"]["outputs"]["needs_reproduce"]).toBeDefined();
   });
-  it("a reply to an open conversation goes to brainstorm and spec waits for it", () => {
+  it("a reply or direct product-work request goes to brainstorm, reproduces bugs after talk, and lets build proceed once settled", () => {
     expect(String(run["brainstorm"]["if"])).toContain("brainstorm_open == 'true'");
+    expect(String(run["reproduce"]["if"])).toContain("needs_reproduce == 'true'");
     expect(String(run["spec"]["if"])).toContain("brainstorm_open != 'true'");
+    expect(String(run["spec"]["if"])).toContain("needs.reproduce.result == 'skipped' || needs.reproduced.outputs.proceed == 'true'");
+    expect(String(run["build"]["if"])).toContain("needs.brainstormed.outputs.understood == 'true'");
+    expect(String(run["build-host"]["if"])).toContain("needs.brainstormed.outputs.understood == 'true'");
   });
 });

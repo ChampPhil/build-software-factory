@@ -39,6 +39,9 @@ const SEQUENCE: Readonly<Record<Pipeline, readonly Role[]>> = {
  * @param pipeline - the work item's pipeline
  */
 export function rolesInOrder(pipeline: string): readonly string[] {
+  if (pipeline === "product_work") {
+    return ["triage", "brainstorm", "spec", "builder", "verifier", "gate", "merge"];
+  }
   const seq = SEQUENCE[pipeline as Pipeline] ?? [];
   return [...seq, "gate", "merge"];
 }

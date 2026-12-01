@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { GitHubClient } from "../lib/github.js";
-import { buildRequest, readFirstRequest } from "../lib/request.js";
+import { TITLE_LIMIT, buildRequest, composeOpeningText, kindLabel, parseRequestSubmission, pipelineForKind, readFirstRequest } from "../lib/request.js";
 import { questionFrom, waitingFor, waitingOn } from "../lib/questions.js";
 import type { LedgerOpenItem } from "../lib/types.js";
 
@@ -33,6 +33,40 @@ describe("a request typed into the dashboard", () => {
     }) as unknown as typeof globalThis.fetch;
     await new GitHubClient({ token: "t", repo: "o/r" }, fetch).createIssue("t", "b", ["factory:tidy"]);
     expect(JSON.parse(calls[0]!.body)).toMatchObject({ title: "t", labels: ["factory:tidy"] });
+  });
+
+  it("caps the one-line title at TITLE_LIMIT (80 chars) while preserving the full details in the body", () => {
+    const longTitle = "A".repeat(120);
+    const fullDetails = "Full multi-paragraph explanation of the landing page pricing toggle and annual discount copy.";
+    const r = buildRequest({ kind: "feature", title: longTitle, details: fullDetails, goal: "Annual toggle shows 20% off" });
+    expect(r).not.toBeNull();
+    expect(r!.title).toBe(`[Feature] ${"A".repeat(TITLE_LIMIT)}`);
+    expect(r!.body).toContain(fullDetails);
+  });
+
+  it("composes the requester's opening turn with plain labels and zero raw Markdown asterisks", () => {
+    const built = buildRequest({
+      kind: "feature",
+      title: "Add annual billing toggle",
+      details: "Put a **Monthly / Annual** switch above the pricing cards.",
+      goal: "Visitors can compare **annual** savings",
+    })!;
+    const parsed = parseRequestSubmission(built.title, built.body);
+    const turn = composeOpeningText({
+      title: parsed.title,
+      kind: kindLabel("feature", pipelineForKind("feature")),
+      details: parsed.details,
+      goal: parsed.goal,
+    });
+    expect(turn).toBe(
+      [
+        "Title: Add annual billing toggle",
+        "Kind: Feature",
+        "Full request: Put a Monthly / Annual switch above the pricing cards.",
+        "How you'll know: Visitors can compare annual savings",
+      ].join("\n"),
+    );
+    expect(turn).not.toContain("**");
   });
 });
 

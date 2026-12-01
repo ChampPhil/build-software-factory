@@ -141,7 +141,7 @@ h3.sub { font-size: 1.05rem; margin: 1.5rem 0 .5rem; }
 .item { padding: 2.1rem 0; position: relative; border-top: 1px solid var(--rule); }
 .needs > .item:first-child, .item.ask + .item, .item.proof + .item { border-top: 0; }
 .item .where { color: var(--ink-3); font-size: .92rem; display: flex; gap: .9rem; flex-wrap: wrap; margin-bottom: .45rem; }
-.item h3 { margin: 0; font-size: clamp(1.35rem, 2.2vw, 1.75rem); line-height: 1.18; letter-spacing: -0.02em; font-weight: 680; text-wrap: balance; max-width: 30ch; }
+.item h3 { margin: 0; font-size: clamp(1.35rem, 2.2vw, 1.75rem); line-height: 1.18; letter-spacing: -0.02em; font-weight: 680; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .item h3 a { text-decoration: none; }
 .item h3 a:hover { text-decoration: underline; text-decoration-thickness: 2px; }
 .voice { font-family: var(--voice); font-optical-sizing: auto; font-size: 1.32rem; line-height: 1.42; font-weight: 420; letter-spacing: -0.005em; margin: .9rem 0 0; max-width: var(--measure); text-wrap: pretty; }
@@ -155,6 +155,8 @@ h3.sub { font-size: 1.05rem; margin: 1.5rem 0 .5rem; }
 .item.alarm { background: var(--stop-wash); border-radius: 20px; padding: 1.5rem 1.7rem 1.3rem; box-shadow: inset 4px 0 0 var(--stop); margin-bottom: .75rem; }
 .item.alarm h3 { color: var(--stop); }
 .item.alarm p { margin: .7rem 0 0; max-width: 40rem; }
+.item.alarm .acts { margin-top: .9rem; display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; }
+.in-progress-main { margin-bottom: 2.2rem; }
 .item.ask { background: var(--sheet); border-radius: 20px; padding: 1.9rem 2.1rem 1.6rem; box-shadow: inset 4px 0 0 var(--you); margin-bottom: .75rem; }
 .answer { margin-top: 1.25rem; display: grid; grid-template-columns: 1fr auto; gap: .6rem; align-items: end; max-width: 44rem; }
 .answer .field { resize: none; background: var(--paper); }
@@ -194,9 +196,9 @@ h3.sub { font-size: 1.05rem; margin: 1.5rem 0 .5rem; }
 .film.playing .play .disc { opacity: 0; }
 
 /* ---------- Rail: going now, up next, month, goal ---------- */
-.run-line { display: grid; gap: .2rem; text-decoration: none; padding: .8rem 0; border-top: 1px solid var(--rule); }
+.run-line { display: grid; min-width: 0; gap: .2rem; text-decoration: none; padding: .8rem 0; border-top: 1px solid var(--rule); }
 .run-line:first-of-type { border-top: 0; padding-top: 0; }
-.run-line .t { font-weight: 620; line-height: 1.3; }
+.run-line .t { font-weight: 620; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .run-line:hover .t { text-decoration: underline; }
 .run-line .s { color: var(--ink-2); font-size: .95rem; }
 .run-line .m { color: var(--ink-3); font-size: .9rem; }
@@ -226,9 +228,10 @@ h3.sub { font-size: 1.05rem; margin: 1.5rem 0 .5rem; }
 .landed { margin-top: 3.5rem; }
 .done-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .25rem 2rem; }
 /* Landed rows only. A bare .done also matches the outcome pill (.badge.done) and stretches it. */
-.done-list .done { text-decoration: none; display: flex; gap: .7rem; align-items: baseline; padding: .7rem 0; border-top: 1px solid var(--rule); }
-.done .ic { translate: 0 3px; }
-.done h3 { margin: 0; font-size: 1.02rem; font-weight: 620; line-height: 1.3; }
+.done-list .done { text-decoration: none; display: flex; gap: .7rem; align-items: baseline; padding: .7rem 0; border-top: 1px solid var(--rule); min-width: 0; }
+.done-list .done > span { min-width: 0; }
+.done .ic { translate: 0 3px; flex-shrink: 0; }
+.done h3 { margin: 0; font-size: 1.02rem; font-weight: 620; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .done p { margin: .2rem 0 0; color: var(--ink-3); font-size: .9rem; }
 .done:hover h3 { text-decoration: underline; }
 
@@ -246,7 +249,7 @@ h3.sub { font-size: 1.05rem; margin: 1.5rem 0 .5rem; }
 a.tr:hover, .tr:has(a:hover) { background: color-mix(in oklab, var(--sheet) 80%, var(--paper)); }
 .tr.th { color: var(--ink-3); font-size: .85rem; font-weight: 600; padding-block: .6rem; background: var(--paper); }
 .tr .t { display: grid; min-width: 0; }
-.tr .t b { font-weight: 620; }
+.tr .t b { font-weight: 620; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .tr .t a { text-decoration: none; }
 .tr .t a:hover { text-decoration: underline; }
 .tr small, .tr .t small { color: var(--ink-3); font-size: .88rem; }
@@ -263,7 +266,7 @@ a.tr:hover, .tr:has(a:hover) { background: color-mix(in oklab, var(--sheet) 80%,
 /* ---------- One request ---------- */
 .req-head { padding: 1.25rem 0 1.25rem; }
 .req-head .where { color: var(--ink-3); display: flex; gap: .9rem; flex-wrap: wrap; align-items: center; font-size: .95rem; }
-.req-head h1 { font-size: clamp(2rem, 4vw, 3.1rem); line-height: 1.05; letter-spacing: -0.03em; margin: .6rem 0 0; max-width: 26ch; font-weight: 740; text-wrap: balance; }
+.req-head h1 { font-size: clamp(2rem, 4vw, 3.1rem); line-height: 1.1; letter-spacing: -0.03em; margin: .6rem 0 0; max-width: 100%; font-weight: 740; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .req-head .asked { color: var(--ink-2); margin: .8rem 0 0; max-width: var(--measure); font-size: 1.1rem; }
 .tabs { display: flex; gap: .25rem; box-shadow: inset 0 -1px 0 var(--rule); margin-bottom: 2rem; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .tabs::-webkit-scrollbar, .nav::-webkit-scrollbar { display: none; }
@@ -489,6 +492,10 @@ details.file summary .fname { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .kind input:checked + span { border-color: var(--you); box-shadow: inset 0 0 0 1px var(--you); background: var(--you-wash); }
 .kind input:focus-visible + span { outline: 2.5px solid var(--you); outline-offset: 2px; }
 .lab { font-weight: 600; margin-top: .8rem; }
+.lab-row { display: flex; align-items: baseline; justify-content: space-between; gap: .75rem; margin-top: .8rem; }
+.lab-row .lab { margin-top: 0; }
+.char-count { font-size: .82rem; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.char-count.near { color: var(--you); font-weight: 600; }
 .opt { color: var(--ink-3); font-weight: 450; }
 
 /* Sign-in */

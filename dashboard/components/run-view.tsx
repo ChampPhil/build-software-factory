@@ -97,12 +97,12 @@ export function RunCard({ run, open }: { run: RunFile; open: boolean }) {
 }
 
 /** A run that is going now: where it is, how long, what it has spent. */
-export function LiveRun({ live, title }: { live: LiveFile; title?: string }) {
-  const path = pathFor(live.pipeline);
+export function LiveRun({ live, title, requestKind }: { live: LiveFile; title?: string | undefined; requestKind?: string | null | undefined }) {
+  const path = pathFor(live.pipeline, requestKind);
   const at = live.step === "gate" ? path.indexOf("gate") : path.indexOf(live.step);
   return (
     <section className="live-run" aria-label="Running now">
-      {title !== undefined && <p className="muted small">{title}</p>}
+      {title !== undefined && <p className="muted small" title={title}>{title}</p>}
       <p className="live-line">
         <Spin />
         {stepName(live.step)}
@@ -118,7 +118,7 @@ export function LiveRun({ live, title }: { live: LiveFile; title?: string }) {
       </span>
       <div className="live-figs">
         <div>
-          <span className="fig">{since(live.started_at)}</span>
+          <span className="fig">{since(live.started_at) || "just now"}</span>
           <span>so far</span>
         </div>
         <div>
@@ -135,12 +135,12 @@ export function LiveRun({ live, title }: { live: LiveFile; title?: string }) {
 }
 
 /** A line in the rail for a run going now. */
-export function RunLine({ live, title, href }: { live: LiveFile; title: string; href: string }) {
-  const path = pathFor(live.pipeline);
+export function RunLine({ live, title, href, requestKind }: { live: LiveFile; title: string; href: string; requestKind?: string | null | undefined }) {
+  const path = pathFor(live.pipeline, requestKind);
   const at = path.indexOf(live.step === "gate" ? "gate" : live.step);
   return (
     <Link className="run-line" href={href}>
-      <span className="t">{title}</span>
+      <span className="t" title={title}>{title}</span>
       <span className="s">
         {stepName(live.step)}
         {(live.attempt ?? 1) > 1 ? `, try ${live.attempt} of ${live.of ?? 3}` : ""} <Tries attempt={live.attempt ?? 1} of={live.of ?? 3} />
@@ -153,7 +153,7 @@ export function RunLine({ live, title, href }: { live: LiveFile; title: string; 
         ))}
       </span>
       <span className="m">
-        {since(live.started_at)}, {usd(live.cost_usd_so_far)}
+        {since(live.started_at) || "just now"}, {usd(live.cost_usd_so_far)}
       </span>
     </Link>
   );

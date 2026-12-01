@@ -130,9 +130,9 @@ export function useWaitingSettings(client: GitHubClient | null, version: number)
   return usePolled(load, 15_000, [client?.repo, version]);
 }
 
-export function useIndex(client: GitHubClient | null): Loaded<IndexFile | null> {
+export function useIndex(client: GitHubClient | null, version = 0): Loaded<IndexFile | null> {
   const load = client === null ? null : () => client.fileFromRef<IndexFile>("index.json");
-  return usePolled(load, 60_000, [client?.repo]);
+  return usePolled(load, 60_000, [client?.repo, version]);
 }
 
 /**
@@ -144,28 +144,46 @@ export function useIndex(client: GitHubClient | null): Loaded<IndexFile | null> 
  *
  * client: the signed-in GitHub client, or null before sign-in.
  */
-export function useBudget(client: GitHubClient | null): Loaded<BudgetFile | null> {
+export function useBudget(client: GitHubClient | null, version = 0): Loaded<BudgetFile | null> {
   const load = client === null ? null : () => client.fileFromRef<BudgetFile>("budget.json");
-  return usePolled(load, 60_000, [client?.repo]);
+  return usePolled(load, 60_000, [client?.repo, version]);
 }
 
-export function useLedger(client: GitHubClient | null, fast = false): Loaded<LedgerFile | null> {
+export function useLedger(client: GitHubClient | null, fast = false, version = 0): Loaded<LedgerFile | null> {
   const load = client === null ? null : () => client.fileFromRef<LedgerFile>("ledger.json");
-  return usePolled(load, fast ? 15_000 : 60_000, [client?.repo, fast]);
+  return usePolled(load, fast ? 15_000 : 60_000, [client?.repo, fast, version]);
 }
 
-export function useLive(client: GitHubClient | null): Loaded<readonly LiveFile[]> {
+/**
+ * Polls active run records (`live/<runId>.json` on `refs/factory/data`), falling back to legacy
+ * `refs/factory/live/*` refs when no files are listed under `live/` on the data ref.
+ *
+ * @param client - Signed-in GitHub client, or `null` before sign-in.
+ * @param version - Bumped after user actions or data-ref ETag changes for immediate refresh.
+ * @returns Loaded array of active `LiveFile` records.
+ */
+export function useLive(client: GitHubClient | null, version = 0): Loaded<readonly LiveFile[]> {
   const load =
     client === null
       ? null
       : async (): Promise<readonly LiveFile[]> => {
-          const refs = await client.liveRefs();
+          const names = await client.listFromRef("live").catch(() => [] as readonly string[]);
+          if (names.length > 0) {
+            const files = await Promise.all(
+              names
+                .filter((name) => name.endsWith(".json"))
+                .map((name) => client.fileFromRef<LiveFile>(`live/${name}`).catch(() => null)),
+            );
+            return files.filter((f): f is LiveFile => f !== null);
+          }
+          // Legacy fallback for fixtures or older runners still writing `refs/factory/live/<runId>`.
+          const refs = await client.liveRefs().catch(() => []);
           const files = await Promise.all(
-            refs.map((r) => client.fileFromRef<LiveFile>("status.json", r.ref)),
+            refs.map((r) => client.fileFromRef<LiveFile>("status.json", r.ref).catch(() => null)),
           );
           return files.filter((f): f is LiveFile => f !== null);
         };
-  return usePolled(load, 5_000, [client?.repo]);
+  return usePolled(load, 5_000, [client?.repo, version]);
 }
 
 export function useGuardrails(client: GitHubClient | null): Loaded<{
@@ -442,6 +460,20 @@ export function useCheckRuns(client: GitHubClient | null, sha: string | null): L
 export function useIssueComments(client: GitHubClient | null, n: number | null, version = 0): Loaded<readonly IssueComment[]> {
   const load = client === null || n === null ? null : () => client.issueComments(n);
   return usePolled(load, 20_000, [client?.repo, n, version]);
+}
+
+/**
+ * Fetches one GitHub issue by number so `/request/?issue=N` renders immediately after submission
+ * even before the repository-wide `useIssues` poll refreshes.
+ *
+ * @param client - Signed-in GitHub client, or `null` before sign-in.
+ * @param n - GitHub issue number, or `null` when the request already has a `wi_...` work item.
+ * @param version - Bumped after user actions.
+ * @returns Loaded `IssueSummary | null`.
+ */
+export function useIssue(client: GitHubClient | null, n: number | null, version = 0): Loaded<IssueSummary | null> {
+  const load = client === null || n === null ? null : () => client.issue(n);
+  return usePolled(load, 15_000, [client?.repo, n, version]);
 }
 
 /** The work item files for a set of ids, keyed by id. A missing file is simply absent. */

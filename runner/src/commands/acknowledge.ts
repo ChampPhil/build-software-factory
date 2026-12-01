@@ -45,8 +45,12 @@ export function acknowledgement(d: IntakeDecision, acceptLabel: string): Acknowl
       if (d.workItem.goal !== undefined) lines.push(`The goal it will check against: ${d.workItem.goal}`);
       if (d.workItem.success_check !== undefined) lines.push(`How it will know: ${d.workItem.success_check}`);
       if (d.workItem.routing?.by === "chief_of_staff") lines.push("If that is the wrong kind of work, you can move it from the dashboard.");
+      const goesStraightToTalk =
+        d.workItem.request_kind === "feature" || d.workItem.request_kind === "bug";
       lines.push(
-        "Next it reads the request. If something is unclear it will ask one question here before it writes any code, and you can answer by replying on this issue.",
+        goesStraightToTalk
+          ? "The conversation is open. It will ask one question at a time here and on the dashboard before it writes any code, and you can answer in either place."
+          : "Next it reads the request. If something is unclear it will ask one question here before it writes any code, and you can answer by replying on this issue.",
       );
       return { issue, body: lines.join("\n\n") };
     }

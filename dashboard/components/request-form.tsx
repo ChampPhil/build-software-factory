@@ -1,14 +1,40 @@
 "use client";
 
+/**
+ * Purpose:
+ *   Compose form for starting factory work from the dashboard (`Feature`, `Bug`, `Harden`, `Tidy`).
+ *   Enforces a crisp one-line summary (`TITLE_LIMIT = 80` chars) so lists and titles never overflow,
+ *   guides rich detail into the multi-line body, records an optimistic `PendingRequest` on send, and
+ *   navigates immediately into the live request conversation (`/request/?issue=N&tab=talk`).
+ *
+ * Key terms:
+ *   - Title limit (`TITLE_LIMIT`): 80-character cap on `#nr-title`, paired with a live counter.
+ *   - Immediate handoff: Sending closes any open compose sheet and routes straight to `/request/?issue=N&tab=talk`
+ *     where Turn 1 displays the full composed request while the factory opens the conversation.
+ *
+ * Exports:
+ *   - `RequestForm`: Client component rendered in the `+ New request` sheet and on untouched factories.
+ */
+
 import { useState } from "react";
-import { buildRequest, REQUEST_KINDS, type FirstRequest, type RequestKind } from "@/lib/request";
+import { useRouter } from "next/navigation";
+import {
+  buildRequest,
+  pipelineForKind,
+  REQUEST_KINDS,
+  TITLE_LIMIT,
+  type FirstRequest,
+  type RequestKind,
+} from "@/lib/request";
 import { useApp, explain } from "@/components/app";
-import { Out } from "@/components/ui";
 
 /**
- * Start work from the dashboard. It files an issue shaped like the factory's
- * own forms, so a request typed here and one opened on GitHub reach intake the
- * same way, and the factory answers on the issue and here.
+ * Renders the dashboard request form and transitions directly into the request's conversation on submit.
+ *
+ * @param props.initial - Optional pre-filled suggestion (e.g. from `.factory/first-request.json`).
+ * @param props.first - Whether this form is rendered inline as the untouched factory's first request card.
+ * @param props.onSent - Optional callback invoked with `{ number, url }` once the GitHub issue is created.
+ * @param props.onCancel - Optional callback invoked to close a surrounding modal sheet.
  */
 export function RequestForm({
   initial,
@@ -21,13 +47,14 @@ export function RequestForm({
   onSent?: (issue: { number: number; url: string }) => void;
   onCancel?: () => void;
 }) {
-  const { client, bump, toast } = useApp();
+  const router = useRouter();
+  const { client, bump, toast, recordSentRequest } = useApp();
   const startKind = REQUEST_KINDS.some((k) => k.kind === initial?.kind) ? (initial?.kind as RequestKind) : "feature";
   const [kind, setKind] = useState<RequestKind>(startKind);
-  const [title, setTitle] = useState(initial?.title ?? "");
+  const [title, setTitle] = useState(() => (initial?.title ?? "").slice(0, TITLE_LIMIT));
   const [details, setDetails] = useState(initial?.details ?? "");
   const [goal, setGoal] = useState(initial?.goal ?? "");
-  const [state, setState] = useState<"idle" | "sending" | { error: string } | { number: number; url: string }>("idle");
+  const [state, setState] = useState<"idle" | "sending" | { error: string }>("idle");
 
   const built = buildRequest({ kind, title, details, goal });
 
@@ -35,31 +62,27 @@ export function RequestForm({
     if (built === null) return;
     setState("sending");
     try {
+      const cleanTitle = title.trim().slice(0, TITLE_LIMIT).trim();
       const issue = await client.createIssue(built.title, built.body, built.labels);
-      setState({ number: issue.number, url: issue.html_url });
-      toast(`Sent as issue #${issue.number}. The factory reads it within a minute.`);
+      recordSentRequest({
+        issue: issue.number,
+        url: issue.html_url,
+        kind,
+        pipeline: pipelineForKind(kind),
+        title: cleanTitle,
+        details: details.trim(),
+        goal: goal.trim(),
+        created_at: new Date().toISOString(),
+      });
+      toast(`Sent as #${issue.number}. Opening the conversation…`);
       bump();
       onSent?.({ number: issue.number, url: issue.html_url });
+      onCancel?.();
+      router.push(`/request/?issue=${issue.number}&tab=talk`);
     } catch (e) {
       setState({ error: explain(e) });
     }
   };
-
-  if (typeof state === "object" && "number" in state) {
-    return (
-      <div className={first ? "request-form first" : "request-form"}>
-        <p className="voice">Sent. The factory will ask what it needs to know on issue #{state.number}, and here.</p>
-        <div className="acts">
-          <Out href={state.url}>Open #{state.number} on GitHub</Out>
-          {onCancel !== undefined && (
-            <button className="btn" type="button" onClick={onCancel}>
-              Done
-            </button>
-          )}
-        </div>
-      </div>
-    );
-  }
 
   return (
     <form
@@ -81,14 +104,35 @@ export function RequestForm({
           </label>
         ))}
       </div>
-      <label className="lab" htmlFor="nr-title">
-        {kind === "bug" ? "What's broken?" : "What do you want?"}
-      </label>
-      <input id="nr-title" className="field" required data-autofocus value={title} placeholder="One line, the way you'd title an issue" onChange={(e) => setTitle(e.target.value)} />
+      <div className="lab-row">
+        <label className="lab" htmlFor="nr-title">
+          {kind === "bug" ? "What's broken?" : "What do you want?"}
+        </label>
+        <span className={title.length >= TITLE_LIMIT - 8 ? "char-count near" : "char-count"} aria-live="polite">
+          {title.length}/{TITLE_LIMIT}
+        </span>
+      </div>
+      <input
+        id="nr-title"
+        className="field"
+        required
+        maxLength={TITLE_LIMIT}
+        data-autofocus
+        value={title}
+        placeholder="Short one-line summary — put full context right below"
+        onChange={(e) => setTitle(e.target.value.slice(0, TITLE_LIMIT))}
+      />
       <label className="lab" htmlFor="nr-body">
         Anything it should know <span className="opt">optional</span>
       </label>
-      <textarea id="nr-body" className="field" rows={4} value={details} placeholder="Where it goes, who it's for, what it must not break" onChange={(e) => setDetails(e.target.value)} />
+      <textarea
+        id="nr-body"
+        className="field"
+        rows={4}
+        value={details}
+        placeholder="All the details, examples, links, where it goes, and what it must not break"
+        onChange={(e) => setDetails(e.target.value)}
+      />
       <label className="lab" htmlFor="nr-goal">
         How you&rsquo;ll know it worked <span className="opt">optional</span>
       </label>
@@ -104,7 +148,7 @@ export function RequestForm({
             Cancel
           </button>
         )}
-        <span className="muted small">Opens an issue as you. The factory replies there and here.</span>
+        <span className="muted small">Opens the conversation right away and syncs with GitHub.</span>
       </div>
     </form>
   );

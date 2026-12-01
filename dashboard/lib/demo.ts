@@ -324,9 +324,16 @@ export function sampleFactory(now: number): {
     ],
   };
 
+  const liveRunDoc = {
+    schema: "live/1", run: run(32), work_item: "wi-0145", pipeline: "product_work", step: "builder",
+    attempt: 2, of: 3, started_at: at(18 * MIN), cost_usd_so_far: 1.12,
+  };
+  data[`live/${run(32)}.json`] = liveRunDoc;
+
   const dirs: Record<string, readonly string[]> = {
     reviews: ["2026-review-0003.json"],
     runs: runs.map((r) => `${r.id}.json`),
+    live: [`${run(32)}.json`],
   };
 
   const repoFiles: Record<string, unknown> = {
@@ -526,6 +533,11 @@ export function demoFetch(now: () => number = Date.now): typeof fetch {
     if (rest === "actions/workflows") return json(workflows());
     if (rest === "actions/runs") return json(workflowRuns(t));
     if (rest === "issues") return json(url.searchParams.get("state") === "closed" ? [] : sample.issues);
+    const issueMatch = /^issues\/(\d+)$/.exec(rest);
+    if (issueMatch !== null) {
+      const found = sample.issues.find((i) => i["number"] === Number(issueMatch[1]));
+      return found === undefined ? notFound() : json(found);
+    }
     const comment = /^issues\/(\d+)\/comments$/.exec(rest);
     if (comment !== null) return json(sample.comments[comment[1]!] ?? []);
     if (rest === "collaborators") {

@@ -6,7 +6,7 @@ import type { GitHubClient, IssueSummary, PullSummary } from "@/lib/github";
 import { GitHubHttpError } from "@/lib/github";
 import type { Loaded } from "@/lib/data";
 import type { CandidatesFile, CoverageFile, BaselinesFile, IndexFile, LedgerFile, LiveFile } from "@/lib/types";
-import type { FirstRequest } from "@/lib/request";
+import type { FirstRequest, PendingRequest } from "@/lib/request";
 import { Dialog, autoGrow } from "@/components/ui";
 
 /**
@@ -43,6 +43,10 @@ export interface App {
   /** Ask for a few words before an action: a reason, a note, a comment. Null when cancelled. */
   readonly ask: (q: Ask) => Promise<string | null>;
   readonly compose: (initial?: FirstRequest & { kind?: string }) => void;
+  /** Optimistic requests submitted in this browser session whose `#issue` has not yet landed in `ledger.json`. */
+  readonly pendingRequests: readonly PendingRequest[];
+  /** Records a newly created GitHub issue from `RequestForm` so all views show it at second zero. */
+  readonly recordSentRequest: (req: PendingRequest) => void;
 }
 
 export interface Ask {

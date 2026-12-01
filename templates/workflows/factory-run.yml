@@ -57,6 +57,7 @@ jobs:
       needs_triage: ${{ steps.plan.outputs.needs_triage }}
       skip_triage: ${{ steps.plan.outputs.skip_triage }}
       brainstorm_open: ${{ steps.plan.outputs.brainstorm_open }}
+      needs_reproduce: ${{ steps.plan.outputs.needs_reproduce }}
       # Proceed only once the run has claimed the item: a run that could not
       # (the item was already taken, or escalated) starts no role.
       proceed: ${{ steps.start.outputs.run_id != '' && steps.plan.outputs.proceed == 'true' }}
@@ -301,7 +302,7 @@ jobs:
         with:
           app-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
           private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
-          permission-contents: read
+          permission-contents: write
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
       - name: Read what triage decided
@@ -359,15 +360,70 @@ jobs:
     secrets:
       FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
 
-  # Did the conversation settle? Only then does the run go on to spec. A
-  # conversation that ended because the person walked away leaves the item
-  # where it was, and their next comment picks it up from there.
+  # Recover when brainstorm finished speaking via `bsf brainstorm say` / `close`
+  # and only gh-aw's closing report complained about no safe output; otherwise
+  # requeue and report accurately on the issue.
+  brainstorm-failed:
+    needs: [plan, brainstorm, brainstorm-budget]
+    if: always() && needs.brainstorm.result == 'failure'
+    runs-on: ubuntu-latest
+    outputs:
+      recovered: ${{ steps.fail.outputs.recovered }}
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Fetch the factory runner from the default branch
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: .factory-trusted
+          sparse-checkout: |
+            .factory/bin
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Put the trusted runner on PATH
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/bsf"
+          cp -R .factory-trusted/.factory/bin/. "$RUNNER_TEMP/bsf/"
+          rm -rf .factory-trusted
+          echo "$RUNNER_TEMP/bsf" >> "$GITHUB_PATH"
+          chmod +x "$RUNNER_TEMP/bsf/"*
+          "$RUNNER_TEMP/bsf/bsf" --version
+      - name: Stop if the credentials this job needs are missing
+        env:
+          HAS_APP_ID: ${{ vars.FACTORY_APP_CLIENT_ID != '' }}
+          HAS_APP_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY != '' }}
+        run: bsf credentials check --need app
+      - name: Mint a token for the work item and its issue
+        id: token
+        uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
+        with:
+          app-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-issues: write
+          permission-actions: read
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+      - name: Recover, or queue the item again
+        id: fail
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          WORK_ITEM: ${{ inputs.work_item }}
+        run: bsf run fail-step "$WORK_ITEM" --step brainstorm
+
+  # Did the conversation settle? Only then does the run go on to spec (or bug
+  # reproduction). A conversation that ended because the person walked away
+  # leaves the item where it was, and their next comment picks it up from there.
   brainstormed:
-    needs: [brainstorm, brainstorm-budget]
-    if: always() && needs.brainstorm.result == 'success'
+    needs: [brainstorm, brainstorm-budget, brainstorm-failed]
+    if: always() && (needs.brainstorm.result == 'success' || needs.brainstorm-failed.outputs.recovered == 'true')
     runs-on: ubuntu-latest
     outputs:
       understood: ${{ steps.status.outputs.understood }}
+      proceed: ${{ steps.status.outputs.proceed }}
     steps:
       - name: Fetch the factory runner from the default branch
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -396,10 +452,141 @@ jobs:
         with:
           app-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
           private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
-          permission-contents: read
+          permission-contents: write
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
       - name: Read what the conversation settled
+        id: status
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          WORK_ITEM: ${{ inputs.work_item }}
+        run: bsf run status "$WORK_ITEM"
+
+  # A bug with a chosen kind talks to the requester first (without booting a
+  # sandbox), and reproduces the bug in the sandbox only once the conversation
+  # has settled.
+  reproduce:
+    needs: [plan, brainstorm, brainstormed, brainstorm-budget]
+    if: >-
+      always() && needs.plan.outputs.proceed == 'true' &&
+      needs.plan.outputs.needs_reproduce == 'true' &&
+      (needs.brainstorm.result == 'skipped' || needs.brainstormed.outputs.understood == 'true')
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      id-token: write
+      issues: write
+      pull-requests: write
+    uses: ./.github/workflows/factory-role-triage.lock.yml
+    with:
+      budget_key: ${{ github.run_id }}-${{ github.run_attempt }}-reproduce
+      model: ${{ needs.plan.outputs.model_triage }}
+      work_item: ${{ inputs.work_item }}
+      pipeline: ${{ needs.plan.outputs.pipeline }}
+      attempt: ${{ fromJSON(inputs.attempt) }}
+    secrets: inherit
+
+  reproduce-budget:
+    needs: reproduce
+    if: always() && needs.reproduce.result != 'skipped'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/factory-budget-settle.yml
+    with:
+      key: ${{ github.run_id }}-${{ github.run_attempt }}-reproduce
+    secrets:
+      FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+
+  reproduce-failed:
+    needs: [plan, reproduce, reproduce-budget]
+    if: always() && needs.reproduce.result == 'failure'
+    runs-on: ubuntu-latest
+    outputs:
+      recovered: ${{ steps.fail.outputs.recovered }}
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Fetch the factory runner from the default branch
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: .factory-trusted
+          sparse-checkout: |
+            .factory/bin
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Put the trusted runner on PATH
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/bsf"
+          cp -R .factory-trusted/.factory/bin/. "$RUNNER_TEMP/bsf/"
+          rm -rf .factory-trusted
+          echo "$RUNNER_TEMP/bsf" >> "$GITHUB_PATH"
+          chmod +x "$RUNNER_TEMP/bsf/"*
+          "$RUNNER_TEMP/bsf/bsf" --version
+      - name: Stop if the credentials this job needs are missing
+        env:
+          HAS_APP_ID: ${{ vars.FACTORY_APP_CLIENT_ID != '' }}
+          HAS_APP_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY != '' }}
+        run: bsf credentials check --need app
+      - name: Mint a token for the work item and its issue
+        id: token
+        uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
+        with:
+          app-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-issues: write
+          permission-actions: read
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+      - name: Recover, or queue the item again
+        id: fail
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          WORK_ITEM: ${{ inputs.work_item }}
+        run: bsf run fail-step "$WORK_ITEM" --step reproduce
+
+  reproduced:
+    needs: [plan, reproduce, reproduce-budget, reproduce-failed]
+    if: always() && (needs.reproduce.result == 'success' || needs.reproduce-failed.outputs.recovered == 'true')
+    runs-on: ubuntu-latest
+    outputs:
+      proceed: ${{ steps.status.outputs.proceed }}
+    steps:
+      - name: Fetch the factory runner from the default branch
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: .factory-trusted
+          sparse-checkout: |
+            .factory/bin
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Put the trusted runner on PATH
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/bsf"
+          cp -R .factory-trusted/.factory/bin/. "$RUNNER_TEMP/bsf/"
+          rm -rf .factory-trusted
+          echo "$RUNNER_TEMP/bsf" >> "$GITHUB_PATH"
+      - name: Stop if the credentials this job needs are missing
+        env:
+          HAS_APP_ID: ${{ vars.FACTORY_APP_CLIENT_ID != '' }}
+          HAS_APP_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY != '' }}
+        run: bsf credentials check --need app
+      - name: Mint a token for reading the work item
+        id: token
+        uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
+        with:
+          app-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+          permission-contents: write
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+      - name: Read what bug reproduction decided
         id: status
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
@@ -446,13 +633,14 @@ jobs:
       FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
 
   spec:
-    needs: [plan, triage, triaged, brainstorm, brainstormed, hardener, triage-budget, brainstorm-budget, hardener-budget]
+    needs: [plan, triage, triaged, brainstorm, brainstorm-failed, brainstormed, reproduce, reproduced, hardener, triage-budget, brainstorm-budget, reproduce-budget, hardener-budget]
     if: >-
       always() && needs.plan.outputs.proceed == 'true' && needs.plan.outputs.needs_spec == 'true' &&
       (needs.triage.result == 'skipped' || needs.triaged.outputs.proceed == 'true' ||
        needs.brainstormed.outputs.understood == 'true') &&
       (needs.plan.outputs.brainstorm_open != 'true' || needs.brainstormed.outputs.understood == 'true') &&
-      (needs.brainstorm.result == 'skipped' || needs.brainstorm.result == 'success') &&
+      (needs.brainstorm.result == 'skipped' || needs.brainstorm.result == 'success' || needs.brainstorm-failed.outputs.recovered == 'true') &&
+      (needs.reproduce.result == 'skipped' || needs.reproduced.outputs.proceed == 'true') &&
       (needs.hardener.result == 'success' || needs.hardener.result == 'skipped') &&
       needs.hardener.outputs.created_pr_number == ''
     # What the compiled role's own jobs request. A caller must grant at
@@ -491,10 +679,11 @@ jobs:
       FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
 
   build:
-    needs: [plan, triage, triaged, spec, triage-budget, spec-budget]
+    needs: [plan, triage, triaged, brainstormed, reproduce, reproduced, spec, triage-budget, reproduce-budget, spec-budget]
     if: >-
       always() && needs.plan.outputs.proceed == 'true' &&
-      (needs.triage.result == 'skipped' || needs.triaged.outputs.proceed == 'true') &&
+      (needs.triage.result == 'skipped' || needs.triaged.outputs.proceed == 'true' || needs.brainstormed.outputs.understood == 'true') &&
+      (needs.reproduce.result == 'skipped' || needs.reproduced.outputs.proceed == 'true') &&
       (needs.spec.result == 'success' || (needs.spec.result == 'skipped' && needs.plan.outputs.needs_spec != 'true')) &&
       needs.plan.outputs.host_access != 'true'
     # What the compiled role's own jobs request. A caller must grant at
@@ -538,10 +727,11 @@ jobs:
       FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
 
   build-host:
-    needs: [plan, triage, triaged, spec, triage-budget, spec-budget]
+    needs: [plan, triage, triaged, brainstormed, reproduce, reproduced, spec, triage-budget, reproduce-budget, spec-budget]
     if: >-
       always() && needs.plan.outputs.proceed == 'true' &&
-      (needs.triage.result == 'skipped' || needs.triaged.outputs.proceed == 'true') &&
+      (needs.triage.result == 'skipped' || needs.triaged.outputs.proceed == 'true' || needs.brainstormed.outputs.understood == 'true') &&
+      (needs.reproduce.result == 'skipped' || needs.reproduced.outputs.proceed == 'true') &&
       (needs.spec.result == 'success' || (needs.spec.result == 'skipped' && needs.plan.outputs.needs_spec != 'true')) &&
       needs.plan.outputs.host_access == 'true'
     # What the compiled role's own jobs request. A caller must grant at
@@ -587,13 +777,18 @@ jobs:
     # The hardener builds its rule and opens the PR itself (its prompt asks
     # for the rule, its proof and the violations fixed); spec and build are
     # then skipped, and the run finishes with the hardener's PR.
-    needs: [plan, triage-failed, hardener, build, build-host, hardener-budget, build-budget, build-host-budget]
+    needs: [plan, triage-failed, brainstorm-failed, reproduce-failed, hardener, build, build-host, hardener-budget, build-budget, build-host-budget]
     # Runs whatever the build did, so the item always leaves "running". It no
     # longer waits for the gates: it hands the run over and factory-gates'
     # decide job finishes it when they report (fix 6).
-    # A triage that failed and was queued again by triage-failed already told
-    # the person and counted the attempt; this job must not do both again.
-    if: always() && needs.plan.outputs.proceed == 'true' && needs.triage-failed.outputs.recovered != 'false'
+    # A triage, brainstorm or bug-reproduction step that failed and was queued
+    # again by its `-failed` job already told the person and counted the
+    # attempt; this job must not do both again.
+    if: >-
+      always() && needs.plan.outputs.proceed == 'true' &&
+      needs.triage-failed.outputs.recovered != 'false' &&
+      needs.brainstorm-failed.outputs.recovered != 'false' &&
+      needs.reproduce-failed.outputs.recovered != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # actions: read for this run's StepReport artifacts.
@@ -715,7 +910,12 @@ jobs:
       - triaged
       - brainstorm
       - brainstorm-budget
+      - brainstorm-failed
       - brainstormed
+      - reproduce
+      - reproduce-budget
+      - reproduce-failed
+      - reproduced
       - hardener
       - hardener-budget
       - spec

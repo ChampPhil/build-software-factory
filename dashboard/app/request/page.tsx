@@ -4,9 +4,10 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { useBrainstorm, useIssueComments, useRunFiles, useWorkItems } from "@/lib/data";
+import { useBrainstorm, useIssue, useIssueComments, useRunFiles, useWorkItems } from "@/lib/data";
 import { canMove, MOVABLE } from "@/lib/routing";
 import { questionFrom } from "@/lib/questions";
+import { inferKindFromTitle, pipelineForKind } from "@/lib/request";
 import { sentence } from "@/lib/frame";
 import {
   CLOSED_STATUSES, OPEN_STATUSES, SOURCE, ago, clock, issueOf, pipeName, requestIds, requestsFrom, runsFor, statusName, titleOf, usd, type Request,
@@ -37,23 +38,59 @@ export default function RequestPage() {
 function OneRequest() {
   const params = useSearchParams();
   const id = params.get("id") ?? "";
+  const issueParam = params.get("issue");
+  const issueNum = issueParam !== null && /^\d+$/.test(issueParam) ? Number(issueParam) : null;
   const asked = params.get("tab") as Tab | null;
-  const { client, ledger, issues, index } = useApp();
+  const { client, ledger, issues, index, pendingRequests, version } = useApp();
   const L = ledger.state === "ready" ? ledger.data : null;
   const ids = [...new Set([...requestIds(L), ...(id === "" ? [] : [id])])];
   const docs = useWorkItems(client, ids);
   const docMap = docs.state === "ready" ? docs.data : {};
   const issueList = issues.state === "ready" ? issues.data : [];
-  const runIds = index.state === "ready" ? (index.data?.recent_runs ?? []) : [];
-  const runs = useRunFiles(client, runIds.slice(0, 40));
-  const convo = useBrainstorm(client, id === "" ? null : id);
+  const allRequests = requestsFrom(L, docMap, issueList, pendingRequests);
 
-  let request: Request | undefined = requestsFrom(L, docMap, issueList).find((r) => r.id === id);
-  const doc: WorkItemDoc | undefined = docMap[id];
+  let request: Request | undefined =
+    id !== ""
+      ? allRequests.find((r) => r.id === id)
+      : issueNum !== null
+        ? allRequests.find((r) => r.issue === issueNum)
+        : undefined;
+  const doc: WorkItemDoc | undefined = id === "" ? undefined : docMap[id];
   if (request === undefined && doc !== undefined) request = fromDoc(doc, issueList);
 
-  if (id === "") return <Missing why="No request was named in the address." />;
-  if (ledger.state === "loading" || (request === undefined && docs.state === "loading")) {
+  const singleIssue = useIssue(client, request === undefined && issueNum !== null ? issueNum : null, version);
+  if (request === undefined && issueNum !== null) {
+    const foundIssue = issueList.find((i) => i.number === issueNum) ?? (singleIssue.state === "ready" ? (singleIssue.data ?? undefined) : undefined);
+    if (foundIssue !== undefined) {
+      const kind = inferKindFromTitle(foundIssue.title);
+      request = {
+        id: `issue-${foundIssue.number}`,
+        title: titleOf(null, foundIssue, `issue-${foundIssue.number}`),
+        status: "starting",
+        pipeline: pipelineForKind(kind ?? "feature"),
+        ...(kind === undefined ? {} : { request_kind: kind }),
+        pr: null,
+        issue: foundIssue.number,
+        priority: "normal",
+        created_at: foundIssue.created_at,
+        merged_at: null,
+        open: true,
+        doc: null,
+      };
+    }
+  }
+
+  const runIds = index.state === "ready" ? (index.data?.recent_runs ?? []) : [];
+  const runs = useRunFiles(client, runIds.slice(0, 40));
+  const resolvedId = request !== undefined && request.pending === undefined && !request.id.startsWith("issue-") ? request.id : (id === "" ? null : id);
+  const convo = useBrainstorm(client, resolvedId, version);
+
+  if (id === "" && issueNum === null) return <Missing why="No request was named in the address." />;
+  if (
+    ledger.state === "loading" ||
+    (request === undefined && docs.state === "loading") ||
+    (request === undefined && issueNum !== null && singleIssue.state === "loading")
+  ) {
     return (
       <main className="wrap">
         <Link className="back" href="/requests/">All requests</Link>
@@ -62,7 +99,10 @@ function OneRequest() {
     );
   }
   if (ledger.state === "error") return <main className="wrap"><Problem error={ledger.error} retry={ledger.retry} /></main>;
-  if (request === undefined) return <Missing why={`There's no request called ${id} in the factory's records. It may be older than the records kept here.`} />;
+  if (request === undefined) {
+    const label = id !== "" ? id : `#${issueNum}`;
+    return <Missing why={`There's no request called ${label} in the factory's records. It may be older than the records kept here.`} />;
+  }
 
   const r = request;
   const mine = runs.state === "ready" ? runsFor(runs.data, r.id) : [];
@@ -73,14 +113,23 @@ function OneRequest() {
   if (r.pr !== null) tabs.push({ id: "pr", label: "Pull request" });
   tabs.push({ id: "runs", label: "Runs", count: mine.length });
   tabs.push({ id: "activity", label: "Activity" });
-  const fallback: Tab = r.status === "needs_info" && hasTalk ? "talk" : r.pr !== null ? "pr" : r.status === "running" || r.status === "escalated" ? "runs" : hasTalk ? "talk" : "activity";
+  const prefersTalk =
+    hasTalk &&
+    (r.status === "starting" ||
+      r.status === "needs_info" ||
+      (r.status === "running" && r.pr === null && (r.request_kind === "feature" || r.request_kind === "bug")));
+  const fallback: Tab = prefersTalk ? "talk" : r.pr !== null ? "pr" : r.status === "running" || r.status === "escalated" ? "runs" : hasTalk ? "talk" : "activity";
   const tab: Tab = asked !== null && tabs.some((t) => t.id === asked) ? asked : fallback;
   const named = convo.state === "ready" ? convo.data?.frame?.named : undefined;
 
+  const baseHref =
+    r.id.startsWith("issue-") && r.issue !== null
+      ? `/request/?issue=${r.issue}`
+      : `/request/?id=${encodeURIComponent(r.id)}`;
   const tabRow = (
     <div className="tabs" role="tablist" aria-label="Request">
       {tabs.map((t) => (
-        <Link key={t.id} role="tab" aria-selected={tab === t.id} href={`/request/?id=${encodeURIComponent(r.id)}&tab=${t.id}`} replace scroll={false}>
+        <Link key={t.id} role="tab" aria-selected={tab === t.id} href={`${baseHref}&tab=${t.id}`} replace scroll={false}>
           {t.label}
           {t.count !== undefined && <span> {t.count}</span>}
         </Link>
@@ -97,7 +146,7 @@ function OneRequest() {
         {r.pr !== null && <span>PR #{r.pr}</span>}
         {spent > 0 && <span>{usd(spent)} spent</span>}
       </div>
-      <h1>{r.title}</h1>
+      <h1 title={r.title}>{r.title}</h1>
       {named !== undefined && named.trim() !== "" && named !== r.title && (
         <p className="named">
           <span>What it is</span>
@@ -219,7 +268,7 @@ function Callout({ request: r }: { request: Request }) {
     return (
       <div className="callout stop">
         <h2>Stuck, and waiting for you</h2>
-        <p className="voice small">{said ?? "It used its attempts without passing the gates, and stopped rather than guess."}</p>
+        <p className="voice small">{r.last_error ?? said ?? "It used its attempts without passing the gates, and stopped rather than guess."}</p>
         <div className="acts">
           {target !== null && (
             <button
@@ -260,20 +309,61 @@ function Callout({ request: r }: { request: Request }) {
       </div>
     );
   }
+  if (r.status === "starting") {
+    return (
+      <LiveRun
+        requestKind={r.request_kind}
+        live={{
+          schema: "live/1",
+          run: r.id,
+          work_item: r.id,
+          pipeline: r.pipeline,
+          step: "starting",
+          started_at: r.created_at ?? new Date().toISOString(),
+        }}
+      />
+    );
+  }
   if (r.status === "queued") {
+    if ((r.requeues ?? 0) > 0 && r.last_error != null) {
+      return (
+        <div className="callout stop">
+          <h2>Attempt {r.requeues} hit a snag</h2>
+          <p className="voice small">{r.last_error}</p>
+          <div className="acts">
+            <button className="btn go" type="button" onClick={() => void act(() => client.retryRequest(r.id), "Started again now.")}>
+              Retry now
+            </button>
+            {!r.id.startsWith("issue-") && <DropButton id={r.id} />}
+          </div>
+        </div>
+      );
+    }
+    const othersRunning = live.state === "ready" ? live.data.some((l) => l.work_item !== r.id) : false;
     return (
       <div className="callout">
-        <h2>Queued</h2>
-        <p>{r.priority === "high" ? "High priority, so it goes next." : "It starts when a slot frees up."}</p>
-        <div className="acts">
-          <DropButton id={r.id} />
-        </div>
+        <h2>{othersRunning ? "Queued" : "Picking this up"}</h2>
+        <p>{r.priority === "high" ? "High priority, so it goes next." : othersRunning ? "It starts when the active run frees up." : "The factory is starting your request now."}</p>
+        {!r.id.startsWith("issue-") && (
+          <div className="acts">
+            <DropButton id={r.id} />
+          </div>
+        )}
       </div>
     );
   }
   if (r.status === "running") {
     const going = live.state === "ready" ? live.data.find((l) => l.work_item === r.id) : undefined;
-    return going === undefined ? null : <LiveRun live={going} />;
+    const shownLive =
+      going ?? {
+        schema: "live/1",
+        run: r.id,
+        work_item: r.id,
+        pipeline: r.pipeline,
+        step: "starting" as const,
+        started_at: r.created_at ?? new Date().toISOString(),
+      };
+    return <LiveRun live={shownLive} requestKind={r.request_kind} />;
   }
   if (r.status === "duplicate") {
     const parent = r.doc?.parent ?? null;
@@ -328,7 +418,7 @@ function ReopenButton({ issue }: { issue: number }) {
 
 function Details({ request: r, spent, runs }: { request: Request; spent: number; runs: number }) {
   const { client, act, ask, issues, repo, held } = useApp();
-  const convo = useBrainstorm(client, r.id);
+  const convo = useBrainstorm(client, r.id.startsWith("issue-") ? null : r.id);
   const frame = convo.state === "ready" ? convo.data?.frame : undefined;
   const other = frame?.readings?.find((x) => !(frame.reading_taken ?? "").toLowerCase().includes(x.term.toLowerCase()));
   const doc = r.doc;
@@ -482,7 +572,7 @@ function Details({ request: r, spent, runs }: { request: Request; spent: number;
               {held(`issue-gone:${r.issue}`) ? "Closing…" : "Close the issue"}
             </button>
           ))}
-        {r.open && <DropButton id={r.id} />}
+        {r.open && !r.id.startsWith("issue-") && <DropButton id={r.id} />}
         {r.issue !== null && <Out href={`https://github.com/${repo}/issues/${r.issue}`}>Open on GitHub</Out>}
       </div>
       <p className="ids">{r.id}</p>

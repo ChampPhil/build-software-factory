@@ -4,14 +4,33 @@ import { createRequire } from "node:module";
 import type { GitHub } from "../lib/github.js";
 
 /**
- * `bsf audit` — runs on every push to main and asks one question: did anything
- * reach main without passing the gates (doc 07)?
+ * Post-merge gate audit (`bsf audit`) for commits reaching the default branch.
  *
- * The gates run on PRs, so they can be skipped three ways: a direct push to
- * main, an admin merge past a failing check, and a compiled role workflow that
- * no longer matches its source. This checks all three against the commit that
- * was actually pushed, after the fact — which is the only place a bypass is
- * visible at all.
+ * Purpose:
+ *   Runs on every push to `main` and asks one question: did anything reach
+ *   `main` without passing the gates (doc 07)? Because gates run on pull
+ *   requests, they can be bypassed three ways: a direct push to `main`, an
+ *   admin merge past a failing check, or a compiled role workflow whose
+ *   `.lock.yml` no longer matches its `.md` source. This module checks all
+ *   three against the commit that actually landed.
+ *
+ * Key terms:
+ *   - Blocking finding: A proven bypass (direct push, failed gate merged,
+ *     missing required gate, stale lock file, or stale App login) that fails
+ *     `factory-audit` and opens a revert PR when appropriate.
+ *   - Non-blocking finding: A state that is normal or outside the repo's
+ *     control — such as `factory/policy` sitting pending on GitHub Free, or
+ *     `factory/policy` missing when the default branch is unprotected
+ *     (`branch_protection: auto` in audit-only mode) while `factory/gates`
+ *     succeeded. Reported in the audit output without failing the workflow.
+ *   - Lock file: The `.lock.yml` GitHub Actions workflow compiled by `gh aw`
+ *     from a `factory-role-*.md` prompt and settings source.
+ *
+ * Exports:
+ *   - AuditOptions, AuditFinding, AuditReport: Input and output shapes for `bsf audit`.
+ *   - blockingFindings: Filters findings down to proven gate bypasses.
+ *   - runAuditCommand: Audits one commit on the default branch.
+ *   - staleLockFiles: Verifies every role `.lock.yml` matches its `.md` source.
  */
 
 export interface AuditOptions {
@@ -33,6 +52,7 @@ export type AuditFinding =
   | { readonly kind: "gate_not_run"; readonly detail: string }
   | { readonly kind: "gate_failed_but_merged"; readonly detail: string }
   | { readonly kind: "gate_pending"; readonly detail: string }
+  | { readonly kind: "policy_not_required"; readonly detail: string }
   | { readonly kind: "unconfirmed"; readonly detail: string }
   | { readonly kind: "lock_file_stale"; readonly detail: string }
   | { readonly kind: "lock_file_missing"; readonly detail: string };
@@ -187,6 +207,18 @@ export async function runAuditCommand(opts: AuditOptions): Promise<AuditReport> 
             `could not read the checks for ${name} on ${opts.commit.slice(0, 8)} — ` +
             `GitHub had not yet linked the commit to its pull request. Re-run this audit to confirm.`,
         });
+      } else if (name === policyCheck && !(await isCheckRequiredOnDefaultBranch(opts.gh, policyCheck))) {
+        // When `branch_protection` is off or audit-only (`protected: false`, or
+        // `factory/policy` is not in the default branch's required checks), a
+        // missing `factory/policy` check is not a bypass — `factory/gates` is
+        // what guards merges, and failing the audit here left a permanent red
+        // banner on healthy repos running without branch protection.
+        findings.push({
+          kind: "policy_not_required",
+          detail:
+            `${name} did not report on ${opts.commit.slice(0, 8)}, and the default branch does not require it ` +
+            `(audit-only mode); ${gatesCheck} is what guards merges here.`,
+        });
       } else {
         findings.push({ kind: "gate_not_run", detail: `${name} never reported on ${opts.commit.slice(0, 8)}` });
       }
@@ -217,6 +249,70 @@ export async function runAuditCommand(opts: AuditOptions): Promise<AuditReport> 
   findings.push(...(await staleLockFiles(opts.root, opts.workflowsDir ?? ".github/workflows")));
 
   return { commit: opts.commit, findings, checked };
+}
+
+/**
+ * Whether the repository's default branch actually enforces `checkName` as a
+ * required status check in branch protection.
+ *
+ * Plan capability (`detectEnforcement`) is not enough: a GitHub Pro account
+ * with `branch_protection: auto` may still leave `main` unprotected (`protected: false`).
+ * If the branch metadata cannot be read at all, returns `true` so a missing
+ * check is never waved through on an API failure.
+ *
+ * @param gh - GitHub client scoped to the audited repository
+ * @param checkName - status check context to look for (for example `factory/policy`)
+ * @returns `true` when the default branch requires `checkName`, or when the state cannot be read
+ */
+async function isCheckRequiredOnDefaultBranch(gh: GitHub, checkName: string): Promise<boolean> {
+  try {
+    const repo = await gh.get<{ readonly default_branch?: string }>(`repos/${gh.repo}`);
+    const branchName = repo.default_branch ?? "main";
+    const branch = await gh.get<{
+      readonly protected?: boolean;
+      readonly protection?: {
+        readonly enabled?: boolean;
+        readonly required_status_checks?: {
+          readonly contexts?: readonly string[];
+          readonly checks?: readonly { readonly context: string }[];
+        };
+      };
+    }>(`repos/${gh.repo}/branches/${encodeURIComponent(branchName)}`);
+
+    // An unprotected branch never blocks merges on `factory/policy`.
+    if (branch.protected !== true || branch.protection?.enabled === false) {
+      return false;
+    }
+
+    const rsc = branch.protection?.required_status_checks;
+    if (rsc !== undefined) {
+      const names = new Set([
+        ...(rsc.contexts ?? []),
+        ...(rsc.checks ?? []).map((c) => c.context),
+      ]);
+      return names.has(checkName);
+    }
+
+    // Protected branch without inline contexts: ask the protection endpoint directly.
+    const full = await gh
+      .get<{
+        readonly required_status_checks?: {
+          readonly contexts?: readonly string[];
+          readonly checks?: readonly { readonly context: string }[];
+        } | null;
+      }>(`repos/${gh.repo}/branches/${encodeURIComponent(branchName)}/protection`)
+      .catch(() => null);
+    if (full === null) return true;
+    if (full.required_status_checks == null) return false;
+    const names = new Set([
+      ...(full.required_status_checks.contexts ?? []),
+      ...(full.required_status_checks.checks ?? []).map((c) => c.context),
+    ]);
+    return names.has(checkName);
+  } catch {
+    // Fall back to enforcing when the branch metadata cannot be read.
+    return true;
+  }
 }
 
 

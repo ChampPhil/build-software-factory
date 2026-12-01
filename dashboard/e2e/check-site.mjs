@@ -300,6 +300,64 @@ try {
     await context.close();
   }
 
+  console.log("3c. Sending a request caps the title at 80 chars, jumps straight into Conversation with Turn 1, and updates Home + Runs");
+  {
+    let createdIssue = null;
+    const baseHandler = emptyFactory({}, { installed: true });
+    const { page, context, seen } = await open(browser, base, (route, url) => {
+      const p = url.pathname.replace(/^\/repos\/acme\/widgets\/?/, "");
+      const method = route.request().method();
+      if (method === "POST" && p === "issues") {
+        const body = JSON.parse(route.request().postData() ?? "{}");
+        createdIssue = {
+          number: 71,
+          title: body.title,
+          body: body.body,
+          html_url: "https://github.com/acme/widgets/issues/71",
+          created_at: new Date().toISOString(),
+          user: { login: "me" },
+          labels: (body.labels ?? []).map((name) => ({ name })),
+          author_association: "OWNER",
+        };
+        return json(route, createdIssue, 201);
+      }
+      if (method === "GET" && p === "issues" && createdIssue !== null) return json(route, [createdIssue]);
+      if (method === "GET" && p === "issues/71" && createdIssue !== null) return json(route, createdIssue);
+      if (method === "GET" && p === "issues/71/comments") return json(route, []);
+      return baseHandler(route, url);
+    });
+    await signIn(page, base);
+    await page.getByText("Waiting on you").first().waitFor();
+    const titleInput = page.locator("#nr-title");
+    await titleInput.fill("X".repeat(110));
+    const cappedVal = await titleInput.inputValue();
+    check(cappedVal.length === 80, `title input caps at 80 chars (got ${cappedVal.length})`);
+    await titleInput.fill("Add an annual pricing toggle");
+    await page.locator("#nr-body").fill("Show Monthly and Annual side-by-side above the three plan cards, with 20% annual savings.");
+    await page.locator("#nr-goal").fill("Clicking Annual updates all three plan prices");
+    await page.getByRole("button", { name: "Send to the factory" }).click();
+    await page.waitForURL((u) => u.pathname === "/request/" && u.searchParams.get("issue") === "71", { timeout: 5000 });
+    await page.getByText(/Title: Add an annual pricing toggle/).waitFor();
+    const talkText = await page.locator("main").innerText();
+    check(
+      /Kind: Feature/.test(talkText) &&
+        /Full request: Show Monthly and Annual side-by-side/.test(talkText) &&
+        /How you'll know: Clicking Annual updates all three plan prices/.test(talkText) &&
+        !/\*\*/.test(talkText),
+      "immediately opens the conversation with the full structured opening turn and no raw Markdown",
+    );
+    await page.goto(`${base}/`);
+    await page.getByText("Happening now").waitFor();
+    const homeAfter = await page.locator("main").innerText();
+    check(/One run is going\./.test(homeAfter) && /Add an annual pricing toggle/.test(homeAfter), "Home shows One run is going and lists the new request under Happening now + Going now");
+    await page.goto(`${base}/runs/`);
+    await page.getByText("Add an annual pricing toggle").waitFor();
+    const runsAfter = await page.locator("main").innerText();
+    check(/Picking this up/.test(runsAfter), "Runs page immediately shows the starting request before any PR exists");
+    check(seen.pageErrors.length === 0 && seen.consoleErrors.length === 0, `send-flow: no browser errors ${[...seen.pageErrors, ...seen.consoleErrors].join(" | ")}`);
+    await context.close();
+  }
+
   console.log("4. A missing permission is named at sign-in");
   {
     const { page, context } = await open(browser, base, emptyFactory({ pulls: 403, "actions/": 403 }));

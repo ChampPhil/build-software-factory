@@ -46,4 +46,51 @@ describe("runs visible once a pull request exists", () => {
   it("ignores a ledger pr that is not a positive number", () => {
     expect(visibleRuns({ live: [], files: [], open: [{ work_item: "wi", pipeline: "product_work", pr: 0 }] })).toEqual([]);
   });
+
+  it("shows just-sent pending requests, queued items, running ledger items, and requeued step failures", () => {
+    const rows = visibleRuns({
+      live: [],
+      files: [],
+      open: [
+        { work_item: "wi-run", pipeline: "product_work", status: "running", source_ref: "#71", created_at: "2026-11-30T10:00:00Z" },
+        {
+          work_item: "wi-retry",
+          pipeline: "product_work",
+          status: "queued",
+          source_ref: "#72",
+          requeues: 1,
+          last_error: "Triage wrote an invalid output file.",
+          created_at: "2026-11-30T10:01:00Z",
+        },
+      ],
+      pending: [
+        {
+          issue: 73,
+          url: "https://github.com/o/r/issues/73",
+          kind: "feature",
+          pipeline: "product_work",
+          title: "Add CSV export",
+          details: "Export rows",
+          goal: "",
+          created_at: "2026-11-30T10:02:00Z",
+        },
+        // Issue #71 is already in `open`, so it must not be duplicated by `pending`.
+        {
+          issue: 71,
+          url: "https://github.com/o/r/issues/71",
+          kind: "feature",
+          pipeline: "product_work",
+          title: "Already in ledger",
+          details: "",
+          goal: "",
+          created_at: "2026-11-30T10:00:00Z",
+        },
+      ],
+    });
+    expect(rows.map((r) => [r.source, r.work_item, r.outcome, r.step, r.reason ?? null])).toEqual([
+      ["ledger", "wi-retry", "failed", "queued", "Triage wrote an invalid output file."],
+      ["ledger", "wi-run", "running", "starting", null],
+      ["pending", "issue-73", "running", "starting", null],
+    ]);
+  });
 });

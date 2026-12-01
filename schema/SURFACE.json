@@ -1,5 +1,5 @@
 {
-  "frozen_at": "2026-11-30",
+  "frozen_at": "2026-12-01",
   "schema_major": 1,
   "note": "The shape of every schema at the frozen major. `bsf schema-surface --check` compares the live schemas against this and fails on a breaking change. Regenerate with `bsf schema-surface --freeze` only alongside an additive change, or alongside a major bump that ships a migration in `bsf migrate`.",
   "surface": {
@@ -1357,9 +1357,12 @@
           "created_at",
           "fingerprint",
           "fixes",
+          "last_error",
           "pipeline",
           "pr",
           "priority",
+          "request_kind",
+          "requeues",
           "source_ref",
           "status",
           "work_item"
@@ -1397,6 +1400,22 @@
         "ref": "_common.json#/$defs/timestamp"
       },
       "/properties/open/items/properties/source_ref": {
+        "type": "null|string"
+      },
+      "/properties/open/items/properties/request_kind": {
+        "type": "string",
+        "enum": [
+          "\"bug\"",
+          "\"feature\"",
+          "\"harden\"",
+          "\"tidy\""
+        ]
+      },
+      "/properties/open/items/properties/requeues": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "/properties/open/items/properties/last_error": {
         "type": "null|string"
       },
       "/properties/open/items/properties/fixes": {
@@ -1510,6 +1529,7 @@
       "/properties/step": {
         "type": "string",
         "enum": [
+          "\"brainstorm\"",
           "\"builder\"",
           "\"gardener\"",
           "\"gate\"",
@@ -3674,6 +3694,7 @@
           "fingerprint",
           "goal",
           "id",
+          "last_error",
           "merged_at",
           "parent",
           "pipeline",
@@ -3681,6 +3702,7 @@
           "previous_prs",
           "priority",
           "related",
+          "request_kind",
           "requeues",
           "routing",
           "runs",
@@ -3922,6 +3944,19 @@
       "/properties/requeues": {
         "type": "integer",
         "minimum": 0
+      },
+      "/properties/request_kind": {
+        "type": "string",
+        "enum": [
+          "\"bug\"",
+          "\"feature\"",
+          "\"harden\"",
+          "\"tidy\""
+        ]
+      },
+      "/properties/last_error": {
+        "type": "null|string",
+        "maxLength": 600
       },
       "/properties/goal": {
         "type": "null|string",

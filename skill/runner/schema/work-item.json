@@ -249,6 +249,24 @@
       "minimum": 0,
       "description": "How many times a run ended without finishing and the factory put this item back in the queue. At 2 it stops and asks a person."
     },
+    "request_kind": {
+      "type": "string",
+      "enum": [
+        "feature",
+        "bug",
+        "harden",
+        "tidy"
+      ],
+      "description": "The kind of work chosen on an issue form or the dashboard when the request was filed. Absent on bare issues where nobody chose a kind."
+    },
+    "last_error": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 600,
+      "description": "Why the most recent failed step stopped or requeued this item, in plain language for the dashboard."
+    },
     "goal": {
       "type": [
         "string",

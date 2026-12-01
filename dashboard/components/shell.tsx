@@ -13,8 +13,8 @@ import { completeGithubLogin, needsRefresh, refreshSession, REFRESH_MARGIN_MS } 
 import { GitHubClient } from "@/lib/github";
 import { useClient, useFactorySettings, useGuardrails, useIndex, useIssues, useLedger, useLive, usePulls, useWorkItems } from "@/lib/data";
 import { runAction, sweep, type Held, type HeldData } from "@/lib/optimistic";
-import { needsFrom, requestsFrom, requestIds, statusName } from "@/lib/view";
-import type { FirstRequest } from "@/lib/request";
+import { issueOf, needsFrom, requestsFrom, requestIds, statusName } from "@/lib/view";
+import type { FirstRequest, PendingRequest } from "@/lib/request";
 import { SignIn } from "@/components/sign-in";
 import { Landing } from "@/components/landing";
 import { RequestForm } from "@/components/request-form";
@@ -272,14 +272,58 @@ function SignedIn({
   const [version, setVersion] = useState(0);
   const bump = useCallback(() => setVersion((v) => v + 1), []);
 
-  const index = useIndex(client);
-  const ledger = useLedger(client, true);
-  const live = useLive(client);
+  const index = useIndex(client, version);
+  const ledger = useLedger(client, true, version);
+  const live = useLive(client, version);
   const pulls = usePulls(client, version);
   const issues = useIssues(client, version);
   const guardrails = useGuardrails(client);
   const settings = useFactorySettings(client);
   const installed = settings.state === "ready" ? settings.data !== null : null;
+
+  const pendingKey = `bsf.pending.${session.repo}`;
+  const [rawPending, setRawPending] = useState<readonly PendingRequest[]>(() => {
+    try {
+      const saved = window.sessionStorage.getItem(pendingKey);
+      if (saved === null) return [];
+      const parsed = JSON.parse(saved) as unknown;
+      if (!Array.isArray(parsed)) return [];
+      const cutoff = Date.now() - 15 * 60_000;
+      return (parsed as PendingRequest[]).filter(
+        (p) => typeof p?.issue === "number" && typeof p?.title === "string" && (Date.parse(p.created_at) || 0) > cutoff,
+      );
+    } catch {
+      return [];
+    }
+  });
+
+  const recordSentRequest = useCallback(
+    (req: PendingRequest) => {
+      setRawPending((prev) => {
+        const next = [req, ...prev.filter((p) => p.issue !== req.issue)].slice(0, 10);
+        try {
+          window.sessionStorage.setItem(pendingKey, JSON.stringify(next));
+        } catch {
+          /* sessionStorage unavailable */
+        }
+        return next;
+      });
+    },
+    [pendingKey],
+  );
+
+  // Drop optimistic pending entries once `ledger.open` records their `#issue` or after 15 minutes.
+  const pendingRequests = useMemo(() => {
+    const cutoff = Date.now() - 15 * 60_000;
+    const known = new Set<number>();
+    if (ledger.state === "ready" && ledger.data !== null) {
+      for (const o of ledger.data.open) {
+        const n = issueOf(o.source_ref);
+        if (n !== null) known.add(n);
+      }
+    }
+    return rawPending.filter((p) => !known.has(p.issue) && (Date.parse(p.created_at) || 0) > cutoff);
+  }, [rawPending, ledger]);
 
   const { toast, ask, layer } = useTalkBack();
   const [composing, setComposing] = useState<(FirstRequest & { kind?: string }) | null | false>(false);
@@ -385,6 +429,7 @@ function SignedIn({
   const app: App = {
     repo: session.repo, demo, client, version, bump, index, ledger, live, pulls, issues, guardrails, settings, installed,
     toast, act, held: (key) => key in held, ask, compose: (initial) => setComposing(initial ?? null),
+    pendingRequests, recordSentRequest,
   };
 
   return (
@@ -584,7 +629,12 @@ function Palette({ onClose, onCompose }: { onClose: () => void; onCompose: () =>
   const [at, setAt] = useState(0);
   const ledger = app.ledger.state === "ready" ? app.ledger.data : null;
   const docs = useWorkItems(app.client, requestIds(ledger, 60));
-  const requests = requestsFrom(ledger, docs.state === "ready" ? docs.data : {}, app.issues.state === "ready" ? app.issues.data : []);
+  const requests = requestsFrom(
+    ledger,
+    docs.state === "ready" ? docs.data : {},
+    app.issues.state === "ready" ? app.issues.data : [],
+    app.pendingRequests,
+  );
 
   type Entry = { label: string; hint: string; run: () => void };
   const go = (href: string) => () => {
@@ -601,7 +651,7 @@ function Palette({ onClose, onCompose }: { onClose: () => void; onCompose: () =>
     ...requests.map((r) => ({
       label: r.title,
       hint: `${r.issue === null ? r.id : `#${r.issue}`}, ${statusName(r.status).toLowerCase()}`,
-      run: go(`/request/?id=${encodeURIComponent(r.id)}`),
+      run: go(r.pending !== undefined && r.issue !== null ? `/request/?issue=${r.issue}&tab=talk` : `/request/?id=${encodeURIComponent(r.id)}`),
     })),
   ];
   const needle = q.trim().toLowerCase();
