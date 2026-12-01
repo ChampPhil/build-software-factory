@@ -583,9 +583,10 @@ A work item titled `Practice: …` in the `definition` pipeline is a standing
 instruction from one of this repo's maintainers. Every agent will follow it
 from now on, so record it exactly and enforce it where a rule can:
 
-1. Add one row to `.factory/definition/context/practices.md`: the practice in
-   their words, who stated it (the work item's `source.actor`), today's date,
-   and how it is enforced.
+1. Add one row to `.factory/definition/context/practices.md`. The first column
+   is a short title (a few words). The next column is the practice in their
+   words, the source quote, kept whole. Then who stated it (the work item's
+   `source.actor`), today's date, and how it is enforced.
 2. If a static rule can check it — a naming pattern, a forbidden import, a
    required header — add it to `.factory/guardrails/candidates.json` as a
    candidate whose source is `{ "kind": "user_declared" }`, with the practice

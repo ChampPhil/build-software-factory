@@ -517,7 +517,7 @@ any text. Write `/tmp/gh-aw/agent/bsf/media/report.json`
   "summary": ["One line: what you checked and what you found."],
   "verdict": "pass",
   "blocks": [
-    { "type": "file", "file": "check1-filtered.png", "caption": "Acceptance check 1: choosing Sent shows only sent invoices" },
+    { "type": "file", "file": "check1-filtered.png", "caption": "PASS: choosing Sent shows only sent invoices" },
     { "type": "diagram", "title": "What each check exercised", "mermaid": "flowchart LR\n  A[Status chips] --> B[?status=sent] --> C[Table]" },
     { "type": "file", "file": "check2-api.json", "caption": "Side effect: GET /api/invoices?status=sent returned three rows" }
   ]
@@ -532,7 +532,8 @@ any text. Write `/tmp/gh-aw/agent/bsf/media/report.json`
   Its absence does not fail. Logs and responses (`.json`, `.txt`, `.log`)
   show inline as text. A diagram is Mermaid, which GitHub draws.
 - Every caption says what the file proves, in a reader's words.
-- A failed check gets its evidence here too, captioned with what went wrong.
+- Every acceptance check's caption starts with `FAIL:` or `PASS:` and then the check. A pass is `PASS: choosing Sent shows only sent invoices`. A fail is `FAIL: the loading screen never matches the page`. The dashboard builds its red and green lines from those prefixes.
+- A failed check gets its evidence here too, captioned with `FAIL:` and what went wrong.
 
 ## The verdict
 

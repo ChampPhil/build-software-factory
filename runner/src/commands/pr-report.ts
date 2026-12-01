@@ -178,6 +178,41 @@ export function filesOf(r: PrReport): string[] {
 const clip = (text: string, max: number): string => (text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`);
 
 /**
+ * One acceptance-check caption, starting with `FAIL:` or `PASS:`.
+ *
+ * The dashboard's failed-verification card and its red and green lines are
+ * built from those prefixes. A caption that already says FAIL or PASS keeps
+ * that verdict and gains the colon. An acceptance check that does not say is
+ * a pass unless its words say the check failed. A side-effect caption is left
+ * as it was.
+ *
+ * caption: the words the verifier wrote under one file.
+ */
+export function verdictCaption(caption: string): string {
+  const t = caption.trim();
+  const marked = /^(?:FAIL(?:ED)?|PASS(?:ED)?)\b\s*[:,\-–—]?\s*(.*)$/i.exec(t);
+  if (marked !== null) {
+    const rest = (marked[1] ?? "").trim();
+    return `${/^FAIL/i.test(t) ? "FAIL" : "PASS"}: ${rest}`.trimEnd();
+  }
+  if (!/^(?:acceptance check\b|check \d+\b)/i.test(t)) return t;
+  const failed = /\b(fail|failed|fails|blank|0px|never|missing|wrong|does not|doesn't|did not|didn't)\b/i.test(t);
+  return `${failed ? "FAIL" : "PASS"}: ${t}`;
+}
+
+/**
+ * The verifier's file captions, each acceptance check marked pass or fail.
+ *
+ * report: the report about to be stored.
+ */
+export function withVerdictCaptions(report: PrReport): PrReport {
+  return {
+    ...report,
+    blocks: report.blocks.map((b) => (b.type === "file" ? { ...b, caption: verdictCaption(b.caption) } : b)),
+  };
+}
+
+/**
  * Put the recordings a role made into its report. A recording the report
  * already names is swapped for its stored copy and preview; one it never
  * mentioned is added at the front, because a person should see the video
@@ -276,7 +311,8 @@ export async function storeReport(opts: {
 }): Promise<StoredReport | null> {
   const file = join(opts.dir, REPORT_FILE);
   if (!existsSync(file)) return null;
-  const fitted = fitReport(JSON.parse(readFileSync(file, "utf8")) as PrReport);
+  const parsed = JSON.parse(readFileSync(file, "utf8")) as PrReport;
+  const fitted = fitReport(opts.role === "verifier" ? withVerdictCaptions(parsed) : parsed);
   const trimmed = fitted.trimmed;
   // Recordings are made to fit before anything is stored, so the data ref only
   // ever holds the small copy and a runaway session cannot fill it.

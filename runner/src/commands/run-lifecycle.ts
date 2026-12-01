@@ -435,7 +435,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
   let item: WorkItemDoc = found;
   const pr = opts.pr !== null && opts.pr > 0 ? opts.pr : null;
 
-  const live = await store.data.readJson<{ started_at?: string }>(livePath(opts.runId)).catch(() => null);
+  const live = await store.data.readJson<{ started_at?: string; actions_run?: number; cost_usd_so_far?: number }>(livePath(opts.runId)).catch(() => null);
   // A run that handed off to the gates' workflow comes back here once they
   // finish. Its item waits in review, not running.
   const handed = await store.data.readJson<Handoff>(handoffPath(opts.runId)).catch(() => null);
@@ -443,13 +443,14 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
   // settle` writes steps/<run>/<role>-<attempt>.json in the same command that
   // charges the budget. The artifacts are evidence, and fill in only a role
   // the ref has no record of, so the two can no longer disagree.
-  const recorded = [
-    ...(await stepsFromRef(store, opts.runId)),
+  const raw = await stepsForRun(store, [
+    opts.runId,
+    live?.actions_run === undefined ? "" : String(live.actions_run),
     // The verifier is charged under the gates workflow's run, not this one.
-    ...(opts.gatesRun !== undefined && opts.gatesRun !== opts.runId ? await stepsFromRef(store, opts.gatesRun) : []),
-  ];
+    opts.gatesRun !== undefined && opts.gatesRun !== opts.runId ? opts.gatesRun : "",
+  ]);
   const carried = opts.steps ?? handed?.steps ?? [];
-  const steps = [...recorded, ...carried.filter((c) => !recorded.some((r) => r.role === c.role))];
+  const steps = stepsForRecord([...raw, ...carried.filter((c) => !raw.some((r) => r.role === c.role))]);
   const record = (report: AfterGatesReport, checks: readonly GateCheck[], commit: string | null, status: string) => ({
     path: runPath(opts.runId),
     content: json(
@@ -501,7 +502,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
   } else {
     // A run file exists once the pull request does, not only when the run
     // finishes. The finishing record overwrites this one.
-    const opened = await ensureOpenedRun(store, item, opts.runId, pr, live?.started_at ?? opts.now());
+    const opened = await ensureOpenedRun(store, item, opts.runId, pr, opts.now());
     // Link the PR to the item first: the gates' plan reads this link to
     // find the spec the verifier checks the change against.
     if (item.pr !== pr) {
@@ -657,7 +658,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
     const doc: Handoff = { run: opts.runId, work_item: item.id, pr, attempt: opts.attempt, build_result: opts.buildResult, steps, parked_at: opts.now() };
     const now = opts.now();
     const ledger = await store.ledger(now);
-    const opened = await ensureOpenedRun(store, item, opts.runId, pr, live?.started_at ?? now);
+    const opened = await ensureOpenedRun(store, item, opts.runId, pr, now);
     await store.put(
       [
         { path: workItemPath(item.id), content: json({ ...item, status: "in_review", pr }) },
@@ -1328,7 +1329,72 @@ export async function reapStaleRuns(gh: GitHub, now: string): Promise<ReapReport
   return { reaped };
 }
 
+/** The same reaper, under the name the lifecycle calls it. */
+export const reapDeadRuns = reapStaleRuns;
+
 /* -------------------------------------------------------------- run record */
+
+/** Host job names the budget records, and the role the run schema allows. */
+const RECORD_ROLE: Readonly<Record<string, string>> = {
+  triage: "triage",
+  spec: "spec",
+  builder: "builder",
+  build: "builder",
+  "build-host": "builder",
+  verifier: "verifier",
+  "agent-verification-host": "verifier",
+  gardener: "gardener",
+  hardener: "hardener",
+  scorer: "scorer",
+  briefer: "briefer",
+};
+
+/**
+ * Step reports folded onto the roles a run record is allowed to name.
+ *
+ * Budget settle writes `build-host` and `agent-verification-host`. The run
+ * schema only names `builder` and `verifier`, so those costs are kept under
+ * the role they belong to instead of being dropped. Two reports for one role
+ * are added together; tokens are added only when both counted them, and a
+ * model is kept only when one was recorded, so nothing is made up.
+ *
+ * steps: what `steps/` recorded, in any role name the settle command used.
+ */
+export function stepsForRecord(steps: readonly StepReportDoc[]): StepReportDoc[] {
+  const by = new Map<string, StepReportDoc>();
+  for (const step of steps) {
+    const role = RECORD_ROLE[step.role];
+    if (role === undefined) continue;
+    const prev = by.get(role);
+    if (prev === undefined) {
+      by.set(role, { ...step, role });
+      continue;
+    }
+    const model = prev.model ?? step.model;
+    const { tokens: _prevTokens, ...rest } = prev;
+    by.set(role, {
+      ...rest,
+      ...(model === undefined ? {} : { model }),
+      duration_sec: prev.duration_sec + step.duration_sec,
+      cost_usd: Math.round((prev.cost_usd + step.cost_usd) * 10000) / 10000,
+      ...(prev.tokens !== undefined && step.tokens !== undefined
+        ? { tokens: { in: prev.tokens.in + step.tokens.in, out: prev.tokens.out + step.tokens.out } }
+        : {}),
+    });
+  }
+  return [...by.values()];
+}
+
+/**
+ * What a run cost, in dollars.
+ *
+ * steps: the recorded steps.
+ * floor: a cost already accumulated on the live file, used when it is higher.
+ */
+export function measuredCost(steps: readonly { readonly cost_usd: number }[], floor = 0): number {
+  const sum = steps.reduce((a, s) => a + (Number.isFinite(s.cost_usd) ? s.cost_usd : 0), 0);
+  return Math.round(Math.max(sum, floor) * 10000) / 10000;
+}
 
 /**
  * One role's step as it is written into a run record.
@@ -1380,6 +1446,8 @@ const STATUS_OUTCOME: Record<string, string> = {
  * @param input.pipeline - the work item's pipeline
  * @param input.pr - the pull request number
  * @param input.startedAt - when the run started
+ * @param input.endedAt - when the pull request opened
+ * @param input.steps - the steps settled so far, already mapped onto record roles
  */
 export function openedRunRecord(input: {
   readonly runId: string;
@@ -1387,7 +1455,21 @@ export function openedRunRecord(input: {
   readonly pipeline: string;
   readonly pr: number;
   readonly startedAt: string;
+  readonly endedAt: string;
+  readonly steps: readonly StepReportDoc[];
 }): Record<string, unknown> {
+  const started = Date.parse(input.startedAt);
+  const ended = Date.parse(input.endedAt);
+  const duration = Number.isFinite(started) && Number.isFinite(ended) ? Math.max(0, Math.round((ended - started) / 1000)) : 0;
+  const steps = input.steps.map((s) => ({
+    role: s.role,
+    model: s.model,
+    duration_sec: s.duration_sec,
+    tokens: s.tokens,
+    cost_usd: s.cost_usd,
+    transcript: s.transcript,
+    exit: s.exit,
+  }));
   return {
     schema: "run/1",
     id: input.runId,
@@ -1395,13 +1477,13 @@ export function openedRunRecord(input: {
     pipeline: input.pipeline,
     actor: { kind: "agent", harness: "claude-code" },
     started_at: input.startedAt,
-    ended_at: input.startedAt,
-    duration_sec: 0,
+    ended_at: input.endedAt,
+    duration_sec: duration,
     outcome: "draft_pr",
     pr: input.pr,
-    steps: [],
+    steps,
     gates: [],
-    cost_usd: 0,
+    cost_usd: measuredCost(steps),
     escalated: false,
   };
 }
@@ -1415,23 +1497,31 @@ export function openedRunRecord(input: {
  * @param item - the work item the run belongs to
  * @param runId - the run
  * @param pr - the pull request number
- * @param startedAt - when the run started, from the live file or the clock
+ * @param now - when the pull request opened
  */
 async function ensureOpenedRun(
   store: FactoryStore,
   item: WorkItemDoc,
   runId: string,
   pr: number,
-  startedAt: string,
+  now: string,
 ): Promise<{ path: string; content: string } | null> {
   const path = runPath(runId);
   if ((await store.data.read(path)) !== null) return null;
-  return {
-    path,
-    content: json(
-      openedRunRecord({ runId, workItem: item.id, pipeline: item.pipeline, pr, startedAt }),
-    ),
-  };
+  const live = await store.data
+    .readJson<{ started_at?: string; actions_run?: number; cost_usd_so_far?: number }>(livePath(runId))
+    .catch(() => null);
+  const startedAt = live?.started_at ?? now;
+  const ids = [runId, live?.actions_run === undefined ? "" : String(live.actions_run)];
+  const raw = await stepsForRun(store, ids);
+  const steps = stepsForRecord(raw);
+  const cost = measuredCost(steps, live?.cost_usd_so_far ?? 0);
+  // The step list carries the cost. A live total that is higher (a step whose
+  // role the schema cannot name) is kept by adding nothing extra to the list
+  // and lifting the record's own figure after it is built.
+  const record = openedRunRecord({ runId, workItem: item.id, pipeline: item.pipeline, pr, startedAt, endedAt: now, steps });
+  if (cost > (record["cost_usd"] as number)) record["cost_usd"] = cost;
+  return { path, content: json(record) };
 }
 
 /**
@@ -1641,7 +1731,7 @@ export function runRecord(input: {
             ...(input.commit === null ? {} : { commit: input.commit }),
           },
         ];
-  const cost = Math.round(steps.reduce((a, s) => a + s.cost_usd, 0) * 10000) / 10000;
+  const cost = measuredCost(steps);
   return {
     schema: "run/1",
     id: input.runId,
@@ -2079,6 +2169,31 @@ export async function failStep(opts: {
   };
 }
 
+
+/**
+ * The steps settled for a run.
+ *
+ * Budget settle files them under the GitHub Actions run id (`steps/<actions run>/`),
+ * which the live file stores as `actions_run`. A factory run id is also checked,
+ * for a record written there directly.
+ *
+ * store: the data ref.
+ * ids: the factory run id and the Actions run id, empty strings skipped.
+ */
+export async function stepsForRun(store: FactoryStore, ids: readonly string[]): Promise<StepReportDoc[]> {
+  const out: StepReportDoc[] = [];
+  const seen = new Set<string>();
+  for (const id of ids) {
+    if (id === "") continue;
+    for (const step of await stepsFromRef(store, id)) {
+      const key = `${id}:${step.role}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(step);
+    }
+  }
+  return out;
+}
 
 /** The steps `bsf budget settle` recorded for a run, from `steps/<run>/`. */
 export async function stepsFromRef(store: FactoryStore, runId: string): Promise<StepReportDoc[]> {

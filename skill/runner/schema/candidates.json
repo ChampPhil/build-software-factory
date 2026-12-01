@@ -34,6 +34,11 @@
             "type": "string",
             "minLength": 1
           },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A short name for this practice, stored beside the source quote in sources. The quote is what was said; the title is the few words a person scans."
+          },
           "occurrences": {
             "type": "integer",
             "minimum": 1

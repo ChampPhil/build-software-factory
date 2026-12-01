@@ -395,7 +395,8 @@
           "proposed_fix",
           "sources",
           "status",
-          "target"
+          "target",
+          "title"
         ],
         "required": [
           "id",
@@ -411,6 +412,10 @@
         "ref": "_common.json#/$defs/candidateId"
       },
       "/properties/candidates/items/properties/problem_class": {
+        "type": "string",
+        "minLength": 1
+      },
+      "/properties/candidates/items/properties/title": {
         "type": "string",
         "minLength": 1
       },

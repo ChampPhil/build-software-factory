@@ -174,6 +174,11 @@ export interface CandidateSource {
 export interface Candidate {
   readonly id: string;
   readonly problem_class: string;
+  /**
+   * A short name for an installed practice, kept beside the source quote.
+   * The quote stays in `sources`; this is the few words a person scans.
+   */
+  readonly title?: string;
   readonly occurrences: number;
   readonly first_seen?: string;
   readonly last_seen?: string;
