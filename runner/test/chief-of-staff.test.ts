@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parseDecision, patchFor, route, routable, routingPrompt, anthropicComplete, type RouteDecision } from "../src/commands/chief-of-staff.js";
+import { parseDecision, patchFor, route, routable, routingPrompt, storedRoutingReason, tableRouting, anthropicComplete, type RouteDecision } from "../src/commands/chief-of-staff.js";
 import { activeGoals, addGoal, parseFocus, parseGoalText, removeGoal, goalLines, MAX_GOALS } from "../src/commands/standing-goals.js";
 
 const good = (over: Record<string, unknown> = {}): string =>
@@ -105,6 +105,18 @@ describe("which requests it routes", () => {
     expect(routable({ ...item, status: "waiting_trust" })).toBe(false);
     expect(routable({ ...item, routing: { by: "chief_of_staff", reason: "r", at: "t" } })).toBe(false);
     expect(routable({ ...item, routing: { by: "chief_of_staff", reason: "r", at: "t", pending: true } })).toBe(true);
+  });
+});
+
+describe("routing reasons", () => {
+  it("stores a code instead of the router's internal failure text", () => {
+    expect(storedRoutingReason("triage failed: unusable output, no JSON")).toBe("routing_fallback");
+    expect(storedRoutingReason("its answer was unusable: no JSON object in the reply")).toBe("routing_fallback");
+    expect(storedRoutingReason("the chief of staff could not be reached")).toBe("router_unavailable");
+    expect(tableRouting("the chief of staff did not answer", "2026-11-30T00:00:00Z").reason).toBe("routing_fallback");
+  });
+  it("keeps a reason a person can already read", () => {
+    expect(storedRoutingReason("It adds a feature.")).toBe("It adds a feature.");
   });
 });
 

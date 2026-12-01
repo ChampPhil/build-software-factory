@@ -35,7 +35,7 @@ vi.mock("../src/lib/store.js", async (orig) => {
   return { ...real, FactoryStore };
 });
 
-const { startRun, finishRun, gateVerdicts, gateFailuresPath, reapStaleRuns, prClosed, dropItems, clearHeldChange, advanceLiveFromSteps, furthestLiveStep, stepsFromRef } = await import("../src/commands/run-lifecycle.js");
+const { startRun, finishRun, gateVerdicts, gateFailuresPath, reapStaleRuns, prClosed, dropItems, clearHeldChange, advanceLiveFromSteps, furthestLiveStep, stepsFromRef, stepsForRecord, measuredCost, openedRunRecord } = await import("../src/commands/run-lifecycle.js");
 
 const WI = "wi_01M7XHGA7F5CNWC3BD3BSP0WYW";
 const RUN = "run_01M7XHGA7F5CNWC3BD3BSP0WYX";
@@ -565,5 +565,47 @@ describe("a step the settle command could not name or count", () => {
     expect(rec.steps[0]).not.toHaveProperty("model");
     expect(rec.steps[0]).not.toHaveProperty("tokens");
     expect(rec.cost_usd).toBe(5.4567);
+  });
+});
+
+describe("what a run record carries", () => {
+  const step = (role: string, cost: number, extra: Record<string, unknown> = {}) => ({ role, exit: "ok" as const, duration_sec: 10, cost_usd: cost, transcript: null, ...extra });
+
+  it("files the host jobs under the roles the run schema names, adds a role's reports, and drops what has no role", () => {
+    const out = stepsForRecord([step("build-host", 1), step("builder", 0.5), step("agent-verification-host", 2), step("briefer", 0.25), step("nonsense", 9)]);
+    expect(out.map((s) => s.role).sort()).toEqual(["briefer", "builder", "verifier"]);
+    expect(out.find((s) => s.role === "builder")).toMatchObject({ cost_usd: 1.5, duration_sec: 20 });
+  });
+
+  it("adds tokens only when both reports counted them, and keeps a model only when one was recorded", () => {
+    const [both] = stepsForRecord([step("builder", 1, { tokens: { in: 5, out: 2 }, model: "m" }), step("build-host", 1, { tokens: { in: 1, out: 1 } })]);
+    expect(both).toMatchObject({ tokens: { in: 6, out: 3 }, model: "m" });
+    const [one] = stepsForRecord([step("builder", 1, { tokens: { in: 5, out: 2 } }), step("build-host", 1)]);
+    expect("tokens" in one!).toBe(false);
+    expect("model" in one!).toBe(false);
+  });
+
+  it("totals the dollars measured, and keeps a higher figure the live file already had", () => {
+    expect(measuredCost([step("a", 0.1), step("b", 0.2)])).toBe(0.3);
+    expect(measuredCost([step("a", 0.1)], 0.5)).toBe(0.5);
+    expect(measuredCost([])).toBe(0);
+  });
+
+  it("opens a run with the time it took and what the steps cost, not zeros", () => {
+    const r = openedRunRecord({ runId: RUN, workItem: WI, pipeline: "product_work", pr: 5, startedAt: "2026-11-20T00:00:00Z", endedAt: "2026-11-20T00:10:00Z", steps: [step("builder", 1.25)] }) as { duration_sec: number; cost_usd: number; steps: unknown[] };
+    expect(r.duration_sec).toBe(600);
+    expect(r.cost_usd).toBe(1.25);
+    expect(r.steps).toHaveLength(1);
+  });
+
+  it("finds steps settled under the Actions run id the live file names", async () => {
+    files.set(`work-items/${WI}.json`, JSON.stringify(item("running")));
+    files.set(`live/${RUN}.json`, JSON.stringify({ started_at: "2026-11-20T00:00:00Z", actions_run: 777 }));
+    files.set("steps/777/build-host-1.json", JSON.stringify({ role: "build-host", run_id: "777", attempt: 1, at: "2026-11-20T00:30:00Z", cost_usd: 2.5, duration_sec: 300 }));
+    const { gh } = fakeGh([[{ name: "factory/gate-static", status: "completed", conclusion: "success" }, { name: "factory/gates", status: "completed", conclusion: "success" }]]);
+    await finishRun({ ...base, gh, attempt: 1, pr: 5 });
+    const rec = JSON.parse(files.get(`runs/${RUN}.json`)!);
+    expect(rec.steps.map((s: { role: string }) => s.role)).toEqual(["builder"]);
+    expect(rec.cost_usd).toBe(2.5);
   });
 });

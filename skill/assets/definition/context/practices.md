@@ -13,5 +13,5 @@
 
 # Practices
 
-| Practice | Stated by | When | Enforced by |
-| --- | --- | --- | --- |
+| Title | Practice | Stated by | When | Enforced by |
+| --- | --- | --- | --- | --- |

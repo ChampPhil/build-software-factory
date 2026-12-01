@@ -585,6 +585,27 @@ export function sourceKind(source: string): CandidateSourceKind {
   return "agent_chat";
 }
 
+/**
+ * A short title for a practice, kept beside the source quote.
+ *
+ * Markdown and wrapping quotes come off. The title is the first sentence,
+ * cut at 72 characters, so a person can scan it without reading the quote.
+ *
+ * quote: the source sentence, which is also stored unchanged on the candidate.
+ */
+export function practiceTitle(quote: string): string {
+  const words = quote
+    .replace(/[*_`>#]/g, "")
+    .replace(/^[\s"'“”‘’]+|[\s"'“”‘’]+$/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  // A dot inside a name such as AGENTS.md is not the end of the sentence.
+  const sentence = (words.split(/(?<=[.!?])\s+/)[0] ?? words).trim().replace(/[.!?]+$/, "");
+  const short = sentence.length > 72 ? `${sentence.slice(0, 71).trimEnd()}…` : sentence;
+  if (short === "") return "Untitled practice";
+  return short.charAt(0).toUpperCase() + short.slice(1);
+}
+
 /** Turn clustered corrections into candidates the hardener can act on. */
 export function candidatesFrom(
   clusters: readonly CorrectionCluster[],
@@ -598,6 +619,7 @@ export function candidatesFrom(
     return {
       id: candidateId((Date.parse(now) || Date.now()) + i),
       problem_class: cl.theme,
+      title: practiceTitle(cl.theme),
       occurrences: cl.occurrences,
       ...(times[0] === undefined ? {} : { first_seen: times[0] }),
       ...(times[times.length - 1] === undefined ? {} : { last_seen: times[times.length - 1] }),

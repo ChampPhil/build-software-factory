@@ -21586,6 +21586,7 @@ __export(chief_of_staff_exports, {
   routable: () => routable,
   route: () => route,
   routingPrompt: () => routingPrompt,
+  storedRoutingReason: () => storedRoutingReason,
   tableRouting: () => tableRouting
 });
 function routingPrompt(input) {
@@ -21676,15 +21677,26 @@ function patchFor(item, d, now) {
     success_check: d.success_check,
     routing: {
       by: "chief_of_staff",
-      reason: asked ? `asked a question before routing: ${d.reason}` : d.reason,
+      reason: storedRoutingReason(asked ? `asked a question before routing: ${d.reason}` : d.reason),
       at: now,
       ...chosen !== item.pipeline ? { from: item.pipeline } : {},
       ...asked ? { pending: true } : {}
     }
   };
 }
+function storedRoutingReason(reason) {
+  const t = reason.trim();
+  const low = t.toLowerCase();
+  if (low === "routing_fallback" || low === "router_unavailable" || low === "table_match" || low === "label" || low === "person") return low;
+  if (/could not be reached|could not reach|unreachable/.test(low)) return "router_unavailable";
+  if (/unusable|no json|not valid json|empty reply|triage failed|did not answer|didn't answer|no json object/.test(low)) return "routing_fallback";
+  if (/moved it from /.test(low)) return "person";
+  return t;
+}
 function tableRouting(reason, now) {
-  return { by: "table", reason, at: now };
+  const stored = storedRoutingReason(reason);
+  const code = stored === "router_unavailable" || stored === "label" || stored === "person" || stored === "table_match" ? stored : "routing_fallback";
+  return { by: "table", reason: code, at: now };
 }
 var ROUTABLE, SYSTEM, MAX;
 var init_chief_of_staff = __esm({
@@ -21764,7 +21776,7 @@ async function applyControl(store, c, now) {
   if (!CHANGEABLE.has(doc.status)) return { done: false, note: `${c.item} is ${doc.status}; a route can only change before work starts or after it stops` };
   if (doc.pipeline === c.to) return { done: false, note: `${c.item} is already ${c.to}` };
   const overrides = [...doc.routing?.overrides ?? [], { at: now, by: c.by, from: doc.pipeline, to: c.to }];
-  const routing = { by: "person", reason: `${c.by} moved it from ${doc.pipeline} to ${c.to}`, at: now, from: doc.pipeline, overrides };
+  const routing = { by: "person", reason: "person", at: now, from: doc.pipeline, overrides };
   const ledger = await store.ledger(now);
   await store.put(
     [
@@ -22391,6 +22403,13 @@ function sourceKind(source) {
   if (source === "review") return "review_comment";
   return "agent_chat";
 }
+function practiceTitle(quote) {
+  const words2 = quote.replace(/[*_`>#]/g, "").replace(/^[\s"'“”‘’]+|[\s"'“”‘’]+$/g, "").replace(/\s+/g, " ").trim();
+  const sentence2 = (words2.split(/(?<=[.!?])\s+/)[0] ?? words2).trim().replace(/[.!?]+$/, "");
+  const short = sentence2.length > 72 ? `${sentence2.slice(0, 71).trimEnd()}\u2026` : sentence2;
+  if (short === "") return "Untitled practice";
+  return short.charAt(0).toUpperCase() + short.slice(1);
+}
 function candidatesFrom(clusters, now) {
   return clusters.map((cl, i) => {
     const times = cl.corrections.map((c) => c.at).filter((a) => a !== null).sort();
@@ -22400,6 +22419,7 @@ function candidatesFrom(clusters, now) {
     return {
       id: candidateId((Date.parse(now) || Date.now()) + i),
       problem_class: cl.theme,
+      title: practiceTitle(cl.theme),
       occurrences: cl.occurrences,
       ...times[0] === void 0 ? {} : { first_seen: times[0] },
       ...times[times.length - 1] === void 0 ? {} : { last_seen: times[times.length - 1] },
@@ -26827,7 +26847,9 @@ __export(pr_report_exports, {
   reportPath: () => reportPath,
   specMarkdown: () => specMarkdown,
   storeReport: () => storeReport,
-  uselessProof: () => uselessProof
+  uselessProof: () => uselessProof,
+  verdictCaption: () => verdictCaption,
+  withVerdictCaptions: () => withVerdictCaptions
 });
 import { existsSync as existsSync13, readdirSync as readdirSync11, readFileSync as readFileSync14, statSync as statSync7 } from "node:fs";
 import { extname as extname3, join as join15, normalize as normalize3 } from "node:path";
@@ -26865,6 +26887,23 @@ function filesOf(r) {
   add2(r.conceptual);
   for (const d of r.documents ?? []) add2(d.file);
   return out;
+}
+function verdictCaption(caption) {
+  const t = caption.trim();
+  const marked = /^(?:FAIL(?:ED)?|PASS(?:ED)?)\b\s*[:,\-–—]?\s*(.*)$/i.exec(t);
+  if (marked !== null) {
+    const rest = (marked[1] ?? "").trim();
+    return `${/^FAIL/i.test(t) ? "FAIL" : "PASS"}: ${rest}`.trimEnd();
+  }
+  if (!/^(?:acceptance check\b|check \d+\b)/i.test(t)) return t;
+  const failed = /\b(fail|failed|fails|blank|0px|never|missing|wrong|does not|doesn't|did not|didn't)\b/i.test(t);
+  return `${failed ? "FAIL" : "PASS"}: ${t}`;
+}
+function withVerdictCaptions(report) {
+  return {
+    ...report,
+    blocks: report.blocks.map((b) => b.type === "file" ? { ...b, caption: verdictCaption(b.caption) } : b)
+  };
 }
 function attachRecordings(report, items) {
   if (items.length === 0) return report;
@@ -26930,7 +26969,8 @@ function fitReport(raw) {
 async function storeReport(opts) {
   const file = join15(opts.dir, REPORT_FILE);
   if (!existsSync13(file)) return null;
-  const fitted = fitReport(JSON.parse(readFileSync14(file, "utf8")));
+  const parsed = JSON.parse(readFileSync14(file, "utf8"));
+  const fitted = fitReport(opts.role === "verifier" ? withVerdictCaptions(parsed) : parsed);
   const trimmed = fitted.trimmed;
   const recorded = processRecordings(opts.dir);
   const report = attachRecordings(fitted.report, recorded.items);
@@ -27587,10 +27627,12 @@ __export(run_lifecycle_exports, {
   handoffPath: () => handoffPath,
   issueNumber: () => issueNumber,
   itemStatus: () => itemStatus,
+  measuredCost: () => measuredCost,
   normalizeTriageResult: () => normalizeTriageResult,
   openedRunRecord: () => openedRunRecord,
   parseBudgetKey: () => parseBudgetKey,
   prClosed: () => prClosed,
+  reapDeadRuns: () => reapDeadRuns,
   reapStaleRuns: () => reapStaleRuns,
   recordStepRejection: () => recordStepRejection,
   retryComment: () => retryComment,
@@ -27600,6 +27642,8 @@ __export(run_lifecycle_exports, {
   setLiveStepForItem: () => setLiveStepForItem,
   startRun: () => startRun,
   stepErrorPath: () => stepErrorPath,
+  stepsForRecord: () => stepsForRecord,
+  stepsForRun: () => stepsForRun,
   stepsFromRef: () => stepsFromRef,
   strayHardeningFiles: () => strayHardeningFiles,
   triageMessage: () => triageMessage,
@@ -27763,13 +27807,14 @@ async function finishRun(opts) {
   const pr = opts.pr !== null && opts.pr > 0 ? opts.pr : null;
   const live = await store.data.readJson(livePath(opts.runId)).catch(() => null);
   const handed = await store.data.readJson(handoffPath(opts.runId)).catch(() => null);
-  const recorded = [
-    ...await stepsFromRef(store, opts.runId),
+  const raw = await stepsForRun(store, [
+    opts.runId,
+    live?.actions_run === void 0 ? "" : String(live.actions_run),
     // The verifier is charged under the gates workflow's run, not this one.
-    ...opts.gatesRun !== void 0 && opts.gatesRun !== opts.runId ? await stepsFromRef(store, opts.gatesRun) : []
-  ];
+    opts.gatesRun !== void 0 && opts.gatesRun !== opts.runId ? opts.gatesRun : ""
+  ]);
   const carried = opts.steps ?? handed?.steps ?? [];
-  const steps = [...recorded, ...carried.filter((c) => !recorded.some((r) => r.role === c.role))];
+  const steps = stepsForRecord([...raw, ...carried.filter((c) => !raw.some((r) => r.role === c.role))]);
   const record = (report2, checks, commit, status2) => ({
     path: runPath(opts.runId),
     content: json(
@@ -27810,7 +27855,7 @@ async function finishRun(opts) {
     const requeues = item.requeues ?? 0;
     report = !buildRan ? requeues < 2 ? { next: "requeued", reason: `the run ended before the build (${opts.buildResult || "not run"})`, pr, attempt: opts.attempt } : { next: "escalate", reason: `the run ended before the build twice (${opts.buildResult || "not run"})`, pr, attempt: opts.attempt } : opts.attempt >= opts.maxAttempts ? { next: "escalate", reason: `the build made no PR (${opts.buildResult}) on attempt ${opts.attempt} of ${opts.maxAttempts}`, pr, attempt: opts.attempt } : { next: "retry", reason: `the build made no PR (${opts.buildResult})`, pr, attempt: opts.attempt + 1 };
   } else {
-    const opened = await ensureOpenedRun(store, item, opts.runId, pr, live?.started_at ?? opts.now());
+    const opened = await ensureOpenedRun(store, item, opts.runId, pr, opts.now());
     if (item.pr !== pr) {
       const at = opts.now();
       const ledger2 = await store.ledger(at);
@@ -27932,7 +27977,7 @@ async function finishRun(opts) {
     const doc = { run: opts.runId, work_item: item.id, pr, attempt: opts.attempt, build_result: opts.buildResult, steps, parked_at: opts.now() };
     const now2 = opts.now();
     const ledger2 = await store.ledger(now2);
-    const opened = await ensureOpenedRun(store, item, opts.runId, pr, live?.started_at ?? now2);
+    const opened = await ensureOpenedRun(store, item, opts.runId, pr, now2);
     await store.put(
       [
         { path: workItemPath(item.id), content: json({ ...item, status: "in_review", pr }) },
@@ -28334,7 +28379,45 @@ async function reapStaleRuns(gh, now) {
   }
   return { reaped };
 }
+function stepsForRecord(steps) {
+  const by = /* @__PURE__ */ new Map();
+  for (const step of steps) {
+    const role = RECORD_ROLE[step.role];
+    if (role === void 0) continue;
+    const prev = by.get(role);
+    if (prev === void 0) {
+      by.set(role, { ...step, role });
+      continue;
+    }
+    const model = prev.model ?? step.model;
+    const { tokens: _prevTokens, ...rest } = prev;
+    by.set(role, {
+      ...rest,
+      ...model === void 0 ? {} : { model },
+      duration_sec: prev.duration_sec + step.duration_sec,
+      cost_usd: Math.round((prev.cost_usd + step.cost_usd) * 1e4) / 1e4,
+      ...prev.tokens !== void 0 && step.tokens !== void 0 ? { tokens: { in: prev.tokens.in + step.tokens.in, out: prev.tokens.out + step.tokens.out } } : {}
+    });
+  }
+  return [...by.values()];
+}
+function measuredCost(steps, floor = 0) {
+  const sum2 = steps.reduce((a, s) => a + (Number.isFinite(s.cost_usd) ? s.cost_usd : 0), 0);
+  return Math.round(Math.max(sum2, floor) * 1e4) / 1e4;
+}
 function openedRunRecord(input) {
+  const started = Date.parse(input.startedAt);
+  const ended = Date.parse(input.endedAt);
+  const duration = Number.isFinite(started) && Number.isFinite(ended) ? Math.max(0, Math.round((ended - started) / 1e3)) : 0;
+  const steps = input.steps.map((s) => ({
+    role: s.role,
+    model: s.model,
+    duration_sec: s.duration_sec,
+    tokens: s.tokens,
+    cost_usd: s.cost_usd,
+    transcript: s.transcript,
+    exit: s.exit
+  }));
   return {
     schema: "run/1",
     id: input.runId,
@@ -28342,25 +28425,28 @@ function openedRunRecord(input) {
     pipeline: input.pipeline,
     actor: { kind: "agent", harness: "claude-code" },
     started_at: input.startedAt,
-    ended_at: input.startedAt,
-    duration_sec: 0,
+    ended_at: input.endedAt,
+    duration_sec: duration,
     outcome: "draft_pr",
     pr: input.pr,
-    steps: [],
+    steps,
     gates: [],
-    cost_usd: 0,
+    cost_usd: measuredCost(steps),
     escalated: false
   };
 }
-async function ensureOpenedRun(store, item, runId2, pr, startedAt) {
+async function ensureOpenedRun(store, item, runId2, pr, now) {
   const path2 = runPath(runId2);
   if (await store.data.read(path2) !== null) return null;
-  return {
-    path: path2,
-    content: json(
-      openedRunRecord({ runId: runId2, workItem: item.id, pipeline: item.pipeline, pr, startedAt })
-    )
-  };
+  const live = await store.data.readJson(livePath(runId2)).catch(() => null);
+  const startedAt = live?.started_at ?? now;
+  const ids = [runId2, live?.actions_run === void 0 ? "" : String(live.actions_run)];
+  const raw = await stepsForRun(store, ids);
+  const steps = stepsForRecord(raw);
+  const cost = measuredCost(steps, live?.cost_usd_so_far ?? 0);
+  const record = openedRunRecord({ runId: runId2, workItem: item.id, pipeline: item.pipeline, pr, startedAt, endedAt: now, steps });
+  if (cost > record["cost_usd"]) record["cost_usd"] = cost;
+  return { path: path2, content: json(record) };
 }
 function furthestLiveStep(pipeline, current, seen) {
   const order = rolesInOrder(pipeline);
@@ -28476,7 +28562,7 @@ function runRecord(input) {
       ...input.commit === null ? {} : { commit: input.commit }
     }
   ];
-  const cost = Math.round(steps.reduce((a, s) => a + s.cost_usd, 0) * 1e4) / 1e4;
+  const cost = measuredCost(steps);
   return {
     schema: "run/1",
     id: input.runId,
@@ -28734,6 +28820,20 @@ async function failStep(opts) {
     reason
   };
 }
+async function stepsForRun(store, ids) {
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const id of ids) {
+    if (id === "") continue;
+    for (const step of await stepsFromRef(store, id)) {
+      const key = `${id}:${step.role}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(step);
+    }
+  }
+  return out;
+}
 async function stepsFromRef(store, runId2) {
   const names2 = await store.data.list(`steps/${runId2}/`).catch(() => []);
   const out = [];
@@ -28758,7 +28858,7 @@ function parseBudgetKey(key) {
   const m = /^(\d+)-(\d+)-(.+)$/.exec(key);
   return m === null ? null : { run: m[1], attempt: Number(m[2]), role: m[3] };
 }
-var gateFailuresPath, handoffPath, MAX_TEXT2, MAX_REVISIONS, HOLD_LABEL, MAX_REVERIFY, TRIAGE_OUTCOMES, TRIAGE_STATUS, TRIAGE_LABEL, triageMarker, STALE_MS, OUTCOME, STATUS_OUTCOME, DROPPABLE, stepErrorPath;
+var gateFailuresPath, handoffPath, MAX_TEXT2, MAX_REVISIONS, HOLD_LABEL, MAX_REVERIFY, TRIAGE_OUTCOMES, TRIAGE_STATUS, TRIAGE_LABEL, triageMarker, STALE_MS, reapDeadRuns, RECORD_ROLE, OUTCOME, STATUS_OUTCOME, DROPPABLE, stepErrorPath;
 var init_run_lifecycle = __esm({
   "src/commands/run-lifecycle.ts"() {
     "use strict";
@@ -28791,6 +28891,20 @@ var init_run_lifecycle = __esm({
     };
     triageMarker = (workItem) => `<!-- bsf:triage:${workItem} -->`;
     STALE_MS = 6 * 36e5;
+    reapDeadRuns = reapStaleRuns;
+    RECORD_ROLE = {
+      triage: "triage",
+      spec: "spec",
+      builder: "builder",
+      build: "builder",
+      "build-host": "builder",
+      verifier: "verifier",
+      "agent-verification-host": "verifier",
+      gardener: "gardener",
+      hardener: "hardener",
+      scorer: "scorer",
+      briefer: "briefer"
+    };
     OUTCOME = {
       clear: "draft_pr",
       verify: "draft_pr",

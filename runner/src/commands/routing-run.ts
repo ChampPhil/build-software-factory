@@ -82,7 +82,7 @@ export async function applyControl(store: FactoryStore, c: Control, now: string)
   if (doc.pipeline === c.to) return { done: false, note: `${c.item} is already ${c.to}` };
 
   const overrides = [...(doc.routing?.overrides ?? []), { at: now, by: c.by, from: doc.pipeline, to: c.to }];
-  const routing: Routing = { by: "person", reason: `${c.by} moved it from ${doc.pipeline} to ${c.to}`, at: now, from: doc.pipeline, overrides };
+  const routing: Routing = { by: "person", reason: "person", at: now, from: doc.pipeline, overrides };
   const ledger = await store.ledger(now);
   await store.put(
     [

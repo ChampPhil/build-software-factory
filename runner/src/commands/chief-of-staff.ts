@@ -201,7 +201,7 @@ export function patchFor(
     success_check: d.success_check,
     routing: {
       by: "chief_of_staff",
-      reason: asked ? `asked a question before routing: ${d.reason}` : d.reason,
+      reason: storedRoutingReason(asked ? `asked a question before routing: ${d.reason}` : d.reason),
       at: now,
       ...(chosen !== item.pipeline ? { from: item.pipeline } : {}),
       ...(asked ? { pending: true } : {}),
@@ -209,7 +209,31 @@ export function patchFor(
   };
 }
 
+/**
+ * The short code stored in `routing.reason`.
+ *
+ * A person reads the code through the dashboard, which has a sentence for each
+ * one. Internal text ("triage failed: unusable output, no JSON") is not stored:
+ * it reads like a stack trace. A reason that is already a person's or the
+ * model's own words is kept.
+ *
+ * reason: the words the router, the table, or a person produced.
+ */
+export function storedRoutingReason(reason: string): string {
+  const t = reason.trim();
+  const low = t.toLowerCase();
+  if (low === "routing_fallback" || low === "router_unavailable" || low === "table_match" || low === "label" || low === "person") return low;
+  if (/could not be reached|could not reach|unreachable/.test(low)) return "router_unavailable";
+  if (/unusable|no json|not valid json|empty reply|triage failed|did not answer|didn't answer|no json object/.test(low)) return "routing_fallback";
+  if (/moved it from /.test(low)) return "person";
+  return t;
+}
+
 /** What the table's route stands for when the chief of staff is not used. */
 export function tableRouting(reason: string, now: string): Routing {
-  return { by: "table", reason, at: now };
+  const stored = storedRoutingReason(reason);
+  // This path is the fallback. A sentence that is not already a code is the
+  // router failing to answer, not a rule that matched.
+  const code = stored === "router_unavailable" || stored === "label" || stored === "person" || stored === "table_match" ? stored : "routing_fallback";
+  return { by: "table", reason: code, at: now };
 }
