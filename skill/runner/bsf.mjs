@@ -10132,8 +10132,8 @@ var require_resolve = __commonJS({
       }
       return count2;
     }
-    function getFullPath(resolver, id = "", normalize5) {
-      if (normalize5 !== false)
+    function getFullPath(resolver, id = "", normalize6) {
+      if (normalize6 !== false)
         id = normalizeId(id);
       const p = resolver.parse(id);
       return _getFullPath(resolver, p);
@@ -11762,7 +11762,7 @@ var require_fast_uri = __commonJS({
       }
       return stringScheme;
     }
-    function normalize5(uri, options) {
+    function normalize6(uri, options) {
       if (typeof uri === "string") {
         uri = /** @type {T} */
         normalizeString(uri, options);
@@ -12162,7 +12162,7 @@ var require_fast_uri = __commonJS({
     }
     var fastUri = {
       SCHEMES,
-      normalize: normalize5,
+      normalize: normalize6,
       resolve: resolve5,
       resolveComponent,
       equal,
@@ -12585,17 +12585,17 @@ var require_core = __commonJS({
         metaSchema = JSON.parse(JSON.stringify(metaSchema));
         for (const jsonPointer of keywordsJsonPointers) {
           const segments = jsonPointer.split("/").slice(1);
-          let keywords = metaSchema;
+          let keywords2 = metaSchema;
           for (const seg of segments)
-            keywords = keywords[seg];
+            keywords2 = keywords2[seg];
           for (const key in rules) {
             const rule = rules[key];
             if (typeof rule != "object")
               continue;
             const { $data } = rule.definition;
-            const schema = keywords[key];
+            const schema = keywords2[key];
             if ($data && schema)
-              keywords[key] = schemaOrData(schema);
+              keywords2[key] = schemaOrData(schema);
           }
         }
         return metaSchema;
@@ -20304,14 +20304,14 @@ var init_esm4 = __esm({
       #split(f) {
         const { isWindows, preserveMultipleSlashes } = this;
         let parts = this.#slashSplit(isWindows ? f.split("\\").join("/") : f);
-        const normalize5 = this.#form;
-        if (normalize5)
-          parts = parts.map((p) => p.normalize(normalize5));
+        const normalize6 = this.#form;
+        if (normalize6)
+          parts = parts.map((p) => p.normalize(normalize6));
         lastSplit = {
           f,
           isWindows,
           preserveMultipleSlashes,
-          normalize: normalize5,
+          normalize: normalize6,
           parts
         };
         return lastSplit;
@@ -20745,7 +20745,7 @@ var init_esm4 = __esm({
           return GLOBSTAR;
         if (pattern === "")
           return "";
-        const { nocase, nocaseMagicOnly, noext = false, dot, normalize: normalize5 } = options;
+        const { nocase, nocaseMagicOnly, noext = false, dot, normalize: normalize6 } = options;
         const rangeMark = this.#rangeMark;
         const lit2 = rangeMark && pattern.includes(rangeMark) ? void 0 : literal(pattern, noext);
         if (lit2 !== void 0 && !(nocase && !nocaseMagicOnly && pattern.toUpperCase() !== pattern.toLowerCase())) {
@@ -20761,7 +20761,7 @@ var init_esm4 = __esm({
             nocase,
             noext,
             dot,
-            normalize: normalize5,
+            normalize: normalize6,
             ...rangeMark && { rangeMark }
           });
           this.#matchers.set(pattern, m);
@@ -21959,8 +21959,8 @@ async function ensureMemex(home = homedir()) {
   if (digest !== asset.sha256) {
     throw new Error(`memex archive hash is ${digest}, the release says ${asset.sha256}`);
   }
-  const { writeFileSync: writeFileSync26 } = await import("node:fs");
-  writeFileSync26(archive, bytes);
+  const { writeFileSync: writeFileSync27 } = await import("node:fs");
+  writeFileSync27(archive, bytes);
   await run("tar", ["-xf", archive, "-C", dir]);
   const found = findBinary(dir);
   if (found === null) throw new Error(`memex archive unpacked but no binary was in ${dir}`);
@@ -22211,9 +22211,9 @@ function scoreCorrection(text) {
       total += s.weight;
     }
   }
-  const words = text.trim().split(/\s+/).length;
-  if (words < 3) total *= 0.3;
-  if (words > 200) total *= 0.5;
+  const words2 = text.trim().split(/\s+/).length;
+  if (words2 < 3) total *= 0.3;
+  if (words2 > 200) total *= 0.5;
   return { confidence: Math.min(1, total), signals };
 }
 function correctionTarget(text) {
@@ -23323,7 +23323,7 @@ function decide(incoming, ctx) {
     if (open === void 0) {
       return { event, workItem: null, outcome: "context_for_open_item", reason: "/retry names no open work item", duplicateShortlist: [] };
     }
-    if (open.status !== "escalated" && open.status !== "needs_info") {
+    if (open.status !== "escalated" && open.status !== "needs_info" && open.status !== "in_review") {
       return {
         event,
         workItem: null,
@@ -23434,6 +23434,17 @@ function decide(incoming, ctx) {
   };
 }
 function decidePrCorrection(event, ctx, trusted) {
+  const decision = decideCorrection(event, ctx, trusted);
+  const target = event.pr === void 0 ? void 0 : ctx.prItems?.[String(event.pr)];
+  if (trusted && target !== void 0 && event.kind === "pr_review" && event.review_state === "CHANGES_REQUESTED" && (event.body ?? "").trim() !== "" && target.pipeline !== "hardening" && target.pipeline !== "definition") {
+    return {
+      ...decision,
+      revises: { work_item: target.work_item, by: event.actor, text: (event.body ?? "").trim(), ...event.url === void 0 ? {} : { url: event.url } }
+    };
+  }
+  return decision;
+}
+function decideCorrection(event, ctx, trusted) {
   const pr = event.pr;
   const target = ctx.prItems?.[String(pr)];
   if (target === void 0) {
@@ -23694,653 +23705,9 @@ var init_intake = __esm({
   }
 });
 
-// src/commands/intake-run.ts
-var intake_run_exports = {};
-__export(intake_run_exports, {
-  AWAITING_LABEL: () => AWAITING_LABEL,
-  candidateDecision: () => candidateDecision,
-  ciWorkflowName: () => ciWorkflowName,
-  commentIdOf: () => commentIdOf,
-  correctionChanges: () => correctionChanges,
-  eventId: () => eventId,
-  isGhAwReport: () => isGhAwReport,
-  missedIssues: () => missedIssues,
-  normalizeEvent: () => normalizeEvent,
-  prItemsFor: () => prItemsFor,
-  practiceText: () => practiceText,
-  recordIntakeCommand: () => recordIntakeCommand,
-  retryRequested: () => retryRequested,
-  runIntakeCommand: () => runIntakeCommand,
-  ulidTime: () => ulidTime
-});
-import { readFileSync as readFileSync8 } from "node:fs";
-import { createHash as createHash4 } from "node:crypto";
-function ciWorkflowName(testCheck) {
-  const name = testCheck?.trim() ?? "";
-  return name === "" ? "ci" : name;
-}
-function eventId(payload, now) {
-  const ms = Date.parse(now);
-  const base = Number.isNaN(ms) ? Date.now() : ms;
-  const h = createHash4("sha256").update(JSON.stringify(payload)).digest();
-  return base * 1e3 + (h[0] << 2) % 1e3;
-}
-function normalizeEvent(eventName, payload, now, ci) {
-  const assoc = (s) => (s ?? "NONE").toUpperCase();
-  const id = eventId(payload, now);
-  if (eventName === "issues" && payload.issue !== void 0) {
-    const kind = payload.action === "labeled" ? "issue_labeled" : "issue_opened";
-    if (payload.action !== "opened" && payload.action !== "labeled") return null;
-    if (isGhAwReport(payload.issue)) return null;
-    return {
-      id,
-      kind,
-      at: now,
-      actor: payload.issue.user?.login ?? payload.sender?.login ?? "unknown",
-      actor_association: assoc(payload.issue.author_association),
-      actor_is_bot: (payload.issue.user?.type ?? payload.sender?.type) === "Bot",
-      ...payload.issue.title === void 0 ? {} : { title: payload.issue.title },
-      ...payload.issue.body == null ? {} : { body: payload.issue.body },
-      ...payload.issue.number === void 0 ? {} : { ref: `#${payload.issue.number}` },
-      labels: (payload.issue.labels ?? []).map((l) => l.name ?? "").filter((n) => n !== ""),
-      ...payload.action === "labeled" && payload.label?.name !== void 0 ? { label_added: payload.label.name, ...payload.sender?.login === void 0 ? {} : { labeled_by: payload.sender.login } } : {}
-    };
-  }
-  if ((eventName === "issue_comment" || eventName === "pull_request_review_comment") && payload.comment !== void 0) {
-    if (payload.action !== "created") return null;
-    const onPr = payload.pull_request !== void 0 || payload.issue?.pull_request != null || eventName === "pull_request_review_comment";
-    const closed = payload.issue?.state === "closed";
-    if (retryRequested(payload.comment.body)) {
-      return {
-        id,
-        kind: "retry_requested",
-        at: payload.comment.created_at ?? now,
-        actor: payload.comment.user?.login ?? "unknown",
-        actor_association: assoc(payload.comment.author_association),
-        actor_is_bot: payload.comment.user?.type === "Bot",
-        ref: `#${payload.pull_request?.number ?? payload.issue?.number ?? 0}`,
-        ...payload.pull_request === void 0 ? {} : { from_fork: isFork(payload.pull_request) }
-      };
-    }
-    if (closed) return null;
-    const practice = practiceText(payload.comment.body);
-    if (practice !== null) {
-      return {
-        id,
-        kind: "practice_declared",
-        at: payload.comment.created_at ?? now,
-        actor: payload.comment.user?.login ?? "unknown",
-        actor_association: assoc(payload.comment.author_association),
-        actor_is_bot: payload.comment.user?.type === "Bot",
-        title: `Practice: ${practice}`,
-        body: practice,
-        ref: `#${payload.pull_request?.number ?? payload.issue?.number ?? 0}`,
-        ...payload.pull_request === void 0 ? {} : { from_fork: isFork(payload.pull_request) }
-      };
-    }
-    return {
-      id,
-      kind: onPr ? "review_comment" : "issue_comment",
-      at: payload.comment.created_at ?? now,
-      actor: payload.comment.user?.login ?? "unknown",
-      actor_association: assoc(payload.comment.author_association),
-      actor_is_bot: payload.comment.user?.type === "Bot",
-      ...payload.comment.body == null ? {} : { body: payload.comment.body },
-      ...payload.comment.html_url === void 0 ? {} : { url: payload.comment.html_url },
-      ...onPr ? { ref: `#${payload.pull_request?.number ?? payload.issue?.number ?? 0}`, pr: payload.pull_request?.number ?? payload.issue?.number ?? 0 } : { ref: `#${payload.issue?.number ?? 0}` },
-      // A comment on a PR from a fork is still a fork event: the PR's head
-      // repository, not the commenter, decides that.
-      ...payload.pull_request === void 0 ? {} : { from_fork: isFork(payload.pull_request) }
-    };
-  }
-  if (eventName === "pull_request_review" && payload.review !== void 0 && payload.pull_request !== void 0) {
-    if (payload.action !== "submitted") return null;
-    const state = (payload.review.state ?? "").toUpperCase();
-    if (state !== "CHANGES_REQUESTED" && state !== "COMMENTED") return null;
-    if (state === "COMMENTED" && (payload.review.body ?? "").trim() === "") return null;
-    return {
-      id,
-      kind: "pr_review",
-      at: payload.review.submitted_at ?? now,
-      actor: payload.review.user?.login ?? "unknown",
-      actor_association: assoc(payload.review.author_association),
-      actor_is_bot: payload.review.user?.type === "Bot",
-      review_state: state,
-      ...payload.review.body == null ? {} : { body: payload.review.body },
-      ...payload.review.html_url === void 0 ? {} : { url: payload.review.html_url },
-      ref: `#${payload.pull_request.number ?? 0}`,
-      pr: payload.pull_request.number ?? 0,
-      from_fork: isFork(payload.pull_request)
-    };
-  }
-  if (eventName === "pull_request_target" || eventName === "pull_request") {
-    if (payload.action !== "synchronize" || payload.pull_request?.number === void 0) return null;
-    return {
-      id,
-      kind: "human_push",
-      at: now,
-      actor: payload.sender?.login ?? "unknown",
-      actor_association: "NONE",
-      actor_is_bot: payload.sender?.type === "Bot",
-      ref: `#${payload.pull_request.number}`,
-      pr: payload.pull_request.number,
-      from_fork: isFork(payload.pull_request)
-    };
-  }
-  if (eventName === "workflow_run" && payload.workflow_run !== void 0) {
-    const wr = payload.workflow_run;
-    if (ci === void 0) return null;
-    if (wr.conclusion !== "failure") return null;
-    if (wr.head_branch !== ci.defaultBranch) return null;
-    if ((wr.name ?? "") !== ci.workflow) return null;
-    return {
-      id,
-      kind: "ci_failure_on_main",
-      at: now,
-      actor: "github-actions",
-      actor_association: "NONE",
-      actor_is_bot: true,
-      title: `CI failed on ${wr.head_branch}: ${wr.name ?? ci.workflow}`,
-      ...wr.id === void 0 ? {} : { body: `Failing run: ${wr.id}` }
-    };
-  }
-  if (eventName === "workflow_dispatch") {
-    const inputs = payload.inputs ?? {};
-    const kindInput = inputs["kind"];
-    const title = typeof inputs["title"] === "string" ? inputs["title"] : void 0;
-    const retryOf = /^\s*\/retry\s+(wi_[0-9A-HJKMNP-TV-Z]{26})\s*$/.exec(title ?? "")?.[1];
-    if (retryOf !== void 0) {
-      return {
-        id,
-        kind: "retry_requested",
-        at: now,
-        actor: payload.sender?.login ?? "unknown",
-        actor_association: "COLLABORATOR",
-        target_item: retryOf
-      };
-    }
-    const practice = practiceText(title);
-    if (practice !== null) {
-      return {
-        id,
-        kind: "practice_declared",
-        at: now,
-        actor: payload.sender?.login ?? "unknown",
-        actor_association: "COLLABORATOR",
-        title: `Practice: ${practice}`,
-        body: practice
-      };
-    }
-    return {
-      id,
-      kind: kindInput ?? "dashboard_dispatch",
-      at: now,
-      actor: payload.sender?.login ?? "unknown",
-      // A dispatch is only possible for someone with write access, so the
-      // association GitHub would report is at least a collaborator's.
-      actor_association: "COLLABORATOR",
-      ...inputs["title"] === void 0 ? {} : { title: inputs["title"] },
-      ...inputs["body"] === void 0 ? {} : { body: inputs["body"] },
-      ...inputs["ref"] === void 0 ? {} : { ref: inputs["ref"] }
-    };
-  }
-  return null;
-}
-function candidateDecision(eventName, payload) {
-  if (eventName !== "workflow_dispatch") return null;
-  const kind = payload.inputs?.["kind"];
-  const id = (payload.inputs?.["title"] ?? "").trim();
-  if (kind !== "candidate_accept" && kind !== "candidate_reject" || id === "") return null;
-  return { id, status: kind === "candidate_accept" ? "accepted" : "rejected", by: payload.sender?.login ?? "unknown" };
-}
-function retryRequested(body) {
-  return body != null && /^\s*\/retry(\s|$)/.test(body);
-}
-function practiceText(body) {
-  if (body == null) return null;
-  const m = /^\s*\/practice\s+([\s\S]+)$/.exec(body);
-  if (m?.[1] === void 0) return null;
-  const text = m[1].trim();
-  return text === "" ? null : text;
-}
-function isFork(pr) {
-  const head = pr.head?.repo?.full_name;
-  const base = pr.base?.repo?.full_name;
-  if (head === void 0 || head === null) return true;
-  return base !== void 0 && head !== base;
-}
-async function runIntakeCommand(opts) {
-  const r = await intakeImpl({ ...opts, recordOnly: false });
-  if ("recorded" in r) throw new Error("unreachable: record-only was off");
-  return r;
-}
-async function recordIntakeCommand(opts) {
-  const r = await intakeImpl({ ...opts, recordOnly: true });
-  if (!("recorded" in r)) throw new Error("unreachable: record-only was on");
-  return r;
-}
-async function intakeImpl(opts) {
-  const store = new FactoryStore(opts.gh);
-  await store.data.pin();
-  const payload = JSON.parse(readFileSync8(opts.eventPath, "utf8"));
-  const picked = candidateDecision(opts.eventName, payload);
-  let fromCandidate = null;
-  if (picked !== null) {
-    const done = await decideCandidate({ gh: opts.gh, id: picked.id, status: picked.status, by: picked.by, now: opts.now });
-    if (done.candidate !== null && picked.status === "accepted") {
-      const ask = candidateRequest(done.candidate);
-      fromCandidate = {
-        id: eventId(payload, opts.now),
-        kind: "correction",
-        at: opts.now,
-        actor: picked.by,
-        actor_association: "COLLABORATOR",
-        title: ask.title,
-        body: ask.body,
-        ref: `candidate:${picked.id}`
-      };
-    }
-  }
-  const control = controlDispatch(opts.eventName, payload);
-  if (control !== null) await applyControl(store, control, opts.now);
-  let focused = false;
-  const focus = focusComment(opts.eventName, payload);
-  if (focus !== null) {
-    const association = await effectiveAssociation(opts.gh, focus.actor, focus.association, opts.policy.trust.associations);
-    if (isTrustedActor(opts.policy, focus.actor, association, { isBot: focus.isBot })) {
-      await applyControl(store, { kind: "goal_add", text: focus.text, lane: focus.lane, by: focus.actor }, opts.now);
-      focused = true;
-      if (focus.number !== null && opts.plan !== true) {
-        await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${focus.number}/comments`, {
-          body: `Recorded as a standing goal${focus.lane === null ? "" : ` for ${focus.lane.replace("_", " ")}`}: ${focus.text}
-
-The factory weighs it when it routes new requests. Remove it from the dashboard's Factory page.`
-        }).catch(() => void 0);
-      }
-    }
-  }
-  const normalized = picked !== null ? fromCandidate : control !== null || focused ? null : normalizeEvent(opts.eventName, payload, opts.now, opts.ci);
-  const raw = normalized?.kind === "human_push" ? await enrichPush(opts.gh, normalized, payload) : normalized;
-  const incoming = raw === null ? null : {
-    ...raw,
-    actor_association: await effectiveAssociation(
-      opts.gh,
-      raw.actor,
-      raw.actor_association ?? "NONE",
-      opts.policy.trust.associations
-    )
-  };
-  const existing = await store.data.read(INCOMING) ?? "";
-  const queued = existing.split("\n").filter((l) => l.trim() !== "").map((l) => JSON.parse(l));
-  if (incoming !== null && !queued.some((e) => e.id === incoming.id)) {
-    queued.push(incoming);
-    await store.data.commitWithRetry(
-      async () => {
-        const text = await store.data.read(INCOMING) ?? "";
-        return [{ path: INCOMING, content: `${text}${JSON.stringify(incoming)}
-` }];
-      },
-      `intake: record ${incoming.kind}`
-    );
-  }
-  if (opts.recordOnly === true) {
-    const num2 = incoming?.kind === "issue_opened" ? /^#(\d+)$/.exec(incoming.ref ?? "")?.[1] : void 0;
-    if (num2 !== void 0) {
-      const trusted = incoming !== null && isTrustedActor(opts.policy, incoming.actor, incoming.actor_association, { isBot: incoming.actor_is_bot === true });
-      await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${num2}/labels`, { labels: [trusted ? "factory:queued" : AWAITING_LABEL] }).catch(() => void 0);
-    }
-    return { recorded: true, event: incoming?.id ?? null };
-  }
-  const cursorDoc = await store.data.readJson(CURSOR);
-  const cursor = cursorDoc?.cursor ?? 0;
-  const ledger = await store.ledger(opts.now);
-  const openItems = ledger.open.map((o) => ({
-    work_item: o.work_item,
-    status: o.status,
-    pipeline: o.pipeline,
-    ...o.fingerprint === void 0 ? {} : { fingerprint: o.fingerprint },
-    ...o.source_ref === void 0 ? {} : { source_ref: o.source_ref },
-    ...o.pr === void 0 ? {} : { pr: o.pr }
-  }));
-  const prItems = await prItemsFor(store, ledger, queued.filter((e) => e.id > cursor));
-  const liveConversations = [];
-  for (const o of openItems) {
-    if (o.status !== "needs_info" && o.status !== "running") continue;
-    const convo = await readBrainstorm(opts.gh, o.work_item).catch(() => null);
-    if (heldLive(convo, new Date(opts.now))) liveConversations.push(o.work_item);
-  }
-  const openItemBodies = {};
-  if (queued.some((e) => e.pr !== void 0 && e.id > cursor)) {
-    for (const o of openItems) {
-      const doc = await store.get(workItemPath(o.work_item), "work-item").catch(() => null);
-      if (doc?.body !== void 0) openItemBodies[o.work_item] = doc.body;
-    }
-  }
-  const result = runIntake(queued, {
-    prItems,
-    openItemBodies,
-    policy: opts.policy,
-    triggers: opts.triggers,
-    cursor,
-    openItems,
-    liveConversations,
-    recentlyMerged: ledger.recent.filter((r) => r.merged_at !== void 0).map((r) => ({
-      work_item: r.work_item,
-      ...r.fingerprint === void 0 ? {} : { fingerprint: r.fingerprint },
-      ...r.pr == null ? {} : { pr: r.pr }
-    })),
-    // A ULID, so the id sorts chronologically and matches the schema's
-    // pattern. The event's own timestamp seeds it, so re-running intake over
-    // the same event queue produces ids in the same order.
-    newId: (e) => workItemId(Date.parse(e.at) || Date.now())
-  });
-  const changes = [];
-  const newItems = [];
-  const routed = [];
-  const questions = [];
-  const decisions = [];
-  for (const d of result.decisions) {
-    if (opts.router !== void 0 && d.workItem !== null && d.outcome === "queued") {
-      const r = await routeRequest(store, opts.router, d.workItem, opts.now);
-      if (r !== null) {
-        routed.push(d.workItem.id);
-        if (r.question !== null) questions.push({ issue: d.workItem.source.ref, text: r.question });
-        decisions.push({ ...d, workItem: r.item });
-        continue;
-      }
-    }
-    decisions.push(d);
-  }
-  const requeued = /* @__PURE__ */ new Map();
-  for (const d of decisions) {
-    if (d.outcome !== "answers_open_item" && d.outcome !== "admits_open_item" && d.outcome !== "retries_open_item" || d.openItem === void 0) continue;
-    const doc = await store.get(workItemPath(d.openItem), "work-item");
-    if (doc === null) continue;
-    const body = d.outcome === "answers_open_item" && (d.event.body ?? "").trim() !== "" ? `${doc.body}
-
-Answer from @${d.event.actor}:
-${d.event.body ?? ""}` : doc.body;
-    if (d.outcome === "answers_open_item" && (d.event.body ?? "").trim() !== "") {
-      await appendTurn(opts.gh, d.openItem, {
-        at: opts.now,
-        who: "person",
-        text: (d.event.body ?? "").trim(),
-        ...commentIdOf(d.event.url) === null ? {} : { comment: commentIdOf(d.event.url) }
-      }).catch(() => void 0);
-    }
-    let next = { ...doc, status: "queued", body };
-    if (opts.router !== void 0) {
-      const r = await routeRequest(store, opts.router, { id: d.openItem, ...next }, opts.now);
-      if (r !== null) {
-        routed.push(d.openItem);
-        next = { ...r.item };
-        if (r.question !== null) {
-          const ref = doc["source"]?.ref ?? null;
-          questions.push({ issue: ref, text: r.question });
-        }
-      }
-    }
-    changes.push({ path: workItemPath(d.openItem), content: json(next) });
-    if (d.outcome === "admits_open_item" && opts.plan !== true) {
-      const n = /^#(\d+)$/.exec(String(doc["source"]?.ref ?? ""))?.[1];
-      if (n !== void 0) {
-        await opts.gh.send("DELETE", `repos/${opts.gh.repo}/issues/${n}/labels/${encodeURIComponent(AWAITING_LABEL)}`).catch(() => void 0);
-        await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${n}/labels`, { labels: ["factory:queued"] }).catch(() => void 0);
-      }
-    }
-    requeued.set(d.openItem, { status: String(next["status"]), pipeline: String(next["pipeline"] ?? doc["pipeline"]) });
-  }
-  for (const d of decisions) {
-    if (d.workItem === null) continue;
-    changes.push({ path: workItemPath(d.workItem.id), content: json(d.workItem) });
-    newItems.push({
-      id: d.workItem.id,
-      priority: d.workItem.priority,
-      pipeline: d.workItem.pipeline,
-      ...d.workItem.request_kind === void 0 ? {} : { request_kind: d.workItem.request_kind },
-      created_at: d.workItem.created_at,
-      fingerprint: d.workItem.fingerprint,
-      status: d.workItem.status,
-      source_ref: d.workItem.source.ref
-    });
-  }
-  changes.push(...await correctionChanges(store, result.decisions));
-  for (const d of result.decisions) {
-    const a = d.alsoRequested;
-    if (a === void 0 || opts.plan === true) continue;
-    if (a.pr !== null) {
-      await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${a.pr}/comments`, { body: `Also requested: ${a.text}` }).catch(() => void 0);
-    }
-    await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${a.sourcePr}/comments`, {
-      body: a.pr !== null ? `Already covered by #${a.pr}.` : "Already covered by work the factory has open."
-    }).catch(() => void 0);
-  }
-  if (newItems.length > 0 || requeued.size > 0 || result.cursor !== cursor) {
-    const nextLedger = {
-      ...ledger,
-      updated_at: opts.now,
-      open: [
-        ...ledger.open.map((o) => {
-          const p = requeued.get(o.work_item);
-          return p === void 0 ? o : { ...o, status: p.status, pipeline: p.pipeline };
-        }),
-        ...newItems.filter((i) => !ledger.open.some((o) => o.work_item === i.id)).map((i) => ({
-          work_item: i.id,
-          pipeline: i.pipeline,
-          ...i.request_kind === void 0 ? {} : { request_kind: i.request_kind },
-          status: i.status,
-          fingerprint: i.fingerprint,
-          priority: i.priority,
-          created_at: i.created_at,
-          source_ref: i.source_ref
-        }))
-      ]
-    };
-    changes.push({ path: LEDGER, content: json(nextLedger) });
-    changes.push({ path: CURSOR, content: json({ cursor: result.cursor, updated_at: opts.now }) });
-    const remaining = queued.filter((e) => e.id > result.cursor);
-    changes.push({
-      path: INCOMING,
-      content: remaining.map((e) => JSON.stringify(e)).join("\n") + (remaining.length > 0 ? "\n" : "")
-    });
-  }
-  let commit = null;
-  if (changes.length > 0) {
-    commit = await store.put(changes, `intake: ${newItems.length} work item(s), cursor ${result.cursor}`);
-  }
-  const queuedItems = [
-    ...newItems.filter((i) => i.status === "queued"),
-    ...ledger.open.filter((o) => (o.status === "queued" || requeued.get(o.work_item)?.status === "queued") && !newItems.some((i) => i.id === o.work_item)).map((o) => ({
-      id: o.work_item,
-      pipeline: requeued.get(o.work_item)?.pipeline ?? o.pipeline,
-      priority: o.priority ?? "normal",
-      created_at: o.created_at ?? opts.now,
-      fingerprint: o.fingerprint ?? "",
-      status: o.status
-    }))
-  ];
-  const decision = chooseDispatches(
-    queuedItems.map((i) => ({
-      work_item: i.id,
-      priority: i.priority,
-      pipeline: i.pipeline,
-      created_at: i.created_at
-    })),
-    {
-      running: opts.runningRuns,
-      maxRuns: opts.maxRuns,
-      pausedPipelines: opts.pausedPipelines ?? [],
-      ...opts.setupFinished === void 0 ? {} : { setupFinished: opts.setupFinished }
-    }
-  );
-  const dispatched = [];
-  if (opts.plan !== true) {
-    for (const id of decision.dispatch) {
-      await opts.gh.dispatchWorkflow(opts.runWorkflow ?? "factory-run.yml", opts.ref, {
-        work_item: id
-      });
-      dispatched.push(id);
-    }
-  }
-  const acknowledged = [];
-  if (opts.plan !== true) {
-    for (const q of questions) {
-      const n = /^#(\d+)$/.exec(q.issue ?? "")?.[1];
-      if (n === void 0) continue;
-      try {
-        await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${n}/comments`, {
-          body: `One question before I start: ${q.text}
-
-Reply here and the factory picks the request up again. Nothing times out, so take as long as you need.`
-        });
-      } catch {
-      }
-    }
-    for (const d of decisions) {
-      const ack = acknowledgement(d, opts.policy.trust.accept_label);
-      if (ack === null) continue;
-      try {
-        await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${ack.issue}/comments`, { body: ack.body });
-        acknowledged.push(ack.issue);
-      } catch {
-      }
-    }
-  }
-  return { result, dispatched, commit, decision, acknowledged, routed };
-}
-async function enrichPush(gh, ev, payload) {
-  const { before, after } = payload;
-  if (before === void 0 || after === void 0 || /^0+$/.test(before)) return ev;
-  try {
-    const cmp = await gh.get(
-      `repos/${gh.repo}/compare/${before}...${after}`
-    );
-    const messages = (cmp.commits ?? []).map((c) => (c.commit?.message ?? "").split("\n")[0].trim()).filter((m) => m !== "");
-    const files2 = (cmp.files ?? []).map((f) => f.filename ?? "").filter((f) => f !== "");
-    return {
-      ...ev,
-      ...messages.length === 0 ? {} : { body: messages.join("; ") },
-      ...files2.length === 0 ? {} : { files: files2 },
-      ...cmp.html_url === void 0 ? {} : { url: cmp.html_url }
-    };
-  } catch {
-    return ev;
-  }
-}
-async function prItemsFor(store, ledger, pending) {
-  const out = {};
-  for (const e of pending) {
-    if (e.pr === void 0 || out[String(e.pr)] !== void 0) continue;
-    const open = ledger.open.find((o) => o.pr === e.pr);
-    if (open !== void 0) {
-      out[String(e.pr)] = { work_item: open.work_item, pipeline: open.pipeline };
-      continue;
-    }
-    const recent = ledger.recent.find((r) => r.pr === e.pr);
-    if (recent === void 0) continue;
-    const doc = await store.get(workItemPath(recent.work_item), "work-item").catch(() => null);
-    if (doc?.pipeline !== void 0) out[String(e.pr)] = { work_item: recent.work_item, pipeline: doc.pipeline };
-  }
-  return out;
-}
-async function correctionChanges(store, decisions) {
-  const byRun = /* @__PURE__ */ new Map();
-  for (const d of decisions) {
-    if (d.correction === void 0 || d.correctedItem === void 0) continue;
-    if (d.outcome !== "correction_captured" && d.outcome !== "context_for_open_item") continue;
-    const item = await store.get(workItemPath(d.correctedItem), "work-item").catch(() => null);
-    const runId2 = item?.runs?.[item.runs.length - 1];
-    if (runId2 === void 0) continue;
-    let entry = byRun.get(runId2);
-    if (entry === void 0) {
-      const doc = await store.get(runPath(runId2), "run").catch(() => null);
-      if (doc === null) continue;
-      entry = { doc, added: [] };
-      byRun.set(runId2, entry);
-    }
-    const c = d.correction;
-    if (!entry.added.some((a) => a.at === c.at && a.by === c.by && a.text === c.text)) entry.added.push(c);
-  }
-  const changes = [];
-  for (const [runId2, { doc, added }] of byRun) {
-    const have = doc["human_corrections"] ?? [];
-    const fresh = added.filter((a) => !have.some((h) => h.at === a.at && h.by === a.by && h.text === a.text));
-    if (fresh.length === 0) continue;
-    changes.push({ path: runPath(runId2), content: json({ ...doc, human_corrections: [...have, ...fresh] }) });
-  }
-  return changes;
-}
-function ulidTime(id) {
-  const u = id.replace(/^[a-z]+_/, "").slice(0, 10).toUpperCase();
-  if (u.length !== 10) return null;
-  let t = 0;
-  for (const ch of u) {
-    const v = CROCKFORD.indexOf(ch);
-    if (v < 0) return null;
-    t = t * 32 + v;
-  }
-  return t;
-}
-async function missedIssues(gh, store, queued, ledger, now, trusted) {
-  const since = Date.parse(now) - RECOVERY_WINDOW_MS;
-  const issues = await gh.get(`repos/${gh.repo}/issues?state=open&sort=created&direction=desc&per_page=50`);
-  const recent = issues.filter((i) => i.pull_request === void 0 && Date.parse(i.created_at) >= since);
-  if (recent.length === 0) return [];
-  const known = /* @__PURE__ */ new Set();
-  for (const e of queued) if (e.ref !== void 0 && e.ref !== null) known.add(e.ref);
-  for (const o of ledger.open) if (o.source_ref != null) known.add(o.source_ref);
-  for (const path2 of await store.data.list("work-items/")) {
-    const t = ulidTime(path2.slice("work-items/".length));
-    if (t === null || t < since - 6e4) continue;
-    const doc = await store.data.readJson(path2);
-    const ref = doc?.source?.ref;
-    if (typeof ref === "string") known.add(ref);
-  }
-  const out = [];
-  for (const i of recent) {
-    if (known.has(`#${i.number}`)) continue;
-    if (i.user?.type === "Bot" || /\[bot\]$/.test(i.user?.login ?? "")) continue;
-    const ev = normalizeEvent("issues", { action: "opened", issue: i, sender: i.user }, now);
-    if (ev === null) continue;
-    out.push({
-      ...ev,
-      id: ev.id + out.length,
-      // The issue's own time, so its work item sorts where it was asked.
-      at: i.created_at,
-      actor_association: await effectiveAssociation(gh, ev.actor, ev.actor_association ?? "NONE", trusted)
-    });
-  }
-  return out;
-}
-function commentIdOf(url2) {
-  const m = /(?:issuecomment-|#c|discussion_r)(\d+)/.exec(url2 ?? "");
-  return m === null ? null : Number(m[1]);
-}
-function isGhAwReport(issue) {
-  return (issue.labels ?? []).some((l) => l.name === "agentic-workflows") || (issue.title ?? "").startsWith("[aw] ") || (issue.body ?? "").includes("gh-aw-agentic-workflow");
-}
-var AWAITING_LABEL, CROCKFORD, RECOVERY_WINDOW_MS;
-var init_intake_run = __esm({
-  "src/commands/intake-run.ts"() {
-    "use strict";
-    init_acknowledge();
-    init_routing_run();
-    init_policy();
-    init_github();
-    init_store();
-    init_brainstorm();
-    init_candidate_decisions();
-    init_intake();
-    init_ids();
-    AWAITING_LABEL = "factory:awaiting-maintainer";
-    CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-    RECOVERY_WINDOW_MS = 24 * 60 * 60 * 1e3;
-  }
-});
-
 // src/commands/stubs.ts
 import { spawn as spawn3, spawnSync } from "node:child_process";
-import { existsSync as existsSync6, mkdirSync as mkdirSync2, openSync, readFileSync as readFileSync9, writeFileSync as writeFileSync2 } from "node:fs";
+import { existsSync as existsSync6, mkdirSync as mkdirSync2, openSync, readFileSync as readFileSync8, writeFileSync as writeFileSync2 } from "node:fs";
 import { connect } from "node:net";
 import { join as join8 } from "node:path";
 function interceptionProblems(stubs) {
@@ -24420,7 +23787,7 @@ function applyInterception(dir, stubs, log) {
   if (problems.length > 0) throw new Error(`stubs cannot be set up:
   ${problems.join("\n  ")}`);
   const { ca, cert, key } = makeCertificates(dir, hosts);
-  const current = existsSync6("/etc/hosts") ? readFileSync9("/etc/hosts", "utf8") : "";
+  const current = existsSync6("/etc/hosts") ? readFileSync8("/etc/hosts", "utf8") : "";
   const add2 = hosts.filter((h) => !new RegExp(`\\s${h.replace(/\./g, "\\.")}(\\s|$)`, "m").test(current));
   if (add2.length > 0) {
     run2("sudo", ["sh", "-c", `printf '%s\\n' ${add2.map((h) => `'127.0.0.1 ${h}'`).join(" ")} >> /etc/hosts`]);
@@ -24745,7 +24112,7 @@ watch(dir, { recursive: true }, (_e, f) => {
 
 // src/commands/env-names.ts
 import { execFileSync as execFileSync4 } from "node:child_process";
-import { existsSync as existsSync7, readFileSync as readFileSync10, readdirSync as readdirSync5, statSync as statSync3 } from "node:fs";
+import { existsSync as existsSync7, readFileSync as readFileSync9, readdirSync as readdirSync5, statSync as statSync3 } from "node:fs";
 import { extname, join as join9, relative as relative4 } from "node:path";
 function isBuiltinSkip(name) {
   if (BUILTIN_SKIP.has(name)) return true;
@@ -24866,7 +24233,7 @@ function readOne(path2, rel2, names2, dynamic) {
 }
 function safeRead(path2) {
   try {
-    return readFileSync10(path2, "utf8");
+    return readFileSync9(path2, "utf8");
   } catch {
     return "";
   }
@@ -25111,7 +24478,7 @@ __export(boot_checks_exports, {
   unclickedJourneys: () => unclickedJourneys,
   unusedSandboxKeysProblem: () => unusedSandboxKeysProblem
 });
-import { existsSync as existsSync8, readFileSync as readFileSync11, readdirSync as readdirSync6, statSync as statSync4 } from "node:fs";
+import { existsSync as existsSync8, readFileSync as readFileSync10, readdirSync as readdirSync6, statSync as statSync4 } from "node:fs";
 import { join as join10 } from "node:path";
 function repoUsesPytest(root) {
   if (existsSync8(join10(root, "pytest.ini")) || existsSync8(join10(root, "conftest.py"))) return true;
@@ -25119,7 +24486,7 @@ function repoUsesPytest(root) {
     const file = join10(root, name);
     if (!existsSync8(file)) continue;
     try {
-      const content = readFileSync11(file, "utf8");
+      const content = readFileSync10(file, "utf8");
       if (/\bpytest\b/i.test(content)) return true;
     } catch {
     }
@@ -25142,7 +24509,7 @@ function repoTestCommands(root) {
 function readTestScript(path2) {
   if (!existsSync8(path2)) return null;
   try {
-    const doc = JSON.parse(readFileSync11(path2, "utf8"));
+    const doc = JSON.parse(readFileSync10(path2, "utf8"));
     if (typeof doc.scripts?.test === "string" && doc.scripts.test.trim() !== "") return doc.scripts.test.trim();
   } catch {
   }
@@ -25285,7 +24652,7 @@ function localValuesInConfig(root, secret) {
       if (!/(\.env|compose\.ya?ml|next\.config\.|appsettings.*\.json|settings\.py)$/i.test(name) && name !== "docker-compose.yml") continue;
       if (/\.example$|\.sample$|\.template$/i.test(name)) continue;
       try {
-        consider(readFileSync11(path2, "utf8"));
+        consider(readFileSync10(path2, "utf8"));
       } catch {
       }
     }
@@ -25340,7 +24707,7 @@ function excludedByDecisions(root) {
   const path2 = join10(root, ".factory", "env-decisions.json");
   if (!existsSync8(path2)) return /* @__PURE__ */ new Set();
   try {
-    const decisions = parseDecisions(JSON.parse(readFileSync11(path2, "utf8")));
+    const decisions = parseDecisions(JSON.parse(readFileSync10(path2, "utf8")));
     return /* @__PURE__ */ new Set([...decisions.fake, ...decisions.ignore]);
   } catch {
     return /* @__PURE__ */ new Set();
@@ -25455,7 +24822,7 @@ function droppedComposeServicesProblem(manifest, root) {
   for (const file of files2) {
     let doc;
     try {
-      doc = (0, import_yaml3.parse)(readFileSync11(file, "utf8"));
+      doc = (0, import_yaml3.parse)(readFileSync10(file, "utf8"));
     } catch {
       continue;
     }
@@ -25668,16 +25035,16 @@ var init_boot_checks = __esm({
 });
 
 // src/commands/command-cache.ts
-import { createHash as createHash5 } from "node:crypto";
+import { createHash as createHash4 } from "node:crypto";
 import { spawnSync as spawnSync3 } from "node:child_process";
-import { existsSync as existsSync9, mkdirSync as mkdirSync3, readFileSync as readFileSync12, readdirSync as readdirSync7, rmSync, statSync as statSync5, unlinkSync, writeFileSync as writeFileSync3 } from "node:fs";
+import { existsSync as existsSync9, mkdirSync as mkdirSync3, readFileSync as readFileSync11, readdirSync as readdirSync7, rmSync, statSync as statSync5, unlinkSync, writeFileSync as writeFileSync3 } from "node:fs";
 import { tmpdir as tmpdir2 } from "node:os";
 import { isAbsolute as isAbsolute2, join as join11, relative as relative5, resolve } from "node:path";
 function loadCommandCache(workspace) {
   const path2 = join11(workspace, COMMAND_CACHE_DIR, "record.json");
   if (!existsSync9(path2)) return { schema: SCHEMA, steps: {} };
   try {
-    const parsed = JSON.parse(readFileSync12(path2, "utf8"));
+    const parsed = JSON.parse(readFileSync11(path2, "utf8"));
     if (parsed.schema !== SCHEMA || parsed.steps === null || typeof parsed.steps !== "object") {
       return { schema: SCHEMA, steps: {} };
     }
@@ -25693,12 +25060,12 @@ function saveCommandCache(workspace, cache2) {
 `);
 }
 function hashFiles(workspace, rels) {
-  const hash = createHash5("sha256");
+  const hash = createHash4("sha256");
   for (const rel2 of [...rels].map(normalizeRel).sort()) {
     hash.update(rel2);
     hash.update("\0");
     const abs = join11(workspace, rel2);
-    hash.update(existsSync9(abs) ? readFileSync12(abs) : "missing");
+    hash.update(existsSync9(abs) ? readFileSync11(abs) : "missing");
     hash.update("\0");
   }
   return hash.digest("hex");
@@ -25796,7 +25163,7 @@ function parseStraceReads(traceFile, workspace) {
   if (!existsSync9(traceFile)) return null;
   let text = "";
   try {
-    text = readFileSync12(traceFile, "utf8");
+    text = readFileSync11(traceFile, "utf8");
   } catch {
     return null;
   }
@@ -25896,9 +25263,9 @@ __export(sandbox_exports, {
   trialMet: () => trialMet,
   trialSandbox: () => trialSandbox
 });
-import { createHash as createHash6 } from "node:crypto";
+import { createHash as createHash5 } from "node:crypto";
 import { execFileSync as execFileSync5, spawn as spawn4, spawnSync as spawnSync4 } from "node:child_process";
-import { appendFileSync, existsSync as existsSync10, mkdirSync as mkdirSync4, mkdtempSync, openSync as openSync2, readFileSync as readFileSync13, readdirSync as readdirSync8, writeFileSync as writeFileSync4 } from "node:fs";
+import { appendFileSync, existsSync as existsSync10, mkdirSync as mkdirSync4, mkdtempSync, openSync as openSync2, readFileSync as readFileSync12, readdirSync as readdirSync8, writeFileSync as writeFileSync4 } from "node:fs";
 import { homedir as homedir2, tmpdir as tmpdir3 } from "node:os";
 import { connect as connect2 } from "node:net";
 import { dirname as dirname2, join as join12 } from "node:path";
@@ -25909,7 +25276,7 @@ function loadManifestAt(path2) {
   if (!existsSync10(path2)) return { kind: "missing" };
   let doc;
   try {
-    doc = JSON.parse(readFileSync13(path2, "utf8"));
+    doc = JSON.parse(readFileSync12(path2, "utf8"));
   } catch (e) {
     return { kind: "invalid", errors: [`not JSON: ${e.message}`] };
   }
@@ -25928,7 +25295,7 @@ function shellBase() {
 function closedEnv(workspace) {
   const file = join12(workspace, RUNTIME_ENV);
   if (!existsSync10(file)) return null;
-  return { ...shellBase(), ...parseDotenv(readFileSync13(file, "utf8")) };
+  return { ...shellBase(), ...parseDotenv(readFileSync12(file, "utf8")) };
 }
 function parseDotenv(text) {
   const out = {};
@@ -26095,7 +25462,7 @@ async function startSandbox(opts) {
   const exclude = join12(opts.workspace, ".git/info/exclude");
   if (existsSync10(join12(opts.workspace, ".git"))) {
     mkdirSync4(join12(opts.workspace, ".git/info"), { recursive: true });
-    const current = existsSync10(exclude) ? readFileSync13(exclude, "utf8") : "";
+    const current = existsSync10(exclude) ? readFileSync12(exclude, "utf8") : "";
     if (!current.split("\n").includes(RUNTIME_ENV)) appendFileSync(exclude, `${RUNTIME_ENV}
 `);
   }
@@ -26575,7 +25942,7 @@ function freezeManifest(rounds, now) {
   rounds.forEach((r, i) => {
     let t;
     try {
-      t = JSON.parse(readFileSync13(r.trial, "utf8"));
+      t = JSON.parse(readFileSync12(r.trial, "utf8"));
     } catch {
       return;
     }
@@ -26583,7 +25950,7 @@ function freezeManifest(rounds, now) {
     const loaded = loadManifestAt(r.candidate);
     if (loaded.kind !== "ok") return;
     if (best === null || TIER_RANK[t.reached] > TIER_RANK[best.tier] || TIER_RANK[t.reached] === TIER_RANK[best.tier] && provenCount(t) >= provenCount(best.t)) {
-      best = { i, tier: t.reached, m: JSON.parse(readFileSync13(r.candidate, "utf8")), t };
+      best = { i, tier: t.reached, m: JSON.parse(readFileSync12(r.candidate, "utf8")), t };
     }
   });
   if (best === null) throw new Error("no round produced a valid candidate manifest");
@@ -26671,7 +26038,7 @@ function inadequacyProblems(r) {
 }
 function inadequacyKey(r) {
   const norm = `${r.needs.toLowerCase().replace(/\s+/g, " ").trim()}|${[...r.paths].sort().join(",")}`;
-  return createHash6("sha256").update(norm).digest("hex").slice(0, 16);
+  return createHash5("sha256").update(norm).digest("hex").slice(0, 16);
 }
 function needsHost(m) {
   return m.services.length > 0 || (m.stubs ?? []).some((s) => (s.hosts ?? []).length > 0) || m.sign_in !== void 0 || m.env.some((v) => v.secret !== void 0 || v.kind === "test_mode");
@@ -26790,7 +26157,7 @@ async function serveOnHost(opts) {
 }
 function tailOfFile(path2, lines) {
   try {
-    return readFileSync13(path2, "utf8").split("\n").slice(-lines).join("\n");
+    return readFileSync12(path2, "utf8").split("\n").slice(-lines).join("\n");
   } catch {
     return "";
   }
@@ -26807,7 +26174,7 @@ function excludeFromGit(workspace, path2) {
   const exclude = join12(workspace, ".git/info/exclude");
   if (!existsSync10(join12(workspace, ".git"))) return;
   mkdirSync4(join12(workspace, ".git/info"), { recursive: true });
-  const current = existsSync10(exclude) ? readFileSync13(exclude, "utf8") : "";
+  const current = existsSync10(exclude) ? readFileSync12(exclude, "utf8") : "";
   if (!current.split("\n").includes(path2)) appendFileSync(exclude, `${path2}
 `);
 }
@@ -27009,7 +26376,7 @@ async function releaseReports(store, keys) {
   return marks2.length;
 }
 async function reportsHolding(store, workItem, since) {
-  const held = [];
+  const held2 = [];
   for (const path2 of await store.data.list(REPORTS)) {
     const d = await store.data.readJson(path2).catch(() => null);
     if (d === null || d.work_item !== workItem) continue;
@@ -27017,9 +26384,9 @@ async function reportsHolding(store, workItem, since) {
     const last = d.last_reported_at ?? d.reported_at;
     if (last < since) continue;
     if (d.landed_at !== void 0 && last <= d.landed_at) continue;
-    held.push(path2.slice(REPORTS.length).replace(/\.json$/, ""));
+    held2.push(path2.slice(REPORTS.length).replace(/\.json$/, ""));
   }
-  return held;
+  return held2;
 }
 var REPORTS, MAX_ATTEMPTS, AMENDMENT_GIVE_UP_MS, AMENDMENT_ENDED_MS;
 var init_sandbox_reports = __esm({
@@ -27031,6 +26398,3088 @@ var init_sandbox_reports = __esm({
     MAX_ATTEMPTS = 2;
     AMENDMENT_GIVE_UP_MS = 3 * 60 * 60 * 1e3;
     AMENDMENT_ENDED_MS = 30 * 60 * 1e3;
+  }
+});
+
+// src/commands/run-plan.ts
+function rolesInOrder(pipeline) {
+  if (pipeline === "product_work") {
+    return ["triage", "brainstorm", "spec", "builder", "verifier", "gate", "merge"];
+  }
+  const seq = SEQUENCE[pipeline] ?? [];
+  return [...seq, "gate", "merge"];
+}
+function planRun(input) {
+  const maxAttempts = input.maxAttempts ?? 3;
+  const full = SEQUENCE[input.pipeline];
+  if (input.attempt > maxAttempts) {
+    return {
+      roles: [],
+      skipped: full,
+      attempt: input.attempt,
+      maxAttempts,
+      escalate: true,
+      reason: `attempt ${input.attempt} is past the cap of ${maxAttempts}: escalate to a human rather than spend another run`
+    };
+  }
+  if (input.attempt > 1 || input.revision === true) {
+    const roles = full.filter((r) => r === "builder" || r === "verifier");
+    return {
+      roles,
+      skipped: full.filter((r) => !roles.includes(r)),
+      attempt: input.attempt,
+      maxAttempts,
+      escalate: false,
+      reason: input.revision === true ? "a revision changes the code, not the intent: the builder applies it and the verifier re-checks" : `attempt ${input.attempt} after a ${input.lastFailure?.gate ?? "gate"} failure: the builder fixes and the verifier re-checks`
+    };
+  }
+  return {
+    roles: full,
+    skipped: [],
+    attempt: input.attempt,
+    maxAttempts,
+    escalate: false,
+    reason: `first attempt at a ${input.pipeline} run`
+  };
+}
+function afterGates(input) {
+  const max = input.maxAttempts ?? 3;
+  if (input.staticGate === "failed" || input.verificationGate === "failed") {
+    const which = input.staticGate === "failed" ? "static" : "verification";
+    if (input.attempt >= max) {
+      return {
+        next: "escalate",
+        reason: `the ${which} gate failed on attempt ${input.attempt} of ${max}: a human takes it from here`
+      };
+    }
+    return {
+      next: "retry",
+      attempt: input.attempt + 1,
+      reason: `the ${which} gate failed${input.failureSummary === void 0 ? "" : `: ${input.failureSummary}`}`
+    };
+  }
+  if (input.staticGate === "passed" && input.verificationGate === "not_run") {
+    return { next: "verify", reason: "static gate passed; verification has not run yet" };
+  }
+  const staticOk = input.staticGate === "passed" || input.staticGate === "skipped";
+  const verifyOk = input.verificationGate === "passed" || input.verificationGate === "skipped";
+  if (staticOk && verifyOk) {
+    return { next: "clear", reason: "both gates are satisfied on this commit" };
+  }
+  return {
+    next: "verify",
+    reason: `static ${input.staticGate}, verification ${input.verificationGate}: run what is outstanding`
+  };
+}
+var SEQUENCE;
+var init_run_plan = __esm({
+  "src/commands/run-plan.ts"() {
+    "use strict";
+    SEQUENCE = {
+      product_work: ["triage", "spec", "builder", "verifier"],
+      // The gardener picks the work once a night, in factory-garden; each item it
+      // files is then built and verified like any other.
+      gardening: ["builder", "verifier"],
+      hardening: ["hardener", "spec", "builder", "verifier"],
+      // A conflict is a rebase and a re-clear: no new intent to triage or spec.
+      conflict: ["builder", "verifier"],
+      // A definition change comes from a /practice comment; the builder writes the
+      // change itself, and a trusted human approves the PR.
+      definition: ["builder"],
+      // Never dispatched: a person decides what a problem with the factory needs.
+      factory_health: []
+    };
+  }
+});
+
+// src/lib/ui-paths.ts
+var ui_paths_exports = {};
+__export(ui_paths_exports, {
+  detectUiPaths: () => detectUiPaths,
+  globToRegExp: () => globToRegExp,
+  matchesAny: () => matchesAny2
+});
+import { existsSync as existsSync11, readFileSync as readFileSync13, readdirSync as readdirSync9 } from "node:fs";
+import { join as join13, relative as relative6 } from "node:path";
+function globToRegExp(glob) {
+  let re = "";
+  for (let i = 0; i < glob.length; i++) {
+    const c = glob[i];
+    if (c === "*") {
+      if (glob[i + 1] === "*") {
+        re += ".*";
+        i++;
+        if (glob[i + 1] === "/") i++;
+      } else re += "[^/]*";
+    } else re += c.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
+  }
+  return new RegExp(`^${re}$`);
+}
+function matchesAny2(path2, globs) {
+  return globs.some((g) => globToRegExp(g).test(path2));
+}
+function detectUiPaths(root) {
+  const out = /* @__PURE__ */ new Set();
+  const walk3 = (dir, depth) => {
+    if (depth > 4) return;
+    let entries;
+    try {
+      entries = readdirSync9(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    const pkg = join13(dir, "package.json");
+    if (existsSync11(pkg)) {
+      try {
+        const j = JSON.parse(readFileSync13(pkg, "utf8"));
+        const deps = Object.keys({ ...j.dependencies ?? {}, ...j.devDependencies ?? {} });
+        if (deps.some((d) => UI_DEPS.includes(d))) {
+          const rel2 = relative6(root, dir).split("\\").join("/");
+          out.add(rel2 === "" ? "**" : `${rel2}/**`);
+        }
+      } catch {
+      }
+    }
+    for (const e of entries) {
+      if (e.isDirectory() && !SKIP.has(e.name)) walk3(join13(dir, e.name), depth + 1);
+      else if (e.isFile() && e.name.endsWith(".html")) {
+        const rel2 = relative6(root, join13(dir, e.name)).split("\\").join("/");
+        out.add(rel2);
+      }
+    }
+  };
+  walk3(root, 0);
+  return [...out].sort();
+}
+var UI_DEPS, SKIP;
+var init_ui_paths = __esm({
+  "src/lib/ui-paths.ts"() {
+    "use strict";
+    UI_DEPS = ["react", "vue", "svelte", "next", "vite", "@angular/core"];
+    SKIP = /* @__PURE__ */ new Set(["node_modules", ".git", "dist", "build", ".next", "coverage", ".factory"]);
+  }
+});
+
+// src/lib/recordings.ts
+import { spawnSync as spawnSync5 } from "node:child_process";
+import { existsSync as existsSync12, mkdirSync as mkdirSync5, readdirSync as readdirSync10, renameSync, statSync as statSync6 } from "node:fs";
+import { basename, dirname as dirname3, extname as extname2, join as join14, relative as relative7 } from "node:path";
+function run3(cmd, args) {
+  const r = spawnSync5(cmd, [...args], { encoding: "utf8", maxBuffer: 32 * 1024 * 1024, timeout: 3e5 });
+  return { status: r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
+}
+function hasTool(cmd) {
+  return run3(cmd, ["-version"]).status === 0;
+}
+function probe(file) {
+  const r = run3("ffprobe", ["-v", "error", "-print_format", "json", "-show_format", "-show_streams", file]);
+  if (r.status !== 0) return null;
+  try {
+    const j = JSON.parse(r.stdout);
+    const video = (j.streams ?? []).find((s) => s.codec_type === "video");
+    if (video === void 0) return null;
+    const d = Number(j.format?.duration);
+    return {
+      seconds: Number.isFinite(d) && d > 0 ? d : null,
+      width: video.width ?? null,
+      height: video.height ?? null
+    };
+  } catch {
+    return null;
+  }
+}
+function* walk(dir) {
+  for (const e of readdirSync10(dir, { withFileTypes: true })) {
+    const full = join14(dir, e.name);
+    if (e.isDirectory()) yield* walk(full);
+    else if (e.isFile()) yield full;
+  }
+}
+function findRecordings(dir) {
+  if (!existsSync12(dir)) return [];
+  const out = [];
+  for (const abs of walk(dir)) {
+    const name = basename(abs);
+    if (!VIDEO_EXT.has(extname2(name).toLowerCase())) continue;
+    if (name.includes(`${STORED}.`)) continue;
+    out.push(relative7(dir, abs));
+  }
+  return out.sort();
+}
+function encodeVideo(src, out, lim) {
+  for (const { width, crf } of VIDEO_LADDER) {
+    const r = run3("ffmpeg", [
+      "-y",
+      "-v",
+      "error",
+      "-i",
+      src,
+      "-t",
+      String(lim.clipSeconds),
+      "-an",
+      "-vf",
+      `fps=15,scale='min(${width},iw)':-2`,
+      "-c:v",
+      "libx264",
+      "-preset",
+      "veryfast",
+      "-crf",
+      String(crf),
+      "-pix_fmt",
+      "yuv420p",
+      "-movflags",
+      "+faststart",
+      out
+    ]);
+    if (r.status !== 0) return null;
+    const size2 = statSync6(out).size;
+    if (size2 <= lim.clipBytes) return size2;
+  }
+  return null;
+}
+function encodeGif(src, out, seconds, lim) {
+  const factor = seconds !== null && seconds > lim.previewSeconds ? lim.previewSeconds / seconds : 1;
+  const speed = factor < 1 ? `setpts=${factor.toFixed(5)}*(PTS-STARTPTS),` : "";
+  for (const { fps, width } of GIF_LADDER) {
+    const vf = `${speed}fps=${fps},scale=${width}:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96[p];[b][p]paletteuse=dither=bayer:bayer_scale=4`;
+    const r = run3("ffmpeg", ["-y", "-v", "error", "-i", src, "-t", String(lim.previewSeconds + 1), "-an", "-vf", vf, "-loop", "0", out]);
+    if (r.status !== 0 || !existsSync12(out)) return null;
+    const size2 = statSync6(out).size;
+    if (size2 <= lim.previewBytes) return size2;
+  }
+  return null;
+}
+function encodeStill(src, out, seconds) {
+  const at = seconds === null ? 0 : Math.min(1, seconds / 2);
+  const r = run3("ffmpeg", ["-y", "-v", "error", "-ss", at.toFixed(2), "-i", src, "-frames:v", "1", out]);
+  return r.status === 0 && existsSync12(out);
+}
+function processRecordings(dir, opts = {}) {
+  const lim = { ...RECORDING_LIMITS, ...opts.limits };
+  const sources = findRecordings(dir);
+  if (sources.length === 0) return { items: [], problems: [], degraded: [] };
+  const problems = [];
+  const degraded = [];
+  const items = [];
+  const canEncode = hasTool("ffmpeg") && hasTool("ffprobe");
+  if (!canEncode) {
+    degraded.push("ffmpeg is not installed on this runner, so recordings are kept as they were written, with no preview");
+  }
+  const rawDir = opts.rawDir ?? join14(dirname3(dir), "raw-recordings");
+  const outDir = join14(dir, "recordings");
+  const used2 = /* @__PURE__ */ new Set();
+  let total = 0;
+  for (const rel2 of sources) {
+    const abs = join14(dir, rel2);
+    const size2 = statSync6(abs).size;
+    if (size2 === 0) {
+      problems.push(`${rel2} is empty: the recording never got any frames`);
+      continue;
+    }
+    let slug = slugOf(rel2);
+    for (let n = 2; used2.has(slug); n++) slug = `${slugOf(rel2)}-${n}`;
+    used2.add(slug);
+    if (!canEncode) {
+      if (size2 > FILE_CAP_BYTES) {
+        degraded.push(
+          `${rel2} is ${mb(size2)} and could not be stored: over the ${mb(FILE_CAP_BYTES)} a proof file may be, and ffmpeg is not on this runner to shrink it`
+        );
+        continue;
+      }
+      if (size2 > lim.clipBytes) {
+        degraded.push(`${rel2} is ${mb(size2)}, over the ${mb(lim.clipBytes)} an encode aims for, and is stored as it was written`);
+      }
+      if (total + size2 > lim.totalBytes) {
+        degraded.push(`${rel2} was left out: the recordings on one PR may weigh ${mb(lim.totalBytes)} together`);
+        continue;
+      }
+      total += size2;
+      items.push({ source: rel2, file: rel2, poster: null, seconds: null, bytes: size2 });
+      continue;
+    }
+    const info = probe(abs);
+    if (info === null) {
+      degraded.push(`${rel2} could not be read as a video`);
+      continue;
+    }
+    mkdirSync5(outDir, { recursive: true });
+    const mp4 = join14(outDir, `${slug}${STORED}.mp4`);
+    const bytes = encodeVideo(abs, mp4, lim);
+    if (bytes === null) {
+      degraded.push(`${rel2} stays over ${mb(lim.clipBytes)} even at the lowest quality, so it was left out`);
+      continue;
+    }
+    if (total + bytes > lim.totalBytes) {
+      degraded.push(`${rel2} was left out: the recordings on one PR may weigh ${mb(lim.totalBytes)} together`);
+      continue;
+    }
+    total += bytes;
+    let poster = null;
+    const gif = join14(outDir, `${slug}${STORED}.gif`);
+    if (encodeGif(abs, gif, info.seconds, lim) !== null) {
+      poster = relative7(dir, gif);
+    } else {
+      const still = join14(outDir, `${slug}${STORED}.png`);
+      if (encodeStill(abs, still, info.seconds)) poster = relative7(dir, still);
+      else degraded.push(`${rel2} has no preview: the GIF and the still both failed`);
+    }
+    mkdirSync5(rawDir, { recursive: true });
+    renameSync(abs, join14(rawDir, `${slug}${extname2(rel2).toLowerCase()}`));
+    items.push({
+      source: rel2,
+      file: relative7(dir, mp4),
+      poster,
+      seconds: info.seconds === null ? null : Math.min(info.seconds, lim.clipSeconds),
+      bytes
+    });
+  }
+  return { items, problems, degraded };
+}
+function clock(seconds) {
+  const s = Math.round(seconds);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+var VIDEO_EXT, RECORDING_LIMITS, STORED, FILE_CAP_BYTES, VIDEO_LADDER, GIF_LADDER, slugOf, mb;
+var init_recordings = __esm({
+  "src/lib/recordings.ts"() {
+    "use strict";
+    VIDEO_EXT = /* @__PURE__ */ new Set([".webm", ".mp4", ".mov"]);
+    RECORDING_LIMITS = {
+      clipSeconds: 180,
+      clipBytes: 8 * 1024 * 1024,
+      totalBytes: 24 * 1024 * 1024,
+      previewBytes: 4 * 1024 * 1024,
+      previewSeconds: 20
+    };
+    STORED = ".pr";
+    FILE_CAP_BYTES = 10 * 1024 * 1024;
+    VIDEO_LADDER = [
+      { width: 960, crf: 30 },
+      { width: 720, crf: 34 },
+      { width: 540, crf: 38 },
+      { width: 420, crf: 42 }
+    ];
+    GIF_LADDER = [
+      { fps: 8, width: 480 },
+      { fps: 6, width: 400 },
+      { fps: 5, width: 320 },
+      { fps: 4, width: 260 }
+    ];
+    slugOf = (rel2) => rel2.slice(0, rel2.length - extname2(rel2).length).replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80) || "recording";
+    mb = (bytes) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  }
+});
+
+// src/lib/brand.ts
+var brand_exports = {};
+__export(brand_exports, {
+  BRAND: () => BRAND,
+  PRODUCTS: () => PRODUCTS,
+  attributionMarkdown: () => attributionMarkdown
+});
+function attributionMarkdown() {
+  const base = `Built with [${BRAND.linkLabel}](${BRAND.url}) by ${BRAND.author}`;
+  if (PRODUCTS.length === 0) return base;
+  return `${base} \xB7 More from ${BRAND.author}: ${PRODUCTS.map((p) => `[${p.name}](${p.url})`).join(", ")}`;
+}
+var BRAND, PRODUCTS;
+var init_brand = __esm({
+  "src/lib/brand.ts"() {
+    "use strict";
+    BRAND = {
+      name: "Build Software Factory",
+      /**
+       * The words the attribution link is made of.
+       *
+       * The product's name is a statement; a link wants to be an invitation, and
+       * "Build Software Factory" as link text reads like the name of something
+       * already happening rather than something the reader could do.
+       */
+      linkLabel: "Build Your Software Factory",
+      author: "Philip Valcin",
+      url: "https://github.com/ChampPhil/build-software-factory"
+    };
+    PRODUCTS = [];
+  }
+});
+
+// src/commands/pr-report.ts
+var pr_report_exports = {};
+__export(pr_report_exports, {
+  CONTINUED_MARKER: () => CONTINUED_MARKER,
+  MARKER: () => MARKER,
+  REPORT_CHECK: () => REPORT_CHECK,
+  REPORT_FILE: () => REPORT_FILE,
+  VERIFICATION_DIR: () => VERIFICATION_DIR,
+  attachRecordings: () => attachRecordings,
+  fallbackSummaryFor: () => fallbackSummaryFor,
+  filesOf: () => filesOf,
+  fitReport: () => fitReport,
+  listVerification: () => listVerification,
+  needsVideo: () => needsVideo,
+  proofGaps: () => proofGaps,
+  publishReport: () => publishReport,
+  readReportFile: () => readReportFile,
+  renderBlock: () => renderBlock,
+  renderReport: () => renderReport,
+  renderSetupReport: () => renderSetupReport,
+  reportCheck: () => reportCheck,
+  reportPath: () => reportPath,
+  specMarkdown: () => specMarkdown,
+  storeReport: () => storeReport,
+  uselessProof: () => uselessProof
+});
+import { existsSync as existsSync13, readdirSync as readdirSync11, readFileSync as readFileSync14, statSync as statSync7 } from "node:fs";
+import { extname as extname3, join as join15, normalize as normalize3 } from "node:path";
+function uselessProof(reports) {
+  const out = [];
+  for (const r of reports) {
+    for (const b of r.report.blocks) {
+      if (b.type !== "file") continue;
+      if (!IMAGE_EXT.has(extname3(b.file).toLowerCase()) && !VIDEO_EXT2.has(extname3(b.file).toLowerCase())) continue;
+      const excuse = PROOF_EXCUSES.find((re) => re.test(b.caption));
+      if (excuse === void 0) continue;
+      out.push(
+        `${r.role} attached ${b.file} and its caption says the app was not running ("${b.caption.slice(0, 120)}"). A picture of a page that did not render is not proof. Fix the sandbox \u2014 usually a host missing from .factory/sandbox/research-domains.txt, found with \`bsf scan-asset-hosts\` \u2014 and verify again.`
+      );
+    }
+  }
+  return out;
+}
+function inside(dir, rel2) {
+  const p = normalize3(join15(dir, rel2));
+  return p.startsWith(normalize3(dir) + "/") ? p : null;
+}
+function filesOf(r) {
+  const out = [];
+  const add2 = (f) => {
+    if (f !== void 0 && !out.includes(f)) out.push(f);
+  };
+  for (const b of r.blocks) {
+    if (b.type === "file") {
+      if (!b.file.startsWith("@")) add2(b.file);
+      if (b.poster !== void 0 && !b.poster.startsWith("@")) add2(b.poster);
+    }
+  }
+  add2(r.technical);
+  add2(r.conceptual);
+  for (const d of r.documents ?? []) add2(d.file);
+  return out;
+}
+function attachRecordings(report, items) {
+  if (items.length === 0) return report;
+  const bySource = new Map(items.map((i) => [i.source, i]));
+  const named = /* @__PURE__ */ new Set();
+  const blocks = report.blocks.map((b) => {
+    if (b.type !== "file") return b;
+    const item = bySource.get(b.file);
+    if (item === void 0) return b;
+    named.add(item.source);
+    const poster = item.poster ?? b.poster;
+    return { type: "file", file: item.file, caption: b.caption, ...poster === void 0 ? {} : { poster } };
+  });
+  const added = items.filter((i) => !named.has(i.source)).map((i) => ({
+    type: "file",
+    file: i.file,
+    caption: `Screen recording of the running app (${i.source.replace(/^.*\//, "").replace(/\.[^.]+$/, "")})`,
+    ...i.poster === null ? {} : { poster: i.poster }
+  }));
+  return { ...report, blocks: [...added, ...blocks] };
+}
+function fitReport(raw) {
+  const trimmed = [];
+  const note = (what, before, after) => {
+    if (before !== after) trimmed.push(`${what} was shortened to fit (${before} \u2192 ${after})`);
+  };
+  const summary2 = (raw.summary ?? []).slice(0, 3).map((line, i) => {
+    const out = clip(line, 200);
+    note(`summary line ${i + 1}`, line.length, out.length);
+    return out;
+  });
+  if ((raw.summary ?? []).length > 3) trimmed.push(`${raw.summary.length - 3} summary line(s) past the third were dropped`);
+  const blocks = (raw.blocks ?? []).map((b, i) => {
+    if (b.type === "file") {
+      const caption = clip(b.caption, 300);
+      note(`block ${i + 1}'s caption`, b.caption.length, caption.length);
+      return { ...b, caption };
+    }
+    const title = clip(b.title, 200);
+    note(`block ${i + 1}'s title`, b.title.length, title.length);
+    return { ...b, title };
+  });
+  const focus = raw.focus?.slice(0, 6).map((f, i) => {
+    const title = clip(f.title, 120);
+    const detail = clip(f.detail, 1e3);
+    note(`focus ${i + 1}'s title`, f.title.length, title.length);
+    note(`focus ${i + 1}'s detail`, f.detail.length, detail.length);
+    return { ...f, title, detail };
+  });
+  if ((raw.focus?.length ?? 0) > 6) trimmed.push(`${raw.focus.length - 6} focus item(s) past the sixth were dropped`);
+  const findings = raw.findings?.slice(0, 20).map((f, i) => {
+    const check = clip(f.check, 300);
+    const expected = clip(f.expected, 1500);
+    const observed = clip(f.observed, 1500);
+    note(`finding ${i + 1}'s check`, f.check.length, check.length);
+    note(`finding ${i + 1}'s expected`, f.expected.length, expected.length);
+    note(`finding ${i + 1}'s observed`, f.observed.length, observed.length);
+    return { ...f, check, expected, observed, ...f.route === void 0 ? {} : { route: clip(f.route, 300) } };
+  });
+  if ((raw.findings?.length ?? 0) > 20) trimmed.push(`${raw.findings.length - 20} finding(s) past the twentieth were dropped`);
+  return { report: { ...raw, summary: summary2, blocks, ...focus === void 0 ? {} : { focus }, ...findings === void 0 ? {} : { findings } }, trimmed };
+}
+async function storeReport(opts) {
+  const file = join15(opts.dir, REPORT_FILE);
+  if (!existsSync13(file)) return null;
+  const fitted = fitReport(JSON.parse(readFileSync14(file, "utf8")));
+  const trimmed = fitted.trimmed;
+  const recorded = processRecordings(opts.dir);
+  const report = attachRecordings(fitted.report, recorded.items);
+  assertValid("pr-report", report);
+  const prefix2 = `reports/${opts.now.slice(0, 10)}/${opts.workItem}/${opts.role}-${opts.attempt}`;
+  const changes = [];
+  const inline = {};
+  const problems = [...recorded.problems];
+  const degraded = [...trimmed, ...recorded.degraded, ...opts.notes ?? []];
+  for (const rel2 of filesOf(report)) {
+    const abs = inside(opts.dir, rel2);
+    if (abs === null || !existsSync13(abs)) {
+      problems.push(`${opts.role} names ${rel2}, which it did not write`);
+      continue;
+    }
+    const size2 = statSync7(abs).size;
+    if (size2 > FILE_CAP_BYTES) {
+      degraded.push(`${rel2} is ${mb(size2)} and could not be stored: over the ${mb(FILE_CAP_BYTES)} a proof file may be`);
+      continue;
+    }
+    changes.push({ path: `${prefix2}/${rel2}`, content: readFileSync14(abs, "base64"), encoding: "base64" });
+    if (TEXT_EXT.has(extname3(rel2).toLowerCase()) && !rel2.endsWith(".md")) {
+      inline[rel2] = readFileSync14(abs, "utf8").slice(0, INLINE_CAP);
+    }
+  }
+  const media = new FactoryStore(opts.gh, MEDIA_REF);
+  const commit = changes.length === 0 ? null : await media.data.commit(changes, `${opts.role} report for ${opts.workItem}`);
+  const stored = {
+    role: opts.role,
+    attempt: opts.attempt,
+    ...opts.commit === void 0 || opts.commit === "" ? {} : { commit: opts.commit },
+    report,
+    media_commit: commit,
+    media_prefix: prefix2,
+    inline,
+    ...recorded.items.length === 0 ? {} : { videos: recorded.items.map((v) => ({ file: v.file, seconds: v.seconds, bytes: v.bytes })) },
+    problems,
+    ...degraded.length === 0 ? {} : { degraded },
+    stored_at: opts.now
+  };
+  await new FactoryStore(opts.gh).put(
+    [{ path: reportPath(opts.workItem, opts.role), content: json(stored) }],
+    `${opts.role} report for ${opts.workItem}`
+  );
+  return stored;
+}
+function listVerification(root) {
+  const dir = join15(root, VERIFICATION_DIR);
+  if (!existsSync13(dir)) return [];
+  const out = [];
+  const walk3 = (abs, rel2) => {
+    let entries;
+    try {
+      entries = readdirSync11(abs, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      const childRel = rel2 === "" ? e.name : `${rel2}/${e.name}`;
+      if (e.isDirectory()) walk3(join15(abs, e.name), childRel);
+      else if (e.isFile()) out.push(`${VERIFICATION_DIR}/${childRel}`.replace(/\\/g, "/"));
+    }
+  };
+  walk3(dir, "");
+  return out;
+}
+function proofGaps(reports, facts) {
+  const screenshots = /* @__PURE__ */ new Set();
+  const sides = /* @__PURE__ */ new Set();
+  const diagrams = /* @__PURE__ */ new Set();
+  const placed = [];
+  const take = (kind, key) => {
+    if (kind === "screenshot") screenshots.add(key);
+    else if (kind === "side") sides.add(key);
+    else if (kind === "diagram") diagrams.add(key);
+  };
+  reports.forEach((r, ri) => {
+    r.report.blocks.forEach((b, bi) => {
+      const kind = blockKind(b);
+      const key = b.type === "file" ? normPath(b.file) : `diagram:${ri}:${bi}`;
+      take(kind, key);
+      if (b.type === "file" && kind !== "video") placed.push(normPath(b.file));
+    });
+  });
+  for (const file of facts.verificationFiles ?? []) {
+    const path2 = normPath(file);
+    const kind = verificationKind(path2);
+    take(kind, path2);
+    if (kind !== "video") placed.push(path2);
+  }
+  const body = facts.pullBody ?? "";
+  if (diagrams.size === 0 && /```mermaid\b/.test(body)) diagrams.add("diagram:body");
+  if (screenshots.size === 0 && /!\[[^\]]*\]\([^)\s]+\.(?:png|jpe?g|webp|gif|svg)(?:[?#][^)]*)?\)/i.test(body)) {
+    screenshots.add("screenshot:body");
+  }
+  const gaps = [];
+  if (facts.pipeline === "product_work") {
+    if (screenshots.size === 0) gaps.push("a product pull request needs a screenshot");
+    if (sides.size === 0) gaps.push("a product pull request needs a side-effect proof (a log, a response, or a trace)");
+    if (diagrams.size === 0) {
+      gaps.push("a product pull request needs a diagram (a mermaid block, or a diagram file under .factory/verification/)");
+    }
+  }
+  if (facts.pipeline === "gardening") {
+    const proofs = screenshots.size + sides.size + diagrams.size;
+    const before = placed.filter((p) => pathSegment(p, "before") && !pathSegment(p, "after"));
+    const after = placed.filter((p) => pathSegment(p, "after") && !pathSegment(p, "before"));
+    if (proofs < 2 && (before.length === 0 || after.length === 0)) {
+      gaps.push("a gardening pull request needs before and after: two proofs, or a before path and an after path");
+    }
+  }
+  if (facts.addedMarkdown !== void 0) {
+    const named = new Set((facts.namedPaths ?? []).map(normPath));
+    const stray = [...facts.addedMarkdown].map(normPath).filter((p) => p.toLowerCase().endsWith(".md") && !named.has(p)).sort();
+    for (const p of stray) gaps.push(`added markdown the request did not name: ${p}`);
+  }
+  return gaps;
+}
+function blockKind(b) {
+  if (b.type === "diagram") return "diagram";
+  const ext2 = extname3(b.file).toLowerCase();
+  if (VIDEO_EXT2.has(ext2)) return "video";
+  if (IMAGE_EXT.has(ext2)) return "screenshot";
+  if (ext2 === ".mmd" || ext2 === ".mermaid") return "diagram";
+  if (ext2 === ".md") return null;
+  return "side";
+}
+function verificationKind(path2) {
+  const ext2 = extname3(path2).toLowerCase();
+  const base = path2.split("/").pop() ?? path2;
+  if (VIDEO_EXT2.has(ext2)) return "video";
+  if (IMAGE_EXT.has(ext2) || /^screenshot\./i.test(base)) return "screenshot";
+  if (/^diagram\./i.test(base) || ext2 === ".mmd" || ext2 === ".mermaid") return "diagram";
+  if (/^(?:side-effect|effect|response|trace)\./i.test(base) || ext2 === ".log") return "side";
+  if (TEXT_EXT.has(ext2) && ext2 !== ".md") return "side";
+  return null;
+}
+function pathSegment(path2, word) {
+  return new RegExp(`(?:^|[\\\\/._-])${word}(?:[\\\\/._-]|$)`, "i").test(path2);
+}
+function normPath(path2) {
+  return path2.replace(/\\/g, "/").replace(/^\.\//, "");
+}
+function url(repo, stored, rel2, raw) {
+  const path2 = `${stored.media_prefix}/${rel2}`.split("/").map(encodeURIComponent).join("/");
+  return `https://github.com/${repo}/blob/${stored.media_commit ?? "HEAD"}/${path2}${raw ? "?raw=true" : ""}`;
+}
+function fence(text, lang) {
+  const ticks = text.includes("```") ? "````" : "```";
+  return `${ticks}${lang}
+${text.replace(/\s+$/, "")}
+${ticks}`;
+}
+function renderBlock(repo, stored, b, all = []) {
+  if (b.type === "file" && b.file.startsWith("@")) {
+    const m = /^@([a-z-]+)\/(.+)$/.exec(b.file);
+    const from = m === null ? void 0 : all.find((r) => r.role === m[1]);
+    if (m === null || from === void 0) return `*${b.caption}* (${b.file} is not available)`;
+    const poster = b.poster === void 0 ? {} : { poster: b.poster.replace(/^@[a-z-]+\//, "") };
+    return renderBlock(repo, from, { type: "file", file: m[2], caption: b.caption, ...poster }, all);
+  }
+  if (b.type === "diagram") return `**${b.title}**
+
+${fence(b.mermaid, "mermaid")}`;
+  const ext2 = extname3(b.file).toLowerCase();
+  if (IMAGE_EXT.has(ext2)) return `![${b.caption}](${url(repo, stored, b.file, true)})
+<sub>${b.caption}</sub>`;
+  if (VIDEO_EXT2.has(ext2)) {
+    const info = stored.videos?.find((v) => v.file === b.file);
+    const meta = info === void 0 ? "" : ` \xB7 ${[info.seconds === null ? null : clock(info.seconds), mb(info.bytes)].filter((x) => x !== null).join(" \xB7 ")}`;
+    const video = url(repo, stored, b.file, true);
+    return b.poster !== void 0 ? `[![${b.caption} \u2014 play the video](${url(repo, stored, b.poster, true)})](${video})
+<sub>\u25B6 ${b.caption}${meta} \xB7 [open the video](${video})</sub>` : `\u25B6 [${b.caption} (video)](${video})${meta}`;
+  }
+  const text = stored.inline[b.file];
+  if (text !== void 0) {
+    const lang = ext2 === ".json" ? "json" : ext2 === ".yml" || ext2 === ".yaml" ? "yaml" : ext2 === ".xml" || ext2 === ".html" ? ext2.slice(1) : "";
+    const cut = text.length >= INLINE_CAP ? `
+
+[The whole file](${url(repo, stored, b.file, false)})` : "";
+    return `<details open><summary>${b.caption}</summary>
+
+${fence(text, lang)}${cut}
+
+</details>`;
+  }
+  return `\u{1F4CE} [${b.caption}](${url(repo, stored, b.file, false)})`;
+}
+function renderReport(input) {
+  const problems = [];
+  const degraded = [];
+  const builder = input.reports.find((r) => r.role === "builder" || r.role === "setup") ?? input.reports[0];
+  if (builder === void 0) problems.push("no role wrote a report");
+  for (const r of input.reports) {
+    problems.push(...r.problems);
+    degraded.push(...r.degraded ?? []);
+  }
+  const briefer = input.reports.find((r) => r.role === "briefer");
+  const written = briefer !== void 0 && briefer.report.summary.length > 0 ? briefer.report.summary : builder?.report.summary ?? [];
+  const summary2 = written.length > 0 ? written : [...input.fallbackSummary ?? []];
+  if (summary2.length === 0) problems.push("no summary: the builder wrote none and nothing else could stand in for it");
+  const head = [MARKER, ""];
+  if (input.lead !== void 0 && input.lead.length > 0) {
+    head.push("### Why this stopped", "", ...input.lead.map((l) => `> ${l}`), "");
+  }
+  head.push("### Summary", "", ...summary2.map((l) => `> ${l}  `), "");
+  const proof = [];
+  for (const r of briefer === void 0 ? input.reports : [briefer]) {
+    if (r.report.blocks.length === 0) continue;
+    proof.push(`#### ${ROLE_HEADING[r.role] ?? r.role}`, "");
+    for (const b of r.report.blocks) proof.push(renderBlock(input.repo, r, b, input.reports), "");
+  }
+  const appendix = [];
+  if (briefer !== void 0) {
+    for (const r of input.reports) {
+      if (r === briefer || r.report.blocks.length === 0) continue;
+      appendix.push(`#### ${ROLE_HEADING[r.role] ?? r.role}`, "");
+      for (const b of r.report.blocks) appendix.push(renderBlock(input.repo, r, b, input.reports), "");
+    }
+  }
+  const gaps = input.proof === void 0 ? [] : proofGaps(input.reports, input.proof);
+  const checklist = input.proof?.pipeline === "product_work" || input.proof?.pipeline === "gardening";
+  if (proof.length === 0 && !checklist) problems.push("there is no proof: no screenshot, recording, log or diagram");
+  problems.push(...gaps);
+  if (input.needsVideo === true) {
+    const hasVideo = input.reports.some((r) => r.report.blocks.some((b) => b.type === "file" && VIDEO_EXT2.has(extname3(b.file).toLowerCase())));
+    if (!hasVideo) {
+      degraded.push(
+        "this change touches the UI, and no role recorded a video of it working. A video may be attached; its absence does not fail this check."
+      );
+    }
+  }
+  problems.push(...uselessProof(input.reports));
+  const focus = briefer?.report.focus !== void 0 && briefer.report.focus.length > 0 ? briefer.report.focus : input.reports.flatMap((r) => r.report.focus ?? []);
+  const tail2 = [];
+  if (focus.length > 0) {
+    tail2.push("### Key things to focus on", "");
+    for (const f of focus) {
+      const files2 = (f.files ?? []).map((x) => `\`${x}\``).join(", ");
+      tail2.push(`- **${f.title}** \u2014 ${f.detail}${files2 === "" ? "" : ` (${files2})`}`);
+    }
+    tail2.push("");
+  } else if (input.kind !== "escalation") {
+    problems.push("there are no key things to focus on");
+  }
+  const more = [...(input.links ?? []).map((l) => `[${l.label}](${l.url})`)];
+  if (builder !== void 0) {
+    const technical = briefer?.report.technical !== void 0 ? { from: briefer, file: briefer.report.technical } : builder.report.technical !== void 0 ? { from: builder, file: builder.report.technical } : null;
+    const conceptual = briefer?.report.conceptual !== void 0 ? { from: briefer, file: briefer.report.conceptual } : builder.report.conceptual !== void 0 ? { from: builder, file: builder.report.conceptual } : null;
+    if (technical !== null) more.push(`[Technical breakdown](${url(input.repo, technical.from, technical.file, false)})`);
+    else if (input.kind !== "escalation") problems.push("there is no technical breakdown");
+    if (conceptual !== null) more.push(`[Conceptual breakdown](${url(input.repo, conceptual.from, conceptual.file, false)})`);
+    else if (input.kind !== "escalation") problems.push("there is no conceptual breakdown");
+  }
+  for (const d of briefer?.report.documents ?? []) more.push(`[${d.title}](${url(input.repo, briefer, d.file, false)})`);
+  if (appendix.length > 0) more.push("raw output from the builder and the verifier is in the first comment, under Appendix");
+  if (more.length > 0) tail2.push("### Read more", "", more.join(" \xB7 "), "");
+  if (briefer?.degraded !== void 0 && briefer.degraded.length > 0) {
+    tail2.push("### What this briefing still lacks", "", ...briefer.degraded.map((d) => `- ${d}`), "");
+  }
+  if (input.footer !== void 0) tail2.push(`<sub>${input.footer}</sub>`);
+  if (input.kind === "setup") tail2.push("", `<sub>${attributionMarkdown()}</sub>`);
+  const headText = head.join("\n");
+  const tailText = tail2.join("\n");
+  const blocks = splitBlocks(proof);
+  const room = BODY_LIMIT - headText.length - tailText.length - 400;
+  let used2 = 0;
+  let cut = blocks.length;
+  for (let i = 0; i < blocks.length; i++) {
+    if (used2 + blocks[i].length > room) {
+      cut = i;
+      break;
+    }
+    used2 += blocks[i].length;
+  }
+  const inBody = blocks.slice(0, cut).join("\n");
+  const rest = blocks.slice(cut).join("\n");
+  const proofHeading = proof.length === 0 ? "" : `### Proof
+
+${inBody}${rest === "" ? "" : "\n_The rest of the proof continues in the comment below._\n"}
+`;
+  let appendixText = "";
+  if (appendix.length > 0) {
+    const kept = [];
+    let size2 = rest.length;
+    const parts = splitBlocks(appendix);
+    for (const p of parts) {
+      if (size2 + p.length > BODY_LIMIT - 1500) break;
+      kept.push(p);
+      size2 += p.length;
+    }
+    const left = parts.length - kept.length;
+    appendixText = `### Appendix: raw output
+
+<details><summary>What the builder and the verifier produced, unedited</summary>
+
+${kept.join("\n")}${left > 0 ? `
+_${left} more block(s) did not fit; they are stored with the run._
+` : ""}
+</details>`;
+  }
+  const continuedText = [rest === "" ? "" : `### Proof, continued
+
+${rest}`, appendixText].filter((t) => t !== "").join("\n\n");
+  return {
+    body: `${headText}
+${proofHeading}${tailText}`,
+    continued: continuedText === "" ? null : `${CONTINUED_MARKER}
+
+${continuedText}`,
+    problems,
+    degraded
+  };
+}
+function splitBlocks(lines) {
+  const out = [];
+  let cur = [];
+  for (const l of lines) {
+    cur.push(l);
+    if (l === "") {
+      out.push(cur.join("\n"));
+      cur = [];
+    }
+  }
+  if (cur.length > 0) out.push(cur.join("\n"));
+  return out;
+}
+function needsVideo(item, changedPaths4 = [], uiPaths = []) {
+  return item?.pipeline === "product_work" && changedPaths4.some((p) => matchesAny2(p, uiPaths));
+}
+function specMarkdown(item) {
+  const spec = item.spec ?? {};
+  const lines = [`# ${item.title ?? item.id}`, ""];
+  for (const [k, v] of Object.entries(spec)) {
+    lines.push(`## ${k.replace(/_/g, " ")}`, "");
+    if (Array.isArray(v)) for (const x of v) lines.push(`- ${typeof x === "string" ? x : `\`${JSON.stringify(x)}\``}`);
+    else if (typeof v === "object" && v !== null) lines.push(fence(JSON.stringify(v, null, 2), "json"));
+    else lines.push(String(v));
+    lines.push("");
+  }
+  return lines.join("\n");
+}
+async function publishReport(opts) {
+  const store = new FactoryStore(opts.gh);
+  const reports = [];
+  for (const role of ["builder", "verifier", "briefer"]) {
+    const r = await store.data.readJson(reportPath(opts.workItem, role));
+    if (r !== null) reports.push(r);
+  }
+  const item = await store.get(workItemPath(opts.workItem), "work-item");
+  const links = [];
+  if (item?.spec != null) {
+    const media = new FactoryStore(opts.gh, MEDIA_REF);
+    const path2 = `reports/${opts.workItem}/spec.md`;
+    const commit = await media.data.commit([{ path: path2, content: specMarkdown(item) }], `spec for ${opts.workItem}`);
+    links.push({ label: "Full spec", url: `https://github.com/${opts.gh.repo}/blob/${commit}/${path2}` });
+  }
+  const pullFiles = await opts.gh.pullFiles(opts.pr).catch(() => []);
+  const changedPaths4 = pullFiles.map((f) => f.filename);
+  const pull = await opts.gh.pull(opts.pr).catch(() => null);
+  const fromDiff = pullFiles.filter((f) => f.status !== "removed" && f.filename.replace(/\\/g, "/").startsWith(`${VERIFICATION_DIR}/`)).map((f) => f.filename);
+  const named = [
+    ...item?.spec?.files ?? [],
+    ...filesNamedIn(typeof item?.body === "string" ? item.body : "")
+  ];
+  const uiPaths = uiPathsFromCheckout();
+  const rendered = renderReport({
+    repo: opts.gh.repo,
+    kind: "change",
+    reports,
+    links,
+    needsVideo: needsVideo(item, changedPaths4, uiPaths),
+    proof: {
+      ...item?.pipeline === void 0 ? {} : { pipeline: item.pipeline },
+      pullBody: pull?.body ?? null,
+      verificationFiles: [.../* @__PURE__ */ new Set([...fromDiff, ...listVerification(process.cwd())])],
+      addedMarkdown: pullFiles.filter((f) => f.status === "added" && f.filename.toLowerCase().endsWith(".md")).map((f) => f.filename),
+      namedPaths: named
+    },
+    fallbackSummary: fallbackSummaryFor(item, changedPaths4),
+    footer: opts.footer ?? `Work item ${opts.workItem}`
+  });
+  await opts.gh.send("PATCH", `repos/${opts.gh.repo}/pulls/${opts.pr}`, { body: rendered.body });
+  await upsertContinued(opts.gh, opts.pr, rendered.continued);
+  await reportCheck(opts.gh, opts.pr, rendered.problems, rendered.degraded);
+  return rendered;
+}
+async function upsertContinued(gh, pr, text) {
+  const comments = await gh.get(`repos/${gh.repo}/issues/${pr}/comments?per_page=100`);
+  const mine = comments.find((c) => (c.body ?? "").startsWith(CONTINUED_MARKER));
+  if (text === null) {
+    if (mine !== void 0) await gh.send("DELETE", `repos/${gh.repo}/issues/comments/${mine.id}`);
+    return;
+  }
+  if (mine !== void 0) await gh.send("PATCH", `repos/${gh.repo}/issues/comments/${mine.id}`, { body: text });
+  else await gh.send("POST", `repos/${gh.repo}/issues/${pr}/comments`, { body: text });
+}
+function clampAt(node, path2, max, label, out) {
+  if (path2.length === 0 || node === null || typeof node !== "object") return;
+  const [head, ...rest] = path2;
+  const holder = node;
+  const keys = head === "*" ? Array.isArray(node) ? node.map((_, i) => String(i)) : [] : [head];
+  for (const k of keys) {
+    const v = holder[k];
+    if (rest.length === 0) {
+      if (typeof v === "string" && v.length > max) {
+        holder[k] = `${v.slice(0, max - 1).trimEnd()}\u2026`;
+        out.push(`${label}${k} was ${v.length} characters; the limit is ${max}`);
+      }
+    } else {
+      clampAt(v, rest, max, `${label}${k}/`, out);
+    }
+  }
+}
+function readReportFile(file) {
+  let raw;
+  try {
+    raw = JSON.parse(readFileSync14(file, "utf8"));
+  } catch (e) {
+    return { report: null, clamped: [], why: `it is not JSON (${e.message})` };
+  }
+  const focusList = raw?.focus;
+  if (Array.isArray(focusList)) {
+    raw.focus = focusList.map((f) => {
+      if (typeof f !== "string" || f.trim() === "") return f;
+      const text = f.trim();
+      const title = (text.split(/(?<=[.:;])\s/)[0] ?? text).slice(0, 80).trim();
+      return { title, detail: text };
+    });
+  }
+  const clamped = [];
+  for (const c of TEXT_CAPS) clampAt(raw, c.path, c.max, "", clamped);
+  try {
+    assertValid("pr-report", raw);
+  } catch (e) {
+    return { report: null, clamped, why: e.message.split("\n").slice(0, 3).join("; ") };
+  }
+  return { report: raw, clamped, why: "" };
+}
+async function renderSetupReport(opts) {
+  const file = join15(opts.dir, REPORT_FILE);
+  const problems = [];
+  let report;
+  if (existsSync13(file)) {
+    const parsed = readReportFile(file);
+    if (parsed.report === null) {
+      problems.push(`the setup agent's report could not be used: ${parsed.why}`);
+      report = { schema: "pr-report/1", summary: [`The factory's sandbox for this repo, measured at tier ${opts.tier}.`], blocks: [] };
+    } else {
+      report = parsed.report;
+      for (const c of parsed.clamped) process.stdout.write(`  report text shortened: ${c}
+`);
+    }
+  } else {
+    problems.push("the setup agent wrote no report");
+    report = { schema: "pr-report/1", summary: [`The factory's sandbox for this repo, measured at tier ${opts.tier}.`], blocks: [] };
+  }
+  const shot = join15(opts.trialDir, "screenshot.png");
+  const blocks = [
+    ...existsSync13(shot) ? [{ type: "file", file: "trial/screenshot.png", caption: `The app running in the frozen sandbox, as the trial measured it (tier ${opts.tier})` }] : [],
+    ...report.blocks
+  ];
+  const full = { ...report, blocks, focus: [...report.focus ?? [], ...opts.extraFocus] };
+  const prefix2 = `reports/${opts.now.slice(0, 10)}/setup-${opts.runId}/setup-1`;
+  const changes = [];
+  const inline = {};
+  for (const rel2 of filesOf(full)) {
+    const abs = rel2 === "trial/screenshot.png" ? shot : inside(opts.dir, rel2);
+    if (abs === null || !existsSync13(abs)) {
+      problems.push(`setup names ${rel2}, which it did not write`);
+      continue;
+    }
+    changes.push({ path: `${prefix2}/${rel2}`, content: readFileSync14(abs, "base64"), encoding: "base64" });
+    if (TEXT_EXT.has(extname3(rel2).toLowerCase()) && !rel2.endsWith(".md")) inline[rel2] = readFileSync14(abs, "utf8").slice(0, INLINE_CAP);
+  }
+  const commit = changes.length === 0 ? null : await new FactoryStore(opts.gh, MEDIA_REF).data.commit(changes, `setup report for run ${opts.runId}`);
+  const stored = {
+    role: "setup",
+    attempt: 1,
+    report: full,
+    media_commit: commit,
+    media_prefix: prefix2,
+    inline,
+    problems,
+    stored_at: opts.now
+  };
+  return renderReport({ repo: opts.gh.repo, kind: "setup", reports: [stored], links: opts.links, footer: `Setup run ${opts.runId}` });
+}
+async function reportCheck(gh, pr, problems, degraded = []) {
+  const head = (await gh.pull(pr)).head.sha;
+  const ok = problems.length === 0;
+  const notes = degraded.length === 0 ? "" : `
+
+Worth knowing, and not a reason to hold the PR:
+
+${degraded.map((d) => `- ${d}`).join("\n")}`;
+  await gh.reportCheck({
+    name: REPORT_CHECK,
+    headSha: head,
+    conclusion: ok ? "success" : "failure",
+    title: ok ? degraded.length === 0 ? "The PR shows its proof" : "The PR shows its proof, with notes" : "The PR does not show its proof",
+    summary: (ok ? "Summary, proof, key things to focus on and the longer breakdowns are all on the PR." : `What is missing:
+
+${problems.map((p) => `- ${p}`).join("\n")}`) + notes
+  });
+}
+function uiPathsFromCheckout() {
+  const loaded = loadManifest(process.cwd());
+  if (loaded.kind !== "ok") return [];
+  return [...loaded.manifest.ui_paths ?? []];
+}
+function fallbackSummaryFor(item, changedPaths4) {
+  const out = [];
+  if (item?.spec != null) {
+    out.push(
+      ...specMarkdown(item).split("\n").map((l) => l.trim()).filter((l) => l !== "" && !l.startsWith("#")).slice(0, 12)
+    );
+  }
+  if (changedPaths4.length > 0) {
+    out.push(`Changed ${changedPaths4.length} file${changedPaths4.length === 1 ? "" : "s"}: ${changedPaths4.slice(0, 12).join(", ")}${changedPaths4.length > 12 ? ", \u2026" : ""}`);
+  }
+  return out;
+}
+var PROOF_EXCUSES, REPORT_FILE, INLINE_CAP, TEXT_EXT, IMAGE_EXT, VIDEO_EXT2, reportPath, clip, VERIFICATION_DIR, MARKER, CONTINUED_MARKER, BODY_LIMIT, ROLE_HEADING, REPORT_CHECK, TEXT_CAPS;
+var init_pr_report = __esm({
+  "src/commands/pr-report.ts"() {
+    "use strict";
+    init_ui_paths();
+    init_scope();
+    init_sandbox();
+    init_dataref();
+    init_store();
+    init_schema();
+    init_recordings();
+    init_brand();
+    PROOF_EXCUSES = [
+      /\bnot render(ed|ing)?\b/i,
+      /\bdid ?n[o']t load\b/i,
+      /\bfailed to load\b/i,
+      /\bblank (page|screen|canvas)\b/i,
+      /\bcould ?n[o']t (be )?(load|render|start)/i,
+      /\bERR_CERT_AUTHORITY_INVALID\b/i
+    ];
+    REPORT_FILE = "report.json";
+    INLINE_CAP = 4e3;
+    TEXT_EXT = /* @__PURE__ */ new Set([".json", ".txt", ".log", ".md", ".html", ".xml", ".csv", ".yaml", ".yml"]);
+    IMAGE_EXT = /* @__PURE__ */ new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"]);
+    VIDEO_EXT2 = VIDEO_EXT;
+    reportPath = (workItem, role) => `reports/${workItem}/${role}.json`;
+    clip = (text, max) => text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}\u2026`;
+    VERIFICATION_DIR = ".factory/verification";
+    MARKER = "<!-- bsf:pr-report v1 -->";
+    CONTINUED_MARKER = "<!-- bsf:pr-report-continued v1 -->";
+    BODY_LIMIT = 6e4;
+    ROLE_HEADING = {
+      builder: "From the builder",
+      verifier: "Checked independently by the verifier",
+      setup: "From setup",
+      briefer: "What was built, and how it was checked"
+    };
+    REPORT_CHECK = "factory/pr-report";
+    TEXT_CAPS = [
+      { path: ["summary", "*"], max: 200 },
+      { path: ["blocks", "*", "caption"], max: 300 },
+      { path: ["blocks", "*", "title"], max: 200 },
+      { path: ["focus", "*", "title"], max: 120 },
+      { path: ["focus", "*", "detail"], max: 1e3 }
+    ];
+  }
+});
+
+// src/commands/verdict.ts
+var verdict_exports = {};
+__export(verdict_exports, {
+  agentGate: () => agentGate,
+  failureKind: () => failureKind,
+  rerunFailedGates: () => rerunFailedGates,
+  verifierOutcome: () => verifierOutcome
+});
+async function verifierOutcome(store, workItem, commit) {
+  const stored = await store.data.readJson(reportPath(workItem, "verifier")).catch(() => null);
+  if (stored === null || stored.commit === void 0 || stored.commit !== commit) {
+    return { verdict: null, findings: [], stored: null };
+  }
+  return {
+    verdict: stored.report.verdict ?? null,
+    findings: stored.report.findings ?? [],
+    stored
+  };
+}
+async function rerunFailedGates(opts) {
+  const sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+  let waited = 0;
+  for (; ; ) {
+    const r = await opts.gh.get(
+      `repos/${opts.gh.repo}/actions/workflows/factory-gates.yml/runs?head_sha=${opts.sha}&per_page=10`
+    );
+    const latest = [...r.workflow_runs].sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+    if (latest !== void 0 && latest.status === "completed") {
+      if (latest.conclusion === "success") return `the gates on ${opts.sha.slice(0, 7)} already passed (run ${latest.id}); nothing to run again`;
+      await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/runs/${latest.id}/rerun-failed-jobs`, {});
+      return `ran the failed jobs of run ${latest.id} again for ${opts.sha.slice(0, 7)}`;
+    }
+    if (waited >= opts.waitMs) throw new Error(`no finished factory-gates run for ${opts.sha.slice(0, 7)} within ${Math.round(opts.waitMs / 6e4)} minutes`);
+    await sleep(opts.pollMs);
+    waited += opts.pollMs;
+  }
+}
+function agentGate(job, outcome2) {
+  if (job !== "success") return { result: job, note: null };
+  if (outcome2.verdict === "fail") {
+    const n = outcome2.findings.length;
+    return { result: "failure", note: `agent: the verifier judged this commit and rejected it${n === 0 ? "" : ` (${n} finding${n === 1 ? "" : "s"})`}` };
+  }
+  if (outcome2.verdict === "could_not_verify") {
+    return { result: "failure", note: "agent: the verifier could not run its checks, so nothing is known about this commit" };
+  }
+  return { result: job, note: null };
+}
+function failureKind(onlyAgentFailed, outcome2) {
+  if (!onlyAgentFailed) return "change_rejected";
+  return outcome2.verdict === "fail" ? "change_rejected" : "infrastructure";
+}
+var init_verdict = __esm({
+  "src/commands/verdict.ts"() {
+    "use strict";
+    init_pr_report();
+  }
+});
+
+// src/commands/run-lifecycle.ts
+var run_lifecycle_exports = {};
+__export(run_lifecycle_exports, {
+  HOLD_LABEL: () => HOLD_LABEL,
+  MAX_REVERIFY: () => MAX_REVERIFY,
+  MAX_REVISIONS: () => MAX_REVISIONS,
+  TRIAGE_OUTCOMES: () => TRIAGE_OUTCOMES,
+  advanceLiveForActionsRun: () => advanceLiveForActionsRun,
+  advanceLiveForItem: () => advanceLiveForItem,
+  advanceLiveFromSteps: () => advanceLiveFromSteps,
+  agentFinishedCleanly: () => agentFinishedCleanly,
+  agentOnlyFailure: () => agentOnlyFailure,
+  announceTerminalState: () => announceTerminalState,
+  announceTriage: () => announceTriage,
+  clearHeldChange: () => clearHeldChange,
+  dropItems: () => dropItems,
+  failStep: () => failStep,
+  finishRun: () => finishRun,
+  furthestLiveStep: () => furthestLiveStep,
+  gateChecks: () => gateChecks,
+  gateFailures: () => gateFailures,
+  gateFailuresPath: () => gateFailuresPath,
+  gateVerdicts: () => gateVerdicts,
+  handoffPath: () => handoffPath,
+  issueNumber: () => issueNumber,
+  itemStatus: () => itemStatus,
+  normalizeTriageResult: () => normalizeTriageResult,
+  openedRunRecord: () => openedRunRecord,
+  parseBudgetKey: () => parseBudgetKey,
+  prClosed: () => prClosed,
+  reapStaleRuns: () => reapStaleRuns,
+  recordStepRejection: () => recordStepRejection,
+  retryComment: () => retryComment,
+  retryReviewedItem: () => retryReviewedItem,
+  rolesFromStepPaths: () => rolesFromStepPaths,
+  runRecord: () => runRecord,
+  setLiveStepForItem: () => setLiveStepForItem,
+  startRun: () => startRun,
+  stepErrorPath: () => stepErrorPath,
+  stepsFromRef: () => stepsFromRef,
+  strayHardeningFiles: () => strayHardeningFiles,
+  triageMessage: () => triageMessage,
+  triageProblems: () => triageProblems,
+  verifierSection: () => verifierSection,
+  withStatus: () => withStatus,
+  writeTriage: () => writeTriage
+});
+function withStatus(ledger, item, status, pr, now) {
+  const extra = {
+    ...typeof item.request_kind === "string" ? { request_kind: item.request_kind } : {},
+    ...typeof item.requeues === "number" ? { requeues: item.requeues } : {},
+    ...item.last_error !== void 0 ? { last_error: item.last_error } : {}
+  };
+  const open = ledger.open.some((o) => o.work_item === item.id) ? ledger.open.map(
+    (o) => o.work_item === item.id ? { ...o, status, ...pr === null ? {} : { pr }, ...extra } : o
+  ) : [
+    ...ledger.open,
+    { work_item: item.id, pipeline: item.pipeline, status, ...pr === null ? {} : { pr }, ...extra }
+  ];
+  return { ...ledger, updated_at: now, open };
+}
+async function startRun(opts) {
+  const store = new FactoryStore(opts.gh);
+  const item = await store.get(workItemPath(opts.workItem), "work-item");
+  if (item === null) throw new Error(`${opts.workItem} is not on the data ref`);
+  const id = opts.runId ?? runId(Date.parse(opts.now));
+  const claimable = opts.reason === "conflict" ? opts.attempt === 1 && (item.status === "in_review" || item.status === "escalated") && typeof item.pr === "number" : opts.attempt === 1 ? item.status === "queued" : item.status === "running";
+  if (opts.reason === "conflict" && opts.pr !== void 0 && opts.pr > 0 && item.pr !== opts.pr) {
+    return { runId: "", status: "not_claimed", reason: `${opts.workItem} has moved on from #${opts.pr} to #${String(item.pr)}, so this rebuild is not needed` };
+  }
+  if (!claimable && !opts.escalate) {
+    return { runId: "", status: "not_claimed", reason: `${opts.workItem} is ${item.status}, so attempt ${opts.attempt} does not start it` };
+  }
+  const status = opts.escalate ? "escalated" : "running";
+  const ledger = await store.ledger(opts.now);
+  const next = { ...item, status, runs: [...item.runs ?? [], id], last_error: null };
+  const live = {
+    schema: "live/1",
+    run: id,
+    work_item: item.id,
+    pipeline: item.pipeline,
+    step: opts.firstStep,
+    attempt: opts.attempt,
+    started_at: opts.now,
+    ...opts.actionsRun === void 0 ? {} : { actions_run: opts.actionsRun }
+  };
+  let heldConvo = null;
+  if (!opts.escalate && opts.firstStep === "brainstorm") {
+    const existing = await store.get(brainstormPath(item.id), "brainstorm").catch(() => null) ?? empty(item.id);
+    if (existing.closed_at === void 0) {
+      const updatedConvo = {
+        ...existing,
+        holder: String(opts.actionsRun ?? id),
+        heartbeat_at: opts.now
+      };
+      heldConvo = { path: brainstormPath(item.id), content: `${JSON.stringify(updatedConvo, null, 2)}
+` };
+    }
+  }
+  await store.put(
+    [
+      { path: workItemPath(item.id), content: json(next) },
+      { path: LEDGER, content: json(withStatus(ledger, next, status, null, opts.now)) },
+      ...opts.escalate ? [] : [{ path: livePath(id), content: json(live) }],
+      ...heldConvo === null ? [] : [heldConvo]
+    ],
+    `run ${id}: ${item.id} ${status} (attempt ${opts.attempt})`
+  );
+  const issue = issueNumber(item.source?.ref);
+  if (issue !== null && !opts.escalate && opts.attempt === 1) {
+    await opts.gh.send("DELETE", `repos/${opts.gh.repo}/issues/${issue}/labels/${encodeURIComponent("factory:queued")}`).catch(() => void 0);
+    await opts.gh.send("DELETE", `repos/${opts.gh.repo}/issues/${issue}/labels/${encodeURIComponent("factory:awaiting-maintainer")}`).catch(() => void 0);
+  }
+  return { runId: id, status };
+}
+function gateVerdicts(checks) {
+  const failed = (c) => c.conclusion === "failure" || c.conclusion === "timed_out" || c.conclusion === "cancelled";
+  const of = (names2) => checks.filter((c) => names2.includes(c.name));
+  const agg = checks.find((c) => c.name === GATES_CHECK);
+  const staticChecks = of(GATE_CHECKS.static);
+  const verifyChecks = checks.filter(
+    (c) => c.name.startsWith("factory/gate-") && !GATE_CHECKS.static.includes(c.name)
+  );
+  const policy = checks.find((c) => c.name === "factory/policy");
+  const staticGate = staticChecks.some(failed) || policy !== void 0 && failed(policy) ? "failed" : staticChecks.length === 0 ? "skipped" : "passed";
+  let verificationGate = verifyChecks.some(failed) ? "failed" : verifyChecks.length === 0 ? "skipped" : "passed";
+  if (agg !== void 0 && failed(agg) && staticGate !== "failed" && verificationGate !== "failed") {
+    verificationGate = "failed";
+  }
+  return { staticGate, verificationGate };
+}
+function verifierSection(repo, outcome2) {
+  if (outcome2.stored === null || outcome2.verdict === null) return null;
+  const stored = outcome2.stored;
+  const link = (file) => {
+    const path2 = `${stored.media_prefix}/${file}`.split("/").map(encodeURIComponent).join("/");
+    return `https://github.com/${repo}/blob/${stored.media_commit ?? "HEAD"}/${path2}?raw=true`;
+  };
+  return {
+    verdict: outcome2.verdict,
+    findings: outcome2.findings.map((f) => ({
+      check: f.check,
+      ...f.route === void 0 ? {} : { route: f.route },
+      expected: f.expected,
+      observed: f.observed,
+      ...f.evidence === void 0 || f.evidence.length === 0 ? {} : {
+        evidence: f.evidence.map((file) => {
+          const text = stored.inline[file];
+          return { file, url: link(file), ...text === void 0 ? {} : { text: text.slice(0, 3e3) } };
+        })
+      }
+    }))
+  };
+}
+function gateFailures(checks, headSha2, attempt, now, extra = {}) {
+  return {
+    head_sha: headSha2,
+    attempt,
+    recorded_at: now,
+    ...extra.verifier == null ? {} : { verifier: extra.verifier },
+    ...extra.history === void 0 || extra.history.length === 0 ? {} : { history: extra.history },
+    ...extra.finalAttempt === true ? {
+      final_attempt: true,
+      note: "This is the last attempt before a person takes over. Patching the same approach again has not worked: read `history`, and if the same check failed before, change the approach rather than the details."
+    } : {},
+    items: checks.filter((c) => c.name.startsWith("factory/") && c.conclusion !== "success" && c.conclusion !== "neutral" && c.conclusion !== "skipped").map((c) => ({
+      check: c.name,
+      conclusion: c.conclusion,
+      title: c.title,
+      summary: c.summary,
+      ...c.text === null ? {} : { text: c.text.length > MAX_TEXT2 ? `${c.text.slice(0, MAX_TEXT2)}
+\u2026(truncated)` : c.text }
+    }))
+  };
+}
+async function gateChecks(gh, sha) {
+  const r = await gh.get(`repos/${gh.repo}/commits/${sha}/check-runs?per_page=100`);
+  return r.check_runs.filter((c) => c.name.startsWith("factory/")).map((c) => ({
+    name: c.name,
+    status: c.status,
+    conclusion: c.conclusion,
+    title: c.output?.title ?? null,
+    summary: c.output?.summary ?? null,
+    text: c.output?.text ?? null
+  }));
+}
+function agentOnlyFailure(checks) {
+  const failed = (c) => c.conclusion === "failure" || c.conclusion === "timed_out" || c.conclusion === "cancelled";
+  const agg = checks.find((c) => c.name === GATES_CHECK);
+  if (agg === void 0 || !failed(agg)) return false;
+  const others = checks.filter((c) => c.name !== GATES_CHECK && (c.name.startsWith("factory/gate-") || c.name === "factory/policy"));
+  return !others.some(failed);
+}
+async function finishRun(opts) {
+  const sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+  const store = new FactoryStore(opts.gh);
+  const found = await store.get(workItemPath(opts.workItem), "work-item");
+  if (found === null) throw new Error(`${opts.workItem} is not on the data ref`);
+  let item = found;
+  const pr = opts.pr !== null && opts.pr > 0 ? opts.pr : null;
+  const live = await store.data.readJson(livePath(opts.runId)).catch(() => null);
+  const handed = await store.data.readJson(handoffPath(opts.runId)).catch(() => null);
+  const recorded = [
+    ...await stepsFromRef(store, opts.runId),
+    // The verifier is charged under the gates workflow's run, not this one.
+    ...opts.gatesRun !== void 0 && opts.gatesRun !== opts.runId ? await stepsFromRef(store, opts.gatesRun) : []
+  ];
+  const carried = opts.steps ?? handed?.steps ?? [];
+  const steps = [...recorded, ...carried.filter((c) => !recorded.some((r) => r.role === c.role))];
+  const record = (report2, checks, commit, status2) => ({
+    path: runPath(opts.runId),
+    content: json(
+      runRecord({
+        runId: opts.runId,
+        workItem: item.id,
+        pipeline: item.pipeline,
+        startedAt: live?.started_at ?? opts.now(),
+        endedAt: opts.now(),
+        attempt: opts.attempt,
+        report: report2,
+        itemStatus: status2,
+        steps,
+        checks,
+        commit
+      })
+    )
+  });
+  if (item.status !== "running" && !(handed !== null && item.status === "in_review")) {
+    const stood = { next: "stood_down", reason: `${item.id} is ${item.status}`, pr, attempt: opts.attempt };
+    const clearHolder = item.status === "needs_info" ? await clearBrainstormHolderChange(store, item.id) : null;
+    await store.put(
+      [
+        { path: livePath(opts.runId), content: null },
+        record(stood, [], null, item.status),
+        ...clearHolder === null ? [] : [clearHolder]
+      ],
+      `run ${opts.runId}: ${item.id} stood down (${item.status})`
+    );
+    return stood;
+  }
+  let report;
+  let failures = null;
+  let finalChecks = [];
+  let finalHead = null;
+  if (pr === null) {
+    const buildRan = opts.buildResult !== "" && opts.buildResult !== "not run" && opts.buildResult !== "skipped";
+    const requeues = item.requeues ?? 0;
+    report = !buildRan ? requeues < 2 ? { next: "requeued", reason: `the run ended before the build (${opts.buildResult || "not run"})`, pr, attempt: opts.attempt } : { next: "escalate", reason: `the run ended before the build twice (${opts.buildResult || "not run"})`, pr, attempt: opts.attempt } : opts.attempt >= opts.maxAttempts ? { next: "escalate", reason: `the build made no PR (${opts.buildResult}) on attempt ${opts.attempt} of ${opts.maxAttempts}`, pr, attempt: opts.attempt } : { next: "retry", reason: `the build made no PR (${opts.buildResult})`, pr, attempt: opts.attempt + 1 };
+  } else {
+    const opened = await ensureOpenedRun(store, item, opts.runId, pr, live?.started_at ?? opts.now());
+    if (item.pr !== pr) {
+      const at = opts.now();
+      const ledger2 = await store.ledger(at);
+      const replaced = typeof item.pr === "number" ? item.pr : null;
+      const previous = replaced === null ? item.previous_prs ?? [] : [...item.previous_prs ?? [], replaced];
+      const linked = { ...item, pr, ...previous.length === 0 ? {} : { previous_prs: previous } };
+      await store.put(
+        [
+          { path: workItemPath(item.id), content: json(linked) },
+          {
+            path: LEDGER,
+            content: json({
+              ...withStatus(ledger2, item, "running", pr, at),
+              merge_queue: ledger2.merge_queue.filter((q) => replaced === null || q.pr !== replaced)
+            })
+          },
+          ...opened === null ? [] : [opened]
+        ],
+        `run ${opts.runId}: ${item.id} is PR #${pr}${replaced === null ? "" : ` (replaces #${replaced})`}`
+      );
+      item = linked;
+      if (replaced !== null) {
+        await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${replaced}/comments`, {
+          body: `Rebuilt on the current main as #${pr}, because this branch conflicted with it. An approval given here carries to #${pr} when the rebuilt change adds the same lines and removes nothing new.`
+        }).catch(() => void 0);
+        await closePullWithReason(opts.gh, replaced, `Replaced by #${pr} because this branch conflicted with main.`);
+      }
+    } else if (opened !== null) {
+      await store.put([opened], `run ${opts.runId}: PR #${pr} opened`);
+    }
+    const stray = item.pipeline === "hardening" ? await strayHardeningFiles(opts.gh, pr, item) : [];
+    const strayReport = {
+      next: "escalate",
+      reason: `this hardening PR changes files its correction did not name: ${stray.slice(0, 5).join(", ")}${stray.length > 5 ? ` and ${stray.length - 5} more` : ""}`,
+      pr,
+      attempt: opts.attempt
+    };
+    const deadline = Date.parse(opts.now()) + opts.waitMs;
+    let head = (await opts.gh.pull(pr)).head.sha;
+    let checks = stray.length > 0 ? [] : await gateChecks(opts.gh, head);
+    for (; stray.length === 0; ) {
+      const agg2 = checks.find((c) => c.name === GATES_CHECK);
+      if (agg2 !== void 0 && agg2.status === "completed") break;
+      if (Date.parse(opts.now()) >= deadline) break;
+      await sleep(opts.pollMs);
+      head = (await opts.gh.pull(pr)).head.sha;
+      checks = await gateChecks(opts.gh, head);
+    }
+    finalChecks = checks;
+    finalHead = head;
+    const agg = checks.find((c) => c.name === GATES_CHECK);
+    if (stray.length > 0) {
+      report = strayReport;
+    } else if ((agg === void 0 || agg.status !== "completed") && opts.waitMs <= 0) {
+      report = { next: "awaiting_gates", reason: `${GATES_CHECK} has not reported on ${head.slice(0, 7)} yet`, pr, attempt: opts.attempt };
+    } else if (agg === void 0 || agg.status !== "completed") {
+      report = { next: "timed_out", reason: `${GATES_CHECK} did not report on ${head.slice(0, 7)} in ${Math.round(opts.waitMs / 6e4)} min`, pr, attempt: opts.attempt };
+    } else {
+      const d = afterGates({ ...gateVerdicts(checks), attempt: opts.attempt, maxAttempts: opts.maxAttempts });
+      report = { next: d.next, reason: d.reason, pr, attempt: "attempt" in d ? d.attempt : opts.attempt };
+      if (d.next === "retry" || d.next === "escalate") {
+        const stuck = gateVerdicts(checks).staticGate !== "failed" ? await reportsHolding(store, item.id, live?.started_at ?? opts.now()).catch(() => []) : [];
+        const outcome2 = await verifierOutcome(store, item.id, head).catch(() => ({ verdict: null, findings: [], stored: null }));
+        const kind = failureKind(agentOnlyFailure(checks), outcome2);
+        const reverifies = item.reverifies ?? 0;
+        if (stuck.length > 0) {
+          report = {
+            next: "wait_sandbox",
+            reason: `the sandbox could not judge this change (${stuck.length} report${stuck.length === 1 ? "" : "s"} filed); it is verified again once the repair lands`,
+            pr,
+            attempt: opts.attempt
+          };
+        } else if (kind === "infrastructure" && reverifies < MAX_REVERIFY) {
+          report = {
+            next: "reverify",
+            reason: `the verifier could not run its checks on ${head.slice(0, 7)}, so the change was not judged. Running the verifier again (${reverifies + 1} of ${MAX_REVERIFY}); no attempt is used`,
+            pr,
+            attempt: opts.attempt
+          };
+        } else if (kind === "infrastructure") {
+          report = {
+            next: "escalate",
+            reason: `the verifier could not run its checks on ${head.slice(0, 7)} after ${MAX_REVERIFY + 1} tries, so the change has never been judged; this is the factory's problem, not the change's`,
+            pr,
+            attempt: opts.attempt
+          };
+          failures = gateFailures(checks, head, opts.attempt, opts.now());
+        } else {
+          const previous = await store.data.readJson(gateFailuresPath(item.id)).catch(() => null);
+          const history = previous === null || previous.head_sha === head ? [] : [
+            ...previous.history ?? [],
+            {
+              attempt: previous.attempt ?? Math.max(1, opts.attempt - 1),
+              head_sha: previous.head_sha ?? "",
+              items: (previous.items ?? []).map((i) => ({ check: i.check, title: i.title })),
+              findings: (previous.verifier?.findings ?? []).map((f) => ({ check: f.check, ...f.route === void 0 ? {} : { route: f.route }, observed: f.observed }))
+            }
+          ].slice(-3);
+          failures = gateFailures(checks, head, opts.attempt, opts.now(), {
+            verifier: verifierSection(opts.gh.repo, outcome2),
+            history,
+            finalAttempt: d.next === "retry" && d.attempt >= opts.maxAttempts
+          });
+        }
+      }
+    }
+  }
+  if (pr !== null && (report.next === "retry" || report.next === "reverify")) {
+    const held2 = await opts.gh.pull(pr).then((p) => p.labels.some((l) => l.name === HOLD_LABEL), () => false);
+    if (held2) {
+      await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${pr}/comments`, {
+        body: `The factory would ${report.next === "retry" ? "have a builder fix this change again" : "have run the verifier again"}, but this PR carries the \`${HOLD_LABEL}\` label, so it stopped. Remove the label and comment \`/retry\` to let it carry on.`
+      }).catch(() => void 0);
+      report = { next: "timed_out", reason: `the PR is on hold (${HOLD_LABEL}); the factory stopped acting on it`, pr, attempt: opts.attempt };
+      failures = null;
+    }
+  }
+  if (report.next === "awaiting_gates" && pr !== null) {
+    const doc = { run: opts.runId, work_item: item.id, pr, attempt: opts.attempt, build_result: opts.buildResult, steps, parked_at: opts.now() };
+    const now2 = opts.now();
+    const ledger2 = await store.ledger(now2);
+    const opened = await ensureOpenedRun(store, item, opts.runId, pr, live?.started_at ?? now2);
+    await store.put(
+      [
+        { path: workItemPath(item.id), content: json({ ...item, status: "in_review", pr }) },
+        { path: LEDGER, content: json(withStatus(ledger2, item, "in_review", pr, now2)) },
+        { path: handoffPath(opts.runId), content: json(doc) },
+        ...opened === null ? [] : [opened]
+      ],
+      `run ${opts.runId}: ${item.id} waits for the gates on PR #${pr}`
+    );
+    return report;
+  }
+  if (report.next === "reverify" && pr !== null) {
+    const at = opts.now();
+    const ledger2 = await store.ledger(at);
+    const waiting = { ...item, status: "in_review", pr, reverifies: (item.reverifies ?? 0) + 1, last_error: null };
+    await store.put(
+      [
+        { path: workItemPath(item.id), content: json(waiting) },
+        { path: LEDGER, content: json(withStatus(ledger2, waiting, "in_review", pr, at)) }
+      ],
+      `run ${opts.runId}: ${item.id} verifier did not run; verifying PR #${pr} again (${waiting.reverifies} of ${MAX_REVERIFY})`
+    );
+    const head = finalHead ?? (await opts.gh.pull(pr)).head.sha;
+    await opts.gh.dispatchWorkflow("factory-reverify.yml", void 0, { pr_number: String(pr), head_sha: head }).catch(async (e) => {
+      await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${pr}/comments`, {
+        body: `The verifier could not run its checks on this commit, so the change has not been judged. The factory tried to run it again but could not (${e.message.split("\n")[0] ?? "dispatch failed"}). Re-run the failed jobs of the latest \`factory-gates\` run, or upgrade the factory so it can do this itself.`
+      }).catch(() => void 0);
+    });
+    await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${pr}/comments`, {
+      body: `**The verifier could not run its checks on this commit**, so nothing is known about the change yet. It is being run again (${waiting.reverifies} of ${MAX_REVERIFY}); no attempt has been used.
+
+Why it could not judge: ${report.reason}.`
+    }).catch(() => void 0);
+    return report;
+  }
+  const status = report.next === "clear" || report.next === "verify" || report.next === "timed_out" || report.next === "wait_sandbox" ? "in_review" : report.next === "retry" ? "running" : report.next === "requeued" ? "queued" : "escalated";
+  const now = opts.now();
+  const ledger = await store.ledger(now);
+  const unreminded = Object.fromEntries(Object.entries(item).filter(([k]) => k !== "nudged_at"));
+  const next = {
+    ...unreminded,
+    status,
+    ...pr === null ? {} : { pr },
+    ...report.next === "requeued" ? { requeues: (item.requeues ?? 0) + 1 } : {},
+    // A verdict, or a decision to stop, ends the run of verifier retries.
+    reverifies: 0,
+    gate_reruns: 0,
+    ...report.next === "requeued" || report.next === "escalate" ? { last_error: report.reason.slice(0, 500) } : { last_error: null }
+  };
+  await store.put(
+    [
+      { path: workItemPath(item.id), content: json(next) },
+      { path: LEDGER, content: json(withStatus(ledger, next, status, pr, now)) },
+      { path: livePath(opts.runId), content: null },
+      ...handed === null ? [] : [{ path: handoffPath(opts.runId), content: null }],
+      record(report, finalChecks, finalHead, status),
+      ...failures === null ? [] : [{ path: gateFailuresPath(item.id), content: json(failures) }]
+    ],
+    `run ${opts.runId}: ${item.id} ${report.next}`
+  );
+  if (report.next === "retry") {
+    await opts.gh.dispatchWorkflow("factory-run.yml", void 0, {
+      work_item: item.id,
+      attempt: String(report.attempt),
+      pr_number: String(pr ?? 0)
+    });
+    if (pr !== null) {
+      await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${pr}/comments`, {
+        body: retryComment(report, opts.maxAttempts, failures)
+      }).catch(() => void 0);
+    }
+  }
+  if (report.next === "requeued") {
+    const issue = issueNumber(item.source?.ref);
+    if (issue !== null) {
+      const at = new Date(now);
+      const hhmm = `${String(at.getUTCHours()).padStart(2, "0")}:${String(at.getUTCMinutes()).padStart(2, "0")} UTC`;
+      await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${issue}/comments`, {
+        body: `I picked this up at ${hhmm} but could not finish the step (${report.reason}). Trying again in 5 minutes.`
+      }).catch(() => void 0);
+      await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${issue}/labels`, { labels: ["factory:queued"] }).catch(() => void 0);
+    }
+  }
+  if (pr !== null && report.next === "clear") {
+    await opts.gh.markReady(pr);
+  }
+  if (pr !== null && (report.next === "clear" || report.next === "escalate")) {
+    const label = report.next === "clear" ? "factory:cleared" : "factory:escalated";
+    await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${pr}/labels`, { labels: [label] }).catch(() => void 0);
+  }
+  if (report.next === "escalate") {
+    const target = pr ?? issueNumber(item.source?.ref);
+    if (target !== null) {
+      const body = await escalationBody(opts.gh, item.id, report.reason, failures).catch(
+        () => `The factory stopped on this and needs a person: ${report.reason}.
+
+Fix what it needs (or push to the PR yourself), then comment \`/retry\` here to hand it back.`
+      );
+      await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${target}/comments`, { body }).catch(() => void 0);
+    }
+  }
+  return report;
+}
+function retryComment(report, maxAttempts, failures) {
+  const lines = [
+    `**Attempt ${report.attempt - 1} did not pass.** The factory is already trying again as attempt ${report.attempt} of ${maxAttempts}; nothing is needed from you.`,
+    ""
+  ];
+  const findings = failures?.verifier?.findings ?? [];
+  if (findings.length > 0) {
+    lines.push("The verifier ran the change in the real app and found:", "");
+    for (const f of findings) {
+      lines.push(`- **${f.check}**${f.route === void 0 ? "" : ` (\`${f.route}\`)`}: expected ${f.expected.replace(/\.$/, "")}; saw ${f.observed.replace(/\.$/, "")}.`);
+    }
+    lines.push("", "The builder reads exactly these, reproduces each, and fixes the cause.");
+  } else if ((failures?.items ?? []).length > 0) {
+    lines.push("What failed:", "");
+    for (const i of failures.items) lines.push(`- \`${i.check}\`: ${i.title ?? "failed"}`);
+  } else {
+    lines.push(report.reason);
+  }
+  return lines.join("\n");
+}
+async function clearHeldChange(opts) {
+  const store = new FactoryStore(opts.gh);
+  const now = opts.now();
+  const ledger = await store.ledger(now);
+  const open = ledger.open.find((o) => o.pr === opts.pr);
+  if (open === void 0) return `#${opts.pr} is not a factory change in the ledger`;
+  if (open.status !== "in_review" && open.status !== "escalated") return `${open.work_item} is ${open.status}, not held`;
+  const pull = await opts.gh.pull(opts.pr);
+  const checks = await gateChecks(opts.gh, pull.head.sha);
+  const agg = checks.find((c) => c.name === GATES_CHECK);
+  if (agg === void 0 || agg.status !== "completed" || agg.conclusion !== "success") {
+    return `${GATES_CHECK} has not passed on ${pull.head.sha.slice(0, 7)}`;
+  }
+  const names2 = new Set((pull.labels ?? []).map((l) => l.name));
+  const stale = ["factory:escalated", "factory:in-progress"].filter((n) => names2.has(n));
+  if (!pull.draft && stale.length === 0 && names2.has("factory:cleared")) return `#${opts.pr} is already cleared`;
+  await opts.gh.markReady(opts.pr);
+  for (const n of stale) {
+    await opts.gh.send("DELETE", `repos/${opts.gh.repo}/issues/${opts.pr}/labels/${encodeURIComponent(n)}`).catch(() => void 0);
+  }
+  if (!names2.has("factory:cleared")) {
+    await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${opts.pr}/labels`, { labels: ["factory:cleared"] }).catch(() => void 0);
+  }
+  const doc = await store.get(workItemPath(open.work_item), "work-item");
+  if (doc !== null && open.status === "escalated") {
+    await store.put(
+      [
+        { path: workItemPath(open.work_item), content: json({ ...doc, status: "in_review" }) },
+        { path: LEDGER, content: json(withStatus(ledger, doc, "in_review", opts.pr, now)) }
+      ],
+      `${open.work_item} cleared: its gates passed after a sandbox repair`
+    );
+  }
+  return `cleared ${open.work_item} (#${opts.pr}): the gates passed on ${pull.head.sha.slice(0, 7)}`;
+}
+async function retryReviewedItem(opts) {
+  const store = new FactoryStore(opts.gh);
+  const item = await store.get(workItemPath(opts.workItem), "work-item");
+  if (item === null) throw new Error(`${opts.workItem} is not on the data ref`);
+  const pr = typeof item.pr === "number" && item.pr > 0 ? item.pr : null;
+  if (item.status !== "in_review" || pr === null) {
+    return { kind: "not_reviewed", reason: `${item.id} is ${item.status}${pr === null ? " and has no PR" : ""}` };
+  }
+  const head = (await opts.gh.pull(pr)).head.sha;
+  const checks = await gateChecks(opts.gh, head);
+  const agg = checks.find((c) => c.name === GATES_CHECK);
+  const asked = opts.feedback;
+  if (asked === void 0 && (agg === void 0 || agg.status !== "completed")) {
+    return { kind: "nothing", reason: `the gates have not reported on ${head.slice(0, 7)} yet, so there is nothing to retry; they are still running or waiting to start` };
+  }
+  if (asked === void 0 && agg !== void 0 && (agg.conclusion === "success" || agg.conclusion === "neutral" || agg.conclusion === "skipped")) {
+    return { kind: "nothing", reason: `the gates passed on ${head.slice(0, 7)}; this change is waiting to be merged, not waiting for a retry` };
+  }
+  if (asked !== void 0 && (item.revisions ?? 0) >= MAX_REVISIONS) {
+    return { kind: "nothing", reason: `it has already been revised ${MAX_REVISIONS} times on a reviewer's request, which is as many as the factory does by itself; edit the PR by hand or open a new request` };
+  }
+  if ((await opts.gh.pull(pr)).labels.some((l) => l.name === HOLD_LABEL)) {
+    return { kind: "nothing", reason: `the PR carries the \`${HOLD_LABEL}\` label; remove it to let the factory act` };
+  }
+  const outcome2 = await verifierOutcome(store, item.id, head).catch(() => ({ verdict: null, findings: [], stored: null }));
+  if (asked === void 0 && failureKind(agentOnlyFailure(checks), outcome2) === "infrastructure") {
+    await opts.gh.dispatchWorkflow("factory-reverify.yml", void 0, { pr_number: String(pr), head_sha: head });
+    return { kind: "reverified", reason: `the verifier had not judged ${head.slice(0, 7)}, so it is being run again` };
+  }
+  const lastRun = (item.runs ?? []).at(-1);
+  const parked = lastRun === void 0 ? null : await store.data.readJson(handoffPath(lastRun)).catch(() => null);
+  const last = lastRun === void 0 || parked !== null ? null : await store.data.readJson(runPath(lastRun)).catch(() => null);
+  const failedAttempt = Math.max(1, parked?.attempt ?? last?.gates?.[0]?.attempt ?? last?.steps?.[0]?.attempt ?? 1);
+  const next = failedAttempt + 1 > opts.maxAttempts ? 2 : failedAttempt + 1;
+  const at = opts.now();
+  const ledger = await store.ledger(at);
+  const previous = await store.data.readJson(gateFailuresPath(item.id)).catch(() => null);
+  const history = previous === null || previous.head_sha === head ? previous?.history ?? [] : [
+    ...previous.history ?? [],
+    {
+      attempt: previous.attempt ?? failedAttempt,
+      head_sha: previous.head_sha ?? "",
+      items: (previous.items ?? []).map((i) => ({ check: i.check, title: i.title })),
+      findings: (previous.verifier?.findings ?? []).map((f) => ({ check: f.check, ...f.route === void 0 ? {} : { route: f.route }, observed: f.observed }))
+    }
+  ].slice(-3);
+  const base = gateFailures(checks, head, failedAttempt, at, {
+    verifier: verifierSection(opts.gh.repo, outcome2),
+    history,
+    finalAttempt: asked === void 0 && next >= opts.maxAttempts
+  });
+  const failures = asked === void 0 ? base : {
+    ...base,
+    reviewer: { by: asked.by, text: asked.text.slice(0, 4e3), ...asked.url === void 0 ? {} : { url: asked.url } },
+    note: `A trusted reviewer, @${asked.by}, asked for changes on this PR. What they said is in \`reviewer.text\`. Make what they ask on this same PR and nothing else: do not start the work over, and answer each point in the report's \`focus\`.`
+  };
+  const running = {
+    ...item,
+    status: "running",
+    reverifies: 0,
+    last_error: null,
+    ...asked === void 0 ? {} : { revisions: (item.revisions ?? 0) + 1 }
+  };
+  await store.put(
+    [
+      { path: workItemPath(item.id), content: json(running) },
+      { path: LEDGER, content: json(withStatus(ledger, running, "running", pr, at)) },
+      { path: gateFailuresPath(item.id), content: json(failures) },
+      // The run that was waiting on these gates is over: the retry is a new one.
+      ...lastRun === void 0 || parked === null ? [] : [{ path: handoffPath(lastRun), content: null }, { path: livePath(lastRun), content: null }]
+    ],
+    asked === void 0 ? `${item.id}: retried as attempt ${next} after a person asked` : `${item.id}: revised as attempt ${next} on @${asked.by}'s request`
+  );
+  await opts.gh.dispatchWorkflow("factory-run.yml", void 0, { work_item: item.id, attempt: String(next), pr_number: String(pr) });
+  await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${pr}/comments`, {
+    body: asked === void 0 ? retryComment({ next: "retry", reason: "a person asked for a retry", pr, attempt: next }, opts.maxAttempts, failures) : `**Revising this change** because @${asked.by} asked for changes: a builder is making them on this PR now (revision ${(item.revisions ?? 0) + 1} of ${MAX_REVISIONS}), and the checks run again when it pushes.`
+  }).catch(() => void 0);
+  return {
+    kind: "retried",
+    attempt: next,
+    reason: asked === void 0 ? `handed what failed on ${head.slice(0, 7)} back to the builder as attempt ${next}` : `handed @${asked.by}'s change request to the builder as attempt ${next}`
+  };
+}
+function issueNumber(ref) {
+  const m = /^#(\d+)$/.exec(ref ?? "");
+  return m === null ? null : Number(m[1]);
+}
+function triageProblems(r) {
+  if (typeof r !== "object" || r === null) return ["the triage result is not an object"];
+  const o = r;
+  const out = [];
+  if (!TRIAGE_OUTCOMES.includes(o["outcome"])) out.push(`outcome must be one of ${TRIAGE_OUTCOMES.join(", ")}`);
+  const hasReason = typeof o["reason"] === "string" && o["reason"].trim() !== "";
+  const hasQuestion = typeof o["question"] === "string" && o["question"].trim() !== "";
+  if (o["outcome"] === "needs_info") {
+    if (!hasQuestion) {
+      out.push("needs_info names the one question to ask the author, in question");
+    }
+  } else if (!hasReason) {
+    out.push("reason is required");
+  }
+  if (o["outcome"] === "duplicate" && (typeof o["duplicate_of"] !== "string" || !/^wi_[0-9A-HJKMNP-TV-Z]{26}$/.test(o["duplicate_of"]))) {
+    out.push("a duplicate names the work item it duplicates in duplicate_of (wi_\u2026)");
+  }
+  return out;
+}
+function normalizeTriageResult(raw) {
+  const reason = typeof raw.reason === "string" && raw.reason.trim() !== "" ? raw.reason.trim() : (raw.question ?? "").trim();
+  return { ...raw, reason };
+}
+function triageMessage(result) {
+  switch (result.outcome) {
+    case "needs_info":
+      return `**One question before I start.**
+
+${(result.question ?? result.reason).trim()}
+
+Answer in a comment here and I will pick this up again \u2014 nothing else is needed from you.`;
+    case "out_of_scope":
+      return `**I am not going to take this on.** ${result.reason.trim()}
+
+If that is wrong, say so in a comment and it will be looked at again.`;
+    case "duplicate":
+      return `**This looks like a duplicate.** ${result.reason.trim()}
+
+If it is actually a different problem, say so in a comment and it will be reopened as its own item.`;
+    case "proceed":
+      return "";
+  }
+}
+async function announceTriage(gh, workItem, source, result) {
+  const target = issueNumber(source);
+  if (target === null || result.outcome === "proceed") return false;
+  const marker = triageMarker(workItem);
+  const existing = await gh.get(`repos/${gh.repo}/issues/${target}/comments?per_page=100`).catch(() => []);
+  if (existing.some((c) => (c.body ?? "").includes(marker))) return false;
+  await gh.send("POST", `repos/${gh.repo}/issues/${target}/comments`, {
+    body: `${triageMessage(result)}
+
+${marker}`
+  });
+  const label = TRIAGE_LABEL[result.outcome];
+  if (label !== void 0) {
+    await gh.send("POST", `repos/${gh.repo}/issues/${target}/labels`, { labels: [label] }).catch(() => void 0);
+  }
+  return true;
+}
+async function writeTriage(gh, workItem, rawResult, now) {
+  const result = normalizeTriageResult(rawResult);
+  const store = new FactoryStore(gh);
+  const item = await store.get(workItemPath(workItem), "work-item");
+  if (item === null) throw new Error(`${workItem} is not on the data ref`);
+  const status = TRIAGE_STATUS[result.outcome];
+  if (status === item.status) {
+    await announceTriage(gh, item.id, item.source?.ref, result).catch(() => void 0);
+    return status;
+  }
+  const related = result.duplicate_of === void 0 ? item.related ?? [] : [.../* @__PURE__ */ new Set([...item.related ?? [], result.duplicate_of])];
+  const ledger = await store.ledger(now);
+  const updatedItem = {
+    ...item,
+    status,
+    related,
+    triage_reason: result.question ?? result.reason
+  };
+  const changes = [
+    { path: workItemPath(item.id), content: json(updatedItem) },
+    { path: LEDGER, content: json(withStatus(ledger, updatedItem, status, null, now)) }
+  ];
+  if (result.outcome === "out_of_scope" || result.outcome === "duplicate") {
+    const convo = await store.get(brainstormPath(item.id), "brainstorm").catch(() => null);
+    if (convo !== null && convo.closed_at === void 0) {
+      const { holder: _holder, heartbeat_at: _beat, ...rest } = convo;
+      changes.push({
+        path: brainstormPath(item.id),
+        content: `${JSON.stringify({ ...rest, open: [], closed_at: now }, null, 2)}
+`
+      });
+    }
+  }
+  await store.put(changes, `triage: ${item.id} ${result.outcome}`);
+  await announceTriage(gh, item.id, item.source?.ref, result).catch(() => void 0);
+  if (result.outcome === "needs_info" && result.question !== void 0) {
+    await appendTurn(gh, item.id, { at: now, who: "factory", text: result.question }, result.understood ?? null, [
+      result.question
+    ]).catch(() => void 0);
+  } else if (result.outcome === "proceed" && result.understood !== void 0) {
+    await closeBrainstorm(gh, item.id, result.understood, now).catch(() => void 0);
+  }
+  return status;
+}
+async function announceTerminalState(gh, workItem) {
+  const store = new FactoryStore(gh);
+  const item = await store.get(workItemPath(workItem), "work-item");
+  if (item === null) return `${workItem} is not on the data ref`;
+  if (typeof item.pr === "number") return `${workItem} is PR #${item.pr}; nothing to say here`;
+  const outcome2 = { needs_info: "needs_info", rejected: "out_of_scope", duplicate: "duplicate" }[item.status];
+  if (outcome2 === void 0) return `${workItem} is ${item.status}; nothing to say here`;
+  const reason = item.triage_reason ?? "Triage stopped here and did not record why.";
+  const said = await announceTriage(gh, item.id, item.source?.ref, {
+    outcome: outcome2,
+    reason,
+    ...outcome2 === "needs_info" ? { question: reason } : {}
+  });
+  return said ? `told ${item.source?.ref ?? "the dashboard"} that ${workItem} is ${item.status}` : `${workItem}: already said`;
+}
+async function itemStatus(gh, workItem) {
+  const item = await new FactoryStore(gh).get(workItemPath(workItem), "work-item");
+  if (item === null) throw new Error(`${workItem} is not on the data ref`);
+  return item.status;
+}
+async function reapStaleRuns(gh, now) {
+  const store = new FactoryStore(gh);
+  const paths = (await store.data.list("live/")).filter((p) => p.endsWith(".json"));
+  const reaped = [];
+  const changes = [];
+  let ledger = await store.ledger(now);
+  for (const p of paths) {
+    const live = await store.data.readJson(p);
+    if (live === null) continue;
+    let dead;
+    if (live.actions_run !== void 0) {
+      const run4 = await gh.get(`repos/${gh.repo}/actions/runs/${live.actions_run}`).catch(() => ({ status: "completed" }));
+      dead = run4.status === "completed";
+    } else {
+      dead = Date.parse(now) - Date.parse(live.started_at) > STALE_MS;
+    }
+    if (!dead) continue;
+    changes.push({ path: p, content: null });
+    const item = await store.get(workItemPath(live.work_item), "work-item");
+    const requeue = item !== null && item.status === "running" && (item.runs ?? []).at(-1) === live.run;
+    if (requeue) {
+      changes.push({ path: workItemPath(item.id), content: json({ ...item, status: "queued" }) });
+      ledger = withStatus(ledger, item, "queued", item.pr ?? null, now);
+    }
+    reaped.push({ run: live.run, work_item: live.work_item, requeued: requeue });
+  }
+  if (changes.length > 0) {
+    if (reaped.some((r) => r.requeued)) changes.push({ path: LEDGER, content: json(ledger) });
+    await store.put(changes, `reap ${reaped.length} run(s) that ended without finishing`);
+  }
+  return { reaped };
+}
+function openedRunRecord(input) {
+  return {
+    schema: "run/1",
+    id: input.runId,
+    work_item: input.workItem,
+    pipeline: input.pipeline,
+    actor: { kind: "agent", harness: "claude-code" },
+    started_at: input.startedAt,
+    ended_at: input.startedAt,
+    duration_sec: 0,
+    outcome: "draft_pr",
+    pr: input.pr,
+    steps: [],
+    gates: [],
+    cost_usd: 0,
+    escalated: false
+  };
+}
+async function ensureOpenedRun(store, item, runId2, pr, startedAt) {
+  const path2 = runPath(runId2);
+  if (await store.data.read(path2) !== null) return null;
+  return {
+    path: path2,
+    content: json(
+      openedRunRecord({ runId: runId2, workItem: item.id, pipeline: item.pipeline, pr, startedAt })
+    )
+  };
+}
+function furthestLiveStep(pipeline, current, seen) {
+  const order = rolesInOrder(pipeline);
+  const rank = (s) => {
+    const i = order.indexOf(s);
+    return i < 0 ? -1 : i;
+  };
+  let best = current;
+  let bestRank = rank(current);
+  for (const s of seen) {
+    const r = rank(s);
+    if (r > bestRank) {
+      best = s;
+      bestRank = r;
+    }
+  }
+  return best;
+}
+function rolesFromStepPaths(paths) {
+  const out = [];
+  for (const p of paths) {
+    const base = p.split("/").pop() ?? "";
+    const m = /^([a-z]+)(?:-\d+)?\.json$/i.exec(base);
+    if (m?.[1] !== void 0) out.push(m[1].toLowerCase());
+  }
+  return out;
+}
+async function advanceLiveFromSteps(gh, runId2) {
+  const store = new FactoryStore(gh);
+  let live;
+  try {
+    live = await store.get(livePath(runId2), "live");
+  } catch {
+    return null;
+  }
+  if (live === null || typeof live.step !== "string" || typeof live.pipeline !== "string") return null;
+  const budget = await store.data.list(`steps/${runId2}/`).catch(() => []);
+  const reports = await store.data.list(`runs/${runId2}/steps/`).catch(() => []);
+  const next = furthestLiveStep(live.pipeline, live.step, rolesFromStepPaths([...budget, ...reports]));
+  if (next === live.step) return live.step;
+  await store.put([{ path: livePath(runId2), content: json({ ...live, step: next }) }], `run ${runId2}: live step ${next}`);
+  return next;
+}
+async function advanceLiveForItem(gh, workItem) {
+  const store = new FactoryStore(gh);
+  const item = await store.get(workItemPath(workItem), "work-item");
+  if (item === null) return;
+  for (const runId2 of item.runs ?? []) {
+    await advanceLiveFromSteps(gh, runId2).catch(() => void 0);
+  }
+}
+async function setLiveStepForItem(gh, workItem, step) {
+  const store = new FactoryStore(gh);
+  const item = await store.get(workItemPath(workItem), "work-item");
+  const latestRun = item?.runs?.at(-1);
+  if (latestRun === void 0) return;
+  const live = await store.get(livePath(latestRun), "live").catch(() => null);
+  if (live === null || live.step === step) return;
+  await store.put(
+    [{ path: livePath(latestRun), content: json({ ...live, step }) }],
+    `run ${latestRun}: live step ${step}`
+  );
+}
+async function advanceLiveForActionsRun(gh, actionsRunId, completedRole, chargedUsd) {
+  const numeric2 = Number(actionsRunId);
+  if (!Number.isFinite(numeric2) || numeric2 <= 0) return;
+  const store = new FactoryStore(gh);
+  const paths = (await store.data.list("live/").catch(() => [])).filter((p) => p.endsWith(".json"));
+  for (const p of paths) {
+    const live = await store.data.readJson(p).catch(() => null);
+    if (live === null || live.actions_run !== numeric2) continue;
+    const nextStep = {
+      spec: "builder",
+      build: "gate",
+      "build-host": "gate",
+      builder: "gate",
+      hardener: "spec",
+      gardener: "verifier"
+    };
+    const mapped = nextStep[completedRole];
+    const step = mapped !== void 0 ? furthestLiveStep(live.pipeline, live.step, [mapped]) : live.step;
+    const cost_usd_so_far = Math.round(((live.cost_usd_so_far ?? 0) + Math.max(0, chargedUsd)) * 1e4) / 1e4;
+    await store.put(
+      [{ path: livePath(live.run), content: json({ ...live, step, cost_usd_so_far }) }],
+      `run ${live.run}: settled ${completedRole}`
+    );
+    return;
+  }
+}
+function runRecord(input) {
+  const outcome2 = input.report.next === "stood_down" ? STATUS_OUTCOME[input.itemStatus] ?? "no_action" : OUTCOME[input.report.next] ?? "failed";
+  const gate = (names2) => {
+    const cs = input.checks.filter((c) => names2.includes(c.name));
+    if (cs.length === 0) return "skipped";
+    return cs.some((c) => c.conclusion === "failure" || c.conclusion === "timed_out") ? "fail" : "pass";
+  };
+  const steps = input.steps.map((s) => ({
+    role: s.role,
+    ...s.model === void 0 ? {} : { model: s.model },
+    attempt: input.attempt,
+    duration_sec: s.duration_sec,
+    ...s.tokens === void 0 ? {} : { tokens: s.tokens },
+    cost_usd: s.cost_usd,
+    transcript: s.transcript,
+    exit: s.exit
+  }));
+  const gates = input.checks.length === 0 ? [] : [
+    { gate: "static", attempt: input.attempt, result: gate(GATE_CHECKS.static), ...input.commit === null ? {} : { commit: input.commit } },
+    {
+      gate: "verification",
+      attempt: input.attempt,
+      result: gate(input.checks.map((c) => c.name).filter((n) => n.startsWith("factory/gate-") && !GATE_CHECKS.static.includes(n))),
+      ...input.commit === null ? {} : { commit: input.commit }
+    }
+  ];
+  const cost = Math.round(steps.reduce((a, s) => a + s.cost_usd, 0) * 1e4) / 1e4;
+  return {
+    schema: "run/1",
+    id: input.runId,
+    work_item: input.workItem,
+    pipeline: input.pipeline,
+    actor: { kind: "agent", harness: "claude-code" },
+    started_at: input.startedAt,
+    ended_at: input.endedAt,
+    duration_sec: Math.max(0, Math.round((Date.parse(input.endedAt) - Date.parse(input.startedAt)) / 1e3)),
+    outcome: outcome2,
+    pr: input.report.pr,
+    steps,
+    gates,
+    cost_usd: cost,
+    escalated: outcome2 === "escalated"
+  };
+}
+async function prClosed(opts) {
+  const store = new FactoryStore(opts.gh);
+  const ledger = await store.ledger(opts.now);
+  const id = ledger.open.find((o) => o.pr === opts.pr)?.work_item ?? ledger.merge_queue.find((q) => q.pr === opts.pr)?.work_item ?? null;
+  if (id === null) return { workItem: null, status: "no_item", runsUpdated: [] };
+  const item = await store.get(workItemPath(id), "work-item");
+  if (item === null) return { workItem: id, status: "no_item", runsUpdated: [] };
+  if (typeof item.pr === "number" && item.pr !== opts.pr) return { workItem: id, status: "no_item", runsUpdated: [] };
+  const status = opts.merged ? "merged" : "rejected";
+  const nextItem = {
+    ...item,
+    status,
+    pr: opts.pr,
+    ...opts.merged ? { merged_at: opts.now } : { closed_at: opts.now }
+  };
+  const changes = [{ path: workItemPath(id), content: json(nextItem) }];
+  const runsUpdated = [];
+  for (const runId2 of item.runs ?? []) {
+    const run4 = await store.get(runPath(runId2), "run");
+    if (run4 === null || run4.outcome !== "draft_pr") continue;
+    changes.push({ path: runPath(runId2), content: json({ ...run4, outcome: opts.merged ? "merged" : "rejected" }) });
+    runsUpdated.push(runId2);
+  }
+  const entry = ledger.open.find((o) => o.work_item === id);
+  const nextLedger = {
+    ...ledger,
+    updated_at: opts.now,
+    open: ledger.open.filter((o) => o.work_item !== id),
+    recent: [
+      ...ledger.recent.filter((r) => r.work_item !== id),
+      {
+        work_item: id,
+        status,
+        ...opts.merged ? { merged_at: opts.now } : {},
+        ...entry?.fingerprint === void 0 ? {} : { fingerprint: entry.fingerprint },
+        pr: opts.pr
+      }
+    ],
+    merge_queue: ledger.merge_queue.filter((q) => q.pr !== opts.pr)
+  };
+  changes.push({ path: LEDGER, content: json(nextLedger) });
+  await store.put(changes, `PR #${opts.pr} ${opts.merged ? "merged" : "closed"}: ${id} ${status}`);
+  return { workItem: id, status, runsUpdated };
+}
+async function dropItems(opts) {
+  const store = new FactoryStore(opts.gh);
+  const ledger = await store.ledger(opts.now);
+  const changes = [];
+  const dropped = [];
+  const skipped = [];
+  const cancelledRuns = [];
+  const closedPrs = [];
+  for (const id of opts.ids) {
+    const item = await store.get(workItemPath(id), "work-item");
+    if (item === null) {
+      skipped.push({ work_item: id, why: "not on the data ref" });
+      continue;
+    }
+    if (!DROPPABLE.has(item.status)) {
+      skipped.push({ work_item: id, why: `already ${item.status}` });
+      continue;
+    }
+    changes.push({ path: workItemPath(id), content: json({ ...item, status: "rejected", closed_at: opts.now }) });
+    const runId2 = (item.runs ?? []).at(-1);
+    if (runId2 !== void 0) {
+      const live = await store.get(livePath(runId2), "live");
+      if (live !== null) {
+        if (live.actions_run !== void 0) {
+          await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/runs/${live.actions_run}/cancel`, {}).then(
+            () => cancelledRuns.push(live.actions_run),
+            () => void 0
+          );
+        }
+        changes.push({ path: livePath(runId2), content: null });
+      }
+    }
+    if (typeof item.pr === "number") {
+      if (await closePullWithReason(opts.gh, item.pr, `Closed because ${opts.by ?? "an owner dropped it"}: ${opts.why}`)) closedPrs.push(item.pr);
+    }
+    dropped.push(id);
+  }
+  if (dropped.length > 0) {
+    const gone = new Set(dropped);
+    const nextLedger = {
+      ...ledger,
+      updated_at: opts.now,
+      open: ledger.open.filter((o) => !gone.has(o.work_item)),
+      recent: [
+        ...ledger.recent.filter((r) => !gone.has(r.work_item)),
+        ...ledger.open.filter((o) => gone.has(o.work_item)).map((o) => ({ work_item: o.work_item, status: "rejected", ...o.pr == null ? {} : { pr: o.pr } }))
+      ],
+      merge_queue: ledger.merge_queue.filter((q) => q.work_item === void 0 || !gone.has(q.work_item))
+    };
+    changes.push({ path: LEDGER, content: json(nextLedger) });
+    await store.put(changes, `drop ${dropped.length} item(s): ${opts.why.slice(0, 60)}`);
+  }
+  return { dropped, skipped, cancelledRuns, closedPrs };
+}
+async function escalationBody(gh, workItem, reason, failures) {
+  const { renderReport: renderReport2, reportPath: reportPath2 } = await Promise.resolve().then(() => (init_pr_report(), pr_report_exports));
+  const store = new FactoryStore(gh);
+  const reports = [];
+  for (const role of ["builder", "verifier"]) {
+    const r = await store.data.readJson(reportPath2(workItem, role));
+    if (r !== null) reports.push(r);
+  }
+  const doc = failures;
+  const items = doc?.items ?? [];
+  const seen = (doc?.verifier?.findings ?? []).map((f) => ({
+    title: `${f.check}${f.route === void 0 ? "" : ` on ${f.route}`}`,
+    detail: `Expected ${f.expected}. Saw ${f.observed}`.slice(0, 990)
+  }));
+  const earlier = (doc?.history ?? []).map((h) => ({
+    title: `Attempt ${h.attempt} failed on`,
+    detail: [...h.findings.map((f) => `${f.check}: ${f.observed}`), ...h.items.map((i) => `${i.check}: ${i.title ?? "failed"}`)].join("; ").slice(0, 990) || "a gate"
+  }));
+  const failing = {
+    role: "gates",
+    attempt: 0,
+    media_commit: null,
+    media_prefix: "",
+    inline: {},
+    problems: [],
+    stored_at: "",
+    report: {
+      schema: "pr-report/1",
+      summary: ["Failing checks"],
+      blocks: [],
+      focus: [
+        ...seen,
+        ...items.map((i) => ({ title: `${i.check}: ${i.title ?? "failed"}`, detail: (i.summary ?? "").split("\n").find((l) => l.trim() !== "")?.slice(0, 900) ?? "See the check." })),
+        ...earlier
+      ].slice(0, 6)
+    }
+  };
+  const rendered = renderReport2({
+    repo: gh.repo,
+    kind: "escalation",
+    reports: [...reports, failing],
+    lead: [`The factory stopped on this and needs a person: ${reason}.`, "Fix what it needs, or push to the PR yourself, then comment `/retry` here to hand it back."],
+    footer: `Work item ${workItem}`
+  });
+  return rendered.body;
+}
+async function strayHardeningFiles(gh, pr, item) {
+  const allowed2 = scopeOf(filesNamedIn(item.body ?? ""));
+  if (allowed2 === null) return [];
+  const changed = (await gh.pullFiles(pr).catch(() => [])).map((f) => f.filename);
+  const isTest2 = (f) => /(^|\/)(tests?|__tests__|spec)\//.test(f) || /\.(test|spec)\.[a-z]+$/.test(f);
+  return changed.filter((f) => !isTest2(f) && !scopesOverlap(scopeOf([f]), allowed2));
+}
+async function recordStepRejection(gh, runId2, step, detail, now) {
+  if (runId2.trim() === "") return;
+  const store = new FactoryStore(gh);
+  await store.put(
+    [{ path: stepErrorPath(runId2, step), content: `${JSON.stringify({ step, detail, at: now }, null, 2)}
+` }],
+    `step-error: ${runId2} ${step}`
+  );
+}
+function agentFinishedCleanly(jobs, step) {
+  const mine = jobs.filter((j) => j.name.toLowerCase().startsWith(`${step} / `) || j.name.toLowerCase().startsWith(`${step}/`));
+  const part = (j) => j.name.split("/").pop().trim().toLowerCase();
+  const agent = mine.find((j) => part(j) === "agent");
+  if (agent?.conclusion !== "success") return false;
+  return mine.every((j) => part(j) === "conclusion" || j.conclusion === "success" || j.conclusion === "skipped");
+}
+function postStepRejectedOutput(jobs, step) {
+  const mine = jobs.filter((j) => j.name.toLowerCase().startsWith(`${step} / `) || j.name.toLowerCase().startsWith(`${step}/`));
+  const agent = mine.find((j) => j.name.split("/").pop().trim().toLowerCase() === "agent");
+  const steps = agent?.steps ?? [];
+  if (steps.length === 0) return false;
+  const recordStep = steps.find((s) => /record the triage outcome|validate|write-triage|write-spec/i.test(s.name));
+  return recordStep?.conclusion === "failure";
+}
+async function failStep(opts) {
+  const jobs = opts.jobs ?? (await opts.gh.get(`repos/${opts.gh.repo}/actions/runs/${opts.runId}/jobs?per_page=100`).catch(() => ({ jobs: [] }))).jobs;
+  if (agentFinishedCleanly(jobs, opts.step)) {
+    return { recovered: true, action: "recovered", reason: `the ${opts.step} agent finished; only gh-aw's closing report failed` };
+  }
+  const store = new FactoryStore(opts.gh);
+  const item = await store.get(workItemPath(opts.workItem), "work-item");
+  if (item === null) throw new Error(`${opts.workItem} is not on the data ref`);
+  const recordedRejection = opts.runId.trim() === "" ? null : await store.data.readJson(stepErrorPath(opts.runId, opts.step)).catch(() => null);
+  const rejectionDetail = typeof recordedRejection?.detail === "string" && recordedRejection.detail.trim() !== "" ? recordedRejection.detail.trim() : postStepRejectedOutput(jobs, opts.step) ? `its output file failed validation` : null;
+  const requeues = item.requeues ?? 0;
+  const escalate = requeues >= 2;
+  const status = escalate ? "escalated" : "queued";
+  const reason = rejectionDetail !== null ? `${opts.step} finished, but its output file was rejected (${rejectionDetail})` : `${opts.step} failed before its agent finished`;
+  const updatedItem = {
+    ...item,
+    status,
+    requeues: escalate ? requeues : requeues + 1,
+    last_error: reason.slice(0, 500)
+  };
+  const ledger = await store.ledger(opts.now);
+  const latestRunId = item.runs?.at(-1);
+  const live = latestRunId === void 0 ? null : await store.data.readJson(livePath(latestRunId)).catch(() => null);
+  const recordedSteps = opts.runId.trim() === "" ? [] : await stepsFromRef(store, opts.runId);
+  const clearHolder = await clearBrainstormHolderChange(store, item.id);
+  const failReport = escalate ? { next: "escalate", reason, pr: item.pr ?? null, attempt: 1 } : { next: "requeued", reason, pr: item.pr ?? null, attempt: 1 };
+  const changes = [
+    { path: workItemPath(item.id), content: json(updatedItem) },
+    { path: LEDGER, content: json(withStatus(ledger, updatedItem, status, item.pr ?? null, opts.now)) },
+    ...latestRunId === void 0 ? [] : [
+      { path: livePath(latestRunId), content: null },
+      {
+        path: runPath(latestRunId),
+        content: json(
+          runRecord({
+            runId: latestRunId,
+            workItem: item.id,
+            pipeline: item.pipeline,
+            startedAt: live?.started_at ?? opts.now,
+            endedAt: opts.now,
+            attempt: 1,
+            report: failReport,
+            itemStatus: status,
+            steps: recordedSteps,
+            checks: [],
+            commit: null
+          })
+        )
+      }
+    ],
+    ...clearHolder === null ? [] : [clearHolder]
+  ];
+  await store.put(changes, `${item.id}: ${opts.step} failed, ${escalate ? "escalated" : "queued again"}`);
+  const issue = issueNumber(item.source?.ref);
+  if (issue !== null) {
+    const commentBody = rejectionDetail !== null ? escalate ? `The ${opts.step} step finished reading this request, but its output file was rejected twice (${rejectionDetail}), so it has stopped and needs a person. Comment /retry once that is sorted.` : `The ${opts.step} step finished reading this request, but its output file was rejected (${rejectionDetail}). Trying again in 5 minutes.` : escalate ? `The ${opts.step} step stopped before its agent finished twice, so it has stopped and needs a person. Comment /retry once that is sorted.` : `The ${opts.step} step stopped before its agent finished. Trying again in 5 minutes.`;
+    await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${issue}/comments`, { body: commentBody }).catch(() => void 0);
+    if (!escalate) await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${issue}/labels`, { labels: ["factory:queued"] }).catch(() => void 0);
+  }
+  return {
+    recovered: false,
+    action: escalate ? "escalated" : "requeued",
+    reason
+  };
+}
+async function stepsFromRef(store, runId2) {
+  const names2 = await store.data.list(`steps/${runId2}/`).catch(() => []);
+  const out = [];
+  for (const n of names2.filter((x) => x.endsWith(".json"))) {
+    const d = await store.data.readJson(n).catch(() => null);
+    if (d === null) continue;
+    out.push({
+      // The gates workflow charges its verifier under a job name; the run
+      // record, the dashboard and the review all call that role the verifier.
+      role: /^agent-verification(-host)?$/.test(d.role) ? "verifier" : d.role,
+      ...d.model === void 0 || d.model.trim() === "" ? {} : { model: d.model },
+      exit: "ok",
+      duration_sec: d.duration_sec,
+      ...d.tokens === void 0 ? {} : { tokens: d.tokens },
+      cost_usd: d.cost_usd,
+      transcript: null
+    });
+  }
+  return out;
+}
+function parseBudgetKey(key) {
+  const m = /^(\d+)-(\d+)-(.+)$/.exec(key);
+  return m === null ? null : { run: m[1], attempt: Number(m[2]), role: m[3] };
+}
+var gateFailuresPath, handoffPath, MAX_TEXT2, MAX_REVISIONS, HOLD_LABEL, MAX_REVERIFY, TRIAGE_OUTCOMES, TRIAGE_STATUS, TRIAGE_LABEL, triageMarker, STALE_MS, OUTCOME, STATUS_OUTCOME, DROPPABLE, stepErrorPath;
+var init_run_lifecycle = __esm({
+  "src/commands/run-lifecycle.ts"() {
+    "use strict";
+    init_scope();
+    init_github();
+    init_ids();
+    init_store();
+    init_brainstorm();
+    init_sandbox_reports();
+    init_run_plan();
+    init_gates_run();
+    init_verdict();
+    gateFailuresPath = (workItem) => `gate-failures/${workItem}.json`;
+    handoffPath = (runId2) => `handoff/${runId2}.json`;
+    MAX_TEXT2 = 6e3;
+    MAX_REVISIONS = 3;
+    HOLD_LABEL = "factory:hold";
+    MAX_REVERIFY = 2;
+    TRIAGE_OUTCOMES = ["proceed", "needs_info", "out_of_scope", "duplicate"];
+    TRIAGE_STATUS = {
+      proceed: "running",
+      needs_info: "needs_info",
+      out_of_scope: "rejected",
+      duplicate: "duplicate"
+    };
+    TRIAGE_LABEL = {
+      needs_info: "factory:needs-info",
+      out_of_scope: "factory:out-of-scope",
+      duplicate: "factory:duplicate"
+    };
+    triageMarker = (workItem) => `<!-- bsf:triage:${workItem} -->`;
+    STALE_MS = 6 * 36e5;
+    OUTCOME = {
+      clear: "draft_pr",
+      verify: "draft_pr",
+      timed_out: "draft_pr",
+      wait_sandbox: "draft_pr",
+      reverify: "draft_pr",
+      retry: "failed",
+      escalate: "escalated",
+      no_pr: "failed"
+    };
+    STATUS_OUTCOME = {
+      duplicate: "duplicate",
+      rejected: "rejected",
+      needs_info: "no_action",
+      escalated: "escalated"
+    };
+    DROPPABLE = /* @__PURE__ */ new Set(["queued", "running", "in_review", "escalated", "needs_info", "waiting_trust"]);
+    stepErrorPath = (runId2, step) => `step-errors/${runId2}-${step}.json`;
+  }
+});
+
+// src/commands/intake-run.ts
+var intake_run_exports = {};
+__export(intake_run_exports, {
+  AWAITING_LABEL: () => AWAITING_LABEL,
+  candidateDecision: () => candidateDecision,
+  ciWorkflowName: () => ciWorkflowName,
+  commentIdOf: () => commentIdOf,
+  correctionChanges: () => correctionChanges,
+  eventId: () => eventId,
+  isGhAwReport: () => isGhAwReport,
+  missedIssues: () => missedIssues,
+  normalizeEvent: () => normalizeEvent,
+  prItemsFor: () => prItemsFor,
+  practiceText: () => practiceText,
+  recordIntakeCommand: () => recordIntakeCommand,
+  retryRequested: () => retryRequested,
+  runIntakeCommand: () => runIntakeCommand,
+  ulidTime: () => ulidTime
+});
+import { readFileSync as readFileSync15 } from "node:fs";
+import { createHash as createHash6 } from "node:crypto";
+function ciWorkflowName(testCheck) {
+  const name = testCheck?.trim() ?? "";
+  return name === "" ? "ci" : name;
+}
+function eventId(payload, now) {
+  const ms = Date.parse(now);
+  const base = Number.isNaN(ms) ? Date.now() : ms;
+  const h = createHash6("sha256").update(JSON.stringify(payload)).digest();
+  return base * 1e3 + (h[0] << 2) % 1e3;
+}
+function normalizeEvent(eventName, payload, now, ci) {
+  const assoc = (s) => (s ?? "NONE").toUpperCase();
+  const id = eventId(payload, now);
+  if (eventName === "issues" && payload.issue !== void 0) {
+    const kind = payload.action === "labeled" ? "issue_labeled" : "issue_opened";
+    if (payload.action !== "opened" && payload.action !== "labeled") return null;
+    if (isGhAwReport(payload.issue)) return null;
+    return {
+      id,
+      kind,
+      at: now,
+      actor: payload.issue.user?.login ?? payload.sender?.login ?? "unknown",
+      actor_association: assoc(payload.issue.author_association),
+      actor_is_bot: (payload.issue.user?.type ?? payload.sender?.type) === "Bot",
+      ...payload.issue.title === void 0 ? {} : { title: payload.issue.title },
+      ...payload.issue.body == null ? {} : { body: payload.issue.body },
+      ...payload.issue.number === void 0 ? {} : { ref: `#${payload.issue.number}` },
+      labels: (payload.issue.labels ?? []).map((l) => l.name ?? "").filter((n) => n !== ""),
+      ...payload.action === "labeled" && payload.label?.name !== void 0 ? { label_added: payload.label.name, ...payload.sender?.login === void 0 ? {} : { labeled_by: payload.sender.login } } : {}
+    };
+  }
+  if ((eventName === "issue_comment" || eventName === "pull_request_review_comment") && payload.comment !== void 0) {
+    if (payload.action !== "created") return null;
+    const onPr = payload.pull_request !== void 0 || payload.issue?.pull_request != null || eventName === "pull_request_review_comment";
+    const closed = payload.issue?.state === "closed";
+    if (retryRequested(payload.comment.body)) {
+      return {
+        id,
+        kind: "retry_requested",
+        at: payload.comment.created_at ?? now,
+        actor: payload.comment.user?.login ?? "unknown",
+        actor_association: assoc(payload.comment.author_association),
+        actor_is_bot: payload.comment.user?.type === "Bot",
+        ref: `#${payload.pull_request?.number ?? payload.issue?.number ?? 0}`,
+        ...payload.pull_request === void 0 ? {} : { from_fork: isFork(payload.pull_request) }
+      };
+    }
+    if (closed) return null;
+    const practice = practiceText(payload.comment.body);
+    if (practice !== null) {
+      return {
+        id,
+        kind: "practice_declared",
+        at: payload.comment.created_at ?? now,
+        actor: payload.comment.user?.login ?? "unknown",
+        actor_association: assoc(payload.comment.author_association),
+        actor_is_bot: payload.comment.user?.type === "Bot",
+        title: `Practice: ${practice}`,
+        body: practice,
+        ref: `#${payload.pull_request?.number ?? payload.issue?.number ?? 0}`,
+        ...payload.pull_request === void 0 ? {} : { from_fork: isFork(payload.pull_request) }
+      };
+    }
+    return {
+      id,
+      kind: onPr ? "review_comment" : "issue_comment",
+      at: payload.comment.created_at ?? now,
+      actor: payload.comment.user?.login ?? "unknown",
+      actor_association: assoc(payload.comment.author_association),
+      actor_is_bot: payload.comment.user?.type === "Bot",
+      ...payload.comment.body == null ? {} : { body: payload.comment.body },
+      ...payload.comment.html_url === void 0 ? {} : { url: payload.comment.html_url },
+      ...onPr ? { ref: `#${payload.pull_request?.number ?? payload.issue?.number ?? 0}`, pr: payload.pull_request?.number ?? payload.issue?.number ?? 0 } : { ref: `#${payload.issue?.number ?? 0}` },
+      // A comment on a PR from a fork is still a fork event: the PR's head
+      // repository, not the commenter, decides that.
+      ...payload.pull_request === void 0 ? {} : { from_fork: isFork(payload.pull_request) }
+    };
+  }
+  if (eventName === "pull_request_review" && payload.review !== void 0 && payload.pull_request !== void 0) {
+    if (payload.action !== "submitted") return null;
+    const state = (payload.review.state ?? "").toUpperCase();
+    if (state !== "CHANGES_REQUESTED" && state !== "COMMENTED") return null;
+    if (state === "COMMENTED" && (payload.review.body ?? "").trim() === "") return null;
+    return {
+      id,
+      kind: "pr_review",
+      at: payload.review.submitted_at ?? now,
+      actor: payload.review.user?.login ?? "unknown",
+      actor_association: assoc(payload.review.author_association),
+      actor_is_bot: payload.review.user?.type === "Bot",
+      review_state: state,
+      ...payload.review.body == null ? {} : { body: payload.review.body },
+      ...payload.review.html_url === void 0 ? {} : { url: payload.review.html_url },
+      ref: `#${payload.pull_request.number ?? 0}`,
+      pr: payload.pull_request.number ?? 0,
+      from_fork: isFork(payload.pull_request)
+    };
+  }
+  if (eventName === "pull_request_target" || eventName === "pull_request") {
+    if (payload.action !== "synchronize" || payload.pull_request?.number === void 0) return null;
+    return {
+      id,
+      kind: "human_push",
+      at: now,
+      actor: payload.sender?.login ?? "unknown",
+      actor_association: "NONE",
+      actor_is_bot: payload.sender?.type === "Bot",
+      ref: `#${payload.pull_request.number}`,
+      pr: payload.pull_request.number,
+      from_fork: isFork(payload.pull_request)
+    };
+  }
+  if (eventName === "workflow_run" && payload.workflow_run !== void 0) {
+    const wr = payload.workflow_run;
+    if (ci === void 0) return null;
+    if (wr.conclusion !== "failure") return null;
+    if (wr.head_branch !== ci.defaultBranch) return null;
+    if ((wr.name ?? "") !== ci.workflow) return null;
+    return {
+      id,
+      kind: "ci_failure_on_main",
+      at: now,
+      actor: "github-actions",
+      actor_association: "NONE",
+      actor_is_bot: true,
+      title: `CI failed on ${wr.head_branch}: ${wr.name ?? ci.workflow}`,
+      ...wr.id === void 0 ? {} : { body: `Failing run: ${wr.id}` }
+    };
+  }
+  if (eventName === "workflow_dispatch") {
+    const inputs = payload.inputs ?? {};
+    const kindInput = inputs["kind"];
+    const title = typeof inputs["title"] === "string" ? inputs["title"] : void 0;
+    const retryOf = /^\s*\/retry\s+(wi_[0-9A-HJKMNP-TV-Z]{26})\s*$/.exec(title ?? "")?.[1];
+    if (retryOf !== void 0) {
+      return {
+        id,
+        kind: "retry_requested",
+        at: now,
+        actor: payload.sender?.login ?? "unknown",
+        actor_association: "COLLABORATOR",
+        target_item: retryOf
+      };
+    }
+    const practice = practiceText(title);
+    if (practice !== null) {
+      return {
+        id,
+        kind: "practice_declared",
+        at: now,
+        actor: payload.sender?.login ?? "unknown",
+        actor_association: "COLLABORATOR",
+        title: `Practice: ${practice}`,
+        body: practice
+      };
+    }
+    return {
+      id,
+      kind: kindInput ?? "dashboard_dispatch",
+      at: now,
+      actor: payload.sender?.login ?? "unknown",
+      // A dispatch is only possible for someone with write access, so the
+      // association GitHub would report is at least a collaborator's.
+      actor_association: "COLLABORATOR",
+      ...inputs["title"] === void 0 ? {} : { title: inputs["title"] },
+      ...inputs["body"] === void 0 ? {} : { body: inputs["body"] },
+      ...inputs["ref"] === void 0 ? {} : { ref: inputs["ref"] }
+    };
+  }
+  return null;
+}
+function candidateDecision(eventName, payload) {
+  if (eventName !== "workflow_dispatch") return null;
+  const kind = payload.inputs?.["kind"];
+  const id = (payload.inputs?.["title"] ?? "").trim();
+  if (kind !== "candidate_accept" && kind !== "candidate_reject" || id === "") return null;
+  return { id, status: kind === "candidate_accept" ? "accepted" : "rejected", by: payload.sender?.login ?? "unknown" };
+}
+function retryRequested(body) {
+  return body != null && /^\s*\/retry(\s|$)/.test(body);
+}
+function practiceText(body) {
+  if (body == null) return null;
+  const m = /^\s*\/practice\s+([\s\S]+)$/.exec(body);
+  if (m?.[1] === void 0) return null;
+  const text = m[1].trim();
+  return text === "" ? null : text;
+}
+function isFork(pr) {
+  const head = pr.head?.repo?.full_name;
+  const base = pr.base?.repo?.full_name;
+  if (head === void 0 || head === null) return true;
+  return base !== void 0 && head !== base;
+}
+async function runIntakeCommand(opts) {
+  const r = await intakeImpl({ ...opts, recordOnly: false });
+  if ("recorded" in r) throw new Error("unreachable: record-only was off");
+  return r;
+}
+async function recordIntakeCommand(opts) {
+  const r = await intakeImpl({ ...opts, recordOnly: true });
+  if (!("recorded" in r)) throw new Error("unreachable: record-only was on");
+  return r;
+}
+async function intakeImpl(opts) {
+  const store = new FactoryStore(opts.gh);
+  await store.data.pin();
+  const payload = JSON.parse(readFileSync15(opts.eventPath, "utf8"));
+  const picked = candidateDecision(opts.eventName, payload);
+  let fromCandidate = null;
+  if (picked !== null) {
+    const done = await decideCandidate({ gh: opts.gh, id: picked.id, status: picked.status, by: picked.by, now: opts.now });
+    if (done.candidate !== null && picked.status === "accepted") {
+      const ask = candidateRequest(done.candidate);
+      fromCandidate = {
+        id: eventId(payload, opts.now),
+        kind: "correction",
+        at: opts.now,
+        actor: picked.by,
+        actor_association: "COLLABORATOR",
+        title: ask.title,
+        body: ask.body,
+        ref: `candidate:${picked.id}`
+      };
+    }
+  }
+  const control = controlDispatch(opts.eventName, payload);
+  if (control !== null) await applyControl(store, control, opts.now);
+  let focused = false;
+  const focus = focusComment(opts.eventName, payload);
+  if (focus !== null) {
+    const association = await effectiveAssociation(opts.gh, focus.actor, focus.association, opts.policy.trust.associations);
+    if (isTrustedActor(opts.policy, focus.actor, association, { isBot: focus.isBot })) {
+      await applyControl(store, { kind: "goal_add", text: focus.text, lane: focus.lane, by: focus.actor }, opts.now);
+      focused = true;
+      if (focus.number !== null && opts.plan !== true) {
+        await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${focus.number}/comments`, {
+          body: `Recorded as a standing goal${focus.lane === null ? "" : ` for ${focus.lane.replace("_", " ")}`}: ${focus.text}
+
+The factory weighs it when it routes new requests. Remove it from the dashboard's Factory page.`
+        }).catch(() => void 0);
+      }
+    }
+  }
+  const normalized = picked !== null ? fromCandidate : control !== null || focused ? null : normalizeEvent(opts.eventName, payload, opts.now, opts.ci);
+  const raw = normalized?.kind === "human_push" ? await enrichPush(opts.gh, normalized, payload) : normalized;
+  const incoming = raw === null ? null : {
+    ...raw,
+    actor_association: await effectiveAssociation(
+      opts.gh,
+      raw.actor,
+      raw.actor_association ?? "NONE",
+      opts.policy.trust.associations
+    )
+  };
+  const existing = await store.data.read(INCOMING) ?? "";
+  const queued = existing.split("\n").filter((l) => l.trim() !== "").map((l) => JSON.parse(l));
+  if (incoming !== null && !queued.some((e) => e.id === incoming.id)) {
+    queued.push(incoming);
+    await store.data.commitWithRetry(
+      async () => {
+        const text = await store.data.read(INCOMING) ?? "";
+        return [{ path: INCOMING, content: `${text}${JSON.stringify(incoming)}
+` }];
+      },
+      `intake: record ${incoming.kind}`
+    );
+  }
+  if (opts.recordOnly === true) {
+    const num2 = incoming?.kind === "issue_opened" ? /^#(\d+)$/.exec(incoming.ref ?? "")?.[1] : void 0;
+    if (num2 !== void 0) {
+      const trusted = incoming !== null && isTrustedActor(opts.policy, incoming.actor, incoming.actor_association, { isBot: incoming.actor_is_bot === true });
+      await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${num2}/labels`, { labels: [trusted ? "factory:queued" : AWAITING_LABEL] }).catch(() => void 0);
+    }
+    return { recorded: true, event: incoming?.id ?? null };
+  }
+  const cursorDoc = await store.data.readJson(CURSOR);
+  const cursor = cursorDoc?.cursor ?? 0;
+  const ledger = await store.ledger(opts.now);
+  const openItems = ledger.open.map((o) => ({
+    work_item: o.work_item,
+    status: o.status,
+    pipeline: o.pipeline,
+    ...o.fingerprint === void 0 ? {} : { fingerprint: o.fingerprint },
+    ...o.source_ref === void 0 ? {} : { source_ref: o.source_ref },
+    ...o.pr === void 0 ? {} : { pr: o.pr }
+  }));
+  const prItems = await prItemsFor(store, ledger, queued.filter((e) => e.id > cursor));
+  const liveConversations = [];
+  for (const o of openItems) {
+    if (o.status !== "needs_info" && o.status !== "running") continue;
+    const convo = await readBrainstorm(opts.gh, o.work_item).catch(() => null);
+    if (heldLive(convo, new Date(opts.now))) liveConversations.push(o.work_item);
+  }
+  const openItemBodies = {};
+  if (queued.some((e) => e.pr !== void 0 && e.id > cursor)) {
+    for (const o of openItems) {
+      const doc = await store.get(workItemPath(o.work_item), "work-item").catch(() => null);
+      if (doc?.body !== void 0) openItemBodies[o.work_item] = doc.body;
+    }
+  }
+  const result = runIntake(queued, {
+    prItems,
+    openItemBodies,
+    policy: opts.policy,
+    triggers: opts.triggers,
+    cursor,
+    openItems,
+    liveConversations,
+    recentlyMerged: ledger.recent.filter((r) => r.merged_at !== void 0).map((r) => ({
+      work_item: r.work_item,
+      ...r.fingerprint === void 0 ? {} : { fingerprint: r.fingerprint },
+      ...r.pr == null ? {} : { pr: r.pr }
+    })),
+    // A ULID, so the id sorts chronologically and matches the schema's
+    // pattern. The event's own timestamp seeds it, so re-running intake over
+    // the same event queue produces ids in the same order.
+    newId: (e) => workItemId(Date.parse(e.at) || Date.now())
+  });
+  const changes = [];
+  const newItems = [];
+  const routed = [];
+  const questions = [];
+  const decisions = [];
+  for (const d of result.decisions) {
+    if (opts.router !== void 0 && d.workItem !== null && d.outcome === "queued") {
+      const r = await routeRequest(store, opts.router, d.workItem, opts.now);
+      if (r !== null) {
+        routed.push(d.workItem.id);
+        if (r.question !== null) questions.push({ issue: d.workItem.source.ref, text: r.question });
+        decisions.push({ ...d, workItem: r.item });
+        continue;
+      }
+    }
+    decisions.push(d);
+  }
+  if (opts.plan !== true) {
+    for (const d of decisions) {
+      if (d.revises === void 0) continue;
+      const { retryReviewedItem: retryReviewedItem2 } = await Promise.resolve().then(() => (init_run_lifecycle(), run_lifecycle_exports));
+      const asked = d.revises;
+      const r = await retryReviewedItem2({
+        gh: opts.gh,
+        workItem: asked.work_item,
+        maxAttempts: 3,
+        now: () => opts.now,
+        feedback: { by: asked.by, text: asked.text, ...asked.url === void 0 ? {} : { url: asked.url } }
+      }).catch((e) => ({ kind: "nothing", reason: `it could not be revised (${e instanceof Error ? e.message : String(e)})` }));
+      if (r.kind === "nothing" && d.event.pr !== void 0) {
+        await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${d.event.pr}/comments`, { body: `The factory read this request for changes but did not act on it: ${r.reason}.` }).catch(() => void 0);
+      }
+    }
+  }
+  const requeued = /* @__PURE__ */ new Map();
+  for (const d of decisions) {
+    if (d.outcome !== "answers_open_item" && d.outcome !== "admits_open_item" && d.outcome !== "retries_open_item" || d.openItem === void 0) continue;
+    const doc = await store.get(workItemPath(d.openItem), "work-item");
+    if (doc === null) continue;
+    if (d.outcome === "retries_open_item" && doc.status === "in_review" && opts.plan !== true) {
+      const { retryReviewedItem: retryReviewedItem2 } = await Promise.resolve().then(() => (init_run_lifecycle(), run_lifecycle_exports));
+      const r = await retryReviewedItem2({ gh: opts.gh, workItem: d.openItem, maxAttempts: 3, now: () => opts.now }).catch(
+        (e) => ({ kind: "nothing", reason: `it could not be retried (${e instanceof Error ? e.message : String(e)})` })
+      );
+      if (r.kind === "nothing" && typeof doc["pr"] === "number") {
+        await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${String(doc["pr"])}/comments`, { body: `Asked to retry, but ${r.reason}.` }).catch(() => void 0);
+      }
+      continue;
+    }
+    const body = d.outcome === "answers_open_item" && (d.event.body ?? "").trim() !== "" ? `${doc.body}
+
+Answer from @${d.event.actor}:
+${d.event.body ?? ""}` : doc.body;
+    if (d.outcome === "answers_open_item" && (d.event.body ?? "").trim() !== "") {
+      await appendTurn(opts.gh, d.openItem, {
+        at: opts.now,
+        who: "person",
+        text: (d.event.body ?? "").trim(),
+        ...commentIdOf(d.event.url) === null ? {} : { comment: commentIdOf(d.event.url) }
+      }).catch(() => void 0);
+    }
+    let next = { ...doc, status: "queued", body };
+    if (opts.router !== void 0) {
+      const r = await routeRequest(store, opts.router, { id: d.openItem, ...next }, opts.now);
+      if (r !== null) {
+        routed.push(d.openItem);
+        next = { ...r.item };
+        if (r.question !== null) {
+          const ref = doc["source"]?.ref ?? null;
+          questions.push({ issue: ref, text: r.question });
+        }
+      }
+    }
+    changes.push({ path: workItemPath(d.openItem), content: json(next) });
+    if (d.outcome === "admits_open_item" && opts.plan !== true) {
+      const n = /^#(\d+)$/.exec(String(doc["source"]?.ref ?? ""))?.[1];
+      if (n !== void 0) {
+        await opts.gh.send("DELETE", `repos/${opts.gh.repo}/issues/${n}/labels/${encodeURIComponent(AWAITING_LABEL)}`).catch(() => void 0);
+        await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${n}/labels`, { labels: ["factory:queued"] }).catch(() => void 0);
+      }
+    }
+    requeued.set(d.openItem, { status: String(next["status"]), pipeline: String(next["pipeline"] ?? doc["pipeline"]) });
+  }
+  for (const d of decisions) {
+    if (d.workItem === null) continue;
+    changes.push({ path: workItemPath(d.workItem.id), content: json(d.workItem) });
+    newItems.push({
+      id: d.workItem.id,
+      priority: d.workItem.priority,
+      pipeline: d.workItem.pipeline,
+      ...d.workItem.request_kind === void 0 ? {} : { request_kind: d.workItem.request_kind },
+      created_at: d.workItem.created_at,
+      fingerprint: d.workItem.fingerprint,
+      status: d.workItem.status,
+      source_ref: d.workItem.source.ref
+    });
+  }
+  changes.push(...await correctionChanges(store, result.decisions));
+  for (const d of result.decisions) {
+    const a = d.alsoRequested;
+    if (a === void 0 || opts.plan === true) continue;
+    if (a.pr !== null) {
+      await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${a.pr}/comments`, { body: `Also requested: ${a.text}` }).catch(() => void 0);
+    }
+    await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${a.sourcePr}/comments`, {
+      body: a.pr !== null ? `Already covered by #${a.pr}.` : "Already covered by work the factory has open."
+    }).catch(() => void 0);
+  }
+  if (newItems.length > 0 || requeued.size > 0 || result.cursor !== cursor) {
+    const nextLedger = {
+      ...ledger,
+      updated_at: opts.now,
+      open: [
+        ...ledger.open.map((o) => {
+          const p = requeued.get(o.work_item);
+          return p === void 0 ? o : { ...o, status: p.status, pipeline: p.pipeline };
+        }),
+        ...newItems.filter((i) => !ledger.open.some((o) => o.work_item === i.id)).map((i) => ({
+          work_item: i.id,
+          pipeline: i.pipeline,
+          ...i.request_kind === void 0 ? {} : { request_kind: i.request_kind },
+          status: i.status,
+          fingerprint: i.fingerprint,
+          priority: i.priority,
+          created_at: i.created_at,
+          source_ref: i.source_ref
+        }))
+      ]
+    };
+    changes.push({ path: LEDGER, content: json(nextLedger) });
+    changes.push({ path: CURSOR, content: json({ cursor: result.cursor, updated_at: opts.now }) });
+    const remaining = queued.filter((e) => e.id > result.cursor);
+    changes.push({
+      path: INCOMING,
+      content: remaining.map((e) => JSON.stringify(e)).join("\n") + (remaining.length > 0 ? "\n" : "")
+    });
+  }
+  let commit = null;
+  if (changes.length > 0) {
+    commit = await store.put(changes, `intake: ${newItems.length} work item(s), cursor ${result.cursor}`);
+  }
+  const queuedItems = [
+    ...newItems.filter((i) => i.status === "queued"),
+    ...ledger.open.filter((o) => (o.status === "queued" || requeued.get(o.work_item)?.status === "queued") && !newItems.some((i) => i.id === o.work_item)).map((o) => ({
+      id: o.work_item,
+      pipeline: requeued.get(o.work_item)?.pipeline ?? o.pipeline,
+      priority: o.priority ?? "normal",
+      created_at: o.created_at ?? opts.now,
+      fingerprint: o.fingerprint ?? "",
+      status: o.status
+    }))
+  ];
+  const decision = chooseDispatches(
+    queuedItems.map((i) => ({
+      work_item: i.id,
+      priority: i.priority,
+      pipeline: i.pipeline,
+      created_at: i.created_at
+    })),
+    {
+      running: opts.runningRuns,
+      maxRuns: opts.maxRuns,
+      pausedPipelines: opts.pausedPipelines ?? [],
+      ...opts.setupFinished === void 0 ? {} : { setupFinished: opts.setupFinished }
+    }
+  );
+  const dispatched = [];
+  if (opts.plan !== true) {
+    for (const id of decision.dispatch) {
+      await opts.gh.dispatchWorkflow(opts.runWorkflow ?? "factory-run.yml", opts.ref, {
+        work_item: id
+      });
+      dispatched.push(id);
+    }
+  }
+  const acknowledged = [];
+  if (opts.plan !== true) {
+    for (const q of questions) {
+      const n = /^#(\d+)$/.exec(q.issue ?? "")?.[1];
+      if (n === void 0) continue;
+      try {
+        await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${n}/comments`, {
+          body: `One question before I start: ${q.text}
+
+Reply here and the factory picks the request up again. Nothing times out, so take as long as you need.`
+        });
+      } catch {
+      }
+    }
+    for (const d of decisions) {
+      const ack = acknowledgement(d, opts.policy.trust.accept_label);
+      if (ack === null) continue;
+      try {
+        await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${ack.issue}/comments`, { body: ack.body });
+        acknowledged.push(ack.issue);
+      } catch {
+      }
+    }
+  }
+  return { result, dispatched, commit, decision, acknowledged, routed };
+}
+async function enrichPush(gh, ev, payload) {
+  const { before, after } = payload;
+  if (before === void 0 || after === void 0 || /^0+$/.test(before)) return ev;
+  try {
+    const cmp = await gh.get(
+      `repos/${gh.repo}/compare/${before}...${after}`
+    );
+    const messages = (cmp.commits ?? []).map((c) => (c.commit?.message ?? "").split("\n")[0].trim()).filter((m) => m !== "");
+    const files2 = (cmp.files ?? []).map((f) => f.filename ?? "").filter((f) => f !== "");
+    return {
+      ...ev,
+      ...messages.length === 0 ? {} : { body: messages.join("; ") },
+      ...files2.length === 0 ? {} : { files: files2 },
+      ...cmp.html_url === void 0 ? {} : { url: cmp.html_url }
+    };
+  } catch {
+    return ev;
+  }
+}
+async function prItemsFor(store, ledger, pending) {
+  const out = {};
+  for (const e of pending) {
+    if (e.pr === void 0 || out[String(e.pr)] !== void 0) continue;
+    const open = ledger.open.find((o) => o.pr === e.pr);
+    if (open !== void 0) {
+      out[String(e.pr)] = { work_item: open.work_item, pipeline: open.pipeline };
+      continue;
+    }
+    const recent = ledger.recent.find((r) => r.pr === e.pr);
+    if (recent === void 0) continue;
+    const doc = await store.get(workItemPath(recent.work_item), "work-item").catch(() => null);
+    if (doc?.pipeline !== void 0) out[String(e.pr)] = { work_item: recent.work_item, pipeline: doc.pipeline };
+  }
+  return out;
+}
+async function correctionChanges(store, decisions) {
+  const byRun = /* @__PURE__ */ new Map();
+  for (const d of decisions) {
+    if (d.correction === void 0 || d.correctedItem === void 0) continue;
+    if (d.outcome !== "correction_captured" && d.outcome !== "context_for_open_item") continue;
+    const item = await store.get(workItemPath(d.correctedItem), "work-item").catch(() => null);
+    const runId2 = item?.runs?.[item.runs.length - 1];
+    if (runId2 === void 0) continue;
+    let entry = byRun.get(runId2);
+    if (entry === void 0) {
+      const doc = await store.get(runPath(runId2), "run").catch(() => null);
+      if (doc === null) continue;
+      entry = { doc, added: [] };
+      byRun.set(runId2, entry);
+    }
+    const c = d.correction;
+    if (!entry.added.some((a) => a.at === c.at && a.by === c.by && a.text === c.text)) entry.added.push(c);
+  }
+  const changes = [];
+  for (const [runId2, { doc, added }] of byRun) {
+    const have = doc["human_corrections"] ?? [];
+    const fresh = added.filter((a) => !have.some((h) => h.at === a.at && h.by === a.by && h.text === a.text));
+    if (fresh.length === 0) continue;
+    changes.push({ path: runPath(runId2), content: json({ ...doc, human_corrections: [...have, ...fresh] }) });
+  }
+  return changes;
+}
+function ulidTime(id) {
+  const u = id.replace(/^[a-z]+_/, "").slice(0, 10).toUpperCase();
+  if (u.length !== 10) return null;
+  let t = 0;
+  for (const ch of u) {
+    const v = CROCKFORD.indexOf(ch);
+    if (v < 0) return null;
+    t = t * 32 + v;
+  }
+  return t;
+}
+async function missedIssues(gh, store, queued, ledger, now, trusted) {
+  const since = Date.parse(now) - RECOVERY_WINDOW_MS;
+  const issues = await gh.get(`repos/${gh.repo}/issues?state=open&sort=created&direction=desc&per_page=50`);
+  const recent = issues.filter((i) => i.pull_request === void 0 && Date.parse(i.created_at) >= since);
+  if (recent.length === 0) return [];
+  const known = /* @__PURE__ */ new Set();
+  for (const e of queued) if (e.ref !== void 0 && e.ref !== null) known.add(e.ref);
+  for (const o of ledger.open) if (o.source_ref != null) known.add(o.source_ref);
+  for (const path2 of await store.data.list("work-items/")) {
+    const t = ulidTime(path2.slice("work-items/".length));
+    if (t === null || t < since - 6e4) continue;
+    const doc = await store.data.readJson(path2);
+    const ref = doc?.source?.ref;
+    if (typeof ref === "string") known.add(ref);
+  }
+  const out = [];
+  for (const i of recent) {
+    if (known.has(`#${i.number}`)) continue;
+    if (i.user?.type === "Bot" || /\[bot\]$/.test(i.user?.login ?? "")) continue;
+    const ev = normalizeEvent("issues", { action: "opened", issue: i, sender: i.user }, now);
+    if (ev === null) continue;
+    out.push({
+      ...ev,
+      id: ev.id + out.length,
+      // The issue's own time, so its work item sorts where it was asked.
+      at: i.created_at,
+      actor_association: await effectiveAssociation(gh, ev.actor, ev.actor_association ?? "NONE", trusted)
+    });
+  }
+  return out;
+}
+function commentIdOf(url2) {
+  const m = /(?:issuecomment-|#c|discussion_r)(\d+)/.exec(url2 ?? "");
+  return m === null ? null : Number(m[1]);
+}
+function isGhAwReport(issue) {
+  return (issue.labels ?? []).some((l) => l.name === "agentic-workflows") || (issue.title ?? "").startsWith("[aw] ") || (issue.body ?? "").includes("gh-aw-agentic-workflow");
+}
+var AWAITING_LABEL, CROCKFORD, RECOVERY_WINDOW_MS;
+var init_intake_run = __esm({
+  "src/commands/intake-run.ts"() {
+    "use strict";
+    init_acknowledge();
+    init_routing_run();
+    init_policy();
+    init_github();
+    init_store();
+    init_brainstorm();
+    init_candidate_decisions();
+    init_intake();
+    init_ids();
+    AWAITING_LABEL = "factory:awaiting-maintainer";
+    CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+    RECOVERY_WINDOW_MS = 24 * 60 * 60 * 1e3;
   }
 });
 
@@ -27163,8 +29612,8 @@ var init_conflicts = __esm({
 });
 
 // src/lib/structured.ts
-import { existsSync as existsSync11, mkdirSync as mkdirSync5, readFileSync as readFileSync14, writeFileSync as writeFileSync5 } from "node:fs";
-import { dirname as dirname3 } from "node:path";
+import { existsSync as existsSync14, mkdirSync as mkdirSync6, readFileSync as readFileSync16, writeFileSync as writeFileSync5 } from "node:fs";
+import { dirname as dirname4 } from "node:path";
 function shapeProblems(shape, value) {
   const ajv2 = new Ajv20202({ allErrors: true, strict: false });
   const check = ajv2.compile(shape);
@@ -27218,9 +29667,9 @@ async function fillShape(opts) {
   return { ok: false, problems: refused?.problems ?? [], attempts: limit };
 }
 function readAttempts(path2) {
-  if (!existsSync11(path2)) return { attempts: 0, accepted: false, problems: [] };
+  if (!existsSync14(path2)) return { attempts: 0, accepted: false, problems: [] };
   try {
-    const parsed = JSON.parse(readFileSync14(path2, "utf8"));
+    const parsed = JSON.parse(readFileSync16(path2, "utf8"));
     return {
       attempts: typeof parsed.attempts === "number" ? parsed.attempts : 0,
       accepted: parsed.accepted === true,
@@ -27233,7 +29682,7 @@ function readAttempts(path2) {
 function recordAttempt(path2, problems) {
   const before = readAttempts(path2);
   const next = { attempts: before.attempts + 1, accepted: problems.length === 0, problems };
-  mkdirSync5(dirname3(path2), { recursive: true });
+  mkdirSync6(dirname4(path2), { recursive: true });
   writeFileSync5(path2, `${JSON.stringify(next, null, 2)}
 `);
   return next;
@@ -27259,8 +29708,8 @@ __export(journeys_exports, {
   readJourneysFile: () => readJourneysFile
 });
 import { execFileSync as execFileSync6 } from "node:child_process";
-import { existsSync as existsSync12, readFileSync as readFileSync15, readdirSync as readdirSync9, statSync as statSync6 } from "node:fs";
-import { join as join13, relative as relative6, sep as sep3 } from "node:path";
+import { existsSync as existsSync15, readFileSync as readFileSync17, readdirSync as readdirSync12, statSync as statSync8 } from "node:fs";
+import { join as join16, relative as relative8, sep as sep3 } from "node:path";
 function parseJourneys(markdown) {
   const out = [];
   let current = null;
@@ -27291,16 +29740,16 @@ function pagePaths(root) {
   const walk3 = (dir) => {
     let names2;
     try {
-      names2 = readdirSync9(dir);
+      names2 = readdirSync12(dir);
     } catch {
       return;
     }
     for (const name of names2) {
       if (name === "node_modules" || name === ".git" || name === ".factory" || name === ".github") continue;
-      const abs = join13(dir, name);
+      const abs = join16(dir, name);
       let st;
       try {
-        st = statSync6(abs);
+        st = statSync8(abs);
       } catch {
         continue;
       }
@@ -27308,7 +29757,7 @@ function pagePaths(root) {
         walk3(abs);
         continue;
       }
-      const rel2 = relative6(root, abs).split(sep3).join("/");
+      const rel2 = relative8(root, abs).split(sep3).join("/");
       const app = /^app\/(.*\/)?page\.(tsx|jsx|ts|js)$/.exec(rel2);
       const pages = /^pages\/(.+)\.(tsx|jsx|ts|js)$/.exec(rel2);
       if (app !== null) {
@@ -27352,9 +29801,9 @@ function pagesSinceJourneyList(root) {
   }
 }
 function readJourneysFile(root) {
-  const path2 = join13(root, JOURNEYS_PATH);
-  if (!existsSync12(path2)) return null;
-  return readFileSync15(path2, "utf8");
+  const path2 = join16(root, JOURNEYS_PATH);
+  if (!existsSync15(path2)) return null;
+  return readFileSync17(path2, "utf8");
 }
 var JOURNEYS_PATH, REACH, PROVES, TESTS, SKIP_SEGMENT;
 var init_journeys = __esm({
@@ -27558,97 +30007,6 @@ var init_setup_shapes = __esm({
   }
 });
 
-// src/commands/run-plan.ts
-function rolesInOrder(pipeline) {
-  if (pipeline === "product_work") {
-    return ["triage", "brainstorm", "spec", "builder", "verifier", "gate", "merge"];
-  }
-  const seq = SEQUENCE[pipeline] ?? [];
-  return [...seq, "gate", "merge"];
-}
-function planRun(input) {
-  const maxAttempts = input.maxAttempts ?? 3;
-  const full = SEQUENCE[input.pipeline];
-  if (input.attempt > maxAttempts) {
-    return {
-      roles: [],
-      skipped: full,
-      attempt: input.attempt,
-      maxAttempts,
-      escalate: true,
-      reason: `attempt ${input.attempt} is past the cap of ${maxAttempts}: escalate to a human rather than spend another run`
-    };
-  }
-  if (input.attempt > 1 || input.revision === true) {
-    const roles = full.filter((r) => r === "builder" || r === "verifier");
-    return {
-      roles,
-      skipped: full.filter((r) => !roles.includes(r)),
-      attempt: input.attempt,
-      maxAttempts,
-      escalate: false,
-      reason: input.revision === true ? "a revision changes the code, not the intent: the builder applies it and the verifier re-checks" : `attempt ${input.attempt} after a ${input.lastFailure?.gate ?? "gate"} failure: the builder fixes and the verifier re-checks`
-    };
-  }
-  return {
-    roles: full,
-    skipped: [],
-    attempt: input.attempt,
-    maxAttempts,
-    escalate: false,
-    reason: `first attempt at a ${input.pipeline} run`
-  };
-}
-function afterGates(input) {
-  const max = input.maxAttempts ?? 3;
-  if (input.staticGate === "failed" || input.verificationGate === "failed") {
-    const which = input.staticGate === "failed" ? "static" : "verification";
-    if (input.attempt >= max) {
-      return {
-        next: "escalate",
-        reason: `the ${which} gate failed on attempt ${input.attempt} of ${max}: a human takes it from here`
-      };
-    }
-    return {
-      next: "retry",
-      attempt: input.attempt + 1,
-      reason: `the ${which} gate failed${input.failureSummary === void 0 ? "" : `: ${input.failureSummary}`}`
-    };
-  }
-  if (input.staticGate === "passed" && input.verificationGate === "not_run") {
-    return { next: "verify", reason: "static gate passed; verification has not run yet" };
-  }
-  const staticOk = input.staticGate === "passed" || input.staticGate === "skipped";
-  const verifyOk = input.verificationGate === "passed" || input.verificationGate === "skipped";
-  if (staticOk && verifyOk) {
-    return { next: "clear", reason: "both gates are satisfied on this commit" };
-  }
-  return {
-    next: "verify",
-    reason: `static ${input.staticGate}, verification ${input.verificationGate}: run what is outstanding`
-  };
-}
-var SEQUENCE;
-var init_run_plan = __esm({
-  "src/commands/run-plan.ts"() {
-    "use strict";
-    SEQUENCE = {
-      product_work: ["triage", "spec", "builder", "verifier"],
-      // The gardener picks the work once a night, in factory-garden; each item it
-      // files is then built and verified like any other.
-      gardening: ["builder", "verifier"],
-      hardening: ["hardener", "spec", "builder", "verifier"],
-      // A conflict is a rebase and a re-clear: no new intent to triage or spec.
-      conflict: ["builder", "verifier"],
-      // A definition change comes from a /practice comment; the builder writes the
-      // change itself, and a trusted human approves the PR.
-      definition: ["builder"],
-      // Never dispatched: a person decides what a problem with the factory needs.
-      factory_health: []
-    };
-  }
-});
-
 // src/lib/session.ts
 var session_exports = {};
 __export(session_exports, {
@@ -27657,8 +30015,8 @@ __export(session_exports, {
   readSessionUsage: () => readSessionUsage,
   usageFromSession: () => usageFromSession
 });
-import { readFileSync as readFileSync24, existsSync as existsSync20 } from "node:fs";
-import { join as join23 } from "node:path";
+import { readFileSync as readFileSync26, existsSync as existsSync23 } from "node:fs";
+import { join as join26 } from "node:path";
 function pick(block, ...keys) {
   if (block === void 0) return 0;
   for (const k of keys) {
@@ -27716,9 +30074,9 @@ function usageFromSession(events, from) {
 function readSessionUsage(dirs) {
   for (const { path: path2, from } of SESSION_FILES) {
     for (const dir of dirs) {
-      const full = join23(dir, path2);
-      if (!existsSync20(full)) continue;
-      const usage2 = usageFromSession(parseJsonl(readFileSync24(full, "utf8")), from);
+      const full = join26(dir, path2);
+      if (!existsSync23(full)) continue;
+      const usage2 = usageFromSession(parseJsonl(readFileSync26(full, "utf8")), from);
       if (usage2 !== null) return usage2;
     }
   }
@@ -27761,8 +30119,8 @@ __export(budget_exports, {
   used: () => used,
   verifySpend: () => verifySpend
 });
-import { existsSync as existsSync22, readFileSync as readFileSync26, readdirSync as readdirSync15, statSync as statSync8 } from "node:fs";
-import { join as join25 } from "node:path";
+import { existsSync as existsSync25, readFileSync as readFileSync28, readdirSync as readdirSync18, statSync as statSync10 } from "node:fs";
+import { join as join28 } from "node:path";
 function shareOf(pipeline) {
   switch (pipeline) {
     case "product_work":
@@ -27789,10 +30147,10 @@ function rollMonth(doc, now) {
 }
 function used(doc, share) {
   const spent = Object.values(doc.spent_usd);
-  const held = doc.inflight.map(inflightUsd);
+  const held2 = doc.inflight.map(inflightUsd);
   const shareSpent = share === null ? 0 : sum(Object.entries(doc.spent_usd).filter(([p]) => shareOf(p) === share).map(([, v]) => v));
   const shareHeld = share === null ? 0 : sum(doc.inflight.filter((f) => shareOf(f.pipeline) === share).map(inflightUsd));
-  return { total: round42(sum(spent) + sum(held)), share: round42(shareSpent + shareHeld) };
+  return { total: round42(sum(spent) + sum(held2)), share: round42(shareSpent + shareHeld) };
 }
 function shareLimitUsd(limits, share) {
   if (share === "product_work") return limits.monthlyUsd;
@@ -27874,16 +30232,16 @@ function settle(current, input, now) {
       reason: `${input.key} did not run; its hold is released and nothing is charged`
     };
   }
-  const held = doc.inflight.find((f) => f.key === input.key);
-  if (held === void 0 && input.agentUsd === null && input.detectionUsd === null) {
+  const held2 = doc.inflight.find((f) => f.key === input.key);
+  if (held2 === void 0 && input.agentUsd === null && input.detectionUsd === null) {
     return { doc, chargedUsd: 0, reason: `${input.key} never started (its hold was refused); nothing to charge` };
   }
-  const pipeline = held?.pipeline ?? input.pipeline ?? "unknown";
-  const agent = input.agentUsd ?? held?.agent_ceiling_usd ?? 0;
-  const detection = input.detectionUsd ?? held?.detection_ceiling_usd ?? 0;
+  const pipeline = held2?.pipeline ?? input.pipeline ?? "unknown";
+  const agent = input.agentUsd ?? held2?.agent_ceiling_usd ?? 0;
+  const detection = input.detectionUsd ?? held2?.detection_ceiling_usd ?? 0;
   const charged = round42(agent + detection);
   const spent = { ...doc.spent_usd, [pipeline]: round42((doc.spent_usd[pipeline] ?? 0) + charged) };
-  const how = input.agentUsd === null || held !== void 0 && held.detection_ceiling_usd > 0 && input.detectionUsd === null ? " (some of it at the ceiling, because the measured cost was missing)" : "";
+  const how = input.agentUsd === null || held2 !== void 0 && held2.detection_ceiling_usd > 0 && input.detectionUsd === null ? " (some of it at the ceiling, because the measured cost was missing)" : "";
   return {
     doc: {
       ...doc,
@@ -27915,11 +30273,11 @@ function measuredTokens(usage2) {
   return { in: usage2.tokensIn, out: usage2.tokensOut, ...usage2.cacheRead > 0 ? { cached: usage2.cacheRead } : {} };
 }
 function filesUnder2(dir) {
-  if (!existsSync22(dir)) return [];
+  if (!existsSync25(dir)) return [];
   const out = [];
-  for (const name of readdirSync15(dir)) {
-    const full = join25(dir, name);
-    if (statSync8(full).isDirectory()) out.push(...filesUnder2(full));
+  for (const name of readdirSync18(dir)) {
+    const full = join28(dir, name);
+    if (statSync10(full).isDirectory()) out.push(...filesUnder2(full));
     else out.push(full);
   }
   return out;
@@ -27977,7 +30335,7 @@ function detectionUsd(dir, model, log = () => {
   const files2 = filesUnder2(dir).filter((f) => /detection_usage\.jsonl?$|token-usage\.jsonl$/.test(f));
   files2.sort((a, b) => Number(/token-usage/.test(a)) - Number(/token-usage/.test(b)));
   for (const f of files2) {
-    const scan = scanUsage(readFileSync26(f, "utf8"));
+    const scan = scanUsage(readFileSync28(f, "utf8"));
     const fromCredits = scan.credits === null ? null : scan.credits / 100;
     const fromTokens = scan.tokens === null ? null : listCostUsd(model, scan.tokens);
     log(`detection usage ${f.slice(dir.length + 1)}: credits ${scan.credits ?? "none"}, tokens ${scan.tokens === null ? "none" : JSON.stringify(scan.tokens)}`);
@@ -28048,6 +30406,7 @@ var init_budget = __esm({
       spec: 300,
       builder: 400,
       verifier: 200,
+      briefer: 250,
       gardener: 150,
       hardener: 300,
       scorer: 150,
@@ -28230,47 +30589,14 @@ var init_tests_gate = __esm({
   }
 });
 
-// src/lib/brand.ts
-var brand_exports = {};
-__export(brand_exports, {
-  BRAND: () => BRAND,
-  PRODUCTS: () => PRODUCTS,
-  attributionMarkdown: () => attributionMarkdown
-});
-function attributionMarkdown() {
-  const base = `Built with [${BRAND.linkLabel}](${BRAND.url}) by ${BRAND.author}`;
-  if (PRODUCTS.length === 0) return base;
-  return `${base} \xB7 More from ${BRAND.author}: ${PRODUCTS.map((p) => `[${p.name}](${p.url})`).join(", ")}`;
-}
-var BRAND, PRODUCTS;
-var init_brand = __esm({
-  "src/lib/brand.ts"() {
-    "use strict";
-    BRAND = {
-      name: "Build Software Factory",
-      /**
-       * The words the attribution link is made of.
-       *
-       * The product's name is a statement; a link wants to be an invitation, and
-       * "Build Software Factory" as link text reads like the name of something
-       * already happening rather than something the reader could do.
-       */
-      linkLabel: "Build Your Software Factory",
-      author: "Philip Valcin",
-      url: "https://github.com/ChampPhil/build-software-factory"
-    };
-    PRODUCTS = [];
-  }
-});
-
 // src/commands/env-command.ts
 var env_command_exports = {};
 __export(env_command_exports, {
   decideOne: () => decideOne,
   envCommand: () => envCommand
 });
-import { appendFileSync as appendFileSync2, existsSync as existsSync29, readFileSync as readFileSync33, writeFileSync as writeFileSync15, mkdirSync as mkdirSync14 } from "node:fs";
-import { join as join31 } from "node:path";
+import { appendFileSync as appendFileSync2, existsSync as existsSync32, readFileSync as readFileSync35, writeFileSync as writeFileSync15, mkdirSync as mkdirSync15 } from "node:fs";
+import { join as join34 } from "node:path";
 async function envCommand(second, args) {
   const root = typeof args["root"] === "string" ? args["root"] : process.cwd();
   if (second === "scan") return scanCommand(root, args);
@@ -28289,10 +30615,10 @@ function storeOrNull() {
 }
 async function loadDecisions(root) {
   let local = emptyDecisions2();
-  const path2 = join31(root, ".factory", "env-decisions.json");
-  if (existsSync29(path2)) {
+  const path2 = join34(root, ".factory", "env-decisions.json");
+  if (existsSync32(path2)) {
     try {
-      local = parseDecisions(JSON.parse(readFileSync33(path2, "utf8")));
+      local = parseDecisions(JSON.parse(readFileSync35(path2, "utf8")));
     } catch {
     }
   }
@@ -28307,9 +30633,9 @@ async function loadDecisions(root) {
   }
 }
 async function saveDecisions(root, decisions) {
-  const dir = join31(root, ".factory");
-  mkdirSync14(dir, { recursive: true });
-  writeFileSync15(join31(dir, "env-decisions.json"), `${JSON.stringify(decisions, null, 2)}
+  const dir = join34(root, ".factory");
+  mkdirSync15(dir, { recursive: true });
+  writeFileSync15(join34(dir, "env-decisions.json"), `${JSON.stringify(decisions, null, 2)}
 `);
   const remote = storeOrNull();
   if (remote === null) return;
@@ -28318,8 +30644,8 @@ async function saveDecisions(root, decisions) {
 function secretKeys(args) {
   const keys = new Set(Object.keys(parseDotenv(process.env["FACTORY_SANDBOX_ENV"] ?? "")));
   const file = args["names-file"];
-  if (typeof file === "string" && existsSync29(file)) {
-    for (const line of readFileSync33(file, "utf8").split(/\r?\n/)) {
+  if (typeof file === "string" && existsSync32(file)) {
+    for (const line of readFileSync35(file, "utf8").split(/\r?\n/)) {
       const name = line.trim();
       if (name !== "" && !name.startsWith("#")) keys.add(name);
     }
@@ -28709,926 +31035,6 @@ var init_output_safe = __esm({
   }
 });
 
-// src/lib/ui-paths.ts
-var ui_paths_exports = {};
-__export(ui_paths_exports, {
-  detectUiPaths: () => detectUiPaths,
-  globToRegExp: () => globToRegExp,
-  matchesAny: () => matchesAny2
-});
-import { existsSync as existsSync30, readFileSync as readFileSync34, readdirSync as readdirSync19 } from "node:fs";
-import { join as join32, relative as relative8 } from "node:path";
-function globToRegExp(glob) {
-  let re = "";
-  for (let i = 0; i < glob.length; i++) {
-    const c = glob[i];
-    if (c === "*") {
-      if (glob[i + 1] === "*") {
-        re += ".*";
-        i++;
-        if (glob[i + 1] === "/") i++;
-      } else re += "[^/]*";
-    } else re += c.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
-  }
-  return new RegExp(`^${re}$`);
-}
-function matchesAny2(path2, globs) {
-  return globs.some((g) => globToRegExp(g).test(path2));
-}
-function detectUiPaths(root) {
-  const out = /* @__PURE__ */ new Set();
-  const walk3 = (dir, depth) => {
-    if (depth > 4) return;
-    let entries;
-    try {
-      entries = readdirSync19(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    const pkg = join32(dir, "package.json");
-    if (existsSync30(pkg)) {
-      try {
-        const j = JSON.parse(readFileSync34(pkg, "utf8"));
-        const deps = Object.keys({ ...j.dependencies ?? {}, ...j.devDependencies ?? {} });
-        if (deps.some((d) => UI_DEPS.includes(d))) {
-          const rel2 = relative8(root, dir).split("\\").join("/");
-          out.add(rel2 === "" ? "**" : `${rel2}/**`);
-        }
-      } catch {
-      }
-    }
-    for (const e of entries) {
-      if (e.isDirectory() && !SKIP2.has(e.name)) walk3(join32(dir, e.name), depth + 1);
-      else if (e.isFile() && e.name.endsWith(".html")) {
-        const rel2 = relative8(root, join32(dir, e.name)).split("\\").join("/");
-        out.add(rel2);
-      }
-    }
-  };
-  walk3(root, 0);
-  return [...out].sort();
-}
-var UI_DEPS, SKIP2;
-var init_ui_paths = __esm({
-  "src/lib/ui-paths.ts"() {
-    "use strict";
-    UI_DEPS = ["react", "vue", "svelte", "next", "vite", "@angular/core"];
-    SKIP2 = /* @__PURE__ */ new Set(["node_modules", ".git", "dist", "build", ".next", "coverage", ".factory"]);
-  }
-});
-
-// src/lib/recordings.ts
-import { spawnSync as spawnSync5 } from "node:child_process";
-import { existsSync as existsSync31, mkdirSync as mkdirSync15, readdirSync as readdirSync20, renameSync, statSync as statSync11 } from "node:fs";
-import { basename, dirname as dirname12, extname as extname4, join as join33, relative as relative9 } from "node:path";
-function run3(cmd, args) {
-  const r = spawnSync5(cmd, [...args], { encoding: "utf8", maxBuffer: 32 * 1024 * 1024, timeout: 3e5 });
-  return { status: r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
-}
-function hasTool(cmd) {
-  return run3(cmd, ["-version"]).status === 0;
-}
-function probe(file) {
-  const r = run3("ffprobe", ["-v", "error", "-print_format", "json", "-show_format", "-show_streams", file]);
-  if (r.status !== 0) return null;
-  try {
-    const j = JSON.parse(r.stdout);
-    const video = (j.streams ?? []).find((s) => s.codec_type === "video");
-    if (video === void 0) return null;
-    const d = Number(j.format?.duration);
-    return {
-      seconds: Number.isFinite(d) && d > 0 ? d : null,
-      width: video.width ?? null,
-      height: video.height ?? null
-    };
-  } catch {
-    return null;
-  }
-}
-function* walk2(dir) {
-  for (const e of readdirSync20(dir, { withFileTypes: true })) {
-    const full = join33(dir, e.name);
-    if (e.isDirectory()) yield* walk2(full);
-    else if (e.isFile()) yield full;
-  }
-}
-function findRecordings(dir) {
-  if (!existsSync31(dir)) return [];
-  const out = [];
-  for (const abs of walk2(dir)) {
-    const name = basename(abs);
-    if (!VIDEO_EXT.has(extname4(name).toLowerCase())) continue;
-    if (name.includes(`${STORED}.`)) continue;
-    out.push(relative9(dir, abs));
-  }
-  return out.sort();
-}
-function encodeVideo(src, out, lim) {
-  for (const { width, crf } of VIDEO_LADDER) {
-    const r = run3("ffmpeg", [
-      "-y",
-      "-v",
-      "error",
-      "-i",
-      src,
-      "-t",
-      String(lim.clipSeconds),
-      "-an",
-      "-vf",
-      `fps=15,scale='min(${width},iw)':-2`,
-      "-c:v",
-      "libx264",
-      "-preset",
-      "veryfast",
-      "-crf",
-      String(crf),
-      "-pix_fmt",
-      "yuv420p",
-      "-movflags",
-      "+faststart",
-      out
-    ]);
-    if (r.status !== 0) return null;
-    const size2 = statSync11(out).size;
-    if (size2 <= lim.clipBytes) return size2;
-  }
-  return null;
-}
-function encodeGif(src, out, seconds, lim) {
-  const factor = seconds !== null && seconds > lim.previewSeconds ? lim.previewSeconds / seconds : 1;
-  const speed = factor < 1 ? `setpts=${factor.toFixed(5)}*(PTS-STARTPTS),` : "";
-  for (const { fps, width } of GIF_LADDER) {
-    const vf = `${speed}fps=${fps},scale=${width}:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96[p];[b][p]paletteuse=dither=bayer:bayer_scale=4`;
-    const r = run3("ffmpeg", ["-y", "-v", "error", "-i", src, "-t", String(lim.previewSeconds + 1), "-an", "-vf", vf, "-loop", "0", out]);
-    if (r.status !== 0 || !existsSync31(out)) return null;
-    const size2 = statSync11(out).size;
-    if (size2 <= lim.previewBytes) return size2;
-  }
-  return null;
-}
-function encodeStill(src, out, seconds) {
-  const at = seconds === null ? 0 : Math.min(1, seconds / 2);
-  const r = run3("ffmpeg", ["-y", "-v", "error", "-ss", at.toFixed(2), "-i", src, "-frames:v", "1", out]);
-  return r.status === 0 && existsSync31(out);
-}
-function processRecordings(dir, opts = {}) {
-  const lim = { ...RECORDING_LIMITS, ...opts.limits };
-  const sources = findRecordings(dir);
-  if (sources.length === 0) return { items: [], problems: [], degraded: [] };
-  const problems = [];
-  const degraded = [];
-  const items = [];
-  const canEncode = hasTool("ffmpeg") && hasTool("ffprobe");
-  if (!canEncode) {
-    degraded.push("ffmpeg is not installed on this runner, so recordings are kept as they were written, with no preview");
-  }
-  const rawDir = opts.rawDir ?? join33(dirname12(dir), "raw-recordings");
-  const outDir = join33(dir, "recordings");
-  const used2 = /* @__PURE__ */ new Set();
-  let total = 0;
-  for (const rel2 of sources) {
-    const abs = join33(dir, rel2);
-    const size2 = statSync11(abs).size;
-    if (size2 === 0) {
-      problems.push(`${rel2} is empty: the recording never got any frames`);
-      continue;
-    }
-    let slug = slugOf(rel2);
-    for (let n = 2; used2.has(slug); n++) slug = `${slugOf(rel2)}-${n}`;
-    used2.add(slug);
-    if (!canEncode) {
-      if (size2 > FILE_CAP_BYTES) {
-        degraded.push(
-          `${rel2} is ${mb(size2)} and could not be stored: over the ${mb(FILE_CAP_BYTES)} a proof file may be, and ffmpeg is not on this runner to shrink it`
-        );
-        continue;
-      }
-      if (size2 > lim.clipBytes) {
-        degraded.push(`${rel2} is ${mb(size2)}, over the ${mb(lim.clipBytes)} an encode aims for, and is stored as it was written`);
-      }
-      if (total + size2 > lim.totalBytes) {
-        degraded.push(`${rel2} was left out: the recordings on one PR may weigh ${mb(lim.totalBytes)} together`);
-        continue;
-      }
-      total += size2;
-      items.push({ source: rel2, file: rel2, poster: null, seconds: null, bytes: size2 });
-      continue;
-    }
-    const info = probe(abs);
-    if (info === null) {
-      degraded.push(`${rel2} could not be read as a video`);
-      continue;
-    }
-    mkdirSync15(outDir, { recursive: true });
-    const mp4 = join33(outDir, `${slug}${STORED}.mp4`);
-    const bytes = encodeVideo(abs, mp4, lim);
-    if (bytes === null) {
-      degraded.push(`${rel2} stays over ${mb(lim.clipBytes)} even at the lowest quality, so it was left out`);
-      continue;
-    }
-    if (total + bytes > lim.totalBytes) {
-      degraded.push(`${rel2} was left out: the recordings on one PR may weigh ${mb(lim.totalBytes)} together`);
-      continue;
-    }
-    total += bytes;
-    let poster = null;
-    const gif = join33(outDir, `${slug}${STORED}.gif`);
-    if (encodeGif(abs, gif, info.seconds, lim) !== null) {
-      poster = relative9(dir, gif);
-    } else {
-      const still = join33(outDir, `${slug}${STORED}.png`);
-      if (encodeStill(abs, still, info.seconds)) poster = relative9(dir, still);
-      else degraded.push(`${rel2} has no preview: the GIF and the still both failed`);
-    }
-    mkdirSync15(rawDir, { recursive: true });
-    renameSync(abs, join33(rawDir, `${slug}${extname4(rel2).toLowerCase()}`));
-    items.push({
-      source: rel2,
-      file: relative9(dir, mp4),
-      poster,
-      seconds: info.seconds === null ? null : Math.min(info.seconds, lim.clipSeconds),
-      bytes
-    });
-  }
-  return { items, problems, degraded };
-}
-function clock(seconds) {
-  const s = Math.round(seconds);
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-}
-var VIDEO_EXT, RECORDING_LIMITS, STORED, FILE_CAP_BYTES, VIDEO_LADDER, GIF_LADDER, slugOf, mb;
-var init_recordings = __esm({
-  "src/lib/recordings.ts"() {
-    "use strict";
-    VIDEO_EXT = /* @__PURE__ */ new Set([".webm", ".mp4", ".mov"]);
-    RECORDING_LIMITS = {
-      clipSeconds: 180,
-      clipBytes: 8 * 1024 * 1024,
-      totalBytes: 24 * 1024 * 1024,
-      previewBytes: 4 * 1024 * 1024,
-      previewSeconds: 20
-    };
-    STORED = ".pr";
-    FILE_CAP_BYTES = 10 * 1024 * 1024;
-    VIDEO_LADDER = [
-      { width: 960, crf: 30 },
-      { width: 720, crf: 34 },
-      { width: 540, crf: 38 },
-      { width: 420, crf: 42 }
-    ];
-    GIF_LADDER = [
-      { fps: 8, width: 480 },
-      { fps: 6, width: 400 },
-      { fps: 5, width: 320 },
-      { fps: 4, width: 260 }
-    ];
-    slugOf = (rel2) => rel2.slice(0, rel2.length - extname4(rel2).length).replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80) || "recording";
-    mb = (bytes) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-  }
-});
-
-// src/commands/pr-report.ts
-var pr_report_exports = {};
-__export(pr_report_exports, {
-  CONTINUED_MARKER: () => CONTINUED_MARKER,
-  MARKER: () => MARKER,
-  REPORT_CHECK: () => REPORT_CHECK,
-  REPORT_FILE: () => REPORT_FILE,
-  VERIFICATION_DIR: () => VERIFICATION_DIR,
-  attachRecordings: () => attachRecordings,
-  fallbackSummaryFor: () => fallbackSummaryFor,
-  filesOf: () => filesOf,
-  fitReport: () => fitReport,
-  listVerification: () => listVerification,
-  needsVideo: () => needsVideo,
-  proofGaps: () => proofGaps,
-  publishReport: () => publishReport,
-  readReportFile: () => readReportFile,
-  renderBlock: () => renderBlock,
-  renderReport: () => renderReport,
-  renderSetupReport: () => renderSetupReport,
-  reportCheck: () => reportCheck,
-  reportPath: () => reportPath,
-  specMarkdown: () => specMarkdown,
-  storeReport: () => storeReport,
-  uselessProof: () => uselessProof
-});
-import { existsSync as existsSync32, readdirSync as readdirSync21, readFileSync as readFileSync35, statSync as statSync12 } from "node:fs";
-import { extname as extname5, join as join34, normalize as normalize4 } from "node:path";
-function uselessProof(reports) {
-  const out = [];
-  for (const r of reports) {
-    for (const b of r.report.blocks) {
-      if (b.type !== "file") continue;
-      if (!IMAGE_EXT.has(extname5(b.file).toLowerCase()) && !VIDEO_EXT2.has(extname5(b.file).toLowerCase())) continue;
-      const excuse = PROOF_EXCUSES.find((re) => re.test(b.caption));
-      if (excuse === void 0) continue;
-      out.push(
-        `${r.role} attached ${b.file} and its caption says the app was not running ("${b.caption.slice(0, 120)}"). A picture of a page that did not render is not proof. Fix the sandbox \u2014 usually a host missing from .factory/sandbox/research-domains.txt, found with \`bsf scan-asset-hosts\` \u2014 and verify again.`
-      );
-    }
-  }
-  return out;
-}
-function inside(dir, rel2) {
-  const p = normalize4(join34(dir, rel2));
-  return p.startsWith(normalize4(dir) + "/") ? p : null;
-}
-function filesOf(r) {
-  const out = [];
-  const add2 = (f) => {
-    if (f !== void 0 && !out.includes(f)) out.push(f);
-  };
-  for (const b of r.blocks) {
-    if (b.type === "file") {
-      add2(b.file);
-      add2(b.poster);
-    }
-  }
-  add2(r.technical);
-  add2(r.conceptual);
-  return out;
-}
-function attachRecordings(report, items) {
-  if (items.length === 0) return report;
-  const bySource = new Map(items.map((i) => [i.source, i]));
-  const named = /* @__PURE__ */ new Set();
-  const blocks = report.blocks.map((b) => {
-    if (b.type !== "file") return b;
-    const item = bySource.get(b.file);
-    if (item === void 0) return b;
-    named.add(item.source);
-    const poster = item.poster ?? b.poster;
-    return { type: "file", file: item.file, caption: b.caption, ...poster === void 0 ? {} : { poster } };
-  });
-  const added = items.filter((i) => !named.has(i.source)).map((i) => ({
-    type: "file",
-    file: i.file,
-    caption: `Screen recording of the running app (${i.source.replace(/^.*\//, "").replace(/\.[^.]+$/, "")})`,
-    ...i.poster === null ? {} : { poster: i.poster }
-  }));
-  return { ...report, blocks: [...added, ...blocks] };
-}
-function fitReport(raw) {
-  const trimmed = [];
-  const note = (what, before, after) => {
-    if (before !== after) trimmed.push(`${what} was shortened to fit (${before} \u2192 ${after})`);
-  };
-  const summary2 = (raw.summary ?? []).slice(0, 3).map((line, i) => {
-    const out = clip(line, 200);
-    note(`summary line ${i + 1}`, line.length, out.length);
-    return out;
-  });
-  if ((raw.summary ?? []).length > 3) trimmed.push(`${raw.summary.length - 3} summary line(s) past the third were dropped`);
-  const blocks = (raw.blocks ?? []).map((b, i) => {
-    if (b.type === "file") {
-      const caption = clip(b.caption, 300);
-      note(`block ${i + 1}'s caption`, b.caption.length, caption.length);
-      return { ...b, caption };
-    }
-    const title = clip(b.title, 200);
-    note(`block ${i + 1}'s title`, b.title.length, title.length);
-    return { ...b, title };
-  });
-  const focus = raw.focus?.slice(0, 6).map((f, i) => {
-    const title = clip(f.title, 120);
-    const detail = clip(f.detail, 1e3);
-    note(`focus ${i + 1}'s title`, f.title.length, title.length);
-    note(`focus ${i + 1}'s detail`, f.detail.length, detail.length);
-    return { ...f, title, detail };
-  });
-  if ((raw.focus?.length ?? 0) > 6) trimmed.push(`${raw.focus.length - 6} focus item(s) past the sixth were dropped`);
-  return { report: { ...raw, summary: summary2, blocks, ...focus === void 0 ? {} : { focus } }, trimmed };
-}
-async function storeReport(opts) {
-  const file = join34(opts.dir, REPORT_FILE);
-  if (!existsSync32(file)) return null;
-  const fitted = fitReport(JSON.parse(readFileSync35(file, "utf8")));
-  const trimmed = fitted.trimmed;
-  const recorded = processRecordings(opts.dir);
-  const report = attachRecordings(fitted.report, recorded.items);
-  assertValid("pr-report", report);
-  const prefix2 = `reports/${opts.now.slice(0, 10)}/${opts.workItem}/${opts.role}-${opts.attempt}`;
-  const changes = [];
-  const inline = {};
-  const problems = [...recorded.problems];
-  const degraded = [...trimmed, ...recorded.degraded];
-  for (const rel2 of filesOf(report)) {
-    const abs = inside(opts.dir, rel2);
-    if (abs === null || !existsSync32(abs)) {
-      problems.push(`${opts.role} names ${rel2}, which it did not write`);
-      continue;
-    }
-    const size2 = statSync12(abs).size;
-    if (size2 > FILE_CAP_BYTES) {
-      degraded.push(`${rel2} is ${mb(size2)} and could not be stored: over the ${mb(FILE_CAP_BYTES)} a proof file may be`);
-      continue;
-    }
-    changes.push({ path: `${prefix2}/${rel2}`, content: readFileSync35(abs, "base64"), encoding: "base64" });
-    if (TEXT_EXT.has(extname5(rel2).toLowerCase()) && !rel2.endsWith(".md")) {
-      inline[rel2] = readFileSync35(abs, "utf8").slice(0, INLINE_CAP);
-    }
-  }
-  const media = new FactoryStore(opts.gh, MEDIA_REF);
-  const commit = changes.length === 0 ? null : await media.data.commit(changes, `${opts.role} report for ${opts.workItem}`);
-  const stored = {
-    role: opts.role,
-    attempt: opts.attempt,
-    report,
-    media_commit: commit,
-    media_prefix: prefix2,
-    inline,
-    ...recorded.items.length === 0 ? {} : { videos: recorded.items.map((v) => ({ file: v.file, seconds: v.seconds, bytes: v.bytes })) },
-    problems,
-    ...degraded.length === 0 ? {} : { degraded },
-    stored_at: opts.now
-  };
-  await new FactoryStore(opts.gh).put(
-    [{ path: reportPath(opts.workItem, opts.role), content: json(stored) }],
-    `${opts.role} report for ${opts.workItem}`
-  );
-  return stored;
-}
-function listVerification(root) {
-  const dir = join34(root, VERIFICATION_DIR);
-  if (!existsSync32(dir)) return [];
-  const out = [];
-  const walk3 = (abs, rel2) => {
-    let entries;
-    try {
-      entries = readdirSync21(abs, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const e of entries) {
-      const childRel = rel2 === "" ? e.name : `${rel2}/${e.name}`;
-      if (e.isDirectory()) walk3(join34(abs, e.name), childRel);
-      else if (e.isFile()) out.push(`${VERIFICATION_DIR}/${childRel}`.replace(/\\/g, "/"));
-    }
-  };
-  walk3(dir, "");
-  return out;
-}
-function proofGaps(reports, facts) {
-  const screenshots = /* @__PURE__ */ new Set();
-  const sides = /* @__PURE__ */ new Set();
-  const diagrams = /* @__PURE__ */ new Set();
-  const placed = [];
-  const take = (kind, key) => {
-    if (kind === "screenshot") screenshots.add(key);
-    else if (kind === "side") sides.add(key);
-    else if (kind === "diagram") diagrams.add(key);
-  };
-  reports.forEach((r, ri) => {
-    r.report.blocks.forEach((b, bi) => {
-      const kind = blockKind(b);
-      const key = b.type === "file" ? normPath(b.file) : `diagram:${ri}:${bi}`;
-      take(kind, key);
-      if (b.type === "file" && kind !== "video") placed.push(normPath(b.file));
-    });
-  });
-  for (const file of facts.verificationFiles ?? []) {
-    const path2 = normPath(file);
-    const kind = verificationKind(path2);
-    take(kind, path2);
-    if (kind !== "video") placed.push(path2);
-  }
-  const body = facts.pullBody ?? "";
-  if (diagrams.size === 0 && /```mermaid\b/.test(body)) diagrams.add("diagram:body");
-  if (screenshots.size === 0 && /!\[[^\]]*\]\([^)\s]+\.(?:png|jpe?g|webp|gif|svg)(?:[?#][^)]*)?\)/i.test(body)) {
-    screenshots.add("screenshot:body");
-  }
-  const gaps = [];
-  if (facts.pipeline === "product_work") {
-    if (screenshots.size === 0) gaps.push("a product pull request needs a screenshot");
-    if (sides.size === 0) gaps.push("a product pull request needs a side-effect proof (a log, a response, or a trace)");
-    if (diagrams.size === 0) {
-      gaps.push("a product pull request needs a diagram (a mermaid block, or a diagram file under .factory/verification/)");
-    }
-  }
-  if (facts.pipeline === "gardening") {
-    const proofs = screenshots.size + sides.size + diagrams.size;
-    const before = placed.filter((p) => pathSegment(p, "before") && !pathSegment(p, "after"));
-    const after = placed.filter((p) => pathSegment(p, "after") && !pathSegment(p, "before"));
-    if (proofs < 2 && (before.length === 0 || after.length === 0)) {
-      gaps.push("a gardening pull request needs before and after: two proofs, or a before path and an after path");
-    }
-  }
-  if (facts.addedMarkdown !== void 0) {
-    const named = new Set((facts.namedPaths ?? []).map(normPath));
-    const stray = [...facts.addedMarkdown].map(normPath).filter((p) => p.toLowerCase().endsWith(".md") && !named.has(p)).sort();
-    for (const p of stray) gaps.push(`added markdown the request did not name: ${p}`);
-  }
-  return gaps;
-}
-function blockKind(b) {
-  if (b.type === "diagram") return "diagram";
-  const ext2 = extname5(b.file).toLowerCase();
-  if (VIDEO_EXT2.has(ext2)) return "video";
-  if (IMAGE_EXT.has(ext2)) return "screenshot";
-  if (ext2 === ".mmd" || ext2 === ".mermaid") return "diagram";
-  if (ext2 === ".md") return null;
-  return "side";
-}
-function verificationKind(path2) {
-  const ext2 = extname5(path2).toLowerCase();
-  const base = path2.split("/").pop() ?? path2;
-  if (VIDEO_EXT2.has(ext2)) return "video";
-  if (IMAGE_EXT.has(ext2) || /^screenshot\./i.test(base)) return "screenshot";
-  if (/^diagram\./i.test(base) || ext2 === ".mmd" || ext2 === ".mermaid") return "diagram";
-  if (/^(?:side-effect|effect|response|trace)\./i.test(base) || ext2 === ".log") return "side";
-  if (TEXT_EXT.has(ext2) && ext2 !== ".md") return "side";
-  return null;
-}
-function pathSegment(path2, word) {
-  return new RegExp(`(?:^|[\\\\/._-])${word}(?:[\\\\/._-]|$)`, "i").test(path2);
-}
-function normPath(path2) {
-  return path2.replace(/\\/g, "/").replace(/^\.\//, "");
-}
-function url(repo, stored, rel2, raw) {
-  const path2 = `${stored.media_prefix}/${rel2}`.split("/").map(encodeURIComponent).join("/");
-  return `https://github.com/${repo}/blob/${stored.media_commit ?? "HEAD"}/${path2}${raw ? "?raw=true" : ""}`;
-}
-function fence(text, lang) {
-  const ticks = text.includes("```") ? "````" : "```";
-  return `${ticks}${lang}
-${text.replace(/\s+$/, "")}
-${ticks}`;
-}
-function renderBlock(repo, stored, b) {
-  if (b.type === "diagram") return `**${b.title}**
-
-${fence(b.mermaid, "mermaid")}`;
-  const ext2 = extname5(b.file).toLowerCase();
-  if (IMAGE_EXT.has(ext2)) return `![${b.caption}](${url(repo, stored, b.file, true)})
-<sub>${b.caption}</sub>`;
-  if (VIDEO_EXT2.has(ext2)) {
-    const info = stored.videos?.find((v) => v.file === b.file);
-    const meta = info === void 0 ? "" : ` \xB7 ${[info.seconds === null ? null : clock(info.seconds), mb(info.bytes)].filter((x) => x !== null).join(" \xB7 ")}`;
-    const video = url(repo, stored, b.file, true);
-    return b.poster !== void 0 ? `[![${b.caption} \u2014 play the video](${url(repo, stored, b.poster, true)})](${video})
-<sub>\u25B6 ${b.caption}${meta} \xB7 [open the video](${video})</sub>` : `\u25B6 [${b.caption} (video)](${video})${meta}`;
-  }
-  const text = stored.inline[b.file];
-  if (text !== void 0) {
-    const lang = ext2 === ".json" ? "json" : ext2 === ".yml" || ext2 === ".yaml" ? "yaml" : ext2 === ".xml" || ext2 === ".html" ? ext2.slice(1) : "";
-    const cut = text.length >= INLINE_CAP ? `
-
-[The whole file](${url(repo, stored, b.file, false)})` : "";
-    return `<details open><summary>${b.caption}</summary>
-
-${fence(text, lang)}${cut}
-
-</details>`;
-  }
-  return `\u{1F4CE} [${b.caption}](${url(repo, stored, b.file, false)})`;
-}
-function renderReport(input) {
-  const problems = [];
-  const degraded = [];
-  const builder = input.reports.find((r) => r.role === "builder" || r.role === "setup") ?? input.reports[0];
-  if (builder === void 0) problems.push("no role wrote a report");
-  for (const r of input.reports) {
-    problems.push(...r.problems);
-    degraded.push(...r.degraded ?? []);
-  }
-  const written = builder?.report.summary ?? [];
-  const summary2 = written.length > 0 ? written : [...input.fallbackSummary ?? []];
-  if (summary2.length === 0) problems.push("no summary: the builder wrote none and nothing else could stand in for it");
-  const head = [MARKER, ""];
-  if (input.lead !== void 0 && input.lead.length > 0) {
-    head.push("### Why this stopped", "", ...input.lead.map((l) => `> ${l}`), "");
-  }
-  head.push("### Summary", "", ...summary2.map((l) => `> ${l}  `), "");
-  const proof = [];
-  for (const r of input.reports) {
-    if (r.report.blocks.length === 0) continue;
-    proof.push(`#### ${ROLE_HEADING[r.role] ?? r.role}`, "");
-    for (const b of r.report.blocks) proof.push(renderBlock(input.repo, r, b), "");
-  }
-  const gaps = input.proof === void 0 ? [] : proofGaps(input.reports, input.proof);
-  const checklist = input.proof?.pipeline === "product_work" || input.proof?.pipeline === "gardening";
-  if (proof.length === 0 && !checklist) problems.push("there is no proof: no screenshot, recording, log or diagram");
-  problems.push(...gaps);
-  if (input.needsVideo === true) {
-    const hasVideo = input.reports.some((r) => r.report.blocks.some((b) => b.type === "file" && VIDEO_EXT2.has(extname5(b.file).toLowerCase())));
-    if (!hasVideo) {
-      degraded.push(
-        "this change touches the UI, and no role recorded a video of it working. A video may be attached; its absence does not fail this check."
-      );
-    }
-  }
-  problems.push(...uselessProof(input.reports));
-  const focus = input.reports.flatMap((r) => r.report.focus ?? []);
-  const tail2 = [];
-  if (focus.length > 0) {
-    tail2.push("### Key things to focus on", "");
-    for (const f of focus) {
-      const files2 = (f.files ?? []).map((x) => `\`${x}\``).join(", ");
-      tail2.push(`- **${f.title}** \u2014 ${f.detail}${files2 === "" ? "" : ` (${files2})`}`);
-    }
-    tail2.push("");
-  } else if (input.kind !== "escalation") {
-    problems.push("there are no key things to focus on");
-  }
-  const more = [...(input.links ?? []).map((l) => `[${l.label}](${l.url})`)];
-  if (builder !== void 0) {
-    if (builder.report.technical !== void 0) more.push(`[Technical breakdown](${url(input.repo, builder, builder.report.technical, false)})`);
-    else if (input.kind !== "escalation") problems.push("there is no technical breakdown");
-    if (builder.report.conceptual !== void 0) more.push(`[Conceptual breakdown](${url(input.repo, builder, builder.report.conceptual, false)})`);
-    else if (input.kind !== "escalation") problems.push("there is no conceptual breakdown");
-  }
-  if (more.length > 0) tail2.push("### Read more", "", more.join(" \xB7 "), "");
-  if (input.footer !== void 0) tail2.push(`<sub>${input.footer}</sub>`);
-  if (input.kind === "setup") tail2.push("", `<sub>${attributionMarkdown()}</sub>`);
-  const headText = head.join("\n");
-  const tailText = tail2.join("\n");
-  const blocks = splitBlocks(proof);
-  const room = BODY_LIMIT - headText.length - tailText.length - 400;
-  let used2 = 0;
-  let cut = blocks.length;
-  for (let i = 0; i < blocks.length; i++) {
-    if (used2 + blocks[i].length > room) {
-      cut = i;
-      break;
-    }
-    used2 += blocks[i].length;
-  }
-  const inBody = blocks.slice(0, cut).join("\n");
-  const rest = blocks.slice(cut).join("\n");
-  const proofHeading = proof.length === 0 ? "" : `### Proof
-
-${inBody}${rest === "" ? "" : "\n_The rest of the proof continues in the comment below._\n"}
-`;
-  return {
-    body: `${headText}
-${proofHeading}${tailText}`,
-    continued: rest === "" ? null : `${CONTINUED_MARKER}
-
-### Proof, continued
-
-${rest}`,
-    problems,
-    degraded
-  };
-}
-function splitBlocks(lines) {
-  const out = [];
-  let cur = [];
-  for (const l of lines) {
-    cur.push(l);
-    if (l === "") {
-      out.push(cur.join("\n"));
-      cur = [];
-    }
-  }
-  if (cur.length > 0) out.push(cur.join("\n"));
-  return out;
-}
-function needsVideo(item, changedPaths4 = [], uiPaths = []) {
-  return item?.pipeline === "product_work" && changedPaths4.some((p) => matchesAny2(p, uiPaths));
-}
-function specMarkdown(item) {
-  const spec = item.spec ?? {};
-  const lines = [`# ${item.title ?? item.id}`, ""];
-  for (const [k, v] of Object.entries(spec)) {
-    lines.push(`## ${k.replace(/_/g, " ")}`, "");
-    if (Array.isArray(v)) for (const x of v) lines.push(`- ${typeof x === "string" ? x : `\`${JSON.stringify(x)}\``}`);
-    else if (typeof v === "object" && v !== null) lines.push(fence(JSON.stringify(v, null, 2), "json"));
-    else lines.push(String(v));
-    lines.push("");
-  }
-  return lines.join("\n");
-}
-async function publishReport(opts) {
-  const store = new FactoryStore(opts.gh);
-  const reports = [];
-  for (const role of ["builder", "verifier"]) {
-    const r = await store.data.readJson(reportPath(opts.workItem, role));
-    if (r !== null) reports.push(r);
-  }
-  const item = await store.get(workItemPath(opts.workItem), "work-item");
-  const links = [];
-  if (item?.spec != null) {
-    const media = new FactoryStore(opts.gh, MEDIA_REF);
-    const path2 = `reports/${opts.workItem}/spec.md`;
-    const commit = await media.data.commit([{ path: path2, content: specMarkdown(item) }], `spec for ${opts.workItem}`);
-    links.push({ label: "Full spec", url: `https://github.com/${opts.gh.repo}/blob/${commit}/${path2}` });
-  }
-  const pullFiles = await opts.gh.pullFiles(opts.pr).catch(() => []);
-  const changedPaths4 = pullFiles.map((f) => f.filename);
-  const pull = await opts.gh.pull(opts.pr).catch(() => null);
-  const fromDiff = pullFiles.filter((f) => f.status !== "removed" && f.filename.replace(/\\/g, "/").startsWith(`${VERIFICATION_DIR}/`)).map((f) => f.filename);
-  const named = [
-    ...item?.spec?.files ?? [],
-    ...filesNamedIn(typeof item?.body === "string" ? item.body : "")
-  ];
-  const uiPaths = uiPathsFromCheckout();
-  const rendered = renderReport({
-    repo: opts.gh.repo,
-    kind: "change",
-    reports,
-    links,
-    needsVideo: needsVideo(item, changedPaths4, uiPaths),
-    proof: {
-      ...item?.pipeline === void 0 ? {} : { pipeline: item.pipeline },
-      pullBody: pull?.body ?? null,
-      verificationFiles: [.../* @__PURE__ */ new Set([...fromDiff, ...listVerification(process.cwd())])],
-      addedMarkdown: pullFiles.filter((f) => f.status === "added" && f.filename.toLowerCase().endsWith(".md")).map((f) => f.filename),
-      namedPaths: named
-    },
-    fallbackSummary: fallbackSummaryFor(item, changedPaths4),
-    footer: opts.footer ?? `Work item ${opts.workItem}`
-  });
-  await opts.gh.send("PATCH", `repos/${opts.gh.repo}/pulls/${opts.pr}`, { body: rendered.body });
-  await upsertContinued(opts.gh, opts.pr, rendered.continued);
-  await reportCheck(opts.gh, opts.pr, rendered.problems, rendered.degraded);
-  return rendered;
-}
-async function upsertContinued(gh, pr, text) {
-  const comments = await gh.get(`repos/${gh.repo}/issues/${pr}/comments?per_page=100`);
-  const mine = comments.find((c) => (c.body ?? "").startsWith(CONTINUED_MARKER));
-  if (text === null) {
-    if (mine !== void 0) await gh.send("DELETE", `repos/${gh.repo}/issues/comments/${mine.id}`);
-    return;
-  }
-  if (mine !== void 0) await gh.send("PATCH", `repos/${gh.repo}/issues/comments/${mine.id}`, { body: text });
-  else await gh.send("POST", `repos/${gh.repo}/issues/${pr}/comments`, { body: text });
-}
-function clampAt(node, path2, max, label, out) {
-  if (path2.length === 0 || node === null || typeof node !== "object") return;
-  const [head, ...rest] = path2;
-  const holder = node;
-  const keys = head === "*" ? Array.isArray(node) ? node.map((_, i) => String(i)) : [] : [head];
-  for (const k of keys) {
-    const v = holder[k];
-    if (rest.length === 0) {
-      if (typeof v === "string" && v.length > max) {
-        holder[k] = `${v.slice(0, max - 1).trimEnd()}\u2026`;
-        out.push(`${label}${k} was ${v.length} characters; the limit is ${max}`);
-      }
-    } else {
-      clampAt(v, rest, max, `${label}${k}/`, out);
-    }
-  }
-}
-function readReportFile(file) {
-  let raw;
-  try {
-    raw = JSON.parse(readFileSync35(file, "utf8"));
-  } catch (e) {
-    return { report: null, clamped: [], why: `it is not JSON (${e.message})` };
-  }
-  const focusList = raw?.focus;
-  if (Array.isArray(focusList)) {
-    raw.focus = focusList.map((f) => {
-      if (typeof f !== "string" || f.trim() === "") return f;
-      const text = f.trim();
-      const title = (text.split(/(?<=[.:;])\s/)[0] ?? text).slice(0, 80).trim();
-      return { title, detail: text };
-    });
-  }
-  const clamped = [];
-  for (const c of TEXT_CAPS) clampAt(raw, c.path, c.max, "", clamped);
-  try {
-    assertValid("pr-report", raw);
-  } catch (e) {
-    return { report: null, clamped, why: e.message.split("\n").slice(0, 3).join("; ") };
-  }
-  return { report: raw, clamped, why: "" };
-}
-async function renderSetupReport(opts) {
-  const file = join34(opts.dir, REPORT_FILE);
-  const problems = [];
-  let report;
-  if (existsSync32(file)) {
-    const parsed = readReportFile(file);
-    if (parsed.report === null) {
-      problems.push(`the setup agent's report could not be used: ${parsed.why}`);
-      report = { schema: "pr-report/1", summary: [`The factory's sandbox for this repo, measured at tier ${opts.tier}.`], blocks: [] };
-    } else {
-      report = parsed.report;
-      for (const c of parsed.clamped) process.stdout.write(`  report text shortened: ${c}
-`);
-    }
-  } else {
-    problems.push("the setup agent wrote no report");
-    report = { schema: "pr-report/1", summary: [`The factory's sandbox for this repo, measured at tier ${opts.tier}.`], blocks: [] };
-  }
-  const shot = join34(opts.trialDir, "screenshot.png");
-  const blocks = [
-    ...existsSync32(shot) ? [{ type: "file", file: "trial/screenshot.png", caption: `The app running in the frozen sandbox, as the trial measured it (tier ${opts.tier})` }] : [],
-    ...report.blocks
-  ];
-  const full = { ...report, blocks, focus: [...report.focus ?? [], ...opts.extraFocus] };
-  const prefix2 = `reports/${opts.now.slice(0, 10)}/setup-${opts.runId}/setup-1`;
-  const changes = [];
-  const inline = {};
-  for (const rel2 of filesOf(full)) {
-    const abs = rel2 === "trial/screenshot.png" ? shot : inside(opts.dir, rel2);
-    if (abs === null || !existsSync32(abs)) {
-      problems.push(`setup names ${rel2}, which it did not write`);
-      continue;
-    }
-    changes.push({ path: `${prefix2}/${rel2}`, content: readFileSync35(abs, "base64"), encoding: "base64" });
-    if (TEXT_EXT.has(extname5(rel2).toLowerCase()) && !rel2.endsWith(".md")) inline[rel2] = readFileSync35(abs, "utf8").slice(0, INLINE_CAP);
-  }
-  const commit = changes.length === 0 ? null : await new FactoryStore(opts.gh, MEDIA_REF).data.commit(changes, `setup report for run ${opts.runId}`);
-  const stored = {
-    role: "setup",
-    attempt: 1,
-    report: full,
-    media_commit: commit,
-    media_prefix: prefix2,
-    inline,
-    problems,
-    stored_at: opts.now
-  };
-  return renderReport({ repo: opts.gh.repo, kind: "setup", reports: [stored], links: opts.links, footer: `Setup run ${opts.runId}` });
-}
-async function reportCheck(gh, pr, problems, degraded = []) {
-  const head = (await gh.pull(pr)).head.sha;
-  const ok = problems.length === 0;
-  const notes = degraded.length === 0 ? "" : `
-
-Worth knowing, and not a reason to hold the PR:
-
-${degraded.map((d) => `- ${d}`).join("\n")}`;
-  await gh.reportCheck({
-    name: REPORT_CHECK,
-    headSha: head,
-    conclusion: ok ? "success" : "failure",
-    title: ok ? degraded.length === 0 ? "The PR shows its proof" : "The PR shows its proof, with notes" : "The PR does not show its proof",
-    summary: (ok ? "Summary, proof, key things to focus on and the longer breakdowns are all on the PR." : `What is missing:
-
-${problems.map((p) => `- ${p}`).join("\n")}`) + notes
-  });
-}
-function uiPathsFromCheckout() {
-  const loaded = loadManifest(process.cwd());
-  if (loaded.kind !== "ok") return [];
-  return [...loaded.manifest.ui_paths ?? []];
-}
-function fallbackSummaryFor(item, changedPaths4) {
-  const out = [];
-  if (item?.spec != null) {
-    out.push(
-      ...specMarkdown(item).split("\n").map((l) => l.trim()).filter((l) => l !== "" && !l.startsWith("#")).slice(0, 12)
-    );
-  }
-  if (changedPaths4.length > 0) {
-    out.push(`Changed ${changedPaths4.length} file${changedPaths4.length === 1 ? "" : "s"}: ${changedPaths4.slice(0, 12).join(", ")}${changedPaths4.length > 12 ? ", \u2026" : ""}`);
-  }
-  return out;
-}
-var PROOF_EXCUSES, REPORT_FILE, INLINE_CAP, TEXT_EXT, IMAGE_EXT, VIDEO_EXT2, reportPath, clip, VERIFICATION_DIR, MARKER, CONTINUED_MARKER, BODY_LIMIT, ROLE_HEADING, REPORT_CHECK, TEXT_CAPS;
-var init_pr_report = __esm({
-  "src/commands/pr-report.ts"() {
-    "use strict";
-    init_ui_paths();
-    init_scope();
-    init_sandbox();
-    init_dataref();
-    init_store();
-    init_schema();
-    init_recordings();
-    init_brand();
-    PROOF_EXCUSES = [
-      /\bnot render(ed|ing)?\b/i,
-      /\bdid ?n[o']t load\b/i,
-      /\bfailed to load\b/i,
-      /\bblank (page|screen|canvas)\b/i,
-      /\bcould ?n[o']t (be )?(load|render|start)/i,
-      /\bERR_CERT_AUTHORITY_INVALID\b/i
-    ];
-    REPORT_FILE = "report.json";
-    INLINE_CAP = 4e3;
-    TEXT_EXT = /* @__PURE__ */ new Set([".json", ".txt", ".log", ".md", ".html", ".xml", ".csv", ".yaml", ".yml"]);
-    IMAGE_EXT = /* @__PURE__ */ new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"]);
-    VIDEO_EXT2 = VIDEO_EXT;
-    reportPath = (workItem, role) => `reports/${workItem}/${role}.json`;
-    clip = (text, max) => text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}\u2026`;
-    VERIFICATION_DIR = ".factory/verification";
-    MARKER = "<!-- bsf:pr-report v1 -->";
-    CONTINUED_MARKER = "<!-- bsf:pr-report-continued v1 -->";
-    BODY_LIMIT = 6e4;
-    ROLE_HEADING = {
-      builder: "From the builder",
-      verifier: "Checked independently by the verifier",
-      setup: "From setup"
-    };
-    REPORT_CHECK = "factory/pr-report";
-    TEXT_CAPS = [
-      { path: ["summary", "*"], max: 200 },
-      { path: ["blocks", "*", "caption"], max: 300 },
-      { path: ["blocks", "*", "title"], max: 200 },
-      { path: ["focus", "*", "title"], max: 120 },
-      { path: ["focus", "*", "detail"], max: 1e3 }
-    ];
-  }
-});
-
 // src/commands/setup-round.ts
 import { cpSync, existsSync as existsSync33, mkdirSync as mkdirSync16, readFileSync as readFileSync36, readdirSync as readdirSync22, rmSync as rmSync4, statSync as statSync13, writeFileSync as writeFileSync16 } from "node:fs";
 import { join as join35 } from "node:path";
@@ -29862,7 +31268,7 @@ __export(setup_steps_exports, {
   bootDetail: () => bootDetail,
   bootStep: () => bootStep,
   detectTerminalApiError: () => detectTerminalApiError,
-  failStep: () => failStep,
+  failStep: () => failStep2,
   finishStep: () => finishStep,
   judgeBoot: () => judgeBoot,
   passStep: () => passStep,
@@ -29881,7 +31287,7 @@ async function writerWasRefused(world) {
   const doc = await world.readJson(BUDGET_PATH);
   return doc !== null && (doc.refused ?? []).includes(key);
 }
-async function failStep(world, failure, retry, then = "boot") {
+async function failStep2(world, failure, retry, then = "boot") {
   const now = world.now();
   const noted = { ...failure, at: now, run: world.runUrl };
   const stop = await world.updateJson(
@@ -30156,7 +31562,7 @@ async function finishStep(world, step, from, input, writer) {
   });
   if (!check.ok) {
     if (check.code === "no-output" && await writerWasRefused(world)) {
-      return failStep(world, {
+      return failStep2(world, {
         step,
         code: BUDGET_REFUSED,
         detail: "this step's budget hold was refused, so no writer ran. The monthly budget had no room for the step's worst case while other steps still held theirs. It starts again by itself; if it keeps happening, wait for held steps to settle or raise the monthly budget on the factory's settings page."
@@ -30164,7 +31570,7 @@ async function finishStep(world, step, from, input, writer) {
     }
     const apiError = detectTerminalApiError(from);
     if (apiError !== null) {
-      return failStep(
+      return failStep2(
         world,
         {
           step,
@@ -30177,12 +31583,12 @@ Fix the API key or billing/usage limit on your provider account before running t
     }
     const lines = [...check.problems];
     if (check.code === "no-output") lines.push(`The writer's job ended as: ${writer === "" ? "unknown" : writer}.`);
-    return failStep(world, { step, code: check.code, detail: lines.join("\n") }, step);
+    return failStep2(world, { step, code: check.code, detail: lines.join("\n") }, step);
   }
   try {
     world.git.saveState(`Save the ${focus} step`);
   } catch (err) {
-    return failStep(world, { step, code: "save-failed", detail: err.message }, step);
+    return failStep2(world, { step, code: "save-failed", detail: err.message }, step);
   }
   world.say(`saved the ${focus} step`);
   if (step === "recipe") {
@@ -30277,12 +31683,12 @@ async function bootStep(world) {
   const stateDir = world.git.openState();
   const manifest = join36(stateDir, "manifest.json");
   if (!existsSync34(manifest)) {
-    return failStep(world, { step: "boot", code: "missing-file", detail: "No recipe is saved on the setup branch, so there is nothing to boot." }, "recipe");
+    return failStep2(world, { step: "boot", code: "missing-file", detail: "No recipe is saved on the setup branch, so there is nothing to boot." }, "recipe");
   }
   const sha = createHash7("sha256").update(readFileSync37(manifest)).digest("hex");
   const secrets = await world.bsf(["sandbox", "secrets", "--file", manifest]);
   if (secrets.code !== 0) {
-    return failStep(world, { step: "boot", code: "password-in-recipe", detail: secrets.out.trim() }, "recipe");
+    return failStep2(world, { step: "boot", code: "password-in-recipe", detail: secrets.out.trim() }, "recipe");
   }
   const bootedPath = join36(stateDir, "booted.sha");
   const savedTrial = join36(stateDir, "trial.json");
@@ -30292,7 +31698,7 @@ async function bootStep(world) {
       last = bootDetail(JSON.parse(readFileSync37(savedTrial, "utf8")));
     } catch {
     }
-    return failStep(world, {
+    return failStep2(world, {
       step: "boot",
       code: "already-booted",
       detail: `The recipe is the same file that was booted last time, so booting it again would fail the same way.${last === "" ? "" : `
@@ -30348,7 +31754,7 @@ ${end}`}`
     world.say("the boot met the finish line");
     return 0;
   }
-  return failStep(world, { step: "boot", code: verdict.code, detail: verdict.detail }, "recipe");
+  return failStep2(world, { step: "boot", code: verdict.code, detail: verdict.detail }, "recipe");
 }
 async function statusStep(world, live, json2) {
   const record = await world.readJson(SETUP_RECORD_PATH);
@@ -30648,9 +32054,9 @@ async function prStep(world) {
     return await openPull(world);
   } catch (err) {
     if (err instanceof PrFailure) {
-      return failStep(world, { step: "pr", code: err.code, detail: err.detail }, err.retry, err.then);
+      return failStep2(world, { step: "pr", code: err.code, detail: err.detail }, err.retry, err.then);
     }
-    return failStep(world, { step: "pr", code: "unexpected", detail: world.git.redact(err.message) }, null);
+    return failStep2(world, { step: "pr", code: "unexpected", detail: world.git.redact(err.message) }, null);
   }
 }
 async function openPull(world) {
@@ -31357,7 +32763,7 @@ async function guarded(world, name, step) {
   } catch (err) {
     const message = world.git.redact(err.stack ?? err.message);
     try {
-      return await failStep(world, { step: name, code: "unexpected", detail: message }, name === "start" ? null : name);
+      return await failStep2(world, { step: name, code: "unexpected", detail: message }, name === "start" ? null : name);
     } catch (second) {
       process.stderr.write(`${message}
 `);
@@ -31497,1007 +32903,279 @@ var init_product_intent = __esm({
   }
 });
 
-// src/commands/run-lifecycle.ts
-var run_lifecycle_exports = {};
-__export(run_lifecycle_exports, {
-  TRIAGE_OUTCOMES: () => TRIAGE_OUTCOMES,
-  advanceLiveForActionsRun: () => advanceLiveForActionsRun,
-  advanceLiveForItem: () => advanceLiveForItem,
-  advanceLiveFromSteps: () => advanceLiveFromSteps,
-  agentFinishedCleanly: () => agentFinishedCleanly,
-  announceTerminalState: () => announceTerminalState,
-  announceTriage: () => announceTriage,
-  clearHeldChange: () => clearHeldChange,
-  dropItems: () => dropItems,
-  failStep: () => failStep2,
-  finishRun: () => finishRun,
-  furthestLiveStep: () => furthestLiveStep,
-  gateFailures: () => gateFailures,
-  gateFailuresPath: () => gateFailuresPath,
-  gateVerdicts: () => gateVerdicts,
-  handoffPath: () => handoffPath,
-  itemStatus: () => itemStatus,
-  normalizeTriageResult: () => normalizeTriageResult,
-  openedRunRecord: () => openedRunRecord,
-  parseBudgetKey: () => parseBudgetKey,
-  prClosed: () => prClosed,
-  reapStaleRuns: () => reapStaleRuns,
-  recordStepRejection: () => recordStepRejection,
-  rolesFromStepPaths: () => rolesFromStepPaths,
-  runRecord: () => runRecord,
-  setLiveStepForItem: () => setLiveStepForItem,
-  startRun: () => startRun,
-  stepErrorPath: () => stepErrorPath,
-  stepsFromRef: () => stepsFromRef,
-  strayHardeningFiles: () => strayHardeningFiles,
-  triageMessage: () => triageMessage,
-  triageProblems: () => triageProblems,
-  withStatus: () => withStatus,
-  writeTriage: () => writeTriage
+// src/commands/sweep.ts
+var sweep_exports = {};
+__export(sweep_exports, {
+  GATE_DEADLINE_MS: () => GATE_DEADLINE_MS,
+  NEEDS_INFO_CLOSE_MS: () => NEEDS_INFO_CLOSE_MS,
+  NUDGE_AFTER_MS: () => NUDGE_AFTER_MS,
+  NUDGE_MARKER: () => NUDGE_MARKER,
+  STALE_AFTER_MS: () => STALE_AFTER_MS,
+  SWEEP_EVERY_MS: () => SWEEP_EVERY_MS,
+  awIssueAction: () => awIssueAction,
+  nudgeDue: () => nudgeDue,
+  stalledGatesAction: () => stalledGatesAction,
+  sweep: () => sweep,
+  sweepAwIssues: () => sweepAwIssues,
+  sweepStalledGates: () => sweepStalledGates,
+  sweepWaiting: () => sweepWaiting
 });
-function withStatus(ledger, item, status, pr, now) {
-  const extra = {
-    ...typeof item.request_kind === "string" ? { request_kind: item.request_kind } : {},
-    ...typeof item.requeues === "number" ? { requeues: item.requeues } : {},
-    ...item.last_error !== void 0 ? { last_error: item.last_error } : {}
-  };
-  const open = ledger.open.some((o) => o.work_item === item.id) ? ledger.open.map(
-    (o) => o.work_item === item.id ? { ...o, status, ...pr === null ? {} : { pr }, ...extra } : o
-  ) : [
-    ...ledger.open,
-    { work_item: item.id, pipeline: item.pipeline, status, ...pr === null ? {} : { pr }, ...extra }
-  ];
-  return { ...ledger, updated_at: now, open };
+function stalledGatesAction(input) {
+  if (input.ageMs < GATE_DEADLINE_MS) return "wait";
+  if (input.aggregate === "completed") return "decide";
+  if (input.latestRun !== null && input.latestRun.status !== "completed") return input.ageMs > 6 * HOUR ? "escalate" : "wait";
+  if (input.latestRun === null) return "escalate";
+  return input.rerunsDone < 1 ? "rerun" : "escalate";
 }
-async function startRun(opts) {
+function nudgeDue(input) {
+  return input.nudgedAt === void 0 || input.nudgedAt === null ? input.idleMs >= NUDGE_AFTER_MS : false;
+}
+function awIssueAction(input) {
+  if (input.answeredByLaterSuccess || input.pullClosed) return "close";
+  if (/stale lock file/i.test(input.title)) return "recompile";
+  return "leave";
+}
+async function sweep(opts) {
   const store = new FactoryStore(opts.gh);
-  const item = await store.get(workItemPath(opts.workItem), "work-item");
-  if (item === null) throw new Error(`${opts.workItem} is not on the data ref`);
-  const id = opts.runId ?? runId(Date.parse(opts.now));
-  const claimable = opts.reason === "conflict" ? opts.attempt === 1 && (item.status === "in_review" || item.status === "escalated") && typeof item.pr === "number" : opts.attempt === 1 ? item.status === "queued" : item.status === "running";
-  if (opts.reason === "conflict" && opts.pr !== void 0 && opts.pr > 0 && item.pr !== opts.pr) {
-    return { runId: "", status: "not_claimed", reason: `${opts.workItem} has moved on from #${opts.pr} to #${String(item.pr)}, so this rebuild is not needed` };
+  const state = await store.data.readJson(SWEEP_STATE).catch(() => null);
+  if (opts.force !== true && state?.at !== void 0 && Date.parse(opts.now) - Date.parse(state.at) < SWEEP_EVERY_MS) {
+    return { actions: [] };
   }
-  if (!claimable && !opts.escalate) {
-    return { runId: "", status: "not_claimed", reason: `${opts.workItem} is ${item.status}, so attempt ${opts.attempt} does not start it` };
-  }
-  const status = opts.escalate ? "escalated" : "running";
-  const ledger = await store.ledger(opts.now);
-  const next = { ...item, status, runs: [...item.runs ?? [], id], last_error: null };
-  const live = {
-    schema: "live/1",
-    run: id,
-    work_item: item.id,
-    pipeline: item.pipeline,
-    step: opts.firstStep,
-    attempt: opts.attempt,
-    started_at: opts.now,
-    ...opts.actionsRun === void 0 ? {} : { actions_run: opts.actionsRun }
-  };
-  let heldConvo = null;
-  if (!opts.escalate && opts.firstStep === "brainstorm") {
-    const existing = await store.get(brainstormPath(item.id), "brainstorm").catch(() => null) ?? empty(item.id);
-    if (existing.closed_at === void 0) {
-      const updatedConvo = {
-        ...existing,
-        holder: String(opts.actionsRun ?? id),
-        heartbeat_at: opts.now
-      };
-      heldConvo = { path: brainstormPath(item.id), content: `${JSON.stringify(updatedConvo, null, 2)}
-` };
+  const actions = [];
+  const steps = [
+    ["stalled gates", () => sweepStalledGates(opts)],
+    ["waiting on a person", () => sweepWaiting(opts)],
+    ["the factory's own issues", () => sweepAwIssues(opts)]
+  ];
+  for (const [name, run4] of steps) {
+    try {
+      actions.push(...await run4());
+    } catch (e) {
+      actions.push(`the sweep of ${name} could not finish: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
     }
   }
-  await store.put(
-    [
-      { path: workItemPath(item.id), content: json(next) },
-      { path: LEDGER, content: json(withStatus(ledger, next, status, null, opts.now)) },
-      ...opts.escalate ? [] : [{ path: livePath(id), content: json(live) }],
-      ...heldConvo === null ? [] : [heldConvo]
-    ],
-    `run ${id}: ${item.id} ${status} (attempt ${opts.attempt})`
-  );
-  const issue = issueNumber(item.source?.ref);
-  if (issue !== null && !opts.escalate && opts.attempt === 1) {
-    await opts.gh.send("DELETE", `repos/${opts.gh.repo}/issues/${issue}/labels/${encodeURIComponent("factory:queued")}`).catch(() => void 0);
-    await opts.gh.send("DELETE", `repos/${opts.gh.repo}/issues/${issue}/labels/${encodeURIComponent("factory:awaiting-maintainer")}`).catch(() => void 0);
-  }
-  return { runId: id, status };
+  await store.put([{ path: SWEEP_STATE, content: json({ at: opts.now }) }], "sweep ran").catch(() => void 0);
+  return { actions };
 }
-function gateVerdicts(checks) {
-  const failed = (c) => c.conclusion === "failure" || c.conclusion === "timed_out" || c.conclusion === "cancelled";
-  const of = (names2) => checks.filter((c) => names2.includes(c.name));
-  const agg = checks.find((c) => c.name === GATES_CHECK);
-  const staticChecks = of(GATE_CHECKS.static);
-  const verifyChecks = checks.filter(
-    (c) => c.name.startsWith("factory/gate-") && !GATE_CHECKS.static.includes(c.name)
-  );
-  const policy = checks.find((c) => c.name === "factory/policy");
-  const staticGate = staticChecks.some(failed) || policy !== void 0 && failed(policy) ? "failed" : staticChecks.length === 0 ? "skipped" : "passed";
-  let verificationGate = verifyChecks.some(failed) ? "failed" : verifyChecks.length === 0 ? "skipped" : "passed";
-  if (agg !== void 0 && failed(agg) && staticGate !== "failed" && verificationGate !== "failed") {
-    verificationGate = "failed";
-  }
-  return { staticGate, verificationGate };
+async function say2(gh, number, body) {
+  await gh.send("POST", `repos/${gh.repo}/issues/${number}/comments`, { body }).catch(() => void 0);
 }
-function gateFailures(checks, headSha2, attempt, now) {
-  return {
-    head_sha: headSha2,
-    attempt,
-    recorded_at: now,
-    items: checks.filter((c) => c.name.startsWith("factory/") && c.conclusion !== "success" && c.conclusion !== "neutral" && c.conclusion !== "skipped").map((c) => ({
-      check: c.name,
-      conclusion: c.conclusion,
-      title: c.title,
-      summary: c.summary,
-      ...c.text === null ? {} : { text: c.text.length > MAX_TEXT2 ? `${c.text.slice(0, MAX_TEXT2)}
-\u2026(truncated)` : c.text }
-    }))
-  };
-}
-async function gateChecks(gh, sha) {
-  const r = await gh.get(`repos/${gh.repo}/commits/${sha}/check-runs?per_page=100`);
-  return r.check_runs.filter((c) => c.name.startsWith("factory/")).map((c) => ({
-    name: c.name,
-    status: c.status,
-    conclusion: c.conclusion,
-    title: c.output?.title ?? null,
-    summary: c.output?.summary ?? null,
-    text: c.output?.text ?? null
-  }));
-}
-async function finishRun(opts) {
-  const sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
-  const store = new FactoryStore(opts.gh);
-  const found = await store.get(workItemPath(opts.workItem), "work-item");
-  if (found === null) throw new Error(`${opts.workItem} is not on the data ref`);
-  let item = found;
-  const pr = opts.pr !== null && opts.pr > 0 ? opts.pr : null;
-  const live = await store.data.readJson(livePath(opts.runId)).catch(() => null);
-  const handed = await store.data.readJson(handoffPath(opts.runId)).catch(() => null);
-  const recorded = await stepsFromRef(store, opts.runId);
-  const carried = opts.steps ?? handed?.steps ?? [];
-  const steps = [...recorded, ...carried.filter((c) => !recorded.some((r) => r.role === c.role))];
-  const record = (report2, checks, commit, status2) => ({
-    path: runPath(opts.runId),
-    content: json(
-      runRecord({
-        runId: opts.runId,
-        workItem: item.id,
-        pipeline: item.pipeline,
-        startedAt: live?.started_at ?? opts.now(),
-        endedAt: opts.now(),
-        attempt: opts.attempt,
-        report: report2,
-        itemStatus: status2,
-        steps,
-        checks,
-        commit
-      })
-    )
-  });
-  if (item.status !== "running" && !(handed !== null && item.status === "in_review")) {
-    const stood = { next: "stood_down", reason: `${item.id} is ${item.status}`, pr, attempt: opts.attempt };
-    const clearHolder = item.status === "needs_info" ? await clearBrainstormHolderChange(store, item.id) : null;
-    await store.put(
-      [
-        { path: livePath(opts.runId), content: null },
-        record(stood, [], null, item.status),
-        ...clearHolder === null ? [] : [clearHolder]
-      ],
-      `run ${opts.runId}: ${item.id} stood down (${item.status})`
-    );
-    return stood;
-  }
-  let report;
-  let failures = null;
-  let finalChecks = [];
-  let finalHead = null;
-  if (pr === null) {
-    const buildRan = opts.buildResult !== "" && opts.buildResult !== "not run" && opts.buildResult !== "skipped";
-    const requeues = item.requeues ?? 0;
-    report = !buildRan ? requeues < 2 ? { next: "requeued", reason: `the run ended before the build (${opts.buildResult || "not run"})`, pr, attempt: opts.attempt } : { next: "escalate", reason: `the run ended before the build twice (${opts.buildResult || "not run"})`, pr, attempt: opts.attempt } : opts.attempt >= opts.maxAttempts ? { next: "escalate", reason: `the build made no PR (${opts.buildResult}) on attempt ${opts.attempt} of ${opts.maxAttempts}`, pr, attempt: opts.attempt } : { next: "retry", reason: `the build made no PR (${opts.buildResult})`, pr, attempt: opts.attempt + 1 };
-  } else {
-    const opened = await ensureOpenedRun(store, item, opts.runId, pr, live?.started_at ?? opts.now());
-    if (item.pr !== pr) {
-      const at = opts.now();
-      const ledger2 = await store.ledger(at);
-      const replaced = typeof item.pr === "number" ? item.pr : null;
-      const previous = replaced === null ? item.previous_prs ?? [] : [...item.previous_prs ?? [], replaced];
-      const linked = { ...item, pr, ...previous.length === 0 ? {} : { previous_prs: previous } };
+async function sweepStalledGates(opts) {
+  const { gh } = opts;
+  const store = new FactoryStore(gh);
+  const done = [];
+  const paths = (await store.data.list("handoff/")).filter((p) => p.endsWith(".json"));
+  for (const path2 of paths) {
+    const h = await store.data.readJson(path2).catch(() => null);
+    if (h === null) continue;
+    const item = await store.get(workItemPath(h.work_item), "work-item");
+    if (item === null || item.status !== "in_review") continue;
+    const live = await store.data.readJson(livePath(h.run)).catch(() => null);
+    const parkedAt = h.parked_at ?? live?.started_at;
+    if (parkedAt === void 0) continue;
+    const ageMs = Date.parse(opts.now) - Date.parse(parkedAt);
+    if (ageMs < GATE_DEADLINE_MS) continue;
+    const pull = await gh.get(`repos/${gh.repo}/pulls/${h.pr}`).catch(() => null);
+    if (pull === null || pull.state !== "open" || held(pull)) continue;
+    const checks = await gateChecks(gh, pull.head.sha);
+    const agg = checks.find((c) => c.name === GATES_CHECK);
+    const runs = await gh.get(
+      `repos/${gh.repo}/actions/workflows/factory-gates.yml/runs?head_sha=${pull.head.sha}&per_page=5`
+    ).catch(() => ({ workflow_runs: [] }));
+    const latest = runs.workflow_runs[0] ?? null;
+    const action = stalledGatesAction({
+      ageMs,
+      aggregate: agg === void 0 ? "missing" : agg.status === "completed" ? "completed" : "pending",
+      latestRun: latest === null ? null : { status: latest.status, conclusion: latest.conclusion },
+      rerunsDone: item.gate_reruns ?? 0
+    });
+    if (action === "wait") continue;
+    if (action === "decide") {
+      const r = await finishRun({
+        gh,
+        workItem: h.work_item,
+        runId: h.run,
+        attempt: h.attempt,
+        maxAttempts: opts.maxAttempts,
+        pr: h.pr,
+        buildResult: h.build_result,
+        now: () => opts.now,
+        waitMs: 0,
+        pollMs: 0
+      });
+      await say2(gh, h.pr, `The gates had finished on this commit but nothing had acted on them for ${Math.round(ageMs / HOUR)} hours. The factory has now: ${r.next}. ${r.reason}.`);
+      done.push(`${h.work_item}: the gates had finished and nothing had acted; now ${r.next}`);
+      continue;
+    }
+    if (action === "rerun" && latest !== null) {
+      const failed = latest.conclusion === "failure" || latest.conclusion === "timed_out";
+      await gh.send("POST", `repos/${gh.repo}/actions/runs/${latest.id}/${failed ? "rerun-failed-jobs" : "rerun"}`, {});
       await store.put(
         [
-          { path: workItemPath(item.id), content: json(linked) },
-          {
-            path: LEDGER,
-            content: json({
-              ...withStatus(ledger2, item, "running", pr, at),
-              merge_queue: ledger2.merge_queue.filter((q) => replaced === null || q.pr !== replaced)
-            })
-          },
-          ...opened === null ? [] : [opened]
+          { path: workItemPath(item.id), content: json({ ...item, gate_reruns: (item.gate_reruns ?? 0) + 1 }) },
+          { path: handoffPath(h.run), content: json({ ...h, parked_at: opts.now }) }
         ],
-        `run ${opts.runId}: ${item.id} is PR #${pr}${replaced === null ? "" : ` (replaces #${replaced})`}`
+        `${item.id}: ran the gates again, they never reported`
       );
-      item = linked;
-      if (replaced !== null) {
-        await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${replaced}/comments`, {
-          body: `Rebuilt on the current main as #${pr}, because this branch conflicted with it. An approval given here carries to #${pr} when the rebuilt change adds the same lines and removes nothing new.`
-        }).catch(() => void 0);
-        await closePullWithReason(opts.gh, replaced, `Replaced by #${pr} because this branch conflicted with main.`);
-      }
-    } else if (opened !== null) {
-      await store.put([opened], `run ${opts.runId}: PR #${pr} opened`);
+      await say2(gh, h.pr, `The gates never reported on this commit in ${Math.round(ageMs / HOUR)} hours, so the factory ran them again. If they do not report this time a person is told.`);
+      done.push(`${h.work_item}: the gates never reported, ran them again`);
+      continue;
     }
-    const stray = item.pipeline === "hardening" ? await strayHardeningFiles(opts.gh, pr, item) : [];
-    const strayReport = {
-      next: "escalate",
-      reason: `this hardening PR changes files its correction did not name: ${stray.slice(0, 5).join(", ")}${stray.length > 5 ? ` and ${stray.length - 5} more` : ""}`,
-      pr,
-      attempt: opts.attempt
-    };
-    const deadline = Date.parse(opts.now()) + opts.waitMs;
-    let head = (await opts.gh.pull(pr)).head.sha;
-    let checks = stray.length > 0 ? [] : await gateChecks(opts.gh, head);
-    for (; stray.length === 0; ) {
-      const agg2 = checks.find((c) => c.name === GATES_CHECK);
-      if (agg2 !== void 0 && agg2.status === "completed") break;
-      if (Date.parse(opts.now()) >= deadline) break;
-      await sleep(opts.pollMs);
-      head = (await opts.gh.pull(pr)).head.sha;
-      checks = await gateChecks(opts.gh, head);
-    }
-    finalChecks = checks;
-    finalHead = head;
-    const agg = checks.find((c) => c.name === GATES_CHECK);
-    if (stray.length > 0) {
-      report = strayReport;
-    } else if ((agg === void 0 || agg.status !== "completed") && opts.waitMs <= 0) {
-      report = { next: "awaiting_gates", reason: `${GATES_CHECK} has not reported on ${head.slice(0, 7)} yet`, pr, attempt: opts.attempt };
-    } else if (agg === void 0 || agg.status !== "completed") {
-      report = { next: "timed_out", reason: `${GATES_CHECK} did not report on ${head.slice(0, 7)} in ${Math.round(opts.waitMs / 6e4)} min`, pr, attempt: opts.attempt };
-    } else {
-      const d = afterGates({ ...gateVerdicts(checks), attempt: opts.attempt, maxAttempts: opts.maxAttempts });
-      report = { next: d.next, reason: d.reason, pr, attempt: "attempt" in d ? d.attempt : opts.attempt };
-      if (d.next === "retry" || d.next === "escalate") {
-        const stuck = gateVerdicts(checks).staticGate !== "failed" ? await reportsHolding(store, item.id, live?.started_at ?? opts.now()).catch(() => []) : [];
-        if (stuck.length > 0) {
-          report = {
-            next: "wait_sandbox",
-            reason: `the sandbox could not judge this change (${stuck.length} report${stuck.length === 1 ? "" : "s"} filed); it is verified again once the repair lands`,
-            pr,
-            attempt: opts.attempt
-          };
-        } else {
-          failures = gateFailures(checks, head, opts.attempt, opts.now());
-        }
-      }
-    }
-  }
-  if (report.next === "awaiting_gates" && pr !== null) {
-    const doc = { run: opts.runId, work_item: item.id, pr, attempt: opts.attempt, build_result: opts.buildResult, steps };
-    const now2 = opts.now();
-    const ledger2 = await store.ledger(now2);
-    const opened = await ensureOpenedRun(store, item, opts.runId, pr, live?.started_at ?? now2);
+    const at = opts.now;
+    const reason = `the gates never reported on ${pull.head.sha.slice(0, 7)} after ${Math.round(ageMs / HOUR)} hours${(item.gate_reruns ?? 0) > 0 ? " and a second try" : ""}`;
+    const ledger = await store.ledger(at);
+    const escalated = { ...item, status: "escalated", last_error: reason.slice(0, 500) };
     await store.put(
       [
-        { path: workItemPath(item.id), content: json({ ...item, status: "in_review", pr }) },
-        { path: LEDGER, content: json(withStatus(ledger2, item, "in_review", pr, now2)) },
-        { path: handoffPath(opts.runId), content: json(doc) },
-        ...opened === null ? [] : [opened]
+        { path: workItemPath(item.id), content: json(escalated) },
+        { path: LEDGER, content: json(withStatus(ledger, escalated, "escalated", h.pr, at)) },
+        { path: handoffPath(h.run), content: null },
+        { path: livePath(h.run), content: null }
       ],
-      `run ${opts.runId}: ${item.id} waits for the gates on PR #${pr}`
+      `${item.id}: escalated, ${reason}`
     );
-    return report;
+    await say2(gh, h.pr, `**The factory stopped here.** ${reason}. Nothing is wrong with the change that anyone knows of; the checks simply did not report. Re-run the \`factory-gates\` workflow on this PR, or comment \`/retry\`.`);
+    done.push(`${h.work_item}: escalated, ${reason}`);
   }
-  const status = report.next === "clear" || report.next === "verify" || report.next === "timed_out" || report.next === "wait_sandbox" ? "in_review" : report.next === "retry" ? "running" : report.next === "requeued" ? "queued" : "escalated";
-  const now = opts.now();
-  const ledger = await store.ledger(now);
-  const next = {
-    ...item,
-    status,
-    ...pr === null ? {} : { pr },
-    ...report.next === "requeued" ? { requeues: (item.requeues ?? 0) + 1 } : {},
-    ...report.next === "requeued" || report.next === "escalate" ? { last_error: report.reason.slice(0, 500) } : { last_error: null }
-  };
-  await store.put(
-    [
-      { path: workItemPath(item.id), content: json(next) },
-      { path: LEDGER, content: json(withStatus(ledger, next, status, pr, now)) },
-      { path: livePath(opts.runId), content: null },
-      ...handed === null ? [] : [{ path: handoffPath(opts.runId), content: null }],
-      record(report, finalChecks, finalHead, status),
-      ...failures === null ? [] : [{ path: gateFailuresPath(item.id), content: json(failures) }]
-    ],
-    `run ${opts.runId}: ${item.id} ${report.next}`
-  );
-  if (report.next === "retry") {
-    await opts.gh.dispatchWorkflow("factory-run.yml", void 0, {
-      work_item: item.id,
-      attempt: String(report.attempt),
-      pr_number: String(pr ?? 0)
-    });
-  }
-  if (report.next === "requeued") {
-    const issue = issueNumber(item.source?.ref);
-    if (issue !== null) {
-      const at = new Date(now);
-      const hhmm = `${String(at.getUTCHours()).padStart(2, "0")}:${String(at.getUTCMinutes()).padStart(2, "0")} UTC`;
-      await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${issue}/comments`, {
-        body: `I picked this up at ${hhmm} but could not finish the step (${report.reason}). Trying again in 5 minutes.`
-      }).catch(() => void 0);
-      await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${issue}/labels`, { labels: ["factory:queued"] }).catch(() => void 0);
-    }
-  }
-  if (pr !== null && report.next === "clear") {
-    await opts.gh.markReady(pr);
-  }
-  if (pr !== null && (report.next === "clear" || report.next === "escalate")) {
-    const label = report.next === "clear" ? "factory:cleared" : "factory:escalated";
-    await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${pr}/labels`, { labels: [label] }).catch(() => void 0);
-  }
-  if (report.next === "escalate") {
-    const target = pr ?? issueNumber(item.source?.ref);
-    if (target !== null) {
-      const body = await escalationBody(opts.gh, item.id, report.reason, failures).catch(
-        () => `The factory stopped on this and needs a person: ${report.reason}.
-
-Fix what it needs (or push to the PR yourself), then comment \`/retry\` here to hand it back.`
-      );
-      await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${target}/comments`, { body }).catch(() => void 0);
-    }
-  }
-  return report;
+  return done;
 }
-async function clearHeldChange(opts) {
-  const store = new FactoryStore(opts.gh);
-  const now = opts.now();
-  const ledger = await store.ledger(now);
-  const open = ledger.open.find((o) => o.pr === opts.pr);
-  if (open === void 0) return `#${opts.pr} is not a factory change in the ledger`;
-  if (open.status !== "in_review" && open.status !== "escalated") return `${open.work_item} is ${open.status}, not held`;
-  const pull = await opts.gh.pull(opts.pr);
-  const checks = await gateChecks(opts.gh, pull.head.sha);
-  const agg = checks.find((c) => c.name === GATES_CHECK);
-  if (agg === void 0 || agg.status !== "completed" || agg.conclusion !== "success") {
-    return `${GATES_CHECK} has not passed on ${pull.head.sha.slice(0, 7)}`;
-  }
-  const names2 = new Set((pull.labels ?? []).map((l) => l.name));
-  const stale = ["factory:escalated", "factory:in-progress"].filter((n) => names2.has(n));
-  if (!pull.draft && stale.length === 0 && names2.has("factory:cleared")) return `#${opts.pr} is already cleared`;
-  await opts.gh.markReady(opts.pr);
-  for (const n of stale) {
-    await opts.gh.send("DELETE", `repos/${opts.gh.repo}/issues/${opts.pr}/labels/${encodeURIComponent(n)}`).catch(() => void 0);
-  }
-  if (!names2.has("factory:cleared")) {
-    await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${opts.pr}/labels`, { labels: ["factory:cleared"] }).catch(() => void 0);
-  }
-  const doc = await store.get(workItemPath(open.work_item), "work-item");
-  if (doc !== null && open.status === "escalated") {
-    await store.put(
-      [
-        { path: workItemPath(open.work_item), content: json({ ...doc, status: "in_review" }) },
-        { path: LEDGER, content: json(withStatus(ledger, doc, "in_review", opts.pr, now)) }
-      ],
-      `${open.work_item} cleared: its gates passed after a sandbox repair`
-    );
-  }
-  return `cleared ${open.work_item} (#${opts.pr}): the gates passed on ${pull.head.sha.slice(0, 7)}`;
-}
-function issueNumber(ref) {
-  const m = /^#(\d+)$/.exec(ref ?? "");
-  return m === null ? null : Number(m[1]);
-}
-function triageProblems(r) {
-  if (typeof r !== "object" || r === null) return ["the triage result is not an object"];
-  const o = r;
-  const out = [];
-  if (!TRIAGE_OUTCOMES.includes(o["outcome"])) out.push(`outcome must be one of ${TRIAGE_OUTCOMES.join(", ")}`);
-  const hasReason = typeof o["reason"] === "string" && o["reason"].trim() !== "";
-  const hasQuestion = typeof o["question"] === "string" && o["question"].trim() !== "";
-  if (o["outcome"] === "needs_info") {
-    if (!hasQuestion) {
-      out.push("needs_info names the one question to ask the author, in question");
-    }
-  } else if (!hasReason) {
-    out.push("reason is required");
-  }
-  if (o["outcome"] === "duplicate" && (typeof o["duplicate_of"] !== "string" || !/^wi_[0-9A-HJKMNP-TV-Z]{26}$/.test(o["duplicate_of"]))) {
-    out.push("a duplicate names the work item it duplicates in duplicate_of (wi_\u2026)");
-  }
-  return out;
-}
-function normalizeTriageResult(raw) {
-  const reason = typeof raw.reason === "string" && raw.reason.trim() !== "" ? raw.reason.trim() : (raw.question ?? "").trim();
-  return { ...raw, reason };
-}
-function triageMessage(result) {
-  switch (result.outcome) {
-    case "needs_info":
-      return `**One question before I start.**
-
-${(result.question ?? result.reason).trim()}
-
-Answer in a comment here and I will pick this up again \u2014 nothing else is needed from you.`;
-    case "out_of_scope":
-      return `**I am not going to take this on.** ${result.reason.trim()}
-
-If that is wrong, say so in a comment and it will be looked at again.`;
-    case "duplicate":
-      return `**This looks like a duplicate.** ${result.reason.trim()}
-
-If it is actually a different problem, say so in a comment and it will be reopened as its own item.`;
-    case "proceed":
-      return "";
-  }
-}
-async function announceTriage(gh, workItem, source, result) {
-  const target = issueNumber(source);
-  if (target === null || result.outcome === "proceed") return false;
-  const marker = triageMarker(workItem);
-  const existing = await gh.get(`repos/${gh.repo}/issues/${target}/comments?per_page=100`).catch(() => []);
-  if (existing.some((c) => (c.body ?? "").includes(marker))) return false;
-  await gh.send("POST", `repos/${gh.repo}/issues/${target}/comments`, {
-    body: `${triageMessage(result)}
-
-${marker}`
-  });
-  const label = TRIAGE_LABEL[result.outcome];
-  if (label !== void 0) {
-    await gh.send("POST", `repos/${gh.repo}/issues/${target}/labels`, { labels: [label] }).catch(() => void 0);
-  }
-  return true;
-}
-async function writeTriage(gh, workItem, rawResult, now) {
-  const result = normalizeTriageResult(rawResult);
+async function sweepWaiting(opts) {
+  const { gh } = opts;
   const store = new FactoryStore(gh);
-  const item = await store.get(workItemPath(workItem), "work-item");
-  if (item === null) throw new Error(`${workItem} is not on the data ref`);
-  const status = TRIAGE_STATUS[result.outcome];
-  if (status === item.status) {
-    await announceTriage(gh, item.id, item.source?.ref, result).catch(() => void 0);
-    return status;
-  }
-  const related = result.duplicate_of === void 0 ? item.related ?? [] : [.../* @__PURE__ */ new Set([...item.related ?? [], result.duplicate_of])];
-  const ledger = await store.ledger(now);
-  const updatedItem = {
-    ...item,
-    status,
-    related,
-    triage_reason: result.question ?? result.reason
-  };
-  const changes = [
-    { path: workItemPath(item.id), content: json(updatedItem) },
-    { path: LEDGER, content: json(withStatus(ledger, updatedItem, status, null, now)) }
-  ];
-  if (result.outcome === "out_of_scope" || result.outcome === "duplicate") {
-    const convo = await store.get(brainstormPath(item.id), "brainstorm").catch(() => null);
-    if (convo !== null && convo.closed_at === void 0) {
-      const { holder: _holder, heartbeat_at: _beat, ...rest } = convo;
-      changes.push({
-        path: brainstormPath(item.id),
-        content: `${JSON.stringify({ ...rest, open: [], closed_at: now }, null, 2)}
-`
+  const done = [];
+  const ledger = await store.ledger(opts.now);
+  const now = Date.parse(opts.now);
+  for (const entry of ledger.open) {
+    if (entry.status !== "in_review" && entry.status !== "escalated" && entry.status !== "needs_info") continue;
+    const item = await store.get(workItemPath(entry.work_item), "work-item");
+    if (item === null || item.status !== entry.status) continue;
+    if (item.status === "needs_info") {
+      const issue = issueNumber(item.source?.ref);
+      if (issue === null) continue;
+      const found = await gh.get(`repos/${gh.repo}/issues/${issue}`).catch(() => null);
+      if (found === null || found.state !== "open" || found.labels.some((l) => l.name === HOLD_LABEL)) continue;
+      const idle2 = now - Date.parse(found.updated_at);
+      if (idle2 >= NEEDS_INFO_CLOSE_MS) {
+        await say2(gh, issue, "Nobody answered the factory's question in two weeks, so this request is closed. Open it again, or file it fresh with the answer, to try again.");
+        await gh.send("PATCH", `repos/${gh.repo}/issues/${issue}`, { state: "closed", state_reason: "not_planned" }).catch(() => void 0);
+        await dropItems({ gh, ids: [item.id], why: "the question went unanswered for two weeks", now: opts.now, by: "the factory closed it" });
+        done.push(`${item.id}: closed, the question went unanswered for two weeks`);
+      } else if (nudgeDue({ idleMs: idle2, nudgedAt: item.nudged_at }) && !await alreadyNudged(gh, issue)) {
+        await say2(gh, issue, `${NUDGE_MARKER}
+The factory is still waiting for an answer to its question above before it can start. Reply here when you can; with no answer in two weeks the request is closed.`);
+        await markNudged(store, item, opts.now);
+        done.push(`${item.id}: reminded about the open question`);
+      }
+      continue;
+    }
+    if (typeof item.pr !== "number") continue;
+    const pull = await gh.get(`repos/${gh.repo}/pulls/${item.pr}`).catch(() => null);
+    if (pull === null) continue;
+    if (pull.state !== "open") {
+      const merged = await gh.get(`repos/${gh.repo}/pulls/${item.pr}`).then((p) => p.merged === true, () => false);
+      await prClosed({ gh, pr: item.pr, merged, now: opts.now });
+      done.push(`${item.id}: its PR was ${merged ? "merged" : "closed"}, so the item was marked finished`);
+      continue;
+    }
+    if (held(pull)) continue;
+    const idle = now - Date.parse(pull.updated_at);
+    if (idle >= STALE_AFTER_MS) {
+      await dropItems({
+        gh,
+        ids: [item.id],
+        why: `nothing happened on it for ${Math.round(idle / DAY)} days. Open the request again to try it fresh`,
+        now: opts.now,
+        by: "the factory closed it as abandoned"
       });
-    }
-  }
-  await store.put(changes, `triage: ${item.id} ${result.outcome}`);
-  await announceTriage(gh, item.id, item.source?.ref, result).catch(() => void 0);
-  if (result.outcome === "needs_info" && result.question !== void 0) {
-    await appendTurn(gh, item.id, { at: now, who: "factory", text: result.question }, result.understood ?? null, [
-      result.question
-    ]).catch(() => void 0);
-  } else if (result.outcome === "proceed" && result.understood !== void 0) {
-    await closeBrainstorm(gh, item.id, result.understood, now).catch(() => void 0);
-  }
-  return status;
-}
-async function announceTerminalState(gh, workItem) {
-  const store = new FactoryStore(gh);
-  const item = await store.get(workItemPath(workItem), "work-item");
-  if (item === null) return `${workItem} is not on the data ref`;
-  if (typeof item.pr === "number") return `${workItem} is PR #${item.pr}; nothing to say here`;
-  const outcome2 = { needs_info: "needs_info", rejected: "out_of_scope", duplicate: "duplicate" }[item.status];
-  if (outcome2 === void 0) return `${workItem} is ${item.status}; nothing to say here`;
-  const reason = item.triage_reason ?? "Triage stopped here and did not record why.";
-  const said = await announceTriage(gh, item.id, item.source?.ref, {
-    outcome: outcome2,
-    reason,
-    ...outcome2 === "needs_info" ? { question: reason } : {}
-  });
-  return said ? `told ${item.source?.ref ?? "the dashboard"} that ${workItem} is ${item.status}` : `${workItem}: already said`;
-}
-async function itemStatus(gh, workItem) {
-  const item = await new FactoryStore(gh).get(workItemPath(workItem), "work-item");
-  if (item === null) throw new Error(`${workItem} is not on the data ref`);
-  return item.status;
-}
-async function reapStaleRuns(gh, now) {
-  const store = new FactoryStore(gh);
-  const paths = (await store.data.list("live/")).filter((p) => p.endsWith(".json"));
-  const reaped = [];
-  const changes = [];
-  let ledger = await store.ledger(now);
-  for (const p of paths) {
-    const live = await store.data.readJson(p);
-    if (live === null) continue;
-    let dead;
-    if (live.actions_run !== void 0) {
-      const run4 = await gh.get(`repos/${gh.repo}/actions/runs/${live.actions_run}`).catch(() => ({ status: "completed" }));
-      dead = run4.status === "completed";
-    } else {
-      dead = Date.parse(now) - Date.parse(live.started_at) > STALE_MS;
-    }
-    if (!dead) continue;
-    changes.push({ path: p, content: null });
-    const item = await store.get(workItemPath(live.work_item), "work-item");
-    const requeue = item !== null && item.status === "running" && (item.runs ?? []).at(-1) === live.run;
-    if (requeue) {
-      changes.push({ path: workItemPath(item.id), content: json({ ...item, status: "queued" }) });
-      ledger = withStatus(ledger, item, "queued", item.pr ?? null, now);
-    }
-    reaped.push({ run: live.run, work_item: live.work_item, requeued: requeue });
-  }
-  if (changes.length > 0) {
-    if (reaped.some((r) => r.requeued)) changes.push({ path: LEDGER, content: json(ledger) });
-    await store.put(changes, `reap ${reaped.length} run(s) that ended without finishing`);
-  }
-  return { reaped };
-}
-function openedRunRecord(input) {
-  return {
-    schema: "run/1",
-    id: input.runId,
-    work_item: input.workItem,
-    pipeline: input.pipeline,
-    actor: { kind: "agent", harness: "claude-code" },
-    started_at: input.startedAt,
-    ended_at: input.startedAt,
-    duration_sec: 0,
-    outcome: "draft_pr",
-    pr: input.pr,
-    steps: [],
-    gates: [],
-    cost_usd: 0,
-    escalated: false
-  };
-}
-async function ensureOpenedRun(store, item, runId2, pr, startedAt) {
-  const path2 = runPath(runId2);
-  if (await store.data.read(path2) !== null) return null;
-  return {
-    path: path2,
-    content: json(
-      openedRunRecord({ runId: runId2, workItem: item.id, pipeline: item.pipeline, pr, startedAt })
-    )
-  };
-}
-function furthestLiveStep(pipeline, current, seen) {
-  const order = rolesInOrder(pipeline);
-  const rank = (s) => {
-    const i = order.indexOf(s);
-    return i < 0 ? -1 : i;
-  };
-  let best = current;
-  let bestRank = rank(current);
-  for (const s of seen) {
-    const r = rank(s);
-    if (r > bestRank) {
-      best = s;
-      bestRank = r;
-    }
-  }
-  return best;
-}
-function rolesFromStepPaths(paths) {
-  const out = [];
-  for (const p of paths) {
-    const base = p.split("/").pop() ?? "";
-    const m = /^([a-z]+)(?:-\d+)?\.json$/i.exec(base);
-    if (m?.[1] !== void 0) out.push(m[1].toLowerCase());
-  }
-  return out;
-}
-async function advanceLiveFromSteps(gh, runId2) {
-  const store = new FactoryStore(gh);
-  let live;
-  try {
-    live = await store.get(livePath(runId2), "live");
-  } catch {
-    return null;
-  }
-  if (live === null || typeof live.step !== "string" || typeof live.pipeline !== "string") return null;
-  const budget = await store.data.list(`steps/${runId2}/`).catch(() => []);
-  const reports = await store.data.list(`runs/${runId2}/steps/`).catch(() => []);
-  const next = furthestLiveStep(live.pipeline, live.step, rolesFromStepPaths([...budget, ...reports]));
-  if (next === live.step) return live.step;
-  await store.put([{ path: livePath(runId2), content: json({ ...live, step: next }) }], `run ${runId2}: live step ${next}`);
-  return next;
-}
-async function advanceLiveForItem(gh, workItem) {
-  const store = new FactoryStore(gh);
-  const item = await store.get(workItemPath(workItem), "work-item");
-  if (item === null) return;
-  for (const runId2 of item.runs ?? []) {
-    await advanceLiveFromSteps(gh, runId2).catch(() => void 0);
-  }
-}
-async function setLiveStepForItem(gh, workItem, step) {
-  const store = new FactoryStore(gh);
-  const item = await store.get(workItemPath(workItem), "work-item");
-  const latestRun = item?.runs?.at(-1);
-  if (latestRun === void 0) return;
-  const live = await store.get(livePath(latestRun), "live").catch(() => null);
-  if (live === null || live.step === step) return;
-  await store.put(
-    [{ path: livePath(latestRun), content: json({ ...live, step }) }],
-    `run ${latestRun}: live step ${step}`
-  );
-}
-async function advanceLiveForActionsRun(gh, actionsRunId, completedRole, chargedUsd) {
-  const numeric2 = Number(actionsRunId);
-  if (!Number.isFinite(numeric2) || numeric2 <= 0) return;
-  const store = new FactoryStore(gh);
-  const paths = (await store.data.list("live/").catch(() => [])).filter((p) => p.endsWith(".json"));
-  for (const p of paths) {
-    const live = await store.data.readJson(p).catch(() => null);
-    if (live === null || live.actions_run !== numeric2) continue;
-    const nextStep = {
-      spec: "builder",
-      build: "gate",
-      "build-host": "gate",
-      builder: "gate",
-      hardener: "spec",
-      gardener: "verifier"
-    };
-    const mapped = nextStep[completedRole];
-    const step = mapped !== void 0 ? furthestLiveStep(live.pipeline, live.step, [mapped]) : live.step;
-    const cost_usd_so_far = Math.round(((live.cost_usd_so_far ?? 0) + Math.max(0, chargedUsd)) * 1e4) / 1e4;
-    await store.put(
-      [{ path: livePath(live.run), content: json({ ...live, step, cost_usd_so_far }) }],
-      `run ${live.run}: settled ${completedRole}`
-    );
-    return;
-  }
-}
-function runRecord(input) {
-  const outcome2 = input.report.next === "stood_down" ? STATUS_OUTCOME[input.itemStatus] ?? "no_action" : OUTCOME[input.report.next] ?? "failed";
-  const gate = (names2) => {
-    const cs = input.checks.filter((c) => names2.includes(c.name));
-    if (cs.length === 0) return "skipped";
-    return cs.some((c) => c.conclusion === "failure" || c.conclusion === "timed_out") ? "fail" : "pass";
-  };
-  const steps = input.steps.map((s) => ({
-    role: s.role,
-    ...s.model === void 0 ? {} : { model: s.model },
-    attempt: input.attempt,
-    duration_sec: s.duration_sec,
-    ...s.tokens === void 0 ? {} : { tokens: s.tokens },
-    cost_usd: s.cost_usd,
-    transcript: s.transcript,
-    exit: s.exit
-  }));
-  const gates = input.checks.length === 0 ? [] : [
-    { gate: "static", attempt: input.attempt, result: gate(GATE_CHECKS.static), ...input.commit === null ? {} : { commit: input.commit } },
-    {
-      gate: "verification",
-      attempt: input.attempt,
-      result: gate(input.checks.map((c) => c.name).filter((n) => n.startsWith("factory/gate-") && !GATE_CHECKS.static.includes(n))),
-      ...input.commit === null ? {} : { commit: input.commit }
-    }
-  ];
-  const cost = Math.round(steps.reduce((a, s) => a + s.cost_usd, 0) * 1e4) / 1e4;
-  return {
-    schema: "run/1",
-    id: input.runId,
-    work_item: input.workItem,
-    pipeline: input.pipeline,
-    actor: { kind: "agent", harness: "claude-code" },
-    started_at: input.startedAt,
-    ended_at: input.endedAt,
-    duration_sec: Math.max(0, Math.round((Date.parse(input.endedAt) - Date.parse(input.startedAt)) / 1e3)),
-    outcome: outcome2,
-    pr: input.report.pr,
-    steps,
-    gates,
-    cost_usd: cost,
-    escalated: outcome2 === "escalated"
-  };
-}
-async function prClosed(opts) {
-  const store = new FactoryStore(opts.gh);
-  const ledger = await store.ledger(opts.now);
-  const id = ledger.open.find((o) => o.pr === opts.pr)?.work_item ?? ledger.merge_queue.find((q) => q.pr === opts.pr)?.work_item ?? null;
-  if (id === null) return { workItem: null, status: "no_item", runsUpdated: [] };
-  const item = await store.get(workItemPath(id), "work-item");
-  if (item === null) return { workItem: id, status: "no_item", runsUpdated: [] };
-  if (typeof item.pr === "number" && item.pr !== opts.pr) return { workItem: id, status: "no_item", runsUpdated: [] };
-  const status = opts.merged ? "merged" : "rejected";
-  const nextItem = {
-    ...item,
-    status,
-    pr: opts.pr,
-    ...opts.merged ? { merged_at: opts.now } : { closed_at: opts.now }
-  };
-  const changes = [{ path: workItemPath(id), content: json(nextItem) }];
-  const runsUpdated = [];
-  for (const runId2 of item.runs ?? []) {
-    const run4 = await store.get(runPath(runId2), "run");
-    if (run4 === null || run4.outcome !== "draft_pr") continue;
-    changes.push({ path: runPath(runId2), content: json({ ...run4, outcome: opts.merged ? "merged" : "rejected" }) });
-    runsUpdated.push(runId2);
-  }
-  const entry = ledger.open.find((o) => o.work_item === id);
-  const nextLedger = {
-    ...ledger,
-    updated_at: opts.now,
-    open: ledger.open.filter((o) => o.work_item !== id),
-    recent: [
-      ...ledger.recent.filter((r) => r.work_item !== id),
-      {
-        work_item: id,
-        status,
-        ...opts.merged ? { merged_at: opts.now } : {},
-        ...entry?.fingerprint === void 0 ? {} : { fingerprint: entry.fingerprint },
-        pr: opts.pr
-      }
-    ],
-    merge_queue: ledger.merge_queue.filter((q) => q.pr !== opts.pr)
-  };
-  changes.push({ path: LEDGER, content: json(nextLedger) });
-  await store.put(changes, `PR #${opts.pr} ${opts.merged ? "merged" : "closed"}: ${id} ${status}`);
-  return { workItem: id, status, runsUpdated };
-}
-async function dropItems(opts) {
-  const store = new FactoryStore(opts.gh);
-  const ledger = await store.ledger(opts.now);
-  const changes = [];
-  const dropped = [];
-  const skipped = [];
-  const cancelledRuns = [];
-  const closedPrs = [];
-  for (const id of opts.ids) {
-    const item = await store.get(workItemPath(id), "work-item");
-    if (item === null) {
-      skipped.push({ work_item: id, why: "not on the data ref" });
+      done.push(`${item.id}: closed, untouched for ${Math.round(idle / DAY)} days`);
       continue;
     }
-    if (!DROPPABLE.has(item.status)) {
-      skipped.push({ work_item: id, why: `already ${item.status}` });
-      continue;
+    if (pull.draft && item.status === "in_review") continue;
+    if (nudgeDue({ idleMs: idle, nudgedAt: item.nudged_at }) && !await alreadyNudged(gh, item.pr)) {
+      await say2(
+        gh,
+        item.pr,
+        `${NUDGE_MARKER}
+` + (item.status === "escalated" ? `The factory stopped on this change and is waiting for you: ${item.last_error ?? "see the explanation above"}. Comment \`/retry\` to try again, or close the PR to drop it.` : "This change passed its checks and is ready for you to review and merge. Nothing else is needed from the factory.")
+      );
+      await markNudged(store, item, opts.now);
+      done.push(`${item.id}: reminded that it waits on a person`);
     }
-    changes.push({ path: workItemPath(id), content: json({ ...item, status: "rejected", closed_at: opts.now }) });
-    const runId2 = (item.runs ?? []).at(-1);
+  }
+  const open = await gh.get(`repos/${gh.repo}/pulls?state=open&per_page=50`).catch(() => []);
+  for (const p of open) {
+    if (!(p.head.ref ?? "").startsWith("factory/setup") || held(p)) continue;
+    if (now - Date.parse(p.updated_at) < NUDGE_AFTER_MS || await alreadyNudged(gh, p.number)) continue;
+    await say2(gh, p.number, `${NUDGE_MARKER}
+This is the factory's setup, and it is waiting for you to review and merge it. Until then the factory cannot start work on this repo.`);
+    done.push(`setup PR #${p.number}: reminded that it waits on a person`);
+  }
+  return done;
+}
+async function hasMarker(gh, number, marker) {
+  const comments = await gh.get(`repos/${gh.repo}/issues/${number}/comments?per_page=100`, { paginate: true }).catch(() => []);
+  return comments.some((c) => (c.body ?? "").includes(marker));
+}
+async function markNudged(store, item, now) {
+  await store.put([{ path: workItemPath(item.id), content: json({ ...item, nudged_at: now }) }], `${item.id}: reminded`);
+}
+async function sweepAwIssues(opts) {
+  const { gh } = opts;
+  const done = [];
+  const issues = await gh.get(
+    `repos/${gh.repo}/issues?state=open&labels=agentic-workflows&per_page=50`
+  ).catch(() => []);
+  for (const issue of issues) {
+    if (issue.pull_request !== void 0 || !issue.title.startsWith("[aw]")) continue;
+    const body = issue.body ?? "";
+    const runId2 = /actions\/runs\/(\d+)/.exec(body)?.[1];
+    const pullNumber = /\/pull\/(\d+)/.exec(body)?.[1];
+    let later = false;
     if (runId2 !== void 0) {
-      const live = await store.get(livePath(runId2), "live");
-      if (live !== null) {
-        if (live.actions_run !== void 0) {
-          await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/runs/${live.actions_run}/cancel`, {}).then(
-            () => cancelledRuns.push(live.actions_run),
-            () => void 0
-          );
-        }
-        changes.push({ path: livePath(runId2), content: null });
+      const run4 = await gh.get(`repos/${gh.repo}/actions/runs/${runId2}`).catch(() => null);
+      if (run4 !== null && run4.head_branch !== null) {
+        const ok = await gh.get(
+          `repos/${gh.repo}/actions/workflows/${run4.workflow_id}/runs?branch=${encodeURIComponent(run4.head_branch)}&status=success&per_page=1`
+        ).catch(() => ({ workflow_runs: [] }));
+        later = ok.workflow_runs.some((r) => Date.parse(r.created_at) > Date.parse(issue.created_at));
       }
     }
-    if (typeof item.pr === "number") {
-      if (await closePullWithReason(opts.gh, item.pr, `Closed because an owner dropped it: ${opts.why}`)) closedPrs.push(item.pr);
+    let pullClosed = false;
+    if (pullNumber !== void 0) {
+      pullClosed = await gh.get(`repos/${gh.repo}/pulls/${pullNumber}`).then((p) => p.state !== "open", () => false);
     }
-    dropped.push(id);
-  }
-  if (dropped.length > 0) {
-    const gone = new Set(dropped);
-    const nextLedger = {
-      ...ledger,
-      updated_at: opts.now,
-      open: ledger.open.filter((o) => !gone.has(o.work_item)),
-      recent: [
-        ...ledger.recent.filter((r) => !gone.has(r.work_item)),
-        ...ledger.open.filter((o) => gone.has(o.work_item)).map((o) => ({ work_item: o.work_item, status: "rejected", ...o.pr == null ? {} : { pr: o.pr } }))
-      ],
-      merge_queue: ledger.merge_queue.filter((q) => q.work_item === void 0 || !gone.has(q.work_item))
-    };
-    changes.push({ path: LEDGER, content: json(nextLedger) });
-    await store.put(changes, `drop ${dropped.length} item(s): ${opts.why.slice(0, 60)}`);
-  }
-  return { dropped, skipped, cancelledRuns, closedPrs };
-}
-async function escalationBody(gh, workItem, reason, failures) {
-  const { renderReport: renderReport2, reportPath: reportPath2 } = await Promise.resolve().then(() => (init_pr_report(), pr_report_exports));
-  const store = new FactoryStore(gh);
-  const reports = [];
-  for (const role of ["builder", "verifier"]) {
-    const r = await store.data.readJson(reportPath2(workItem, role));
-    if (r !== null) reports.push(r);
-  }
-  const items = failures?.items ?? [];
-  const failing = {
-    role: "gates",
-    attempt: 0,
-    media_commit: null,
-    media_prefix: "",
-    inline: {},
-    problems: [],
-    stored_at: "",
-    report: {
-      schema: "pr-report/1",
-      summary: ["Failing checks"],
-      blocks: [],
-      focus: items.slice(0, 6).map((i) => ({ title: `${i.check}: ${i.title ?? "failed"}`, detail: (i.summary ?? "").split("\n").find((l) => l.trim() !== "")?.slice(0, 900) ?? "See the check." }))
+    const action = awIssueAction({ title: issue.title, answeredByLaterSuccess: later, pullClosed });
+    if (action === "close") {
+      await say2(gh, issue.number, later ? "A later run of this workflow on the same branch passed, so the failure was transient or has been fixed. Closed by the factory." : "The pull request this was about is closed. Closed by the factory.");
+      await gh.send("PATCH", `repos/${gh.repo}/issues/${issue.number}`, { state: "closed", state_reason: "completed" }).catch(() => void 0);
+      done.push(`#${issue.number}: closed, ${later ? "a later run passed" : "its PR is closed"}`);
+    } else if (action === "recompile" && !await hasMarker(gh, issue.number, "bsf:recompile-requested")) {
+      const sent = await gh.dispatchWorkflow("factory-recompile.yml", void 0, {}).then(() => true, () => false);
+      await say2(gh, issue.number, `<!-- bsf:recompile-requested -->
+${sent ? "The factory asked for a recompile of the workflows, which is the repair for a stale lock file. If the recompiler App is not installed nothing happens and a person has to run `gh aw compile`." : "The factory could not ask for a recompile; run `gh aw compile` and commit the lock files."}`);
+      done.push(`#${issue.number}: stale lock file, ${sent ? "asked for a recompile" : "could not ask for a recompile"}`);
     }
-  };
-  const rendered = renderReport2({
-    repo: gh.repo,
-    kind: "escalation",
-    reports: [...reports, failing],
-    lead: [`The factory stopped on this and needs a person: ${reason}.`, "Fix what it needs, or push to the PR yourself, then comment `/retry` here to hand it back."],
-    footer: `Work item ${workItem}`
-  });
-  return rendered.body;
-}
-async function strayHardeningFiles(gh, pr, item) {
-  const allowed2 = scopeOf(filesNamedIn(item.body ?? ""));
-  if (allowed2 === null) return [];
-  const changed = (await gh.pullFiles(pr).catch(() => [])).map((f) => f.filename);
-  const isTest2 = (f) => /(^|\/)(tests?|__tests__|spec)\//.test(f) || /\.(test|spec)\.[a-z]+$/.test(f);
-  return changed.filter((f) => !isTest2(f) && !scopesOverlap(scopeOf([f]), allowed2));
-}
-async function recordStepRejection(gh, runId2, step, detail, now) {
-  if (runId2.trim() === "") return;
-  const store = new FactoryStore(gh);
-  await store.put(
-    [{ path: stepErrorPath(runId2, step), content: `${JSON.stringify({ step, detail, at: now }, null, 2)}
-` }],
-    `step-error: ${runId2} ${step}`
-  );
-}
-function agentFinishedCleanly(jobs, step) {
-  const mine = jobs.filter((j) => j.name.toLowerCase().startsWith(`${step} / `) || j.name.toLowerCase().startsWith(`${step}/`));
-  const part = (j) => j.name.split("/").pop().trim().toLowerCase();
-  const agent = mine.find((j) => part(j) === "agent");
-  if (agent?.conclusion !== "success") return false;
-  return mine.every((j) => part(j) === "conclusion" || j.conclusion === "success" || j.conclusion === "skipped");
-}
-function postStepRejectedOutput(jobs, step) {
-  const mine = jobs.filter((j) => j.name.toLowerCase().startsWith(`${step} / `) || j.name.toLowerCase().startsWith(`${step}/`));
-  const agent = mine.find((j) => j.name.split("/").pop().trim().toLowerCase() === "agent");
-  const steps = agent?.steps ?? [];
-  if (steps.length === 0) return false;
-  const recordStep = steps.find((s) => /record the triage outcome|validate|write-triage|write-spec/i.test(s.name));
-  return recordStep?.conclusion === "failure";
-}
-async function failStep2(opts) {
-  const jobs = opts.jobs ?? (await opts.gh.get(`repos/${opts.gh.repo}/actions/runs/${opts.runId}/jobs?per_page=100`).catch(() => ({ jobs: [] }))).jobs;
-  if (agentFinishedCleanly(jobs, opts.step)) {
-    return { recovered: true, action: "recovered", reason: `the ${opts.step} agent finished; only gh-aw's closing report failed` };
   }
-  const store = new FactoryStore(opts.gh);
-  const item = await store.get(workItemPath(opts.workItem), "work-item");
-  if (item === null) throw new Error(`${opts.workItem} is not on the data ref`);
-  const recordedRejection = opts.runId.trim() === "" ? null : await store.data.readJson(stepErrorPath(opts.runId, opts.step)).catch(() => null);
-  const rejectionDetail = typeof recordedRejection?.detail === "string" && recordedRejection.detail.trim() !== "" ? recordedRejection.detail.trim() : postStepRejectedOutput(jobs, opts.step) ? `its output file failed validation` : null;
-  const requeues = item.requeues ?? 0;
-  const escalate = requeues >= 2;
-  const status = escalate ? "escalated" : "queued";
-  const reason = rejectionDetail !== null ? `${opts.step} finished, but its output file was rejected (${rejectionDetail})` : `${opts.step} failed before its agent finished`;
-  const updatedItem = {
-    ...item,
-    status,
-    requeues: escalate ? requeues : requeues + 1,
-    last_error: reason.slice(0, 500)
-  };
-  const ledger = await store.ledger(opts.now);
-  const latestRunId = item.runs?.at(-1);
-  const live = latestRunId === void 0 ? null : await store.data.readJson(livePath(latestRunId)).catch(() => null);
-  const recordedSteps = opts.runId.trim() === "" ? [] : await stepsFromRef(store, opts.runId);
-  const clearHolder = await clearBrainstormHolderChange(store, item.id);
-  const failReport = escalate ? { next: "escalate", reason, pr: item.pr ?? null, attempt: 1 } : { next: "requeued", reason, pr: item.pr ?? null, attempt: 1 };
-  const changes = [
-    { path: workItemPath(item.id), content: json(updatedItem) },
-    { path: LEDGER, content: json(withStatus(ledger, updatedItem, status, item.pr ?? null, opts.now)) },
-    ...latestRunId === void 0 ? [] : [
-      { path: livePath(latestRunId), content: null },
-      {
-        path: runPath(latestRunId),
-        content: json(
-          runRecord({
-            runId: latestRunId,
-            workItem: item.id,
-            pipeline: item.pipeline,
-            startedAt: live?.started_at ?? opts.now,
-            endedAt: opts.now,
-            attempt: 1,
-            report: failReport,
-            itemStatus: status,
-            steps: recordedSteps,
-            checks: [],
-            commit: null
-          })
-        )
-      }
-    ],
-    ...clearHolder === null ? [] : [clearHolder]
-  ];
-  await store.put(changes, `${item.id}: ${opts.step} failed, ${escalate ? "escalated" : "queued again"}`);
-  const issue = issueNumber(item.source?.ref);
-  if (issue !== null) {
-    const commentBody = rejectionDetail !== null ? escalate ? `The ${opts.step} step finished reading this request, but its output file was rejected twice (${rejectionDetail}), so it has stopped and needs a person. Comment /retry once that is sorted.` : `The ${opts.step} step finished reading this request, but its output file was rejected (${rejectionDetail}). Trying again in 5 minutes.` : escalate ? `The ${opts.step} step stopped before its agent finished twice, so it has stopped and needs a person. Comment /retry once that is sorted.` : `The ${opts.step} step stopped before its agent finished. Trying again in 5 minutes.`;
-    await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${issue}/comments`, { body: commentBody }).catch(() => void 0);
-    if (!escalate) await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${issue}/labels`, { labels: ["factory:queued"] }).catch(() => void 0);
-  }
-  return {
-    recovered: false,
-    action: escalate ? "escalated" : "requeued",
-    reason
-  };
+  return done;
 }
-async function stepsFromRef(store, runId2) {
-  const names2 = await store.data.list(`steps/${runId2}/`).catch(() => []);
-  const out = [];
-  for (const n of names2.filter((x) => x.endsWith(".json"))) {
-    const d = await store.data.readJson(n).catch(() => null);
-    if (d === null) continue;
-    out.push({
-      role: d.role,
-      ...d.model === void 0 || d.model.trim() === "" ? {} : { model: d.model },
-      exit: "ok",
-      duration_sec: d.duration_sec,
-      ...d.tokens === void 0 ? {} : { tokens: d.tokens },
-      cost_usd: d.cost_usd,
-      transcript: null
-    });
-  }
-  return out;
-}
-function parseBudgetKey(key) {
-  const m = /^(\d+)-(\d+)-(.+)$/.exec(key);
-  return m === null ? null : { run: m[1], attempt: Number(m[2]), role: m[3] };
-}
-var gateFailuresPath, handoffPath, MAX_TEXT2, TRIAGE_OUTCOMES, TRIAGE_STATUS, TRIAGE_LABEL, triageMarker, STALE_MS, OUTCOME, STATUS_OUTCOME, DROPPABLE, stepErrorPath;
-var init_run_lifecycle = __esm({
-  "src/commands/run-lifecycle.ts"() {
+var HOUR, DAY, GATE_DEADLINE_MS, NUDGE_AFTER_MS, STALE_AFTER_MS, NEEDS_INFO_CLOSE_MS, SWEEP_EVERY_MS, NUDGE_MARKER, SWEEP_STATE, held, alreadyNudged;
+var init_sweep = __esm({
+  "src/commands/sweep.ts"() {
     "use strict";
-    init_scope();
-    init_github();
-    init_ids();
     init_store();
-    init_brainstorm();
-    init_sandbox_reports();
-    init_run_plan();
+    init_run_lifecycle();
     init_gates_run();
-    gateFailuresPath = (workItem) => `gate-failures/${workItem}.json`;
-    handoffPath = (runId2) => `handoff/${runId2}.json`;
-    MAX_TEXT2 = 6e3;
-    TRIAGE_OUTCOMES = ["proceed", "needs_info", "out_of_scope", "duplicate"];
-    TRIAGE_STATUS = {
-      proceed: "running",
-      needs_info: "needs_info",
-      out_of_scope: "rejected",
-      duplicate: "duplicate"
-    };
-    TRIAGE_LABEL = {
-      needs_info: "factory:needs-info",
-      out_of_scope: "factory:out-of-scope",
-      duplicate: "factory:duplicate"
-    };
-    triageMarker = (workItem) => `<!-- bsf:triage:${workItem} -->`;
-    STALE_MS = 6 * 36e5;
-    OUTCOME = {
-      clear: "draft_pr",
-      verify: "draft_pr",
-      timed_out: "draft_pr",
-      wait_sandbox: "draft_pr",
-      retry: "failed",
-      escalate: "escalated",
-      no_pr: "failed"
-    };
-    STATUS_OUTCOME = {
-      duplicate: "duplicate",
-      rejected: "rejected",
-      needs_info: "no_action",
-      escalated: "escalated"
-    };
-    DROPPABLE = /* @__PURE__ */ new Set(["queued", "running", "in_review", "escalated", "needs_info", "waiting_trust"]);
-    stepErrorPath = (runId2, step) => `step-errors/${runId2}-${step}.json`;
+    HOUR = 36e5;
+    DAY = 24 * HOUR;
+    GATE_DEADLINE_MS = 2 * HOUR;
+    NUDGE_AFTER_MS = DAY;
+    STALE_AFTER_MS = 30 * DAY;
+    NEEDS_INFO_CLOSE_MS = 14 * DAY;
+    SWEEP_EVERY_MS = 30 * 6e4;
+    NUDGE_MARKER = "<!-- bsf:nudge -->";
+    SWEEP_STATE = "sweep.json";
+    held = (p) => p.labels.some((l) => l.name === HOLD_LABEL);
+    alreadyNudged = (gh, number) => hasMarker(gh, number, NUDGE_MARKER);
   }
 });
 
@@ -33597,6 +34275,203 @@ var init_sandbox_land = __esm({
   }
 });
 
+// src/commands/brief.ts
+var brief_exports = {};
+__export(brief_exports, {
+  CONCEPTUAL_FLOOR: () => CONCEPTUAL_FLOOR,
+  DIAGRAMS_MAX: () => DIAGRAMS_MAX,
+  DIAGRAMS_MIN: () => DIAGRAMS_MIN,
+  briefProblems: () => briefProblems,
+  checkBriefDir: () => checkBriefDir,
+  technicalFloor: () => technicalFloor,
+  writeBriefContext: () => writeBriefContext
+});
+import { existsSync as existsSync43, mkdirSync as mkdirSync25, readFileSync as readFileSync45, writeFileSync as writeFileSync25 } from "node:fs";
+import { dirname as dirname19, extname as extname6, join as join44, normalize as normalize5 } from "node:path";
+function technicalFloor(files2) {
+  return 400 + 120 * Math.min(Math.max(files2, 1), 12);
+}
+function keywords(text) {
+  return [...new Set((text.toLowerCase().match(/[a-z0-9][a-z0-9_-]{4,}/g) ?? []).filter((w) => !["should", "which", "there", "their", "about", "shows", "after", "before", "where", "being"].includes(w)))];
+}
+function briefProblems(report, read, facts) {
+  const out = [];
+  const meaningful = facts.changed.filter((p) => !NOISE2.test(p));
+  const technical = report.technical === void 0 ? null : read(report.technical);
+  const conceptual = report.conceptual === void 0 ? null : read(report.conceptual);
+  if (technical === null || technical.trim() === "") out.push("the technical breakdown is missing: write it as `technical` in report.json");
+  else {
+    const have = words(technical);
+    const need = technicalFloor(meaningful.length);
+    if (have < need) out.push(`the technical breakdown is ${have} words; a change touching ${meaningful.length} file(s) needs at least ${need}. Go through it file by file and say what each change does and why`);
+    const unnamed = meaningful.filter((p) => !technical.includes(p) && !technical.includes(p.split("/").pop() ?? p));
+    if (unnamed.length > 0) out.push(`the technical breakdown never mentions ${unnamed.slice(0, 10).map((p) => `\`${p}\``).join(", ")}${unnamed.length > 10 ? ` and ${unnamed.length - 10} more` : ""}; every file the change touches needs its own explanation`);
+    if (UNFINISHED.test(technical)) out.push("the technical breakdown contains unfinished text (TODO, TBD or similar)");
+  }
+  if (conceptual === null || conceptual.trim() === "") out.push("the conceptual breakdown is missing: write it as `conceptual` in report.json");
+  else {
+    if (words(conceptual) < CONCEPTUAL_FLOOR) out.push(`the conceptual breakdown is ${words(conceptual)} words; it needs at least ${CONCEPTUAL_FLOOR}: what the change means, why it is shaped this way, what was decided against, and what a reader must know to follow it`);
+    if (UNFINISHED.test(conceptual)) out.push("the conceptual breakdown contains unfinished text (TODO, TBD or similar)");
+  }
+  const prose = `${technical ?? ""}
+${conceptual ?? ""}
+${report.summary.join("\n")}
+${(report.focus ?? []).map((f) => `${f.title} ${f.detail}`).join("\n")}`.toLowerCase();
+  const unaddressed = facts.acceptance.filter((a) => {
+    const ks = keywords(a);
+    if (ks.length === 0) return false;
+    return ks.filter((k) => prose.includes(k)).length / ks.length < 0.4;
+  });
+  if (unaddressed.length > 0) {
+    out.push(`these acceptance checks are not addressed anywhere in the briefing: ${unaddressed.slice(0, 6).map((a) => `"${a.slice(0, 90)}"`).join("; ")}. Say whether each holds and what showed it`);
+  }
+  const diagrams = report.blocks.filter((b) => b.type === "diagram");
+  if (diagrams.length < DIAGRAMS_MIN) out.push(`there are ${diagrams.length} diagram(s); a briefing carries ${DIAGRAMS_MIN} to ${DIAGRAMS_MAX} (what the system looked like, what changed, and how a request now flows through it are the usual three)`);
+  if (diagrams.length > DIAGRAMS_MAX) out.push(`there are ${diagrams.length} diagrams; keep the ${DIAGRAMS_MAX} that explain the most`);
+  const titles = /* @__PURE__ */ new Set();
+  for (const d of diagrams) {
+    const first = d.mermaid.split("\n").map((l) => l.trim()).find((l) => l !== "" && !l.startsWith("%%") && !l.startsWith("---"));
+    if (d.mermaid.includes("```")) out.push(`diagram "${d.title}" contains a code fence; give only the Mermaid source`);
+    else if (first === void 0 || !DIAGRAM_KINDS.test(first) || d.mermaid.split("\n").filter((l) => l.trim() !== "").length < 3) {
+      out.push(`diagram "${d.title}" is not valid Mermaid: it must start with a diagram type (flowchart, sequenceDiagram, classDiagram, stateDiagram-v2, erDiagram...) and have at least two more lines`);
+    }
+    if (titles.has(d.title)) out.push(`two diagrams are titled "${d.title}"; each needs its own title saying what it shows`);
+    titles.add(d.title);
+  }
+  const known = new Map(facts.evidence.map((e) => [e.ref, e]));
+  const files2 = report.blocks.filter((b) => b.type === "file");
+  const shown = files2.filter((f) => IMAGE.has(extname6(f.file).toLowerCase()) || VIDEO.has(extname6(f.file).toLowerCase()));
+  if (facts.ui && shown.length === 0) out.push("this change alters what a person sees, and the gallery has no screenshot or recording of it");
+  if (shown.length === 0 && facts.evidence.some((e) => e.kind !== "text")) out.push("the verifier and builder took pictures, and none is in the gallery; pick the ones a reader needs, in the order they should look at them");
+  for (const f of files2) {
+    if (f.file.startsWith("@") && !known.has(f.file)) out.push(`the gallery uses ${f.file}, which is not one of the pictures the other roles took (see evidence/index.json)`);
+    if (f.caption.trim().length < 40) out.push(`the caption for ${f.file} is too short to tell a reader what to look at: say what the picture shows and what to notice in it`);
+  }
+  const seen = /* @__PURE__ */ new Set();
+  for (const f of files2) {
+    if (seen.has(f.file)) out.push(`${f.file} is in the gallery twice`);
+    seen.add(f.file);
+  }
+  for (const d of report.documents ?? []) {
+    const text = read(d.file);
+    if (text === null) out.push(`the document "${d.title}" (${d.file}) was not written`);
+    else if (words(text) < 150) out.push(`the document "${d.title}" is ${words(text)} words; a document is attached because it has something to say, at least 150 words of it`);
+  }
+  if (report.summary.join(" ").trim() === "") out.push("the summary is empty");
+  return out;
+}
+function readInside(dir) {
+  return (rel2) => {
+    const p = normalize5(join44(dir, rel2));
+    if (!p.startsWith(normalize5(dir)) || !existsSync43(p)) return null;
+    return readFileSync45(p, "utf8");
+  };
+}
+function checkBriefDir(dir, contextDir) {
+  const file = join44(dir, "report.json");
+  if (!existsSync43(file)) return ["there is no report.json yet: write the briefing to it"];
+  let report;
+  try {
+    report = JSON.parse(readFileSync45(file, "utf8"));
+  } catch (e) {
+    return [`report.json is not valid JSON: ${e instanceof Error ? e.message : String(e)}`];
+  }
+  const facts = JSON.parse(readFileSync45(join44(contextDir, "facts.json"), "utf8"));
+  return briefProblems(report, readInside(dir), facts);
+}
+async function writeBriefContext(opts) {
+  const { gh, out } = opts;
+  mkdirSync25(join44(out, "evidence"), { recursive: true });
+  const store = new FactoryStore(gh);
+  const pulls = await gh.pullFiles(opts.pr);
+  writeFileSync25(join44(out, "files.json"), `${JSON.stringify(pulls.map((f) => ({ path: f.filename, status: f.status, ...f.previous_filename === void 0 ? {} : { from: f.previous_filename } })), null, 2)}
+`);
+  let diff = "";
+  for (const f of pulls) {
+    const piece = `diff --git a/${f.previous_filename ?? f.filename} b/${f.filename}
+# ${f.status}
+${f.patch ?? "(no patch: a binary file or too large to show)"}
+
+`;
+    if (diff.length + piece.length > MAX_DIFF) {
+      diff += `# \u2026the rest of the diff (${pulls.length} files in all) is over ${MAX_DIFF} characters and was left out; read the files in the checkout.
+`;
+      break;
+    }
+    diff += piece;
+  }
+  writeFileSync25(join44(out, "change.diff"), diff);
+  const item = await store.get(workItemPath(opts.workItem), "work-item");
+  if (item !== null) writeFileSync25(join44(out, "spec.md"), `${specMarkdown(item)}
+
+---
+
+The request, as written:
+
+${item.body ?? "(none)"}
+`);
+  const entries = [];
+  for (const role of ["builder", "verifier"]) {
+    const stored = await store.data.readJson(reportPath(opts.workItem, role));
+    if (stored === null) continue;
+    writeFileSync25(join44(out, `${role}-report.json`), `${JSON.stringify({ ...stored.report, role, attempt: stored.attempt }, null, 2)}
+`);
+    for (const b of stored.report.blocks) {
+      if (b.type !== "file") continue;
+      const ext2 = extname6(b.file).toLowerCase();
+      const kind = IMAGE.has(ext2) ? "image" : VIDEO.has(ext2) ? "video" : "text";
+      const lookAt = kind === "video" ? b.poster : b.file;
+      let path2 = null;
+      if (lookAt !== void 0 && entries.filter((e) => e.path !== null).length < MAX_PICTURES) {
+        const local = join44(out, "evidence", role, lookAt);
+        if (kind === "text" && stored.inline[b.file] !== void 0) {
+          mkdirSync25(dirname19(local), { recursive: true });
+          writeFileSync25(local, stored.inline[b.file]);
+          path2 = `evidence/${role}/${lookAt}`;
+        } else if (stored.media_commit !== null) {
+          const got = await gh.get(`repos/${gh.repo}/contents/${`${stored.media_prefix}/${lookAt}`.split("/").map(encodeURIComponent).join("/")}?ref=${stored.media_commit}`).catch(() => null);
+          if (got?.content !== void 0 && got.content !== "" && got.encoding === "base64") {
+            mkdirSync25(dirname19(local), { recursive: true });
+            writeFileSync25(local, Buffer.from(got.content, "base64"));
+            path2 = `evidence/${role}/${lookAt}`;
+          }
+        }
+      }
+      entries.push({ ref: `@${role}/${b.file}`, role, caption: b.caption, path: path2, kind });
+    }
+  }
+  writeFileSync25(join44(out, "evidence", "index.json"), `${JSON.stringify(entries, null, 2)}
+`);
+  const facts = {
+    changed: pulls.map((f) => f.filename),
+    acceptance: item?.spec?.acceptance_checks ?? [],
+    evidence: entries,
+    ui: opts.uiChange ?? item?.spec?.ui_change === true
+  };
+  writeFileSync25(join44(out, "facts.json"), `${JSON.stringify(facts, null, 2)}
+`);
+  return { files: pulls.length, evidence: entries.length };
+}
+var IMAGE, VIDEO, DIAGRAM_KINDS, NOISE2, UNFINISHED, words, CONCEPTUAL_FLOOR, DIAGRAMS_MIN, DIAGRAMS_MAX, MAX_DIFF, MAX_PICTURES;
+var init_brief = __esm({
+  "src/commands/brief.ts"() {
+    "use strict";
+    init_store();
+    init_pr_report();
+    IMAGE = /* @__PURE__ */ new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"]);
+    VIDEO = /* @__PURE__ */ new Set([".mp4", ".webm", ".mov"]);
+    DIAGRAM_KINDS = /^(flowchart|graph|sequenceDiagram|classDiagram|stateDiagram(-v2)?|erDiagram|journey|gantt|pie|mindmap|timeline|gitGraph|C4Context|C4Container|quadrantChart|requirementDiagram|sankey-beta|xychart-beta|block-beta)\b/;
+    NOISE2 = /(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|Cargo\.lock|poetry\.lock|go\.sum)$|\.(snap|lock|map)$|(^|\/)\.factory\/verification\/|\.(png|jpe?g|gif|webp|mp4|webm|ico|woff2?)$/i;
+    UNFINISHED = /\b(TODO|TBD|FIXME|lorem ipsum|to be written|coming soon)\b/i;
+    words = (text) => (text.match(/[\p{L}\p{N}][\p{L}\p{N}'_-]*/gu) ?? []).length;
+    CONCEPTUAL_FLOOR = 400;
+    DIAGRAMS_MIN = 3;
+    DIAGRAMS_MAX = 7;
+    MAX_DIFF = 6e5;
+    MAX_PICTURES = 40;
+  }
+});
+
 // src/commands/settings-run.ts
 init_settings();
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -33937,7 +34812,7 @@ async function runRollupCommand(opts) {
   }
   let amendment;
   try {
-    const sweep = await sweepReports({
+    const sweep2 = await sweepReports({
       gh: opts.gh,
       store,
       ledger: nextLedger,
@@ -33945,7 +34820,7 @@ async function runRollupCommand(opts) {
       ...opts.plan === true ? { plan: true } : {},
       ...opts.amendmentFits === void 0 ? {} : { fits: opts.amendmentFits }
     });
-    amendment = sweep.why;
+    amendment = sweep2.why;
   } catch (e) {
     amendment = `sandbox reports not swept: ${e.message}`;
   }
@@ -34439,8 +35314,8 @@ init_store();
 // src/commands/uninstall.ts
 init_store();
 import { execFileSync as execFileSync7 } from "node:child_process";
-import { existsSync as existsSync14, readFileSync as readFileSync17, rmSync as rmSync2 } from "node:fs";
-import { join as join15, resolve as resolve2, sep as sep4 } from "node:path";
+import { existsSync as existsSync17, readFileSync as readFileSync19, rmSync as rmSync2 } from "node:fs";
+import { join as join18, resolve as resolve2, sep as sep4 } from "node:path";
 
 // src/lib/yaml.ts
 var import_yaml4 = __toESM(require_dist(), 1);
@@ -34451,8 +35326,8 @@ function parseYaml4(text) {
 // src/commands/assess-check.ts
 init_structured();
 init_setup_shapes();
-import { existsSync as existsSync13, mkdirSync as mkdirSync6, readFileSync as readFileSync16, readdirSync as readdirSync10, writeFileSync as writeFileSync6 } from "node:fs";
-import { dirname as dirname4, join as join14 } from "node:path";
+import { existsSync as existsSync16, mkdirSync as mkdirSync7, readFileSync as readFileSync18, readdirSync as readdirSync13, writeFileSync as writeFileSync6 } from "node:fs";
+import { dirname as dirname5, join as join17 } from "node:path";
 var ASSESSMENT_SECTIONS = [
   "How it builds and tests",
   "The test check",
@@ -34533,30 +35408,30 @@ function substantialLines(fundamentals) {
   return n;
 }
 function writeSurvey(from, root) {
-  if (!existsSync13(from)) return { code: 1, lines: [`${from} was not written`] };
-  const parsed = readJsonAnswer(readFileSync16(from, "utf8"));
+  if (!existsSync16(from)) return { code: 1, lines: [`${from} was not written`] };
+  const parsed = readJsonAnswer(readFileSync18(from, "utf8"));
   if ("problems" in parsed) return { code: 1, lines: parsed.problems.map((p) => `${from} ${p}`) };
   const problems = shapeProblems(SURVEY_SHAPE, parsed.value);
   if (problems.length > 0) return { code: 1, lines: problems.map((p) => `${from} ${p}`) };
   let miningSummary2 = null;
-  const reportPath2 = join14(root, ".factory/guardrails/mining-report.json");
-  if (existsSync13(reportPath2)) {
+  const reportPath2 = join17(root, ".factory/guardrails/mining-report.json");
+  if (existsSync16(reportPath2)) {
     try {
-      const report = JSON.parse(readFileSync16(reportPath2, "utf8"));
+      const report = JSON.parse(readFileSync18(reportPath2, "utf8"));
       if (typeof report.summary === "string" && report.summary !== "") miningSummary2 = report.summary;
     } catch {
     }
   }
-  const out = join14(root, "assessment.md");
-  mkdirSync6(dirname4(out), { recursive: true });
+  const out = join17(root, "assessment.md");
+  mkdirSync7(dirname5(out), { recursive: true });
   writeFileSync6(out, renderSurvey(parsed.value, miningSummary2));
   return { code: 0, lines: [`wrote ${out}`] };
 }
 function assessCheck(root, fundamentalsOnly = false) {
   const problems = [];
-  const fundamentalsPath = join14(root, ".factory/definition/context/fundamentals.md");
-  if (existsSync13(fundamentalsPath)) {
-    const fundamentals = readFileSync16(fundamentalsPath, "utf8");
+  const fundamentalsPath = join17(root, ".factory/definition/context/fundamentals.md");
+  if (existsSync16(fundamentalsPath)) {
+    const fundamentals = readFileSync18(fundamentalsPath, "utf8");
     const sources = houseDocs(root);
     const copies = copiedFundamentals(fundamentals, sources);
     problems.push(...fundamentalsProblems(copies, substantialLines(fundamentals)));
@@ -34564,17 +35439,17 @@ function assessCheck(root, fundamentalsOnly = false) {
     problems.push("fundamentals.md is missing");
   }
   if (fundamentalsOnly) return problems;
-  const reportPath2 = join14(root, ".factory/guardrails/mining-report.json");
+  const reportPath2 = join17(root, ".factory/guardrails/mining-report.json");
   let report = null;
-  if (existsSync13(reportPath2)) {
+  if (existsSync16(reportPath2)) {
     try {
-      report = JSON.parse(readFileSync16(reportPath2, "utf8"));
+      report = JSON.parse(readFileSync18(reportPath2, "utf8"));
     } catch {
       problems.push("mining-report.json could not be read");
     }
   }
-  const assessmentPath = join14(root, "assessment.md");
-  const assessment = existsSync13(assessmentPath) ? readFileSync16(assessmentPath, "utf8") : "";
+  const assessmentPath = join17(root, "assessment.md");
+  const assessment = existsSync16(assessmentPath) ? readFileSync18(assessmentPath, "utf8") : "";
   problems.push(...assessmentProblems(assessment, report));
   return problems;
 }
@@ -34582,12 +35457,12 @@ function houseDocs(root) {
   const names2 = ["README.md", "README", "AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md"];
   const out = [];
   for (const name of names2) {
-    const path2 = join14(root, name);
-    if (existsSync13(path2)) out.push(readFileSync16(path2, "utf8"));
+    const path2 = join17(root, name);
+    if (existsSync16(path2)) out.push(readFileSync18(path2, "utf8"));
   }
   try {
-    for (const name of readdirSync10(join14(root, "docs"))) {
-      if (/^readme/i.test(name)) out.push(readFileSync16(join14(root, "docs", name), "utf8"));
+    for (const name of readdirSync13(join17(root, "docs"))) {
+      if (/^readme/i.test(name)) out.push(readFileSync18(join17(root, "docs", name), "utf8"));
     }
   } catch {
   }
@@ -34626,7 +35501,7 @@ function factorySurveyFiles(root) {
   for (const rel2 of FACTORY_SURVEY_FILES) {
     let text;
     try {
-      text = readFileSync17(join15(root, rel2), "utf8");
+      text = readFileSync19(join18(root, rel2), "utf8");
     } catch {
       continue;
     }
@@ -34662,7 +35537,7 @@ function factoryIssueForms(root) {
   for (const rel2 of [...FACTORY_ISSUE_FORMS.map((f) => f.path), FACTORY_ISSUE_CONFIG]) {
     let text;
     try {
-      text = readFileSync17(join15(root, rel2), "utf8");
+      text = readFileSync19(join18(root, rel2), "utf8");
     } catch {
       continue;
     }
@@ -34774,7 +35649,7 @@ function listFactoryWorktrees(root) {
     here2 = comparablePath(execFileSync7("git", ["-C", root, "rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim());
   } catch {
   }
-  const inside2 = `${comparablePath(join15(root, LOCAL_FACTORY_DIR))}/`;
+  const inside2 = `${comparablePath(join18(root, LOCAL_FACTORY_DIR))}/`;
   const found = [];
   text.split(/\r?\n\r?\n/).slice(1).forEach((block) => {
     const path2 = /^worktree (.+)$/m.exec(block)?.[1];
@@ -34805,10 +35680,10 @@ function removeFactoryWorktrees(root) {
   return { removed, kept };
 }
 function removeLocalFactory(root) {
-  const dir = join15(root, LOCAL_FACTORY_DIR);
-  if (!existsSync14(dir)) return null;
+  const dir = join18(root, LOCAL_FACTORY_DIR);
+  if (!existsSync17(dir)) return null;
   rmSync2(dir, { recursive: true, force: true });
-  if (existsSync14(dir)) {
+  if (existsSync17(dir)) {
     throw new Error(`could not remove ${dir}`);
   }
   return dir;
@@ -34825,14 +35700,14 @@ async function planUninstall(opts) {
   const keepGhAwLabel = hasOtherGhAwWorkflows(opts.files);
   let dependabot = { action: "keep" };
   try {
-    const stripped = stripFactoryDependabot(readFileSync17(join15(opts.root, ".github/dependabot.yml"), "utf8"));
+    const stripped = stripFactoryDependabot(readFileSync19(join18(opts.root, ".github/dependabot.yml"), "utf8"));
     if (stripped.removed) dependabot = stripped.text === "" ? { action: "delete" } : { action: "edit", text: stripped.text };
   } catch {
     dependabot = { action: "keep" };
   }
   let dataRepo = null;
   try {
-    dataRepo = dataRepoFromFactoryYaml(readFileSync17(join15(opts.root, ".factory/definition/factory.yaml"), "utf8"));
+    dataRepo = dataRepoFromFactoryYaml(readFileSync19(join18(opts.root, ".factory/definition/factory.yaml"), "utf8"));
     if (dataRepo === opts.gh.repo) dataRepo = null;
   } catch {
     dataRepo = null;
@@ -35094,8 +35969,8 @@ async function runSyncCommand(opts) {
 }
 
 // src/commands/audit.ts
-import { readFileSync as readFileSync18, existsSync as existsSync15, readdirSync as readdirSync11 } from "node:fs";
-import { join as join16 } from "node:path";
+import { readFileSync as readFileSync20, existsSync as existsSync18, readdirSync as readdirSync14 } from "node:fs";
+import { join as join19 } from "node:path";
 import { createRequire } from "node:module";
 var BLOCKING_KINDS = /* @__PURE__ */ new Set([
   "direct_push",
@@ -35250,18 +36125,18 @@ async function appLoginDrift(opts) {
   ];
 }
 async function staleLockFiles(root, dir) {
-  const full = join16(root, dir);
-  if (!existsSync15(full)) return [];
+  const full = join19(root, dir);
+  if (!existsSync18(full)) return [];
   const findings = [];
   const hashes = loadHasher();
-  for (const file of readdirSync11(full).filter((f) => f.startsWith("factory-") && f.endsWith(".md"))) {
-    const md = join16(full, file);
-    const lock = join16(full, file.replace(/\.md$/, ".lock.yml"));
-    if (!existsSync15(lock)) {
+  for (const file of readdirSync14(full).filter((f) => f.startsWith("factory-") && f.endsWith(".md"))) {
+    const md = join19(full, file);
+    const lock = join19(full, file.replace(/\.md$/, ".lock.yml"));
+    if (!existsSync18(lock)) {
       findings.push({ kind: "lock_file_missing", detail: `${file} has never been compiled` });
       continue;
     }
-    const lockText = readFileSync18(lock, "utf8");
+    const lockText = readFileSync20(lock, "utf8");
     const wantFrontmatter = hashes.extractHashFromLockFile(lockText);
     const wantBody = hashes.extractBodyHashFromLockFile(lockText);
     if (isBlank(wantFrontmatter) || isBlank(wantBody)) {
@@ -35304,10 +36179,10 @@ function loadHasher() {
 }
 
 // src/commands/asset-hosts.ts
-import { readFileSync as readFileSync19, readdirSync as readdirSync12, statSync as statSync7 } from "node:fs";
-import { extname as extname2, join as join17 } from "node:path";
+import { readFileSync as readFileSync21, readdirSync as readdirSync15, statSync as statSync9 } from "node:fs";
+import { extname as extname4, join as join20 } from "node:path";
 var READ = /* @__PURE__ */ new Set([".html", ".htm", ".css", ".scss", ".vue", ".svelte", ".ejs", ".hbs", ".njk", ".erb", ".php", ".twig", ".astro"]);
-var SKIP = /* @__PURE__ */ new Set(["node_modules", ".git", "dist", "build", "out", "vendor", "target", ".next", ".factory", "coverage", "__pycache__", ".venv", "test", "tests", "e2e", "__tests__", "fixtures", "docs"]);
+var SKIP2 = /* @__PURE__ */ new Set(["node_modules", ".git", "dist", "build", "out", "vendor", "target", ".next", ".factory", "coverage", "__pycache__", ".venv", "test", "tests", "e2e", "__tests__", "fixtures", "docs"]);
 var ASSET = /(?:\bsrc\s*=\s*|\bhref\s*=\s*|\burl\s*\(\s*)["']?https:\/\/([a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+)(?::\d+)?[/"')\s]/gi;
 var NOT_ASSETS = [
   /^(www\.)?github\.com$/,
@@ -35325,24 +36200,24 @@ function files(root, depth = 0) {
   if (depth > 8) return [];
   let entries;
   try {
-    entries = readdirSync12(root);
+    entries = readdirSync15(root);
   } catch {
     return [];
   }
   const out = [];
   for (const name of entries) {
-    if (SKIP.has(name) || name.startsWith(".") === true) {
-      if (SKIP.has(name) || name !== ".well-known") continue;
+    if (SKIP2.has(name) || name.startsWith(".") === true) {
+      if (SKIP2.has(name) || name !== ".well-known") continue;
     }
-    const p = join17(root, name);
+    const p = join20(root, name);
     let s;
     try {
-      s = statSync7(p);
+      s = statSync9(p);
     } catch {
       continue;
     }
     if (s.isDirectory()) out.push(...files(p, depth + 1));
-    else if (READ.has(extname2(name).toLowerCase()) && s.size < 2e6) out.push(p);
+    else if (READ.has(extname4(name).toLowerCase()) && s.size < 2e6) out.push(p);
   }
   return out;
 }
@@ -35352,7 +36227,7 @@ function scanAssetHosts(root) {
   for (const f of list) {
     let text;
     try {
-      text = readFileSync19(f, "utf8");
+      text = readFileSync21(f, "utf8");
     } catch {
       continue;
     }
@@ -35373,8 +36248,8 @@ init_gates();
 // src/commands/doctor.ts
 init_schema();
 import { execFileSync as execFileSync8 } from "node:child_process";
-import { existsSync as existsSync16, readFileSync as readFileSync20, readdirSync as readdirSync13 } from "node:fs";
-import { join as join18 } from "node:path";
+import { existsSync as existsSync19, readFileSync as readFileSync22, readdirSync as readdirSync16 } from "node:fs";
+import { join as join21 } from "node:path";
 init_sandbox();
 var ROLES = ["triage", "spec", "builder", "verifier", "gardener", "hardener", "scorer"];
 var CONTEXT = ["feature-map.md", "runbook.md", "fundamentals.md", "history.md"];
@@ -35394,14 +36269,14 @@ var TRIGGERS = [
 var FALLBACK_SECRETS = ["FACTORY_APP_PRIVATE_KEY"];
 var FALLBACK_VARS = ["FACTORY_APP_CLIENT_ID"];
 function referencedInWorkflows(root) {
-  const dir = join18(root, ".github", "workflows");
+  const dir = join21(root, ".github", "workflows");
   const secrets = /* @__PURE__ */ new Set();
   const required = /* @__PURE__ */ new Set();
   const seen = /* @__PURE__ */ new Set();
-  if (!existsSync16(dir)) return { secrets: [], vars: [], optionalVars: [] };
-  for (const f of readdirSync13(dir)) {
+  if (!existsSync19(dir)) return { secrets: [], vars: [], optionalVars: [] };
+  for (const f of readdirSync16(dir)) {
     if (!/^factory-.*\.(md|ya?ml)$/.test(f) || f.endsWith(".lock.yml")) continue;
-    for (const line of readFileSync20(join18(dir, f), "utf8").split("\n")) {
+    for (const line of readFileSync22(join21(dir, f), "utf8").split("\n")) {
       for (const m of line.matchAll(/\$\{\{[^}]*?\bsecrets\.([A-Za-z_][A-Za-z0-9_]*)/g)) {
         if (m[1] !== void 0 && m[1] !== "GITHUB_TOKEN") secrets.add(m[1]);
       }
@@ -35449,11 +36324,11 @@ function restoreExecBits(root, files2) {
 async function runDoctor(opts) {
   const findings = [];
   const checked = [];
-  const def = join18(opts.root, ".factory/definition");
+  const def = join21(opts.root, ".factory/definition");
   const add2 = (check, severity, detail, repair) => void findings.push({ check, severity, detail, repair });
   const did = (check) => void checked.push(check);
   did("definition");
-  if (!existsSync16(join18(def, "factory.yaml"))) {
+  if (!existsSync19(join21(def, "factory.yaml"))) {
     add2(
       "definition",
       "note",
@@ -35482,8 +36357,8 @@ async function runDoctor(opts) {
     ["factory.yaml", "factory"],
     ["policy.yaml", "policy"]
   ]) {
-    const path2 = join18(def, file);
-    if (!existsSync16(path2)) {
+    const path2 = join21(def, file);
+    if (!existsSync19(path2)) {
       add2("definition", "broken", `${file} is missing`, "restore it from the template, or re-run setup");
       continue;
     }
@@ -35499,11 +36374,11 @@ async function runDoctor(opts) {
       );
     }
   }
-  const config = readYaml(join18(def, "factory.yaml"));
+  const config = readYaml(join21(def, "factory.yaml"));
   const wantedRoles = rolesOf(config);
   did("roles");
   for (const role of wantedRoles) {
-    if (!existsSync16(join18(def, "roles", `${role}.yaml`))) {
+    if (!existsSync19(join21(def, "roles", `${role}.yaml`))) {
       add2(
         "roles",
         // factory.yaml names a model for this role, so something expects to
@@ -35518,16 +36393,16 @@ async function runDoctor(opts) {
   }
   did("context");
   for (const file of CONTEXT) {
-    const path2 = join18(def, "context", file);
-    if (!existsSync16(path2)) {
+    const path2 = join21(def, "context", file);
+    if (!existsSync19(path2)) {
       add2("context", "degraded", `context/${file} is missing`, "re-run setup");
-    } else if (readFileSync20(path2, "utf8").trim() === "") {
+    } else if (readFileSync22(path2, "utf8").trim() === "") {
       add2("context", "degraded", `context/${file} is empty`, null);
     }
   }
   did("rubrics");
   for (const file of rubricsOf(config)) {
-    if (!existsSync16(join18(def, "rubrics", file))) {
+    if (!existsSync19(join21(def, "rubrics", file))) {
       add2("rubrics", "degraded", `rubrics/${file} is missing, so that pipeline cannot be scored`, "re-run setup");
     }
   }
@@ -35537,8 +36412,8 @@ async function runDoctor(opts) {
     ["candidates.json", "candidates"],
     ["coverage.json", "coverage"]
   ]) {
-    const path2 = join18(opts.root, ".factory/guardrails", file);
-    if (!existsSync16(path2)) continue;
+    const path2 = join21(opts.root, ".factory/guardrails", file);
+    if (!existsSync19(path2)) continue;
     const problem = jsonProblem(path2, schema);
     if (problem !== null) {
       add2(
@@ -35551,12 +36426,12 @@ async function runDoctor(opts) {
     }
   }
   did("workflows");
-  const wf = join18(opts.root, ".github/workflows");
+  const wf = join21(opts.root, ".github/workflows");
   const roleWorkflows = wantedRoles;
-  if (!existsSync16(wf)) {
+  if (!existsSync19(wf)) {
     add2("workflows", "broken", ".github/workflows is not there", "re-run setup");
   } else {
-    const present = new Set(readdirSync13(wf));
+    const present = new Set(readdirSync16(wf));
     for (const file of TRIGGERS) {
       if (!present.has(file)) {
         add2("workflows", "broken", `${file} is missing, so that part of the factory never fires`, "re-run setup");
@@ -35585,7 +36460,7 @@ async function runDoctor(opts) {
   })();
   const recompilerOn = (() => {
     try {
-      const doc = parseYaml4(readFileSync20(join18(opts.root, ".factory/definition/factory.yaml"), "utf8"));
+      const doc = parseYaml4(readFileSync22(join21(opts.root, ".factory/definition/factory.yaml"), "utf8"));
       return doc.recompiler?.enabled === true;
     } catch {
       return false;
@@ -35666,7 +36541,7 @@ function rubricsOf(config) {
 }
 function readYaml(path2) {
   try {
-    return parseYaml4(readFileSync20(path2, "utf8"));
+    return parseYaml4(readFileSync22(path2, "utf8"));
   } catch {
     return null;
   }
@@ -35674,7 +36549,7 @@ function readYaml(path2) {
 function yamlProblem(path2, schema) {
   let doc;
   try {
-    doc = parseYaml4(readFileSync20(path2, "utf8"));
+    doc = parseYaml4(readFileSync22(path2, "utf8"));
   } catch (err) {
     return `could not be parsed (${String(err).slice(0, 120)})`;
   }
@@ -35683,7 +36558,7 @@ function yamlProblem(path2, schema) {
 function jsonProblem(path2, schema) {
   let doc;
   try {
-    doc = JSON.parse(readFileSync20(path2, "utf8"));
+    doc = JSON.parse(readFileSync22(path2, "utf8"));
   } catch (err) {
     return `is not valid JSON (${String(err).slice(0, 120)})`;
   }
@@ -35734,8 +36609,8 @@ ${" ".repeat(22)}\u2192 ${f.repair}`}`);
 // src/commands/serve.ts
 import { createServer } from "node:http";
 import { readFile, stat } from "node:fs/promises";
-import { existsSync as existsSync17 } from "node:fs";
-import { join as join19, extname as extname3, resolve as resolve3, sep as sep5 } from "node:path";
+import { existsSync as existsSync20 } from "node:fs";
+import { join as join22, extname as extname5, resolve as resolve3, sep as sep5 } from "node:path";
 var TYPES = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -35755,7 +36630,7 @@ var TYPES = {
 function findDashboard(from) {
   for (const rel2 of ["dashboard/out", "../dashboard/out", "../../dashboard/out", "dashboard"]) {
     const dir = resolve3(from, rel2);
-    if (existsSync17(join19(dir, "index.html"))) return dir;
+    if (existsSync20(join22(dir, "index.html"))) return dir;
   }
   return null;
 }
@@ -35769,7 +36644,7 @@ async function resolveFile(root, url2) {
   if (pathname.includes("\0")) return null;
   const candidate = resolve3(root, `.${pathname}`);
   if (candidate !== root && !candidate.startsWith(root + sep5)) return null;
-  for (const path2 of [candidate, join19(candidate, "index.html"), `${candidate}.html`]) {
+  for (const path2 of [candidate, join22(candidate, "index.html"), `${candidate}.html`]) {
     try {
       const info = await stat(path2);
       if (info.isFile()) return path2;
@@ -35787,15 +36662,15 @@ function dashboardHandler(root) {
     }
     const file = await resolveFile(root, req.url ?? "/");
     if (file === null) {
-      const notFound = join19(root, "404.html");
-      const body2 = existsSync17(notFound) ? await readFile(notFound) : Buffer.from("not found\n");
-      res.writeHead(404, { "content-type": existsSync17(notFound) ? TYPES[".html"] : TYPES[".txt"] });
+      const notFound = join22(root, "404.html");
+      const body2 = existsSync20(notFound) ? await readFile(notFound) : Buffer.from("not found\n");
+      res.writeHead(404, { "content-type": existsSync20(notFound) ? TYPES[".html"] : TYPES[".txt"] });
       res.end(req.method === "HEAD" ? void 0 : body2);
       return;
     }
     const body = await readFile(file);
     res.writeHead(200, {
-      "content-type": TYPES[extname3(file).toLowerCase()] ?? "application/octet-stream",
+      "content-type": TYPES[extname5(file).toLowerCase()] ?? "application/octet-stream",
       "content-length": String(body.length),
       // The page holds a GitHub token. These cost nothing and close the
       // obvious ways a local page gets turned against the person running it.
@@ -35830,8 +36705,8 @@ async function serveDashboard(opts) {
 }
 
 // src/commands/consistency.ts
-import { readFileSync as readFileSync21, existsSync as existsSync18 } from "node:fs";
-import { join as join20 } from "node:path";
+import { readFileSync as readFileSync23, existsSync as existsSync21 } from "node:fs";
+import { join as join23 } from "node:path";
 
 // src/lib/script_hazards.ts
 var HAZARDS = [
@@ -36051,7 +36926,7 @@ function isTestPath(path2) {
 }
 var ENV_LANGUAGES = /\.(ts|tsx|js|jsx|mjs|cjs|py|go|java|kt|kts|cs|rs|rb|php|ex|exs|ya?ml)$/;
 function checkConsistencyOutcomes(input) {
-  const exists = (p) => input.read === void 0 ? existsSync18(join20(input.root, p)) : safe(() => input.read?.(p)) !== null;
+  const exists = (p) => input.read === void 0 ? existsSync21(join23(input.root, p)) : safe(() => input.read?.(p)) !== null;
   const findings = findConsistency(input);
   const of = (check) => findings.filter((f) => f.check === check);
   const sources = input.files.filter((f) => ENV_LANGUAGES.test(f) && !isTestPath(f));
@@ -36085,8 +36960,8 @@ function checkConsistencyOutcomes(input) {
   return out;
 }
 function findConsistency(input) {
-  const read = input.read ?? ((p) => readFileSync21(join20(input.root, p), "utf8"));
-  const exists = (p) => input.read === void 0 ? existsSync18(join20(input.root, p)) : safe(() => input.read?.(p)) !== null;
+  const read = input.read ?? ((p) => readFileSync23(join23(input.root, p), "utf8"));
+  const exists = (p) => input.read === void 0 ? existsSync21(join23(input.root, p)) : safe(() => input.read?.(p)) !== null;
   const findings = [];
   const exampleFile = [".env.example", ".env.sample", ".env.template"].find(exists);
   const usedIn = /* @__PURE__ */ new Map();
@@ -36206,9 +37081,9 @@ init_mine();
 import { randomBytes as randomBytes2 } from "node:crypto";
 import { execFile as execFile4 } from "node:child_process";
 import { promisify as promisify4 } from "node:util";
-import { mkdtempSync as mkdtempSync2, mkdirSync as mkdirSync7, writeFileSync as writeFileSync7, rmSync as rmSync3 } from "node:fs";
+import { mkdtempSync as mkdtempSync2, mkdirSync as mkdirSync8, writeFileSync as writeFileSync7, rmSync as rmSync3 } from "node:fs";
 import { tmpdir as tmpdir4 } from "node:os";
-import { join as join21, dirname as dirname5 } from "node:path";
+import { join as join24, dirname as dirname6 } from "node:path";
 var execFileAsync = promisify4(execFile4);
 function classKey(problemClass) {
   return problemClass.toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((w) => w.length > 3 && !NOISE.has(w)).sort().join(" ");
@@ -36327,11 +37202,11 @@ async function submitContribution(opts) {
     };
   }
   const branch = contributionBranch(login, opts.now);
-  const work = mkdtempSync2(join21(tmpdir4(), "bsf-contribution-"));
+  const work = mkdtempSync2(join24(tmpdir4(), "bsf-contribution-"));
   try {
     await git2(["worktree", "add", "--quiet", "-b", branch, work, `origin/${base}`], opts.repoPath);
-    const file = join21(work, candidatesPath);
-    mkdirSync7(dirname5(file), { recursive: true });
+    const file = join24(work, candidatesPath);
+    mkdirSync8(dirname6(file), { recursive: true });
     writeFileSync7(file, `${JSON.stringify(merge.merged, null, 2)}
 `);
     await git2(["add", "--", candidatesPath], work);
@@ -36380,8 +37255,8 @@ async function readAtRef(git2, repoPath, ref, path2) {
 
 // src/commands/schema-freeze.ts
 init_schema();
-import { readFileSync as readFileSync22, readdirSync as readdirSync14, writeFileSync as writeFileSync8 } from "node:fs";
-import { join as join22 } from "node:path";
+import { readFileSync as readFileSync24, readdirSync as readdirSync17, writeFileSync as writeFileSync8 } from "node:fs";
+import { join as join25 } from "node:path";
 var BOUNDS = ["minimum", "maximum", "minLength", "maxLength", "minItems", "maxItems"];
 var TIGHTENS_UPWARD = /* @__PURE__ */ new Set(["minimum", "minLength", "minItems"]);
 function surfaceOf(node) {
@@ -36427,8 +37302,8 @@ function escapePointer(key) {
 }
 function surfaceForDirectory(dir) {
   const out = {};
-  for (const file of readdirSync14(dir).filter(isSchemaFile).sort()) {
-    out[file] = surfaceForDocument(JSON.parse(readFileSync22(join22(dir, file), "utf8")));
+  for (const file of readdirSync17(dir).filter(isSchemaFile).sort()) {
+    out[file] = surfaceForDocument(JSON.parse(readFileSync24(join25(dir, file), "utf8")));
   }
   return out;
 }
@@ -36534,7 +37409,7 @@ function compareNode(file, pointer, was, now, add2) {
   }
 }
 function readFrozen(path2) {
-  return JSON.parse(readFileSync22(path2, "utf8"));
+  return JSON.parse(readFileSync24(path2, "utf8"));
 }
 function writeFrozen(path2, surface, frozenAt, major = 1) {
   const doc = {
@@ -36549,8 +37424,8 @@ function writeFrozen(path2, surface, frozenAt, major = 1) {
 
 // src/commands/migrate.ts
 init_schema();
-import { readFileSync as readFileSync23, writeFileSync as writeFileSync9, existsSync as existsSync19, mkdirSync as mkdirSync8 } from "node:fs";
-import { dirname as dirname6 } from "node:path";
+import { readFileSync as readFileSync25, writeFileSync as writeFileSync9, existsSync as existsSync22, mkdirSync as mkdirSync9 } from "node:fs";
+import { dirname as dirname7 } from "node:path";
 var MIGRATIONS = [];
 function majorOf(doc) {
   const tag = doc?.schema;
@@ -36659,12 +37534,12 @@ function applyMigration(plan, io) {
   return { migrated, failed };
 }
 var diskIo = {
-  read: (path2) => readFileSync23(path2, "utf8"),
+  read: (path2) => readFileSync25(path2, "utf8"),
   write: (path2, text) => {
-    if (existsSync19(path2)) {
+    if (existsSync22(path2)) {
       throw new Error(`${path2} already exists; a migration never overwrites`);
     }
-    mkdirSync8(dirname6(path2), { recursive: true });
+    mkdirSync9(dirname7(path2), { recursive: true });
     writeFileSync9(path2, text);
   }
 };
@@ -36981,13 +37856,13 @@ init_run_plan();
 // src/commands/step-report.ts
 init_session();
 import { execFileSync as execFileSync9 } from "node:child_process";
-import { readFileSync as readFileSync25, existsSync as existsSync21, writeFileSync as writeFileSync10, mkdirSync as mkdirSync9 } from "node:fs";
-import { join as join24, dirname as dirname7 } from "node:path";
+import { readFileSync as readFileSync27, existsSync as existsSync24, writeFileSync as writeFileSync10, mkdirSync as mkdirSync10 } from "node:fs";
+import { join as join27, dirname as dirname8 } from "node:path";
 function readUsage(path2) {
-  if (!existsSync21(path2)) return null;
+  if (!existsSync24(path2)) return null;
   let doc;
   try {
-    doc = JSON.parse(readFileSync25(path2, "utf8"));
+    doc = JSON.parse(readFileSync27(path2, "utf8"));
   } catch {
     return null;
   }
@@ -37027,7 +37902,7 @@ function buildStepReport(input) {
   };
 }
 function writeStepReport(path2, report) {
-  mkdirSync9(dirname7(path2), { recursive: true });
+  mkdirSync10(dirname8(path2), { recursive: true });
   writeFileSync10(path2, `${JSON.stringify(report, null, 2)}
 `);
 }
@@ -37077,13 +37952,13 @@ init_store();
 init_dataref();
 init_intake();
 init_schema();
-import { readFileSync as readFileSync28, writeFileSync as writeFileSync11, mkdirSync as mkdirSync10, existsSync as existsSync24, readdirSync as readdirSync16, statSync as statSync10 } from "node:fs";
-import { dirname as dirname8, join as join27, relative as relative7 } from "node:path";
+import { readFileSync as readFileSync30, writeFileSync as writeFileSync11, mkdirSync as mkdirSync11, existsSync as existsSync27, readdirSync as readdirSync19, statSync as statSync12 } from "node:fs";
+import { dirname as dirname9, join as join30, relative as relative9 } from "node:path";
 
 // src/commands/spec-gate.ts
 init_esm4();
-import { existsSync as existsSync23, readFileSync as readFileSync27, statSync as statSync9 } from "node:fs";
-import { join as join26, normalize as normalize3 } from "node:path";
+import { existsSync as existsSync26, readFileSync as readFileSync29, statSync as statSync11 } from "node:fs";
+import { join as join29, normalize as normalize4 } from "node:path";
 var SOURCE_FORMS = 'a URL ("https://\u2026"), a repo path ("src/a.ts" or "src/a.ts:42"), or an experiment you ran ("ran: <command>"), each optionally followed by a note';
 function sourceProblem(source, root) {
   const ran = /^ran:\s*(.*)$/s.exec(source);
@@ -37100,15 +37975,15 @@ function sourceProblem(source, root) {
     }
   }
   const m = /^(.+?)(?::(\d+)(?:-(\d+))?)?$/.exec(ref);
-  const rel2 = normalize3(m?.[1] ?? ref);
+  const rel2 = normalize4(m?.[1] ?? ref);
   if (rel2.startsWith("..") || rel2.startsWith("/")) return `cites a path outside the repo: ${ref}`;
-  const full = join26(root, rel2);
-  if (!existsSync23(full)) {
+  const full = join29(root, rel2);
+  if (!existsSync26(full)) {
     return `cites "${ref}", which is not a file in the repo. A source is ${SOURCE_FORMS}`;
   }
   const line = m?.[2] === void 0 ? null : Number(m[2]);
-  if (line !== null && statSync9(full).isFile()) {
-    const lines = readFileSync27(full, "utf8").split("\n").length;
+  if (line !== null && statSync11(full).isFile()) {
+    const lines = readFileSync29(full, "utf8").split("\n").length;
     if (line < 1 || line > lines) return `cites line ${line} of ${rel2}, which has ${lines}`;
   }
   return null;
@@ -37223,7 +38098,7 @@ async function writeSpec(gh, id, from, _now, gate) {
   const store = new FactoryStore(gh);
   const item = await store.get(workItemPath(id), "work-item");
   if (item === null) throw new Error(`${id} is not on the data ref`);
-  const spec = JSON.parse(readFileSync28(from, "utf8"));
+  const spec = JSON.parse(readFileSync30(from, "utf8"));
   if (typeof spec.plan !== "string" || spec.plan.trim() === "") {
     throw new Error(`${from} has no plan`);
   }
@@ -37264,25 +38139,25 @@ async function fetchArtifact(gh, name, out, runId2) {
 var MEDIA_EXT = /\.(png|jpe?g|webp|gif|mp4|webm|zip|json)$/i;
 var MEDIA_FILE_CAP_BYTES = 10 * 1024 * 1024;
 async function storeMedia(gh, runDir, runId2, now) {
-  if (!existsSync24(runDir)) return { files: [], bytes: 0, commit: null, skipped: [] };
+  if (!existsSync27(runDir)) return { files: [], bytes: 0, commit: null, skipped: [] };
   const media = new FactoryStore(gh, MEDIA_REF);
   const changes = [];
   const files2 = [];
   const skipped = [];
   let bytes = 0;
-  for (const abs of walk(runDir)) {
-    const rel2 = relative7(runDir, abs);
+  for (const abs of walk2(runDir)) {
+    const rel2 = relative9(runDir, abs);
     if (!MEDIA_EXT.test(rel2)) {
       skipped.push({ file: rel2, why: "not an image, clip or trace" });
       continue;
     }
-    const size2 = statSync10(abs).size;
+    const size2 = statSync12(abs).size;
     if (size2 > MEDIA_FILE_CAP_BYTES) {
       skipped.push({ file: rel2, why: `${Math.round(size2 / 1024 / 1024)} MB is over the per-file cap` });
       continue;
     }
     const day = now.slice(0, 10);
-    changes.push({ path: `media/${day}/${runId2}/${rel2}`, content: readFileSync28(abs, "base64"), encoding: "base64" });
+    changes.push({ path: `media/${day}/${runId2}/${rel2}`, content: readFileSync30(abs, "base64"), encoding: "base64" });
     files2.push(rel2);
     bytes += size2;
   }
@@ -37290,23 +38165,23 @@ async function storeMedia(gh, runDir, runId2, now) {
   const commit = await media.data.commit(changes, `media: ${runId2} (${files2.length} file(s))`);
   return { files: files2, bytes, commit, skipped };
 }
-function* walk(dir) {
-  for (const entry of readdirSync16(dir, { withFileTypes: true })) {
-    const full = join27(dir, entry.name);
-    if (entry.isDirectory()) yield* walk(full);
+function* walk2(dir) {
+  for (const entry of readdirSync19(dir, { withFileTypes: true })) {
+    const full = join30(dir, entry.name);
+    if (entry.isDirectory()) yield* walk2(full);
     else if (entry.isFile()) yield full;
   }
 }
 function write(path2, content) {
-  mkdirSync10(dirname8(path2), { recursive: true });
+  mkdirSync11(dirname9(path2), { recursive: true });
   writeFileSync11(path2, content);
 }
 
 // src/commands/role-steps.ts
 init_candidate_decisions();
 init_store();
-import { readFileSync as readFileSync29, writeFileSync as writeFileSync12, mkdirSync as mkdirSync11, existsSync as existsSync25, readdirSync as readdirSync17 } from "node:fs";
-import { dirname as dirname9, join as join28 } from "node:path";
+import { readFileSync as readFileSync31, writeFileSync as writeFileSync12, mkdirSync as mkdirSync12, existsSync as existsSync28, readdirSync as readdirSync20 } from "node:fs";
+import { dirname as dirname10, join as join31 } from "node:path";
 init_repo_prose();
 async function gardenScan(opts) {
   const store = new FactoryStore(opts.gh);
@@ -37327,7 +38202,7 @@ async function gardenScan(opts) {
   return { measured, alreadyFixing, wrote: opts.out };
 }
 async function gardenFile(opts) {
-  const picks = JSON.parse(readFileSync29(opts.from, "utf8"));
+  const picks = JSON.parse(readFileSync31(opts.from, "utf8"));
   const list = Array.isArray(picks) ? picks : picks.picks ?? [];
   const store = new FactoryStore(opts.gh);
   const ledger = await store.ledger(opts.now);
@@ -37400,7 +38275,7 @@ async function hardenContext(opts) {
     `work-items/${opts.id}.json`,
     "work-item"
   );
-  const stored = opts.candidatesPath !== void 0 && existsSync25(opts.candidatesPath) ? JSON.parse(readFileSync29(opts.candidatesPath, "utf8")).candidates ?? [] : [];
+  const stored = opts.candidatesPath !== void 0 && existsSync28(opts.candidatesPath) ? JSON.parse(readFileSync31(opts.candidatesPath, "utf8")).candidates ?? [] : [];
   const candidates = overlay(stored, await readDecisions(store).catch(() => null)).filter((c) => c.status !== "rejected");
   const existingRules = Object.keys(opts.baselines.rules ?? {});
   write2(
@@ -37471,9 +38346,9 @@ async function reviewCollect(opts) {
     });
   }
   const rubrics = {};
-  if (opts.rubricsDir !== void 0 && existsSync25(opts.rubricsDir)) {
-    for (const f of readdirSync17(opts.rubricsDir).filter((x) => x.endsWith(".yaml"))) {
-      rubrics[f.replace(/\.yaml$/, "")] = readFileSync29(join28(opts.rubricsDir, f), "utf8");
+  if (opts.rubricsDir !== void 0 && existsSync28(opts.rubricsDir)) {
+    for (const f of readdirSync20(opts.rubricsDir).filter((x) => x.endsWith(".yaml"))) {
+      rubrics[f.replace(/\.yaml$/, "")] = readFileSync31(join31(opts.rubricsDir, f), "utf8");
     }
   }
   write2(
@@ -37488,12 +38363,12 @@ async function reviewCollect(opts) {
   return { runs: toScore.length, wrote: opts.out, since };
 }
 async function reviewWrite(opts) {
-  const failures = normalizeScores(JSON.parse(readFileSync29(opts.scores, "utf8")));
+  const failures = normalizeScores(JSON.parse(readFileSync31(opts.scores, "utf8")));
   let windowFrom;
-  const collected = join28(dirname9(opts.scores), "to-score.json");
-  if (existsSync25(collected)) {
+  const collected = join31(dirname10(opts.scores), "to-score.json");
+  if (existsSync28(collected)) {
     try {
-      const c = JSON.parse(readFileSync29(collected, "utf8"));
+      const c = JSON.parse(readFileSync31(collected, "utf8"));
       windowFrom = c.since ?? c.runs?.map((r2) => r2.ended_at).filter((x) => typeof x === "string").sort()[0];
     } catch {
     }
@@ -37554,7 +38429,7 @@ function normalizeScores(doc) {
   return out;
 }
 function write2(path2, content) {
-  mkdirSync11(dirname9(path2), { recursive: true });
+  mkdirSync12(dirname10(path2), { recursive: true });
   writeFileSync12(path2, content);
 }
 
@@ -37566,8 +38441,8 @@ init_mine();
 init_mine();
 import { execFile as execFile6 } from "node:child_process";
 import { promisify as promisify6 } from "node:util";
-import { readFileSync as readFileSync30, existsSync as existsSync26 } from "node:fs";
-import { join as join29 } from "node:path";
+import { readFileSync as readFileSync32, existsSync as existsSync29 } from "node:fs";
+import { join as join32 } from "node:path";
 var exec5 = promisify6(execFile6);
 async function git(root, args) {
   try {
@@ -37654,11 +38529,11 @@ var RULE_SHAPE = [
 function findProseRules(root, files2 = PROSE_FILES) {
   const out = [];
   for (const rel2 of files2) {
-    const full = join29(root, rel2);
-    if (!existsSync26(full)) continue;
+    const full = join32(root, rel2);
+    if (!existsSync29(full)) continue;
     let text;
     try {
-      text = readFileSync30(full, "utf8");
+      text = readFileSync32(full, "utf8");
     } catch {
       continue;
     }
@@ -37910,8 +38785,8 @@ async function filesInCommit(root, sha) {
 init_schema();
 init_untrusted();
 init_structured();
-import { mkdirSync as mkdirSync12, readFileSync as readFileSync31, writeFileSync as writeFileSync13, existsSync as existsSync27 } from "node:fs";
-import { dirname as dirname10 } from "node:path";
+import { mkdirSync as mkdirSync13, readFileSync as readFileSync33, writeFileSync as writeFileSync13, existsSync as existsSync30 } from "node:fs";
+import { dirname as dirname11 } from "node:path";
 init_mine();
 var STRONG_CONFIDENCE = 0.7;
 var ENFORCEMENTS = /* @__PURE__ */ new Set(["api_change", "static_rule", "verification", "context"]);
@@ -38120,12 +38995,12 @@ async function assembleMine(opts) {
   let classified = opts.pending.length === 0;
   let pending = opts.pending;
   if (!classified && opts.classesPath !== void 0) {
-    if (!existsSync27(opts.classesPath)) {
+    if (!existsSync30(opts.classesPath)) {
       lines.push(`classes file not found: ${opts.classesPath}`);
       writeReport(opts.reportPath, opts.counts, false, pending, lines.join(" "));
       return { code: 1, lines };
     }
-    const parsed = labelsFrom(readFileSync31(opts.classesPath, "utf8"), pending);
+    const parsed = labelsFrom(readFileSync33(opts.classesPath, "utf8"), pending);
     if (parsed.problems.length > 0 || parsed.missing.length > 0) {
       lines.push(`${parsed.missing.length} finding(s) still have no valid label. Correct the classes file and tell the person; this command does not invent a label.`);
       for (const p of parsed.problems) lines.push(`- ${p}`);
@@ -38156,7 +39031,7 @@ async function assembleMine(opts) {
   const mined = candidatesFrom(clusterCorrections(all), opts.now);
   let doc = { schema: "candidates/1", candidates: mined };
   if (opts.mergeInto !== void 0) {
-    const existing = existsSync27(opts.mergeInto) ? JSON.parse(readFileSync31(opts.mergeInto, "utf8")) : { schema: "candidates/1", candidates: [] };
+    const existing = existsSync30(opts.mergeInto) ? JSON.parse(readFileSync33(opts.mergeInto, "utf8")) : { schema: "candidates/1", candidates: [] };
     const merge = mergeContribution(existing, mined, null);
     doc = merge.merged;
     lines.push(
@@ -38167,7 +39042,7 @@ async function assembleMine(opts) {
     }
   }
   assertValid("candidates", doc);
-  mkdirSync12(dirname10(opts.out), { recursive: true });
+  mkdirSync13(dirname11(opts.out), { recursive: true });
   writeFileSync13(opts.out, `${JSON.stringify(doc, null, 2)}
 `);
   lines.push(`${doc.candidates.length} candidate(s) in ${opts.out}`);
@@ -38183,7 +39058,7 @@ function writeReport(path2, counts, classified, pending, note) {
     pending,
     note
   };
-  mkdirSync12(dirname10(path2), { recursive: true });
+  mkdirSync13(dirname11(path2), { recursive: true });
   writeFileSync13(path2, `${JSON.stringify(doc, null, 2)}
 `);
 }
@@ -38192,8 +39067,8 @@ function writeReport(path2, counts, classified, pending, note) {
 var import_yaml7 = __toESM(require_dist(), 1);
 import { execFile as execFile8 } from "node:child_process";
 import { promisify as promisify8 } from "node:util";
-import { readFileSync as readFileSync32, writeFileSync as writeFileSync14, mkdirSync as mkdirSync13, existsSync as existsSync28, readdirSync as readdirSync18 } from "node:fs";
-import { join as join30, dirname as dirname11 } from "node:path";
+import { readFileSync as readFileSync34, writeFileSync as writeFileSync14, mkdirSync as mkdirSync14, existsSync as existsSync31, readdirSync as readdirSync21 } from "node:fs";
+import { join as join33, dirname as dirname12 } from "node:path";
 var exec7 = promisify8(execFile8);
 var toScale = (fraction) => Math.min(5, Math.max(1, Math.round(fraction * 5)));
 function buildScoreConfig(opts) {
@@ -38350,20 +39225,20 @@ function areaOf(run4) {
 }
 function resolvePromptfoo(from = process.cwd()) {
   const local = [
-    join30(from, "node_modules/.bin/promptfoo"),
-    join30(from, "../node_modules/.bin/promptfoo"),
-    join30(from, "../../node_modules/.bin/promptfoo")
-  ].find((p) => existsSync28(p));
+    join33(from, "node_modules/.bin/promptfoo"),
+    join33(from, "../node_modules/.bin/promptfoo"),
+    join33(from, "../../node_modules/.bin/promptfoo")
+  ].find((p) => existsSync31(p));
   if (local !== void 0) return [local, []];
   for (const dir of (process.env["PATH"] ?? "").split(":")) {
-    if (dir !== "" && existsSync28(join30(dir, "promptfoo"))) return [join30(dir, "promptfoo"), []];
+    if (dir !== "" && existsSync31(join33(dir, "promptfoo"))) return [join33(dir, "promptfoo"), []];
   }
   return ["npx", ["--yes", "promptfoo"]];
 }
 function promptfooEnv(workDir) {
   return {
     ...process.env,
-    PROMPTFOO_CONFIG_DIR: join30(workDir, ".promptfoo"),
+    PROMPTFOO_CONFIG_DIR: join33(workDir, ".promptfoo"),
     // Nothing here should phone home about a user's repository.
     PROMPTFOO_DISABLE_TELEMETRY: "1",
     PROMPTFOO_DISABLE_UPDATE: "1"
@@ -38371,9 +39246,9 @@ function promptfooEnv(workDir) {
 }
 var UNRELIABLE_SPREAD = 0.4;
 async function runScorers(opts) {
-  mkdirSync13(opts.workDir, { recursive: true });
-  const configPath = join30(opts.workDir, "scorers.yaml");
-  const outPath = join30(opts.workDir, "scores.json");
+  mkdirSync14(opts.workDir, { recursive: true });
+  const configPath = join33(opts.workDir, "scorers.yaml");
+  const outPath = join33(opts.workDir, "scores.json");
   const config = buildScoreConfig(opts);
   writeFileSync14(configPath, toYaml(config));
   let lastOutput = "";
@@ -38410,7 +39285,7 @@ ${e.stderr ?? ""}`.trim();
     ],
     opts.workDir
   );
-  if (!existsSync28(outPath)) {
+  if (!existsSync31(outPath)) {
     return {
       rows: [],
       failures: [],
@@ -38419,7 +39294,7 @@ ${e.stderr ?? ""}`.trim();
       configPath
     };
   }
-  const { rows, spread, errors } = readScores(JSON.parse(readFileSync32(outPath, "utf8")));
+  const { rows, spread, errors } = readScores(JSON.parse(readFileSync34(outPath, "utf8")));
   const unreliable = [...spread.entries()].filter(([, s]) => s >= UNRELIABLE_SPREAD).map(([key]) => key.replace("\0", " / "));
   const reliable = rows.filter(
     (r) => !unreliable.includes(`${r.run} / ${r.criterion}`)
@@ -38433,16 +39308,16 @@ ${e.stderr ?? ""}`.trim();
   };
 }
 function loadRubrics(dir) {
-  if (!existsSync28(dir)) return [];
-  return readdirSync18(dir).filter((f) => f.endsWith(".yaml") || f.endsWith(".yml")).map((f) => (0, import_yaml7.parse)(readFileSync32(join30(dir, f), "utf8"))).filter((r) => Array.isArray(r.criteria));
+  if (!existsSync31(dir)) return [];
+  return readdirSync21(dir).filter((f) => f.endsWith(".yaml") || f.endsWith(".yml")).map((f) => (0, import_yaml7.parse)(readFileSync34(join33(dir, f), "utf8"))).filter((r) => Array.isArray(r.criteria));
 }
 function toYaml(doc) {
   return (0, import_yaml7.stringify)(doc);
 }
 
 // src/cli.ts
-import { readFileSync as readFileSync45, appendFileSync as appendFileSync6, writeFileSync as writeFileSync25, mkdirSync as mkdirSync25, existsSync as existsSync43, readdirSync as readdirSync24, statSync as statSync16, rmSync as rmSync10 } from "node:fs";
-import { dirname as dirname19, join as join44 } from "node:path";
+import { readFileSync as readFileSync46, appendFileSync as appendFileSync6, writeFileSync as writeFileSync26, mkdirSync as mkdirSync26, existsSync as existsSync44, readdirSync as readdirSync24, statSync as statSync16, rmSync as rmSync10 } from "node:fs";
+import { dirname as dirname20, join as join45 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 var VERSION = "0.3.0";
 var USAGE2 = `bsf ${VERSION} \u2014 Build Software Factory runner
@@ -38471,6 +39346,15 @@ var USAGE2 = `bsf ${VERSION} \u2014 Build Software Factory runner
       Report factory/gates: the verdict over every gate the plan called for.
       Record a gate's result against the head commit, so the same commit is
       never checked twice.
+
+  bsf gates reverify --pr N --sha SHA
+      Run the failed jobs of a commit's gates again, once the run that asked for
+      it has ended: for a failure that was not the change's fault (a crashed
+      agent, a lost runner).
+
+  bsf run resume WORK_ITEM [--attempt N] [--reason R]
+      factory-run's answer to a re-dispatched attempt that finds its branch
+      already pushed: pick the work up from the existing PR instead of starting over.
 
   bsf intake [--record-only] [--at TIME] [--event-name NAME] [--event PATH] [--plan]
       Normalize every unprocessed event into work items and dispatch runs.
@@ -38524,7 +39408,9 @@ var USAGE2 = `bsf ${VERSION} \u2014 Build Software Factory runner
       The nightly scan: file up to N gardening items and dispatch them.
 
   bsf conflicts scan [--no-dispatch]
-  bsf report store --role R --dir DIR --work-item WI [--attempt N]
+  bsf report store --role R --dir DIR --work-item WI [--attempt N] [--commit SHA] [--context DIR]
+  bsf report brief-context --work-item WI --pr N --out DIR
+  bsf report brief-check --dir DIR --context DIR
   bsf report publish --work-item WI --pr N
   bsf report setup --dir D --trial-dir T --tier X --out BODY [--extra FILE]
   bsf report check --pr N --problems FILE
@@ -38863,7 +39749,7 @@ async function main(argv) {
       if (!SCHEMA_NAMES.includes(name)) {
         die(`unknown schema ${name}. Run \`bsf schemas\` for the list.`);
       }
-      const text = readFileSync45(file, "utf8");
+      const text = readFileSync46(file, "utf8");
       const doc = file.endsWith(".json") ? JSON.parse(text) : parseYaml4(text);
       try {
         assertValid(name, doc);
@@ -38907,11 +39793,11 @@ async function main(argv) {
     case "enforcement": {
       if (second !== "detect") die("usage: bsf enforcement detect [--file PATH]");
       const file = typeof args["file"] === "string" ? args["file"] : ".factory/definition/factory.yaml";
-      if (!existsSync43(file)) die(`${file} does not exist`);
+      if (!existsSync44(file)) die(`${file} does not exist`);
       const gh = new GitHub({ repo: requireRepo() });
       const { detectEnforcement: detectEnforcement2, withBranchProtection: withBranchProtection2 } = await Promise.resolve().then(() => (init_enforcement(), enforcement_exports));
       const value = await detectEnforcement2(gh, await gh.defaultBranch());
-      writeFileSync25(file, withBranchProtection2(readFileSync45(file, "utf8"), value));
+      writeFileSync26(file, withBranchProtection2(readFileSync46(file, "utf8"), value));
       process.stdout.write(`enforcement: branch_protection ${value}${value === "off" ? " (this plan cannot require checks; the factory audits instead)" : ""}
 `);
       return 0;
@@ -38961,9 +39847,9 @@ async function main(argv) {
       const incoming = args["incoming"];
       const out = args["out"];
       if (typeof incoming !== "string" || typeof out !== "string") die("usage: bsf context merge-intent --existing PATH --incoming PATH --out PATH");
-      const existing = typeof args["existing"] === "string" && existsSync43(args["existing"]) ? readFileSync45(args["existing"], "utf8") : null;
+      const existing = typeof args["existing"] === "string" && existsSync44(args["existing"]) ? readFileSync46(args["existing"], "utf8") : null;
       const { mergeProductIntent: mergeProductIntent2 } = await Promise.resolve().then(() => (init_product_intent(), product_intent_exports));
-      writeFileSync25(out, mergeProductIntent2(existing, readFileSync45(incoming, "utf8")));
+      writeFileSync26(out, mergeProductIntent2(existing, readFileSync46(incoming, "utf8")));
       return 0;
     }
     case "contribute-corrections":
@@ -39000,16 +39886,16 @@ async function main(argv) {
       if (second !== "record") die("usage: bsf guardrails record [--out PATH] | bsf guardrails require-zero [--file PATH]");
       const { runStaticTools: runStaticTools2, baselinesFrom: baselinesFrom2, measuredCounts: measuredCounts2 } = await Promise.resolve().then(() => (init_gates_run(), gates_run_exports));
       const out = typeof args["out"] === "string" ? args["out"] : ".factory/guardrails/baselines.json";
-      const candidate = loadManifestAt(join44(process.cwd(), ".factory/sandbox/manifest.json"));
+      const candidate = loadManifestAt(join45(process.cwd(), ".factory/sandbox/manifest.json"));
       const checks = candidate.kind === "ok" ? candidate.manifest.static_checks ?? [] : [];
       const env = closedEnv(process.cwd());
       const { results, unavailable } = await runStaticTools2(process.cwd(), env === null ? { checks } : { checks, env });
-      const existing = existsSync43(out) ? JSON.parse(readFileSync45(out, "utf8")) : { schema: "baselines/1", rules: {} };
+      const existing = existsSync44(out) ? JSON.parse(readFileSync46(out, "utf8")) : { schema: "baselines/1", rules: {} };
       const next = baselinesFrom2(existing, measuredCounts2(results), nowIso());
       const { assertValid: assertValid2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
       assertValid2("baselines", next);
-      mkdirSync25(dirname19(out), { recursive: true });
-      writeFileSync25(out, `${JSON.stringify(next, null, 2)}
+      mkdirSync26(dirname20(out), { recursive: true });
+      writeFileSync26(out, `${JSON.stringify(next, null, 2)}
 `);
       const total = Object.values(next.rules).reduce((a, r) => a + r.count, 0);
       process.stdout.write(
@@ -39083,7 +39969,16 @@ async function main(argv) {
       if (second === "coverage") return await gatesCoverage(args);
       if (second === "record") return gatesRecord(args);
       if (second === "tests") return await gatesTests(args);
-      if (second !== "plan") die("usage: bsf gates plan|static|coverage|tests|record");
+      if (second === "reverify") {
+        const sha = typeof args["sha"] === "string" ? args["sha"] : "";
+        if (sha === "") die("usage: bsf gates reverify --pr N --sha SHA");
+        const { rerunFailedGates: rerunFailedGates2 } = await Promise.resolve().then(() => (init_verdict(), verdict_exports));
+        const said = await rerunFailedGates2({ gh: new GitHub({ repo: requireRepo() }), sha, waitMs: 15 * 6e4, pollMs: 15e3 });
+        process.stdout.write(`${said}
+`);
+        return 0;
+      }
+      if (second !== "plan") die("usage: bsf gates plan|static|coverage|tests|record|reverify");
       const ev = gateEvent();
       const commit = typeof args["commit"] === "string" ? args["commit"] : ev.sha;
       const verifyLabelName = typeof args["verify-label"] === "string" ? args["verify-label"] : "factory:verify";
@@ -39165,9 +40060,9 @@ function baseRef(args) {
 function gateEvent() {
   let p = {};
   const path2 = process.env["GITHUB_EVENT_PATH"];
-  if (path2 !== void 0 && existsSync43(path2)) {
+  if (path2 !== void 0 && existsSync44(path2)) {
     try {
-      p = JSON.parse(readFileSync45(path2, "utf8"));
+      p = JSON.parse(readFileSync46(path2, "utf8"));
     } catch {
     }
   }
@@ -39297,20 +40192,37 @@ async function gatesRecord(args) {
     return v === "success" || v === "failure" || v === "cancelled" || v === "skipped" ? v : "";
   };
   const planned = (k) => args[k] === "true";
+  const commit = typeof args["commit"] === "string" ? args["commit"] : headSha();
+  let agent = result("agent");
+  let agentNote = null;
+  const workItem = typeof args["work-item"] === "string" ? args["work-item"] : "";
+  if (planned("plan-agent") && agent === "success" && workItem !== "") {
+    try {
+      const { FactoryStore: FactoryStore4 } = await Promise.resolve().then(() => (init_store(), store_exports));
+      const { verifierOutcome: verifierOutcome2, agentGate: agentGate2 } = await Promise.resolve().then(() => (init_verdict(), verdict_exports));
+      const outcome2 = await verifierOutcome2(new FactoryStore4(new GitHub({ repo: requireRepo() })), workItem, commit);
+      const g = agentGate2(agent, outcome2);
+      agent = g.result;
+      agentNote = g.note;
+    } catch (e) {
+      process.stdout.write(`could not read the verifier's verdict (${e instanceof Error ? e.message : String(e)}); using how its job ended
+`);
+    }
+  }
   const verdict = summarizeGates({
     planned: { static: planned("plan-static"), verification: planned("plan-verification"), agent: planned("plan-agent") },
-    results: { static: result("static"), verification: result("verification"), agent: result("agent") }
+    results: { static: result("static"), verification: result("verification"), agent }
   });
-  const commit = typeof args["commit"] === "string" ? args["commit"] : headSha();
+  const lines = agentNote === null ? verdict.lines : [...verdict.lines, agentNote];
   process.stdout.write(`${GATES_CHECK}: ${verdict.conclusion}
-${verdict.lines.map((l) => `  ${l}`).join("\n")}
+${lines.map((l) => `  ${l}`).join("\n")}
 `);
   await new GitHub({ repo: requireRepo() }).reportCheck({
     name: GATES_CHECK,
     headSha: commit,
     conclusion: verdict.conclusion,
     title: verdict.conclusion === "success" ? "Every planned gate passed" : "A planned gate did not pass",
-    summary: verdict.lines.join("\n")
+    summary: lines.join("\n")
   });
   if (verdict.conclusion === "success") await clearAfterGates(commit);
   return verdict.conclusion === "success" ? 0 : 1;
@@ -39336,8 +40248,8 @@ var ROLLUP_WINDOW_DAYS = 30;
 var FACTORY_REQUIRED_CHECKS = ["factory/policy", GATES_CHECK];
 function runnerVersion() {
   try {
-    const here2 = dirname19(fileURLToPath2(import.meta.url));
-    return readFileSync45(join44(here2, "VERSION"), "utf8").trim();
+    const here2 = dirname20(fileURLToPath2(import.meta.url));
+    return readFileSync46(join45(here2, "VERSION"), "utf8").trim();
   } catch {
     return `${VERSION} source`;
   }
@@ -39387,7 +40299,7 @@ async function measuredHealth(gh, cfg) {
   } catch {
   }
   try {
-    const garden = readFileSync45(join44(process.env["GITHUB_WORKSPACE"] ?? process.cwd(), ".github/workflows/factory-garden.yml"), "utf8");
+    const garden = readFileSync46(join45(process.env["GITHUB_WORKSPACE"] ?? process.cwd(), ".github/workflows/factory-garden.yml"), "utf8");
     out.gardening_schedule_active = /^\s*schedule:/m.test(garden) && cfg.pipelines?.["gardening"]?.max_prs_per_run !== 0;
   } catch {
   }
@@ -39672,8 +40584,8 @@ roles: ${roles.join(" -> ") || "(none)"}
     const { FactoryStore: FactoryStore4 } = await Promise.resolve().then(() => (init_store(), store_exports));
     const { sweepReports: sweepReports2 } = await Promise.resolve().then(() => (init_sandbox_reports(), sandbox_reports_exports));
     const store = new FactoryStore4(gh);
-    const sweep = await sweepReports2({ gh, store, ledger: await store.ledger(now), now, fits: async () => amendmentFits(gh, await factoryConfig()) });
-    process.stdout.write(`${sweep.why}
+    const sweep2 = await sweepReports2({ gh, store, ledger: await store.ledger(now), now, fits: async () => amendmentFits(gh, await factoryConfig()) });
+    process.stdout.write(`${sweep2.why}
 `);
     return 0;
   }
@@ -39721,6 +40633,31 @@ roles: ${roles.join(" -> ") || "(none)"}
     const { announceTerminalState: announceTerminalState2 } = await Promise.resolve().then(() => (init_run_lifecycle(), run_lifecycle_exports));
     process.stdout.write(`${await announceTerminalState2(new GitHub({ repo: requireRepo() }), third)}
 `);
+    return 0;
+  }
+  if (second === "resume") {
+    if (third === void 0) die("usage: bsf run resume WORK_ITEM [--attempt N] [--reason R]");
+    const attempt = typeof args["attempt"] === "string" ? Number(args["attempt"]) : 1;
+    if (attempt !== 1 || args["reason"] === "conflict") {
+      setOutput("handed_on", "false");
+      return 0;
+    }
+    const gh = new GitHub({ repo: requireRepo() });
+    const { itemStatus: itemStatus2, retryReviewedItem: retryReviewedItem2 } = await Promise.resolve().then(() => (init_run_lifecycle(), run_lifecycle_exports));
+    const status = await itemStatus2(gh, third).catch(() => "");
+    if (status !== "in_review") {
+      setOutput("handed_on", "false");
+      return 0;
+    }
+    const cfg = await factoryConfig().catch(() => ({}));
+    const r = await retryReviewedItem2({ gh, workItem: third, maxAttempts: cfg.limits?.retry_cap ?? 3, now: nowIso });
+    process.stdout.write(`${r.kind}: ${r.reason}
+`);
+    summary(`### Retry of ${third}
+
+${r.kind === "retried" ? `Started attempt ${String(r.attempt)}: ` : r.kind === "reverified" ? "Verifying again: " : "Nothing to retry: "}${r.reason}.
+`);
+    setOutput("handed_on", String(r.kind !== "not_reviewed"));
     return 0;
   }
   if (second === "start") {
@@ -39777,11 +40714,26 @@ roles: ${roles.join(" -> ") || "(none)"}
       now: nowIso,
       // One look: the gates have just reported, or this was called too early.
       waitMs: 0,
-      pollMs: 6e4
+      pollMs: 6e4,
+      // The verifier was charged under this workflow's run, so its step and
+      // cost belong in the run record this call finishes.
+      ...process.env["GITHUB_RUN_ID"] !== void 0 && process.env["GITHUB_RUN_ID"] !== "" ? { gatesRun: process.env["GITHUB_RUN_ID"] } : {}
     });
     process.stdout.write(`${r.next}: ${r.reason}${r.pr === null ? "" : ` (PR #${r.pr})`}
 `);
     setOutput("next", r.next);
+    if (r.pr !== null && r.next !== "stood_down" && r.next !== "awaiting_gates") {
+      try {
+        const { publishReport: publishReport2 } = await Promise.resolve().then(() => (init_pr_report(), pr_report_exports));
+        const shown = await publishReport2({ gh, workItem: handoff.work_item, pr: r.pr, now: nowIso() });
+        process.stdout.write(shown.problems.length === 0 ? `PR #${r.pr} shows its proof
+` : `PR #${r.pr} is missing: ${shown.problems.join("; ")}
+`);
+      } catch (e) {
+        process.stdout.write(`could not update the PR with the verifier's evidence (${e instanceof Error ? e.message : String(e)})
+`);
+      }
+    }
     await reportApiCalls(gh, nowIso(), (t) => process.stdout.write(t));
     return 0;
   }
@@ -39795,11 +40747,11 @@ roles: ${roles.join(" -> ") || "(none)"}
     const waitMin = typeof args["wait-min"] === "string" ? Number(args["wait-min"]) : 0;
     const steps = [];
     const stepsDir = typeof args["steps-dir"] === "string" ? args["steps-dir"] : void 0;
-    if (stepsDir !== void 0 && existsSync43(stepsDir)) {
-      const walk3 = (d) => readdirSync24(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk3(join44(d, e.name)) : e.name.endsWith(".json") ? [join44(d, e.name)] : []);
+    if (stepsDir !== void 0 && existsSync44(stepsDir)) {
+      const walk3 = (d) => readdirSync24(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk3(join45(d, e.name)) : e.name.endsWith(".json") ? [join45(d, e.name)] : []);
       for (const f of walk3(stepsDir)) {
         try {
-          steps.push(JSON.parse(readFileSync45(f, "utf8")));
+          steps.push(JSON.parse(readFileSync46(f, "utf8")));
         } catch {
           process.stdout.write(`  ${f} is not a StepReport; left out
 `);
@@ -39889,6 +40841,17 @@ ${report.dispatchReason}
   if (report.paused.length > 0) {
     process.stdout.write(`paused: ${report.paused.join(", ")}
 `);
+  }
+  if (args["plan"] !== true) {
+    try {
+      const { sweep: sweep2 } = await Promise.resolve().then(() => (init_sweep(), sweep_exports));
+      const swept = await sweep2({ gh, now: nowIso(), maxAttempts: cfg.limits?.retry_cap ?? 3, force: args["sweep"] === true });
+      for (const a of swept.actions) process.stdout.write(`sweep: ${a}
+`);
+    } catch (e) {
+      process.stdout.write(`sweep could not run: ${e instanceof Error ? e.message : String(e)}
+`);
+    }
   }
   await reportApiCalls(gh, now, (t) => process.stdout.write(t));
   if (args["squash-media"] === true) {
@@ -39987,8 +40950,8 @@ async function budgetMeasureCommand(args) {
     // step record can leave them out instead of showing a zero.
     ...tokens === void 0 ? {} : { tokens }
   };
-  mkdirSync25(dirname19(out), { recursive: true });
-  writeFileSync25(out, `${JSON.stringify(measure, null, 2)}
+  mkdirSync26(dirname20(out), { recursive: true });
+  writeFileSync26(out, `${JSON.stringify(measure, null, 2)}
 `);
   process.stdout.write(`${key}: agent ${measure.agent_usd === null ? "not measured (the ceiling will be charged)" : `$${measure.agent_usd.toFixed(4)}`}
 `);
@@ -40004,9 +40967,9 @@ async function budgetSettleCommand(args) {
   const measuredPath = str3("measured");
   let stepModel;
   let stepTokens;
-  if (measuredPath !== void 0 && existsSync43(measuredPath)) {
+  if (measuredPath !== void 0 && existsSync44(measuredPath)) {
     try {
-      const m = JSON.parse(readFileSync45(measuredPath, "utf8"));
+      const m = JSON.parse(readFileSync46(measuredPath, "utf8"));
       if (m.key === key && typeof m.agent_usd === "number") agentUsd = m.agent_usd;
       if (m.key === key && pipeline === void 0 && typeof m.pipeline === "string") pipeline = m.pipeline;
       if (m.key === key && typeof m.model === "string" && m.model.trim() !== "") stepModel = m.model.trim();
@@ -40154,9 +41117,9 @@ async function budgetStatusCommand() {
     return 0;
   }
   const spent = Object.values(doc.spent_usd).reduce((a, b) => a + b, 0);
-  const held = Math.max(0, Math.round((used(doc, null).total - spent) * 1e4) / 1e4);
+  const held2 = Math.max(0, Math.round((used(doc, null).total - spent) * 1e4) / 1e4);
   process.stdout.write(
-    `${doc.month}: spent $${spent.toFixed(4)}, held by running steps $${held.toFixed(4)}, left $${(limit - spent - held).toFixed(4)} of $${limit.toFixed(2)}
+    `${doc.month}: spent $${spent.toFixed(4)}, held by running steps $${held2.toFixed(4)}, left $${(limit - spent - held2).toFixed(4)} of $${limit.toFixed(2)}
 `
   );
   for (const [p, v] of Object.entries(doc.spent_usd)) process.stdout.write(`  ${p}: $${v.toFixed(4)}
@@ -40284,10 +41247,10 @@ async function conflictsCommand(args, second, third) {
     if (item === null || typeof item.pr !== "number") die(`${third} has no PR to rebuild`);
     const { rebuildContext: rebuildContext2 } = await Promise.resolve().then(() => (init_conflicts(), conflicts_exports));
     const ctx = await rebuildContext2(gh, item.pr);
-    mkdirSync25(args["out"], { recursive: true });
-    writeFileSync25(join44(args["out"], "change.diff"), ctx.change);
-    writeFileSync25(join44(args["out"], "main-since.diff"), ctx.mainSince);
-    writeFileSync25(join44(args["out"], "files.txt"), `${ctx.files.join("\n")}
+    mkdirSync26(args["out"], { recursive: true });
+    writeFileSync26(join45(args["out"], "change.diff"), ctx.change);
+    writeFileSync26(join45(args["out"], "main-since.diff"), ctx.mainSince);
+    writeFileSync26(join45(args["out"], "files.txt"), `${ctx.files.join("\n")}
 `);
     process.stdout.write(`PR #${item.pr}: ${ctx.files.length} file(s); main changed ${ctx.mainSince === "" ? "none" : "some"} of them since
 `);
@@ -40353,7 +41316,7 @@ async function reviewCommand(second, args) {
   if (second === "route") {
     const file = args["failures"];
     if (typeof file !== "string") die("usage: bsf review route --failures PATH");
-    const failures = JSON.parse(readFileSync45(file, "utf8"));
+    const failures = JSON.parse(readFileSync46(file, "utf8"));
     const r = await runReviewRoute({
       gh,
       now: nowIso(),
@@ -40392,7 +41355,7 @@ async function syncCommand(args) {
   return 0;
 }
 async function policyOrNull(root) {
-  if (!existsSync43(resolveRead(root, POLICY_PATH))) return { policy: null, invalid: null };
+  if (!existsSync44(resolveRead(root, POLICY_PATH))) return { policy: null, invalid: null };
   try {
     return { policy: await loadPolicy(new DiskLoader(root)), invalid: null };
   } catch (err) {
@@ -40411,8 +41374,8 @@ ${invalid}
   const text = args["json"] === true ? JSON.stringify(scan, null, 2) : renderProse(scan);
   const out = args["out"];
   if (typeof out === "string") {
-    mkdirSync25(dirname19(out), { recursive: true });
-    writeFileSync25(out, `${text}
+    mkdirSync26(dirname20(out), { recursive: true });
+    writeFileSync26(out, `${text}
 `);
   } else {
     process.stdout.write(`${text}
@@ -40490,8 +41453,8 @@ async function brainstormCommand(second, rest, args) {
   const text = render(await readBrainstorm(new GitHub({ repo: requireRepo() }), id));
   const out = args["out"];
   if (typeof out === "string") {
-    mkdirSync25(dirname19(out), { recursive: true });
-    writeFileSync25(out, `${text}
+    mkdirSync26(dirname20(out), { recursive: true });
+    writeFileSync26(out, `${text}
 `);
   } else {
     process.stdout.write(`${text}
@@ -40555,7 +41518,7 @@ async function brainstormTurnCommand(sub, workItem, args) {
     }
     let raw;
     try {
-      raw = JSON.parse(readFileSync45(file, "utf8"));
+      raw = JSON.parse(readFileSync46(file, "utf8"));
     } catch (e) {
       die(`cannot read the frame at ${file}: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -40652,12 +41615,12 @@ async function uninstallCommand(args) {
   if (apply2) {
     for (const f of plan.files) {
       if (f === LOCAL_FACTORY_DIR || f.startsWith(`${LOCAL_FACTORY_DIR}/`)) continue;
-      rmSync10(join44(root, f), { force: true, recursive: true });
+      rmSync10(join45(root, f), { force: true, recursive: true });
     }
     if (plan.dependabot.action === "delete") {
-      rmSync10(join44(root, ".github/dependabot.yml"), { force: true });
+      rmSync10(join45(root, ".github/dependabot.yml"), { force: true });
     } else if (plan.dependabot.action === "edit") {
-      writeFileSync25(join44(root, ".github/dependabot.yml"), plan.dependabot.text);
+      writeFileSync26(join45(root, ".github/dependabot.yml"), plan.dependabot.text);
     }
     const removed = removeLocalFactory(root);
     if (removed !== null) process.stdout.write(`removed ${LOCAL_FACTORY_DIR}/ on this computer
@@ -40719,18 +41682,18 @@ async function auditCommand(args) {
 async function recompilePrepareCommand() {
   const { parseHosts: parseHosts2, addAllowedHosts: addAllowedHosts2 } = await Promise.resolve().then(() => (init_recompile(), recompile_exports));
   const root = process.cwd();
-  const domainsFile = join44(root, ".factory/sandbox/research-domains.txt");
-  const spec = join44(root, ".github/workflows/factory-role-spec.md");
-  if (!existsSync43(domainsFile) || !existsSync43(spec)) {
+  const domainsFile = join45(root, ".factory/sandbox/research-domains.txt");
+  const spec = join45(root, ".github/workflows/factory-role-spec.md");
+  if (!existsSync44(domainsFile) || !existsSync44(spec)) {
     process.stdout.write("nothing to apply: no research hosts, or no spec role\n");
     setOutput("changed", "false");
     return 0;
   }
-  const { hosts, rejected } = parseHosts2(readFileSync45(domainsFile, "utf8"));
+  const { hosts, rejected } = parseHosts2(readFileSync46(domainsFile, "utf8"));
   for (const r of rejected) process.stderr.write(`ignored, not a hostname: ${r}
 `);
-  const { text, added } = addAllowedHosts2(readFileSync45(spec, "utf8"), hosts);
-  if (added.length > 0) writeFileSync25(spec, text);
+  const { text, added } = addAllowedHosts2(readFileSync46(spec, "utf8"), hosts);
+  if (added.length > 0) writeFileSync26(spec, text);
   process.stdout.write(added.length > 0 ? `spec may now research: ${added.join(", ")}
 ` : "every research host is already allowed\n");
   setOutput("changed", String(added.length > 0));
@@ -40763,12 +41726,12 @@ async function journeysCommand(second) {
   return 0;
 }
 function guardrailsRequireZero(file) {
-  if (!existsSync43(file)) {
+  if (!existsSync44(file)) {
     process.stdout.write(`guardrail counts were not recorded at ${file}
 `);
     return 1;
   }
-  const doc = JSON.parse(readFileSync45(file, "utf8"));
+  const doc = JSON.parse(readFileSync46(file, "utf8"));
   const total = Object.values(doc.rules ?? {}).reduce((sum2, rule) => sum2 + (typeof rule.count === "number" ? rule.count : 0), 0);
   if (total > 0) {
     process.stdout.write(`${total} violation(s) remain. Setup is not finished until the count is zero.
@@ -40837,7 +41800,7 @@ async function sandboxCommandCli(second, args) {
   }
   if (second === "walkthrough-check") {
     const file = typeof args["file"] === "string" ? args["file"] : "/tmp/gh-aw/agent/bsf/walkthrough/report.json";
-    const dir = typeof args["dir"] === "string" ? args["dir"] : dirname19(file);
+    const dir = typeof args["dir"] === "string" ? args["dir"] : dirname20(file);
     const { checkWalkthroughFile: checkWalkthroughFile2, formatWalkthroughResult: formatWalkthroughResult2 } = await Promise.resolve().then(() => (init_walkthrough(), walkthrough_exports));
     const result = checkWalkthroughFile2(file, dir);
     const formatted = formatWalkthroughResult2(result);
@@ -40852,11 +41815,11 @@ async function sandboxCommandCli(second, args) {
   }
   if (second === "ui-paths") {
     const file = typeof args["file"] === "string" ? args["file"] : ".factory/sandbox/manifest.json";
-    if (!existsSync43(file)) die(`${file} does not exist`);
+    if (!existsSync44(file)) die(`${file} does not exist`);
     const { detectUiPaths: detectUiPaths2 } = await Promise.resolve().then(() => (init_ui_paths(), ui_paths_exports));
-    const manifest = JSON.parse(readFileSync45(file, "utf8"));
+    const manifest = JSON.parse(readFileSync46(file, "utf8"));
     const found = detectUiPaths2(process.cwd());
-    writeFileSync25(file, `${JSON.stringify({ ...manifest, ui_paths: found }, null, 2)}
+    writeFileSync26(file, `${JSON.stringify({ ...manifest, ui_paths: found }, null, 2)}
 `);
     process.stdout.write(`ui paths: ${found.length === 0 ? "none found" : found.join(", ")}
 `);
@@ -40864,9 +41827,9 @@ async function sandboxCommandCli(second, args) {
   }
   if (second === "secrets") {
     const file = typeof args["file"] === "string" ? args["file"] : ".factory/sandbox/manifest.json";
-    if (!existsSync43(file)) die(`${file} does not exist`);
+    if (!existsSync44(file)) die(`${file} does not exist`);
     const { pastedSecrets: pastedSecrets2 } = await Promise.resolve().then(() => (init_placeholders(), placeholders_exports));
-    const parsed = JSON.parse(readFileSync45(file, "utf8"));
+    const parsed = JSON.parse(readFileSync46(file, "utf8"));
     const problems = pastedSecrets2(Array.isArray(parsed.env) ? parsed.env : []);
     if (problems.length > 0) {
       for (const line of problems) process.stderr.write(`${line}
@@ -40895,7 +41858,7 @@ async function sandboxCommandCli(second, args) {
       manifest: loaded.manifest,
       workspace,
       env: started.resolvedEnv,
-      infoFile: join44(mkdtempSync4(join44(tmpdir6(), "bsf-dry-")), "app.json"),
+      infoFile: join45(mkdtempSync4(join45(tmpdir6(), "bsf-dry-")), "app.json"),
       log: (l) => process.stdout.write(`${l}
 `)
     });
@@ -40913,14 +41876,14 @@ async function sandboxCommandCli(second, args) {
   if (second === "report") {
     const from = args["from"];
     if (typeof from !== "string") die("usage: bsf sandbox report --from PATH [--work-item ID]");
-    if (!existsSync43(from)) {
+    if (!existsSync44(from)) {
       process.stdout.write("no sandbox report: the sandbox was enough for this step\n");
       return 0;
     }
     const { inadequacyProblems: inadequacyProblems2 } = await Promise.resolve().then(() => (init_sandbox(), sandbox_exports));
     let report;
     try {
-      report = JSON.parse(readFileSync45(from, "utf8"));
+      report = JSON.parse(readFileSync46(from, "utf8"));
     } catch (e) {
       die(`${from}: ${e.message}`);
     }
@@ -40935,8 +41898,8 @@ async function sandboxCommandCli(second, args) {
     const now = nowIso();
     const workItem = typeof args["work-item"] === "string" ? args["work-item"] : void 0;
     await recordReport2(store, r, workItem, now);
-    const sweep = await sweepReports2({ gh, store, ledger: await store.ledger(now), now, fits: async () => amendmentFits(gh, await factoryConfig()) });
-    process.stdout.write(`${sweep.why}
+    const sweep2 = await sweepReports2({ gh, store, ledger: await store.ledger(now), now, fits: async () => amendmentFits(gh, await factoryConfig()) });
+    process.stdout.write(`${sweep2.why}
 `);
     return 0;
   }
@@ -40955,8 +41918,8 @@ async function sandboxCommandCli(second, args) {
     const workspace = process.cwd();
     const envNamesFile = typeof args["env-names"] === "string" ? args["env-names"] : void 0;
     const secretMap = process.env["FACTORY_SANDBOX_ENV"] ? parseDotenv2(process.env["FACTORY_SANDBOX_ENV"]) : {};
-    if (envNamesFile !== void 0 && existsSync43(envNamesFile)) {
-      for (const line of readFileSync45(envNamesFile, "utf8").split(/\r?\n/)) {
+    if (envNamesFile !== void 0 && existsSync44(envNamesFile)) {
+      for (const line of readFileSync46(envNamesFile, "utf8").split(/\r?\n/)) {
         const name = line.trim();
         if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && secretMap[name] === void 0) {
           secretMap[name] = "__present_in_sandbox_env__";
@@ -41014,7 +41977,7 @@ async function sandboxCommandCli(second, args) {
     const rounds = (typeof raw === "string" ? raw.split(",") : []).map((r) => r.trim().split(":")).filter((p) => p.length === 2).map(([candidate, trial]) => ({ candidate: candidate ?? "", trial: trial ?? "" }));
     if (typeof out !== "string" || rounds.length === 0) die("usage: bsf sandbox freeze --rounds CANDIDATE:TRIAL[,CANDIDATE:TRIAL...] --out PATH");
     const { manifest, chosen } = freezeManifest(rounds, nowIso());
-    writeFileSync25(out, `${JSON.stringify(manifest, null, 2)}
+    writeFileSync26(out, `${JSON.stringify(manifest, null, 2)}
 `);
     process.stdout.write(`froze round ${chosen + 1} at tier ${String(manifest["tier"])} into ${out}
 `);
@@ -41098,6 +42061,7 @@ async function modelsCommand() {
     return 1;
   }
   for (const r of roles) setOutput(`model_${r}`, models[r] ?? "");
+  setOutput("model_briefer", models["briefer"] ?? models["spec"] ?? "");
   setOutput("garden_max_prs", String(cfg.pipelines?.["gardening"]?.max_prs_per_run ?? 5));
   for (const r of roles) process.stdout.write(`${r}: ${models[r] ?? ""}
 `);
@@ -41135,10 +42099,10 @@ function textFiles(root, tracked) {
   const out = [];
   for (const f of tracked) {
     try {
-      const full = join44(root, f);
+      const full = join45(root, f);
       const size2 = statSync16(full).size;
       if (size2 === 0 || size2 > 1e6) continue;
-      const head = readFileSync45(full).subarray(0, 8e3);
+      const head = readFileSync46(full).subarray(0, 8e3);
       if (head.includes(0)) continue;
       out.push(f);
     } catch {
@@ -41161,7 +42125,7 @@ async function trackedFiles(root) {
   }
 }
 async function dashboardCommand(args) {
-  const dir = typeof args["dir"] === "string" ? args["dir"] : findDashboard(dirname19(fileURLToPath2(import.meta.url)));
+  const dir = typeof args["dir"] === "string" ? args["dir"] : findDashboard(dirname20(fileURLToPath2(import.meta.url)));
   if (dir === null) {
     die(
       "the built dashboard was not found. In a checkout, run `npm -w @bsf/dashboard run build` first, or pass --dir PATH to the directory holding its index.html."
@@ -41332,10 +42296,10 @@ async function localHookCommand(args) {
 async function contributeCorrectionsCommand(args) {
   const file = typeof args["from"] === "string" ? args["from"] : typeof args["out"] === "string" ? args["out"] : "factory-contribution.json";
   if (args["submit"] === true) {
-    if (!existsSync43(file)) {
+    if (!existsSync44(file)) {
       die(`${file} does not exist. Run \`bsf contribute-corrections\` first, read it, then --submit.`);
     }
-    const contribution = JSON.parse(readFileSync45(file, "utf8"));
+    const contribution = JSON.parse(readFileSync46(file, "utf8"));
     if (contribution.schema !== "contribution/1") {
       die(`${file} is not a contribution file`);
     }
@@ -41383,7 +42347,7 @@ PR #${res.pull}  ${res.url}
     mined_at: nowIso(),
     candidates
   };
-  writeFileSync25(file, `${JSON.stringify(doc, null, 2)}
+  writeFileSync26(file, `${JSON.stringify(doc, null, 2)}
 `);
   process.stdout.write(`
 ${candidates.length} candidate(s), written to ${file}:
@@ -41406,7 +42370,7 @@ share, then run:
   return 0;
 }
 function schemaSurfaceCommand(args) {
-  const frozenPath = join44(SCHEMA_DIR, "SURFACE.json");
+  const frozenPath = join45(SCHEMA_DIR, "SURFACE.json");
   const live = surfaceForDirectory(SCHEMA_DIR);
   if (args["freeze"] === true) {
     const at = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
@@ -41416,7 +42380,7 @@ function schemaSurfaceCommand(args) {
 `);
     return 0;
   }
-  if (!existsSync43(frozenPath)) {
+  if (!existsSync44(frozenPath)) {
     die(`${frozenPath} does not exist; run bsf schema-surface --freeze once to record the frozen shape`);
   }
   const drift = compareSurface(readFrozen(frozenPath).surface, live);
@@ -41454,7 +42418,7 @@ function migrateCommand(paths, args) {
   if (paths.length === 0) {
     die("usage: bsf migrate PATHS... [--apply]   (or --support)");
   }
-  const files2 = paths.map((path2) => ({ path: path2, text: readFileSync45(path2, "utf8") }));
+  const files2 = paths.map((path2) => ({ path: path2, text: readFileSync46(path2, "utf8") }));
   const plan = planMigration(files2);
   for (const p of plan.current) process.stdout.write(`current: ${p}
 `);
@@ -41564,7 +42528,7 @@ async function specCheckCommand(args) {
   if (typeof file !== "string") die("usage: bsf spec check --file PATH [--pipeline P]");
   let spec;
   try {
-    spec = JSON.parse(readFileSync45(file, "utf8"));
+    spec = JSON.parse(readFileSync46(file, "utf8"));
   } catch (e) {
     process.stderr.write(`${file} is not JSON: ${e.message}
 `);
@@ -41608,7 +42572,7 @@ async function writeTriageCommand(id, args) {
   const gh = new GitHub({ repo: requireRepo() });
   let result;
   try {
-    result = JSON.parse(readFileSync45(from, "utf8"));
+    result = JSON.parse(readFileSync46(from, "utf8"));
   } catch (e) {
     const msg = `invalid JSON in ${from}: ${e.message}`;
     await recordStepRejection2(gh, process.env["GITHUB_RUN_ID"] ?? "", "triage", msg, nowIso()).catch(() => void 0);
@@ -41638,8 +42602,8 @@ async function fetchGateFailuresCommand(id, args) {
 `);
     return 0;
   }
-  mkdirSync25(dirname19(out), { recursive: true });
-  writeFileSync25(out, text);
+  mkdirSync26(dirname20(out), { recursive: true });
+  writeFileSync26(out, text);
   process.stdout.write(`${id}'s gate failures -> ${out}
 `);
   return 0;
@@ -41663,7 +42627,21 @@ async function reportCommand(second, args) {
     if (role === "" || dir === "" || workItem === "") die("usage: bsf report store --role R --dir DIR --work-item WI [--attempt N]");
     const attempt = Number(args["attempt"] ?? 1);
     const { storeReport: storeReport2 } = await Promise.resolve().then(() => (init_pr_report(), pr_report_exports));
-    const r = await storeReport2({ gh, dir, role, workItem, attempt: Number.isInteger(attempt) && attempt > 0 ? attempt : 1, now: nowIso() });
+    let notes = [];
+    if (role === "briefer" && typeof args["context"] === "string" && args["context"] !== "") {
+      const { checkBriefDir: checkBriefDir2 } = await Promise.resolve().then(() => (init_brief(), brief_exports));
+      notes = checkBriefDir2(dir, args["context"]).map((p) => `the briefing is incomplete: ${p}`);
+    }
+    const r = await storeReport2({
+      gh,
+      dir,
+      role,
+      workItem,
+      attempt: Number.isInteger(attempt) && attempt > 0 ? attempt : 1,
+      now: nowIso(),
+      ...typeof args["commit"] === "string" && args["commit"] !== "" ? { commit: args["commit"] } : {},
+      ...notes.length === 0 ? {} : { notes }
+    });
     if (r === null) {
       process.stdout.write(`the ${role} wrote no report
 `);
@@ -41674,6 +42652,31 @@ async function reportCommand(second, args) {
     for (const p of r.problems) process.stdout.write(`  problem: ${p}
 `);
     return 0;
+  }
+  if (second === "brief-context") {
+    const pr = Number(args["pr"]);
+    const out = typeof args["out"] === "string" ? args["out"] : "";
+    if (workItem === "" || !Number.isInteger(pr) || pr <= 0 || out === "") die("usage: bsf report brief-context --work-item WI --pr N --out DIR");
+    const { writeBriefContext: writeBriefContext2 } = await Promise.resolve().then(() => (init_brief(), brief_exports));
+    const r = await writeBriefContext2({ gh, workItem, pr, out });
+    process.stdout.write(`laid out ${r.files} changed file(s) and ${r.evidence} piece(s) of evidence in ${out}
+`);
+    return 0;
+  }
+  if (second === "brief-check") {
+    const dir = typeof args["dir"] === "string" ? args["dir"] : "";
+    const context = typeof args["context"] === "string" ? args["context"] : "";
+    if (dir === "" || context === "") die("usage: bsf report brief-check --dir DIR --context DIR");
+    const { checkBriefDir: checkBriefDir2 } = await Promise.resolve().then(() => (init_brief(), brief_exports));
+    const problems = checkBriefDir2(dir, context);
+    if (problems.length === 0) {
+      process.stdout.write("the briefing is complete\n");
+      return 0;
+    }
+    process.stdout.write(`the briefing is not complete yet:
+${problems.map((p) => `  - ${p}`).join("\n")}
+`);
+    return 1;
   }
   if (second === "publish") {
     const pr = Number(args["pr"]);
@@ -41692,7 +42695,7 @@ async function reportCommand(second, args) {
     const trialDir = typeof args["trial-dir"] === "string" ? args["trial-dir"] : "";
     const out = typeof args["out"] === "string" ? args["out"] : "";
     if (dir === "" || out === "") die("usage: bsf report setup --dir D --trial-dir T --tier X --out BODY [--extra FILE]");
-    const extra = typeof args["extra"] === "string" && existsSync43(args["extra"]) ? JSON.parse(readFileSync45(args["extra"], "utf8")) : {};
+    const extra = typeof args["extra"] === "string" && existsSync44(args["extra"]) ? JSON.parse(readFileSync46(args["extra"], "utf8")) : {};
     const { renderSetupReport: renderSetupReport2 } = await Promise.resolve().then(() => (init_pr_report(), pr_report_exports));
     const r = await renderSetupReport2({
       gh,
@@ -41704,10 +42707,10 @@ async function reportCommand(second, args) {
       links: extra.links ?? [],
       now: nowIso()
     });
-    writeFileSync25(out, r.body);
-    writeFileSync25(`${out}.problems.json`, JSON.stringify(r.problems));
-    writeFileSync25(`${out}.degraded.json`, JSON.stringify(r.degraded));
-    if (r.continued !== null) writeFileSync25(`${out}.continued.md`, r.continued);
+    writeFileSync26(out, r.body);
+    writeFileSync26(`${out}.problems.json`, JSON.stringify(r.problems));
+    writeFileSync26(`${out}.degraded.json`, JSON.stringify(r.degraded));
+    if (r.continued !== null) writeFileSync26(`${out}.continued.md`, r.continued);
     process.stdout.write(r.problems.length === 0 ? "rendered the setup PR\n" : `rendered the setup PR; missing: ${r.problems.join("; ")}
 `);
     return 0;
@@ -41717,12 +42720,12 @@ async function reportCommand(second, args) {
     const file = typeof args["problems"] === "string" ? args["problems"] : "";
     if (!Number.isInteger(pr) || pr <= 0 || file === "") die("usage: bsf report check --pr N --problems FILE [--degraded FILE]");
     const notesFile = typeof args["degraded"] === "string" ? args["degraded"] : "";
-    const notes = notesFile !== "" && existsSync43(notesFile) ? JSON.parse(readFileSync45(notesFile, "utf8")) : [];
+    const notes = notesFile !== "" && existsSync44(notesFile) ? JSON.parse(readFileSync46(notesFile, "utf8")) : [];
     const { reportCheck: reportCheck2 } = await Promise.resolve().then(() => (init_pr_report(), pr_report_exports));
-    await reportCheck2(gh, pr, JSON.parse(readFileSync45(file, "utf8")), notes);
+    await reportCheck2(gh, pr, JSON.parse(readFileSync46(file, "utf8")), notes);
     return 0;
   }
-  die("usage: bsf report store ... | publish ... | setup ... | check ...");
+  die("usage: bsf report store ... | publish ... | setup ... | check ... | brief-context ... | brief-check ...");
 }
 async function storeMediaCommand(args) {
   const dir = args["run-dir"];
@@ -41743,8 +42746,8 @@ async function addStandingGoals(path2, lane) {
     const { activeGoals: activeGoals2, goalLines: goalLines2, readGoals: readGoals2 } = await Promise.resolve().then(() => (init_standing_goals(), standing_goals_exports));
     const lines = goalLines2(activeGoals2(await readGoals2(new FactoryStore4(new GitHub({ repo: requireRepo() }))), nowIso(), lane));
     if (lines.length === 0) return;
-    const doc = JSON.parse(readFileSync45(path2, "utf8"));
-    writeFileSync25(path2, `${JSON.stringify({ ...doc, standing_goals: lines }, null, 2)}
+    const doc = JSON.parse(readFileSync46(path2, "utf8"));
+    writeFileSync26(path2, `${JSON.stringify({ ...doc, standing_goals: lines }, null, 2)}
 `);
   } catch {
   }
@@ -41809,7 +42812,7 @@ async function hardenContextCommand(id, args) {
 async function reviewCollectCommand(args) {
   const out = requireOut(args, "usage: bsf review-collect --out PATH");
   const root = trustedRoot() ?? process.cwd();
-  const r = await reviewCollect({ gh: new GitHub({ repo: requireRepo() }), now: nowIso(), out, rubricsDir: join44(root, ".factory/definition/rubrics") });
+  const r = await reviewCollect({ gh: new GitHub({ repo: requireRepo() }), now: nowIso(), out, rubricsDir: join45(root, ".factory/definition/rubrics") });
   process.stdout.write(`${r.runs} run(s) to grade${r.since === null ? "" : ` since ${r.since}`} -> ${r.wrote}
 `);
   return 0;
@@ -41971,7 +42974,7 @@ ${s.opening === "" ? "" : `      ${s.opening}
     notes: [report.note, fromGithubReal.note],
     ...classes === void 0 ? {} : { classesPath: classes },
     out,
-    reportPath: join44(repoPath, ".factory/guardrails/mining-report.json"),
+    reportPath: join45(repoPath, ".factory/guardrails/mining-report.json"),
     ...mergeInto === void 0 ? {} : { mergeInto },
     now: nowIso()
   });
@@ -42016,7 +43019,7 @@ async function scoreCommand(args) {
   if (typeof runsPath !== "string" || typeof out !== "string") {
     die("usage: bsf score --runs PATH --out PATH [--repeat N]");
   }
-  const runs = JSON.parse(readFileSync45(runsPath, "utf8"));
+  const runs = JSON.parse(readFileSync46(runsPath, "utf8"));
   const rubrics = loadRubrics(".factory/definition/rubrics");
   if (rubrics.length === 0) die("the factory has no rubrics installed");
   const grader = process.env["FACTORY_GRADER_PROVIDER"] ?? "anthropic:messages:claude-haiku-5-5";
@@ -42034,8 +43037,8 @@ async function scoreCommand(args) {
     process.stdout.write(`  not routed, the repeats disagreed: ${u}
 `);
   }
-  mkdirSync25(dirname19(out), { recursive: true });
-  writeFileSync25(out, `${JSON.stringify({ failures: report.failures }, null, 2)}
+  mkdirSync26(dirname20(out), { recursive: true });
+  writeFileSync26(out, `${JSON.stringify({ failures: report.failures }, null, 2)}
 `);
   process.stdout.write(
     `${report.rows.length} grade(s), ${report.failures.length} failure(s) -> ${out}

@@ -250,6 +250,7 @@ function stationForStep(step: LiveFile["step"]): Station {
       return "Build";
     case "gate":
     case "verifier":
+    case "briefer":
     case "scorer":
       return "Gates";
     case "merge": return "Merge queue";

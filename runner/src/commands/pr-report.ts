@@ -32,8 +32,37 @@ export interface PrReport {
   readonly summary: readonly string[];
   readonly blocks: readonly Block[];
   readonly focus?: readonly { readonly title: string; readonly detail: string; readonly files?: readonly string[] }[];
+  /** Only the verifier sets it: pass, fail (the change is wrong) or could_not_verify (its checks could not run). */
+  readonly verdict?: Verdict;
+  /** For a fail: one entry per failed check, written so the builder can act on it with nothing else to read. */
+  readonly findings?: readonly Finding[];
   readonly technical?: string;
   readonly conceptual?: string;
+  /**
+   * Only the briefer sets it: extra documents for the reader (a data model, a
+   * decision record, a migration note), each a markdown file it wrote.
+   */
+  readonly documents?: readonly { readonly title: string; readonly file: string; readonly summary?: string }[];
+}
+
+/** What the verifier concluded: the change is right, the change is wrong, or nothing could be concluded. */
+export type Verdict = "pass" | "fail" | "could_not_verify";
+
+/**
+ * One failed check, as the verifier found it.
+ *
+ * check: the acceptance check or journey that failed.
+ * route: the page, route or endpoint it failed on, when there is one.
+ * expected: what the spec said should happen.
+ * observed: what happened instead, with any measurement.
+ * evidence: files in the report directory that show it.
+ */
+export interface Finding {
+  readonly check: string;
+  readonly route?: string;
+  readonly expected: string;
+  readonly observed: string;
+  readonly evidence?: readonly string[];
 }
 
 /**
@@ -89,6 +118,8 @@ export type Block =
 export interface StoredReport {
   readonly role: string;
   readonly attempt: number;
+  /** The PR commit the role judged. A verdict only counts for the commit it was given on. */
+  readonly commit?: string;
   readonly report: PrReport;
   readonly media_commit: string | null;
   readonly media_prefix: string;
@@ -131,14 +162,16 @@ export function filesOf(r: PrReport): string[] {
   const add = (f: string | undefined) => {
     if (f !== undefined && !out.includes(f)) out.push(f);
   };
+  // `@role/file` points at a file another role stored; this report did not write it.
   for (const b of r.blocks) {
     if (b.type === "file") {
-      add(b.file);
-      add(b.poster);
+      if (!b.file.startsWith("@")) add(b.file);
+      if (b.poster !== undefined && !b.poster.startsWith("@")) add(b.poster);
     }
   }
   add(r.technical);
   add(r.conceptual);
+  for (const d of r.documents ?? []) add(d.file);
   return out;
 }
 
@@ -209,7 +242,19 @@ export function fitReport(raw: PrReport): { readonly report: PrReport; readonly 
     return { ...f, title, detail };
   });
   if ((raw.focus?.length ?? 0) > 6) trimmed.push(`${raw.focus!.length - 6} focus item(s) past the sixth were dropped`);
-  return { report: { ...raw, summary, blocks, ...(focus === undefined ? {} : { focus }) }, trimmed };
+  // A finding is what the builder reads on its next attempt, so it is cut
+  // rather than dropped: a finding half as long still says what failed.
+  const findings = raw.findings?.slice(0, 20).map((f, i): Finding => {
+    const check = clip(f.check, 300);
+    const expected = clip(f.expected, 1500);
+    const observed = clip(f.observed, 1500);
+    note(`finding ${i + 1}'s check`, f.check.length, check.length);
+    note(`finding ${i + 1}'s expected`, f.expected.length, expected.length);
+    note(`finding ${i + 1}'s observed`, f.observed.length, observed.length);
+    return { ...f, check, expected, observed, ...(f.route === undefined ? {} : { route: clip(f.route, 300) }) };
+  });
+  if ((raw.findings?.length ?? 0) > 20) trimmed.push(`${raw.findings!.length - 20} finding(s) past the twentieth were dropped`);
+  return { report: { ...raw, summary, blocks, ...(focus === undefined ? {} : { focus }), ...(findings === undefined ? {} : { findings }) }, trimmed };
 }
 
 /**
@@ -224,6 +269,10 @@ export async function storeReport(opts: {
   readonly workItem: string;
   readonly attempt: number;
   readonly now: string;
+  /** The PR head commit the role judged; kept so a verdict is never applied to a later commit. */
+  readonly commit?: string;
+  /** Notes to keep with the report as degraded proof, such as what a briefing still lacks. */
+  readonly notes?: readonly string[];
 }): Promise<StoredReport | null> {
   const file = join(opts.dir, REPORT_FILE);
   if (!existsSync(file)) return null;
@@ -245,7 +294,7 @@ export async function storeReport(opts: {
   // the second kind by definition — every entry in it is something the tool
   // successfully fixed.
   const problems: string[] = [...recorded.problems];
-  const degraded: string[] = [...trimmed, ...recorded.degraded];
+  const degraded: string[] = [...trimmed, ...recorded.degraded, ...(opts.notes ?? [])];
   for (const rel of filesOf(report)) {
     const abs = inside(opts.dir, rel);
     if (abs === null || !existsSync(abs)) {
@@ -269,6 +318,7 @@ export async function storeReport(opts: {
   const stored: StoredReport = {
     role: opts.role,
     attempt: opts.attempt,
+    ...(opts.commit === undefined || opts.commit === "" ? {} : { commit: opts.commit }),
     report,
     media_commit: commit,
     media_prefix: prefix,
@@ -505,6 +555,7 @@ const ROLE_HEADING: Readonly<Record<string, string>> = {
   builder: "From the builder",
   verifier: "Checked independently by the verifier",
   setup: "From setup",
+  briefer: "What was built, and how it was checked",
 };
 
 function url(repo: string, stored: StoredReport, rel: string, raw: boolean): string {
@@ -517,7 +568,15 @@ function fence(text: string, lang: string): string {
   return `${ticks}${lang}\n${text.replace(/\s+$/, "")}\n${ticks}`;
 }
 
-export function renderBlock(repo: string, stored: StoredReport, b: Block): string {
+export function renderBlock(repo: string, stored: StoredReport, b: Block, all: readonly StoredReport[] = []): string {
+  // A briefing shows what the other roles stored by naming it, `@verifier/home.png`, not by copying it.
+  if (b.type === "file" && b.file.startsWith("@")) {
+    const m = /^@([a-z-]+)\/(.+)$/.exec(b.file);
+    const from = m === null ? undefined : all.find((r) => r.role === m[1]);
+    if (m === null || from === undefined) return `*${b.caption}* (${b.file} is not available)`;
+    const poster = b.poster === undefined ? {} : { poster: b.poster.replace(/^@[a-z-]+\//, "") };
+    return renderBlock(repo, from, { type: "file", file: m[2]!, caption: b.caption, ...poster }, all);
+  }
   if (b.type === "diagram") return `**${b.title}**\n\n${fence(b.mermaid, "mermaid")}`;
   const ext = extname(b.file).toLowerCase();
   if (IMAGE_EXT.has(ext)) return `![${b.caption}](${url(repo, stored, b.file, true)})\n<sub>${b.caption}</sub>`;
@@ -551,7 +610,10 @@ export function renderReport(input: RenderInput): Rendered {
     degraded.push(...(r.degraded ?? []));
   }
 
-  const written = builder?.report.summary ?? [];
+  // With a briefing, the reader gets the briefer's account; what the builder
+  // and the verifier produced is kept, as an appendix, not as the PR.
+  const briefer = input.reports.find((r) => r.role === "briefer");
+  const written = briefer !== undefined && briefer.report.summary.length > 0 ? briefer.report.summary : builder?.report.summary ?? [];
   // The Summary is the first thing a reviewer reads: never empty. If both the
   // builder's and the fallback are empty, the report fails and the PR stays a draft.
   const summary = written.length > 0 ? written : [...(input.fallbackSummary ?? [])];
@@ -563,10 +625,19 @@ export function renderReport(input: RenderInput): Rendered {
   head.push("### Summary", "", ...summary.map((l) => `> ${l}  `), "");
 
   const proof: string[] = [];
-  for (const r of input.reports) {
+  for (const r of briefer === undefined ? input.reports : [briefer]) {
     if (r.report.blocks.length === 0) continue;
     proof.push(`#### ${ROLE_HEADING[r.role] ?? r.role}`, "");
-    for (const b of r.report.blocks) proof.push(renderBlock(input.repo, r, b), "");
+    for (const b of r.report.blocks) proof.push(renderBlock(input.repo, r, b, input.reports), "");
+  }
+  // The raw output of the other roles, for the reader who wants the source.
+  const appendix: string[] = [];
+  if (briefer !== undefined) {
+    for (const r of input.reports) {
+      if (r === briefer || r.report.blocks.length === 0) continue;
+      appendix.push(`#### ${ROLE_HEADING[r.role] ?? r.role}`, "");
+      for (const b of r.report.blocks) appendix.push(renderBlock(input.repo, r, b, input.reports), "");
+    }
   }
   const gaps = input.proof === undefined ? [] : proofGaps(input.reports, input.proof);
   const checklist = input.proof?.pipeline === "product_work" || input.proof?.pipeline === "gardening";
@@ -582,7 +653,7 @@ export function renderReport(input: RenderInput): Rendered {
   }
   problems.push(...uselessProof(input.reports));
 
-  const focus = input.reports.flatMap((r) => r.report.focus ?? []);
+  const focus = briefer?.report.focus !== undefined && briefer.report.focus.length > 0 ? briefer.report.focus : input.reports.flatMap((r) => r.report.focus ?? []);
   const tail: string[] = [];
   if (focus.length > 0) {
     tail.push("### Key things to focus on", "");
@@ -597,12 +668,22 @@ export function renderReport(input: RenderInput): Rendered {
 
   const more: string[] = [...(input.links ?? []).map((l) => `[${l.label}](${l.url})`)];
   if (builder !== undefined) {
-    if (builder.report.technical !== undefined) more.push(`[Technical breakdown](${url(input.repo, builder, builder.report.technical, false)})`);
+    // The briefer's breakdowns are the ones written for a reader; the builder's are the fallback.
+    const technical = briefer?.report.technical !== undefined ? { from: briefer, file: briefer.report.technical } : builder.report.technical !== undefined ? { from: builder, file: builder.report.technical } : null;
+    const conceptual = briefer?.report.conceptual !== undefined ? { from: briefer, file: briefer.report.conceptual } : builder.report.conceptual !== undefined ? { from: builder, file: builder.report.conceptual } : null;
+    if (technical !== null) more.push(`[Technical breakdown](${url(input.repo, technical.from, technical.file, false)})`);
     else if (input.kind !== "escalation") problems.push("there is no technical breakdown");
-    if (builder.report.conceptual !== undefined) more.push(`[Conceptual breakdown](${url(input.repo, builder, builder.report.conceptual, false)})`);
+    if (conceptual !== null) more.push(`[Conceptual breakdown](${url(input.repo, conceptual.from, conceptual.file, false)})`);
     else if (input.kind !== "escalation") problems.push("there is no conceptual breakdown");
   }
+  for (const d of briefer?.report.documents ?? []) more.push(`[${d.title}](${url(input.repo, briefer!, d.file, false)})`);
+  if (appendix.length > 0) more.push("raw output from the builder and the verifier is in the first comment, under Appendix");
   if (more.length > 0) tail.push("### Read more", "", more.join(" · "), "");
+  // What the briefing itself still lacks is said on the PR, because a thin
+  // briefing read as a complete one is the failure it exists to prevent.
+  if (briefer?.degraded !== undefined && briefer.degraded.length > 0) {
+    tail.push("### What this briefing still lacks", "", ...briefer.degraded.map((d) => `- ${d}`), "");
+  }
   if (input.footer !== undefined) tail.push(`<sub>${input.footer}</sub>`);
   // The setup PR is a person's first sight of the factory, so it carries the byline.
   if (input.kind === "setup") tail.push("", `<sub>${attributionMarkdown()}</sub>`);
@@ -624,9 +705,25 @@ export function renderReport(input: RenderInput): Rendered {
   const inBody = blocks.slice(0, cut).join("\n");
   const rest = blocks.slice(cut).join("\n");
   const proofHeading = proof.length === 0 ? "" : `### Proof\n\n${inBody}${rest === "" ? "" : "\n_The rest of the proof continues in the comment below._\n"}\n`;
+  // The appendix goes in the comment, collapsed, and is cut at a whole block
+  // so the comment stays under GitHub's limit. Every file in it is still a link.
+  let appendixText = "";
+  if (appendix.length > 0) {
+    const kept: string[] = [];
+    let size = rest.length;
+    const parts = splitBlocks(appendix);
+    for (const p of parts) {
+      if (size + p.length > BODY_LIMIT - 1500) break;
+      kept.push(p);
+      size += p.length;
+    }
+    const left = parts.length - kept.length;
+    appendixText = `### Appendix: raw output\n\n<details><summary>What the builder and the verifier produced, unedited</summary>\n\n${kept.join("\n")}${left > 0 ? `\n_${left} more block(s) did not fit; they are stored with the run._\n` : ""}\n</details>`;
+  }
+  const continuedText = [rest === "" ? "" : `### Proof, continued\n\n${rest}`, appendixText].filter((t) => t !== "").join("\n\n");
   return {
     body: `${headText}\n${proofHeading}${tailText}`,
-    continued: rest === "" ? null : `${CONTINUED_MARKER}\n\n### Proof, continued\n\n${rest}`,
+    continued: continuedText === "" ? null : `${CONTINUED_MARKER}\n\n${continuedText}`,
     problems,
     degraded,
   };
@@ -697,7 +794,7 @@ export async function publishReport(opts: {
 }): Promise<Rendered> {
   const store = new FactoryStore(opts.gh);
   const reports: StoredReport[] = [];
-  for (const role of ["builder", "verifier"]) {
+  for (const role of ["builder", "verifier", "briefer"]) {
     const r = await store.data.readJson<StoredReport>(reportPath(opts.workItem, role));
     if (r !== null) reports.push(r);
   }

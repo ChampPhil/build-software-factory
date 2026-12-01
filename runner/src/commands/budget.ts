@@ -446,6 +446,7 @@ export const ROLE_CAPS: Readonly<Record<string, number>> = {
   spec: 300,
   builder: 400,
   verifier: 200,
+  briefer: 250,
   gardener: 150,
   hardener: 300,
   scorer: 150,

@@ -40,7 +40,7 @@ const TEMPLATES = join(ROOT, "templates");
 const WORKFLOWS = join(TEMPLATES, "workflows");
 
 /** Every role with a workflow of its own. */
-const ROLES = ["triage", "brainstorm", "spec", "builder", "verifier", "gardener", "hardener", "scorer"] as const;
+const ROLES = ["triage", "brainstorm", "spec", "builder", "verifier", "briefer", "gardener", "hardener", "scorer"] as const;
 
 /**
  * The roles a factory configures: a model in factory.yaml, a role file, a
@@ -396,7 +396,7 @@ describe("trigger workflows", () => {
     const expected = [
       "factory-audit.yml", "factory-budget-settle.yml", "factory-conflicts.yml", "factory-drop.yml", "factory-env-decide.yml",
       "factory-garden.yml", "factory-gates.yml", "factory-intake.yml", "factory-journeys.yml", "factory-merge.yml",
-      "factory-policy.yml", "factory-recompile.yml", "factory-review.yml", "factory-rollup.yml", "factory-run.yml",
+      "factory-policy.yml", "factory-recompile.yml", "factory-reverify.yml", "factory-review.yml", "factory-rollup.yml", "factory-run.yml",
       "factory-setup-boot.yml", "factory-setup-journeys.yml", "factory-setup-pr.yml", "factory-setup-recipe.yml",
       "factory-setup-rules.yml", "factory-setup-trial.yml", "factory-setup.yml", "factory-sync.yml",
     ];
@@ -534,7 +534,7 @@ describe("factory-gates on the PR that installs the factory", () => {
   it("judges by default: only an explicit 'false' skips the gates, so an older runner without the output still judges", () => {
     const text = readFileSync(join(TEMPLATES, "workflows", "factory-gates.yml"), "utf8");
     expect(text).not.toContain("outputs.judge == 'true'");
-    expect(text.match(/outputs\.judge != 'false'/g)?.length).toBe(5);
+    expect(text.match(/outputs\.judge != 'false'/g)?.length).toBe(6);
   });
 });
 

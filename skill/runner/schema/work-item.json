@@ -249,6 +249,25 @@
       "minimum": 0,
       "description": "How many times a run ended without finishing and the factory put this item back in the queue. At 2 it stops and asks a person."
     },
+    "reverifies": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "How many times in a row the verifier could not run its checks on the current commit, so the change was never judged and no attempt was used. At 2 it stops and asks a person."
+    },
+    "gate_reruns": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "How many times the factory re-ran gates that never reported on the current commit. At 1 it stops and asks a person."
+    },
+    "revisions": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "How many times a trusted person's review comment sent this change back to the builder. Capped, so one comment thread cannot spend without limit."
+    },
+    "nudged_at": {
+      "$ref": "_common.json#/$defs/timestamp",
+      "description": "When the factory last reminded a person that this item is waiting on them. One reminder per wait, so it never nags."
+    },
     "request_kind": {
       "type": "string",
       "enum": [

@@ -27,7 +27,7 @@
             "properties": {
               "type": { "const": "file" },
               "file": {
-                "description": "Path of a file the role wrote, relative to its report directory: a screenshot, GIF, video, log or API response.",
+                "description": "Path of a file the role wrote, relative to its report directory: a screenshot, GIF, video, log or API response. The briefer may instead name a file another role stored as `@role/path`, such as `@verifier/home.png`, so a picture is shown without being stored twice.",
                 "type": "string",
                 "pattern": "^(?!/)(?!.*\\.\\.)[^\\s]+$"
               },
@@ -67,6 +67,31 @@
         }
       }
     },
+    "verdict": {
+      "description": "The verifier's judgment of the change: pass, fail (the change is wrong; the builder gets another attempt), or could_not_verify (the verifier could not run its checks, so nothing about the change is known). Only the verifier sets it.",
+      "enum": ["pass", "fail", "could_not_verify"]
+    },
+    "findings": {
+      "description": "For a fail: what the verifier found, one entry per failed check, in words the builder can act on without seeing anything else.",
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "required": ["check", "expected", "observed"],
+        "additionalProperties": false,
+        "properties": {
+          "check": { "description": "The acceptance check or journey that failed.", "type": "string", "minLength": 1, "maxLength": 300 },
+          "route": { "description": "The page, route or endpoint it failed on.", "type": "string", "maxLength": 300 },
+          "expected": { "description": "What the spec said should happen.", "type": "string", "minLength": 1, "maxLength": 1500 },
+          "observed": { "description": "What happened instead, with any measurement.", "type": "string", "minLength": 1, "maxLength": 1500 },
+          "evidence": {
+            "description": "Files in the report directory that show it (screenshots, probes).",
+            "type": "array",
+            "items": { "type": "string", "pattern": "^(?!/)(?!.*\\.\\.)[^\\s]+$" }
+          }
+        }
+      }
+    },
     "technical": {
       "description": "Path of the technical breakdown (markdown), relative to the report directory: how the change works, file by file.",
       "type": "string",
@@ -76,6 +101,21 @@
       "description": "Path of the conceptual breakdown (markdown), relative to the report directory: what the change means and why it is shaped this way.",
       "type": "string",
       "pattern": "^(?!/)(?!.*\\.\\.)[^\\s]+\\.md$"
+    },
+    "documents": {
+      "description": "Only the briefer sets it: further documents for the reader, such as a data model, a decision record or a migration note. Each is a markdown file the briefer wrote.",
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "required": ["title", "file"],
+        "additionalProperties": false,
+        "properties": {
+          "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "file": { "type": "string", "pattern": "^(?!/)(?!.*\\.\\.)[^\\s]+\\.md$" },
+          "summary": { "description": "One line saying what the document is for.", "type": "string", "maxLength": 300 }
+        }
+      }
     }
   }
 }

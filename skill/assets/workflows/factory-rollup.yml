@@ -9,9 +9,19 @@ name: factory-rollup
 on:
   workflow_call:
   workflow_dispatch:
+  # A run that was cancelled or crashed never reaches its own rollup, so its
+  # live record held a slot and its item sat "running" until the next
+  # unrelated workflow ended. This ends them when the run itself ends.
+  workflow_run:
+    workflows: [factory-run]
+    types: [completed]
   schedule:
     # The daily sweep. The backstop, not the mechanism.
     - cron: "0 7 * * *"
+    # Every six hours the sweep looks for what no event will announce: gates
+    # that never reported, work waiting on a person, issues the factory filed
+    # about itself and then fixed.
+    - cron: "23 1,13,19 * * *"
 
 permissions:
   contents: read
@@ -22,6 +32,8 @@ concurrency:
 
 jobs:
   rollup:
+    # A run that succeeded ends in its own rollup; only the ones that did not need this one.
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion != 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -68,7 +80,10 @@ jobs:
           app-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
           private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
           permission-contents: write
-          permission-pull-requests: read
+          # Write: the sweep comments on a PR that waits on a person and closes
+          # work nobody has touched in a month.
+          permission-pull-requests: write
+          permission-issues: write
           permission-actions: write
           # Scoped to this repository: an App token otherwise reaches every repo
           # the installation covers.
@@ -92,11 +107,11 @@ jobs:
       # workflow is the one that runs on a merge. This one only runs on the
       # daily sweep, and it does not rebuild the sandbox.
       - name: Look for one new journey
-        if: github.event_name == 'schedule'
+        if: github.event.schedule == '0 7 * * *'
         id: journeys
         run: bsf journeys look
       - name: Ask setup to drive that one journey
-        if: github.event_name == 'schedule' && steps.journeys.outputs.gap != ''
+        if: github.event.schedule == '0 7 * * *' && steps.journeys.outputs.gap != ''
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           GAP: ${{ steps.journeys.outputs.gap }}

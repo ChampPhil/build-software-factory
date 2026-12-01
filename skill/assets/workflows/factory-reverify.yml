@@ -1,0 +1,61 @@
+# factory-reverify — runs the failed jobs of a commit's gates again.
+#
+# Why this exists: when the verifier could not run its checks (the app would
+# not start, the runner was lost, the agent engine crashed), the change was
+# never judged. Handing it back to the builder would spend an attempt on code
+# nobody has found fault with, so the factory runs the verifier again instead.
+#
+# The job that decides this (`decide`, in factory-gates) is part of the run it
+# would have to re-run, and GitHub refuses to re-run a run that is still going.
+# So `decide` dispatches this workflow, which waits for that run to finish and
+# then re-runs only its failed jobs: the verifier, and the recording and
+# deciding jobs after it. Passed gates are not run again.
+name: factory-reverify
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: The pull request whose commit was not judged
+        required: true
+        type: string
+      head_sha:
+        description: The commit whose gates should run again
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  # One at a time per PR, and a second request for the same PR waits its turn.
+  group: factory-reverify-${{ inputs.pr_number }}
+  cancel-in-progress: false
+
+jobs:
+  reverify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      # The runner that re-runs a verification must not come from the change
+      # being verified, so it is read from the default branch.
+      - name: Put the trusted runner on PATH
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/bsf"
+          cp -R .factory/bin/. "$RUNNER_TEMP/bsf/"
+          chmod +x "$RUNNER_TEMP/bsf/"*
+          echo "$RUNNER_TEMP/bsf" >> "$GITHUB_PATH"
+      - name: Run the failed gate jobs again once their run has finished
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ inputs.head_sha }}
+          PR: ${{ inputs.pr_number }}
+        run: bsf gates reverify --pr "$PR" --sha "$HEAD_SHA"

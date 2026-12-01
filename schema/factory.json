@@ -56,6 +56,10 @@
         "scorer": {
           "type": "string"
         },
+        "briefer": {
+          "description": "Writes the briefing a person reads before the diff. Optional: a factory that names none uses the spec's model.",
+          "type": "string"
+        },
         "chief_of_staff": {
           "type": "string"
         }

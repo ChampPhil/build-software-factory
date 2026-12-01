@@ -628,6 +628,25 @@ If `/tmp/gh-aw/agent/bsf/gate-failures.json` exists, it says why the last
 attempt failed. Fix those failures and nothing else. Each gate allows 3
 attempts, and the third failure goes to a person.
 
+It has two parts. `items` are the failing checks in their own words (a test, a
+static rule, a policy). `verifier` is present when an independent verifier ran
+your change in the real app and rejected it: its `findings` each name the
+`check`, the `route`, what the spec said should happen (`expected`), what the
+verifier saw (`observed`) and the `evidence` files (screenshots, probes) that
+show it. The verifier did not see your reasoning and you do not see its, so
+take each finding as the only account of what is wrong. Reproduce it in the
+running app before you change anything, fix the cause, and check the same thing
+again. In your report's `focus`, answer each finding in turn: what was wrong,
+what you changed, how you re-checked it. A finding you cannot reproduce is
+stated as such, with what you did to try; it is not ignored.
+
+`reviewer` is present when a trusted person asked for changes on the pull
+request, whatever the gates said: `reviewer.text` is their request in their own
+words. Make what they ask on this same pull request and nothing beyond it; do
+not start the work over. Answer each point they raised in `focus`. A point you
+disagree with is not skipped: say so in `focus` with the reason, and do what is
+safe of the rest.
+
 ## If the sandbox cannot run what you need
 
 If the change touches something the manifest lists under

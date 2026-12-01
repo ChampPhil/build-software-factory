@@ -77,6 +77,7 @@
       "/$defs/role": {
         "type": "string",
         "enum": [
+          "\"briefer\"",
           "\"builder\"",
           "\"gardener\"",
           "\"hardener\"",
@@ -616,6 +617,7 @@
       "/properties/models": {
         "type": "object",
         "properties": [
+          "briefer",
           "builder",
           "chief_of_staff",
           "gardener",
@@ -655,6 +657,9 @@
         "type": "string"
       },
       "/properties/models/properties/scorer": {
+        "type": "string"
+      },
+      "/properties/models/properties/briefer": {
         "type": "string"
       },
       "/properties/models/properties/chief_of_staff": {
@@ -1530,6 +1535,7 @@
         "type": "string",
         "enum": [
           "\"brainstorm\"",
+          "\"briefer\"",
           "\"builder\"",
           "\"gardener\"",
           "\"gate\"",
@@ -1926,10 +1932,13 @@
         "properties": [
           "blocks",
           "conceptual",
+          "documents",
+          "findings",
           "focus",
           "schema",
           "summary",
-          "technical"
+          "technical",
+          "verdict"
         ],
         "required": [
           "blocks",
@@ -2045,6 +2054,59 @@
       "/properties/focus/items/properties/files/items": {
         "type": "string"
       },
+      "/properties/verdict": {
+        "enum": [
+          "\"could_not_verify\"",
+          "\"fail\"",
+          "\"pass\""
+        ]
+      },
+      "/properties/findings": {
+        "type": "array",
+        "maxItems": 20
+      },
+      "/properties/findings/items": {
+        "type": "object",
+        "properties": [
+          "check",
+          "evidence",
+          "expected",
+          "observed",
+          "route"
+        ],
+        "required": [
+          "check",
+          "expected",
+          "observed"
+        ],
+        "additionalProperties": false
+      },
+      "/properties/findings/items/properties/check": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 300
+      },
+      "/properties/findings/items/properties/route": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "/properties/findings/items/properties/expected": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1500
+      },
+      "/properties/findings/items/properties/observed": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1500
+      },
+      "/properties/findings/items/properties/evidence": {
+        "type": "array"
+      },
+      "/properties/findings/items/properties/evidence/items": {
+        "type": "string",
+        "pattern": "^(?!/)(?!.*\\.\\.)[^\\s]+$"
+      },
       "/properties/technical": {
         "type": "string",
         "pattern": "^(?!/)(?!.*\\.\\.)[^\\s]+\\.md$"
@@ -2052,6 +2114,36 @@
       "/properties/conceptual": {
         "type": "string",
         "pattern": "^(?!/)(?!.*\\.\\.)[^\\s]+\\.md$"
+      },
+      "/properties/documents": {
+        "type": "array",
+        "maxItems": 8
+      },
+      "/properties/documents/items": {
+        "type": "object",
+        "properties": [
+          "file",
+          "summary",
+          "title"
+        ],
+        "required": [
+          "file",
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "/properties/documents/items/properties/title": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120
+      },
+      "/properties/documents/items/properties/file": {
+        "type": "string",
+        "pattern": "^(?!/)(?!.*\\.\\.)[^\\s]+\\.md$"
+      },
+      "/properties/documents/items/properties/summary": {
+        "type": "string",
+        "maxLength": 300
       }
     },
     "review.json": {
@@ -3692,10 +3784,12 @@
           "closed_at",
           "created_at",
           "fingerprint",
+          "gate_reruns",
           "goal",
           "id",
           "last_error",
           "merged_at",
+          "nudged_at",
           "parent",
           "pipeline",
           "pr",
@@ -3704,6 +3798,8 @@
           "related",
           "request_kind",
           "requeues",
+          "reverifies",
+          "revisions",
           "routing",
           "runs",
           "schema",
@@ -3944,6 +4040,21 @@
       "/properties/requeues": {
         "type": "integer",
         "minimum": 0
+      },
+      "/properties/reverifies": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "/properties/gate_reruns": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "/properties/revisions": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "/properties/nudged_at": {
+        "ref": "_common.json#/$defs/timestamp"
       },
       "/properties/request_kind": {
         "type": "string",

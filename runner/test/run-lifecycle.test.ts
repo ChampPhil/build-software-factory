@@ -61,7 +61,7 @@ function fakeGh(checks: { name: string; status: string; conclusion: string | nul
   let poll = 0;
   const gh = {
     repo: "o/r",
-    pull: async () => ({ number: 5, draft: true, node_id: "PR_x", head: { sha: "abc1234" } }),
+    pull: async () => ({ number: 5, draft: true, node_id: "PR_x", head: { sha: "abc1234" }, labels: [] }),
     get: async (path: string) => {
       if (path.includes("/check-runs")) {
         const now = checks[Math.min(poll++, checks.length - 1)] ?? [];
@@ -283,12 +283,12 @@ describe("finishRun", () => {
     files.set("sandbox-reports/a.json", JSON.stringify({ work_item: WI, reported_at: "2026-11-22T00:10:00.000Z", last_reported_at: "2026-11-22T00:10:00.000Z", landed_at: "2026-11-22T00:20:00.000Z" }));
     files.set("sandbox-reports/b.json", JSON.stringify({ work_item: WI, reported_at: "2026-11-22T00:10:00.000Z", escalated_at: "2026-11-22T00:30:00.000Z" }));
     files.set("sandbox-reports/c.json", JSON.stringify({ work_item: WI, reported_at: "2026-11-21T00:10:00.000Z", last_reported_at: "2026-11-21T00:10:00.000Z" }));
-    const { gh } = fakeGh([[{ name: "factory/gates", status: "completed", conclusion: "failure" }]]);
+    const { gh } = fakeGh([[{ name: "factory/gate-static", status: "completed", conclusion: "failure" }, { name: "factory/gates", status: "completed", conclusion: "failure" }]]);
     expect((await finishRun({ ...base, gh, attempt: 3, pr: 5 })).next).toBe("escalate");
   });
 
   it("at the cap, escalates and says so on the PR", async () => {
-    const { gh, sent, dispatched } = fakeGh([[{ name: "factory/gates", status: "completed", conclusion: "failure" }]]);
+    const { gh, sent, dispatched } = fakeGh([[{ name: "factory/gate-static", status: "completed", conclusion: "failure" }, { name: "factory/gates", status: "completed", conclusion: "failure" }]]);
     const r = await finishRun({ ...base, gh, attempt: 3, pr: 5 });
     expect(r.next).toBe("escalate");
     expect(dispatched).toEqual([]);
