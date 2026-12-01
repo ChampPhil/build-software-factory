@@ -1,30 +1,22 @@
 /**
- * Which runs the Runs page lists.
- *
  * Purpose:
- *   The page used to show only live jobs and run files named by the index.
- *   A pull request can exist before either of those, while the ledger still
- *   has the work item open. This module decides the rows so that moment is
- *   visible, and so the decision can be tested without rendering the page.
+ *   Computes the unified list of runs shown on `/runs/` by combining optimistic just-sent requests,
+ *   live in-flight jobs (`live/<runId>.json`), finished/failed run records (`runs/<runId>.json`),
+ *   and active open ledger items (`running`, `queued`, `needs_info`, `escalated`, or PR-bearing)
+ *   so `/runs/` never looks empty while work is starting, talking, queued, or retrying.
  *
  * Key terms:
- *   - Live row: a job that is running right now. Its status file is on the
- *     factory data ref and disappears when the job ends.
- *   - Run file: the record written when a job finishes, `runs/<id>.json`.
- *     The index lists recent ids. If that list is empty, there are no files
- *     to show even though work happened.
- *   - Ledger: `ledger.json`, the list of work still open. An open item with
- *     a pull request number is a run a person can already look at.
- *   - Work item: the request the factory is doing. One work item is one row
- *     from the ledger, even if several jobs touched it.
- *   - draft_pr: the outcome label for "a pull request exists". The Runs page
- *     filters on it under "Opened a PR".
+ *   - Pending row (`source: "pending"`): A request submitted moments ago in this session before `factory-intake` has written `ledger.json`.
+ *   - Live row (`source: "live"`): A job actively executing right now according to `live/<runId>.json` on `refs/factory/data`.
+ *   - File row (`source: "file"`): A permanent run record (`runs/<runId>.json`) written when a run finishes or fails a step.
+ *   - Ledger row (`source: "ledger"`): An open work item from `ledger.json` that has no live or finished run row yet (queued, waiting on an answer, starting, retrying after an error, or holding an open PR).
  *
  * Exports:
- *   - ListedRun: one row of the runs table.
- *   - visibleRuns: live rows, then run files, then open ledger items that
- *     have a pull request and are not already on the page.
+ *   - `ListedRun`: One normalized row of the Runs table.
+ *   - `visibleRuns`: Pure function returning rows in display order without duplicates.
  */
+
+import type { PendingRequest } from "./request";
 
 export interface ListedRun {
   readonly id: string;
@@ -35,38 +27,46 @@ export interface ListedRun {
   readonly duration_sec: number | null;
   readonly cost: number;
   readonly pr: number | null;
-  /** live: still going. file: a finished record. ledger: a pull request with no run row yet. */
-  readonly source: "live" | "file" | "ledger";
+  /** Current station (`starting`, `brainstorm`, `triage`, `builder`, `queued`, etc.) when known. */
+  readonly step?: string;
+  /** Last step failure explanation when a run failed or requeued. */
+  readonly reason?: string | null;
+  /** Linked GitHub issue number when known (e.g. for `pending` or `ledger` rows). */
+  readonly issue?: number | null;
+  /** Optimistic title for a `pending` request before a `work-items/` file exists. */
+  readonly title?: string;
+  /** `pending`: just sent. `live`: running now. `file`: finished record. `ledger`: open ledger item with no run row yet. */
+  readonly source: "pending" | "live" | "file" | "ledger";
 }
 
 /**
- * A pull request number, or null when the field is missing or not a real PR.
+ * Returns a positive finite pull request number, or `null` when missing/zero/non-numeric.
  *
- * Zero, NaN, and non-numbers are not pull requests. GitHub numbers them from 1.
- *
- * pr: the ledger's `pr` field, which is sometimes null.
+ * @param pr - Raw `pr` field from `ledger.json` or `runs/<id>.json`.
+ * @returns Valid GitHub PR number or `null`.
  */
 function pullNumber(pr: number | null | undefined): number | null {
   return typeof pr === "number" && Number.isFinite(pr) && pr > 0 ? pr : null;
 }
 
 /**
- * The runs a person should see, in the order the page draws them.
+ * Computes the rows shown on the Runs page:
+ *   1. Just-sent `pending` requests not yet recorded in `ledger.json`.
+ *   2. Active `live` jobs from `refs/factory/data` `live/`.
+ *   3. Open `ledger` items that are actively `running`, `needs_info`, `queued`, `escalated`, or have an open PR
+ *      and do not already have an active `live` row (active/queued ledger state precedes historical run files,
+ *      while PR-only ledger fallbacks come after finished run files so finished run metadata wins).
+ *   4. Finished or failed `runs/<id>.json` files.
  *
- * Live jobs come first, then finished run files. After those, each open
- * ledger item with a numeric pull request is added as `draft_pr`, unless
- * that work item is already on the list. A run is visible from the moment
- * a pull request exists, even when the index has no recent runs.
- *
- * live: jobs running now.
- * files: finished run records.
- * open: open items from ledger.json.
+ * @param input - Live records, finished run files, open ledger items, and optional session-pending requests.
+ * @returns Ordered, deduplicated `ListedRun[]`.
  */
 export function visibleRuns(input: {
   readonly live: readonly {
     readonly run: string;
     readonly work_item: string;
     readonly pipeline: string;
+    readonly step?: string;
     readonly started_at: string;
     readonly cost_usd_so_far?: number;
   }[];
@@ -83,11 +83,37 @@ export function visibleRuns(input: {
   readonly open: readonly {
     readonly work_item: string;
     readonly pipeline: string;
+    readonly status?: string;
     readonly pr?: number | null;
     readonly created_at?: string;
+    readonly source_ref?: string | null;
+    readonly requeues?: number;
+    readonly last_error?: string | null;
   }[];
+  readonly pending?: readonly PendingRequest[];
 }): readonly ListedRun[] {
   const rows: ListedRun[] = [];
+  const openRefs = new Set(
+    input.open.flatMap((o) => (typeof o.source_ref === "string" && o.source_ref.trim() !== "" ? [o.source_ref.trim()] : [])),
+  );
+
+  for (const p of input.pending ?? []) {
+    if (openRefs.has(`#${p.issue}`)) continue;
+    rows.push({
+      id: `issue-${p.issue}`,
+      work_item: `issue-${p.issue}`,
+      pipeline: p.pipeline,
+      outcome: "running",
+      step: "starting",
+      started_at: p.created_at,
+      duration_sec: null,
+      cost: 0,
+      pr: null,
+      issue: p.issue,
+      title: p.title,
+      source: "pending",
+    });
+  }
 
   for (const l of input.live) {
     rows.push({
@@ -95,6 +121,7 @@ export function visibleRuns(input: {
       work_item: l.work_item,
       pipeline: l.pipeline,
       outcome: "running",
+      ...(l.step === undefined ? {} : { step: l.step }),
       started_at: l.started_at,
       duration_sec: null,
       cost: l.cost_usd_so_far ?? 0,
@@ -103,7 +130,11 @@ export function visibleRuns(input: {
     });
   }
 
+  const fileIds = new Set(input.files.map((f) => f.id));
+  const liveRunIds = new Set(input.live.map((l) => l.run));
+
   for (const r of input.files) {
+    if (liveRunIds.has(r.id)) continue;
     const pr = r.pr ?? null;
     // A finished run that opened a PR is not a failure. The work is waiting.
     rows.push({
@@ -119,24 +150,99 @@ export function visibleRuns(input: {
     });
   }
 
-  // Anything already drawn, by work item, so the ledger does not repeat it.
-  const shown = new Set(rows.map((r) => r.work_item));
+  // Anything already drawn, by work item, so the ledger does not repeat an item already covered by live or run files
+  // UNLESS the item is currently queued/running/waiting again after an earlier run file.
+  const liveWorkItems = new Set(input.live.map((l) => l.work_item));
+  const shownWorkItems = new Set(rows.map((r) => r.work_item));
+
   for (const item of input.open) {
-    if (shown.has(item.work_item)) continue;
+    if (liveWorkItems.has(item.work_item)) continue;
     const pr = pullNumber(item.pr);
-    if (pr === null) continue;
-    shown.add(item.work_item);
-    rows.push({
-      id: item.work_item,
-      work_item: item.work_item,
-      pipeline: item.pipeline,
-      outcome: "draft_pr",
-      started_at: item.created_at ?? "",
-      duration_sec: null,
-      cost: 0,
-      pr,
-      source: "ledger",
-    });
+    const issueMatch = /^#(\d+)$/.exec((item.source_ref ?? "").trim());
+    const issue = issueMatch === null ? null : Number(issueMatch[1]);
+
+    if (!shownWorkItems.has(item.work_item) && pr !== null) {
+      shownWorkItems.add(item.work_item);
+      rows.push({
+        id: item.work_item,
+        work_item: item.work_item,
+        pipeline: item.pipeline,
+        outcome: "draft_pr",
+        started_at: item.created_at ?? "",
+        duration_sec: null,
+        cost: 0,
+        pr,
+        ...(issue === null ? {} : { issue }),
+        source: "ledger",
+      });
+      continue;
+    }
+
+    // Surface pre-PR open items so `queued`, `running` (before live/<id>.json lands), `needs_info`, and `escalated`
+    // items are never invisible on `/runs/`.
+    if (item.status === "running") {
+      rows.unshift({
+        id: item.work_item,
+        work_item: item.work_item,
+        pipeline: item.pipeline,
+        outcome: "running",
+        step: "starting",
+        started_at: item.created_at ?? "",
+        duration_sec: null,
+        cost: 0,
+        pr,
+        ...(issue === null ? {} : { issue }),
+        ...(item.last_error == null ? {} : { reason: item.last_error }),
+        source: "ledger",
+      });
+    } else if (item.status === "queued" && !shownWorkItems.has(item.work_item)) {
+      shownWorkItems.add(item.work_item);
+      const hadError = (item.requeues ?? 0) > 0 && item.last_error != null;
+      rows.unshift({
+        id: item.work_item,
+        work_item: item.work_item,
+        pipeline: item.pipeline,
+        outcome: hadError ? "failed" : "queued",
+        step: "queued",
+        started_at: item.created_at ?? "",
+        duration_sec: null,
+        cost: 0,
+        pr,
+        ...(issue === null ? {} : { issue }),
+        ...(item.last_error == null ? {} : { reason: item.last_error }),
+        source: "ledger",
+      });
+    } else if (item.status === "needs_info" && !shownWorkItems.has(item.work_item)) {
+      shownWorkItems.add(item.work_item);
+      rows.unshift({
+        id: item.work_item,
+        work_item: item.work_item,
+        pipeline: item.pipeline,
+        outcome: "needs_info",
+        step: "brainstorm",
+        started_at: item.created_at ?? "",
+        duration_sec: null,
+        cost: 0,
+        pr,
+        ...(issue === null ? {} : { issue }),
+        source: "ledger",
+      });
+    } else if (item.status === "escalated" && !shownWorkItems.has(item.work_item) && fileIds.size === 0) {
+      shownWorkItems.add(item.work_item);
+      rows.push({
+        id: item.work_item,
+        work_item: item.work_item,
+        pipeline: item.pipeline,
+        outcome: "escalated",
+        started_at: item.created_at ?? "",
+        duration_sec: null,
+        cost: 0,
+        pr,
+        ...(issue === null ? {} : { issue }),
+        ...(item.last_error == null ? {} : { reason: item.last_error }),
+        source: "ledger",
+      });
+    }
   }
 
   return rows;

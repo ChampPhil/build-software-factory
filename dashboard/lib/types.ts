@@ -1,7 +1,21 @@
-/** The shapes the dashboard reads, matching /schema. */
+/**
+ * Purpose:
+ *   TypeScript data models for the JSON documents stored on `refs/factory/data` and in `.factory/`
+ *   that the dashboard reads, matching `/schema`.
+ *
+ * Key terms:
+ *   - Pipeline (`Pipeline`): Track a request runs on (`"product_work"`, `"gardening"`, `"hardening"`, `"definition"`, `"conflict"`).
+ *   - Request kind (`RequestKindName`): Chosen dashboard request kind (`"feature"`, `"bug"`, `"harden"`, `"tidy"`).
+ *   - Live file (`LiveFile`): Active run progress record (`live/<runId>.json` on `refs/factory/data`).
+ *   - Ledger (`LedgerFile` / `LedgerOpenItem`): Queue and status summary (`ledger.json`), including `requeues` and `last_error`.
+ *
+ * Exports:
+ *   - `Pipeline`, `Harness`, `RequestKindName`, `IndexFile`, `LedgerFile`, `LedgerOpenItem`, `LiveFile`, `RunFile`, `WorkItemDoc`, and related records.
+ */
 
 export type Pipeline = "product_work" | "gardening" | "hardening" | "definition" | "conflict";
 export type Harness = "claude-code" | "cursor-cli" | "kilo-code" | "pi" | "hermes-agent";
+export type RequestKindName = "feature" | "bug" | "harden" | "tidy";
 
 export interface IndexFile {
   readonly schema: string;
@@ -73,6 +87,7 @@ export interface LedgerFile {
 export interface LedgerOpenItem {
   readonly work_item: string;
   readonly pipeline: Pipeline;
+  readonly request_kind?: RequestKindName;
   readonly status: string;
   readonly fingerprint?: string;
   readonly pr?: number | null;
@@ -81,6 +96,8 @@ export interface LedgerOpenItem {
   /** The issue or PR it came from, as `#N`. */
   readonly source_ref?: string | null;
   readonly fixes?: readonly string[];
+  readonly requeues?: number;
+  readonly last_error?: string | null;
 }
 
 export interface LedgerRecentItem {
@@ -102,7 +119,7 @@ export interface LiveFile {
   readonly run: string;
   readonly work_item: string;
   readonly pipeline: Pipeline;
-  readonly step: "triage" | "spec" | "builder" | "verifier" | "gardener" | "hardener" | "scorer" | "gate" | "merge";
+  readonly step: "starting" | "triage" | "brainstorm" | "spec" | "builder" | "verifier" | "gardener" | "hardener" | "scorer" | "gate" | "merge";
   readonly gate?: "static" | "verification" | null;
   readonly attempt?: number;
   readonly of?: number;
@@ -235,11 +252,12 @@ export interface DecisionsFile {
   readonly decisions: Readonly<Record<string, { readonly status: "accepted" | "rejected"; readonly by: string; readonly at: string }>>;
 }
 
-/** The part of a work item the corrections list reads. */
+/** The part of a work item the corrections list and request view read. */
 export interface WorkItemDoc {
   readonly id: string;
   readonly created_at: string;
   readonly pipeline: Pipeline;
+  readonly request_kind?: RequestKindName;
   readonly title: string;
   readonly body: string | null;
   readonly status: string;
@@ -248,6 +266,9 @@ export interface WorkItemDoc {
   readonly source: { readonly kind: string; readonly ref: string | null; readonly actor: string };
   readonly goal?: string;
   readonly success_check?: string;
+  readonly requeues?: number;
+  readonly last_error?: string | null;
+  readonly triage_reason?: string | null;
   readonly routing?: RoutingDoc;
 }
 

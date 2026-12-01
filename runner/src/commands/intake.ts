@@ -59,6 +59,8 @@ export interface IncomingEvent {
   readonly files?: readonly string[];
 }
 
+export type RequestKind = "feature" | "bug" | "harden" | "tidy";
+
 export interface WorkItemDraft {
   readonly schema: "work-item/1";
   readonly id: string;
@@ -71,6 +73,8 @@ export interface WorkItemDraft {
   };
   readonly trigger_class: TriggerClass;
   readonly pipeline: Pipeline;
+  /** The kind chosen on an issue form or the dashboard; absent on bare issues. */
+  readonly request_kind?: RequestKind;
   readonly title: string;
   readonly body: string | null;
   readonly priority: "high" | "normal";
@@ -309,11 +313,46 @@ function labelerAssociation(e: IncomingEvent): IncomingEvent["actor_association"
   return e.labeled_by !== undefined && e.labeled_by === e.actor ? e.actor_association : "MEMBER";
 }
 
+/**
+ * Detect whether the requester already picked one of the four kinds of work on
+ * the dashboard or on a GitHub issue form.
+ *
+ * Bare GitHub issues (`title: "CSV export"`, no form prefix or kind label)
+ * return `undefined`, so they still start at `triage`. Issues with `[Feature]`
+ * or `[Bug]` already chose `product_work` and open the live `brainstorm`
+ * conversation directly instead of booting a sandbox in `triage` first.
+ *
+ * @param incoming - the raw event before `factory:harden` rewrites its kind
+ * @param hardenLabel - label configured for hardening requests
+ * @returns the chosen request kind, or `undefined` when none was chosen
+ */
+export function detectRequestKind(incoming: IncomingEvent, hardenLabel: string): RequestKind | undefined {
+  if (incoming.kind !== "issue_opened" && incoming.kind !== "issue_labeled" && incoming.kind !== "dashboard_dispatch") {
+    return undefined;
+  }
+  const labels = incoming.labels ?? [];
+  const title = (incoming.title ?? "").trim();
+  if (labels.includes(hardenLabel) || incoming.label_added === hardenLabel || /^\[Harden(?:ing)?\]\s/i.test(title)) {
+    return "harden";
+  }
+  if (labels.includes(TIDY_LABEL) || incoming.label_added === TIDY_LABEL || /^\[Tidy\]\s/i.test(title)) {
+    return "tidy";
+  }
+  if (labels.includes("factory:feature") || /^\[Feature\]\s/i.test(title)) {
+    return "feature";
+  }
+  if (labels.includes("factory:bug") || /^\[Bug\]\s/i.test(title)) {
+    return "bug";
+  }
+  return undefined;
+}
+
 function decide(incoming: IncomingEvent, ctx: IntakeContext): IntakeDecision {
   // The harden label asks for hardening at once (doc 06): the issue it is put
   // on describes a mistake to turn into a rule. Only people with triage access
   // or more can label, so whoever added it is the trusted actor.
   const hardenLabel = ctx.policy.trust.harden_label ?? "factory:harden";
+  const requestKind = detectRequestKind(incoming, hardenLabel);
   const event: IncomingEvent =
     incoming.kind === "issue_labeled" && incoming.label_added === hardenLabel
       ? { ...incoming, kind: "correction", actor: incoming.labeled_by ?? incoming.actor, actor_association: labelerAssociation(incoming), actor_is_bot: false }
@@ -504,6 +543,7 @@ function decide(incoming: IncomingEvent, ctx: IntakeContext): IntakeDecision {
     },
     trigger_class: route.cls,
     pipeline: route.pipeline,
+    ...(requestKind === undefined ? {} : { request_kind: requestKind }),
     title: event.title ?? defaultTitle(event.kind),
     body,
     priority,

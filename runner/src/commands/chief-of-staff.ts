@@ -171,10 +171,15 @@ export function routable(item: {
   readonly trigger_class: string;
   readonly status: string;
   readonly pipeline: string;
+  readonly request_kind?: string | undefined;
   readonly routing?: Routing | undefined;
 }): boolean {
   if (item.trigger_class !== "request" || item.status !== "queued") return false;
   if (item.routing !== undefined && item.routing.pending !== true) return false;
+  // When the requester already picked Feature or Bug, the route is settled and
+  // the held brainstorm role opens the live conversation right away instead of
+  // letting the router ask a cold one-off question before dispatch.
+  if (item.request_kind === "feature" || item.request_kind === "bug") return false;
   // Gardening on a request means the person picked "Tidy this": theirs to choose.
   return item.pipeline === "product_work" || item.pipeline === "gardening";
 }

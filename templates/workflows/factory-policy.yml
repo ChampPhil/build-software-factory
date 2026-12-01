@@ -18,12 +18,16 @@ permissions:
   contents: read
   pull-requests: read
 
-concurrency:
-  group: factory-policy-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
-
 jobs:
   policy:
+    # Scoped to the job rather than the workflow: bookkeeping labels such as
+    # `factory:cleared` and `factory:escalated` skip `jobs.policy` via `if:`,
+    # and a workflow-level concurrency group cancelled the in-progress `opened`
+    # policy check before `if:` ran, leaving merged PRs with no `factory/policy`
+    # check run at all.
+    concurrency:
+      group: factory-policy-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
     # Labels the factory puts on and takes off for its own bookkeeping change
     # nothing the policy judges; only these labels do (fix 5).
     if: ${{ (github.event.action != 'labeled' && github.event.action != 'unlabeled') || contains(fromJSON('["factory:settings","factory:product-work","factory:gardening","factory:hardening","factory:definition","factory:conflict","factory:accept"]'), github.event.label.name) }}

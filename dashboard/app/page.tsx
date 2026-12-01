@@ -6,8 +6,8 @@ import { oneTimeSetupUsd, spendAsideFromSetup, spendFromBudget } from "@/lib/spe
 import { failedFactoryAudit, type AuditWorkflowRun } from "@/lib/audit";
 import { liveGoals } from "@/lib/routing";
 import { readSettings } from "@/lib/settings";
-import { countWord, day, hourLocal, needsFrom, pct, pipeName, requestIds, titleOf, usd, whenLine, ago, clock } from "@/lib/view";
-import type { WorkItemDoc } from "@/lib/types";
+import { countWord, day, hourLocal, issueOf, needsFrom, pct, pipeName, requestIds, titleOf, usd, whenLine, ago, clock } from "@/lib/view";
+import type { LiveFile, WorkItemDoc } from "@/lib/types";
 import { useApp } from "@/components/app";
 import { NeedCard, SettingsBlock } from "@/components/needs";
 import { RunLine } from "@/components/run-view";
@@ -50,11 +50,14 @@ export default function Briefing() {
   const setupRun = actions.state === "ready" ? (actions.data?.runs ?? []).find((r) => r.status !== "completed" && /factory-setup/.test(`${r.path ?? ""} ${r.name}`)) : undefined;
   const setupSentence = useSetupSentence(client, actions.state === "ready" ? (actions.data?.runs ?? []) : null);
   const audit = actions.state === "ready" && actions.data !== null ? failedFactoryAudit(actions.data.runs) : null;
-  const untouched = ledger.state === "ready" && (L === null || (L.open.length === 0 && L.recent.length === 0));
+  const untouched =
+    ledger.state === "ready" &&
+    app.pendingRequests.length === 0 &&
+    (L === null || (L.open.length === 0 && L.recent.length === 0));
   const first = useFirstRequest(client, untouched);
 
   const settings = useWaitingSettings(client, app.version);
-  const budgetFile = useBudget(client);
+  const budgetFile = useBudget(client, app.version);
   const waitingSettings = settings.state === "ready" ? (settings.data?.waiting ?? 0) : 0;
   const needs = needsFrom({
     ledger: L,
@@ -63,11 +66,57 @@ export default function Briefing() {
     candidates: guardrails.state === "ready" ? (guardrails.data.candidates?.candidates ?? []) : [],
   });
   const liveNow = live.state === "ready" ? live.data : [];
-  // Running is what the live records say plus what the ledger says is running that has no live record, counted once each.
+  // Build one unified in-flight list so `runningCount` in the lede and `Going now` never disagree.
   const liveItems = new Set(liveNow.map((g) => g.work_item));
-  const ledgerRunning = (L?.open ?? []).filter((o) => o.status === "running" && !liveItems.has(o.work_item));
-  const going = liveNow;
-  const runningCount = liveNow.length + ledgerRunning.length;
+  const openIssueNums = new Set(
+    (L?.open ?? []).flatMap((o) => {
+      const n = issueOf(o.source_ref);
+      return n === null ? [] : [n];
+    }),
+  );
+  const pendingGoing: readonly { readonly live: LiveFile; readonly title: string; readonly href: string; readonly requestKind?: string | undefined }[] =
+    app.pendingRequests
+      .filter((p) => !openIssueNums.has(p.issue))
+      .map((p) => ({
+        live: {
+          schema: "live/1",
+          run: `issue-${p.issue}`,
+          work_item: `issue-${p.issue}`,
+          pipeline: p.pipeline,
+          step: "starting",
+          started_at: p.created_at,
+        },
+        title: p.title,
+        href: `/request/?issue=${p.issue}&tab=talk`,
+        requestKind: p.kind,
+      }));
+  const activeLiveGoing = liveNow.map((g) => {
+    const openEntry = L?.open.find((o) => o.work_item === g.work_item);
+    return {
+      live: g,
+      title: title(g.work_item, g.work_item),
+      href: `/request/?id=${encodeURIComponent(g.work_item)}&tab=${g.step === "brainstorm" ? "talk" : "runs"}`,
+      requestKind: openEntry?.request_kind ?? docMap[g.work_item]?.request_kind,
+    };
+  });
+  const ledgerRunningGoing = (L?.open ?? [])
+    .filter((o) => o.status === "running" && !liveItems.has(o.work_item))
+    .map((o) => ({
+      live: {
+        schema: "live/1",
+        run: o.work_item,
+        work_item: o.work_item,
+        pipeline: o.pipeline,
+        step: "starting" as const,
+        started_at: o.created_at ?? new Date().toISOString(),
+      },
+      title: title(o.work_item, o.work_item),
+      href: `/request/?id=${encodeURIComponent(o.work_item)}&tab=${o.request_kind === "feature" || o.request_kind === "bug" ? "talk" : "runs"}`,
+      requestKind: o.request_kind ?? docMap[o.work_item]?.request_kind,
+    }));
+  const going = [...pendingGoing, ...activeLiveGoing, ...ledgerRunningGoing];
+  const runningCount = going.length;
+  const requeuedFailures = (L?.open ?? []).filter((o) => o.status === "queued" && (o.requeues ?? 0) > 0 && o.last_error != null);
   const day1 = Date.now() - 36 * 3_600_000;
   const landed = (L?.recent ?? []).filter((r) => r.status === "merged" && r.merged_at !== undefined).slice(0, 6);
   const overnight = landed.filter((r) => Date.parse(r.merged_at ?? "") > day1).length;
@@ -164,6 +213,26 @@ export default function Briefing() {
       </section>
       <div className="cols">
         <div className="main-col">
+          {(going.length > 0 || requeuedFailures.length > 0) && (
+            <section className="in-progress-main" aria-labelledby="in-progress-h">
+              <h2 className="part" id="in-progress-h">Happening now</h2>
+              {going.map((g) => (
+                <RunLine key={g.live.run} live={g.live} title={g.title} href={g.href} requestKind={g.requestKind} />
+              ))}
+              {requeuedFailures.map((f) => (
+                <article className="item alarm" key={f.work_item}>
+                  <div className="where">
+                    <span className="tag stop">Attempt {f.requeues} failed</span>
+                    {f.source_ref != null && <span>{f.source_ref}</span>}
+                  </div>
+                  <h3 title={title(f.work_item, f.work_item)}>
+                    <Link href={`/request/?id=${encodeURIComponent(f.work_item)}`}>{title(f.work_item, f.work_item)}</Link>
+                  </h3>
+                  <p>{f.last_error}</p>
+                </article>
+              ))}
+            </section>
+          )}
           <h2 className="part">Waiting on you</h2>
           {waitingSettings > 0 && <SettingsBlock count={waitingSettings} />}
           {needs.length === 0 && audit === null && waitingSettings === 0 ? (
@@ -219,7 +288,7 @@ export default function Briefing() {
                     <a href={setupRun.html_url}>{setupSentence.state === "ready" && setupSentence.data !== null ? setupSentence.data : "Setup is running."}</a>
                   </p>
                 )}
-                {going.map((g) => <RunLine key={g.run} live={g} title={title(g.work_item, g.work_item)} href={`/request/?id=${encodeURIComponent(g.work_item)}&tab=runs`} />)}
+                {going.map((g) => <RunLine key={g.live.run} live={g.live} title={g.title} href={g.href} requestKind={g.requestKind} />)}
               </>
             )}
           </section>
@@ -299,6 +368,7 @@ export default function Briefing() {
  * run: the failed factory-audit run to show.
  */
 function AuditAlarm({ run }: { run: AuditWorkflowRun }) {
+  const { client, act } = useApp();
   return (
     <article className="item alarm">
       <div className="where">
@@ -306,10 +376,17 @@ function AuditAlarm({ run }: { run: AuditWorkflowRun }) {
         <span>{ago(run.created_at)}</span>
       </div>
       <h3>The factory audit is red</h3>
-      <p>A run of factory-audit failed. It stays here until that workflow is green.</p>
-      <p>
+      <p>A run of factory-audit failed. It stays here until a fresh run of that workflow passes.</p>
+      <div className="acts">
+        <button
+          className="btn small"
+          type="button"
+          onClick={() => void act(() => client.runWorkflowNow("factory-audit.yml"), "Started factory-audit. Refresh in a minute to check.")}
+        >
+          Run audit now
+        </button>
         <Out href={run.html_url}>Open the run</Out>
-      </p>
+      </div>
     </article>
   );
 }

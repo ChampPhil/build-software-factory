@@ -2,7 +2,7 @@ import { scopeOf, scopesOverlap, filesNamedIn } from "../lib/scope.js";
 import { closePullWithReason } from "../lib/github.js";
 import { runId as newRunId } from "../lib/ids.js";
 import { FactoryStore, LEDGER, json, livePath, runPath, workItemPath, type Ledger } from "../lib/store.js";
-import { appendTurn, closeBrainstorm } from "./brainstorm.js";
+import { appendTurn, brainstormPath, clearBrainstormHolderChange, closeBrainstorm, empty as emptyBrainstorm, type Brainstorm } from "./brainstorm.js";
 import { reportsHolding } from "./sandbox-reports.js";
 import type { GitHub } from "../lib/github.js";
 import { afterGates, rolesInOrder, type AfterGates } from "./run-plan.js";
@@ -25,11 +25,13 @@ type Status = "queued" | "running" | "in_review" | "escalated" | "needs_info" | 
 interface WorkItemDoc {
   readonly id: string;
   readonly pipeline: string;
+  readonly request_kind?: string;
   readonly status: string;
   readonly runs?: readonly string[];
   readonly pr?: number | null;
   readonly previous_prs?: readonly number[];
   readonly requeues?: number;
+  readonly last_error?: string | null;
   readonly source?: { readonly ref?: string | null };
   readonly [k: string]: unknown;
 }
@@ -46,11 +48,23 @@ export interface Handoff {
   readonly steps: readonly StepReportDoc[];
 }
 
-/** The ledger's open list with one item's status (and PR) changed. */
+/** The ledger's open list with one item's status, PR, and failure metadata updated. */
 export function withStatus(ledger: Ledger, item: WorkItemDoc, status: Status, pr: number | null, now: string): Ledger {
+  const extra = {
+    ...(typeof item.request_kind === "string" ? { request_kind: item.request_kind } : {}),
+    ...(typeof item.requeues === "number" ? { requeues: item.requeues } : {}),
+    ...(item.last_error !== undefined ? { last_error: item.last_error } : {}),
+  };
   const open = ledger.open.some((o) => o.work_item === item.id)
-    ? ledger.open.map((o) => (o.work_item === item.id ? { ...o, status, ...(pr === null ? {} : { pr }) } : o))
-    : [...ledger.open, { work_item: item.id, pipeline: item.pipeline, status, ...(pr === null ? {} : { pr }) }];
+    ? ledger.open.map((o) =>
+        o.work_item === item.id
+          ? { ...o, status, ...(pr === null ? {} : { pr }), ...extra }
+          : o,
+      )
+    : [
+        ...ledger.open,
+        { work_item: item.id, pipeline: item.pipeline, status, ...(pr === null ? {} : { pr }), ...extra },
+      ];
   return { ...ledger, updated_at: now, open };
 }
 
@@ -104,7 +118,7 @@ export async function startRun(opts: {
   }
   const status: Status = opts.escalate ? "escalated" : "running";
   const ledger = await store.ledger(opts.now);
-  const next = { ...item, status, runs: [...(item.runs ?? []), id] };
+  const next: WorkItemDoc = { ...item, status, runs: [...(item.runs ?? []), id], last_error: null };
   const live = {
     schema: "live/1",
     run: id,
@@ -115,11 +129,31 @@ export async function startRun(opts: {
     started_at: opts.now,
     ...(opts.actionsRun === undefined ? {} : { actions_run: opts.actionsRun }),
   };
+
+  // When a run enters the held conversation directly (`firstStep === "brainstorm"`),
+  // write the liveness heartbeat in the same commit so the dashboard shows the
+  // green "Listening" state immediately and intake does not start a second run.
+  let heldConvo: { path: string; content: string } | null = null;
+  if (!opts.escalate && opts.firstStep === "brainstorm") {
+    const existing =
+      (await store.get<Brainstorm>(brainstormPath(item.id), "brainstorm").catch(() => null)) ??
+      emptyBrainstorm(item.id);
+    if (existing.closed_at === undefined) {
+      const updatedConvo: Brainstorm = {
+        ...existing,
+        holder: String(opts.actionsRun ?? id),
+        heartbeat_at: opts.now,
+      };
+      heldConvo = { path: brainstormPath(item.id), content: `${JSON.stringify(updatedConvo, null, 2)}\n` };
+    }
+  }
+
   await store.put(
     [
       { path: workItemPath(item.id), content: json(next) },
-      { path: LEDGER, content: json(withStatus(ledger, item, status, null, opts.now)) },
+      { path: LEDGER, content: json(withStatus(ledger, next, status, null, opts.now)) },
       ...(opts.escalate ? [] : [{ path: livePath(id), content: json(live) }]),
+      ...(heldConvo === null ? [] : [heldConvo]),
     ],
     `run ${id}: ${item.id} ${status} (attempt ${opts.attempt})`,
   );
@@ -283,8 +317,13 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
   // retry; the run only ends its live record.
   if (item.status !== "running" && !(handed !== null && item.status === "in_review")) {
     const stood: AfterGatesReport = { next: "stood_down", reason: `${item.id} is ${item.status}`, pr, attempt: opts.attempt };
+    const clearHolder = item.status === "needs_info" ? await clearBrainstormHolderChange(store, item.id) : null;
     await store.put(
-      [{ path: livePath(opts.runId), content: null }, record(stood, [], null, item.status)],
+      [
+        { path: livePath(opts.runId), content: null },
+        record(stood, [], null, item.status),
+        ...(clearHolder === null ? [] : [clearHolder]),
+      ],
       `run ${opts.runId}: ${item.id} stood down (${item.status})`,
     );
     return stood;
@@ -438,16 +477,19 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
           : "escalated";
   const now = opts.now();
   const ledger = await store.ledger(now);
-  const next = {
+  const next: WorkItemDoc = {
     ...item,
     status,
     ...(pr === null ? {} : { pr }),
     ...(report.next === "requeued" ? { requeues: (item.requeues ?? 0) + 1 } : {}),
+    ...(report.next === "requeued" || report.next === "escalate"
+      ? { last_error: report.reason.slice(0, 500) }
+      : { last_error: null }),
   };
   await store.put(
     [
       { path: workItemPath(item.id), content: json(next) },
-      { path: LEDGER, content: json(withStatus(ledger, item, status, pr, now)) },
+      { path: LEDGER, content: json(withStatus(ledger, next, status, pr, now)) },
       { path: livePath(opts.runId), content: null },
       ...(handed === null ? [] : [{ path: handoffPath(opts.runId), content: null }]),
       record(report, finalChecks, finalHead, status),
@@ -574,24 +616,53 @@ export interface TriageResult {
   readonly understood?: string;
 }
 
-/** Problems with a triage result, or none. */
+/**
+ * Problems with a triage result, or none.
+ *
+ * When `outcome === "needs_info"` and `question` is present, that question is
+ * the reason triage paused — `reason` is optional there so a model following
+ * the prompt's `question` + `understood` shape is accepted rather than rejected.
+ *
+ * @param r - parsed JSON written by triage
+ * @returns list of validation errors, empty when valid
+ */
 export function triageProblems(r: unknown): readonly string[] {
   if (typeof r !== "object" || r === null) return ["the triage result is not an object"];
   const o = r as Record<string, unknown>;
   const out: string[] = [];
   if (!TRIAGE_OUTCOMES.includes(o["outcome"] as TriageOutcome)) out.push(`outcome must be one of ${TRIAGE_OUTCOMES.join(", ")}`);
-  if (typeof o["reason"] !== "string" || o["reason"].trim() === "") out.push("reason is required");
-  if (o["outcome"] === "needs_info" && (typeof o["question"] !== "string" || o["question"].trim() === "")) {
-    // The factory posts this question itself, so there has to be one. When the
-    // agent was asked to both record the outcome and remember to comment, the
-    // comment was the half that went missing — and the author of the request
-    // was left with an acknowledgement and then permanent silence.
-    out.push("needs_info names the one question to ask the author, in question");
+  const hasReason = typeof o["reason"] === "string" && o["reason"].trim() !== "";
+  const hasQuestion = typeof o["question"] === "string" && o["question"].trim() !== "";
+  if (o["outcome"] === "needs_info") {
+    if (!hasQuestion) {
+      // The factory posts this question itself, so there has to be one. When the
+      // agent was asked to both record the outcome and remember to comment, the
+      // comment was the half that went missing — and the author of the request
+      // was left with an acknowledgement and then permanent silence.
+      out.push("needs_info names the one question to ask the author, in question");
+    }
+  } else if (!hasReason) {
+    out.push("reason is required");
   }
   if (o["outcome"] === "duplicate" && (typeof o["duplicate_of"] !== "string" || !/^wi_[0-9A-HJKMNP-TV-Z]{26}$/.test(o["duplicate_of"]))) {
     out.push("a duplicate names the work item it duplicates in duplicate_of (wi_…)");
   }
   return out;
+}
+
+/**
+ * Normalize a valid triage result so `reason` is always populated even when
+ * `needs_info` supplied `question` without repeating it under `reason`.
+ *
+ * @param raw - validated triage result
+ * @returns normalized triage result with a non-empty `reason`
+ */
+export function normalizeTriageResult(raw: TriageResult): TriageResult {
+  const reason =
+    typeof raw.reason === "string" && raw.reason.trim() !== ""
+      ? raw.reason.trim()
+      : (raw.question ?? "").trim();
+  return { ...raw, reason };
 }
 
 const TRIAGE_STATUS: Record<TriageOutcome, Status> = {
@@ -672,7 +743,8 @@ export async function announceTriage(
 }
 
 /** Apply triage's outcome to the item, which is what tells the rest of the run whether to go on. */
-export async function writeTriage(gh: GitHub, workItem: string, result: TriageResult, now: string): Promise<Status> {
+export async function writeTriage(gh: GitHub, workItem: string, rawResult: TriageResult, now: string): Promise<Status> {
+  const result = normalizeTriageResult(rawResult);
   const store = new FactoryStore(gh);
   const item = await store.get<WorkItemDoc & { related?: readonly string[] }>(workItemPath(workItem), "work-item");
   if (item === null) throw new Error(`${workItem} is not on the data ref`);
@@ -686,13 +758,30 @@ export async function writeTriage(gh: GitHub, workItem: string, result: TriageRe
   const related =
     result.duplicate_of === undefined ? item.related ?? [] : [...new Set([...(item.related ?? []), result.duplicate_of])];
   const ledger = await store.ledger(now);
-  await store.put(
-    [
-      { path: workItemPath(item.id), content: json({ ...item, status, related, triage_reason: result.question ?? result.reason }) },
-      { path: LEDGER, content: json(withStatus(ledger, item, status, null, now)) },
-    ],
-    `triage: ${item.id} ${result.outcome}`,
-  );
+  const updatedItem: WorkItemDoc & { related?: readonly string[]; triage_reason?: string } = {
+    ...item,
+    status,
+    related,
+    triage_reason: result.question ?? result.reason,
+  };
+  const changes: { path: string; content: string | null }[] = [
+    { path: workItemPath(item.id), content: json(updatedItem) },
+    { path: LEDGER, content: json(withStatus(ledger, updatedItem, status, null, now)) },
+  ];
+
+  // Closing out-of-scope or duplicate from inside an open brainstorm ends its holder too.
+  if (result.outcome === "out_of_scope" || result.outcome === "duplicate") {
+    const convo = await store.get<Brainstorm>(brainstormPath(item.id), "brainstorm").catch(() => null);
+    if (convo !== null && convo.closed_at === undefined) {
+      const { holder: _holder, heartbeat_at: _beat, ...rest } = convo;
+      changes.push({
+        path: brainstormPath(item.id),
+        content: `${JSON.stringify({ ...rest, open: [], closed_at: now }, null, 2)}\n`,
+      });
+    }
+  }
+
+  await store.put(changes, `triage: ${item.id} ${result.outcome}`);
   // The factory speaks for itself. This used to be a line in the role's prompt
   // asking the agent to "also comment", which meant the author heard nothing
   // whenever the agent wrote its outcome and stopped.
@@ -979,6 +1068,73 @@ export async function advanceLiveForItem(gh: GitHub, workItem: string): Promise<
 }
 
 /**
+ * Set the active live step on the latest in-progress run of a work item.
+ *
+ * Used at stage transitions (`triaged`, `brainstormed`, `reproduced`) so the
+ * dashboard shows the stage the run is entering right now rather than the one
+ * it started on.
+ *
+ * @param gh - repository client
+ * @param workItem - work item id (`wi_...`)
+ * @param step - schema-valid live step name
+ */
+export async function setLiveStepForItem(gh: GitHub, workItem: string, step: string): Promise<void> {
+  const store = new FactoryStore(gh);
+  const item = await store.get<WorkItemDoc>(workItemPath(workItem), "work-item");
+  const latestRun = item?.runs?.at(-1);
+  if (latestRun === undefined) return;
+  const live = await store.get<{ step: string; [k: string]: unknown }>(livePath(latestRun), "live").catch(() => null);
+  if (live === null || live.step === step) return;
+  await store.put(
+    [{ path: livePath(latestRun), content: json({ ...live, step }) }],
+    `run ${latestRun}: live step ${step}`,
+  );
+}
+
+/**
+ * Update the live record matching a numeric GitHub Actions run id after a role's
+ * budget hold settles, recording `cost_usd_so_far` and advancing to the next stage.
+ *
+ * @param gh - repository client
+ * @param actionsRunId - GitHub Actions `run_id` string from the budget key
+ * @param completedRole - role name that just finished settling
+ * @param chargedUsd - USD charged for the completed step
+ */
+export async function advanceLiveForActionsRun(
+  gh: GitHub,
+  actionsRunId: string,
+  completedRole: string,
+  chargedUsd: number,
+): Promise<void> {
+  const numeric = Number(actionsRunId);
+  if (!Number.isFinite(numeric) || numeric <= 0) return;
+  const store = new FactoryStore(gh);
+  const paths = (await store.data.list("live/").catch(() => [] as readonly string[])).filter((p) => p.endsWith(".json"));
+  for (const p of paths) {
+    const live = await store
+      .data.readJson<{ run: string; pipeline: string; step: string; actions_run?: number; cost_usd_so_far?: number; [k: string]: unknown }>(p)
+      .catch(() => null);
+    if (live === null || live.actions_run !== numeric) continue;
+    const nextStep: Record<string, string> = {
+      spec: "builder",
+      build: "gate",
+      "build-host": "gate",
+      builder: "gate",
+      hardener: "spec",
+      gardener: "verifier",
+    };
+    const mapped = nextStep[completedRole];
+    const step = mapped !== undefined ? furthestLiveStep(live.pipeline, live.step, [mapped]) : live.step;
+    const cost_usd_so_far = Math.round(((live.cost_usd_so_far ?? 0) + Math.max(0, chargedUsd)) * 10_000) / 10_000;
+    await store.put(
+      [{ path: livePath(live.run), content: json({ ...live, step, cost_usd_so_far }) }],
+      `run ${live.run}: settled ${completedRole}`,
+    );
+    return;
+  }
+}
+
+/**
  * The record of one factory-run: what each role cost and did, how the gates
  * judged it, and how it ended. Everything that measures the factory — the
  * review, the dashboard's cost and quality — reads these, and
@@ -1254,6 +1410,35 @@ export async function strayHardeningFiles(gh: GitHub, pr: number, item: { readon
 export interface JobSummary {
   readonly name: string;
   readonly conclusion: string | null;
+  readonly steps?: readonly { readonly name: string; readonly conclusion: string | null }[];
+}
+
+export const stepErrorPath = (runId: string, step: string): string => `step-errors/${runId}-${step}.json`;
+
+/**
+ * Record why a post-agent validator (such as `write-triage`) rejected a finished
+ * role's output file, so `failStep` tells the requester what was wrong with the
+ * file instead of saying the request could not be read.
+ *
+ * @param gh - repository client
+ * @param runId - GitHub Actions run id
+ * @param step - role name (`triage`, `spec`, etc.)
+ * @param detail - plain-English validation failure summary
+ * @param now - current ISO timestamp
+ */
+export async function recordStepRejection(
+  gh: GitHub,
+  runId: string,
+  step: string,
+  detail: string,
+  now: string,
+): Promise<void> {
+  if (runId.trim() === "") return;
+  const store = new FactoryStore(gh);
+  await store.put(
+    [{ path: stepErrorPath(runId, step), content: `${JSON.stringify({ step, detail, at: now }, null, 2)}\n` }],
+    `step-error: ${runId} ${step}`,
+  );
 }
 
 /**
@@ -1272,6 +1457,23 @@ export function agentFinishedCleanly(jobs: readonly JobSummary[], step: string):
   return mine.every((j) => part(j) === "conclusion" || j.conclusion === "success" || j.conclusion === "skipped");
 }
 
+/**
+ * Check whether the model step inside `<step> / agent` succeeded while a later
+ * validation/recording post-step failed.
+ *
+ * @param jobs - workflow jobs from GitHub Actions
+ * @param step - role name
+ * @returns `true` when the agent finished and a post-step rejected its output
+ */
+function postStepRejectedOutput(jobs: readonly JobSummary[], step: string): boolean {
+  const mine = jobs.filter((j) => j.name.toLowerCase().startsWith(`${step} / `) || j.name.toLowerCase().startsWith(`${step}/`));
+  const agent = mine.find((j) => j.name.split("/").pop()!.trim().toLowerCase() === "agent");
+  const steps = agent?.steps ?? [];
+  if (steps.length === 0) return false;
+  const recordStep = steps.find((s) => /record the triage outcome|validate|write-triage|write-spec/i.test(s.name));
+  return recordStep?.conclusion === "failure";
+}
+
 export interface FailStepReport {
   readonly recovered: boolean;
   readonly action: "recovered" | "requeued" | "escalated";
@@ -1283,7 +1485,9 @@ export interface FailStepReport {
  *
  * If its agent in fact finished, the run carries on. Otherwise the item goes
  * back in the queue through the same counter as a run that ended before the
- * build (fix 3), and the person is told once, on their issue.
+ * build (fix 3), writes a run record so the failure does not vanish from Runs,
+ * and tells the requester accurately whether the agent stopped early or its
+ * output file was rejected — never claiming the request itself was unreadable.
  */
 export async function failStep(opts: {
   readonly gh: GitHub;
@@ -1297,8 +1501,8 @@ export async function failStep(opts: {
     opts.jobs ??
     (
       await opts.gh
-        .get<{ jobs: { name: string; conclusion: string | null }[] }>(`repos/${opts.gh.repo}/actions/runs/${opts.runId}/jobs?per_page=100`)
-        .catch(() => ({ jobs: [] }))
+        .get<{ jobs: JobSummary[] }>(`repos/${opts.gh.repo}/actions/runs/${opts.runId}/jobs?per_page=100`)
+        .catch(() => ({ jobs: [] as JobSummary[] }))
     ).jobs;
   if (agentFinishedCleanly(jobs, opts.step)) {
     return { recovered: true, action: "recovered", reason: `the ${opts.step} agent finished; only gh-aw's closing report failed` };
@@ -1306,32 +1510,98 @@ export async function failStep(opts: {
   const store = new FactoryStore(opts.gh);
   const item = await store.get<WorkItemDoc>(workItemPath(opts.workItem), "work-item");
   if (item === null) throw new Error(`${opts.workItem} is not on the data ref`);
+
+  const recordedRejection =
+    opts.runId.trim() === ""
+      ? null
+      : await store.data
+          .readJson<{ detail?: string }>(stepErrorPath(opts.runId, opts.step))
+          .catch(() => null);
+  const rejectionDetail =
+    typeof recordedRejection?.detail === "string" && recordedRejection.detail.trim() !== ""
+      ? recordedRejection.detail.trim()
+      : postStepRejectedOutput(jobs, opts.step)
+        ? `its output file failed validation`
+        : null;
+
   const requeues = item.requeues ?? 0;
   const escalate = requeues >= 2;
   const status: Status = escalate ? "escalated" : "queued";
+  const reason =
+    rejectionDetail !== null
+      ? `${opts.step} finished, but its output file was rejected (${rejectionDetail})`
+      : `${opts.step} failed before its agent finished`;
+  const updatedItem: WorkItemDoc = {
+    ...item,
+    status,
+    requeues: escalate ? requeues : requeues + 1,
+    last_error: reason.slice(0, 500),
+  };
   const ledger = await store.ledger(opts.now);
-  await store.put(
-    [
-      { path: workItemPath(item.id), content: json({ ...item, status, requeues: escalate ? requeues : requeues + 1 }) },
-      { path: LEDGER, content: json(withStatus(ledger, item, status, item.pr ?? null, opts.now)) },
-    ],
-    `${item.id}: ${opts.step} failed, ${escalate ? "escalated" : "queued again"}`,
-  );
+
+  // Clean up the live record and write a failed run record when this item had an
+  // active run, so the failure stays visible on Home and Runs instead of vanishing.
+  const latestRunId = item.runs?.at(-1);
+  const live =
+    latestRunId === undefined
+      ? null
+      : await store.data.readJson<{ started_at?: string }>(livePath(latestRunId)).catch(() => null);
+  const recordedSteps = opts.runId.trim() === "" ? [] : await stepsFromRef(store, opts.runId);
+  const clearHolder = await clearBrainstormHolderChange(store, item.id);
+  const failReport: AfterGatesReport = escalate
+    ? { next: "escalate", reason, pr: item.pr ?? null, attempt: 1 }
+    : { next: "requeued", reason, pr: item.pr ?? null, attempt: 1 };
+
+  const changes: { path: string; content: string | null }[] = [
+    { path: workItemPath(item.id), content: json(updatedItem) },
+    { path: LEDGER, content: json(withStatus(ledger, updatedItem, status, item.pr ?? null, opts.now)) },
+    ...(latestRunId === undefined
+      ? []
+      : [
+          { path: livePath(latestRunId), content: null },
+          {
+            path: runPath(latestRunId),
+            content: json(
+              runRecord({
+                runId: latestRunId,
+                workItem: item.id,
+                pipeline: item.pipeline,
+                startedAt: live?.started_at ?? opts.now,
+                endedAt: opts.now,
+                attempt: 1,
+                report: failReport,
+                itemStatus: status,
+                steps: recordedSteps,
+                checks: [],
+                commit: null,
+              }),
+            ),
+          },
+        ]),
+    ...(clearHolder === null ? [] : [clearHolder]),
+  ];
+
+  await store.put(changes, `${item.id}: ${opts.step} failed, ${escalate ? "escalated" : "queued again"}`);
+
   const issue = issueNumber(item.source?.ref);
   if (issue !== null) {
+    const commentBody =
+      rejectionDetail !== null
+        ? escalate
+          ? `The ${opts.step} step finished reading this request, but its output file was rejected twice (${rejectionDetail}), so it has stopped and needs a person. Comment /retry once that is sorted.`
+          : `The ${opts.step} step finished reading this request, but its output file was rejected (${rejectionDetail}). Trying again in 5 minutes.`
+        : escalate
+          ? `The ${opts.step} step stopped before its agent finished twice, so it has stopped and needs a person. Comment /retry once that is sorted.`
+          : `The ${opts.step} step stopped before its agent finished. Trying again in 5 minutes.`;
     await opts.gh
-      .send("POST", `repos/${opts.gh.repo}/issues/${issue}/comments`, {
-        body: escalate
-          ? `The factory could not read this request (${opts.step} failed twice), so it has stopped and needs a person. Comment /retry once that is sorted.`
-          : `The factory could not read this request (${opts.step} failed). Trying again in 5 minutes.`,
-      })
+      .send("POST", `repos/${opts.gh.repo}/issues/${issue}/comments`, { body: commentBody })
       .catch(() => undefined);
     if (!escalate) await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${issue}/labels`, { labels: ["factory:queued"] }).catch(() => undefined);
   }
   return {
     recovered: false,
     action: escalate ? "escalated" : "requeued",
-    reason: `${opts.step} failed before its agent finished`,
+    reason,
   };
 }
 

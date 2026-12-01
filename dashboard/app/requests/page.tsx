@@ -10,10 +10,10 @@ import { EmptyFactoryNote } from "@/components/empty-factory";
 
 /** Everything the factory has been asked to do, whatever it came in as. */
 export default function Requests() {
-  const { client, ledger, issues, installed, compose } = useApp();
+  const { client, ledger, issues, installed, compose, pendingRequests } = useApp();
   const L = ledger.state === "ready" ? ledger.data : null;
   const docs = useWorkItems(client, requestIds(L, 60));
-  const all = requestsFrom(L, docs.state === "ready" ? docs.data : {}, issues.state === "ready" ? issues.data : []);
+  const all = requestsFrom(L, docs.state === "ready" ? docs.data : {}, issues.state === "ready" ? issues.data : [], pendingRequests);
   const [filter, setFilter] = useState<RequestFilter>("open");
   const [pipe, setPipe] = useState("all");
   const [q, setQ] = useState("");
@@ -35,8 +35,8 @@ export default function Requests() {
       </header>
       {ledger.state === "loading" && <Loading what="the requests" />}
       {ledger.state === "error" && <Problem error={ledger.error} retry={ledger.retry} />}
-      {ledger.state === "ready" && L === null && <EmptyFactoryNote installed={installed} />}
-      {ledger.state === "ready" && (
+      {ledger.state === "ready" && L === null && pendingRequests.length === 0 && <EmptyFactoryNote installed={installed} />}
+      {ledger.state === "ready" && (L !== null || pendingRequests.length > 0) && (
         <>
           <div className="toolbar">
             <div className="seg" role="tablist" aria-label="Filter by state">
@@ -68,9 +68,14 @@ export default function Requests() {
               <span role="columnheader">When</span>
             </div>
             {list.map((r) => (
-              <Link className="tr" role="row" key={r.id} href={`/request/?id=${encodeURIComponent(r.id)}`}>
+              <Link
+                className="tr"
+                role="row"
+                key={r.id}
+                href={r.id.startsWith("issue-") && r.issue !== null ? `/request/?issue=${r.issue}&tab=talk` : `/request/?id=${encodeURIComponent(r.id)}`}
+              >
                 <span role="cell" className="t">
-                  <b>{r.title}</b>
+                  <b title={r.title}>{r.title}</b>
                   <small>
                     {r.issue === null ? r.id : `#${r.issue}`}
                     {r.pr !== null ? `, PR #${r.pr}` : ""}

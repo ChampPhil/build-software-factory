@@ -21401,8 +21401,9 @@ function acknowledgement(d, acceptLabel) {
       if (d.workItem.goal !== void 0) lines.push(`The goal it will check against: ${d.workItem.goal}`);
       if (d.workItem.success_check !== void 0) lines.push(`How it will know: ${d.workItem.success_check}`);
       if (d.workItem.routing?.by === "chief_of_staff") lines.push("If that is the wrong kind of work, you can move it from the dashboard.");
+      const goesStraightToTalk = d.workItem.request_kind === "feature" || d.workItem.request_kind === "bug";
       lines.push(
-        "Next it reads the request. If something is unclear it will ask one question here before it writes any code, and you can answer by replying on this issue."
+        goesStraightToTalk ? "The conversation is open. It will ask one question at a time here and on the dashboard before it writes any code, and you can answer in either place." : "Next it reads the request. If something is unclear it will ask one question here before it writes any code, and you can answer by replying on this issue."
       );
       return { issue, body: lines.join("\n\n") };
     }
@@ -21660,6 +21661,7 @@ async function route(input, complete, model) {
 function routable(item) {
   if (item.trigger_class !== "request" || item.status !== "queued") return false;
   if (item.routing !== void 0 && item.routing.pending !== true) return false;
+  if (item.request_kind === "feature" || item.request_kind === "bug") return false;
   return item.pipeline === "product_work" || item.pipeline === "gardening";
 }
 function patchFor(item, d, now) {
@@ -22544,6 +22546,7 @@ __export(brainstorm_exports, {
   QUESTION_LIMIT: () => QUESTION_LIMIT,
   appendTurn: () => appendTurn,
   brainstormPath: () => brainstormPath,
+  clearBrainstormHolderChange: () => clearBrainstormHolderChange,
   closeBrainstorm: () => closeBrainstorm,
   drifting: () => drifting,
   empty: () => empty,
@@ -22591,16 +22594,64 @@ async function appendTurn(gh, workItem, turn, understood, open) {
 async function closeBrainstorm(gh, workItem, understood, now) {
   const store = new FactoryStore(gh);
   const current = await store.get(brainstormPath(workItem), "brainstorm") ?? empty(workItem);
-  const next = { ...current, understood, open: [], closed_at: now };
+  const { holder: _holder, heartbeat_at: _beat, ...rest } = current;
+  const next = { ...rest, understood, open: [], closed_at: now };
+  const changes = [
+    { path: brainstormPath(workItem), content: `${JSON.stringify(next, null, 2)}
+` }
+  ];
+  const item = await store.get(
+    workItemPath(workItem),
+    "work-item"
+  ).catch(() => null);
+  if (item !== null && item.status === "needs_info") {
+    const ledger = await store.ledger(now);
+    const updatedLedger = {
+      ...ledger,
+      updated_at: now,
+      open: ledger.open.map((o) => o.work_item === item.id ? { ...o, status: "running" } : o)
+    };
+    changes.push({ path: workItemPath(item.id), content: json({ ...item, status: "running" }) });
+    changes.push({ path: LEDGER, content: json(updatedLedger) });
+  }
+  await store.put(changes, `brainstorm: ${workItem} settled`);
+  const issueMatch = /^#(\d+)$/.exec((item?.source?.ref ?? "").trim());
+  if (issueMatch !== null) {
+    await gh.send("DELETE", `repos/${gh.repo}/issues/${issueMatch[1]}/labels/${encodeURIComponent("factory:needs-info")}`).catch(() => void 0);
+  }
+}
+async function markWaitingForAnswer(gh, store, workItem, question, issue, now) {
+  const item = await store.get(workItemPath(workItem), "work-item").catch(() => null);
+  if (item === null || item.status !== "running" && item.status !== "queued") return;
+  const ledger = await store.ledger(now);
+  const updatedLedger = {
+    ...ledger,
+    updated_at: now,
+    open: ledger.open.some((o) => o.work_item === item.id) ? ledger.open.map((o) => o.work_item === item.id ? { ...o, status: "needs_info" } : o) : [...ledger.open, { work_item: item.id, pipeline: item.pipeline, status: "needs_info" }]
+  };
   await store.put(
-    [{ path: brainstormPath(workItem), content: `${JSON.stringify(next, null, 2)}
-` }],
-    `brainstorm: ${workItem} settled`
+    [
+      { path: workItemPath(item.id), content: json({ ...item, status: "needs_info", triage_reason: question }) },
+      { path: LEDGER, content: json(updatedLedger) }
+    ],
+    `brainstorm: ${workItem} waiting on answer`
   );
+  await gh.send("POST", `repos/${gh.repo}/issues/${issue}/labels`, { labels: ["factory:needs-info"] }).catch(() => void 0);
+}
+async function clearBrainstormHolderChange(store, workItem) {
+  const current = await store.get(brainstormPath(workItem), "brainstorm").catch(() => null);
+  if (current === null || current.holder === void 0 && current.heartbeat_at === void 0) return null;
+  const { holder: _holder, heartbeat_at: _beat, ...rest } = current;
+  return { path: brainstormPath(workItem), content: `${JSON.stringify(rest, null, 2)}
+` };
 }
 function render(b) {
-  if (b === null || b.turns.length === 0) {
+  if (b === null || b.turns.length === 0 && (b.closed_at === void 0 || b.understood === null)) {
     return "No conversation yet. This is the first thing you will say about this request.";
+  }
+  if (b.turns.length === 0 && b.closed_at !== void 0 && b.understood !== null) {
+    return `The conversation settled with no open questions. What they are asking for:
+${b.understood}`;
   }
   const lines = [`The conversation so far (${b.turns.length} turn${b.turns.length === 1 ? "" : "s"}):`, ""];
   for (const t of b.turns) {
@@ -22799,6 +22850,7 @@ ${FACTORY_MARKER}`
 ` }],
     `brainstorm: ${opts.workItem} framed`
   );
+  await markWaitingForAnswer(gh, store, opts.workItem, question, opts.issue, opts.now).catch(() => void 0);
   return { commentId: posted.id };
 }
 async function say(gh, opts) {
@@ -22817,6 +22869,7 @@ ${FACTORY_MARKER}`
     opts.open
   );
   await mark(gh, opts.workItem, { lastCommentId: posted.id, now: opts.now });
+  await markWaitingForAnswer(gh, new FactoryStore(gh), opts.workItem, text, opts.issue, opts.now).catch(() => void 0);
   return { commentId: posted.id };
 }
 async function mark(gh, workItem, opts) {
@@ -23114,6 +23167,7 @@ var init_corrections = __esm({
 var intake_exports = {};
 __export(intake_exports, {
   chooseDispatches: () => chooseDispatches,
+  detectRequestKind: () => detectRequestKind,
   fingerprint: () => fingerprint,
   runIntake: () => runIntake,
   sourceKind: () => sourceKind2,
@@ -23175,8 +23229,29 @@ function triggerEnabled(ctx, kind) {
 function labelerAssociation(e) {
   return e.labeled_by !== void 0 && e.labeled_by === e.actor ? e.actor_association : "MEMBER";
 }
+function detectRequestKind(incoming, hardenLabel) {
+  if (incoming.kind !== "issue_opened" && incoming.kind !== "issue_labeled" && incoming.kind !== "dashboard_dispatch") {
+    return void 0;
+  }
+  const labels = incoming.labels ?? [];
+  const title = (incoming.title ?? "").trim();
+  if (labels.includes(hardenLabel) || incoming.label_added === hardenLabel || /^\[Harden(?:ing)?\]\s/i.test(title)) {
+    return "harden";
+  }
+  if (labels.includes(TIDY_LABEL) || incoming.label_added === TIDY_LABEL || /^\[Tidy\]\s/i.test(title)) {
+    return "tidy";
+  }
+  if (labels.includes("factory:feature") || /^\[Feature\]\s/i.test(title)) {
+    return "feature";
+  }
+  if (labels.includes("factory:bug") || /^\[Bug\]\s/i.test(title)) {
+    return "bug";
+  }
+  return void 0;
+}
 function decide(incoming, ctx) {
   const hardenLabel = ctx.policy.trust.harden_label ?? "factory:harden";
+  const requestKind = detectRequestKind(incoming, hardenLabel);
   const event = incoming.kind === "issue_labeled" && incoming.label_added === hardenLabel ? { ...incoming, kind: "correction", actor: incoming.labeled_by ?? incoming.actor, actor_association: labelerAssociation(incoming), actor_is_bot: false } : (
     // Opened with the label already on it: hardening only, not product
     // work as well. The author could label it, so they have triage access.
@@ -23328,6 +23403,7 @@ function decide(incoming, ctx) {
     },
     trigger_class: route2.cls,
     pipeline: route2.pipeline,
+    ...requestKind === void 0 ? {} : { request_kind: requestKind },
     title: event.title ?? defaultTitle(event.kind),
     body,
     priority,
@@ -23929,7 +24005,7 @@ The factory weighs it when it routes new requests. Remove it from the dashboard'
   const prItems = await prItemsFor(store, ledger, queued.filter((e) => e.id > cursor));
   const liveConversations = [];
   for (const o of openItems) {
-    if (o.status !== "needs_info") continue;
+    if (o.status !== "needs_info" && o.status !== "running") continue;
     const convo = await readBrainstorm(opts.gh, o.work_item).catch(() => null);
     if (heldLive(convo, new Date(opts.now))) liveConversations.push(o.work_item);
   }
@@ -24021,6 +24097,7 @@ ${d.event.body ?? ""}` : doc.body;
       id: d.workItem.id,
       priority: d.workItem.priority,
       pipeline: d.workItem.pipeline,
+      ...d.workItem.request_kind === void 0 ? {} : { request_kind: d.workItem.request_kind },
       created_at: d.workItem.created_at,
       fingerprint: d.workItem.fingerprint,
       status: d.workItem.status,
@@ -24050,6 +24127,7 @@ ${d.event.body ?? ""}` : doc.body;
         ...newItems.filter((i) => !ledger.open.some((o) => o.work_item === i.id)).map((i) => ({
           work_item: i.id,
           pipeline: i.pipeline,
+          ...i.request_kind === void 0 ? {} : { request_kind: i.request_kind },
           status: i.status,
           fingerprint: i.fingerprint,
           priority: i.priority,
@@ -27482,6 +27560,9 @@ var init_setup_shapes = __esm({
 
 // src/commands/run-plan.ts
 function rolesInOrder(pipeline) {
+  if (pipeline === "product_work") {
+    return ["triage", "brainstorm", "spec", "builder", "verifier", "gate", "merge"];
+  }
   const seq = SEQUENCE[pipeline] ?? [];
   return [...seq, "gate", "merge"];
 }
@@ -31415,6 +31496,7 @@ var init_product_intent = __esm({
 var run_lifecycle_exports = {};
 __export(run_lifecycle_exports, {
   TRIAGE_OUTCOMES: () => TRIAGE_OUTCOMES,
+  advanceLiveForActionsRun: () => advanceLiveForActionsRun,
   advanceLiveForItem: () => advanceLiveForItem,
   advanceLiveFromSteps: () => advanceLiveFromSteps,
   agentFinishedCleanly: () => agentFinishedCleanly,
@@ -31430,13 +31512,17 @@ __export(run_lifecycle_exports, {
   gateVerdicts: () => gateVerdicts,
   handoffPath: () => handoffPath,
   itemStatus: () => itemStatus,
+  normalizeTriageResult: () => normalizeTriageResult,
   openedRunRecord: () => openedRunRecord,
   parseBudgetKey: () => parseBudgetKey,
   prClosed: () => prClosed,
   reapStaleRuns: () => reapStaleRuns,
+  recordStepRejection: () => recordStepRejection,
   rolesFromStepPaths: () => rolesFromStepPaths,
   runRecord: () => runRecord,
+  setLiveStepForItem: () => setLiveStepForItem,
   startRun: () => startRun,
+  stepErrorPath: () => stepErrorPath,
   stepsFromRef: () => stepsFromRef,
   strayHardeningFiles: () => strayHardeningFiles,
   triageMessage: () => triageMessage,
@@ -31445,7 +31531,17 @@ __export(run_lifecycle_exports, {
   writeTriage: () => writeTriage
 });
 function withStatus(ledger, item, status, pr, now) {
-  const open = ledger.open.some((o) => o.work_item === item.id) ? ledger.open.map((o) => o.work_item === item.id ? { ...o, status, ...pr === null ? {} : { pr } } : o) : [...ledger.open, { work_item: item.id, pipeline: item.pipeline, status, ...pr === null ? {} : { pr } }];
+  const extra = {
+    ...typeof item.request_kind === "string" ? { request_kind: item.request_kind } : {},
+    ...typeof item.requeues === "number" ? { requeues: item.requeues } : {},
+    ...item.last_error !== void 0 ? { last_error: item.last_error } : {}
+  };
+  const open = ledger.open.some((o) => o.work_item === item.id) ? ledger.open.map(
+    (o) => o.work_item === item.id ? { ...o, status, ...pr === null ? {} : { pr }, ...extra } : o
+  ) : [
+    ...ledger.open,
+    { work_item: item.id, pipeline: item.pipeline, status, ...pr === null ? {} : { pr }, ...extra }
+  ];
   return { ...ledger, updated_at: now, open };
 }
 async function startRun(opts) {
@@ -31462,7 +31558,7 @@ async function startRun(opts) {
   }
   const status = opts.escalate ? "escalated" : "running";
   const ledger = await store.ledger(opts.now);
-  const next = { ...item, status, runs: [...item.runs ?? [], id] };
+  const next = { ...item, status, runs: [...item.runs ?? [], id], last_error: null };
   const live = {
     schema: "live/1",
     run: id,
@@ -31473,11 +31569,25 @@ async function startRun(opts) {
     started_at: opts.now,
     ...opts.actionsRun === void 0 ? {} : { actions_run: opts.actionsRun }
   };
+  let heldConvo = null;
+  if (!opts.escalate && opts.firstStep === "brainstorm") {
+    const existing = await store.get(brainstormPath(item.id), "brainstorm").catch(() => null) ?? empty(item.id);
+    if (existing.closed_at === void 0) {
+      const updatedConvo = {
+        ...existing,
+        holder: String(opts.actionsRun ?? id),
+        heartbeat_at: opts.now
+      };
+      heldConvo = { path: brainstormPath(item.id), content: `${JSON.stringify(updatedConvo, null, 2)}
+` };
+    }
+  }
   await store.put(
     [
       { path: workItemPath(item.id), content: json(next) },
-      { path: LEDGER, content: json(withStatus(ledger, item, status, null, opts.now)) },
-      ...opts.escalate ? [] : [{ path: livePath(id), content: json(live) }]
+      { path: LEDGER, content: json(withStatus(ledger, next, status, null, opts.now)) },
+      ...opts.escalate ? [] : [{ path: livePath(id), content: json(live) }],
+      ...heldConvo === null ? [] : [heldConvo]
     ],
     `run ${id}: ${item.id} ${status} (attempt ${opts.attempt})`
   );
@@ -31562,8 +31672,13 @@ async function finishRun(opts) {
   });
   if (item.status !== "running" && !(handed !== null && item.status === "in_review")) {
     const stood = { next: "stood_down", reason: `${item.id} is ${item.status}`, pr, attempt: opts.attempt };
+    const clearHolder = item.status === "needs_info" ? await clearBrainstormHolderChange(store, item.id) : null;
     await store.put(
-      [{ path: livePath(opts.runId), content: null }, record(stood, [], null, item.status)],
+      [
+        { path: livePath(opts.runId), content: null },
+        record(stood, [], null, item.status),
+        ...clearHolder === null ? [] : [clearHolder]
+      ],
       `run ${opts.runId}: ${item.id} stood down (${item.status})`
     );
     return stood;
@@ -31676,12 +31791,13 @@ async function finishRun(opts) {
     ...item,
     status,
     ...pr === null ? {} : { pr },
-    ...report.next === "requeued" ? { requeues: (item.requeues ?? 0) + 1 } : {}
+    ...report.next === "requeued" ? { requeues: (item.requeues ?? 0) + 1 } : {},
+    ...report.next === "requeued" || report.next === "escalate" ? { last_error: report.reason.slice(0, 500) } : { last_error: null }
   };
   await store.put(
     [
       { path: workItemPath(item.id), content: json(next) },
-      { path: LEDGER, content: json(withStatus(ledger, item, status, pr, now)) },
+      { path: LEDGER, content: json(withStatus(ledger, next, status, pr, now)) },
       { path: livePath(opts.runId), content: null },
       ...handed === null ? [] : [{ path: handoffPath(opts.runId), content: null }],
       record(report, finalChecks, finalHead, status),
@@ -31771,14 +31887,23 @@ function triageProblems(r) {
   const o = r;
   const out = [];
   if (!TRIAGE_OUTCOMES.includes(o["outcome"])) out.push(`outcome must be one of ${TRIAGE_OUTCOMES.join(", ")}`);
-  if (typeof o["reason"] !== "string" || o["reason"].trim() === "") out.push("reason is required");
-  if (o["outcome"] === "needs_info" && (typeof o["question"] !== "string" || o["question"].trim() === "")) {
-    out.push("needs_info names the one question to ask the author, in question");
+  const hasReason = typeof o["reason"] === "string" && o["reason"].trim() !== "";
+  const hasQuestion = typeof o["question"] === "string" && o["question"].trim() !== "";
+  if (o["outcome"] === "needs_info") {
+    if (!hasQuestion) {
+      out.push("needs_info names the one question to ask the author, in question");
+    }
+  } else if (!hasReason) {
+    out.push("reason is required");
   }
   if (o["outcome"] === "duplicate" && (typeof o["duplicate_of"] !== "string" || !/^wi_[0-9A-HJKMNP-TV-Z]{26}$/.test(o["duplicate_of"]))) {
     out.push("a duplicate names the work item it duplicates in duplicate_of (wi_\u2026)");
   }
   return out;
+}
+function normalizeTriageResult(raw) {
+  const reason = typeof raw.reason === "string" && raw.reason.trim() !== "" ? raw.reason.trim() : (raw.question ?? "").trim();
+  return { ...raw, reason };
 }
 function triageMessage(result) {
   switch (result.outcome) {
@@ -31817,7 +31942,8 @@ ${marker}`
   }
   return true;
 }
-async function writeTriage(gh, workItem, result, now) {
+async function writeTriage(gh, workItem, rawResult, now) {
+  const result = normalizeTriageResult(rawResult);
   const store = new FactoryStore(gh);
   const item = await store.get(workItemPath(workItem), "work-item");
   if (item === null) throw new Error(`${workItem} is not on the data ref`);
@@ -31828,13 +31954,28 @@ async function writeTriage(gh, workItem, result, now) {
   }
   const related = result.duplicate_of === void 0 ? item.related ?? [] : [.../* @__PURE__ */ new Set([...item.related ?? [], result.duplicate_of])];
   const ledger = await store.ledger(now);
-  await store.put(
-    [
-      { path: workItemPath(item.id), content: json({ ...item, status, related, triage_reason: result.question ?? result.reason }) },
-      { path: LEDGER, content: json(withStatus(ledger, item, status, null, now)) }
-    ],
-    `triage: ${item.id} ${result.outcome}`
-  );
+  const updatedItem = {
+    ...item,
+    status,
+    related,
+    triage_reason: result.question ?? result.reason
+  };
+  const changes = [
+    { path: workItemPath(item.id), content: json(updatedItem) },
+    { path: LEDGER, content: json(withStatus(ledger, updatedItem, status, null, now)) }
+  ];
+  if (result.outcome === "out_of_scope" || result.outcome === "duplicate") {
+    const convo = await store.get(brainstormPath(item.id), "brainstorm").catch(() => null);
+    if (convo !== null && convo.closed_at === void 0) {
+      const { holder: _holder, heartbeat_at: _beat, ...rest } = convo;
+      changes.push({
+        path: brainstormPath(item.id),
+        content: `${JSON.stringify({ ...rest, open: [], closed_at: now }, null, 2)}
+`
+      });
+    }
+  }
+  await store.put(changes, `triage: ${item.id} ${result.outcome}`);
   await announceTriage(gh, item.id, item.source?.ref, result).catch(() => void 0);
   if (result.outcome === "needs_info" && result.question !== void 0) {
     await appendTurn(gh, item.id, { at: now, who: "factory", text: result.question }, result.understood ?? null, [
@@ -31973,6 +32114,44 @@ async function advanceLiveForItem(gh, workItem) {
   if (item === null) return;
   for (const runId2 of item.runs ?? []) {
     await advanceLiveFromSteps(gh, runId2).catch(() => void 0);
+  }
+}
+async function setLiveStepForItem(gh, workItem, step) {
+  const store = new FactoryStore(gh);
+  const item = await store.get(workItemPath(workItem), "work-item");
+  const latestRun = item?.runs?.at(-1);
+  if (latestRun === void 0) return;
+  const live = await store.get(livePath(latestRun), "live").catch(() => null);
+  if (live === null || live.step === step) return;
+  await store.put(
+    [{ path: livePath(latestRun), content: json({ ...live, step }) }],
+    `run ${latestRun}: live step ${step}`
+  );
+}
+async function advanceLiveForActionsRun(gh, actionsRunId, completedRole, chargedUsd) {
+  const numeric2 = Number(actionsRunId);
+  if (!Number.isFinite(numeric2) || numeric2 <= 0) return;
+  const store = new FactoryStore(gh);
+  const paths = (await store.data.list("live/").catch(() => [])).filter((p) => p.endsWith(".json"));
+  for (const p of paths) {
+    const live = await store.data.readJson(p).catch(() => null);
+    if (live === null || live.actions_run !== numeric2) continue;
+    const nextStep = {
+      spec: "builder",
+      build: "gate",
+      "build-host": "gate",
+      builder: "gate",
+      hardener: "spec",
+      gardener: "verifier"
+    };
+    const mapped = nextStep[completedRole];
+    const step = mapped !== void 0 ? furthestLiveStep(live.pipeline, live.step, [mapped]) : live.step;
+    const cost_usd_so_far = Math.round(((live.cost_usd_so_far ?? 0) + Math.max(0, chargedUsd)) * 1e4) / 1e4;
+    await store.put(
+      [{ path: livePath(live.run), content: json({ ...live, step, cost_usd_so_far }) }],
+      `run ${live.run}: settled ${completedRole}`
+    );
+    return;
   }
 }
 function runRecord(input) {
@@ -32157,12 +32336,29 @@ async function strayHardeningFiles(gh, pr, item) {
   const isTest2 = (f) => /(^|\/)(tests?|__tests__|spec)\//.test(f) || /\.(test|spec)\.[a-z]+$/.test(f);
   return changed.filter((f) => !isTest2(f) && !scopesOverlap(scopeOf([f]), allowed2));
 }
+async function recordStepRejection(gh, runId2, step, detail, now) {
+  if (runId2.trim() === "") return;
+  const store = new FactoryStore(gh);
+  await store.put(
+    [{ path: stepErrorPath(runId2, step), content: `${JSON.stringify({ step, detail, at: now }, null, 2)}
+` }],
+    `step-error: ${runId2} ${step}`
+  );
+}
 function agentFinishedCleanly(jobs, step) {
   const mine = jobs.filter((j) => j.name.toLowerCase().startsWith(`${step} / `) || j.name.toLowerCase().startsWith(`${step}/`));
   const part = (j) => j.name.split("/").pop().trim().toLowerCase();
   const agent = mine.find((j) => part(j) === "agent");
   if (agent?.conclusion !== "success") return false;
   return mine.every((j) => part(j) === "conclusion" || j.conclusion === "success" || j.conclusion === "skipped");
+}
+function postStepRejectedOutput(jobs, step) {
+  const mine = jobs.filter((j) => j.name.toLowerCase().startsWith(`${step} / `) || j.name.toLowerCase().startsWith(`${step}/`));
+  const agent = mine.find((j) => j.name.split("/").pop().trim().toLowerCase() === "agent");
+  const steps = agent?.steps ?? [];
+  if (steps.length === 0) return false;
+  const recordStep = steps.find((s) => /record the triage outcome|validate|write-triage|write-spec/i.test(s.name));
+  return recordStep?.conclusion === "failure";
 }
 async function failStep2(opts) {
   const jobs = opts.jobs ?? (await opts.gh.get(`repos/${opts.gh.repo}/actions/runs/${opts.runId}/jobs?per_page=100`).catch(() => ({ jobs: [] }))).jobs;
@@ -32172,28 +32368,61 @@ async function failStep2(opts) {
   const store = new FactoryStore(opts.gh);
   const item = await store.get(workItemPath(opts.workItem), "work-item");
   if (item === null) throw new Error(`${opts.workItem} is not on the data ref`);
+  const recordedRejection = opts.runId.trim() === "" ? null : await store.data.readJson(stepErrorPath(opts.runId, opts.step)).catch(() => null);
+  const rejectionDetail = typeof recordedRejection?.detail === "string" && recordedRejection.detail.trim() !== "" ? recordedRejection.detail.trim() : postStepRejectedOutput(jobs, opts.step) ? `its output file failed validation` : null;
   const requeues = item.requeues ?? 0;
   const escalate = requeues >= 2;
   const status = escalate ? "escalated" : "queued";
+  const reason = rejectionDetail !== null ? `${opts.step} finished, but its output file was rejected (${rejectionDetail})` : `${opts.step} failed before its agent finished`;
+  const updatedItem = {
+    ...item,
+    status,
+    requeues: escalate ? requeues : requeues + 1,
+    last_error: reason.slice(0, 500)
+  };
   const ledger = await store.ledger(opts.now);
-  await store.put(
-    [
-      { path: workItemPath(item.id), content: json({ ...item, status, requeues: escalate ? requeues : requeues + 1 }) },
-      { path: LEDGER, content: json(withStatus(ledger, item, status, item.pr ?? null, opts.now)) }
+  const latestRunId = item.runs?.at(-1);
+  const live = latestRunId === void 0 ? null : await store.data.readJson(livePath(latestRunId)).catch(() => null);
+  const recordedSteps = opts.runId.trim() === "" ? [] : await stepsFromRef(store, opts.runId);
+  const clearHolder = await clearBrainstormHolderChange(store, item.id);
+  const failReport = escalate ? { next: "escalate", reason, pr: item.pr ?? null, attempt: 1 } : { next: "requeued", reason, pr: item.pr ?? null, attempt: 1 };
+  const changes = [
+    { path: workItemPath(item.id), content: json(updatedItem) },
+    { path: LEDGER, content: json(withStatus(ledger, updatedItem, status, item.pr ?? null, opts.now)) },
+    ...latestRunId === void 0 ? [] : [
+      { path: livePath(latestRunId), content: null },
+      {
+        path: runPath(latestRunId),
+        content: json(
+          runRecord({
+            runId: latestRunId,
+            workItem: item.id,
+            pipeline: item.pipeline,
+            startedAt: live?.started_at ?? opts.now,
+            endedAt: opts.now,
+            attempt: 1,
+            report: failReport,
+            itemStatus: status,
+            steps: recordedSteps,
+            checks: [],
+            commit: null
+          })
+        )
+      }
     ],
-    `${item.id}: ${opts.step} failed, ${escalate ? "escalated" : "queued again"}`
-  );
+    ...clearHolder === null ? [] : [clearHolder]
+  ];
+  await store.put(changes, `${item.id}: ${opts.step} failed, ${escalate ? "escalated" : "queued again"}`);
   const issue = issueNumber(item.source?.ref);
   if (issue !== null) {
-    await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${issue}/comments`, {
-      body: escalate ? `The factory could not read this request (${opts.step} failed twice), so it has stopped and needs a person. Comment /retry once that is sorted.` : `The factory could not read this request (${opts.step} failed). Trying again in 5 minutes.`
-    }).catch(() => void 0);
+    const commentBody = rejectionDetail !== null ? escalate ? `The ${opts.step} step finished reading this request, but its output file was rejected twice (${rejectionDetail}), so it has stopped and needs a person. Comment /retry once that is sorted.` : `The ${opts.step} step finished reading this request, but its output file was rejected (${rejectionDetail}). Trying again in 5 minutes.` : escalate ? `The ${opts.step} step stopped before its agent finished twice, so it has stopped and needs a person. Comment /retry once that is sorted.` : `The ${opts.step} step stopped before its agent finished. Trying again in 5 minutes.`;
+    await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${issue}/comments`, { body: commentBody }).catch(() => void 0);
     if (!escalate) await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${issue}/labels`, { labels: ["factory:queued"] }).catch(() => void 0);
   }
   return {
     recovered: false,
     action: escalate ? "escalated" : "requeued",
-    reason: `${opts.step} failed before its agent finished`
+    reason
   };
 }
 async function stepsFromRef(store, runId2) {
@@ -32218,7 +32447,7 @@ function parseBudgetKey(key) {
   const m = /^(\d+)-(\d+)-(.+)$/.exec(key);
   return m === null ? null : { run: m[1], attempt: Number(m[2]), role: m[3] };
 }
-var gateFailuresPath, handoffPath, MAX_TEXT2, TRIAGE_OUTCOMES, TRIAGE_STATUS, TRIAGE_LABEL, triageMarker, STALE_MS, OUTCOME, STATUS_OUTCOME, DROPPABLE;
+var gateFailuresPath, handoffPath, MAX_TEXT2, TRIAGE_OUTCOMES, TRIAGE_STATUS, TRIAGE_LABEL, triageMarker, STALE_MS, OUTCOME, STATUS_OUTCOME, DROPPABLE, stepErrorPath;
 var init_run_lifecycle = __esm({
   "src/commands/run-lifecycle.ts"() {
     "use strict";
@@ -32263,6 +32492,7 @@ var init_run_lifecycle = __esm({
       escalated: "escalated"
     };
     DROPPABLE = /* @__PURE__ */ new Set(["queued", "running", "in_review", "escalated", "needs_info", "waiting_trust"]);
+    stepErrorPath = (runId2, step) => `step-errors/${runId2}-${step}.json`;
   }
 });
 
@@ -34933,6 +35163,11 @@ async function runAuditCommand(opts) {
           kind: "unconfirmed",
           detail: `could not read the checks for ${name} on ${opts.commit.slice(0, 8)} \u2014 GitHub had not yet linked the commit to its pull request. Re-run this audit to confirm.`
         });
+      } else if (name === policyCheck && !await isCheckRequiredOnDefaultBranch(opts.gh, policyCheck)) {
+        findings.push({
+          kind: "policy_not_required",
+          detail: `${name} did not report on ${opts.commit.slice(0, 8)}, and the default branch does not require it (audit-only mode); ${gatesCheck} is what guards merges here.`
+        });
       } else {
         findings.push({ kind: "gate_not_run", detail: `${name} never reported on ${opts.commit.slice(0, 8)}` });
       }
@@ -34953,6 +35188,34 @@ async function runAuditCommand(opts) {
   checked.push("every .lock.yml matches the .md it was compiled from");
   findings.push(...await staleLockFiles(opts.root, opts.workflowsDir ?? ".github/workflows"));
   return { commit: opts.commit, findings, checked };
+}
+async function isCheckRequiredOnDefaultBranch(gh, checkName) {
+  try {
+    const repo = await gh.get(`repos/${gh.repo}`);
+    const branchName = repo.default_branch ?? "main";
+    const branch = await gh.get(`repos/${gh.repo}/branches/${encodeURIComponent(branchName)}`);
+    if (branch.protected !== true || branch.protection?.enabled === false) {
+      return false;
+    }
+    const rsc = branch.protection?.required_status_checks;
+    if (rsc !== void 0) {
+      const names3 = /* @__PURE__ */ new Set([
+        ...rsc.contexts ?? [],
+        ...(rsc.checks ?? []).map((c) => c.context)
+      ]);
+      return names3.has(checkName);
+    }
+    const full = await gh.get(`repos/${gh.repo}/branches/${encodeURIComponent(branchName)}/protection`).catch(() => null);
+    if (full === null) return true;
+    if (full.required_status_checks == null) return false;
+    const names2 = /* @__PURE__ */ new Set([
+      ...full.required_status_checks.contexts ?? [],
+      ...(full.required_status_checks.checks ?? []).map((c) => c.context)
+    ]);
+    return names2.has(checkName);
+  } catch {
+    return true;
+  }
 }
 async function appLoginDrift(opts) {
   const configured = opts.configuredAppLogins ?? [];
@@ -38303,6 +38566,8 @@ var USAGE2 = `bsf ${VERSION} \u2014 Build Software Factory runner
       happens.
   bsf brainstorm close WORK_ITEM --understood TEXT
       End the conversation. The log stays; it is what the spec stage reads.
+  bsf brainstorm reject WORK_ITEM --outcome duplicate|out_of_scope --reason TEXT [--duplicate-of wi_...]
+      Close the request as a duplicate or out of scope from inside the conversation.
       After a push to main: did anything reach main without passing the gates,
       and is every compiled role workflow current with its source?
 
@@ -39283,6 +39548,9 @@ async function runCommand2(second, args, third) {
     let hasSpec = true;
     let skipTriage = false;
     let brainstormOpen = false;
+    let requestKind;
+    let hasTriageReason = false;
+    let convoSettled = false;
     if (typeof workItemId2 === "string") {
       const { FactoryStore: FactoryStore4, workItemPath: workItemPath2 } = await Promise.resolve().then(() => (init_store(), store_exports));
       const store = new FactoryStore4(new GitHub({ repo: requireRepo() }));
@@ -39293,11 +39561,14 @@ async function runCommand2(second, args, third) {
           pipeline = item.pipeline;
           hasSpec = item.spec !== null && item.spec !== void 0;
         }
+        requestKind = item.request_kind;
+        hasTriageReason = typeof item.triage_reason === "string";
         const spec = item.spec;
-        skipTriage = typeof item.triage_reason === "string" && spec !== null && typeof spec === "object" && Object.keys(spec).length > 0;
+        skipTriage = hasTriageReason && spec !== null && typeof spec === "object" && Object.keys(spec).length > 0;
         const { brainstormPath: brainstormPath2 } = await Promise.resolve().then(() => (init_brainstorm(), brainstorm_exports));
         const b = await store.data.readJson(brainstormPath2(workItemId2)).catch(() => null);
         brainstormOpen = b !== null && b.closed_at === void 0;
+        convoSettled = b !== null && b.closed_at !== void 0 && typeof b.understood === "string" && b.understood !== "";
       }
     }
     if (args["reason"] === "conflict") pipeline = "conflict";
@@ -39343,10 +39614,15 @@ roles: ${roles.join(" -> ") || "(none)"}
 `);
     setOutput("pipeline", pipeline);
     setOutput("roles", roles.join(","));
-    const runsTriage = roles.includes("triage") && !skipTriage && !brainstormOpen;
+    const chosenProductWork = (requestKind === "feature" || requestKind === "bug") && roles.includes("triage") && !skipTriage;
+    const opensConversationDirectly = chosenProductWork && !convoSettled;
+    const effectiveBrainstormOpen = brainstormOpen || opensConversationDirectly;
+    const runsTriage = roles.includes("triage") && !skipTriage && !effectiveBrainstormOpen && !chosenProductWork;
+    const needsReproduce = requestKind === "bug" && roles.includes("triage") && !skipTriage && !hasTriageReason;
     setOutput("needs_triage", String(runsTriage));
-    setOutput("skip_triage", String(skipTriage || brainstormOpen));
-    setOutput("brainstorm_open", String(brainstormOpen));
+    setOutput("skip_triage", String(skipTriage || effectiveBrainstormOpen || chosenProductWork));
+    setOutput("brainstorm_open", String(effectiveBrainstormOpen));
+    setOutput("needs_reproduce", String(needsReproduce));
     setOutput("needs_hardener", String(roles.includes("hardener")));
     setOutput("needs_spec", String(roles.includes("spec")));
     setOutput("protected_files_policy", protectedFilesPolicy);
@@ -39357,7 +39633,8 @@ roles: ${roles.join(" -> ") || "(none)"}
       const loadedM = loadManifest(process.cwd());
       setOutput("host_access", String(loadedM.kind === "ok" && needsHost(loadedM.manifest)));
     }
-    setOutput("first_step", roles[0] === "verifier" ? "verifier" : roles[0] ?? "builder");
+    const firstStep = effectiveBrainstormOpen && !runsTriage ? "brainstorm" : needsReproduce && !runsTriage ? "triage" : chosenProductWork && convoSettled && roles.includes("spec") ? "spec" : roles[0] === "verifier" ? "verifier" : roles[0] ?? "builder";
+    setOutput("first_step", firstStep);
     return 0;
   }
   if (second === "drop") {
@@ -39407,7 +39684,8 @@ roles: ${roles.join(" -> ") || "(none)"}
   }
   if (second === "status") {
     if (third === void 0) die("usage: bsf run status WORK_ITEM");
-    const { itemStatus: itemStatus2, advanceLiveForItem: advanceLiveForItem2 } = await Promise.resolve().then(() => (init_run_lifecycle(), run_lifecycle_exports));
+    const { itemStatus: itemStatus2, advanceLiveForItem: advanceLiveForItem2, setLiveStepForItem: setLiveStepForItem2 } = await Promise.resolve().then(() => (init_run_lifecycle(), run_lifecycle_exports));
+    const { FactoryStore: FactoryStore4, workItemPath: workItemPath2 } = await Promise.resolve().then(() => (init_store(), store_exports));
     const gh = new GitHub({ repo: requireRepo() });
     await advanceLiveForItem2(gh, third).catch(() => void 0);
     const status = await itemStatus2(gh, third);
@@ -39420,7 +39698,15 @@ roles: ${roles.join(" -> ") || "(none)"}
     const live = heldLive2(convo, /* @__PURE__ */ new Date());
     const wants = status === "needs_info" && !live;
     setOutput("wants_conversation", String(wants));
-    setOutput("understood", String(convo?.closed_at !== void 0 && convo.understood !== null));
+    const settled = convo?.closed_at !== void 0 && convo.understood !== null;
+    setOutput("understood", String(settled));
+    if (wants) {
+      await setLiveStepForItem2(gh, third, "brainstorm").catch(() => void 0);
+    } else if (status === "running") {
+      const item = await new FactoryStore4(gh).get(workItemPath2(third), "work-item").catch(() => null);
+      const nextStage = settled && item?.request_kind === "bug" && typeof item.triage_reason !== "string" ? "triage" : "spec";
+      await setLiveStepForItem2(gh, third, nextStage).catch(() => void 0);
+    }
     if (live) process.stdout.write(`a conversation is already open on ${third}; not starting another
 `);
     return 0;
@@ -39751,8 +40037,9 @@ async function budgetSettleCommand(args) {
     };
     await store.put([{ path: `steps/${parsed.run}/${parsed.role}-${parsed.attempt}.json`, content: `${JSON.stringify(record, null, 2)}
 ` }], `steps: ${key}`);
-    const { advanceLiveFromSteps: advanceLiveFromSteps2 } = await Promise.resolve().then(() => (init_run_lifecycle(), run_lifecycle_exports));
+    const { advanceLiveFromSteps: advanceLiveFromSteps2, advanceLiveForActionsRun: advanceLiveForActionsRun2 } = await Promise.resolve().then(() => (init_run_lifecycle(), run_lifecycle_exports));
     await advanceLiveFromSteps2(gh, parsed.run).catch(() => void 0);
+    await advanceLiveForActionsRun2(gh, parsed.run, parsed.role, r.chargedUsd).catch(() => void 0);
   }
   return 0;
 }
@@ -40180,11 +40467,11 @@ function scanAssetHostsCommand(args) {
   return 0;
 }
 async function brainstormCommand(second, rest, args) {
-  if (second === "say" || second === "wait" || second === "close" || second === "frame") {
+  if (second === "say" || second === "wait" || second === "close" || second === "frame" || second === "reject") {
     return brainstormTurnCommand(second, rest[0], args);
   }
   const id = second;
-  if (id === void 0) die("usage: bsf brainstorm WORK_ITEM [--out PATH] | bsf brainstorm say|wait|close WORK_ITEM ...");
+  if (id === void 0) die("usage: bsf brainstorm WORK_ITEM [--out PATH] | bsf brainstorm say|wait|close|reject WORK_ITEM ...");
   const text = render(await readBrainstorm(new GitHub({ repo: requireRepo() }), id));
   const out = args["out"];
   if (typeof out === "string") {
@@ -40206,6 +40493,27 @@ async function brainstormTurnCommand(sub, workItem, args) {
     if (understood === "") die("usage: bsf brainstorm close WORK_ITEM --understood TEXT");
     await bs.closeBrainstorm(gh, workItem, understood, nowIso());
     process.stdout.write("the conversation is closed; the spec stage reads the log from here\n");
+    return 0;
+  }
+  if (sub === "reject") {
+    const outcome3 = typeof args["outcome"] === "string" ? args["outcome"].trim() : "";
+    const reason = typeof args["reason"] === "string" ? args["reason"].trim() : "";
+    const duplicateOf = typeof args["duplicate-of"] === "string" ? args["duplicate-of"].trim() : void 0;
+    if (outcome3 !== "duplicate" && outcome3 !== "out_of_scope" || reason === "") {
+      die("usage: bsf brainstorm reject WORK_ITEM --outcome duplicate|out_of_scope --reason TEXT [--duplicate-of wi_...]");
+    }
+    const { triageProblems: triageProblems2, writeTriage: writeTriage2 } = await Promise.resolve().then(() => (init_run_lifecycle(), run_lifecycle_exports));
+    const payload = {
+      outcome: outcome3,
+      reason,
+      ...duplicateOf === void 0 || duplicateOf === "" ? {} : { duplicate_of: duplicateOf }
+    };
+    const problems = triageProblems2(payload);
+    if (problems.length > 0) die(`cannot reject ${workItem}:
+  - ${problems.join("\n  - ")}`);
+    const status = await writeTriage2(gh, workItem, payload, nowIso());
+    process.stdout.write(`${workItem} closed as ${status}
+`);
     return 0;
   }
   const issue = Number(args["issue"]);
@@ -41281,17 +41589,25 @@ async function specCheckCommand(args) {
 async function writeTriageCommand(id, args) {
   const from = args["from"];
   if (id === void 0 || typeof from !== "string") die("usage: bsf write-triage WORK_ITEM --from PATH");
-  const { writeTriage: writeTriage2, triageProblems: triageProblems2 } = await Promise.resolve().then(() => (init_run_lifecycle(), run_lifecycle_exports));
+  const { writeTriage: writeTriage2, triageProblems: triageProblems2, recordStepRejection: recordStepRejection2 } = await Promise.resolve().then(() => (init_run_lifecycle(), run_lifecycle_exports));
+  const gh = new GitHub({ repo: requireRepo() });
   let result;
   try {
     result = JSON.parse(readFileSync45(from, "utf8"));
   } catch (e) {
+    const msg = `invalid JSON in ${from}: ${e.message}`;
+    await recordStepRejection2(gh, process.env["GITHUB_RUN_ID"] ?? "", "triage", msg, nowIso()).catch(() => void 0);
     die(`${from}: ${e.message}`);
   }
   const problems = triageProblems2(result);
-  if (problems.length > 0) die(`the triage result was rejected:
+  if (problems.length > 0) {
+    await recordStepRejection2(gh, process.env["GITHUB_RUN_ID"] ?? "", "triage", problems.join("; "), nowIso()).catch(
+      () => void 0
+    );
+    die(`the triage result was rejected:
   - ${problems.join("\n  - ")}`);
-  const status = await writeTriage2(new GitHub({ repo: requireRepo() }), id, result, nowIso());
+  }
+  const status = await writeTriage2(gh, id, result, nowIso());
   process.stdout.write(`${id} is ${status}
 `);
   return 0;

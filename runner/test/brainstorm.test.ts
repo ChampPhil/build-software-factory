@@ -83,13 +83,20 @@ describe("the outcome a conversation writes", () => {
     );
   });
 
-  it("accepts a playback alongside the question", () => {
+  it("accepts a playback alongside the question, with or without repeating reason", () => {
     expect(
       triageProblems({
         outcome: "needs_info",
         reason: "unclear",
         question: "Does this apply to refunds?",
         understood: "Filter the invoice list to unpaid invoices.",
+      }),
+    ).toEqual([]);
+    expect(
+      triageProblems({
+        outcome: "needs_info",
+        question: "Which signed-in page made you notice this?",
+        understood: "Match loading skeletons to the painted workspace pages.",
       }),
     ).toEqual([]);
   });

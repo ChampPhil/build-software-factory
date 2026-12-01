@@ -498,7 +498,7 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
   // well would start a second conversation asking the same question again.
   const liveConversations: string[] = [];
   for (const o of openItems) {
-    if (o.status !== "needs_info") continue;
+    if (o.status !== "needs_info" && o.status !== "running") continue;
     const convo = await readBrainstorm(opts.gh, o.work_item).catch(() => null);
     if (heldLive(convo, new Date(opts.now))) liveConversations.push(o.work_item);
   }
@@ -535,7 +535,16 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
   });
 
   const changes: Change[] = [];
-  const newItems: { id: string; priority: "high" | "normal"; pipeline: string; created_at: string; fingerprint: string; status: string; source_ref: string | null }[] = [];
+  const newItems: {
+    id: string;
+    priority: "high" | "normal";
+    pipeline: string;
+    request_kind?: string | undefined;
+    created_at: string;
+    fingerprint: string;
+    status: string;
+    source_ref: string | null;
+  }[] = [];
 
   // The chief of staff decides what each new request is, before anything is
   // written or dispatched, so the pipeline on the work item is the one that runs.
@@ -609,6 +618,7 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
       id: d.workItem.id,
       priority: d.workItem.priority,
       pipeline: d.workItem.pipeline,
+      ...(d.workItem.request_kind === undefined ? {} : { request_kind: d.workItem.request_kind }),
       created_at: d.workItem.created_at,
       fingerprint: d.workItem.fingerprint,
       status: d.workItem.status,
@@ -648,6 +658,7 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
           .map((i) => ({
             work_item: i.id,
             pipeline: i.pipeline,
+            ...(i.request_kind === undefined ? {} : { request_kind: i.request_kind }),
             status: i.status,
             fingerprint: i.fingerprint,
             priority: i.priority,

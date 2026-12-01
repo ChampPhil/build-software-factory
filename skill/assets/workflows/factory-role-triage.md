@@ -363,7 +363,11 @@ and do not understand, and leave it with them.
 ## What to do
 
 1. **Understand the request.** What would be true, in the running app, if this
-   were done? Say it in one sentence.
+   were done? Say it in one sentence. When `brainstorm.txt` shows the
+   conversation with the author has already settled and closed (which is the
+   normal path for a `[Bug]` request), use that settled playback rather than
+   asking again unless reproducing the bug uncovers something only the author
+   can answer.
 2. **For a bug, reproduce it.** Start the app per the runbook and try. Capture
    a "before" screenshot of the state the bug is in — not the app's front page —
    into `/tmp/gh-aw/agent/bsf/media/`; the reviewer will compare it
@@ -395,12 +399,13 @@ whether the run goes on:
   was a conversation, add `"understood"`: the settled playback. The spec stage
   reads the whole conversation, so nothing you learned is lost, and the person
   is never asked to review a document.
-- **`needs_info`** — the conversation is open and it is their turn. Add
-  `"question"`: the one thing you want to know next, in the words they will
-  read. Add `"understood"` whenever you can say what you now believe is being
-  asked — that is the playback, and it is what tells the next run how far this
-  has got. This is not a dead end: they answer, and the item comes straight
-  back to you with the whole conversation.
+- **`needs_info`** — the conversation is open and it is their turn. Set
+  `"question"` to the one thing you want to know next, in the words they will
+  read (`"reason"` is optional here; `"question"` stands as the reason when
+  `"reason"` is omitted). Add `"understood"` whenever you can say what you now
+  believe is being asked — that is the playback, and it is what tells the next
+  run how far this has got. This is not a dead end: they answer, and the item
+  comes straight back to you with the whole conversation.
 - **`out_of_scope`** — say why in `reason`, in plain language, as the words the
   author will read.
 - **`duplicate`** — set `"duplicate_of": "wi_…"` to the open item it duplicates,

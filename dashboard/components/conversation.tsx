@@ -3,7 +3,8 @@
 import { useRef, useState } from "react";
 import { conversationLive, useBrainstorm, useIssueComments, type BrainstormFile } from "@/lib/data";
 import type { Request } from "@/lib/view";
-import { clock } from "@/lib/view";
+import { clock, since, stepName } from "@/lib/view";
+import { composeOpeningText, kindLabel, parseRequestSubmission } from "@/lib/request";
 import { isFrameTurn, plain, questionOf, sentence } from "@/lib/frame";
 import { useApp } from "@/components/app";
 import { Loading, autoGrow } from "@/components/ui";
@@ -39,16 +40,59 @@ const WORD = ["no", "one", "two", "three", "four", "five", "six"];
  * person waiting twenty seconds and one deciding it is broken.
  */
 export function Conversation({ request }: { request: Request }) {
-  const { client, repo, demo, act, version } = useApp();
+  const { client, repo, demo, act, version, issues, live: liveRuns } = useApp();
   const [mine, setMine] = useState<readonly Turn[]>([]);
-  const convo = useBrainstorm(client, request.id, version);
+  const convo = useBrainstorm(client, request.pending !== undefined ? null : request.id, version);
   const comments = useIssueComments(client, request.issue, version);
   const box = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState("");
 
-  if (convo.state === "loading" && comments.state === "loading") return <Loading what="the conversation" />;
+  if (request.pending === undefined && convo.state === "loading" && comments.state === "loading") {
+    return <Loading what="the conversation" />;
+  }
   const b = convo.state === "ready" ? convo.data : null;
   const live = conversationLive(b);
+  const activeRun = liveRuns.state === "ready" ? liveRuns.data.find((l) => l.work_item === request.id) : undefined;
+
+  // Build the requester's opening turn so their full submission (`Title`, `Kind`, `Full request`, `How you'll know`)
+  // always anchors the top of the conversation thread.
+  const issueSummary =
+    request.issue !== null && issues.state === "ready"
+      ? issues.data.find((i) => i.number === request.issue)
+      : undefined;
+  const opening: Turn | null = (() => {
+    if (request.pending !== undefined) {
+      const p = request.pending;
+      return {
+        at: p.created_at,
+        who: "person",
+        by: "You",
+        text: composeOpeningText({
+          title: p.title,
+          kind: kindLabel(p.kind, p.pipeline),
+          details: p.details,
+          goal: p.goal,
+        }),
+      };
+    }
+    const parsed = parseRequestSubmission(
+      request.doc?.title ?? issueSummary?.title ?? request.title,
+      request.doc?.body ?? issueSummary?.body ?? null,
+      request.doc?.goal ?? null,
+    );
+    const actor = request.doc?.source.actor ?? issueSummary?.user?.login ?? "You";
+    return {
+      at: request.created_at ?? issueSummary?.created_at ?? "",
+      who: "person",
+      by: actor === "factory" ? "The factory" : actor,
+      text: composeOpeningText({
+        title: parsed.title || request.title,
+        kind: kindLabel(request.request_kind, request.pipeline),
+        details: parsed.details,
+        goal: parsed.goal,
+      }),
+    };
+  })();
 
   const fromComments: Turn[] =
     comments.state === "ready"
@@ -56,19 +100,29 @@ export function Conversation({ request }: { request: Request }) {
           at: c.created_at,
           who: isBot(c.user?.login, c.user?.type) ? ("factory" as const) : ("person" as const),
           by: c.user?.login ?? "someone",
-          text: isBot(c.user?.login, c.user?.type) ? plain(c.body) : c.body,
+          text: isBot(c.user?.login, c.user?.type) ? plain(c.body) : c.body.replace(/\*\*([^*]+)\*\*/g, "$1"),
         }))
       : [];
   const frame = b?.frame;
-  const base: Turn[] =
+  const recorded: Turn[] =
     b !== null && b.turns.length > 0
       ? b.turns.map((t) => ({ at: t.at, who: t.who, by: t.who === "factory" ? "The factory" : "You", text: t.text, frame: frame !== undefined && t.who === "factory" && isFrameTurn(t.text) }))
       : fromComments;
+  const base: Turn[] = opening === null ? recorded : [opening, ...recorded];
   // A reply shows at once, then gives way to the copy the factory recorded.
-  const pending = mine.filter((m) => !base.some((t) => t.who === "person" && t.text.trim() === m.text.trim()));
+  const pending = mine.filter((m) => !recorded.some((t) => t.who === "person" && t.text.trim() === m.text.trim()));
   const turns = [...base, ...pending];
   const lastFactory = [...turns].reverse().findIndex((t) => t.who === "factory");
   const latestIndex = lastFactory === -1 ? -1 : turns.length - 1 - lastFactory;
+
+  const isPickingUp =
+    !live &&
+    (request.status === "starting" || request.status === "running" || request.status === "queued" || activeRun !== undefined);
+  const stoppedReason =
+    request.status === "escalated" || (request.last_error != null && request.last_error !== "")
+      ? (request.last_error ?? "It stopped — see why above, then retry or reply.")
+      : null;
+  const elapsed = since(activeRun?.started_at ?? request.created_at);
 
   const send = async (words: string): Promise<void> => {
     if (request.issue === null || words.trim() === "") return;
@@ -116,7 +170,7 @@ export function Conversation({ request }: { request: Request }) {
           </div>
           ),
         )}
-        {live && turns[turns.length - 1]?.who === "person" && (
+        {(live || (isPickingUp && lastFactory === -1)) && turns[turns.length - 1]?.who === "person" && (
           <div className="turn f">
             <div className="who"><span>The factory</span></div>
             <span className="typing" aria-label="The factory is writing"><i /><i /><i /></span>
@@ -147,10 +201,23 @@ export function Conversation({ request }: { request: Request }) {
                 <span className="pulse" aria-hidden="true" />
                 <span>Listening. Replies come back in a few seconds.</span>
               </>
+            ) : stoppedReason !== null ? (
+              <>
+                <span className="cold-dot" aria-hidden="true" />
+                <span>{stoppedReason}</span>
+              </>
+            ) : isPickingUp ? (
+              <>
+                <span className="pulse" aria-hidden="true" />
+                <span>
+                  {activeRun !== undefined ? stepName(activeRun.step) : "Picking this up"}
+                  {elapsed !== "" ? ` · ${elapsed} so far` : ""}. Add anything else below if you want.
+                </span>
+              </>
             ) : (
               <>
                 <span className="cold-dot" aria-hidden="true" />
-                <span>Answer now. The factory replies within about 2 minutes.</span>
+                <span>Waiting on your answer. Replies wake the conversation in about a minute.</span>
               </>
             )}
           </div>

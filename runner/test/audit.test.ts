@@ -280,4 +280,57 @@ describe("a commit that arrived through a merged pull request", () => {
     const r = await audit(gh(green, { parents: 1, prs: [] }));
     expect(r.findings.map((f) => f.kind)).toContain("direct_push");
   });
+
+  it("does not fail the audit when factory/policy is missing on an unprotected branch and factory/gates passed", async () => {
+    const unprotected = {
+      repo: "owner/repo",
+      get: async (path: string) => {
+        if (path === "app") throw new Error("not the App");
+        if (path === "repos/owner/repo") return { default_branch: "main" };
+        if (path === "repos/owner/repo/branches/main") return { name: "main", protected: false };
+        if (path.includes(`/commits/${MERGE}/check-runs`)) return { check_runs: [] };
+        if (path.includes(`/commits/${HEAD}/check-runs`)) {
+          return { check_runs: [{ name: "factory/gates", conclusion: "success", status: "completed" }] };
+        }
+        if (path.includes(`/commits/${MERGE}/pulls`)) {
+          return [{ number: 70, merged_at: "2026-11-30T00:00:00Z", merge_commit_sha: MERGE, head: { sha: HEAD } }];
+        }
+        if (path.includes(`/commits/${MERGE}`)) return { parents: [{ sha: "p0" }], commit: { message: "Squash #70" } };
+        if (path.startsWith("search/issues")) return { total_count: 0, items: [] };
+        throw new Error(`unexpected ${path}`);
+      },
+    } as unknown as GitHubLike;
+    const r = await audit(unprotected);
+    expect(r.findings.some((f) => f.kind === "policy_not_required")).toBe(true);
+    expect(blockingFindings(r.findings)).toEqual([]);
+  });
+
+  it("still fails the audit when factory/policy is missing on a branch that requires it", async () => {
+    const enforced = {
+      repo: "owner/repo",
+      get: async (path: string) => {
+        if (path === "app") throw new Error("not the App");
+        if (path === "repos/owner/repo") return { default_branch: "main" };
+        if (path === "repos/owner/repo/branches/main") {
+          return {
+            name: "main",
+            protected: true,
+            protection: { enabled: true, required_status_checks: { contexts: ["factory/gates", "factory/policy"] } },
+          };
+        }
+        if (path.includes(`/commits/${MERGE}/check-runs`)) return { check_runs: [] };
+        if (path.includes(`/commits/${HEAD}/check-runs`)) {
+          return { check_runs: [{ name: "factory/gates", conclusion: "success", status: "completed" }] };
+        }
+        if (path.includes(`/commits/${MERGE}/pulls`)) {
+          return [{ number: 70, merged_at: "2026-11-30T00:00:00Z", merge_commit_sha: MERGE, head: { sha: HEAD } }];
+        }
+        if (path.includes(`/commits/${MERGE}`)) return { parents: [{ sha: "p0" }], commit: { message: "Squash #70" } };
+        if (path.startsWith("search/issues")) return { total_count: 0, items: [] };
+        throw new Error(`unexpected ${path}`);
+      },
+    } as unknown as GitHubLike;
+    const r = await audit(enforced);
+    expect(blockingFindings(r.findings).some((f) => f.kind === "gate_not_run" && f.detail.startsWith("factory/policy"))).toBe(true);
+  });
 });
