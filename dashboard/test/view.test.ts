@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ago, dur, issueOf, needsFrom, pipelineOfLabels, requestsFrom, sortRequests, summaryOf, titleOf, usd, day, countWord } from "../lib/view";
+import { ago, dur, issueOf, needsFrom, pathFor, pipelineOfLabels, requestsFrom, sortRequests, summaryOf, titleOf, usd, day, countWord } from "../lib/view";
 import { parsePatch } from "../lib/diff";
 import type { LedgerFile, WorkItemDoc } from "../lib/types";
 import type { IssueSummary, PullSummary } from "../lib/github";
@@ -195,5 +195,40 @@ describe("gh-aw issues are recognised by their body too", () => {
   it("drops an issue whose body carries the gh-aw marker, whatever its title and labels", () => {
     expect(isGhAwIssue({ title: "Workflow failed", labels: [], body: "x\n<!-- gh-aw-agentic-workflow: triage -->" })).toBe(true);
     expect(isGhAwIssue({ title: "Workflow failed", labels: [], body: "plain" })).toBe(false);
+  });
+});
+
+describe("pathFor and optimistic pending requests", () => {
+  it("includes brainstorm in product_work trails and skips pre-chat triage for chosen Feature", () => {
+    expect(pathFor("product_work", "feature")).toEqual(["brainstorm", "spec", "builder", "verifier", "gate"]);
+    expect(pathFor("product_work", "bug")).toEqual(["brainstorm", "triage", "spec", "builder", "verifier", "gate"]);
+    expect(pathFor("product_work")).toEqual(["triage", "brainstorm", "spec", "builder", "verifier", "gate"]);
+  });
+
+  it("includes optimistic pending requests until ledger.open picks up their issue", () => {
+    const pending = [
+      {
+        issue: 88,
+        url: "https://github.com/o/r/issues/88",
+        kind: "feature" as const,
+        pipeline: "product_work" as const,
+        title: "Instant conversation handoff",
+        details: "Full context",
+        goal: "",
+        created_at: "2026-11-30T12:00:00Z",
+      },
+    ];
+    const beforeIntake = requestsFrom(null, {}, [], pending);
+    expect(beforeIntake.map((r) => [r.id, r.status, r.issue, r.request_kind])).toEqual([
+      ["issue-88", "starting", 88, "feature"],
+    ]);
+
+    const afterIntake = requestsFrom(
+      ledger({ open: [{ work_item: "wi-88", pipeline: "product_work", request_kind: "feature", status: "running", source_ref: "#88" }] }),
+      {},
+      [],
+      pending,
+    );
+    expect(afterIntake.map((r) => [r.id, r.status, r.issue])).toEqual([["wi-88", "running", 88]]);
   });
 });

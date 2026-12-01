@@ -98,10 +98,57 @@ describe("a failed triage (fix 22)", () => {
     try {
       const r = await failStep({ gh, workItem: "wi_1", step: "triage", runId: "1", now: "2026-11-25T10:00:00Z", jobs: [{ name: "triage / agent", conclusion: "failure" }] });
       expect(r.action).toBe("requeued");
-      expect(sent.some((s) => s.includes("could not read this request (triage failed). Trying again in 5 minutes."))).toBe(true);
+      expect(sent.some((s) => s.includes("The triage step stopped before its agent finished. Trying again in 5 minutes."))).toBe(true);
+      expect(sent.some((s) => s.includes("could not read this request"))).toBe(false);
       expect((files.get("work-items/wi_1.json") as { requeues: number }).requeues).toBe(1);
     } finally {
       Object.assign(proto, { get: orig.get, put: orig.put, ledger: orig.ledger });
+    }
+  });
+
+  it("names what was wrong with the output file when write-triage rejected a finished agent's file", async () => {
+    const { failStep } = await import("../src/commands/run-lifecycle.js");
+    const sent: string[] = [];
+    const gh = {
+      repo: "o/r",
+      send: async (m: string, p: string, b?: { body?: string }) => { sent.push(`${m} ${p} ${b?.body ?? ""}`); },
+      get: async (p: string) => {
+        if (p.includes("step-errors/2-triage.json")) {
+          return { content: Buffer.from(JSON.stringify({ step: "triage", detail: "needs_info names the one question to ask the author, in question" })).toString("base64"), encoding: "base64" };
+        }
+        return {};
+      },
+    } as never;
+    const files = new Map<string, unknown>();
+    const { FactoryStore } = await import("../src/lib/store.js");
+    const { DataRefStore } = await import("../src/lib/dataref.js");
+    const proto = FactoryStore.prototype as unknown as Record<string, unknown>;
+    const dataProto = DataRefStore.prototype as unknown as Record<string, unknown>;
+    const orig = { get: proto["get"], put: proto["put"], ledger: proto["ledger"] };
+    const origReadJson = dataProto["readJson"];
+    proto["get"] = async () => ({
+      id: "wi_1",
+      pipeline: "product_work",
+      status: "running",
+      runs: ["run_01J00000000000000000000001"],
+      source: { ref: "#9" },
+    });
+    dataProto["readJson"] = async (p: string) =>
+      p === "step-errors/2-triage.json"
+        ? { step: "triage", detail: "needs_info names the one question to ask the author, in question" }
+        : null;
+    proto["ledger"] = async () => ({ schema: "ledger/1", updated_at: "t", open: [{ work_item: "wi_1", pipeline: "product_work", status: "running" }], recent: [], merge_queue: [] });
+    proto["put"] = async (c: { path: string; content: string | null }[]) => { for (const x of c) files.set(x.path, x.content === null ? null : JSON.parse(x.content)); return "sha"; };
+    try {
+      const r = await failStep({ gh, workItem: "wi_1", step: "triage", runId: "2", now: "2026-11-25T10:00:00Z", jobs: [{ name: "triage / agent", conclusion: "failure" }] });
+      expect(r.action).toBe("requeued");
+      expect(sent.some((s) => s.includes("output file was rejected (needs_info names the one question"))).toBe(true);
+      expect(sent.some((s) => s.includes("could not read this request"))).toBe(false);
+      expect(files.get("live/run_01J00000000000000000000001.json")).toBeNull();
+      expect((files.get("runs/run_01J00000000000000000000001.json") as { outcome: string }).outcome).toBe("failed");
+    } finally {
+      Object.assign(proto, { get: orig.get, put: orig.put, ledger: orig.ledger });
+      dataProto["readJson"] = origReadJson;
     }
   });
 });

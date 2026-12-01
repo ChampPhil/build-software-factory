@@ -6,7 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { useActions, useRun, useRunFiles, useVerifierReport, useWorkItems } from "@/lib/data";
 import { visibleRuns } from "@/lib/run-list";
 import { costBreakdown, costMismatch } from "@/lib/metrics";
-import { ago, clock, dur, outcomeName, pipeName, since, titleOf, usd } from "@/lib/view";
+import { ago, clock, dur, outcomeName, pipeName, since, stepName, titleOf, usd } from "@/lib/view";
 import type { RunFile } from "@/lib/types";
 import { useApp } from "@/components/app";
 import { Evidence } from "@/components/evidence";
@@ -29,7 +29,7 @@ function Runs() {
 
 const FILTERS: readonly { id: string; label: string; fits: (o: string) => boolean }[] = [
   { id: "all", label: "All", fits: () => true },
-  { id: "running", label: "Running", fits: (o) => o === "running" },
+  { id: "running", label: "Running", fits: (o) => o === "running" || o === "queued" || o === "needs_info" },
   { id: "draft_pr", label: "Opened a PR", fits: (o) => o === "draft_pr" },
   { id: "merged", label: "Merged", fits: (o) => o === "merged" },
   { id: "escalated", label: "Handed to you", fits: (o) => o === "escalated" },
@@ -39,18 +39,25 @@ const FILTERS: readonly { id: string; label: string; fits: (o: string) => boolea
 
 /** Every time the factory worked on something: what it did, how long it took and what it cost. */
 function AllRuns() {
-  const { client, index, live, ledger, installed } = useApp();
+  const { client, index, live, ledger, issues, installed, pendingRequests } = useApp();
   const ids = index.state === "ready" ? (index.data?.recent_runs ?? []) : [];
   const files = useRunFiles(client, ids.slice(0, 50));
   const L = ledger.state === "ready" ? ledger.data : null;
+  const issueList = issues.state === "ready" ? issues.data : [];
   // Ledger rows wait until run files have loaded, so a work item is not listed twice.
   const rows = visibleRuns({
     live: live.state === "ready" ? live.data : [],
     files: files.state === "ready" ? files.data : [],
     open: files.state === "loading" ? [] : (L?.open ?? []),
+    pending: pendingRequests,
   });
-  const docs = useWorkItems(client, [...new Set(rows.map((r) => r.work_item))]);
-  const title = (wi: string): string => titleOf(docs.state === "ready" ? docs.data[wi] : undefined, undefined, wi);
+  const docs = useWorkItems(client, [...new Set(rows.filter((r) => r.source !== "pending").map((r) => r.work_item))]);
+  const title = (r: (typeof rows)[number]): string => {
+    if (r.title !== undefined && r.title !== "") return r.title;
+    const doc = docs.state === "ready" ? docs.data[r.work_item] : undefined;
+    const iss = r.issue !== undefined && r.issue !== null ? issueList.find((i) => i.number === r.issue) : undefined;
+    return titleOf(doc, iss, r.work_item);
+  };
   const [filter, setFilter] = useState("all");
   const fits = FILTERS.find((f) => f.id === filter)!.fits;
   const shown = rows.filter((r) => fits(r.outcome));
@@ -63,8 +70,8 @@ function AllRuns() {
       </header>
       {index.state === "loading" && <Loading what="the runs" />}
       {index.state === "error" && <Problem error={index.error} retry={index.retry} />}
-      {index.state === "ready" && index.data === null && L === null && <EmptyFactoryNote installed={installed} />}
-      {index.state === "ready" && (
+      {index.state === "ready" && index.data === null && L === null && pendingRequests.length === 0 && <EmptyFactoryNote installed={installed} />}
+      {index.state === "ready" && (index.data !== null || L !== null || pendingRequests.length > 0) && (
         <>
           <div className="toolbar">
             <div className="seg" role="tablist" aria-label="Filter by outcome">
@@ -85,24 +92,34 @@ function AllRuns() {
               <span role="columnheader">Took</span>
               <span role="columnheader" className="r">Cost</span>
             </div>
-            {shown.map((r) => (
-              <Link className="tr" role="row" key={`${r.source}:${r.id}`} href={r.source === "file" ? `/runs/?id=${encodeURIComponent(r.id)}` : `/request/?id=${encodeURIComponent(r.work_item)}&tab=runs`}>
-                <span role="cell" className="t">
-                  <b>{title(r.work_item)}</b>
-                  <small>
-                    {r.id}
-                    {r.pr !== null ? `, PR #${r.pr}` : ""}
-                  </small>
-                </span>
-                <span role="cell">
-                  <OutcomeBadge outcome={r.outcome} pr={r.pr} />
-                </span>
-                <span role="cell">{pipeName(r.pipeline)}</span>
-                <span role="cell">{ago(r.started_at)}</span>
-                <span role="cell">{r.duration_sec === null ? `${since(r.started_at)} so far` : dur(r.duration_sec)}</span>
-                <span role="cell" className="r">{usd(r.cost)}</span>
-              </Link>
-            ))}
+            {shown.map((r) => {
+              const rowHref =
+                r.source === "file"
+                  ? `/runs/?id=${encodeURIComponent(r.id)}`
+                  : r.source === "pending" && r.issue != null
+                    ? `/request/?issue=${r.issue}&tab=talk`
+                    : `/request/?id=${encodeURIComponent(r.work_item)}&tab=${r.step === "brainstorm" ? "talk" : "runs"}`;
+              const rowTitle = title(r);
+              return (
+                <Link className="tr" role="row" key={`${r.source}:${r.id}`} href={rowHref}>
+                  <span role="cell" className="t">
+                    <b title={rowTitle}>{rowTitle}</b>
+                    <small>
+                      {r.issue != null ? `#${r.issue}` : r.id}
+                      {r.pr !== null ? `, PR #${r.pr}` : ""}
+                      {r.reason != null ? ` · ${r.reason}` : r.step !== undefined ? ` · ${stepName(r.step)}` : ""}
+                    </small>
+                  </span>
+                  <span role="cell">
+                    <OutcomeBadge outcome={r.outcome} pr={r.pr} />
+                  </span>
+                  <span role="cell">{pipeName(r.pipeline)}</span>
+                  <span role="cell">{ago(r.started_at)}</span>
+                  <span role="cell">{r.duration_sec === null ? `${since(r.started_at) || "just now"} so far` : dur(r.duration_sec)}</span>
+                  <span role="cell" className="r">{usd(r.cost)}</span>
+                </Link>
+              );
+            })}
             {shown.length === 0 && <p className="empty-row">{rows.length === 0 ? "No runs yet. Each run is recorded here when it finishes, with its steps, gates and cost." : "No runs match."}</p>}
           </div>
           <ActionsRuns />

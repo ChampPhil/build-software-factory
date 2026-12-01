@@ -315,6 +315,17 @@ export class GitHubClient {
     return this.get<IssueComment[]>(`repos/${this.auth.repo}/issues/${number}/comments?per_page=100`);
   }
 
+  /**
+   * Fetches a single GitHub issue by number, returning `null` on 404.
+   * Used when opening `/request/?issue=N` immediately after submission before the shared issues list refreshes.
+   *
+   * @param number - GitHub issue number.
+   * @returns The `IssueSummary` or `null` if not found.
+   */
+  async issue(number: number): Promise<IssueSummary | null> {
+    return this.getOrNull<IssueSummary>(`repos/${this.auth.repo}/issues/${number}`);
+  }
+
   async approvePull(number: number, body?: string): Promise<void> {
     await this.send("POST", `repos/${this.auth.repo}/pulls/${number}/reviews`, {
       event: "APPROVE",

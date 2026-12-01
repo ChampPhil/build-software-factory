@@ -358,8 +358,12 @@ Then do these in order, and do not install guardrails:
 as needed. Do not install guardrails. The last failure, if any, is in the
 amend under `last_failure`.
 
-The app and the browser on the boot can reach the public internet. There is
-no list of allowed hosts. Leave `egress` empty. Follow the **4-Tier Fidelity
+The boot trial runs on the runner, which can reach the public internet. The
+journey walkthrough and the builder run inside a firewall that rejects a
+match-all domain. Put every host the running app calls — and that you did
+not replace with a local stub — in `egress`, as the host only
+(`api.example.com`, never a URL and never `*`). The walkthrough is given
+that list when it starts. Follow the **4-Tier Fidelity**
 Hierarchy** — never wave away backend subsystems with `"no egress"`,
 `"cannot run offline"`, `"not needed to render"`, or `"third parties not
 stubbed"`:
@@ -379,6 +383,12 @@ stubbed"`:
    `/etc/hosts` and a run-local CA.
 4. **Last-resort `inert`** — only for third parties with no local container,
    no key in `FACTORY_SANDBOX_ENV`, and genuinely out-of-scope interactive UI.
+
+A first design aims at the real stand-in. On a later round, a sandbox that
+boots and is realistic except for one named yield is ahead of a sandbox that
+never boots. The method is "How a failed boot is repaired" below. The recipe
+uses whatever this repo already uses. Do not add a tool, a package manager,
+a framework flag, or a host catalog because some other repo needed them.
 
 A secret is a name in the `secret` field, looked up in `FACTORY_SANDBOX_ENV`,
 or a value this boot created: a local address, a plain flag, or a plain word.
@@ -666,34 +676,112 @@ git diff > /tmp/gh-aw/agent/bsf/setup/guardrails.patch
 
 `guardrails.json`: `{ "installed": [{ "rule", "tool", "file" }], "skipped": [{ "rule", "why" }] }`.
 
-## If this is not the first round
+## How a failed boot is repaired
 
 `previous/` holds the last round's design (`setup-round-1`, `setup-round-2`)
 and what the trial measured (`trial-round-*/trial.json`): each step's command,
 whether it passed, and the last lines of its output, then `sign_in` and each
-dependency's probe in `probes`, with what the app did. Read the failing step's
-output or probe's detail, change the smallest thing that explains it, and
-write the whole manifest again. Ignore `seed-round-0`, `setup-round-8` and
+dependency's probe in `probes`. Ignore `seed-round-0`, `setup-round-8` and
 `setup-round-9`: those are the journey list and the standard rules, not a
 sandbox design.
+
+The aim is a high-fidelity sandbox: this repo's own install, build, test, and
+run, its own services, and its real dev credentials. A sandbox that boots and
+is realistic except for one named yield is ahead of a sandbox that never
+boots. Yield one stand-in that has been shown not to work here. Leave
+everything that already works. This is for whatever the repo already is. A
+library with no server does not grow a website. A repo whose finish line is
+its tests does not get those tests shrunk. A yield is a line in this recipe,
+not a new factory feature.
+
+Answer these from the trial, then write the whole manifest again.
+
+1. **What already passed?** Those steps and probes stay. Do not redesign them.
+2. **What failed, in the trial's words?** The step, the exit, the tail. Read
+   the source that command ran before you name the cause.
+3. **Which kind of failure is it?** A wrong fact (a path, a port, a missing
+   configuration name, a command other than the one the repo already uses).
+   A stand-in that cannot exist here. Or a factory failure (the workflow, its
+   lock, or a match-all domain the firewall rejected). A factory failure is
+   not repaired by stubbing the app.
+4. **Can this stand-in still be the real one?** Prefer a process the repo
+   already runs, then a dev key already in `FACTORY_SANDBOX_ENV`, then a
+   stateful local stub. `inert` is last. A dev key that is present and works
+   is not downgraded.
+5. **Has this approach already failed?** The same error twice, or a second
+   boot that fails one layer further down the same design, means the last
+   edit missed the cause. Yield that one piece. Do not push a third tweak.
+6. **What will the next boot prove that this one did not?** If you cannot
+   say, the edit is not ready.
+
+A small edit is for a wrong fact inside an approach that can work. It is not
+the response to a stand-in that cannot exist. Changing a header, a flag, or
+a comment is how a boot dies with a new last line every time.
+
+Yield when the same approach failed twice, when the dependency needs a person
+at a vendor screen, when no dev key is in `FACTORY_SANDBOX_ENV` and the repo
+starts no local process for it, when a dev key is present and the same call
+still failed twice, or when the firewall cannot express the access. A
+match-all token is not a host. A concrete host goes in `egress`, or that
+host is stubbed.
+
+A yield replaces that one dependency with a stateful stub under
+`.factory/sandbox/stubs/<name>/` (`hosts`, `port`, `start`) and records
+`capabilities.not_exercised` as `{ "what", "why" }`. The why names what was
+tried and what came back. It does not say "no egress", "unreachable",
+"not needed to render", "third parties not stubbed", or "no provider keys".
+Keep the repo's full test command and every journey that does not need the
+yielded piece. A journey that only talks to the yielded dependency is marked
+not exercised, not faked green. The stub must return stored state on the
+next call. A stub that forgets is a hole.
+
+**A chain of different errors.** Bad: patch the last line and push, twelve
+times, and never reconsider the design. Good: the steps that passed stay.
+A wrong path is one fact. A third party that failed twice, with no working
+dev path, is one stub.
+
+**A third party refuses the sandbox.** Bad: change the client, the header,
+or the URL and call the same host again. Good: that one dependency becomes
+a stateful stub. The other services and keys stay real. The why names the
+refusal.
+
+**The suite is red.** Bad: add a filter or a path so only the passing tests
+run. Good: the command stays the one the repo declares. Stub the one
+dependency that cannot exist here and run the same command. If the failures
+are the app's own logic, the boot stays red. A red suite does not mean the
+process never started.
+
+**Stage 1 passed and Stage 2 never starts.** Bad: redesign the recipe, or
+write vendor names into a workflow. Good: a lock mismatch or a rejected
+match-all token is a factory failure. Hosts the app calls, and that were
+not stubbed, go in `egress` as hostnames. Do not rerun the trial unless an
+install, build, seed, test, or run command changed. CDN asset hosts stay
+real: do not stub them and do not add them to `egress`.
+
+**A repo with no server.** Bad: invent a website and a run command. Good:
+`commands.run` and `app_url` stay null and the tier is `build_and_test`.
+A dependency the tests cannot reach, and that cannot exist here, is still
+one named stub. The test command stays whole.
 
 ## If this is an amendment
 
 `amend.json` holds `reports`: one or more reports from roles that could not
 exercise what a change needed. Several may describe the same shortfall in
 different words; treat them as one need. Start from the current
-`.factory/sandbox/manifest.json` and extend it to cover what the reports ask
-for. Keep everything that already works: its stand-ins, its `sign_in`, and
-every probe that passes today.
+`.factory/sandbox/manifest.json`. Keep every probe that passes, the sign-in,
+and the services. Repair the one gap with the method above.
 
-Find the cause, not the symptom. A role that could not reach a provider's
-sign-in page needs a `sign_in` session, not a better stub of the provider. A
-role that could not start the app needs the run command fixed, not
-instructions to start it differently. Add a dependency and probe for what was
-missing, so the trial proves the repair.
+Bad: rewrite the working recipe, stub a provider the report never named, or
+shrink the tests. Good: add a session, a service, or one stub for the gap.
+A role that could not reach a provider's sign-in page needs a `sign_in`
+session, not a better stub of the provider. A role that could not start the
+app needs the run command fixed, not instructions to start it differently.
+Add a dependency and probe for what was missing, so the trial proves the
+repair, and the trial must still prove everything it proved before.
 
 An amendment merges itself, with no person, when it changes only the sandbox,
 adds no host to `egress` and no secret to `env`, and its trial proves at least
-what the current sandbox does. The boot can already reach the public internet,
-so a new host is not a secret. A new configuration name waits for the person
-on the screen. Write the name in the report. Do not invent the value.
+what the current sandbox does. The trial can already reach the public
+internet, so a new host is not a secret. A new configuration name waits for
+the person on the screen. Write the name in the report. Do not invent the
+value.

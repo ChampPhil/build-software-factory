@@ -28,7 +28,7 @@
  */
 
 import type { GitHub } from "../lib/github.js";
-import { FactoryStore } from "../lib/store.js";
+import { FactoryStore, LEDGER, json, workItemPath, type Ledger } from "../lib/store.js";
 import { redact } from "./mine.js";
 import { untrustedBlock } from "../lib/untrusted.js";
 
@@ -193,15 +193,113 @@ export async function appendTurn(
   return next;
 }
 
-/** Close the conversation. The log stays; it is what spec reads. */
+/**
+ * Close the conversation, clear its live holder, and return a waiting item to
+ * `running` so `spec` and `build` carry on in the same workflow run.
+ *
+ * @param gh - repository client
+ * @param workItem - work item id (`wi_...`)
+ * @param understood - settled playback of what the person wants built
+ * @param now - current ISO timestamp
+ */
 export async function closeBrainstorm(gh: GitHub, workItem: string, understood: string, now: string): Promise<void> {
   const store = new FactoryStore(gh);
   const current = (await store.get<Brainstorm>(brainstormPath(workItem), "brainstorm")) ?? empty(workItem);
-  const next: Brainstorm = { ...current, understood, open: [], closed_at: now };
+  const { holder: _holder, heartbeat_at: _beat, ...rest } = current;
+  const next: Brainstorm = { ...rest, understood, open: [], closed_at: now };
+  const changes: { path: string; content: string | null }[] = [
+    { path: brainstormPath(workItem), content: `${JSON.stringify(next, null, 2)}\n` },
+  ];
+
+  // When brainstorm opened directly (without pre-chat triage), asking a question
+  // moved the item to `needs_info`. Settling the conversation moves it back to
+  // `running` so `brainstormed`, `spec`, and `build` proceed immediately.
+  const item = await store
+    .get<{ id: string; pipeline: string; status: string; source?: { ref?: string | null }; [k: string]: unknown }>(
+      workItemPath(workItem),
+      "work-item",
+    )
+    .catch(() => null);
+  if (item !== null && item.status === "needs_info") {
+    const ledger = await store.ledger(now);
+    const updatedLedger: Ledger = {
+      ...ledger,
+      updated_at: now,
+      open: ledger.open.map((o) => (o.work_item === item.id ? { ...o, status: "running" } : o)),
+    };
+    changes.push({ path: workItemPath(item.id), content: json({ ...item, status: "running" }) });
+    changes.push({ path: LEDGER, content: json(updatedLedger) });
+  }
+
+  await store.put(changes, `brainstorm: ${workItem} settled`);
+
+  const issueMatch = /^#(\d+)$/.exec((item?.source?.ref ?? "").trim());
+  if (issueMatch !== null) {
+    await gh
+      .send("DELETE", `repos/${gh.repo}/issues/${issueMatch[1]}/labels/${encodeURIComponent("factory:needs-info")}`)
+      .catch(() => undefined);
+  }
+}
+
+/**
+ * Move an active work item into `needs_info` when the conversation role asks a
+ * question, so an unanswered question stands down cleanly instead of requeuing
+ * as a failed build.
+ *
+ * @param gh - repository client
+ * @param store - factory data store
+ * @param workItem - work item id
+ * @param question - question text just posted on the issue
+ * @param issue - GitHub issue number
+ * @param now - current ISO timestamp
+ */
+async function markWaitingForAnswer(
+  gh: GitHub,
+  store: FactoryStore,
+  workItem: string,
+  question: string,
+  issue: number,
+  now: string,
+): Promise<void> {
+  const item = await store
+    .get<{ id: string; pipeline: string; status: string; [k: string]: unknown }>(workItemPath(workItem), "work-item")
+    .catch(() => null);
+  if (item === null || (item.status !== "running" && item.status !== "queued")) return;
+  const ledger = await store.ledger(now);
+  const updatedLedger: Ledger = {
+    ...ledger,
+    updated_at: now,
+    open: ledger.open.some((o) => o.work_item === item.id)
+      ? ledger.open.map((o) => (o.work_item === item.id ? { ...o, status: "needs_info" } : o))
+      : [...ledger.open, { work_item: item.id, pipeline: item.pipeline, status: "needs_info" }],
+  };
   await store.put(
-    [{ path: brainstormPath(workItem), content: `${JSON.stringify(next, null, 2)}\n` }],
-    `brainstorm: ${workItem} settled`,
+    [
+      { path: workItemPath(item.id), content: json({ ...item, status: "needs_info", triage_reason: question }) },
+      { path: LEDGER, content: json(updatedLedger) },
+    ],
+    `brainstorm: ${workItem} waiting on answer`,
   );
+  await gh.send("POST", `repos/${gh.repo}/issues/${issue}/labels`, { labels: ["factory:needs-info"] }).catch(() => undefined);
+}
+
+/**
+ * Clear the active holder heartbeat when a held conversation job exits without
+ * closing, so a reply arriving seconds later wakes a new run instead of waiting
+ * on a job that already left.
+ *
+ * @param store - factory data store
+ * @param workItem - work item id
+ * @returns change entry to include in `store.put`, or `null` when nothing was held
+ */
+export async function clearBrainstormHolderChange(
+  store: FactoryStore,
+  workItem: string,
+): Promise<{ path: string; content: string } | null> {
+  const current = await store.get<Brainstorm>(brainstormPath(workItem), "brainstorm").catch(() => null);
+  if (current === null || (current.holder === undefined && current.heartbeat_at === undefined)) return null;
+  const { holder: _holder, heartbeat_at: _beat, ...rest } = current;
+  return { path: brainstormPath(workItem), content: `${JSON.stringify(rest, null, 2)}\n` };
 }
 
 /**
@@ -211,8 +309,11 @@ export async function closeBrainstorm(gh: GitHub, workItem: string, understood: 
  * conversation and an agent reads one better than it reads a record of one.
  */
 export function render(b: Brainstorm | null): string {
-  if (b === null || b.turns.length === 0) {
+  if (b === null || (b.turns.length === 0 && (b.closed_at === undefined || b.understood === null))) {
     return "No conversation yet. This is the first thing you will say about this request.";
+  }
+  if (b.turns.length === 0 && b.closed_at !== undefined && b.understood !== null) {
+    return `The conversation settled with no open questions. What they are asking for:\n${b.understood}`;
   }
   const lines: string[] = [`The conversation so far (${b.turns.length} turn${b.turns.length === 1 ? "" : "s"}):`, ""];
   for (const t of b.turns) {
@@ -585,6 +686,7 @@ export async function sayFrame(
     [{ path: brainstormPath(opts.workItem), content: `${JSON.stringify(next, null, 2)}\n` }],
     `brainstorm: ${opts.workItem} framed`,
   );
+  await markWaitingForAnswer(gh, store, opts.workItem, question, opts.issue, opts.now).catch(() => undefined);
   return { commentId: posted.id };
 }
 
@@ -623,6 +725,7 @@ export async function say(
   // Recorded after the turn: if this write fails the question is still in the
   // log, and a holder that re-reads will not ask it twice.
   await mark(gh, opts.workItem, { lastCommentId: posted.id, now: opts.now });
+  await markWaitingForAnswer(gh, new FactoryStore(gh), opts.workItem, text, opts.issue, opts.now).catch(() => undefined);
   return { commentId: posted.id };
 }
 

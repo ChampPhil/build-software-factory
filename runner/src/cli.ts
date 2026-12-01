@@ -209,6 +209,8 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       happens.
   bsf brainstorm close WORK_ITEM --understood TEXT
       End the conversation. The log stays; it is what the spec stage reads.
+  bsf brainstorm reject WORK_ITEM --outcome duplicate|out_of_scope --reason TEXT [--duplicate-of wi_...]
+      Close the request as a duplicate or out of scope from inside the conversation.
       After a push to main: did anything reach main without passing the gates,
       and is every compiled role workflow current with its source?
 
@@ -295,9 +297,11 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
 
   bsf mine-corrections [--exclude ID,ID] [--out PATH] [--source NAME]
                        [--merge-into PATH] [--classes PATH]
-      Read the sessions the user did not exclude and find the moments they
-      corrected an agent. Each one is a rule they already wanted. Writes
-      guardrail candidates; reports and continues if memex is not installed.
+      Read the Claude Code and Cursor sessions the user did not exclude and
+      find the moments they corrected an agent. Each one is a rule they
+      already wanted. Installs the pinned memex when it is missing. Writes
+      guardrail candidates. A checkout with no transcripts for those two
+      tools is reported by the folders that were searched.
       With --merge-into, the existing list is kept and only genuinely new
       problems are added — what the skill's update mode needs, since one the
       user already rejected must not be offered again.
@@ -1453,29 +1457,43 @@ async function runCommand(second: string | undefined, args: Args, third?: string
     const workItemId = third;
     let pipeline = typeof args["pipeline"] === "string" ? args["pipeline"] : undefined;
     let hasSpec = true;
-    // Fix 7: what the item already knows decides which steps a run repeats.
+    // Fix 7 + Spec Change 1: what the item already knows — and whether a kind
+    // was already chosen — decides which steps run and in what order.
     let skipTriage = false;
     let brainstormOpen = false;
+    let requestKind: string | undefined;
+    let hasTriageReason = false;
+    let convoSettled = false;
     if (typeof workItemId === "string") {
       const { FactoryStore, workItemPath } = await import("./lib/store.js");
       const store = new FactoryStore(new GitHub({ repo: requireRepo() }));
-      const item = await store.get<{ pipeline: string; spec?: unknown; triage_reason?: unknown }>(workItemPath(workItemId), "work-item");
+      const item = await store.get<{
+        pipeline: string;
+        request_kind?: string;
+        spec?: unknown;
+        triage_reason?: unknown;
+      }>(workItemPath(workItemId), "work-item");
       if (item === null && pipeline === undefined) die(`${workItemId} is not on the data ref`);
       if (item !== null) {
         if (pipeline === undefined) {
           pipeline = item.pipeline;
           hasSpec = item.spec !== null && item.spec !== undefined;
         }
+        requestKind = item.request_kind;
+        hasTriageReason = typeof item.triage_reason === "string";
         // Triage already ran and a spec exists: a reply or an approval does
         // not need the item read again (about 3 billable minutes each time).
         const spec = item.spec;
         skipTriage =
-          typeof item.triage_reason === "string" &&
+          hasTriageReason &&
           spec !== null && typeof spec === "object" && Object.keys(spec).length > 0;
         // A conversation is still open on this item: the reply goes to it.
         const { brainstormPath } = await import("./commands/brainstorm.js");
-        const b = await store.data.readJson<{ closed_at?: string }>(brainstormPath(workItemId)).catch(() => null);
+        const b = await store
+          .data.readJson<{ closed_at?: string; understood?: string | null }>(brainstormPath(workItemId))
+          .catch(() => null);
         brainstormOpen = b !== null && b.closed_at === undefined;
+        convoSettled = b !== null && b.closed_at !== undefined && typeof b.understood === "string" && b.understood !== "";
       }
     }
     // A conflict rebuild: the same change, rebuilt on the current main by the
@@ -1531,10 +1549,29 @@ async function runCommand(second: string | undefined, args: Args, third?: string
     process.stdout.write(`${plan.reason}\nroles: ${roles.join(" -> ") || "(none)"}\n`);
     setOutput("pipeline", pipeline);
     setOutput("roles", roles.join(","));
-    const runsTriage = roles.includes("triage") && !skipTriage && !brainstormOpen;
+
+    // Feature and Bug already picked product_work: they open the live brainstorm
+    // conversation immediately without booting the sandbox in pre-chat triage.
+    // A Bug reproduces in the sandbox after the conversation settles; a Feature
+    // goes straight from conversation to spec. Bare GitHub issues with no chosen
+    // kind still start at triage.
+    const chosenProductWork =
+      (requestKind === "feature" || requestKind === "bug") &&
+      roles.includes("triage") &&
+      !skipTriage;
+    const opensConversationDirectly = chosenProductWork && !convoSettled;
+    const effectiveBrainstormOpen = brainstormOpen || opensConversationDirectly;
+    const runsTriage = roles.includes("triage") && !skipTriage && !effectiveBrainstormOpen && !chosenProductWork;
+    const needsReproduce =
+      requestKind === "bug" &&
+      roles.includes("triage") &&
+      !skipTriage &&
+      !hasTriageReason;
+
     setOutput("needs_triage", String(runsTriage));
-    setOutput("skip_triage", String(skipTriage || brainstormOpen));
-    setOutput("brainstorm_open", String(brainstormOpen));
+    setOutput("skip_triage", String(skipTriage || effectiveBrainstormOpen || chosenProductWork));
+    setOutput("brainstorm_open", String(effectiveBrainstormOpen));
+    setOutput("needs_reproduce", String(needsReproduce));
     setOutput("needs_hardener", String(roles.includes("hardener")));
     setOutput("needs_spec", String(roles.includes("spec")));
     setOutput("protected_files_policy", protectedFilesPolicy);
@@ -1545,7 +1582,17 @@ async function runCommand(second: string | undefined, args: Args, third?: string
       const loadedM = loadManifest(process.cwd());
       setOutput("host_access", String(loadedM.kind === "ok" && needsHost(loadedM.manifest)));
     }
-    setOutput("first_step", roles[0] === "verifier" ? "verifier" : (roles[0] ?? "builder"));
+    const firstStep =
+      effectiveBrainstormOpen && !runsTriage
+        ? "brainstorm"
+        : needsReproduce && !runsTriage
+          ? "triage"
+          : chosenProductWork && convoSettled && roles.includes("spec")
+            ? "spec"
+            : roles[0] === "verifier"
+              ? "verifier"
+              : (roles[0] ?? "builder");
+    setOutput("first_step", firstStep);
     // Escalation is an outcome, not a crash: the jobs downstream read
     // `proceed`, and failing this job would bury the reason under red.
     return 0;
@@ -1606,7 +1653,8 @@ async function runCommand(second: string | undefined, args: Args, third?: string
   if (second === "status") {
     // `bsf run status WORK_ITEM`: proceed=true while the item is still the run's.
     if (third === undefined) die("usage: bsf run status WORK_ITEM");
-    const { itemStatus, advanceLiveForItem } = await import("./commands/run-lifecycle.js");
+    const { itemStatus, advanceLiveForItem, setLiveStepForItem } = await import("./commands/run-lifecycle.js");
+    const { FactoryStore, workItemPath } = await import("./lib/store.js");
     const gh = new GitHub({ repo: requireRepo() });
     await advanceLiveForItem(gh, third).catch(() => undefined);
     const status = await itemStatus(gh, third);
@@ -1625,7 +1673,23 @@ async function runCommand(second: string | undefined, args: Args, third?: string
     setOutput("wants_conversation", String(wants));
     // Set when a conversation has already run and settled, which is what lets
     // the spec step proceed from an item triage had marked needs_info.
-    setOutput("understood", String(convo?.closed_at !== undefined && convo.understood !== null));
+    const settled = convo?.closed_at !== undefined && convo.understood !== null;
+    setOutput("understood", String(settled));
+
+    // Keep live/<runId>.json pointing at the stage this run is entering next.
+    if (wants) {
+      await setLiveStepForItem(gh, third, "brainstorm").catch(() => undefined);
+    } else if (status === "running") {
+      const item = await new FactoryStore(gh)
+        .get<{ request_kind?: string; triage_reason?: unknown }>(workItemPath(third), "work-item")
+        .catch(() => null);
+      const nextStage =
+        settled && item?.request_kind === "bug" && typeof item.triage_reason !== "string"
+          ? "triage"
+          : "spec";
+      await setLiveStepForItem(gh, third, nextStage).catch(() => undefined);
+    }
+
     if (live) process.stdout.write(`a conversation is already open on ${third}; not starting another\n`);
     return 0;
   }
@@ -1983,8 +2047,9 @@ async function budgetSettleCommand(args: Args): Promise<number> {
       ...(billed === null ? {} : { billed_minutes: billed }),
     };
     await store.put([{ path: `steps/${parsed.run}/${parsed.role}-${parsed.attempt}.json`, content: `${JSON.stringify(record, null, 2)}\n` }], `steps: ${key}`);
-    const { advanceLiveFromSteps } = await import("./commands/run-lifecycle.js");
+    const { advanceLiveFromSteps, advanceLiveForActionsRun } = await import("./commands/run-lifecycle.js");
     await advanceLiveFromSteps(gh, parsed.run).catch(() => undefined);
+    await advanceLiveForActionsRun(gh, parsed.run, parsed.role, r.chargedUsd).catch(() => undefined);
   }
   return 0;
 }
@@ -2475,11 +2540,11 @@ async function brainstormCommand(second: string | undefined, rest: readonly stri
   // `bsf brainstorm say|wait|close WORK_ITEM ...` holds the conversation;
   // `bsf brainstorm WORK_ITEM` reads it. The verbs are checked first, so a
   // work item is never mistaken for one.
-  if (second === "say" || second === "wait" || second === "close" || second === "frame") {
+  if (second === "say" || second === "wait" || second === "close" || second === "frame" || second === "reject") {
     return brainstormTurnCommand(second, rest[0], args);
   }
   const id = second;
-  if (id === undefined) die("usage: bsf brainstorm WORK_ITEM [--out PATH] | bsf brainstorm say|wait|close WORK_ITEM ...");
+  if (id === undefined) die("usage: bsf brainstorm WORK_ITEM [--out PATH] | bsf brainstorm say|wait|close|reject WORK_ITEM ...");
   const text = renderBrainstorm(await readBrainstorm(new GitHub({ repo: requireRepo() }), id));
   const out = args["out"];
   if (typeof out === "string") {
@@ -2499,7 +2564,11 @@ async function brainstormCommand(second: string | undefined, rest: readonly stri
  * context, so a fourth question knows what the first three settled without
  * anything being re-read or re-primed.
  */
-async function brainstormTurnCommand(sub: "say" | "wait" | "close" | "frame", workItem: string | undefined, args: Args): Promise<number> {
+async function brainstormTurnCommand(
+  sub: "say" | "wait" | "close" | "frame" | "reject",
+  workItem: string | undefined,
+  args: Args,
+): Promise<number> {
   if (workItem === undefined || workItem === "") die(`usage: bsf brainstorm ${sub} WORK_ITEM ...`);
   const gh = new GitHub({ repo: requireRepo() });
   const bs = await import("./commands/brainstorm.js");
@@ -2509,6 +2578,26 @@ async function brainstormTurnCommand(sub: "say" | "wait" | "close" | "frame", wo
     if (understood === "") die("usage: bsf brainstorm close WORK_ITEM --understood TEXT");
     await bs.closeBrainstorm(gh, workItem, understood, nowIso());
     process.stdout.write("the conversation is closed; the spec stage reads the log from here\n");
+    return 0;
+  }
+
+  if (sub === "reject") {
+    const outcome = typeof args["outcome"] === "string" ? args["outcome"].trim() : "";
+    const reason = typeof args["reason"] === "string" ? args["reason"].trim() : "";
+    const duplicateOf = typeof args["duplicate-of"] === "string" ? args["duplicate-of"].trim() : undefined;
+    if ((outcome !== "duplicate" && outcome !== "out_of_scope") || reason === "") {
+      die("usage: bsf brainstorm reject WORK_ITEM --outcome duplicate|out_of_scope --reason TEXT [--duplicate-of wi_...]");
+    }
+    const { triageProblems, writeTriage } = await import("./commands/run-lifecycle.js");
+    const payload: import("./commands/run-lifecycle.js").TriageResult = {
+      outcome,
+      reason,
+      ...(duplicateOf === undefined || duplicateOf === "" ? {} : { duplicate_of: duplicateOf }),
+    };
+    const problems = triageProblems(payload);
+    if (problems.length > 0) die(`cannot reject ${workItem}:\n  - ${problems.join("\n  - ")}`);
+    const status = await writeTriage(gh, workItem, payload, nowIso());
+    process.stdout.write(`${workItem} closed as ${status}\n`);
     return 0;
   }
 
@@ -3725,16 +3814,24 @@ async function specCheckCommand(args: Args): Promise<number> {
 async function writeTriageCommand(id: string | undefined, args: Args): Promise<number> {
   const from = args["from"];
   if (id === undefined || typeof from !== "string") die("usage: bsf write-triage WORK_ITEM --from PATH");
-  const { writeTriage, triageProblems } = await import("./commands/run-lifecycle.js");
+  const { writeTriage, triageProblems, recordStepRejection } = await import("./commands/run-lifecycle.js");
+  const gh = new GitHub({ repo: requireRepo() });
   let result: unknown;
   try {
     result = JSON.parse(readFileSync(from, "utf8"));
   } catch (e) {
+    const msg = `invalid JSON in ${from}: ${(e as Error).message}`;
+    await recordStepRejection(gh, process.env["GITHUB_RUN_ID"] ?? "", "triage", msg, nowIso()).catch(() => undefined);
     die(`${from}: ${(e as Error).message}`);
   }
   const problems = triageProblems(result);
-  if (problems.length > 0) die(`the triage result was rejected:\n  - ${problems.join("\n  - ")}`);
-  const status = await writeTriage(new GitHub({ repo: requireRepo() }), id, result as never, nowIso());
+  if (problems.length > 0) {
+    await recordStepRejection(gh, process.env["GITHUB_RUN_ID"] ?? "", "triage", problems.join("; "), nowIso()).catch(
+      () => undefined,
+    );
+    die(`the triage result was rejected:\n  - ${problems.join("\n  - ")}`);
+  }
+  const status = await writeTriage(gh, id, result as never, nowIso());
   process.stdout.write(`${id} is ${status}\n`);
   return 0;
 }

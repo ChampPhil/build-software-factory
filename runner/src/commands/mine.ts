@@ -2,6 +2,14 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { candidateId } from "../lib/ids.js";
 import type { Harness, Candidate, CandidateSource, CandidateSourceKind } from "../lib/types.js";
+import {
+  ensureMemex,
+  locateSessions,
+  openingFromTranscript,
+  userTurnsFromTranscript,
+  type HistoryRoots,
+  type LocatedSession,
+} from "./mine-stores.js";
 
 const exec = promisify(execFile);
 
@@ -15,10 +23,14 @@ const exec = promisify(execFile);
  * of guardrails there is, because each one is a rule the user already wanted
  * and had to state by hand.
  *
- * Done with memex (MIT), which reads every harness the factory supports. The
- * queries find candidate turns; the scoring here decides which are really
- * corrections, because that judgement should be testable rather than a search
- * ranking nobody can inspect.
+ * The chats are the Claude Code and Cursor transcripts for this checkout.
+ * The checkout path is encoded the way each tool names its project folder,
+ * and the session files in that folder are the ones read. memex then reads
+ * a session by id. Pi, Kilo, and Hermes are not mined: those stores have
+ * not been read on a machine we can test.
+ *
+ * Scoring decides which turns are really corrections. That judgement stays
+ * here so it can be tested, rather than left to a search ranking.
  */
 
 export interface MemexHit {
@@ -174,37 +186,14 @@ export async function listSessions(opts: MineOptions): Promise<{
   sessions: readonly SessionSummary[];
   note: string;
 }> {
-  const run = opts.runMemex ?? defaultRunMemex;
-  if (!(await memexAvailable(run))) {
-    return { available: false, sessions: [], note: "memex is not installed, so there are no sessions to list." };
-  }
-
-  const args = [
-    "sessions",
-    "--cwd",
-    opts.repoPath,
-    "--format",
-    "json",
-    ...(opts.sources === undefined ? [] : opts.sources.flatMap((s) => ["--source", s])),
-  ];
-
-  let out: string;
-  try {
-    out = await run(args);
-  } catch {
-    return {
-      available: true,
-      sessions: [],
-      note: "memex could not list sessions for this directory. Nothing was read.",
-    };
-  }
-
-  const sessions = parseHits(out).map((h): SessionSummary => ({
-    session: h.session_id ?? "unknown",
-    source: h.source ?? "unknown",
-    at: typeof h.ts === "number" ? new Date(h.ts).toISOString() : null,
-    opening: redact((h.text ?? h.snippet ?? "").slice(0, 160)).trim(),
-    turns: typeof h.turn_id === "number" ? h.turn_id : null,
+  const look = locateSessions(opts.repoPath, opts.historyRoots);
+  const found = look.sessions.filter((s) => sourceWanted(s.source, opts.sources));
+  const sessions = found.map((s): SessionSummary => ({
+    session: s.session,
+    source: s.source,
+    at: null,
+    opening: redact(openingFromTranscript(s.file)),
+    turns: null,
   }));
 
   return {
@@ -212,9 +201,9 @@ export async function listSessions(opts: MineOptions): Promise<{
     sessions,
     note:
       sessions.length === 0
-        ? "memex found no sessions for this directory."
-        : `${sessions.length} session(s) found. Nothing has been read yet: exclude any you would ` +
-          "rather keep private, then mining reads only the rest.",
+        ? `No Claude Code or Cursor transcripts for this checkout. Looked in: ${look.lookedIn.join("; ")}.`
+        : `${sessions.length} session(s) found. Nothing past the opening line has been read: exclude any ` +
+          "you would rather keep private, then mining reads only the rest.",
   };
 }
 
@@ -262,16 +251,18 @@ export function redact(text: string): string {
 export interface MineOptions {
   readonly repoPath: string;
   readonly sources?: readonly string[];
-  readonly limitPerQuery?: number;
   readonly threshold?: number;
   /**
-   * Sessions the user excluded. Mining drops their turns after the search,
-   * because memex has no exclude filter — so the id is checked against this
-   * list before a turn's text is kept, and an unidentifiable turn is dropped
-   * rather than kept.
+   * Sessions the user excluded. Their transcript is not read. The id is the
+   * session file's name, which is how the consent list names it.
    */
   readonly excludeSessions?: readonly string[];
-  /** Injected in tests. */
+  /**
+   * Where `.cursor` and `.claude` live. Tests pass a temporary home.
+   * Omit it to use this computer's home directory.
+   */
+  readonly historyRoots?: HistoryRoots;
+  /** Injected in tests. Production installs the pinned memex and runs that. */
   readonly runMemex?: (args: readonly string[]) => Promise<string>;
 }
 
@@ -282,25 +273,23 @@ export interface MineReport {
   readonly note: string;
 }
 
-/**
- * The queries. Several narrow ones rather than one broad one, because each
- * names a different way people correct an agent and memex ranks each
- * separately; fusing the results beats one query's idea of relevance.
- */
-export const QUERIES: readonly string[] = [
-  "no don't do that",
-  "that's wrong",
-  "revert that change",
-  "you broke the build",
-  "I already told you",
-  "always use",
-  "never do this",
-  "not like that, instead",
-];
-
 async function defaultRunMemex(args: readonly string[]): Promise<string> {
-  const { stdout } = await exec("memex", args, { maxBuffer: 64 * 1024 * 1024 });
+  const binary = await ensureMemex();
+  const { stdout } = await exec(binary, args, { maxBuffer: 64 * 1024 * 1024 });
   return String(stdout);
+}
+
+/**
+ * Whether a located session is one the caller asked for.
+ *
+ * Names from either side are accepted: the folder reader says `claude` and
+ * `cursor`, and the harness ids are `claude-code` and `cursor-cli`. An empty
+ * list means both tools. Any other name is not a store this reader opens.
+ */
+function sourceWanted(source: LocatedSession["source"], sources: readonly string[] | undefined): boolean {
+  if (sources === undefined || sources.length === 0) return true;
+  const names = source === "claude" ? ["claude", "claude-code"] : ["cursor", "cursor-cli"];
+  return sources.some((s) => names.includes(s));
 }
 
 export async function memexAvailable(run = defaultRunMemex): Promise<boolean> {
@@ -313,10 +302,21 @@ export async function memexAvailable(run = defaultRunMemex): Promise<boolean> {
 }
 
 export async function mineCorrections(opts: MineOptions): Promise<MineReport> {
-  const run = opts.runMemex ?? defaultRunMemex;
+  const look = locateSessions(opts.repoPath, opts.historyRoots);
+  const sessions = look.sessions.filter((s) => sourceWanted(s.source, opts.sources));
+  if (sessions.length === 0) {
+    return {
+      available: true,
+      corrections: [],
+      searched: 0,
+      note: `No Claude Code or Cursor transcripts for this checkout. Looked in: ${look.lookedIn.join("; ")}.`,
+    };
+  }
 
-  if (!(await memexAvailable(run))) {
-    // Not an error: setup continues without mined guardrails, and says so.
+  // A test injects the runner and can simulate a missing binary. Production
+  // installs the pinned build instead of stopping.
+  const run = opts.runMemex;
+  if (run !== undefined && !(await memexAvailable(run))) {
     return {
       available: false,
       corrections: [],
@@ -327,64 +327,63 @@ export async function mineCorrections(opts: MineOptions): Promise<MineReport> {
     };
   }
 
+  let reader = run;
+  if (reader === undefined) {
+    try {
+      reader = defaultRunMemex;
+      if (!(await memexAvailable(reader))) {
+        return {
+          available: false,
+          corrections: [],
+          searched: 0,
+          note: `${sessions.length} session file(s) are on disk, and memex could not be installed to read them.`,
+        };
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      return {
+        available: false,
+        corrections: [],
+        searched: 0,
+        note: `${sessions.length} session file(s) are on disk, and memex could not be installed (${message}).`,
+      };
+    }
+  }
+
   const threshold = opts.threshold ?? CORRECTION_THRESHOLD;
   const excluded = new Set(opts.excludeSessions ?? []);
   const seen = new Map<string, Correction>();
   let searched = 0;
 
-  for (const query of QUERIES) {
-    for (const source of opts.sources ?? [undefined]) {
-      const args = [
-        "search",
-        query,
-        "--cwd",
-        opts.repoPath,
-        // Only the user's own turns: an agent apologizing is not a correction.
-        "--role",
-        "user",
-        "--format",
-        "json",
-        "--limit",
-        String(opts.limitPerQuery ?? 25),
-        ...(source === undefined ? [] : ["--source", source]),
-      ];
-      searched++;
-      let out: string;
-      try {
-        out = await run(args);
-      } catch {
-        // One query failing (an unknown source, say) must not lose the rest.
-        continue;
-      }
-
-      for (const hit of parseHits(out)) {
-        const session = hit.session_id;
-        if (excluded.size > 0) {
-          // A turn whose session cannot be identified is dropped, not kept:
-          // the user excluded something, and this might be it.
-          if (session === undefined || excluded.has(session)) continue;
-        }
-        const text = hit.text ?? hit.snippet ?? "";
-        if (text.trim() === "") continue;
-        const { confidence, signals } = scoreCorrection(text);
-        if (confidence < threshold) continue;
-
-        // Redact before the text is kept anywhere, not on the way out.
-        const clean = redact(text).trim();
-        const key = `${hit.session_id ?? ""}:${hit.turn_id ?? clean.slice(0, 40)}`;
-        const existing = seen.get(key);
-        if (existing !== undefined && existing.confidence >= confidence) continue;
-
-        seen.set(key, {
-          text: clean,
-          source: hit.source ?? "unknown",
-          session: hit.session_id ?? "unknown",
-          at: typeof hit.ts === "number" ? new Date(hit.ts).toISOString() : null,
-          confidence: Math.round(confidence * 100) / 100,
-          signals,
-        });
-      }
+  for (const session of sessions) {
+    if (excluded.has(session.session)) continue;
+    searched++;
+    // memex reads the session by id. The words that get scored come from the
+    // transcript file, which is the same bytes the folder listing found. A
+    // failure to launch memex for one id does not drop the others.
+    try {
+      await reader(["session", session.session, "--format", "json"]);
+    } catch {
+      // The file is still read below.
     }
+    const turns = userTurnsFromTranscript(session.file);
+    turns.forEach((text, index) => {
+      const { confidence, signals } = scoreCorrection(text);
+      if (confidence < threshold) return;
+      const clean = redact(text).trim();
+      if (clean === "") return;
+      const key = `${session.session}:${index}:${clean.slice(0, 40)}`;
+      const existing = seen.get(key);
+      if (existing !== undefined && existing.confidence >= confidence) return;
+      seen.set(key, {
+        text: clean,
+        source: session.source,
+        session: session.session,
+        at: null,
+        confidence: Math.round(confidence * 100) / 100,
+        signals,
+      });
+    });
   }
 
   const corrections = [...seen.values()].sort((a, b) => b.confidence - a.confidence);
@@ -394,9 +393,8 @@ export async function mineCorrections(opts: MineOptions): Promise<MineReport> {
     searched,
     note:
       corrections.length === 0
-        ? "memex found no corrections in this repository's past sessions. Either the sessions are " +
-          "elsewhere, or this repo has not been worked on with an agent that memex reads."
-        : `${corrections.length} correction(s) found across ${searched} searches. Each is the user's ` +
+        ? `No corrections in ${searched} Claude Code or Cursor session(s) for this checkout.`
+        : `${corrections.length} correction(s) found across ${searched} session(s). Each is the user's ` +
           "own words, redacted of anything secret-shaped, and each is a rule they already wanted.",
   };
 }

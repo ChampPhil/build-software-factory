@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { applyInterception, startStubs, type InterceptedStub } from "./stubs.js";
 import { mintSession, proofComplete, runProbes, storageState, type ProbeOutcome } from "./sandbox-proof.js";
 import { readCoverage, runSarifCheck } from "../lib/tools.js";
@@ -11,6 +11,19 @@ import { resolveRead } from "../lib/config.js";
 import { validate } from "../lib/schema.js";
 import { SUPERVISOR_SOURCE } from "./supervisor-source.js";
 import { bootProblems, namesFromBootLog } from "./boot-checks.js";
+import {
+  cacheHit,
+  changedPaths,
+  fallbackReads,
+  forgetFrom,
+  hashFiles,
+  loadCommandCache,
+  rememberCommand,
+  runObserved,
+  snapshotStamps,
+  type CachedStep,
+  type CommandCacheFile,
+} from "./command-cache.js";
 
 /**
  * `bsf sandbox start` — bring up the frozen sandbox for a role.
@@ -509,15 +522,39 @@ export interface CheckOutcome {
   }
 
 /**
+ * The report's sentence about the listen. Takes the status as a parameter so
+ * the sentence is typed from the value the listen recorded, including when
+ * that write happened inside a nested function.
+ *
+ * @param status - The HTTP status the process answered with, or null when it never answered.
+ * @param address - The URL the trial probed.
+ * @returns A clause to append to the trial summary.
+ */
+function listenSentence(status: number | null, address: string): string {
+  if (status === null) return `; the app did not answer at ${address}`;
+  return `; the app answered ${status}`;
+}
+
+/**
  * The tier the measured steps support. Mechanical, so the agent's claim is
  * checked rather than believed: build_and_test needs every declared install,
- * build and test command to pass; renders needs that, plus the app answering
- * at its URL and a screenshot of it.
+ * build and test command to pass; renders needs the app answering at its URL
+ * and a screenshot of it.
+ *
+ * A failed test does not hide an app that answered. When the manifest has a
+ * run command and a URL, the process is heard before the suite, and a red
+ * suite leaves that answer in place. A repo with no run command has nothing
+ * to hear: a failed test is still the finish line, and the tier stays static.
+ *
+ * @param steps - What the trial ran, in order.
+ * @param appOk - The process answered with a status under 500.
+ * @param screenshot - A screenshot of that answer was saved.
+ * @returns The tier those facts support.
  */
 export function reachedTier(steps: readonly StepOutcome[], appOk: boolean, screenshot: boolean): Tier {
   const failed = (s: StepOutcome["step"]): boolean => steps.some((x) => x.step === s && !x.ok);
   const ran = (s: StepOutcome["step"]): boolean => steps.some((x) => x.step === s && x.command !== null);
-  if (failed("install") || failed("build") || failed("test") || failed("seed")) return "static";
+  if (failed("install") || failed("build") || failed("seed")) return "static";
   // The control: the same build and test, run in an empty directory, also
   // passed. Commands that pass with no code under them test nothing here.
   if (failed("control")) return "static";
@@ -525,11 +562,14 @@ export function reachedTier(steps: readonly StepOutcome[], appOk: boolean, scree
   // build_and_test when it builds, and a repo with neither is static.
   if (!ran("build") && !ran("test") && !ran("install")) return "static";
   if (appOk && screenshot) return "renders";
+  if (failed("test")) return "static";
   return "build_and_test";
 }
 
-/** A round is done when the trial reached what was claimed and proved every dependency. */
+/** A round is done when the trial reached what was claimed, the suite passed, and every dependency was proved. */
 export function trialMet(t: TrialReport): boolean {
+  const suiteFailed = t.steps.some((s) => s.step === "test" && s.command !== null && !s.ok);
+  if (suiteFailed) return false;
   return t.reached === t.claimed && proofComplete(t);
 }
 
@@ -713,6 +753,11 @@ export async function trialSandbox(opts: {
   readonly fakeKeys?: readonly string[] | null;
   readonly appWaitMs?: number;
   readonly screenshot?: (url: string, file: string) => boolean;
+  /**
+   * Which workspace files a command read, when the test already knows.
+   * Null lets the trial trace the process, or fall back to every untouched file.
+   */
+  readonly traceReads?: (step: CachedStep, command: string, workspace: string) => readonly string[] | null;
   readonly log?: (line: string) => void;
 }): Promise<TrialReport> {
   const log = opts.log ?? ((l: string) => process.stdout.write(`${l}\n`));
@@ -728,26 +773,67 @@ export async function trialSandbox(opts: {
   }
   const m = loaded.manifest;
   const steps: StepOutcome[] = [];
+  let appStatus: number | null = null;
+  let shot: string | null = null;
+  let signIn: { ok: boolean; detail: string } | undefined;
+  let probes: readonly ProbeOutcome[] | undefined;
+  let heard = false;
+  const cache: CommandCacheFile = loadCommandCache(opts.workspace);
+  excludeFromGit(opts.workspace, ".factory/sandbox/command-cache/");
 
   const { env, missing } = sandboxEnv(m, opts.secretBlob);
   const runEnv = { ...shellBase(), ...env };
   const problems = bootProblems(m, opts.workspace, parseDotenv(opts.secretBlob ?? ""), opts.fakeKeys ?? null);
 
+  const cachedSteps: ReadonlySet<StepOutcome["step"]> = new Set(["install", "build", "seed", "test"]);
   const run = (step: StepOutcome["step"], command: string | null): boolean => {
     if (command === null) {
       steps.push({ step, command: null, ok: true, exit: null, seconds: 0, tail: "" });
       return true;
     }
+    if (cachedSteps.has(step)) {
+      const cachedStep = step as CachedStep;
+      if (cacheHit(opts.workspace, cachedStep, cache.steps[cachedStep], command)) {
+        log(`trial ${step}: skipped, the command and the files it read and wrote are unchanged`);
+        steps.push({
+          step, command, ok: true, exit: 0, seconds: 0,
+          tail: "skipped: the command and the files it read and wrote are unchanged",
+        });
+        return true;
+      }
+    }
     log(`trial ${step}: ${command}`);
+    const before = cachedSteps.has(step) ? snapshotStamps(opts.workspace) : null;
     const t0 = Date.now();
-    const r = spawnSync("bash", ["-c", command], {
-      cwd: opts.workspace, env: runEnv, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: 30 * 60 * 1000,
-    });
-    const ok = r.status === 0;
+    const observed = runObserved(
+      opts.workspace,
+      command,
+      runEnv,
+      30 * 60 * 1000,
+      opts.traceReads === undefined,
+    );
+    const ok = observed.status === 0;
     steps.push({
-      step, command, ok, exit: r.status, seconds: Math.round((Date.now() - t0) / 1000),
-      tail: tailOf(`${r.stdout ?? ""}\n${r.stderr ?? ""}`),
+      step, command, ok, exit: observed.status, seconds: Math.round((Date.now() - t0) / 1000),
+      tail: tailOf(`${observed.stdout}\n${observed.stderr}`),
     });
+    if (cachedSteps.has(step)) {
+      const cachedStep = step as CachedStep;
+      if (!ok || before === null) forgetFrom(opts.workspace, cache, cachedStep);
+      else {
+        const { writes, removed } = changedPaths(before, snapshotStamps(opts.workspace));
+        const supplied = opts.traceReads?.(cachedStep, command, opts.workspace) ?? null;
+        const reads = supplied ?? observed.reads ?? fallbackReads(before, writes, removed);
+        rememberCommand(opts.workspace, cache, cachedStep, {
+          command,
+          reads,
+          readHash: hashFiles(opts.workspace, reads),
+          writes,
+          removed,
+          writeHash: hashFiles(opts.workspace, writes),
+        });
+      }
+    }
     return ok;
   };
 
@@ -792,9 +878,14 @@ export async function trialSandbox(opts: {
     // database needs its tables. It used to run after the tests, so such a
     // suite failed here and the seed never ran. The app starts after both.
     const built = steps.every((s) => s.ok) && run("install", m.commands.install) && run("build", m.commands.build);
-    if (built && (!m.commands.seed || run("seed", m.commands.seed))) {
-      run("test", m.commands.test);
-    }
+    const seeded = built && (!m.commands.seed || run("seed", m.commands.seed));
+    // A recipe with a process and a URL is heard after the seed and before
+    // the suite. The process is stopped before the tests, so a suite that
+    // binds the same port can still start. The answer stays recorded when
+    // the suite is red. A recipe with no run command is not heard: the test
+    // command remains the finish line.
+    if (seeded && m.commands.run !== null && (m.app_url ?? null) !== null) await hear();
+    if (seeded) run("test", m.commands.test);
     // A command can pass without exercising anything — guarded on a file the
     // repo does not have, or an echo. The same build and test are run once
     // more in an empty directory: if they pass there too, they are not
@@ -874,21 +965,28 @@ export async function trialSandbox(opts: {
     }
   }
 
-  // Start the app even when a test already failed, so the next writer can
-  // tell a broken server from a red suite. Do not start it when install
-  // never ran, or when a service/install/build step already failed:
-  // `next start` on an unbuilt tree is not a signal about run.
+  // Heard before the suite when the recipe has a process and a URL. This
+  // second chance covers a recipe that reached the listen some other way.
+  // Do not start it when install never ran, or when a service, install,
+  // build, or seed step already failed.
   const listenBlocked =
     skippedInstall ||
-    steps.some((s) => !s.ok && s.step !== "test" && s.step !== "control");
-  let appStatus: number | null = null;
-  let shot: string | null = null;
-  let signIn: { ok: boolean; detail: string } | undefined;
-  let probes: readonly ProbeOutcome[] | undefined;
+    steps.some((s) => !s.ok && s.step !== "test" && s.step !== "control" && s.step !== "run" && s.step !== "screenshot");
   const url = m.app_url ?? null;
-  if (!listenBlocked && m.commands.run !== null && url !== null) {
+  if (!heard && !listenBlocked && m.commands.run !== null && url !== null) await hear();
+
+  async function hear(): Promise<void> {
+    const address = m.app_url ?? null;
+    if (heard || m.commands.run === null || address === null) return;
+    heard = true;
     log(`trial run: ${m.commands.run}`);
-    const child = spawn("bash", ["-c", m.commands.run], { cwd: opts.workspace, env: runEnv, detached: true });
+    const child = spawn("bash", ["-c", m.commands.run], {
+      cwd: opts.workspace,
+      env: runEnv,
+      // On Windows a detached process leaves a pid that taskkill cannot see,
+      // and the server keeps the port. The Unix process group still needs it.
+      detached: process.platform !== "win32",
+    });
     let output = "";
     child.stdout?.on("data", (d: Buffer) => { output += d.toString(); });
     child.stderr?.on("data", (d: Buffer) => { output += d.toString(); });
@@ -897,7 +995,7 @@ export async function trialSandbox(opts: {
     let lastProbe: HttpProbeResult | null = null;
     while (Date.now() < deadline) {
       const remaining = Math.max(250, deadline - Date.now());
-      lastProbe = await httpProbe(url, Math.min(5000, remaining));
+      lastProbe = await httpProbe(address, Math.min(5000, remaining));
       appStatus = lastProbe.status;
       if (appStatus !== null) break;
       if (child.exitCode !== null) break;
@@ -907,17 +1005,15 @@ export async function trialSandbox(opts: {
     }
     const answered = appStatus !== null;
     const probeDetail = lastProbe?.error ? ` (last probe: ${lastProbe.error})` : "";
-    const listenNote = answered ? `the app answered ${appStatus}` : `${url} did not answer${probeDetail}`;
+    const listenNote = answered ? `the app answered ${appStatus}` : `${address} did not answer${probeDetail}`;
     steps.push({ step: "run", command: m.commands.run, ok: answered, exit: child.exitCode,
       seconds: Math.round((Date.now() - t0) / 1000),
       tail: tailOf(`${output}\n${listenNote}`) });
     if (answered) {
       const file = join(dirname(opts.out), "screenshot.png");
-      const took = (opts.screenshot ?? defaultScreenshot)(url, file);
+      const took = (opts.screenshot ?? defaultScreenshot)(address, file);
       steps.push({ step: "screenshot", command: null, ok: took, exit: null, seconds: 0, tail: took ? file : "the screenshot could not be taken" });
       if (took) shot = file;
-      // The proof that the sandbox matches the app: a session minted without
-      // the identity provider, then one request per dependency.
       let cookies: Awaited<ReturnType<typeof mintSession>>["cookies"] = [];
       if (m.sign_in !== undefined) {
         log(`trial sign_in: ${m.sign_in.command}`);
@@ -927,12 +1023,34 @@ export async function trialSandbox(opts: {
         log(`  ${minted.detail}`);
       }
       if ((m.dependencies ?? []).length > 0) {
-        probes = await runProbes(m, url, cookies);
+        probes = await runProbes(m, address, cookies);
         for (const p of probes) log(`  probe ${p.dependency}: ${p.ok ? (p.status ?? "ok") : "failed"}: ${p.detail}`);
       }
     }
-    try { if (child.pid !== undefined) process.kill(-child.pid, "SIGTERM"); } catch { /* already gone */ }
+    // Stop the process before the suite. A test that binds the same port
+    // can then start. The answer above is already recorded.
+    stopChild(child);
   }
+
+/**
+ * Stop a command and the processes it started.
+ *
+ * On Windows the shell and the server are different processes, so the tree
+ * has to be killed or the port stays taken. Elsewhere the process group is
+ * enough.
+ *
+ * @param child - The shell the trial spawned for `commands.run`.
+ */
+function stopChild(child: ReturnType<typeof spawn>): void {
+  const pid = child.pid;
+  if (pid === undefined) return;
+  if (process.platform === "win32") {
+    spawnSync("taskkill", ["/F", "/T", "/PID", String(pid)], { stdio: "ignore" });
+    return;
+  }
+  try { process.kill(-pid, "SIGTERM"); } catch { /* no process group */ }
+  try { child.kill("SIGTERM"); } catch { /* already gone */ }
+}
   // Declared but never reached, because the app did not answer: not proven.
   // Skip this when install never ran or already failed: those sentences made
   // the writer chase a dead server instead of the install miss.
@@ -955,9 +1073,7 @@ export async function trialSandbox(opts: {
   const listen =
     listenBlocked || m.commands.run === null || url === null
       ? ""
-      : appStatus === null
-        ? `; the app did not answer at ${url}`
-        : `; the app answered ${appStatus}`;
+      : listenSentence(appStatus, url);
   const summary = summaryBody + listen;
   const failedChecks = checks.filter((c) => !c.ok);
   const unproven = [
@@ -984,10 +1100,37 @@ export async function trialSandbox(opts: {
 
 /** Playwright's own CLI, which every runner can fetch; no dependency of ours. */
 function defaultScreenshot(url: string, file: string): boolean {
-  const install = spawnSync("npx", ["-y", "playwright@1", "install", "--with-deps", "chromium"], { stdio: "inherit" });
-  if (install.status !== 0) return false;
+  if (!chromiumPresent()) {
+    const install = spawnSync("npx", ["-y", "playwright@1", "install", "--with-deps", "chromium"], { stdio: "inherit" });
+    if (install.status !== 0) return false;
+  }
   const r = spawnSync("npx", ["-y", "playwright@1", "screenshot", "--full-page", "--wait-for-timeout", "2000", url, file], { stdio: "inherit" });
   return r.status === 0 && existsSync(file);
+}
+
+/**
+ * Whether this machine already has the Chromium build the screenshot tool uses.
+ *
+ * The tool is the factory's, installed once per machine rather than again in
+ * the middle of every trial. A repo's own browser, if it has one, is untouched.
+ *
+ * @returns True when a Chromium directory is already in the Playwright cache.
+ */
+function chromiumPresent(): boolean {
+  const roots = [
+    process.env["PLAYWRIGHT_BROWSERS_PATH"],
+    join(homedir(), ".cache", "ms-playwright"),
+    join(homedir(), "AppData", "Local", "ms-playwright"),
+  ].filter((p): p is string => typeof p === "string" && p !== "");
+  for (const root of roots) {
+    if (!existsSync(root)) continue;
+    try {
+      if (readdirSync(root).some((name) => name.startsWith("chromium"))) return true;
+    } catch {
+      /* an unreadable cache is the same as no browser */
+    }
+  }
+  return false;
 }
 
 /* ========================================================================== *

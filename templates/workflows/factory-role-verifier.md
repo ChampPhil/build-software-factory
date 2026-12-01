@@ -73,26 +73,24 @@ permissions:
   contents: read
   pull-requests: read
 
-# Full outbound network access for the sandbox and Playwright so real pages
-# load auth/payment/CDN assets without brittle domain-guessing. AWF stays
-# enabled (`api-proxy` protects ANTHROPIC_API_KEY, Squid logs egress), and
-# host-served sandboxes keep test_mode secrets out of workspace `.agent.env`.
+# AWF rejects a match-all domain. A caller-supplied allow list is expanded
+# through an ecosystem map that does not fit in this job's script, so this
+# baseline is only the two hosts the Playwright tool always fetches. Hosts
+# this repo's app calls are the manifest's egress array, merged into the
+# firewall config when the agent starts. The template never names a vendor.
 strict: false
 network:
   allowed:
-    - "*"
+    - cdn.playwright.dev
+    - playwright.download.prss.microsoft.com
 
 sandbox:
   agent:
     id: awf
     # gh-aw takes no expression here: runtime is a literal, so the posture is
-    # a COMPILE-TIME decision. Phase 2 of setup decides it and phase 6 writes
-    # the literal in before compiling; changing it later needs a recompile.
-    # docker-sudo-iptables is required where the app needs an Actions
-    # services: sidecar, because every other profile rejects published service
-    # connectivity (spike §4a), and it runs AWF with host privileges — so
-    # setup tells the user which posture their repo gets, and why.
-    runtime: docker  # setup rewrites to docker-sudo-iptables where required
+    # a compile-time decision. Setup rewrites docker to docker-sudo-iptables
+    # when the app needs a path to the runner.
+    runtime: docker
     mounts:
       - ${{ github.workspace }}:/workspace:rw
 
@@ -158,6 +156,76 @@ pre-agent-steps:
       echo "$RUNNER_TEMP/bsf" >> "$GITHUB_PATH"
       chmod +x "$RUNNER_TEMP/bsf/"*
       "$RUNNER_TEMP/bsf/bsf" --version
+  - name: Let the firewall reach the hosts this repo's manifest lists
+    shell: bash
+    env:
+      FACTORY_EGRESS_MANIFEST: ${{ env.BSF_TRUSTED_ROOT }}/.factory/sandbox/manifest.json
+    run: |
+      node --input-type=module << 'EOF'
+      import { appendFileSync, chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+      import { spawnSync } from "node:child_process";
+
+      /**
+       * Hosts from a sandbox manifest that the firewall will accept.
+       *
+       * A match-all domain is rejected when the agent starts, so `*` and
+       * `*.*` are dropped. What remains is merged into the compiled allow
+       * list. The template itself never names a vendor. Builder and verifier
+       * read the default branch's manifest, so a pull request cannot widen
+       * the firewall by editing its own copy.
+       *
+       * manifestPath: path to `.factory/sandbox/manifest.json`. Missing or
+       * unreadable files yield an empty list.
+       */
+      function egressHosts(manifestPath) {
+        if (!existsSync(manifestPath)) return [];
+        const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+        const listed = Array.isArray(manifest.egress) ? manifest.egress : [];
+        return listed.filter((host) => typeof host === "string" && host !== "*" && host !== "*.*" && /^(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host));
+      }
+
+      const hosts = egressHosts(process.env.FACTORY_EGRESS_MANIFEST ?? "").join(",");
+      if (process.env.GITHUB_ENV) appendFileSync(process.env.GITHUB_ENV, `FACTORY_EGRESS_HOSTS=${hosts}\n`);
+      const awf = "/usr/local/bin/awf";
+      const real = "/usr/local/bin/awf.real";
+      if (!existsSync(awf)) {
+        console.log("AWF is not installed yet; the compiled allow list stands");
+        process.exit(0);
+      }
+      const wrapper = `#!/bin/bash
+      set -euo pipefail
+      config=""
+      prev=""
+      for arg in "$@"; do
+        if [ "$prev" = "--config" ]; then config="$arg"; fi
+        prev="$arg"
+      done
+      if [ -n "\${FACTORY_EGRESS_HOSTS:-}" ] && [ -n "$config" ] && [ -f "$config" ]; then
+        FACTORY_EGRESS_CONFIG="$config" node --input-type=module -e '
+          import { readFileSync, writeFileSync } from "node:fs";
+          const path = process.env.FACTORY_EGRESS_CONFIG;
+          const extra = (process.env.FACTORY_EGRESS_HOSTS || "").split(",").map((s) => s.trim()).filter(Boolean);
+          const cfg = JSON.parse(readFileSync(path, "utf8"));
+          cfg.network = cfg.network || {};
+          const have = new Set(cfg.network.allowDomains || []);
+          for (const host of extra) have.add(host);
+          cfg.network.allowDomains = [...have];
+          writeFileSync(path, JSON.stringify(cfg));
+        '
+      fi
+      exec /usr/local/bin/awf.real "$@"
+      `;
+      writeFileSync("/tmp/awf-wrap", wrapper.split("\n").map((line) => line.trimStart()).join("\n"));
+      chmodSync("/tmp/awf-wrap", 0o755);
+      if (!existsSync(real)) {
+        const moved = spawnSync("sudo", ["mv", awf, real], { stdio: "inherit" });
+        if (moved.status !== 0) process.exit(moved.status ?? 1);
+      }
+      const copied = spawnSync("sudo", ["cp", "/tmp/awf-wrap", awf], { stdio: "inherit" });
+      if (copied.status !== 0) process.exit(copied.status ?? 1);
+      const marked = spawnSync("sudo", ["chmod", "+x", awf], { stdio: "inherit" });
+      if (marked.status !== 0) process.exit(marked.status ?? 1);
+      EOF
   # The conventions this repository writes down for agents: AGENTS.md,
   # CLAUDE.md, .claude/skills/ and anything policy.yaml declares. Resolved on
   # every run rather than recorded at setup, so a file the owners added today

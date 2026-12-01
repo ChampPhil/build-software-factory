@@ -2,6 +2,7 @@ node_modules/
 dist/
 coverage/
 .factory/.setup-state.json
+.factory/sandbox/command-cache/
 *.tsbuildinfo
 runner/dist/
 .bsf-rule-check/

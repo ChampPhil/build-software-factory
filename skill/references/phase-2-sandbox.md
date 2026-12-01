@@ -162,9 +162,11 @@ gh workflow run factory-setup-boot.yml -f ref=<setup-branch>
    server still starts at the repository root. A type-check is its own
    command, not the start of the server command.
 
-   The sandbox runs on a GitHub Actions virtual machine (`ubuntu-latest`)
-   with full outbound network access so the app and Playwright reach auth,
-   payment, and CDN assets without domain guessing, while secret-backed
+   The trial runs on a GitHub Actions virtual machine (`ubuntu-latest`) and
+   can reach the public internet. The journey walkthrough and the builder
+   run inside a firewall that rejects a match-all domain. A host the app
+   calls from inside that firewall, and that was not replaced with a local
+   stub, goes in the manifest's `egress` array as a hostname. Secret-backed
    `test_mode` variables stay strictly on the runner host (never written
    into workspace `.agent.env` / `.runtime.env` for untrusted agent
    containers).
@@ -179,13 +181,23 @@ gh workflow run factory-setup-boot.yml -f ref=<setup-branch>
    `gh run view <run-id> --log-failed` and download `setup-boot-trial`
    (`trial.json` and Stage 1 screenshot) plus `setup-boot-walkthrough`
    (`report.json`, console/network errors, and per-journey screenshots).
-   Diagnose the exact cause, edit `.factory/sandbox/*`, repo code, or
-   `.github/workflows/factory-*.{md,yml}` (recompiling with `gh aw compile`
-   after editing a `.md` role) directly on your setup branch, push, and
-   re-run `gh workflow run factory-setup-boot.yml -f ref=<setup-branch>`.
+   Read `references/repair.md` and follow it before the edit. Keep every
+   stand-in the trial already passed. A wrong fact (a path, a port, the
+   command the repo already uses) is a small correction. The same approach
+   failing twice, or a dependency this environment cannot provide, is a
+   yield of that one dependency: a stateful stub, named under
+   `capabilities.not_exercised`, with the rest of the recipe left real.
+   A factory failure (a lock mismatch, a match-all domain the firewall
+   rejects) is fixed in the workflow, not by stubbing the app. Edit
+   `.factory/sandbox/*`, repo code, or `.github/workflows/factory-*.{md,yml}`
+   (recompiling with `gh aw compile` after editing a `.md` role) directly
+   on your setup branch, push, and re-run
+   `gh workflow run factory-setup-boot.yml -f ref=<setup-branch>`.
    A failed lock-in stays your job. Repair and rerun until the pull request
    contains the private copy, the checkers, and the switch-on. A hand-built
-   pull request of the sandbox alone does not close the run.
+   pull request of the sandbox alone does not close the run. A sandbox that
+   boots, realistic except for one named yield, is ahead of a sandbox that
+   never boots.
 
 ## The environment is closed
 

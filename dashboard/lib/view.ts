@@ -1,5 +1,6 @@
-import type { LedgerFile, LedgerOpenItem, Pipeline, WorkItemDoc, CandidatesFile, RunFile } from "./types";
+import type { LedgerFile, LedgerOpenItem, Pipeline, RequestKindName, WorkItemDoc, CandidatesFile, RunFile } from "./types";
 import type { IssueSummary, PullSummary } from "./github";
+import { inferKindFromTitle, type PendingRequest } from "./request";
 
 /**
  * The words the dashboard uses for the factory's states, and the few
@@ -21,6 +22,7 @@ export const PIPE: Readonly<Record<string, string>> = {
 export const pipeName = (p: string | null | undefined): string => (p == null ? "Unknown" : (PIPE[p] ?? p.replace(/_/g, " ")));
 
 export const STATUS: Readonly<Record<string, string>> = {
+  starting: "Picking this up",
   queued: "Queued",
   running: "Running",
   in_review: "In review",
@@ -91,6 +93,7 @@ export function toneOf(status: string): Tone {
       return "you";
     case "escalated":
       return "stop";
+    case "starting":
     case "running":
     case "queued_to_merge":
       return "busy";
@@ -101,12 +104,14 @@ export function toneOf(status: string): Tone {
   }
 }
 
-export const OPEN_STATUSES: readonly string[] = ["queued", "running", "in_review", "queued_to_merge", "escalated", "waiting_trust", "needs_info"];
+export const OPEN_STATUSES: readonly string[] = ["starting", "queued", "running", "in_review", "queued_to_merge", "escalated", "waiting_trust", "needs_info"];
 export const NEEDS_STATUSES: readonly string[] = ["needs_info", "in_review", "escalated", "waiting_trust"];
 export const CLOSED_STATUSES: readonly string[] = ["duplicate", "rejected", "closed"];
 
 export const OUTCOME: Readonly<Record<string, string>> = {
   running: "Running",
+  queued: "Queued",
+  needs_info: "Question for you",
   draft_pr: "Opened a PR",
   merged: "Merged",
   escalated: "Handed to you",
@@ -120,11 +125,14 @@ export const outcomeName = (o: string): string => OUTCOME[o] ?? o.replace(/_/g, 
 export function outcomeTone(o: string): Tone {
   if (o === "merged") return "done";
   if (o === "failed" || o === "escalated") return "stop";
+  if (o === "needs_info") return "you";
   if (o === "running") return "busy";
   return "";
 }
 
 export const STEP: Readonly<Record<string, string>> = {
+  starting: "Picking this up",
+  queued: "Waiting for a slot",
   triage: "Reading the request",
   brainstorm: "Talking it through",
   spec: "Writing the spec",
@@ -138,14 +146,25 @@ export const STEP: Readonly<Record<string, string>> = {
 };
 export const stepName = (s: string): string => STEP[s] ?? s;
 export const STEP_SHORT: Readonly<Record<string, string>> = {
+  starting: "Start", queued: "Queue",
   triage: "Read", brainstorm: "Talk", spec: "Spec", builder: "Build", verifier: "Verify", gate: "Gate",
   gardener: "Tidy", hardener: "Harden", scorer: "Score", merge: "Merge",
 };
-/** The stations a run passes, in order, for drawing where it is. */
-export function pathFor(pipeline: string): readonly string[] {
+/**
+ * Returns the ordered stations a run passes through for its progress trail (`LiveRun` / `RunLine`).
+ * Chosen `feature` requests go straight to `Talk` (`brainstorm`) without a pre-chat `Read` (`triage`);
+ * chosen `bug` requests open `Talk` first and reproduce (`Read`) after; bare GitHub issues `Read` then `Talk`.
+ *
+ * @param pipeline - Factory pipeline (`"product_work"`, `"gardening"`, `"hardening"`).
+ * @param requestKind - Optional chosen `request_kind` (`"feature"`, `"bug"`, `"harden"`, `"tidy"`).
+ * @returns Ordered step identifiers.
+ */
+export function pathFor(pipeline: string, requestKind?: string | null): readonly string[] {
   if (pipeline === "gardening") return ["gardener", "verifier", "gate"];
   if (pipeline === "hardening") return ["triage", "hardener", "verifier", "gate"];
-  return ["triage", "spec", "builder", "verifier", "gate"];
+  if (requestKind === "feature") return ["brainstorm", "spec", "builder", "verifier", "gate"];
+  if (requestKind === "bug") return ["brainstorm", "triage", "spec", "builder", "verifier", "gate"];
+  return ["triage", "brainstorm", "spec", "builder", "verifier", "gate"];
 }
 
 export const SOURCE: Readonly<Record<string, string>> = {
@@ -198,6 +217,7 @@ export interface Request {
   readonly title: string;
   readonly status: string;
   readonly pipeline: Pipeline;
+  readonly request_kind?: RequestKindName;
   readonly pr: number | null;
   readonly issue: number | null;
   readonly priority: "high" | "normal";
@@ -205,6 +225,9 @@ export interface Request {
   readonly merged_at: string | null;
   readonly open: boolean;
   readonly doc: WorkItemDoc | null;
+  readonly requeues?: number;
+  readonly last_error?: string | null;
+  readonly pending?: PendingRequest;
 }
 
 /** The title a person would recognise: the work item's own, else the issue's, else the id. */
@@ -216,29 +239,65 @@ export function titleOf(doc: WorkItemDoc | null | undefined, issue: IssueSummary
 }
 
 /**
- * Every request the factory knows about, newest first: the open ones from the
- * ledger, and the recently finished ones. The ledger's own fields win over the
- * work item file, because the ledger is rewritten on every change and the file
- * is not.
+ * Every request the factory knows about, newest first: just-sent optimistic requests not yet in
+ * `ledger.json`, open ones from the ledger, and recently finished ones. The ledger's own fields win
+ * over the work item file because the ledger is rewritten on every transition.
  */
 export function requestsFrom(
   ledger: LedgerFile | null,
   docs: Readonly<Record<string, WorkItemDoc>>,
   issues: readonly IssueSummary[] = [],
+  pending: readonly PendingRequest[] = [],
 ): readonly Request[] {
-  if (ledger === null) return [];
   const byIssue = new Map(issues.map((i) => [i.number, i]));
-  const seen = new Set<string>();
+  const knownIssues = new Set<number>();
+  if (ledger !== null) {
+    for (const o of ledger.open) {
+      const doc = docs[o.work_item];
+      const n = issueOf(o.source_ref ?? doc?.source.ref);
+      if (n !== null) knownIssues.add(n);
+    }
+    for (const r of ledger.recent) {
+      const n = issueOf(docs[r.work_item]?.source.ref);
+      if (n !== null) knownIssues.add(n);
+    }
+  }
+
   const out: Request[] = [];
+  for (const p of pending) {
+    if (knownIssues.has(p.issue)) continue;
+    out.push({
+      id: `issue-${p.issue}`,
+      title: p.title,
+      status: "starting",
+      pipeline: p.pipeline,
+      request_kind: p.kind,
+      pr: null,
+      issue: p.issue,
+      priority: "normal",
+      created_at: p.created_at,
+      merged_at: null,
+      open: true,
+      doc: null,
+      pending: p,
+    });
+  }
+
+  if (ledger === null) return out;
+  const seen = new Set<string>();
   for (const o of ledger.open) {
     seen.add(o.work_item);
     const doc = docs[o.work_item] ?? null;
     const issue = issueOf(o.source_ref ?? doc?.source.ref);
+    const issueObj = issue === null ? undefined : byIssue.get(issue);
+    const rk = o.request_kind ?? doc?.request_kind ?? inferKindFromTitle(doc?.title ?? issueObj?.title ?? "");
+    const rq = o.requeues ?? doc?.requeues;
     out.push({
       id: o.work_item,
-      title: titleOf(doc, issue === null ? undefined : byIssue.get(issue), o.work_item),
+      title: titleOf(doc, issueObj, o.work_item),
       status: o.status,
       pipeline: o.pipeline,
+      ...(rk === undefined ? {} : { request_kind: rk }),
       pr: o.pr ?? doc?.pr ?? null,
       issue,
       priority: o.priority ?? "normal",
@@ -246,6 +305,8 @@ export function requestsFrom(
       merged_at: null,
       open: true,
       doc,
+      ...(rq === undefined ? {} : { requeues: rq }),
+      ...(o.last_error !== undefined || doc?.last_error !== undefined ? { last_error: o.last_error ?? doc?.last_error ?? null } : {}),
     });
   }
   for (const r of ledger.recent) {
@@ -253,11 +314,14 @@ export function requestsFrom(
     seen.add(r.work_item);
     const doc = docs[r.work_item] ?? null;
     const issue = issueOf(doc?.source.ref);
+    const issueObj = issue === null ? undefined : byIssue.get(issue);
+    const rk = doc?.request_kind ?? inferKindFromTitle(doc?.title ?? issueObj?.title ?? "");
     out.push({
       id: r.work_item,
-      title: titleOf(doc, issue === null ? undefined : byIssue.get(issue), r.work_item),
+      title: titleOf(doc, issueObj, r.work_item),
       status: r.status,
       pipeline: doc?.pipeline ?? "product_work",
+      ...(rk === undefined ? {} : { request_kind: rk }),
       pr: r.pr ?? doc?.pr ?? null,
       issue,
       priority: "normal",
@@ -277,7 +341,7 @@ export function requestIds(ledger: LedgerFile | null, cap = 40): readonly string
   return [...new Set(ids)].slice(0, cap);
 }
 
-const ORDER = ["needs_info", "escalated", "in_review", "waiting_trust", "running", "queued_to_merge", "queued", "merged", "duplicate", "rejected", "closed"];
+const ORDER = ["starting", "needs_info", "escalated", "in_review", "waiting_trust", "running", "queued_to_merge", "queued", "merged", "duplicate", "rejected", "closed"];
 export function sortRequests(list: readonly Request[]): readonly Request[] {
   const rank = (s: string): number => {
     const i = ORDER.indexOf(s);
@@ -291,7 +355,7 @@ export type RequestFilter = "open" | "needs" | "running" | "merged" | "closed" |
 export const REQUEST_FILTERS: readonly { readonly id: RequestFilter; readonly label: string; readonly fits: (r: Request) => boolean }[] = [
   { id: "open", label: "Open", fits: (r) => r.open },
   { id: "needs", label: "Needs you", fits: (r) => NEEDS_STATUSES.includes(r.status) },
-  { id: "running", label: "In progress", fits: (r) => ["running", "queued", "queued_to_merge"].includes(r.status) },
+  { id: "running", label: "In progress", fits: (r) => ["starting", "running", "queued", "queued_to_merge"].includes(r.status) },
   { id: "merged", label: "Merged", fits: (r) => r.status === "merged" },
   { id: "closed", label: "Closed", fits: (r) => !r.open && r.status !== "merged" },
   { id: "all", label: "All", fits: () => true },

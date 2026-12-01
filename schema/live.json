@@ -11,7 +11,7 @@
     "run": { "$ref": "_common.json#/$defs/runId" },
     "work_item": { "$ref": "_common.json#/$defs/workItemId" },
     "pipeline": { "$ref": "_common.json#/$defs/pipeline" },
-    "step": { "type": "string", "enum": ["triage", "spec", "builder", "verifier", "gardener", "hardener", "scorer", "gate", "merge"] },
+    "step": { "type": "string", "enum": ["triage", "brainstorm", "spec", "builder", "verifier", "gardener", "hardener", "scorer", "gate", "merge"] },
     "gate": { "type": ["string", "null"], "enum": ["static", "verification", null] },
     "attempt": { "type": "integer", "minimum": 1 },
     "of": { "type": "integer", "minimum": 1 },
