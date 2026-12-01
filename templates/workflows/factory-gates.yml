@@ -28,6 +28,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       model_verifier: ${{ steps.models.outputs.model_verifier }}
+      model_briefer: ${{ steps.models.outputs.model_briefer }}
       static: ${{ steps.plan.outputs.static }}
       tests: ${{ steps.plan.outputs.tests }}
       coverage: ${{ steps.plan.outputs.coverage }}
@@ -394,8 +395,11 @@ jobs:
           STATIC: ${{ needs.static.result }}
           VERIFICATION: ${{ needs.verification.result }}
           AGENT: ${{ needs.agent-verification.result != 'skipped' && needs.agent-verification.result || needs.agent-verification-host.result }}
+          WORK_ITEM: ${{ needs.plan.outputs.work_item }}
+        # --work-item lets the verdict the verifier stated in its report count,
+        # not only how its job ended.
         run: >-
-          bsf gates record --commit "$COMMIT"
+          bsf gates record --commit "$COMMIT" --work-item "$WORK_ITEM"
           --plan-static "$PLAN_STATIC" --plan-verification "$PLAN_VERIFICATION" --plan-agent "$PLAN_AGENT"
           --static "$STATIC" --verification "$VERIFICATION" --agent "$AGENT"
       # A verdict reported with the workflow token starts no workflow — GitHub
@@ -409,12 +413,59 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: gh workflow run factory-merge.yml --repo "$GITHUB_REPOSITORY" --ref "$DEFAULT_BRANCH"
 
+  # The briefing: once the gates have passed, a third agent writes the one
+  # account a person reads before the diff, from the change, the spec and what
+  # the builder and the verifier stored. A change whose gates failed is not
+  # briefed, because it is about to be sent back to the builder. It never
+  # holds up the verdict: `decide` runs whether or not the briefing did, and
+  # the PR falls back to the builder's and verifier's own output.
+  briefer:
+    needs: [plan, record]
+    if: always() && needs.record.result == 'success' && needs.plan.outputs.judge != 'false' && needs.plan.outputs.agent_verification == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    # What the compiled role's own jobs request. A caller must grant at
+    # least this, or GitHub refuses to start the run; derived from the lock
+    # file and checked by a test, so a gh-aw upgrade cannot silently break it.
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      id-token: write
+      issues: write
+      pull-requests: write
+    uses: ./.github/workflows/factory-role-briefer.lock.yml
+    with:
+      budget_key: ${{ github.run_id }}-${{ github.run_attempt }}-briefer
+      model: ${{ needs.plan.outputs.model_briefer }}
+      work_item: ${{ needs.plan.outputs.work_item }}
+      pipeline: product_work
+      pr_number: ${{ fromJSON(needs.plan.outputs.pr_number) }}
+      commit: ${{ needs.plan.outputs.commit }}
+    secrets: inherit
+
+  # Charge the briefing's budget hold with what gh-aw measured.
+  briefer-budget:
+    needs: briefer
+    if: always() && needs.briefer.result != 'skipped'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/factory-budget-settle.yml
+    with:
+      key: ${{ github.run_id }}-${{ github.run_attempt }}-briefer
+    secrets:
+      FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+
   # The run that built this change does not wait for its gates: it parks and
   # leaves. When the verdict is recorded, this finishes it: clear, retry or
   # escalate. Nothing parked for this PR (a person's own PR) is a no-op (fix 6).
+  #
+  # It runs when the gates FAILED as well as when they passed. `record` exits 1
+  # on a failed gate so the check goes red, and this job used to require
+  # `record` to have succeeded, so the one verdict the retry loop exists for —
+  # a failed verification — skipped it and the change waited for a person.
+  # Only a skipped `record` (nothing was judged) or a cancelled run stops it.
   decide:
-    needs: [record]
-    if: always() && needs.record.result == 'success' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: [record, briefer, briefer-budget]
+    if: always() && (needs.record.result == 'success' || needs.record.result == 'failure') && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
@@ -452,7 +503,8 @@ jobs:
           permission-issues: write
           permission-pull-requests: write
           permission-actions: write
-          permission-checks: read
+          # write: the PR's report check is re-reported once the verifier has judged.
+          permission-checks: write
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
       - name: Finish the run that is waiting on these gates

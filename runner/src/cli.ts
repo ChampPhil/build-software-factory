@@ -110,6 +110,15 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       Record a gate's result against the head commit, so the same commit is
       never checked twice.
 
+  bsf gates reverify --pr N --sha SHA
+      Run the failed jobs of a commit's gates again, once the run that asked for
+      it has ended: for a failure that was not the change's fault (a crashed
+      agent, a lost runner).
+
+  bsf run resume WORK_ITEM [--attempt N] [--reason R]
+      factory-run's answer to a re-dispatched attempt that finds its branch
+      already pushed: pick the work up from the existing PR instead of starting over.
+
   bsf intake [--record-only] [--at TIME] [--event-name NAME] [--event PATH] [--plan]
       Normalize every unprocessed event into work items and dispatch runs.
       Appends the incoming event to the data ref before deciding anything, so
@@ -162,7 +171,9 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       The nightly scan: file up to N gardening items and dispatch them.
 
   bsf conflicts scan [--no-dispatch]
-  bsf report store --role R --dir DIR --work-item WI [--attempt N]
+  bsf report store --role R --dir DIR --work-item WI [--attempt N] [--commit SHA] [--context DIR]
+  bsf report brief-context --work-item WI --pr N --out DIR
+  bsf report brief-check --dir DIR --context DIR
   bsf report publish --work-item WI --pr N
   bsf report setup --dir D --trial-dir T --tier X --out BODY [--extra FILE]
   bsf report check --pr N --problems FILE
@@ -777,7 +788,17 @@ async function main(argv: readonly string[]): Promise<number> {
       if (second === "coverage") return await gatesCoverage(args);
       if (second === "record") return gatesRecord(args);
       if (second === "tests") return await gatesTests(args);
-      if (second !== "plan") die("usage: bsf gates plan|static|coverage|tests|record");
+      if (second === "reverify") {
+        // `bsf gates reverify --pr N --sha SHA`: run the failed jobs of the
+        // commit's gates again, after the run that asked for it has ended.
+        const sha = typeof args["sha"] === "string" ? args["sha"] : "";
+        if (sha === "") die("usage: bsf gates reverify --pr N --sha SHA");
+        const { rerunFailedGates } = await import("./commands/verdict.js");
+        const said = await rerunFailedGates({ gh: new GitHub({ repo: requireRepo() }), sha, waitMs: 15 * 60_000, pollMs: 15_000 });
+        process.stdout.write(`${said}\n`);
+        return 0;
+      }
+      if (second !== "plan") die("usage: bsf gates plan|static|coverage|tests|record|reverify");
       const ev = gateEvent();
       const commit = typeof args["commit"] === "string" ? args["commit"] : ev.sha;
       // A label is a reason to judge only when it is the one that asks for
@@ -1072,18 +1093,37 @@ async function gatesRecord(args: Args): Promise<number> {
     return v === "success" || v === "failure" || v === "cancelled" || v === "skipped" ? v : "";
   };
   const planned = (k: string): boolean => args[k] === "true";
+  const commit = typeof args["commit"] === "string" ? args["commit"] : headSha();
+  // The verifier states its verdict in the report it stores, not by how its job
+  // ended: a job that finished well can still have rejected the change. A
+  // verdict only counts for the commit it was given on.
+  let agent = result("agent");
+  let agentNote: string | null = null;
+  const workItem = typeof args["work-item"] === "string" ? args["work-item"] : "";
+  if (planned("plan-agent") && agent === "success" && workItem !== "") {
+    try {
+      const { FactoryStore } = await import("./lib/store.js");
+      const { verifierOutcome, agentGate } = await import("./commands/verdict.js");
+      const outcome = await verifierOutcome(new FactoryStore(new GitHub({ repo: requireRepo() })), workItem, commit);
+      const g = agentGate(agent, outcome);
+      agent = g.result;
+      agentNote = g.note;
+    } catch (e) {
+      process.stdout.write(`could not read the verifier's verdict (${e instanceof Error ? e.message : String(e)}); using how its job ended\n`);
+    }
+  }
   const verdict = summarizeGates({
     planned: { static: planned("plan-static"), verification: planned("plan-verification"), agent: planned("plan-agent") },
-    results: { static: result("static"), verification: result("verification"), agent: result("agent") },
+    results: { static: result("static"), verification: result("verification"), agent },
   });
-  const commit = typeof args["commit"] === "string" ? args["commit"] : headSha();
-  process.stdout.write(`${GATES_CHECK}: ${verdict.conclusion}\n${verdict.lines.map((l) => `  ${l}`).join("\n")}\n`);
+  const lines = agentNote === null ? verdict.lines : [...verdict.lines, agentNote];
+  process.stdout.write(`${GATES_CHECK}: ${verdict.conclusion}\n${lines.map((l) => `  ${l}`).join("\n")}\n`);
   await new GitHub({ repo: requireRepo() }).reportCheck({
     name: GATES_CHECK,
     headSha: commit,
     conclusion: verdict.conclusion,
     title: verdict.conclusion === "success" ? "Every planned gate passed" : "A planned gate did not pass",
-    summary: verdict.lines.join("\n"),
+    summary: lines.join("\n"),
   });
   if (verdict.conclusion === "success") await clearAfterGates(commit);
   return verdict.conclusion === "success" ? 0 : 1;
@@ -1703,6 +1743,35 @@ async function runCommand(second: string | undefined, args: Args, third?: string
     return 0;
   }
 
+  if (second === "resume") {
+    // `bsf run resume WORK_ITEM --attempt N [--reason R]`: factory-run's answer
+    // to being started on an item that is already waiting in review. That is
+    // what Retry means on a draft whose verification failed, and starting it
+    // at attempt 1 was a silent no-op. A retry of a reviewed change is the
+    // next attempt, on the same PR, with what failed handed to the builder.
+    if (third === undefined) die("usage: bsf run resume WORK_ITEM [--attempt N] [--reason R]");
+    const attempt = typeof args["attempt"] === "string" ? Number(args["attempt"]) : 1;
+    if (attempt !== 1 || args["reason"] === "conflict") {
+      setOutput("handed_on", "false");
+      return 0;
+    }
+    const gh = new GitHub({ repo: requireRepo() });
+    const { itemStatus, retryReviewedItem } = await import("./commands/run-lifecycle.js");
+    const status = await itemStatus(gh, third).catch(() => "");
+    if (status !== "in_review") {
+      setOutput("handed_on", "false");
+      return 0;
+    }
+    const cfg: FactoryConfig = await factoryConfig().catch((): FactoryConfig => ({}));
+    const r = await retryReviewedItem({ gh, workItem: third, maxAttempts: cfg.limits?.retry_cap ?? 3, now: nowIso });
+    process.stdout.write(`${r.kind}: ${r.reason}\n`);
+    summary(`### Retry of ${third}\n\n${r.kind === "retried" ? `Started attempt ${String(r.attempt)}: ` : r.kind === "reverified" ? "Verifying again: " : "Nothing to retry: "}${r.reason}.\n`);
+    // Whatever it concluded, this run has nothing more to do: it was a retry
+    // of a change that already has its PR, not a new build.
+    setOutput("handed_on", String(r.kind !== "not_reviewed"));
+    return 0;
+  }
+
   if (second === "start") {
     // `bsf run start WORK_ITEM --attempt N [--escalate true] [--first-step ROLE]`
     if (third === undefined) die("usage: bsf run start WORK_ITEM [--attempt N] [--escalate true]");
@@ -1761,9 +1830,24 @@ async function runCommand(second: string | undefined, args: Args, third?: string
       // One look: the gates have just reported, or this was called too early.
       waitMs: 0,
       pollMs: 60_000,
+      // The verifier was charged under this workflow's run, so its step and
+      // cost belong in the run record this call finishes.
+      ...(process.env["GITHUB_RUN_ID"] !== undefined && process.env["GITHUB_RUN_ID"] !== "" ? { gatesRun: process.env["GITHUB_RUN_ID"] } : {}),
     });
     process.stdout.write(`${r.next}: ${r.reason}${r.pr === null ? "" : ` (PR #${r.pr})`}\n`);
     setOutput("next", r.next);
+    // The PR shows the verifier's evidence and verdict as soon as it has
+    // judged, pass or fail. Only the builder run used to write the PR body, so
+    // a rejection arrived with none of the proof the verifier had captured.
+    if (r.pr !== null && r.next !== "stood_down" && r.next !== "awaiting_gates") {
+      try {
+        const { publishReport } = await import("./commands/pr-report.js");
+        const shown = await publishReport({ gh, workItem: handoff.work_item, pr: r.pr, now: nowIso() });
+        process.stdout.write(shown.problems.length === 0 ? `PR #${r.pr} shows its proof\n` : `PR #${r.pr} is missing: ${shown.problems.join("; ")}\n`);
+      } catch (e) {
+        process.stdout.write(`could not update the PR with the verifier's evidence (${e instanceof Error ? e.message : String(e)})\n`);
+      }
+    }
     await reportApiCalls(gh, nowIso(), (t) => process.stdout.write(t));
     return 0;
   }
@@ -1881,6 +1965,18 @@ async function rollupCommand(args: Args): Promise<number> {
   );
   if (report.paused.length > 0) {
     process.stdout.write(`paused: ${report.paused.join(", ")}\n`);
+  }
+  // The things nobody else will do: finish a run whose gates never reported,
+  // remind whoever work is waiting on, and close what the factory itself
+  // filed and later fixed. Never fails the rollup.
+  if (args["plan"] !== true) {
+    try {
+      const { sweep } = await import("./commands/sweep.js");
+      const swept = await sweep({ gh, now: nowIso(), maxAttempts: cfg.limits?.retry_cap ?? 3, force: args["sweep"] === true });
+      for (const a of swept.actions) process.stdout.write(`sweep: ${a}\n`);
+    } catch (e) {
+      process.stdout.write(`sweep could not run: ${e instanceof Error ? e.message : String(e)}\n`);
+    }
   }
   await reportApiCalls(gh, now, (t) => process.stdout.write(t));
 
@@ -3257,6 +3353,9 @@ async function modelsCommand(): Promise<number> {
     return 1;
   }
   for (const r of roles) setOutput(`model_${r}`, models[r] ?? "");
+  // A factory set up before the briefer existed names no model for it; the
+  // spec's, which is the one chosen for writing, stands in until it does.
+  setOutput("model_briefer", models["briefer"] ?? models["spec"] ?? "");
   setOutput("garden_max_prs", String(cfg.pipelines?.["gardening"]?.max_prs_per_run ?? 5));
   for (const r of roles) process.stdout.write(`${r}: ${models[r] ?? ""}\n`);
   return 0;
@@ -3884,7 +3983,17 @@ async function reportCommand(second: string | undefined, args: Args): Promise<nu
     if (role === "" || dir === "" || workItem === "") die("usage: bsf report store --role R --dir DIR --work-item WI [--attempt N]");
     const attempt = Number(args["attempt"] ?? 1);
     const { storeReport } = await import("./commands/pr-report.js");
-    const r = await storeReport({ gh, dir, role, workItem, attempt: Number.isInteger(attempt) && attempt > 0 ? attempt : 1, now: nowIso() });
+    // A briefing is stored even when it is thin, and what it lacks goes on the PR.
+    let notes: string[] = [];
+    if (role === "briefer" && typeof args["context"] === "string" && args["context"] !== "") {
+      const { checkBriefDir } = await import("./commands/brief.js");
+      notes = checkBriefDir(dir, args["context"]).map((p) => `the briefing is incomplete: ${p}`);
+    }
+    const r = await storeReport({
+      gh, dir, role, workItem, attempt: Number.isInteger(attempt) && attempt > 0 ? attempt : 1, now: nowIso(),
+      ...(typeof args["commit"] === "string" && args["commit"] !== "" ? { commit: args["commit"] } : {}),
+      ...(notes.length === 0 ? {} : { notes }),
+    });
     if (r === null) {
       process.stdout.write(`the ${role} wrote no report\n`);
       return 0;
@@ -3892,6 +4001,30 @@ async function reportCommand(second: string | undefined, args: Args): Promise<nu
     process.stdout.write(`stored the ${role}'s report: ${r.report.blocks.length} block(s)\n`);
     for (const p of r.problems) process.stdout.write(`  problem: ${p}\n`);
     return 0;
+  }
+  if (second === "brief-context") {
+    // `bsf report brief-context --work-item WI --pr N --out DIR`: everything the briefer reads.
+    const pr = Number(args["pr"]);
+    const out = typeof args["out"] === "string" ? args["out"] : "";
+    if (workItem === "" || !Number.isInteger(pr) || pr <= 0 || out === "") die("usage: bsf report brief-context --work-item WI --pr N --out DIR");
+    const { writeBriefContext } = await import("./commands/brief.js");
+    const r = await writeBriefContext({ gh, workItem, pr, out });
+    process.stdout.write(`laid out ${r.files} changed file(s) and ${r.evidence} piece(s) of evidence in ${out}\n`);
+    return 0;
+  }
+  if (second === "brief-check") {
+    // `bsf report brief-check --dir DIR --context DIR`: the checks, for the briefer to run before it finishes.
+    const dir = typeof args["dir"] === "string" ? args["dir"] : "";
+    const context = typeof args["context"] === "string" ? args["context"] : "";
+    if (dir === "" || context === "") die("usage: bsf report brief-check --dir DIR --context DIR");
+    const { checkBriefDir } = await import("./commands/brief.js");
+    const problems = checkBriefDir(dir, context);
+    if (problems.length === 0) {
+      process.stdout.write("the briefing is complete\n");
+      return 0;
+    }
+    process.stdout.write(`the briefing is not complete yet:\n${problems.map((p) => `  - ${p}`).join("\n")}\n`);
+    return 1;
   }
   if (second === "publish") {
     // `bsf report publish --work-item WI --pr N`
@@ -3939,7 +4072,7 @@ async function reportCommand(second: string | undefined, args: Args): Promise<nu
     await reportCheck(gh, pr, JSON.parse(readFileSync(file, "utf8")) as string[], notes);
     return 0;
   }
-  die("usage: bsf report store ... | publish ... | setup ... | check ...");
+  die("usage: bsf report store ... | publish ... | setup ... | check ... | brief-context ... | brief-check ...");
 }
 
 async function storeMediaCommand(args: Args): Promise<number> {

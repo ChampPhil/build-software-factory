@@ -133,6 +133,13 @@ export interface IntakeDecision {
    * or edits the same files: the PR the caller comments on, and the text.
    */
   readonly alsoRequested?: { readonly pr: number | null; readonly text: string; readonly sourcePr: number; readonly exact: boolean };
+  /**
+   * Set when a trusted person requested changes on a factory PR: the item whose
+   * PR it was said on and their words. Besides whatever else the decision
+   * does (a request for changes still teaches a rule), the caller has the
+   * builder revise that PR, if it is waiting in review.
+   */
+  readonly revises?: { readonly work_item: string; readonly by: string; readonly text: string; readonly url?: string };
   /** Open items whose fingerprint is close enough to be worth triage's attention. */
   readonly duplicateShortlist: readonly string[];
 }
@@ -463,7 +470,11 @@ function decide(incoming: IncomingEvent, ctx: IntakeContext): IntakeDecision {
     if (open === undefined) {
       return { event, workItem: null, outcome: "context_for_open_item", reason: "/retry names no open work item", duplicateShortlist: [] };
     }
-    if (open.status !== "escalated" && open.status !== "needs_info") {
+    // A change waiting in review is retryable too: when its gates failed the
+    // factory retries by itself, but a person can still say "again now", and
+    // `/retry` used to be refused for exactly the state a failed verification
+    // leaves an item in.
+    if (open.status !== "escalated" && open.status !== "needs_info" && open.status !== "in_review") {
       return {
         event, workItem: null, outcome: "context_for_open_item", openItem: open.work_item,
         reason: `${open.work_item} is ${open.status}, not stopped, so there is nothing to retry`,
@@ -585,6 +596,36 @@ function decide(incoming: IncomingEvent, ctx: IntakeContext): IntakeDecision {
  * to an agent. And a correction that matches one already open folds into it.
  */
 function decidePrCorrection(event: IncomingEvent, ctx: IntakeContext, trusted: boolean): IntakeDecision {
+  const decision = decideCorrection(event, ctx, trusted);
+  // A trusted "changes requested" on a product change is a request to revise
+  // that PR, not only a lesson for later.
+  const target = event.pr === undefined ? undefined : ctx.prItems?.[String(event.pr)];
+  if (
+    trusted &&
+    target !== undefined &&
+    event.kind === "pr_review" &&
+    event.review_state === "CHANGES_REQUESTED" &&
+    (event.body ?? "").trim() !== "" &&
+    target.pipeline !== "hardening" &&
+    target.pipeline !== "definition"
+  ) {
+    return {
+      ...decision,
+      revises: { work_item: target.work_item, by: event.actor, text: (event.body ?? "").trim(), ...(event.url === undefined ? {} : { url: event.url }) },
+    };
+  }
+  return decision;
+}
+
+/**
+ * The correction half of `decidePrCorrection`: whether what was said on a
+ * factory PR becomes a hardening item, folds into one, or is only a review.
+ *
+ * @param event - the comment, review or push on the PR
+ * @param ctx - intake's context, with `prItems` naming the item behind each PR
+ * @param trusted - whether the actor may direct an agent
+ */
+function decideCorrection(event: IncomingEvent, ctx: IntakeContext, trusted: boolean): IntakeDecision {
   const pr = event.pr!;
   const target = ctx.prItems?.[String(pr)];
   if (target === undefined) {

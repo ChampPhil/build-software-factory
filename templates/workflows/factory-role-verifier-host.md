@@ -376,7 +376,10 @@ post-steps:
       GH_TOKEN: ${{ steps.write-token.outputs.token }}
       WORK_ITEM: ${{ inputs.work_item }}
       ATTEMPT: ${{ inputs.attempt }}
-    run: bsf report store --role verifier --dir /tmp/gh-aw/agent/bsf/media --work-item "$WORK_ITEM" --attempt "$ATTEMPT"
+      COMMIT: ${{ inputs.commit }}
+    # --commit binds the verdict in the report to the commit it judged, so a
+    # later attempt never inherits an earlier attempt's verdict.
+    run: bsf report store --role verifier --dir /tmp/gh-aw/agent/bsf/media --work-item "$WORK_ITEM" --attempt "$ATTEMPT" --commit "$COMMIT"
   - name: Store the reviewed media and upload the raw artifacts
     shell: bash
     env:
@@ -517,6 +520,7 @@ any text. Write `/tmp/gh-aw/agent/bsf/media/report.json`
 {
   "schema": "pr-report/1",
   "summary": ["One line: what you checked and what you found."],
+  "verdict": "pass",
   "blocks": [
     { "type": "file", "file": "check1-filtered.png", "caption": "Acceptance check 1: choosing Sent shows only sent invoices" },
     { "type": "diagram", "title": "What each check exercised", "mermaid": "flowchart LR\n  A[Status chips] --> B[?status=sent] --> C[Table]" },
@@ -541,6 +545,35 @@ any text. Write `/tmp/gh-aw/agent/bsf/media/report.json`
 effect, a screenshot, and at least one diagram. Otherwise `fail`. For each
 failed journey, say what you did, what you expected, what happened, and the
 file that shows it.
+
+**State the verdict in `report.json`, not by how you end.** Set `"verdict"` to
+`"pass"` or `"fail"`, and for a `fail` list one entry per failed check under
+`"findings"`. The builder gets another attempt and reads *only* these entries,
+so each must stand alone: it names the check, the route, what the spec said
+should happen (`expected`), what you saw (`observed`, with any measurement:
+"the three header placeholders are 0 px wide, computed width from
+getBoundingClientRect"), and the screenshot or probe file that shows it
+(`evidence`).
+
+```json
+"verdict": "fail",
+"findings": [
+  { "check": "Loading state shows a skeleton header", "route": "/analytics",
+    "expected": "The header placeholder is visible while data loads",
+    "observed": "The three header placeholders measure 0 px wide, so nothing shows",
+    "evidence": ["analytics-loading.png", "analytics-header-probe.json"] }
+]
+```
+
+A `fail` is a finished judgment, so **end normally after writing it: finish
+every run, pass or fail, by calling the `noop` safe output with your verdict
+as its one-line message. Do not call `report_incomplete` for a change you
+judged to be wrong**: that reports a
+crash, and the factory would run you again instead of sending the findings to
+the builder. Use `"verdict": "could_not_verify"` (and `report_incomplete`) only
+when you could not run your checks at all: the app would not start, the
+sandbox blocked what it needs. Nothing is known about the change then, and the
+factory will verify it again rather than ask the builder to change anything.
 
 Fail when those required files are missing, when a journey was skipped, when
 the only evidence is a public page, or when the change adds a markdown file

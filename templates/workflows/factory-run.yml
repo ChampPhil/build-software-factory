@@ -135,11 +135,27 @@ jobs:
           private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
           permission-contents: write
           permission-actions: write
+          # Saying what a retry did, on the PR it is about.
+          permission-issues: write
+          permission-pull-requests: write
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
+      # A retry of a change already waiting in review (Retry on a draft whose
+      # verification failed) is the next attempt on its PR, not attempt 1 of a
+      # new build. Without this the run found the item `in_review`, started
+      # nothing, and finished green: a retry that silently did nothing.
+      - name: Hand a retry of a reviewed change to the builder
+        id: resume
+        env:
+          GH_TOKEN: ${{ steps.write-token.outputs.token }}
+          WORK_ITEM: ${{ inputs.work_item }}
+          ATTEMPT: ${{ inputs.attempt }}
+          REASON: ${{ inputs.reason }}
+        run: bsf run resume "$WORK_ITEM" --attempt "$ATTEMPT" --reason "$REASON"
       # Before any model runs. A name with no decision leaves this item queued.
       - name: Settings still waiting
         id: env
+        if: steps.resume.outputs.handed_on != 'true'
         env:
           FACTORY_SANDBOX_ENV: ${{ secrets.FACTORY_SANDBOX_ENV }}
           GH_TOKEN: ${{ steps.write-token.outputs.token }}
@@ -156,7 +172,7 @@ jobs:
       # stays queued, unclaimed, and dispatch leaves it until it fits.
       - name: Claim the work item for this run
         id: start
-        if: steps.plan.outputs.budget_wait != 'true' && steps.env.outputs.ready == 'true'
+        if: steps.resume.outputs.handed_on != 'true' && steps.plan.outputs.budget_wait != 'true' && steps.env.outputs.ready == 'true'
         env:
           GH_TOKEN: ${{ steps.write-token.outputs.token }}
           WORK_ITEM: ${{ inputs.work_item }}

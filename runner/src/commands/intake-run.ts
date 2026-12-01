@@ -564,12 +564,47 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
     decisions.push(d);
   }
 
+  // A trusted reviewer's "changes requested" on a change waiting in review has
+  // the builder revise that same PR, instead of waiting for a person to retype
+  // the request as a comment.
+  if (opts.plan !== true) {
+    for (const d of decisions) {
+      if (d.revises === undefined) continue;
+      const { retryReviewedItem } = await import("./run-lifecycle.js");
+      const asked = d.revises;
+      const r = await retryReviewedItem({
+        gh: opts.gh,
+        workItem: asked.work_item,
+        maxAttempts: 3,
+        now: () => opts.now,
+        feedback: { by: asked.by, text: asked.text, ...(asked.url === undefined ? {} : { url: asked.url }) },
+      }).catch((e: unknown) => ({ kind: "nothing" as const, reason: `it could not be revised (${e instanceof Error ? e.message : String(e)})` }));
+      // Only a change that was waiting in review is revised; any other state is not an error worth a comment.
+      if (r.kind === "nothing" && d.event.pr !== undefined) {
+        await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${d.event.pr}/comments`, { body: `The factory read this request for changes but did not act on it: ${r.reason}.` }).catch(() => undefined);
+      }
+    }
+  }
+
   // Answers and admissions put an existing item back in the queue.
   const requeued = new Map<string, { status: string; pipeline: string; priority?: string }>();
   for (const d of decisions) {
     if ((d.outcome !== "answers_open_item" && d.outcome !== "admits_open_item" && d.outcome !== "retries_open_item") || d.openItem === undefined) continue;
     const doc = await store.get<{ status: string; body: string } & Record<string, unknown>>(workItemPath(d.openItem), "work-item");
     if (doc === null) continue;
+    // `/retry` on a change that is waiting in review is not a new build: it is
+    // the next attempt on the same PR, with what failed handed to the builder.
+    // Putting it back in the queue would start it again from attempt 1.
+    if (d.outcome === "retries_open_item" && doc.status === "in_review" && opts.plan !== true) {
+      const { retryReviewedItem } = await import("./run-lifecycle.js");
+      const r = await retryReviewedItem({ gh: opts.gh, workItem: d.openItem, maxAttempts: 3, now: () => opts.now }).catch(
+        (e: unknown) => ({ kind: "nothing" as const, reason: `it could not be retried (${e instanceof Error ? e.message : String(e)})` }),
+      );
+      if (r.kind === "nothing" && typeof doc["pr"] === "number") {
+        await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${String(doc["pr"])}/comments`, { body: `Asked to retry, but ${r.reason}.` }).catch(() => undefined);
+      }
+      continue;
+    }
     const body =
       d.outcome === "answers_open_item" && (d.event.body ?? "").trim() !== ""
         ? `${doc.body}\n\nAnswer from @${d.event.actor}:\n${d.event.body ?? ""}`
