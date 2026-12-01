@@ -377,7 +377,13 @@ try {
         metrics: { window_days: 30, runs: 1, merged: 1, automation_rate: 1, spend_usd: 4.2 },
         recent_runs: ["run-fin"],
       },
-      "runs/run-fin.json": { schema: "run/1", id: "run-fin", work_item: "wi-72", pipeline: "product_work", actor: { kind: "agent", harness: "claude-code" }, started_at: iso(29 * H), ended_at: iso(29 * H - 1000), duration_sec: 1, outcome: "draft_pr", pr: 72, cost_usd: 0, steps: [], gates: [] },
+      "runs/run-fin.json": { schema: "run/1", id: "run-fin", work_item: "wi-72", pipeline: "product_work", actor: { kind: "agent", harness: "claude-code" }, started_at: iso(29 * H), ended_at: iso(29 * H - 1000), duration_sec: 1978, outcome: "draft_pr", pr: 72, cost_usd: 6.208, gates: [],
+        // The shape a real run was written in: a real cost, and "unknown" and zero tokens where nobody measured.
+        steps: [
+          { role: "triage", model: "unknown", attempt: 1, duration_sec: 353, tokens: { in: 0, out: 0 }, cost_usd: 0.1223, exit: "ok" },
+          { role: "spec", model: "unknown", attempt: 1, duration_sec: 623, tokens: { in: 0, out: 0 }, cost_usd: 5.4567, exit: "ok" },
+          { role: "builder", model: "unknown", attempt: 1, duration_sec: 696, tokens: { in: 0, out: 0 }, cost_usd: 0.629, exit: "ok" },
+        ] },
       "work-items/wi-72.json": { id: "wi-72", created_at: iso(30 * H), pipeline: "product_work", request_kind: "feature", title: "Update the loading screens", body: null, status: "in_review", pr: 72, parent: null, source: { kind: "issue", ref: "#72", actor: "maya" },
         routing: { by: "chief_of_staff", reason: "triage failed: unusable output, no JSON in reply", at: iso(30 * H) } },
       "work-items/wi-old.json": { id: "wi-old", created_at: iso(9 * H), pipeline: "product_work", request_kind: "feature", title: "Add a dark mode toggle", body: null, status: "running", pr: null, parent: null, source: { kind: "issue", ref: "#70", actor: "maya" } },
@@ -442,7 +448,12 @@ try {
 
     await page.goto(`${base}/runs/?id=run-fin`);
     await page.waitForTimeout(1200);
-    check(!/so far/.test(await page.locator("main").innerText()), "a run that has a finished record never says it is still going");
+    const finishedRun = await page.locator("main").innerText();
+    check(!/so far/.test(finishedRun), "a run that has a finished record never says it is still going");
+    check(/What it cost/.test(finishedRun) && /\$5\.46/.test(finishedRun) && /\$6\.21/.test(finishedRun), "the cost table shows the costs that were measured");
+    check(!/unknown/i.test(finishedRun) && !/0 in, 0 out/.test(finishedRun) && !/0 tokens/.test(finishedRun), "and shows no stand-in model or zero tokens for steps nobody measured");
+    check(/model and token counts were not recorded/i.test(finishedRun), "and says once that they were not recorded");
+    if (shotsDir !== null) await page.screenshot({ path: join(shotsDir, "run-cost-not-recorded.png"), fullPage: true });
 
     // The tab names the page it is on, and what needs attention.
     await page.goto(`${base}/`);

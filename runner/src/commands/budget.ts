@@ -313,6 +313,17 @@ export function measuredUsd(model: string, usage: SessionUsage | null): number |
   return round4(Math.max(usage.costUsd ?? 0, list ?? 0));
 }
 
+/**
+ * What a role's agent job measured about its own step, handed to the settle job.
+ *
+ * schema: always "budget-measure/1".
+ * key: the budget hold this measure settles.
+ * model: the model the agent ran on, so the step's record can name it.
+ * pipeline: the pipeline the step belongs to, when the caller knew it.
+ * agent_usd: what the agent cost in dollars, or null when it could not be measured.
+ * detection_artifact: the name of the artifact holding the threat-detection scan.
+ * tokens: tokens the agent used, absent when the session evidence held none. Never a zero stand-in.
+ */
 export interface BudgetMeasure {
   readonly schema: "budget-measure/1";
   readonly key: string;
@@ -320,6 +331,17 @@ export interface BudgetMeasure {
   readonly pipeline?: string;
   readonly agent_usd: number | null;
   readonly detection_artifact: string;
+  readonly tokens?: { readonly in: number; readonly out: number; readonly cached?: number };
+}
+
+/**
+ * The token counts to record for a step, or undefined when none were measured.
+ *
+ * usage: the agent session's usage, or null when no evidence was found.
+ */
+export function measuredTokens(usage: SessionUsage | null): BudgetMeasure["tokens"] | undefined {
+  if (usage === null || (usage.tokensIn === 0 && usage.tokensOut === 0)) return undefined;
+  return { in: usage.tokensIn, out: usage.tokensOut, ...(usage.cacheRead > 0 ? { cached: usage.cacheRead } : {}) };
 }
 
 /** Every file under a directory, for an artifact whose layout gh-aw owns. */

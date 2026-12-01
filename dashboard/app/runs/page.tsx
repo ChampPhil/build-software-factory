@@ -227,6 +227,9 @@ function OneRun({ id }: { id: string }) {
   const title = titleOf(doc, undefined, wi ?? id);
   const gap = r === null ? null : costMismatch(r);
   const cost = r === null ? null : costBreakdown(r);
+  // Model and token columns only appear when at least one step recorded them;
+  // a column of "Not recorded" says less than the one line under the table.
+  const detailed = cost !== null && cost.rows.some((c) => c.model !== null || c.tokensIn !== null);
 
   return (
     <main className="wrap">
@@ -255,24 +258,35 @@ function OneRun({ id }: { id: string }) {
               {cost !== null && cost.rows.length > 0 && (
                 <>
                   <h2 className="sect">What it cost</h2>
-                  <div className="table cost-t" role="table" aria-label="Cost by step">
+                  <div className={`table cost-t${detailed ? "" : " plain"}`} role="table" aria-label="Cost by step">
                     <div className="tr th" role="row">
                       <span role="columnheader">Step</span>
-                      <span role="columnheader">Model</span>
-                      <span role="columnheader">Tokens</span>
+                      {detailed && <span role="columnheader">Model</span>}
+                      {detailed && <span role="columnheader">Tokens</span>}
                       <span role="columnheader" className="r">Cost</span>
                     </div>
                     {cost.rows.map((c, i) => (
                       <div className="tr" role="row" key={i}>
                         <span role="cell">{c.label.replace(/ · attempt (\d+)/, ", try $1")}</span>
-                        <span role="cell">{c.model.replace(/^claude-/, "")}</span>
-                        <span role="cell">
-                          {c.tokensIn.toLocaleString("en-US")} in, {c.tokensOut.toLocaleString("en-US")} out
+                        {detailed && (
+                          <span role="cell" className={c.model === null ? "muted" : undefined}>
+                            {c.model === null ? "Not recorded" : c.model.replace(/^claude-/, "")}
+                          </span>
+                        )}
+                        {detailed && (
+                          <span role="cell" className={c.tokensIn === null ? "muted" : undefined}>
+                            {c.tokensIn === null || c.tokensOut === null
+                              ? "Not recorded"
+                              : `${c.tokensIn.toLocaleString("en-US")} in, ${c.tokensOut.toLocaleString("en-US")} out`}
+                          </span>
+                        )}
+                        <span role="cell" className={c.costUsd === null ? "r muted" : "r"}>
+                          {c.costUsd === null ? "Not recorded" : usd(c.costUsd)}
                         </span>
-                        <span role="cell" className="r">{usd(c.costUsd)}</span>
                       </div>
                     ))}
                   </div>
+                  {!detailed && <p className="muted small">The model and token counts were not recorded for these steps, so they are left out rather than guessed. Only what each step cost was measured.</p>}
                   {gap !== null && <p className="muted small">The steps add up to {usd(r.cost_usd - gap)}, but the run recorded {usd(r.cost_usd)}. The run&rsquo;s own figure is used everywhere, so a step whose cost was never recorded doesn&rsquo;t vanish from the totals.</p>}
                 </>
               )}
