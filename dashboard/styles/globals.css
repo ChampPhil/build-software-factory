@@ -1052,6 +1052,7 @@ h2.part { display: flex; align-items: baseline; gap: .6rem; margin: 2.25rem 0 .9
 .tr .nw, .tr .r { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .runs-t .tr { grid-template-columns: minmax(0, 1fr) 9.5rem 8rem 7rem 8.5rem 6.5rem; }
 .cost-t .tr { grid-template-columns: minmax(0, 1fr) 8.5rem 7.5rem 6.5rem; }
+.cost-t.plain .tr { grid-template-columns: minmax(0, 1fr) 7.5rem; }
 @media (max-width: 1180px) { .runs-t .tr { grid-template-columns: minmax(0, 1fr) 9rem 7rem 8rem 6.5rem; } }
 
 /* ---------- Verdicts: what failed, in red ---------- */

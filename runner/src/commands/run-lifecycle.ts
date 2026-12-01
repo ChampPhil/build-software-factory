@@ -885,12 +885,23 @@ export async function reapStaleRuns(gh: GitHub, now: string): Promise<ReapReport
 
 /* -------------------------------------------------------------- run record */
 
+/**
+ * One role's step as it is written into a run record.
+ *
+ * role: which role ran.
+ * model: the model it ran on. Absent when the factory never recorded it, never a stand-in word.
+ * exit: how the step ended.
+ * duration_sec: seconds the step took.
+ * tokens: tokens used. Absent when nobody counted them, never a zero pair.
+ * cost_usd: dollars the step was charged.
+ * transcript: where its transcript is kept, if it is.
+ */
 export interface StepReportDoc {
   readonly role: string;
-  readonly model: string;
+  readonly model?: string;
   readonly exit: "ok" | "error" | "timeout" | "refused";
   readonly duration_sec: number;
-  readonly tokens: { readonly in: number; readonly out: number; readonly cached?: number };
+  readonly tokens?: { readonly in: number; readonly out: number; readonly cached?: number };
   readonly cost_usd: number;
   readonly transcript: string | null;
 }
@@ -1164,10 +1175,10 @@ export function runRecord(input: {
   };
   const steps = input.steps.map((s) => ({
     role: s.role,
-    model: s.model,
+    ...(s.model === undefined ? {} : { model: s.model }),
     attempt: input.attempt,
     duration_sec: s.duration_sec,
-    tokens: s.tokens,
+    ...(s.tokens === undefined ? {} : { tokens: s.tokens }),
     cost_usd: s.cost_usd,
     transcript: s.transcript,
     exit: s.exit,
@@ -1613,12 +1624,15 @@ export async function stepsFromRef(store: FactoryStore, runId: string): Promise<
   for (const n of names.filter((x) => x.endsWith(".json"))) {
     const d = await store.data.readJson<StepRecord>(n).catch(() => null);
     if (d === null) continue;
+    // A step the settle command could not name or count is left without a
+    // model or tokens. Writing "unknown" and zeros here made the dashboard
+    // show invented values next to a real cost.
     out.push({
       role: d.role,
-      model: d.model ?? "unknown",
+      ...(d.model === undefined || d.model.trim() === "" ? {} : { model: d.model }),
       exit: "ok",
       duration_sec: d.duration_sec,
-      tokens: d.tokens ?? { in: 0, out: 0 },
+      ...(d.tokens === undefined ? {} : { tokens: d.tokens }),
       cost_usd: d.cost_usd,
       transcript: null,
     });
@@ -1635,7 +1649,7 @@ export interface StepRecord {
   readonly model?: string;
   readonly cost_usd: number;
   readonly duration_sec: number;
-  readonly tokens?: { readonly in: number; readonly out: number };
+  readonly tokens?: { readonly in: number; readonly out: number; readonly cached?: number };
   /** Minutes GitHub billed for the job, when it could be read (fix 6). */
   readonly billed_minutes?: number;
 }

@@ -35,7 +35,7 @@ vi.mock("../src/lib/store.js", async (orig) => {
   return { ...real, FactoryStore };
 });
 
-const { startRun, finishRun, gateVerdicts, gateFailuresPath, reapStaleRuns, prClosed, dropItems, clearHeldChange, advanceLiveFromSteps, furthestLiveStep } = await import("../src/commands/run-lifecycle.js");
+const { startRun, finishRun, gateVerdicts, gateFailuresPath, reapStaleRuns, prClosed, dropItems, clearHeldChange, advanceLiveFromSteps, furthestLiveStep, stepsFromRef } = await import("../src/commands/run-lifecycle.js");
 
 const WI = "wi_01M7XHGA7F5CNWC3BD3BSP0WYW";
 const RUN = "run_01M7XHGA7F5CNWC3BD3BSP0WYX";
@@ -524,5 +524,46 @@ describe("live status", () => {
     files.set(`steps/${RUN}/builder-1.json`, JSON.stringify({ role: "builder" }));
     expect(await advanceLiveFromSteps(fakeGh([]).gh, RUN)).toBe("builder");
     expect(JSON.parse(files.get(`live/${RUN}.json`)!).step).toBe("builder");
+  });
+});
+
+describe("a step the settle command could not name or count", () => {
+  // Just enough of the store for stepsFromRef: list a folder, read a file.
+  const refStore = {
+    data: {
+      list: async (p: string) => [...files.keys()].filter((k) => k.startsWith(p)),
+      readJson: async (p: string): Promise<unknown> => JSON.parse(files.get(p)!) as unknown,
+    },
+  } as never;
+  const record = (extra: Record<string, unknown>) =>
+    JSON.stringify({ role: "spec", run_id: "46540094554", attempt: 1, at: "2026-11-20T01:00:00Z", cost_usd: 5.4567, duration_sec: 623, ...extra });
+
+  it("is read back with no model and no tokens, not 'unknown' and a pair of zeros", async () => {
+    files.set("steps/46540094554/spec-1.json", record({}));
+    const [step] = await stepsFromRef(refStore, "46540094554");
+    expect(step).toBeDefined();
+    expect("model" in step!).toBe(false);
+    expect("tokens" in step!).toBe(false);
+    expect(step!.cost_usd).toBe(5.4567);
+  });
+
+  it("keeps the model and tokens the agent job measured", async () => {
+    files.set("steps/46540094554/spec-1.json", record({ model: "claude-opus-5", tokens: { in: 1200, out: 340 } }));
+    const [step] = await stepsFromRef(refStore, "46540094554");
+    expect(step).toMatchObject({ model: "claude-opus-5", tokens: { in: 1200, out: 340 } });
+  });
+
+  it("makes a run record the schema accepts, with the model and tokens left out", async () => {
+    files.set(`work-items/${WI}.json`, JSON.stringify(item("running")));
+    files.set(`live/${RUN}.json`, "{}");
+    files.set(`steps/${RUN}/spec-1.json`, record({ run_id: RUN }));
+    const { gh } = fakeGh([[{ name: "factory/gate-static", status: "completed", conclusion: "success" }, { name: "factory/gates", status: "completed", conclusion: "success" }]]);
+    await finishRun({ ...base, gh, attempt: 1, pr: 5 });
+    const rec = JSON.parse(files.get(`runs/${RUN}.json`)!);
+    expect(rec.steps).toHaveLength(1);
+    expect(rec.steps[0].role).toBe("spec");
+    expect(rec.steps[0]).not.toHaveProperty("model");
+    expect(rec.steps[0]).not.toHaveProperty("tokens");
+    expect(rec.cost_usd).toBe(5.4567);
   });
 });

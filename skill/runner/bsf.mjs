@@ -27749,6 +27749,7 @@ __export(budget_exports, {
   detectionUsd: () => detectionUsd,
   emptyBudget: () => emptyBudget,
   largestHoldUsd: () => largestHoldUsd,
+  measuredTokens: () => measuredTokens,
   measuredUsd: () => measuredUsd,
   reserve: () => reserve,
   rollMonth: () => rollMonth,
@@ -27908,6 +27909,10 @@ function measuredUsd(model, usage2) {
   const list = listCostUsd(model, usage2);
   if (usage2.costUsd === null && list === null) return null;
   return round42(Math.max(usage2.costUsd ?? 0, list ?? 0));
+}
+function measuredTokens(usage2) {
+  if (usage2 === null || usage2.tokensIn === 0 && usage2.tokensOut === 0) return void 0;
+  return { in: usage2.tokensIn, out: usage2.tokensOut, ...usage2.cacheRead > 0 ? { cached: usage2.cacheRead } : {} };
 }
 function filesUnder2(dir) {
   if (!existsSync22(dir)) return [];
@@ -32163,10 +32168,10 @@ function runRecord(input) {
   };
   const steps = input.steps.map((s) => ({
     role: s.role,
-    model: s.model,
+    ...s.model === void 0 ? {} : { model: s.model },
     attempt: input.attempt,
     duration_sec: s.duration_sec,
-    tokens: s.tokens,
+    ...s.tokens === void 0 ? {} : { tokens: s.tokens },
     cost_usd: s.cost_usd,
     transcript: s.transcript,
     exit: s.exit
@@ -32433,10 +32438,10 @@ async function stepsFromRef(store, runId2) {
     if (d === null) continue;
     out.push({
       role: d.role,
-      model: d.model ?? "unknown",
+      ...d.model === void 0 || d.model.trim() === "" ? {} : { model: d.model },
       exit: "ok",
       duration_sec: d.duration_sec,
-      tokens: d.tokens ?? { in: 0, out: 0 },
+      ...d.tokens === void 0 ? {} : { tokens: d.tokens },
       cost_usd: d.cost_usd,
       transcript: null
     });
@@ -39970,13 +39975,17 @@ async function budgetMeasureCommand(args) {
   }
   const { readSessionUsage: readSessionUsage2 } = await Promise.resolve().then(() => (init_session(), session_exports));
   const usage2 = readSessionUsage2(sessionDirs(args));
+  const tokens = measuredTokens(usage2);
   const measure = {
     schema: "budget-measure/1",
     key,
     model,
     ...str3("pipeline") === void 0 ? {} : { pipeline: str3("pipeline") },
     agent_usd: measuredUsd(model, usage2),
-    detection_artifact: str3("detection-artifact") ?? ""
+    detection_artifact: str3("detection-artifact") ?? "",
+    // Tokens are written only when the session evidence held some, so the
+    // step record can leave them out instead of showing a zero.
+    ...tokens === void 0 ? {} : { tokens }
   };
   mkdirSync25(dirname19(out), { recursive: true });
   writeFileSync25(out, `${JSON.stringify(measure, null, 2)}
@@ -39993,11 +40002,15 @@ async function budgetSettleCommand(args) {
   let agentUsd = creditsToUsd(str3("agent-aic"));
   let pipeline = str3("pipeline");
   const measuredPath = str3("measured");
+  let stepModel;
+  let stepTokens;
   if (measuredPath !== void 0 && existsSync43(measuredPath)) {
     try {
       const m = JSON.parse(readFileSync45(measuredPath, "utf8"));
       if (m.key === key && typeof m.agent_usd === "number") agentUsd = m.agent_usd;
       if (m.key === key && pipeline === void 0 && typeof m.pipeline === "string") pipeline = m.pipeline;
+      if (m.key === key && typeof m.model === "string" && m.model.trim() !== "") stepModel = m.model.trim();
+      if (m.key === key && m.tokens !== void 0 && Number.isFinite(m.tokens.in) && Number.isFinite(m.tokens.out)) stepTokens = m.tokens;
     } catch {
     }
   }
@@ -40033,7 +40046,9 @@ async function budgetSettleCommand(args) {
       at: now,
       cost_usd: r.chargedUsd,
       duration_sec: Math.max(0, Math.round((Date.parse(now) - started) / 1e3)),
-      ...billed === null ? {} : { billed_minutes: billed }
+      ...billed === null ? {} : { billed_minutes: billed },
+      ...stepModel === void 0 ? {} : { model: stepModel },
+      ...stepTokens === void 0 ? {} : { tokens: stepTokens }
     };
     await store.put([{ path: `steps/${parsed.run}/${parsed.role}-${parsed.attempt}.json`, content: `${JSON.stringify(record, null, 2)}
 ` }], `steps: ${key}`);

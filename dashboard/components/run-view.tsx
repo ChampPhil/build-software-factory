@@ -3,11 +3,17 @@
 import Link from "next/link";
 import type { LiveFile, RunFile } from "@/lib/types";
 import type { WorkflowRunSummary } from "@/lib/github";
-import { costMismatch } from "@/lib/metrics";
+import { costMismatch, recordedModel, recordedTokens } from "@/lib/metrics";
 import { clock, dur, pathFor, since, stepName, STEP_SHORT, usd, outcomeName } from "@/lib/view";
 import { Check, Cross, OutcomeBadge, Pending, Spin, Tries } from "@/components/ui";
 
-const model = (m: string | undefined): string => (m ?? "").replace(/^claude-/, "");
+/**
+ * A model's name without the vendor prefix, or an empty string when the run
+ * record holds no real model (a missing one, or the old "unknown" stand-in).
+ *
+ * m: the `model` field of a recorded step.
+ */
+const model = (m: string | undefined): string => (recordedModel(m) ?? "").replace(/^claude-/, "");
 
 /** Each step and each gate attempt, in the order they happened. */
 export function StepsAndGates({ run }: { run: RunFile }) {
@@ -26,7 +32,10 @@ export function StepsAndGates({ run }: { run: RunFile }) {
               </b>
               <span>{model(s.model)}</span>
               <span>{dur(s.duration_sec)}</span>
-              <span>{s.tokens === undefined ? "" : `${(s.tokens.in + s.tokens.out).toLocaleString("en-US")} tokens`}</span>
+              <span>{(() => {
+                const t = recordedTokens(s);
+                return t === null ? "" : `${(t.in + t.out).toLocaleString("en-US")} tokens`;
+              })()}</span>
               <span>{s.cost_usd === undefined ? "" : usd(s.cost_usd)}</span>
               <span className="exit">{s.exit === "ok" || s.exit === undefined ? "done" : s.exit}</span>
             </li>

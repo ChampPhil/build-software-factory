@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   headline, projectToMonthEnd, shareUse, board, groupByStation, STATIONS,
-  ratchetBars, coverageGauge, timeline, costBreakdown, costMismatch, series,
+  ratchetBars, coverageGauge, timeline, costBreakdown, costMismatch, recordedModel, recordedTokens, series,
   formatDuration, formatUsd, formatPct, elapsedSince,
 } from "../lib/metrics.js";
 import type { IndexFile, LedgerFile, LiveFile, RunFile, BaselinesFile, CoverageFile } from "../lib/types.js";
@@ -293,6 +293,44 @@ describe("run detail", () => {
   it("uses the run's own recorded total, not the sum of the steps", () => {
     const { total } = costBreakdown(run);
     expect(total).toBe(2.0);
+  });
+
+  it("does not show a stand-in model or a zero token pair as if they were measured", () => {
+    // Older run records were written with model "unknown" and tokens {0, 0}
+    // for steps nobody measured, next to a real cost.
+    const unmeasured: RunFile = {
+      ...run,
+      steps: [
+        { role: "spec", model: "unknown", duration_sec: 623, tokens: { in: 0, out: 0 }, cost_usd: 5.4567, exit: "ok" },
+        { role: "builder", duration_sec: 696, cost_usd: 0.629, exit: "ok" },
+      ],
+      cost_usd: 6.0857,
+    };
+    const { rows } = costBreakdown(unmeasured);
+    expect(rows.map((r) => r.model)).toEqual([null, null]);
+    expect(rows.map((r) => r.tokensIn)).toEqual([null, null]);
+    expect(rows.map((r) => r.tokensOut)).toEqual([null, null]);
+    expect(rows.map((r) => r.costUsd)).toEqual([5.4567, 0.629]);
+  });
+
+  it("keeps a model and tokens that were measured, and does not invent a cost that was not", () => {
+    const { rows } = costBreakdown({
+      ...run,
+      steps: [
+        { role: "builder", model: "claude-opus-5", duration_sec: 10, tokens: { in: 900, out: 80 }, cost_usd: 1, exit: "ok" },
+        { role: "verifier", model: "claude-opus-5", duration_sec: 10, exit: "ok" },
+      ],
+    });
+    expect(rows[0]).toMatchObject({ model: "claude-opus-5", tokensIn: 900, tokensOut: 80, costUsd: 1 });
+    expect(rows[1]?.costUsd).toBeNull();
+  });
+
+  it("treats a genuine zero-token step with no cost as measured", () => {
+    expect(recordedTokens({ tokens: { in: 0, out: 0 }, cost_usd: 0 })).toEqual({ in: 0, out: 0 });
+    expect(recordedTokens({ tokens: { in: 0, out: 0 }, cost_usd: 2 })).toBeNull();
+    expect(recordedModel("unknown")).toBeNull();
+    expect(recordedModel("  ")).toBeNull();
+    expect(recordedModel("claude-sonnet-5-5")).toBe("claude-sonnet-5-5");
   });
 
   it("surfaces a mismatch between the steps and the recorded total", () => {

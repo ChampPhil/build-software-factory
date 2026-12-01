@@ -371,6 +371,24 @@ describe("reading gh-aw's usage files", () => {
   });
 });
 
+describe("the tokens a step record may carry", () => {
+  const usage = (over: Partial<import("../src/lib/session.js").SessionUsage> = {}): import("../src/lib/session.js").SessionUsage => ({
+    tokensIn: 900, tokensOut: 120, cacheRead: 0, cacheWrite: 0, costUsd: 0.5, from: "agent_session", ...over,
+  });
+
+  it("are the counts the session reported", async () => {
+    const { measuredTokens } = await import("../src/commands/budget.js");
+    expect(measuredTokens(usage())).toEqual({ in: 900, out: 120 });
+    expect(measuredTokens(usage({ cacheRead: 40 }))).toEqual({ in: 900, out: 120, cached: 40 });
+  });
+
+  it("are absent, never a zero pair, when the session had none", async () => {
+    const { measuredTokens } = await import("../src/commands/budget.js");
+    expect(measuredTokens(null)).toBeUndefined();
+    expect(measuredTokens(usage({ tokensIn: 0, tokensOut: 0 }))).toBeUndefined();
+  });
+});
+
 describe("whether a run can start", () => {
   const MODELS = { triage: "claude-haiku-5-5", spec: "claude-opus-5-5", builder: "claude-sonnet-5-5", verifier: "claude-haiku-5-5", gardener: "claude-sonnet-5-5", hardener: "claude-sonnet-5-5", scorer: "claude-haiku-5-5" };
   it("waits when its largest step no longer fits, though a smaller one would", async () => {

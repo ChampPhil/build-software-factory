@@ -358,7 +358,7 @@ export function timeline(run: RunFile): readonly TimelineRow[] {
       ...(s.attempt === undefined ? {} : { attempt: s.attempt }),
       ...(s.duration_sec === undefined ? {} : { durationSec: s.duration_sec }),
       ...(s.cost_usd === undefined ? {} : { costUsd: s.cost_usd }),
-      ...(s.model === undefined ? {} : { model: s.model }),
+      ...(recordedModel(s.model) === null ? {} : { model: s.model as string }),
     });
   }
   for (const g of run.gates) {
@@ -372,24 +372,79 @@ export function timeline(run: RunFile): readonly TimelineRow[] {
   return rows;
 }
 
+/**
+ * One line of the "What it cost" table.
+ *
+ * Each measured field is `null` when the factory never recorded it for that
+ * step. A missing figure is not a zero: showing "0 in, 0 out" for a step that
+ * cost five dollars would say something that did not happen.
+ *
+ * label: the step and its try, for example "builder · attempt 2".
+ * model: the model that ran the step, or null when it was not recorded.
+ * tokensIn: tokens sent to the model, or null when not recorded.
+ * tokensOut: tokens the model wrote, or null when not recorded.
+ * cached: tokens read from the prompt cache; 0 when none were recorded.
+ * costUsd: dollars charged for the step, or null when not recorded.
+ */
 export interface CostRow {
   readonly label: string;
-  readonly model: string;
-  readonly tokensIn: number;
-  readonly tokensOut: number;
+  readonly model: string | null;
+  readonly tokensIn: number | null;
+  readonly tokensOut: number | null;
   readonly cached: number;
-  readonly costUsd: number;
+  readonly costUsd: number | null;
 }
 
+/**
+ * The model a step ran on, or null when the record only holds a stand-in.
+ *
+ * Older run records were written with the word "unknown" where the model
+ * should be. That is a placeholder, not a model.
+ *
+ * model: the `model` field of a recorded step.
+ */
+export function recordedModel(model: string | undefined): string | null {
+  if (model === undefined) return null;
+  const m = model.trim();
+  return m === "" || m === "—" || m.toLowerCase() === "unknown" ? null : m;
+}
+
+/**
+ * The token counts of a step, or null when they were never measured.
+ *
+ * Older run records wrote `{ in: 0, out: 0 }` for a step whose tokens nobody
+ * counted. A step that was charged money cannot have used no tokens, so a zero
+ * pair next to a real cost is treated as "not recorded".
+ *
+ * step: the recorded step, with its tokens and cost.
+ */
+export function recordedTokens(step: { readonly tokens?: { readonly in: number; readonly out: number }; readonly cost_usd?: number }): { in: number; out: number } | null {
+  const t = step.tokens;
+  if (t === undefined) return null;
+  if (t.in === 0 && t.out === 0 && (step.cost_usd ?? 0) > 0) return null;
+  return { in: t.in, out: t.out };
+}
+
+/**
+ * The cost table's rows and the run's own total.
+ *
+ * Fields the factory did not record are `null` in the row, never a made-up
+ * zero or placeholder.
+ *
+ * run: the run record whose steps are listed.
+ */
 export function costBreakdown(run: RunFile): { rows: readonly CostRow[]; total: number } {
-  const rows: CostRow[] = run.steps.map((s) => ({
-    label: s.attempt === undefined ? s.role : `${s.role} · attempt ${s.attempt}`,
-    model: s.model ?? "—",
-    tokensIn: s.tokens?.in ?? 0,
-    tokensOut: s.tokens?.out ?? 0,
-    cached: s.tokens?.cached ?? 0,
-    costUsd: s.cost_usd ?? 0,
-  }));
+  const rows: CostRow[] = run.steps.map((s) => {
+    const tokens = recordedTokens(s);
+    return {
+      label: s.attempt === undefined ? s.role : `${s.role} · attempt ${s.attempt}`,
+      model: recordedModel(s.model),
+      tokensIn: tokens === null ? null : tokens.in,
+      tokensOut: tokens === null ? null : tokens.out,
+      cached: s.tokens?.cached ?? 0,
+      costUsd: s.cost_usd ?? null,
+    };
+  });
   // The run's own total is authoritative; the steps may not add up to it if a
   // step's cost was never recorded, and hiding that would be worse.
   return { rows, total: run.cost_usd };

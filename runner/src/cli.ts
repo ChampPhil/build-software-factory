@@ -53,7 +53,7 @@ import { buildStepReport, writeStepReport, changedFilesFromGit, type Harness } f
 import { pausedPipelines, type BudgetState } from "./commands/rollup.js";
 import {
   BUDGET_PATH, reserve as reserveBudget, settle as settleBudget, rollMonth, used, creditsToUsd,
-  measuredUsd, detectionUsd, canStart, type BudgetDoc, type BudgetLimits, type BudgetMeasure,
+  measuredUsd, measuredTokens, detectionUsd, canStart, type BudgetDoc, type BudgetLimits, type BudgetMeasure,
 } from "./commands/budget.js";
 import { loadFactory, trustedRoot } from "./lib/config.js";
 import { reportApiCalls } from "./lib/apicalls.js";
@@ -1975,6 +1975,7 @@ async function budgetMeasureCommand(args: Args): Promise<number> {
   }
   const { readSessionUsage } = await import("./lib/session.js");
   const usage = readSessionUsage(sessionDirs(args));
+  const tokens = measuredTokens(usage);
   const measure: BudgetMeasure = {
     schema: "budget-measure/1",
     key,
@@ -1982,6 +1983,9 @@ async function budgetMeasureCommand(args: Args): Promise<number> {
     ...(str("pipeline") === undefined ? {} : { pipeline: str("pipeline")! }),
     agent_usd: measuredUsd(model, usage),
     detection_artifact: str("detection-artifact") ?? "",
+    // Tokens are written only when the session evidence held some, so the
+    // step record can leave them out instead of showing a zero.
+    ...(tokens === undefined ? {} : { tokens }),
   };
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, `${JSON.stringify(measure, null, 2)}\n`);
@@ -2003,11 +2007,17 @@ async function budgetSettleCommand(args: Args): Promise<number> {
   let agentUsd = creditsToUsd(str("agent-aic"));
   let pipeline = str("pipeline");
   const measuredPath = str("measured");
+  // What the agent job said about the step besides its cost: the model it ran
+  // on and the tokens it used. They go into the step record when they are known.
+  let stepModel: string | undefined;
+  let stepTokens: BudgetMeasure["tokens"] | undefined;
   if (measuredPath !== undefined && existsSync(measuredPath)) {
     try {
       const m = JSON.parse(readFileSync(measuredPath, "utf8")) as BudgetMeasure;
       if (m.key === key && typeof m.agent_usd === "number") agentUsd = m.agent_usd;
       if (m.key === key && pipeline === undefined && typeof m.pipeline === "string") pipeline = m.pipeline;
+      if (m.key === key && typeof m.model === "string" && m.model.trim() !== "") stepModel = m.model.trim();
+      if (m.key === key && m.tokens !== undefined && Number.isFinite(m.tokens.in) && Number.isFinite(m.tokens.out)) stepTokens = m.tokens;
     } catch {
       /* an unreadable measure is a missing one: the ceiling is charged */
     }
@@ -2045,6 +2055,8 @@ async function budgetSettleCommand(args: Args): Promise<number> {
       cost_usd: r.chargedUsd,
       duration_sec: Math.max(0, Math.round((Date.parse(now) - started) / 1000)),
       ...(billed === null ? {} : { billed_minutes: billed }),
+      ...(stepModel === undefined ? {} : { model: stepModel }),
+      ...(stepTokens === undefined ? {} : { tokens: stepTokens }),
     };
     await store.put([{ path: `steps/${parsed.run}/${parsed.role}-${parsed.attempt}.json`, content: `${JSON.stringify(record, null, 2)}\n` }], `steps: ${key}`);
     const { advanceLiveFromSteps, advanceLiveForActionsRun } = await import("./commands/run-lifecycle.js");
