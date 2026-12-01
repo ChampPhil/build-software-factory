@@ -5,9 +5,10 @@ import { conversationLive, useBrainstorm, useIssueComments, type BrainstormFile 
 import type { Request } from "@/lib/view";
 import { clock, since, stepName } from "@/lib/view";
 import { composeOpeningText, kindLabel, parseRequestSubmission } from "@/lib/request";
-import { isFrameTurn, plain, questionOf, sentence } from "@/lib/frame";
+import { isFrameTurn, questionOf, sentence } from "@/lib/frame";
 import { useApp } from "@/components/app";
 import { Loading, autoGrow } from "@/components/ui";
+import { Prose } from "@/components/prose";
 
 const isBot = (login: string | undefined, type: string | undefined): boolean => type === "Bot" || /\[bot\]$/.test(login ?? "");
 
@@ -17,6 +18,8 @@ interface Turn {
   readonly by: string;
   readonly text: string;
   readonly sending?: boolean;
+  /** The requester's opening submission, shown with labelled parts instead of one block of text. */
+  readonly opener?: { readonly title: string; readonly kind: string; readonly details: string; readonly goal: string };
   /** The turn that taught the frame: shown as its own component, ending on its question. */
   readonly frame?: boolean;
 }
@@ -73,6 +76,7 @@ export function Conversation({ request }: { request: Request }) {
           details: p.details,
           goal: p.goal,
         }),
+        opener: { title: p.title.trim(), kind: kindLabel(p.kind, p.pipeline), details: (p.details ?? "").trim(), goal: (p.goal ?? "").trim() },
       };
     }
     const parsed = parseRequestSubmission(
@@ -91,6 +95,7 @@ export function Conversation({ request }: { request: Request }) {
         details: parsed.details,
         goal: parsed.goal,
       }),
+      opener: { title: (parsed.title || request.title).trim(), kind: kindLabel(request.request_kind, request.pipeline), details: (parsed.details ?? "").trim(), goal: (parsed.goal ?? "").trim() },
     };
   })();
 
@@ -100,7 +105,7 @@ export function Conversation({ request }: { request: Request }) {
           at: c.created_at,
           who: isBot(c.user?.login, c.user?.type) ? ("factory" as const) : ("person" as const),
           by: c.user?.login ?? "someone",
-          text: isBot(c.user?.login, c.user?.type) ? plain(c.body) : c.body.replace(/\*\*([^*]+)\*\*/g, "$1"),
+          text: c.body,
         }))
       : [];
   const frame = b?.frame;
@@ -149,6 +154,17 @@ export function Conversation({ request }: { request: Request }) {
 
   const understood = b?.understood ?? null;
   const closed = b?.closed_at !== undefined;
+  // What the box is for right now, so the placeholder never asks for an answer when there is no question.
+  const placeholder =
+    understood !== null
+      ? "Say what should change"
+      : request.status === "escalated"
+        ? "Reply and retry"
+        : request.status === "needs_info"
+          ? "Answer the question"
+          : isPickingUp
+            ? "Add something for the factory to read"
+            : "Answer the question";
 
   return (
     <div className="talk-col">
@@ -166,7 +182,7 @@ export function Conversation({ request }: { request: Request }) {
               <span>{t.who === "factory" ? "The factory" : t.by}</span>
               <span>{t.sending === true ? "" : clock(t.at)}</span>
             </div>
-            <div className="text">{t.text}</div>
+            {t.opener !== undefined ? <Opener o={t.opener} /> : <Prose className="text" text={t.text} />}
           </div>
           ),
         )}
@@ -179,7 +195,7 @@ export function Conversation({ request }: { request: Request }) {
         {understood !== null && (
           <section className={closed ? "played calm" : "played"} aria-labelledby="played-h">
             <h2 id="played-h">{closed ? "What it understood" : "Here's what I'll build"}</h2>
-            <p className="voice">{understood}</p>
+            <Prose className="voice" text={understood} />
             {!closed && (
               <div className="acts">
                 <button className="btn go" type="button" onClick={() => void send("That's right, build it.")}>
@@ -233,7 +249,7 @@ export function Conversation({ request }: { request: Request }) {
               rows={1}
               value={text}
               aria-label="Your answer"
-              placeholder={understood !== null ? "Correct anything that's wrong" : "Answer the question"}
+              placeholder={placeholder}
               onChange={(e) => {
                 setText(e.target.value);
                 autoGrow(e.target);
@@ -336,7 +352,40 @@ export function FrameTurn({ frame, at, question, latest }: { frame: Frame; at: s
         )}
         <p className="frame-note">None of this was looked up. The spec stage checks each word and drops what it can&rsquo;t confirm.</p>
       </div>
-      <div className="text">{question}</div>
+      <Prose className="text" text={question} />
+    </div>
+  );
+}
+
+/**
+ * The requester's opening submission, laid out with labels.
+ *
+ * It reads as a small form the person filled in: the kind as a pill, the title in bold, then the
+ * details and what would count as success under their own headings. The details are left out when
+ * they only repeat the title, which is what a request written as a one-liner looks like.
+ *
+ * o: the parts of the submission; `details` and `goal` may be empty.
+ */
+function Opener({ o }: { o: NonNullable<Turn["opener"]> }) {
+  const sameAsTitle = o.details === "" || o.details === o.title;
+  return (
+    <div className="text opener">
+      <p className="opener-top">
+        <span className="kind-pill">{o.kind}</span>
+      </p>
+      <p className="opener-title">{o.title}</p>
+      {!sameAsTitle && (
+        <>
+          <h4 className="opener-label">Details</h4>
+          <Prose text={o.details} />
+        </>
+      )}
+      {o.goal !== "" && (
+        <>
+          <h4 className="opener-label">How you&rsquo;ll know</h4>
+          <Prose text={o.goal} />
+        </>
+      )}
     </div>
   );
 }

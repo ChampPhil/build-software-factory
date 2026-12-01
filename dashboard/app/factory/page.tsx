@@ -4,11 +4,12 @@ import { useEffect, useState } from "react";
 import type { WorkflowRunSummary } from "@/lib/github";
 import { storedEnforcement } from "@/lib/settings";
 import { useActions, useHealthIssues, useStandingGoals, useWriters } from "@/lib/data";
-import { ago, day } from "@/lib/view";
+import { ago, day, workflowName } from "@/lib/view";
 import { useApp } from "@/components/app";
 import { AskFactory, Goals, SettingsForm } from "@/components/settings";
 import { WorkflowState } from "@/components/run-view";
-import { Check, Cross, Loading, Out } from "@/components/ui";
+import { Check, Cross, Loading, Out, Skel } from "@/components/ui";
+import { useTitle } from "@/components/title";
 import { EmptyFactoryNote } from "@/components/empty-factory";
 
 const SECTIONS = [
@@ -41,9 +42,74 @@ const WHAT: Readonly<Record<string, string>> = {
   "factory-sync.yml": "Keeps the factory's copy of main current",
 };
 
+/** The workflows that carry a request from intake to merge. The rest of the pipeline's upkeep sits here too. */
+const PIPELINE = new Set(["intake", "run", "gates", "merge", "policy", "drop", "conflicts", "sync", "budget-settle", "rollup", "audit", "garden", "review"]);
+/** Workflows that install or repair the factory itself. */
+const SETUP = new Set(["setup", "recompile"]);
+/** The three headings workflows are grouped under; anything unlisted is an agent role (triage, brainstorm and the like). */
+const GROUPS = ["Pipeline", "Agent roles", "Setup and repair"] as const;
+
+/**
+ * Which heading a workflow file belongs under.
+ *
+ * `factory-merge.yml` is pipeline, `factory-setup.yml` is setup, and an agent role's compiled
+ * `factory-triage.lock.yml` is an agent role like its source.
+ *
+ * file: the workflow's file name, for example "factory-merge.yml".
+ */
+function groupOf(file: string): (typeof GROUPS)[number] {
+  const key = file.replace(/\.lock\.ya?ml$|\.ya?ml$/, "").replace(/^factory-/, "");
+  return PIPELINE.has(key) ? "Pipeline" : SETUP.has(key) ? "Setup and repair" : "Agent roles";
+}
+
+/**
+ * The problems the factory reported about itself, one row each, grouped by what failed.
+ *
+ * GitHub's agent tooling files a fresh issue every time a workflow fails, so the same failure can
+ * repeat many times. Repeats collapse under one heading with a count and a "Close all" button.
+ *
+ * issues: the open health issues; closeOne and closeMany close them on GitHub.
+ */
+function HealthIssues({ issues, closeOne, closeMany }: { issues: readonly { number: number; title: string; html_url: string }[]; closeOne: (n: number) => void; closeMany: (ns: readonly number[]) => void }) {
+  const groups = new Map<string, typeof issues[number][]>();
+  for (const i of issues) {
+    const key = i.title.replace(/^\[aw\]\s*/i, "").replace(/\s*[-\u2013\u2014:]?\s*#?\d+\s*$/, "").trim() || i.title;
+    groups.set(key, [...(groups.get(key) ?? []), i]);
+  }
+  return (
+    <div className="health-issues">
+      <h3>Problems the factory reported about itself</h3>
+      {[...groups.entries()].map(([name, list]) => (
+        <div className="health-group" key={name}>
+          <div className="health-head">
+            <b>{name}</b>
+            <span className="part-count">{list.length}</span>
+            {list.length > 1 && (
+              <button className="btn small quiet" type="button" onClick={() => closeMany(list.map((i) => i.number))}>
+                Close all
+              </button>
+            )}
+          </div>
+          <ul className="health-rows">
+            {list.map((i) => (
+              <li key={i.number}>
+                <Cross /> <Out href={i.html_url}>#{i.number} {i.title}</Out>
+                <button className="btn small" type="button" onClick={() => closeOne(i.number)}>
+                  Close
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** How the factory runs here: what it may spend, what merges itself, what it is focused on, and what it runs on. */
 export default function Factory() {
   const { client, index, settings, installed, act, repo, version } = useApp();
+  useTitle("Factory");
   const goals = useStandingGoals(client);
   const writers = useWriters(client);
   const actions = useActions(client, version);
@@ -99,14 +165,21 @@ export default function Factory() {
             {actions.state === "ready" && actions.data === null && <p className="muted">This sign-in can&rsquo;t read GitHub Actions, so the workflows aren&rsquo;t shown. <Out href={`https://github.com/${repo}/actions`}>See them on GitHub</Out></p>}
             {actions.state === "ready" && actions.data !== null && actions.data.workflows.length === 0 && <p className="muted">No factory workflows on this repository yet.</p>}
             {actions.state === "ready" && actions.data !== null && actions.data.workflows.length > 0 && (
-              <div className="table wf-t" role="table" aria-label="Workflows">
-                {actions.data.workflows.map((w) => {
+              <>
+              {GROUPS.map((g) => {
+                const inGroup = actions.data!.workflows.filter((w) => groupOf(w.path.split("/").pop() ?? w.path) === g);
+                if (inGroup.length === 0) return null;
+                return (
+              <details className="wf-group" key={g} open={g === "Pipeline"}>
+              <summary>{g} <span className="part-count">{inGroup.length}</span></summary>
+              <div className="table wf-t" role="table" aria-label={g}>
+                {inGroup.map((w) => {
                   const file = w.path.split("/").pop() ?? w.path;
                   const last = actions.data!.runs.find((r) => r.workflow_id === w.id) ?? fetched[w.id] ?? undefined;
                   return (
                     <div className="tr" role="row" key={w.id}>
                       <span role="cell" className="t">
-                        <b>{WHAT[file] ?? w.name}</b>
+                        <b>{WHAT[file] ?? workflowName(file)}</b>
                         <small>
                           <code>{file}</code>
                           {w.state !== "active" ? `, ${w.state.replace(/_/g, " ")}` : ""}
@@ -138,6 +211,10 @@ export default function Factory() {
                   );
                 })}
               </div>
+              </details>
+                );
+              })}
+              </>
             )}
           </section>
 
@@ -163,21 +240,15 @@ export default function Factory() {
           <section id="health">
             <h2 className="sect">Health</h2>
             {healthIssues.state === "ready" && healthIssues.data.length > 0 && (
-              <div className="health-issues">
-                <h3>Problems the factory reported about itself</h3>
-                <ul className="plain-list">
-                  {healthIssues.data.map((i) => (
-                    <li key={i.number}>
-                      <Cross /> <Out href={i.html_url}>#{i.number} {i.title}</Out>{" "}
-                      <button className="btn small" type="button" onClick={() => void act(() => client.setIssueState(i.number, "closed"), "Closed. It comes back only if the problem does.")}>
-                        Close
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
+              <HealthIssues
+                issues={healthIssues.data}
+                closeOne={(n) => void act(() => client.setIssueState(n, "closed"), "Closed. It comes back only if the problem does.")}
+                closeMany={(ns) => void act(async () => { for (const n of ns) await client.setIssueState(n, "closed"); }, `Closed ${ns.length}. They come back only if the problem does.`)}
+              />
             )}
-            {health === undefined ? (
+            {index.state === "loading" ? (
+              <Skel size="long" />
+            ) : health === undefined ? (
               <p className="muted">Nothing recorded yet. The first run writes it.</p>
             ) : (
               <ul className="plain-list ok-list">
@@ -214,7 +285,9 @@ export default function Factory() {
 
           <section id="install">
             <h2 className="sect">Installation</h2>
-            {data === null ? (
+            {index.state === "loading" ? (
+              <Skel size="long" />
+            ) : data === null ? (
               <p className="muted">Not set up yet.</p>
             ) : (
               <dl className="kv wide">

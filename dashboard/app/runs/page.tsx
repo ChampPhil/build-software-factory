@@ -6,12 +6,13 @@ import { useSearchParams } from "next/navigation";
 import { useActions, useRun, useRunFiles, useVerifierReport, useWorkItems } from "@/lib/data";
 import { visibleRuns } from "@/lib/run-list";
 import { costBreakdown, costMismatch } from "@/lib/metrics";
-import { ago, clock, dur, outcomeName, pipeName, since, stepName, titleOf, usd } from "@/lib/view";
+import { ago, clock, dur, outcomeName, pipeName, since, stepName, titleOf, usd, workflowName } from "@/lib/view";
 import type { RunFile } from "@/lib/types";
 import { useApp } from "@/components/app";
 import { Evidence } from "@/components/evidence";
 import { LiveRun, StepsAndGates, WorkflowState } from "@/components/run-view";
-import { Loading, OutcomeBadge, Out, Problem } from "@/components/ui";
+import { Loading, OutcomeBadge, Out, Problem, Skel } from "@/components/ui";
+import { useTitle } from "@/components/title";
 import { EmptyFactoryNote } from "@/components/empty-factory";
 
 export default function RunsPage() {
@@ -33,13 +34,26 @@ const FILTERS: readonly { id: string; label: string; fits: (o: string) => boolea
   { id: "draft_pr", label: "Opened a PR", fits: (o) => o === "draft_pr" },
   { id: "merged", label: "Merged", fits: (o) => o === "merged" },
   { id: "escalated", label: "Handed to you", fits: (o) => o === "escalated" },
-  { id: "failed", label: "Failed", fits: (o) => o === "failed" || o === "cancelled" },
+  { id: "failed", label: "Failed", fits: (o) => o === "failed" || o === "cancelled" || o === "stalled" },
   { id: "other", label: "Other", fits: (o) => ["duplicate", "rejected", "no_action"].includes(o) },
 ];
 
+/**
+ * Whether a run row has no real time or cost to show.
+ *
+ * A run that only opened a draft pull request is recorded the moment it opens, before any
+ * time or spend is settled, so it would read "1 s, $0.00" while the work behind it took minutes.
+ *
+ * r: the run row; only its outcome, duration and cost are read.
+ */
+function unmeasured(r: { outcome: string; duration_sec: number | null; cost: number | null }): boolean {
+  return r.outcome === "draft_pr" && (r.duration_sec ?? 0) < 5 && !r.cost;
+}
+
 /** Every time the factory worked on something: what it did, how long it took and what it cost. */
 function AllRuns() {
-  const { client, index, live, ledger, issues, installed, pendingRequests } = useApp();
+  const { client, index, live, stalled, ready, ledger, issues, installed, pendingRequests } = useApp();
+  useTitle("Runs");
   const ids = index.state === "ready" ? (index.data?.recent_runs ?? []) : [];
   const files = useRunFiles(client, ids.slice(0, 50));
   const L = ledger.state === "ready" ? ledger.data : null;
@@ -47,6 +61,7 @@ function AllRuns() {
   // Ledger rows wait until run files have loaded, so a work item is not listed twice.
   const rows = visibleRuns({
     live: live.state === "ready" ? live.data : [],
+    stalled,
     files: files.state === "ready" ? files.data : [],
     open: files.state === "loading" ? [] : (L?.open ?? []),
     pending: pendingRequests,
@@ -58,6 +73,8 @@ function AllRuns() {
     const iss = r.issue !== undefined && r.issue !== null ? issueList.find((i) => i.number === r.issue) : undefined;
     return titleOf(doc, iss, r.work_item);
   };
+  // A title is only known once its work item file has arrived; before then the row would show a raw id.
+  const titled = ready && docs.state !== "loading";
   const [filter, setFilter] = useState("all");
   const fits = FILTERS.find((f) => f.id === filter)!.fits;
   const shown = rows.filter((r) => fits(r.outcome));
@@ -103,7 +120,7 @@ function AllRuns() {
               return (
                 <Link className="tr" role="row" key={`${r.source}:${r.id}`} href={rowHref}>
                   <span role="cell" className="t">
-                    <b title={rowTitle}>{rowTitle}</b>
+                    {titled || r.title !== undefined ? <b title={rowTitle}>{rowTitle}</b> : <Skel size="long" />}
                     <small>
                       {r.issue != null ? `#${r.issue}` : r.id}
                       {r.pr !== null ? `, PR #${r.pr}` : ""}
@@ -115,8 +132,8 @@ function AllRuns() {
                   </span>
                   <span role="cell">{pipeName(r.pipeline)}</span>
                   <span role="cell">{ago(r.started_at)}</span>
-                  <span role="cell">{r.duration_sec === null ? `${since(r.started_at) || "just now"} so far` : dur(r.duration_sec)}</span>
-                  <span role="cell" className="r">{usd(r.cost)}</span>
+                  <span role="cell" className="nw">{r.outcome === "stalled" ? "Stopped" : unmeasured(r) ? "Not measured" : r.duration_sec === null ? `${since(r.started_at) || "just now"} so far` : dur(r.duration_sec)}</span>
+                  <span role="cell" className="r nw">{unmeasured(r) ? "Not measured" : usd(r.cost)}</span>
                 </Link>
               );
             })}
@@ -134,7 +151,14 @@ function ActionsRuns() {
   const { client, act, version } = useApp();
   const actions = useActions(client, version);
   if (actions.state !== "ready" || actions.data === null || actions.data.runs.length === 0) return null;
-  const runs = actions.data.runs.filter((r) => /factory-/.test(r.path ?? r.name)).slice(0, 15);
+  const all = actions.data.runs.filter((r) => /factory-/.test(r.path ?? r.name)).slice(0, 30);
+  // Consecutive runs of one workflow with the same result read as one row, "Merge x 5", newest first.
+  const runs: { run: (typeof all)[number]; count: number }[] = [];
+  for (const r of all) {
+    const last = runs[runs.length - 1];
+    if (last !== undefined && last.run.name === r.name && last.run.status === r.status && last.run.conclusion === r.conclusion) last.count += 1;
+    else runs.push({ run: r, count: 1 });
+  }
   if (runs.length === 0) return null;
   return (
     <section>
@@ -142,12 +166,13 @@ function ActionsRuns() {
         On GitHub Actions <span className="muted">the factory&rsquo;s workflow runs, newest first</span>
       </h2>
       <div className="table wf-t" role="table" aria-label="Workflow runs">
-        {runs.map((r) => (
+        {runs.slice(0, 15).map(({ run: r, count }) => (
           <div className="tr" role="row" key={r.id}>
             <span role="cell" className="t">
-              <b>{r.name.replace(/^factory-/, "")}</b>
+              <b>{workflowName(r.path ?? r.name)}{count > 1 ? ` × ${count}` : ""}</b>
               <small>
                 {r.event.replace(/_/g, " ")}, {ago(r.created_at)}
+                {r.head_branch != null && r.head_branch !== "main" ? `, ${r.head_branch}` : ""}
               </small>
             </span>
             <span role="cell" className="wf-state">
@@ -174,10 +199,13 @@ function ActionsRuns() {
 }
 
 function OneRun({ id }: { id: string }) {
-  const { client, live, repo } = useApp();
+  const { client, live, stalled, repo } = useApp();
   const run = useRun(client, id);
-  const going = live.state === "ready" ? live.data.find((l) => l.run === id) : undefined;
-  const wi = run.state === "ready" && run.data !== null ? run.data.work_item : (going?.work_item ?? null);
+  const goingLive = live.state === "ready" ? live.data.find((l) => l.run === id) : undefined;
+  // A run with a finished record is over, whatever a leftover live file says.
+  const going = run.state === "ready" && run.data !== null ? undefined : goingLive;
+  const stoppedLive = stalled.find((l) => l.run === id);
+  const wi = run.state === "ready" && run.data !== null ? run.data.work_item : (going?.work_item ?? stoppedLive?.work_item ?? null);
   const docs = useWorkItems(client, wi === null ? [] : [wi]);
   const doc = wi === null || docs.state !== "ready" ? undefined : docs.data[wi];
   const report = useVerifierReport(client, wi);
@@ -185,7 +213,7 @@ function OneRun({ id }: { id: string }) {
   if (run.state === "loading") return <main className="wrap"><Link className="back" href="/runs/">All runs</Link><Loading what="the run" /></main>;
   if (run.state === "error") return <main className="wrap"><Problem error={run.error} retry={run.retry} /></main>;
   const r: RunFile | null = run.data;
-  if (r === null && going === undefined) {
+  if (r === null && going === undefined && stoppedLive === undefined) {
     return (
       <main className="wrap">
         <Link className="back" href="/runs/">All runs</Link>
@@ -205,7 +233,7 @@ function OneRun({ id }: { id: string }) {
       <Link className="back" href="/runs/">All runs</Link>
       <header className="req-head">
         <div className="where">
-          <OutcomeBadge outcome={r?.outcome ?? "running"} pr={r?.pr} />
+          <OutcomeBadge outcome={r?.outcome ?? (stoppedLive !== undefined ? "stalled" : "running")} pr={r?.pr} />
           <span>{pipeName(r?.pipeline ?? going?.pipeline)}</span>
           <span>{id}</span>
         </div>

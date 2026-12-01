@@ -7,6 +7,7 @@ import { GitHubHttpError } from "@/lib/github";
 import type { Loaded } from "@/lib/data";
 import type { CandidatesFile, CoverageFile, BaselinesFile, IndexFile, LedgerFile, LiveFile } from "@/lib/types";
 import type { FirstRequest, PendingRequest } from "@/lib/request";
+import type { Need, Signals } from "@/lib/view";
 import { Dialog, autoGrow } from "@/components/ui";
 
 /**
@@ -25,7 +26,19 @@ export interface App {
   readonly bump: () => void;
   readonly index: Loaded<IndexFile | null>;
   readonly ledger: Loaded<LedgerFile | null>;
+  /**
+   * Runs that are really going: live files with finished, over-and-done and stale ones removed (see `settleLive`).
+   * Stays `loading` until the ledger and index have been read too, so a page never judges a live file against nothing.
+   */
   readonly live: Loaded<readonly LiveFile[]>;
+  /** Live runs that stopped reporting. They are on the Waiting on you list and are never drawn as running. */
+  readonly stalled: readonly LiveFile[];
+  /** Everything waiting on a person, in the order worth their time. The one list the Briefing, nav count and Requests tabs share. */
+  readonly needs: readonly Need[];
+  /** Which requests are on `needs`, and which have a live run that is making progress. */
+  readonly signals: Signals;
+  /** True once every record a page needs to judge the factory (index, ledger, live, pulls, issues, verdicts) has arrived or failed. */
+  readonly ready: boolean;
   readonly pulls: Loaded<readonly PullSummary[]>;
   readonly issues: Loaded<readonly IssueSummary[]>;
   readonly guardrails: Loaded<{ readonly baselines: BaselinesFile | null; readonly coverage: CoverageFile | null; readonly candidates: CandidatesFile | null }>;

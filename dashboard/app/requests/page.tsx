@@ -5,24 +5,28 @@ import { useState } from "react";
 import { useWorkItems } from "@/lib/data";
 import { PIPE, REQUEST_FILTERS, ago, pipeName, requestIds, requestsFrom, sortRequests, SOURCE, type RequestFilter } from "@/lib/view";
 import { useApp } from "@/components/app";
-import { Badge, Loading, Problem } from "@/components/ui";
+import { Badge, Loading, Problem, Skel } from "@/components/ui";
+import { useTitle } from "@/components/title";
 import { EmptyFactoryNote } from "@/components/empty-factory";
 
 /** Everything the factory has been asked to do, whatever it came in as. */
 export default function Requests() {
-  const { client, ledger, issues, installed, compose, pendingRequests } = useApp();
+  const { client, ledger, issues, installed, compose, pendingRequests, signals, ready } = useApp();
+  useTitle("Requests");
   const L = ledger.state === "ready" ? ledger.data : null;
   const docs = useWorkItems(client, requestIds(L, 60));
   const all = requestsFrom(L, docs.state === "ready" ? docs.data : {}, issues.state === "ready" ? issues.data : [], pendingRequests);
   const [filter, setFilter] = useState<RequestFilter>("open");
   const [pipe, setPipe] = useState("all");
   const [q, setQ] = useState("");
+  // Titles come from the work item files; until they land a row would show a raw id, so rows draw as grey bars.
+  const settled = ready && docs.state !== "loading";
+  const fit = (f: (typeof REQUEST_FILTERS)[number]) => (r: (typeof all)[number]) => f.fits(r, signals);
 
-  const fits = REQUEST_FILTERS.find((f) => f.id === filter)!.fits;
   const needle = q.trim().toLowerCase().replace(/^#/, "");
   const list = sortRequests(
     all
-      .filter(fits)
+      .filter(fit(REQUEST_FILTERS.find((f) => f.id === filter)!))
       .filter((r) => pipe === "all" || r.pipeline === pipe)
       .filter((r) => needle === "" || r.title.toLowerCase().includes(needle) || String(r.issue ?? "").includes(needle) || r.id.includes(needle)),
   );
@@ -42,7 +46,7 @@ export default function Requests() {
             <div className="seg" role="tablist" aria-label="Filter by state">
               {REQUEST_FILTERS.map((f) => (
                 <button key={f.id} type="button" role="tab" aria-selected={filter === f.id} onClick={() => setFilter(f.id)}>
-                  {f.label} <span>{all.filter(f.fits).length}</span>
+                  {f.label} {settled && <span>{all.filter(fit(f)).length}</span>}
                 </button>
               ))}
             </div>
@@ -67,7 +71,18 @@ export default function Requests() {
               <span role="columnheader">From</span>
               <span role="columnheader">When</span>
             </div>
-            {list.map((r) => (
+            {!settled && [0, 1, 2].map((i) => (
+              <div className="tr" role="row" key={i} aria-hidden="true">
+                <span role="cell" className="t">
+                  <Skel size="long" />
+                </span>
+                <span role="cell"><Skel size="short" /></span>
+                <span role="cell"><Skel size="short" /></span>
+                <span role="cell"><Skel size="short" /></span>
+                <span role="cell"><Skel size="short" /></span>
+              </div>
+            ))}
+            {settled && list.map((r) => (
               <Link
                 className="tr"
                 role="row"
@@ -90,8 +105,8 @@ export default function Requests() {
                 <span role="cell">{ago(r.merged_at ?? r.created_at)}</span>
               </Link>
             ))}
-            {list.length === 0 && (
-              <p className="empty-row">
+            {settled && list.length === 0 && (
+              <div className="empty-row">
                 {all.length === 0 ? (
                   <>
                     No requests yet.{" "}
@@ -107,7 +122,7 @@ export default function Requests() {
                     </button>
                   </>
                 )}
-              </p>
+              </div>
             )}
           </div>
         </>

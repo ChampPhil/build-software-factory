@@ -6,9 +6,11 @@ import { useCorrections, useImprovement, useRunFiles } from "@/lib/data";
 import { reviewDueNow, reviewInputFrom } from "@/lib/review-due";
 import { quoteOf, sourceLink, whereOf } from "@/lib/corrections";
 import { day, pct, plural } from "@/lib/view";
+import { plainText } from "@/lib/markdown";
+import { groupInstalled, ruleName } from "@/lib/rules";
 import type { ReviewFile } from "@/lib/types";
 import { useApp } from "@/components/app";
-import { Bar, Loading, Out, Problem } from "@/components/ui";
+import { Bar, EmptyState, Loading, Out, Problem } from "@/components/ui";
 import { EmptyFactoryNote } from "@/components/empty-factory";
 
 const FIX: Readonly<Record<string, string>> = {
@@ -36,7 +38,10 @@ export default function Guardrails() {
   const nothing = baselines === null && coverage === null && candidates === null;
   const all = candidates?.candidates ?? [];
   const pending = all.filter((c) => c.status === "pending");
-  const decided = all.filter((c) => c.status !== "pending");
+  // Installed candidates are the factory's rules, so they sit with the installed list; only the rest were "decided earlier".
+  const decided = all.filter((c) => c.status !== "pending" && c.status !== "installed");
+  const groups = groupInstalled(all);
+  const installedCount = groups.reduce((n, g) => n + g.items.length, 0);
   const rules = Object.entries(baselines?.rules ?? {}).sort((a, b) => Number(a[1].retired === true) - Number(b[1].retired === true) || b[1].count - a[1].count);
   const reviews = improvement.state === "ready" ? improvement.data.reviews : [];
   const latest: ReviewFile | undefined = reviews[0];
@@ -55,11 +60,11 @@ export default function Guardrails() {
               Rules it could add {pending.length > 0 && <span className="count">{pending.length}</span>}
             </h2>
             {pending.length === 0 ? (
-              <p className="muted">Nothing waiting. A candidate appears when people correct the same kind of thing more than once.</p>
+              <EmptyState title="No rules are waiting.">A candidate appears when people correct the same kind of thing more than once.</EmptyState>
             ) : (
               pending.map((c) => (
                 <article className="cand" key={c.id}>
-                  <h3>{c.problem_class}</h3>
+                  <h3>{ruleName(c.problem_class)}</h3>
                   <p>
                     Seen {plural(c.occurrences, "time")}
                     {c.first_seen !== undefined && c.last_seen !== undefined ? `, between ${day(c.first_seen)} and ${day(c.last_seen)}` : ""}.
@@ -67,7 +72,7 @@ export default function Guardrails() {
                   </p>
                   {c.sources.slice(0, 2).map((s, i) => (
                     <p className="voice small" key={i}>
-                      {s.quote !== undefined ? <>&ldquo;{s.quote}&rdquo;</> : s.kind.replace(/_/g, " ")}
+                      {s.quote !== undefined ? <>&ldquo;{plainText(s.quote)}&rdquo;</> : s.kind.replace(/_/g, " ")}
                       {s.pr !== undefined && <span className="muted small"> on #{s.pr}</span>}
                     </p>
                   ))}
@@ -88,8 +93,9 @@ export default function Guardrails() {
                 <summary>{plural(decided.length, "decided earlier", "decided earlier")}</summary>
                 <ul className="plain-list">
                   {decided.map((c) => (
-                    <li key={c.id}>
-                      <b>{c.problem_class}</b>: {c.status === "installed" ? "installed" : c.status === "accepted" ? "accepted, being written" : "turned down"}
+                    <li key={c.id} className="guard-row">
+                      <span className="guard-name">{ruleName(c.problem_class)}</span>
+                      <span className={c.status === "accepted" ? "badge busy" : "badge"}>{c.status === "accepted" ? "Accepted, being written" : "Turned down"}</span>
                     </li>
                   ))}
                 </ul>
@@ -99,12 +105,30 @@ export default function Guardrails() {
 
           <section>
             <h2 className="sect">
-              Installed rules <span className="muted">{plural(rules.length, "rule")}</span>
+              Installed <span className="muted">{plural(installedCount + rules.length, "guardrail")}</span>
             </h2>
-            {rules.length === 0 ? (
-              <p className="muted">No rules recorded yet. Setup installs the first ones from the repository&rsquo;s history.</p>
-            ) : (
+            {installedCount + rules.length === 0 && (
+              <EmptyState title="Nothing is installed yet.">Setup installs the first guardrails from the repository&rsquo;s history.</EmptyState>
+            )}
+            {groups.map((g) => (
+              <div className="guard-group" key={g.kind.id}>
+                <h3 className="sub">
+                  {g.kind.label} <span className="muted">{g.items.length}</span>
+                </h3>
+                <p className="muted small">{g.kind.note}</p>
+                <ul className="guard-list">
+                  {g.items.map((c) => (
+                    <li key={c.id} className="guard-row">
+                      <span className="guard-name">{ruleName(c.problem_class)}</span>
+                      <span className="badge done">Installed</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+            {rules.length > 0 && (
               <>
+                <h3 className="sub">Checks with old cases to clear</h3>
                 <div className="table rules-t" role="table" aria-label="Rules">
                   <div className="tr th" role="row">
                     <span role="columnheader">Rule</span>
@@ -138,7 +162,7 @@ export default function Guardrails() {
           <section>
             <h2 className="sect">The factory&rsquo;s self-review</h2>
             {improvement.state === "loading" && <Loading what="the reviews" />}
-            {latest === undefined && improvement.state === "ready" && <p className="muted">No review yet. The factory grades its own recent work every few days.</p>}
+            {latest === undefined && improvement.state === "ready" && <EmptyState title="No review yet.">The factory grades its own recent work every few days.</EmptyState>}
             {due !== null && (
               <p className="muted small">
                 {due.due ? "A review is due now and the scheduled run will start one" : "No review is due yet; the scheduled run skips itself"}: {due.reason}. Run a review now always starts one.
@@ -168,7 +192,7 @@ export default function Guardrails() {
           <section>
             <h2 className="sect">Corrections it learned from</h2>
             <p className="muted">Each time a person corrects an agent (a review comment, a change request, a fix they pushed, or a word in a local session), the factory changes the codebase so the mistake doesn&rsquo;t come back.</p>
-            {corrections.state === "ready" && corrections.data.length === 0 && <p className="muted">None yet.</p>}
+            {corrections.state === "ready" && corrections.data.length === 0 && <EmptyState title="No corrections yet.">When someone corrects an agent, it shows here with their words.</EmptyState>}
             {corrections.state === "ready" && corrections.data.length > 0 && (
               <ul className="corrections">
                 {corrections.data.map((i) => {
@@ -210,7 +234,7 @@ export default function Guardrails() {
           <section>
             <h2 className="part">How strict it is</h2>
             <p className="muted">
-              {plural(rules.length, "rule")}, {plural(rules.filter(([, r]) => r.retired === true || r.count === 0).length, "enforced outright", "enforced outright")}, {plural(rules.reduce((n, [, r]) => n + (r.retired === true ? 0 : r.count), 0), "old case")} left to clear.
+              {plural(installedCount + rules.length, "guardrail")}, {plural(rules.filter(([, r]) => r.retired === true || r.count === 0).length + installedCount, "enforced outright", "enforced outright")}, {plural(rules.reduce((n, [, r]) => n + (r.retired === true ? 0 : r.count), 0), "old case")} left to clear.
             </p>
           </section>
           {latest !== undefined && (

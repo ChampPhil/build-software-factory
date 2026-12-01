@@ -9,8 +9,10 @@ import { canMove, MOVABLE } from "@/lib/routing";
 import { questionFrom } from "@/lib/questions";
 import { inferKindFromTitle, pipelineForKind } from "@/lib/request";
 import { sentence } from "@/lib/frame";
+import { reasonText, routingSentence } from "@/lib/reasons";
+import { workItemOfNeed } from "@/lib/truth";
 import {
-  CLOSED_STATUSES, OPEN_STATUSES, SOURCE, ago, clock, issueOf, pipeName, requestIds, requestsFrom, runsFor, statusName, titleOf, usd, type Request,
+  CLOSED_STATUSES, OPEN_STATUSES, SOURCE, ago, clock, dur, issueOf, pipeName, stepName, requestIds, requestsFrom, runsFor, statusName, titleOf, usd, type Request,
 } from "@/lib/view";
 import type { RunFile, WorkItemDoc } from "@/lib/types";
 import type { IssueSummary } from "@/lib/github";
@@ -18,7 +20,9 @@ import { useApp } from "@/components/app";
 import { Conversation } from "@/components/conversation";
 import { PullPane } from "@/components/pull";
 import { LiveRun, RunCard } from "@/components/run-view";
-import { Badge, Dialog, Loading, Out, Problem } from "@/components/ui";
+import { Badge, Cross, Dialog, Loading, Out, Problem } from "@/components/ui";
+import { Prose } from "@/components/prose";
+import { useTitle } from "@/components/title";
 
 type Tab = "talk" | "pr" | "runs" | "activity";
 
@@ -41,7 +45,7 @@ function OneRequest() {
   const issueParam = params.get("issue");
   const issueNum = issueParam !== null && /^\d+$/.test(issueParam) ? Number(issueParam) : null;
   const asked = params.get("tab") as Tab | null;
-  const { client, ledger, issues, index, pendingRequests, version } = useApp();
+  const { client, ledger, issues, index, pendingRequests, version, ready, needs } = useApp();
   const L = ledger.state === "ready" ? ledger.data : null;
   const ids = [...new Set([...requestIds(L), ...(id === "" ? [] : [id])])];
   const docs = useWorkItems(client, ids);
@@ -84,11 +88,13 @@ function OneRequest() {
   const runs = useRunFiles(client, runIds.slice(0, 40));
   const resolvedId = request !== undefined && request.pending === undefined && !request.id.startsWith("issue-") ? request.id : (id === "" ? null : id);
   const convo = useBrainstorm(client, resolvedId, version);
+  useTitle(request === undefined ? "Request" : `${request.issue === null ? "" : `#${request.issue} `}${request.title}`);
 
   if (id === "" && issueNum === null) return <Missing why="No request was named in the address." />;
   if (
     ledger.state === "loading" ||
-    (request === undefined && docs.state === "loading") ||
+    !ready ||
+    docs.state === "loading" ||
     (request === undefined && issueNum !== null && singleIssue.state === "loading")
   ) {
     return (
@@ -105,6 +111,9 @@ function OneRequest() {
   }
 
   const r = request;
+  // What the page calls this request: the ledger's word, unless the factory's own records say it has stopped or failed.
+  const need = needs.find((n) => workItemOfNeed(n) === r.id);
+  const shownStatus = need?.kind === "stalled" ? "stalled" : need?.kind === "failed" ? "verify_failed" : r.status;
   const mine = runs.state === "ready" ? runsFor(runs.data, r.id) : [];
   const spent = mine.reduce((n, x) => n + x.cost_usd, 0);
   const hasTalk = r.issue !== null || (convo.state === "ready" && convo.data !== null);
@@ -140,7 +149,7 @@ function OneRequest() {
   const head = (
     <header className="req-head">
       <div className="where">
-        <Badge status={r.status} />
+        <Badge status={shownStatus} />
         <span>{r.issue === null ? "no issue" : `#${r.issue}`}</span>
         <span>{pipeName(r.pipeline)}</span>
         {r.pr !== null && <span>PR #{r.pr}</span>}
@@ -260,15 +269,55 @@ function fromDoc(doc: WorkItemDoc, issues: readonly IssueSummary[]): Request {
 
 /** What the state asks of the person, said once above whatever tab is open. */
 function Callout({ request: r }: { request: Request }) {
-  const { client, act, ask, live, version, held } = useApp();
+  const { client, act, ask, live, version, held, needs } = useApp();
   const target = r.pr ?? r.issue;
   const comments = useIssueComments(client, r.status === "escalated" ? target : null, version);
+  const need = needs.find((n) => workItemOfNeed(n) === r.id);
+  if (need?.kind === "failed") {
+    return (
+      <div className="callout stop">
+        <h2>Stalled: verification failed</h2>
+        <p className="voice small">The factory built this and stopped. The sandbox check found {need.failures.length === 1 ? "a problem" : `${need.failures.length} problems`}, and nothing is working on it now.</p>
+        <ul className="verdict" aria-label="What failed">
+          {need.failures.slice(0, 4).map((f, i) => (
+            <li key={i}>
+              <Cross /> <span>{f}</span>
+            </li>
+          ))}
+        </ul>
+        <div className="acts">
+          <button className="btn go" type="button" onClick={() => void act(() => client.retryRequest(r.id), "Asked the factory to try again.", `retry:${r.id}`)}>
+            Ask the factory to try again
+          </button>
+          <DropButton id={r.id} />
+        </div>
+      </div>
+    );
+  }
+  if (need?.kind === "stalled") {
+    const since = need.live?.started_at ?? r.created_at ?? undefined;
+    return (
+      <div className="callout stop">
+        <h2>Stopped responding</h2>
+        <p className="voice small">
+          {need.live === null ? "The factory says it is running this, but nothing has reported" : `The last thing it reported was ${stepName(need.live.step).toLowerCase()}. Nothing has reported`}
+          {since === undefined ? " for hours" : ` for ${dur((Date.now() - Date.parse(since)) / 1000)}`}. It is probably stuck or was cancelled on GitHub.
+        </p>
+        <div className="acts">
+          <button className="btn go" type="button" onClick={() => void act(() => client.retryRequest(r.id), "Started again now.", `retry:${r.id}`)}>
+            Retry now
+          </button>
+          <DropButton id={r.id} />
+        </div>
+      </div>
+    );
+  }
   if (r.status === "escalated") {
     const said = comments.state === "ready" ? questionFrom(comments.data) : null;
     return (
       <div className="callout stop">
         <h2>Stuck, and waiting for you</h2>
-        <p className="voice small">{r.last_error ?? said ?? "It used its attempts without passing the gates, and stopped rather than guess."}</p>
+        <Prose className="voice small" text={r.last_error ?? said ?? "It used its attempts without passing the gates, and stopped rather than guess."} />
         <div className="acts">
           {target !== null && (
             <button
@@ -329,7 +378,7 @@ function Callout({ request: r }: { request: Request }) {
       return (
         <div className="callout stop">
           <h2>Attempt {r.requeues} hit a snag</h2>
-          <p className="voice small">{r.last_error}</p>
+          <Prose className="voice small" text={r.last_error} />
           <div className="acts">
             <button className="btn go" type="button" onClick={() => void act(() => client.retryRequest(r.id), "Started again now.")}>
               Retry now
@@ -381,7 +430,7 @@ function Callout({ request: r }: { request: Request }) {
     return (
       <div className="callout">
         <h2>Turned down at triage</h2>
-        <p>{r.doc?.routing?.reason ?? "It judged there was nothing worth doing here."}</p>
+        <p>{reasonText(r.doc?.routing?.reason) || "It judged there was nothing worth doing here."}</p>
         {r.issue !== null && <ReopenButton issue={r.issue} />}
       </div>
     );
@@ -417,7 +466,9 @@ function ReopenButton({ issue }: { issue: number }) {
 }
 
 function Details({ request: r, spent, runs }: { request: Request; spent: number; runs: number }) {
-  const { client, act, ask, issues, repo, held } = useApp();
+  const { client, act, ask, issues, repo, held, needs } = useApp();
+  const need = needs.find((n) => workItemOfNeed(n) === r.id);
+  const shownStatus = need?.kind === "stalled" ? "stalled" : need?.kind === "failed" ? "verify_failed" : r.status;
   const convo = useBrainstorm(client, r.id.startsWith("issue-") ? null : r.id);
   const frame = convo.state === "ready" ? convo.data?.frame : undefined;
   const other = frame?.readings?.find((x) => !(frame.reading_taken ?? "").toLowerCase().includes(x.term.toLowerCase()));
@@ -429,7 +480,7 @@ function Details({ request: r, spent, runs }: { request: Request; spent: number;
       <dl>
         <dt>State</dt>
         <dd>
-          <Badge status={r.status} />
+          <Badge status={shownStatus} />
         </dd>
         <dt>Kind of work</dt>
         <dd>
@@ -454,7 +505,7 @@ function Details({ request: r, spent, runs }: { request: Request; spent: number;
           )}
           {doc?.routing !== undefined && (
             <small>
-              {doc.routing.by === "person" ? "Chosen by a person" : doc.routing.by === "table" ? "Chosen by the routing table" : "Chosen by the chief of staff"}: {doc.routing.reason}
+              {routingSentence(doc.routing, pipeName(r.pipeline).toLowerCase())}
             </small>
           )}
           {(doc?.routing?.overrides ?? []).map((o) => (
@@ -513,7 +564,7 @@ function Details({ request: r, spent, runs }: { request: Request; spent: number;
         )}
         <dt>Spent</dt>
         <dd>
-          {usd(spent)} over {runs} {runs === 1 ? "run" : "runs"}
+          {spent === 0 && runs > 0 ? "Not measured yet" : `${usd(spent)} over ${runs} ${runs === 1 ? "run" : "runs"}`}
         </dd>
         {frame?.reading_taken !== undefined && (
           <>
@@ -527,13 +578,13 @@ function Details({ request: r, spent, runs }: { request: Request; spent: number;
         {doc?.goal !== undefined && (
           <>
             <dt>What it&rsquo;s for</dt>
-            <dd>{doc.goal}</dd>
+            <dd><Prose text={doc.goal} /></dd>
           </>
         )}
         {doc?.success_check !== undefined && (
           <>
             <dt>How you&rsquo;ll know</dt>
-            <dd>{doc.success_check}</dd>
+            <dd><Prose text={doc.success_check} /></dd>
           </>
         )}
         {r.pr !== null && (
@@ -606,7 +657,7 @@ function Activity({ request: r, runs }: { request: Request; runs: readonly RunFi
   const events: { at: string; who: string; text: string }[] = [];
   if (doc !== null) {
     events.push({ at: doc.created_at, who: doc.source.actor === "factory" ? "The factory" : doc.source.actor, text: `Asked for this, from ${SOURCE[doc.source.kind] ?? doc.source.kind}.` });
-    if (doc.routing !== undefined) events.push({ at: doc.routing.at, who: doc.routing.by === "person" ? "A person" : "The factory", text: `Sent it to ${pipeName(doc.pipeline).toLowerCase()}. ${doc.routing.reason}` });
+    if (doc.routing !== undefined) events.push({ at: doc.routing.at, who: doc.routing.by === "person" ? "A person" : "The factory", text: routingSentence(doc.routing, pipeName(doc.pipeline).toLowerCase()) });
     for (const o of doc.routing?.overrides ?? []) events.push({ at: o.at, who: o.by, text: `Moved it from ${pipeName(o.from).toLowerCase()} to ${pipeName(o.to).toLowerCase()}.` });
   }
   for (const x of runs) {

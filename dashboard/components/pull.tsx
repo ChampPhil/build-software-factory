@@ -7,6 +7,7 @@ import { clock, summaryOf, ago } from "@/lib/view";
 import { parsePatch } from "@/lib/diff";
 import { useApp } from "@/components/app";
 import { Evidence } from "@/components/evidence";
+import { Prose } from "@/components/prose";
 import { Check, Cross, Loading, Out, Pending, Problem, Spin, autoGrow } from "@/components/ui";
 
 type Method = "squash" | "merge" | "rebase";
@@ -116,7 +117,7 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
           {p.body !== null && p.body.trim() !== "" && (
             <details className="past">
               <summary>The whole description</summary>
-              <pre className="log wrap-text">{p.body}</pre>
+              <Prose text={p.body} />
             </details>
           )}
           <p className="read-more">
@@ -162,7 +163,7 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
                   <span>{bot ? "The factory" : (c.user?.login ?? "someone")}</span>
                   <span>{clock(c.created_at)}</span>
                 </div>
-                <div className="text">{c.body}</div>
+                <Prose className="text" text={c.body} />
               </div>
             );
           })}
@@ -182,13 +183,22 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
         </button>
       </form>
 
-      {open && (
+      {open && p.draft && (
+        <div className="mergebar draft">
+          <div className="in">
+            <span className="what">Draft: the factory hasn&rsquo;t finished with this.</span>
+            <button className="btn quiet" type="button" onClick={() => void close()}>
+              Close without merging
+            </button>
+            <Out href={p.html_url}>Open on GitHub</Out>
+          </div>
+        </div>
+      )}
+      {open && !p.draft && (
         <div className="mergebar">
           <div className="in">
             <span className="what">
-              {p.draft
-                ? "Still a draft: the factory hasn't finished with it."
-                : failing.length > 0
+              {failing.length > 0
                   ? `${failing.length} ${failing.length === 1 ? "check failed" : "checks failed"}. GitHub may refuse the merge.`
                   : running.length > 0
                     ? "Checks are still running."

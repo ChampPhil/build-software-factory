@@ -141,6 +141,52 @@ export function Loading({ what }: { what: string }) {
   );
 }
 
+/**
+ * A grey bar standing where text will be, so a page keeps its final shape while it loads and never
+ * shows a raw id or the word "nothing" for something that simply has not arrived.
+ *
+ * size: roughly how much text it stands for. `head` is a page heading.
+ */
+export function Skel({ size = "mid" }: { size?: "short" | "mid" | "long" | "head" }) {
+  return <span className={`skel ${size}`} aria-hidden="true" />;
+}
+
+/**
+ * The one look for "there is nothing here". It states the fact in one line, says in a smaller line
+ * what will appear here, and carries the next action as a real button, so every empty list on every
+ * page looks the same and none of them looks like an error.
+ *
+ * title: the one-line fact, for example "Nothing is waiting on you."
+ * children: the smaller explanation and, optionally, the action.
+ */
+export function EmptyState({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <div className="empty">
+      <Check />
+      <div>
+        <p className="empty-title">{title}</p>
+        {children !== undefined && <div className="empty-note">{children}</div>}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A section heading with the number of things under it on the right and a hairline above, so
+ * sections are told apart by structure and not by a slightly different grey.
+ *
+ * id: the heading's id, for `aria-labelledby`.
+ * count: how many things are listed, or undefined to show none.
+ */
+export function Part({ id, children, count }: { id?: string; children: ReactNode; count?: number }) {
+  return (
+    <h2 className="part" {...(id === undefined ? {} : { id })}>
+      <span>{children}</span>
+      {count !== undefined && count > 0 && <span className="part-count">{count}</span>}
+    </h2>
+  );
+}
+
 /** A failure says what happened and offers the one thing that might fix it. */
 export function Problem({ error, retry }: { error: string; retry?: () => void }) {
   return (

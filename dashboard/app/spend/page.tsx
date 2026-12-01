@@ -10,13 +10,18 @@ import { day, dur, outcomeName, pct, pipeName, plural, titleOf, usd } from "@/li
 import type { DailyPoint, Pipeline } from "@/lib/types";
 import { useApp } from "@/components/app";
 import { Bar, Loading, Problem } from "@/components/ui";
+import { useTitle } from "@/components/title";
 import { EmptyFactoryNote } from "@/components/empty-factory";
 
 const SHARE_NAME: Readonly<Record<string, string>> = { product_work: "Product work", gardening: "Gardening and hardening", review_and_benchmarks: "Reviews and practices" };
 
 /** What the factory spends, against what it may, and what it got for it. */
+/** How many merges it takes before "merged with no edits" is a rate worth quoting rather than one example. */
+const MIN_MERGES_FOR_RATE = 5;
+
 export default function Spend() {
   const { client, index, settings, installed } = useApp();
+  useTitle("Spend");
   const ids = index.state === "ready" ? (index.data?.recent_runs ?? []) : [];
   const budgetFile = useBudget(client);
   const runs = useRunFiles(client, ids.slice(0, 60));
@@ -36,7 +41,6 @@ export default function Spend() {
     );
   }
   const m = data.metrics;
-  const budget = m.budget_usd ?? 0;
   const month = new Date().toISOString().slice(0, 7);
   // budget.json is the factory's own total, including setup. Step files are
   // only read for index.recent_runs, and that list is often empty.
@@ -63,13 +67,17 @@ export default function Spend() {
   const projected = choice === null ? null : projectToMonthEnd(setupUsd > 0 ? sinceSetup : spent, now);
   const read = settings.state === "ready" && settings.data !== null ? readSettings(settings.data) : null;
   const num = (k: string): number => (typeof read?.[k] === "number" ? read[k] : 0);
-  const monthly = typeof read?.["monthly_budget"] === "number" ? read["monthly_budget"] : budget;
+  // The index may not carry a budget; the setting on the Factory page always does.
+  const indexBudget = m.budget_usd ?? 0;
+  const monthly = typeof read?.["monthly_budget"] === "number" ? read["monthly_budget"] : indexBudget;
+  const budget = indexBudget > 0 ? indexBudget : monthly;
   const pipelineOfRun: Record<string, Pipeline> = {};
   if (runs.state === "ready") for (const r of runs.data) pipelineOfRun[r.id] = r.pipeline;
   const budgetShares = budgetFile.state === "ready" ? sharesFromBudget(budgetDoc?.spent_usd) : undefined;
   const stepShares = stepsReady ? spentByShare(steps.data, pipelineOfRun, month) : undefined;
   const shares = read === null ? [] : shareUse({ ...data, metrics: { ...data.metrics, budget_usd: monthly } }, { product_work: num("share_product_work"), gardening: num("share_gardening"), review_and_benchmarks: num("share_review") }, budgetShares ?? stepShares);
   const merged = m.merged ?? 0;
+  const kindTotal = Object.values(m.by_pipeline ?? {}).reduce((n, v) => n + (v.spend_usd ?? 0), 0);
   const clean = m.automation_rate === undefined ? null : Math.round(merged * m.automation_rate);
 
   return (
@@ -88,7 +96,6 @@ export default function Spend() {
                 <b>{usd(setupUsd)}</b> of that was one-time setup. It paid for building the private copy of the app. It will not repeat, and it does not come out of product work, gardening, or reviews. <b>{usd(sinceSetup)}</b> is the factory working since then.
               </>
             )}
-            {choice?.source === "budget" && setupUsd === 0 && <> The total is from budget.json.</>}
             {projected !== null && projected.known && <> At this pace the month ends near <b>{usd(projected.value)}</b>.</>}
             {setupUsd > 0 && projected !== null && projected.known && <> The pace uses the work since setup, not the setup charge.</>}
             {" "}The budget is a hard stop: runs end before they would pass it.
@@ -109,8 +116,8 @@ export default function Spend() {
         </div>
         <div>
           <div className="big">
-            {m.automation_rate === undefined ? "None yet" : pct(m.automation_rate)}
-            <small>merged with no edits from a person</small>
+            {m.automation_rate === undefined || merged === 0 ? "None yet" : merged < MIN_MERGES_FOR_RATE ? `${clean ?? 0} of ${merged}` : pct(m.automation_rate)}
+            <small>{merged > 0 && merged < MIN_MERGES_FOR_RATE ? "merged with no edits from a person, so far" : "merged with no edits from a person"}</small>
           </div>
           {clean !== null && merged > 0 && (
             <p>
@@ -134,8 +141,8 @@ export default function Spend() {
                     <small>{outcomeName(r.outcome)}</small>
                   </span>
                   <span role="cell">{pipeName(r.pipeline)}</span>
-                  <span role="cell">{dur(r.duration_sec)}</span>
-                  <span role="cell" className="r">{usd(r.cost_usd)}</span>
+                  <span role="cell" className="nw">{unmeasured(r) ? "Not measured" : dur(r.duration_sec)}</span>
+                  <span role="cell" className="r nw">{unmeasured(r) ? "Not measured" : usd(r.cost_usd)}</span>
                 </Link>
               ))}
             </div>
@@ -145,6 +152,11 @@ export default function Spend() {
         <aside className="rail">
           <section>
             <h2 className="part">By kind of work</h2>
+            {kindTotal > 0 && Math.abs(kindTotal - spent) > 0.005 && (
+              <p className="muted small">
+                {usd(kindTotal)} of the {usd(spent)} is attributed to a kind of work{setupUsd > 0 ? "; the rest is one-time setup" : ""}.
+              </p>
+            )}
             {Object.entries(m.by_pipeline ?? {}).map(([k, v]) => (
               <div className="lane-r" key={k}>
                 <span>
@@ -164,8 +176,7 @@ export default function Spend() {
           {shares.length > 0 && (
             <section>
               <h2 className="part">Against each share</h2>
-              {budgetShares !== undefined && <p className="muted small">From budget.json.</p>}
-              {shares.map((s) => (
+                            {shares.map((s) => (
                 <div className="lane-r" key={s.share}>
                   <span>{SHARE_NAME[s.share] ?? s.share}</span>
                   <b>
@@ -241,15 +252,26 @@ export default function Spend() {
   );
 }
 
-function Page({ children, money }: { children: ReactNode; money?: boolean }) {
+/**
+ * Whether a run has no real time or cost to show.
+ *
+ * A run that only opened a draft pull request is recorded the moment it opens, before time and
+ * spend are settled, so it would read "1 s, $0.00".
+ *
+ * r: a run file; only its outcome, duration and cost are read.
+ */
+function unmeasured(r: { outcome: string; duration_sec?: number | undefined; cost_usd: number }): boolean {
+  return r.outcome === "draft_pr" && (r.duration_sec ?? 0) < 5 && r.cost_usd === 0;
+}
+
+/** The page frame. The heading is always drawn, so the page never opens with a bare spinner. */
+function Page({ children }: { children: ReactNode; money?: boolean }) {
   return (
     <main className="wrap">
-      {money !== true && (
-        <header className="page-head">
-          <h1>Spend</h1>
-          <p className="rest">What the factory spends, against what it may, and what it got for it.</p>
-        </header>
-      )}
+      <header className="page-head">
+        <h1>Spend</h1>
+        <p className="rest">What the factory spends, against what it may, and what it got for it.</p>
+      </header>
       {children}
     </main>
   );
