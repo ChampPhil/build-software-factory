@@ -52,9 +52,9 @@ function signedOutGhEnv(): NodeJS.ProcessEnv {
 function node(
   script: string,
   args: string[],
-  opts: { cwd?: string; noGh?: boolean } = {},
+  opts: { cwd?: string; noGh?: boolean; env?: NodeJS.ProcessEnv } = {},
 ): { out: string; code: number } {
-  const env = opts.noGh === true ? signedOutGhEnv() : process.env;
+  const env = opts.env ?? (opts.noGh === true ? signedOutGhEnv() : process.env);
   try {
     const out = execFileSync("node", [join(SCRIPTS, script), ...args], {
       encoding: "utf8", stdio: "pipe", cwd: opts.cwd ?? ROOT, env,
@@ -515,7 +515,10 @@ describe("env-screen.mjs", () => {
       mkdirSync(join(root, "src"), { recursive: true });
       writeFileSync(join(root, "src", "app.ts"), ["export const a = process.env.PRESENT_NAME;", "export const b = process.env.ABSENT_NAME;", ""].join("\n"));
       writeFileSync(join(root, ".env"), "PRESENT_NAME=x\n");
-      const { code, out } = node("env-screen.mjs", ["--development", "--list-only", "--root", root]);
+      // As on a person's machine: no GITHUB_REPOSITORY, so the scan keeps its list locally.
+      const local: NodeJS.ProcessEnv = { ...process.env };
+      delete local["GITHUB_REPOSITORY"];
+      const { code, out } = node("env-screen.mjs", ["--development", "--list-only", "--root", root], { env: local });
       expect(out).not.toContain("failed unexpectedly");
       expect(out).toContain("ABSENT_NAME");
       expect(code).toBe(2);
