@@ -6,6 +6,45 @@ sees in their upgrade pull request.
 
 ## Unreleased
 
+## v0.4.0 (2026-12-02)
+
+Schemas: reads `*/1`, writes `*/1`. `sandbox.json` gains the optional
+`egress_refused`, and `trial.json` gains `phases`, `attempts`, `unstable`,
+`healed` and `sign_in.diagnosis`. All are additive.
+
+Setting up the sandbox takes fewer and shorter boots. On the test repo, the
+walkthrough's sandbox start went from about 4 minutes to 23 seconds, a role
+run skipped install and build, and a full setup passed on its first boot.
+
+- Command cache. A step whose command and files are unchanged is skipped,
+  and its outputs are restored, including links and empty folders. Every
+  restore is checked. A broken restore is healed in the same trial, and a
+  cache problem never changes a trial's outcome. Stage 2 and the role runs
+  restore Stage 1's cache. The cache folder is never committed.
+- Trial. It keeps going past a failure and tries a failing step a second
+  time. It names where every second went (`phases`) and takes
+  `--until STAGE` for a quick retry after a recipe-only change.
+- Services. A service without a `ready_command` is ready only when a real
+  listener holds a connection open, not when Docker's port proxy accepts one.
+- Sign-in. A failed sign-in arrives with what the browser saw
+  (`sign_in.diagnosis`: status, final URL, title, text and a screenshot).
+  `bsf sandbox browser session` mints cookies from a few lines, and
+  screenshots use the Chrome already on the runner.
+- Walkthrough. The gate is computed from the recorded `requests.jsonl` and
+  the firewall's `audit.jsonl`, not from lists the agent types. The agent
+  accounts for each item with an `accounted` line, and can check its report
+  with `walkthrough-check --draft` and `--template`. The walkthrough's
+  browser no longer calls Google's autofill service on every form.
+  `bsf sandbox egress` lists the hosts the firewall refused.
+- `bsf setup boot` runs a boot from the person's machine. It dispatches,
+  waits, downloads to `.factory/setup/boots/<run>/` and records the boot. A
+  progress breaker says to change approach after three boots that get no
+  further.
+- Also since v0.3.0 (#102 to #119): local-first setup, the Stage 2
+  journey walkthrough, the verifier's findings going back to the builder, a
+  briefer role that writes the review package, run records with cost, and
+  dashboard fixes.
+
 ## v0.3.0 (2026-11-29)
 
 Schemas: reads `*/1`, writes `*/1`.
