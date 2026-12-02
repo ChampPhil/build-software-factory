@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync, readdirSync, existsSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { readFileSync, readdirSync, existsSync, mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
@@ -506,4 +506,21 @@ describe("env-screen.mjs", () => {
       rmSync(lock, { force: true });
     }
   });
+
+  it("exits 2 and names what is missing when code reads a setting the env file lacks", () => {
+    // Run C on the harness: the scan said "2 settings are waiting" (its exit 1)
+    // and the screen called that a failure, so the env file was never saved.
+    const root = mkdtempSync(join(tmpdir(), "bsf-env-wait-"));
+    try {
+      mkdirSync(join(root, "src"), { recursive: true });
+      writeFileSync(join(root, "src", "app.ts"), ["export const a = process.env.PRESENT_NAME;", "export const b = process.env.ABSENT_NAME;", ""].join("\n"));
+      writeFileSync(join(root, ".env"), "PRESENT_NAME=x\n");
+      const { code, out } = node("env-screen.mjs", ["--development", "--list-only", "--root", root]);
+      expect(out).not.toContain("failed unexpectedly");
+      expect(out).toContain("ABSENT_NAME");
+      expect(code).toBe(2);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 60_000);
 });
