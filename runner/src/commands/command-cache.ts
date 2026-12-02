@@ -87,6 +87,7 @@ const SCHEMA = "sandbox-command-cache/2" as const;
 export function loadCommandCache(workspace: string): CommandCacheFile {
   const path = join(workspace, COMMAND_CACHE_DIR, "record.json");
   if (!existsSync(path)) return { schema: SCHEMA, steps: {} };
+  keepOutOfGit(workspace);
   try {
     const parsed = JSON.parse(readFileSync(path, "utf8")) as CommandCacheFile;
     if (parsed.schema !== SCHEMA || parsed.steps === null || typeof parsed.steps !== "object") {
@@ -105,9 +106,29 @@ export function loadCommandCache(workspace: string): CommandCacheFile {
  * @param cache - The record to store.
  */
 export function saveCommandCache(workspace: string, cache: CommandCacheFile): void {
+  const dir = keepOutOfGit(workspace);
+  writeFileSync(join(dir, "record.json"), `${JSON.stringify(cache, null, 2)}\n`);
+}
+
+/**
+ * Make the cache folder, and make it ignore itself in git.
+ *
+ * The archives hold a whole install (hundreds of megabytes). Run C on the
+ * harness: the setup pull-request step restored the cache, committed
+ * `.factory`, and GitHub refused the push over the 100 MB file limit. A
+ * `.gitignore` of `*` inside the folder keeps every `git add` away from it,
+ * whatever the repo's own ignore rules say. It is written on load too, so a
+ * cache restored from before this rule gets it.
+ *
+ * @param workspace - Checkout the cache belongs to.
+ * @returns The cache folder.
+ */
+export function keepOutOfGit(workspace: string): string {
   const dir = join(workspace, COMMAND_CACHE_DIR);
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "record.json"), `${JSON.stringify(cache, null, 2)}\n`);
+  const ignore = join(dir, ".gitignore");
+  if (!existsSync(ignore)) writeFileSync(ignore, ["# The factory's command cache: archives of installs, never committed.", "*", ""].join("\n"));
+  return dir;
 }
 
 /**
@@ -733,7 +754,7 @@ export function restoreStep(workspace: string, step: CachedStep, stored: CachedC
  */
 function archiveWrites(workspace: string, step: CachedStep, writes: readonly string[]): void {
   const archive = archivePath(workspace, step);
-  mkdirSync(join(workspace, COMMAND_CACHE_DIR), { recursive: true });
+  keepOutOfGit(workspace);
   rmSync(archive, { force: true });
   if (writes.length === 0) return;
   const list = join(workspace, COMMAND_CACHE_DIR, `${step}.list`);

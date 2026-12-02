@@ -25197,6 +25197,7 @@ import { isAbsolute as isAbsolute2, join as join12, relative as relative5, resol
 function loadCommandCache(workspace) {
   const path2 = join12(workspace, COMMAND_CACHE_DIR, "record.json");
   if (!existsSync9(path2)) return { schema: SCHEMA, steps: {} };
+  keepOutOfGit(workspace);
   try {
     const parsed = JSON.parse(readFileSync11(path2, "utf8"));
     if (parsed.schema !== SCHEMA || parsed.steps === null || typeof parsed.steps !== "object") {
@@ -25208,10 +25209,16 @@ function loadCommandCache(workspace) {
   }
 }
 function saveCommandCache(workspace, cache2) {
-  const dir = join12(workspace, COMMAND_CACHE_DIR);
-  mkdirSync4(dir, { recursive: true });
+  const dir = keepOutOfGit(workspace);
   writeFileSync4(join12(dir, "record.json"), `${JSON.stringify(cache2, null, 2)}
 `);
+}
+function keepOutOfGit(workspace) {
+  const dir = join12(workspace, COMMAND_CACHE_DIR);
+  mkdirSync4(dir, { recursive: true });
+  const ignore = join12(dir, ".gitignore");
+  if (!existsSync9(ignore)) writeFileSync4(ignore, ["# The factory's command cache: archives of installs, never committed.", "*", ""].join("\n"));
+  return dir;
 }
 function located(workspace, path2) {
   return isAbsolute2(path2) ? path2 : join12(workspace, path2);
@@ -25509,7 +25516,7 @@ function restoreStep(workspace, step, stored) {
 }
 function archiveWrites(workspace, step, writes) {
   const archive = archivePath(workspace, step);
-  mkdirSync4(join12(workspace, COMMAND_CACHE_DIR), { recursive: true });
+  keepOutOfGit(workspace);
   rmSync(archive, { force: true });
   if (writes.length === 0) return;
   const list = join12(workspace, COMMAND_CACHE_DIR, `${step}.list`);

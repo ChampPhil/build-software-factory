@@ -21,6 +21,7 @@ import {
   carryOutsideReads,
   changedPaths,
   hasTracer,
+  saveCommandCache,
   hashFiles,
   loadCommandCache,
   parseStraceTrace,
@@ -283,4 +284,19 @@ describe("a traced command that leaves a server running", () => {
     spawnSync("sleep", ["5"]);
     expect(existsSync(marker)).toBe(false);
   }, 20_000);
+});
+
+describe("the cache folder in git", () => {
+  // Run C: the setup pull-request step committed .factory with a 558 MB install.tar in it,
+  // and GitHub refused the push. Nothing under the cache may ever be staged.
+  it("is never staged by git add -A, whatever the repo ignores", () => {
+    const ws = mkdtempSync(join(tmpdir(), "bsf-cache-git-"));
+    spawnSync("git", ["init", "-q"], { cwd: ws });
+    writeFileSync(join(ws, "app.txt"), "x");
+    saveCommandCache(ws, loadCommandCache(ws));
+    writeFileSync(join(ws, COMMAND_CACHE_DIR, "install.tar"), "big");
+    spawnSync("git", ["add", "-A"], { cwd: ws });
+    const staged = spawnSync("git", ["diff", "--cached", "--name-only"], { cwd: ws, encoding: "utf8" }).stdout.split(/\s+/).filter(Boolean);
+    expect(staged).toEqual(["app.txt"]);
+  });
 });
