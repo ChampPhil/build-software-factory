@@ -1,5 +1,5 @@
 {
-  "frozen_at": "2026-12-01",
+  "frozen_at": "2026-12-02",
   "schema_major": 1,
   "note": "The shape of every schema at the frozen major. `bsf schema-surface --check` compares the live schemas against this and fails on a breaking change. Regenerate with `bsf schema-surface --freeze` only alongside an additive change, or alongside a major bump that ships a migration in `bsf migrate`.",
   "surface": {
@@ -3061,6 +3061,7 @@
           "dependencies",
           "dropped",
           "egress",
+          "egress_refused",
           "env",
           "episode",
           "frozen_at",
@@ -3302,6 +3303,29 @@
       "/properties/egress/items": {
         "type": "string",
         "pattern": "^[a-z0-9.*-]+$"
+      },
+      "/properties/egress_refused": {
+        "type": "array"
+      },
+      "/properties/egress_refused/items": {
+        "type": "object",
+        "properties": [
+          "host",
+          "seen_by_person"
+        ],
+        "required": [
+          "host",
+          "seen_by_person"
+        ],
+        "additionalProperties": false
+      },
+      "/properties/egress_refused/items/properties/host": {
+        "type": "string",
+        "pattern": "^[a-z0-9.*-]+$"
+      },
+      "/properties/egress_refused/items/properties/seen_by_person": {
+        "type": "string",
+        "minLength": 1
       },
       "/properties/stubs": {
         "type": "array"

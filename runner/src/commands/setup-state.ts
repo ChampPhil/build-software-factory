@@ -80,6 +80,75 @@ export interface BootAttemptRecord {
   readonly at: string;
 }
 
+/** The stages a boot passes through, in order; a boot's progress is how far along this it got. */
+export const BOOT_STAGES = ["install", "build", "seed", "run", "sign_in", "probes", "test", "walkthrough"] as const;
+
+/** One stage of {@link BOOT_STAGES}. */
+export type BootStage = (typeof BOOT_STAGES)[number];
+
+/**
+ * One boot as `bsf setup boot` recorded it from the files the run uploaded.
+ *
+ * runId: the Actions run.
+ * head: the commit it booted.
+ * stage: what was dispatched, `boot` or `walkthrough`.
+ * furthest: the furthest stage passed with every stage before it passed; null when not even install passed.
+ * journeysOk: walkthrough journeys that passed, which counts as progress within the walkthrough stage.
+ * failing: each failing stage with a hash of its output tail, so the same failure is recognised.
+ * cancelled: the run was cancelled; it counts toward nothing.
+ * at: when it was recorded.
+ */
+export interface BootRecord {
+  readonly runId: string;
+  readonly head: string;
+  readonly stage: "boot" | "walkthrough";
+  readonly furthest: BootStage | null;
+  readonly journeysOk: number;
+  readonly failing: readonly { readonly stage: string; readonly tailHash: string }[];
+  readonly cancelled: boolean;
+  readonly at: string;
+  /** Set when the boot was told to stop after this stage; such a boot is not counted for progress. */
+  readonly until?: string;
+}
+
+/** How many boots in a row may fail to beat the best one before the approach has to change. */
+export const PROGRESS_BREAKER_BOOTS = 3;
+
+/**
+ * A boot's progress as a number: the furthest stage's position, plus a fraction for walkthrough journeys.
+ *
+ * r: the boot.
+ */
+export function bootProgress(r: BootRecord): number {
+  const stage = r.furthest === null ? -1 : BOOT_STAGES.indexOf(r.furthest);
+  return stage + Math.min(r.journeysOk, 999) / 1000;
+}
+
+/**
+ * Whether the boots since the last reset have stopped making progress.
+ *
+ * A boot makes progress when it gets further than every boot before it;
+ * cancelled runs and boots told to stop early count for nothing. After PROGRESS_BREAKER_BOOTS boots in a
+ * row that do not, the breaker trips.
+ *
+ * boots: every recorded boot, oldest first.
+ * resetAt: the index from which boots count again, set when the breaker last tripped.
+ * Returns whether it tripped, how many boots in a row made no progress, and the best progress so far.
+ */
+export function progressBreaker(boots: readonly BootRecord[], resetAt = 0): { tripped: boolean; sinceBest: number; best: number } {
+  let best = -Infinity;
+  let sinceBest = 0;
+  boots.forEach((b, i) => {
+    if (b.cancelled || b.until !== undefined) return;
+    const p = bootProgress(b);
+    if (p > best) {
+      best = p;
+      sinceBest = 0;
+    } else if (i >= resetAt) sinceBest++;
+  });
+  return { tripped: sinceBest >= PROGRESS_BREAKER_BOOTS, sinceBest, best };
+}
+
 /**
  * Persisted local setup state stored in `.factory/setup-state.json`.
  *
@@ -110,6 +179,12 @@ export interface LocalSetupState {
   readonly lastErrorHash: string | null;
   readonly consecutiveSameError: number;
   readonly circuitBreakerTripped: boolean;
+  /** Boots recorded by `bsf setup boot`, oldest first. */
+  readonly boots?: readonly BootRecord[];
+  /** Index into `boots` from which the progress breaker counts again. */
+  readonly progressResetAt?: number;
+  /** True from a progress-breaker trip until the next boot is recorded. */
+  readonly progressTripped?: boolean;
 }
 
 /** Static step catalog in exact execution order. */
@@ -175,7 +250,7 @@ export const STEP_SPECS: readonly LocalStepSpec[] = [
     number: 8,
     title: "Sandbox design & Stage 1 deterministic boot",
     instruction:
-      "Design `.factory/sandbox/manifest.json` on `factory/setup`, verify locally with `bsf sandbox check`, push, dispatch `gh workflow run factory-setup-boot.yml -f ref=factory/setup`, watch to completion, and record the result via `bsf setup record-boot --stage 1 --status <pass|fail> [--error \"...\"]`.",
+      "Design `.factory/sandbox/manifest.json` on `factory/setup`, commit and push it, then run `bsf setup boot`. It checks the recipe, dispatches the boot on GitHub, waits, downloads what the run uploaded into `.factory/setup/boots/<run-id>/`, records the boot, and prints the phases, the failures and what changed since the last boot. Fix what it names and run it again; add `--until STAGE` to stop early while fixing an early stage.",
     humanGate: false,
   },
   {
@@ -312,6 +387,9 @@ export function loadLocalSetupState(root: string, now = new Date().toISOString()
       lastErrorHash: typeof parsed.lastErrorHash === "string" ? parsed.lastErrorHash : null,
       consecutiveSameError: typeof parsed.consecutiveSameError === "number" ? parsed.consecutiveSameError : 0,
       circuitBreakerTripped: parsed.circuitBreakerTripped === true,
+      ...(Array.isArray(parsed.boots) ? { boots: parsed.boots } : {}),
+      ...(typeof parsed.progressResetAt === "number" ? { progressResetAt: parsed.progressResetAt } : {}),
+      ...(parsed.progressTripped === true ? { progressTripped: true } : {}),
     };
   } catch {
     return emptyLocalSetupState(now);
@@ -427,6 +505,10 @@ export function runSetupNext(root: string, now = new Date().toISOString()): Loca
   ];
   for (const w of detectResurrectedFiles(root, state)) lines.push(w);
 
+  if (state.progressTripped === true && (next.id === "sandbox_boot_stage1" || next.id === "sandbox_boot_stage2")) {
+    lines.push(...changeOfApproach(state));
+  }
+
   if (state.circuitBreakerTripped && next.id === "sandbox_boot_stage1") {
     lines.push(
       `CIRCUIT BREAKER ACTIVE: ${state.consecutiveSameError} consecutive boots failed with the exact same error (${state.lastErrorHash ?? "unknown"}).`,
@@ -442,6 +524,25 @@ export function runSetupNext(root: string, now = new Date().toISOString()): Loca
     lines.push("SETUP NOT COMPLETE — DO NOT END TURN. Execute NEXT ACTION now, then run `bsf setup next` again.");
   }
   return { code: 0, lines };
+}
+
+/**
+ * What to do instead when boots have stopped getting further: the two changes of approach from repair.md.
+ *
+ * state: the setup state, for the stage the boots keep stopping at.
+ * Returns the lines `bsf setup next` prints.
+ */
+export function changeOfApproach(state: LocalSetupState): string[] {
+  const boots = state.boots ?? [];
+  const last = [...boots].reverse().find((b) => !b.cancelled);
+  const stuck = last?.failing[0]?.stage ?? "the same stage";
+  return [
+    `CHANGE OF APPROACH: ${PROGRESS_BREAKER_BOOTS} boots in a row got no further than the best one before them; they keep stopping at ${stuck}.`,
+    "Do not push another fix of the same kind. Take one of these two, decide which yourself, and do not ask the person:",
+    `  1. Yield the dependency behind ${stuck}: give it a stand-in and list it in capabilities.not_exercised with why, so the boot gets past it and everything after it is measured.`,
+    "  2. If the failure is the factory's, not the recipe's, fix it in this repo's copy of the workflow or runner, and write what you changed and why in the setup record.",
+    "Then run `bsf setup boot` again. The count starts over from this boot.",
+  ];
 }
 
 /**

@@ -360,11 +360,20 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf sandbox dry-run   (start the sandbox and serve the app, as the checker will)
   bsf sandbox start [--serve] [--always-host] [--info-file PATH]
       Bring up the frozen sandbox: its services, its closed environment, its install.
-  bsf sandbox walkthrough-check --file PATH --dir DIR
-      Validate the Stage 2 Playwright AI walkthrough report and on-disk screenshots.
+  bsf sandbox walkthrough-check --file PATH --dir DIR [--requests PATH] [--firewall PATH] [--draft] [--template]
+      Judge the Stage 2 walkthrough from what was recorded: the app's responses
+      and the firewall's refusals, checked against the report. --draft runs the
+      same check inside the agent's container; --template writes a report
+      skeleton with every journey named.
+  bsf sandbox egress --logs DIR [--out PATH]
+      The hosts the firewall refused, with counts and wildcard suggestions.
+  bsf sandbox browser session --open PATH --wait-url GLOB [--script FILE] [--timeout S]
+      Sign in with a real browser and print the cookies in the sign-in format.
+  bsf sandbox report --trial PATH
+      A trial's summary and the table of where its time went.
   bsf sandbox check [--file PATH]
       Validate a sandbox manifest.
-  bsf sandbox trial --candidate PATH --out PATH
+  bsf sandbox trial --candidate PATH --out PATH [--until STAGE]
       Run a candidate manifest: the tier it actually reaches, its sign-in, and each dependency's probe.
   bsf sandbox freeze --rounds CANDIDATE:TRIAL[,...] --out PATH
       Write the manifest from the best measured round, at the tier it reached, with what it proved.
@@ -612,7 +621,7 @@ async function main(argv: readonly string[]): Promise<number> {
     case "dashboard-link":
       return dashboardLinkCommand(args);
     case "sandbox":
-      return sandboxCommandCli(second, args);
+      return sandboxCommandCli(second, args, command[2]);
     case "env":
       return (await import("./commands/env-command.js")).envCommand(second, args);
     case "credentials":
@@ -3022,7 +3031,7 @@ async function scratchCommand(args: Args): Promise<number> {
   return 0;
 }
 
-async function sandboxCommandCli(second: string | undefined, args: Args): Promise<number> {
+async function sandboxCommandCli(second: string | undefined, args: Args, third?: string): Promise<number> {
   if (second === "scratch") return scratchCommand(args);
   if (second === "start") {
     // --if-present: the gates run on every PR, including those opened before
@@ -3075,17 +3084,16 @@ async function sandboxCommandCli(second: string | undefined, args: Args): Promis
     return 0;
   }
   if (second === "walkthrough-check") {
-    const file = typeof args["file"] === "string" ? args["file"] : "/tmp/gh-aw/agent/bsf/walkthrough/report.json";
-    const dir = typeof args["dir"] === "string" ? args["dir"] : dirname(file);
-    const { checkWalkthroughFile, formatWalkthroughResult } = await import("./commands/walkthrough.js");
-    const result = checkWalkthroughFile(file, dir);
-    const formatted = formatWalkthroughResult(result);
-    if (result.ok) {
-      process.stdout.write(`${formatted}\n`);
-      return 0;
-    }
-    process.stderr.write(`${formatted}\n`);
-    return 1;
+    const { walkthroughCheckCommand } = await import("./commands/sandbox-cli.js");
+    return walkthroughCheckCommand(args, (line, err) => (err ? process.stderr : process.stdout).write(`${line}\n`));
+  }
+  if (second === "egress") {
+    const { egressCommand } = await import("./commands/sandbox-cli.js");
+    return egressCommand(args, (line, err) => (err ? process.stderr : process.stdout).write(`${line}\n`));
+  }
+  if (second === "browser") {
+    const { browserCommand } = await import("./commands/browser-session.js");
+    return browserCommand(third, args, (line, err) => (err ? process.stderr : process.stdout).write(`${line}\n`));
   }
   if (second === "ui-paths") {
     // `bsf sandbox ui-paths [--file PATH]`: record which files are the UI, so
@@ -3149,6 +3157,11 @@ async function sandboxCommandCli(second: string | undefined, args: Args): Promis
     }
     process.stdout.write(`dry run passed: ${served.url ?? "no app to serve"}\n`);
     return 0;
+  }
+  if (second === "report" && typeof args["trial"] === "string") {
+    // `bsf sandbox report --trial PATH`: a trial's summary and where its time went.
+    const { trialPhasesCommand } = await import("./commands/sandbox-cli.js");
+    return trialPhasesCommand(args["trial"], (line, err) => (err ? process.stderr : process.stdout).write(`${line}\n`));
   }
   if (second === "report") {
     // `bsf sandbox report --from PATH [--work-item ID]`: a role found the
@@ -3221,7 +3234,11 @@ async function sandboxCommandCli(second: string | undefined, args: Args): Promis
   if (second === "trial") {
     const candidate = args["candidate"];
     const out = args["out"];
-    if (typeof candidate !== "string" || typeof out !== "string") die("usage: bsf sandbox trial --candidate PATH --out PATH");
+    if (typeof candidate !== "string" || typeof out !== "string") die("usage: bsf sandbox trial --candidate PATH --out PATH [--until STAGE]");
+    const { UNTIL_STAGES } = await import("./commands/sandbox.js");
+    const untilRaw = typeof args["until"] === "string" ? args["until"].trim() : "";
+    if (untilRaw !== "" && !(UNTIL_STAGES as readonly string[]).includes(untilRaw)) die(`--until takes one of: ${UNTIL_STAGES.join(", ")}`);
+    const until = untilRaw === "" ? undefined : (untilRaw as import("./commands/sandbox.js").UntilStage);
     let fakeKeys: readonly string[] | null = null;
     const repo = process.env["GITHUB_REPOSITORY"];
     if (repo !== undefined && repo !== "") {
@@ -3239,6 +3256,7 @@ async function sandboxCommandCli(second: string | undefined, args: Args): Promis
       out,
       ...(process.env["FACTORY_SANDBOX_ENV"] === undefined ? {} : { secretBlob: process.env["FACTORY_SANDBOX_ENV"] }),
       fakeKeys,
+      ...(until === undefined ? {} : { until }),
     });
     setOutput("reached", r.reached);
     setOutput("claimed", r.claimed);

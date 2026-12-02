@@ -185,6 +185,51 @@ pre-agent-steps:
     shell: bash
     run: |
       mkdir -p /tmp/gh-aw/agent/bsf/walkthrough/screenshots
+      # The agent checks its own report with the same code the gate runs
+      # (`walkthrough-check --draft`); it sees /tmp/gh-aw/agent, not $RUNNER_TEMP.
+      mkdir -p /tmp/gh-aw/agent/bsf/bin
+      cp -R "$RUNNER_TEMP/bsf/." /tmp/gh-aw/agent/bsf/bin/
+      # Chromium calls content-autofill.googleapis.com whenever a page has a
+      # form (every sign-in page), and the firewall refused it in every
+      # walkthrough, so the gate failed on the browser rather than the app.
+      # AutofillServerCommunication turns that off. Chromium keeps only the
+      # last --disable-features it is given, so this one carries Playwright's
+      # own list too (from playwright-core 1.65; a name an older Chromium does
+      # not know is ignored), plus any the repo's config already disables.
+      # gh-aw drops Playwright launch args, but the Playwright CLI reads this
+      # file from the working folder; a repo's own config is kept and extended.
+      node --input-type=module -e '
+        import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+        const file = ".playwright/cli.config.json";
+        const cfg = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
+        cfg.browser ??= {};
+        cfg.browser.launchOptions ??= {};
+        const playwrights = ["AvoidUnnecessaryBeforeUnloadCheckSync", "DestroyProfileOnBrowserClose", "HttpsUpgrades",
+          "HttpsFirstBalancedModeAutoEnable", "LensOverlay", "MediaRouter", "PaintHolding", "ThirdPartyStoragePartitioning",
+          "AvoidCorsURLLoaderRestartOnRedirect", "TcpPortRandomizationWin", "OptimizationHints", "NetworkTimeServiceQuerying",
+          "AimEnabled", "PreconnectToSearch", "msForceBrowserSignIn", "msEdgeUpdateLaunchServicesPreferredVersion"];
+        const flag = "--disable-features=";
+        const args = cfg.browser.launchOptions.args ?? [];
+        const theirs = args.filter((a) => a.startsWith(flag)).flatMap((a) => a.slice(flag.length).split(","));
+        const features = [...new Set([...playwrights, ...theirs, "AutofillServerCommunication"].filter(Boolean))];
+        cfg.browser.launchOptions.args = [...args.filter((a) => !a.startsWith(flag)), flag + features.join(",")];
+        mkdirSync(".playwright", { recursive: true });
+        writeFileSync(file, JSON.stringify(cfg, null, 2));
+      '
+  # Install and build come from the last trial's command cache when nothing
+  # they read has changed, instead of running again minutes after Stage 1 did.
+  # The tracer is what makes a skip safe: without it every step runs.
+  - name: Install the file tracer the command cache uses
+    shell: bash
+    run: command -v strace >/dev/null || { sudo apt-get update && sudo apt-get install -y strace; }
+  - name: Restore command outputs from the last trial
+    continue-on-error: true
+    uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+    with:
+      path: .factory/sandbox/command-cache
+      key: bsf-command-cache-${{ github.run_id }}
+      restore-keys: |
+        bsf-command-cache-
   - name: Start the sandbox and serve the app on the runner
     shell: bash
     env:
@@ -192,6 +237,24 @@ pre-agent-steps:
     run: bsf sandbox start --serve --always-host
 
 post-steps:
+  # The firewall writes its log as root. A copy the runner can read is what
+  # the gate checks the report against, and what `bsf setup boot` downloads.
+  - name: Copy the firewall's log where the check can read it
+    if: always()
+    shell: bash
+    run: |
+      log=/tmp/gh-aw/sandbox/firewall/logs/audit.jsonl
+      mkdir -p /tmp/gh-aw/agent/bsf/walkthrough
+      if [ -r "$log" ]; then cp "$log" /tmp/gh-aw/agent/bsf/walkthrough/audit.jsonl
+      elif [ -e "$log" ]; then sudo cp "$log" /tmp/gh-aw/agent/bsf/walkthrough/audit.jsonl && sudo chmod a+r /tmp/gh-aw/agent/bsf/walkthrough/audit.jsonl
+      else echo "no firewall log at $log"; fi
+  # Runs before the upload, so requests.jsonl and egress.json, which it writes
+  # beside the report, go up with the screenshots.
+  - name: Verify the walkthrough against what was recorded
+    id: verify
+    if: always()
+    shell: bash
+    run: bsf sandbox walkthrough-check --file /tmp/gh-aw/agent/bsf/walkthrough/report.json --dir /tmp/gh-aw/agent/bsf/walkthrough --firewall /tmp/gh-aw/agent/bsf/walkthrough/audit.jsonl
   - name: Upload the Stage 2 Playwright walkthrough report and screenshots
     if: always()
     uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -199,9 +262,6 @@ post-steps:
       name: setup-boot-walkthrough
       path: /tmp/gh-aw/agent/bsf/walkthrough
       if-no-files-found: ignore
-  - name: Verify the walkthrough report and screenshots
-    shell: bash
-    run: bsf sandbox walkthrough-check --file /tmp/gh-aw/agent/bsf/walkthrough/report.json --dir /tmp/gh-aw/agent/bsf/walkthrough
 ---
 
 # Setup Playwright Journey Walkthrough
@@ -218,6 +278,13 @@ finish line.
    - `session_file`, when non-null, holds the Playwright storage state minted by the manifest's `sign_in` command (typically `/tmp/gh-aw/agent/bsf/session.json`).
    - If `session_file` is null and `sign_in_problem` is non-null, record that exact failure in your report if any journey requires sign-in.
 2. Read `.factory/definition/context/feature-map.md` (if present) and `.factory/sandbox/manifest.json` (`app_url`, `capabilities`, `dependencies`, `sign_in`) to determine every user journey on the finish line.
+3. Write the report skeleton, with every journey already named, before you open a page:
+
+   ```bash
+   /tmp/gh-aw/agent/bsf/bin/bsf sandbox walkthrough-check --template --file /tmp/gh-aw/agent/bsf/walkthrough/report.json
+   ```
+
+   Fill that file in as you go rather than writing a new one at the end.
 
 ## 2. Open the app in Playwright Chromium and verify real rendering & auth
 
@@ -255,6 +322,9 @@ Write `/tmp/gh-aw/agent/bsf/walkthrough/report.json` with **exactly** this JSON 
   "summary": "Plain-English summary of every journey clicked through and any issues found.",
   "console_errors": [],
   "failed_requests": [],
+  "accounted": [
+    { "what": "GET /api/me 401", "seen_by_person": "nothing: the signed-out home page asks the user to sign in" }
+  ],
   "fidelity_audit": {
     "services_verified": ["postgres", "inngest"],
     "backend_mutations_verified": ["Created item on /dashboard and confirmed it persisted after reload"],
@@ -280,6 +350,17 @@ Write `/tmp/gh-aw/agent/bsf/walkthrough/report.json` with **exactly** this JSON 
 ```
 
 Rules for `report.json`:
+- Every list is a list of **strings**. `console_errors` holds each message exactly as the console printed it; `failed_requests` holds lines like `"GET /api/me 401"`, never objects.
+- Every request the app answered with 400 or more, every console error, and every host the firewall refused needs one line in `accounted`: `{"what": "<the exact key>", "seen_by_person": "<what a person using the page sees because of it>"}`. The key is `METHOD PATH STATUS` for a request (query values dropped, as in `/tmp/gh-aw/agent/bsf/requests.jsonl`), the message itself for a console error, and `denied host HOST` for a refused host. A handled 401 on a signed-out page is fine once it is accounted for; you do not need to argue it.
+- What is fatal: a 5xx from the app, or a script or stylesheet that failed to load. Accounting for those does not make the walkthrough pass; set the journey `"ok": false` and say what broke.
+- Do not repeat in `defeatist_gaps` what `capabilities.not_exercised` in the manifest already declares. That list says what the sandbox does not cover; the gaps list is for what you found broken or hollow.
+- Before you finish, run the same check the gate runs and fix the report until it prints no error:
+
+  ```bash
+  /tmp/gh-aw/agent/bsf/bin/bsf sandbox walkthrough-check --draft --file /tmp/gh-aw/agent/bsf/walkthrough/report.json --dir /tmp/gh-aw/agent/bsf/walkthrough
+  ```
+
+  It reads the app's request log the runner mirrors into `/tmp/gh-aw/agent/bsf/requests.jsonl` every few seconds, so run it again after your last click.
 - `screenshot` must be a path **relative** to `/tmp/gh-aw/agent/bsf/walkthrough/` (for example `"screenshots/create-item.png"`), and the file must actually exist and be non-empty on disk.
 - `verdict` may be `"pass"` **only** when every journey has `"ok": true`, the app genuinely rendered without fatal browser console errors, and every UI journey saved a real screenshot. Otherwise set `"verdict": "fail"`.
 - Never print raw secret values into `report.json` or logs.

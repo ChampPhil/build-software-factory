@@ -3,27 +3,19 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { applyInterception, startStubs, type InterceptedStub } from "./stubs.js";
-import { mintSession, proofComplete, runProbes, storageState, type ProbeOutcome } from "./sandbox-proof.js";
+import { lookAtPages, mintSession, proofComplete, runProbes, storageState, type PageLook, type ProbeOutcome, type SessionCookie } from "./sandbox-proof.js";
 import { readCoverage, runSarifCheck } from "../lib/tools.js";
 import { connect } from "node:net";
 import { dirname, join } from "node:path";
 import { resolveRead } from "../lib/config.js";
 import { validate } from "../lib/schema.js";
 import { SUPERVISOR_SOURCE } from "./supervisor-source.js";
+import { HTTP_FORWARD_SOURCE } from "./http-forward-source.js";
 import { bootProblems, namesFromBootLog } from "./boot-checks.js";
-import {
-  cacheHit,
-  changedPaths,
-  fallbackReads,
-  forgetFrom,
-  hashFiles,
-  loadCommandCache,
-  rememberCommand,
-  runObserved,
-  snapshotStamps,
-  type CachedStep,
-  type CommandCacheFile,
-} from "./command-cache.js";
+import type { CachedStep } from "./command-cache.js";
+import { plainRun, since, StepRunner, tailOf, type Phase, type StepName, type StepOutcome } from "./step-runner.js";
+
+export { tailOf, type StepAttempt, type StepOutcome, type Phase } from "./step-runner.js";
 
 /**
  * `bsf sandbox start` — bring up the frozen sandbox for a role.
@@ -77,6 +69,8 @@ export interface SandboxManifest {
   readonly dropped?: readonly { readonly from: string; readonly what: string; readonly why: string }[];
   readonly dependencies?: readonly Dependency[];
   readonly sign_in?: { readonly command: string; readonly why: string };
+  /** Hosts the firewall refused that stay refused on purpose, and what the person sees without each. */
+  readonly egress_refused?: readonly { readonly host: string; readonly seen_by_person: string }[];
   readonly capabilities?: {
     readonly exercised: readonly string[];
     readonly not_exercised: readonly { readonly what: string; readonly paths?: readonly string[]; readonly why: string }[];
@@ -266,6 +260,39 @@ function portOpen(port: number): Promise<boolean> {
   });
 }
 
+/**
+ * Whether something real is listening behind a published port.
+ *
+ * Docker's port proxy accepts a connection even when nothing in the container
+ * listens yet, then closes it at once. A real server keeps a new connection
+ * open (waiting for the client to speak, as Postgres does) or sends a greeting
+ * (as MySQL and Redis-style servers do). So: connect, and call it held when the
+ * connection is still open after `holdMs`, or data arrived first.
+ *
+ * port: the host port.
+ * holdMs: how long the connection must stay open.
+ * Returns true when a real listener answered.
+ */
+export function portHolds(port: number, holdMs = 500): Promise<boolean> {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (ok: boolean): void => {
+      if (done) return;
+      done = true;
+      s.destroy();
+      resolve(ok);
+    };
+    const s = connect({ host: "127.0.0.1", port });
+    s.setTimeout(holdMs + 1000);
+    s.once("connect", () => setTimeout(() => finish(true), holdMs));
+    s.once("data", () => finish(true));
+    s.once("end", () => finish(false));
+    s.once("close", () => finish(false));
+    s.once("error", () => finish(false));
+    s.once("timeout", () => finish(false));
+  });
+}
+
 export interface StartReport {
   readonly tier: string;
   readonly services: readonly string[];
@@ -286,8 +313,9 @@ export function clearContainer(name: string): void {
  * Wait for a sandbox Docker container service to become genuinely ready to accept traffic.
  *
  * First waits for the TCP port to accept connections, then either runs `svc.ready_command`
- * inside the container until exit 0 or performs a brief stability re-check so Docker's
- * userland `docker-proxy` immediate-accept race does not fail `commands.seed`.
+ * inside the container until exit 0, or requires a real listener to hold a connection
+ * open twice (`portHolds`), so Docker's port proxy accepting for a container that
+ * is still initialising does not count as ready.
  *
  * @param svc - Service definition from `.factory/sandbox/manifest.json`.
  * @param timeoutMs - Maximum milliseconds to wait before reporting failure.
@@ -317,7 +345,9 @@ async function waitForServiceReady(
         });
         const state = running.stdout.trim().toLowerCase();
         const containerAlive = running.status === 0 && state !== "false" && state !== "exited" && state !== "dead";
-        if (containerAlive && (await portOpen(svc.port))) {
+        // A held connection, twice: Postgres's first start runs a temporary
+        // server with no TCP listener, then restarts, so one open port proves little.
+        if (containerAlive && (await portHolds(svc.port)) && (await portHolds(svc.port))) {
           return true;
         }
       }
@@ -389,6 +419,10 @@ export async function startSandbox(opts: {
   /** When true, keep secret-backed/test_mode values out of workspace `.runtime.env`. */
   readonly keepSecretsOffWorkspace?: boolean;
   readonly log?: (line: string) => void;
+  /** The step runner to use; a test passes one. */
+  readonly runner?: StepRunner;
+  /** False to install without the command cache. */
+  readonly cache?: boolean;
 }): Promise<StartReport & { readonly resolvedEnv: Record<string, string> }> {
   const log = opts.log ?? ((l: string) => process.stdout.write(`${l}\n`));
   const loaded = loadManifest(opts.root);
@@ -433,17 +467,14 @@ export async function startSandbox(opts: {
   }
 
   if (m.commands.install !== null) {
-    log(`installing: ${m.commands.install}`);
     // Only the manifest's variables, plus what a shell needs to find tools.
     // Nothing else from the runner's environment, so a missed variable is
-    // absent rather than inherited.
-    const base = shellBase();
-    const r = spawnSync("bash", ["-c", m.commands.install], {
-      cwd: opts.workspace,
-      env: { ...base, ...env },
-      stdio: "inherit",
-    });
-    if (r.status !== 0) throw new Error(`install failed (exit ${r.status ?? "signal"}): ${m.commands.install}`);
+    // absent rather than inherited. The last trial's install is restored
+    // from the command cache when its inputs are unchanged.
+    const runner = opts.runner ?? new StepRunner(opts.workspace, { ...shellBase(), ...env }, log, undefined, 30 * 60 * 1000, opts.cache ?? true);
+    const r = await runner.run("install", m.commands.install, { cacheable: true, retry: false });
+    if (r.tail !== "") log(r.tail);
+    if (!r.ok) throw new Error(`install failed (exit ${r.exit ?? "signal"}): ${m.commands.install}`);
   }
 
   // Every boot loads the seed into this run's private data. The recipe's
@@ -480,16 +511,6 @@ export function tierAtLeast(a: Tier, b: Tier): boolean {
   return TIER_RANK[a] >= TIER_RANK[b];
 }
 
-export interface StepOutcome {
-  readonly step: "install" | "build" | "test" | "seed" | "run" | "screenshot" | "control";
-  readonly command: string | null;
-  readonly ok: boolean;
-  readonly exit: number | null;
-  readonly seconds: number;
-  /** The last lines of output: what the agent reads to decide what to change. */
-  readonly tail: string;
-}
-
 export interface TrialReport {
   readonly schema: "sandbox-trial/1";
   readonly claimed: Tier;
@@ -502,14 +523,28 @@ export interface TrialReport {
   readonly summary: string;
   /** The coverage and static checks the candidate declared, and whether each worked. */
   readonly checks?: readonly CheckOutcome[];
-  /** Whether the declared sign_in minted a session. */
-  readonly sign_in?: { readonly ok: boolean; readonly detail: string };
+  /** Whether the declared sign_in minted a session, and on failure what the runner saw when it looked. */
+  readonly sign_in?: { readonly ok: boolean; readonly detail: string; readonly diagnosis?: readonly PageLook[] };
   /** Each dependency's probe against the running app. */
   readonly probes?: readonly ProbeOutcome[];
   /** Names the running app asked for. The person answers these on the screen. */
   readonly return_to_screen?: readonly string[];
   /** Development keys a vendor rejected. The screen asks for a replacement. */
   readonly rejected_names?: readonly string[];
+  /** Every named span of the trial, in order, with its seconds. */
+  readonly phases?: readonly Phase[];
+  /** The trial's wall-clock seconds. */
+  readonly wall_seconds?: number;
+  /** Seconds of the wall clock no phase accounts for. */
+  readonly unattributed_seconds?: number;
+  /** Steps that failed once and passed on the second attempt. */
+  readonly unstable?: readonly string[];
+  /** Steps whose cached effect was not trusted after a later failure, and were run for real. */
+  readonly healed?: readonly string[];
+  /** The stage the trial was told to stop after, when it was. */
+  readonly until?: string;
+  /** With --until: the tier the stages that ran would support. reached stays below the claim. */
+  readonly measured_before_stop?: Tier;
 }
 
 export interface CheckOutcome {
@@ -568,6 +603,7 @@ export function reachedTier(steps: readonly StepOutcome[], appOk: boolean, scree
 
 /** A round is done when the trial reached what was claimed, the suite passed, and every dependency was proved. */
 export function trialMet(t: TrialReport): boolean {
+  if (t.until !== undefined) return false;
   const suiteFailed = t.steps.some((s) => s.step === "test" && s.command !== null && !s.ok);
   if (suiteFailed) return false;
   return t.reached === t.claimed && proofComplete(t);
@@ -576,34 +612,6 @@ export function trialMet(t: TrialReport): boolean {
 /** How much of the app a trial proved: its working non-inert probes, and sign-in. */
 export function provenCount(t: TrialReport): number {
   return (t.probes ?? []).filter((p) => p.ok && p.status !== "inert").length + (t.sign_in?.ok === true ? 1 : 0);
-}
-
-/**
- * Extract a diagnostic head+tail excerpt from command output so neither the
- * top error header (e.g. pytest collection crash / Webpack error) nor the
- * bottom summary is lost behind large trailing dumps.
- *
- * @param buf - Raw stdout/stderr buffer or string.
- * @param tailLines - Number of trailing lines to retain (default 40).
- * @param headLines - Number of leading lines to retain when output exceeds head+tail (default 25).
- * @returns Combined excerpt bounded to 14,000 characters.
- */
-export function tailOf(
-  buf: Buffer | string | null | undefined,
-  tailLines = 40,
-  headLines = 25,
-): string {
-  const text = (buf ?? "").toString().trim();
-  if (text === "") return "";
-  const all = text.split(/\r?\n/);
-  if (all.length <= headLines + tailLines) {
-    if (text.length <= 14_000) return text;
-    return `${text.slice(0, 5_000)}\n... [truncated ${text.length - 13_000} chars] ...\n${text.slice(-8_000)}`;
-  }
-  const head = all.slice(0, headLines).join("\n").slice(0, 5_000);
-  const tail = all.slice(-tailLines).join("\n").slice(-8_000);
-  const omitted = all.length - headLines - tailLines;
-  return `${head}\n... [${omitted} line(s) omitted] ...\n${tail}`;
 }
 
 /**
@@ -744,6 +752,48 @@ export function hostAppCommand(build: string | null, run: string): string {
   return `bash -c ${shellSingleQuote(build)} && bash -c ${shellSingleQuote(run)}`;
 }
 
+/**
+ * Whether the seed's effect can come from the command cache. With a service
+ * declared, the seed's effect is rows in containers every trial and every
+ * start throws away, so it always runs.
+ *
+ * @param m - The sandbox manifest.
+ */
+export function seedIsCacheable(m: SandboxManifest): boolean {
+  return m.services.length === 0;
+}
+
+/** Stages a trial can be told to stop after with `--until`, in the order they run. */
+export const UNTIL_STAGES = ["install", "build", "seed", "run", "sign_in", "probes", "test"] as const;
+
+/** A stage `--until` accepts. */
+export type UntilStage = (typeof UNTIL_STAGES)[number];
+
+/**
+ * Run a candidate manifest and measure the tier it reaches.
+ *
+ * Every stage that can run does: a failed install stops the trial, because
+ * nothing after it can be trusted, but a failed build still lets the seed and
+ * the tests run (the app is not started), and a failed seed still lets the
+ * app start and the tests run. Each stage that ran after a failure names it
+ * in `after_failed`. A failed command is tried once more without the tracer,
+ * and every span of the trial is timed in `phases`.
+ *
+ * @param opts.manifestPath - The candidate manifest.
+ * @param opts.workspace - The checkout the commands run in.
+ * @param opts.out - Where `trial.json` is written; screenshots and sign-in evidence go beside it.
+ * @param opts.secretBlob - FACTORY_SANDBOX_ENV.
+ * @param opts.fakeKeys - Names marked to fake; null skips the stand-in check.
+ * @param opts.appWaitMs - How long to wait for the app to answer.
+ * @param opts.screenshot - Takes a screenshot of a URL into a file; tests inject one.
+ * @param opts.traceReads - A test's stand-in for the tracer.
+ * @param opts.until - Stop after this stage; tests, the control and coverage are skipped.
+ * @param opts.beforeStep - Test seam: called before each recipe step runs.
+ * @param opts.cache - False to run without the command cache.
+ * @param opts.look - Test seam: what the runner sees when it looks at a page after a failed sign-in.
+ * @param opts.log - Where progress lines go.
+ * @returns The report, also written to `opts.out`.
+ */
 export async function trialSandbox(opts: {
   readonly manifestPath: string;
   readonly workspace: string;
@@ -752,15 +802,21 @@ export async function trialSandbox(opts: {
   /** Names marked to fake. Null skips the stand-in check, for a trial that has no decisions yet. */
   readonly fakeKeys?: readonly string[] | null;
   readonly appWaitMs?: number;
-  readonly screenshot?: (url: string, file: string) => boolean;
+  readonly screenshot?: (url: string, file: string, storage?: string | null) => boolean;
   /**
    * Which workspace files a command read, when the test already knows.
-   * Null lets the trial trace the process, or fall back to every untouched file.
+   * Undefined lets the trial trace the process; with no tracer nothing is skipped.
    */
   readonly traceReads?: (step: CachedStep, command: string, workspace: string) => readonly string[] | null;
+  readonly until?: UntilStage;
+  readonly beforeStep?: (step: StepName, workspace: string) => void;
+  readonly cache?: boolean;
+  readonly look?: typeof lookAtPages;
   readonly log?: (line: string) => void;
 }): Promise<TrialReport> {
+  const tStart = Date.now();
   const log = opts.log ?? ((l: string) => process.stdout.write(`${l}\n`));
+  mkdirSync(dirname(opts.out), { recursive: true });
   const loaded = loadManifestAt(opts.manifestPath);
   if (loaded.kind !== "ok") {
     const why = loaded.kind === "missing" ? "the candidate manifest was not written" : `the candidate manifest is invalid: ${loaded.errors.join("; ")}`;
@@ -772,70 +828,17 @@ export async function trialSandbox(opts: {
     return report;
   }
   const m = loaded.manifest;
-  const steps: StepOutcome[] = [];
-  let appStatus: number | null = null;
-  let shot: string | null = null;
-  let signIn: { ok: boolean; detail: string } | undefined;
-  let probes: readonly ProbeOutcome[] | undefined;
-  let heard = false;
-  const cache: CommandCacheFile = loadCommandCache(opts.workspace);
-  excludeFromGit(opts.workspace, ".factory/sandbox/command-cache/");
+  const outDir = dirname(opts.out);
+  const signInDir = join(outDir, "sign-in");
 
+  const tRead = Date.now();
   const { env, missing } = sandboxEnv(m, opts.secretBlob);
-  const runEnv = { ...shellBase(), ...env };
+  // The sign-in helper reads where to open pages and where to leave evidence from these.
+  const runEnv: Record<string, string> = { ...shellBase(), ...env, BSF_SIGN_IN_DIR: signInDir, ...(m.app_url === null ? {} : { BSF_APP_URL: m.app_url }) };
   const problems = bootProblems(m, opts.workspace, parseDotenv(opts.secretBlob ?? ""), opts.fakeKeys ?? null);
-
-  const cachedSteps: ReadonlySet<StepOutcome["step"]> = new Set(["install", "build", "seed", "test"]);
-  const run = (step: StepOutcome["step"], command: string | null): boolean => {
-    if (command === null) {
-      steps.push({ step, command: null, ok: true, exit: null, seconds: 0, tail: "" });
-      return true;
-    }
-    if (cachedSteps.has(step)) {
-      const cachedStep = step as CachedStep;
-      if (cacheHit(opts.workspace, cachedStep, cache.steps[cachedStep], command)) {
-        log(`trial ${step}: skipped, the command and the files it read and wrote are unchanged`);
-        steps.push({
-          step, command, ok: true, exit: 0, seconds: 0,
-          tail: "skipped: the command and the files it read and wrote are unchanged",
-        });
-        return true;
-      }
-    }
-    log(`trial ${step}: ${command}`);
-    const before = cachedSteps.has(step) ? snapshotStamps(opts.workspace) : null;
-    const t0 = Date.now();
-    const observed = runObserved(
-      opts.workspace,
-      command,
-      runEnv,
-      30 * 60 * 1000,
-      opts.traceReads === undefined,
-    );
-    const ok = observed.status === 0;
-    steps.push({
-      step, command, ok, exit: observed.status, seconds: Math.round((Date.now() - t0) / 1000),
-      tail: tailOf(`${observed.stdout}\n${observed.stderr}`),
-    });
-    if (cachedSteps.has(step)) {
-      const cachedStep = step as CachedStep;
-      if (!ok || before === null) forgetFrom(opts.workspace, cache, cachedStep);
-      else {
-        const { writes, removed } = changedPaths(before, snapshotStamps(opts.workspace));
-        const supplied = opts.traceReads?.(cachedStep, command, opts.workspace) ?? null;
-        const reads = supplied ?? observed.reads ?? fallbackReads(before, writes, removed);
-        rememberCommand(opts.workspace, cache, cachedStep, {
-          command,
-          reads,
-          readHash: hashFiles(opts.workspace, reads),
-          writes,
-          removed,
-          writeHash: hashFiles(opts.workspace, writes),
-        });
-      }
-    }
-    return ok;
-  };
+  excludeFromGit(opts.workspace, ".factory/sandbox/command-cache/");
+  const runner = new StepRunner(opts.workspace, runEnv, (l) => log(`trial ${l}`), opts.traceReads, 30 * 60 * 1000, opts.cache ?? true);
+  runner.mark("read the recipe and check it", tRead);
 
   // Static recipe problems (thinner tests, missing NEXT_PUBLIC names) used
   // to mark install failed and still start `commands.run`. The writer then
@@ -843,49 +846,117 @@ export async function trialSandbox(opts: {
   // `python -m uvicorn` with no packages, while the real miss sat in the
   // install tail. Skip the listen when install never ran.
   const skippedInstall = missing.length > 0 || problems.length > 0;
-  if (skippedInstall) {
-    steps.push({
-      step: "install",
-      command: null,
-      ok: false,
-      exit: null,
-      seconds: 0,
-      tail: missing.length > 0 ? `values not set: ${missing.join(", ")}` : problems.join("\n"),
-    });
-  } else {
+
+  let steps: StepOutcome[] = [];
+  let appStatus: number | null = null;
+  let shot: string | null = null;
+  let signIn: { ok: boolean; detail: string; diagnosis?: readonly PageLook[] } | undefined;
+  let probes: readonly ProbeOutcome[] | undefined;
+  let heard = false;
+  let stopped = false;
+  let checks: CheckOutcome[] = [];
+
+  /**
+   * Whether `--until` names this stage, which then ends the trial.
+   *
+   * stage: the stage that just finished.
+   */
+  const stopAfter = (stage: UntilStage): boolean => {
+    if (opts.until === stage) stopped = true;
+    return stopped;
+  };
+
+  /**
+   * Start every declared service, replacing any container left from before.
+   *
+   * record: whether a failure is recorded as a failed install step.
+   * Returns true when every service is ready.
+   */
+  const startServices = async (record: boolean): Promise<boolean> => {
+    let all = true;
     for (const svc of m.services) {
       clearContainer(`bsf-${svc.name}`);
-      const args = dockerRunArgs(svc);
-      const r = spawnSync("docker", args, { encoding: "utf8" });
+      const r = spawnSync("docker", dockerRunArgs(svc), { encoding: "utf8" });
       const up = r.status === 0 && (await waitForServiceReady(svc, 90_000));
       if (!up) {
-        steps.push({ step: "install", command: `docker run ${svc.image}`, ok: false, exit: r.status, seconds: 0,
-          tail: tailOf(`${r.stdout ?? ""}\n${r.stderr ?? ""}\n${svc.name} did not open port ${svc.port}`) });
+        all = false;
+        if (record) {
+          steps.push({ step: "install", command: `docker run ${svc.image}`, ok: false, exit: r.status, seconds: 0,
+            tail: tailOf(`${r.stdout ?? ""}\n${r.stderr ?? ""}\n${svc.name} did not open port ${svc.port}`) });
+        }
       }
     }
-    if (steps.every((s) => s.ok) && (m.stubs ?? []).length > 0) {
-      const stubDir = join(dirname(opts.out), "stubs");
-      try {
-        const interception = applyInterception(stubDir, m.stubs ?? [], log);
-        if (interception !== null) Object.assign(runEnv, interception.env);
-        await startStubs(m.stubs ?? [], opts.workspace, runEnv, join(stubDir, "logs"), log);
-      } catch (e) {
-        steps.push({ step: "install", command: "start the stubs", ok: false, exit: null, seconds: 0, tail: (e as Error).message });
-      }
+    return all;
+  };
+
+  /**
+   * One pass over the recipe: services, commands, the listen, the suite, the control and the checks.
+   */
+  const pass = async (): Promise<void> => {
+    if (skippedInstall) {
+      steps.push({
+        step: "install", command: null, ok: false, exit: null, seconds: 0,
+        tail: missing.length > 0 ? `values not set: ${missing.join(", ")}` : problems.join("\n"),
+      });
+      return;
     }
+    if (m.services.length > 0 && !(await runner.time("services", () => startServices(true)))) return;
+    if ((m.stubs ?? []).length > 0) {
+      const stubDir = join(outDir, "stubs");
+      const started = await runner.time("stubs", async () => {
+        try {
+          const interception = applyInterception(stubDir, m.stubs ?? [], log);
+          if (interception !== null) Object.assign(runEnv, interception.env);
+          await startStubs(m.stubs ?? [], opts.workspace, runEnv, join(stubDir, "logs"), log);
+          return true;
+        } catch (e) {
+          steps.push({ step: "install", command: "start the stubs", ok: false, exit: null, seconds: 0, tail: (e as Error).message });
+          return false;
+        }
+      });
+      if (!started) return;
+    }
+
+    const failed: StepName[] = [];
+    const step = async (name: StepName, command: string | null, cacheable: boolean, beforeRetry?: () => Promise<void>): Promise<boolean> => {
+      opts.beforeStep?.(name, opts.workspace);
+      const outcome = await runner.run(name, command, {
+        cacheable, retry: true, afterFailed: failed, ...(beforeRetry === undefined ? {} : { beforeRetry }),
+      });
+      steps.push(outcome);
+      if (!outcome.ok) failed.push(name);
+      return outcome.ok;
+    };
+
+    // Nothing after a failed install can be trusted.
+    if (!(await step("install", m.commands.install, true))) return;
+    if (stopAfter("install")) return;
+    const built = await step("build", m.commands.build, true);
+    if (stopAfter("build")) return;
     // The seed (migrations and records) runs before the tests, as the setup
     // hook of Heroku CI's test-setup does, because a suite that talks to the
-    // database needs its tables. It used to run after the tests, so such a
-    // suite failed here and the seed never ran. The app starts after both.
-    const built = steps.every((s) => s.ok) && run("install", m.commands.install) && run("build", m.commands.build);
-    const seeded = built && (!m.commands.seed || run("seed", m.commands.seed));
+    // database needs its tables. Its effect is rows in containers every trial
+    // throws away, so with a service declared it is never skipped, and a
+    // second attempt starts from empty containers.
+    if (m.commands.seed) {
+      await step(
+        "seed",
+        m.commands.seed,
+        seedIsCacheable(m),
+        m.services.length > 0 ? async () => { await runner.time("services (recreated before the second seed)", () => startServices(false)); } : undefined,
+      );
+    }
+    if (stopAfter("seed")) return;
     // A recipe with a process and a URL is heard after the seed and before
-    // the suite. The process is stopped before the tests, so a suite that
-    // binds the same port can still start. The answer stays recorded when
-    // the suite is red. A recipe with no run command is not heard: the test
-    // command remains the finish line.
-    if (seeded && m.commands.run !== null && (m.app_url ?? null) !== null) await hear();
-    if (seeded) run("test", m.commands.test);
+    // the suite. A failed build means there is nothing to serve, so the app
+    // is not started; a failed seed still lets it start.
+    if (built && m.commands.run !== null && (m.app_url ?? null) !== null) {
+      await hear(failed);
+      runner.invalidateSnapshot();
+    }
+    if (stopped || stopAfter("run") || stopAfter("sign_in") || stopAfter("probes")) return;
+    await step("test", m.commands.test, true);
+    if (stopAfter("test")) return;
     // A command can pass without exercising anything — guarded on a file the
     // repo does not have, or an echo. The same build and test are run once
     // more in an empty directory: if they pass there too, they are not
@@ -893,9 +964,10 @@ export async function trialSandbox(opts: {
     // blind: it asks only whether the commands depend on the code.
     const real = [m.commands.build, m.commands.test].filter((c): c is string => c !== null);
     if (real.length > 0 && steps.every((s) => s.ok)) {
-      const empty = mkdtempSync(join(tmpdir(), "bsf-control-"));
       const t0 = Date.now();
+      const empty = mkdtempSync(join(tmpdir(), "bsf-control-"));
       const passedEmpty = real.every((c) => spawnSync("bash", ["-c", c], { cwd: empty, env: runEnv, encoding: "utf8", timeout: 10 * 60 * 1000 }).status === 0);
+      runner.mark("empty-directory control", t0);
       steps.push({
         step: "control", command: real.join(" && "), ok: !passedEmpty, exit: null,
         seconds: Math.round((Date.now() - t0) / 1000),
@@ -904,17 +976,20 @@ export async function trialSandbox(opts: {
           : "the build and test commands fail in an empty directory: they depend on this repo's code",
       });
     }
-  }
+    if (steps.every((s) => s.ok)) checks = await runChecks();
+  };
 
-  // The checks the gates will run, run here first: a coverage command that
-  // writes no report, or a checker that writes no SARIF, would make every
-  // gate after setup fail. Whatever fails here is dropped at freeze.
-  const checks: CheckOutcome[] = [];
-  if (steps.every((s) => s.ok)) {
+  /**
+   * The checks the gates will run, run here first: a coverage command that
+   * writes no report, or a checker that writes no SARIF, would make every
+   * gate after setup fail. Whatever fails here is dropped at freeze.
+   */
+  const runChecks = async (): Promise<CheckOutcome[]> => {
+    const found: CheckOutcome[] = [];
     if (m.commands.coverage != null && m.commands.coverage.trim() !== "") {
       const report = m.coverage_report;
       if (report === undefined) {
-        checks.push({ kind: "coverage", name: "coverage", ok: false, detail: "commands.coverage is set but coverage_report says nowhere to read it" });
+        found.push({ kind: "coverage", name: "coverage", ok: false, detail: "commands.coverage is set but coverage_report says nowhere to read it" });
       } else {
         // The test run just ran against the seeded data, and a test that
         // changes rows (sends a draft, closes an invoice) leaves it different
@@ -923,29 +998,23 @@ export async function trialSandbox(opts: {
         let reseedErr: string | null = null;
         if (m.commands.seed) {
           log(`trial seed again, before coverage: ${m.commands.seed}`);
-          const reseed = spawnSync("bash", ["-c", m.commands.seed], {
-            cwd: opts.workspace,
-            env: runEnv,
-            encoding: "utf8",
-            maxBuffer: 64 * 1024 * 1024,
-            timeout: 10 * 60 * 1000,
-          });
+          const reseed = plainRun(runner, "seed again, before coverage", m.commands.seed, opts.workspace, runEnv, 10 * 60 * 1000);
           if (reseed.status !== 0) {
-            reseedErr = `pre-coverage seed failed (exit ${String(reseed.status)}): ${tailOf(`${reseed.stdout ?? ""}\n${reseed.stderr ?? ""}`)}`;
+            reseedErr = `pre-coverage seed failed (exit ${String(reseed.status)}): ${tailOf(reseed.output)}`;
             log(reseedErr);
           }
         }
         if (reseedErr !== null) {
-          checks.push({ kind: "coverage", name: "coverage", ok: false, detail: reseedErr });
+          found.push({ kind: "coverage", name: "coverage", ok: false, detail: reseedErr });
         } else {
           log(`trial coverage: ${m.commands.coverage}`);
-          const r = spawnSync("bash", ["-c", m.commands.coverage], { cwd: opts.workspace, env: runEnv, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: 30 * 60 * 1000 });
+          const r = plainRun(runner, "coverage", m.commands.coverage, opts.workspace, runEnv, 30 * 60 * 1000);
           const numbers = readCoverage(opts.workspace, report);
           const files = numbers === null ? 0 : Object.keys(numbers.by_file).length;
-          checks.push({
+          found.push({
             kind: "coverage", name: "coverage", ok: r.status === 0 && files > 0,
             detail: r.status !== 0
-              ? `exit ${String(r.status)}: ${tailOf(`${r.stdout ?? ""}\n${r.stderr ?? ""}`)}`
+              ? `exit ${String(r.status)}: ${tailOf(r.output)}`
               : files === 0
                 ? `no ${report.format} report with any file in it at ${report.path}`
                 : `${report.format} report at ${report.path}: ${files} file(s), ${numbers?.total_pct ?? 0}% of lines`,
@@ -956,26 +1025,23 @@ export async function trialSandbox(opts: {
     }
     for (const check of m.static_checks ?? []) {
       log(`trial static check ${check.name}: ${check.command}`);
-      const r = await runSarifCheck(opts.workspace, check, runEnv);
+      const r = await runner.time(`static check ${check.name}`, () => runSarifCheck(opts.workspace, check, runEnv));
       const n = Object.values(r.counts).reduce((a, f) => a + Object.values(f).reduce((x, y) => x + y, 0), 0);
-      checks.push({
+      found.push({
         kind: "static", name: check.name, ok: !r.unavailable,
         detail: r.unavailable ? r.detail : `SARIF at ${check.sarif}: ${n} finding(s) across ${Object.keys(r.counts).length} rule(s)`,
       });
     }
-  }
+    return found;
+  };
 
-  // Heard before the suite when the recipe has a process and a URL. This
-  // second chance covers a recipe that reached the listen some other way.
-  // Do not start it when install never ran, or when a service, install,
-  // build, or seed step already failed.
-  const listenBlocked =
-    skippedInstall ||
-    steps.some((s) => !s.ok && s.step !== "test" && s.step !== "control" && s.step !== "run" && s.step !== "screenshot");
-  const url = m.app_url ?? null;
-  if (!heard && !listenBlocked && m.commands.run !== null && url !== null) await hear();
-
-  async function hear(): Promise<void> {
+  /**
+   * Start the app, wait for it to answer, screenshot it, mint the session,
+   * run the probes, then stop it so a suite that binds the same port can start.
+   *
+   * failedBefore: steps that had already failed, recorded on the run step.
+   */
+  async function hear(failedBefore: readonly StepName[]): Promise<void> {
     const address = m.app_url ?? null;
     if (heard || m.commands.run === null || address === null) return;
     heard = true;
@@ -990,47 +1056,189 @@ export async function trialSandbox(opts: {
     let output = "";
     child.stdout?.on("data", (d: Buffer) => { output += d.toString(); });
     child.stderr?.on("data", (d: Buffer) => { output += d.toString(); });
-    const t0 = Date.now();
-    const deadline = t0 + (opts.appWaitMs ?? 180_000);
-    let lastProbe: HttpProbeResult | null = null;
-    while (Date.now() < deadline) {
-      const remaining = Math.max(250, deadline - Date.now());
-      lastProbe = await httpProbe(address, Math.min(5000, remaining));
-      appStatus = lastProbe.status;
-      if (appStatus !== null) break;
-      if (child.exitCode !== null) break;
-      const sleepMs = Math.min(2000, deadline - Date.now());
-      if (sleepMs <= 0) break;
-      await new Promise((res) => setTimeout(res, sleepMs));
-    }
-    const answered = appStatus !== null;
-    const probeDetail = lastProbe?.error ? ` (last probe: ${lastProbe.error})` : "";
-    const listenNote = answered ? `the app answered ${appStatus}` : `${address} did not answer${probeDetail}`;
-    steps.push({ step: "run", command: m.commands.run, ok: answered, exit: child.exitCode,
-      seconds: Math.round((Date.now() - t0) / 1000),
-      tail: tailOf(`${output}\n${listenNote}`) });
-    if (answered) {
-      const file = join(dirname(opts.out), "screenshot.png");
-      const took = (opts.screenshot ?? defaultScreenshot)(address, file);
+    try {
+      const t0 = Date.now();
+      const deadline = t0 + (opts.appWaitMs ?? 180_000);
+      let lastProbe: HttpProbeResult | null = null;
+      while (Date.now() < deadline) {
+        const remaining = Math.max(250, deadline - Date.now());
+        lastProbe = await httpProbe(address, Math.min(5000, remaining));
+        appStatus = lastProbe.status;
+        if (appStatus !== null) break;
+        if (child.exitCode !== null) break;
+        const sleepMs = Math.min(2000, deadline - Date.now());
+        if (sleepMs <= 0) break;
+        await new Promise((res) => setTimeout(res, sleepMs));
+      }
+      runner.mark("run (waiting for the app to answer)", t0);
+      const answered = appStatus !== null;
+      const probeDetail = lastProbe?.error ? ` (last probe: ${lastProbe.error})` : "";
+      const listenNote = answered ? `the app answered ${appStatus}` : `${address} did not answer${probeDetail}`;
+      steps.push({ step: "run", command: m.commands.run, ok: answered, exit: child.exitCode,
+        seconds: Math.round((Date.now() - t0) / 1000),
+        tail: tailOf(`${output}\n${listenNote}`),
+        ...(failedBefore.length > 0 ? { after_failed: [...failedBefore] } : {}) });
+      if (!answered) return;
+      const file = join(outDir, "screenshot.png");
+      const took = await runner.time("screenshot", () => (opts.screenshot ?? defaultScreenshot)(address, file));
       steps.push({ step: "screenshot", command: null, ok: took, exit: null, seconds: 0, tail: took ? file : "the screenshot could not be taken" });
       if (took) shot = file;
-      let cookies: Awaited<ReturnType<typeof mintSession>>["cookies"] = [];
+      if (opts.until === "run") return;
+      let cookies: readonly SessionCookie[] = [];
       if (m.sign_in !== undefined) {
         log(`trial sign_in: ${m.sign_in.command}`);
-        const minted = mintSession(m, opts.workspace, runEnv);
+        mkdirSync(signInDir, { recursive: true });
+        const minted = await runner.time("sign-in", () => mintSession(m, opts.workspace, runEnv));
         signIn = { ok: minted.ok, detail: minted.detail };
         cookies = minted.cookies;
         log(`  ${minted.detail}`);
+        if (!minted.ok) {
+          const printed = minted.printed ?? [];
+          signIn = { ...signIn, diagnosis: await runner.time("look at the pages after a failed sign-in", () => (opts.look ?? lookAtPages)({ appUrl: address, paths: signedInPaths(m), cookies: printed, dir: signInDir, screenshot: opts.screenshot ?? defaultScreenshot })) };
+        }
       }
+      if (opts.until === "sign_in") return;
       if ((m.dependencies ?? []).length > 0) {
-        probes = await runProbes(m, address, cookies);
+        probes = await runner.time("probes", () => runProbes(m, address, cookies));
         for (const p of probes) log(`  probe ${p.dependency}: ${p.ok ? (p.status ?? "ok") : "failed"}: ${p.detail}`);
+        // A session that was minted but not accepted: look at what the signed-in pages showed.
+        const refused = probes.filter((p) => p.signed_in && !p.ok);
+        if (signIn?.ok === true && refused.length > 0) {
+          const paths = refused.map((p) => p.path).filter((p) => p.startsWith("/"));
+          signIn = { ...signIn, diagnosis: await runner.time("look at the pages a signed-in probe was refused", () => (opts.look ?? lookAtPages)({ appUrl: address, paths, cookies, dir: signInDir, screenshot: opts.screenshot ?? defaultScreenshot })) };
+        }
       }
+    } finally {
+      // Stop the process before the suite. A test that binds the same port
+      // can then start. The answer above is already recorded.
+      stopChild(child);
     }
-    // Stop the process before the suite. A test that binds the same port
-    // can then start. The answer above is already recorded.
-    stopChild(child);
   }
+
+  await pass();
+
+  // Heal in the same trial: a step failed, or the app did not answer, after
+  // an earlier step's effect was restored rather than run. The restore is
+  // the first suspect, so those steps run for real and the rest once more.
+  const restoredSteps = [...runner.restored];
+  const brokeAfterRestore =
+    restoredSteps.length > 0 &&
+    !skippedInstall &&
+    (steps.some((s) => !s.ok && s.step !== "control" && s.step !== "screenshot") || (heard && appStatus === null));
+  let healed: CachedStep[] = [];
+  if (brokeAfterRestore) {
+    // The restore whose files changed since is the suspect; running it for
+    // real runs every step after it for real too. With none changed, every
+    // restored step is suspect.
+    const broken = runner.brokenRestores();
+    healed = broken.length > 0 ? [broken[0] as CachedStep] : restoredSteps;
+    log(`trial: something failed after ${healed.join(", ")} came from the cache; running ${healed.length === 1 ? "it" : "them"} for real and trying again`);
+    runner.forceReal(healed);
+    steps = [];
+    appStatus = null;
+    shot = null;
+    signIn = undefined;
+    probes = undefined;
+    heard = false;
+    stopped = false;
+    checks = [];
+    await pass();
+  }
+
+  const tReport = Date.now();
+  const listenBlocked =
+    skippedInstall ||
+    steps.some((s) => !s.ok && (s.step === "install" || s.step === "build"));
+  const url = m.app_url ?? null;
+  // Declared but never reached, because the app did not answer: not proven.
+  // Skip this when install never ran or already failed, or the trial was
+  // told to stop before: those sentences made the writer chase a dead server.
+  const stoppedEarly = opts.until !== undefined && UNTIL_STAGES.indexOf(opts.until) < UNTIL_STAGES.indexOf("sign_in");
+  if (!listenBlocked && !stoppedEarly && m.sign_in !== undefined && signIn === undefined) signIn = { ok: false, detail: "the app did not answer, so no session was minted" };
+  if (!listenBlocked && !stoppedEarly && opts.until !== "sign_in" && probes === undefined && (m.dependencies ?? []).length > 0) {
+    probes = (m.dependencies ?? []).map((d) => ({ dependency: d.name, path: d.probe?.url ?? d.probe?.path ?? "", signed_in: d.probe?.signed_in ?? false, ok: false, status: "failed" as const, detail: "the app did not answer, so nothing was probed" }));
+  }
+
+  // Names the app asked for go back to the screen.
+  const named = namesFromBootLog(steps.map((s) => s.tail).join("\n"));
+
+  // renders still needs a page under 500 plus a screenshot. A 500 means the
+  // process answered and the page failed, which is not a rendered screen.
+  const measured = reachedTier(steps, appStatus !== null && appStatus < 500, shot !== null);
+  // A trial told to stop early never reports the claimed tier as reached,
+  // so it cannot be recorded as a pass.
+  const reached: Tier = opts.until === undefined ? measured : "static";
+  const failedSteps = steps.filter((s) => !s.ok);
+  const stopNote = opts.until === undefined ? "" : `stopped after ${opts.until} as asked (--until), measured ${measured} so far; `;
+  const summaryBody =
+    failedSteps.length === 0
+      ? `${stopNote}reached ${reached}${reached === m.tier ? ", as claimed" : `; the manifest claimed ${m.tier}`}`
+      : `${stopNote}reached ${reached}: ${failedSteps.map((s) => `${s.step} failed${s.command === null ? "" : ` (${s.command})`}${s.after_failed === undefined ? "" : ` after ${s.after_failed.join(", ")} failed`}`).join("; ")}`;
+  const listen = !heard || url === null ? "" : listenSentence(appStatus, url);
+  const summary = summaryBody + listen;
+  const failedChecks = checks.filter((c) => !c.ok);
+  const unproven = [
+    ...(signIn !== undefined && !signIn.ok ? ["sign-in"] : []),
+    ...(probes ?? []).filter((p) => !p.ok).map((p) => p.dependency),
+  ];
+  runner.mark("write the report", tReport);
+  const wall = since(tStart);
+  const attributed = runner.phases.reduce((n, p) => n + p.seconds, 0);
+  const report: TrialReport = {
+    schema: "sandbox-trial/1", claimed: m.tier, reached, steps, app_url: url, app_status: appStatus,
+    screenshot: shot,
+    summary:
+      summary +
+      (failedChecks.length === 0 ? "" : `; ${failedChecks.map((c) => `${c.name} check failed`).join(", ")}`) +
+      (unproven.length === 0 ? "" : `; not proven: ${unproven.join(", ")}`),
+    ...(checks.length === 0 ? {} : { checks }),
+    ...(signIn === undefined ? {} : { sign_in: signIn }),
+    ...(probes === undefined ? {} : { probes }),
+    ...(named.missing.length === 0 ? {} : { return_to_screen: named.missing }),
+    ...(named.rejected.length === 0 ? {} : { rejected_names: named.rejected }),
+    phases: runner.phases,
+    wall_seconds: wall,
+    unattributed_seconds: Math.max(0, Math.round((wall - attributed) * 10) / 10),
+    ...(runner.unstable.length === 0 ? {} : { unstable: [...runner.unstable] }),
+    ...(healed.length === 0 ? {} : { healed }),
+    ...(opts.until === undefined ? {} : { until: opts.until, measured_before_stop: measured }),
+  };
+  writeFileSync(opts.out, `${JSON.stringify(report, null, 2)}\n`);
+  log(summary);
+  for (const line of formatPhases(report)) log(line);
+  return report;
+}
+
+/**
+ * The phase table of a trial, one line per phase, then the total and what had no name.
+ *
+ * @param report - A trial report; older reports without phases print one line saying so.
+ * @returns Lines ready to print.
+ */
+export function formatPhases(report: Pick<TrialReport, "phases" | "wall_seconds" | "unattributed_seconds">): string[] {
+  if (report.phases === undefined) return ["this trial did not record its phases"];
+  const width = Math.max(10, ...report.phases.map((p) => p.name.length));
+  return [
+    "where the trial's time went:",
+    ...report.phases.map((p) => `  ${p.name.padEnd(width)}  ${p.seconds.toFixed(1).padStart(7)} s`),
+    `  ${"total".padEnd(width)}  ${(report.wall_seconds ?? 0).toFixed(1).padStart(7)} s`,
+    `  ${"not in any phase".padEnd(width)}  ${(report.unattributed_seconds ?? 0).toFixed(1).padStart(7)} s`,
+  ];
+}
+
+/**
+ * The paths a failed sign-in is diagnosed on: the app's own address, then each signed-in probe's path.
+ *
+ * @param m - The sandbox manifest.
+ */
+function signedInPaths(m: SandboxManifest): string[] {
+  const paths = ["/"];
+  for (const d of m.dependencies ?? []) {
+    const p = d.probe?.path;
+    if (p !== undefined && d.probe?.signed_in === true && !paths.includes(p)) paths.push(p);
+  }
+  return paths;
+}
 
 /**
  * Stop a command and the processes it started.
@@ -1051,61 +1259,76 @@ function stopChild(child: ReturnType<typeof spawn>): void {
   try { process.kill(-pid, "SIGTERM"); } catch { /* no process group */ }
   try { child.kill("SIGTERM"); } catch { /* already gone */ }
 }
-  // Declared but never reached, because the app did not answer: not proven.
-  // Skip this when install never ran or already failed: those sentences made
-  // the writer chase a dead server instead of the install miss.
-  if (!listenBlocked && m.sign_in !== undefined && signIn === undefined) signIn = { ok: false, detail: "the app did not answer, so no session was minted" };
-  if (!listenBlocked && probes === undefined && (m.dependencies ?? []).length > 0) {
-    probes = (m.dependencies ?? []).map((d) => ({ dependency: d.name, path: d.probe?.url ?? d.probe?.path ?? "", signed_in: d.probe?.signed_in ?? false, ok: false, status: "failed" as const, detail: "the app did not answer, so nothing was probed" }));
-  }
 
-  // Names the app asked for go back to the screen.
-  const named = namesFromBootLog(steps.map((s) => s.tail).join("\n"));
-
-  // renders still needs a page under 500 plus a screenshot. A 500 means the
-  // process answered and the page failed, which is not a rendered screen.
-  const reached = reachedTier(steps, appStatus !== null && appStatus < 500, shot !== null);
-  const failedSteps = steps.filter((s) => !s.ok);
-  const summaryBody =
-    failedSteps.length === 0
-      ? `reached ${reached}${reached === m.tier ? ", as claimed" : `; the manifest claimed ${m.tier}`}`
-      : `reached ${reached}: ${failedSteps.map((s) => `${s.step} failed${s.command === null ? "" : ` (${s.command})`}`).join("; ")}`;
-  const listen =
-    listenBlocked || m.commands.run === null || url === null
-      ? ""
-      : listenSentence(appStatus, url);
-  const summary = summaryBody + listen;
-  const failedChecks = checks.filter((c) => !c.ok);
-  const unproven = [
-    ...(signIn !== undefined && !signIn.ok ? ["sign-in"] : []),
-    ...(probes ?? []).filter((p) => !p.ok).map((p) => p.dependency),
-  ];
-  const report: TrialReport = {
-    schema: "sandbox-trial/1", claimed: m.tier, reached, steps, app_url: url, app_status: appStatus,
-    screenshot: shot,
-    summary:
-      summary +
-      (failedChecks.length === 0 ? "" : `; ${failedChecks.map((c) => `${c.name} check failed`).join(", ")}`) +
-      (unproven.length === 0 ? "" : `; not proven: ${unproven.join(", ")}`),
-    ...(checks.length === 0 ? {} : { checks }),
-    ...(signIn === undefined ? {} : { sign_in: signIn }),
-    ...(probes === undefined ? {} : { probes }),
-    ...(named.missing.length === 0 ? {} : { return_to_screen: named.missing }),
-    ...(named.rejected.length === 0 ? {} : { rejected_names: named.rejected }),
-  };
-  writeFileSync(opts.out, `${JSON.stringify(report, null, 2)}\n`);
-  log(summary);
-  return report;
-}
-
-/** Playwright's own CLI, which every runner can fetch; no dependency of ours. */
-function defaultScreenshot(url: string, file: string): boolean {
-  if (!chromiumPresent()) {
+/**
+ * Screenshot a URL with Playwright's own CLI, on a browser already on the
+ * machine when there is one, and download Chromium only when there is none.
+ *
+ * @param url - The page to capture.
+ * @param file - Where the PNG goes.
+ * @param storage - A Playwright storage-state file to load first, or null.
+ * @returns True when the file was written.
+ */
+export function defaultScreenshot(url: string, file: string, storage: string | null = null): boolean {
+  const plan = screenshotPlan(findBrowser(), chromiumPresent(), url, file, storage);
+  if (plan.install) {
     const install = spawnSync("npx", ["-y", "playwright@1", "install", "--with-deps", "chromium"], { stdio: "inherit" });
     if (install.status !== 0) return false;
   }
-  const r = spawnSync("npx", ["-y", "playwright@1", "screenshot", "--full-page", "--wait-for-timeout", "2000", url, file], { stdio: "inherit" });
+  const r = spawnSync("npx", ["-y", "playwright@1", ...plan.args], { stdio: "inherit" });
   return r.status === 0 && existsSync(file);
+}
+
+/** A browser already installed on this machine that Playwright can drive by channel. */
+export interface FoundBrowser {
+  readonly channel: "chrome" | "msedge";
+  readonly path: string;
+}
+
+/**
+ * Where a channel's browser is installed, by the paths Playwright itself
+ * looks at for that channel. Nothing here names an app's stack.
+ */
+const CHANNEL_PATHS: Record<FoundBrowser["channel"], readonly string[]> = {
+  chrome: ["/opt/google/chrome/chrome", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"],
+  msedge: ["/opt/microsoft/msedge/msedge", "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge", "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"],
+};
+
+/**
+ * The first installed browser Playwright can use by channel.
+ *
+ * @param exists - Test seam for the file check.
+ * @returns The browser, or null when none is installed.
+ */
+export function findBrowser(exists: (path: string) => boolean = existsSync): FoundBrowser | null {
+  for (const channel of ["chrome", "msedge"] as const) {
+    const path = CHANNEL_PATHS[channel].find((p) => exists(p));
+    if (path !== undefined) return { channel, path };
+  }
+  return null;
+}
+
+/**
+ * What the screenshot needs to run: whether to download Chromium first, and the CLI arguments.
+ *
+ * @param browser - An installed browser, or null.
+ * @param chromiumCached - Whether Playwright's own Chromium is already downloaded.
+ * @param url - The page.
+ * @param file - The PNG.
+ * @param storage - A storage-state file to load, or null.
+ */
+export function screenshotPlan(
+  browser: FoundBrowser | null,
+  chromiumCached: boolean,
+  url: string,
+  file: string,
+  storage: string | null,
+): { install: boolean; args: string[] } {
+  const args = ["screenshot", "--full-page", "--wait-for-timeout", "2000"];
+  if (browser !== null) args.push("--channel", browser.channel);
+  if (storage !== null) args.push("--load-storage", storage);
+  args.push(url, file);
+  return { install: browser === null && !chromiumCached, args };
 }
 
 /**
@@ -1353,6 +1576,12 @@ export async function serveOnHost(opts: {
   readonly env: Record<string, string>;
   readonly infoFile: string;
   readonly log: (l: string) => void;
+  /** The step runner for the first build; a test or `startSandbox`'s caller passes one. */
+  readonly runner?: StepRunner;
+  /** False to build without the command cache. */
+  readonly cache?: boolean;
+  /** Where the request log of the app's responses is written; defaults beside the app log. */
+  readonly requestLog?: string;
 }): Promise<{ url: string | null; services: readonly string[]; appExpected: boolean; failure: string | null }> {
   const m = opts.manifest;
   // One app per runner: an app or forward left from an earlier start would
@@ -1376,6 +1605,7 @@ export async function serveOnHost(opts: {
   let logTail: string | null = null;
   let sessionFile: string | null = null;
   let signInNote: string | null = null;
+  let requestLog: string | null = null;
   if (m.commands.run !== null && m.app_url != null) {
     const target = new URL(m.app_url);
     const appPort = Number(target.port || (target.protocol === "https:" ? 443 : 80));
@@ -1383,30 +1613,70 @@ export async function serveOnHost(opts: {
     // server) needs the build first, and again after every change. Each
     // half starts in the workspace, so a cd in the build cannot move the server.
     const command = hostAppCommand(m.commands.build, m.commands.run);
+    const appUrl = m.app_url;
+    const run = m.commands.run;
+    const build = m.commands.build;
     opts.log(`running the app on the runner, rebuilt and restarted on every change: ${command}`);
-    const out = openSync(join(logDir, "app.log"), "a");
-    const sup = spawn(process.execPath, ["--input-type=module", "-e", SUPERVISOR_SOURCE, command, opts.workspace, SUPERVISOR_MARK], {
-      cwd: opts.workspace, env: { ...shellBase(), ...opts.env }, detached: true, stdio: ["ignore", out, out],
-    });
-    let supervisorExit: number | null = null;
-    sup.on("exit", (code) => {
-      supervisorExit = code ?? 1;
-    });
-    sup.unref();
-    // Room for a build: a Next.js production build takes a minute or two. An
-    // app with no build step either answers soon or is not going to.
-    const deadline = Date.now() + (m.commands.build === null ? 120_000 : 480_000);
-    let status: number | null = null;
-    let lastProbe: HttpProbeResult | null = null;
-    while (Date.now() < deadline) {
-      lastProbe = await httpProbe(m.app_url);
-      status = lastProbe.status;
-      // Any status, including 500, means a process accepted the connection.
-      if (status !== null) break;
-      // The supervisor gave up (a restart loop): waiting longer changes nothing.
-      if (supervisorExit !== null) break;
-      await new Promise((r) => setTimeout(r, 2000));
+    // The first build goes through the command cache, so the build the last
+    // trial made is restored instead of made again. Later rebuilds, on file
+    // changes, are the supervisor's as before.
+    const runner = opts.runner ?? new StepRunner(opts.workspace, { ...shellBase(), ...opts.env }, opts.log, undefined, 30 * 60 * 1000, opts.cache ?? true);
+    let firstOnly: string | null = null;
+    let restoredBuild = false;
+    if (build !== null && build.trim() !== "") {
+      const built = await runner.run("build", build, { cacheable: true, retry: false });
+      if (built.ok) {
+        firstOnly = run;
+        restoredBuild = built.restored === true;
+      } else {
+        opts.log(`the first build failed; the supervisor will try it again and its output is in the app log:\n${built.tail}`);
+      }
     }
+    const out = openSync(join(logDir, "app.log"), "a");
+    /**
+     * Start the supervisor and wait for the app to answer.
+     *
+     * first: the command for the first start, or null for build then run.
+     */
+    const launch = async (first: string | null): Promise<{ status: number | null; lastProbe: HttpProbeResult | null; supervisorExit: number | null; pid: number | undefined }> => {
+      const sup = spawn(process.execPath, ["--input-type=module", "-e", SUPERVISOR_SOURCE, command, opts.workspace, ...(first === null ? [] : [first]), SUPERVISOR_MARK], {
+        cwd: opts.workspace, env: { ...shellBase(), ...opts.env }, detached: true, stdio: ["ignore", out, out],
+      });
+      let supervisorExit: number | null = null;
+      sup.on("exit", (code) => {
+        supervisorExit = code ?? 1;
+      });
+      sup.unref();
+      // Room for a build: a Next.js production build takes a minute or two. An
+      // app with no build step, or whose build is already done, answers soon or is not going to.
+      const deadline = Date.now() + (build === null || first !== null ? 120_000 : 480_000);
+      let status: number | null = null;
+      let lastProbe: HttpProbeResult | null = null;
+      while (Date.now() < deadline) {
+        lastProbe = await httpProbe(appUrl);
+        status = lastProbe.status;
+        // Any status, including 500, means a process accepted the connection.
+        if (status !== null) break;
+        // The supervisor gave up (a restart loop): waiting longer changes nothing.
+        if (supervisorExit !== null) break;
+        await new Promise((r) => setTimeout(r, 2000));
+      }
+      return { status, lastProbe, supervisorExit, pid: sup.pid };
+    };
+    let launched = await launch(firstOnly);
+    if (launched.status === null && restoredBuild) {
+      // A restored build the app cannot serve: build for real once and try again.
+      opts.log("the app did not answer on the restored build; building for real once and starting it again");
+      if (launched.pid !== undefined) {
+        try { process.kill(-launched.pid, "SIGTERM"); } catch { /* already gone */ }
+      }
+      runner.forceReal(["build"]);
+      const rebuilt = await runner.run("build", build, { cacheable: true, retry: false });
+      launched = await launch(rebuilt.ok ? run : null);
+    }
+    const status = launched.status;
+    const lastProbe = launched.lastProbe;
+    const supervisorExit = launched.supervisorExit;
     if (status === null) {
       const probeDetail = lastProbe?.error ? ` (last probe: ${lastProbe.error})` : "";
       failure =
@@ -1423,7 +1693,12 @@ export async function serveOnHost(opts: {
         /* the info file still carries the tail */
       }
     } else {
-      forward(HOST_APP_PORT, appPort);
+      // The app's port is the one the agent's browser uses: it goes through a
+      // pass-through that records every response on the runner, where the
+      // agent cannot write. The services keep the raw pipe.
+      requestLog = opts.requestLog ?? join(logDir, "requests.jsonl");
+      writeFileSync(requestLog, "");
+      forwardHttp(HOST_APP_PORT, appPort, requestLog, join(dirname(opts.infoFile), "requests.jsonl"));
       // Wait briefly for the detached port-forwarder Node process to bind HOST_APP_PORT
       // before returning, so immediate callers (Playwright or tests) never hit ECONNREFUSED.
       const fwdDeadline = Date.now() + 5_000;
@@ -1467,6 +1742,7 @@ export async function serveOnHost(opts: {
         log: join(logDir, "app.log"),
         ...(failure === null ? {} : { error: failure, log_tail: logTail }),
         session_file: sessionFile,
+        request_log: requestLog,
         ...(signInNote === null ? {} : { sign_in_problem: signInNote }),
       },
       null,
@@ -1488,6 +1764,25 @@ export function tailOfFile(path: string, lines: number): string {
 const SUPERVISOR_MARK = "bsf-app-supervisor";
 const FORWARD_MARK = "bsf-port-forward";
 
+/**
+ * Forward the app's port through the recording pass-through.
+ *
+ * listen: the port the agent reaches.
+ * to: the app's own port on the runner.
+ * logFile: the request log, on the runner.
+ * mirror: a copy refreshed every few seconds where the agent can read it.
+ */
+function forwardHttp(listen: number, to: number, logFile: string, mirror: string): void {
+  try { mkdirSync(dirname(mirror), { recursive: true }); } catch { /* the mirror is a convenience */ }
+  spawn(process.execPath, ["--input-type=module", "-e", HTTP_FORWARD_SOURCE, String(listen), String(to), logFile, mirror, FORWARD_MARK], { detached: true, stdio: "ignore" }).unref();
+}
+
+/**
+ * Forward a port as a raw TCP pipe.
+ *
+ * listen: the port the agent reaches.
+ * to: the port on the runner.
+ */
 function forward(listen: number, to: number): void {
   spawn(process.execPath, ["--input-type=module", "-e", FORWARD_SOURCE, String(listen), String(to), FORWARD_MARK], { detached: true, stdio: "ignore" }).unref();
 }

@@ -256,6 +256,19 @@
         "pattern": "^[a-z0-9.*-]+$"
       }
     },
+    "egress_refused": {
+      "description": "Hosts the firewall refused in a walkthrough that stay refused on purpose: the browser's own background traffic, or a third party the app works without. Each says what the person sees without it, so the walkthrough gate does not ask about it again. A host the app needs belongs in egress instead.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["host", "seen_by_person"],
+        "additionalProperties": false,
+        "properties": {
+          "host": { "type": "string", "pattern": "^[a-z0-9.*-]+$" },
+          "seen_by_person": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
     "stubs": {
       "description": "Local fakes for third parties the sandbox cannot reach. A fixture captured from a real API goes stale, so where it came from and when is recorded, and staleness is visible rather than discovered.",
       "type": "array",

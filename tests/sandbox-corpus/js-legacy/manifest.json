@@ -1,0 +1,32 @@
+{
+  "schema": "sandbox/1",
+  "tier_reason": null,
+  "egress": [],
+  "stubs": [],
+  "dropped": [],
+  "episode": [
+    {
+      "attempt": 1,
+      "tried": "corpus recipe written by hand for CI",
+      "observed": "boots on ubuntu-latest",
+      "changed": null
+    }
+  ],
+  "frozen_at": "2026-12-01T00:00:00Z",
+  "env": [],
+  "services": [],
+  "tier": "build_and_test",
+  "commands": {
+    "install": "npm ci --no-audit --no-fund",
+    "build": null,
+    "run": null,
+    "test": null
+  },
+  "app_url": null,
+  "capabilities": {
+    "exercised": [
+      "install only: the app has no tests"
+    ],
+    "not_exercised": []
+  }
+}

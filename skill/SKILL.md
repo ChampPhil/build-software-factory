@@ -31,10 +31,9 @@ every completed step, chore, or system notification:
 - Record each finished step with `bsf setup complete <step>` (and user
   environment confirmation with `bsf setup confirm-env`). It enforces strict
   step order and blocks skipping the grouped environment review.
-- Record every `factory-setup-boot.yml` run with
-  `bsf setup record-boot --stage 1|2 --status pass|fail --error "<summary>"`.
-  If two consecutive boots fail with the same error fingerprint, a **circuit
-  breaker** fires — stop pushing blind tweaks, download `setup-boot-trial`
+- Boot with `bsf setup boot`, which records every boot from the files the
+  run uploaded; do not record boots by hand. If two consecutive boots fail
+  with the same error fingerprint, a **circuit breaker** fires — stop pushing blind tweaks, download `setup-boot-trial`
   (`trial.json`), and read the full head+tail error plus the failing app/test
   source file before touching anything else.
 - Never stop or end your turn until `bsf setup next` prints `SETUP_COMPLETE`
@@ -338,26 +337,37 @@ not start while a name the code reads is still unsettled. A bootstrap pull
 request merging must not start a cloud setup run. Never recycle a stale
 offline recipe, drop backing services/workers from `docker-compose*.yml`,
 or ignore real dev keys saved in `FACTORY_SANDBOX_ENV` — follow the 4-Tier
-Fidelity Hierarchy in `references/phase-2-sandbox.md`. Before pushing, run
-both `bsf sandbox secrets --file .factory/sandbox/manifest.json` and
-`bsf sandbox check --file .factory/sandbox/manifest.json` locally (<1s
-pre-flight) to catch structural, Compose-parity, or anti-defeatism issues
-before burning a CI run. Then push your setup branch and run the two-stage
-boot directly against your branch:
+Fidelity Hierarchy in `references/phase-2-sandbox.md`. Commit the recipe on
+your setup branch, push it, and boot it with one command:
 
 ```
-gh workflow run factory-setup-boot.yml -f ref=<setup-branch>
+bsf setup boot
 ```
+
+It refuses a `.factory/` with uncommitted changes or a branch origin does not
+have, runs `bsf sandbox check --file .factory/sandbox/manifest.json` and
+`bsf sandbox secrets --file .factory/sandbox/manifest.json` (under a second; run
+them yourself while editing),
+dispatches `factory-setup-boot.yml` with your branch as both the workflow ref
+and the `ref` input, finds the run, waits for it, and downloads everything it
+uploaded into `.factory/setup/boots/<run-id>/` (git-excluded). It then
+records the boot from those files and prints: where the time went, each
+failing stage with both attempts' output, steps that were unstable or
+healed, the sign-in diagnosis, every request, console error and refused host
+the walkthrough left unaccounted, and what changed since the last boot. Do
+not dispatch, watch, download or record boots by hand.
 
 Stage 1 (`boot`) runs the fast, deterministic, zero-LLM `bsf sandbox trial`
-(services, build, seed, tests, app health, cookie minting, and probes).
+(services, install, build, seed, app health, sign-in, probes, tests). It
+keeps going past a failure where it can, so one boot names every problem.
 Only once Stage 1 passes at `renders` does Stage 2 (`walkthrough`) run a
 Claude + Playwright agent on the exact `serveOnHost` + `session.json`
-verifier path to click through every finish-line journey in Chromium, verify
-zero fatal console/auth errors, and upload per-journey screenshots in the
-`setup-boot-walkthrough` artifact. While iterating rapidly on a broken
-Stage 1 boot, you can pass `-f skip_walkthrough=true` if needed, then run a
-full two-stage boot (without `skip_walkthrough`) before leaving Phase 2.
+verifier path to click through every finish-line journey in Chromium; it is
+judged from the app's own request log and the firewall's log, not from the
+agent's wording. While fixing an early stage, `bsf setup boot --until
+sign_in` (or any stage) stops there and skips Stage 2. `--stage auto`, the
+default, reruns only the walkthrough when Stage 1 last passed and only the
+walkthrough workflow changed since.
 
 The private copy is not finished until `factory-setup-boot.yml` has passed
 both Stage 1 (`boot`) and — for any web app — Stage 2 (`walkthrough`) on
@@ -372,43 +382,39 @@ private copy of the app to run its tests and click the main journeys, and
 that you will fix any snags automatically.
 
 **Autonomous repair when anything fails (never twiddle your thumbs):**
-Do not passively wait on cloud retries or blindly re-dispatch a failing
-workflow without reading why it failed. Read `references/repair.md` and
-follow it before the first edit. It is the repair method: the questions,
-when one stand-in is yielded, and the cases of a bad repair beside the
-repair that boots. A sandbox that boots, realistic except for one named
-yield, is ahead of a sandbox that never boots. A small edit is only for a
-wrong fact inside an approach that can work. The same approach failing
-twice means yield that one stand-in, or fix a factory failure. Do not
-tweak and push a third time. As soon as `factory-setup-boot.yml`
-(or any check or smoke-test run) fails:
+Read `references/repair.md` and follow it before the first edit. It is the
+repair method: the questions, when one stand-in is yielded, and the cases
+of a bad repair beside the repair that boots. A sandbox that boots,
+realistic except for one named yield, is ahead of a sandbox that never
+boots. A small edit is only for a wrong fact inside an approach that can
+work. When a boot fails:
 
-1. Pull the raw evidence immediately:
-   - `gh run view <run-id> --log-failed`
-   - `gh run download <run-id> -n setup-boot-trial` (read `trial.json` and
-     Stage 1 screenshot)
-   - `gh run download <run-id> -n setup-boot-walkthrough` (when Stage 2 ran,
-     read `report.json`, console/network errors, and per-journey screenshots)
-2. Diagnose the real root cause and fix it directly on your setup branch
-   without interrupting the person:
+1. Read what `bsf setup boot` printed, then the files under
+   `.factory/setup/boots/<run-id>/` it names: `trial.json`, the sign-in
+   folder, the walkthrough's `report.json`, `requests.jsonl` and
+   `egress.json`.
+2. Fix the root cause on your setup branch without interrupting the person:
    - **Recipe, seed, sign-in, or probe bug:** edit `.factory/sandbox/*`,
-     run `bsf sandbox secrets --file .factory/sandbox/manifest.json` and
-     `bsf sandbox check --file .factory/sandbox/manifest.json`, push,
-     and re-run `gh workflow run factory-setup-boot.yml -f ref=<setup-branch>`.
+     commit, push, and run `bsf setup boot` again.
+   - **A refused host:** add it to `egress` if the app genuinely needs it
+     (the printed table suggests a wildcard where sibling hosts differ only
+     in their first label), or account for it in the walkthrough report if
+     the page works without it. Hosts are never added for you.
    - **Factory workflow or role bug:** edit `.github/workflows/factory-*.yml`
-     or `.github/workflows/factory-*.md` directly on the setup branch, run
-     `gh aw compile` whenever you edit a `.md` workflow, push, and re-test.
-     *(Note: GitHub `workflow_dispatch` executes `factory-setup-boot.yml` and
-     its `uses: ./.github/workflows/factory-setup-walkthrough.lock.yml` from
-     the default branch unless dispatched with `--ref <setup-branch>` — edits
-     to `.factory/sandbox/*`, `.factory/bin/*`, and `factory-role-*.md` test
-     directly from `<setup-branch>` via `-f ref=<setup-branch>`.)*
+     or `.github/workflows/factory-*.md` on the setup branch, run
+     `gh aw compile` whenever you edit a `.md` workflow, commit, push, and
+     run `bsf setup boot`. It dispatches on your branch, so the copy you
+     edited is the copy that runs.
    - **Checker, lint, test, or audit failure:** fix the rule, config, or
-     offending code on the setup branch and re-run.
-   - **Record every boot attempt:** after each `factory-setup-boot.yml` run,
-     call `bsf setup record-boot --stage 1|2 --status pass|fail --error "<summary>"`.
-     If two consecutive boots fail with the same error, honor the circuit
-     breaker and inspect full logs + app/test source before pushing again.
+     offending code on the setup branch and boot again.
+   - **Two breakers watch the record `bsf setup boot` keeps.** Two boots in
+     a row failing with the same error means inspect the full output and the
+     failing source before pushing again. Three boots in a row that get no
+     further than the best boot so far means the approach must change: `bsf
+     setup next` names the two changes of approach (yield that one
+     dependency to a stand-in and list it under `not_exercised`, or fix the
+     factory's own failure in this repo's copy and write it in the setup
+     record). Choose one yourself; do not ask the person.
 3. Keep hard safety boundaries: never weaken a gate, drop a journey, skip
    tests, fake a key, print raw secret values, or push directly to the
    default branch. Escalate to the person only for a genuine human-only
@@ -455,8 +461,8 @@ exits 0 — do not end your turn while waiting.
   that run is the live one. Relay each line as one plain sentence, including
   when the sentence is the same as the last one. It prints a line a minute for
   as long as the run is going and exits cleanly when `factory-setup-boot.yml`
-  completes. If the run it was following has failed, record it via
-  `bsf setup record-boot` and repair that failure in the same turn.
+  completes. If the run it was following has failed, repair that failure in
+  the same turn and boot again with `bsf setup boot`, which records each boot.
 
 Do with `gh` and `git` anything that can be done with them. To see whether
 a pull request merged: `gh pr view N --json state`.
@@ -648,8 +654,8 @@ Open the bootstrap pull request. Merging it does not start the long job.
 
 After the secret exists and the app is installed, write the journeys and
 sandbox recipe locally on your setup branch (`factory/setup`), run quick
-local static/syntax checks if tools exist, push, and boot on GitHub with
-`gh workflow run factory-setup-boot.yml -f ref=<setup-branch>`. A failed lock-in is
+local static/syntax checks if tools exist, commit, push, and boot on GitHub with
+`bsf setup boot`. A failed lock-in is
 repaired by `references/repair.md`: pull the raw boot log and `trial.json`,
 keep every stand-in that already passed, and either correct the one wrong
 fact or yield the one stand-in that cannot exist here. Then re-run the boot.

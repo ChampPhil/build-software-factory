@@ -242,7 +242,7 @@ describe("a failed install, build, or service does not start the app", { timeout
     expect(report.summary).not.toMatch(/the app did not answer|not proven:/);
   });
 
-  it("does not start the app when the seed exits 1", async () => {
+  it("still starts the app and runs the tests when the seed exits 1, marking both as after the seed failed", async () => {
     const port = 45138;
     const ran = "ran-after-seed.txt";
     const { dir, path, out } = setup(manifest({
@@ -252,11 +252,12 @@ describe("a failed install, build, or service does not start the app", { timeout
     const report = await trialSandbox({
       manifestPath: path, workspace: dir, out, appWaitMs: 2500, screenshot: () => true, log: () => {},
     });
+    // One boot says everything it can: the app and the suite are still measured.
     expect(report.steps.find((s) => s.step === "seed")?.ok).toBe(false);
-    expect(report.steps.find((s) => s.step === "run")).toBeUndefined();
-    expect(existsSync(join(dir, ran))).toBe(false);
+    expect(existsSync(join(dir, ran))).toBe(true);
+    expect(report.steps.find((s) => s.step === "test")?.after_failed).toEqual(["seed"]);
     expect(report.summary).toContain("seed failed");
-    expect(report.summary).not.toMatch(/the app did not answer|not proven:/);
+    expect(report.reached).toBe("static");
   });
 
   it("does not start the app when a docker service fails to come up", async () => {

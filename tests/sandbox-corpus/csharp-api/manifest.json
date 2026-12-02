@@ -1,0 +1,45 @@
+{
+  "schema": "sandbox/1",
+  "tier_reason": null,
+  "egress": [],
+  "stubs": [],
+  "dropped": [],
+  "episode": [
+    {
+      "attempt": 1,
+      "tried": "corpus recipe written by hand for CI",
+      "observed": "boots on ubuntu-latest",
+      "changed": null
+    }
+  ],
+  "frozen_at": "2026-12-01T00:00:00Z",
+  "env": [
+    {
+      "name": "DOTNET_CLI_TELEMETRY_OPTOUT",
+      "kind": "self",
+      "value": "1",
+      "why": "no usage reports from a sandbox"
+    },
+    {
+      "name": "DOTNET_NOLOGO",
+      "kind": "self",
+      "value": "1",
+      "why": "quieter output"
+    }
+  ],
+  "services": [],
+  "tier": "build_and_test",
+  "commands": {
+    "install": "dotnet restore",
+    "build": "dotnet build --no-restore",
+    "run": null,
+    "test": "dotnet test --no-build"
+  },
+  "app_url": null,
+  "capabilities": {
+    "exercised": [
+      "readings"
+    ],
+    "not_exercised": []
+  }
+}

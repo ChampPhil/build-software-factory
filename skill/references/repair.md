@@ -108,8 +108,9 @@ step back to the questions above.
 seed call, each boot a new last line.
 
 Bad: patch whatever the last line names, push, and wait. The design is
-never reconsidered, and the circuit breaker never fires because every
-error string is new.
+never reconsidered. The identical-error breaker never fires because every
+error string is new; the progress breaker does, after three boots that get
+no further.
 
 Good: list the steps that passed. The failing stand-in is the design
 question. A wrong path is a one-fact fix. A third party that has failed
@@ -195,10 +196,15 @@ CDN asset hosts stay real: do not stub them, and do not add them to
 
 ## After the edit
 
-Run `bsf sandbox check` on the manifest. Record the boot with
-`bsf setup record-boot`. Two consecutive boots with the same error stop
-the guessing: read the full log and the failing source, then either yield
-the one stand-in or fix the factory failure. Do not push a third tweak of
+Run `bsf sandbox check` on the manifest, commit, push, and run `bsf setup
+boot`; it records the boot from the files the run uploaded. Two breakers
+stop the guessing. Two consecutive boots with the same error: read the full
+log and the failing source before the next push. Three boots in a row that
+get no further than the best boot so far, whatever their errors say: the
+approach is wrong, and `bsf setup next` says so. Then either yield the one
+stand-in (give it a stand-in and list it under `capabilities.not_exercised`)
+or fix the factory failure in this repo's copy and write it in the setup
+record. Choose yourself; do not ask the person. Do not push a third tweak of
 the same approach.
 
 Push to the setup branch. Do not push to the default branch. Do not weaken

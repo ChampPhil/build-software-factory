@@ -203,8 +203,12 @@ what changed:
   empty window — each is reported as unknown. This comes up constantly and it
   is the single rule most worth internalising here.
 - **`npm test`, `npm run lint`, `npm run typecheck` and `npm run schema-check`
-  all pass.** CI runs them, plus the gate and rule-pack tests against the real
-  fixtures with the real tools, and fails if any of those skipped.
+  all pass.** CI runs them, plus two jobs on the real fixtures with the real
+  tools, each failing if any of its tests skipped: `gates-on-fixtures` (the
+  gate and rule-pack tests) and `sandbox-on-fixtures` (a real `bsf sandbox
+  trial` on all ten fixtures, cold, warm and restored, from the recipes in
+  `tests/sandbox-corpus/`, plus the fault cases). The phase times of every
+  corpus trial are in that job's summary.
 - **Comments say why, not what.** The ones worth writing are the ones that
   stop the next person from "simplifying" a decision back into a bug.
 
@@ -225,3 +229,7 @@ need them skip unless you install them yourself:
 npm ci --prefix fixtures/ts-webapp
 npm ci --prefix fixtures/js-legacy
 ```
+
+The sandbox corpus runs only with `BSF_SANDBOX_CORPUS=1`, on Linux with
+`strace`, Docker and each fixture's toolchain, which is what `ubuntu-latest`
+has. Leave it to CI unless you have that machine.

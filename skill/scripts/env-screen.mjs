@@ -284,7 +284,10 @@ try {
   writeFileSync(namesFile, `${keyLines.join("\n")}\n`);
 
   const scan = bsf(["env", "scan", "--root", root, "--names-file", namesFile]);
-  if (scan.status !== 0 && scan.status !== 2) {
+  // `bsf env scan` exits 0 when every name has an answer and 1 when one is
+  // waiting; 2 is the runner's own usage error. This script's exit 2 (names
+  // waiting) is its own code, not the scan's.
+  if (scan.status !== 0 && scan.status !== 1) {
     rmSync(dir, { recursive: true, force: true });
     console.error("bsf env scan failed unexpectedly:");
     if (scan.out.trim() !== "") console.error(scan.out.trim());

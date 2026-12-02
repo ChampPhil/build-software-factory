@@ -13,16 +13,24 @@
  *  - Nothing restarts it in the first GRACE_MS after a start: build tools
  *    write their own files then.
  *  - Three restarts inside a minute is a loop: it says which file and exits 3.
+ *
+ * Arguments: the command (build then run), the workspace, optionally the
+ * command for the first start only (the run alone, when the first build was
+ * already done or restored by the caller), and the process mark last.
  */
 export const SUPERVISOR_SOURCE = String.raw`import { spawn, spawnSync } from "node:child_process";
 import { watch } from "node:fs";
-const [cmd, dir] = process.argv.slice(1);
+const args = process.argv.slice(1);
+const [cmd, dir] = args;
+let first = args.length >= 4 ? args[2] : null;
 const IGNORE = /(^|\/)(\.git|node_modules|\.venv|venv|target|bin|obj|dist|build|\.next|coverage|__pycache__|\.vite|\.turbo|\.cache|\.parcel-cache|\.svelte-kit|\.nuxt|\.angular|\.factory\/sandbox)(\/|$)|\.timestamp-\d+-[0-9a-f]+\.[cm]?[jt]s$|\.log$/;
 const GRACE_MS = Number(process.env.BSF_SUPERVISOR_GRACE_MS ?? 60000);
 let child = null, timer = null, startedAt = 0;
 let restarts = [];
 const start = () => {
-  child = spawn("bash", ["-c", cmd], { cwd: dir, stdio: "inherit", detached: true });
+  const now = first ?? cmd;
+  first = null;
+  child = spawn("bash", ["-c", now], { cwd: dir, stdio: "inherit", detached: true });
   startedAt = Date.now();
   console.log("[bsf] app started");
 };

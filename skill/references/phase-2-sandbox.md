@@ -88,8 +88,13 @@ and unit checks when tools already exist on the machine, then push your
 setup branch and boot on GitHub with zero LLM calls:
 
 ```
-gh workflow run factory-setup-boot.yml -f ref=<setup-branch>
+bsf setup boot
 ```
+
+It dispatches the boot on your branch, waits, downloads what the run
+uploaded into `.factory/setup/boots/<run-id>/`, records the boot and prints
+what happened. `--until STAGE` stops the trial after that stage while you fix
+an early one.
 
 ## How you get there
 
@@ -149,8 +154,8 @@ gh workflow run factory-setup-boot.yml -f ref=<setup-branch>
    Run `bsf sandbox secrets --file .factory/sandbox/manifest.json` and
    `bsf sandbox check --file .factory/sandbox/manifest.json` locally (<1s
    pre-flight catching schema, Compose-parity, and anti-defeatism issues)
-   plus any fast local syntax/unit checks available, push your setup branch,
-   and run `gh workflow run factory-setup-boot.yml -f ref=<setup-branch>`.
+   plus any fast local syntax/unit checks available, commit, push your setup
+   branch, and run `bsf setup boot` (it runs those two checks itself too).
 
    Bind the server to `0.0.0.0` or `localhost` and set `app_url` to
    `http://localhost:<port>/...` — do not force `-H 127.0.0.1` (some web
@@ -162,11 +167,38 @@ gh workflow run factory-setup-boot.yml -f ref=<setup-branch>
    server still starts at the repository root. A type-check is its own
    command, not the start of the server command.
 
+   **Signing in.** `sign_in.command` prints `{"cookies": [...]}` for a
+   throwaway test user. Where the app's own endpoint mints a session
+   (a credentials callback, a dev token route), call it with `fetch`; that is
+   fastest. Where signing in needs a real page, do not write your own browser
+   code: use the helper, which opens the path in the runner's installed
+   browser, runs your page script, waits for the URL, and prints the cookies
+   in the sign-in format:
+
+   ```
+   bsf sandbox browser session --open /sign-in --script .factory/sandbox/sign-in-page.mjs --wait-url "**/dashboard" --timeout 60
+   ```
+
+   The script's default export receives `{ page, baseUrl, env }` and fills in
+   what the page asks for. When the URL never comes, the helper writes the
+   page's URL, visible text and a screenshot to `$BSF_SIGN_IN_DIR`, which is
+   uploaded with `trial.json`. Whenever sign-in fails, or a signed-in probe
+   is refused, `trial.json` carries `sign_in.diagnosis`: for the app and
+   each signed-in probe path, the status, the final URL after redirects, the
+   title, the first 500 characters of visible text, and a screenshot taken
+   with the printed cookies. Read it before changing the sign-in: it shows
+   the page the session actually reached.
+
    The trial runs on a GitHub Actions virtual machine (`ubuntu-latest`) and
    can reach the public internet. The journey walkthrough and the builder
    run inside a firewall that rejects a match-all domain. A host the app
    calls from inside that firewall, and that was not replaced with a local
-   stub, goes in the manifest's `egress` array as a hostname. Secret-backed
+   stub, goes in the manifest's `egress` array as a hostname. A host the
+   walkthrough's firewall refused that should stay refused (Chromium's own
+   background traffic such as `content-autofill.googleapis.com`, or a third
+   party the app works without) goes in `egress_refused` as
+   `{"host", "seen_by_person"}`, so the next walkthrough gate does not ask
+   about it again. `bsf sandbox egress` lists the refused hosts. Secret-backed
    `test_mode` variables stay strictly on the runner host (never written
    into workspace `.agent.env` / `.runtime.env` for untrusted agent
    containers).
@@ -177,10 +209,11 @@ gh workflow run factory-setup-boot.yml -f ref=<setup-branch>
    Playwright running on the exact `serveOnHost` + `session.json` verifier
    path to click through every finish-line journey in Chromium and verify
    per-journey screenshots via `bsf sandbox walkthrough-check`). If either
-   stage (or any check or workflow) fails, immediately pull
-   `gh run view <run-id> --log-failed` and download `setup-boot-trial`
-   (`trial.json` and Stage 1 screenshot) plus `setup-boot-walkthrough`
-   (`report.json`, console/network errors, and per-journey screenshots).
+   stage (or any check or workflow) fails, read what `bsf setup boot`
+   printed and the files it downloaded into `.factory/setup/boots/<run-id>/`:
+   `trial.json` (phases, both attempts of a failing step, the sign-in
+   diagnosis), the sign-in folder, and the walkthrough's `report.json`,
+   `requests.jsonl` and `egress.json`.
    Read `references/repair.md` and follow it before the edit. Keep every
    stand-in the trial already passed. A wrong fact (a path, a port, the
    command the repo already uses) is a small correction. The same approach
@@ -191,8 +224,7 @@ gh workflow run factory-setup-boot.yml -f ref=<setup-branch>
    rejects) is fixed in the workflow, not by stubbing the app. Edit
    `.factory/sandbox/*`, repo code, or `.github/workflows/factory-*.{md,yml}`
    (recompiling with `gh aw compile` after editing a `.md` role) directly
-   on your setup branch, push, and re-run
-   `gh workflow run factory-setup-boot.yml -f ref=<setup-branch>`.
+   on your setup branch, commit, push, and run `bsf setup boot` again.
    A failed lock-in stays your job. Repair and rerun until the pull request
    contains the private copy, the checkers, and the switch-on. A hand-built
    pull request of the sandbox alone does not close the run. A sandbox that
