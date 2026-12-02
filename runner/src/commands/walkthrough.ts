@@ -108,12 +108,14 @@ export interface RecordedRequest {
  * @property requests The app's responses from the request log, or null when there is no log.
  * @property egress What the firewall refused, or null when its log was not read.
  * @property egressAllowed The manifest's `egress` list; a host on it is not asked about.
+ * @property egressRefused Hosts the manifest's `egress_refused` already decided stay refused; not asked about either.
  * @property notExercised The manifest's declared `not_exercised` items; repeating one is not a gap.
  */
 export interface WalkthroughEvidence {
   readonly requests?: readonly RecordedRequest[] | null;
   readonly egress?: EgressReport | null;
   readonly egressAllowed?: readonly string[];
+  readonly egressRefused?: readonly string[];
   readonly notExercised?: readonly string[];
 }
 
@@ -164,7 +166,7 @@ export function readRequestLog(path: string): RecordedRequest[] | null {
  * Fatal: any 5xx from the app, and any failed script or stylesheet (the page
  * cannot be what it should be without it). To be accounted for: every other
  * distinct method, path and status of 400 or above, every refused host not
- * already in `egress`, and every console error the agent reported.
+ * already in `egress` or decided in `egress_refused`, and every console error the agent reported.
  *
  * evidence: the request log and the firewall's refusals.
  * consoleErrors: the console messages the agent reported, verbatim.
@@ -183,7 +185,7 @@ export function recordedItems(
     else toAccount.add(key);
   }
   if (evidence.egress !== undefined && evidence.egress !== null) {
-    for (const d of unallowed(evidence.egress, evidence.egressAllowed ?? [])) toAccount.add(deniedHostKey(d.host));
+    for (const d of unallowed(evidence.egress, [...(evidence.egressAllowed ?? []), ...(evidence.egressRefused ?? [])])) toAccount.add(deniedHostKey(d.host));
   }
   for (const c of consoleErrors) toAccount.add(c);
   return { fatal: [...fatal], toAccount: [...toAccount] };

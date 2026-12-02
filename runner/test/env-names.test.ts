@@ -250,6 +250,8 @@ describe("the boot checks", () => {
       },
     } as unknown as SandboxManifest;
 
+    const refused = { egress: ["a.example"], egress_refused: [{ host: "a.example", seen_by_person: "nothing" }] } as unknown as SandboxManifest;
+    expect(defeatistExcuseProblem(refused).join(" ")).toContain("a.example is in both egress and egress_refused");
     const errs = defeatistExcuseProblem(manifest, { OPENAI_API_KEY: "sk-test-123" });
     expect(errs.length).toBeGreaterThanOrEqual(3);
     expect(errs.join("\n")).toContain("cannot run offline");

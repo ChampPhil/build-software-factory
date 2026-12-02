@@ -45,18 +45,20 @@ function flag(args: Args, name: string, fallback: string): string {
  *
  * path: the manifest file.
  */
-export function manifestEvidence(path: string): { egress: string[]; notExercised: string[] } {
+export function manifestEvidence(path: string): { egress: string[]; egressRefused: string[]; notExercised: string[] } {
   try {
     const m = JSON.parse(readFileSync(path, "utf8")) as {
       egress?: unknown;
+      egress_refused?: { host?: unknown }[];
       capabilities?: { not_exercised?: { what?: unknown }[] };
     };
     return {
       egress: Array.isArray(m.egress) ? m.egress.filter((h): h is string => typeof h === "string") : [],
+      egressRefused: (Array.isArray(m.egress_refused) ? m.egress_refused : []).map((r) => r.host).filter((h): h is string => typeof h === "string"),
       notExercised: (m.capabilities?.not_exercised ?? []).map((n) => n.what).filter((w): w is string => typeof w === "string"),
     };
   } catch {
-    return { egress: [], notExercised: [] };
+    return { egress: [], egressRefused: [], notExercised: [] };
   }
 }
 
@@ -96,6 +98,7 @@ export function walkthroughCheckCommand(args: Args, write: (line: string, err: b
     requests,
     egress,
     egressAllowed: manifest.egress,
+    egressRefused: manifest.egressRefused,
     notExercised: manifest.notExercised,
   };
   write(requests === null ? `no request log at ${requestsPath}: the app's responses were not recorded` : `request log: ${requests.length} response(s) from ${requestsPath}`, false);

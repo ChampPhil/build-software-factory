@@ -193,7 +193,12 @@ an early one.
    can reach the public internet. The journey walkthrough and the builder
    run inside a firewall that rejects a match-all domain. A host the app
    calls from inside that firewall, and that was not replaced with a local
-   stub, goes in the manifest's `egress` array as a hostname. Secret-backed
+   stub, goes in the manifest's `egress` array as a hostname. A host the
+   walkthrough's firewall refused that should stay refused (Chromium's own
+   background traffic such as `content-autofill.googleapis.com`, or a third
+   party the app works without) goes in `egress_refused` as
+   `{"host", "seen_by_person"}`, so the next walkthrough gate does not ask
+   about it again. `bsf sandbox egress` lists the refused hosts. Secret-backed
    `test_mode` variables stay strictly on the runner host (never written
    into workspace `.agent.env` / `.runtime.env` for untrusted agent
    containers).

@@ -179,6 +179,6 @@ export function formatEgress(report: EgressReport, egress: readonly string[] = [
     lines.push(`  ${d.host.padEnd(width)}  ${String(d.count).padStart(5)}${note}`);
   }
   for (const w of report.wildcards) lines.push(`  wildcard ${w.pattern} would cover ${w.hosts.join(", ")}`);
-  lines.push("Each host is a decision for the recipe: add it to egress, or account for it with what the person sees without it.");
+  lines.push("Each host is a decision for the recipe: add it to egress if the app needs it, or to egress_refused as {\"host\", \"seen_by_person\"} if it stays refused (the browser's own background traffic always does).");
   return lines;
 }

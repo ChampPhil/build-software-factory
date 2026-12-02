@@ -2,6 +2,20 @@
   "schema": "sandbox/1",
   "tier_reason": null,
   "egress": [],
+  "egress_refused": [
+    {
+      "host": "content-autofill.googleapis.com",
+      "seen_by_person": "nothing: Chromium calls it on its own, and ledgerly loads nothing from Google"
+    },
+    {
+      "host": "update.googleapis.com",
+      "seen_by_person": "nothing: Chromium calls it on its own, and ledgerly loads nothing from Google"
+    },
+    {
+      "host": "www.gstatic.com",
+      "seen_by_person": "nothing: Chromium calls it on its own, and ledgerly loads nothing from Google"
+    }
+  ],
   "stubs": [],
   "dropped": [],
   "episode": [

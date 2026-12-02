@@ -155,6 +155,17 @@ describe("the firewall's own log", () => {
     expect(unallowed(egress, ["m.payments.example", "*.client.auth.example", "logos.apps.example"])).toEqual([]);
     expect(validateWalkthroughReport(report(), artifactDir(), { egress, egressAllowed: ["m.payments.example", "*.client.auth.example", "logos.apps.example"] }).ok).toBe(true);
   });
+
+  it("asks nothing about a host the recipe decided stays refused, and still asks about the others", () => {
+    // Run B on the harness: Chromium's own autofill traffic, decided once in the recipe,
+    // must not fail every later walkthrough the agent cannot see the firewall log in.
+    const egress = readDeniedHosts(AUDIT);
+    const allowed = ["m.payments.example", "*.client.auth.example"];
+    expect(validateWalkthroughReport(report(), artifactDir(), { egress, egressAllowed: allowed, egressRefused: ["logos.apps.example"] }).ok).toBe(true);
+    const r = validateWalkthroughReport(report(), artifactDir(), { egress, egressAllowed: ["m.payments.example"], egressRefused: ["logos.apps.example"] });
+    expect(r.errors.join("\n")).toContain("not accounted for: denied host");
+    expect(r.errors.join("\n")).not.toContain("logos.apps.example");
+  });
 });
 
 describe("the recording pass-through", () => {

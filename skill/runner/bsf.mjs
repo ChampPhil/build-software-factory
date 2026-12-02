@@ -25042,6 +25042,12 @@ function defeatistExcuseProblem(manifest, secret = {}) {
   for (const ne of manifest.capabilities?.not_exercised ?? []) {
     checkField(`capabilities.not_exercised["${ne.what}"].why`, ne.why);
   }
+  for (const r of manifest.egress_refused ?? []) {
+    checkField(`egress_refused["${r.host}"].seen_by_person`, r.seen_by_person);
+    if ((manifest.egress ?? []).includes(r.host)) {
+      problems.push(`${r.host} is in both egress and egress_refused; a host is either reached or refused, so keep it in one`);
+    }
+  }
   return problems;
 }
 function staticRecipeProblems(manifest, root) {
@@ -33575,7 +33581,7 @@ function formatEgress(report, egress = []) {
     lines.push(`  ${d.host.padEnd(width)}  ${String(d.count).padStart(5)}${note}`);
   }
   for (const w of report.wildcards) lines.push(`  wildcard ${w.pattern} would cover ${w.hosts.join(", ")}`);
-  lines.push("Each host is a decision for the recipe: add it to egress, or account for it with what the person sees without it.");
+  lines.push(`Each host is a decision for the recipe: add it to egress if the app needs it, or to egress_refused as {"host", "seen_by_person"} if it stays refused (the browser's own background traffic always does).`);
   return lines;
 }
 var FIREWALL_AUDIT_LOG;
@@ -33620,7 +33626,7 @@ function recordedItems(evidence, consoleErrors) {
     else toAccount.add(key);
   }
   if (evidence.egress !== void 0 && evidence.egress !== null) {
-    for (const d of unallowed(evidence.egress, evidence.egressAllowed ?? [])) toAccount.add(deniedHostKey(d.host));
+    for (const d of unallowed(evidence.egress, [...evidence.egressAllowed ?? [], ...evidence.egressRefused ?? []])) toAccount.add(deniedHostKey(d.host));
   }
   for (const c of consoleErrors) toAccount.add(c);
   return { fatal: [...fatal], toAccount: [...toAccount] };
@@ -33899,10 +33905,11 @@ function manifestEvidence(path2) {
     const m = JSON.parse(readFileSync42(path2, "utf8"));
     return {
       egress: Array.isArray(m.egress) ? m.egress.filter((h) => typeof h === "string") : [],
+      egressRefused: (Array.isArray(m.egress_refused) ? m.egress_refused : []).map((r) => r.host).filter((h) => typeof h === "string"),
       notExercised: (m.capabilities?.not_exercised ?? []).map((n) => n.what).filter((w) => typeof w === "string")
     };
   } catch {
-    return { egress: [], notExercised: [] };
+    return { egress: [], egressRefused: [], notExercised: [] };
   }
 }
 function walkthroughCheckCommand(args, write3) {
@@ -33931,6 +33938,7 @@ function walkthroughCheckCommand(args, write3) {
     requests,
     egress,
     egressAllowed: manifest.egress,
+    egressRefused: manifest.egressRefused,
     notExercised: manifest.notExercised
   };
   write3(requests === null ? `no request log at ${requestsPath}: the app's responses were not recorded` : `request log: ${requests.length} response(s) from ${requestsPath}`, false);
@@ -34099,7 +34107,7 @@ function readBootFiles(dir, root) {
     const requests = requestsPath === void 0 ? null : readRequestLog(requestsPath);
     walkthrough = checkWalkthroughFile(reportPath2, dirname17(reportPath2), {
       ...requests === null ? {} : { requests },
-      ...egress === null ? {} : { egress, egressAllowed: manifest.egress },
+      ...egress === null ? {} : { egress, egressAllowed: manifest.egress, egressRefused: manifest.egressRefused },
       notExercised: manifest.notExercised
     });
   }

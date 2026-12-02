@@ -69,6 +69,8 @@ export interface SandboxManifest {
   readonly dropped?: readonly { readonly from: string; readonly what: string; readonly why: string }[];
   readonly dependencies?: readonly Dependency[];
   readonly sign_in?: { readonly command: string; readonly why: string };
+  /** Hosts the firewall refused that stay refused on purpose, and what the person sees without each. */
+  readonly egress_refused?: readonly { readonly host: string; readonly seen_by_person: string }[];
   readonly capabilities?: {
     readonly exercised: readonly string[];
     readonly not_exercised: readonly { readonly what: string; readonly paths?: readonly string[]; readonly why: string }[];

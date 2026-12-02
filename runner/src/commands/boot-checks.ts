@@ -695,7 +695,8 @@ const NO_KEYS_EXCUSE_PATTERN = /\b(no provider keys|no owner credentials|keys un
  * reject provably false excuses about the factory's own runtime environment
  * (such as claiming "no egress", "cannot run offline", "not needed to render",
  * "third parties not stubbed", or "no provider keys" when `FACTORY_SANDBOX_ENV`
- * actually contains keys).
+ * actually contains keys). Also rejects a refused host with no word on what
+ * the person sees, or one listed in both `egress` and `egress_refused`.
  *
  * @param manifest The sandbox recipe.
  * @param secret Parsed key/value pairs from `FACTORY_SANDBOX_ENV`.
@@ -735,6 +736,12 @@ export function defeatistExcuseProblem(
   }
   for (const ne of manifest.capabilities?.not_exercised ?? []) {
     checkField(`capabilities.not_exercised["${ne.what}"].why`, ne.why);
+  }
+  for (const r of manifest.egress_refused ?? []) {
+    checkField(`egress_refused["${r.host}"].seen_by_person`, r.seen_by_person);
+    if (((manifest as { egress?: readonly string[] }).egress ?? []).includes(r.host)) {
+      problems.push(`${r.host} is in both egress and egress_refused; a host is either reached or refused, so keep it in one`);
+    }
   }
   return problems;
 }

@@ -203,7 +203,7 @@ export function readBootFiles(dir: string, root: string): BootFiles {
     const requests = requestsPath === undefined ? null : readRequestLog(requestsPath);
     walkthrough = checkWalkthroughFile(reportPath, dirname(reportPath), {
       ...(requests === null ? {} : { requests }),
-      ...(egress === null ? {} : { egress, egressAllowed: manifest.egress }),
+      ...(egress === null ? {} : { egress, egressAllowed: manifest.egress, egressRefused: manifest.egressRefused }),
       notExercised: manifest.notExercised,
     });
   }
