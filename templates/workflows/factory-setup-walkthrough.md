@@ -189,6 +189,22 @@ pre-agent-steps:
       # (`walkthrough-check --draft`); it sees /tmp/gh-aw/agent, not $RUNNER_TEMP.
       mkdir -p /tmp/gh-aw/agent/bsf/bin
       cp -R "$RUNNER_TEMP/bsf/." /tmp/gh-aw/agent/bsf/bin/
+      # Chromium's own background traffic (component updates) reached the
+      # firewall as refused hosts the page never asked for. gh-aw drops
+      # Playwright launch args, but the Playwright CLI reads this file from
+      # the working folder; a repo's own config is kept and only extended.
+      node --input-type=module -e '
+        import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+        const file = ".playwright/cli.config.json";
+        const cfg = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
+        cfg.browser ??= {};
+        cfg.browser.launchOptions ??= {};
+        const args = new Set(cfg.browser.launchOptions.args ?? []);
+        for (const a of ["--disable-background-networking", "--disable-component-update"]) args.add(a);
+        cfg.browser.launchOptions.args = [...args];
+        mkdirSync(".playwright", { recursive: true });
+        writeFileSync(file, JSON.stringify(cfg, null, 2));
+      '
   # Install and build come from the last trial's command cache when nothing
   # they read has changed, instead of running again minutes after Stage 1 did.
   # The tracer is what makes a skip safe: without it every step runs.
