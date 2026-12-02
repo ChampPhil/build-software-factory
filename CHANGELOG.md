@@ -6,6 +6,12 @@ sees in their upgrade pull request.
 
 ## Unreleased
 
+- `bsf uninstall` now also removes what setup left outside the factory's own
+  folders: the `bsf-command-cache-*` Actions caches, the factory's settings in
+  `.playwright/cli.config.json` (the file goes when nothing else is in it), and
+  gh-aw's `.github/aw/actions-lock.json` and `.gitattributes` lock-file line
+  when the repository has no gh-aw workflows of its own.
+
 ## v0.4.0 (2026-12-02)
 
 Schemas: reads `*/1`, writes `*/1`. `sandbox.json` gains the optional

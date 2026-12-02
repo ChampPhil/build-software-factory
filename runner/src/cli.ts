@@ -2868,6 +2868,10 @@ async function uninstallCommand(args: Args): Promise<number> {
     } else if (plan.dependabot.action === "edit") {
       writeFileSync(join(root, ".github/dependabot.yml"), plan.dependabot.text);
     }
+    for (const r of plan.rewrites) {
+      if (r.text === null) rmSync(join(root, r.path), { force: true });
+      else writeFileSync(join(root, r.path), r.text);
+    }
     const removed = removeLocalFactory(root);
     if (removed !== null) process.stdout.write(`removed ${LOCAL_FACTORY_DIR}/ on this computer\n`);
     for (const r of agents.uninstallAll(hookEnv, root)) {

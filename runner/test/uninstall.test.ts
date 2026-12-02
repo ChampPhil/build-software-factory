@@ -9,6 +9,7 @@ import {
   isFactoryIssueForm, isFactoryBranchName, isFactoryTrackingName, stripFactoryDependabot, dataRepoFromFactoryYaml,
   FACTORY_SECRETS, KEPT_SECRETS, applyUninstall, planUninstall,
   isFactorySurvey, factorySurveyFiles, hasOtherGhAwWorkflows, listFactoryWorktrees, removeFactoryWorktrees,
+  stripGhAwGitattributes, stripFactoryPlaywrightConfig, FACTORY_DISABLED_FEATURES, GHAW_ACTIONS_LOCK,
   type UninstallPlan, type InstallRecord,
 } from "../src/commands/uninstall.js";
 import { renderSurvey } from "../src/commands/setup-shapes.js";
@@ -215,6 +216,8 @@ describe("what it says to the person", () => {
     secrets: [...FACTORY_SECRETS],
     variables: ["FACTORY_APP_ID"],
     dependabot: { action: "keep" },
+    rewrites: [],
+    caches: [],
     localHook: false,
     localHookAgents: [],
     dataRepo: null,
@@ -397,7 +400,7 @@ describe("the labels setup and gh-aw add", () => {
       });
       await applyUninstall(gh, "main", plan);
       expect(deleted).toEqual(["factory-setup-agent"]);
-      expect(plan.leftForYou.some((l) => l.includes("agentic-workflows is kept"))).toBe(true);
+      expect(plan.leftForYou.some((l) => /agentic-workflows.*actions-lock.json are kept/.test(l))).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -501,6 +504,125 @@ describe("extra git worktrees tied to the factory", () => {
       expect(formatPlan(plan, false)).toContain("Would remove extra git worktree(s) tied to the factory");
     } finally {
       rmSync(side, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("what setup and gh-aw leave outside the factory's own folders", () => {
+  const ghaw = ".github/workflows/*.lock.yml linguist-generated=true";
+
+  it("takes gh-aw's lock-file line out of .gitattributes, and the file when that was all of it", () => {
+    expect(stripGhAwGitattributes(`${ghaw}`)).toEqual({ text: null, removed: true });
+    const nl = "\n";
+    const crlf = "\r\n";
+    expect(stripGhAwGitattributes(`${ghaw} merge=ours${nl}`)).toEqual({ text: null, removed: true });
+    expect(stripGhAwGitattributes(`*.png binary${nl}${ghaw}${nl}`)).toEqual({ text: `*.png binary${nl}`, removed: true });
+    expect(stripGhAwGitattributes(`*.png binary${crlf}${ghaw}${crlf}`).text).toBe(`*.png binary${crlf}`);
+    expect(stripGhAwGitattributes(`*.png binary${nl}`)).toEqual({ text: `*.png binary${nl}`, removed: false });
+  });
+
+  it("deletes the walkthrough's Playwright config when it holds only the factory's settings", () => {
+    const flag = `--disable-features=${FACTORY_DISABLED_FEATURES.join(",")}`;
+    const walkthrough = JSON.stringify({ browser: { launchOptions: { args: [flag] } } }, null, 2);
+    expect(stripFactoryPlaywrightConfig(walkthrough)).toEqual({ text: null, removed: true });
+    // The address the factory's private copy is served on, made a secure origin so sign-in works.
+    const secure = JSON.stringify({
+      browser: { browserName: "chromium", launchOptions: { args: ["--unsafely-treat-insecure-origin-as-secure=http://host.docker.internal:8787"] } },
+    });
+    expect(stripFactoryPlaywrightConfig(secure)).toEqual({ text: null, removed: true });
+  });
+
+  it("keeps what the repository put in that config itself", () => {
+    const flag = `--disable-features=${["Translate", ...FACTORY_DISABLED_FEATURES].join(",")}`;
+    const theirs = JSON.stringify({ browser: { browserName: "firefox", launchOptions: { headless: false, args: ["--lang=fr", flag] } } }, null, 2);
+    const out = stripFactoryPlaywrightConfig(theirs);
+    expect(out.removed).toBe(true);
+    expect(JSON.parse(out.text ?? "")).toEqual({
+      browser: { browserName: "firefox", launchOptions: { headless: false, args: ["--lang=fr", "--disable-features=Translate"] } },
+    });
+    // Without the factory's marker, a --disable-features list is theirs alone.
+    const none = JSON.stringify({ browser: { launchOptions: { args: ["--disable-features=Translate"] } } });
+    expect(stripFactoryPlaywrightConfig(none)).toEqual({ text: none, removed: false });
+    expect(stripFactoryPlaywrightConfig("not json")).toEqual({ text: "not json", removed: false });
+    const elsewhere = JSON.stringify({ browser: { launchOptions: { args: ["--unsafely-treat-insecure-origin-as-secure=http://staging.example:80"] } } });
+    expect(stripFactoryPlaywrightConfig(elsewhere).removed).toBe(false);
+  });
+
+  it("knows every feature the walkthrough disables", () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const md = readFileSync(join(here, "../../templates/workflows/factory-setup-walkthrough.md"), "utf8");
+    const step = md.slice(md.indexOf("const playwrights"), md.indexOf("const flag"));
+    const names = [...step.matchAll(/"([A-Za-z]+)"/g)].map((m) => m[1]);
+    expect(names.length).toBeGreaterThan(10);
+    for (const n of [...names, "AutofillServerCommunication"]) expect(FACTORY_DISABLED_FEATURES).toContain(n);
+  });
+
+  const repoWith = (files: Record<string, string>): string => {
+    const dir = mkdtempSync(join(tmpdir(), "bsf-uninstall-extra-"));
+    for (const [rel, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(dir, rel)), { recursive: true });
+      writeFileSync(join(dir, rel), text);
+    }
+    return dir;
+  };
+
+  it("plans those files, and keeps gh-aw's when the repository has gh-aw workflows of its own", async () => {
+    const gh = { repo: "o/r", get: async () => { throw new Error("404"); }, send: async () => undefined } as unknown as GitHub;
+    const files = {
+      ".gitattributes": `${ghaw}
+`,
+      [GHAW_ACTIONS_LOCK]: "{}",
+      ".playwright/cli.config.json": JSON.stringify({ browser: { launchOptions: { args: ["--disable-features=AutofillServerCommunication"] } } }),
+    };
+    const dir = repoWith(files);
+    try {
+      const plan = await planUninstall({ gh, root: dir, branch: "main", files: [] });
+      expect(plan.files).toContain(GHAW_ACTIONS_LOCK);
+      expect(plan.rewrites).toEqual([
+        { path: ".gitattributes", text: null },
+        { path: ".playwright/cli.config.json", text: null },
+      ]);
+      const out = formatPlan(plan, false);
+      expect(out).toMatch(/Would remove \.gitattributes/);
+      expect(out).toMatch(/actions-lock\.json/);
+
+      const theirs = await planUninstall({ gh, root: dir, branch: "main", files: [".github/workflows/their-own.lock.yml"] });
+      expect(theirs.files).not.toContain(GHAW_ACTIONS_LOCK);
+      expect(theirs.rewrites.map((r) => r.path)).toEqual([".playwright/cli.config.json"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("deletes the factory's Actions caches and no others", async () => {
+    const deleted: string[] = [];
+    const gh = {
+      repo: "o/r",
+      get: async (path: string) => {
+        if (path.includes("/actions/caches")) {
+          return [{ actions_caches: [
+            { id: 1, key: "bsf-command-cache-123", size_in_bytes: 300 * 1024 * 1024 },
+            { id: 2, key: "bsf-command-cache-456", size_in_bytes: 100 * 1024 * 1024 },
+            { id: 3, key: "node-cache-Linux-abc", size_in_bytes: 5 },
+          ] }];
+        }
+        throw new Error("404");
+      },
+      send: async (method: string, path: string) => {
+        if (method === "DELETE") deleted.push(path);
+        return undefined;
+      },
+    } as unknown as GitHub;
+    const dir = repoWith({});
+    try {
+      const plan = await planUninstall({ gh, root: dir, branch: "main", files: [] });
+      expect(plan.caches.map((c) => c.id)).toEqual([1, 2]);
+      expect(formatPlan(plan, false)).toMatch(/2 Actions cache\(s\).*400 MB/);
+      await applyUninstall(gh, "main", plan);
+      const caches = deleted.filter((p) => p.includes("/actions/caches/"));
+      expect(caches).toEqual(["repos/o/r/actions/caches/1", "repos/o/r/actions/caches/2"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });
