@@ -189,19 +189,30 @@ pre-agent-steps:
       # (`walkthrough-check --draft`); it sees /tmp/gh-aw/agent, not $RUNNER_TEMP.
       mkdir -p /tmp/gh-aw/agent/bsf/bin
       cp -R "$RUNNER_TEMP/bsf/." /tmp/gh-aw/agent/bsf/bin/
-      # Chromium's own background traffic (component updates) reached the
-      # firewall as refused hosts the page never asked for. gh-aw drops
-      # Playwright launch args, but the Playwright CLI reads this file from
-      # the working folder; a repo's own config is kept and only extended.
+      # Chromium calls content-autofill.googleapis.com whenever a page has a
+      # form (every sign-in page), and the firewall refused it in every
+      # walkthrough, so the gate failed on the browser rather than the app.
+      # AutofillServerCommunication turns that off. Chromium keeps only the
+      # last --disable-features it is given, so this one carries Playwright's
+      # own list too (from playwright-core 1.65; a name an older Chromium does
+      # not know is ignored), plus any the repo's config already disables.
+      # gh-aw drops Playwright launch args, but the Playwright CLI reads this
+      # file from the working folder; a repo's own config is kept and extended.
       node --input-type=module -e '
         import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
         const file = ".playwright/cli.config.json";
         const cfg = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
         cfg.browser ??= {};
         cfg.browser.launchOptions ??= {};
-        const args = new Set(cfg.browser.launchOptions.args ?? []);
-        for (const a of ["--disable-background-networking", "--disable-component-update"]) args.add(a);
-        cfg.browser.launchOptions.args = [...args];
+        const playwrights = ["AvoidUnnecessaryBeforeUnloadCheckSync", "DestroyProfileOnBrowserClose", "HttpsUpgrades",
+          "HttpsFirstBalancedModeAutoEnable", "LensOverlay", "MediaRouter", "PaintHolding", "ThirdPartyStoragePartitioning",
+          "AvoidCorsURLLoaderRestartOnRedirect", "TcpPortRandomizationWin", "OptimizationHints", "NetworkTimeServiceQuerying",
+          "AimEnabled", "PreconnectToSearch", "msForceBrowserSignIn", "msEdgeUpdateLaunchServicesPreferredVersion"];
+        const flag = "--disable-features=";
+        const args = cfg.browser.launchOptions.args ?? [];
+        const theirs = args.filter((a) => a.startsWith(flag)).flatMap((a) => a.slice(flag.length).split(","));
+        const features = [...new Set([...playwrights, ...theirs, "AutofillServerCommunication"].filter(Boolean))];
+        cfg.browser.launchOptions.args = [...args.filter((a) => !a.startsWith(flag)), flag + features.join(",")];
         mkdirSync(".playwright", { recursive: true });
         writeFileSync(file, JSON.stringify(cfg, null, 2));
       '
