@@ -237,7 +237,7 @@ describe("the recording pass-through", () => {
     ]));
     expect(lines.find((l) => l.path.startsWith("/chunked"))?.dest).toBe("script");
     expect(readFileSync(log, "utf8")).not.toContain("secret");
-  });
+  }, 30_000); // spawns the forwarder and a WebSocket round trip; 5 s is too tight on a busy runner
 });
 
 /**
