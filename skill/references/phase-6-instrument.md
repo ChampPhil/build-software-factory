@@ -34,14 +34,17 @@ session hooks cannot push.
 Already created and installed at the start, on this repository only. Do not
 run `scripts/create-app.mjs` again unless that install is missing. If it is
 missing, that is the one chore: create it, then install it on this
-repository only, and watch until the script confirms the install. The name
+repository only. Run the script in the background, put its link in visible
+chat text with one question under it, and when they answer, wait until the
+script confirms the install. The name
 it fills in is Factory plus a short label for the repository. The owner is
 not in that label.
 
 The notes below are how that script behaves, for when you do have to run it.
 
 The script prints one localhost link and does not open a browser. Put that
-link in the message. They open it and press Create. Opening it again goes
+link in the message, with one question under it. They open it and press
+Create. Opening it again goes
 to the Create page again, and they press Create on one of those tabs. Do
 not download the link to check it, and do not start a second copy of the
 script while the first is still waiting. After Create, the same tab moves
@@ -76,9 +79,11 @@ Offer it; do not insist.
 Already set at the start, as the Actions secret `ANTHROPIC_API_KEY`. Confirm
 it is in `gh secret list`. Do not ask for it again. If it is missing, surface
 that one chore in visible chat text (with the GitHub secret link and name)
-and in the same turn run `node scripts/wait-for.mjs secret ANTHROPIC_API_KEY`
-and wait until it exits 0 (do not end your turn). It checks every few seconds.
-A multi-minute gap is a failed watch.
+and ask one question ("I added the key" or "I need help"). When they answer,
+run `node scripts/wait-for.mjs secret ANTHROPIC_API_KEY` in the same turn and
+wait until it exits 0. It checks every few seconds. A multi-minute gap is a
+failed watch. If the key is already there, say nothing needs doing and ask
+nothing.
 
 **Never ask the user for the key, and never accept it if they offer it.** Not
 in the conversation, not in a file, not as an argument you pass on. Whatever
@@ -108,7 +113,7 @@ Then confirm it landed, which tells you it exists and never shows you a value:
 gh secret list --repo <owner/name>
 ```
 
-The watch is what confirms it. Do not wait minutes between checks. If
+The watch is what confirms it, once they answer. Do not wait minutes between checks. If
 `ANTHROPIC_API_KEY` is not in that list, say which of the two routes they
 should try again. Do not offer a third route that involves you holding the key.
 

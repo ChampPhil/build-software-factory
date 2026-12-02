@@ -133,6 +133,10 @@ describe("SKILL.md", () => {
     expect(text).toMatch(/cannot see your internal thinking|never\s+reads your chain-of-thought/i);
     expect(text).toMatch(/wait[\s\S]{0,60}in the same turn/i);
     expect(text).toMatch(/do\s+\*\*not\*\*\s+end your turn|do not end your turn/i);
+    // The key and App chores are confirmed with a blocking question, not left
+    // to a backgrounded watch that may never surface the link.
+    expect(text).toMatch(/AskQuestion/);
+    expect(text).toMatch(/start\s+`node scripts\/create-app\.mjs[^`]*`\s+\*\*in the background\*\*/);
     expect(text).not.toMatch(/immediately end your turn/i);
   });
 

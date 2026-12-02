@@ -49,10 +49,13 @@ merge if they chose to merge setup pull requests themselves). For every
 human chore, remember that **the person cannot see your internal thinking
 (chain-of-thought) or collapsed tool output — they only see your normal
 visible chat text.** Surface the one chore clearly in visible chat text
-(with the exact clickable link or secret name) **and wait for the watch to
-exit 0 in the same turn** — do **not** end your turn, because ending a turn
-puts many agent harnesses to sleep and forces the person to type back
-manually even after the watch finishes.
+(with the exact clickable link or secret name) **and then ask the person to
+confirm with your harness's question tool** (`AskQuestion` in Cursor,
+`AskUserQuestion` in Claude Code). A question blocks the turn until it is
+answered, so you cannot lose the link in a backgrounded process and the turn
+cannot end early. Once they answer, verify with the script and continue in
+the same turn. If a chore is already done (the secret or the App install is
+already there), say so in one sentence and skip it without asking.
 
 A progress ping relays one sentence, then checks that setup is still moving.
 If the run failed, a pull request is red, or the watch died, that same turn
@@ -185,66 +188,87 @@ not say yes.
 
 Human steps are one at a time, almost all at the start. **The person never
 reads your chain-of-thought or collapsed tool output — they only read your
-visible chat text.** For every human chore that a script can verify:
+visible chat text.** For the key, Create, and Install chores, each one is
+the same four moves:
 
-1. **Surface the one chore in visible chat text** (with the clickable URL /
-   secret name / PR link) so the person sees what to do immediately — never
-   leave it only inside internal thinking or tool output.
-2. **Wait for the user to finish the chore in the same turn** using the
-   fast-polling watch (`wait-for.mjs` default 5s, or `create-app.mjs`). Do
-   **not** end your turn while waiting on a verifiable chore, because ending
-   the turn prevents many agent harnesses from waking automatically when the
-   script exits.
-3. **If your shell tool hits a per-call timeout** before the user finishes,
-   keep waiting on the same watch in the same turn without restarting
-   `create-app.mjs` or ending the turn.
-4. **Continue immediately** the moment the watch exits 0.
+1. **Check first.** If a script or `gh` can already see the chore is done,
+   say so in one sentence and go to the next chore. Do not ask a question
+   and do not make the person say it is already set up.
+2. **Surface the one chore in visible chat text** (with the clickable URL /
+   secret name) so the person sees what to do immediately. Never leave it
+   only inside internal thinking or tool output. If a script has to stay
+   alive for the chore, start it in the background, read the link out of its
+   output, and put that link in this message.
+3. **Ask one question with your harness's question tool** (`AskQuestion` in
+   Cursor, `AskUserQuestion` in Claude Code), with the context or link in the
+   message right above it. Two options: they did it, or something went wrong.
+   Ask nothing else in it. The answer is what wakes you; do not end your turn
+   before it comes. If you have no question tool, finish the message with the
+   chore and wait on the script in the same turn instead.
+4. **Verify and continue in the same turn.** When they say they did it, run
+   the script's check (`wait-for.mjs`, or wait for the `create-app.mjs`
+   process to exit). It looks every few seconds and returns at once when the
+   thing is already true. Do not accept the answer on its own: if the check
+   fails, say what is missing in one sentence and ask again. If your shell
+   tool hits a per-call timeout, keep waiting on the same process without
+   restarting it.
 
-The person never has to type that they finished.
-Do not list the later chores in the same message. Do not end a turn on
-"tell me when you're done".
+Do not list the later chores in the same message. Do not end a turn on a
+bare "tell me when you're done" with no question attached; the question is
+what carries the turn.
 
 The chores, in this order:
 
 1. **The Anthropic key.** They paste it on GitHub, into the Actions secret
-   named `ANTHROPIC_API_KEY`. They do not paste it in the chat. In the same
-   turn, output visible chat text giving them the page
+   named `ANTHROPIC_API_KEY`. They do not paste it in the chat.
+   First run `gh secret list --repo <owner>/<repo>`. If `ANTHROPIC_API_KEY`
+   is in the list, say in one sentence that the key is already set and move
+   straight to the next chore, with no question and nothing for them to
+   confirm. Otherwise output visible chat text giving them the page
    `https://github.com/<owner>/<repo>/settings/secrets/actions/new`
    and the name (a key from https://console.anthropic.com/settings/keys),
-   and run `node scripts/wait-for.mjs secret ANTHROPIC_API_KEY` in the
-   foreground (do not end your turn; if the tool hits a per-call timeout,
-   keep waiting until it exits 0). The watch checks every few seconds. Do
-   not pass an interval of a minute or more. A multi-minute gap is a failed
-   watch: start it again. When it exits 0, move immediately to the next
-   chore.
-2. **Create the GitHub App.** Start
+   then ask the one question: "I added the key" or "I need help". When they
+   answer, run `node scripts/wait-for.mjs secret ANTHROPIC_API_KEY`. It
+   exits 0 at once if the secret is there, and otherwise looks every few
+   seconds, so it also covers a secret that was saved a moment ago. Do not
+   pass an interval of a minute or more. A multi-minute gap is a failed
+   watch: start it again. If it times out, say which of the two routes in
+   `references/phase-6-instrument.md` to try again and ask again. When it
+   exits 0, move immediately to the next chore.
+2. **Create the GitHub App.** If the App is already created and installed
+   on this repository (the script or `gh` shows it), say so in one sentence
+   and skip chores 2 and 3 with no question. Otherwise start
    `node scripts/create-app.mjs --repo <owner>/<repo>`
-   so you can read the single `http://localhost:<port>/start` link it prints
-   (it does not open a browser). As soon as that link appears, output
-   visible chat text containing that link and telling them to open it and
-   press **Create**, and **in that same turn wait on that running
-   `create-app.mjs` process until it exits 0** (do not end your turn). They
-   open it and press **Create**. You do not. Opening the link again goes to
-   the Create page again. They press **Create** on one of those tabs. Do not
-   download the link to check it. If the script says the GitHub CLI cannot
-   reach the API, run it again. A signed-in `gh` is enough; the next call
-   usually works. Do not start a second copy of the script while the first
-   is still waiting. Only one can listen.
+   **in the background** (it has to stay alive, listening, while they click)
+   and read the single `http://localhost:<port>/start` link it prints from its
+   output (it does not open a browser). Do not move on until you have read
+   that link. Then output visible chat text containing that link and telling
+   them to open it, press **Create**, and then press **Install** on the page
+   it moves to. Right under it, ask the one question: "I pressed Create and
+   Install" or "Something went wrong". You do not press anything. Opening the
+   link again goes to the Create page again. They press **Create** on one of
+   those tabs. Do not download the link to check it. If the script says the
+   GitHub CLI cannot reach the API, run it again. A signed-in `gh` is enough;
+   the next call usually works. Do not start a second copy of the script while
+   the first is still running. Only one can listen.
 3. **Install it on this repository only.** After they press **Create**,
    that same tab moves to the install page. The page is already on **Only
    select repositories**, with this repository selected. They press
-   **Install**. Do not put the install link in the message, and do not
-   open another tab. If they say that tab was closed, then paste the
-   install link the script printed. The same `create-app.mjs` process waits
-   for the install (via redirect or 5-second API polling) and exits 0 as
-   soon as the install is in place so you continue immediately in the same
-   turn. Do not ask them to come back and say they installed it. If the
-   install covers every repository, the script stops with the exact fix.
+   **Install**. This is the same question as chore 2, not a second one: do
+   not put the install link in the message, and do not open another tab. If
+   they say that tab was closed, then paste the install link the script
+   printed. The same `create-app.mjs` process waits for the install (via
+   redirect or 5-second API polling) and exits 0 as soon as the install is in
+   place. When they answer, wait on that process for it to exit 0, then
+   continue in the same turn. If it has not exited after a short wait, say
+   what is missing and ask again. If the install covers every repository, the
+   script stops with the exact fix.
 
 **Do not control their browser.** Do not click, type, or fill the GitHub
 page. Do not use browser tools, computer use, or any automation on their
-desktop for this chore. They open the one link. The waiting script resumes
-your turn when the app is installed.
+desktop for this chore. They open the one link. Their answer to the question
+is what resumes your turn, and the script's exit confirms the app is
+installed.
 4. **The development environment.** The private copy of the app runs on a
    GitHub computer. It uses the env file the app already loads on their
    machine. That file is stored as the GitHub secret `FACTORY_SANDBOX_ENV`.
@@ -446,9 +470,11 @@ waiting on a human chore, surface the chore clearly in visible chat text
 first and then wait on the fast-polling watch in the same turn until it
 exits 0 — do not end your turn while waiting.
 
-- Secret: output the visible chat message with the secret URL and name,
-  then run `node scripts/wait-for.mjs secret ANTHROPIC_API_KEY` (every few
-  seconds) and wait for it to exit 0 in the same turn.
+- Secret: if `gh secret list` already shows it, there is nothing to wait
+  for. Otherwise output the visible chat message with the secret URL and
+  name, ask the one question, and when they answer run
+  `node scripts/wait-for.mjs secret ANTHROPIC_API_KEY` (every few seconds)
+  and wait for it to exit 0 in the same turn.
 - A setup pull request the person must merge: output the visible chat
   message with the PR link asking them to merge it, then run
   `node scripts/wait-for.mjs pr-merged <number>` and wait for it to exit 0
@@ -509,10 +535,10 @@ just so a check can see the recipe.
 
 | They do | You do |
 | --- | --- |
-| Paste `ANTHROPIC_API_KEY` on GitHub, not in the chat | Give them that one page, then watch for the secret |
+| Paste `ANTHROPIC_API_KEY` on GitHub, not in the chat, unless it is already there | Check `gh secret list` first. If it is missing, give them that one page and one question, then confirm the secret |
 | Paste the local env file into `FACTORY_SANDBOX_ENV`, not in the chat | Run the screen. It does not print the values. Values already in that file are development settings unless they say one is a production credential |
 | For a name the code reads that is not in that file: add the value to the file, say it is a production credential, or say the app does not need it | Ask that in everyday words, with the name and the file. Do not start the long job until they answer. Do not decide for them |
-| Press **Create**, then **Install**, on this repository only | Everything around it, via `scripts/create-app.mjs` |
+| Press **Create**, then **Install**, on this repository only | Everything around it, via `scripts/create-app.mjs`, and one question to confirm |
 | Answer one question, first: merge setup's own pull requests automatically (recommended) or by hand | Automatic, unless they said by hand. The other pipelines wait for a person either way |
 | Merge a setup pull request, only if they said they would | Watch that pull request and wake when it merges |
 | Sign in to the dashboard, once, from the link in the closing message | Give that link only when setup is actually finished |
@@ -758,7 +784,8 @@ switches are on.
   private copy, the checkers, the zero counts, the green audit, and the
   green smoke-test pull request are all true.
 - **Do not drive their browser to create or install the GitHub App.** Give
-  them the create link once in visible chat text. They click. The same tab
-  moves to Install. Do not send either link again unless they say the tab
-  was closed. Wait on the running `create-app.mjs` process in the same turn
-  until it exits 0.
+  them the create link once in visible chat text, with the one question
+  right under it. They click. The same tab moves to Install. Do not send
+  either link again unless they say the tab was closed. When they answer,
+  wait on the running `create-app.mjs` process in the same turn until it
+  exits 0.
