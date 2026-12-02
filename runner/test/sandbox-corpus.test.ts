@@ -124,7 +124,9 @@ describe.runIf(ON)("every fixture: cold, warm and restore agree", () => {
       note(fixture, "warm", warm);
       expect(warm.reached).toBe(first.reached);
       expect(warm.steps.every((s) => s.ok)).toBe(true);
-      expect(warm.steps.filter((s) => s.restored === true).map((s) => s.step)).toEqual(expect.arrayContaining(skippable(first)));
+      // On a miss, say why: each step's tail and the cache's own notes.
+      const why = warm.steps.map((s) => `${s.step} restored=${String(s.restored)}: ${(s.tail ?? "").slice(-300)}`).join(" | ");
+      expect(warm.steps.filter((s) => s.restored === true).map((s) => s.step), why).toEqual(expect.arrayContaining(skippable(first)));
 
       if (fixture === "ledgerly") {
         // The proof table's two ledgerly rows: no unnamed time, and a retry

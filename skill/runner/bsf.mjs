@@ -25406,9 +25406,14 @@ function runObserved(workspace, command, env, timeoutMs, trace) {
   const common = { cwd: workspace, env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: timeoutMs };
   if (trace && hasTracer()) {
     const traceFile = join12(tmpdir2(), `bsf-strace-${process.pid}-${Date.now()}.log`);
-    const traced = spawnSync3("strace", ["-f", "--seccomp-bpf", "-e", "trace=%file", "-o", traceFile, "bash", "-c", command], common);
+    const statusFile = `${traceFile}.status`;
+    const traced = spawnSync3("bash", ["-c", TRACED_RUN], {
+      ...common,
+      env: { ...env, BSF_TRACE_FILE: traceFile, BSF_TRACE_STATUS: statusFile, BSF_TRACE_COMMAND: command, BSF_TRACE_INNER: TRACED_INNER }
+    });
     const parsed = parseStraceTrace(traceFile, workspace);
     rmSync(traceFile, { force: true });
+    rmSync(statusFile, { force: true });
     return {
       status: traced.status,
       stdout: traced.stdout ?? "",
@@ -25517,7 +25522,7 @@ function archiveWrites(workspace, step, writes) {
     throw new Error(`could not archive the ${step} step's outputs: ${(packed.stderr ?? "").trim().split("\n").slice(-1)[0] ?? ""}`);
   }
 }
-var CACHED_ORDER, COMMAND_CACHE_DIR, SCHEMA, tracerPresent, WRITING_CALLS, OUTSIDE_IGNORED;
+var CACHED_ORDER, COMMAND_CACHE_DIR, SCHEMA, tracerPresent, TRACED_RUN, TRACED_INNER, WRITING_CALLS, OUTSIDE_IGNORED;
 var init_command_cache = __esm({
   "src/commands/command-cache.ts"() {
     "use strict";
@@ -25525,6 +25530,35 @@ var init_command_cache = __esm({
     COMMAND_CACHE_DIR = join12(".factory", "sandbox", "command-cache");
     SCHEMA = "sandbox-command-cache/2";
     tracerPresent = null;
+    TRACED_RUN = String.raw`
+bsf_status="$BSF_TRACE_STATUS"; bsf_trace="$BSF_TRACE_FILE"
+unset BSF_TRACE_STATUS BSF_TRACE_FILE
+BSF_TRACE_STATUS_INNER="$bsf_status" strace -I 2 -f --seccomp-bpf -e trace=%file -o "$bsf_trace" bash -c "$BSF_TRACE_INNER" &
+bsf_pid=$!
+trap 'kill -TERM "$bsf_pid" 2>/dev/null' TERM INT
+while kill -0 "$bsf_pid" 2>/dev/null; do
+  if [ -s "$bsf_status" ]; then
+    sleep 1
+    for bsf_st in /proc/[0-9]*/status; do
+      if [ "$(sed -n 's/^TracerPid:[[:space:]]*//p' "$bsf_st" 2>/dev/null)" = "$bsf_pid" ]; then
+        kill -KILL "$(basename "$(dirname "$bsf_st")")" 2>/dev/null
+      fi
+    done
+    kill -TERM "$bsf_pid" 2>/dev/null
+    break
+  fi
+  sleep 0.1
+done
+wait "$bsf_pid"; bsf_rc=$?
+if [ -s "$bsf_status" ]; then exit "$(cat "$bsf_status")"; fi
+exit "$bsf_rc"
+`;
+    TRACED_INNER = String.raw`
+bsf_s="$BSF_TRACE_STATUS_INNER"; bsf_c="$BSF_TRACE_COMMAND"
+unset BSF_TRACE_STATUS_INNER BSF_TRACE_COMMAND BSF_TRACE_INNER
+trap 'echo $? > "$bsf_s"' EXIT
+eval "$bsf_c"
+`;
     WRITING_CALLS = /* @__PURE__ */ new Set([
       "creat",
       "mkdir",

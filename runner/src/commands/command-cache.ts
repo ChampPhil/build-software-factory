@@ -477,6 +477,62 @@ export function usesSudo(command: string): boolean {
 }
 
 /**
+ * The traced run, as a bash script reading its inputs from the environment.
+ *
+ * `strace -f` follows every process the command starts and exits only when
+ * the last of them does. Build tools leave servers running after the command
+ * itself is done (MSBuild and the C# compiler server for minutes, Gradle's
+ * daemon for hours), so waiting for strace waited out those servers or the
+ * step's timeout. Instead the command's own exit status is written to a file
+ * by an EXIT trap; once it is there, the processes strace still follows are
+ * ended and strace is stopped. The trace then holds everything the command
+ * did, which is all the cache needs. Ending them rather than detaching is
+ * deliberate: `--seccomp-bpf` leaves its filter on a process after strace
+ * lets go, and from then on every file system call it makes fails, so a
+ * detached server would be broken rather than idle. The next build starts a
+ * fresh one. They are found by `TracerPid` in /proc, which also catches a
+ * server that left its parent's process group. `-I 2` matters too: with
+ * `-o FILE PROG` strace otherwise blocks fatal signals until its tracees exit.
+ *
+ * Inputs: BSF_TRACE_FILE (strace's log), BSF_TRACE_STATUS (the status file),
+ * BSF_TRACE_INNER (the traced shell, below),
+ * BSF_TRACE_COMMAND (the manifest command). They are removed from the
+ * command's own environment. Exits with the command's status, or strace's
+ * when the command never started.
+ */
+const TRACED_RUN = String.raw`
+bsf_status="$BSF_TRACE_STATUS"; bsf_trace="$BSF_TRACE_FILE"
+unset BSF_TRACE_STATUS BSF_TRACE_FILE
+BSF_TRACE_STATUS_INNER="$bsf_status" strace -I 2 -f --seccomp-bpf -e trace=%file -o "$bsf_trace" bash -c "$BSF_TRACE_INNER" &
+bsf_pid=$!
+trap 'kill -TERM "$bsf_pid" 2>/dev/null' TERM INT
+while kill -0 "$bsf_pid" 2>/dev/null; do
+  if [ -s "$bsf_status" ]; then
+    sleep 1
+    for bsf_st in /proc/[0-9]*/status; do
+      if [ "$(sed -n 's/^TracerPid:[[:space:]]*//p' "$bsf_st" 2>/dev/null)" = "$bsf_pid" ]; then
+        kill -KILL "$(basename "$(dirname "$bsf_st")")" 2>/dev/null
+      fi
+    done
+    kill -TERM "$bsf_pid" 2>/dev/null
+    break
+  fi
+  sleep 0.1
+done
+wait "$bsf_pid"; bsf_rc=$?
+if [ -s "$bsf_status" ]; then exit "$(cat "$bsf_status")"; fi
+exit "$bsf_rc"
+`;
+
+/** The traced shell: runs the command with an EXIT trap that writes its status, after dropping the tracer's variables. */
+const TRACED_INNER = String.raw`
+bsf_s="$BSF_TRACE_STATUS_INNER"; bsf_c="$BSF_TRACE_COMMAND"
+unset BSF_TRACE_STATUS_INNER BSF_TRACE_COMMAND BSF_TRACE_INNER
+trap 'echo $? > "$bsf_s"' EXIT
+eval "$bsf_c"
+`;
+
+/**
  * Run a command, and report which files it touched by name when `strace` is installed.
  *
  * The trace covers every system call that takes a file name (strace's `%file`
@@ -501,9 +557,14 @@ export function runObserved(
   const common = { cwd: workspace, env, encoding: "utf8" as const, maxBuffer: 64 * 1024 * 1024, timeout: timeoutMs };
   if (trace && hasTracer()) {
     const traceFile = join(tmpdir(), `bsf-strace-${process.pid}-${Date.now()}.log`);
-    const traced = spawnSync("strace", ["-f", "--seccomp-bpf", "-e", "trace=%file", "-o", traceFile, "bash", "-c", command], common);
+    const statusFile = `${traceFile}.status`;
+    const traced = spawnSync("bash", ["-c", TRACED_RUN], {
+      ...common,
+      env: { ...env, BSF_TRACE_FILE: traceFile, BSF_TRACE_STATUS: statusFile, BSF_TRACE_COMMAND: command, BSF_TRACE_INNER: TRACED_INNER },
+    });
     const parsed = parseStraceTrace(traceFile, workspace);
     rmSync(traceFile, { force: true });
+    rmSync(statusFile, { force: true });
     return {
       status: traced.status,
       stdout: traced.stdout ?? "",

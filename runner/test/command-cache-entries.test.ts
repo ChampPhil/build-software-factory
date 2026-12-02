@@ -11,6 +11,7 @@
  *     None. Vitest tests.
  */
 
+import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,9 +20,11 @@ import {
   COMMAND_CACHE_DIR,
   carryOutsideReads,
   changedPaths,
+  hasTracer,
   hashFiles,
   loadCommandCache,
   parseStraceTrace,
+  runObserved,
   snapshotStamps,
   usesSudo,
   type CachedStep,
@@ -260,4 +263,24 @@ describe("effects outside the workspace", () => {
     expect(system[0]).toMatch(/not cacheable/);
     expect(cache.steps.install?.notCacheable).toMatch(/\/usr\/lib\/thing\.so/);
   });
+});
+
+describe("a traced command that leaves a server running", () => {
+  // csharp-api in the corpus: dotnet build and test leave MSBuild and compiler
+  // servers idling, and a tracer that waited for every process it followed
+  // waited them out, near the step's 30-minute limit, three times over.
+  it.runIf(unix && hasTracer())("returns when the command exits, with its status and its reads, and ends the server it left", () => {
+    const ws = mkdtempSync(join(tmpdir(), "bsf-linger-"));
+    writeFileSync(join(ws, "input.txt"), "x");
+    const marker = join(ws, "server-still-ran");
+    const started = Date.now();
+    const out = runObserved(ws, `cat input.txt; (sleep 4; touch ${marker}) >/dev/null 2>&1 < /dev/null & exit 3`, process.env, 60_000, true);
+    expect(Date.now() - started).toBeLessThan(3_500);
+    expect(out.status).toBe(3);
+    expect(out.traced).toBe(true);
+    expect(out.reads).toContain("input.txt");
+    // A detached server would keep the seccomp filter and fail every file call, so it is ended.
+    spawnSync("sleep", ["5"]);
+    expect(existsSync(marker)).toBe(false);
+  }, 20_000);
 });

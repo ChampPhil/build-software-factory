@@ -10,6 +10,12 @@
       "tried": "corpus recipe written by hand for CI",
       "observed": "boots on ubuntu-latest",
       "changed": null
+    },
+    {
+      "attempt": 2,
+      "tried": "bundle straight from the runner",
+      "observed": "ubuntu-latest has ruby but not bundler: bash: bundle: command not found",
+      "changed": "install bundler into the home folder when it is missing"
     }
   ],
   "frozen_at": "2026-12-01T00:00:00Z",
@@ -17,10 +23,10 @@
   "services": [],
   "tier": "build_and_test",
   "commands": {
-    "install": "bundle config set --local path vendor/bundle && bundle install --quiet",
+    "install": "command -v bundle >/dev/null || gem install --user-install --no-document bundler; export PATH=\"$(ruby -e \"print Gem.user_dir\")/bin:$PATH\"; bundle config set --local path vendor/bundle && bundle install --quiet",
     "build": null,
     "run": null,
-    "test": "bundle exec ruby -Ilib test/test_calendar.rb"
+    "test": "export PATH=\"$(ruby -e \"print Gem.user_dir\")/bin:$PATH\"; bundle exec ruby -Ilib test/test_calendar.rb"
   },
   "app_url": null,
   "capabilities": {
