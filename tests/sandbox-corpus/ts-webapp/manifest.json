@@ -1,0 +1,40 @@
+{
+  "schema": "sandbox/1",
+  "tier_reason": null,
+  "egress": [],
+  "stubs": [],
+  "dropped": [],
+  "episode": [
+    {
+      "attempt": 1,
+      "tried": "corpus recipe written by hand for CI",
+      "observed": "boots on ubuntu-latest",
+      "changed": null
+    }
+  ],
+  "frozen_at": "2026-12-01T00:00:00Z",
+  "env": [
+    {
+      "name": "NEXT_TELEMETRY_DISABLED",
+      "kind": "self",
+      "value": "1",
+      "why": "no usage reports from a sandbox"
+    }
+  ],
+  "services": [],
+  "tier": "renders",
+  "commands": {
+    "install": "npm ci --no-audit --no-fund",
+    "build": "npm run build",
+    "run": "npx next start -H 127.0.0.1 -p 3000",
+    "test": "npm test"
+  },
+  "app_url": "http://127.0.0.1:3000/",
+  "capabilities": {
+    "exercised": [
+      "invoice list",
+      "CSV export"
+    ],
+    "not_exercised": []
+  }
+}

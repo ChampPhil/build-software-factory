@@ -192,6 +192,20 @@ jobs:
       # lives in node_modules), so the static gate runs in the sandbox too.
       # Before this, a TypeScript repo's eslint never ran and the gate was
       # neutral on every PR.
+      # Install and build come from the last trial's command cache when nothing
+      # they read has changed, instead of running again minutes after Stage 1 did.
+      # The tracer is what makes a skip safe: without it every step runs.
+      - name: Install the file tracer the command cache uses
+        shell: bash
+        run: command -v strace >/dev/null || { sudo apt-get update && sudo apt-get install -y strace; }
+      - name: Restore command outputs from the last trial
+        continue-on-error: true
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: .factory/sandbox/command-cache
+          key: bsf-command-cache-${{ github.run_id }}
+          restore-keys: |
+            bsf-command-cache-
       - name: Start the sandbox
         env:
           FACTORY_SANDBOX_ENV: ${{ secrets.FACTORY_SANDBOX_ENV }}
@@ -242,6 +256,20 @@ jobs:
           "$RUNNER_TEMP/bsf/bsf" --version
       # The tests run where the app runs: the sandbox's services, its install
       # and its closed environment, from the default branch's manifest.
+      # Install and build come from the last trial's command cache when nothing
+      # they read has changed, instead of running again minutes after Stage 1 did.
+      # The tracer is what makes a skip safe: without it every step runs.
+      - name: Install the file tracer the command cache uses
+        shell: bash
+        run: command -v strace >/dev/null || { sudo apt-get update && sudo apt-get install -y strace; }
+      - name: Restore command outputs from the last trial
+        continue-on-error: true
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: .factory/sandbox/command-cache
+          key: bsf-command-cache-${{ github.run_id }}
+          restore-keys: |
+            bsf-command-cache-
       - name: Start the sandbox
         env:
           FACTORY_SANDBOX_ENV: ${{ secrets.FACTORY_SANDBOX_ENV }}

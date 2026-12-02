@@ -78,14 +78,17 @@ describe("Stage 2 setup walkthrough report validation", () => {
     expect(res.errors.some((e) => e.includes("Save button returned HTTP 500"))).toBe(true);
   });
 
-  it("rejects fatal browser console errors", () => {
+  it("rejects a browser console error the report does not account for, and accepts it once accounted", () => {
     const dir = makeArtifactDir();
-    const res = validateWalkthroughReport(
-      { ...validReport(), console_errors: ["Uncaught TypeError: Cannot read properties of undefined"] },
+    const message = "Uncaught TypeError: Cannot read properties of undefined";
+    const res = validateWalkthroughReport({ ...validReport(), console_errors: [message] }, dir);
+    expect(res.ok).toBe(false);
+    expect(res.errors.some((e) => e.includes(`not accounted for: ${message}`))).toBe(true);
+    const accounted = validateWalkthroughReport(
+      { ...validReport(), console_errors: [message], accounted: [{ what: message, seen_by_person: "nothing: the widget still renders" }] },
       dir,
     );
-    expect(res.ok).toBe(false);
-    expect(res.errors.some((e) => e.includes("fatal browser console errors"))).toBe(true);
+    expect(accounted.ok).toBe(true);
   });
 
   it("rejects missing, empty, or path-traversal screenshot paths", () => {

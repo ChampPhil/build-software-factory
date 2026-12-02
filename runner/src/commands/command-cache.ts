@@ -2,12 +2,17 @@
  * Skip a sandbox command whose inputs and outputs are unchanged.
  *
  * The key is the command string plus a content hash of the files that
- * command read, and a content hash of the files it wrote. The read set is
- * the workspace paths the process opened, when the operating system can say
- * so. Otherwise it is every file that was already there and that the command
- * did not rewrite. The write set is whatever appeared, changed, or disappeared
- * while the command ran. Nothing in either set is chosen by the file's name,
- * so this does not know about package managers, lockfiles, or tool caches.
+ * command read, and a record of every entry it wrote: regular files with
+ * their bytes, symbolic links with their targets, and empty directories. The
+ * read set is the regular files the process touched by name, as the tracer
+ * (`strace`) reports them. With no tracer there is no read set, and nothing
+ * is skipped: a broader guess hid edits and let new files go unnoticed.
+ * Nothing in either set is chosen by the file's name, so this does not know
+ * about package managers, lockfiles, or tool caches.
+ *
+ * A restore is checked before it is trusted. Every recorded path must exist
+ * with the recorded type, links must point where they did, and the files must
+ * hash to what was recorded. Anything else means the step runs for real.
  *
  * A file that only a later command reads is not part of an earlier command's
  * key, once that later open has been observed. A seed-only edit then reruns
@@ -17,40 +22,64 @@
 
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 /** Steps whose results can be reused. The listen and the empty-directory control are not among them. */
 export type CachedStep = "install" | "build" | "seed" | "test";
 
+/** The order the cached steps run in. A later step ran against what an earlier one left. */
+export const CACHED_ORDER: readonly CachedStep[] = ["install", "build", "seed", "test"];
+
+/**
+ * One path a command left behind.
+ *
+ * path: workspace-relative with forward slashes, or absolute for a path outside the workspace.
+ * type: file, symbolic link, or empty directory.
+ * target: for a link, what it points at, exactly as stored.
+ */
+export interface WrittenEntry {
+  readonly path: string;
+  readonly type: "file" | "link" | "dir";
+  readonly target?: string;
+}
+
 export interface CachedCommand {
   /** The exact command string that produced this record. */
   readonly command: string;
-  /** Workspace-relative paths the command read. A path outside the workspace is not listed. */
+  /** Workspace-relative regular files the command read. A path outside the workspace is not listed. */
   readonly reads: readonly string[];
   /** Content hash of `reads`, in path order. */
   readonly readHash: string;
-  /** Workspace-relative paths the command created or rewrote. */
+  /** Workspace-relative paths the command created or rewrote, of every entry type. */
   readonly writes: readonly string[];
+  /** The type, and a link's target, of every path in `writes` and `outside`. */
+  readonly entries?: readonly WrittenEntry[];
   /** Workspace-relative paths the command removed. */
   readonly removed: readonly string[];
-  /** Content hash of `writes`, in path order. */
+  /** Content hash of the regular files among `writes` and `outside`, in path order. */
   readonly writeHash: string;
+  /** Absolute paths under the home folder this command wrote and a later step read. Archived with the step. */
+  readonly outside?: readonly string[];
+  /** Absolute paths this command wrote outside the workspace, kept to match against later reads. */
+  readonly outsideWrites?: readonly string[];
+  /** Set when the command's effect cannot be carried in the archive: it always runs, and this says why. */
+  readonly notCacheable?: string;
 }
 
 export interface CommandCacheFile {
-  readonly schema: "sandbox-command-cache/1";
+  readonly schema: "sandbox-command-cache/2";
   readonly steps: Partial<Record<CachedStep, CachedCommand>>;
 }
 
 /** Directory name, under `.factory/sandbox/`, holding the record and one archive per step. */
 export const COMMAND_CACHE_DIR = join(".factory", "sandbox", "command-cache");
 
-const SCHEMA = "sandbox-command-cache/1" as const;
+const SCHEMA = "sandbox-command-cache/2" as const;
 
 /**
- * Load the cache record, or an empty one when the file is missing or unreadable.
+ * Load the cache record, or an empty one when the file is missing, unreadable, or from an older version.
  *
  * @param workspace - Checkout the commands run in.
  * @returns The parsed record. A corrupt file is treated as empty so the trial runs the commands.
@@ -82,13 +111,25 @@ export function saveCommandCache(workspace: string, cache: CommandCacheFile): vo
 }
 
 /**
- * Content hash of the named workspace files, in sorted path order.
+ * The absolute location of a recorded path: workspace-relative paths are joined, absolute ones kept.
+ *
+ * @param workspace - Checkout the relative paths belong to.
+ * @param path - A recorded path.
+ */
+function located(workspace: string, path: string): string {
+  return isAbsolute(path) ? path : join(workspace, path);
+}
+
+/**
+ * Content hash of the named regular files, in sorted path order.
  *
  * A missing file is part of the hash, so a deleted input does not match the
- * recorded one. The hash is of the bytes, not of the name of the tool that wrote them.
+ * recorded one. Anything that is not a regular file (a directory, a link, a
+ * socket) contributes its name and its kind, never its bytes, so a directory
+ * in the list cannot crash the hash.
  *
- * @param workspace - Checkout the paths are relative to.
- * @param rels - Workspace-relative paths, with forward slashes.
+ * @param workspace - Checkout the relative paths are relative to.
+ * @param rels - Workspace-relative paths with forward slashes, or absolute paths.
  * @returns Hex sha256 of those paths and their bytes.
  */
 export function hashFiles(workspace: string, rels: readonly string[]): string {
@@ -96,25 +137,35 @@ export function hashFiles(workspace: string, rels: readonly string[]): string {
   for (const rel of [...rels].map(normalizeRel).sort()) {
     hash.update(rel);
     hash.update("\0");
-    const abs = join(workspace, rel);
-    hash.update(existsSync(abs) ? readFileSync(abs) : "missing");
+    const abs = located(workspace, rel);
+    let kind = "missing";
+    try {
+      const st = lstatSync(abs);
+      kind = st.isFile() ? "file" : st.isSymbolicLink() ? "link" : st.isDirectory() ? "dir" : "other";
+    } catch {
+      /* missing stays missing */
+    }
+    hash.update(kind === "file" ? readFileSync(abs) : kind);
     hash.update("\0");
   }
   return hash.digest("hex");
 }
 
 /**
- * Size and modification time of every file under the workspace.
+ * Size and modification time of every entry under the workspace, without following links.
  *
- * Used only to see what a command changed. The cache key itself is a content
- * hash of the read and write sets, not of these stamps. The cache directory
- * and `.git` are skipped so writing the record is not mistaken for a command output.
+ * Used only to see what a command changed. Regular files are `f:size:mtime`,
+ * links `l:target`, and directories with nothing in them `d`, so a command
+ * that creates a link or an empty folder is seen to have written it. The cache
+ * directory and `.git` are skipped so writing the record is not mistaken for
+ * a command output.
  *
  * @param workspace - Checkout to walk.
- * @returns Map of workspace-relative path to `size:mtimeMs`.
+ * @returns Map of workspace-relative path to its stamp.
  */
 export function snapshotStamps(workspace: string): Map<string, string> {
   const out = new Map<string, string>();
+  const cacheRel = normalizeRel(COMMAND_CACHE_DIR);
   const walk = (dir: string): void => {
     let entries;
     try {
@@ -125,17 +176,19 @@ export function snapshotStamps(workspace: string): Map<string, string> {
     for (const ent of entries) {
       const abs = join(dir, ent.name);
       const rel = normalizeRel(relative(workspace, abs));
-      if (rel === ".git" || rel.startsWith(".git/") || rel === normalizeRel(COMMAND_CACHE_DIR) || rel.startsWith(`${normalizeRel(COMMAND_CACHE_DIR)}/`)) {
-        continue;
-      }
-      if (ent.isDirectory()) walk(abs);
-      else if (ent.isFile()) {
-        try {
-          const st = statSync(abs);
-          out.set(rel, `${st.size}:${st.mtimeMs}`);
-        } catch {
-          /* a file that vanished mid-walk is not an input */
+      if (rel === ".git" || rel.startsWith(".git/") || rel === cacheRel || rel.startsWith(`${cacheRel}/`)) continue;
+      try {
+        if (ent.isSymbolicLink()) {
+          out.set(rel, `l:${readlinkSync(abs)}`);
+        } else if (ent.isDirectory()) {
+          if (readdirSync(abs).length === 0) out.set(rel, "d");
+          else walk(abs);
+        } else if (ent.isFile()) {
+          const st = lstatSync(abs);
+          out.set(rel, `f:${st.size}:${st.mtimeMs}`);
         }
+      } catch {
+        /* an entry that vanished mid-walk is not an output */
       }
     }
   };
@@ -160,7 +213,10 @@ export function changedPaths(
     if (before.get(path) !== stamp) writes.push(path);
   }
   for (const path of before.keys()) {
-    if (!after.has(path)) removed.push(path);
+    // A folder that was empty and now has files is not removed: its files are writes.
+    if (!after.has(path) && !(before.get(path) === "d" && [...after.keys()].some((p) => p.startsWith(`${path}/`)))) {
+      removed.push(path);
+    }
   }
   writes.sort();
   removed.sort();
@@ -168,32 +224,74 @@ export function changedPaths(
 }
 
 /**
- * Files that were already in the tree and that the command did not itself rewrite.
+ * The type, and a link's target, of each path as it is on disk now.
  *
- * This is the read set when the operating system cannot say which files the
- * process opened. It is broader than a real trace: any untouched file counts,
- * so an edit to a file the command never opens still reruns it.
- *
- * @param before - Stamps taken before the command.
- * @param writes - Paths the command created or rewrote.
- * @param removed - Paths the command removed.
- * @returns Sorted workspace-relative paths.
+ * @param workspace - Checkout the relative paths belong to.
+ * @param paths - Workspace-relative or absolute paths.
+ * @returns One entry per path that exists; a path that is gone is left out.
  */
-export function fallbackReads(
-  before: ReadonlyMap<string, string>,
-  writes: readonly string[],
-  removed: readonly string[],
-): string[] {
-  const touched = new Set([...writes, ...removed]);
-  return [...before.keys()].filter((path) => !touched.has(path)).sort();
+export function describeEntries(workspace: string, paths: readonly string[]): WrittenEntry[] {
+  const out: WrittenEntry[] = [];
+  for (const path of paths) {
+    const abs = located(workspace, path);
+    try {
+      const st = lstatSync(abs);
+      if (st.isSymbolicLink()) out.push({ path, type: "link", target: readlinkSync(abs) });
+      else if (st.isDirectory()) out.push({ path, type: "dir" });
+      else if (st.isFile()) out.push({ path, type: "file" });
+    } catch {
+      /* gone */
+    }
+  }
+  return out;
+}
+
+/**
+ * The regular files among a record's entries. Only these have bytes to hash.
+ *
+ * @param stored - A cached command.
+ */
+function fileEntries(stored: CachedCommand): string[] {
+  return (stored.entries ?? []).filter((e) => e.type === "file").map((e) => e.path);
+}
+
+/**
+ * Whether every recorded entry is on disk with its recorded type, link target and bytes.
+ *
+ * @param workspace - Checkout the relative paths belong to.
+ * @param stored - The success being checked.
+ * @returns Null when everything matches, otherwise the first mismatch in words.
+ */
+export function verifyEntries(workspace: string, stored: CachedCommand): string | null {
+  for (const e of stored.entries ?? []) {
+    const abs = located(workspace, e.path);
+    let st;
+    try {
+      st = lstatSync(abs);
+    } catch {
+      return `${e.path} is missing`;
+    }
+    const type = st.isSymbolicLink() ? "link" : st.isDirectory() ? "dir" : st.isFile() ? "file" : "other";
+    if (type !== e.type) return `${e.path} is a ${type}, not a ${e.type}`;
+    if (e.type === "link") {
+      let target = "";
+      try { target = readlinkSync(abs); } catch { /* unreadable link */ }
+      if (target !== e.target) return `${e.path} points at ${target}, not ${e.target ?? ""}`;
+    }
+  }
+  if (hashFiles(workspace, fileEntries(stored)) !== stored.writeHash) return "a restored file's bytes differ from the recorded ones";
+  for (const rel of stored.removed) {
+    if (existsSync(join(workspace, rel))) return `${rel} should have been removed`;
+  }
+  return null;
 }
 
 /**
  * Whether a stored success can stand in for running the command again.
  *
- * The command string, the bytes of every file it read, and the bytes of every
- * file it wrote must all match. A write that is missing is restored from the
- * archive beside the record when that archive is present.
+ * The command string and the bytes of every file it read must match. Then the
+ * outputs are checked; anything missing or different is restored from the
+ * step's archive and checked again. A record marked not cacheable never hits.
  *
  * @param workspace - Checkout the paths are relative to.
  * @param step - Which command this record belongs to. Selects its archive.
@@ -202,14 +300,12 @@ export function fallbackReads(
  * @returns True when the step can be skipped.
  */
 export function cacheHit(workspace: string, step: CachedStep, stored: CachedCommand | undefined, command: string): boolean {
-  if (stored === undefined || stored.command !== command) return false;
+  if (stored === undefined || stored.command !== command || stored.notCacheable !== undefined) return false;
+  if (stored.entries === undefined) return false;
   if (hashFiles(workspace, stored.reads) !== stored.readHash) return false;
-  const missing = stored.writes.some((rel) => !existsSync(join(workspace, rel)));
-  const stillThere = stored.removed.some((rel) => existsSync(join(workspace, rel)));
-  if (missing || stillThere) {
-    if (!restoreStep(workspace, step, stored)) return false;
-  }
-  return hashFiles(workspace, stored.writes) === stored.writeHash && stored.removed.every((rel) => !existsSync(join(workspace, rel)));
+  if (verifyEntries(workspace, stored) === null) return true;
+  if (!restoreStep(workspace, step, stored)) return false;
+  return verifyEntries(workspace, stored) === null;
 }
 
 /**
@@ -222,8 +318,100 @@ export function cacheHit(workspace: string, step: CachedStep, stored: CachedComm
  */
 export function rememberCommand(workspace: string, cache: CommandCacheFile, step: CachedStep, entry: CachedCommand): void {
   cache.steps[step] = entry;
-  archiveWrites(workspace, step, entry.writes);
+  if (entry.notCacheable === undefined) archiveWrites(workspace, step, [...entry.writes, ...(entry.outside ?? [])]);
+  else rmSync(archivePath(workspace, step), { force: true });
   saveCommandCache(workspace, cache);
+}
+
+/**
+ * Build the record for a command that just succeeded under the tracer.
+ *
+ * @param workspace - Checkout the command ran in.
+ * @param command - The command string.
+ * @param reads - Workspace-relative regular files it read.
+ * @param writes - Workspace-relative paths it created or rewrote.
+ * @param removed - Workspace-relative paths it removed.
+ * @param outsideWrites - Absolute paths it wrote outside the workspace.
+ * @returns The record, with entry types and hashes taken from disk now.
+ */
+export function recordFor(
+  workspace: string,
+  command: string,
+  reads: readonly string[],
+  writes: readonly string[],
+  removed: readonly string[],
+  outsideWrites: readonly string[],
+): CachedCommand {
+  const entries = describeEntries(workspace, writes);
+  // A file the step wrote and then read back (a package manager re-reading
+  // its own lockfile under node_modules) is the step's effect, checked by its
+  // entries. Hashed as an input, it does not exist on a fresh checkout before
+  // the restore, so the step could never be skipped on a new runner.
+  const own = new Set([...writes, ...removed]);
+  const inputs = reads.filter((r) => !own.has(r));
+  return {
+    command,
+    reads: inputs,
+    readHash: hashFiles(workspace, inputs),
+    writes,
+    entries,
+    removed,
+    writeHash: hashFiles(workspace, entries.filter((e) => e.type === "file").map((e) => e.path)),
+    ...(outsideWrites.length === 0 ? {} : { outsideWrites }),
+  };
+}
+
+/**
+ * Carry an earlier step's outside writes that a later step read.
+ *
+ * A path under the home folder is archived with the earlier step, so a new
+ * runner gets it back. Anything else (a system folder) cannot be put back by
+ * an unprivileged restore, so that step is marked not cacheable and always runs.
+ *
+ * @param workspace - Checkout the record is stored in.
+ * @param cache - The record loaded for this trial. Mutated, then written.
+ * @param laterReads - Absolute paths outside the workspace that the later step read.
+ * @param home - The home folder; defaults to the current user's.
+ * @param reader - The step that did the reading. Only steps before it are matched, so a step never carries its own effects.
+ * @returns The steps that changed, with what happened to each.
+ */
+export function carryOutsideReads(
+  workspace: string,
+  cache: CommandCacheFile,
+  laterReads: readonly string[],
+  home: string = homedir(),
+  reader?: CachedStep,
+): string[] {
+  const notes: string[] = [];
+  if (laterReads.length === 0) return notes;
+  const read = new Set(laterReads);
+  const homeRoot = resolve(home);
+  const earlier = reader === undefined ? CACHED_ORDER : CACHED_ORDER.slice(0, CACHED_ORDER.indexOf(reader));
+  for (const step of earlier) {
+    const stored = cache.steps[step];
+    if (stored === undefined || stored.notCacheable !== undefined) continue;
+    const hits = (stored.outsideWrites ?? []).filter((p) => read.has(p));
+    if (hits.length === 0) continue;
+    const system = hits.filter((p) => !(resolve(p) === homeRoot || resolve(p).startsWith(`${homeRoot}${sep}`) || resolve(p).startsWith(`${homeRoot}/`)));
+    if (system.length > 0) {
+      const updated: CachedCommand = { ...stored, notCacheable: `it wrote ${system[0]} outside the workspace and the home folder, and a later step read it` };
+      rememberCommand(workspace, cache, step, updated);
+      notes.push(`${step}: not cacheable, ${updated.notCacheable}`);
+      continue;
+    }
+    const outside = [...new Set([...(stored.outside ?? []), ...hits])].sort();
+    const outsideEntries = describeEntries(workspace, outside);
+    const entries = [...(stored.entries ?? []).filter((e) => !isAbsolute(e.path)), ...outsideEntries];
+    const updated: CachedCommand = {
+      ...stored,
+      outside,
+      entries,
+      writeHash: hashFiles(workspace, entries.filter((e) => e.type === "file").map((e) => e.path)),
+    };
+    rememberCommand(workspace, cache, step, updated);
+    notes.push(`${step}: archived ${hits.length} file(s) it wrote under the home folder that a later step read`);
+  }
+  return notes;
 }
 
 /**
@@ -235,9 +423,8 @@ export function rememberCommand(workspace: string, cache: CommandCacheFile, step
  * @param step - The command that failed.
  */
 export function forgetFrom(workspace: string, cache: CommandCacheFile, step: CachedStep): void {
-  const order: readonly CachedStep[] = ["install", "build", "seed", "test"];
-  const from = order.indexOf(step);
-  for (const name of order.slice(from)) {
+  const from = CACHED_ORDER.indexOf(step);
+  for (const name of CACHED_ORDER.slice(from)) {
     delete cache.steps[name];
     rmSync(archivePath(workspace, name), { force: true });
   }
@@ -248,22 +435,61 @@ export interface ObservedRun {
   readonly status: number | null;
   readonly stdout: string;
   readonly stderr: string;
-  /** Workspace paths the process opened, or null when no tracer was available. */
+  /** Workspace regular files the process read, or null when no tracer ran. */
   readonly reads: readonly string[] | null;
+  /** Absolute paths outside the workspace the process read, or null when no tracer ran. */
+  readonly outsideReads?: readonly string[] | null;
+  /** Absolute paths outside the workspace the process wrote, or null when no tracer ran. */
+  readonly outsideWrites?: readonly string[] | null;
+  /** Whether the command ran under the tracer. */
+  readonly traced: boolean;
+}
+
+/** Whether `strace` is on this machine, asked once per process. */
+let tracerPresent: boolean | null = null;
+
+/**
+ * Whether the file tracer is installed here.
+ *
+ * `BSF_TRACER=off` makes this machine behave as one without a tracer, which
+ * is how a test checks that nothing is skipped there.
+ *
+ * @returns True when `strace -V` runs.
+ */
+export function hasTracer(): boolean {
+  if (process.env["BSF_TRACER"] === "off") return false;
+  if (tracerPresent === null) {
+    const r = spawnSync("strace", ["-V"], { encoding: "utf8" });
+    tracerPresent = r.error === undefined && r.status === 0;
+  }
+  return tracerPresent;
 }
 
 /**
- * Run a command, and report which workspace files it opened when `strace` is installed.
+ * Whether a command calls `sudo`. Programs that rely on the setuid bit lose
+ * their privileges while traced (strace(1)), so such a command runs untraced
+ * and its step is not cached.
  *
- * `strace` is a property of the runner, not of the repo. When it is absent the
- * command still runs and `reads` is null, so the caller uses the broader fallback.
+ * @param command - The manifest command.
+ */
+export function usesSudo(command: string): boolean {
+  return /(^|[\s;&|(`])sudo(\s|$)/.test(command);
+}
+
+/**
+ * Run a command, and report which files it touched by name when `strace` is installed.
+ *
+ * The trace covers every system call that takes a file name (strace's `%file`
+ * class), and `--seccomp-bpf` stops the command only on those calls, so the
+ * trace costs little. `strace` is a property of the runner, not of the repo.
+ * When it is absent the command still runs and the read set is null.
  *
  * @param workspace - Working directory for the command.
  * @param command - The manifest command, passed to `bash -c`.
  * @param env - The closed environment the sandbox already built.
  * @param timeoutMs - How long the command may run.
- * @param trace - When false, do not try `strace`. Tests that supply their own read set use this.
- * @returns The process result and, when traced, the workspace-relative paths it opened.
+ * @param trace - When false, do not try `strace`.
+ * @returns The process result and, when traced, the paths it read and wrote.
  */
 export function runObserved(
   workspace: string,
@@ -273,38 +499,52 @@ export function runObserved(
   trace: boolean,
 ): ObservedRun {
   const common = { cwd: workspace, env, encoding: "utf8" as const, maxBuffer: 64 * 1024 * 1024, timeout: timeoutMs };
-  if (trace) {
+  if (trace && hasTracer()) {
     const traceFile = join(tmpdir(), `bsf-strace-${process.pid}-${Date.now()}.log`);
-    const traced = spawnSync("strace", ["-f", "-e", "trace=openat", "-o", traceFile, "bash", "-c", command], common);
-    const missing = traced.error !== undefined && (traced.error as NodeJS.ErrnoException).code === "ENOENT";
-    if (!missing) {
-      const reads = parseStraceReads(traceFile, workspace);
-      rmSync(traceFile, { force: true });
-      return {
-        status: traced.status,
-        stdout: traced.stdout ?? "",
-        stderr: traced.stderr ?? "",
-        reads,
-      };
-    }
+    const traced = spawnSync("strace", ["-f", "--seccomp-bpf", "-e", "trace=%file", "-o", traceFile, "bash", "-c", command], common);
+    const parsed = parseStraceTrace(traceFile, workspace);
+    rmSync(traceFile, { force: true });
+    return {
+      status: traced.status,
+      stdout: traced.stdout ?? "",
+      stderr: traced.stderr ?? "",
+      reads: parsed?.reads ?? null,
+      outsideReads: parsed?.outsideReads ?? null,
+      outsideWrites: parsed?.outsideWrites ?? null,
+      traced: parsed !== null,
+    };
   }
   const plain = spawnSync("bash", ["-c", command], common);
-  return { status: plain.status, stdout: plain.stdout ?? "", stderr: plain.stderr ?? "", reads: null };
+  return { status: plain.status, stdout: plain.stdout ?? "", stderr: plain.stderr ?? "", reads: null, traced: false };
 }
 
+/** System calls in strace's `%file` class that change what is at a name. */
+const WRITING_CALLS = new Set([
+  "creat", "mkdir", "mkdirat", "rename", "renameat", "renameat2", "unlink", "unlinkat", "rmdir",
+  "symlink", "symlinkat", "link", "linkat", "truncate", "chmod", "fchmodat", "chown", "lchown", "fchownat",
+  "utime", "utimes", "utimensat", "futimesat", "mknod", "mknodat", "setxattr", "lsetxattr", "removexattr", "lremovexattr",
+]);
+
+/** Folders whose contents are never an effect worth carrying: the kernel's views and scratch space. */
+const OUTSIDE_IGNORED = ["/proc", "/sys", "/dev", "/tmp", "/run", "/var/tmp"];
+
 /**
- * Workspace-relative paths mentioned by an `strace -e trace=openat` log.
+ * What an `strace -f -e trace=%file` log says the command read and wrote.
  *
- * A log that is missing or empty means the tracer did not run, and the result
- * is null so the caller does not treat "traced nothing" as a real empty read set.
- * A log that ran and named no file inside the workspace is an empty list: the
- * command did not read this repo.
+ * Reads inside the workspace keep regular files only: a directory, a socket
+ * or a device is never an input, nor is anything under `.git/` or the cache's
+ * own folder. Writes and reads outside the workspace are kept as absolute
+ * paths, so a later step can be matched against an earlier one's effects.
+ * A missing or empty log means the tracer did not run, and the result is null.
  *
  * @param traceFile - The file `strace -o` wrote.
- * @param workspace - Checkout. Opens outside it are ignored.
- * @returns Relative paths, or null when there is no trace to read.
+ * @param workspace - Checkout. Relative names in the log are resolved against it.
+ * @returns The three sets, or null when there is no trace to read.
  */
-export function parseStraceReads(traceFile: string, workspace: string): string[] | null {
+export function parseStraceTrace(
+  traceFile: string,
+  workspace: string,
+): { reads: string[]; outsideReads: string[]; outsideWrites: string[] } | null {
   if (!existsSync(traceFile)) return null;
   let text = "";
   try {
@@ -314,17 +554,59 @@ export function parseStraceReads(traceFile: string, workspace: string): string[]
   }
   if (text.trim() === "") return null;
   const root = resolve(workspace);
-  const found = new Set<string>();
-  for (const match of text.matchAll(/"((?:\\.|[^"\\])*)"/g)) {
-    const raw = (match[1] ?? "").replace(/\\(.)/g, "$1");
-    if (raw === "") continue;
-    const abs = resolve(workspace, raw);
-    const rel = normalizeRel(relative(root, abs));
-    if (rel.startsWith("..") || isAbsolute(rel) || rel === "") continue;
-    if (!existsSync(abs)) continue;
-    found.add(rel);
+  const cacheRel = normalizeRel(COMMAND_CACHE_DIR);
+  const reads = new Set<string>();
+  const outsideReads = new Set<string>();
+  const outsideWrites = new Set<string>();
+  for (const line of text.split("\n")) {
+    const call = /^(?:\[pid\s+)?\d*\]?\s*(?:<\.\.\.\s+)?([a-z0-9_]+)[( ]/.exec(line.trim());
+    if (call === null) continue;
+    const name = call[1] ?? "";
+    // A failed call changed nothing and read nothing.
+    if (/\)\s+=\s+-1\b/.test(line)) continue;
+    const writing =
+      WRITING_CALLS.has(name) ||
+      ((name === "open" || name === "openat" || name === "openat2") && /O_(WRONLY|RDWR|CREAT|TRUNC)/.test(line));
+    for (const match of line.matchAll(/"((?:\\.|[^"\\])*)"/g)) {
+      const raw = (match[1] ?? "").replace(/\\(.)/g, "$1");
+      if (raw === "") continue;
+      const abs = resolve(workspace, raw);
+      const rel = normalizeRel(relative(root, abs));
+      const inside = !(rel.startsWith("..") || isAbsolute(rel) || rel === "");
+      if (inside) {
+        if (writing) continue;
+        if (rel === ".git" || rel.startsWith(".git/") || rel === cacheRel || rel.startsWith(`${cacheRel}/`)) continue;
+        try {
+          if (lstatSync(abs).isFile()) reads.add(rel);
+        } catch {
+          /* gone or never there */
+        }
+        continue;
+      }
+      const posix = normalizeRel(abs);
+      if (OUTSIDE_IGNORED.some((d) => posix === d || posix.startsWith(`${d}/`))) continue;
+      if (writing) outsideWrites.add(abs);
+      else {
+        try {
+          if (lstatSync(abs).isFile()) outsideReads.add(abs);
+        } catch {
+          /* gone */
+        }
+      }
+    }
   }
-  return [...found].sort();
+  return { reads: [...reads].sort(), outsideReads: [...outsideReads].sort(), outsideWrites: [...outsideWrites].sort() };
+}
+
+/**
+ * Workspace-relative regular files a trace says were read. Kept for callers that only need reads.
+ *
+ * @param traceFile - The file `strace -o` wrote.
+ * @param workspace - Checkout. Opens outside it are ignored.
+ * @returns Relative paths, or null when there is no trace to read.
+ */
+export function parseStraceReads(traceFile: string, workspace: string): string[] | null {
+  return parseStraceTrace(traceFile, workspace)?.reads ?? null;
 }
 
 function normalizeRel(rel: string): string {
@@ -338,10 +620,13 @@ function archivePath(workspace: string, step: CachedStep): string {
 /**
  * Restore one step's outputs from its archive.
  *
+ * Whatever is at a recorded path is removed first, so a stale file or a
+ * dangling link cannot stop `tar` from putting the recorded entry back.
+ *
  * @param workspace - Checkout to restore into.
  * @param step - Which command's archive to unpack.
  * @param stored - The success being restored. Its removed paths are deleted.
- * @returns True when every recorded write exists afterwards.
+ * @returns True when the archive unpacked; the caller verifies the result.
  */
 export function restoreStep(workspace: string, step: CachedStep, stored: CachedCommand): boolean {
   const archive = archivePath(workspace, step);
@@ -354,22 +639,36 @@ export function restoreStep(workspace: string, step: CachedStep, stored: CachedC
       rmSync(abs, { force: true, recursive: true });
     }
   }
-  if (stored.writes.length === 0) return true;
+  const all = [...stored.writes, ...(stored.outside ?? [])];
+  if (all.length === 0) return true;
   if (!existsSync(archive)) return false;
-  const unpacked = spawnSync("tar", ["-xf", archive, "-C", workspace], { encoding: "utf8" });
-  if (unpacked.status !== 0) return false;
-  return stored.writes.every((rel) => existsSync(join(workspace, rel)));
+  for (const e of stored.entries ?? []) {
+    if (e.type === "dir") continue;
+    try {
+      lstatSync(located(workspace, e.path));
+      rmSync(located(workspace, e.path), { force: true, recursive: true });
+    } catch {
+      /* nothing there */
+    }
+  }
+  const unpacked = spawnSync("tar", ["-xpPf", archive, "-C", workspace], { encoding: "utf8" });
+  // A damaged archive is the cache failing, not a miss: the caller turns the
+  // cache off for the run and says so, and the step runs for real.
+  if (unpacked.status !== 0) throw new Error(`the archive for ${step} could not be unpacked: ${(unpacked.stderr ?? "").trim().split("\n")[0] ?? ""}`);
+  return true;
 }
 
 /**
- * Pack the files a command wrote so a later trial on an empty checkout can put them back.
+ * Pack what a command wrote so a later trial on an empty checkout can put it back.
  *
- * The archive is an effect of the command, not a layout chosen for one package manager.
- * An empty write set writes no archive.
+ * `tar` keeps links as links, empty folders as folders, and file modes. Paths
+ * outside the workspace are stored absolute (`-P`). The archive is not
+ * compressed: the Actions cache compresses it on save, and compressing twice
+ * only costs time. An empty write set writes no archive.
  *
  * @param workspace - Checkout the paths are relative to.
  * @param step - Which command's outputs these are.
- * @param writes - Workspace-relative paths to pack.
+ * @param writes - Workspace-relative or absolute paths to pack.
  */
 function archiveWrites(workspace: string, step: CachedStep, writes: readonly string[]): void {
   const archive = archivePath(workspace, step);
@@ -378,7 +677,10 @@ function archiveWrites(workspace: string, step: CachedStep, writes: readonly str
   if (writes.length === 0) return;
   const list = join(workspace, COMMAND_CACHE_DIR, `${step}.list`);
   writeFileSync(list, `${writes.join("\n")}\n`);
-  const packed = spawnSync("tar", ["-cf", archive, "-C", workspace, "-T", list], { encoding: "utf8" });
+  const packed = spawnSync("tar", ["--no-recursion", "-cPf", archive, "-C", workspace, "-T", list], { encoding: "utf8" });
   rmSync(list, { force: true });
-  if (packed.status !== 0) rmSync(archive, { force: true });
+  if (packed.status !== 0) {
+    rmSync(archive, { force: true });
+    throw new Error(`could not archive the ${step} step's outputs: ${(packed.stderr ?? "").trim().split("\n").slice(-1)[0] ?? ""}`);
+  }
 }

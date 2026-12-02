@@ -37,6 +37,11 @@ on:
         options:
           - boot
           - walkthrough
+      until:
+        description: Stop the trial after this stage (install, build, seed, run, sign_in, probes, test); empty runs it all. A stopped trial never reports the claimed tier, so Stage 2 does not run.
+        required: false
+        default: ''
+        type: string
       model:
         description: Override the model used for the Stage 2 Playwright walkthrough (empty reads factory.yaml)
         required: false
@@ -133,10 +138,26 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           FACTORY_SANDBOX_ENV: ${{ secrets.FACTORY_SANDBOX_ENV }}
+          INPUT_UNTIL: ${{ inputs.until }}
         run: |
           mkdir -p "$RUNNER_TEMP/trial"
           bsf sandbox secrets --file .factory/sandbox/manifest.json
-          bsf sandbox trial --candidate .factory/sandbox/manifest.json --out "$RUNNER_TEMP/trial/trial.json" --require-met
+          # The sign-in command and the diagnosis write to
+          # $RUNNER_TEMP/trial/sign-in (BSF_SIGN_IN_DIR), uploaded with trial.json.
+          if [ -n "$INPUT_UNTIL" ]; then
+            # A stopped trial cannot meet the claim, so it is not required to.
+            bsf sandbox trial --candidate .factory/sandbox/manifest.json --out "$RUNNER_TEMP/trial/trial.json" --until "$INPUT_UNTIL"
+          else
+            bsf sandbox trial --candidate .factory/sandbox/manifest.json --out "$RUNNER_TEMP/trial/trial.json" --require-met
+          fi
+      - name: Print where the trial's time went
+        if: always() && inputs.ref != ''
+        continue-on-error: true
+        shell: bash
+        run: |
+          if [ -f "$RUNNER_TEMP/trial/trial.json" ]; then
+            { echo '```'; bsf sandbox report --trial "$RUNNER_TEMP/trial/trial.json"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Record Stage 2 walkthrough eligibility
         id: meta
         if: inputs.ref != ''

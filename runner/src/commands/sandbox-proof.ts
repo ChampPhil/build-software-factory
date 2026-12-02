@@ -1,4 +1,6 @@
 import { spawnSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Dependency, Probe, SandboxManifest } from "./sandbox.js";
 
 /**
@@ -24,7 +26,13 @@ export interface SessionCookie {
 
 export type Minted =
   | { readonly ok: true; readonly cookies: readonly SessionCookie[]; readonly detail: string }
-  | { readonly ok: false; readonly cookies: readonly []; readonly detail: string };
+  | {
+      readonly ok: false;
+      readonly cookies: readonly [];
+      readonly detail: string;
+      /** Cookies the command printed before it failed, which the runner uses to look at the pages. */
+      readonly printed?: readonly SessionCookie[];
+    };
 
 /** Parse what a sign_in command printed. The JSON may follow other output. */
 export function parseSession(stdout: string): readonly SessionCookie[] | string {
@@ -73,7 +81,13 @@ export function mintSession(
   if (m.sign_in === undefined) return { ok: false, cookies: [], detail: "the manifest declares no sign_in" };
   const r = run(m.sign_in.command);
   if (r.status !== 0) {
-    return { ok: false, cookies: [], detail: `sign_in exited ${String(r.status)}: ${`${r.stdout}\n${r.stderr}`.trim().split("\n").slice(-15).join("\n")}` };
+    const partial = parseSession(r.stdout);
+    return {
+      ok: false,
+      cookies: [],
+      detail: `sign_in exited ${String(r.status)}: ${`${r.stdout}\n${r.stderr}`.trim().split("\n").slice(-15).join("\n")}`,
+      ...(typeof partial === "string" ? {} : { printed: partial }),
+    };
   }
   const parsed = parseSession(r.stdout);
   if (typeof parsed === "string") return { ok: false, cookies: [], detail: parsed };
@@ -308,6 +322,126 @@ export async function runProbes(
     }
     out.push(await runProbe(appUrl, d, d.probe, cookies, fetcher));
   }
+  return out;
+}
+
+/**
+ * What the runner saw at one address after a sign-in failed.
+ *
+ * url: the address it opened.
+ * status: the last HTTP status, or null when nothing answered.
+ * final_url: where the redirects ended, or null when nothing answered.
+ * title: the page title, or null when the page has none.
+ * text: the first 500 characters of the page's visible text.
+ * screenshot: the PNG of what a browser showed there, or null when none could be taken.
+ * error: why the address could not be opened, when it could not.
+ */
+export interface PageLook {
+  readonly url: string;
+  readonly status: number | null;
+  readonly final_url: string | null;
+  readonly title: string | null;
+  readonly text: string;
+  readonly screenshot: string | null;
+  readonly error?: string;
+}
+
+/**
+ * The visible text of an HTML page: scripts, styles and tags removed, entities and whitespace collapsed.
+ *
+ * html: the page source.
+ * Returns the text, trimmed.
+ */
+export function visibleText(html: string): string {
+  return html
+    .replace(/<(script|style|noscript|template)\b[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, "&")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Open each address with whatever cookies the sign-in printed and record what came back.
+ *
+ * Redirects are followed by hand so the final address is known. The page is
+ * also captured by a browser with the same cookies, so the person sees the
+ * form or error the sign-in was stuck on. Nothing here names a vendor.
+ *
+ * opts.appUrl: the app's address; each path is resolved against it.
+ * opts.paths: paths to open, the app's own first.
+ * opts.cookies: the cookies to send, possibly none.
+ * opts.dir: where the screenshots and the storage state go.
+ * opts.screenshot: takes a screenshot of a URL into a file with a storage state loaded.
+ * opts.fetcher: test seam for HTTP.
+ * Returns one look per path, also written to `diagnosis.json` in `opts.dir`.
+ */
+export async function lookAtPages(opts: {
+  readonly appUrl: string;
+  readonly paths: readonly string[];
+  readonly cookies: readonly SessionCookie[];
+  readonly dir: string;
+  readonly screenshot?: (url: string, file: string, storage: string | null) => boolean;
+  readonly fetcher?: Fetcher;
+}): Promise<PageLook[]> {
+  const fetcher = opts.fetcher ?? defaultFetch;
+  mkdirSync(opts.dir, { recursive: true });
+  const origin = new URL(opts.appUrl);
+  let storage: string | null = null;
+  if (opts.cookies.length > 0) {
+    storage = join(opts.dir, "printed-session.json");
+    writeFileSync(storage, `${JSON.stringify(storageState(opts.cookies, origin.hostname), null, 2)}\n`);
+  }
+  const out: PageLook[] = [];
+  for (const [i, path] of opts.paths.entries()) {
+    const start = new URL(path, opts.appUrl).toString();
+    let url = start;
+    let status: number | null = null;
+    let body = "";
+    let error: string | undefined;
+    try {
+      for (let hop = 0; hop < 10; hop++) {
+        const headers: Record<string, string> = opts.cookies.length > 0 ? { cookie: cookieHeader(opts.cookies) } : {};
+        const r = await fetcher(url, { method: "GET", headers });
+        status = r.status;
+        if (r.status >= 300 && r.status < 400 && r.location !== null) {
+          url = new URL(r.location, url).toString();
+          // Off the app: the address is the finding; its page is not fetched.
+          if (new URL(url).origin !== origin.origin) break;
+          continue;
+        }
+        body = await r.text().catch(() => "");
+        break;
+      }
+    } catch (e) {
+      error = (e as Error).message;
+    }
+    const titled = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(body);
+    const file = join(opts.dir, `look-${i + 1}.png`);
+    let shot: string | null = null;
+    if (status !== null && opts.screenshot !== undefined) {
+      try {
+        if (opts.screenshot(start, file, storage)) shot = file;
+      } catch {
+        /* the look still has the text */
+      }
+    }
+    out.push({
+      url: start,
+      status,
+      final_url: status === null ? null : url,
+      title: titled === null ? null : visibleText(titled[1] ?? "") || null,
+      text: visibleText(body).slice(0, 500),
+      screenshot: shot,
+      ...(error === undefined ? {} : { error }),
+    });
+  }
+  writeFileSync(join(opts.dir, "diagnosis.json"), `${JSON.stringify(out, null, 2)}\n`);
   return out;
 }
 

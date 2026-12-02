@@ -1,0 +1,51 @@
+{
+  "schema": "sandbox/1",
+  "tier_reason": null,
+  "egress": [],
+  "stubs": [],
+  "dropped": [],
+  "episode": [
+    {
+      "attempt": 1,
+      "tried": "corpus recipe written by hand for CI",
+      "observed": "boots on ubuntu-latest",
+      "changed": null
+    }
+  ],
+  "frozen_at": "2026-12-01T00:00:00Z",
+  "env": [
+    {
+      "name": "DATABASE_URL",
+      "kind": "service",
+      "value": "postgresql+psycopg://pyapi:pyapi-throwaway@127.0.0.1:5432/pyapi_test",
+      "why": "the throwaway Postgres"
+    }
+  ],
+  "services": [
+    {
+      "name": "db",
+      "image": "postgres:17-alpine",
+      "port": 5432,
+      "why": "the app and its tests read and write rows",
+      "env": {
+        "POSTGRES_USER": "pyapi",
+        "POSTGRES_PASSWORD": "pyapi-throwaway",
+        "POSTGRES_DB": "pyapi_test"
+      }
+    }
+  ],
+  "tier": "renders",
+  "commands": {
+    "install": "python3 -m venv .venv && .venv/bin/pip install --quiet -e '.[dev]'",
+    "build": null,
+    "run": ".venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000",
+    "test": ".venv/bin/pytest -q"
+  },
+  "app_url": "http://127.0.0.1:8000/docs",
+  "capabilities": {
+    "exercised": [
+      "readings API"
+    ],
+    "not_exercised": []
+  }
+}

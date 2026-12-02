@@ -62,7 +62,8 @@ const USAGE = [
   "  bsf setup plan --step journeys|rules|recipe [--amend TEXT]",
   "  bsf setup submit --dir DIR",
   "  bsf setup finish --step journeys|rules|recipe --from DIR [--amend TEXT] [--writer RESULT]",
-  "  bsf setup boot",
+  "  bsf setup boot [--until STAGE] [--stage auto|boot|walkthrough]   (from your machine: dispatch, wait, download, record)",
+  "  bsf setup boot                                                    (inside the boot workflow, cloud setup)",
   "  bsf setup pr",
   "  bsf setup status [--repo OWNER/NAME] [--json] [--local]",
 ].join("\n");
@@ -137,6 +138,22 @@ export async function setupCommand(
     return result.code;
   }
   if (second === "status") return statusCommand(text("repo"), args["json"] === true);
+
+  // On the person's machine `bsf setup boot` drives one boot on GitHub and
+  // records it; inside the boot workflow it is the cloud-setup step below.
+  if (second === "boot" && (process.env["GITHUB_ACTIONS"] !== "true" || text("until") !== "" || text("stage") !== "")) {
+    const stage = text("stage") === "" ? "auto" : text("stage");
+    if (stage !== "auto" && stage !== "boot" && stage !== "walkthrough") return usage();
+    const until = text("until");
+    const { UNTIL_STAGES } = await import("./sandbox.js");
+    if (until !== "" && !(UNTIL_STAGES as readonly string[]).includes(until)) {
+      process.stderr.write(`--until takes one of: ${UNTIL_STAGES.join(", ")}
+`);
+      return 2;
+    }
+    const { realBootWorld, runLocalBoot } = await import("./setup-boot.js");
+    return runLocalBoot(root, { stage, ...(until === "" ? {} : { until }) }, realBootWorld(root));
+  }
 
   const known = ["ready", "start", "plan", "finish", "boot", "pr"];
   if (second === undefined || !known.includes(second)) return usage();

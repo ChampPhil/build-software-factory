@@ -1,0 +1,123 @@
+{
+  "schema": "sandbox/1",
+  "tier_reason": null,
+  "egress": [],
+  "stubs": [],
+  "dropped": [],
+  "episode": [
+    {
+      "attempt": 1,
+      "tried": "corpus recipe written by hand for CI",
+      "observed": "boots on ubuntu-latest",
+      "changed": null
+    }
+  ],
+  "frozen_at": "2026-12-01T00:00:00Z",
+  "env": [
+    {
+      "name": "DATABASE_URL",
+      "kind": "service",
+      "value": "postgres://ledgerly:ledgerly@127.0.0.1:5432/ledgerly",
+      "why": "the throwaway Postgres"
+    },
+    {
+      "name": "NEXTAUTH_URL",
+      "kind": "self",
+      "value": "http://127.0.0.1:3000",
+      "why": "the app's own origin"
+    },
+    {
+      "name": "NEXTAUTH_SECRET",
+      "kind": "self",
+      "value": "sandbox-only-session-key-not-used-anywhere-else",
+      "why": "signs sandbox sessions only"
+    },
+    {
+      "name": "NEXT_PUBLIC_APP_NAME",
+      "kind": "self",
+      "value": "Ledgerly",
+      "why": "shown in the header"
+    },
+    {
+      "name": "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY",
+      "kind": "inert",
+      "value": "inert-not-a-key",
+      "why": "present so the billing page renders; payments are not exercised"
+    },
+    {
+      "name": "STRIPE_SECRET_KEY",
+      "kind": "inert",
+      "value": "inert-not-a-key",
+      "why": "present so the app starts; payments are not exercised"
+    },
+    {
+      "name": "STRIPE_WEBHOOK_SECRET",
+      "kind": "inert",
+      "value": "inert-not-a-key",
+      "why": "present so the app starts"
+    },
+    {
+      "name": "EMAIL_TRANSPORT",
+      "kind": "self",
+      "value": "log",
+      "why": "invoice emails are printed, not sent"
+    },
+    {
+      "name": "NEXT_TELEMETRY_DISABLED",
+      "kind": "self",
+      "value": "1",
+      "why": "no usage reports from a sandbox"
+    }
+  ],
+  "services": [
+    {
+      "name": "db",
+      "image": "postgres:16-alpine",
+      "port": 5432,
+      "why": "the app and its tests read and write rows",
+      "env": {
+        "POSTGRES_USER": "ledgerly",
+        "POSTGRES_PASSWORD": "ledgerly",
+        "POSTGRES_DB": "ledgerly"
+      }
+    }
+  ],
+  "tier": "renders",
+  "commands": {
+    "install": "npm ci --no-audit --no-fund",
+    "build": "npm run build",
+    "seed": "npm run db:migrate && npm run db:seed",
+    "run": "npx next start -H 127.0.0.1 -p 3000",
+    "test": "npm test"
+  },
+  "app_url": "http://127.0.0.1:3000/",
+  "sign_in": {
+    "command": "node .factory/sandbox/sign-in.mjs",
+    "why": "signs in the seeded demo user through the app's own credentials form"
+  },
+  "dependencies": [
+    {
+      "name": "sign-in",
+      "kind": "sign_in",
+      "stand_in": "session",
+      "probe": {
+        "path": "/dashboard",
+        "signed_in": true
+      },
+      "why": "every page past the login needs a session"
+    }
+  ],
+  "capabilities": {
+    "exercised": [
+      "sign-in",
+      "dashboard",
+      "invoices"
+    ],
+    "not_exercised": [
+      {
+        "what": "card payments",
+        "why": "payments run against inert keys"
+      }
+    ]
+  }
+}

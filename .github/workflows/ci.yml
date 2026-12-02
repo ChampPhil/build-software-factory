@@ -213,3 +213,58 @@ jobs:
               process.exit(1);
             }
           '
+
+  # Real sandbox trials on all ten fixtures, with the real file tracer and real
+  # package managers, on the image users get: cold, warm in the same folder,
+  # and restored onto a fresh copy with only the command cache carried over.
+  # The command cache shipped with a single test that replaced the tracer, and
+  # both of its defects reached a real setup within a day; this is where they
+  # would have shown first. The fault cases run known-bad recipes.
+  sandbox-on-fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # The same install factory-setup-boot.yml does: skipped when the image
+      # already has it.
+      - name: Install the file tracer the command cache uses
+        run: |
+          if ! command -v strace >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y strace
+          fi
+      - name: the toolchains the fixtures need
+        run: |
+          for t in strace docker python3 go mvn ruby bundle cargo dotnet google-chrome; do
+            printf '%s: ' "$t"
+            command -v "$t" || echo "MISSING"
+          done
+      - name: cold, warm and restore trials, and the fault cases
+        working-directory: runner
+        env:
+          BSF_SANDBOX_CORPUS: "1"
+        run: |
+          npm run build
+          npx vitest run test/sandbox-corpus.test.ts \
+            --reporter=default --reporter=json --outputFile=/tmp/corpus.json
+      - name: every corpus test must have actually run
+        if: always()
+        run: |
+          node -e '
+            const j = require("/tmp/corpus.json");
+            console.log(`${j.numPassedTests} passed, ${j.numPendingTests} skipped`);
+            if (j.numPendingTests > 0) {
+              const names = j.testResults.flatMap((f) =>
+                f.assertionResults
+                  .filter((t) => t.status === "pending")
+                  .map((t) => `${f.name.split("/").pop()}: ${t.fullName || t.title || "(unnamed)"}`),
+              );
+              console.error("skipped:\n  " + names.join("\n  "));
+              process.exit(1);
+            }
+          '

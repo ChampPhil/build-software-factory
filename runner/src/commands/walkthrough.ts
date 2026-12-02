@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
+import { unallowed, type EgressReport } from "./egress.js";
 import { isAbsolute, relative, resolve } from "node:path";
 
 /**
@@ -58,6 +59,7 @@ export interface WalkthroughFidelityAudit {
  * @property failed_requests Failed app or API network requests observed in Chromium.
  * @property journeys Per-journey outcomes recorded in execution order.
  * @property fidelity_audit Optional backend fidelity verification summary emitted by Stage 2.
+ * @property accounted One line per recorded item the gate asked about: what it was, and what the person sees because of it.
  */
 export interface WalkthroughReport {
   readonly schema: "setup-walkthrough/1";
@@ -67,6 +69,151 @@ export interface WalkthroughReport {
   readonly failed_requests: readonly string[];
   readonly journeys: readonly WalkthroughJourney[];
   readonly fidelity_audit?: WalkthroughFidelityAudit;
+  readonly accounted?: readonly WalkthroughAccounted[];
+}
+
+/**
+ * One recorded item the agent has accounted for.
+ *
+ * @property what The item's key exactly as the gate printed it, so nothing is matched by guesswork.
+ * @property seen_by_person What a person using the app sees because of it.
+ */
+export interface WalkthroughAccounted {
+  readonly what: string;
+  readonly seen_by_person: string;
+}
+
+/**
+ * One response the recording pass-through saw, as a line of `requests.jsonl`.
+ *
+ * @property t When the request started.
+ * @property method The HTTP method.
+ * @property path The path, with query values removed.
+ * @property status The status the app answered with.
+ * @property dest The request's `Sec-Fetch-Dest` header, or null.
+ * @property bytes Bytes of the response body.
+ */
+export interface RecordedRequest {
+  readonly t?: string;
+  readonly method: string;
+  readonly path: string;
+  readonly status: number;
+  readonly dest: string | null;
+  readonly bytes?: number;
+}
+
+/**
+ * What was recorded outside the agent's hands, which the gate judges the report against.
+ *
+ * @property requests The app's responses from the request log, or null when there is no log.
+ * @property egress What the firewall refused, or null when its log was not read.
+ * @property egressAllowed The manifest's `egress` list; a host on it is not asked about.
+ * @property notExercised The manifest's declared `not_exercised` items; repeating one is not a gap.
+ */
+export interface WalkthroughEvidence {
+  readonly requests?: readonly RecordedRequest[] | null;
+  readonly egress?: EgressReport | null;
+  readonly egressAllowed?: readonly string[];
+  readonly notExercised?: readonly string[];
+}
+
+/**
+ * The key a recorded response is accounted for by: method, path and status.
+ *
+ * r: the recorded response.
+ */
+export function requestKey(r: RecordedRequest): string {
+  return `${r.method} ${r.path} ${r.status}`;
+}
+
+/**
+ * The key a refused host is accounted for by.
+ *
+ * host: the refused host.
+ */
+export function deniedHostKey(host: string): string {
+  return `denied host ${host}`;
+}
+
+/**
+ * Read the request log, one JSON object per line. Lines that are not a response are skipped.
+ *
+ * path: the log file.
+ * Returns the responses, or null when the file does not exist.
+ */
+export function readRequestLog(path: string): RecordedRequest[] | null {
+  if (!existsSync(path)) return null;
+  const out: RecordedRequest[] = [];
+  for (const line of readFileSync(path, "utf8").split(/\r?\n/)) {
+    if (line.trim() === "") continue;
+    try {
+      const o = JSON.parse(line) as Record<string, unknown>;
+      if (typeof o["method"] === "string" && typeof o["path"] === "string" && typeof o["status"] === "number") {
+        out.push({ method: o["method"], path: o["path"], status: o["status"], dest: typeof o["dest"] === "string" ? o["dest"] : null });
+      }
+    } catch {
+      /* a half-written last line */
+    }
+  }
+  return out;
+}
+
+/**
+ * What the recorded evidence makes the gate ask about.
+ *
+ * Fatal: any 5xx from the app, and any failed script or stylesheet (the page
+ * cannot be what it should be without it). To be accounted for: every other
+ * distinct method, path and status of 400 or above, every refused host not
+ * already in `egress`, and every console error the agent reported.
+ *
+ * evidence: the request log and the firewall's refusals.
+ * consoleErrors: the console messages the agent reported, verbatim.
+ * Returns fatal keys and keys that need an `accounted` line, each distinct and in order.
+ */
+export function recordedItems(
+  evidence: WalkthroughEvidence,
+  consoleErrors: readonly string[],
+): { fatal: string[]; toAccount: string[] } {
+  const fatal = new Set<string>();
+  const toAccount = new Set<string>();
+  for (const r of evidence.requests ?? []) {
+    if (r.status < 400) continue;
+    const key = requestKey(r);
+    if (r.status >= 500 || r.dest === "script" || r.dest === "style") fatal.add(key);
+    else toAccount.add(key);
+  }
+  if (evidence.egress !== undefined && evidence.egress !== null) {
+    for (const d of unallowed(evidence.egress, evidence.egressAllowed ?? [])) toAccount.add(deniedHostKey(d.host));
+  }
+  for (const c of consoleErrors) toAccount.add(c);
+  return { fatal: [...fatal], toAccount: [...toAccount] };
+}
+
+/**
+ * A report skeleton with every journey named, so the shape is right from the first keystroke.
+ *
+ * journeys: the journey names on the finish line.
+ * Returns an object to write as `report.json`; every text field says what goes there.
+ */
+export function walkthroughTemplate(journeys: readonly string[]): WalkthroughReport {
+  return {
+    schema: "setup-walkthrough/1",
+    verdict: "fail",
+    summary: "FILL IN: what was clicked and what was found",
+    console_errors: [],
+    failed_requests: [],
+    fidelity_audit: { services_verified: [], backend_mutations_verified: [], stubs_exercised: [], defeatist_gaps: [] },
+    accounted: [],
+    journeys: (journeys.length === 0 ? ["FILL IN: journey name"] : journeys).map((name) => ({
+      name,
+      signed_in: false,
+      ok: false,
+      steps_taken: ["FILL IN"],
+      observed: "FILL IN",
+      screenshot: null,
+      error: "FILL IN, or null when the journey passed",
+    })),
+  };
 }
 
 /**
@@ -131,7 +278,7 @@ function asStringArray(value: unknown): string[] | null {
  * @param artifactDir Directory where the walkthrough agent saved its screenshots.
  * @returns Structured `WalkthroughCheckResult` with `ok`, `errors`, and parsed `report`.
  */
-export function validateWalkthroughReport(raw: unknown, artifactDir: string): WalkthroughCheckResult {
+export function validateWalkthroughReport(raw: unknown, artifactDir: string, evidence: WalkthroughEvidence = {}): WalkthroughCheckResult {
   const errors: string[] = [];
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
     return { ok: false, errors: ["walkthrough report must be a JSON object"], report: null };
@@ -215,6 +362,25 @@ export function validateWalkthroughReport(raw: unknown, artifactDir: string): Wa
     });
   }
 
+  const accounted: WalkthroughAccounted[] = [];
+  if (doc["accounted"] !== undefined) {
+    const rawAccounted = doc["accounted"];
+    if (!Array.isArray(rawAccounted)) {
+      errors.push("accounted must be an array of {what, seen_by_person} objects");
+    } else {
+      rawAccounted.forEach((entry, index) => {
+        const a = entry !== null && typeof entry === "object" && !Array.isArray(entry) ? (entry as Record<string, unknown>) : null;
+        const what = a !== null && typeof a["what"] === "string" && a["what"].trim() !== "" ? a["what"] : null;
+        const seen = a !== null && typeof a["seen_by_person"] === "string" && a["seen_by_person"].trim() !== "" ? a["seen_by_person"] : null;
+        if (what === null || seen === null) {
+          errors.push(`accounted[${index}] must be an object with a non-empty string "what" and a non-empty string "seen_by_person"`);
+        } else {
+          accounted.push({ what, seen_by_person: seen });
+        }
+      });
+    }
+  }
+
   let fidelityAudit: WalkthroughFidelityAudit | undefined;
   if (doc["fidelity_audit"] !== undefined) {
     const rawAudit = doc["fidelity_audit"];
@@ -258,18 +424,29 @@ export function validateWalkthroughReport(raw: unknown, artifactDir: string): Wa
     failed_requests: failedRequests!,
     journeys,
     ...(fidelityAudit === undefined ? {} : { fidelity_audit: fidelityAudit }),
+    ...(doc["accounted"] === undefined ? {} : { accounted }),
   };
 
   if (report.verdict !== "pass") {
     errors.push(`walkthrough verdict was "fail": ${report.summary}`);
   }
-  if (report.console_errors.length > 0) {
-    errors.push(`fatal browser console errors (${report.console_errors.length}): ${report.console_errors.slice(0, 5).join(" | ")}`);
+  // What was recorded outside the agent's hands decides; the agent's own
+  // lists are checked against it. A console error is the agent's to report,
+  // since only the browser sees it, and like a recorded failure it needs a
+  // line saying what the person sees; it is not fatal by being listed.
+  const { fatal, toAccount } = recordedItems(evidence, report.console_errors);
+  for (const key of fatal) {
+    errors.push(`the app failed a request the page needs (from the request log): ${key}`);
   }
-  if (report.fidelity_audit !== undefined && report.fidelity_audit.defeatist_gaps.length > 0) {
-    errors.push(
-      `fidelity audit found backend/sandbox gap(s) (${report.fidelity_audit.defeatist_gaps.length}): ${report.fidelity_audit.defeatist_gaps.join(" | ")}`,
-    );
+  const said = new Set(accounted.map((a) => a.what));
+  for (const key of toAccount) {
+    if (!said.has(key)) errors.push(`not accounted for: ${key} — add {"what": ${JSON.stringify(key)}, "seen_by_person": "..."} to accounted`);
+  }
+  // A declared not_exercised item repeated as a gap is not a new gap.
+  const declared = (evidence.notExercised ?? []).map((n) => n.trim().toLowerCase()).filter((n) => n !== "");
+  const gaps = (report.fidelity_audit?.defeatist_gaps ?? []).filter((g) => !declared.some((d) => g.toLowerCase().includes(d)));
+  if (gaps.length > 0) {
+    errors.push(`fidelity audit found backend/sandbox gap(s) (${gaps.length}): ${gaps.join(" | ")}`);
   }
   let validScreenshots = 0;
   for (const j of report.journeys) {
@@ -308,9 +485,10 @@ export function validateWalkthroughReport(raw: unknown, artifactDir: string): Wa
  *
  * @param reportFile Path to the `report.json` written by the walkthrough agent.
  * @param artifactDir Directory holding the walkthrough's screenshots.
+ * @param evidence What was recorded outside the agent's hands: the request log and the firewall's refusals.
  * @returns Structured `WalkthroughCheckResult` for CLI output and exit status.
  */
-export function checkWalkthroughFile(reportFile: string, artifactDir: string): WalkthroughCheckResult {
+export function checkWalkthroughFile(reportFile: string, artifactDir: string, evidence: WalkthroughEvidence = {}): WalkthroughCheckResult {
   if (!existsSync(reportFile)) {
     return {
       ok: false,
@@ -328,7 +506,7 @@ export function checkWalkthroughFile(reportFile: string, artifactDir: string): W
       report: null,
     };
   }
-  return validateWalkthroughReport(parsed, artifactDir);
+  return validateWalkthroughReport(parsed, artifactDir, evidence);
 }
 
 /**

@@ -283,7 +283,9 @@ describe("full outbound egress templates & local-first boot workflow", () => {
 
   it("SKILL.md and dashboard reflect local-first setup, grouped env names, and ~1 hour timescale", () => {
     const skill = readFileSync(join(ROOT, "skill/SKILL.md"), "utf8");
-    expect(skill).toContain("gh workflow run factory-setup-boot.yml -f ref=<setup-branch>");
+    // The agent boots with one command; dispatching and recording by hand is gone.
+    expect(skill).toContain("bsf setup boot");
+    expect(skill).not.toContain("bsf setup record-boot --stage");
     expect(skill).toContain("list\n   every variable name under its group");
     expect(skill).toContain("about an hour");
     expect(skill).toContain("gh aw compile");

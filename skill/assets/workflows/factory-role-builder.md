@@ -311,11 +311,35 @@ pre-agent-steps:
   # its services, its closed environment, its install. It used to be a script
   # run from the workspace, which on a retry is the PR branch — code from the
   # change under judgement, running before the agent did.
+  # Install and build come from the last trial's command cache when nothing
+  # they read has changed, instead of running again minutes after Stage 1 did.
+  # The tracer is what makes a skip safe: without it every step runs.
+  - name: Install the file tracer the command cache uses
+    shell: bash
+    run: command -v strace >/dev/null || { sudo apt-get update && sudo apt-get install -y strace; }
+  - name: Restore command outputs from the last trial
+    continue-on-error: true
+    uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+    with:
+      path: .factory/sandbox/command-cache
+      key: bsf-command-cache-${{ github.run_id }}
+      restore-keys: |
+        bsf-command-cache-
   - name: Start the sandbox
     shell: bash
     env:
       FACTORY_SANDBOX_ENV: ${{ secrets.FACTORY_SANDBOX_ENV }}
     run: bsf sandbox start --serve
+  # Runs before the agent, from the default branch's manifest, so what it
+  # saves is trusted; every later role run and the next setup boot read it.
+  # The key is the record's hash: an unchanged cache is not saved twice.
+  - name: Save command outputs for the next run
+    if: github.ref_name == github.event.repository.default_branch
+    continue-on-error: true
+    uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+    with:
+      path: .factory/sandbox/command-cache
+      key: bsf-command-cache-${{ hashFiles('.factory/sandbox/command-cache/record.json') }}
   - name: Fetch the work item and its spec from factory-data
     shell: bash
     env:
