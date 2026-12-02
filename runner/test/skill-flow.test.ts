@@ -74,7 +74,11 @@ describe("the skill's first message and human steps (fixes 9, 10, 11)", () => {
   });
 
   it("never ends a turn waiting for the person to say something it can see itself", () => {
-    expect(skill).toMatch(/Do not end a turn on\s+"tell me when you're done"/);
+    // The key and App chores carry the turn with one question, never a bare
+    // "tell me when you're done", and skip the question when already done.
+    expect(skill).toMatch(/Do not end a turn on a\s+bare "tell me when you're done"/);
+    expect(skill).toMatch(/AskQuestion/);
+    expect(skill).toMatch(/is in the list, say in one sentence that the key is already set/);
     expect(skill).toContain("scripts/wait-for.mjs");
     expect(skill).toContain("## Setup does not stop");
     expect(skill).toContain("fix it in the same turn");
