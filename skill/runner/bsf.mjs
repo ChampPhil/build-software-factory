@@ -25900,6 +25900,7 @@ __export(sandbox_exports, {
   loadManifestAt: () => loadManifestAt,
   needsHost: () => needsHost,
   parseDotenv: () => parseDotenv,
+  portHolds: () => portHolds,
   provenCount: () => provenCount,
   reachedTier: () => reachedTier,
   sandboxEnv: () => sandboxEnv,
@@ -26027,6 +26028,25 @@ function portOpen(port) {
     });
   });
 }
+function portHolds(port, holdMs = 500) {
+  return new Promise((resolve6) => {
+    let done = false;
+    const finish = (ok) => {
+      if (done) return;
+      done = true;
+      s.destroy();
+      resolve6(ok);
+    };
+    const s = connect2({ host: "127.0.0.1", port });
+    s.setTimeout(holdMs + 1e3);
+    s.once("connect", () => setTimeout(() => finish(true), holdMs));
+    s.once("data", () => finish(true));
+    s.once("end", () => finish(false));
+    s.once("close", () => finish(false));
+    s.once("error", () => finish(false));
+    s.once("timeout", () => finish(false));
+  });
+}
 function clearContainer(name) {
   spawnSync5("docker", ["rm", "-f", name], { stdio: "ignore" });
 }
@@ -26049,7 +26069,7 @@ async function waitForServiceReady(svc, timeoutMs = 9e4) {
         });
         const state = running.stdout.trim().toLowerCase();
         const containerAlive = running.status === 0 && state !== "false" && state !== "exited" && state !== "dead";
-        if (containerAlive && await portOpen(svc.port)) {
+        if (containerAlive && await portHolds(svc.port) && await portHolds(svc.port)) {
           return true;
         }
       }

@@ -260,6 +260,39 @@ function portOpen(port: number): Promise<boolean> {
   });
 }
 
+/**
+ * Whether something real is listening behind a published port.
+ *
+ * Docker's port proxy accepts a connection even when nothing in the container
+ * listens yet, then closes it at once. A real server keeps a new connection
+ * open (waiting for the client to speak, as Postgres does) or sends a greeting
+ * (as MySQL and Redis-style servers do). So: connect, and call it held when the
+ * connection is still open after `holdMs`, or data arrived first.
+ *
+ * port: the host port.
+ * holdMs: how long the connection must stay open.
+ * Returns true when a real listener answered.
+ */
+export function portHolds(port: number, holdMs = 500): Promise<boolean> {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (ok: boolean): void => {
+      if (done) return;
+      done = true;
+      s.destroy();
+      resolve(ok);
+    };
+    const s = connect({ host: "127.0.0.1", port });
+    s.setTimeout(holdMs + 1000);
+    s.once("connect", () => setTimeout(() => finish(true), holdMs));
+    s.once("data", () => finish(true));
+    s.once("end", () => finish(false));
+    s.once("close", () => finish(false));
+    s.once("error", () => finish(false));
+    s.once("timeout", () => finish(false));
+  });
+}
+
 export interface StartReport {
   readonly tier: string;
   readonly services: readonly string[];
@@ -280,8 +313,9 @@ export function clearContainer(name: string): void {
  * Wait for a sandbox Docker container service to become genuinely ready to accept traffic.
  *
  * First waits for the TCP port to accept connections, then either runs `svc.ready_command`
- * inside the container until exit 0 or performs a brief stability re-check so Docker's
- * userland `docker-proxy` immediate-accept race does not fail `commands.seed`.
+ * inside the container until exit 0, or requires a real listener to hold a connection
+ * open twice (`portHolds`), so Docker's port proxy accepting for a container that
+ * is still initialising does not count as ready.
  *
  * @param svc - Service definition from `.factory/sandbox/manifest.json`.
  * @param timeoutMs - Maximum milliseconds to wait before reporting failure.
@@ -311,7 +345,9 @@ async function waitForServiceReady(
         });
         const state = running.stdout.trim().toLowerCase();
         const containerAlive = running.status === 0 && state !== "false" && state !== "exited" && state !== "dead";
-        if (containerAlive && (await portOpen(svc.port))) {
+        // A held connection, twice: Postgres's first start runs a temporary
+        // server with no TCP listener, then restarts, so one open port proves little.
+        if (containerAlive && (await portHolds(svc.port)) && (await portHolds(svc.port))) {
           return true;
         }
       }
