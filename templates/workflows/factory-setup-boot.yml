@@ -113,8 +113,10 @@ jobs:
           permission-issues: write
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
+      # The tracer, the restore and the save run on both paths. The chain's own
+      # boot runs on the default branch, so what it saves is what the first
+      # role run after setup restores instead of installing again.
       - name: Install the file tracer the command cache uses
-        if: inputs.ref != ''
         shell: bash
         run: |
           # strace tells the trial which files a command opened. It is a
@@ -125,7 +127,6 @@ jobs:
             sudo apt-get install -y strace
           fi
       - name: Restore command outputs from the last trial
-        if: inputs.ref != ''
         uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
         with:
           path: .factory/sandbox/command-cache
@@ -177,7 +178,7 @@ jobs:
           path: ${{ runner.temp }}/trial
           if-no-files-found: ignore
       - name: Save command outputs for the next trial
-        if: always() && inputs.ref != ''
+        if: always()
         continue-on-error: true
         uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
         with:
