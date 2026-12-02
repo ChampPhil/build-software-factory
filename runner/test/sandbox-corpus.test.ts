@@ -100,7 +100,10 @@ afterAll(() => {
  */
 function note(fixture: string, kind: string, t: TrialReport): void {
   const phases = (t.phases ?? []).map((p) => `${p.name} ${Math.round(p.seconds)}`).join(", ");
-  summary.push(`| ${fixture} | ${kind} | ${Math.round(t.wall_seconds ?? 0)} | ${phases} |`);
+  const row = `| ${fixture} | ${kind} | ${Math.round(t.wall_seconds ?? 0)} | ${phases} |`;
+  summary.push(row);
+  // Also in the log: the job summary is not readable through the API, and the proof table cites these.
+  console.log(`corpus ${row} unattributed ${t.unattributed_seconds ?? "?"}`);
 }
 
 /** Which of install and build a recipe declares; those are what warm and restore must skip. */
