@@ -25662,6 +25662,19 @@ var init_step_runner = __esm({
         this.lastSnapshot = null;
       }
       /**
+       * Restored steps whose files are no longer what the restore put back, in order.
+       *
+       * Returns those steps; a step whose check itself fails counts as broken.
+       */
+      brokenRestores() {
+        const cache2 = this.cache;
+        if (cache2 === null) return [];
+        return this.restored.filter((s) => {
+          const stored = cache2.steps[s];
+          return stored !== void 0 && this.guard(() => verifyEntries(this.workspace, stored)) !== null;
+        });
+      }
+      /**
        * Make the given steps, and every step after them, run for real from now on.
        *
        * steps: the steps whose restored effect is not trusted any more.
@@ -26449,7 +26462,8 @@ ${listenNote}`),
   const brokeAfterRestore = restoredSteps.length > 0 && !skippedInstall && (steps.some((s) => !s.ok && s.step !== "control" && s.step !== "screenshot") || heard && appStatus === null);
   let healed = [];
   if (brokeAfterRestore) {
-    healed = restoredSteps;
+    const broken = runner.brokenRestores();
+    healed = broken.length > 0 ? [broken[0]] : restoredSteps;
     log(`trial: something failed after ${healed.join(", ")} came from the cache; running ${healed.length === 1 ? "it" : "them"} for real and trying again`);
     runner.forceReal(healed);
     steps = [];
