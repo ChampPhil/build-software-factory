@@ -260,8 +260,13 @@ describe.runIf(ON)("fault cases: the walkthrough gate, through the shipped CLI",
    * audit: the firewall's log lines.
    * draft: run with --draft.
    */
-  async function gate(report: Record<string, unknown>, audit: string, draft = false): Promise<{ code: number; out: string }> {
+  async function gate(report: Record<string, unknown>, audit: string, draft = false, openNetwork = true): Promise<{ code: number; out: string }> {
     const dir = mkdtempSync(join(tmpdir(), "bsf-gate-"));
+    // The check reads the network setting from the checkout it runs in.
+    if (!openNetwork) {
+      mkdirSync(join(dir, ".factory", "definition"), { recursive: true });
+      writeFileSync(join(dir, ".factory", "definition", "factory.yaml"), "sandbox:\n  open_network: false\n");
+    }
     mkdirSync(join(dir, "screenshots"));
     writeFileSync(join(dir, "screenshots", "home.png"), Buffer.from("89504e470d0a1a0a", "hex"));
     const log = join(dir, "requests.jsonl");
@@ -289,7 +294,7 @@ describe.runIf(ON)("fault cases: the walkthrough gate, through the shipped CLI",
     writeFileSync(join(dir, "audit.jsonl"), audit);
     const manifest = join(dir, "manifest.json");
     writeFileSync(manifest, JSON.stringify({ egress: [], capabilities: { not_exercised: [] } }));
-    const r = spawnSync(process.execPath, [join(REPO, "runner", "dist", "cli.js"), "sandbox", "walkthrough-check", "--file", join(dir, "report.json"), "--dir", dir, "--requests", log, "--firewall", join(dir, "audit.jsonl"), "--manifest", manifest, ...(draft ? ["--draft"] : [])], { encoding: "utf8" });
+    const r = spawnSync(process.execPath, [join(REPO, "runner", "dist", "cli.js"), "sandbox", "walkthrough-check", "--file", join(dir, "report.json"), "--dir", dir, "--requests", log, "--firewall", join(dir, "audit.jsonl"), "--manifest", manifest, ...(draft ? ["--draft"] : [])], { encoding: "utf8", cwd: dir });
     return { code: r.status ?? 1, out: `${r.stdout}${r.stderr}` };
   }
 
@@ -310,9 +315,17 @@ describe.runIf(ON)("fault cases: the walkthrough gate, through the shipped CLI",
     expect(r.out).toContain("POST /api/invoices 500");
   }, LONG);
 
-  it("a host the page asked for that is not in egress is listed as unaccounted", async () => {
-    const r = await gate(good, `${JSON.stringify({ host: "cdn.assets.example:443", decision: "TCP_DENIED" })}\n`);
+  it("with the open network off, a host the page asked for that is not in egress is listed as unaccounted", async () => {
+    const r = await gate(good, `${JSON.stringify({ host: "cdn.assets.example:443", decision: "TCP_DENIED" })}\n`, false, false);
     expect(r.code).toBe(1);
     expect(r.out).toContain("denied host cdn.assets.example");
+  }, LONG);
+
+  it("with the open network (the default), refusals in the agent's firewall are not the app's and do not fail the walkthrough", async () => {
+    const r = await gate(good, `${JSON.stringify({ host: "cdn.assets.example:443", decision: "TCP_DENIED" })}\n`);
+    // The fixture's app answers 500 on /api/invoices, so the gate still fails,
+    // for that and nothing else.
+    expect(r.out).not.toContain("cdn.assets.example");
+    expect(r.out).toContain("POST /api/invoices 500");
   }, LONG);
 });

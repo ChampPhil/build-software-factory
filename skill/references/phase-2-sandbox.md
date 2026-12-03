@@ -40,7 +40,9 @@ things a person does. It is not the folder map.
   pass.
 - Proof on the pull request: a screenshot, the side effect (a row or a sent
   message), and at least one diagram. An on-screen "saved" is not that
-  proof. A short video is encouraged. Its absence does not fail the gate.
+  proof. Ask for a video of the change working whenever there is anything
+  to watch: it is the proof a reviewer trusts most, and the dashboard plays
+  it. Its absence never fails a gate.
   The files are attached to the pull request.
 - The test command is the repository's own suite. Deselecting or ignoring
   tests to go green means this phase is not done. The coverage floor is the
@@ -128,7 +130,13 @@ an early one.
 2. **Author the journeys and high-fidelity recipe locally, then boot on GitHub.** Read
    the repository's start command, Compose files, migrations, and seed. Write
    the feature map of the main journeys, from the user's side, with the
-   steps and the traps. Write `.factory/sandbox/manifest.json` following the
+   steps and the traps. Put what must run only once on fresh data
+   (migrations, creating a bucket or a queue) in `commands.warm_up`, and the
+   records the journeys need in `commands.seed`, which must be safe to run
+   again. Prefer installs inside the repository (a virtual environment or
+   `node_modules` in the checkout) over the home folder, for every language:
+   the command cache restores both, but an in-repo install is the one a
+   fresh runner never has to guess at. Write `.factory/sandbox/manifest.json` following the
    **4-Tier Fidelity Hierarchy** (never recycle a stale offline recipe, drop
    backing containers/workers, or wave away integrations with `"no egress"` /
    `"not needed to render"` / `"third parties not stubbed"`):
@@ -190,15 +198,23 @@ an early one.
    the page the session actually reached.
 
    The trial runs on a GitHub Actions virtual machine (`ubuntu-latest`) and
-   can reach the public internet. The journey walkthrough and the builder
-   run inside a firewall that rejects a match-all domain. A host the app
-   calls from inside that firewall, and that was not replaced with a local
-   stub, goes in the manifest's `egress` array as a hostname. A host the
-   walkthrough's firewall refused that should stay refused (Chromium's own
-   background traffic such as `content-autofill.googleapis.com`, or a third
-   party the app works without) goes in `egress_refused` as
-   `{"host", "seen_by_person"}`, so the next walkthrough gate does not ask
-   about it again. `bsf sandbox egress` lists the refused hosts. Secret-backed
+   can reach the public internet. With the default open network (the "Open
+   network for the app's browser" setting), the app and the browser that
+   clicks through it run there too, outside the agent's firewall: there are
+   no hosts to collect, so leave `egress` and `egress_refused` empty and do
+   not chase refused hosts in the firewall log, which then holds only the
+   agent's own commands.
+
+   Only when the owner turned the open network off do the walkthrough and
+   the builder's browser run inside the firewall, which rejects a match-all
+   domain. Then a host the app calls from inside it, and that was not
+   replaced with a local stub, goes in the manifest's `egress` array as a
+   hostname, and a host the walkthrough's firewall refused that should stay
+   refused (Chromium's own background traffic such as
+   `content-autofill.googleapis.com`, or a third party the app works
+   without) goes in `egress_refused` as `{"host", "seen_by_person"}`, so the
+   next walkthrough gate does not ask about it again. `bsf sandbox egress`
+   lists the refused hosts. Secret-backed
    `test_mode` variables stay strictly on the runner host (never written
    into workspace `.agent.env` / `.runtime.env` for untrusted agent
    containers).

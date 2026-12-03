@@ -20,6 +20,8 @@
  *     - envCommand: the `bsf env` entry point.
  */
 
+import { loadManifest } from "./sandbox.js";
+import { providedNames } from "./env-state.js";
 import { appendFileSync, existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { scanConfigNames } from "./env-names.js";
@@ -179,7 +181,7 @@ async function scanCommand(root: string, args: Record<string, string | boolean>)
     }
     extra = { workflow: hold, inputs };
   }
-  const wait = buildWait(scan, decisions, secretKeys(args), extra === null ? [] : [extra]);
+  const wait = buildWait(scan, decisions, secretKeys(args), extra === null ? [] : [extra], sandboxNames(root, secretKeys(args)));
   await saveWait(wait, wait.waiting > 0 ? extra : null);
   const gate = args["gate"] === true;
   if (wait.waiting === 0) {
@@ -226,7 +228,7 @@ function writeReady(value: "true" | "false"): void {
 async function listCommand(root: string, args: Record<string, string | boolean>): Promise<number> {
   const scan = scanConfigNames(root);
   const decisions = await loadDecisions(root);
-  const wait = buildWait(scan, decisions, secretKeys(args), await loadQueue());
+  const wait = buildWait(scan, decisions, secretKeys(args), await loadQueue(), sandboxNames(root, secretKeys(args)));
   process.stdout.write(`${JSON.stringify(wait)}\n`);
   return 0;
 }
@@ -255,7 +257,7 @@ async function applyCommand(root: string): Promise<number> {
   const queue = await loadQueue();
   const keys = secretKeys({});
   for (const name of patch.use ?? []) keys.add(name);
-  const wait = buildWait(scan, next, keys, queue);
+  const wait = buildWait(scan, next, keys, queue, sandboxNames(root, keys));
   await saveWait(wait, null);
   if (wait.waiting > 0) {
     process.stdout.write(`${wait.waiting} setting${wait.waiting === 1 ? " is" : "s are"} waiting\n`);
@@ -277,7 +279,7 @@ async function resumeCommand(root: string): Promise<number> {
   const scan = scanConfigNames(root);
   const decisions = await loadDecisions(root);
   const queue = await loadQueue();
-  const wait = buildWait(scan, decisions, secretKeys({}), queue);
+  const wait = buildWait(scan, decisions, secretKeys({}), queue, sandboxNames(root, secretKeys({})));
   if (wait.waiting > 0) {
     process.stdout.write(`${wait.waiting} setting${wait.waiting === 1 ? " is" : "s are"} waiting\n`);
     return 1;
@@ -322,4 +324,10 @@ async function skippedCommand(root: string): Promise<number> {
 export async function decideOne(root: string, name: string, choice: "use" | "fake" | "ignore" | "undo" | "skip"): Promise<void> {
   const next = applyChoice(await loadDecisions(root), name, choice);
   await saveDecisions(root, next);
+}
+
+/** Names the frozen sandbox recipe supplies, for the screen to leave alone. */
+function sandboxNames(root: string, keys: ReadonlySet<string>): ReadonlySet<string> {
+  const loaded = loadManifest(root);
+  return providedNames(loaded.kind === "ok" ? loaded.manifest.env : null, keys);
 }

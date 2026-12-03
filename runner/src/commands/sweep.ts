@@ -149,6 +149,8 @@ export async function sweep(opts: { readonly gh: GitHub; readonly now: string; r
   const steps: readonly [string, () => Promise<readonly string[]>][] = [
     ["stalled gates", () => sweepStalledGates(opts)],
     ["PR reports left waiting", () => sweepWaitingReports(opts)],
+    ["checks left in progress", () => sweepExpiredChecks(opts)],
+    ["sandbox amendments no longer needed", () => sweepUnneededAmendments(opts)],
     ["waiting on a person", () => sweepWaiting(opts)],
     ["the factory's own issues", () => sweepAwIssues(opts)],
   ];
@@ -466,6 +468,121 @@ export async function sweepWaitingReports(opts: { readonly gh: GitHub; readonly 
     } catch (e) {
       done.push(`#${o.pr}: could not judge the waiting PR report again (${errorLine(e)})`);
     }
+  }
+  return done;
+}
+
+/** How long a factory check may stay in progress before it is handed to a person. */
+export const CHECK_EXPIRY_MS = 6 * HOUR;
+
+/**
+ * A factory check still in progress long after anything could finish it,
+ * handed to a person.
+ *
+ * Every factory check that waits says what it waits on. When the wait has
+ * outlived any run that could end it (a dropped event, a cancelled job), the
+ * check becomes "action required" with what it was waiting for and how to
+ * start it again, so no pull request shows a spinner for good.
+ */
+export async function sweepExpiredChecks(opts: { readonly gh: GitHub; readonly now: string }): Promise<readonly string[]> {
+  const { gh } = opts;
+  const pulls = await gh.get<(PullState & { html_url?: string })[]>(`repos/${gh.repo}/pulls?state=open&per_page=50`).catch(() => []);
+  const done: string[] = [];
+  for (const pull of pulls) {
+    const runs = await gh
+      .get<{ check_runs: { id: number; name: string; status: string; started_at?: string | null; output?: { title?: string | null; summary?: string | null } }[] }>(
+        `repos/${gh.repo}/commits/${pull.head.sha}/check-runs?per_page=100`,
+      )
+      .catch(() => ({ check_runs: [] }));
+    const newest = new Map<string, (typeof runs.check_runs)[number]>();
+    for (const r of runs.check_runs) {
+      const seen = newest.get(r.name);
+      if (seen === undefined || r.id > seen.id) newest.set(r.name, r);
+    }
+    for (const r of newest.values()) {
+      if (!r.name.startsWith("factory/") || r.status === "completed") continue;
+      const since = Date.parse(r.started_at ?? opts.now);
+      if (!(Date.parse(opts.now) - since >= CHECK_EXPIRY_MS)) continue;
+      const waited = (r.output?.title ?? "").trim() || "a step that never reported";
+      try {
+        await gh.send("PATCH", `repos/${gh.repo}/check-runs/${r.id}`, {
+          status: "completed",
+          conclusion: "action_required",
+          ...(pull.html_url === undefined ? {} : { details_url: pull.html_url }),
+          output: {
+            title: `Waited ${Math.round((Date.parse(opts.now) - since) / HOUR)} hours: ${waited}`.slice(0, 250),
+            summary: [
+              `This check was still waiting after ${Math.round(CHECK_EXPIRY_MS / HOUR)} hours, longer than any factory step takes, so nothing is going to finish it by itself.`,
+              "",
+              `It was waiting on: ${waited}.`,
+              "",
+              "To judge it again, push a commit or comment `/retry` on the pull request. If it was waiting for your approval, approving the pull request judges it again.",
+              ...(r.output?.summary ? ["", "---", "", r.output.summary] : []),
+            ].join("\n").slice(0, 60000),
+          },
+        });
+        done.push(`#${pull.number}: ${r.name} had waited past ${Math.round(CHECK_EXPIRY_MS / HOUR)} hours; handed to a person`);
+      } catch (e) {
+        done.push(`#${pull.number}: could not close the stuck ${r.name} (${errorLine(e)})`);
+      }
+    }
+  }
+  return done;
+}
+
+/** A manifest without the fields a trial stamps (times, durations), for comparing what two recipes provide. */
+export function recipeOf(manifest: unknown): unknown {
+  if (Array.isArray(manifest)) return manifest.map(recipeOf);
+  if (typeof manifest !== "object" || manifest === null) return manifest;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(manifest as Record<string, unknown>)) {
+    if (/_at$|^frozen|^trial|^phases$|^duration/.test(k)) continue;
+    out[k] = recipeOf(v);
+  }
+  return out;
+}
+
+/**
+ * An open sandbox amendment whose recipe main already has, closed.
+ *
+ * An amendment opened for a shortfall that something else has since fixed
+ * (a later amendment, setup run again) used to wait for a person forever,
+ * asking them to approve a change that changes nothing. When main's sandbox
+ * already provides exactly what the amendment's does, it is no longer
+ * needed: it is closed, saying so.
+ */
+export async function sweepUnneededAmendments(opts: { readonly gh: GitHub; readonly now: string }): Promise<readonly string[]> {
+  const { gh } = opts;
+  const { prKind, NOT_NEEDED_LABEL } = await import("../lib/pr-kind.js");
+  const { closePullWithReason } = await import("../lib/github.js");
+  const manifest = ".factory/sandbox/manifest.json";
+  const pulls = await gh
+    .get<(PullState & { user?: { login?: string; type?: string } })[]>(`repos/${gh.repo}/pulls?state=open&per_page=50`)
+    .catch(() => []);
+  const done: string[] = [];
+  let mainText: string | null | undefined;
+  for (const pull of pulls) {
+    const bot = pull.user?.type === "Bot" || /\[bot\]$/.test(pull.user?.login ?? "");
+    if (prKind({ headRef: pull.head.ref ?? "", labels: pull.labels.map((l) => l.name), authorIsBot: bot }) !== "sandbox_amendment") continue;
+    if (mainText === undefined) mainText = await gh.fileAtRef(manifest, await gh.defaultBranch()).catch(() => null);
+    if (mainText === null) return done;
+    const headText = await gh.fileAtRef(manifest, pull.head.sha).catch(() => null);
+    if (headText === null) continue;
+    let same = false;
+    try {
+      same = JSON.stringify(recipeOf(JSON.parse(headText))) === JSON.stringify(recipeOf(JSON.parse(mainText)));
+    } catch {
+      continue;
+    }
+    if (!same) continue;
+    const closed = await closePullWithReason(
+      gh,
+      pull.number,
+      "Closing: this amendment is no longer needed. The sandbox on the default branch already provides everything it adds, so there is nothing left for it to change.",
+    ).catch(() => false);
+    // The label is how the dashboard tells this apart from an amendment a person closed.
+    if (closed) await gh.send("POST", `repos/${gh.repo}/issues/${pull.number}/labels`, { labels: [NOT_NEEDED_LABEL] }).catch(() => undefined);
+    done.push(`#${pull.number}: ${closed ? "closed, main's sandbox already has what it adds" : "no longer needed, but could not be closed"}`);
   }
   return done;
 }

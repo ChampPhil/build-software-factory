@@ -112,6 +112,18 @@ describe("installing the upgrade path", () => {
     expect(readFileSync(join(d, ".github/dependabot.yml"), "utf8")).toBe(once);
   });
 
+  it("keeps the factory's workflows LF in .gitattributes, once, beside what was there", () => {
+    const d = repo();
+    writeFileSync(join(d, ".gitattributes"), "*.png binary\n");
+    install(d, PIN);
+    install(d, PIN);
+    const attrs = readFileSync(join(d, ".gitattributes"), "utf8");
+    expect(attrs.startsWith("*.png binary\n")).toBe(true);
+    expect(attrs.match(/software factory: line endings/g)).toHaveLength(2);
+    expect(attrs).toContain(".github/workflows/*.lock.yml text eol=lf");
+    expect(attrs).toContain(".github/workflows/factory-*.md text eol=lf");
+  });
+
   it("leaves a file alone when it cannot say where the entry goes", () => {
     const d = repo();
     mkdirSync(join(d, ".github"), { recursive: true });

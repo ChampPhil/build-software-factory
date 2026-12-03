@@ -17,7 +17,11 @@ import { describe, expect, it } from "vitest";
 import {
   autoStage,
   bootDiff,
+  BOOTS_DIR,
   bootReading,
+  commitCommand,
+  uncommittedForBoot,
+  previousVerdicts,
   recordLocalBoot,
   runLocalBoot,
   trialReading,
@@ -75,6 +79,25 @@ describe("how far a boot got", () => {
   });
 });
 
+describe("the next walkthrough is given the last one's verdicts", () => {
+  it("reads them from the newest boot that walked through, skipping cancelled and walk-less boots", () => {
+    const root = mkdtempSync(join(tmpdir(), "bsf-prev-"));
+    const report = (ok: boolean) => ({
+      schema: "setup-walkthrough/1", verdict: ok ? "pass" : "fail", summary: "s", console_errors: [], failed_requests: [],
+      journeys: [{ name: "Pay   an invoice", signed_in: true, ok, steps_taken: ["x"], observed: "paid", screenshot: null, error: ok ? null : "the button did nothing" }],
+    });
+    const put = (runId: string, r: unknown) => {
+      mkdirSync(join(root, BOOTS_DIR, runId, "walkthrough"), { recursive: true });
+      writeFileSync(join(root, BOOTS_DIR, runId, "walkthrough", "report.json"), JSON.stringify(r));
+    };
+    put("1", report(true));
+    put("2", report(false));
+    expect(previousVerdicts(root, [])).toBeNull();
+    const got = JSON.parse(previousVerdicts(root, [boot(1, "walkthrough"), boot(2, "test"), boot(3, "run"), boot(4, "run", { cancelled: true })]) ?? "null");
+    expect(got).toEqual({ run: "2", journeys: [{ name: "Pay an invoice", ok: false, observed: "the button did nothing" }] });
+  });
+});
+
 describe("the progress breaker", () => {
   it("replays the product repo's 11 boots and trips at boot 8, then counts again from there", () => {
     const root = mkdtempSync(join(tmpdir(), "bsf-replay-"));
@@ -90,6 +113,23 @@ describe("the progress breaker", () => {
     expect(state.boots).toHaveLength(11);
     expect(state.progressResetAt).toBe(8);
     expect(state.progressTripped).not.toBe(true);
+  });
+
+  it("counts more passing journeys as progress even when an earlier stage wobbled", () => {
+    const boots = [
+      boot(1, "test", { journeysOk: 3, failing: [{ stage: "walkthrough", tailHash: "a" }] }),
+      boot(2, "probes", { journeysOk: 5, failing: [{ stage: "test", tailHash: "b" }, { stage: "walkthrough", tailHash: "c" }] }),
+      boot(3, "probes", { journeysOk: 7, failing: [{ stage: "test", tailHash: "d" }, { stage: "walkthrough", tailHash: "e" }] }),
+      boot(4, "probes", { journeysOk: 9, failing: [{ stage: "test", tailHash: "f" }, { stage: "walkthrough", tailHash: "g" }] }),
+    ];
+    expect(progressBreaker(boots)).toMatchObject({ tripped: false, sinceBest: 0 });
+  });
+
+  it("counts no longer failing a stage as progress, once per new set of failures", () => {
+    const at = (n: number, stages: string[]) => boot(n, "run", { failing: stages.map((stage) => ({ stage, tailHash: `h${n}` })) });
+    // 2 fixes "seed" (new set); 3 brings seed back; 4 fixes it again but that set was seen, so it is not progress.
+    const boots = [at(1, ["seed", "sign_in"]), at(2, ["sign_in"]), at(3, ["seed", "sign_in"]), at(4, ["sign_in"]), at(5, ["seed", "sign_in"])];
+    expect(progressBreaker(boots)).toMatchObject({ sinceBest: 3, tripped: true });
   });
 
   it("does not count cancelled runs or boots told to stop early", () => {
@@ -198,5 +238,38 @@ describe("bsf setup boot from the person's machine", () => {
     expect(printed).toContain("where the time went");
     expect(printed).toContain("sign-in failed: the page never reached /home");
     expect(printed).toContain("first recorded boot");
+  });
+});
+
+describe("what keeps a boot from starting", () => {
+  it("ignores files bsf writes that the boot never reads, and names the command for the rest", () => {
+    const status = [
+      "?? .factory/bootstrap-pr.md",
+      " M .factory/guardrails/mining-report.json",
+      "?? .factory/setup/boots/123/trial.json",
+      " M .factory/env-decisions.json",
+      "R  .factory/sandbox/old.json -> .factory/sandbox/manifest.json",
+    ].join("\n");
+    const dirty = uncommittedForBoot(status);
+    expect(dirty).toEqual([" M .factory/env-decisions.json", "R  .factory/sandbox/old.json -> .factory/sandbox/manifest.json"]);
+    expect(commitCommand(dirty)).toBe(
+      'git add -A -- .factory/env-decisions.json .factory/sandbox/old.json .factory/sandbox/manifest.json && git commit -m "Update the factory\'s sandbox files" && git push',
+    );
+  });
+});
+
+describe("--until", () => {
+  it("names the same stages a boot records, in the same order, with the walkthrough after them", async () => {
+    const { UNTIL_STAGES } = await import("../src/commands/sandbox.js");
+    const { BOOT_STAGES } = await import("../src/commands/setup-state.js");
+    expect([...BOOT_STAGES]).toEqual([...UNTIL_STAGES, "walkthrough"]);
+  });
+
+  it("suggests the nearest stage, and --stage for the walkthrough", async () => {
+    const { untilProblem } = await import("../src/commands/sandbox.js");
+    expect(untilProblem("signin")).toContain("Did you mean --until sign_in?");
+    expect(untilProblem("tests")).toContain("Did you mean --until test?");
+    expect(untilProblem("walkthrough")).toContain("use --stage walkthrough");
+    expect(untilProblem("deploy")).not.toContain("Did you mean");
   });
 });

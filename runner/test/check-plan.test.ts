@@ -84,3 +84,11 @@ describe("policy reads setup's decision and judges amendments by the landing rul
     expect(policyCheckReport(amendmentPolicyResult(["x"]), false).conclusion).toBe("neutral");
   });
 });
+
+describe("video is strongly asked for and never required", () => {
+  it("does not fail a UI change for lacking a video; it notes it", () => {
+    const r = renderReport({ repo: "o/r", kind: "change", reports: [report("builder"), report("verifier")], needsVideo: true });
+    expect(r.problems.join(" ")).not.toMatch(/video|recording/i);
+    expect(r.degraded.join(" ")).toMatch(/no role recorded a video/);
+  });
+});

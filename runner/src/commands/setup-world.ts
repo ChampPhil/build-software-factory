@@ -39,6 +39,7 @@
  *   - githubWorld: the real implementation, for use inside GitHub Actions.
  */
 
+import { SETUP_TRAILER } from "./mine-repo.js";
 import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -92,7 +93,7 @@ export interface SetupWorld {
   /** The open pull request whose branch starts with `factory/setup-`, or null. */
   findSetupPull(): Promise<SetupPull | null>;
   /** Open a pull request and return its number. */
-  createPull(opts: { readonly title: string; readonly head: string; readonly base: string; readonly body: string }): Promise<number>;
+  createPull(opts: { readonly title: string; readonly head: string; readonly base: string; readonly body: string; readonly labels?: readonly string[] }): Promise<number>;
   /** Replace a pull request's title and body. */
   updatePull(number: number, opts: { readonly title: string; readonly body: string }): Promise<void>;
   /** Add a comment to a pull request. */
@@ -237,7 +238,9 @@ export class Git {
   saveState(message: string): boolean {
     this.must(["add", "--all", "--", STATE_DIR]);
     if (this.try(["diff", "--cached", "--quiet"]).code === 0) return false;
-    this.must(["commit", "--quiet", "-m", message]);
+    // The trailer marks setup's own commits, so mining past corrections never
+    // reads the factory's installation as a person's correction.
+    this.must(["commit", "--quiet", "-m", message, "-m", `${SETUP_TRAILER} ${process.env["GITHUB_RUN_ID"] ?? "local"}`]);
     let last = "";
     for (let i = 1; i <= 5; i++) {
       const pushed = this.try(["push", "--quiet", this.remote, `HEAD:${STATE_BRANCH}`]);
@@ -318,7 +321,12 @@ export function githubWorld(root: string): SetupWorld | null {
       const ours = open.filter((p) => p.head.ref.startsWith("factory/setup-")).sort((a, b) => a.number - b.number)[0];
       return ours === undefined ? null : { number: ours.number, branch: ours.head.ref };
     },
-    createPull: async (opts) => (await gh.send<{ number: number }>("POST", `repos/${repo}/pulls`, opts)).number,
+    createPull: async ({ labels, ...opts }) => {
+      const n = (await gh.send<{ number: number }>("POST", `repos/${repo}/pulls`, opts)).number;
+      // A label that cannot be added leaves the branch name to say what the PR is.
+      if (labels !== undefined && labels.length > 0) await gh.send("POST", `repos/${repo}/issues/${n}/labels`, { labels }).catch(() => undefined);
+      return n;
+    },
     updatePull: async (number, opts) => {
       await gh.send("PATCH", `repos/${repo}/pulls/${number}`, opts);
     },

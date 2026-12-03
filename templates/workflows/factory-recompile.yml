@@ -109,7 +109,8 @@ jobs:
           BASE: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
-          git add .github/workflows
+          # .github/aw holds gh-aw's pins for the actions the locks use.
+          git add .github/workflows .github/aw
           if git diff --cached --quiet; then echo "nothing to recompile"; exit 0; fi
           branch="factory/recompile-${GITHUB_RUN_ID}"
           git config user.name "factory-recompiler[bot]"

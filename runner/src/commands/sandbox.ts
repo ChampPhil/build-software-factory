@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { sandboxSettings } from "../lib/settings.js";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -37,6 +38,9 @@ export interface SandboxManifest {
     readonly build: string | null;
     readonly run: string | null;
     readonly test: string | null;
+    /** Runs once per sandbox, before the seed: migrations, a bucket, a queue. */
+    readonly warm_up?: string | null;
+    /** Data the journeys need. May run again on the same sandbox, so it must be safe to repeat. */
     readonly seed?: string | null;
     readonly coverage?: string | null;
   };
@@ -123,6 +127,9 @@ export const MANIFEST_PATH = ".factory/sandbox/manifest.json";
 
 /** Where the closed environment is written for the agent's shell to source. */
 export const RUNTIME_ENV = ".factory/sandbox/.runtime.env";
+
+/** Beside the app's log on the runner: the secret values the sandbox started with, for `bsf sandbox app-log` to replace. */
+export const REDACT_FILE = "redact.json";
 
 export type LoadedManifest =
   | { readonly kind: "missing" }
@@ -456,6 +463,15 @@ export async function startSandbox(opts: {
   // ride along in a diff. When serving an untrusted agent container, secret
   // values stay strictly on the runner host and are stripped here.
   const workspaceEnv = opts.keepSecretsOffWorkspace === true ? stripHostSecrets(m, env) : env;
+  // What `bsf sandbox app-log` must replace before the app's log leaves the
+  // runner: kept beside that log, in a folder the agent's container is not given.
+  try {
+    const appDir = join(process.env["RUNNER_TEMP"] ?? tmpdir(), "bsf-app");
+    mkdirSync(appDir, { recursive: true });
+    writeFileSync(join(appDir, REDACT_FILE), JSON.stringify(Object.entries(env).filter(([k]) => !(k in stripHostSecrets(m, env))).map(([, v]) => v)), { mode: 0o600 });
+  } catch {
+    // app-log then redacts only what FACTORY_SANDBOX_ENV holds
+  }
   const file = join(opts.workspace, RUNTIME_ENV);
   mkdirSync(join(opts.workspace, ".factory/sandbox"), { recursive: true });
   writeFileSync(file, toEnvFile(workspaceEnv), { mode: 0o600 });
@@ -480,6 +496,15 @@ export async function startSandbox(opts: {
   // Every boot loads the seed into this run's private data. The recipe's
   // seed command is what makes the next boot fresh. Scratch notes, if a
   // later step adds them, are not applied here.
+  if (m.commands.warm_up) {
+    log(`warming up: ${m.commands.warm_up}`);
+    const warmed = spawnSync("bash", ["-c", m.commands.warm_up], {
+      cwd: opts.workspace,
+      env: { ...shellBase(), ...env },
+      stdio: "inherit",
+    });
+    if (warmed.status !== 0) throw new Error(`warm_up failed (exit ${warmed.status ?? "signal"}): ${m.commands.warm_up}`);
+  }
   if (m.commands.seed) {
     log(`seeding: ${m.commands.seed}`);
     const seeded = spawnSync("bash", ["-c", m.commands.seed], {
@@ -770,6 +795,35 @@ export const UNTIL_STAGES = ["install", "build", "seed", "run", "sign_in", "prob
 export type UntilStage = (typeof UNTIL_STAGES)[number];
 
 /**
+ * What to say about an `--until` value that is not a stage: the nearest stage
+ * by spelling (`signin`, `tests`, `probe`), or the flag that does the thing
+ * when it is the walkthrough, which is chosen with `--stage`.
+ */
+export function untilProblem(value: string): string {
+  const all = `--until takes one of: ${UNTIL_STAGES.join(", ")}`;
+  const v = value.trim().toLowerCase().replace(/[-\s]/g, "_");
+  if (v === "walkthrough" || v === "walk") return `${all}. The walkthrough is its own stage: use --stage walkthrough.`;
+  const near = [...UNTIL_STAGES]
+    .map((s) => ({ s, d: editDistance(v, s) }))
+    .sort((a, b) => a.d - b.d)[0];
+  return near !== undefined && near.d <= Math.max(2, Math.floor(near.s.length / 3)) ? `${all}. Did you mean --until ${near.s}?` : all;
+}
+
+function editDistance(a: string, b: string): number {
+  const row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i += 1) {
+    let prev = row[0] ?? 0;
+    row[0] = i;
+    for (let j = 1; j <= b.length; j += 1) {
+      const cur = row[j] ?? 0;
+      row[j] = Math.min(cur + 1, (row[j - 1] ?? 0) + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = cur;
+    }
+  }
+  return row[b.length] ?? 0;
+}
+
+/**
  * Run a candidate manifest and measure the tier it reaches.
  *
  * Every stage that can run does: a failed install stops the trial, because
@@ -938,6 +992,16 @@ export async function trialSandbox(opts: {
     // database needs its tables. Its effect is rows in containers every trial
     // throws away, so with a service declared it is never skipped, and a
     // second attempt starts from empty containers.
+    // warm_up is the once-per-sandbox half (migrations, buckets): it runs
+    // before the seed, and never again on the same data.
+    // Not retried: a second attempt would run it twice on the same data. It is
+    // recorded as part of the seed stage, which it is.
+    if (m.commands.warm_up) {
+      opts.beforeStep?.("seed", opts.workspace);
+      const warmed = await runner.run("seed", m.commands.warm_up, { cacheable: false, retry: false, afterFailed: failed });
+      steps.push(warmed);
+      if (!warmed.ok) failed.push("seed");
+    }
     if (m.commands.seed) {
       await step(
         "seed",
@@ -995,13 +1059,16 @@ export async function trialSandbox(opts: {
         // changes rows (sends a draft, closes an invoice) leaves it different
         // for the coverage run, which runs the suite again. Seed again so
         // both runs start from the same data.
-        let reseedErr: string | null = null;
+        const reseedErr: string | null = null;
         if (m.commands.seed) {
           log(`trial seed again, before coverage: ${m.commands.seed}`);
           const reseed = plainRun(runner, "seed again, before coverage", m.commands.seed, opts.workspace, runEnv, 10 * 60 * 1000);
           if (reseed.status !== 0) {
-            reseedErr = `pre-coverage seed failed (exit ${String(reseed.status)}): ${tailOf(reseed.output)}`;
-            log(reseedErr);
+            // The data the first seed loaded is still there; coverage runs
+            // against it rather than failing on a seed that is not safe to
+            // repeat. The recipe is told to move the once-only part to warm_up.
+            log(`the seed could not run a second time (exit ${String(reseed.status)}), so coverage uses the data the first seed loaded. ` +
+              `Move what must run only once (migrations, creating a bucket) to commands.warm_up. ${tailOf(reseed.output)}`);
           }
         }
         if (reseedErr !== null) {
@@ -1545,6 +1612,30 @@ export function needsHost(m: SandboxManifest): boolean {
 }
 
 /**
+ * Whether a role serves the app on the runner, where the browser runs too.
+ *
+ * With an open network (the "Open network for the app's browser" setting, on by default)
+ * every app with a run command is served on the runner, so the browser that
+ * drives it runs beside it, outside the agent's firewall, and reaches what
+ * the app calls with no host list. Otherwise only what {@link needsHost}
+ * says needs the runner goes there.
+ *
+ * @param m The validated sandbox manifest.
+ * @param root The checkout whose factory.yaml is read.
+ */
+export function servesOnHost(m: SandboxManifest, root: string): boolean {
+  if (needsHost(m)) return true;
+  if (m.commands.run === null || m.commands.run.trim() === "") return false;
+  let yaml: string | null = null;
+  try {
+    yaml = readFileSync(join(root, ".factory/definition/factory.yaml"), "utf8");
+  } catch {
+    yaml = null;
+  }
+  return sandboxSettings(yaml).openNetwork;
+}
+
+/**
  * The closed environment as the agent's container sees it: secret-backed and
  * `test_mode` credentials are stripped (they stay on the runner host), and
  * `127.0.0.1:<service>` / `localhost:<service>` become `host.docker.internal:<forward>`.
@@ -1759,6 +1850,28 @@ export function tailOfFile(path: string, lines: number): string {
   } catch {
     return "";
   }
+}
+
+/**
+ * The end of the app's log with every value of the sandbox's secrets replaced,
+ * or null when there is no log. Values shorter than 6 characters are left:
+ * replacing "true" or "3000" everywhere would hide the log, not a secret.
+ */
+export function appLogFor(path: string, sandboxEnv: string, lines: number): string | null {
+  if (!existsSync(path)) return null;
+  let text = tailOfFile(path, lines);
+  let started: string[] = [];
+  try {
+    const parsed = JSON.parse(readFileSync(join(dirname(path), REDACT_FILE), "utf8")) as unknown;
+    if (Array.isArray(parsed)) started = parsed.filter((v): v is string => typeof v === "string");
+  } catch {
+    // no list from sandbox start
+  }
+  const values = [...new Set([...Object.values(parseDotenv(sandboxEnv)), ...started])]
+    .filter((v) => v.length >= 6)
+    .sort((a, b) => b.length - a.length);
+  for (const v of values) text = text.split(v).join("[redacted]");
+  return text;
 }
 
 const SUPERVISOR_MARK = "bsf-app-supervisor";

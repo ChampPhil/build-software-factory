@@ -57,6 +57,8 @@ export interface LocalStepSpec {
   readonly title: string;
   readonly instruction: string;
   readonly humanGate: boolean;
+  /** The exact question to put to the person at this gate, given their choices. */
+  readonly gateQuestion?: (choices: LocalSetupState["choices"]) => string;
 }
 
 /**
@@ -136,15 +138,33 @@ export function bootProgress(r: BootRecord): number {
  * Returns whether it tripped, how many boots in a row made no progress, and the best progress so far.
  */
 export function progressBreaker(boots: readonly BootRecord[], resetAt = 0): { tripped: boolean; sinceBest: number; best: number } {
+  // Progress is any of three things, because each alone missed real progress:
+  // getting further through the stages; passing more walkthrough journeys
+  // than any boot before (a walkthrough-only boot whose trial wobbled at an
+  // earlier stage used to hide a rising journey count); or no longer failing
+  // a stage the previous boot failed, into a set of failing stages never seen
+  // before. A failure is known by its stage, not its output: the tail of the
+  // same failure differs on every run (times, ids), so counting tails as
+  // fixes would never let the breaker trip.
   let best = -Infinity;
+  let bestJourneys = 0;
   let sinceBest = 0;
+  let previous: ReadonlySet<string> | null = null;
+  const seen = new Set<string>();
   boots.forEach((b, i) => {
     if (b.cancelled || b.until !== undefined) return;
     const p = bootProgress(b);
-    if (p > best) {
-      best = p;
+    const failing = new Set(b.failing.map((f) => f.stage));
+    const key = [...failing].sort().join("|");
+    const fixedOne = previous !== null && [...previous].some((f) => !failing.has(f)) && !seen.has(key);
+    const moreJourneys = b.journeysOk > bestJourneys;
+    if (p > best || moreJourneys || fixedOne) {
+      best = Math.max(best, p);
+      bestJourneys = Math.max(bestJourneys, b.journeysOk);
       sinceBest = 0;
     } else if (i >= resetAt) sinceBest++;
+    seen.add(key);
+    previous = failing;
   });
   return { tripped: sinceBest >= PROGRESS_BREAKER_BOOTS, sinceBest, best };
 }
@@ -185,6 +205,12 @@ export interface LocalSetupState {
   readonly progressResetAt?: number;
   /** True from a progress-breaker trip until the next boot is recorded. */
   readonly progressTripped?: boolean;
+  /**
+   * When setup finished. The state is kept, not deleted, so the next
+   * `bsf setup next` still says SETUP_COMPLETE instead of starting over and
+   * calling the installed factory's files resurrected.
+   */
+  readonly completedAt?: string;
 }
 
 /** Static step catalog in exact execution order. */
@@ -284,6 +310,15 @@ export const STEP_SPECS: readonly LocalStepSpec[] = [
     instruction:
       "Open and merge the `factory/setup` PR, confirm `factory-audit` is green on the default branch, run the smoke-test PR, then run `bsf setup complete switch_on_and_smoke`.",
     humanGate: true,
+    // "Ask the user before completing" said nothing about what to ask, and
+    // with auto-merge on there is no merge left for them to approve.
+    gateQuestion: (choices) =>
+      choices.autoMerge === "on"
+        ? "The setup pull request merges itself once its checks pass. When factory-audit is green on the default branch, " +
+          "I will open a small smoke-test issue and let the factory build and merge it on its own. Is there anything you want " +
+          "to look at before the factory starts taking work, or shall I go ahead?"
+        : "The setup pull request is open with its checks green. Will you merge it (or shall I)? Once factory-audit is green " +
+          "on the default branch I will open a small smoke-test issue, and its pull request will wait for your review like every other.",
   },
 ];
 
@@ -390,6 +425,7 @@ export function loadLocalSetupState(root: string, now = new Date().toISOString()
       ...(Array.isArray(parsed.boots) ? { boots: parsed.boots } : {}),
       ...(typeof parsed.progressResetAt === "number" ? { progressResetAt: parsed.progressResetAt } : {}),
       ...(parsed.progressTripped === true ? { progressTripped: true } : {}),
+      ...(typeof parsed.completedAt === "string" ? { completedAt: parsed.completedAt } : {}),
     };
   } catch {
     return emptyLocalSetupState(now);
@@ -474,8 +510,8 @@ export interface LocalSetupResult {
 /**
  * Evaluate and report the single next step for `bsf setup next`.
  *
- * When all 12 steps are complete, prints `SETUP_COMPLETE` and removes
- * `.factory/setup-state.json`. Otherwise prints exact next instructions, any
+ * When all 12 steps are complete, prints `SETUP_COMPLETE` and records the
+ * completion in `.factory/setup-state.json`, so every later call says so too. Otherwise prints exact next instructions, any
  * resurrection or circuit-breaker alerts, and `SETUP NOT COMPLETE — DO NOT END TURN`.
  *
  * @param root - Repository root directory.
@@ -485,13 +521,15 @@ export interface LocalSetupResult {
 export function runSetupNext(root: string, now = new Date().toISOString()): LocalSetupResult {
   const state = loadLocalSetupState(root, now);
   const next = nextPendingStep(state);
-  if (next === null) {
-    removeLocalSetupState(root);
+  if (next === null || state.completedAt !== undefined) {
+    const completedAt = state.completedAt ?? now;
+    if (state.completedAt === undefined) saveLocalSetupState(root, { ...state, updatedAt: now, completedAt });
     return {
       code: 0,
       lines: [
         "SETUP_COMPLETE",
-        "All 12 setup steps are complete and `.factory/setup-state.json` has been cleaned up.",
+        `All ${STEP_SPECS.length} setup steps were complete at ${completedAt}. ` +
+          "To set the factory up again from the start, run `bsf setup reset` first.",
       ],
     };
   }
@@ -518,7 +556,9 @@ export function runSetupNext(root: string, now = new Date().toISOString()): Loca
 
   if (next.humanGate) {
     lines.push(
-      "HUMAN GATE: Ask the user (or run the same-turn chore watch) before completing this step. Do not skip or guess.",
+      next.gateQuestion !== undefined
+        ? `HUMAN GATE: Ask the user exactly this, and wait for the answer before completing this step: "${next.gateQuestion(state.choices)}"`
+        : "HUMAN GATE: Ask the user (or run the same-turn chore watch) before completing this step. Do not skip or guess.",
     );
   } else {
     lines.push("SETUP NOT COMPLETE — DO NOT END TURN. Execute NEXT ACTION now, then run `bsf setup next` again.");

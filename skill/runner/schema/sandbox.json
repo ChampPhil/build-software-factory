@@ -72,11 +72,19 @@
             "null"
           ]
         },
+        "warm_up": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Setup that runs once per sandbox, before the seed: migrations, creating a bucket or a queue. It is never run twice on the same data."
+        },
         "seed": {
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "description": "Data the journeys need, loaded after warm_up. It may run again on the same sandbox (before coverage), so it must be safe to repeat."
         },
         "coverage": {
           "type": [
@@ -261,11 +269,20 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["host", "seen_by_person"],
+        "required": [
+          "host",
+          "seen_by_person"
+        ],
         "additionalProperties": false,
         "properties": {
-          "host": { "type": "string", "pattern": "^[a-z0-9.*-]+$" },
-          "seen_by_person": { "type": "string", "minLength": 1 }
+          "host": {
+            "type": "string",
+            "pattern": "^[a-z0-9.*-]+$"
+          },
+          "seen_by_person": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       }
     },
@@ -592,7 +609,7 @@
       }
     },
     "sign_in": {
-      "description": "How the roles get a deterministic signed-in test session without interactive human login (CAPTCHAs, MFA, or personal credentials). The command runs from the repo root in the sandbox's environment once the app answers, and prints JSON: {\"cookies\": [{\"name\", \"value\", \"path\"?, \"httpOnly\"?, \"secure\"?, \"sameSite\"?}]} \u2014 a session for a throwaway test user, minted via the app's own auth mechanism or test-mode credentials. The runner sets each cookie's domain.",
+      "description": "How the roles get a deterministic signed-in test session without interactive human login (CAPTCHAs, MFA, or personal credentials). The command runs from the repo root in the sandbox's environment once the app answers, and prints JSON: {\"cookies\": [{\"name\", \"value\", \"path\"?, \"httpOnly\"?, \"secure\"?, \"sameSite\"?}]} — a session for a throwaway test user, minted via the app's own auth mechanism or test-mode credentials. The runner sets each cookie's domain.",
       "type": "object",
       "required": [
         "command",

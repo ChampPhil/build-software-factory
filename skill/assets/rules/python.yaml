@@ -128,6 +128,11 @@ rules:
   tool: semgrep
   config:
     semgrep:
+      id: request-data-reaches-shell
+      languages:
+      - python
+      severity: ERROR
+      message: "A value from the request reaches a shell command, so whoever sends the request chooses part of what the shell runs. Passing the same value as an argument list is safe."
       mode: taint
       pattern-sources:
       - pattern: request.args.get(...)

@@ -16,7 +16,8 @@
  * this machine dispatches, waits and reads files.
  */
 
-import { spawnSync } from "node:child_process";
+import { openNetworkAt } from "../lib/settings.js";
+import { spawnSyncPortable } from "../lib/portable-spawn.js";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createHash } from "node:crypto";
@@ -73,7 +74,7 @@ export interface BootWorld {
  */
 export function realBootWorld(root: string): BootWorld {
   const run = (cmd: string, args: readonly string[]): Ran => {
-    const r = spawnSync(cmd, args, { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, shell: process.platform === "win32" && cmd !== process.execPath });
+    const r = spawnSyncPortable(cmd, args, { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
     return { status: r.status ?? 1, stdout: r.stdout ?? "", stderr: r.stderr ?? (r.error?.message ?? "") };
   };
   return {
@@ -83,6 +84,29 @@ export function realBootWorld(root: string): BootWorld {
     now: () => new Date(),
     log: (line, err) => (err === true ? process.stderr : process.stdout).write(`${line}\n`),
   };
+}
+
+/**
+ * The last walkthrough's verdict on each journey, as the small JSON the next
+ * walkthrough is given, or null when no boot has walked through yet. Verdicts
+ * used to flip between boots with nothing in the app changed; with the last
+ * verdict in hand, the walkthrough has to say what changed when it differs.
+ *
+ * root: the checkout, whose boot folders keep each run's files.
+ * boots: every recorded boot, oldest first.
+ */
+export function previousVerdicts(root: string, boots: readonly BootRecord[]): string | null {
+  for (const b of [...boots].reverse()) {
+    if (b.cancelled) continue;
+    const journeys = readBootFiles(join(root, BOOTS_DIR, b.runId), root).walkthrough?.report?.journeys;
+    if (journeys === undefined || journeys.length === 0) continue;
+    const cut = (s: string | null | undefined, n: number) => (s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
+    return JSON.stringify({
+      run: b.runId,
+      journeys: journeys.slice(0, 40).map((j) => ({ name: cut(j.name, 120), ok: j.ok, observed: cut(j.ok ? j.observed : (j.error ?? j.observed), 300) })),
+    });
+  }
+  return null;
 }
 
 /** What a boot's files say about how far it got. */
@@ -203,11 +227,12 @@ export function readBootFiles(dir: string, root: string): BootFiles {
     const requests = requestsPath === undefined ? null : readRequestLog(requestsPath);
     walkthrough = checkWalkthroughFile(reportPath, dirname(reportPath), {
       ...(requests === null ? {} : { requests }),
-      ...(egress === null ? {} : { egress, egressAllowed: manifest.egress, egressRefused: manifest.egressRefused }),
+      // Open network: the browser is outside the agent's firewall, so its log is not the app's.
+      ...(egress === null || openNetworkAt(root) ? {} : { egress, egressAllowed: manifest.egress, egressRefused: manifest.egressRefused }),
       notExercised: manifest.notExercised,
     });
   }
-  return { trial, walkthrough, egressLines: egress === null ? [] : formatEgress(egress, manifest.egress) };
+  return { trial, walkthrough, egressLines: egress === null || openNetworkAt(root) ? [] : formatEgress(egress, manifest.egress) };
 }
 
 /**
@@ -337,11 +362,49 @@ export interface LocalBootOptions {
  * world: the outside world.
  * Returns 0 when the boot reached what it was asked to, 1 when it did not or was refused, 2 on a wrong command line.
  */
+/**
+ * Files bsf writes under .factory/ that the cloud boot never reads: local
+ * state, downloaded boots, and records for the person (the bootstrap PR body,
+ * the mining report, rule proofs). Their being uncommitted cannot make the run
+ * boot something other than what is on disk.
+ */
+const NOT_BOOTED = [
+  /(^|\/)setup-state\.json$/,
+  /^\.factory\/setup\//,
+  /^\.factory\/bootstrap-pr\.md$/,
+  /^\.factory\/guardrails\/(mining-report|proofs)\.json$/,
+];
+
+/** The path a `git status --porcelain` line names (the new one, for a rename). */
+function porcelainPath(line: string): string {
+  return (line.slice(3).split(" -> ").pop() ?? "").replace(/^"|"$/g, "");
+}
+
+/** The `git status --porcelain` lines under .factory/ that would change what the cloud boot runs. */
+export function uncommittedForBoot(porcelain: string): string[] {
+  return porcelain
+    .split("\n")
+    .filter((l) => l.trim() !== "")
+    .filter((l) => !NOT_BOOTED.some((re) => re.test(porcelainPath(l))));
+}
+
+/** The one command that commits and pushes the files a boot refused over. */
+export function commitCommand(lines: readonly string[]): string {
+  // A rename stages both sides, so the old path is not left behind.
+  const paths = lines.flatMap((l) => l.slice(3).split(" -> ").map((p) => p.replace(/^"|"$/g, ""))).filter((p) => p !== "");
+  const quoted = paths.map((p) => (/[^\w./-]/.test(p) ? `"${p}"` : p));
+  return `git add -A -- ${quoted.join(" ")} && git commit -m "Update the factory's sandbox files" && git push`;
+}
+
 export async function runLocalBoot(root: string, opts: LocalBootOptions, world: BootWorld): Promise<number> {
   const git = (...args: string[]) => world.run("git", args);
-  const dirty = git("status", "--porcelain", "--", ".factory").stdout.split("\n").filter((l) => l.trim() !== "" && !/setup-state\.json|\.factory\/setup\//.test(l));
+  const dirty = uncommittedForBoot(git("status", "--porcelain", "--", ".factory").stdout);
   if (dirty.length > 0) {
-    world.log(`refusing to boot: .factory/ has changes that are not committed, so the run would not boot what is on disk:\n${dirty.join("\n")}`, true);
+    world.log(
+      `refusing to boot: .factory/ has changes that are not committed, so the run would not boot what is on disk:\n${dirty.join("\n")}\n` +
+        `Commit and push them first:\n  ${commitCommand(dirty)}`,
+      true,
+    );
     return 1;
   }
   const branch = git("rev-parse", "--abbrev-ref", "HEAD").stdout.trim();
@@ -368,7 +431,12 @@ export async function runLocalBoot(root: string, opts: LocalBootOptions, world: 
       })
     : opts.stage;
   const dispatchedAt = world.now();
-  const inputs = ["-f", `ref=${branch}`, "-f", `stage=${stage}`, ...(opts.until === undefined ? [] : ["-f", `until=${opts.until}`])];
+  const lastVerdicts = previousVerdicts(root, state.boots ?? []);
+  const inputs = [
+    "-f", `ref=${branch}`, "-f", `stage=${stage}`,
+    ...(opts.until === undefined ? [] : ["-f", `until=${opts.until}`]),
+    ...(lastVerdicts === null ? [] : ["-f", `previous=${lastVerdicts}`]),
+  ];
   const dispatched = world.run("gh", ["workflow", "run", BOOT_WORKFLOW, "--ref", branch, ...inputs]);
   if (dispatched.status !== 0) {
     world.log(`could not dispatch ${BOOT_WORKFLOW}: ${dispatched.stderr.trim()}`, true);
@@ -478,6 +546,7 @@ export function formatBoot(runId: string, conclusion: string, files: BootFiles, 
   if (w !== null) {
     if (w.ok) lines.push(`walkthrough passed: ${w.report?.journeys.length ?? 0} journey(s)`);
     else lines.push("walkthrough failed:", ...w.errors.map((e) => `  ${e}`));
+    for (const a of w.advisories ?? []) lines.push(`walkthrough noticed (does not decide the verdict): ${a}`);
   }
   lines.push(...files.egressLines);
   return lines;

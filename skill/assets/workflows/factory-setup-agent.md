@@ -343,18 +343,23 @@ shows the journey was clicked; empty only when this recipe starts no server.
 Then do these in order, and do not install guardrails:
 
 1. If the repo already has a way to start its local services, use that. Do not
-   invent a second database beside the one the repo starts. Images that need
-   a subcommand (such as MinIO `["server", "/data"]` or Inngest) can pass
-   `command` and `entrypoint` on the service entry. `commands.seed`
-   writes a marker into the empty store this boot creates, and one journey's
-   probe shows that marker. An app with no stored data leaves `commands.seed`
-   null. Bind the server to `0.0.0.0` or `localhost` and set `app_url` to
-   `http://localhost:<port>/...` (avoid `-H 127.0.0.1` on Next.js/Clerk,
-   where `127.0.0.1` vs `localhost` triggers an infinite middleware proxy
-   loop). For Python seed or sign-in scripts run from the repo root, set
-   `PYTHONPATH=.` and send a non-default `User-Agent` header (or use `httpx`
-   / `requests`) when calling Clerk or other Cloudflare-fronted APIs so
-   Cloudflare does not reject `Python-urllib` with HTTP 403.
+   invent a second database beside the one the repo starts. An image that
+   needs a subcommand or another entrypoint passes `command` and `entrypoint`
+   on the service entry. Split the data setup in two:
+   - `commands.warm_up` runs once per sandbox, before the seed: migrations,
+     creating a bucket, a queue or an index. It is never run twice on the
+     same data.
+   - `commands.seed` loads the records the journeys need and writes a marker
+     that one journey's probe shows. It may run again on the same sandbox
+     (before coverage), so it must be safe to repeat: upsert, or clear and
+     insert.
+   An app with no stored data leaves both null. Bind the server to `0.0.0.0`
+   or `localhost`, and set `app_url` to the address the app itself expects
+   to be reached on: some frameworks treat `127.0.0.1` and `localhost` as
+   different sites and loop or refuse a session across them. For Python
+   scripts run from the repo root, set `PYTHONPATH=.`. A script that calls a
+   third-party API sends a descriptive `User-Agent` header, because some
+   providers refuse a library's default one.
    Keep every `cd` in a subshell, as the launch rules below say.
 2. `commands.test` is the test script the repo already declares. If the repo
    declares both a package test and pytest, run both. Do not narrow the
@@ -367,12 +372,16 @@ Then do these in order, and do not install guardrails:
 as needed. Do not install guardrails. The last failure, if any, is in the
 amend under `last_failure`.
 
-The boot trial runs on the runner, which can reach the public internet. The
-journey walkthrough and the builder run inside a firewall that rejects a
-match-all domain. Put every host the running app calls — and that you did
-not replace with a local stub — in `egress`, as the host only
-(`api.example.com`, never a URL and never `*`). The walkthrough is given
-that list when it starts. Follow the **4-Tier Fidelity**
+The boot trial runs on the runner, which can reach the public internet.
+With the default open network (`sandbox.open_network` in the factory's
+settings), the app and the browser the walkthrough and builder drive run
+there too, outside the agent's firewall: leave `egress` empty, and do not
+collect hosts from the firewall log, which then holds only the agent's own
+commands. Only when the owner turned the open network off do they run
+inside a firewall that rejects a match-all domain; then put every host the
+running app calls — and that you did not replace with a local stub — in
+`egress`, as the host only (`api.example.com`, never a URL and never `*`).
+The walkthrough is given that list when it starts. Follow the **4-Tier Fidelity**
 Hierarchy** — never wave away backend subsystems with `"no egress"`,
 `"cannot run offline"`, `"not needed to render"`, or `"third parties not
 stubbed"`:
@@ -762,8 +771,8 @@ process never started.
 
 **Stage 1 passed and Stage 2 never starts.** Bad: redesign the recipe, or
 write vendor names into a workflow. Good: a lock mismatch or a rejected
-match-all token is a factory failure. Hosts the app calls, and that were
-not stubbed, go in `egress` as hostnames. Do not rerun the trial unless an
+match-all token is a factory failure. With the open network off, hosts the
+app calls, and that were not stubbed, go in `egress` as hostnames. Do not rerun the trial unless an
 install, build, seed, test, or run command changed. CDN asset hosts stay
 real: do not stub them and do not add them to `egress`.
 

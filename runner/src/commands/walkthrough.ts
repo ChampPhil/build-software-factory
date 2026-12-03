@@ -232,6 +232,13 @@ export interface WalkthroughCheckResult {
   readonly ok: boolean;
   readonly errors: readonly string[];
   readonly report: WalkthroughReport | null;
+  /**
+   * What the walkthrough noticed beyond its journeys: the backend fidelity
+   * audit's gaps. Reported beside the verdict and never part of it, because
+   * the verdict judges the journeys as written; a gap the journeys did not ask
+   * about flipped verdicts between boots with nothing in the app changed.
+   */
+  readonly advisories?: readonly string[];
 }
 
 /**
@@ -447,9 +454,7 @@ export function validateWalkthroughReport(raw: unknown, artifactDir: string, evi
   // A declared not_exercised item repeated as a gap is not a new gap.
   const declared = (evidence.notExercised ?? []).map((n) => n.trim().toLowerCase()).filter((n) => n !== "");
   const gaps = (report.fidelity_audit?.defeatist_gaps ?? []).filter((g) => !declared.some((d) => g.toLowerCase().includes(d)));
-  if (gaps.length > 0) {
-    errors.push(`fidelity audit found backend/sandbox gap(s) (${gaps.length}): ${gaps.join(" | ")}`);
-  }
+  const advisories = gaps.length > 0 ? [`fidelity audit found backend/sandbox gap(s) (${gaps.length}): ${gaps.join(" | ")}`] : [];
   let validScreenshots = 0;
   for (const j of report.journeys) {
     if (!j.ok) {
@@ -475,7 +480,7 @@ export function validateWalkthroughReport(raw: unknown, artifactDir: string, evi
     errors.push("walkthrough recorded zero valid screenshot files on disk");
   }
 
-  return { ok: errors.length === 0, errors, report };
+  return { ok: errors.length === 0, errors, report, ...(advisories.length > 0 ? { advisories } : {}) };
 }
 
 /**
@@ -526,6 +531,7 @@ export function formatWalkthroughResult(result: WalkthroughCheckResult): string 
     const lines = [
       `walkthrough passed: ${result.report.journeys.length} journey(s) verified — ${result.report.summary}`,
       ...result.report.journeys.map((j) => `  [ok] ${j.name} (${j.screenshot ?? "no screenshot"}): ${j.observed}`),
+      ...(result.advisories ?? []).map((a) => `  noticed (does not decide the verdict): ${a}`),
     ];
     return lines.join("\n");
   }

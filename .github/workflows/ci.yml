@@ -76,6 +76,44 @@ jobs:
           ./.factory/bin/bsf --version
           ./.factory/bin/bsf schema-surface --check
 
+  # Setup runs on the person's own machine, and many of them are Windows. The
+  # bugs found there (arguments split by a bare shell, CRLF locks, `/retry`
+  # rewritten into a path by Git Bash) never showed on Linux CI. This job runs
+  # the tests that exercise those paths on a real Windows runner, then installs
+  # the factory into a fresh repository and starts it through bsf.cmd. The rest
+  # of the suite needs Linux tools (docker, bash fixtures) and runs above.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Several tests run the built CLI (runner/dist/cli.js).
+      - run: npm -w @bsf/runner run build
+      # Windows runners spawn processes several times slower than Linux ones.
+      - name: the Windows-sensitive tests
+        working-directory: runner
+        run: >
+          npx vitest run --testTimeout=60000
+          test/portable-spawn.test.ts test/post-comment.test.ts test/runner-pin.test.ts
+          test/uninstall.test.ts test/skill-package.test.ts test/skill.test.ts
+          test/workflow-permissions.test.ts test/templates.test.ts
+      - name: install into a fresh repository and start the runner through bsf.cmd
+        run: |
+          iso="$RUNNER_TEMP/iso"
+          mkdir -p "$iso" && cd "$iso" && git init -q
+          node "$GITHUB_WORKSPACE/skill/scripts/install-factory.mjs" --into "$iso"
+          grep -q "software factory: line endings" .gitattributes
+          test -f .github/aw/actions-lock.json
+          cmd.exe //d //c ".factory\\bin\\bsf.cmd --version"
+
   # The skill is installed with `npx skills add ChampPhil/build-software-factory`,
   # which copies only the skill's folder onto a person's machine. This job does
   # that with the real CLI (pinned, so a new release of it cannot change what

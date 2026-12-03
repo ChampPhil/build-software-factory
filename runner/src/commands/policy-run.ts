@@ -5,9 +5,10 @@ import { FactoryStore } from "../lib/store.js";
 import { detectEnforcement } from "../lib/enforcement.js";
 import { parse as parseYaml } from "yaml";
 import { isSetupChange } from "./gates.js";
+import { prKind } from "../lib/pr-kind.js";
 import type { SandboxManifest } from "./sandbox.js";
 import { runPolicy, type PolicyResult } from "./policy.js";
-import { FACTORY_YAML, GARDEN_WORKFLOW, SETTINGS_LABEL, diffSettings, onlyCronLineChanged } from "../lib/settings.js";
+import { FACTORY_YAML, GARDEN_WORKFLOW, SETTINGS_LABEL, diffSettings, onlyCronLineChanged, sandboxSettings } from "../lib/settings.js";
 import type { Association, Pipeline, PullRequestFacts } from "../lib/types.js";
 
 /**
@@ -317,7 +318,8 @@ export async function runPolicyCommand(opts: PolicyRunOptions): Promise<PolicyRe
   const policy = await loadPolicy(opts.loader);
   const pr = await gatherPullFacts(opts.gh, opts.pr, [], policy.trust.associations);
 
-  const amendment = await amendmentBlockers(opts.gh, opts.pr, policy.sandbox_repairs ?? "automatic");
+  const settings = sandboxSettings(await opts.gh.fileAtRef(FACTORY_YAML, await opts.gh.defaultBranch()).catch(() => null));
+  const amendment = await amendmentBlockers(opts.gh, opts.pr, settings.amendmentsAutoMerge ? (policy.sandbox_repairs ?? "automatic") : "reviewed", settings);
   const result = amendment === null ? runPolicy({ policy, pr, appLogins: opts.appLogins }) : amendmentPolicyResult(amendment);
 
   if (opts.report) {
@@ -495,12 +497,21 @@ export function summarize(result: PolicyResult): string {
  * pr: the pull request number.
  * mode: `sandbox_repairs` from the default branch's policy.
  */
-export async function amendmentBlockers(gh: GitHub, pr: number, mode: "automatic" | "reviewed"): Promise<readonly string[] | null> {
+export async function amendmentBlockers(
+  gh: GitHub,
+  pr: number,
+  mode: "automatic" | "reviewed",
+  settings: { readonly openNetwork?: boolean; readonly secretsGuard?: boolean } = {},
+): Promise<readonly string[] | null> {
   const pull = await gh.pull(pr);
   const isBot = pull.user.type === "Bot" || /\[bot\]$/.test(pull.user.login);
   const fromFork = (pull.head.repo?.full_name ?? null) !== pull.base.repo.full_name;
   const ref = pull.head.ref ?? "";
-  if (fromFork || ref === "factory/setup" || !isSetupChange(ref, isBot, pr)) return null;
+  // Only the factory's own App opens amendments: a label alone, which anyone
+  // with triage rights can add, does not turn a PR into one.
+  const labels = (pull.labels ?? []).map((l) => (typeof l === "string" ? l : l.name ?? ""));
+  if (fromFork || !isBot || ref === "factory/setup") return null;
+  if (prKind({ headRef: ref, labels, authorIsBot: isBot }) !== "sandbox_amendment" && !isSetupChange(ref, isBot, pr)) return null;
   const { landBlockers } = await import("./sandbox-land.js");
   const manifest = ".factory/sandbox/manifest.json";
   const branch = await gh.defaultBranch();
@@ -515,5 +526,5 @@ export async function amendmentBlockers(gh: GitHub, pr: number, mode: "automatic
   const candidate = await read(pull.head.sha);
   if (candidate === null) return [`its head has no readable ${manifest}`];
   const files = (await gh.pullFiles(pr)).map((f) => f.filename);
-  return landBlockers({ mode, files, main: await read(branch), candidate });
+  return landBlockers({ mode, files, main: await read(branch), candidate, ...settings });
 }

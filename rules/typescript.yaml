@@ -147,6 +147,11 @@ rules:
   tool: semgrep
   config:
     semgrep:
+      id: request-data-reaches-shell
+      languages:
+      - typescript
+      severity: ERROR
+      message: "A value from the request reaches a shell command, so whoever sends the request chooses part of what the shell runs. The call itself is fine with a literal; the data-flow path is the problem."
       mode: taint
       pattern-sources:
       - pattern: $REQ.query
@@ -169,6 +174,11 @@ rules:
   tool: semgrep
   config:
     semgrep:
+      id: request-data-reaches-raw-sql
+      languages:
+      - typescript
+      severity: ERROR
+      message: "A value from the request is concatenated into SQL. Parameterising the same query makes it safe, which is why this is a data-flow rule and not a ban on the query call."
       mode: taint
       pattern-sources:
       - pattern: $REQ.query

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { countSarif, readCoverage, runSarifCheck } from "../src/lib/tools.js";
 import { trialSandbox, freezeManifest } from "../src/commands/sandbox.js";
-import { runCoverageGate, runStaticTools } from "../src/commands/gates-run.js";
+import { ruffConfigured, runCoverageGate, runStaticGate, runStaticTools } from "../src/commands/gates-run.js";
 
 const OWN = "test -f candidate.json";
 const sarif = (root: string) => JSON.stringify({
@@ -42,6 +42,34 @@ describe("a checker setup declares, counted from its SARIF", () => {
     writeFileSync(join(dir, "make-sarif.cjs"), `require('fs').writeFileSync('out.sarif', ${JSON.stringify(sarif(dir))}); process.exit(1)`);
     const { results } = await runStaticTools(dir, { checks: [{ name: "pmd", command: "node make-sarif.cjs", sarif: "out.sarif" }] });
     expect(results.map((r) => r.tool)).toContain("pmd");
+  });
+
+  it("fails the static gate when a configured checker cannot run, even beside one that ran", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "bsf-sarif-"));
+    writeFileSync(join(dir, "make-sarif.cjs"), `require('fs').writeFileSync('out.sarif', ${JSON.stringify(sarif(dir))}); process.exit(1)`);
+    const checks = [{ name: "pmd", command: "node make-sarif.cjs", sarif: "out.sarif" }, { name: "spotbugs", command: "exit 127", sarif: "sb.sarif" }];
+    const base = { schema: "baselines/1", rules: {} } as const;
+    const cov = { schema: "coverage/1", high_pct: 0, floor_pct: 0, tolerance_pts: 1, diff_min_pct: 0, skips: { count: 0, cap: 10 } } as never;
+    const policy = {
+      schema: "policy/1",
+      trust: { associations: ["OWNER"], accept_label: "factory:accept" },
+      paths: { definition: [".factory/definition/**"], guardrails: [".factory/guardrails/**"], tests: ["**/*.test.*"], protected: [] },
+      pipelines: { product_work: { may_change: ["code", "tests"] } },
+      tests: { declared_edits: "required" },
+      weakening: { requires: "trusted_human_approval", detects: ["rule_removed", "baseline_raised", "coverage_floor_lowered", "native_suppressions_added"] },
+    } as never;
+    const r = await runStaticGate({ root: dir, policy, baselineBefore: base, baselineAfter: base, coverageBefore: cov, coverageAfter: cov, changedFiles: [], declared: { checks } });
+    expect(r.toolsRun).toContain("pmd");
+    expect(r.toolsUnavailable.map((u) => u.tool)).toEqual(["spotbugs"]);
+    expect(r.conclusion).toBe("failure");
+  });
+
+  it("asks for ruff only where the repo configures it", () => {
+    const dir = mkdtempSync(join(tmpdir(), "bsf-ruff-"));
+    writeFileSync(join(dir, "pyproject.toml"), "[project]\nname = 'x'\n");
+    expect(ruffConfigured(dir)).toBe(false);
+    writeFileSync(join(dir, "pyproject.toml"), "[project]\nname = 'x'\n\n[tool.ruff]\nline-length = 100\n");
+    expect(ruffConfigured(dir)).toBe(true);
   });
 });
 
@@ -125,5 +153,16 @@ describe("line-level diff coverage", () => {
     const cov = { total_pct: 50, by_file: { "a.ts": { covered: 1, total: 2 } }, lines: { "a.ts": { 3: 1, 4: 0 } } };
     expect(diffCoverage(cov, ["a.ts"], { "a.ts": new Set([1, 2, 3]) })).toBe(100);
     expect(diffCoverage(cov, ["a.ts"], { "a.ts": new Set([1, 2]) })).toBe(null);
+  });
+});
+
+describe("a failed gate's job log", () => {
+  it("ends with the failing command's own output", async () => {
+    const { gateFailureTail } = await import("../src/commands/gates-run.js");
+    const summary = Array.from({ length: 100 }, (_, i) => `line ${i}`).join("\n") + "\nTypeError: Cannot read properties of null (reading '1')";
+    const out = gateFailureTail("Gate 2 — tests failed", summary);
+    expect(out.startsWith("gate failed: Gate 2 — tests failed\n")).toBe(true);
+    expect(out).toContain("41 earlier line(s)");
+    expect(out.trimEnd().endsWith("TypeError: Cannot read properties of null (reading '1')")).toBe(true);
   });
 });

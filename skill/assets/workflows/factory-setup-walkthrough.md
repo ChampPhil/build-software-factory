@@ -21,6 +21,11 @@ on:
         description: The model for the Playwright walkthrough agent
         required: true
         type: string
+      previous:
+        description: The last walkthrough's verdict on each journey (JSON), so a changed verdict has to say what changed
+        required: false
+        default: ''
+        type: string
     secrets:
       ANTHROPIC_API_KEY:
         required: true
@@ -57,7 +62,7 @@ sandbox:
     # The app is served on the runner. The agent is inside AWF, so these
     # ports are the only route to that process and its backing services.
     runtime: docker-sudo-iptables
-    allow-host-ports: [8787, 8788, 8789, 8790, 8791, 8792, 8793]
+    allow-host-ports: [8787, 8788, 8789, 8790, 8791, 8792, 8793, 8794]
     mounts:
       - ${{ github.workspace }}:/workspace:rw
 
@@ -183,8 +188,13 @@ pre-agent-steps:
       EOF
   - name: Prepare walkthrough artifact directories
     shell: bash
+    # Through the environment, never pasted into the script: it is text a run wrote.
+    env:
+      PREVIOUS_VERDICTS: ${{ inputs.previous }}
     run: |
       mkdir -p /tmp/gh-aw/agent/bsf/walkthrough/screenshots
+      # The last walkthrough's verdict on each journey, when there was one.
+      if [ -n "$PREVIOUS_VERDICTS" ]; then printf '%s\n' "$PREVIOUS_VERDICTS" > /tmp/gh-aw/agent/bsf/walkthrough/previous.json; fi
       # The agent checks its own report with the same code the gate runs
       # (`walkthrough-check --draft`); it sees /tmp/gh-aw/agent, not $RUNNER_TEMP.
       mkdir -p /tmp/gh-aw/agent/bsf/bin
@@ -235,6 +245,13 @@ pre-agent-steps:
     env:
       FACTORY_SANDBOX_ENV: ${{ secrets.FACTORY_SANDBOX_ENV }}
     run: bsf sandbox start --serve --always-host
+  # The browser runs on the runner beside the app, outside the agent's
+  # firewall, so the walkthrough reaches whatever the app's pages call with no
+  # host list (factory.yaml sandbox.open_network). Its config keeps the launch
+  # settings written above.
+  - name: Run the browser on the runner
+    shell: bash
+    run: bsf browser serve
 
 post-steps:
   # The firewall writes its log as root. A copy the runner can read is what
@@ -255,6 +272,12 @@ post-steps:
     if: always()
     shell: bash
     run: bsf sandbox walkthrough-check --file /tmp/gh-aw/agent/bsf/walkthrough/report.json --dir /tmp/gh-aw/agent/bsf/walkthrough --firewall /tmp/gh-aw/agent/bsf/walkthrough/audit.jsonl
+  # The app's own log, secrets redacted (sandbox start left their values beside
+  # it, on the runner), so a 500 the page saw can be traced from the boot's files.
+  - name: Keep the end of the app's log beside the report
+    if: always()
+    shell: bash
+    run: bsf sandbox app-log --out /tmp/gh-aw/agent/bsf/walkthrough/app.log || true
   - name: Upload the Stage 2 Playwright walkthrough report and screenshots
     if: always()
     uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -301,14 +324,27 @@ finish line.
 
 ## 3. Click through EVERY finish-line journey, verify backend fidelity, and capture screenshots
 
-Drive each journey one by one in Chromium:
-- Navigate and interact with the real UI (click buttons/links, fill forms, submit actions, reload to verify persistence when applicable).
-- **Prove real backend persistence (not just static pixels):** when the app has a database or backend API, execute at least one real UI mutation (create/update/toggle a record), reload the page, and confirm the persisted change returns from the backend.
+Drive each journey one by one in Chromium. **Judge each journey against its
+own text and nothing else:** a journey passes when what it says happens
+happens. Whatever else you notice goes in `fidelity_audit`, which is reported
+beside the verdict and never decides it.
+- If `/tmp/gh-aw/agent/bsf/walkthrough/previous.json` exists, read it first.
+  It holds the last walkthrough's verdict on each journey. When your verdict on
+  a journey differs from it, say in that journey's `observed` what you saw that
+  explains the change. A verdict that flips with nothing changed is noise.
+- Navigate and interact with the real UI (click buttons/links, fill forms, submit actions, reload to verify persistence when the journey asks for it).
+- **Backend persistence:** when a journey's text asks for a saved change, make it in the UI, reload, and confirm the change came back from the backend; that is part of the journey. When no journey asks but the app has a database, try one mutation anyway and report what you found in `fidelity_audit.backend_mutations_verified` or `fidelity_audit.defeatist_gaps`.
 - **Audit backing services & stubs:** confirm declared backing services (queues, object stores, workers, caches) and any local stateful stubs respond cleanly when exercised, and report any hollow/broken backend integration in `fidelity_audit.defeatist_gaps`.
 - Verify the real observable outcome (new/updated UI state, saved record, API response, or caught side effect).
 - Save a full-page PNG screenshot for every UI journey under:
   `/tmp/gh-aw/agent/bsf/walkthrough/screenshots/<slug>.png`
   (use a short lowercase alphanumeric/hyphen filename, e.g. `screenshots/dashboard-overview.png`).
+- Record a video of the journeys too. It is what the person reads first on
+  the setup pull request and the dashboard, because it shows the app really
+  running. Start it before the first journey and stop it after the last:
+  `playwright-cli video-start /tmp/gh-aw/agent/bsf/walkthrough/recordings/journeys.webm`
+  then `playwright-cli video-stop` before you close the browser. A missing
+  video does not fail the walkthrough; a missing screenshot does.
 - Do **not** invent or skip a journey. If a journey breaks (blank screen, auth bounce to any login screen, broken button, 500 API response, hydration crash), still save a screenshot of the broken state so the setup agent can see it, mark that journey `"ok": false` with the exact diagnosis in `"error"`, and set the overall `"verdict"` to `"fail"`.
 
 ## 4. Write the structured report

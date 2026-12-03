@@ -45,7 +45,7 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import type { GitHub } from "../lib/github.js";
 import { FactoryStore } from "../lib/store.js";
@@ -374,6 +374,21 @@ export function stripFactoryDependabot(text: string): { readonly text: string; r
 /** The `.gitattributes` line `gh aw compile` adds, with or without a merge driver. */
 const GHAW_GITATTRIBUTES = /^\.github\/workflows\/\*\.lock\.yml\s+linguist-generated=true(\s+merge=ours)?\s*$/;
 
+/**
+ * Take out the block the installer adds to `.gitattributes` to keep the
+ * factory's workflows LF, markers included. The file goes when nothing else
+ * was in it.
+ */
+export function stripFactoryLineEndings(text: string): { readonly text: string | null; readonly removed: boolean } {
+  const newline = text.includes("\r\n") ? "\r\n" : "\n";
+  const flat = text.replace(/\r\n/g, "\n");
+  const m = /\n?# >>> software factory: line endings\n[\s\S]*?# <<< software factory: line endings\n?/.exec(flat);
+  if (m === null) return { text, removed: false };
+  const rest = (flat.slice(0, m.index) + "\n" + flat.slice(m.index + m[0].length)).replace(/\n{3,}/g, "\n\n").replace(/^\n+/, "").replace(/\n+$/, "\n");
+  if (rest.trim() === "") return { text: null, removed: true };
+  return { text: (rest.endsWith("\n") ? rest : `${rest}\n`).replace(/\n/g, newline), removed: true };
+}
+
 /** The lock file `gh aw compile` writes beside the workflows it compiles. */
 export const GHAW_ACTIONS_LOCK = ".github/aw/actions-lock.json";
 
@@ -627,7 +642,15 @@ export function removeLocalFactoryBranches(root: string): {
 
 /** A path as comparable text: absolute, forward slashes, and lower case where the filesystem ignores case. */
 function comparablePath(p: string): string {
-  const abs = resolve(p).split(sep).join("/");
+  // The real path, so a Windows short name (RUNNER~1) and the long name git
+  // prints compare equal. A path that does not exist yet keeps its own form.
+  let full = resolve(p);
+  try {
+    full = realpathSync.native(full);
+  } catch {
+    // not on disk
+  }
+  const abs = full.split(sep).join("/");
   return process.platform === "win32" ? abs.toLowerCase() : abs;
 }
 
@@ -765,6 +788,7 @@ export async function planUninstall(opts: UninstallOptions & { readonly files: r
     rewrite(".gitattributes", stripGhAwGitattributes);
     if (existsSync(join(opts.root, GHAW_ACTIONS_LOCK))) files.push(GHAW_ACTIONS_LOCK);
   }
+  rewrite(".gitattributes", stripFactoryLineEndings);
   rewrite(PLAYWRIGHT_CLI_CONFIG, stripFactoryPlaywrightConfig);
 
   const caches = await factoryCaches(opts.gh);

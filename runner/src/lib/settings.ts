@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { parse as parseYaml, parseDocument, isMap, type Document } from "yaml";
 
 /**
@@ -52,6 +54,12 @@ export const CATALOGUE: { readonly schema: "settings/1"; readonly settings: read
       label: "Merge a factory-definition change by itself", help: "Off: a person approves a change to the factory's own definition." },
     { id: "auto_merge_conflict_fix", path: "pipelines.conflict_fix.auto_merge", kind: "boolean",
       label: "Merge a conflict fix by itself", help: "Off: a person approves a pull request rebuilt after main moved." },
+    { id: "sandbox_open_network", path: "sandbox.open_network", kind: "boolean",
+      label: "Open network for the app's browser", help: "On: the browser that clicks through your app runs outside the agent's firewall and can reach any site the app calls, so no host list has to be learned. The agent's own commands stay firewalled and the browser never holds a secret. Off: every host the app calls must be listed in the sandbox." },
+    { id: "sandbox_amendments_auto_merge", path: "sandbox.amendments_auto_merge", kind: "boolean",
+      label: "Merge sandbox repairs by themselves", help: "On: a repair to the sandbox merges itself when it cannot widen what an agent may reach and boots at least as well as before. Off: a person approves every sandbox repair." },
+    { id: "sandbox_secrets_guard", path: "sandbox.secrets_guard", kind: "boolean",
+      label: "Ask before a sandbox repair uses a new secret", help: "On: a repair that passes a secret the sandbox did not use before waits for a person. Off: it can merge by itself, and an agent's sandbox may receive any secret you stored for it." },
     { id: "gardening_prs", path: "pipelines.gardening.max_prs_per_run", kind: "integer", min: 1, max: 10, unit: "prs",
       label: "Cleanup PRs per night", help: "How many cleanup PRs the nightly gardening run may open." },
     { id: "gardening_hour", path: "pipelines.gardening.schedule", kind: "cron_hour", min: 0, max: 23, unit: "utc_hour",
@@ -241,3 +249,30 @@ export function replaceCron(workflowText: string, cron: string): string | null {
 }
 
 
+
+/** The sandbox settings, read from factory.yaml's text; each is on unless set to false. */
+export function sandboxSettings(factoryYaml: string | null): { readonly openNetwork: boolean; readonly amendmentsAutoMerge: boolean; readonly secretsGuard: boolean } {
+  let sandbox: Record<string, unknown> = {};
+  try {
+    const doc = factoryYaml === null ? null : (parseYaml(factoryYaml) as { sandbox?: unknown } | null);
+    if (doc !== null && typeof doc.sandbox === "object" && doc.sandbox !== null) sandbox = doc.sandbox as Record<string, unknown>;
+  } catch {
+    // An unreadable file keeps the defaults; the definition check reports it.
+  }
+  return {
+    openNetwork: sandbox["open_network"] !== false,
+    amendmentsAutoMerge: sandbox["amendments_auto_merge"] !== false,
+    secretsGuard: sandbox["secrets_guard"] !== false,
+  };
+}
+
+/** Whether the checkout at `root` runs its sandbox with an open network (the default). */
+export function openNetworkAt(root = "."): boolean {
+  let text: string | null = null;
+  try {
+    text = readFileSync(join(root, ".factory", "definition", "factory.yaml"), "utf8");
+  } catch {
+    // No factory.yaml: the default.
+  }
+  return sandboxSettings(text).openNetwork;
+}

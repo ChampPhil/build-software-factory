@@ -63,9 +63,35 @@ export async function findReverts(root: string, days = 365): Promise<readonly Re
       .split("\n")
       .map((f) => f.trim())
       .filter((f) => f !== "");
+    if (isSetupCommit(body ?? "", files)) continue;
     out.push({ commit: sha, subject: redact(subject), reverted, at, files });
   }
   return out;
+}
+
+/* ---------------------------------------------------------- setup's commits */
+
+/** The trailer every commit setup makes carries. */
+export const SETUP_TRAILER = "Factory-Setup:";
+
+/** Paths only the factory writes: its own folder, its workflows, gh-aw's files. */
+const FACTORY_OWNED = [/^\.factory\//, /^\.github\/workflows\/factory-/, /^\.github\/aw\//, /^\.playwright\/cli\.config\.json$/];
+
+/**
+ * Whether a commit is the factory installing or repairing itself rather than
+ * a person correcting their code.
+ *
+ * Mining ran over the factory's own setup commits (a recipe fixed boot after
+ * boot) and proposed them as the team's corrections. A setup commit carries
+ * the Factory-Setup trailer; one from before the trailer is recognised by
+ * touching only the factory's own files.
+ *
+ * @param body - the commit message body
+ * @param files - the paths it changed
+ */
+export function isSetupCommit(body: string, files: readonly string[]): boolean {
+  if (body.split(String.fromCharCode(10)).some((l) => l.trim().startsWith(SETUP_TRAILER))) return true;
+  return files.length > 0 && files.every((f) => FACTORY_OWNED.some((re) => re.test(f)));
 }
 
 /* -------------------------------------------------------------- fix commits */
@@ -106,6 +132,7 @@ export async function findFixCommits(root: string, days = 180, window = 14): Pro
       .map((f) => f.trim())
       .filter((f) => f !== "");
     if (files.length === 0) continue;
+    if (isSetupCommit(await git(root, ["show", "-s", "--format=%b", sha]), files)) continue;
 
     // Which commits last touched these files before this one, and how recently.
     const fixes = new Set<string>();

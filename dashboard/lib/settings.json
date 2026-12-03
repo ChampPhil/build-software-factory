@@ -77,6 +77,27 @@
       "help": "Off: a person approves a pull request rebuilt after main moved."
     },
     {
+      "id": "sandbox_open_network",
+      "path": "sandbox.open_network",
+      "kind": "boolean",
+      "label": "Open network for the app's browser",
+      "help": "On: the browser that clicks through your app runs outside the agent's firewall and can reach any site the app calls, so no host list has to be learned. The agent's own commands stay firewalled and the browser never holds a secret. Off: every host the app calls must be listed in the sandbox."
+    },
+    {
+      "id": "sandbox_amendments_auto_merge",
+      "path": "sandbox.amendments_auto_merge",
+      "kind": "boolean",
+      "label": "Merge sandbox repairs by themselves",
+      "help": "On: a repair to the sandbox merges itself when it cannot widen what an agent may reach and boots at least as well as before. Off: a person approves every sandbox repair."
+    },
+    {
+      "id": "sandbox_secrets_guard",
+      "path": "sandbox.secrets_guard",
+      "kind": "boolean",
+      "label": "Ask before a sandbox repair uses a new secret",
+      "help": "On: a repair that passes a secret the sandbox did not use before waits for a person. Off: it can merge by itself, and an agent's sandbox may receive any secret you stored for it."
+    },
+    {
       "id": "gardening_prs",
       "path": "pipelines.gardening.max_prs_per_run",
       "kind": "integer",

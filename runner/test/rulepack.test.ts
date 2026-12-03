@@ -79,6 +79,14 @@ describe("the rule packs", () => {
         expect(res.ok).toBe(true);
       });
 
+      it("stores every semgrep rule whole, so the body installed in a repo is the one proved", () => {
+        for (const rule of pack.rules.filter((r) => r.tool === "semgrep")) {
+          const body = rule.config["semgrep"] as Record<string, unknown>;
+          for (const k of ["id", "languages", "severity", "message"]) expect(body[k], `${rule.id}.${k}`).toBeDefined();
+          expect(body["id"]).toBe(rule.id);
+        }
+      });
+
       it("every rule names a tool the pack declares", () => {
         const ids = new Set(pack.tools.map((t) => t.id));
         for (const r of pack.rules) expect(ids, `${r.id} names ${r.tool}`).toContain(r.tool);

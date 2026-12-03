@@ -81,6 +81,27 @@ try {
       process.stdout.write(`wrote templates/compiled/${f}\n`);
     }
   }
+  // gh-aw pins the actions it resolves in .github/aw/actions-lock.json. The
+  // installer ships this copy beside the locks, so a repository's own
+  // recompile resolves the same SHAs instead of re-resolving them (or an agent
+  // deleting the file it found lying untracked, as a leftover).
+  const keptLock = join(repo, "templates", "aw", "actions-lock.json");
+  let keptText = "";
+  try {
+    keptText = readFileSync(keptLock, "utf8");
+  } catch {
+    // not kept yet
+  }
+  const freshLock = readFileSync(join(scratch, ".github", "aw", "actions-lock.json"), "utf8");
+  if (freshLock !== keptText) {
+    stale++;
+    if (check) process.stdout.write("stale: templates/aw/actions-lock.json\n");
+    else {
+      mkdirSync(dirname(keptLock), { recursive: true });
+      writeFileSync(keptLock, freshLock);
+      process.stdout.write("wrote templates/aw/actions-lock.json\n");
+    }
+  }
   if (stale === 0) process.stdout.write("every lock file is what the compiler produces\n");
   else if (!check) process.stdout.write("Then run: npm run bundle:skill (the skill carries a copy).\n");
   process.exit(check && stale > 0 ? 1 : 0);

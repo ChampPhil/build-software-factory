@@ -30,6 +30,10 @@ export type Inline =
   | { readonly t: "strong"; readonly c: readonly Inline[] }
   | { readonly t: "em"; readonly c: readonly Inline[] }
   | { readonly t: "link"; readonly href: string; readonly c: readonly Inline[] }
+  | { readonly t: "img"; readonly src: string; readonly alt: string }
+  | { readonly t: "sub"; readonly c: readonly Inline[] }
+  | { readonly t: "sup"; readonly c: readonly Inline[] }
+  | { readonly t: "kbd"; readonly c: readonly Inline[] }
   | { readonly t: "br" };
 
 /** One list entry. `checked` is null for an ordinary bullet and true or false for a `[x]` / `[ ]` task. */
@@ -46,6 +50,7 @@ export type Block =
   | { readonly t: "quote"; readonly blocks: readonly Block[] }
   | { readonly t: "code"; readonly v: string }
   | { readonly t: "table"; readonly head: readonly (readonly Inline[])[]; readonly rows: readonly (readonly (readonly Inline[])[])[] }
+  | { readonly t: "details"; readonly summary: readonly Inline[]; readonly blocks: readonly Block[] }
   | { readonly t: "hr" };
 
 const ESCAPABLE = /[\\`*_{}[\]()#+\-.!>|~]/;
@@ -119,6 +124,44 @@ export function parseInline(s: string): readonly Inline[] {
         flush();
         out.push({ t: "em", c: parseInline(s.slice(i + 1, end)) });
         i = end + 1;
+        continue;
+      }
+    }
+
+    if (ch === "!" && s[i + 1] === "[") {
+      const m = /^!\[([^\]]*)\]\((https?:\/\/[^\s)]+)(?:\s+"[^"]*")?\)/.exec(rest);
+      if (m !== null) {
+        flush();
+        out.push({ t: "img", src: m[2]!, alt: m[1]! });
+        i += m[0].length;
+        continue;
+      }
+    }
+
+    if (ch === "<") {
+      // The few HTML elements GitHub renders in factory text, read into the
+      // same plain nodes as Markdown. Nothing is ever passed through as HTML.
+      const br = /^<br\s*\/?>/i.exec(rest);
+      if (br !== null) {
+        flush();
+        out.push({ t: "br" });
+        i += br[0].length;
+        continue;
+      }
+      const img = /^<img\b([^>]*)\/?>/i.exec(rest);
+      if (img !== null) {
+        const src = /\bsrc\s*=\s*"(https?:\/\/[^"\s]+)"/i.exec(img[1]!)?.[1];
+        const alt = /\balt\s*=\s*"([^"]*)"/i.exec(img[1]!)?.[1] ?? "";
+        flush();
+        if (src !== undefined) out.push({ t: "img", src, alt });
+        i += img[0].length;
+        continue;
+      }
+      const wrap = /^<(sub|sup|kbd)>([\s\S]*?)<\/\1>/i.exec(rest);
+      if (wrap !== null) {
+        flush();
+        out.push({ t: wrap[1]!.toLowerCase() as "sub" | "sup" | "kbd", c: parseInline(wrap[2]!) });
+        i += wrap[0].length;
         continue;
       }
     }
@@ -201,6 +244,26 @@ export function parseMarkdown(md: string | null | undefined, options: { readonly
     if (line.trim() === "") {
       endPara();
       i++;
+      continue;
+    }
+
+    if (/^\s*<details\b[^>]*>/i.test(line)) {
+      endPara();
+      // Everything up to the matching </details>, nested ones included.
+      let depth = 0;
+      const body: string[] = [];
+      while (i < src.length) {
+        const l = src[i]!;
+        depth += (l.match(/<details\b[^>]*>/gi) ?? []).length;
+        depth -= (l.match(/<\/details>/gi) ?? []).length;
+        body.push(l);
+        i++;
+        if (depth <= 0) break;
+      }
+      const text = body.join("\n").replace(/^\s*<details\b[^>]*>/i, "").replace(/<\/details>\s*$/i, "");
+      const sm = /^\s*<summary>([\s\S]*?)<\/summary>/i.exec(text);
+      const rest = sm === null ? text : text.slice(sm[0].length);
+      blocks.push({ t: "details", summary: parseInline((sm?.[1] ?? "Details").replace(/\s+/g, " ").trim()), blocks: parseMarkdown(rest, options) });
       continue;
     }
 
@@ -295,7 +358,12 @@ function inlineWords(parts: readonly Inline[]): string {
         case "strong":
         case "em":
         case "link":
+        case "sub":
+        case "sup":
+        case "kbd":
           return inlineWords(p.c);
+        case "img":
+          return p.alt;
       }
     })
     .join("");
@@ -311,6 +379,8 @@ function blockWords(b: Block): string[] {
       return b.items.map((it) => inlineWords(it.c));
     case "quote":
       return b.blocks.flatMap(blockWords);
+    case "details":
+      return [inlineWords(b.summary), ...b.blocks.flatMap(blockWords)];
     case "code":
       return [b.v.replace(/\s+/g, " ").trim()];
     case "table":
@@ -340,4 +410,30 @@ export function plainText(md: string | null | undefined, max?: number): string {
   if (max === undefined || text.length <= max) return text;
   const cut = text.slice(0, max);
   return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), Math.floor(max * 0.6))).replace(/[\s.,;:]+$/, "")}…`;
+}
+
+/**
+ * Where a GitHub address points inside this repository, for loading it with the
+ * dashboard's own sign-in: `https://github.com/<repo>/blob/<ref>/<path>` and the
+ * `raw.githubusercontent.com` form. Null for any other host or repository.
+ *
+ * @param url - The address from the text.
+ * @param repo - This dashboard's repository, `owner/name`.
+ */
+export function repoMediaPath(url: string, repo: string): { readonly ref: string; readonly path: string } | null {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return null;
+  }
+  const parts = u.pathname.split("/").filter((x) => x !== "").map(decodeURIComponent);
+  const same = (owner: string | undefined, name: string | undefined): boolean => `${owner}/${name}`.toLowerCase() === repo.toLowerCase();
+  if (u.hostname === "github.com" && parts[2] === "blob" && parts.length >= 5 && same(parts[0], parts[1])) {
+    return { ref: parts[3]!, path: parts.slice(4).join("/") };
+  }
+  if (u.hostname === "raw.githubusercontent.com" && parts.length >= 4 && same(parts[0], parts[1])) {
+    return { ref: parts[2]!, path: parts.slice(3).join("/") };
+  }
+  return null;
 }

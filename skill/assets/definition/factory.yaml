@@ -97,6 +97,15 @@ enforcement:
 # user which posture their repo gets.
 sandbox:
   agent_runtime: docker
+  # The browser that clicks through the app runs on the runner, outside the
+  # agent's firewall, so it reaches whatever the app calls without a host
+  # list. The agent's own commands stay firewalled; the browser holds no
+  # secret. false: every host the app calls is listed in the sandbox.
+  open_network: true
+  # A sandbox repair that cannot widen what an agent may reach merges itself.
+  amendments_auto_merge: true
+  # A sandbox repair that passes a new secret waits for a person.
+  secrets_guard: true
 
 human_prs:
   gates: deterministic

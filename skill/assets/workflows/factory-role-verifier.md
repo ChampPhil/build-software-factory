@@ -374,30 +374,14 @@ post-steps:
       ATTEMPT: ${{ inputs.attempt }}
       MODEL: ${{ inputs.model }}
     run: bsf step-report --role "$ROLE" --attempt "$ATTEMPT" --model "$MODEL" --out /tmp/gh-aw/agent/bsf/step-report.json
-  # Recordings are re-encoded and given an inline preview before anything is
-  # stored, and that needs ffmpeg, which the runner image does not carry. A PR
-  # whose video could not be shrunk used to arrive with its proof dropped and
-  # the check saying the PR showed none — the single most valuable thing on it,
-  # lost to a missing package. Installed only when there is a recording to
-  # process, so a change with no video pays nothing for this.
+  # Recordings are re-encoded (small H.264 and a poster) before anything is
+  # stored, so a reviewer can watch them on the dashboard and the PR. That
+  # needs ffmpeg: the runner's packages, then a pinned, checksummed static
+  # build. Only when there is a recording, so a change with no video pays
+  # nothing; never fatal, and the report says when a video went up as written.
   - name: Make ffmpeg available for the recordings
     shell: bash
-    run: |
-      set -euo pipefail
-      if command -v ffmpeg >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1; then
-        echo "ffmpeg is already here"
-        exit 0
-      fi
-      dir=/tmp/gh-aw/agent/bsf/report
-      found=$(find "$dir" -type f \( -name '*.webm' -o -name '*.mp4' -o -name '*.mov' \) -print -quit 2>/dev/null || true)
-      if [ -z "$found" ]; then
-        echo "no recordings to process"
-        exit 0
-      fi
-      # Not fatal: without it the recording is stored as it was written, which
-      # is proof a person can still watch.
-      sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg || \
-        echo "could not install ffmpeg; recordings will be stored as written"
+    run: bsf media ensure-ffmpeg --dir /tmp/gh-aw/agent/bsf/media
   - name: Store the verifier's report for the PR
     shell: bash
     env:
@@ -564,8 +548,8 @@ any text. Write `/tmp/gh-aw/agent/bsf/media/report.json`
 
 - `blocks` must include the side effect, a screenshot, and at least one
   diagram, in the order that tells the story. A file path is inside
-  `/tmp/gh-aw/agent/bsf/media/`. A short video is encouraged. If you have one,
-  a caption is optional
+  `/tmp/gh-aw/agent/bsf/media/`. Put the video of the journeys first when
+  you recorded one; it is the proof a reviewer trusts most. A caption is optional
   (`{ "type": "file", "file": "recordings/verification.webm", "caption": "The journey, in order" }`).
   Its absence does not fail. Logs and responses (`.json`, `.txt`, `.log`)
   show inline as text. A diagram is Mermaid, which GitHub draws.

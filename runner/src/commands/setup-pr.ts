@@ -42,6 +42,8 @@
  *   - coverageAfterSetup: the coverage file setup leaves, from what the boot measured.
  */
 
+import { SETUP_TRAILER } from "./mine-repo.js";
+import { SANDBOX_LABEL } from "../lib/pr-kind.js";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { SetupStep } from "./setup-record.js";
@@ -263,14 +265,26 @@ async function openPull(world: SetupWorld): Promise<number> {
     return 0;
   }
   const title = amending ? "Amend the factory's sandbox" : "Set up the software factory";
-  world.git.must(["commit", "--quiet", "-m", title]);
+  world.git.must(["commit", "--quiet", "-m", title, "-m", `${SETUP_TRAILER} ${process.env["GITHUB_RUN_ID"] ?? "local"}`]);
   const pushed = world.git.try(["push", "--force", world.git.remote, `HEAD:refs/heads/${branch}`]);
   if (pushed.code !== 0) throw new PrFailure("push-rejected", `The push of ${branch} was rejected:\n${ending(pushed.out)}`, "recipe", "pr");
 
   mkdirSync(join(temp, "trial"), { recursive: true });
   if (existsSync(join(design, "trial.json"))) cpSync(join(design, "trial.json"), join(temp, "trial", "trial.json"));
+  let summaryLine: { title: string; detail: string } | null = null;
+  if (amending) {
+    try {
+      const { amendmentSummary } = await import("./sandbox-land.js");
+      const read = (p: string) => (existsSync(p) ? (JSON.parse(readFileSync(p, "utf8")) as import("./sandbox.js").SandboxManifest) : null);
+      const candidate = read(join(temp, "manifest.json")) ?? read(recipe);
+      if (candidate !== null) summaryLine = { title: "What this amendment changes", detail: amendmentSummary(read(mainRecipe), candidate, world.runUrl) };
+    } catch {
+      // The report still renders without the one-line summary.
+    }
+  }
   const extra = {
     focus: [
+      ...(summaryLine === null ? [] : [summaryLine]),
       {
         title: "What the private copy can exercise",
         detail: `It reached ${tier} when this computer booted it and clicked the journeys. .factory/sandbox/manifest.json says what it runs.`,
@@ -294,7 +308,7 @@ async function openPull(world: SetupWorld): Promise<number> {
     await world.updatePull(pull, { title, body });
     world.say(`updated #${pull}`);
   } else {
-    pull = await world.createPull({ title, head: branch, base: world.defaultBranch, body });
+    pull = await world.createPull({ title, head: branch, base: world.defaultBranch, body, ...(amending ? { labels: [SANDBOX_LABEL] } : {}) });
     world.say(`opened #${pull}`);
   }
   const continued = `${bodyPath}.continued.md`;

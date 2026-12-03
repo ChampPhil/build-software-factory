@@ -563,6 +563,11 @@ comment on any issue or pull request adds a standing instruction.
 `/retry` on that issue or pull request hands it back once they have done
 what it needed.
 
+When you post one of these yourself, use `bsf retry <n> [--why TEXT]` or
+`bsf comment <n> --body-file FILE`, never `gh issue comment` through a shell:
+Git Bash on Windows turns a leading `/` into a file path, so `/retry` arrives
+as `C:/Program Files/Git/retry` and the factory never sees it.
+
 ## Never handle their secrets
 
 The person sets every secret themselves, and you verify it exists. You never

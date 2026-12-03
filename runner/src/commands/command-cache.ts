@@ -362,8 +362,15 @@ export function recordFor(
   writes: readonly string[],
   removed: readonly string[],
   outsideWrites: readonly string[],
+  home: string = homedir(),
 ): CachedCommand {
-  const entries = describeEntries(workspace, writes);
+  // Everything the step installed under the home folder is part of what it
+  // did, read later or not: a tool installed to ~/.local and used only by the
+  // app's run command, which is not a cached step, was lost on a new runner
+  // when the step was skipped. Download caches are left out: they are large,
+  // and a tool fills them again when it needs to.
+  const kept = homeWritesToKeep(outsideWrites, home).filter((p) => existsSync(p));
+  const entries = [...describeEntries(workspace, writes), ...describeEntries(workspace, kept)];
   // A file the step wrote and then read back (a package manager re-reading
   // its own lockfile under node_modules) is the step's effect, checked by its
   // entries. Hashed as an input, it does not exist on a fresh checkout before
@@ -379,7 +386,42 @@ export function recordFor(
     removed,
     writeHash: hashFiles(workspace, entries.filter((e) => e.type === "file").map((e) => e.path)),
     ...(outsideWrites.length === 0 ? {} : { outsideWrites }),
+    ...(kept.length === 0 ? {} : { outside: kept }),
   };
+}
+
+/** Folders under the home folder that only hold downloads a tool can fetch again. */
+export const HOME_DOWNLOAD_CACHES: readonly string[] = [
+  ".npm/_cacache",
+  ".npm/_logs",
+  ".npm/_npx",
+  ".cache/pip",
+  ".cache/yarn",
+  ".cache/pnpm",
+  ".yarn/berry/cache",
+  ".cache/go-build",
+  ".cargo/registry/cache",
+  ".gradle/caches/build-cache-1",
+  ".cache/node-gyp",
+];
+
+/**
+ * The paths a step wrote under the home folder that restoring the step must put back.
+ *
+ * @param outsideWrites - Absolute paths it wrote outside the workspace.
+ * @param home - The home folder.
+ */
+export function homeWritesToKeep(outsideWrites: readonly string[], home: string = homedir()): string[] {
+  const root = resolve(home);
+  const out: string[] = [];
+  for (const p of outsideWrites) {
+    const abs = resolve(p);
+    const rel = relative(root, abs).split(sep).join("/");
+    if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) continue;
+    if (HOME_DOWNLOAD_CACHES.some((c) => rel === c || rel.startsWith(`${c}/`))) continue;
+    out.push(p);
+  }
+  return [...new Set(out)].sort();
 }
 
 /**

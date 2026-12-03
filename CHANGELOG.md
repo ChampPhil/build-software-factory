@@ -46,6 +46,59 @@ for a step its pipeline did not plan.
 - `scripts/compile-roles.mjs` compiles the role locks locally, as CI does,
   with LF output on Windows too.
 
+The sandbox is open by default, proof video plays everywhere, and setup
+works the same on every platform.
+
+- Every factory check knows the PR's pipeline (product work, hardening,
+  gardening, sandbox amendment, definition, settings). A check that does not
+  apply concludes neutral, and none stays pending without saying what it
+  waits on. Amendment PRs carry the `factory:sandbox` label.
+- Open network (`sandbox.open_network`, default on): the browser the
+  walkthrough, builder and verifier drive runs on the runner beside the app
+  (`bsf browser serve`), with the runner's open network and loopback. There
+  are no hosts to collect; the allow-list, egress collection and the
+  walkthrough's refused-host rule apply only when the owner turns it off.
+- One sandbox model: the env scan counts what the recipe supplies, recipe
+  values can name `{{service.<name>.url}}` and `{{app.url}}`, ports are
+  forwarded by service name, the command cache verifies writes outside the
+  workspace, and `seed` is split from a run-once `warm_up`.
+- Amendments say in one line what they change, close themselves as no
+  longer needed (`factory:not-needed`) when main already boots, and follow
+  two settings: `sandbox.amendments_auto_merge` and `sandbox.secrets_guard`.
+  Mining skips setup's own commits.
+- Video proof: every role that records installs ffmpeg
+  (`bsf media ensure-ffmpeg`, a checksummed static build when apt fails), so
+  recordings are always encoded small. The builder, verifier, hardener and
+  walkthrough prompts ask for a recording first; no check requires one. The
+  dashboard plays proof video and images wherever proof appears, renders
+  `<details>`, `<sub>`, `<sup>`, `<kbd>` and images in factory text, shows
+  each running work item as a card, and gains a Sandbox section with
+  approve and close actions.
+- Setup judges each journey against its own text; the backend fidelity audit
+  is reported beside the verdict. The walkthrough is given the last boot's
+  verdict on each journey and has to explain a flip. The progress breaker
+  counts more journeys passing, or a fixed failing stage, as progress.
+- A configured checker that cannot run fails the static gate. The gates
+  install a pinned semgrep for a repo with semgrep rules. The packs store
+  complete semgrep rules, and `bsf rules prove [--tool T]` proves every
+  installed rule on its own examples into `.factory/guardrails/proofs.json`.
+  Mined corrections are a later pass, not part of the install.
+- Windows: `.cmd` launchers start with their arguments quoted, not through a
+  bare shell. Installs mark the workflow files LF in `.gitattributes` and
+  ship gh-aw's `actions-lock.json`. `bsf retry N` and `bsf comment N` post
+  through the API, so no shell rewrites a leading `/`. CI runs on Windows.
+- `bsf setup next` keeps saying `SETUP_COMPLETE` after setup finishes
+  (`bsf setup reset` starts over), and its last gate names the question to
+  ask. `bsf mine-corrections` merges by default and will not drop decided
+  candidates without `--force`. `python -m pytest` is not a thinner slice.
+  A local boot ignores bsf's own records and names the command that commits
+  the rest. `--until` suggests the nearest stage. A local `bsf audit` lists
+  what only Actions can check apart. A failed gate prints its output's tail
+  to the job log.
+- The walkthrough keeps the end of the app's own log beside its report
+  (`bsf sandbox app-log`), with the sandbox's secret values replaced, so a
+  server error the page saw can be traced from the boot's files.
+
 - `bsf uninstall` now also removes what setup left outside the factory's own
   folders: the `bsf-command-cache-*` Actions caches, the factory's settings in
   `.playwright/cli.config.json` (the file goes when nothing else is in it), and

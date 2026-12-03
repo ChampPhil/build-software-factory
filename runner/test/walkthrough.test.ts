@@ -117,7 +117,7 @@ describe("Stage 2 setup walkthrough report validation", () => {
     expect(escape.errors.some((e) => e.includes("escapes artifact dir"))).toBe(true);
   });
 
-  it("validates fidelity_audit and fails loudly on defeatist_gaps", () => {
+  it("validates fidelity_audit and reports defeatist_gaps beside the verdict, not in it", () => {
     const dir = makeArtifactDir();
     const withCleanAudit = validateWalkthroughReport(
       {
@@ -145,8 +145,10 @@ describe("Stage 2 setup walkthrough report validation", () => {
       },
       dir,
     );
-    expect(withGap.ok).toBe(false);
-    expect(withGap.errors.some((e) => e.includes("fidelity audit found backend/sandbox gap"))).toBe(true);
+    // The verdict judges the journeys as written; the gap is reported, loudly, but does not flip it.
+    expect(withGap.ok, withGap.errors.join("; ")).toBe(true);
+    expect(withGap.advisories?.some((e) => e.includes("fidelity audit found backend/sandbox gap"))).toBe(true);
+    expect(formatWalkthroughResult(withGap)).toContain("does not decide the verdict");
   });
 
   it("reports missing or invalid JSON files cleanly via checkWalkthroughFile", () => {

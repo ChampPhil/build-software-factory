@@ -9,7 +9,7 @@ import {
   isFactoryIssueForm, isFactoryBranchName, isFactoryTrackingName, stripFactoryDependabot, dataRepoFromFactoryYaml,
   FACTORY_SECRETS, KEPT_SECRETS, applyUninstall, planUninstall,
   isFactorySurvey, factorySurveyFiles, hasOtherGhAwWorkflows, listFactoryWorktrees, removeFactoryWorktrees,
-  stripGhAwGitattributes, stripFactoryPlaywrightConfig, FACTORY_DISABLED_FEATURES, GHAW_ACTIONS_LOCK,
+  stripGhAwGitattributes, stripFactoryLineEndings, stripFactoryPlaywrightConfig, FACTORY_DISABLED_FEATURES, GHAW_ACTIONS_LOCK,
   type UninstallPlan, type InstallRecord,
 } from "../src/commands/uninstall.js";
 import { renderSurvey } from "../src/commands/setup-shapes.js";
@@ -519,6 +519,17 @@ describe("what setup and gh-aw leave outside the factory's own folders", () => {
     expect(stripGhAwGitattributes(`*.png binary${nl}${ghaw}${nl}`)).toEqual({ text: `*.png binary${nl}`, removed: true });
     expect(stripGhAwGitattributes(`*.png binary${crlf}${ghaw}${crlf}`).text).toBe(`*.png binary${crlf}`);
     expect(stripGhAwGitattributes(`*.png binary${nl}`)).toEqual({ text: `*.png binary${nl}`, removed: false });
+  });
+
+  it("takes out exactly the installer's line-ending block, on any line ending, and the file when that was all of it", () => {
+    const nl = "\n";
+    const crlf = "\r\n";
+    const block = (e: string) =>
+      ["# >>> software factory: line endings", ".github/workflows/*.lock.yml text eol=lf", ".github/workflows/factory-*.md text eol=lf", "# <<< software factory: line endings"].join(e) + e;
+    expect(stripFactoryLineEndings(block(nl))).toEqual({ text: null, removed: true });
+    expect(stripFactoryLineEndings(`*.png binary${nl}${nl}${block(nl)}`)).toEqual({ text: `*.png binary${nl}`, removed: true });
+    expect(stripFactoryLineEndings(`*.png binary${crlf}${crlf}${block(crlf)}`).text).toBe(`*.png binary${crlf}`);
+    expect(stripFactoryLineEndings(`*.png binary${nl}`)).toEqual({ text: `*.png binary${nl}`, removed: false });
   });
 
   it("deletes the walkthrough's Playwright config when it holds only the factory's settings", () => {

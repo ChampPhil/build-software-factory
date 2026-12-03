@@ -111,6 +111,28 @@ export function blockingFindings(findings: readonly AuditFinding[]): readonly Au
 }
 
 /**
+ * Findings a run on a person's machine cannot establish: which pull request
+ * a commit came from and which checks ran on it are settled only once the
+ * commit is pushed and merged, and the app logins the factory acts as come
+ * from the Actions environment. Run locally, these are reported under
+ * "can't check locally" and do not fail the run.
+ */
+const NEEDS_ACTIONS = new Set(["app_login_stale", "gate_not_run", "direct_push"]);
+
+/** Splits findings into what fails the run and what this machine cannot check. */
+export function auditVerdict(
+  findings: readonly AuditFinding[],
+  local: boolean,
+): { readonly blocking: readonly AuditFinding[]; readonly cannotCheckLocally: readonly AuditFinding[] } {
+  const blocking = blockingFindings(findings);
+  if (!local) return { blocking, cannotCheckLocally: [] };
+  return {
+    blocking: blocking.filter((f) => !NEEDS_ACTIONS.has(f.kind)),
+    cannotCheckLocally: findings.filter((f) => NEEDS_ACTIONS.has(f.kind)),
+  };
+}
+
+/**
  * Ask again when the first answer is the "not yet" one. GitHub links a commit
  * to its pull request a moment after the merge, and this audit is triggered by
  * that merge, so the first read is a coin flip.

@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { FIREWALL_AUDIT_LOG, formatEgress, readDeniedHostsFile, type EgressReport } from "./egress.js";
 import { finishLineJourneys } from "./env-state.js";
+import { openNetworkAt } from "../lib/settings.js";
 import { readJourneysFile } from "./journeys.js";
 import { formatPhases, MANIFEST_PATH, type TrialReport } from "./sandbox.js";
 import {
@@ -94,15 +95,18 @@ export function walkthroughCheckCommand(args: Args, write: (line: string, err: b
   const manifest = manifestEvidence(flag(args, "manifest", MANIFEST_PATH));
   const requests = readRequestLog(requestsPath);
   const egress: EgressReport | null = readDeniedHostsFile(firewallPath);
+  // With an open network the browser runs on the runner, outside the agent's
+  // firewall, so the firewall log holds only the agent's own commands: nothing
+  // the app needs, and nothing a person has to account for.
+  const open = openNetworkAt();
   const evidence: WalkthroughEvidence = {
     requests,
-    egress,
-    egressAllowed: manifest.egress,
-    egressRefused: manifest.egressRefused,
+    ...(open ? {} : { egress, egressAllowed: manifest.egress, egressRefused: manifest.egressRefused }),
     notExercised: manifest.notExercised,
   };
   write(requests === null ? `no request log at ${requestsPath}: the app's responses were not recorded` : `request log: ${requests.length} response(s) from ${requestsPath}`, false);
-  if (egress !== null) for (const line of formatEgress(egress, manifest.egress)) write(line, false);
+  if (open) write("open network: the browser ran on the runner, so the agent firewall's log is not the app's and is not read", false);
+  else if (egress !== null) for (const line of formatEgress(egress, manifest.egress)) write(line, false);
   else write(`no firewall log at ${firewallPath}`, false);
   if (!draft) {
     // Keep the evidence beside the report, so the artifact carries it.

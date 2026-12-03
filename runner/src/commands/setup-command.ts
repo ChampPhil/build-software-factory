@@ -145,9 +145,9 @@ export async function setupCommand(
     const stage = text("stage") === "" ? "auto" : text("stage");
     if (stage !== "auto" && stage !== "boot" && stage !== "walkthrough") return usage();
     const until = text("until");
-    const { UNTIL_STAGES } = await import("./sandbox.js");
+    const { UNTIL_STAGES, untilProblem } = await import("./sandbox.js");
     if (until !== "" && !(UNTIL_STAGES as readonly string[]).includes(until)) {
-      process.stderr.write(`--until takes one of: ${UNTIL_STAGES.join(", ")}
+      process.stderr.write(`${untilProblem(until)}
 `);
       return 2;
     }

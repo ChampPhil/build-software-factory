@@ -81,8 +81,10 @@ runbook and test suite, or a context line. You install it. An add-the-rule
 card is not the install path. A candidate left pending means setup is not
 finished.
 
-Every do-not, must, never, and always, and every mined correction, is
-installed as a check. A bad example fails. A good example passes.
+Every do-not, must, never, and always the repo states is installed as a
+check. A bad example fails. A good example passes. Mined corrections are not
+installed here: they are a later pass, after setup (see the top of this
+page), and stay candidates until then.
 
 Candidates flagged `critical_logic` — money, permissions, concurrency — get
 a property check generated from that code and run as a gate. That property
@@ -121,7 +123,7 @@ Every setup installs, and installs fully:
 
 - **A linter**, with every rule in `AGENTS.md` written as a lint rule, so what
   the repo says in prose is also enforced. Every do-not, must, never, and
-  always, and every mined correction, is one of those checks.
+  always is one of those checks. Mined corrections wait for the later pass.
 - **A formatter.** Format is its own commit, exempt from the 20-file cap and
   listed in `.git-blame-ignore-revs` so blame stays useful. Lint fixes are
   the next commit, or the next pull request. Do not mix a repo-wide format
@@ -150,8 +152,10 @@ passes is a failed check. A new markdown file the request did not name fails.
 
 **Every rule must fail on its bad example and pass on its good one before you
 install it.** The pack carries both. Run the tool against both. This includes
-every do-not, must, never, and always, and every mined correction, not only
-the pack's built-in rules.
+every do-not, must, never, and always you write, not only the pack's built-in
+rules. `bsf rules prove` runs every pack rule on its own examples with this
+machine's tools and records the result in `.factory/guardrails/proofs.json`;
+`--tool semgrep` proves one tool's rules again after a change.
 
 A rule that fires on both would block correct code. A rule that fires on
 neither is decoration that costs a CI step. Neither is visible from reading the

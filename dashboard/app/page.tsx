@@ -13,7 +13,8 @@ import type { LiveFile, WorkItemDoc } from "@/lib/types";
 import { useApp } from "@/components/app";
 import { useTitle } from "@/components/title";
 import { NeedCard, SettingsBlock } from "@/components/needs";
-import { RunLine } from "@/components/run-view";
+import { WorkItemCard } from "@/components/run-view";
+import { SandboxSection } from "@/components/sandbox-section";
 import { RequestForm } from "@/components/request-form";
 import { EmptyFactoryNote } from "@/components/empty-factory";
 import { Bar, Check, EmptyState, Out, Part, Problem, Skel } from "@/components/ui";
@@ -123,6 +124,11 @@ export default function Briefing() {
       requestKind: o.request_kind ?? docMap[o.work_item]?.request_kind,
     }));
   const going = [...pendingGoing, ...activeLiveGoing, ...ledgerRunningGoing];
+  // `#12` or 12 as a link on this repository; GitHub redirects issues/N to the PR when N is one.
+  const ghLink = (ref: string | number | null | undefined, kind: "issues" | "pull"): string | null => {
+    const n = typeof ref === "number" ? ref : typeof ref === "string" ? Number(/^#?(\d+)$/.exec(ref)?.[1] ?? NaN) : NaN;
+    return Number.isFinite(n) && n > 0 ? `https://github.com/${app.client.repo}/${kind}/${n}` : null;
+  };
   const runningCount = going.length;
   const requeuedFailures = (L?.open ?? []).filter((o) => o.status === "queued" && (o.requeues ?? 0) > 0 && o.last_error != null);
   const day1 = Date.now() - 36 * 3_600_000;
@@ -228,7 +234,15 @@ export default function Briefing() {
                 </p>
               )}
               {going.map((g) => (
-                <RunLine key={g.live.run} live={g.live} title={g.title} href={g.href} requestKind={g.requestKind} />
+                <WorkItemCard
+                  key={g.live.run}
+                  live={g.live}
+                  title={g.title}
+                  href={g.href}
+                  requestKind={g.requestKind}
+                  issueUrl={ghLink(L?.open.find((o) => o.work_item === g.live.work_item)?.source_ref ?? (g.live.work_item.startsWith("issue-") ? `#${g.live.work_item.slice(6)}` : null), "issues")}
+                  prUrl={ghLink(L?.open.find((o) => o.work_item === g.live.work_item)?.pr, "pull")}
+                />
               ))}
               {requeuedFailures.map((f) => (
                 <article className="item alarm" key={f.work_item}>
@@ -265,6 +279,7 @@ export default function Briefing() {
               </div>
             )}
           </section>
+          <SandboxSection />
           {landed.length > 0 && (
             <section className="landed" id="landed" aria-labelledby="landed-h">
               <Part id="landed-h" count={landed.length}>Landed recently</Part>

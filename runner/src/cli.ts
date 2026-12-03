@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 import { runSettings } from "./commands/settings-run.js";
+import * as settingsLib from "./lib/settings.js";
 import { dashboardLink } from "./lib/dashboard-link.js";
 import { GitHub } from "./lib/github.js";
 import {
   DiskLoader, RefLoader, loadPolicy, loadBaselines, loadCoverage, changedFilesSince, changedLinesSince,
   POLICY_PATH, resolveRead,
 } from "./lib/config.js";
-import { runStaticGate, runCoverageGate, repoHasTests, checkedFromCheckRuns, summarizeGates, GATES_CHECK, type JobResult } from "./commands/gates-run.js";
+import { gateFailureTail, runStaticGate, runCoverageGate, repoHasTests, checkedFromCheckRuns, summarizeGates, GATES_CHECK, type JobResult } from "./commands/gates-run.js";
 import { runPolicyCommand } from "./commands/policy-run.js";
 import { isSetupChange, planGates, queuedPullNumber } from "./commands/gates.js";
 import { SCHEMA_NAMES, assertValid, type SchemaName, SCHEMA_DIR } from "./lib/schema.js";
@@ -16,7 +17,7 @@ import { runMergeCommand } from "./commands/merge-run.js";
 import { runGardenCommand } from "./commands/garden.js";
 import { runConflictsCommand } from "./commands/conflicts.js";
 import { runSyncCommand } from "./commands/sync-settings.js";
-import { runAuditCommand, blockingFindings } from "./commands/audit.js";
+import { auditVerdict, runAuditCommand } from "./commands/audit.js";
 import { scanAssetHosts } from "./commands/asset-hosts.js";
 import {
   scanProse, renderProse, budgetVerdict, budgetBytes, alwaysLoaded, proseBaseSizes, prosePayload,
@@ -57,7 +58,7 @@ import {
 } from "./commands/budget.js";
 import { loadFactory, trustedRoot } from "./lib/config.js";
 import { reportApiCalls } from "./lib/apicalls.js";
-import { startSandbox, loadManifest, loadManifestAt, trialSandbox, freezeManifest, needsHost, serveOnHost, closedEnv, trialMet } from "./commands/sandbox.js";
+import { startSandbox, loadManifest, loadManifestAt, trialSandbox, freezeManifest, needsHost, servesOnHost, serveOnHost, closedEnv, trialMet } from "./commands/sandbox.js";
 import { fetchWorkItem, writeSpec, fetchArtifact, storeMedia } from "./commands/role-io.js";
 import { gardenScan, gardenFile, hardenContext, reviewCollect, reviewWrite } from "./commands/role-steps.js";
 import { runTestsGate, manifestDropsTests } from "./commands/tests-gate.js";
@@ -245,6 +246,18 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       What this machine has sent, with when and to which repository. Kept in
       your own cache, never anywhere else.
 
+  bsf media ensure-ffmpeg --dir DIR
+      Make sure the encoder the recordings need is installed, when DIR holds one.
+  bsf rules prove [--tool T] [--dir .factory/rules]
+      Run every installed rule on its own bad and good examples; record the
+      result in .factory/guardrails/proofs.json.
+  bsf retry <n> [--why TEXT] [--repo owner/name]
+      Post /retry on an issue or PR through the API (safe from Git Bash's path rewriting).
+  bsf comment <n> (--body TEXT | --body-file FILE) [--repo owner/name]
+      Post a comment through the API, exactly as given.
+  bsf browser serve [--port N]
+      Run the browser on the runner, outside the agent's firewall, and point
+      the agent's playwright-cli at it (factory.yaml sandbox.open_network).
   bsf schema-surface [--check] [--freeze]
       Compare the schemas against the frozen shape in schema/SURFACE.json.
       An additive change is reported and allowed; a change that would stop
@@ -308,12 +321,14 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       are their private conversations.
 
   bsf mine-corrections [--exclude ID,ID] [--out PATH] [--source NAME]
-                       [--merge-into PATH] [--classes PATH]
+                       [--merge-into PATH] [--classes PATH] [--force true]
       Read the Claude Code and Cursor sessions the user did not exclude and
       find the moments they corrected an agent. Each one is a rule they
       already wanted. Installs the pinned memex when it is missing. Writes
       guardrail candidates. A checkout with no transcripts for those two
       tools is reported by the folders that were searched.
+      An existing list is merged into by default; --force true replaces it,
+      and without it a list holding decided candidates is never replaced.
       With --merge-into, the existing list is kept and only genuinely new
       problems are added — what the skill's update mode needs, since one the
       user already rejected must not be offered again.
@@ -366,6 +381,9 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       and the firewall's refusals, checked against the report. --draft runs the
       same check inside the agent's container; --template writes a report
       skeleton with every journey named.
+  bsf sandbox app-log --out FILE [--lines N]
+      Write the end of the app's log on the runner to FILE, with every secret
+      value the sandbox started with replaced by [redacted].
   bsf sandbox egress --logs DIR [--out PATH]
       The hosts the firewall refused, with counts and wildcard suggestions.
   bsf sandbox browser session --open PATH --wait-url GLOB [--script FILE] [--timeout S]
@@ -606,6 +624,50 @@ async function main(argv: readonly string[]): Promise<number> {
       return scanAssetHostsCommand(args);
     case "repo-prose":
       return repoProseCommand(args);
+    case "media": {
+      if (second !== "ensure-ffmpeg") die("usage: bsf media ensure-ffmpeg --dir DIR[,DIR]");
+      const { ensureFfmpeg } = await import("./commands/ensure-ffmpeg.js");
+      const raw = args["dir"];
+      const dirs = typeof raw === "string" ? raw.split(",").map((d) => d.trim()).filter((d) => d !== "") : [];
+      ensureFfmpeg({ dirs });
+      // Never fails the job: the report that follows says when a video could not be encoded.
+      return 0;
+    }
+    case "rules": {
+      if (second !== "prove") die("usage: bsf rules prove [--tool T] [--dir .factory/rules]");
+      const { formatProofs, proveRules, writeProofs } = await import("./commands/rules-prove.js");
+      const fresh = await proveRules({
+        root: process.cwd(),
+        ...(typeof args["dir"] === "string" ? { dir: args["dir"] } : {}),
+        ...(typeof args["tool"] === "string" ? { tool: args["tool"] } : {}),
+      });
+      const merged = writeProofs(process.cwd(), fresh);
+      for (const line of formatProofs(fresh)) process.stdout.write(`${line}\n`);
+      // A rule that fails its own examples is a broken guardrail: say so with the exit code.
+      return Object.values(merged.rules).some((r) => !r.ok) ? 1 : 0;
+    }
+    case "comment":
+    case "retry": {
+      // Through the API, never a shell: Git Bash turns a leading "/" into a path.
+      const { bodyFrom, numberOf, postComment, resolveRepo, retryBody } = await import("./commands/post-comment.js");
+      const n = numberOf(second);
+      if (n === null) die(`usage: bsf ${first} <issue or PR number> ${first === "retry" ? "[--why TEXT]" : "(--body TEXT | --body-file FILE)"} [--repo owner/name]`);
+      const repo = resolveRepo(typeof args["repo"] === "string" ? args["repo"] : undefined);
+      if (repo === null) die("could not tell which repository: pass --repo owner/name");
+      const body = first === "retry" ? retryBody(typeof args["why"] === "string" ? args["why"] : undefined) : bodyFrom(args);
+      if (body === null) die("give the comment with --body TEXT or --body-file FILE (- reads stdin)");
+      const url = await postComment(new GitHub({ repo }), n, body);
+      process.stdout.write(`${first === "retry" ? "asked the factory to retry" : "commented"}: ${url}\n`);
+      return 0;
+    }
+    case "browser": {
+      if (second !== "serve") die("usage: bsf browser serve [--port N]");
+      const { browserServe } = await import("./commands/browser-host.js");
+      const port = args["port"] === undefined ? undefined : Number(args["port"]);
+      await browserServe({ root: process.cwd(), ...(port === undefined ? {} : { port }) });
+      // Never fails the job: without it the browser runs where it always did.
+      return 0;
+    }
     case "prose-budget":
       return proseBudgetCommand(args);
     case "uninstall":
@@ -863,7 +925,7 @@ async function main(argv: readonly string[]): Promise<number> {
       setOutput("pr_number", String(ev.pr));
       {
         const loadedM = loadManifest(process.cwd());
-        setOutput("host_access", String(loadedM.kind === "ok" && needsHost(loadedM.manifest)));
+        setOutput("host_access", String(loadedM.kind === "ok" && servesOnHost(loadedM.manifest, trustedRoot() ?? process.cwd())));
       }
       // The verifier checks a factory change against its work item's spec.
       // The run links its PR to the item as soon as the build opens it; wait
@@ -1000,6 +1062,9 @@ async function maybeReportCheck(
   summary: string,
   fallbackName: string,
 ): Promise<void> {
+  // A failed gate's job log printed only "failed with exit 1" and the cause
+  // was in the check run alone. Print its end here too.
+  if (conclusion === "failure") process.stderr.write(gateFailureTail(title, summary));
   const name = typeof args["report-check"] === "string" ? args["report-check"] : null;
   if (name === null) return;
   const repo = process.env["GITHUB_REPOSITORY"];
@@ -1664,7 +1729,7 @@ async function runCommand(second: string | undefined, args: Args, third?: string
     setOutput("attempt", String(plan.attempt));
     {
       const loadedM = loadManifest(process.cwd());
-      setOutput("host_access", String(loadedM.kind === "ok" && needsHost(loadedM.manifest)));
+      setOutput("host_access", String(loadedM.kind === "ok" && servesOnHost(loadedM.manifest, trustedRoot() ?? process.cwd())));
     }
     const firstStep =
       effectiveBrainstormOpen && !runsTriage
@@ -2994,13 +3059,18 @@ async function auditCommand(args: Args): Promise<number> {
     configuredAppLogins: appLogins(),
   });
   for (const c of report.checked) process.stdout.write(`checked: ${c}\n`);
-  const blocking = blockingFindings(report.findings);
+  const { blocking, cannotCheckLocally } = auditVerdict(report.findings, process.env["GITHUB_ACTIONS"] !== "true");
   // Everything is reported; only a finding that means something really got
   // past the gates fails the run. A check that has not concluded, and a
   // lookup GitHub had not caught up with, are both normal.
   for (const f of report.findings) {
+    if (cannotCheckLocally.includes(f)) continue;
     const out = blocking.includes(f) ? process.stderr : process.stdout;
     out.write(`${f.kind}: ${f.detail}\n`);
+  }
+  if (cannotCheckLocally.length > 0) {
+    process.stdout.write("can't check locally (the factory-audit workflow checks these after a merge):\n");
+    for (const f of cannotCheckLocally) process.stdout.write(`  ${f.kind}: ${f.detail}\n`);
   }
   setOutput("findings", String(blocking.length));
   if (blocking.length === 0) {
@@ -3131,7 +3201,7 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
     }
     const loaded = loadManifest(process.cwd());
     const alwaysHost = args["always-host"] === true;
-    const host = loaded.kind === "ok" && (alwaysHost || needsHost(loaded.manifest));
+    const host = loaded.kind === "ok" && (alwaysHost || servesOnHost(loaded.manifest, trustedRoot() ?? process.cwd()));
     const r = await startSandbox({
       root: process.cwd(),
       workspace: process.env["GITHUB_WORKSPACE"] ?? process.cwd(),
@@ -3172,6 +3242,25 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
   if (second === "walkthrough-check") {
     const { walkthroughCheckCommand } = await import("./commands/sandbox-cli.js");
     return walkthroughCheckCommand(args, (line, err) => (err ? process.stderr : process.stdout).write(`${line}\n`));
+  }
+  if (second === "app-log") {
+    // The end of the app's own log beside the walkthrough's evidence, with
+    // every sandbox secret's value replaced: a 500 the page saw is
+    // diagnosable from the boot's files, not only from the runner.
+    const out = typeof args["out"] === "string" ? args["out"] : null;
+    if (out === null) die("usage: bsf sandbox app-log --out FILE [--lines N]");
+    const { appLogFor } = await import("./commands/sandbox.js");
+    const { tmpdir } = await import("node:os");
+    const lines =typeof args["lines"] === "string" ? Number(args["lines"]) : 300;
+    const text = appLogFor(join(process.env["RUNNER_TEMP"] ?? tmpdir(), "bsf-app", "app.log"), process.env["FACTORY_SANDBOX_ENV"] ?? "", lines);
+    if (text === null) {
+      process.stdout.write("no app log on this runner\n");
+      return 0;
+    }
+    mkdirSync(dirname(out), { recursive: true });
+    writeFileSync(out, text);
+    process.stdout.write(`wrote the last ${lines} line(s) of the app's log to ${out}, secrets redacted\n`);
+    return 0;
   }
   if (second === "egress") {
     const { egressCommand } = await import("./commands/sandbox-cli.js");
@@ -3321,9 +3410,9 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
     const candidate = args["candidate"];
     const out = args["out"];
     if (typeof candidate !== "string" || typeof out !== "string") die("usage: bsf sandbox trial --candidate PATH --out PATH [--until STAGE]");
-    const { UNTIL_STAGES } = await import("./commands/sandbox.js");
+    const { UNTIL_STAGES, untilProblem } = await import("./commands/sandbox.js");
     const untilRaw = typeof args["until"] === "string" ? args["until"].trim() : "";
-    if (untilRaw !== "" && !(UNTIL_STAGES as readonly string[]).includes(untilRaw)) die(`--until takes one of: ${UNTIL_STAGES.join(", ")}`);
+    if (untilRaw !== "" && !(UNTIL_STAGES as readonly string[]).includes(untilRaw)) die(untilProblem(untilRaw));
     const until = untilRaw === "" ? undefined : (untilRaw as import("./commands/sandbox.js").UntilStage);
     let fakeKeys: readonly string[] | null = null;
     const repo = process.env["GITHUB_REPOSITORY"];
@@ -3412,7 +3501,22 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
       ledger: await store.ledger(now),
       pr,
       input: {
-        mode: policy?.sandbox_repairs ?? "automatic",
+        ...(() => {
+          const { sandboxSettings } = settingsLib;
+          const root = trustedRoot() ?? process.cwd();
+          let yaml: string | null = null;
+          try {
+            yaml = readFileSync(join(root, ".factory/definition/factory.yaml"), "utf8");
+          } catch {
+            yaml = null;
+          }
+          const s = sandboxSettings(yaml);
+          return {
+            mode: s.amendmentsAutoMerge ? (policy?.sandbox_repairs ?? "automatic") : ("reviewed" as const),
+            openNetwork: s.openNetwork,
+            secretsGuard: s.secretsGuard,
+          };
+        })(),
         main: main.kind === "ok" ? main.manifest : null,
         candidate: candidate.manifest,
       },
@@ -4434,11 +4538,15 @@ async function mineCommand(args: Args): Promise<number> {
   process.stdout.write(`${fromGithubReal.note}\n`);
 
   const split = splitFindings({ session: report.corrections, repo: fromRepo, github: fromGithubReal });
-  const mergeInto = typeof args["merge-into"] === "string" ? args["merge-into"] : undefined;
+  // Re-mining merges into the existing list by default, so the decisions in
+  // it survive; --force replaces it.
+  const force = args["force"] === true || args["force"] === "true";
+  const explicitMerge = typeof args["merge-into"] === "string" ? args["merge-into"] : undefined;
   const out =
     typeof args["out"] === "string"
       ? args["out"]
-      : (mergeInto ?? ".factory/guardrails/candidates.json");
+      : (explicitMerge ?? ".factory/guardrails/candidates.json");
+  const mergeInto = explicitMerge ?? (!force && existsSync(out) ? out : undefined);
   const classes = typeof args["classes"] === "string" ? args["classes"] : undefined;
   const done = await assembleMine({
     session: report,
@@ -4457,6 +4565,7 @@ async function mineCommand(args: Args): Promise<number> {
     out,
     reportPath: join(repoPath, ".factory/guardrails/mining-report.json"),
     ...(mergeInto === undefined ? {} : { mergeInto }),
+    force,
     now: nowIso(),
   });
   for (const line of done.lines) process.stdout.write(`${line}\n`);
