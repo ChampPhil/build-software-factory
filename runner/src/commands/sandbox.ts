@@ -128,6 +128,9 @@ export const MANIFEST_PATH = ".factory/sandbox/manifest.json";
 /** Where the closed environment is written for the agent's shell to source. */
 export const RUNTIME_ENV = ".factory/sandbox/.runtime.env";
 
+/** Beside the app's log on the runner: the secret values the sandbox started with, for `bsf sandbox app-log` to replace. */
+export const REDACT_FILE = "redact.json";
+
 export type LoadedManifest =
   | { readonly kind: "missing" }
   | { readonly kind: "invalid"; readonly errors: readonly string[] }
@@ -460,6 +463,15 @@ export async function startSandbox(opts: {
   // ride along in a diff. When serving an untrusted agent container, secret
   // values stay strictly on the runner host and are stripped here.
   const workspaceEnv = opts.keepSecretsOffWorkspace === true ? stripHostSecrets(m, env) : env;
+  // What `bsf sandbox app-log` must replace before the app's log leaves the
+  // runner: kept beside that log, in a folder the agent's container is not given.
+  try {
+    const appDir = join(process.env["RUNNER_TEMP"] ?? tmpdir(), "bsf-app");
+    mkdirSync(appDir, { recursive: true });
+    writeFileSync(join(appDir, REDACT_FILE), JSON.stringify(Object.entries(env).filter(([k]) => !(k in stripHostSecrets(m, env))).map(([, v]) => v)), { mode: 0o600 });
+  } catch {
+    // app-log then redacts only what FACTORY_SANDBOX_ENV holds
+  }
   const file = join(opts.workspace, RUNTIME_ENV);
   mkdirSync(join(opts.workspace, ".factory/sandbox"), { recursive: true });
   writeFileSync(file, toEnvFile(workspaceEnv), { mode: 0o600 });
@@ -1838,6 +1850,28 @@ export function tailOfFile(path: string, lines: number): string {
   } catch {
     return "";
   }
+}
+
+/**
+ * The end of the app's log with every value of the sandbox's secrets replaced,
+ * or null when there is no log. Values shorter than 6 characters are left:
+ * replacing "true" or "3000" everywhere would hide the log, not a secret.
+ */
+export function appLogFor(path: string, sandboxEnv: string, lines: number): string | null {
+  if (!existsSync(path)) return null;
+  let text = tailOfFile(path, lines);
+  let started: string[] = [];
+  try {
+    const parsed = JSON.parse(readFileSync(join(dirname(path), REDACT_FILE), "utf8")) as unknown;
+    if (Array.isArray(parsed)) started = parsed.filter((v): v is string => typeof v === "string");
+  } catch {
+    // no list from sandbox start
+  }
+  const values = [...new Set([...Object.values(parseDotenv(sandboxEnv)), ...started])]
+    .filter((v) => v.length >= 6)
+    .sort((a, b) => b.length - a.length);
+  for (const v of values) text = text.split(v).join("[redacted]");
+  return text;
 }
 
 const SUPERVISOR_MARK = "bsf-app-supervisor";

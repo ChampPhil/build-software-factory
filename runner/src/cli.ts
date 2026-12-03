@@ -3240,6 +3240,25 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
     const { walkthroughCheckCommand } = await import("./commands/sandbox-cli.js");
     return walkthroughCheckCommand(args, (line, err) => (err ? process.stderr : process.stdout).write(`${line}\n`));
   }
+  if (second === "app-log") {
+    // The end of the app's own log beside the walkthrough's evidence, with
+    // every sandbox secret's value replaced: a 500 the page saw is
+    // diagnosable from the boot's files, not only from the runner.
+    const out = typeof args["out"] === "string" ? args["out"] : null;
+    if (out === null) die("usage: bsf sandbox app-log --out FILE [--lines N]");
+    const { appLogFor } = await import("./commands/sandbox.js");
+    const { tmpdir } = await import("node:os");
+    const lines =typeof args["lines"] === "string" ? Number(args["lines"]) : 300;
+    const text = appLogFor(join(process.env["RUNNER_TEMP"] ?? tmpdir(), "bsf-app", "app.log"), process.env["FACTORY_SANDBOX_ENV"] ?? "", lines);
+    if (text === null) {
+      process.stdout.write("no app log on this runner\n");
+      return 0;
+    }
+    mkdirSync(dirname(out), { recursive: true });
+    writeFileSync(out, text);
+    process.stdout.write(`wrote the last ${lines} line(s) of the app's log to ${out}, secrets redacted\n`);
+    return 0;
+  }
   if (second === "egress") {
     const { egressCommand } = await import("./commands/sandbox-cli.js");
     return egressCommand(args, (line, err) => (err ? process.stderr : process.stdout).write(`${line}\n`));

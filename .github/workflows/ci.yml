@@ -95,10 +95,13 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # Several tests run the built CLI (runner/dist/cli.js).
+      - run: npm -w @bsf/runner run build
+      # Windows runners spawn processes several times slower than Linux ones.
       - name: the Windows-sensitive tests
         working-directory: runner
         run: >
-          npx vitest run
+          npx vitest run --testTimeout=60000
           test/portable-spawn.test.ts test/post-comment.test.ts test/runner-pin.test.ts
           test/uninstall.test.ts test/skill-package.test.ts test/skill.test.ts
           test/workflow-permissions.test.ts test/templates.test.ts

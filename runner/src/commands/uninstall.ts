@@ -45,7 +45,7 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import type { GitHub } from "../lib/github.js";
 import { FactoryStore } from "../lib/store.js";
@@ -642,7 +642,15 @@ export function removeLocalFactoryBranches(root: string): {
 
 /** A path as comparable text: absolute, forward slashes, and lower case where the filesystem ignores case. */
 function comparablePath(p: string): string {
-  const abs = resolve(p).split(sep).join("/");
+  // The real path, so a Windows short name (RUNNER~1) and the long name git
+  // prints compare equal. A path that does not exist yet keeps its own form.
+  let full = resolve(p);
+  try {
+    full = realpathSync.native(full);
+  } catch {
+    // not on disk
+  }
+  const abs = full.split(sep).join("/");
   return process.platform === "win32" ? abs.toLowerCase() : abs;
 }
 

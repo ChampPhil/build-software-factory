@@ -23474,9 +23474,11 @@ __export(sandbox_exports, {
   HOST_APP_PORT: () => HOST_APP_PORT,
   HOST_SERVICE_PORTS: () => HOST_SERVICE_PORTS,
   MANIFEST_PATH: () => MANIFEST_PATH,
+  REDACT_FILE: () => REDACT_FILE,
   RUNTIME_ENV: () => RUNTIME_ENV,
   UNTIL_STAGES: () => UNTIL_STAGES,
   agentEnv: () => agentEnv,
+  appLogFor: () => appLogFor,
   applyProof: () => applyProof,
   clearContainer: () => clearContainer,
   closedEnv: () => closedEnv,
@@ -23726,6 +23728,12 @@ async function startSandbox(opts) {
   if (interception !== null) Object.assign(env, interception.env);
   await startStubs(m.stubs ?? [], opts.workspace, { ...shellBase(), ...env }, join13(stubDir, "logs"), log);
   const workspaceEnv = opts.keepSecretsOffWorkspace === true ? stripHostSecrets(m, env) : env;
+  try {
+    const appDir = join13(process.env["RUNNER_TEMP"] ?? tmpdir2(), "bsf-app");
+    mkdirSync4(appDir, { recursive: true });
+    writeFileSync5(join13(appDir, REDACT_FILE), JSON.stringify(Object.entries(env).filter(([k]) => !(k in stripHostSecrets(m, env))).map(([, v]) => v)), { mode: 384 });
+  } catch {
+  }
   const file = join13(opts.workspace, RUNTIME_ENV);
   mkdirSync4(join13(opts.workspace, ".factory/sandbox"), { recursive: true });
   writeFileSync5(file, toEnvFile(workspaceEnv), { mode: 384 });
@@ -24572,6 +24580,19 @@ function tailOfFile(path2, lines) {
     return "";
   }
 }
+function appLogFor(path2, sandboxEnv2, lines) {
+  if (!existsSync10(path2)) return null;
+  let text = tailOfFile(path2, lines);
+  let started = [];
+  try {
+    const parsed = JSON.parse(readFileSync12(join13(dirname2(path2), REDACT_FILE), "utf8"));
+    if (Array.isArray(parsed)) started = parsed.filter((v) => typeof v === "string");
+  } catch {
+  }
+  const values = [.../* @__PURE__ */ new Set([...Object.values(parseDotenv(sandboxEnv2)), ...started])].filter((v) => v.length >= 6).sort((a, b) => b.length - a.length);
+  for (const v of values) text = text.split(v).join("[redacted]");
+  return text;
+}
 function forwardHttp(listen, to, logFile, mirror) {
   try {
     mkdirSync4(dirname2(mirror), { recursive: true });
@@ -24595,7 +24616,7 @@ function excludeFromGit(workspace, path2) {
   if (!current.split("\n").includes(path2)) appendFileSync(exclude, `${path2}
 `);
 }
-var MANIFEST_PATH, RUNTIME_ENV, TIER_RANK, UNTIL_STAGES, CHANNEL_PATHS, HOST_APP_PORT, HOST_SERVICE_PORTS, AGENT_ENV, SUPERVISOR_MARK, FORWARD_MARK, FORWARD_SOURCE;
+var MANIFEST_PATH, RUNTIME_ENV, REDACT_FILE, TIER_RANK, UNTIL_STAGES, CHANNEL_PATHS, HOST_APP_PORT, HOST_SERVICE_PORTS, AGENT_ENV, SUPERVISOR_MARK, FORWARD_MARK, FORWARD_SOURCE;
 var init_sandbox = __esm({
   "src/commands/sandbox.ts"() {
     "use strict";
@@ -24612,6 +24633,7 @@ var init_sandbox = __esm({
     init_step_runner();
     MANIFEST_PATH = ".factory/sandbox/manifest.json";
     RUNTIME_ENV = ".factory/sandbox/.runtime.env";
+    REDACT_FILE = "redact.json";
     TIER_RANK = { static: 0, build_and_test: 1, renders: 2 };
     UNTIL_STAGES = ["install", "build", "seed", "run", "sign_in", "probes", "test"];
     CHANNEL_PATHS = {
@@ -38580,7 +38602,7 @@ init_store();
 // src/commands/uninstall.ts
 init_store();
 import { execFileSync as execFileSync7 } from "node:child_process";
-import { existsSync as existsSync18, readFileSync as readFileSync20, rmSync as rmSync2 } from "node:fs";
+import { existsSync as existsSync18, readFileSync as readFileSync20, realpathSync as realpathSync2, rmSync as rmSync2 } from "node:fs";
 import { join as join20, resolve as resolve2, sep as sep5 } from "node:path";
 
 // src/lib/yaml.ts
@@ -38993,7 +39015,12 @@ function removeLocalFactoryBranches(root) {
   return { deletedLocal, deletedTracking, keptCurrent: listed.current };
 }
 function comparablePath(p) {
-  const abs = resolve2(p).split(sep5).join("/");
+  let full = resolve2(p);
+  try {
+    full = realpathSync2.native(full);
+  } catch {
+  }
+  const abs = full.split(sep5).join("/");
   return process.platform === "win32" ? abs.toLowerCase() : abs;
 }
 function listFactoryWorktrees(root) {
@@ -45196,6 +45223,23 @@ async function sandboxCommandCli(second, args, third) {
     const { walkthroughCheckCommand: walkthroughCheckCommand2 } = await Promise.resolve().then(() => (init_sandbox_cli(), sandbox_cli_exports));
     return walkthroughCheckCommand2(args, (line, err) => (err ? process.stderr : process.stdout).write(`${line}
 `));
+  }
+  if (second === "app-log") {
+    const out = typeof args["out"] === "string" ? args["out"] : null;
+    if (out === null) die("usage: bsf sandbox app-log --out FILE [--lines N]");
+    const { appLogFor: appLogFor2 } = await Promise.resolve().then(() => (init_sandbox(), sandbox_exports));
+    const { tmpdir: tmpdir9 } = await import("node:os");
+    const lines = typeof args["lines"] === "string" ? Number(args["lines"]) : 300;
+    const text = appLogFor2(join54(process.env["RUNNER_TEMP"] ?? tmpdir9(), "bsf-app", "app.log"), process.env["FACTORY_SANDBOX_ENV"] ?? "", lines);
+    if (text === null) {
+      process.stdout.write("no app log on this runner\n");
+      return 0;
+    }
+    mkdirSync34(dirname23(out), { recursive: true });
+    writeFileSync32(out, text);
+    process.stdout.write(`wrote the last ${lines} line(s) of the app's log to ${out}, secrets redacted
+`);
+    return 0;
   }
   if (second === "egress") {
     const { egressCommand: egressCommand2 } = await Promise.resolve().then(() => (init_sandbox_cli(), sandbox_cli_exports));

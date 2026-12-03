@@ -272,6 +272,12 @@ post-steps:
     if: always()
     shell: bash
     run: bsf sandbox walkthrough-check --file /tmp/gh-aw/agent/bsf/walkthrough/report.json --dir /tmp/gh-aw/agent/bsf/walkthrough --firewall /tmp/gh-aw/agent/bsf/walkthrough/audit.jsonl
+  # The app's own log, secrets redacted (sandbox start left their values beside
+  # it, on the runner), so a 500 the page saw can be traced from the boot's files.
+  - name: Keep the end of the app's log beside the report
+    if: always()
+    shell: bash
+    run: bsf sandbox app-log --out /tmp/gh-aw/agent/bsf/walkthrough/app.log || true
   - name: Upload the Stage 2 Playwright walkthrough report and screenshots
     if: always()
     uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

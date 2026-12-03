@@ -95,6 +95,9 @@ works the same on every platform.
   the rest. `--until` suggests the nearest stage. A local `bsf audit` lists
   what only Actions can check apart. A failed gate prints its output's tail
   to the job log.
+- The walkthrough keeps the end of the app's own log beside its report
+  (`bsf sandbox app-log`), with the sandbox's secret values replaced, so a
+  server error the page saw can be traced from the boot's files.
 
 - `bsf uninstall` now also removes what setup left outside the factory's own
   folders: the `bsf-command-cache-*` Actions caches, the factory's settings in
