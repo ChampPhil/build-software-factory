@@ -14,6 +14,7 @@ import { useApp } from "@/components/app";
 import { useTitle } from "@/components/title";
 import { NeedCard, SettingsBlock } from "@/components/needs";
 import { WorkItemCard } from "@/components/run-view";
+import { SandboxSection } from "@/components/sandbox-section";
 import { RequestForm } from "@/components/request-form";
 import { EmptyFactoryNote } from "@/components/empty-factory";
 import { Bar, Check, EmptyState, Out, Part, Problem, Skel } from "@/components/ui";
@@ -278,6 +279,7 @@ export default function Briefing() {
               </div>
             )}
           </section>
+          <SandboxSection />
           {landed.length > 0 && (
             <section className="landed" id="landed" aria-labelledby="landed-h">
               <Part id="landed-h" count={landed.length}>Landed recently</Part>

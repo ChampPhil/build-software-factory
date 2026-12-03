@@ -553,7 +553,7 @@ export function recipeOf(manifest: unknown): unknown {
  */
 export async function sweepUnneededAmendments(opts: { readonly gh: GitHub; readonly now: string }): Promise<readonly string[]> {
   const { gh } = opts;
-  const { prKind } = await import("../lib/pr-kind.js");
+  const { prKind, NOT_NEEDED_LABEL } = await import("../lib/pr-kind.js");
   const { closePullWithReason } = await import("../lib/github.js");
   const manifest = ".factory/sandbox/manifest.json";
   const pulls = await gh
@@ -580,6 +580,8 @@ export async function sweepUnneededAmendments(opts: { readonly gh: GitHub; reado
       pull.number,
       "Closing: this amendment is no longer needed. The sandbox on the default branch already provides everything it adds, so there is nothing left for it to change.",
     ).catch(() => false);
+    // The label is how the dashboard tells this apart from an amendment a person closed.
+    if (closed) await gh.send("POST", `repos/${gh.repo}/issues/${pull.number}/labels`, { labels: [NOT_NEEDED_LABEL] }).catch(() => undefined);
     done.push(`#${pull.number}: ${closed ? "closed, main's sandbox already has what it adds" : "no longer needed, but could not be closed"}`);
   }
   return done;

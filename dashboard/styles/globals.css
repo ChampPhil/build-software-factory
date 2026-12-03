@@ -225,6 +225,16 @@ h3.sub { font-size: 1.05rem; margin: 1.5rem 0 .5rem; }
 .wi-figs dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; display: flex; align-items: center; gap: .4rem; }
 .wi-links { display: flex; gap: 1rem; align-items: center; }
 @media (max-width: 560px) { .wi-track .lbl { display: none; } .wi-track li.now .lbl, .wi-track li.again .lbl { display: block; } }
+.sandbox-sect { margin: 0 0 2rem; }
+.sbx .sbx-sum { margin-top: .6rem; color: var(--ink-2); }
+.sbx .sbx-sum p { margin: 0; }
+.sbx .acts { margin-top: .9rem; display: flex; gap: .75rem; flex-wrap: wrap; }
+.sbx-history { list-style: none; margin: .5rem 0 0; padding: 0; }
+.sbx-history li { display: flex; gap: .8rem; align-items: baseline; padding: .45rem 0; border-top: 1px solid var(--rule); font-size: .95rem; flex-wrap: wrap; }
+.sbx-history li a { flex: 1 1 14rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sbx-how { font-size: .8rem; font-weight: 650; padding: .08rem .5rem; border-radius: 999px; background: var(--busy-wash); color: var(--ink-2); white-space: nowrap; }
+.sbx-how.merged { background: var(--done-wash); color: var(--done); }
+.sbx-how.not_needed { background: var(--you-wash); color: var(--you); }
 .trail { display: flex; gap: .25rem; flex-wrap: wrap; margin: .2rem 0; }
 .trail i { font-style: normal; font-size: .76rem; padding: .08rem .45rem; border-radius: 999px; color: var(--ink-3); border: 1px solid var(--rule); }
 .trail i.ok { color: var(--ink-2); border-color: transparent; background: var(--busy-wash); }

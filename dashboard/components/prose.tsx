@@ -23,11 +23,13 @@ function Picture({ src, alt }: { src: string; alt: string }): ReactNode {
   const app = useAppOrNull();
   const own = app === null ? null : repoMediaPath(src, app.client.repo);
   const [url, setUrl] = useState<string | null>(null);
+  const ownPath = own?.path ?? null;
+  const ownRef = own?.ref ?? null;
   useEffect(() => {
-    if (app === null || own === null) return;
+    if (app === null || ownPath === null || ownRef === null) return;
     let alive = true;
     let made: string | null = null;
-    app.client.mediaFile(own.path, own.ref).then(
+    app.client.mediaFile(ownPath, ownRef).then(
       (blob) => {
         if (!alive || blob === null) return;
         made = URL.createObjectURL(blob);
@@ -39,7 +41,7 @@ function Picture({ src, alt }: { src: string; alt: string }): ReactNode {
       alive = false;
       if (made !== null) URL.revokeObjectURL(made);
     };
-  }, [app, own?.path, own?.ref]);
+  }, [app, ownPath, ownRef]);
   if (own === null || url === null) {
     return (
       <a href={src} target="_blank" rel="noopener noreferrer" className="prose-img-link">

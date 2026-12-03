@@ -14,6 +14,8 @@ import { SETTINGS_LABEL } from "./settings.js";
 
 /** The label every sandbox amendment PR carries. The branch name is the fallback for PRs opened before it existed. */
 export const SANDBOX_LABEL = "factory:sandbox";
+/** Marks an amendment the factory closed because main's sandbox already had what it adds. */
+export const NOT_NEEDED_LABEL = "factory:not-needed";
 
 /** A work item's pipeline, or one of the PR kinds that are not work items. */
 export type PrKind = Pipeline | "setup" | "sandbox_amendment" | "settings" | "other";
