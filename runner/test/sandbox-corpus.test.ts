@@ -323,7 +323,9 @@ describe.runIf(ON)("fault cases: the walkthrough gate, through the shipped CLI",
 
   it("with the open network (the default), refusals in the agent's firewall are not the app's and do not fail the walkthrough", async () => {
     const r = await gate(good, `${JSON.stringify({ host: "cdn.assets.example:443", decision: "TCP_DENIED" })}\n`);
-    expect(r.out).not.toContain("denied host cdn.assets.example");
-    expect(r.code).toBe(0);
+    // The fixture's app answers 500 on /api/invoices, so the gate still fails,
+    // for that and nothing else.
+    expect(r.out).not.toContain("cdn.assets.example");
+    expect(r.out).toContain("POST /api/invoices 500");
   }, LONG);
 });

@@ -381,6 +381,9 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       and the firewall's refusals, checked against the report. --draft runs the
       same check inside the agent's container; --template writes a report
       skeleton with every journey named.
+  bsf sandbox app-log --out FILE [--lines N]
+      Write the end of the app's log on the runner to FILE, with every secret
+      value the sandbox started with replaced by [redacted].
   bsf sandbox egress --logs DIR [--out PATH]
       The hosts the firewall refused, with counts and wildcard suggestions.
   bsf sandbox browser session --open PATH --wait-url GLOB [--script FILE] [--timeout S]
