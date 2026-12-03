@@ -1,18 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, win32 } from "node:path";
 import { invocation, quoteForCmd, resolveOnPath, spawnSyncPortable } from "../src/lib/portable-spawn.js";
 
 describe("programs start the same way on every platform", () => {
   it("starts a program directly everywhere but a Windows launcher", () => {
     expect(invocation("npm", ["i", "a b"], { platform: "linux" })).toEqual({ file: "npm", args: ["i", "a b"], verbatim: false });
-    const exists = (p: string) => p === join("C:\\bin", "git.exe");
-    expect(invocation("git", ["log"], { platform: "win32", env: { PATH: "C:\\bin", PATHEXT: ".EXE;.CMD" }, exists })).toEqual({ file: join("C:\\bin", "git.exe"), args: ["log"], verbatim: false });
+    const exists = (p: string) => p === win32.join("C:\\bin", "git.exe");
+    expect(invocation("git", ["log"], { platform: "win32", env: { PATH: "C:\\bin", PATHEXT: ".EXE;.CMD" }, exists })).toEqual({ file: win32.join("C:\\bin", "git.exe"), args: ["log"], verbatim: false });
   });
 
   it("sends a .cmd launcher through cmd.exe with every argument quoted", () => {
-    const exists = (p: string) => p === join("C:\\node", "npm.cmd");
+    const exists = (p: string) => p === win32.join("C:\\node", "npm.cmd");
     const inv = invocation("npm", ["install", "a b", "x&y"], { platform: "win32", env: { PATH: "C:\\node", PATHEXT: ".EXE;.CMD", ComSpec: "C:\\Windows\\cmd.exe" }, exists });
     expect(inv.file).toBe("C:\\Windows\\cmd.exe");
     expect(inv.verbatim).toBe(true);

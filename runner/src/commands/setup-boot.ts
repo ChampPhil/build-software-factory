@@ -232,7 +232,7 @@ export function readBootFiles(dir: string, root: string): BootFiles {
       notExercised: manifest.notExercised,
     });
   }
-  return { trial, walkthrough, egressLines: egress === null ? [] : formatEgress(egress, manifest.egress) };
+  return { trial, walkthrough, egressLines: egress === null || openNetworkAt(root) ? [] : formatEgress(egress, manifest.egress) };
 }
 
 /**

@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { withRemoteBrowser, browserEndpoint, playwrightCoreCli, browserServe, BROWSER_PORT } from "../src/commands/browser-host.js";
+import { bridgeAddress, withRemoteBrowser, browserEndpoint, playwrightCoreCli, browserServe, BROWSER_PORT } from "../src/commands/browser-host.js";
 // @ts-expect-error -- a plain .mjs script with no type declarations
 import { hostVariant, BROWSER_PORT as VARIANT_PORT } from "../scripts/host-variants.mjs";
 
@@ -65,5 +65,17 @@ describe("names the sandbox supplies do not wait for a person", () => {
     const wait = buildWait(scan as never, { fake: [], ignore: [], replace: [], skipped_sign_in: [] }, keys, [], provided);
     expect(wait.names.map((n) => `${n.name}:${n.decision}`)).toEqual(["DATABASE_URL:sandbox", "MAIL_KEY:missing"]);
     expect(wait.waiting).toBe(1);
+  });
+});
+
+describe("the address both sides use for the runner", () => {
+  // Live boot 47205542749: mapping host.docker.internal to 127.0.0.1 on the
+  // runner reached the agent's container through its hosts file, where
+  // 127.0.0.1 is the container, and the app was refused there.
+  it("is the docker bridge's address, never loopback", () => {
+    expect(bridgeAddress(() => "3: docker0    inet 172.17.0.1/16 brd 172.17.255.255 scope global docker0\       valid_lft forever")).toBe("172.17.0.1");
+    expect(bridgeAddress(() => "3: docker0    inet 10.9.0.1/24 brd 10.9.0.255 scope global docker0")).toBe("10.9.0.1");
+    expect(bridgeAddress(() => "inet 127.0.0.1/8")).toBe("172.17.0.1");
+    expect(bridgeAddress(() => { throw new Error("no docker0"); })).toBe("172.17.0.1");
   });
 });

@@ -1,6 +1,6 @@
 import { spawn, spawnSync, type SpawnOptions, type SpawnSyncOptions, type SpawnSyncOptionsWithStringEncoding, type SpawnSyncReturns } from "node:child_process";
 import { existsSync } from "node:fs";
-import { delimiter, extname, isAbsolute, join } from "node:path";
+import { win32 } from "node:path";
 
 /**
  * Starting a program the same way on every platform.
@@ -36,6 +36,7 @@ export function quoteForCmd(arg: string, doubleEscape: boolean): string {
 /** Where a bare command name resolves on PATH, Windows-style, or null. */
 export function resolveOnPath(cmd: string, env: NodeJS.ProcessEnv, exists: (p: string) => boolean = existsSync): string | null {
   const exts = (env["PATHEXT"] ?? ".COM;.EXE;.BAT;.CMD").split(";").filter((e) => e !== "");
+  const { delimiter, extname, isAbsolute, join } = win32;
   const withExt = extname(cmd) !== "" ? [cmd] : exts.map((e) => `${cmd}${e.toLowerCase()}`);
   if (isAbsolute(cmd) || cmd.includes("/") || cmd.includes("\\")) {
     return withExt.find(exists) ?? (exists(cmd) ? cmd : null);

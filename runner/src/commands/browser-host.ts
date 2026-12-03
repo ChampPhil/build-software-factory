@@ -59,6 +59,20 @@ export function withRemoteBrowser(current: string | null, port: number): string 
   return `${JSON.stringify({ ...cfg, browser: { ...browser, remoteEndpoint: browserEndpoint(port) } }, null, 2)}\n`;
 }
 
+/**
+ * The docker bridge's IPv4 address on the runner, from `ip -4 -o addr show docker0`;
+ * Docker's default when it cannot be read.
+ */
+export function bridgeAddress(read: () => string): string {
+  try {
+    const m = /\binet\s+(\d{1,3}(?:\.\d{1,3}){3})\//.exec(read());
+    if (m?.[1] !== undefined && !m[1].startsWith("127.")) return m[1];
+  } catch {
+    // no docker0: the default below
+  }
+  return "172.17.0.1";
+}
+
 /** Where the agent's Playwright build lives on the runner: `@playwright/cli`'s own playwright-core. */
 export function playwrightCoreCli(globalRoot: string): string | null {
   for (const p of [
@@ -125,9 +139,15 @@ export async function browserServe(opts: {
   }
 
   // The same address reaches the app from the agent's shell and from here.
+  // It must be the docker bridge's address, never 127.0.0.1: the agent's
+  // container is given the runner's hosts file, and there 127.0.0.1 is the
+  // container itself, so the app and this server were refused from inside
+  // it. The bridge address is the runner from both sides, and the agent's
+  // firewall lets it through on the forwarded ports.
   try {
     if (process.platform === "linux" && !/\bhost\.docker\.internal\b/.test(readFileSync("/etc/hosts", "utf8"))) {
-      execFileSync("sudo", ["sh", "-c", "echo '127.0.0.1 host.docker.internal' >> /etc/hosts"], { stdio: "ignore" });
+      const ip = bridgeAddress(() => execFileSync("ip", ["-4", "-o", "addr", "show", "docker0"], { encoding: "utf8" }));
+      execFileSync("sudo", ["sh", "-c", `echo '${ip} host.docker.internal' >> /etc/hosts`], { stdio: "ignore" });
     }
   } catch {
     log("could not map host.docker.internal on the runner; pages that name it may not load");
