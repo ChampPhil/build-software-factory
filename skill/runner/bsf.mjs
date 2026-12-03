@@ -22263,7 +22263,7 @@ function thinnerTest(declared, actual) {
       return "the recipe runs a thinner slice than the repo's own test script";
     }
   }
-  const runnerArgs = cmd.replace(/(^|[\s;&|(])(?:python[\d.]*|py(?:\s+-\d[\d.]*)?)\s+-m\s+(?=\S)/g, "$1");
+  const runnerArgs = cmd.replace(/(^|[\s;&|(])(?:[^\s;&|()]*[/\\])?(?:python[\d.]*|py(?:\s+-\d[\d.]*)?)\s+-m\s+(?=\S)/g, "$1");
   if (/ -- |(?:^|\s)(?:-k|-m|--filter)\s/.test(runnerArgs)) return "the recipe runs a thinner slice than the repo's own test script";
   const tokens = runnerArgs.split(/\s+/);
   for (let i = 0; i < tokens.length; i += 1) {

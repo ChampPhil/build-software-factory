@@ -340,6 +340,7 @@ describe("Canvas 2 — deep audit landmine fixes (F-01 through F-23)", () => {
     // The interpreter's -m names the runner; pytest's own -m/-k still narrow it.
     expect(thinnerTest(["pytest"], "python -m pytest")).toBeNull();
     expect(thinnerTest(["pytest"], "cd api && python3.12 -m pytest -q")).toBeNull();
+    expect(thinnerTest(["pytest"], ".venv/bin/python -m pytest")).toBeNull();
     expect(thinnerTest(["pytest"], "python -m pytest -m 'not slow'")).toMatch(/thinner slice/);
     expect(thinnerTest(["pytest"], "python -m pytest -k invoices")).toMatch(/thinner slice/);
 
