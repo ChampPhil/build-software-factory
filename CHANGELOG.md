@@ -6,6 +6,8 @@ sees in their upgrade pull request.
 
 ## Unreleased
 
+## v0.5.0 (2026-12-03)
+
 Product work flows end to end again. A request now gets past brainstorm. A
 verifier's rejection reaches the PR and the builder even when a later step
 crashes. A correct PR no longer shows a red or never-ending factory check
@@ -98,6 +100,10 @@ works the same on every platform.
 - The walkthrough keeps the end of the app's own log beside its report
   (`bsf sandbox app-log`), with the sandbox's secret values replaced, so a
   server error the page saw can be traced from the boot's files.
+- A walkthrough journey that depends on something the recipe declares under
+  `capabilities.not_exercised` is stopped before that point and reported as
+  `"not_exercised"`, not failed. The gate accepts only a `what` the manifest
+  declares, and still fails a walkthrough in which no journey passed.
 
 - `bsf uninstall` now also removes what setup left outside the factory's own
   folders: the `bsf-command-cache-*` Actions caches, the factory's settings in

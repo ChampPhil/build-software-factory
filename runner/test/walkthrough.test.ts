@@ -343,3 +343,38 @@ describe("Stage 2 workflow contracts (factory-setup-boot.yml + factory-setup-wal
     expect(doc.jobs.walkthrough?.uses).toBe("./.github/workflows/factory-setup-walkthrough.lock.yml");
   });
 });
+
+describe("a journey whose dependency the recipe declares not exercised", () => {
+  const pay = {
+    name: "Pay with card", signed_in: true, ok: false, steps_taken: ["Opened the sent invoice"],
+    observed: "Did not press Pay: Stripe Checkout is declared not exercised", screenshot: null, error: null,
+  };
+  const evidence = { notExercised: ["Pay with card (Stripe Checkout session creation)"] };
+
+  it("is reported, not failed, when it names the declared item word for word", () => {
+    const r = validateWalkthroughReport(
+      { ...validReport(), journeys: [...validReport().journeys, { ...pay, not_exercised: "pay with card (Stripe Checkout session creation)" }] },
+      makeArtifactDir(), evidence,
+    );
+    expect(r.ok, r.errors.join("\n")).toBe(true);
+    expect(r.advisories?.join("\n")).toContain('journey "Pay with card" was not exercised');
+  });
+
+  it("fails when the reason is not one the recipe declares, so an agent cannot excuse a failure", () => {
+    const r = validateWalkthroughReport(
+      { ...validReport(), journeys: [...validReport().journeys, { ...pay, not_exercised: "Stripe was flaky" }] },
+      makeArtifactDir(), evidence,
+    );
+    expect(r.ok).toBe(false);
+    expect(r.errors.join("\n")).toContain("which the manifest's capabilities.not_exercised does not declare");
+  });
+
+  it("still fails a walkthrough in which nothing was exercised and passed", () => {
+    const r = validateWalkthroughReport(
+      { ...validReport(), journeys: [{ ...pay, screenshot: "screenshots/dashboard.png", not_exercised: "Pay with card (Stripe Checkout session creation)" }] },
+      makeArtifactDir(), evidence,
+    );
+    expect(r.ok).toBe(false);
+    expect(r.errors.join("\n")).toContain("no journey was exercised and passed");
+  });
+});

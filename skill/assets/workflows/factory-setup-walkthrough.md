@@ -345,6 +345,13 @@ beside the verdict and never decides it.
   `playwright-cli video-start /tmp/gh-aw/agent/bsf/walkthrough/recordings/journeys.webm`
   then `playwright-cli video-stop` before you close the browser. A missing
   video does not fail the walkthrough; a missing screenshot does.
+- A journey that depends on something the manifest lists under
+  `capabilities.not_exercised` (by its `what` or its `paths`) is not driven
+  past that point: open the page, stop before the action that needs it, save
+  the screenshot, and set `"ok": false` with `"not_exercised"` holding that
+  item's `what`, word for word. The gate reports such a journey and does not
+  fail it. It refuses any `not_exercised` the manifest does not declare, so
+  never use it to excuse something that broke.
 - Do **not** invent or skip a journey. If a journey breaks (blank screen, auth bounce to any login screen, broken button, 500 API response, hydration crash), still save a screenshot of the broken state so the setup agent can see it, mark that journey `"ok": false` with the exact diagnosis in `"error"`, and set the overall `"verdict"` to `"fail"`.
 
 ## 4. Write the structured report
@@ -389,6 +396,7 @@ Rules for `report.json`:
 - Every list is a list of **strings**. `console_errors` holds each message exactly as the console printed it; `failed_requests` holds lines like `"GET /api/me 401"`, never objects.
 - Every request the app answered with 400 or more, every console error, and every host the firewall refused needs one line in `accounted`: `{"what": "<the exact key>", "seen_by_person": "<what a person using the page sees because of it>"}`. The key is `METHOD PATH STATUS` for a request (query values dropped, as in `/tmp/gh-aw/agent/bsf/requests.jsonl`), the message itself for a console error, and `denied host HOST` for a refused host. A handled 401 on a signed-out page is fine once it is accounted for; you do not need to argue it.
 - What is fatal: a 5xx from the app, or a script or stylesheet that failed to load. Accounting for those does not make the walkthrough pass; set the journey `"ok": false` and say what broke.
+- A journey may carry `"not_exercised": "<the manifest's what>"` (see section 3); leave the key out otherwise.
 - Do not repeat in `defeatist_gaps` what `capabilities.not_exercised` in the manifest already declares. That list says what the sandbox does not cover; the gaps list is for what you found broken or hollow.
 - Before you finish, run the same check the gate runs and fix the report until it prints no error:
 
