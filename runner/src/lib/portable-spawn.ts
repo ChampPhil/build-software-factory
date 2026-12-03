@@ -36,7 +36,10 @@ export function quoteForCmd(arg: string, doubleEscape: boolean): string {
 /** Where a bare command name resolves on PATH, Windows-style, or null. */
 export function resolveOnPath(cmd: string, env: NodeJS.ProcessEnv, exists: (p: string) => boolean = existsSync): string | null {
   const exts = (env["PATHEXT"] ?? ".COM;.EXE;.BAT;.CMD").split(";").filter((e) => e !== "");
-  const { delimiter, extname, isAbsolute, join } = win32;
+  const { delimiter } = win32;
+  const extname = (p: string): string => win32.extname(p);
+  const isAbsolute = (p: string): boolean => win32.isAbsolute(p);
+  const join = (...p: string[]): string => win32.join(...p);
   const withExt = extname(cmd) !== "" ? [cmd] : exts.map((e) => `${cmd}${e.toLowerCase()}`);
   if (isAbsolute(cmd) || cmd.includes("/") || cmd.includes("\\")) {
     return withExt.find(exists) ?? (exists(cmd) ? cmd : null);

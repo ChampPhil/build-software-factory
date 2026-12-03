@@ -16830,7 +16830,10 @@ function quoteForCmd(arg, doubleEscape) {
 }
 function resolveOnPath(cmd, env, exists = existsSync3) {
   const exts = (env["PATHEXT"] ?? ".COM;.EXE;.BAT;.CMD").split(";").filter((e) => e !== "");
-  const { delimiter: delimiter2, extname: extname7, isAbsolute: isAbsolute5, join: join55 } = win32;
+  const { delimiter: delimiter2 } = win32;
+  const extname7 = (p) => win32.extname(p);
+  const isAbsolute5 = (p) => win32.isAbsolute(p);
+  const join55 = (...p) => win32.join(...p);
   const withExt = extname7(cmd) !== "" ? [cmd] : exts.map((e) => `${cmd}${e.toLowerCase()}`);
   if (isAbsolute5(cmd) || cmd.includes("/") || cmd.includes("\\")) {
     return withExt.find(exists) ?? (exists(cmd) ? cmd : null);
