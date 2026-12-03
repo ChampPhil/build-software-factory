@@ -101,7 +101,13 @@ themselves. Do not print the command as an optional follow-up.
    headings, never a document of the same name that is theirs. It deletes
    the `factory-setup-agent` label and `agentic-workflows`, the label gh-aw
    puts on its issues, unless the repository has gh-aw workflows of its own,
-   in which case that one stays and the plan says so. It
+   in which case that one stays and the plan says so. On the same terms it
+   deletes the two files gh-aw writes when it compiles: `.github/aw/actions-lock.json`
+   and the lock-file line in `.gitattributes` (the file goes only when that
+   line was the whole of it). It takes the factory's browser settings out of
+   `.playwright/cli.config.json` and deletes the file when nothing else is in
+   it. It deletes the factory's Actions caches, the ones named
+   `bsf-command-cache-`. It
    deletes the factory's Actions secrets and variables: `FACTORY_SANDBOX_ENV`
    (a copy of their local `.env`) and the Apps' private keys. It leaves
    `ANTHROPIC_API_KEY` on the repository, because that key may have been

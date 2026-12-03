@@ -37231,6 +37231,89 @@ function stripFactoryDependabot(text) {
 `;
   return { text: normalized.replace(/\n/g, newline), removed: true };
 }
+var GHAW_GITATTRIBUTES = /^\.github\/workflows\/\*\.lock\.yml\s+linguist-generated=true(\s+merge=ours)?\s*$/;
+var GHAW_ACTIONS_LOCK = ".github/aw/actions-lock.json";
+function stripGhAwGitattributes(text) {
+  const newline = text.includes("\r\n") ? "\r\n" : "\n";
+  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  const kept = lines.filter((l) => !GHAW_GITATTRIBUTES.test(l));
+  if (kept.length === lines.length) return { text, removed: false };
+  if (kept.every((l) => l.trim() === "")) return { text: null, removed: true };
+  const body = kept.join("\n").replace(/\n{3,}/g, "\n\n");
+  return { text: (body.endsWith("\n") ? body : `${body}
+`).replace(/\n/g, newline), removed: true };
+}
+var PLAYWRIGHT_CLI_CONFIG = ".playwright/cli.config.json";
+var FACTORY_DISABLED_FEATURES = [
+  "AvoidUnnecessaryBeforeUnloadCheckSync",
+  "DestroyProfileOnBrowserClose",
+  "HttpsUpgrades",
+  "HttpsFirstBalancedModeAutoEnable",
+  "LensOverlay",
+  "MediaRouter",
+  "PaintHolding",
+  "ThirdPartyStoragePartitioning",
+  "AvoidCorsURLLoaderRestartOnRedirect",
+  "TcpPortRandomizationWin",
+  "OptimizationHints",
+  "NetworkTimeServiceQuerying",
+  "AimEnabled",
+  "PreconnectToSearch",
+  "msForceBrowserSignIn",
+  "msEdgeUpdateLaunchServicesPreferredVersion",
+  "AutofillServerCommunication"
+];
+function stripFactoryPlaywrightConfig(text) {
+  let cfg;
+  try {
+    cfg = JSON.parse(text);
+  } catch {
+    return { text, removed: false };
+  }
+  if (cfg === null || typeof cfg !== "object" || Array.isArray(cfg)) return { text, removed: false };
+  const root = cfg;
+  const browser = root["browser"];
+  const launch = browser?.["launchOptions"];
+  const args = launch?.["args"];
+  if (browser === void 0 || launch === void 0 || !Array.isArray(args)) return { text, removed: false };
+  const disable = "--disable-features=";
+  const secure = "--unsafely-treat-insecure-origin-as-secure=";
+  let removed = false;
+  const kept = [];
+  for (const a of args) {
+    if (typeof a === "string" && a.startsWith(disable)) {
+      const names2 = a.slice(disable.length).split(",").filter(Boolean);
+      if (names2.includes("AutofillServerCommunication")) {
+        removed = true;
+        const theirs = names2.filter((n) => !FACTORY_DISABLED_FEATURES.includes(n));
+        if (theirs.length > 0) kept.push(disable + theirs.join(","));
+        continue;
+      }
+    }
+    if (typeof a === "string" && a.startsWith(secure)) {
+      const origins = a.slice(secure.length).split(",").filter(Boolean);
+      if (origins.length > 0 && origins.every((o) => /^https?:\/\/host\.docker\.internal(:\d+)?\/?$/.test(o))) {
+        removed = true;
+        continue;
+      }
+    }
+    kept.push(a);
+  }
+  if (!removed) return { text, removed: false };
+  if (kept.length > 0) launch["args"] = kept;
+  else delete launch["args"];
+  if (Object.keys(launch).length === 0) delete browser["launchOptions"];
+  const onlyName = Object.keys(browser).every((k) => k === "browserName") && (browser["browserName"] ?? "chromium") === "chromium";
+  if (onlyName) delete browser["browserName"];
+  if (Object.keys(browser).length === 0) delete root["browser"];
+  if (Object.keys(root).length === 0) return { text: null, removed: true };
+  return { text: `${JSON.stringify(root, null, 2)}${text.endsWith("\n") ? "\n" : ""}`, removed: true };
+}
+async function factoryCaches(gh) {
+  const pages = await gh.get(`repos/${gh.repo}/actions/caches?key=bsf-command-cache-&per_page=100`, { paginate: true }).catch(() => []);
+  const list = Array.isArray(pages) ? pages : [pages];
+  return list.flatMap((p) => p.actions_caches ?? []).filter((c) => c.key.startsWith("bsf-command-cache-")).map((c) => ({ id: c.id, key: c.key, bytes: c.size_in_bytes ?? 0 }));
+}
 function dataRepoFromFactoryYaml(text) {
   let doc;
   try {
@@ -37359,6 +37442,20 @@ async function planUninstall(opts) {
   } catch {
     dependabot = { action: "keep" };
   }
+  const rewrites = [];
+  const rewrite = (path2, strip) => {
+    try {
+      const r = strip(readFileSync19(join19(opts.root, path2), "utf8"));
+      if (r.removed) rewrites.push({ path: path2, text: r.text });
+    } catch {
+    }
+  };
+  if (!keepGhAwLabel) {
+    rewrite(".gitattributes", stripGhAwGitattributes);
+    if (existsSync17(join19(opts.root, GHAW_ACTIONS_LOCK))) files2.push(GHAW_ACTIONS_LOCK);
+  }
+  rewrite(PLAYWRIGHT_CLI_CONFIG, stripFactoryPlaywrightConfig);
+  const caches = await factoryCaches(opts.gh);
   let dataRepo = null;
   try {
     dataRepo = dataRepoFromFactoryYaml(readFileSync19(join19(opts.root, ".factory/definition/factory.yaml"), "utf8"));
@@ -37416,7 +37513,7 @@ async function planUninstall(opts) {
   );
   if (keepGhAwLabel) {
     leftForYou.push(
-      `The label ${GHAW_LABEL} is kept: this repository has gh-aw workflows of its own that use it. Delete it in the repository's labels if it is no longer wanted.`
+      `The label ${GHAW_LABEL}, .gitattributes' lock-file line and ${GHAW_ACTIONS_LOCK} are kept: this repository has gh-aw workflows of its own that use them. Delete them if they are no longer wanted.`
     );
   }
   const branches = listFactoryBranches(opts.root);
@@ -37436,6 +37533,8 @@ async function planUninstall(opts) {
     secrets: [...FACTORY_SECRETS],
     variables: [...FACTORY_VARIABLES],
     dependabot,
+    rewrites,
+    caches,
     localHook: opts.localHook === true,
     localHookAgents: opts.localHookAgents ?? [],
     dataRepo,
@@ -37485,6 +37584,10 @@ async function applyUninstall(gh, branch, plan) {
     await gh.send("DELETE", `repos/${gh.repo}/actions/variables/${encodeURIComponent(name)}`).catch(() => void 0);
     done.push(`removed variable ${name}`);
   }
+  for (const c of plan.caches) {
+    await gh.send("DELETE", `repos/${gh.repo}/actions/caches/${c.id}`).catch(() => void 0);
+  }
+  if (plan.caches.length > 0) done.push(`removed ${plan.caches.length} Actions cache(s) named bsf-command-cache-*`);
   if (plan.dataRef === "purged") {
     const repos = [gh.repo, ...plan.dataRepo === null ? [] : [plan.dataRepo]];
     for (const repo of repos) {
@@ -37521,6 +37624,14 @@ function formatPlan(plan, applied) {
   }
   if (plan.dependabot.action === "delete") lines.push(`${verb} .github/dependabot.yml, which only tracked the factory runner.`);
   else if (plan.dependabot.action === "edit") lines.push(`${verb} the factory's runner entry from .github/dependabot.yml. The other entries stay.`);
+  for (const r of plan.rewrites) {
+    lines.push(r.text === null ? `${verb} ${r.path}, which only held what the factory added.` : `${verb} the factory's part of ${r.path}. The rest stays.`);
+  }
+  if (plan.files.includes(GHAW_ACTIONS_LOCK)) lines.push(`${verb} ${GHAW_ACTIONS_LOCK}, which gh-aw wrote when it compiled the factory's workflows.`);
+  if (plan.caches.length > 0) {
+    const mb2 = Math.round(plan.caches.reduce((n, c) => n + c.bytes, 0) / (1024 * 1024));
+    lines.push(`${verb} ${plan.caches.length} Actions cache(s) the factory's workflows saved (bsf-command-cache-*, ${mb2} MB).`);
+  }
   if (plan.secrets.length > 0) {
     lines.push(`${verb} the factory's Actions secrets and variables: ${[...plan.secrets, ...plan.variables].join(", ")}.`);
     lines.push(`${applied ? "Kept" : "Would keep"} ${KEPT_SECRETS.join(", ")} on the repository: it may predate the factory or be used elsewhere.`);
@@ -43284,6 +43395,10 @@ async function uninstallCommand(args) {
       rmSync10(join49(root, ".github/dependabot.yml"), { force: true });
     } else if (plan.dependabot.action === "edit") {
       writeFileSync29(join49(root, ".github/dependabot.yml"), plan.dependabot.text);
+    }
+    for (const r of plan.rewrites) {
+      if (r.text === null) rmSync10(join49(root, r.path), { force: true });
+      else writeFileSync29(join49(root, r.path), r.text);
     }
     const removed = removeLocalFactory(root);
     if (removed !== null) process.stdout.write(`removed ${LOCAL_FACTORY_DIR}/ on this computer

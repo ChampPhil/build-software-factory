@@ -9,6 +9,10 @@
  * What this removes is the machinery: the workflows that run agents, the
  * `.factory/` directory, the labels the factory created, and the required
  * checks it added to branch protection. After it, nothing runs on its own.
+ * The factory's leftovers elsewhere go with it: its Actions caches, its
+ * browser settings in `.playwright/cli.config.json`, and the files gh-aw
+ * writes when it compiles (when no gh-aw workflow of the repository's own
+ * still needs them).
  *
  * `.factory/` is removed on this computer, not only in the pull request that
  * takes it off GitHub. The folder also holds files git never tracked (a
@@ -103,6 +107,15 @@ export interface UninstallPlan {
    * whole file.
    */
   readonly dependabot: { readonly action: "keep" } | { readonly action: "edit"; readonly text: string } | { readonly action: "delete" };
+  /**
+   * Other files setup or gh-aw wrote into, rewritten without the factory's
+   * part. `text` null means that part was the whole file, so it is deleted.
+   * Today: `.gitattributes` (gh-aw's lock-file line) and
+   * `.playwright/cli.config.json` (the browser settings the walkthrough adds).
+   */
+  readonly rewrites: readonly { readonly path: string; readonly text: string | null }[];
+  /** The factory's Actions caches (`bsf-command-cache-*`). Deleted with the machinery. */
+  readonly caches: readonly { readonly id: number; readonly key: string; readonly bytes: number }[];
   /** Remove the correction hook from each agent that has it on this computer. */
   readonly localHook: boolean;
   /** Which agents that is, named for the report. */
@@ -358,6 +371,136 @@ export function stripFactoryDependabot(text: string): { readonly text: string; r
   return { text: normalized.replace(/\n/g, newline), removed: true };
 }
 
+/** The `.gitattributes` line `gh aw compile` adds, with or without a merge driver. */
+const GHAW_GITATTRIBUTES = /^\.github\/workflows\/\*\.lock\.yml\s+linguist-generated=true(\s+merge=ours)?\s*$/;
+
+/** The lock file `gh aw compile` writes beside the workflows it compiles. */
+export const GHAW_ACTIONS_LOCK = ".github/aw/actions-lock.json";
+
+/**
+ * Take gh-aw's lock-file line out of `.gitattributes`.
+ *
+ * `gh aw compile` adds it the first time it compiles a workflow in the
+ * repository. Only call this when the repository has no gh-aw workflows of
+ * its own: theirs still need the line.
+ *
+ * text: the current `.gitattributes`.
+ * Returns the rewritten text, null when that line was the whole file, or
+ * `removed: false` when the line is not there.
+ */
+export function stripGhAwGitattributes(text: string): { readonly text: string | null; readonly removed: boolean } {
+  const newline = text.includes("\r\n") ? "\r\n" : "\n";
+  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  const kept = lines.filter((l) => !GHAW_GITATTRIBUTES.test(l));
+  if (kept.length === lines.length) return { text, removed: false };
+  if (kept.every((l) => l.trim() === "")) return { text: null, removed: true };
+  const body = kept.join("\n").replace(/\n{3,}/g, "\n\n");
+  return { text: (body.endsWith("\n") ? body : `${body}\n`).replace(/\n/g, newline), removed: true };
+}
+
+/** Where the Playwright CLI reads its browser settings, relative to the repository root. */
+export const PLAYWRIGHT_CLI_CONFIG = ".playwright/cli.config.json";
+
+/**
+ * The features the setup walkthrough disables in the Playwright CLI's browser.
+ *
+ * Playwright's own list, which the walkthrough has to repeat because Chromium
+ * keeps only the last `--disable-features`, plus AutofillServerCommunication,
+ * the one the factory adds. Keep in step with factory-setup-walkthrough.md.
+ */
+export const FACTORY_DISABLED_FEATURES = [
+  "AvoidUnnecessaryBeforeUnloadCheckSync", "DestroyProfileOnBrowserClose", "HttpsUpgrades",
+  "HttpsFirstBalancedModeAutoEnable", "LensOverlay", "MediaRouter", "PaintHolding", "ThirdPartyStoragePartitioning",
+  "AvoidCorsURLLoaderRestartOnRedirect", "TcpPortRandomizationWin", "OptimizationHints", "NetworkTimeServiceQuerying",
+  "AimEnabled", "PreconnectToSearch", "msForceBrowserSignIn", "msEdgeUpdateLaunchServicesPreferredVersion",
+  "AutofillServerCommunication",
+] as const;
+
+/**
+ * Take the factory's browser settings out of `.playwright/cli.config.json`.
+ *
+ * Two kinds of argument are the factory's. The `--disable-features` list the
+ * walkthrough writes, recognised by AutofillServerCommunication: the names
+ * the repository disabled itself stay. And
+ * `--unsafely-treat-insecure-origin-as-secure` when every origin it names is
+ * `host.docker.internal`, the address the factory's private copy of the app
+ * is served on, so sign-in works there. Anything else in the file is the
+ * repository's and stays.
+ *
+ * text: the current file.
+ * Returns the rewritten text, null when nothing but the factory's settings was
+ * in it, or `removed: false` when none of them are there (or it is not JSON).
+ */
+export function stripFactoryPlaywrightConfig(text: string): { readonly text: string | null; readonly removed: boolean } {
+  let cfg: unknown;
+  try {
+    cfg = JSON.parse(text);
+  } catch {
+    return { text, removed: false };
+  }
+  if (cfg === null || typeof cfg !== "object" || Array.isArray(cfg)) return { text, removed: false };
+  const root = cfg as Record<string, unknown>;
+  const browser = root["browser"] as Record<string, unknown> | undefined;
+  const launch = browser?.["launchOptions"] as Record<string, unknown> | undefined;
+  const args = launch?.["args"];
+  if (browser === undefined || launch === undefined || !Array.isArray(args)) return { text, removed: false };
+
+  const disable = "--disable-features=";
+  const secure = "--unsafely-treat-insecure-origin-as-secure=";
+  let removed = false;
+  const kept: unknown[] = [];
+  for (const a of args) {
+    if (typeof a === "string" && a.startsWith(disable)) {
+      const names = a.slice(disable.length).split(",").filter(Boolean);
+      if (names.includes("AutofillServerCommunication")) {
+        removed = true;
+        const theirs = names.filter((n) => !(FACTORY_DISABLED_FEATURES as readonly string[]).includes(n));
+        if (theirs.length > 0) kept.push(disable + theirs.join(","));
+        continue;
+      }
+    }
+    if (typeof a === "string" && a.startsWith(secure)) {
+      const origins = a.slice(secure.length).split(",").filter(Boolean);
+      if (origins.length > 0 && origins.every((o) => /^https?:\/\/host\.docker\.internal(:\d+)?\/?$/.test(o))) {
+        removed = true;
+        continue;
+      }
+    }
+    kept.push(a);
+  }
+  if (!removed) return { text, removed: false };
+
+  if (kept.length > 0) launch["args"] = kept;
+  else delete launch["args"];
+  if (Object.keys(launch).length === 0) delete browser["launchOptions"];
+  // The walkthrough's file names the browser too; on its own that says nothing.
+  const onlyName = Object.keys(browser).every((k) => k === "browserName") && (browser["browserName"] ?? "chromium") === "chromium";
+  if (onlyName) delete browser["browserName"];
+  if (Object.keys(browser).length === 0) delete root["browser"];
+  if (Object.keys(root).length === 0) return { text: null, removed: true };
+  return { text: `${JSON.stringify(root, null, 2)}${text.endsWith("\n") ? "\n" : ""}`, removed: true };
+}
+
+/**
+ * The factory's Actions caches: the command cache its workflows save under
+ * `bsf-command-cache-`. Each one can be hundreds of megabytes, and they count
+ * against the repository's cache allowance until GitHub evicts them.
+ *
+ * gh: the client for the repository being uninstalled.
+ * Returns each cache's id, key and size; empty when they cannot be listed.
+ */
+export async function factoryCaches(gh: GitHub): Promise<readonly { readonly id: number; readonly key: string; readonly bytes: number }[]> {
+  type Page = { readonly actions_caches?: readonly { readonly id: number; readonly key: string; readonly size_in_bytes?: number }[] };
+  const pages = await gh
+    .get<Page | readonly Page[]>(`repos/${gh.repo}/actions/caches?key=bsf-command-cache-&per_page=100`, { paginate: true })
+    .catch((): readonly Page[] => []);
+  const list = (Array.isArray(pages) ? pages : [pages]) as readonly Page[];
+  return list
+    .flatMap((p) => p.actions_caches ?? [])
+    .filter((c) => c.key.startsWith("bsf-command-cache-"))
+    .map((c) => ({ id: c.id, key: c.key, bytes: c.size_in_bytes ?? 0 }));
+}
+
 /**
  * The private repository the factory definition names, when records are stored there.
  *
@@ -606,6 +749,26 @@ export async function planUninstall(opts: UninstallOptions & { readonly files: r
     dependabot = { action: "keep" };
   }
 
+  // gh-aw writes these the first time it compiles a workflow. They are the
+  // factory's to take out only when no gh-aw workflow of the repository's own
+  // is left to need them.
+  const rewrites: { path: string; text: string | null }[] = [];
+  const rewrite = (path: string, strip: (t: string) => { readonly text: string | null; readonly removed: boolean }): void => {
+    try {
+      const r = strip(readFileSync(join(opts.root, path), "utf8"));
+      if (r.removed) rewrites.push({ path, text: r.text });
+    } catch {
+      // Not there: nothing to do.
+    }
+  };
+  if (!keepGhAwLabel) {
+    rewrite(".gitattributes", stripGhAwGitattributes);
+    if (existsSync(join(opts.root, GHAW_ACTIONS_LOCK))) files.push(GHAW_ACTIONS_LOCK);
+  }
+  rewrite(PLAYWRIGHT_CLI_CONFIG, stripFactoryPlaywrightConfig);
+
+  const caches = await factoryCaches(opts.gh);
+
   let dataRepo: string | null = null;
   try {
     dataRepo = dataRepoFromFactoryYaml(readFileSync(join(opts.root, ".factory/definition/factory.yaml"), "utf8"));
@@ -694,8 +857,8 @@ export async function planUninstall(opts: UninstallOptions & { readonly files: r
 
   if (keepGhAwLabel) {
     leftForYou.push(
-      `The label ${GHAW_LABEL} is kept: this repository has gh-aw workflows of its own that use it. ` +
-        "Delete it in the repository's labels if it is no longer wanted.",
+      `The label ${GHAW_LABEL}, .gitattributes' lock-file line and ${GHAW_ACTIONS_LOCK} are kept: ` +
+        "this repository has gh-aw workflows of its own that use them. Delete them if they are no longer wanted.",
     );
   }
 
@@ -718,6 +881,8 @@ export async function planUninstall(opts: UninstallOptions & { readonly files: r
     secrets: [...FACTORY_SECRETS],
     variables: [...FACTORY_VARIABLES],
     dependabot,
+    rewrites,
+    caches,
     localHook: opts.localHook === true,
     localHookAgents: opts.localHookAgents ?? [],
     dataRepo,
@@ -791,6 +956,11 @@ export async function applyUninstall(gh: GitHub, branch: string, plan: Uninstall
     done.push(`removed variable ${name}`);
   }
 
+  for (const c of plan.caches) {
+    await gh.send("DELETE", `repos/${gh.repo}/actions/caches/${c.id}`).catch(() => undefined);
+  }
+  if (plan.caches.length > 0) done.push(`removed ${plan.caches.length} Actions cache(s) named bsf-command-cache-*`);
+
   if (plan.dataRef === "purged") {
     const repos = [gh.repo, ...(plan.dataRepo === null ? [] : [plan.dataRepo])];
     for (const repo of repos) {
@@ -843,6 +1013,14 @@ export function formatPlan(plan: UninstallPlan, applied: boolean): string {
   }
   if (plan.dependabot.action === "delete") lines.push(`${verb} .github/dependabot.yml, which only tracked the factory runner.`);
   else if (plan.dependabot.action === "edit") lines.push(`${verb} the factory's runner entry from .github/dependabot.yml. The other entries stay.`);
+  for (const r of plan.rewrites) {
+    lines.push(r.text === null ? `${verb} ${r.path}, which only held what the factory added.` : `${verb} the factory's part of ${r.path}. The rest stays.`);
+  }
+  if (plan.files.includes(GHAW_ACTIONS_LOCK)) lines.push(`${verb} ${GHAW_ACTIONS_LOCK}, which gh-aw wrote when it compiled the factory's workflows.`);
+  if (plan.caches.length > 0) {
+    const mb = Math.round(plan.caches.reduce((n, c) => n + c.bytes, 0) / (1024 * 1024));
+    lines.push(`${verb} ${plan.caches.length} Actions cache(s) the factory's workflows saved (bsf-command-cache-*, ${mb} MB).`);
+  }
   if (plan.secrets.length > 0) {
     lines.push(`${verb} the factory's Actions secrets and variables: ${[...plan.secrets, ...plan.variables].join(", ")}.`);
     lines.push(`${applied ? "Kept" : "Would keep"} ${KEPT_SECRETS.join(", ")} on the repository: it may predate the factory or be used elsewhere.`);
