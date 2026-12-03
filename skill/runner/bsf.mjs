@@ -35206,6 +35206,10 @@ function validateWalkthroughReport(raw, artifactDir, evidence = {}) {
       const observed = typeof j["observed"] === "string" ? j["observed"].trim() : null;
       const screenshot = j["screenshot"] === null || typeof j["screenshot"] === "string" ? j["screenshot"] : void 0;
       const error = j["error"] === null || typeof j["error"] === "string" ? j["error"] : void 0;
+      const notExercised = j["not_exercised"];
+      if (notExercised !== void 0 && notExercised !== null && (typeof notExercised !== "string" || notExercised.trim() === "")) {
+        errors.push(`journeys[${index}].not_exercised must be the manifest's not_exercised "what", word for word, when present`);
+      }
       if (name === null) errors.push(`journeys[${index}].name must be a non-empty string`);
       if (signedIn === null) errors.push(`journeys[${index}].signed_in must be a boolean`);
       if (ok === null) errors.push(`journeys[${index}].ok must be a boolean`);
@@ -35229,7 +35233,8 @@ function validateWalkthroughReport(raw, artifactDir, evidence = {}) {
           steps_taken: stepsTaken,
           observed,
           screenshot,
-          error
+          error,
+          ...typeof notExercised === "string" && notExercised.trim() !== "" ? { not_exercised: notExercised.trim() } : {}
         });
       }
     });
@@ -35305,8 +35310,17 @@ function validateWalkthroughReport(raw, artifactDir, evidence = {}) {
   const gaps = (report.fidelity_audit?.defeatist_gaps ?? []).filter((g) => !declared.some((d) => g.toLowerCase().includes(d)));
   const advisories = gaps.length > 0 ? [`fidelity audit found backend/sandbox gap(s) (${gaps.length}): ${gaps.join(" | ")}`] : [];
   let validScreenshots = 0;
+  const declaredWhat = new Map((evidence.notExercised ?? []).map((n) => [n.trim().toLowerCase(), n.trim()]));
   for (const j of report.journeys) {
-    if (!j.ok) {
+    if (j.not_exercised !== void 0) {
+      if (!declaredWhat.has(j.not_exercised.toLowerCase())) {
+        errors.push(
+          `journey "${j.name}" says it depends on "${j.not_exercised}", which the manifest's capabilities.not_exercised does not declare` + (declaredWhat.size > 0 ? ` (it declares: ${[...declaredWhat.values()].join("; ")})` : "")
+        );
+      } else if (!j.ok) {
+        advisories.push(`journey "${j.name}" was not exercised: the recipe declares "${declaredWhat.get(j.not_exercised.toLowerCase()) ?? ""}" not exercised`);
+      }
+    } else if (!j.ok) {
       errors.push(`journey "${j.name}" failed: ${j.error ?? j.observed}`);
     }
     if (j.screenshot !== null) {
@@ -35327,6 +35341,9 @@ function validateWalkthroughReport(raw, artifactDir, evidence = {}) {
   }
   if (validScreenshots === 0) {
     errors.push("walkthrough recorded zero valid screenshot files on disk");
+  }
+  if (!report.journeys.some((j) => j.ok)) {
+    errors.push("no journey was exercised and passed: a walkthrough that drove nothing proves nothing");
   }
   return { ok: errors.length === 0, errors, report, ...advisories.length > 0 ? { advisories } : {} };
 }
@@ -42599,7 +42616,7 @@ function toYaml(doc) {
 import { readFileSync as readFileSync55, appendFileSync as appendFileSync7, writeFileSync as writeFileSync32, mkdirSync as mkdirSync34, existsSync as existsSync52, readdirSync as readdirSync27, statSync as statSync17, rmSync as rmSync11 } from "node:fs";
 import { dirname as dirname23, join as join54 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-var VERSION = "0.4.0";
+var VERSION = "0.5.0";
 var USAGE2 = `bsf ${VERSION} \u2014 Build Software Factory runner
 
   bsf policy --pr N [--report-check NAME]

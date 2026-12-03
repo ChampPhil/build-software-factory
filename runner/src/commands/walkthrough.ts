@@ -25,6 +25,12 @@ export interface WalkthroughJourney {
   readonly observed: string;
   readonly screenshot: string | null;
   readonly error: string | null;
+  /**
+   * The manifest's `capabilities.not_exercised` item (its `what`, word for
+   * word) this journey depends on and so did not drive. Such a journey is
+   * reported, not failed: the recipe already says the sandbox does not cover it.
+   */
+  readonly not_exercised?: string;
 }
 
 /**
@@ -331,6 +337,10 @@ export function validateWalkthroughReport(raw: unknown, artifactDir: string, evi
       const screenshot =
         j["screenshot"] === null || typeof j["screenshot"] === "string" ? j["screenshot"] : undefined;
       const error = j["error"] === null || typeof j["error"] === "string" ? j["error"] : undefined;
+      const notExercised = j["not_exercised"];
+      if (notExercised !== undefined && notExercised !== null && (typeof notExercised !== "string" || notExercised.trim() === "")) {
+        errors.push(`journeys[${index}].not_exercised must be the manifest's not_exercised "what", word for word, when present`);
+      }
 
       if (name === null) errors.push(`journeys[${index}].name must be a non-empty string`);
       if (signedIn === null) errors.push(`journeys[${index}].signed_in must be a boolean`);
@@ -366,6 +376,7 @@ export function validateWalkthroughReport(raw: unknown, artifactDir: string, evi
           observed,
           screenshot,
           error,
+          ...(typeof notExercised === "string" && notExercised.trim() !== "" ? { not_exercised: notExercised.trim() } : {}),
         });
       }
     });
@@ -454,10 +465,21 @@ export function validateWalkthroughReport(raw: unknown, artifactDir: string, evi
   // A declared not_exercised item repeated as a gap is not a new gap.
   const declared = (evidence.notExercised ?? []).map((n) => n.trim().toLowerCase()).filter((n) => n !== "");
   const gaps = (report.fidelity_audit?.defeatist_gaps ?? []).filter((g) => !declared.some((d) => g.toLowerCase().includes(d)));
-  const advisories = gaps.length > 0 ? [`fidelity audit found backend/sandbox gap(s) (${gaps.length}): ${gaps.join(" | ")}`] : [];
+  const advisories: string[] = gaps.length > 0 ? [`fidelity audit found backend/sandbox gap(s) (${gaps.length}): ${gaps.join(" | ")}`] : [];
   let validScreenshots = 0;
+  const declaredWhat = new Map((evidence.notExercised ?? []).map((n) => [n.trim().toLowerCase(), n.trim()]));
   for (const j of report.journeys) {
-    if (!j.ok) {
+    if (j.not_exercised !== undefined) {
+      // Only what the recipe declares: an agent cannot excuse a failure by naming its own reason.
+      if (!declaredWhat.has(j.not_exercised.toLowerCase())) {
+        errors.push(
+          `journey "${j.name}" says it depends on "${j.not_exercised}", which the manifest's capabilities.not_exercised does not declare` +
+            (declaredWhat.size > 0 ? ` (it declares: ${[...declaredWhat.values()].join("; ")})` : ""),
+        );
+      } else if (!j.ok) {
+        advisories.push(`journey "${j.name}" was not exercised: the recipe declares "${declaredWhat.get(j.not_exercised.toLowerCase()) ?? ""}" not exercised`);
+      }
+    } else if (!j.ok) {
       errors.push(`journey "${j.name}" failed: ${j.error ?? j.observed}`);
     }
     if (j.screenshot !== null) {
@@ -478,6 +500,9 @@ export function validateWalkthroughReport(raw: unknown, artifactDir: string, evi
   }
   if (validScreenshots === 0) {
     errors.push("walkthrough recorded zero valid screenshot files on disk");
+  }
+  if (!report.journeys.some((j) => j.ok)) {
+    errors.push("no journey was exercised and passed: a walkthrough that drove nothing proves nothing");
   }
 
   return { ok: errors.length === 0, errors, report, ...(advisories.length > 0 ? { advisories } : {}) };
