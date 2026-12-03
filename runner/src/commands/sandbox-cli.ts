@@ -98,13 +98,15 @@ export function walkthroughCheckCommand(args: Args, write: (line: string, err: b
   // With an open network the browser runs on the runner, outside the agent's
   // firewall, so the firewall log holds only the agent's own commands: nothing
   // the app needs, and nothing a person has to account for.
+  const open = openNetworkAt();
   const evidence: WalkthroughEvidence = {
     requests,
-    ...(openNetworkAt() ? {} : { egress, egressAllowed: manifest.egress, egressRefused: manifest.egressRefused }),
+    ...(open ? {} : { egress, egressAllowed: manifest.egress, egressRefused: manifest.egressRefused }),
     notExercised: manifest.notExercised,
   };
   write(requests === null ? `no request log at ${requestsPath}: the app's responses were not recorded` : `request log: ${requests.length} response(s) from ${requestsPath}`, false);
-  if (egress !== null) for (const line of formatEgress(egress, manifest.egress)) write(line, false);
+  if (open) write("open network: the browser ran on the runner, so the agent firewall's log is not the app's and is not read", false);
+  else if (egress !== null) for (const line of formatEgress(egress, manifest.egress)) write(line, false);
   else write(`no firewall log at ${firewallPath}`, false);
   if (!draft) {
     // Keep the evidence beside the report, so the artifact carries it.

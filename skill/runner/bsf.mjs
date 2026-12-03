@@ -35428,13 +35428,15 @@ function walkthroughCheckCommand(args, write3) {
   const manifest = manifestEvidence(flag(args, "manifest", MANIFEST_PATH));
   const requests = readRequestLog(requestsPath);
   const egress = readDeniedHostsFile(firewallPath);
+  const open = openNetworkAt();
   const evidence = {
     requests,
-    ...openNetworkAt() ? {} : { egress, egressAllowed: manifest.egress, egressRefused: manifest.egressRefused },
+    ...open ? {} : { egress, egressAllowed: manifest.egress, egressRefused: manifest.egressRefused },
     notExercised: manifest.notExercised
   };
   write3(requests === null ? `no request log at ${requestsPath}: the app's responses were not recorded` : `request log: ${requests.length} response(s) from ${requestsPath}`, false);
-  if (egress !== null) for (const line of formatEgress(egress, manifest.egress)) write3(line, false);
+  if (open) write3("open network: the browser ran on the runner, so the agent firewall's log is not the app's and is not read", false);
+  else if (egress !== null) for (const line of formatEgress(egress, manifest.egress)) write3(line, false);
   else write3(`no firewall log at ${firewallPath}`, false);
   if (!draft) {
     try {
