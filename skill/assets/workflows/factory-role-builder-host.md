@@ -197,6 +197,15 @@ pre-agent-steps:
       echo "$RUNNER_TEMP/bsf" >> "$GITHUB_PATH"
       chmod +x "$RUNNER_TEMP/bsf/"*
       "$RUNNER_TEMP/bsf/bsf" --version
+  # The agent's container sees /tmp/gh-aw, not $RUNNER_TEMP or the runner's
+  # PATH, so the trusted runner is copied to the one path every prompt uses.
+  - name: Give the agent the trusted runner
+    shell: bash
+    run: |
+      mkdir -p /tmp/gh-aw/agent/bsf/bin
+      cp -R "$RUNNER_TEMP/bsf/." /tmp/gh-aw/agent/bsf/bin/
+      chmod +x /tmp/gh-aw/agent/bsf/bin/*
+      /tmp/gh-aw/agent/bsf/bin/bsf --version
   - name: Let the firewall reach the hosts this repo's manifest lists
     shell: bash
     env:
@@ -617,10 +626,18 @@ Before you finish, write into `/tmp/gh-aw/agent/bsf/report/`:
   fails a PR for lacking one; reviewers notice.
 - `focus`: the biggest changes a reviewer should be aware of — a new
   dependency on the URL, a changed contract, a migration — not a file list.
-- `technical.md`: how the change works, file by file, for someone about to
-  read the diff.
-- `conceptual.md`: what the change means for the product and why it is shaped
-  this way, for someone who will not read the diff.
+- `technical.md` and `conceptual.md`: the two breakdowns. They are the only
+  prose most people read about this change, so write them for someone who has
+  never opened this codebase, from the ground up, in short plain sentences.
+  The standard is exact; read it before you write a word, and check against
+  it before you finish:
+
+  ```bash
+  /tmp/gh-aw/agent/bsf/bin/bsf report guide
+  /tmp/gh-aw/agent/bsf/bin/bsf report breakdown-check --dir /tmp/gh-aw/agent/bsf/report
+  ```
+
+  Fix everything the check lists. What still falls short is shown on the PR.
 
 The verifier adds its own evidence after yours. A report that is missing a
 part fails the `factory/pr-report` check.

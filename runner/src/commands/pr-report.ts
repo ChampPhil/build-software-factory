@@ -1,4 +1,5 @@
 import { matchesAny } from "../lib/ui-paths.js";
+import { checkBreakdownDir } from "./breakdown.js";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import type { GitHub } from "../lib/github.js";
@@ -737,6 +738,11 @@ export function renderReport(input: RenderInput): Rendered {
   // briefing read as a complete one is the failure it exists to prevent.
   if (briefer?.degraded !== undefined && briefer.degraded.length > 0) {
     tail.push("### What this briefing still lacks", "", ...briefer.degraded.map((d) => `- ${d}`), "");
+  } else if (briefer === undefined && builder !== undefined) {
+    // Without a briefing, the builder's (or hardener's, or setup's) breakdowns
+    // are what a person reads, and the same is said of them.
+    const short = (builder.degraded ?? []).filter((d) => d.startsWith("the breakdowns fall short: "));
+    if (short.length > 0) tail.push("### What these breakdowns still lack", "", ...short.map((d) => `- ${d.slice("the breakdowns fall short: ".length)}`), "");
   }
   if (input.footer !== undefined) tail.push(`<sub>${input.footer}</sub>`);
   // The setup PR is a person's first sight of the factory, so it carries the byline.
@@ -1094,8 +1100,11 @@ export async function renderSetupReport(opts: {
     if (TEXT_EXT.has(extname(rel).toLowerCase()) && !rel.endsWith(".md")) inline[rel] = readFileSync(abs, "utf8").slice(0, INLINE_CAP);
   }
   const commit = changes.length === 0 ? null : await new FactoryStore(opts.gh, MEDIA_REF).data.commit(changes, `setup report for run ${opts.runId}`);
+  // The setup PR has no briefing, so its breakdowns are held to the same standard and what they lack is said.
+  const short = existsSync(file) ? checkBreakdownDir(opts.dir, null).map((d) => `the breakdowns fall short: ${d}`) : [];
   const stored: StoredReport = {
     role: "setup", attempt: 1, report: full, media_commit: commit, media_prefix: prefix, inline, problems, stored_at: opts.now,
+    ...(short.length === 0 ? {} : { degraded: short }),
   };
   return renderReport({ repo: opts.gh.repo, kind: "setup", reports: [stored], links: opts.links, footer: `Setup run ${opts.runId}` });
 }

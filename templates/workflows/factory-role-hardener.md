@@ -163,6 +163,15 @@ pre-agent-steps:
       echo "$RUNNER_TEMP/bsf" >> "$GITHUB_PATH"
       chmod +x "$RUNNER_TEMP/bsf/"*
       "$RUNNER_TEMP/bsf/bsf" --version
+  # The agent's container sees /tmp/gh-aw, not $RUNNER_TEMP or the runner's
+  # PATH, so the trusted runner is copied to the one path every prompt uses.
+  - name: Give the agent the trusted runner
+    shell: bash
+    run: |
+      mkdir -p /tmp/gh-aw/agent/bsf/bin
+      cp -R "$RUNNER_TEMP/bsf/." /tmp/gh-aw/agent/bsf/bin/
+      chmod +x /tmp/gh-aw/agent/bsf/bin/*
+      /tmp/gh-aw/agent/bsf/bin/bsf --version
   # The conventions this repository writes down for agents: AGENTS.md,
   # CLAUDE.md, .claude/skills/ and anything policy.yaml declares. Resolved on
   # every run rather than recorded at setup, so a file the owners added today
@@ -490,6 +499,19 @@ you give. Before you finish, write into `/tmp/gh-aw/agent/bsf/report/`:
   is truly nothing to watch.
 - `focus`: what a reviewer must notice, such as a new dependency, a changed
   contract or a migration. Not a file list.
+- `technical` and `conceptual`: `technical.md` and `conceptual.md`, the two
+  breakdowns. They are the only prose most people read about this change, so
+  write them for someone who has never opened this codebase, from the ground
+  up, in short plain sentences: what the problem was, the lever you chose and
+  why it beats the other two, and how it works. The standard is exact; read
+  it before you write, and check against it before you finish:
+
+  ```bash
+  /tmp/gh-aw/agent/bsf/bin/bsf report guide
+  /tmp/gh-aw/agent/bsf/bin/bsf report breakdown-check --dir /tmp/gh-aw/agent/bsf/report
+  ```
+
+  Fix everything the check lists. What still falls short is shown on the PR.
 
 ## Do not
 

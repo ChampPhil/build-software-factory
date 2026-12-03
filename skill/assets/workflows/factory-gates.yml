@@ -495,6 +495,201 @@ jobs:
     secrets:
       FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
 
+  # The breakdowns are the only prose most people read about a change, so a
+  # briefing that falls short of the standard is written again: only the
+  # briefer runs, and the check's own list of what it lacked is its
+  # instructions. At most 3 retries, so it cannot loop on cost; after that,
+  # what it still lacks stays on the PR as a note, as it always did.
+
+  briefing-check-1:
+    needs: [plan, briefer, briefer-budget]
+    if: always() && needs.briefer.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      short: ${{ steps.shortfall.outputs.short }}
+      feedback: ${{ steps.shortfall.outputs.feedback }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: .factory/bin
+          persist-credentials: false
+      - name: Put the trusted runner on PATH
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/bsf"
+          cp -R .factory/bin/. "$RUNNER_TEMP/bsf/"
+          chmod +x "$RUNNER_TEMP/bsf/"*
+          echo "$RUNNER_TEMP/bsf" >> "$GITHUB_PATH"
+      - name: Did attempt 1 of the briefing meet the standard
+        id: shortfall
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORK_ITEM: ${{ needs.plan.outputs.work_item }}
+        run: bsf report shortfall --work-item "$WORK_ITEM" --attempt 1
+
+  briefer-retry-1:
+    needs: [plan, briefing-check-1]
+    if: always() && needs.briefing-check-1.outputs.short == 'true'
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      id-token: write
+      issues: write
+      pull-requests: write
+    uses: ./.github/workflows/factory-role-briefer.lock.yml
+    with:
+      budget_key: ${{ github.run_id }}-${{ github.run_attempt }}-briefer-retry-1
+      model: ${{ needs.plan.outputs.model_briefer }}
+      work_item: ${{ needs.plan.outputs.work_item }}
+      pipeline: product_work
+      pr_number: ${{ fromJSON(needs.plan.outputs.pr_number) }}
+      commit: ${{ needs.plan.outputs.commit }}
+      attempt: 2
+      feedback: ${{ needs.briefing-check-1.outputs.feedback }}
+    secrets: inherit
+
+  briefer-retry-1-budget:
+    needs: briefer-retry-1
+    if: always() && needs.briefer-retry-1.result != 'skipped'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/factory-budget-settle.yml
+    with:
+      key: ${{ github.run_id }}-${{ github.run_attempt }}-briefer-retry-1
+    secrets:
+      FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+
+  briefing-check-2:
+    needs: [plan, briefer-retry-1, briefer-retry-1-budget]
+    if: always() && needs.briefer-retry-1.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      short: ${{ steps.shortfall.outputs.short }}
+      feedback: ${{ steps.shortfall.outputs.feedback }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: .factory/bin
+          persist-credentials: false
+      - name: Put the trusted runner on PATH
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/bsf"
+          cp -R .factory/bin/. "$RUNNER_TEMP/bsf/"
+          chmod +x "$RUNNER_TEMP/bsf/"*
+          echo "$RUNNER_TEMP/bsf" >> "$GITHUB_PATH"
+      - name: Did attempt 2 of the briefing meet the standard
+        id: shortfall
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORK_ITEM: ${{ needs.plan.outputs.work_item }}
+        run: bsf report shortfall --work-item "$WORK_ITEM" --attempt 2
+
+  briefer-retry-2:
+    needs: [plan, briefing-check-2]
+    if: always() && needs.briefing-check-2.outputs.short == 'true'
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      id-token: write
+      issues: write
+      pull-requests: write
+    uses: ./.github/workflows/factory-role-briefer.lock.yml
+    with:
+      budget_key: ${{ github.run_id }}-${{ github.run_attempt }}-briefer-retry-2
+      model: ${{ needs.plan.outputs.model_briefer }}
+      work_item: ${{ needs.plan.outputs.work_item }}
+      pipeline: product_work
+      pr_number: ${{ fromJSON(needs.plan.outputs.pr_number) }}
+      commit: ${{ needs.plan.outputs.commit }}
+      attempt: 3
+      feedback: ${{ needs.briefing-check-2.outputs.feedback }}
+    secrets: inherit
+
+  briefer-retry-2-budget:
+    needs: briefer-retry-2
+    if: always() && needs.briefer-retry-2.result != 'skipped'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/factory-budget-settle.yml
+    with:
+      key: ${{ github.run_id }}-${{ github.run_attempt }}-briefer-retry-2
+    secrets:
+      FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+
+  briefing-check-3:
+    needs: [plan, briefer-retry-2, briefer-retry-2-budget]
+    if: always() && needs.briefer-retry-2.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      short: ${{ steps.shortfall.outputs.short }}
+      feedback: ${{ steps.shortfall.outputs.feedback }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: .factory/bin
+          persist-credentials: false
+      - name: Put the trusted runner on PATH
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/bsf"
+          cp -R .factory/bin/. "$RUNNER_TEMP/bsf/"
+          chmod +x "$RUNNER_TEMP/bsf/"*
+          echo "$RUNNER_TEMP/bsf" >> "$GITHUB_PATH"
+      - name: Did attempt 3 of the briefing meet the standard
+        id: shortfall
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORK_ITEM: ${{ needs.plan.outputs.work_item }}
+        run: bsf report shortfall --work-item "$WORK_ITEM" --attempt 3
+
+  briefer-retry-3:
+    needs: [plan, briefing-check-3]
+    if: always() && needs.briefing-check-3.outputs.short == 'true'
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      id-token: write
+      issues: write
+      pull-requests: write
+    uses: ./.github/workflows/factory-role-briefer.lock.yml
+    with:
+      budget_key: ${{ github.run_id }}-${{ github.run_attempt }}-briefer-retry-3
+      model: ${{ needs.plan.outputs.model_briefer }}
+      work_item: ${{ needs.plan.outputs.work_item }}
+      pipeline: product_work
+      pr_number: ${{ fromJSON(needs.plan.outputs.pr_number) }}
+      commit: ${{ needs.plan.outputs.commit }}
+      attempt: 4
+      feedback: ${{ needs.briefing-check-3.outputs.feedback }}
+    secrets: inherit
+
+  briefer-retry-3-budget:
+    needs: briefer-retry-3
+    if: always() && needs.briefer-retry-3.result != 'skipped'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/factory-budget-settle.yml
+    with:
+      key: ${{ github.run_id }}-${{ github.run_attempt }}-briefer-retry-3
+    secrets:
+      FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+
   # The run that built this change does not wait for its gates: it parks and
   # leaves. When the verdict is recorded, this finishes it: clear, retry or
   # escalate. Nothing parked for this PR (a person's own PR) is a no-op (fix 6).
@@ -505,7 +700,7 @@ jobs:
   # a failed verification — skipped it and the change waited for a person.
   # Only a skipped `record` (nothing was judged) or a cancelled run stops it.
   decide:
-    needs: [record, briefer, briefer-budget]
+    needs: [record, briefer, briefer-budget, briefing-check-1, briefer-retry-1, briefer-retry-1-budget, briefing-check-2, briefer-retry-2, briefer-retry-2-budget, briefing-check-3, briefer-retry-3, briefer-retry-3-budget]
     if: always() && (needs.record.result == 'success' || needs.record.result == 'failure') && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 10
