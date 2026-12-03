@@ -145,13 +145,25 @@ describe("Canvas 1 — local setup CLI state machine & 2-strike circuit breaker"
       expect(runSetupComplete(dir, "guardrails_and_cleanup").code).toBe(0);
       expect(runSetupComplete(dir, "define_and_instrument").code).toBe(0);
 
+      // The last gate says what to ask, not just "ask the user".
+      const gate = runSetupNext(dir).lines.join("\n");
+      expect(gate).toContain("HUMAN GATE: Ask the user exactly this");
+      expect(gate).toMatch(/smoke-test issue/);
+
       const statusMid = runSetupLocalStatus(dir);
       expect(statusMid.lines[0]).toContain(`11/${LOCAL_SETUP_STEPS.length}`);
 
       const final = runSetupComplete(dir, "switch_on_and_smoke");
       expect(final.code).toBe(0);
       expect(final.lines.join("\n")).toContain("SETUP_COMPLETE");
-      expect(existsSync(join(dir, SETUP_STATE_REL))).toBe(false);
+      // Completion is durable: the installed factory's own files are not
+      // "resurrected", and the next call does not start over.
+      writeFileSync(join(dir, ".factory/env-decisions.json"), "{}");
+      const again = runSetupNext(dir);
+      expect(again.lines[0]).toBe("SETUP_COMPLETE");
+      expect(again.lines.join("\n")).not.toContain("WARNING");
+      expect(loadLocalSetupState(dir).completedAt).toBeDefined();
+      expect(existsSync(join(dir, SETUP_STATE_REL))).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -325,6 +337,11 @@ describe("Canvas 2 — deep audit landmine fixes (F-01 through F-23)", () => {
     expect(left).toEqual(["OTHER_LOCAL_URL"]);
 
     expect(thinnerTest(["vitest run"], "npx vitest run --config vitest.config.ts")).toBeNull();
+    // The interpreter's -m names the runner; pytest's own -m/-k still narrow it.
+    expect(thinnerTest(["pytest"], "python -m pytest")).toBeNull();
+    expect(thinnerTest(["pytest"], "cd api && python3.12 -m pytest -q")).toBeNull();
+    expect(thinnerTest(["pytest"], "python -m pytest -m 'not slow'")).toMatch(/thinner slice/);
+    expect(thinnerTest(["pytest"], "python -m pytest -k invoices")).toMatch(/thinner slice/);
 
     // Non-pytest pyproject.toml should not demand pytest, and env-decisions fake/ignore should suppress unusedSandboxKeysProblem.
     const dir = makeTempRepo("bsf-bootchecks-");
@@ -376,5 +393,21 @@ describe("Canvas 2 — deep audit landmine fixes (F-01 through F-23)", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("bsf audit run on a person's machine", () => {
+  it("reports what only a merged, Actions-side commit can show under can't-check-locally, not as a failure", async () => {
+    const { auditVerdict } = await import("../src/commands/audit.js");
+    const findings = [
+      { kind: "direct_push", detail: "d" },
+      { kind: "gate_not_run", detail: "g" },
+      { kind: "app_login_stale", detail: "a" },
+      { kind: "lock_file_stale", detail: "l" },
+    ] as const;
+    const local = auditVerdict(findings, true);
+    expect(local.blocking.map((f) => f.kind)).toEqual(["lock_file_stale"]);
+    expect(local.cannotCheckLocally.map((f) => f.kind)).toEqual(["direct_push", "gate_not_run", "app_login_stale"]);
+    expect(auditVerdict(findings, false).blocking).toHaveLength(4);
   });
 });

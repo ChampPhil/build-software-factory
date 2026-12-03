@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -139,5 +139,25 @@ describe("assembleMine", () => {
       now: "2026-11-28T00:00:00Z",
     });
     expect(done.code).toBe(2);
+  });
+
+  it("will not replace a list holding decided candidates unless forced", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "mine-"));
+    const out = join(dir, "candidates.json");
+    const decided = { schema: "candidates/1", candidates: [{ status: "accepted", problem_class: "x" }] };
+    writeFileSync(out, JSON.stringify(decided));
+    const base = {
+      session: { available: false, corrections: [], searched: 0, note: "no sessions" },
+      clear: [], pending: [],
+      counts: { session_searches: 0, reverts: 0, fixes: 0, reviews: 0, bugs: 0, prose: 0 },
+      notes: [], out, reportPath: join(dir, "mining-report.json"), now: "2026-11-28T00:00:00Z",
+    };
+    const refused = await assembleMine(base);
+    expect(refused.code).toBe(1);
+    expect(refused.lines.join("\n")).toContain("1 decided candidate(s)");
+    expect(JSON.parse(readFileSync(out, "utf8"))).toEqual(decided);
+    const forced = await assembleMine({ ...base, force: true });
+    expect(forced.code).toBe(0);
+    expect(forced.lines.join("\n")).toContain("dropping 1 decided");
   });
 });

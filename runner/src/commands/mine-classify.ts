@@ -427,6 +427,8 @@ export async function assembleMine(opts: {
   readonly out: string;
   readonly reportPath: string;
   readonly mergeInto?: string;
+  /** Replace `out` even when it holds decided candidates. Without it, they are never dropped. */
+  readonly force?: boolean;
   readonly now: string;
 }): Promise<{ readonly code: number; readonly lines: readonly string[] }> {
   const lines: string[] = [...opts.notes];
@@ -472,6 +474,24 @@ export async function assembleMine(opts: {
   const all = [...opts.clear, ...admitted];
   const mined = candidatesFrom(clusterCorrections(all), opts.now);
   let doc: CandidatesFile = { schema: "candidates/1", candidates: mined };
+  if (opts.mergeInto === undefined && existsSync(opts.out)) {
+    // Replacing the list would drop what a person already decided (accepted,
+    // rejected, installed): refuse unless told to, and say how to keep them.
+    let decided = 0;
+    try {
+      decided = (JSON.parse(readFileSync(opts.out, "utf8")) as CandidatesFile).candidates.filter((c) => c.status !== "pending").length;
+    } catch {
+      // An unreadable list holds no decisions to keep.
+    }
+    if (decided > 0 && opts.force !== true) {
+      lines.push(
+        `${opts.out} holds ${decided} decided candidate(s); replacing it would drop them. ` +
+          `Run again without --merge-into to merge (the default), or pass --force to replace it.`,
+      );
+      return { code: 1, lines };
+    }
+    if (decided > 0) lines.push(`--force: replacing ${opts.out} and dropping ${decided} decided candidate(s)`);
+  }
   if (opts.mergeInto !== undefined) {
     // Update mode. The existing list holds decisions — accepted, rejected,
     // installed — and re-mining must not undo any of them, or re-offer

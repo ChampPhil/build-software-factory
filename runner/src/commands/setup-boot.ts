@@ -362,11 +362,49 @@ export interface LocalBootOptions {
  * world: the outside world.
  * Returns 0 when the boot reached what it was asked to, 1 when it did not or was refused, 2 on a wrong command line.
  */
+/**
+ * Files bsf writes under .factory/ that the cloud boot never reads: local
+ * state, downloaded boots, and records for the person (the bootstrap PR body,
+ * the mining report, rule proofs). Their being uncommitted cannot make the run
+ * boot something other than what is on disk.
+ */
+const NOT_BOOTED = [
+  /(^|\/)setup-state\.json$/,
+  /^\.factory\/setup\//,
+  /^\.factory\/bootstrap-pr\.md$/,
+  /^\.factory\/guardrails\/(mining-report|proofs)\.json$/,
+];
+
+/** The path a `git status --porcelain` line names (the new one, for a rename). */
+function porcelainPath(line: string): string {
+  return (line.slice(3).split(" -> ").pop() ?? "").replace(/^"|"$/g, "");
+}
+
+/** The `git status --porcelain` lines under .factory/ that would change what the cloud boot runs. */
+export function uncommittedForBoot(porcelain: string): string[] {
+  return porcelain
+    .split("\n")
+    .filter((l) => l.trim() !== "")
+    .filter((l) => !NOT_BOOTED.some((re) => re.test(porcelainPath(l))));
+}
+
+/** The one command that commits and pushes the files a boot refused over. */
+export function commitCommand(lines: readonly string[]): string {
+  // A rename stages both sides, so the old path is not left behind.
+  const paths = lines.flatMap((l) => l.slice(3).split(" -> ").map((p) => p.replace(/^"|"$/g, ""))).filter((p) => p !== "");
+  const quoted = paths.map((p) => (/[^\w./-]/.test(p) ? `"${p}"` : p));
+  return `git add -A -- ${quoted.join(" ")} && git commit -m "Update the factory's sandbox files" && git push`;
+}
+
 export async function runLocalBoot(root: string, opts: LocalBootOptions, world: BootWorld): Promise<number> {
   const git = (...args: string[]) => world.run("git", args);
-  const dirty = git("status", "--porcelain", "--", ".factory").stdout.split("\n").filter((l) => l.trim() !== "" && !/setup-state\.json|\.factory\/setup\//.test(l));
+  const dirty = uncommittedForBoot(git("status", "--porcelain", "--", ".factory").stdout);
   if (dirty.length > 0) {
-    world.log(`refusing to boot: .factory/ has changes that are not committed, so the run would not boot what is on disk:\n${dirty.join("\n")}`, true);
+    world.log(
+      `refusing to boot: .factory/ has changes that are not committed, so the run would not boot what is on disk:\n${dirty.join("\n")}\n` +
+        `Commit and push them first:\n  ${commitCommand(dirty)}`,
+      true,
+    );
     return 1;
   }
   const branch = git("rev-parse", "--abbrev-ref", "HEAD").stdout.trim();

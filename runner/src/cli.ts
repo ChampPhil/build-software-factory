@@ -7,7 +7,7 @@ import {
   DiskLoader, RefLoader, loadPolicy, loadBaselines, loadCoverage, changedFilesSince, changedLinesSince,
   POLICY_PATH, resolveRead,
 } from "./lib/config.js";
-import { runStaticGate, runCoverageGate, repoHasTests, checkedFromCheckRuns, summarizeGates, GATES_CHECK, type JobResult } from "./commands/gates-run.js";
+import { gateFailureTail, runStaticGate, runCoverageGate, repoHasTests, checkedFromCheckRuns, summarizeGates, GATES_CHECK, type JobResult } from "./commands/gates-run.js";
 import { runPolicyCommand } from "./commands/policy-run.js";
 import { isSetupChange, planGates, queuedPullNumber } from "./commands/gates.js";
 import { SCHEMA_NAMES, assertValid, type SchemaName, SCHEMA_DIR } from "./lib/schema.js";
@@ -17,7 +17,7 @@ import { runMergeCommand } from "./commands/merge-run.js";
 import { runGardenCommand } from "./commands/garden.js";
 import { runConflictsCommand } from "./commands/conflicts.js";
 import { runSyncCommand } from "./commands/sync-settings.js";
-import { runAuditCommand, blockingFindings } from "./commands/audit.js";
+import { auditVerdict, runAuditCommand } from "./commands/audit.js";
 import { scanAssetHosts } from "./commands/asset-hosts.js";
 import {
   scanProse, renderProse, budgetVerdict, budgetBytes, alwaysLoaded, proseBaseSizes, prosePayload,
@@ -321,12 +321,14 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       are their private conversations.
 
   bsf mine-corrections [--exclude ID,ID] [--out PATH] [--source NAME]
-                       [--merge-into PATH] [--classes PATH]
+                       [--merge-into PATH] [--classes PATH] [--force true]
       Read the Claude Code and Cursor sessions the user did not exclude and
       find the moments they corrected an agent. Each one is a rule they
       already wanted. Installs the pinned memex when it is missing. Writes
       guardrail candidates. A checkout with no transcripts for those two
       tools is reported by the folders that were searched.
+      An existing list is merged into by default; --force true replaces it,
+      and without it a list holding decided candidates is never replaced.
       With --merge-into, the existing list is kept and only genuinely new
       problems are added — what the skill's update mode needs, since one the
       user already rejected must not be offered again.
@@ -1057,6 +1059,9 @@ async function maybeReportCheck(
   summary: string,
   fallbackName: string,
 ): Promise<void> {
+  // A failed gate's job log printed only "failed with exit 1" and the cause
+  // was in the check run alone. Print its end here too.
+  if (conclusion === "failure") process.stderr.write(gateFailureTail(title, summary));
   const name = typeof args["report-check"] === "string" ? args["report-check"] : null;
   if (name === null) return;
   const repo = process.env["GITHUB_REPOSITORY"];
@@ -3051,13 +3056,18 @@ async function auditCommand(args: Args): Promise<number> {
     configuredAppLogins: appLogins(),
   });
   for (const c of report.checked) process.stdout.write(`checked: ${c}\n`);
-  const blocking = blockingFindings(report.findings);
+  const { blocking, cannotCheckLocally } = auditVerdict(report.findings, process.env["GITHUB_ACTIONS"] !== "true");
   // Everything is reported; only a finding that means something really got
   // past the gates fails the run. A check that has not concluded, and a
   // lookup GitHub had not caught up with, are both normal.
   for (const f of report.findings) {
+    if (cannotCheckLocally.includes(f)) continue;
     const out = blocking.includes(f) ? process.stderr : process.stdout;
     out.write(`${f.kind}: ${f.detail}\n`);
+  }
+  if (cannotCheckLocally.length > 0) {
+    process.stdout.write("can't check locally (the factory-audit workflow checks these after a merge):\n");
+    for (const f of cannotCheckLocally) process.stdout.write(`  ${f.kind}: ${f.detail}\n`);
   }
   setOutput("findings", String(blocking.length));
   if (blocking.length === 0) {
@@ -3378,9 +3388,9 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
     const candidate = args["candidate"];
     const out = args["out"];
     if (typeof candidate !== "string" || typeof out !== "string") die("usage: bsf sandbox trial --candidate PATH --out PATH [--until STAGE]");
-    const { UNTIL_STAGES } = await import("./commands/sandbox.js");
+    const { UNTIL_STAGES, untilProblem } = await import("./commands/sandbox.js");
     const untilRaw = typeof args["until"] === "string" ? args["until"].trim() : "";
-    if (untilRaw !== "" && !(UNTIL_STAGES as readonly string[]).includes(untilRaw)) die(`--until takes one of: ${UNTIL_STAGES.join(", ")}`);
+    if (untilRaw !== "" && !(UNTIL_STAGES as readonly string[]).includes(untilRaw)) die(untilProblem(untilRaw));
     const until = untilRaw === "" ? undefined : (untilRaw as import("./commands/sandbox.js").UntilStage);
     let fakeKeys: readonly string[] | null = null;
     const repo = process.env["GITHUB_REPOSITORY"];
@@ -4506,11 +4516,15 @@ async function mineCommand(args: Args): Promise<number> {
   process.stdout.write(`${fromGithubReal.note}\n`);
 
   const split = splitFindings({ session: report.corrections, repo: fromRepo, github: fromGithubReal });
-  const mergeInto = typeof args["merge-into"] === "string" ? args["merge-into"] : undefined;
+  // Re-mining merges into the existing list by default, so the decisions in
+  // it survive; --force replaces it.
+  const force = args["force"] === true || args["force"] === "true";
+  const explicitMerge = typeof args["merge-into"] === "string" ? args["merge-into"] : undefined;
   const out =
     typeof args["out"] === "string"
       ? args["out"]
-      : (mergeInto ?? ".factory/guardrails/candidates.json");
+      : (explicitMerge ?? ".factory/guardrails/candidates.json");
+  const mergeInto = explicitMerge ?? (!force && existsSync(out) ? out : undefined);
   const classes = typeof args["classes"] === "string" ? args["classes"] : undefined;
   const done = await assembleMine({
     session: report,
@@ -4529,6 +4543,7 @@ async function mineCommand(args: Args): Promise<number> {
     out,
     reportPath: join(repoPath, ".factory/guardrails/mining-report.json"),
     ...(mergeInto === undefined ? {} : { mergeInto }),
+    force,
     now: nowIso(),
   });
   for (const line of done.lines) process.stdout.write(`${line}\n`);

@@ -155,3 +155,14 @@ describe("line-level diff coverage", () => {
     expect(diffCoverage(cov, ["a.ts"], { "a.ts": new Set([1, 2]) })).toBe(null);
   });
 });
+
+describe("a failed gate's job log", () => {
+  it("ends with the failing command's own output", async () => {
+    const { gateFailureTail } = await import("../src/commands/gates-run.js");
+    const summary = Array.from({ length: 100 }, (_, i) => `line ${i}`).join("\n") + "\nTypeError: Cannot read properties of null (reading '1')";
+    const out = gateFailureTail("Gate 2 — tests failed", summary);
+    expect(out.startsWith("gate failed: Gate 2 — tests failed\n")).toBe(true);
+    expect(out).toContain("41 earlier line(s)");
+    expect(out.trimEnd().endsWith("TypeError: Cannot read properties of null (reading '1')")).toBe(true);
+  });
+});

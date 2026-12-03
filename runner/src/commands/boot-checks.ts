@@ -155,8 +155,12 @@ export function thinnerTest(declared: readonly string[], actual: string | null):
       return "the recipe runs a thinner slice than the repo's own test script";
     }
   }
-  if (/ -- |(?:^|\s)(?:-k|-m|--filter)\s/.test(cmd)) return "the recipe runs a thinner slice than the repo's own test script";
-  const tokens = cmd.split(/\s+/);
+  // `-k`/`-m` narrow a run only when they are the test runner's own flags:
+  // `python -m pytest` names the runner, it does not filter it. Drop the
+  // interpreter's module flag before judging.
+  const runnerArgs = cmd.replace(/(^|[\s;&|(])(?:python[\d.]*|py(?:\s+-\d[\d.]*)?)\s+-m\s+(?=\S)/g, "$1");
+  if (/ -- |(?:^|\s)(?:-k|-m|--filter)\s/.test(runnerArgs)) return "the recipe runs a thinner slice than the repo's own test script";
+  const tokens = runnerArgs.split(/\s+/);
   for (let i = 0; i < tokens.length; i += 1) {
     const tok = tokens[i] ?? "";
     const prev = i > 0 ? (tokens[i - 1] ?? "") : "";

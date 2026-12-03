@@ -686,3 +686,14 @@ export function summarizeGates(input: {
   }
   return { conclusion: ok ? "success" : "failure", lines };
 }
+
+/**
+ * What a failed gate prints to its job log: the check's title and the last
+ * lines of its text, which is where a failing command's own output ends up.
+ */
+export function gateFailureTail(title: string, summary: string, lines = 60): string {
+  const all = summary.replace(/\r\n/g, "\n").trimEnd().split("\n");
+  const tail = all.slice(-lines);
+  const cut = all.length > tail.length ? `… (${all.length - tail.length} earlier line(s) are in the check run)\n` : "";
+  return `gate failed: ${title}\n${cut}${tail.join("\n")}\n`;
+}

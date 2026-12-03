@@ -19,6 +19,8 @@ import {
   bootDiff,
   BOOTS_DIR,
   bootReading,
+  commitCommand,
+  uncommittedForBoot,
   previousVerdicts,
   recordLocalBoot,
   runLocalBoot,
@@ -236,5 +238,38 @@ describe("bsf setup boot from the person's machine", () => {
     expect(printed).toContain("where the time went");
     expect(printed).toContain("sign-in failed: the page never reached /home");
     expect(printed).toContain("first recorded boot");
+  });
+});
+
+describe("what keeps a boot from starting", () => {
+  it("ignores files bsf writes that the boot never reads, and names the command for the rest", () => {
+    const status = [
+      "?? .factory/bootstrap-pr.md",
+      " M .factory/guardrails/mining-report.json",
+      "?? .factory/setup/boots/123/trial.json",
+      " M .factory/env-decisions.json",
+      "R  .factory/sandbox/old.json -> .factory/sandbox/manifest.json",
+    ].join("\n");
+    const dirty = uncommittedForBoot(status);
+    expect(dirty).toEqual([" M .factory/env-decisions.json", "R  .factory/sandbox/old.json -> .factory/sandbox/manifest.json"]);
+    expect(commitCommand(dirty)).toBe(
+      'git add -A -- .factory/env-decisions.json .factory/sandbox/old.json .factory/sandbox/manifest.json && git commit -m "Update the factory\'s sandbox files" && git push',
+    );
+  });
+});
+
+describe("--until", () => {
+  it("names the same stages a boot records, in the same order, with the walkthrough after them", async () => {
+    const { UNTIL_STAGES } = await import("../src/commands/sandbox.js");
+    const { BOOT_STAGES } = await import("../src/commands/setup-state.js");
+    expect([...BOOT_STAGES]).toEqual([...UNTIL_STAGES, "walkthrough"]);
+  });
+
+  it("suggests the nearest stage, and --stage for the walkthrough", async () => {
+    const { untilProblem } = await import("../src/commands/sandbox.js");
+    expect(untilProblem("signin")).toContain("Did you mean --until sign_in?");
+    expect(untilProblem("tests")).toContain("Did you mean --until test?");
+    expect(untilProblem("walkthrough")).toContain("use --stage walkthrough");
+    expect(untilProblem("deploy")).not.toContain("Did you mean");
   });
 });

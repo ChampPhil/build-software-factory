@@ -783,6 +783,35 @@ export const UNTIL_STAGES = ["install", "build", "seed", "run", "sign_in", "prob
 export type UntilStage = (typeof UNTIL_STAGES)[number];
 
 /**
+ * What to say about an `--until` value that is not a stage: the nearest stage
+ * by spelling (`signin`, `tests`, `probe`), or the flag that does the thing
+ * when it is the walkthrough, which is chosen with `--stage`.
+ */
+export function untilProblem(value: string): string {
+  const all = `--until takes one of: ${UNTIL_STAGES.join(", ")}`;
+  const v = value.trim().toLowerCase().replace(/[-\s]/g, "_");
+  if (v === "walkthrough" || v === "walk") return `${all}. The walkthrough is its own stage: use --stage walkthrough.`;
+  const near = [...UNTIL_STAGES]
+    .map((s) => ({ s, d: editDistance(v, s) }))
+    .sort((a, b) => a.d - b.d)[0];
+  return near !== undefined && near.d <= Math.max(2, Math.floor(near.s.length / 3)) ? `${all}. Did you mean --until ${near.s}?` : all;
+}
+
+function editDistance(a: string, b: string): number {
+  const row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i += 1) {
+    let prev = row[0] ?? 0;
+    row[0] = i;
+    for (let j = 1; j <= b.length; j += 1) {
+      const cur = row[j] ?? 0;
+      row[j] = Math.min(cur + 1, (row[j - 1] ?? 0) + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = cur;
+    }
+  }
+  return row[b.length] ?? 0;
+}
+
+/**
  * Run a candidate manifest and measure the tier it reaches.
  *
  * Every stage that can run does: a failed install stops the trial, because
