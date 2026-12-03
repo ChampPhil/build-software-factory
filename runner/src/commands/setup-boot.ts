@@ -85,6 +85,29 @@ export function realBootWorld(root: string): BootWorld {
   };
 }
 
+/**
+ * The last walkthrough's verdict on each journey, as the small JSON the next
+ * walkthrough is given, or null when no boot has walked through yet. Verdicts
+ * used to flip between boots with nothing in the app changed; with the last
+ * verdict in hand, the walkthrough has to say what changed when it differs.
+ *
+ * root: the checkout, whose boot folders keep each run's files.
+ * boots: every recorded boot, oldest first.
+ */
+export function previousVerdicts(root: string, boots: readonly BootRecord[]): string | null {
+  for (const b of [...boots].reverse()) {
+    if (b.cancelled) continue;
+    const journeys = readBootFiles(join(root, BOOTS_DIR, b.runId), root).walkthrough?.report?.journeys;
+    if (journeys === undefined || journeys.length === 0) continue;
+    const cut = (s: string | null | undefined, n: number) => (s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
+    return JSON.stringify({
+      run: b.runId,
+      journeys: journeys.slice(0, 40).map((j) => ({ name: cut(j.name, 120), ok: j.ok, observed: cut(j.ok ? j.observed : (j.error ?? j.observed), 300) })),
+    });
+  }
+  return null;
+}
+
 /** What a boot's files say about how far it got. */
 export interface BootReading {
   readonly furthest: BootStage | null;
@@ -368,7 +391,12 @@ export async function runLocalBoot(root: string, opts: LocalBootOptions, world: 
       })
     : opts.stage;
   const dispatchedAt = world.now();
-  const inputs = ["-f", `ref=${branch}`, "-f", `stage=${stage}`, ...(opts.until === undefined ? [] : ["-f", `until=${opts.until}`])];
+  const lastVerdicts = previousVerdicts(root, state.boots ?? []);
+  const inputs = [
+    "-f", `ref=${branch}`, "-f", `stage=${stage}`,
+    ...(opts.until === undefined ? [] : ["-f", `until=${opts.until}`]),
+    ...(lastVerdicts === null ? [] : ["-f", `previous=${lastVerdicts}`]),
+  ];
   const dispatched = world.run("gh", ["workflow", "run", BOOT_WORKFLOW, "--ref", branch, ...inputs]);
   if (dispatched.status !== 0) {
     world.log(`could not dispatch ${BOOT_WORKFLOW}: ${dispatched.stderr.trim()}`, true);
@@ -478,6 +506,7 @@ export function formatBoot(runId: string, conclusion: string, files: BootFiles, 
   if (w !== null) {
     if (w.ok) lines.push(`walkthrough passed: ${w.report?.journeys.length ?? 0} journey(s)`);
     else lines.push("walkthrough failed:", ...w.errors.map((e) => `  ${e}`));
+    for (const a of w.advisories ?? []) lines.push(`walkthrough noticed (does not decide the verdict): ${a}`);
   }
   lines.push(...files.egressLines);
   return lines;

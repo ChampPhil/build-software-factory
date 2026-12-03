@@ -136,15 +136,33 @@ export function bootProgress(r: BootRecord): number {
  * Returns whether it tripped, how many boots in a row made no progress, and the best progress so far.
  */
 export function progressBreaker(boots: readonly BootRecord[], resetAt = 0): { tripped: boolean; sinceBest: number; best: number } {
+  // Progress is any of three things, because each alone missed real progress:
+  // getting further through the stages; passing more walkthrough journeys
+  // than any boot before (a walkthrough-only boot whose trial wobbled at an
+  // earlier stage used to hide a rising journey count); or no longer failing
+  // a stage the previous boot failed, into a set of failing stages never seen
+  // before. A failure is known by its stage, not its output: the tail of the
+  // same failure differs on every run (times, ids), so counting tails as
+  // fixes would never let the breaker trip.
   let best = -Infinity;
+  let bestJourneys = 0;
   let sinceBest = 0;
+  let previous: ReadonlySet<string> | null = null;
+  const seen = new Set<string>();
   boots.forEach((b, i) => {
     if (b.cancelled || b.until !== undefined) return;
     const p = bootProgress(b);
-    if (p > best) {
-      best = p;
+    const failing = new Set(b.failing.map((f) => f.stage));
+    const key = [...failing].sort().join("|");
+    const fixedOne = previous !== null && [...previous].some((f) => !failing.has(f)) && !seen.has(key);
+    const moreJourneys = b.journeysOk > bestJourneys;
+    if (p > best || moreJourneys || fixedOne) {
+      best = Math.max(best, p);
+      bestJourneys = Math.max(bestJourneys, b.journeysOk);
       sinceBest = 0;
     } else if (i >= resetAt) sinceBest++;
+    seen.add(key);
+    previous = failing;
   });
   return { tripped: sinceBest >= PROGRESS_BREAKER_BOOTS, sinceBest, best };
 }

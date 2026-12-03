@@ -21,6 +21,11 @@ on:
         description: The model for the Playwright walkthrough agent
         required: true
         type: string
+      previous:
+        description: The last walkthrough's verdict on each journey (JSON), so a changed verdict has to say what changed
+        required: false
+        default: ''
+        type: string
     secrets:
       ANTHROPIC_API_KEY:
         required: true
@@ -183,8 +188,13 @@ pre-agent-steps:
       EOF
   - name: Prepare walkthrough artifact directories
     shell: bash
+    # Through the environment, never pasted into the script: it is text a run wrote.
+    env:
+      PREVIOUS_VERDICTS: ${{ inputs.previous }}
     run: |
       mkdir -p /tmp/gh-aw/agent/bsf/walkthrough/screenshots
+      # The last walkthrough's verdict on each journey, when there was one.
+      if [ -n "$PREVIOUS_VERDICTS" ]; then printf '%s\n' "$PREVIOUS_VERDICTS" > /tmp/gh-aw/agent/bsf/walkthrough/previous.json; fi
       # The agent checks its own report with the same code the gate runs
       # (`walkthrough-check --draft`); it sees /tmp/gh-aw/agent, not $RUNNER_TEMP.
       mkdir -p /tmp/gh-aw/agent/bsf/bin
@@ -308,9 +318,16 @@ finish line.
 
 ## 3. Click through EVERY finish-line journey, verify backend fidelity, and capture screenshots
 
-Drive each journey one by one in Chromium:
-- Navigate and interact with the real UI (click buttons/links, fill forms, submit actions, reload to verify persistence when applicable).
-- **Prove real backend persistence (not just static pixels):** when the app has a database or backend API, execute at least one real UI mutation (create/update/toggle a record), reload the page, and confirm the persisted change returns from the backend.
+Drive each journey one by one in Chromium. **Judge each journey against its
+own text and nothing else:** a journey passes when what it says happens
+happens. Whatever else you notice goes in `fidelity_audit`, which is reported
+beside the verdict and never decides it.
+- If `/tmp/gh-aw/agent/bsf/walkthrough/previous.json` exists, read it first.
+  It holds the last walkthrough's verdict on each journey. When your verdict on
+  a journey differs from it, say in that journey's `observed` what you saw that
+  explains the change. A verdict that flips with nothing changed is noise.
+- Navigate and interact with the real UI (click buttons/links, fill forms, submit actions, reload to verify persistence when the journey asks for it).
+- **Backend persistence:** when a journey's text asks for a saved change, make it in the UI, reload, and confirm the change came back from the backend; that is part of the journey. When no journey asks but the app has a database, try one mutation anyway and report what you found in `fidelity_audit.backend_mutations_verified` or `fidelity_audit.defeatist_gaps`.
 - **Audit backing services & stubs:** confirm declared backing services (queues, object stores, workers, caches) and any local stateful stubs respond cleanly when exercised, and report any hollow/broken backend integration in `fidelity_audit.defeatist_gaps`.
 - Verify the real observable outcome (new/updated UI state, saved record, API response, or caught side effect).
 - Save a full-page PNG screenshot for every UI journey under:
