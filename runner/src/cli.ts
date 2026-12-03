@@ -248,6 +248,10 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
 
   bsf media ensure-ffmpeg --dir DIR
       Make sure the encoder the recordings need is installed, when DIR holds one.
+  bsf retry <n> [--why TEXT] [--repo owner/name]
+      Post /retry on an issue or PR through the API (safe from Git Bash's path rewriting).
+  bsf comment <n> (--body TEXT | --body-file FILE) [--repo owner/name]
+      Post a comment through the API, exactly as given.
   bsf browser serve [--port N]
       Run the browser on the runner, outside the agent's firewall, and point
       the agent's playwright-cli at it (factory.yaml sandbox.open_network).
@@ -619,6 +623,20 @@ async function main(argv: readonly string[]): Promise<number> {
       const dirs = typeof raw === "string" ? raw.split(",").map((d) => d.trim()).filter((d) => d !== "") : [];
       ensureFfmpeg({ dirs });
       // Never fails the job: the report that follows says when a video could not be encoded.
+      return 0;
+    }
+    case "comment":
+    case "retry": {
+      // Through the API, never a shell: Git Bash turns a leading "/" into a path.
+      const { bodyFrom, numberOf, postComment, resolveRepo, retryBody } = await import("./commands/post-comment.js");
+      const n = numberOf(second);
+      if (n === null) die(`usage: bsf ${first} <issue or PR number> ${first === "retry" ? "[--why TEXT]" : "(--body TEXT | --body-file FILE)"} [--repo owner/name]`);
+      const repo = resolveRepo(typeof args["repo"] === "string" ? args["repo"] : undefined);
+      if (repo === null) die("could not tell which repository: pass --repo owner/name");
+      const body = first === "retry" ? retryBody(typeof args["why"] === "string" ? args["why"] : undefined) : bodyFrom(args);
+      if (body === null) die("give the comment with --body TEXT or --body-file FILE (- reads stdin)");
+      const url = await postComment(new GitHub({ repo }), n, body);
+      process.stdout.write(`${first === "retry" ? "asked the factory to retry" : "commented"}: ${url}\n`);
       return 0;
     }
     case "browser": {
