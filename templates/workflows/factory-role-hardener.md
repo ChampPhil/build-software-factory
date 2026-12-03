@@ -283,6 +283,25 @@ post-steps:
       # the installation covers.
       owner: ${{ github.repository_owner }}
       repositories: ${{ github.event.repository.name }}
+  # A hardening PR is opened by the hardener itself, so no builder runs and
+  # nothing else writes the PR's account. Without this the PR report found
+  # no report from any role and failed every hardening PR.
+  # An agent that says it cannot finish (gh-aw's report_incomplete or
+  # report_missing_tool) is kept in its own words, so the stop message says
+  # what it said rather than "Failing checks".
+  - name: Keep what the agent said it could not do
+    if: always()
+    shell: bash
+    env:
+      GH_TOKEN: ${{ steps.write-token.outputs.token }}
+    run: bsf run record-incomplete --step hardener
+  - name: Store the hardener's report for the PR
+    shell: bash
+    env:
+      GH_TOKEN: ${{ steps.write-token.outputs.token }}
+      WORK_ITEM: ${{ inputs.work_item }}
+      ATTEMPT: ${{ inputs.attempt }}
+    run: bsf report store --role hardener --dir /tmp/gh-aw/agent/bsf/report --work-item "$WORK_ITEM" --attempt "$ATTEMPT"
   - name: Write the StepReport with memex
     shell: bash
     env:
@@ -441,6 +460,28 @@ one.
 
 They are not reviewing your rule's code. Do not make them read it to find out
 what it does.
+
+## Show your work on the PR
+
+The factory renders the PR from a report you write, never from the PR body
+you give. Before you finish, write into `/tmp/gh-aw/agent/bsf/report/`:
+
+- `report.json` (`schema/pr-report.json` in `.factory/bin/runner.tgz` has the
+  exact shape): a `summary` of one to three lines a person understands without
+  the diff, and `blocks` that prove the change. For a check, that is the
+  check failing on the bad example and passing on the good one, as captured
+  output under `report/files/` (for example
+  `{ "type": "file", "file": "files/bad-example.log", "caption": "The new check fails the bad example" }`),
+  plus how many existing violations it found and whether they are fixed or
+  baselined. For a refactor, the before and after of the code path it changes.
+  For a written practice, the instances it generalizes.
+- If the lever you chose changes anything a person can watch (a page, a
+  command's output, a file being produced), record a short video of it with
+  the recording tools this job has, and include it as a block with a `poster`.
+  A recording is the proof a reviewer trusts most; leave it out only when there
+  is truly nothing to watch.
+- `focus`: what a reviewer must notice, such as a new dependency, a changed
+  contract or a migration. Not a file list.
 
 ## Do not
 

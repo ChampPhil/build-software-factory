@@ -163,6 +163,15 @@ pre-agent-steps:
       echo "$RUNNER_TEMP/bsf" >> "$GITHUB_PATH"
       chmod +x "$RUNNER_TEMP/bsf/"*
       "$RUNNER_TEMP/bsf/bsf" --version
+  # The agent's container sees /tmp/gh-aw, not $RUNNER_TEMP or the runner's
+  # PATH, so the trusted runner is copied to the one path every prompt uses.
+  - name: Give the agent the trusted runner
+    shell: bash
+    run: |
+      mkdir -p /tmp/gh-aw/agent/bsf/bin
+      cp -R "$RUNNER_TEMP/bsf/." /tmp/gh-aw/agent/bsf/bin/
+      chmod +x /tmp/gh-aw/agent/bsf/bin/*
+      /tmp/gh-aw/agent/bsf/bin/bsf --version
   # The conventions this repository writes down for agents: AGENTS.md,
   # CLAUDE.md, .claude/skills/ and anything policy.yaml declares. Resolved on
   # every run rather than recorded at setup, so a file the owners added today
@@ -256,6 +265,15 @@ post-steps:
       # the installation covers.
       owner: ${{ github.repository_owner }}
       repositories: ${{ github.event.repository.name }}
+  # An agent that says it cannot finish (gh-aw's report_incomplete or
+  # report_missing_tool) is kept in its own words, so the stop message says
+  # what it said rather than "Failing checks".
+  - name: Keep what the agent said it could not do
+    if: always()
+    shell: bash
+    env:
+      GH_TOKEN: ${{ steps.write-token.outputs.token }}
+    run: bsf run record-incomplete --step spec
   - name: Write the StepReport with memex
     shell: bash
     env:
@@ -410,7 +428,7 @@ would otherwise have to decide. Then write the plan.
   A plan whose decisions do not trace to a source is rejected.
 
 Before you finish, run
-`.factory/bin/bsf spec check --file /tmp/gh-aw/agent/bsf/spec.json --pipeline P`,
+`/tmp/gh-aw/agent/bsf/bin/bsf spec check --file /tmp/gh-aw/agent/bsf/spec.json --pipeline P`,
 with `P` the work item's `pipeline`. It checks the spec's shape and applies the gate it must pass to be stored. Fix whatever it reports
 and run it again until it passes.
 

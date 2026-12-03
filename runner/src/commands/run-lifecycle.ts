@@ -492,13 +492,18 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
     // the attempt cap below.
     const buildRan = opts.buildResult !== "" && opts.buildResult !== "not run" && opts.buildResult !== "skipped";
     const requeues = item.requeues ?? 0;
+    // An agent that said why it could not go on is the reason, in its words.
+    // "The run ended before the build (skipped)" told a person nothing when
+    // the brainstorm agent had said exactly what was missing.
+    const said = await saidIncomplete(store, live?.actions_run === undefined ? "" : String(live.actions_run), ["brainstorm", "triage", "spec", "hardener", "builder"]);
+    const ended = said === null ? `the run ended before the build (${opts.buildResult || "not run"})` : `the ${said.step} agent could not finish: ${said.detail}`;
     report = !buildRan
       ? requeues < 2
-        ? { next: "requeued", reason: `the run ended before the build (${opts.buildResult || "not run"})`, pr, attempt: opts.attempt }
-        : { next: "escalate", reason: `the run ended before the build twice (${opts.buildResult || "not run"})`, pr, attempt: opts.attempt }
+        ? { next: "requeued", reason: ended, pr, attempt: opts.attempt }
+        : { next: "escalate", reason: said === null ? `the run ended before the build twice (${opts.buildResult || "not run"})` : `${ended} (twice)`, pr, attempt: opts.attempt }
       : opts.attempt >= opts.maxAttempts
-        ? { next: "escalate", reason: `the build made no PR (${opts.buildResult}) on attempt ${opts.attempt} of ${opts.maxAttempts}`, pr, attempt: opts.attempt }
-        : { next: "retry", reason: `the build made no PR (${opts.buildResult})`, pr, attempt: opts.attempt + 1 };
+        ? { next: "escalate", reason: said === null ? `the build made no PR (${opts.buildResult}) on attempt ${opts.attempt} of ${opts.maxAttempts}` : `${ended}, on attempt ${opts.attempt} of ${opts.maxAttempts}`, pr, attempt: opts.attempt }
+        : { next: "retry", reason: said === null ? `the build made no PR (${opts.buildResult})` : ended, pr, attempt: opts.attempt + 1 };
   } else {
     // A run file exists once the pull request does, not only when the run
     // finishes. The finishing record overwrites this one.
@@ -1936,7 +1941,9 @@ async function escalationBody(gh: GitHub, workItem: string, reason: string, fail
     role: "gates", attempt: 0, media_commit: null, media_prefix: "", inline: {}, problems: [], stored_at: "",
     report: {
       schema: "pr-report/1",
-      summary: ["Failing checks"],
+      // "Failing checks" over a run whose build never ran, with no check
+      // failing, told a person to look for something that was not there.
+      summary: [seen.length + items.length > 0 ? "Failing checks" : `What stopped it: ${reason}`.slice(0, 200)],
       blocks: [],
       focus: [
         ...seen,
@@ -1996,13 +2003,77 @@ export async function recordStepRejection(
   step: string,
   detail: string,
   now: string,
+  kind: StepErrorKind = "rejected",
 ): Promise<void> {
   if (runId.trim() === "") return;
   const store = new FactoryStore(gh);
   await store.put(
-    [{ path: stepErrorPath(runId, step), content: `${JSON.stringify({ step, detail, at: now }, null, 2)}\n` }],
+    [{ path: stepErrorPath(runId, step), content: `${JSON.stringify({ step, detail, kind, at: now }, null, 2)}\n` }],
     `step-error: ${runId} ${step}`,
   );
+}
+
+/**
+ * Why a step stopped, as recorded on the data ref.
+ *
+ * rejected: the agent finished and a validator refused what it wrote.
+ * incomplete: the agent said itself that it could not do the job (gh-aw's
+ *   `report_incomplete` or `report_missing_tool`), for example because a
+ *   command its prompt names is not in its container.
+ */
+export type StepErrorKind = "rejected" | "incomplete";
+
+/**
+ * The first of a run's roles whose agent said it could not finish, with what it said.
+ *
+ * @param store - the factory's data store
+ * @param runId - the Actions run the roles ran in
+ * @param steps - role names, in the order they run
+ */
+export async function saidIncomplete(
+  store: FactoryStore,
+  runId: string,
+  steps: readonly string[],
+): Promise<{ readonly step: string; readonly detail: string } | null> {
+  if (runId.trim() === "") return null;
+  for (const step of steps) {
+    const r = await store.data.readJson<{ detail?: string; kind?: StepErrorKind }>(stepErrorPath(runId, step)).catch(() => null);
+    if (r?.kind === "incomplete" && typeof r.detail === "string" && r.detail.trim() !== "") return { step, detail: r.detail.trim() };
+  }
+  return null;
+}
+
+/**
+ * What an agent said about not finishing, from its safe outputs.
+ *
+ * The brainstorm agent reported "the bsf CLI is not installed in this runner
+ * and WORK_ITEM is unset", and the factory dropped that: it saw a finished
+ * agent, skipped the build, and told the person "the run ended before the
+ * build twice" under a heading of "Failing checks". The agent's own words are
+ * the most precise account there is, so they are kept.
+ *
+ * @param jsonl - the agent's safe outputs, one JSON object per line
+ * @returns one sentence, or null when it reported nothing of the kind
+ */
+export function incompleteFrom(jsonl: string): string | null {
+  const said: string[] = [];
+  for (const line of jsonl.split("\n")) {
+    if (line.trim() === "") continue;
+    let o: Record<string, unknown>;
+    try {
+      o = JSON.parse(line) as Record<string, unknown>;
+    } catch {
+      continue;
+    }
+    const type = typeof o["type"] === "string" ? o["type"] : "";
+    const reason = typeof o["reason"] === "string" ? o["reason"].trim() : "";
+    if (type === "report_incomplete" && reason !== "") said.push(reason);
+    else if (type === "report_missing_tool" || type === "missing_tool") {
+      const tool = typeof o["tool"] === "string" && o["tool"] !== "" ? o["tool"] : "a tool";
+      said.push(`it was missing ${tool}${reason === "" ? "" : `: ${reason}`}`);
+    }
+  }
+  return said.length === 0 ? null : [...new Set(said)].join("; ").slice(0, 900);
 }
 
 /**
@@ -2068,19 +2139,21 @@ export async function failStep(opts: {
         .get<{ jobs: JobSummary[] }>(`repos/${opts.gh.repo}/actions/runs/${opts.runId}/jobs?per_page=100`)
         .catch(() => ({ jobs: [] as JobSummary[] }))
     ).jobs;
-  if (agentFinishedCleanly(jobs, opts.step)) {
+  const store = new FactoryStore(opts.gh);
+  const read = (step: string) =>
+    store.data.readJson<{ detail?: string; kind?: StepErrorKind }>(stepErrorPath(opts.runId, step)).catch(() => null);
+  // The reproduce step runs the triage role, which records under its own name.
+  const recordedRejection =
+    opts.runId.trim() === "" ? null : ((await read(opts.step)) ?? (opts.step === "reproduce" ? await read("triage") : null));
+  // An agent that said it could not finish did not finish, however cleanly
+  // its job ended.
+  const saidIncomplete = recordedRejection?.kind === "incomplete" && typeof recordedRejection.detail === "string";
+  if (!saidIncomplete && agentFinishedCleanly(jobs, opts.step)) {
     return { recovered: true, action: "recovered", reason: `the ${opts.step} agent finished; only gh-aw's closing report failed` };
   }
-  const store = new FactoryStore(opts.gh);
   const item = await store.get<WorkItemDoc>(workItemPath(opts.workItem), "work-item");
   if (item === null) throw new Error(`${opts.workItem} is not on the data ref`);
 
-  const recordedRejection =
-    opts.runId.trim() === ""
-      ? null
-      : await store.data
-          .readJson<{ detail?: string }>(stepErrorPath(opts.runId, opts.step))
-          .catch(() => null);
   const rejectionDetail =
     typeof recordedRejection?.detail === "string" && recordedRejection.detail.trim() !== ""
       ? recordedRejection.detail.trim()
@@ -2091,8 +2164,9 @@ export async function failStep(opts: {
   const requeues = item.requeues ?? 0;
   const escalate = requeues >= 2;
   const status: Status = escalate ? "escalated" : "queued";
-  const reason =
-    rejectionDetail !== null
+  const reason = saidIncomplete
+    ? `the ${opts.step} agent could not finish: ${recordedRejection?.detail ?? ""}`
+    : rejectionDetail !== null
       ? `${opts.step} finished, but its output file was rejected (${rejectionDetail})`
       : `${opts.step} failed before its agent finished`;
   const updatedItem: WorkItemDoc = {
@@ -2149,8 +2223,11 @@ export async function failStep(opts: {
 
   const issue = issueNumber(item.source?.ref);
   if (issue !== null) {
-    const commentBody =
-      rejectionDetail !== null
+    const commentBody = saidIncomplete
+      ? escalate
+        ? `The ${opts.step} agent could not finish, twice, and says why: ${recordedRejection?.detail ?? ""}. That is a fault in the factory, not in this request, so it has stopped and needs a person. Comment /retry once that is sorted.`
+        : `The ${opts.step} agent could not finish, and says why: ${recordedRejection?.detail ?? ""}. Trying again in 5 minutes.`
+      : rejectionDetail !== null
         ? escalate
           ? `The ${opts.step} step finished reading this request, but its output file was rejected twice (${rejectionDetail}), so it has stopped and needs a person. Comment /retry once that is sorted.`
           : `The ${opts.step} step finished reading this request, but its output file was rejected (${rejectionDetail}). Trying again in 5 minutes.`

@@ -54,6 +54,9 @@ function fakeGitHub(repo = "o/r") {
       const baseTree = typeof body["base_tree"] === "string" ? trees.get(body["base_tree"]) ?? [] : [];
       const entries = new Map(baseTree.map((e) => [e.path, e]));
       for (const e of body["tree"] as { path: string; sha: string | null }[]) {
+        // GitHub refuses to delete a path its base tree does not hold. That
+        // refusal crashed `bsf run decide` after a verifier verdict.
+        if (e.sha === null && !entries.has(e.path)) throw new Error("gh: GitRPC::BadObjectState (HTTP 422)");
         if (e.sha === null) entries.delete(e.path);
         else entries.set(e.path, { path: e.path, sha: e.sha });
       }
@@ -98,6 +101,31 @@ describe("the factory's data ref, against the Git Data API's real paths", () => 
     // Created once, then updated at git/refs/<ref>.
     expect(calls.filter((c) => c.startsWith("POST") && c.endsWith("/git/refs"))).toHaveLength(1);
     expect(calls.filter((c) => c === "PATCH repos/o/r/git/refs/factory/data")).toHaveLength(2);
+  });
+
+  it("removing a path the ref does not hold is a no-op, not a crash", async () => {
+    // `bsf run decide` removed a live-run record that its own run never wrote,
+    // and GitHub's 422 ended the run after the verifier's verdict: the builder
+    // never got the findings back.
+    const { gh } = fakeGitHub();
+    const store = new DataRefStore(gh);
+    const first = await store.commit([{ path: "a.json", content: "1" }], "first");
+    // Only absent deletes: nothing to write, the ref stays where it was.
+    expect(await store.commit([{ path: "live/never-written.json", content: null }], "remove")).toBe(first);
+    // Mixed with real changes: the absent delete is dropped, the rest land.
+    await store.commit(
+      [
+        { path: "live/never-written.json", content: null },
+        { path: "a.json", content: null },
+        { path: "b.json", content: "2" },
+      ],
+      "mixed",
+    );
+    expect(await store.read("a.json")).toBeNull();
+    expect(await store.read("b.json")).toBe("2");
+    // Replaying the same removal is idempotent.
+    await store.commit([{ path: "a.json", content: null }, { path: "b.json", content: "2" }], "again");
+    expect(await store.read("b.json")).toBe("2");
   });
 
   it("reads a tree and a blob once per command, however many files it reads", async () => {

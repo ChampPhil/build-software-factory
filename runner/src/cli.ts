@@ -105,7 +105,7 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       Gate 2's test half. Reads the repo's own test check for this commit when
       it has one; runs the tests itself if that check does not report in time.
 
-  bsf gates record --plan-static B --plan-verification B --plan-agent B --static R --verification R --agent R [--commit SHA]
+  bsf gates record --plan-static B --plan-verification B --plan-agent B --static R --verification R --agent R [--commit SHA] [--work-item ID] [--pr N]
       Report factory/gates: the verdict over every gate the plan called for.
       Record a gate's result against the head commit, so the same commit is
       never checked twice.
@@ -272,6 +272,7 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf guardrails record [--out PATH]
   bsf run status WORK_ITEM
   bsf run fail-step WORK_ITEM --step triage
+  bsf run record-incomplete --step ROLE [--from FILE]
   bsf run announce WORK_ITEM
       Make sure a run that produced no PR still told the author why.
   bsf run closed --pr N --merged true|false
@@ -1113,10 +1114,18 @@ async function gatesRecord(args: Args): Promise<number> {
     try {
       const { FactoryStore } = await import("./lib/store.js");
       const { verifierOutcome, agentGate } = await import("./commands/verdict.js");
-      const outcome = await verifierOutcome(new FactoryStore(new GitHub({ repo: requireRepo() })), workItem, commit);
+      const gh = new GitHub({ repo: requireRepo() });
+      const outcome = await verifierOutcome(new FactoryStore(gh), workItem, commit);
       const g = agentGate(agent, outcome);
       agent = g.result;
       agentNote = g.note;
+      // The findings go on the PR now, before anything that keeps the books,
+      // so a later crash cannot leave the PR red with no reason a person can see.
+      const pr = Number(args["pr"]);
+      if (Number.isInteger(pr) && pr > 0) {
+        const { postVerdict } = await import("./commands/verdict-comment.js");
+        process.stdout.write(`${await postVerdict(gh, pr, commit, outcome)}\n`);
+      }
     } catch (e) {
       process.stdout.write(`could not read the verifier's verdict (${e instanceof Error ? e.message : String(e)}); using how its job ended\n`);
     }
@@ -1135,7 +1144,33 @@ async function gatesRecord(args: Args): Promise<number> {
     summary: lines.join("\n"),
   });
   if (verdict.conclusion === "success") await clearAfterGates(commit);
+  await rejudgeWaitingReport(Number(args["pr"]), workItem, commit, planned("plan-agent"));
   return verdict.conclusion === "success" ? 0 : 1;
+}
+
+/**
+ * A PR report left waiting for the gates is judged now that they have
+ * reported. Without this a PR that no later step publishes (a hardening PR, a
+ * PR whose run had nothing more to do) would show "Waiting for the gates" for
+ * good. Never fails the gates: the next publish tries again.
+ */
+async function rejudgeWaitingReport(pr: number, workItem: string, commit: string, agentPlanned: boolean): Promise<void> {
+  if (!Number.isInteger(pr) || pr <= 0 || workItem === "") return;
+  try {
+    const gh = new GitHub({ repo: requireRepo() });
+    const { publishReport, REPORT_CHECK } = await import("./commands/pr-report.js");
+    const runs = await gh.get<{ check_runs: { name: string; status: string }[] }>(
+      `repos/${gh.repo}/commits/${commit}/check-runs?check_name=${encodeURIComponent(REPORT_CHECK)}&per_page=10`,
+    );
+    if (!runs.check_runs.some((c) => c.name === REPORT_CHECK && c.status !== "completed")) return;
+    const shown = await publishReport({ gh, workItem, pr, now: nowIso(), gates: { done: true, agentPlanned } });
+    process.stdout.write(shown.problems.length === 0 ? `PR #${pr} shows its proof
+` : `PR #${pr} is missing: ${shown.problems.join("; ")}
+`);
+  } catch (e) {
+    process.stdout.write(`could not judge the PR report again (${e instanceof Error ? e.message : String(e)})
+`);
+  }
 }
 
 /**
@@ -1687,6 +1722,32 @@ async function runCommand(second: string | undefined, args: Args, third?: string
     return 0;
   }
 
+  if (second === "record-incomplete") {
+    // `bsf run record-incomplete --step ROLE [--from FILE ...]`: a role's
+    // post-step. If the agent reported that it could not finish, keep its
+    // words, so the stop message says what it said and not "Failing checks".
+    // Never fails the job: a missing file means it reported nothing.
+    const step = typeof args["step"] === "string" ? args["step"] : "";
+    if (step === "") die("usage: bsf run record-incomplete --step ROLE [--from FILE]");
+    const { incompleteFrom, recordStepRejection } = await import("./commands/run-lifecycle.js");
+    const candidates = [
+      typeof args["from"] === "string" ? args["from"] : "",
+      process.env["GH_AW_SAFE_OUTPUTS"] ?? "",
+      "/tmp/gh-aw/safeoutputs.jsonl",
+      join(process.env["RUNNER_TEMP"] ?? "/tmp", "gh-aw", "safeoutputs", "outputs.jsonl"),
+    ].filter((f) => f !== "" && existsSync(f));
+    const said = candidates.map((f) => incompleteFrom(readFileSync(f, "utf8"))).find((x) => x !== null) ?? null;
+    if (said === null) {
+      process.stdout.write(`the ${step} agent reported nothing it could not do\n`);
+      return 0;
+    }
+    process.stdout.write(`the ${step} agent could not finish: ${said}\n`);
+    await recordStepRejection(new GitHub({ repo: requireRepo() }), process.env["GITHUB_RUN_ID"] ?? "", step, said, nowIso(), "incomplete").catch((e: unknown) =>
+      process.stdout.write(`could not record it (${e instanceof Error ? e.message : String(e)})\n`),
+    );
+    return 0;
+  }
+
   if (second === "fail-step") {
     // `bsf run fail-step ITEM --step triage`: a role's job failed. Carry on if
     // its agent in fact finished; otherwise queue the item again.
@@ -1827,22 +1888,43 @@ async function runCommand(second: string | undefined, args: Args, third?: string
     }
     store.data.unpin();
     const cfg: FactoryConfig = await factoryConfig().catch((): FactoryConfig => ({}));
-    const r = await finishRun({
-      gh,
-      workItem: handoff.work_item,
-      runId: handoff.run,
-      attempt: handoff.attempt,
-      maxAttempts: cfg.limits?.retry_cap ?? 3,
-      pr: handoff.pr,
-      buildResult: handoff.build_result,
-      now: nowIso,
-      // One look: the gates have just reported, or this was called too early.
-      waitMs: 0,
-      pollMs: 60_000,
-      // The verifier was charged under this workflow's run, so its step and
-      // cost belong in the run record this call finishes.
-      ...(process.env["GITHUB_RUN_ID"] !== undefined && process.env["GITHUB_RUN_ID"] !== "" ? { gatesRun: process.env["GITHUB_RUN_ID"] } : {}),
-    });
+    const { withRetries, reportStall, errorLine } = await import("./commands/stall.js");
+    const waiting = handoff;
+    let r: Awaited<ReturnType<typeof finishRun>>;
+    try {
+      // Every write finishRun makes is idempotent, so a moved ref or a
+      // passing GitHub fault is simply tried again.
+      r = await withRetries(() =>
+        finishRun({
+          gh,
+          workItem: waiting.work_item,
+          runId: waiting.run,
+          attempt: waiting.attempt,
+          maxAttempts: cfg.limits?.retry_cap ?? 3,
+          pr: waiting.pr,
+          buildResult: waiting.build_result,
+          now: nowIso,
+          // One look: the gates have just reported, or this was called too early.
+          waitMs: 0,
+          pollMs: 60_000,
+          // The verifier was charged under this workflow's run, so its step and
+          // cost belong in the run record this call finishes.
+          ...(process.env["GITHUB_RUN_ID"] !== undefined && process.env["GITHUB_RUN_ID"] !== "" ? { gatesRun: process.env["GITHUB_RUN_ID"] } : {}),
+        }),
+      );
+    } catch (e) {
+      // A crash here once ended a run silently after the verifier's verdict.
+      // The handoff stays parked, so the scheduled sweep acts on it again;
+      // the PR says what broke and what happens next.
+      await reportStall(
+        gh,
+        waiting.pr,
+        "decide",
+        errorLine(e),
+        "the handoff is still parked, so the factory's scheduled sweep will act on this verdict again. Comment `/retry` to try now.",
+      );
+      throw e;
+    }
     process.stdout.write(`${r.next}: ${r.reason}${r.pr === null ? "" : ` (PR #${r.pr})`}\n`);
     setOutput("next", r.next);
     // The PR shows the verifier's evidence and verdict as soon as it has

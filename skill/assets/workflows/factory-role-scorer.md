@@ -227,6 +227,15 @@ post-steps:
       # the installation covers.
       owner: ${{ github.repository_owner }}
       repositories: ${{ github.event.repository.name }}
+  # An agent that says it cannot finish (gh-aw's report_incomplete or
+  # report_missing_tool) is kept in its own words, so the stop message says
+  # what it said rather than "Failing checks".
+  - name: Keep what the agent said it could not do
+    if: always()
+    shell: bash
+    env:
+      GH_TOKEN: ${{ steps.write-token.outputs.token }}
+    run: bsf run record-incomplete --step scorer
   - name: Write the StepReport with memex
     shell: bash
     env:

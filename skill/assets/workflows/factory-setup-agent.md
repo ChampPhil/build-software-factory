@@ -169,6 +169,15 @@ pre-agent-steps:
       echo "$RUNNER_TEMP/bsf" >> "$GITHUB_PATH"
       chmod +x "$RUNNER_TEMP/bsf/"*
       "$RUNNER_TEMP/bsf/bsf" --version
+  # The agent's container sees /tmp/gh-aw, not $RUNNER_TEMP or the runner's
+  # PATH, so the trusted runner is copied to the one path every prompt uses.
+  - name: Give the agent the trusted runner
+    shell: bash
+    run: |
+      mkdir -p /tmp/gh-aw/agent/bsf/bin
+      cp -R "$RUNNER_TEMP/bsf/." /tmp/gh-aw/agent/bsf/bin/
+      chmod +x /tmp/gh-aw/agent/bsf/bin/*
+      /tmp/gh-aw/agent/bsf/bin/bsf --version
   - name: Stop if the credentials this job needs are missing
     env:
       HAS_MODEL: ${{ secrets.ANTHROPIC_API_KEY != '' }}
@@ -278,7 +287,7 @@ app, still write them and say what failed in `episode`.
 After you write the files this job asks for, you MUST run:
 
 ```
-bsf setup submit --dir /tmp/gh-aw/agent/bsf/setup
+/tmp/gh-aw/agent/bsf/bin/bsf setup submit --dir /tmp/gh-aw/agent/bsf/setup
 ```
 
 Exit 0 means accepted. Exit 1 lists what to correct; correct exactly those
@@ -441,7 +450,7 @@ list and the standard rules jobs do not.
    you finish; an invalid manifest wastes the whole round:
 
    ```bash
-   .factory/bin/bsf sandbox check --file /tmp/gh-aw/agent/bsf/setup/manifest.json
+   /tmp/gh-aw/agent/bsf/bin/bsf sandbox check --file /tmp/gh-aw/agent/bsf/setup/manifest.json
    ```
 3. **`stubs/`**, if the app needs a third party you cannot reach (see below).
 4. **`research-domains.txt`** — one host per line: the documentation sites of
@@ -541,7 +550,7 @@ internet. The boot can reach it. Do not stub CDN asset hosts and do not add
 them to `egress`.
 
 ```bash
-.factory/bin/bsf scan-asset-hosts --why
+/tmp/gh-aw/agent/bsf/bin/bsf scan-asset-hosts --why
 ```
 
 That command lists the hosts. Leave them as real hosts. Use local stateful

@@ -197,11 +197,19 @@ export class DataRefStore implements Loader {
     // here, which suits writes merged after the fact (the ledger) but not
     // one computed from a value that may already be stale.
     const parent = onParent === undefined ? await this.fetchHead() : onParent;
+    const baseTree = parent === null ? null : await this.treeOf(parent);
+    // A delete is only sent for a path the parent holds. GitHub rejects a
+    // tree whose null-sha entry names a path missing from base_tree (422,
+    // BadObjectState), so "remove X" from a run that never wrote X, or a
+    // re-run of a step that already removed it, used to crash the step that
+    // decides what happens after the verdict. Removing what is not there is
+    // already done, so it is dropped rather than sent.
+    const present = new Set((baseTree?.tree ?? []).filter((e) => e.type === "blob").map((e) => e.path));
 
     const entries: Record<string, unknown>[] = [];
     for (const c of changes) {
       if (c.content === null) {
-        // A null sha on an existing path removes it from the new tree.
+        if (!present.has(c.path)) continue;
         entries.push({ path: c.path, mode: "100644", type: "blob", sha: null });
         continue;
       }
@@ -214,7 +222,14 @@ export class DataRefStore implements Loader {
       entries.push({ path: c.path, mode: "100644", type: "blob", sha: blob.sha });
     }
 
-    const base = parent === null ? undefined : (await this.treeOf(parent)).sha;
+    // Every change was a delete of something already gone: the ref is
+    // already in the state the caller asked for, so there is nothing to write.
+    if (entries.length === 0) {
+      if (parent !== null) return parent;
+      throw new Error("nothing to commit");
+    }
+
+    const base = baseTree === null ? undefined : baseTree.sha;
     const tree = await this.gh.send<{ sha: string }>("POST", `${this.base}/git/trees`, {
       tree: entries,
       ...(base === undefined ? {} : { base_tree: base }),

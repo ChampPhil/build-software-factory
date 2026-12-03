@@ -158,6 +158,15 @@ pre-agent-steps:
       echo "$RUNNER_TEMP/bsf" >> "$GITHUB_PATH"
       chmod +x "$RUNNER_TEMP/bsf/"*
       "$RUNNER_TEMP/bsf/bsf" --version
+  # The agent's container sees /tmp/gh-aw, not $RUNNER_TEMP or the runner's
+  # PATH, so the trusted runner is copied to the one path every prompt uses.
+  - name: Give the agent the trusted runner
+    shell: bash
+    run: |
+      mkdir -p /tmp/gh-aw/agent/bsf/bin
+      cp -R "$RUNNER_TEMP/bsf/." /tmp/gh-aw/agent/bsf/bin/
+      chmod +x /tmp/gh-aw/agent/bsf/bin/*
+      /tmp/gh-aw/agent/bsf/bin/bsf --version
   # The conventions this repository writes down for agents: AGENTS.md,
   # CLAUDE.md, .claude/skills/ and anything policy.yaml declares. Listed, not
   # inlined: the role reads the ones it needs.
@@ -254,6 +263,15 @@ post-steps:
       # the installation covers.
       owner: ${{ github.repository_owner }}
       repositories: ${{ github.event.repository.name }}
+  # An agent that says it cannot finish (gh-aw's report_incomplete or
+  # report_missing_tool) is kept in its own words, so the stop message says
+  # what it said rather than "Failing checks".
+  - name: Keep what the agent said it could not do
+    if: always()
+    shell: bash
+    env:
+      GH_TOKEN: ${{ steps.write-token.outputs.token }}
+    run: bsf run record-incomplete --step briefer
   - name: Write the StepReport with memex
     shell: bash
     env:
@@ -403,7 +421,7 @@ never saw the request could explain the change to a colleague.
 Run the factory's coverage checks, and fix everything they list:
 
 ```
-bsf report brief-check --dir /tmp/gh-aw/agent/bsf/brief --context /tmp/gh-aw/agent/bsf/brief-context
+/tmp/gh-aw/agent/bsf/bin/bsf report brief-check --dir /tmp/gh-aw/agent/bsf/brief --context /tmp/gh-aw/agent/bsf/brief-context
 ```
 
 They test, with fixed rules and not judgement: every changed file is named in

@@ -412,6 +412,15 @@ post-steps:
   # the check saying the PR showed none — the single most valuable thing on it,
   # lost to a missing package. Installed only when there is a recording to
   # process, so a change with no video pays nothing for this.
+  # An agent that says it cannot finish (gh-aw's report_incomplete or
+  # report_missing_tool) is kept in its own words, so the stop message says
+  # what it said rather than "Failing checks".
+  - name: Keep what the agent said it could not do
+    if: always()
+    shell: bash
+    env:
+      GH_TOKEN: ${{ steps.write-token.outputs.token }}
+    run: bsf run record-incomplete --step builder
   - name: Make ffmpeg available for the recordings
     shell: bash
     run: |
@@ -545,10 +554,15 @@ do not start the app or source `.runtime.env` yourself.
      and read the console.
    - When the screen is not what the spec asks for, fix it and click it again
      before you start the next change.
+   - Exercise what you changed the way the verifier will: open, run or load
+     each file and behaviour you changed in the tool that consumes it (a page
+     in the browser, an asset where the app renders it, a config by the
+     program that reads it, a command by running it), not only through a test
+     you wrote. A test that only inspects the text of a file does not show the
+     file works.
 4. You may change the app database, and the dev integrations, to arrange the
-   case. That is Stripe test mode, the Clerk dev instance, the mail catcher,
-   and the other test surfaces the sandbox manifest names. Do not use
-   production credentials.
+   case. Those are the test modes, dev instances and stand-ins the sandbox
+   manifest names. Do not use production credentials.
 5. Add tests for new or changed behavior. You may modify or delete an existing
    test **only if the spec's `tests_changed` lists it**. An undeclared edit
    fails the policy check. New test files are always fine.
@@ -594,9 +608,23 @@ Before you finish, write into `/tmp/gh-aw/agent/bsf/report/`:
 - `blocks` for this change must include a screenshot of the behavior you
   clicked, a side effect of that click (a saved row, a caught message, a test
   payment, or the response the action wrote), and at least one diagram of the
-  flow the change touches. Files go under `report/files/`. A short video is
-  useful and not required. If you include one, give it a `poster` (a GIF or
-  still), because GitHub only plays its own uploads.
+  flow the change touches. Files go under `report/files/`.
+- **Record a video of the change working.** It is the proof a reviewer
+  trusts most, and the dashboard plays it beside the diff. Record whenever
+  there is anything to watch: a page you clicked through, a command and its
+  output, a file being produced, a request and its effect. Keep it short (the
+  journey, not the setup), and give it a `poster` (a GIF or still), because
+  GitHub only plays its own uploads:
+
+  ```bash
+  playwright-cli video-start /tmp/gh-aw/agent/bsf/report/files/change.webm
+  # click through the change, signed in as the test user
+  playwright-cli video-stop
+  ```
+
+  Run `video-stop` before you close the browser. Leave the video out only when
+  there is truly nothing to watch, and say why in `conceptual.md`. No check
+  fails a PR for lacking one; reviewers notice.
 - `focus`: the biggest changes a reviewer should be aware of — a new
   dependency on the URL, a changed contract, a migration — not a file list.
 - `technical.md`: how the change works, file by file, for someone about to

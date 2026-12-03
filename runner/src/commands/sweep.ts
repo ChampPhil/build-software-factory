@@ -1,4 +1,5 @@
 import { FactoryStore, LEDGER, json, livePath, workItemPath, type Ledger } from "../lib/store.js";
+import { withRetries, reportStall, errorLine } from "./stall.js";
 import type { GitHub } from "../lib/github.js";
 import { dropItems, gateChecks, finishRun, handoffPath, HOLD_LABEL, issueNumber, prClosed, withStatus, type Handoff } from "./run-lifecycle.js";
 import { GATES_CHECK } from "./gates-run.js";
@@ -147,6 +148,7 @@ export async function sweep(opts: { readonly gh: GitHub; readonly now: string; r
   const actions: string[] = [];
   const steps: readonly [string, () => Promise<readonly string[]>][] = [
     ["stalled gates", () => sweepStalledGates(opts)],
+    ["PR reports left waiting", () => sweepWaitingReports(opts)],
     ["waiting on a person", () => sweepWaiting(opts)],
     ["the factory's own issues", () => sweepAwIssues(opts)],
   ];
@@ -209,18 +211,29 @@ export async function sweepStalledGates(opts: { readonly gh: GitHub; readonly no
     if (action === "wait") continue;
 
     if (action === "decide") {
-      const r = await finishRun({
-        gh,
-        workItem: h.work_item,
-        runId: h.run,
-        attempt: h.attempt,
-        maxAttempts: opts.maxAttempts,
-        pr: h.pr,
-        buildResult: h.build_result,
-        now: () => opts.now,
-        waitMs: 0,
-        pollMs: 0,
-      });
+      let r: Awaited<ReturnType<typeof finishRun>>;
+      try {
+        r = await withRetries(() =>
+          finishRun({
+            gh,
+            workItem: h.work_item,
+            runId: h.run,
+            attempt: h.attempt,
+            maxAttempts: opts.maxAttempts,
+            pr: h.pr,
+            buildResult: h.build_result,
+            now: () => opts.now,
+            waitMs: 0,
+            pollMs: 0,
+          }),
+        );
+      } catch (e) {
+        // One handoff that cannot be finished must not stop the sweep of the
+        // others, and must not fail in silence: the PR says which step broke.
+        await reportStall(gh, h.pr, "decide", errorLine(e), "the factory's scheduled sweep tries again on its next pass. Comment `/retry` to try now.");
+        done.push(`${h.work_item}: could not act on the gates' verdict (${errorLine(e)})`);
+        continue;
+      }
       await say(gh, h.pr, `The gates had finished on this commit but nothing had acted on them for ${Math.round(ageMs / HOUR)} hours. The factory has now: ${r.next}. ${r.reason}.`);
       done.push(`${h.work_item}: the gates had finished and nothing had acted; now ${r.next}`);
       continue;
@@ -415,6 +428,43 @@ export async function sweepAwIssues(opts: { readonly gh: GitHub; readonly now: s
       const sent = await gh.dispatchWorkflow("factory-recompile.yml", undefined, {}).then(() => true, () => false);
       await say(gh, issue.number, `<!-- bsf:recompile-requested -->\n${sent ? "The factory asked for a recompile of the workflows, which is the repair for a stale lock file. If the recompiler App is not installed nothing happens and a person has to run `gh aw compile`." : "The factory could not ask for a recompile; run `gh aw compile` and commit the lock files."}`);
       done.push(`#${issue.number}: stale lock file, ${sent ? "asked for a recompile" : "could not ask for a recompile"}`);
+    }
+  }
+  return done;
+}
+
+/**
+ * A PR report still "waiting for the gates" long after it should have heard
+ * back, judged again.
+ *
+ * `bsf gates record` judges a waiting report as soon as the gates report. If
+ * that step never ran (the gates were cancelled, an event was dropped) the
+ * report would wait for good, which reads as a blocker on a PR that may be
+ * fine. This judges it from what the head's checks now say.
+ */
+export async function sweepWaitingReports(opts: { readonly gh: GitHub; readonly now: string }): Promise<readonly string[]> {
+  const { gh } = opts;
+  const { publishReport, REPORT_CHECK } = await import("./pr-report.js");
+  const ledger = await new FactoryStore(gh).ledger(opts.now);
+  const done: string[] = [];
+  for (const o of ledger.open) {
+    if (typeof o.pr !== "number") continue;
+    const pull = await gh.get<PullState>(`repos/${gh.repo}/pulls/${o.pr}`).catch(() => null);
+    if (pull === null || pull.state !== "open") continue;
+    const runs = await gh
+      .get<{ check_runs: { name: string; status: string; started_at?: string | null }[] }>(
+        `repos/${gh.repo}/commits/${pull.head.sha}/check-runs?check_name=${encodeURIComponent(REPORT_CHECK)}&per_page=10`,
+      )
+      .catch(() => ({ check_runs: [] }));
+    const waiting = runs.check_runs.find((c) => c.name === REPORT_CHECK && c.status !== "completed");
+    if (waiting === undefined) continue;
+    const since = Date.parse(waiting.started_at ?? opts.now);
+    if (Date.parse(opts.now) - since < GATE_DEADLINE_MS) continue;
+    try {
+      const shown = await publishReport({ gh, workItem: o.work_item, pr: o.pr, now: opts.now });
+      done.push(`#${o.pr}: the PR report had waited ${Math.round((Date.parse(opts.now) - since) / HOUR)} hours; judged again (${shown.problems.length === 0 ? "it shows its proof" : shown.problems.length + " problem(s)"})`);
+    } catch (e) {
+      done.push(`#${o.pr}: could not judge the waiting PR report again (${errorLine(e)})`);
     }
   }
   return done;
