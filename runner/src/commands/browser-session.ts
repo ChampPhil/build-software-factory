@@ -15,7 +15,6 @@
  * to the few lines that are about that app.
  */
 
-import { spawnSync } from "node:child_process";
 import { spawnSyncPortable } from "../lib/portable-spawn.js";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";

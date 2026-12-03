@@ -47,6 +47,11 @@ on:
         required: false
         default: ''
         type: string
+      previous:
+        description: The last walkthrough's verdict on each journey (JSON, written by bsf setup boot), so a changed verdict has to say what changed
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -218,6 +223,7 @@ jobs:
     with:
       ref: ${{ inputs.ref }}
       model: ${{ inputs.model || needs.boot.outputs.model || 'claude-sonnet-5-5' }}
+      previous: ${{ inputs.previous }}
     secrets:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       FACTORY_SANDBOX_ENV: ${{ secrets.FACTORY_SANDBOX_ENV }}

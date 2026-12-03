@@ -46,7 +46,7 @@ export function retryBody(why: string | undefined): string {
 
 export async function postComment(gh: Pick<GitHub, "send" | "repo">, n: number, body: string): Promise<string> {
   if (body.trim() === "") throw new Error("the comment is empty");
-  const r = (await gh.send("POST", `repos/${gh.repo}/issues/${n}/comments`, { body })) as { html_url?: string } | null;
+  const r = await gh.send<{ html_url?: string } | null>("POST", `repos/${gh.repo}/issues/${n}/comments`, { body });
   return r?.html_url ?? `https://github.com/${gh.repo}/issues/${n}`;
 }
 
