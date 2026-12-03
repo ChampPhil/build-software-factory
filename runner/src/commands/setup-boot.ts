@@ -16,7 +16,7 @@
  * this machine dispatches, waits and reads files.
  */
 
-import { spawnSync } from "node:child_process";
+import { spawnSyncPortable } from "../lib/portable-spawn.js";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createHash } from "node:crypto";
@@ -73,7 +73,7 @@ export interface BootWorld {
  */
 export function realBootWorld(root: string): BootWorld {
   const run = (cmd: string, args: readonly string[]): Ran => {
-    const r = spawnSync(cmd, args, { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, shell: process.platform === "win32" && cmd !== process.execPath });
+    const r = spawnSyncPortable(cmd, args, { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
     return { status: r.status ?? 1, stdout: r.stdout ?? "", stderr: r.stderr ?? (r.error?.message ?? "") };
   };
   return {

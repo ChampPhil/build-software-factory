@@ -16,6 +16,7 @@
  */
 
 import { spawnSync } from "node:child_process";
+import { spawnSyncPortable } from "../lib/portable-spawn.js";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
@@ -152,7 +153,7 @@ export const launchInstalledBrowser: BrowserLauncher = async () => {
   const entry = join(home, "node_modules", "playwright-core", "index.mjs");
   if (!existsSync(entry)) {
     mkdirSync(home, { recursive: true });
-    const r = spawnSync("npm", ["install", "--prefix", home, "--no-audit", "--no-fund", "playwright-core@1"], { stdio: "inherit", shell: process.platform === "win32" });
+    const r = spawnSyncPortable("npm", ["install", "--prefix", home, "--no-audit", "--no-fund", "playwright-core@1"], { stdio: "inherit" });
     if (r.status !== 0 || !existsSync(entry)) throw new Error("could not install playwright-core for the sign-in browser");
   }
   const pw = (await import(pathToFileURL(entry).href)) as {
@@ -160,7 +161,7 @@ export const launchInstalledBrowser: BrowserLauncher = async () => {
   };
   const found = findBrowser();
   if (found === null) {
-    const r = spawnSync("npx", ["-y", "playwright@1", "install", "chromium"], { stdio: "inherit", shell: process.platform === "win32" });
+    const r = spawnSyncPortable("npx", ["-y", "playwright@1", "install", "chromium"], { stdio: "inherit" });
     if (r.status !== 0) throw new Error("no browser on this machine, and Chromium could not be downloaded");
   }
   const browser = await pw.chromium.launch({ headless: true, ...(found === null ? {} : { channel: found.channel }) });

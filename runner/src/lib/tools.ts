@@ -1,10 +1,24 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { invocation } from "./portable-spawn.js";
 import { existsSync, readFileSync } from "node:fs";
 import { join, relative, isAbsolute } from "node:path";
 import type { RuleCounts } from "../commands/gates.js";
 
-const exec = promisify(execFile);
+const execFileP = promisify(execFile);
+
+/**
+ * execFile that also starts a Windows launcher (`node_modules/.bin/eslint.cmd`)
+ * with its arguments quoted, which execFile alone refuses; see portable-spawn.
+ */
+const exec = (
+  cmd: string,
+  args: readonly string[],
+  opts: { cwd: string; encoding: "utf8"; maxBuffer: number; timeout?: number; env?: NodeJS.ProcessEnv },
+): Promise<{ stdout: string; stderr: string }> => {
+  const inv = invocation(cmd, args, opts.env === undefined ? {} : { env: opts.env });
+  return execFileP(inv.file, [...inv.args], { ...opts, windowsVerbatimArguments: inv.verbatim });
+};
 
 /**
  * Running the repo's own tools and reading their output.

@@ -1573,7 +1573,7 @@ export function needsHost(m: SandboxManifest): boolean {
 /**
  * Whether a role serves the app on the runner, where the browser runs too.
  *
- * With an open network (factory.yaml `sandbox.open_network`, on by default)
+ * With an open network (the "Open network for the app's browser" setting, on by default)
  * every app with a run command is served on the runner, so the browser that
  * drives it runs beside it, outside the agent's firewall, and reaches what
  * the app calls with no host list. Otherwise only what {@link needsHost}
