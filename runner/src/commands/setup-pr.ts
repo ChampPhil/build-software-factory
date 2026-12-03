@@ -271,8 +271,20 @@ async function openPull(world: SetupWorld): Promise<number> {
 
   mkdirSync(join(temp, "trial"), { recursive: true });
   if (existsSync(join(design, "trial.json"))) cpSync(join(design, "trial.json"), join(temp, "trial", "trial.json"));
+  let summaryLine: { title: string; detail: string } | null = null;
+  if (amending) {
+    try {
+      const { amendmentSummary } = await import("./sandbox-land.js");
+      const read = (p: string) => (existsSync(p) ? (JSON.parse(readFileSync(p, "utf8")) as import("./sandbox.js").SandboxManifest) : null);
+      const candidate = read(join(temp, "manifest.json")) ?? read(recipe);
+      if (candidate !== null) summaryLine = { title: "What this amendment changes", detail: amendmentSummary(read(mainRecipe), candidate, world.runUrl) };
+    } catch {
+      // The report still renders without the one-line summary.
+    }
+  }
   const extra = {
     focus: [
+      ...(summaryLine === null ? [] : [summaryLine]),
       {
         title: "What the private copy can exercise",
         detail: `It reached ${tier} when this computer booted it and clicked the journeys. .factory/sandbox/manifest.json says what it runs.`,

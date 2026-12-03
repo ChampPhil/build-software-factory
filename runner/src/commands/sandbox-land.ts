@@ -132,3 +132,25 @@ export async function landAmendment(opts: {
   }
   return { merged: true, blockers: [], reverified };
 }
+
+/**
+ * What an amendment changes, in one line a person can judge it by.
+ *
+ * @param main - the sandbox on the default branch
+ * @param candidate - the amended sandbox
+ * @param runUrl - the boot that trialled it, when known
+ */
+export function amendmentSummary(main: SandboxManifest | null, candidate: SandboxManifest, runUrl: string | null = null): string {
+  const hosts = (m: SandboxManifest | null) => new Set(((m as { egress?: string[] } | null)?.egress ?? []).map((h) => h.toLowerCase()));
+  const secrets = (m: SandboxManifest | null) => new Set((m?.env ?? []).filter((v) => v.secret !== undefined).map((v) => v.secret));
+  const newHosts = [...hosts(candidate)].filter((h) => !hosts(main).has(h)).length;
+  const newSecrets = [...secrets(candidate)].filter((s) => !secrets(main).has(s)).length;
+  const services = candidate.services.length - (main?.services.length ?? 0);
+  const parts = [
+    newHosts === 0 ? "no new outbound hosts" : `adds ${newHosts} outbound host${newHosts === 1 ? "" : "s"}`,
+    newSecrets === 0 ? "no new secrets" : `needs ${newSecrets} new secret${newSecrets === 1 ? "" : "s"}`,
+    ...(services > 0 ? [`adds ${services} service${services === 1 ? "" : "s"}`] : []),
+    `its boot reached ${candidate.tier}${main === null ? "" : ` (main: ${main.tier})`}`,
+  ];
+  return `${parts.join("; ")}${runUrl === null ? "" : ` (${runUrl})`}`;
+}

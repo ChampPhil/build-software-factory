@@ -150,6 +150,7 @@ export async function sweep(opts: { readonly gh: GitHub; readonly now: string; r
     ["stalled gates", () => sweepStalledGates(opts)],
     ["PR reports left waiting", () => sweepWaitingReports(opts)],
     ["checks left in progress", () => sweepExpiredChecks(opts)],
+    ["sandbox amendments no longer needed", () => sweepUnneededAmendments(opts)],
     ["waiting on a person", () => sweepWaiting(opts)],
     ["the factory's own issues", () => sweepAwIssues(opts)],
   ];
@@ -525,6 +526,61 @@ export async function sweepExpiredChecks(opts: { readonly gh: GitHub; readonly n
         done.push(`#${pull.number}: could not close the stuck ${r.name} (${errorLine(e)})`);
       }
     }
+  }
+  return done;
+}
+
+/** A manifest without the fields a trial stamps (times, durations), for comparing what two recipes provide. */
+export function recipeOf(manifest: unknown): unknown {
+  if (Array.isArray(manifest)) return manifest.map(recipeOf);
+  if (typeof manifest !== "object" || manifest === null) return manifest;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(manifest as Record<string, unknown>)) {
+    if (/_at$|^frozen|^trial|^phases$|^duration/.test(k)) continue;
+    out[k] = recipeOf(v);
+  }
+  return out;
+}
+
+/**
+ * An open sandbox amendment whose recipe main already has, closed.
+ *
+ * An amendment opened for a shortfall that something else has since fixed
+ * (a later amendment, setup run again) used to wait for a person forever,
+ * asking them to approve a change that changes nothing. When main's sandbox
+ * already provides exactly what the amendment's does, it is no longer
+ * needed: it is closed, saying so.
+ */
+export async function sweepUnneededAmendments(opts: { readonly gh: GitHub; readonly now: string }): Promise<readonly string[]> {
+  const { gh } = opts;
+  const { prKind } = await import("../lib/pr-kind.js");
+  const { closePullWithReason } = await import("../lib/github.js");
+  const manifest = ".factory/sandbox/manifest.json";
+  const pulls = await gh
+    .get<(PullState & { user?: { login?: string; type?: string } })[]>(`repos/${gh.repo}/pulls?state=open&per_page=50`)
+    .catch(() => []);
+  const done: string[] = [];
+  let mainText: string | null | undefined;
+  for (const pull of pulls) {
+    const bot = pull.user?.type === "Bot" || /\[bot\]$/.test(pull.user?.login ?? "");
+    if (prKind({ headRef: pull.head.ref ?? "", labels: pull.labels.map((l) => l.name), authorIsBot: bot }) !== "sandbox_amendment") continue;
+    if (mainText === undefined) mainText = await gh.fileAtRef(manifest, await gh.defaultBranch()).catch(() => null);
+    if (mainText === null) return done;
+    const headText = await gh.fileAtRef(manifest, pull.head.sha).catch(() => null);
+    if (headText === null) continue;
+    let same = false;
+    try {
+      same = JSON.stringify(recipeOf(JSON.parse(headText))) === JSON.stringify(recipeOf(JSON.parse(mainText)));
+    } catch {
+      continue;
+    }
+    if (!same) continue;
+    const closed = await closePullWithReason(
+      gh,
+      pull.number,
+      "Closing: this amendment is no longer needed. The sandbox on the default branch already provides everything it adds, so there is nothing left for it to change.",
+    ).catch(() => false);
+    done.push(`#${pull.number}: ${closed ? "closed, main's sandbox already has what it adds" : "no longer needed, but could not be closed"}`);
   }
   return done;
 }
