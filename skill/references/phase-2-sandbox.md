@@ -40,7 +40,9 @@ things a person does. It is not the folder map.
   pass.
 - Proof on the pull request: a screenshot, the side effect (a row or a sent
   message), and at least one diagram. An on-screen "saved" is not that
-  proof. A short video is encouraged. Its absence does not fail the gate.
+  proof. Ask for a video of the change working whenever there is anything
+  to watch: it is the proof a reviewer trusts most, and the dashboard plays
+  it. Its absence never fails a gate.
   The files are attached to the pull request.
 - The test command is the repository's own suite. Deselecting or ignoring
   tests to go green means this phase is not done. The coverage floor is the

@@ -4,7 +4,7 @@ import Link from "next/link";
 import type { LiveFile, RunFile } from "@/lib/types";
 import type { WorkflowRunSummary } from "@/lib/github";
 import { costMismatch, recordedModel, recordedTokens } from "@/lib/metrics";
-import { clock, dur, pathFor, since, stepName, STEP_SHORT, usd, outcomeName } from "@/lib/view";
+import { clock, dur, pathFor, pipeName, since, stepName, STEP_SHORT, usd, outcomeName } from "@/lib/view";
 import { Check, Cross, OutcomeBadge, Pending, Spin, Tries } from "@/components/ui";
 
 /**
@@ -176,6 +176,93 @@ export function RunLine({ live, title, href, requestKind }: { live: LiveFile; ti
         {since(live.started_at) || "just now"}, {usd(live.cost_usd_so_far)}
       </span>
     </Link>
+  );
+}
+
+/**
+ * A request in flight, as a card for the Briefing's main column: what it is,
+ * where it is on its path (done, now, still to come, and whether an earlier
+ * try failed), how long and how much so far, and where to read more.
+ */
+export function WorkItemCard({
+  live,
+  title,
+  href,
+  requestKind,
+  issueUrl,
+  prUrl,
+}: {
+  live: LiveFile;
+  title: string;
+  href: string;
+  requestKind?: string | null | undefined;
+  issueUrl?: string | null | undefined;
+  prUrl?: string | null | undefined;
+}) {
+  const path = pathFor(live.pipeline, requestKind);
+  const at = path.indexOf(live.step === "gate" ? "gate" : live.step);
+  const attempt = live.attempt ?? 1;
+  const of = live.of ?? 3;
+  const retried = attempt > 1;
+  return (
+    <article className={retried ? "item wi-card retried" : "item wi-card"}>
+      <div className="where">
+        <span className="tag busy">
+          <Spin /> {live.step === "starting" ? "Starting" : stepName(live.step)}
+        </span>
+        <span>{pipeName(live.pipeline)}</span>
+        {retried && <span className="wi-retry">Try {attempt} of {of}: an earlier try failed</span>}
+      </div>
+      <h3 title={title}>
+        <Link href={href}>{title}</Link>
+      </h3>
+      <ol className="wi-track" aria-label="Where it is">
+        {path.map((p, j) => {
+          const state = at === -1 ? "next" : j < at ? "done" : j === at ? (retried ? "again" : "now") : "next";
+          return (
+            <li key={p} className={state} aria-current={state === "now" || state === "again" ? "step" : undefined}>
+              <span className="dot" aria-hidden="true" />
+              <span className="lbl">{STEP_SHORT[p] ?? p}</span>
+            </li>
+          );
+        })}
+      </ol>
+      <div className="wi-foot">
+        <dl className="wi-figs">
+          <div>
+            <dt>Running</dt>
+            <dd>{since(live.started_at) || "just now"}</dd>
+          </div>
+          <div>
+            <dt>Spent</dt>
+            <dd>{usd(live.cost_usd_so_far)}</dd>
+          </div>
+          {live.attempt !== undefined && (
+            <div>
+              <dt>Attempt</dt>
+              <dd>
+                {attempt} of {of} <Tries attempt={attempt} of={of} />
+              </dd>
+            </div>
+          )}
+        </dl>
+        <div className="wi-links">
+          {issueUrl != null && (
+            <a className="out" href={issueUrl} target="_blank" rel="noopener noreferrer">
+              Issue
+            </a>
+          )}
+          {prUrl != null && (
+            <a className="out" href={prUrl} target="_blank" rel="noopener noreferrer">
+              Pull request
+            </a>
+          )}
+          <Link className="btn quiet" href={href}>
+            Open
+          </Link>
+        </div>
+      </div>
+    </article>
   );
 }
 

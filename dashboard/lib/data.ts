@@ -265,6 +265,30 @@ export function useVerifierReport(client: GitHubClient | null, workItem: string 
   return usePolled(load, 60_000, [client?.repo, workItem]);
 }
 
+/** The roles whose stored reports carry proof media, in the order a reviewer reads them. */
+export const PROOF_ROLES = ["verifier", "builder", "hardener"] as const;
+
+/**
+ * Every stored report with proof for a request: the verifier's, then the
+ * builder's and the hardener's. The dashboard plays each one's recordings,
+ * because GitHub only plays videos uploaded to it and the PR shows a poster.
+ *
+ * client: the signed-in GitHub client, or null before sign-in.
+ * workItem: the request's id, or null when it has none.
+ */
+export function useProofReports(client: GitHubClient | null, workItem: string | null): Loaded<readonly { readonly role: string; readonly report: StoredRoleReport }[]> {
+  const load =
+    client === null || workItem === null
+      ? null
+      : async () => {
+          const found = await Promise.all(
+            PROOF_ROLES.map(async (role) => ({ role, report: await client.fileFromRef<StoredRoleReport>(`reports/${workItem}/${role}.json`).catch(() => null) })),
+          );
+          return found.filter((f): f is { role: (typeof PROOF_ROLES)[number]; report: StoredRoleReport } => f.report !== null);
+        };
+  return usePolled(load, 60_000, [client?.repo, workItem]);
+}
+
 /**
  * The failing verifier lines for a set of requests, keyed by work item id.
  *

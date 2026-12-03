@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useCheckRuns, useIssueComments, usePull, usePullFiles, useVerifierReport } from "@/lib/data";
+import { useCheckRuns, useIssueComments, usePull, usePullFiles, useProofReports } from "@/lib/data";
 import type { CheckRunSummary, PullFile } from "@/lib/github";
 import { groupChecks } from "@/lib/checks";
 import { clock, summaryOf, ago } from "@/lib/view";
@@ -28,7 +28,7 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
   const files = usePullFiles(client, number, version);
   const sha = pr.state === "ready" && pr.data !== null ? pr.data.head.sha : null;
   const checks = useCheckRuns(client, sha);
-  const report = useVerifierReport(client, workItem);
+  const proof = useProofReports(client, workItem);
   const comments = useIssueComments(client, number, version);
   const [method, setMethod] = useState<Method>("squash");
   const [viewed, setViewed] = useState<ReadonlySet<string>>(new Set());
@@ -79,7 +79,7 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
       )}
       {!open && !p.merged && <div className="callout">Closed without merging. <Out href={p.html_url}>Reopen it on GitHub</Out></div>}
 
-      {report.state === "ready" && <Evidence client={client} report={report.data} />}
+      {proof.state === "ready" && proof.data.map((p) => <Evidence key={p.role} client={client} report={p.report} />)}
 
       <div className="two">
         <section>

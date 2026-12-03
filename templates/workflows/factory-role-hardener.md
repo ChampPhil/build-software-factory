@@ -295,6 +295,14 @@ post-steps:
     env:
       GH_TOKEN: ${{ steps.write-token.outputs.token }}
     run: bsf run record-incomplete --step hardener
+  # Recordings are re-encoded (small H.264 and a poster) before anything is
+  # stored, so a reviewer can watch them on the dashboard and the PR. That
+  # needs ffmpeg: the runner's packages, then a pinned, checksummed static
+  # build. Only when there is a recording, so a change with no video pays
+  # nothing; never fatal, and the report says when a video went up as written.
+  - name: Make ffmpeg available for the recordings
+    shell: bash
+    run: bsf media ensure-ffmpeg --dir /tmp/gh-aw/agent/bsf/report
   - name: Store the hardener's report for the PR
     shell: bash
     env:

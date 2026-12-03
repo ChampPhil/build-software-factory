@@ -3,13 +3,13 @@
 import Link from "next/link";
 import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { useActions, useRun, useRunFiles, useVerifierReport, useWorkItems } from "@/lib/data";
+import { useActions, useRun, useRunFiles, useProofReports, useWorkItems } from "@/lib/data";
 import { visibleRuns } from "@/lib/run-list";
 import { costBreakdown, costMismatch } from "@/lib/metrics";
 import { ago, clock, dur, outcomeName, pipeName, since, stepName, titleOf, usd, workflowName } from "@/lib/view";
 import type { RunFile } from "@/lib/types";
 import { useApp } from "@/components/app";
-import { Evidence } from "@/components/evidence";
+import { Evidence, hasEvidence } from "@/components/evidence";
 import { LiveRun, StepsAndGates, WorkflowState } from "@/components/run-view";
 import { Loading, OutcomeBadge, Out, Problem, Skel } from "@/components/ui";
 import { useTitle } from "@/components/title";
@@ -208,7 +208,7 @@ function OneRun({ id }: { id: string }) {
   const wi = run.state === "ready" && run.data !== null ? run.data.work_item : (going?.work_item ?? stoppedLive?.work_item ?? null);
   const docs = useWorkItems(client, wi === null ? [] : [wi]);
   const doc = wi === null || docs.state !== "ready" ? undefined : docs.data[wi];
-  const report = useVerifierReport(client, wi);
+  const proof = useProofReports(client, wi);
 
   if (run.state === "loading") return <main className="wrap"><Link className="back" href="/runs/">All runs</Link><Loading what="the run" /></main>;
   if (run.state === "error") return <main className="wrap"><Problem error={run.error} retry={run.retry} /></main>;
@@ -249,12 +249,13 @@ function OneRun({ id }: { id: string }) {
             <>
               <h2 className="sect">Steps and gates</h2>
               <StepsAndGates run={r} />
-              {report.state === "ready" && report.data !== null && (
-                <>
-                  <h2 className="sect">What the verifier saw</h2>
-                  <Evidence client={client} report={report.data} />
-                </>
-              )}
+              {proof.state === "ready" &&
+                proof.data.filter((p) => hasEvidence(p.report)).map((p) => (
+                  <div key={p.role}>
+                    <h2 className="sect">{p.role === "verifier" ? "What the verifier saw" : p.role === "builder" ? "What the builder showed" : "What the hardener showed"}</h2>
+                    <Evidence client={client} report={p.report} />
+                  </div>
+                ))}
               {cost !== null && cost.rows.length > 0 && (
                 <>
                   <h2 className="sect">What it cost</h2>

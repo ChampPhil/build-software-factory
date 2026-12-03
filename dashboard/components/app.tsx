@@ -76,6 +76,11 @@ export interface Ask {
 const Ctx = createContext<App | null>(null);
 export const AppProvider = Ctx.Provider;
 
+/** The signed-in shell, or null where there is none (a test, a static page). */
+export function useAppOrNull(): App | null {
+  return useContext(Ctx);
+}
+
 export function useApp(): App {
   const app = useContext(Ctx);
   if (app === null) throw new Error("useApp outside the signed-in shell");

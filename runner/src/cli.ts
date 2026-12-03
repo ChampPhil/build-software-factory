@@ -246,6 +246,8 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       What this machine has sent, with when and to which repository. Kept in
       your own cache, never anywhere else.
 
+  bsf media ensure-ffmpeg --dir DIR
+      Make sure the encoder the recordings need is installed, when DIR holds one.
   bsf browser serve [--port N]
       Run the browser on the runner, outside the agent's firewall, and point
       the agent's playwright-cli at it (factory.yaml sandbox.open_network).
@@ -610,6 +612,15 @@ async function main(argv: readonly string[]): Promise<number> {
       return scanAssetHostsCommand(args);
     case "repo-prose":
       return repoProseCommand(args);
+    case "media": {
+      if (second !== "ensure-ffmpeg") die("usage: bsf media ensure-ffmpeg --dir DIR[,DIR]");
+      const { ensureFfmpeg } = await import("./commands/ensure-ffmpeg.js");
+      const raw = args["dir"];
+      const dirs = typeof raw === "string" ? raw.split(",").map((d) => d.trim()).filter((d) => d !== "") : [];
+      ensureFfmpeg({ dirs });
+      // Never fails the job: the report that follows says when a video could not be encoded.
+      return 0;
+    }
     case "browser": {
       if (second !== "serve") die("usage: bsf browser serve [--port N]");
       const { browserServe } = await import("./commands/browser-host.js");

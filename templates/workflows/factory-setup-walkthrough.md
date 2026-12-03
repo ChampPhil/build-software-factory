@@ -316,6 +316,12 @@ Drive each journey one by one in Chromium:
 - Save a full-page PNG screenshot for every UI journey under:
   `/tmp/gh-aw/agent/bsf/walkthrough/screenshots/<slug>.png`
   (use a short lowercase alphanumeric/hyphen filename, e.g. `screenshots/dashboard-overview.png`).
+- Record a video of the journeys too. It is what the person reads first on
+  the setup pull request and the dashboard, because it shows the app really
+  running. Start it before the first journey and stop it after the last:
+  `playwright-cli video-start /tmp/gh-aw/agent/bsf/walkthrough/recordings/journeys.webm`
+  then `playwright-cli video-stop` before you close the browser. A missing
+  video does not fail the walkthrough; a missing screenshot does.
 - Do **not** invent or skip a journey. If a journey breaks (blank screen, auth bounce to any login screen, broken button, 500 API response, hydration crash), still save a screenshot of the broken state so the setup agent can see it, mark that journey `"ok": false` with the exact diagnosis in `"error"`, and set the overall `"verdict"` to `"fail"`.
 
 ## 4. Write the structured report

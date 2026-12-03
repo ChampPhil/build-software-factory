@@ -1,7 +1,8 @@
 "use client";
 
-import type { ReactNode } from "react";
-import { parseMarkdown, type Block, type Inline } from "@/lib/markdown";
+import { useEffect, useState, type ReactNode } from "react";
+import { useAppOrNull } from "@/components/app";
+import { parseMarkdown, repoMediaPath, type Block, type Inline } from "@/lib/markdown";
 
 /**
  * Draws Markdown text as ordinary page elements, with no HTML pass-through and no dependency.
@@ -10,6 +11,48 @@ import { parseMarkdown, type Block, type Inline } from "@/lib/markdown";
  * comments, as Markdown. Dropping that string into a `<div>` shows `##`, `**` and backticks to a
  * person. Every element here carries a class from `globals.css` (`.prose …`) and no inline style.
  */
+
+/**
+ * An image from factory text. One stored in this repository (a `blob/<ref>/<path>`
+ * address, which a private repo serves only to a signed-in person) loads through
+ * the same sign-in as the rest of the dashboard; a video there plays. An image
+ * from anywhere else is shown as a link, because the page's security policy
+ * does not load other hosts.
+ */
+function Picture({ src, alt }: { src: string; alt: string }): ReactNode {
+  const app = useAppOrNull();
+  const own = app === null ? null : repoMediaPath(src, app.client.repo);
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (app === null || own === null) return;
+    let alive = true;
+    let made: string | null = null;
+    app.client.mediaFile(own.path, own.ref).then(
+      (blob) => {
+        if (!alive || blob === null) return;
+        made = URL.createObjectURL(blob);
+        setUrl(made);
+      },
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+      if (made !== null) URL.revokeObjectURL(made);
+    };
+  }, [app, own?.path, own?.ref]);
+  if (own === null || url === null) {
+    return (
+      <a href={src} target="_blank" rel="noopener noreferrer" className="prose-img-link">
+        {alt === "" ? "Image" : alt}
+      </a>
+    );
+  }
+  return /\.(mp4|webm|mov)$/i.test(own.path) ? (
+    <video className="prose-media" src={url} controls playsInline preload="metadata" />
+  ) : (
+    <img className="prose-media" src={url} alt={alt} />
+  );
+}
 
 /**
  * One run of inline pieces as React nodes. Links open in a new tab with `rel="noopener noreferrer"`.
@@ -42,6 +85,26 @@ function Inlines({ parts }: { parts: readonly Inline[] }): ReactNode {
           <a key={i} href={p.href} target="_blank" rel="noopener noreferrer">
             <Inlines parts={p.c} />
           </a>
+        );
+      case "img":
+        return <Picture key={i} src={p.src} alt={p.alt} />;
+      case "sub":
+        return (
+          <sub key={i}>
+            <Inlines parts={p.c} />
+          </sub>
+        );
+      case "sup":
+        return (
+          <sup key={i}>
+            <Inlines parts={p.c} />
+          </sup>
+        );
+      case "kbd":
+        return (
+          <kbd key={i}>
+            <Inlines parts={p.c} />
+          </kbd>
         );
     }
   });
@@ -118,6 +181,17 @@ function BlockView({ block }: { block: Block }): ReactNode {
             </tbody>
           </table>
         </div>
+      );
+    case "details":
+      return (
+        <details>
+          <summary>
+            <Inlines parts={block.summary} />
+          </summary>
+          {block.blocks.map((b, i) => (
+            <BlockView key={i} block={b} />
+          ))}
+        </details>
       );
     case "hr":
       return <hr />;
