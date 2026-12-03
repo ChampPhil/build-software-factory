@@ -1,5 +1,5 @@
 {
-  "frozen_at": "2026-12-02",
+  "frozen_at": "2026-12-03",
   "schema_major": 1,
   "note": "The shape of every schema at the frozen major. `bsf schema-surface --check` compares the live schemas against this and fails on a breaking change. Regenerate with `bsf schema-surface --freeze` only alongside an additive change, or alongside a major bump that ships a migration in `bsf migrate`.",
   "surface": {
@@ -965,7 +965,10 @@
         "type": "object",
         "properties": [
           "agent_runtime",
-          "allow_host_ports"
+          "allow_host_ports",
+          "amendments_auto_merge",
+          "open_network",
+          "secrets_guard"
         ],
         "additionalProperties": false
       },
@@ -981,6 +984,15 @@
       },
       "/properties/sandbox/properties/allow_host_ports/items": {
         "type": "integer"
+      },
+      "/properties/sandbox/properties/open_network": {
+        "type": "boolean"
+      },
+      "/properties/sandbox/properties/amendments_auto_merge": {
+        "type": "boolean"
+      },
+      "/properties/sandbox/properties/secrets_guard": {
+        "type": "boolean"
       },
       "/properties/human_prs": {
         "type": "object",
@@ -3110,7 +3122,8 @@
           "install",
           "run",
           "seed",
-          "test"
+          "test",
+          "warm_up"
         ],
         "required": [
           "build",
@@ -3130,6 +3143,9 @@
         "type": "null|string"
       },
       "/properties/commands/properties/test": {
+        "type": "null|string"
+      },
+      "/properties/commands/properties/warm_up": {
         "type": "null|string"
       },
       "/properties/commands/properties/seed": {

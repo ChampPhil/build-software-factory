@@ -57,7 +57,7 @@ sandbox:
     # The app is served on the runner. The agent is inside AWF, so these
     # ports are the only route to that process and its backing services.
     runtime: docker-sudo-iptables
-    allow-host-ports: [8787, 8788, 8789, 8790, 8791, 8792, 8793]
+    allow-host-ports: [8787, 8788, 8789, 8790, 8791, 8792, 8793, 8794]
     mounts:
       - ${{ github.workspace }}:/workspace:rw
 
@@ -235,6 +235,13 @@ pre-agent-steps:
     env:
       FACTORY_SANDBOX_ENV: ${{ secrets.FACTORY_SANDBOX_ENV }}
     run: bsf sandbox start --serve --always-host
+  # The browser runs on the runner beside the app, outside the agent's
+  # firewall, so the walkthrough reaches whatever the app's pages call with no
+  # host list (factory.yaml sandbox.open_network). Its config keeps the launch
+  # settings written above.
+  - name: Run the browser on the runner
+    shell: bash
+    run: bsf browser serve
 
 post-steps:
   # The firewall writes its log as root. A copy the runner can read is what

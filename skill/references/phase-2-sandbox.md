@@ -128,7 +128,13 @@ an early one.
 2. **Author the journeys and high-fidelity recipe locally, then boot on GitHub.** Read
    the repository's start command, Compose files, migrations, and seed. Write
    the feature map of the main journeys, from the user's side, with the
-   steps and the traps. Write `.factory/sandbox/manifest.json` following the
+   steps and the traps. Put what must run only once on fresh data
+   (migrations, creating a bucket or a queue) in `commands.warm_up`, and the
+   records the journeys need in `commands.seed`, which must be safe to run
+   again. Prefer installs inside the repository (a virtual environment or
+   `node_modules` in the checkout) over the home folder, for every language:
+   the command cache restores both, but an in-repo install is the one a
+   fresh runner never has to guess at. Write `.factory/sandbox/manifest.json` following the
    **4-Tier Fidelity Hierarchy** (never recycle a stale offline recipe, drop
    backing containers/workers, or wave away integrations with `"no egress"` /
    `"not needed to render"` / `"third parties not stubbed"`):

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { runSettings } from "./commands/settings-run.js";
+import * as settingsLib from "./lib/settings.js";
 import { dashboardLink } from "./lib/dashboard-link.js";
 import { GitHub } from "./lib/github.js";
 import {
@@ -57,7 +58,7 @@ import {
 } from "./commands/budget.js";
 import { loadFactory, trustedRoot } from "./lib/config.js";
 import { reportApiCalls } from "./lib/apicalls.js";
-import { startSandbox, loadManifest, loadManifestAt, trialSandbox, freezeManifest, needsHost, serveOnHost, closedEnv, trialMet } from "./commands/sandbox.js";
+import { startSandbox, loadManifest, loadManifestAt, trialSandbox, freezeManifest, needsHost, servesOnHost, serveOnHost, closedEnv, trialMet } from "./commands/sandbox.js";
 import { fetchWorkItem, writeSpec, fetchArtifact, storeMedia } from "./commands/role-io.js";
 import { gardenScan, gardenFile, hardenContext, reviewCollect, reviewWrite } from "./commands/role-steps.js";
 import { runTestsGate, manifestDropsTests } from "./commands/tests-gate.js";
@@ -245,6 +246,9 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       What this machine has sent, with when and to which repository. Kept in
       your own cache, never anywhere else.
 
+  bsf browser serve [--port N]
+      Run the browser on the runner, outside the agent's firewall, and point
+      the agent's playwright-cli at it (factory.yaml sandbox.open_network).
   bsf schema-surface [--check] [--freeze]
       Compare the schemas against the frozen shape in schema/SURFACE.json.
       An additive change is reported and allowed; a change that would stop
@@ -606,6 +610,14 @@ async function main(argv: readonly string[]): Promise<number> {
       return scanAssetHostsCommand(args);
     case "repo-prose":
       return repoProseCommand(args);
+    case "browser": {
+      if (second !== "serve") die("usage: bsf browser serve [--port N]");
+      const { browserServe } = await import("./commands/browser-host.js");
+      const port = args["port"] === undefined ? undefined : Number(args["port"]);
+      await browserServe({ root: process.cwd(), ...(port === undefined ? {} : { port }) });
+      // Never fails the job: without it the browser runs where it always did.
+      return 0;
+    }
     case "prose-budget":
       return proseBudgetCommand(args);
     case "uninstall":
@@ -863,7 +875,7 @@ async function main(argv: readonly string[]): Promise<number> {
       setOutput("pr_number", String(ev.pr));
       {
         const loadedM = loadManifest(process.cwd());
-        setOutput("host_access", String(loadedM.kind === "ok" && needsHost(loadedM.manifest)));
+        setOutput("host_access", String(loadedM.kind === "ok" && servesOnHost(loadedM.manifest, trustedRoot() ?? process.cwd())));
       }
       // The verifier checks a factory change against its work item's spec.
       // The run links its PR to the item as soon as the build opens it; wait
@@ -1664,7 +1676,7 @@ async function runCommand(second: string | undefined, args: Args, third?: string
     setOutput("attempt", String(plan.attempt));
     {
       const loadedM = loadManifest(process.cwd());
-      setOutput("host_access", String(loadedM.kind === "ok" && needsHost(loadedM.manifest)));
+      setOutput("host_access", String(loadedM.kind === "ok" && servesOnHost(loadedM.manifest, trustedRoot() ?? process.cwd())));
     }
     const firstStep =
       effectiveBrainstormOpen && !runsTriage
@@ -3131,7 +3143,7 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
     }
     const loaded = loadManifest(process.cwd());
     const alwaysHost = args["always-host"] === true;
-    const host = loaded.kind === "ok" && (alwaysHost || needsHost(loaded.manifest));
+    const host = loaded.kind === "ok" && (alwaysHost || servesOnHost(loaded.manifest, trustedRoot() ?? process.cwd()));
     const r = await startSandbox({
       root: process.cwd(),
       workspace: process.env["GITHUB_WORKSPACE"] ?? process.cwd(),
@@ -3412,7 +3424,22 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
       ledger: await store.ledger(now),
       pr,
       input: {
-        mode: policy?.sandbox_repairs ?? "automatic",
+        ...(() => {
+          const { sandboxSettings } = settingsLib;
+          const root = trustedRoot() ?? process.cwd();
+          let yaml: string | null = null;
+          try {
+            yaml = readFileSync(join(root, ".factory/definition/factory.yaml"), "utf8");
+          } catch {
+            yaml = null;
+          }
+          const s = sandboxSettings(yaml);
+          return {
+            mode: s.amendmentsAutoMerge ? (policy?.sandbox_repairs ?? "automatic") : ("reviewed" as const),
+            openNetwork: s.openNetwork,
+            secretsGuard: s.secretsGuard,
+          };
+        })(),
         main: main.kind === "ok" ? main.manifest : null,
         candidate: candidate.manifest,
       },

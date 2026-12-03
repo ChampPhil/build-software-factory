@@ -23,6 +23,7 @@ const DECISION_LABEL: Readonly<Record<WaitingSetting["decision"], string>> = {
   use: "In secret",
   fake: "Faked",
   ignore: "Ignored",
+  sandbox: "Supplied by the sandbox",
 };
 
 const CHOICE_LABEL: Readonly<Record<EnvChoice, string>> = {

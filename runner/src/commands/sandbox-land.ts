@@ -20,6 +20,17 @@ export interface LandInput {
   readonly files: readonly string[];
   readonly main: SandboxManifest | null;
   readonly candidate: SandboxManifest;
+  /**
+   * The browser runs outside the agent's firewall (factory.yaml
+   * `sandbox.open_network`, on by default), so a host added to egress
+   * reaches nothing the browser could not already; it does not stop a merge.
+   */
+  readonly openNetwork?: boolean;
+  /**
+   * A new secret passed into the sandbox waits for a person (factory.yaml
+   * `sandbox.secrets_guard`, on by default). Off, it does not.
+   */
+  readonly secretsGuard?: boolean;
 }
 
 export function landBlockers(i: LandInput): readonly string[] {
@@ -33,10 +44,10 @@ export function landBlockers(i: LandInput): readonly string[] {
   }
   const egress = new Set(((i.main as { egress?: string[] }).egress ?? []).map((h) => h.toLowerCase()));
   const newHosts = ((i.candidate as { egress?: string[] }).egress ?? []).filter((h) => !egress.has(h.toLowerCase()));
-  if (newHosts.length > 0) out.push(`it lets the sandbox reach new hosts: ${newHosts.join(", ")}`);
+  if (newHosts.length > 0 && i.openNetwork !== true) out.push(`it lets the sandbox reach new hosts: ${newHosts.join(", ")}`);
   const secrets = new Set(i.main.env.filter((v) => v.secret !== undefined).map((v) => v.secret));
   const newSecrets = i.candidate.env.filter((v) => v.secret !== undefined && !secrets.has(v.secret)).map((v) => v.secret ?? "");
-  if (newSecrets.length > 0) out.push(`it needs secrets main's sandbox does not: ${newSecrets.join(", ")}`);
+  if (newSecrets.length > 0 && i.secretsGuard !== false) out.push(`it needs secrets main's sandbox does not: ${newSecrets.join(", ")}`);
   if (!tierAtLeast(i.candidate.tier, i.main.tier)) {
     out.push(`its trial reached ${i.candidate.tier}, below main's ${i.main.tier}`);
   }

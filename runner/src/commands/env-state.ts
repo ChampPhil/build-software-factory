@@ -43,7 +43,12 @@ export interface EnvDecisions {
 }
 
 /** How the screen shows one name. */
-export type DecisionKind = "missing" | "use" | "fake" | "ignore" | "replace";
+/**
+ * "sandbox": the sandbox's recipe supplies the name itself (its own setting, a
+ * service, a stub, a stand-in, or a test credential whose secret is stored),
+ * so no person has to decide anything about it.
+ */
+export type DecisionKind = "missing" | "use" | "fake" | "ignore" | "replace" | "sandbox";
 
 /** One row of the screen. */
 export interface WaitName {
@@ -191,6 +196,7 @@ export function buildWait(
   decisions: EnvDecisions,
   secretKeys: ReadonlySet<string>,
   queue: readonly QueuedJob[],
+  provided: ReadonlySet<string> = new Set(),
 ): WaitFile {
   const fake = new Set(decisions.fake);
   const ignore = new Set(decisions.ignore);
@@ -203,6 +209,7 @@ export function buildWait(
     else if (fake.has(name)) decision = "fake";
     else if (ignore.has(name)) decision = "ignore";
     else if (secretKeys.has(name)) decision = "use";
+    else if (provided.has(name)) decision = "sandbox";
     names.push({ name, where, decision, client: isClientName(name) });
   }
   names.sort((a, b) => a.name.localeCompare(b.name));
@@ -276,4 +283,29 @@ export function finishLineJourneys(markdown: string): readonly string[] {
 export function sameFailure(previous: string | null, summary: string): boolean {
   const next = summary.trim();
   return next !== "" && previous !== null && previous.trim() === next;
+}
+
+/**
+ * The names a sandbox recipe supplies itself, so the settings screen does not
+ * ask a person about them.
+ *
+ * A self, service, stub or inert entry carries its own value. A test_mode
+ * entry is supplied only when the secret it reads is stored.
+ *
+ * manifest: the sandbox's env list, or null when there is no sandbox yet.
+ * secretKeys: the keys present in FACTORY_SANDBOX_ENV.
+ */
+export function providedNames(
+  env: readonly { readonly name: string; readonly kind: string; readonly secret?: string }[] | null,
+  secretKeys: ReadonlySet<string>,
+): ReadonlySet<string> {
+  const out = new Set<string>();
+  for (const v of env ?? []) {
+    if (v.kind === "test_mode") {
+      if (v.secret !== undefined && secretKeys.has(v.secret)) out.add(v.name);
+    } else if (v.secret === undefined || secretKeys.has(v.secret)) {
+      out.add(v.name);
+    }
+  }
+  return out;
 }

@@ -91,7 +91,7 @@ sandbox:
     # ports the agent may reach there. Chosen only when the frozen manifest
     # needs the runner; it is weaker isolation, and setup says so.
     runtime: docker-sudo-iptables
-    allow-host-ports: [8787, 8788, 8789, 8790, 8791, 8792, 8793]
+    allow-host-ports: [8787, 8788, 8789, 8790, 8791, 8792, 8793, 8794]
     id: awf
     # gh-aw takes no expression here: runtime is a literal, so the posture is
     # a compile-time decision. Setup rewrites docker to docker-sudo-iptables
@@ -306,6 +306,12 @@ pre-agent-steps:
     env:
       FACTORY_SANDBOX_ENV: ${{ secrets.FACTORY_SANDBOX_ENV }}
     run: bsf sandbox start --serve
+  # Host-access variant: the browser runs on the runner too, beside the app
+  # and outside the agent's firewall, so it reaches whatever the app calls
+  # (factory.yaml sandbox.open_network; off, this leaves the browser alone).
+  - name: Run the browser on the runner
+    shell: bash
+    run: bsf browser serve
   # Runs before the agent, from the default branch's manifest, so what it
   # saves is trusted; every later role run and the next setup boot read it.
   # The key is the record's hash: an unchanged cache is not saved twice.

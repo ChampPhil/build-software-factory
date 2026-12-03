@@ -24,7 +24,13 @@ describe("the settings catalogue", () => {
   });
 
   it("does not offer anything that decides what an agent may do or reach", () => {
+    // The owner's three sandbox choices are settings on purpose (a person,
+    // never a pipeline, changes them, and the policy check holds a settings
+    // PR to that). Every other key under these sections stays off the list;
+    // adding one means adding it here, in review.
+    const decidedByOwner = new Set(["sandbox.open_network", "sandbox.amendments_auto_merge", "sandbox.secrets_guard"]);
     for (const p of SETTING_PATHS) {
+      if (decidedByOwner.has(p)) continue;
       expect(p).not.toMatch(/^(models|limits|enforcement|sandbox|human_prs|existing_ci|recompiler|triggers|data|harness)/);
     }
   });

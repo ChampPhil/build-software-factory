@@ -107,7 +107,7 @@ export function usePolled<T>(
 export interface WaitingSetting {
   readonly name: string;
   readonly where: string;
-  readonly decision: "missing" | "use" | "fake" | "ignore" | "replace";
+  readonly decision: "missing" | "use" | "fake" | "ignore" | "replace" | "sandbox";
   readonly client: boolean;
 }
 

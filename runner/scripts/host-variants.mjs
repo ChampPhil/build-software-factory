@@ -22,6 +22,18 @@ export const HOST_APP_PORT = 8787;
 /** The app, then up to six services forwarded for the agent's own shell. */
 export const HOST_PORTS = [8787, 8788, 8789, 8790, 8791, 8792, 8793];
 export const ROLES = ["builder", "verifier"];
+/** The browser server on the runner (`bsf browser serve`), which the agent's playwright-cli connects to. */
+export const BROWSER_PORT = 8794;
+const START = "    run: bsf sandbox start --serve\n";
+const BROWSER_STEP = [
+  "  # Host-access variant: the browser runs on the runner too, beside the app",
+  "  # and outside the agent's firewall, so it reaches whatever the app calls",
+  "  # (factory.yaml sandbox.open_network; off, this leaves the browser alone).",
+  "  - name: Run the browser on the runner",
+  "    shell: bash",
+  "    run: bsf browser serve",
+  "",
+].join("\n");
 const DIR = join(dirname(fileURLToPath(import.meta.url)), "../../templates/workflows");
 
 export function hostVariant(source, role) {
@@ -40,8 +52,10 @@ export function hostVariant(source, role) {
     "    # ports the agent may reach there. Chosen only when the frozen manifest\n" +
     "    # needs the runner; it is weaker isolation, and setup says so.\n" +
     "    runtime: docker-sudo-iptables\n" +
-    `    allow-host-ports: [${HOST_PORTS.join(", ")}]\n`;
+    `    allow-host-ports: [${[...HOST_PORTS, BROWSER_PORT].join(", ")}]\n`;
   fm = fm.replace("\nsandbox:\n  agent:\n", insert);
+  if (fm.split(START).length !== 2) throw new Error(`${role}: expected one "bsf sandbox start --serve" step`);
+  fm = fm.replace(START, START + BROWSER_STEP);
   fm = fm.replace(/^name: (.*)$/m, (_m, n) => `name: ${n.replace(/^"|"$/g, "")} (host access)`);
   return `${fm}${body}`;
 }

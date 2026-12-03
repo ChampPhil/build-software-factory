@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { sandboxSettings } from "../lib/settings.js";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -37,6 +38,9 @@ export interface SandboxManifest {
     readonly build: string | null;
     readonly run: string | null;
     readonly test: string | null;
+    /** Runs once per sandbox, before the seed: migrations, a bucket, a queue. */
+    readonly warm_up?: string | null;
+    /** Data the journeys need. May run again on the same sandbox, so it must be safe to repeat. */
     readonly seed?: string | null;
     readonly coverage?: string | null;
   };
@@ -480,6 +484,15 @@ export async function startSandbox(opts: {
   // Every boot loads the seed into this run's private data. The recipe's
   // seed command is what makes the next boot fresh. Scratch notes, if a
   // later step adds them, are not applied here.
+  if (m.commands.warm_up) {
+    log(`warming up: ${m.commands.warm_up}`);
+    const warmed = spawnSync("bash", ["-c", m.commands.warm_up], {
+      cwd: opts.workspace,
+      env: { ...shellBase(), ...env },
+      stdio: "inherit",
+    });
+    if (warmed.status !== 0) throw new Error(`warm_up failed (exit ${warmed.status ?? "signal"}): ${m.commands.warm_up}`);
+  }
   if (m.commands.seed) {
     log(`seeding: ${m.commands.seed}`);
     const seeded = spawnSync("bash", ["-c", m.commands.seed], {
@@ -938,6 +951,16 @@ export async function trialSandbox(opts: {
     // database needs its tables. Its effect is rows in containers every trial
     // throws away, so with a service declared it is never skipped, and a
     // second attempt starts from empty containers.
+    // warm_up is the once-per-sandbox half (migrations, buckets): it runs
+    // before the seed, and never again on the same data.
+    // Not retried: a second attempt would run it twice on the same data. It is
+    // recorded as part of the seed stage, which it is.
+    if (m.commands.warm_up) {
+      opts.beforeStep?.("seed", opts.workspace);
+      const warmed = await runner.run("seed", m.commands.warm_up, { cacheable: false, retry: false, afterFailed: failed });
+      steps.push(warmed);
+      if (!warmed.ok) failed.push("seed");
+    }
     if (m.commands.seed) {
       await step(
         "seed",
@@ -1000,8 +1023,11 @@ export async function trialSandbox(opts: {
           log(`trial seed again, before coverage: ${m.commands.seed}`);
           const reseed = plainRun(runner, "seed again, before coverage", m.commands.seed, opts.workspace, runEnv, 10 * 60 * 1000);
           if (reseed.status !== 0) {
-            reseedErr = `pre-coverage seed failed (exit ${String(reseed.status)}): ${tailOf(reseed.output)}`;
-            log(reseedErr);
+            // The data the first seed loaded is still there; coverage runs
+            // against it rather than failing on a seed that is not safe to
+            // repeat. The recipe is told to move the once-only part to warm_up.
+            log(`the seed could not run a second time (exit ${String(reseed.status)}), so coverage uses the data the first seed loaded. ` +
+              `Move what must run only once (migrations, creating a bucket) to commands.warm_up. ${tailOf(reseed.output)}`);
           }
         }
         if (reseedErr !== null) {
@@ -1542,6 +1568,30 @@ export function needsHost(m: SandboxManifest): boolean {
     m.sign_in !== undefined ||
     m.env.some((v) => v.secret !== undefined || v.kind === "test_mode")
   );
+}
+
+/**
+ * Whether a role serves the app on the runner, where the browser runs too.
+ *
+ * With an open network (factory.yaml `sandbox.open_network`, on by default)
+ * every app with a run command is served on the runner, so the browser that
+ * drives it runs beside it, outside the agent's firewall, and reaches what
+ * the app calls with no host list. Otherwise only what {@link needsHost}
+ * says needs the runner goes there.
+ *
+ * @param m The validated sandbox manifest.
+ * @param root The checkout whose factory.yaml is read.
+ */
+export function servesOnHost(m: SandboxManifest, root: string): boolean {
+  if (needsHost(m)) return true;
+  if (m.commands.run === null || m.commands.run.trim() === "") return false;
+  let yaml: string | null = null;
+  try {
+    yaml = readFileSync(join(root, ".factory/definition/factory.yaml"), "utf8");
+  } catch {
+    yaml = null;
+  }
+  return sandboxSettings(yaml).openNetwork;
 }
 
 /**

@@ -346,6 +346,18 @@
           "items": {
             "type": "integer"
           }
+        },
+        "open_network": {
+          "type": "boolean",
+          "description": "The browser that drives the app runs outside the agent's firewall, with the runner's open network. Default true."
+        },
+        "amendments_auto_merge": {
+          "type": "boolean",
+          "description": "A sandbox repair that cannot widen what an agent may reach merges itself. Default true."
+        },
+        "secrets_guard": {
+          "type": "boolean",
+          "description": "A sandbox repair that passes a new secret waits for a person. Default true."
         }
       }
     },

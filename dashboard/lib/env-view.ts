@@ -46,6 +46,7 @@ const PRIORITY: Readonly<Record<WaitingSetting["decision"], number>> = {
   use: 2,
   fake: 3,
   ignore: 4,
+  sandbox: 5,
 };
 
 /**
