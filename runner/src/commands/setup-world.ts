@@ -92,7 +92,7 @@ export interface SetupWorld {
   /** The open pull request whose branch starts with `factory/setup-`, or null. */
   findSetupPull(): Promise<SetupPull | null>;
   /** Open a pull request and return its number. */
-  createPull(opts: { readonly title: string; readonly head: string; readonly base: string; readonly body: string }): Promise<number>;
+  createPull(opts: { readonly title: string; readonly head: string; readonly base: string; readonly body: string; readonly labels?: readonly string[] }): Promise<number>;
   /** Replace a pull request's title and body. */
   updatePull(number: number, opts: { readonly title: string; readonly body: string }): Promise<void>;
   /** Add a comment to a pull request. */
@@ -318,7 +318,12 @@ export function githubWorld(root: string): SetupWorld | null {
       const ours = open.filter((p) => p.head.ref.startsWith("factory/setup-")).sort((a, b) => a.number - b.number)[0];
       return ours === undefined ? null : { number: ours.number, branch: ours.head.ref };
     },
-    createPull: async (opts) => (await gh.send<{ number: number }>("POST", `repos/${repo}/pulls`, opts)).number,
+    createPull: async ({ labels, ...opts }) => {
+      const n = (await gh.send<{ number: number }>("POST", `repos/${repo}/pulls`, opts)).number;
+      // A label that cannot be added leaves the branch name to say what the PR is.
+      if (labels !== undefined && labels.length > 0) await gh.send("POST", `repos/${repo}/issues/${n}/labels`, { labels }).catch(() => undefined);
+      return n;
+    },
     updatePull: async (number, opts) => {
       await gh.send("PATCH", `repos/${repo}/pulls/${number}`, opts);
     },

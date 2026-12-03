@@ -18153,6 +18153,26 @@ var init_enforcement = __esm({
   }
 });
 
+// src/lib/pr-kind.ts
+function prKind(f) {
+  if (f.labels.includes(SANDBOX_LABEL)) return "sandbox_amendment";
+  if (f.labels.includes(SETTINGS_LABEL)) return "settings";
+  if (f.headRef === "factory/setup" && f.setupFinished !== true) return "setup";
+  if (f.headRef.startsWith("factory/setup-") && f.headRef !== "factory/setup-state" && f.authorIsBot) {
+    return f.setupFinished === false ? "setup" : "sandbox_amendment";
+  }
+  if (f.pipeline !== void 0 && f.pipeline !== null) return f.pipeline;
+  return "other";
+}
+var SANDBOX_LABEL;
+var init_pr_kind = __esm({
+  "src/lib/pr-kind.ts"() {
+    "use strict";
+    init_settings();
+    SANDBOX_LABEL = "factory:sandbox";
+  }
+});
+
 // ../node_modules/balanced-match/dist/esm/index.js
 var range;
 var init_esm = __esm({
@@ -24939,7 +24959,9 @@ async function amendmentBlockers(gh, pr, mode) {
   const isBot = pull.user.type === "Bot" || /\[bot\]$/.test(pull.user.login);
   const fromFork = (pull.head.repo?.full_name ?? null) !== pull.base.repo.full_name;
   const ref = pull.head.ref ?? "";
-  if (fromFork || ref === "factory/setup" || !isSetupChange(ref, isBot, pr)) return null;
+  const labels = (pull.labels ?? []).map((l) => typeof l === "string" ? l : l.name ?? "");
+  if (fromFork || !isBot || ref === "factory/setup") return null;
+  if (prKind({ headRef: ref, labels, authorIsBot: isBot }) !== "sandbox_amendment" && !isSetupChange(ref, isBot, pr)) return null;
   const { landBlockers: landBlockers2 } = await Promise.resolve().then(() => (init_sandbox_land(), sandbox_land_exports));
   const manifest = ".factory/sandbox/manifest.json";
   const branch = await gh.defaultBranch();
@@ -24966,6 +24988,7 @@ var init_policy_run = __esm({
     init_enforcement();
     import_yaml4 = __toESM(require_dist(), 1);
     init_gates();
+    init_pr_kind();
     init_policy();
     init_settings();
     PIPELINE_LABELS = {
@@ -32946,7 +32969,11 @@ function githubWorld(root) {
       const ours = open.filter((p) => p.head.ref.startsWith("factory/setup-")).sort((a, b) => a.number - b.number)[0];
       return ours === void 0 ? null : { number: ours.number, branch: ours.head.ref };
     },
-    createPull: async (opts) => (await gh.send("POST", `repos/${repo}/pulls`, opts)).number,
+    createPull: async ({ labels, ...opts }) => {
+      const n = (await gh.send("POST", `repos/${repo}/pulls`, opts)).number;
+      if (labels !== void 0 && labels.length > 0) await gh.send("POST", `repos/${repo}/issues/${n}/labels`, { labels }).catch(() => void 0);
+      return n;
+    },
     updatePull: async (number, opts) => {
       await gh.send("PATCH", `repos/${repo}/pulls/${number}`, opts);
     },
@@ -33308,7 +33335,7 @@ ${ending(pushed.out)}`, "recipe", "pr");
     await world.updatePull(pull, { title, body });
     world.say(`updated #${pull}`);
   } else {
-    pull = await world.createPull({ title, head: branch, base: world.defaultBranch, body });
+    pull = await world.createPull({ title, head: branch, base: world.defaultBranch, body, ...amending ? { labels: [SANDBOX_LABEL] } : {} });
     world.say(`opened #${pull}`);
   }
   const continued = `${bodyPath}.continued.md`;
@@ -33338,6 +33365,7 @@ var PrFailure;
 var init_setup_pr = __esm({
   "src/commands/setup-pr.ts"() {
     "use strict";
+    init_pr_kind();
     init_setup_record();
     init_setup_shapes();
     init_setup_steps();
@@ -34981,6 +35009,7 @@ var init_stall = __esm({
 // src/commands/sweep.ts
 var sweep_exports = {};
 __export(sweep_exports, {
+  CHECK_EXPIRY_MS: () => CHECK_EXPIRY_MS,
   GATE_DEADLINE_MS: () => GATE_DEADLINE_MS,
   NEEDS_INFO_CLOSE_MS: () => NEEDS_INFO_CLOSE_MS,
   NUDGE_AFTER_MS: () => NUDGE_AFTER_MS,
@@ -34992,6 +35021,7 @@ __export(sweep_exports, {
   stalledGatesAction: () => stalledGatesAction,
   sweep: () => sweep,
   sweepAwIssues: () => sweepAwIssues,
+  sweepExpiredChecks: () => sweepExpiredChecks,
   sweepStalledGates: () => sweepStalledGates,
   sweepWaiting: () => sweepWaiting,
   sweepWaitingReports: () => sweepWaitingReports
@@ -35021,6 +35051,7 @@ async function sweep(opts) {
   const steps = [
     ["stalled gates", () => sweepStalledGates(opts)],
     ["PR reports left waiting", () => sweepWaitingReports(opts)],
+    ["checks left in progress", () => sweepExpiredChecks(opts)],
     ["waiting on a person", () => sweepWaiting(opts)],
     ["the factory's own issues", () => sweepAwIssues(opts)]
   ];
@@ -35269,7 +35300,50 @@ async function sweepWaitingReports(opts) {
   }
   return done;
 }
-var HOUR, DAY, GATE_DEADLINE_MS, NUDGE_AFTER_MS, STALE_AFTER_MS, NEEDS_INFO_CLOSE_MS, SWEEP_EVERY_MS, NUDGE_MARKER, SWEEP_STATE, held, alreadyNudged;
+async function sweepExpiredChecks(opts) {
+  const { gh } = opts;
+  const pulls = await gh.get(`repos/${gh.repo}/pulls?state=open&per_page=50`).catch(() => []);
+  const done = [];
+  for (const pull of pulls) {
+    const runs = await gh.get(
+      `repos/${gh.repo}/commits/${pull.head.sha}/check-runs?per_page=100`
+    ).catch(() => ({ check_runs: [] }));
+    const newest = /* @__PURE__ */ new Map();
+    for (const r of runs.check_runs) {
+      const seen = newest.get(r.name);
+      if (seen === void 0 || r.id > seen.id) newest.set(r.name, r);
+    }
+    for (const r of newest.values()) {
+      if (!r.name.startsWith("factory/") || r.status === "completed") continue;
+      const since2 = Date.parse(r.started_at ?? opts.now);
+      if (!(Date.parse(opts.now) - since2 >= CHECK_EXPIRY_MS)) continue;
+      const waited = (r.output?.title ?? "").trim() || "a step that never reported";
+      try {
+        await gh.send("PATCH", `repos/${gh.repo}/check-runs/${r.id}`, {
+          status: "completed",
+          conclusion: "action_required",
+          ...pull.html_url === void 0 ? {} : { details_url: pull.html_url },
+          output: {
+            title: `Waited ${Math.round((Date.parse(opts.now) - since2) / HOUR)} hours: ${waited}`.slice(0, 250),
+            summary: [
+              `This check was still waiting after ${Math.round(CHECK_EXPIRY_MS / HOUR)} hours, longer than any factory step takes, so nothing is going to finish it by itself.`,
+              "",
+              `It was waiting on: ${waited}.`,
+              "",
+              "To judge it again, push a commit or comment `/retry` on the pull request. If it was waiting for your approval, approving the pull request judges it again.",
+              ...r.output?.summary ? ["", "---", "", r.output.summary] : []
+            ].join("\n").slice(0, 6e4)
+          }
+        });
+        done.push(`#${pull.number}: ${r.name} had waited past ${Math.round(CHECK_EXPIRY_MS / HOUR)} hours; handed to a person`);
+      } catch (e) {
+        done.push(`#${pull.number}: could not close the stuck ${r.name} (${errorLine(e)})`);
+      }
+    }
+  }
+  return done;
+}
+var HOUR, DAY, GATE_DEADLINE_MS, NUDGE_AFTER_MS, STALE_AFTER_MS, NEEDS_INFO_CLOSE_MS, SWEEP_EVERY_MS, NUDGE_MARKER, SWEEP_STATE, held, alreadyNudged, CHECK_EXPIRY_MS;
 var init_sweep = __esm({
   "src/commands/sweep.ts"() {
     "use strict";
@@ -35288,6 +35362,7 @@ var init_sweep = __esm({
     SWEEP_STATE = "sweep.json";
     held = (p) => p.labels.some((l) => l.name === HOLD_LABEL);
     alreadyNudged = (gh, number) => hasMarker(gh, number, NUDGE_MARKER);
+    CHECK_EXPIRY_MS = 6 * HOUR;
   }
 });
 

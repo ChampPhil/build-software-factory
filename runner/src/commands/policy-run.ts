@@ -5,6 +5,7 @@ import { FactoryStore } from "../lib/store.js";
 import { detectEnforcement } from "../lib/enforcement.js";
 import { parse as parseYaml } from "yaml";
 import { isSetupChange } from "./gates.js";
+import { prKind } from "../lib/pr-kind.js";
 import type { SandboxManifest } from "./sandbox.js";
 import { runPolicy, type PolicyResult } from "./policy.js";
 import { FACTORY_YAML, GARDEN_WORKFLOW, SETTINGS_LABEL, diffSettings, onlyCronLineChanged } from "../lib/settings.js";
@@ -500,7 +501,11 @@ export async function amendmentBlockers(gh: GitHub, pr: number, mode: "automatic
   const isBot = pull.user.type === "Bot" || /\[bot\]$/.test(pull.user.login);
   const fromFork = (pull.head.repo?.full_name ?? null) !== pull.base.repo.full_name;
   const ref = pull.head.ref ?? "";
-  if (fromFork || ref === "factory/setup" || !isSetupChange(ref, isBot, pr)) return null;
+  // Only the factory's own App opens amendments: a label alone, which anyone
+  // with triage rights can add, does not turn a PR into one.
+  const labels = (pull.labels ?? []).map((l) => (typeof l === "string" ? l : l.name ?? ""));
+  if (fromFork || !isBot || ref === "factory/setup") return null;
+  if (prKind({ headRef: ref, labels, authorIsBot: isBot }) !== "sandbox_amendment" && !isSetupChange(ref, isBot, pr)) return null;
   const { landBlockers } = await import("./sandbox-land.js");
   const manifest = ".factory/sandbox/manifest.json";
   const branch = await gh.defaultBranch();

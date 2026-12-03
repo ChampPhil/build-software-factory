@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useCheckRuns, useIssueComments, usePull, usePullFiles, useVerifierReport } from "@/lib/data";
 import type { CheckRunSummary, PullFile } from "@/lib/github";
+import { groupChecks } from "@/lib/checks";
 import { clock, summaryOf, ago } from "@/lib/view";
 import { parsePatch } from "@/lib/diff";
 import { useApp } from "@/components/app";
@@ -40,8 +41,8 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
 
   const summary = summaryOf(p.body);
   const open = p.state === "open";
-  const failing = checks.state === "ready" ? checks.data.filter((c) => c.conclusion === "failure" || c.conclusion === "timed_out") : [];
-  const running = checks.state === "ready" ? checks.data.filter((c) => c.status !== "completed") : [];
+  const grouped = groupChecks(checks.state === "ready" ? checks.data : []);
+  const { failing, running, waitingOnYou } = grouped;
 
   const merge = async (): Promise<void> => {
     await act(() => client.mergePull(number, method), `Merged #${number}. The request closes and its branch goes.`, `pr-gone:${number}`);
@@ -200,7 +201,9 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
             <span className="what">
               {failing.length > 0
                   ? `${failing.length} ${failing.length === 1 ? "check failed" : "checks failed"}. GitHub may refuse the merge.`
-                  : running.length > 0
+                  : waitingOnYou.length > 0
+                    ? `${waitingOnYou.map((c) => c.name).join(", ")} ${waitingOnYou.length === 1 ? "waits" : "wait"} for you.`
+                    : running.length > 0
                     ? "Checks are still running."
                     : "Merging closes the request and deletes the branch."}
             </span>
@@ -232,17 +235,27 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
 
 export function ChecksList({ checks }: { checks: readonly CheckRunSummary[] }) {
   if (checks.length === 0) return <p className="muted">No checks reported on this commit yet.</p>;
+  const { applicable, notApplicable } = groupChecks(checks);
+  const line = (c: CheckRunSummary) => (
+    <div className="check" key={c.id}>
+      {c.status !== "completed" ? <Spin /> : c.conclusion === "success" || c.conclusion === "neutral" || c.conclusion === "skipped" ? <Check /> : c.conclusion === "action_required" ? <Pending /> : <Cross />}
+      <span>
+        <b>{c.name}</b>
+        {c.output?.title != null && c.output.title !== "" ? `. ${c.output.title}` : c.status !== "completed" ? ". Running." : ""}
+      </span>
+    </div>
+  );
   return (
     <div className="checks">
-      {checks.map((c) => (
-        <div className="check" key={c.id}>
-          {c.status !== "completed" ? <Spin /> : c.conclusion === "success" || c.conclusion === "neutral" || c.conclusion === "skipped" ? <Check /> : <Cross />}
-          <span>
-            <b>{c.name}</b>
-            {c.output?.title != null && c.output.title !== "" ? `. ${c.output.title}` : c.status !== "completed" ? ". Running." : ""}
-          </span>
-        </div>
-      ))}
+      {applicable.map(line)}
+      {notApplicable.length > 0 && (
+        <details className="checks-na">
+          <summary className="muted">
+            {notApplicable.length} {notApplicable.length === 1 ? "check does" : "checks do"} not apply to this pull request
+          </summary>
+          {notApplicable.map(line)}
+        </details>
+      )}
     </div>
   );
 }

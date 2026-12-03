@@ -42,6 +42,7 @@
  *   - coverageAfterSetup: the coverage file setup leaves, from what the boot measured.
  */
 
+import { SANDBOX_LABEL } from "../lib/pr-kind.js";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { SetupStep } from "./setup-record.js";
@@ -294,7 +295,7 @@ async function openPull(world: SetupWorld): Promise<number> {
     await world.updatePull(pull, { title, body });
     world.say(`updated #${pull}`);
   } else {
-    pull = await world.createPull({ title, head: branch, base: world.defaultBranch, body });
+    pull = await world.createPull({ title, head: branch, base: world.defaultBranch, body, ...(amending ? { labels: [SANDBOX_LABEL] } : {}) });
     world.say(`opened #${pull}`);
   }
   const continued = `${bodyPath}.continued.md`;
