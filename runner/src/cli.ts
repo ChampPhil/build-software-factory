@@ -248,6 +248,9 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
 
   bsf media ensure-ffmpeg --dir DIR
       Make sure the encoder the recordings need is installed, when DIR holds one.
+  bsf rules prove [--tool T] [--dir .factory/rules]
+      Run every installed rule on its own bad and good examples; record the
+      result in .factory/guardrails/proofs.json.
   bsf retry <n> [--why TEXT] [--repo owner/name]
       Post /retry on an issue or PR through the API (safe from Git Bash's path rewriting).
   bsf comment <n> (--body TEXT | --body-file FILE) [--repo owner/name]
@@ -624,6 +627,19 @@ async function main(argv: readonly string[]): Promise<number> {
       ensureFfmpeg({ dirs });
       // Never fails the job: the report that follows says when a video could not be encoded.
       return 0;
+    }
+    case "rules": {
+      if (second !== "prove") die("usage: bsf rules prove [--tool T] [--dir .factory/rules]");
+      const { formatProofs, proveRules, writeProofs } = await import("./commands/rules-prove.js");
+      const fresh = await proveRules({
+        root: process.cwd(),
+        ...(typeof args["dir"] === "string" ? { dir: args["dir"] } : {}),
+        ...(typeof args["tool"] === "string" ? { tool: args["tool"] } : {}),
+      });
+      const merged = writeProofs(process.cwd(), fresh);
+      for (const line of formatProofs(fresh)) process.stdout.write(`${line}\n`);
+      // A rule that fails its own examples is a broken guardrail: say so with the exit code.
+      return Object.values(merged.rules).some((r) => !r.ok) ? 1 : 0;
     }
     case "comment":
     case "retry": {

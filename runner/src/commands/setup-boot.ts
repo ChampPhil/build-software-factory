@@ -16,6 +16,7 @@
  * this machine dispatches, waits and reads files.
  */
 
+import { openNetworkAt } from "../lib/settings.js";
 import { spawnSyncPortable } from "../lib/portable-spawn.js";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -226,7 +227,8 @@ export function readBootFiles(dir: string, root: string): BootFiles {
     const requests = requestsPath === undefined ? null : readRequestLog(requestsPath);
     walkthrough = checkWalkthroughFile(reportPath, dirname(reportPath), {
       ...(requests === null ? {} : { requests }),
-      ...(egress === null ? {} : { egress, egressAllowed: manifest.egress, egressRefused: manifest.egressRefused }),
+      // Open network: the browser is outside the agent's firewall, so its log is not the app's.
+      ...(egress === null || openNetworkAt(root) ? {} : { egress, egressAllowed: manifest.egress, egressRefused: manifest.egressRefused }),
       notExercised: manifest.notExercised,
     });
   }

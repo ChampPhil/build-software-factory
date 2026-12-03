@@ -372,12 +372,16 @@ Then do these in order, and do not install guardrails:
 as needed. Do not install guardrails. The last failure, if any, is in the
 amend under `last_failure`.
 
-The boot trial runs on the runner, which can reach the public internet. The
-journey walkthrough and the builder run inside a firewall that rejects a
-match-all domain. Put every host the running app calls — and that you did
-not replace with a local stub — in `egress`, as the host only
-(`api.example.com`, never a URL and never `*`). The walkthrough is given
-that list when it starts. Follow the **4-Tier Fidelity**
+The boot trial runs on the runner, which can reach the public internet.
+With the default open network (`sandbox.open_network` in the factory's
+settings), the app and the browser the walkthrough and builder drive run
+there too, outside the agent's firewall: leave `egress` empty, and do not
+collect hosts from the firewall log, which then holds only the agent's own
+commands. Only when the owner turned the open network off do they run
+inside a firewall that rejects a match-all domain; then put every host the
+running app calls — and that you did not replace with a local stub — in
+`egress`, as the host only (`api.example.com`, never a URL and never `*`).
+The walkthrough is given that list when it starts. Follow the **4-Tier Fidelity**
 Hierarchy** — never wave away backend subsystems with `"no egress"`,
 `"cannot run offline"`, `"not needed to render"`, or `"third parties not
 stubbed"`:
@@ -767,8 +771,8 @@ process never started.
 
 **Stage 1 passed and Stage 2 never starts.** Bad: redesign the recipe, or
 write vendor names into a workflow. Good: a lock mismatch or a rejected
-match-all token is a factory failure. Hosts the app calls, and that were
-not stubbed, go in `egress` as hostnames. Do not rerun the trial unless an
+match-all token is a factory failure. With the open network off, hosts the
+app calls, and that were not stubbed, go in `egress` as hostnames. Do not rerun the trial unless an
 install, build, seed, test, or run command changed. CDN asset hosts stay
 real: do not stub them and do not add them to `egress`.
 

@@ -198,15 +198,23 @@ an early one.
    the page the session actually reached.
 
    The trial runs on a GitHub Actions virtual machine (`ubuntu-latest`) and
-   can reach the public internet. The journey walkthrough and the builder
-   run inside a firewall that rejects a match-all domain. A host the app
-   calls from inside that firewall, and that was not replaced with a local
-   stub, goes in the manifest's `egress` array as a hostname. A host the
-   walkthrough's firewall refused that should stay refused (Chromium's own
-   background traffic such as `content-autofill.googleapis.com`, or a third
-   party the app works without) goes in `egress_refused` as
-   `{"host", "seen_by_person"}`, so the next walkthrough gate does not ask
-   about it again. `bsf sandbox egress` lists the refused hosts. Secret-backed
+   can reach the public internet. With the default open network (the "Open
+   network for the app's browser" setting), the app and the browser that
+   clicks through it run there too, outside the agent's firewall: there are
+   no hosts to collect, so leave `egress` and `egress_refused` empty and do
+   not chase refused hosts in the firewall log, which then holds only the
+   agent's own commands.
+
+   Only when the owner turned the open network off do the walkthrough and
+   the builder's browser run inside the firewall, which rejects a match-all
+   domain. Then a host the app calls from inside it, and that was not
+   replaced with a local stub, goes in the manifest's `egress` array as a
+   hostname, and a host the walkthrough's firewall refused that should stay
+   refused (Chromium's own background traffic such as
+   `content-autofill.googleapis.com`, or a third party the app works
+   without) goes in `egress_refused` as `{"host", "seen_by_person"}`, so the
+   next walkthrough gate does not ask about it again. `bsf sandbox egress`
+   lists the refused hosts. Secret-backed
    `test_mode` variables stay strictly on the runner host (never written
    into workspace `.agent.env` / `.runtime.env` for untrusted agent
    containers).

@@ -284,9 +284,9 @@ export class SemgrepRunner implements ToolRunner {
         throw new Error(`rule ${rule.id} has no \`semgrep\` rule body`);
       }
 
-      const config = {
-        rules: [{ id: rule.id, languages: [this.language], severity: "ERROR", message: rule.concern, ...body }],
-      };
+      // Packs store complete semgrep rules, so the body copied into a repo's
+      // semgrep config is the rule proved here. Older packs get the defaults.
+      const config = { rules: [completeSemgrepRule(rule, this.language)] };
       const configPath = join(dir, "rule.json");
       writeFileSync(configPath, JSON.stringify(config), "utf8");
 
@@ -324,6 +324,12 @@ export class SemgrepRunner implements ToolRunner {
       rmSync(dir, { recursive: true, force: true });
     }
   }
+}
+
+/** A pack rule's semgrep body as a whole semgrep rule: what the pack stores, with defaults for anything left out. */
+export function completeSemgrepRule(rule: RulePackRule, language: string): Record<string, unknown> {
+  const body = rule.config["semgrep"] as Record<string, unknown>;
+  return { id: rule.id, languages: [language], severity: "ERROR", message: rule.concern, ...body };
 }
 
 function extensionFor(language: string): string {

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { parse as parseYaml, parseDocument, isMap, type Document } from "yaml";
 
 /**
@@ -262,4 +264,15 @@ export function sandboxSettings(factoryYaml: string | null): { readonly openNetw
     amendmentsAutoMerge: sandbox["amendments_auto_merge"] !== false,
     secretsGuard: sandbox["secrets_guard"] !== false,
   };
+}
+
+/** Whether the checkout at `root` runs its sandbox with an open network (the default). */
+export function openNetworkAt(root = "."): boolean {
+  let text: string | null = null;
+  try {
+    text = readFileSync(join(root, ".factory", "definition", "factory.yaml"), "utf8");
+  } catch {
+    // No factory.yaml: the default.
+  }
+  return sandboxSettings(text).openNetwork;
 }

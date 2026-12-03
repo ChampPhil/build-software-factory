@@ -210,6 +210,17 @@ jobs:
         env:
           FACTORY_SANDBOX_ENV: ${{ secrets.FACTORY_SANDBOX_ENV }}
         run: bsf sandbox start --if-present
+      # The repo's semgrep rules are a configured checker: when semgrep is
+      # missing, the static gate now fails rather than calling the rules
+      # checked. The runner image does not carry it, so it is installed here,
+      # pinned, and only for a repo that has rules.
+      - name: Install semgrep for the repo's rules
+        shell: bash
+        run: |
+          if [ -d .factory/guardrails/semgrep ] && ! command -v semgrep >/dev/null 2>&1; then
+            python3 -m pip install --quiet --user "semgrep==1.188.0"
+            echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          fi
       - name: Gate 1 — static rules
         env:
           GH_TOKEN: ${{ github.token }}

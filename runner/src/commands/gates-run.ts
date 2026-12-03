@@ -253,15 +253,18 @@ function baseEslintSuppressions(root: string, baseRef?: string): Readonly<Record
 export async function runStaticTools(
   root: string,
   declared: { readonly checks: readonly StaticCheck[]; readonly env?: Record<string, string> } = { checks: [] },
-): Promise<{ results: ToolRunResult[]; unavailable: { tool: string; detail: string }[] }> {
+): Promise<{ results: ToolRunResult[]; unavailable: { tool: string; detail: string; configured: boolean }[] }> {
   const results: ToolRunResult[] = [];
-  const unavailable: { tool: string; detail: string }[] = [];
+  // `configured`: the repo or the factory asked for this tool, so its absence
+  // fails the gate. Only ruff can be found without being asked for (any
+  // pyproject.toml), so only ruff is checked for its own configuration.
+  const unavailable: { tool: string; detail: string; configured: boolean }[] = [];
   // The checkers setup declared for this repo, each writing SARIF: how a
   // language with no checker built in here (Java's PMD, C#'s analyzers) is
   // gated at all.
   for (const check of declared.checks) {
     const r = await runSarifCheck(root, check, declared.env);
-    if (r.unavailable) unavailable.push({ tool: check.name, detail: r.detail });
+    if (r.unavailable) unavailable.push({ tool: check.name, detail: r.detail, configured: true });
     else results.push(r);
   }
 
@@ -269,7 +272,7 @@ export async function runStaticTools(
   const eslintDirs = hasEslint(root) ? [root] : findSubpackageRoots(root, hasEslint);
   for (const dir of eslintDirs) {
     const r = await runEslint(dir);
-    if (r.unavailable) unavailable.push({ tool: "eslint", detail: r.detail });
+    if (r.unavailable) unavailable.push({ tool: "eslint", detail: r.detail, configured: true });
     else results.push(dir === root ? r : prefixToolResult(root, dir, r));
   }
 
@@ -278,7 +281,7 @@ export async function runStaticTools(
   const ruffDirs = hasRuff(root) ? [root] : findSubpackageRoots(root, hasRuff);
   for (const dir of ruffDirs) {
     const r = await runRuff(dir);
-    if (r.unavailable) unavailable.push({ tool: "ruff", detail: r.detail });
+    if (r.unavailable) unavailable.push({ tool: "ruff", detail: r.detail, configured: ruffConfigured(dir) });
     else results.push(dir === root ? r : prefixToolResult(root, dir, r));
   }
 
@@ -312,10 +315,20 @@ export async function runStaticTools(
   if (existsSync(semgrepDir)) native.push(["semgrep", () => runSemgrep(root, semgrepDir)]);
   for (const [tool, run] of native) {
     const r = await run();
-    if (r.unavailable) unavailable.push({ tool, detail: r.detail });
+    if (r.unavailable) unavailable.push({ tool, detail: r.detail, configured: true });
     else results.push(r);
   }
   return { results, unavailable };
+}
+
+/** Whether a directory asks for ruff: its own config file, or a [tool.ruff] table. */
+export function ruffConfigured(dir: string): boolean {
+  if (existsSync(join(dir, "ruff.toml")) || existsSync(join(dir, ".ruff.toml"))) return true;
+  try {
+    return readFileSync(join(dir, "pyproject.toml"), "utf8").includes("[tool.ruff");
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -381,8 +394,11 @@ export async function runStaticGate(input: StaticGateInput): Promise<StaticGateR
   // A tool that could not run is not a pass, and neither is no tool at all:
   // both are neutral, so "nothing was checked" never shows as a green tick.
   const nothingRan = results.length === 0;
+  // A tool the repo or the factory configured, that could not run, fails the
+  // gate: its rules were not checked, and a green tick would say they were.
+  const missingConfigured = unavailable.filter((u) => u.configured);
   const conclusion: StaticGateResult["conclusion"] =
-    ratchet.ok && weakening.length === 0 && prose.ok ? (nothingRan ? "neutral" : "success") : "failure";
+    ratchet.ok && weakening.length === 0 && prose.ok && missingConfigured.length === 0 ? (nothingRan ? "neutral" : "success") : "failure";
 
   return {
     conclusion,
