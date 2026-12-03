@@ -71,6 +71,9 @@ const PLAN = [
   [join(assets, "issue-forms"), ".github/ISSUE_TEMPLATE"],
   [join(assets, "workflows"), ".github/workflows"],
   [join(assets, "compiled"), ".github/workflows"],
+  // gh-aw's pins for the actions the locks use, so a recompile in the
+  // repository resolves the same SHAs the shipped locks were compiled with.
+  [join(assets, "aw"), ".github/aw"],
 ];
 
 function files(dir) {
@@ -306,6 +309,25 @@ if (pin === null) {
   writeFileSync(pinWorkflow, tmpl.replaceAll("__RUNNER_REPO__", repo).replaceAll("__RUNNER_SHA__", sha).replaceAll("__RUNNER_VERSION__", version));
   console.log(`pinned the runner at ${repo}@${sha.slice(0, 12)} (${version}) in ${relative(into, pinWorkflow)}`);
   console.log(addDependabotEntry(join(into, ".github/dependabot.yml"), repo));
+}
+
+// The compiled locks and the prompts they were compiled from are checked by a
+// hash of their bytes. A Windows checkout with core.autocrlf on rewrote them as
+// CRLF, so every lock looked stale and recompiling one changed every line.
+// These lines keep them LF on every machine; they sit between markers so
+// uninstall can take exactly them out again.
+const LF_BEGIN = "# >>> software factory: line endings";
+const LF_END = "# <<< software factory: line endings";
+const LF_BLOCK = [LF_BEGIN, ".github/workflows/*.lock.yml text eol=lf", ".github/workflows/factory-*.md text eol=lf", LF_END];
+if (!dryRun) {
+  const attrs = join(into, ".gitattributes");
+  const was = existsSync(attrs) ? readFileSync(attrs, "utf8") : "";
+  if (!was.includes(LF_BEGIN)) {
+    const nl = was.includes("\r\n") ? "\r\n" : "\n";
+    const sep = was === "" ? "" : was.endsWith("\n") ? nl : nl + nl;
+    writeFileSync(attrs, `${was}${sep}${LF_BLOCK.join(nl)}${nl}`);
+    console.log("kept the factory's workflows LF in .gitattributes");
+  }
 }
 
 /**

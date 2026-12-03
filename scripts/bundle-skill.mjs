@@ -36,6 +36,7 @@ export const BUNDLE = [
   ["templates/issue-forms", "issue-forms"],
   ["templates/workflows", "workflows"],
   ["templates/compiled", "compiled"],
+  ["templates/aw", "aw"],
   ["templates/runner-pin", "runner-pin"],
   ["rules", "rules"],
 ];

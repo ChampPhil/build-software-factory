@@ -374,6 +374,21 @@ export function stripFactoryDependabot(text: string): { readonly text: string; r
 /** The `.gitattributes` line `gh aw compile` adds, with or without a merge driver. */
 const GHAW_GITATTRIBUTES = /^\.github\/workflows\/\*\.lock\.yml\s+linguist-generated=true(\s+merge=ours)?\s*$/;
 
+/**
+ * Take out the block the installer adds to `.gitattributes` to keep the
+ * factory's workflows LF, markers included. The file goes when nothing else
+ * was in it.
+ */
+export function stripFactoryLineEndings(text: string): { readonly text: string | null; readonly removed: boolean } {
+  const newline = text.includes("\r\n") ? "\r\n" : "\n";
+  const flat = text.replace(/\r\n/g, "\n");
+  const m = /\n?# >>> software factory: line endings\n[\s\S]*?# <<< software factory: line endings\n?/.exec(flat);
+  if (m === null) return { text, removed: false };
+  const rest = (flat.slice(0, m.index) + "\n" + flat.slice(m.index + m[0].length)).replace(/\n{3,}/g, "\n\n").replace(/^\n+/, "").replace(/\n+$/, "\n");
+  if (rest.trim() === "") return { text: null, removed: true };
+  return { text: (rest.endsWith("\n") ? rest : `${rest}\n`).replace(/\n/g, newline), removed: true };
+}
+
 /** The lock file `gh aw compile` writes beside the workflows it compiles. */
 export const GHAW_ACTIONS_LOCK = ".github/aw/actions-lock.json";
 
@@ -765,6 +780,7 @@ export async function planUninstall(opts: UninstallOptions & { readonly files: r
     rewrite(".gitattributes", stripGhAwGitattributes);
     if (existsSync(join(opts.root, GHAW_ACTIONS_LOCK))) files.push(GHAW_ACTIONS_LOCK);
   }
+  rewrite(".gitattributes", stripFactoryLineEndings);
   rewrite(PLAYWRIGHT_CLI_CONFIG, stripFactoryPlaywrightConfig);
 
   const caches = await factoryCaches(opts.gh);
