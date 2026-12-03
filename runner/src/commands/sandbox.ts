@@ -1018,7 +1018,7 @@ export async function trialSandbox(opts: {
         // changes rows (sends a draft, closes an invoice) leaves it different
         // for the coverage run, which runs the suite again. Seed again so
         // both runs start from the same data.
-        let reseedErr: string | null = null;
+        const reseedErr: string | null = null;
         if (m.commands.seed) {
           log(`trial seed again, before coverage: ${m.commands.seed}`);
           const reseed = plainRun(runner, "seed again, before coverage", m.commands.seed, opts.workspace, runEnv, 10 * 60 * 1000);

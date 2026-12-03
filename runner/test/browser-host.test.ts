@@ -62,7 +62,7 @@ describe("names the sandbox supplies do not wait for a person", () => {
     const provided = providedNames(env, keys);
     expect([...provided].sort()).toEqual(["ANALYTICS_ID", "APP_URL", "DATABASE_URL", "STRIPE_KEY"]);
     const scan = { names: new Map([["DATABASE_URL", "db.ts:1"], ["MAIL_KEY", "mail.ts:2"]]), dynamic: [], signIn: [] };
-    const wait = buildWait(scan as never, { fake: [], ignore: [], replace: [], skipped_sign_in: [] } as never, keys, [], provided);
+    const wait = buildWait(scan as never, { fake: [], ignore: [], replace: [], skipped_sign_in: [] }, keys, [], provided);
     expect(wait.names.map((n) => `${n.name}:${n.decision}`)).toEqual(["DATABASE_URL:sandbox", "MAIL_KEY:missing"]);
     expect(wait.waiting).toBe(1);
   });

@@ -39,6 +39,7 @@
  *   - githubWorld: the real implementation, for use inside GitHub Actions.
  */
 
+import { SETUP_TRAILER } from "./mine-repo.js";
 import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -237,7 +238,9 @@ export class Git {
   saveState(message: string): boolean {
     this.must(["add", "--all", "--", STATE_DIR]);
     if (this.try(["diff", "--cached", "--quiet"]).code === 0) return false;
-    this.must(["commit", "--quiet", "-m", message]);
+    // The trailer marks setup's own commits, so mining past corrections never
+    // reads the factory's installation as a person's correction.
+    this.must(["commit", "--quiet", "-m", message, "-m", `${SETUP_TRAILER} ${process.env["GITHUB_RUN_ID"] ?? "local"}`]);
     let last = "";
     for (let i = 1; i <= 5; i++) {
       const pushed = this.try(["push", "--quiet", this.remote, `HEAD:${STATE_BRANCH}`]);

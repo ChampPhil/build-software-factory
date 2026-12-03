@@ -42,6 +42,7 @@
  *   - coverageAfterSetup: the coverage file setup leaves, from what the boot measured.
  */
 
+import { SETUP_TRAILER } from "./mine-repo.js";
 import { SANDBOX_LABEL } from "../lib/pr-kind.js";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -264,7 +265,7 @@ async function openPull(world: SetupWorld): Promise<number> {
     return 0;
   }
   const title = amending ? "Amend the factory's sandbox" : "Set up the software factory";
-  world.git.must(["commit", "--quiet", "-m", title]);
+  world.git.must(["commit", "--quiet", "-m", title, "-m", `${SETUP_TRAILER} ${process.env["GITHUB_RUN_ID"] ?? "local"}`]);
   const pushed = world.git.try(["push", "--force", world.git.remote, `HEAD:refs/heads/${branch}`]);
   if (pushed.code !== 0) throw new PrFailure("push-rejected", `The push of ${branch} was rejected:\n${ending(pushed.out)}`, "recipe", "pr");
 
