@@ -424,10 +424,12 @@ jobs:
           VERIFICATION: ${{ needs.verification.result }}
           AGENT: ${{ needs.agent-verification.result != 'skipped' && needs.agent-verification.result || needs.agent-verification-host.result }}
           WORK_ITEM: ${{ needs.plan.outputs.work_item }}
+          PR: ${{ github.event.pull_request.number }}
         # --work-item lets the verdict the verifier stated in its report count,
-        # not only how its job ended.
+        # not only how its job ended. --pr posts a rejection's findings on the
+        # PR here, before any later step can crash and hide them.
         run: >-
-          bsf gates record --commit "$COMMIT" --work-item "$WORK_ITEM"
+          bsf gates record --commit "$COMMIT" --work-item "$WORK_ITEM" --pr "$PR"
           --plan-static "$PLAN_STATIC" --plan-verification "$PLAN_VERIFICATION" --plan-agent "$PLAN_AGENT"
           --static "$STATIC" --verification "$VERIFICATION" --agent "$AGENT"
       # A verdict reported with the workflow token starts no workflow — GitHub

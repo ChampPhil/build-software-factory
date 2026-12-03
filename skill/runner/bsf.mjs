@@ -17819,9 +17819,12 @@ var init_dataref = __esm({
       async commit(changes, message, onParent) {
         if (changes.length === 0) throw new Error("nothing to commit");
         const parent = onParent === void 0 ? await this.fetchHead() : onParent;
+        const baseTree = parent === null ? null : await this.treeOf(parent);
+        const present = new Set((baseTree?.tree ?? []).filter((e) => e.type === "blob").map((e) => e.path));
         const entries = [];
         for (const c of changes) {
           if (c.content === null) {
+            if (!present.has(c.path)) continue;
             entries.push({ path: c.path, mode: "100644", type: "blob", sha: null });
             continue;
           }
@@ -17833,7 +17836,11 @@ var init_dataref = __esm({
           });
           entries.push({ path: c.path, mode: "100644", type: "blob", sha: blob.sha });
         }
-        const base = parent === null ? void 0 : (await this.treeOf(parent)).sha;
+        if (entries.length === 0) {
+          if (parent !== null) return parent;
+          throw new Error("nothing to commit");
+        }
+        const base = baseTree === null ? void 0 : baseTree.sha;
         const tree = await this.gh.send("POST", `${this.base}/git/trees`, {
           tree: entries,
           ...base === void 0 ? {} : { base_tree: base }
@@ -21093,15 +21100,3559 @@ var init_policy = __esm({
   }
 });
 
+// src/commands/stubs.ts
+import { spawn as spawn2, spawnSync } from "node:child_process";
+import { existsSync as existsSync5, mkdirSync, openSync, readFileSync as readFileSync7, writeFileSync as writeFileSync2 } from "node:fs";
+import { connect } from "node:net";
+import { join as join7 } from "node:path";
+function interceptionProblems(stubs) {
+  const out = [];
+  const seen = /* @__PURE__ */ new Map();
+  for (const s of stubs) {
+    if (s.hosts === void 0 || s.hosts.length === 0) continue;
+    if (s.port === void 0) out.push(`stub ${s.name} names hosts but no port to forward them to`);
+    if (s.start === void 0) out.push(`stub ${s.name} names hosts but no command to start it`);
+    for (const h of s.hosts) {
+      if (!HOST.test(h)) out.push(`stub ${s.name}: "${h}" is not a hostname`);
+      const other = seen.get(h.toLowerCase());
+      if (other !== void 0) out.push(`${h} is claimed by both ${other} and ${s.name}`);
+      seen.set(h.toLowerCase(), s.name);
+    }
+  }
+  return out;
+}
+function routesOf(stubs) {
+  const routes = {};
+  for (const s of stubs) for (const h of s.hosts ?? []) if (s.port !== void 0) routes[h.toLowerCase()] = s.port;
+  return routes;
+}
+function run(cmd, args) {
+  const r = spawnSync(cmd, args, { encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`${cmd} ${args.join(" ")} failed: ${(r.stderr ?? "").trim() || `exit ${r.status}`}`);
+}
+function makeCertificates(dir, hosts) {
+  mkdirSync(dir, { recursive: true });
+  const ca = join7(dir, "ca.crt");
+  const caKey = join7(dir, "ca.key");
+  const key = join7(dir, "stubs.key");
+  const csr = join7(dir, "stubs.csr");
+  const cert = join7(dir, "stubs.crt");
+  const ext2 = join7(dir, "stubs.ext");
+  run("openssl", [
+    "req",
+    "-x509",
+    "-newkey",
+    "rsa:2048",
+    "-nodes",
+    "-keyout",
+    caKey,
+    "-out",
+    ca,
+    "-days",
+    "2",
+    "-subj",
+    "/CN=bsf sandbox stubs (this run only)",
+    // Strict verifiers (Python 3.13, Go) reject a CA without these.
+    "-addext",
+    "basicConstraints=critical,CA:TRUE",
+    "-addext",
+    "keyUsage=critical,keyCertSign,cRLSign",
+    "-addext",
+    "subjectKeyIdentifier=hash"
+  ]);
+  run("openssl", ["req", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", csr, "-subj", `/CN=${hosts[0] ?? "stub"}`]);
+  writeFileSync2(
+    ext2,
+    `subjectAltName=${hosts.map((h) => `DNS:${h}`).join(",")}
+basicConstraints=CA:FALSE
+keyUsage=critical,digitalSignature,keyEncipherment
+extendedKeyUsage=serverAuth
+subjectKeyIdentifier=hash
+authorityKeyIdentifier=keyid,issuer
+`
+  );
+  run("openssl", ["x509", "-req", "-in", csr, "-CA", ca, "-CAkey", caKey, "-CAcreateserial", "-out", cert, "-days", "2", "-extfile", ext2]);
+  return { ca, cert, key };
+}
+function applyInterception(dir, stubs, log) {
+  const routes = routesOf(stubs);
+  const hosts = Object.keys(routes);
+  if (hosts.length === 0) return null;
+  const problems = interceptionProblems(stubs);
+  if (problems.length > 0) throw new Error(`stubs cannot be set up:
+  ${problems.join("\n  ")}`);
+  const { ca, cert, key } = makeCertificates(dir, hosts);
+  const current = existsSync5("/etc/hosts") ? readFileSync7("/etc/hosts", "utf8") : "";
+  const add2 = hosts.filter((h) => !new RegExp(`\\s${h.replace(/\./g, "\\.")}(\\s|$)`, "m").test(current));
+  if (add2.length > 0) {
+    run("sudo", ["sh", "-c", `printf '%s\\n' ${add2.map((h) => `'127.0.0.1 ${h}'`).join(" ")} >> /etc/hosts`]);
+  }
+  run("sudo", ["cp", ca, "/usr/local/share/ca-certificates/bsf-sandbox-stubs.crt"]);
+  run("sudo", ["update-ca-certificates"]);
+  const routesFile = join7(dir, "routes.json");
+  writeFileSync2(routesFile, JSON.stringify({ routes, cert, key }));
+  const logFile = openSync(join7(dir, "front.log"), "a");
+  const frontFile = join7(dir, "front.mjs");
+  spawnSync("sudo", ["pkill", "-f", "front\\.mjs .*routes\\.json"]);
+  writeFileSync2(frontFile, FRONT_SOURCE);
+  const front = spawn2("sudo", [process.execPath, frontFile, routesFile], {
+    detached: true,
+    stdio: ["ignore", logFile, logFile]
+  });
+  front.unref();
+  log(`stubs answer for ${hosts.join(", ")} through a TLS front on 443`);
+  const bundle = existsSync5(SYSTEM_BUNDLE) ? SYSTEM_BUNDLE : ca;
+  return {
+    caFile: ca,
+    routes,
+    env: {
+      // Node keeps its own CA list; the others read the system bundle,
+      // which update-ca-certificates has just extended.
+      NODE_EXTRA_CA_CERTS: ca,
+      SSL_CERT_FILE: bundle,
+      REQUESTS_CA_BUNDLE: bundle,
+      CURL_CA_BUNDLE: bundle
+    }
+  };
+}
+async function startStubs(stubs, root, env, logDir, log) {
+  mkdirSync(logDir, { recursive: true });
+  for (const s of stubs) {
+    if (s.start === void 0 || s.port === void 0) continue;
+    log(`starting stub ${s.name} on ${s.port}: ${s.start}`);
+    const out = openSync(join7(logDir, `${s.name}.log`), "a");
+    const child = spawn2("bash", ["-c", s.start], {
+      cwd: root,
+      env: { ...env, PORT: String(s.port) },
+      detached: true,
+      stdio: ["ignore", out, out]
+    });
+    child.unref();
+    const deadline = Date.now() + 6e4;
+    while (!await listening(s.port)) {
+      if (Date.now() > deadline) throw new Error(`stub ${s.name} did not listen on ${s.port} within 60s (see ${logDir}/${s.name}.log)`);
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  }
+}
+function listening(port) {
+  return new Promise((resolve6) => {
+    const sock = connect({ port, host: "127.0.0.1" }, () => {
+      sock.destroy();
+      resolve6(true);
+    });
+    sock.on("error", () => resolve6(false));
+  });
+}
+var HOST, SYSTEM_BUNDLE, FRONT_SOURCE;
+var init_stubs = __esm({
+  "src/commands/stubs.ts"() {
+    "use strict";
+    HOST = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i;
+    SYSTEM_BUNDLE = "/etc/ssl/certs/ca-certificates.crt";
+    FRONT_SOURCE = `import { readFileSync } from "node:fs";
+import { createServer } from "node:https";
+import { request } from "node:http";
+const { routes, cert, key } = JSON.parse(readFileSync(process.argv[2], "utf8"));
+createServer({ cert: readFileSync(cert), key: readFileSync(key) }, (req, res) => {
+  const host = (req.headers.host || "").replace(/:\\d+$/, "").toLowerCase();
+  const port = routes[host];
+  if (port === undefined) { res.writeHead(502); res.end("no stub answers for " + host + "\\n"); return; }
+  const up = request({ host: "127.0.0.1", port, method: req.method, path: req.url, headers: { ...req.headers, "x-forwarded-proto": "https" } }, (r) => { res.writeHead(r.statusCode || 502, r.headers); r.pipe(res); });
+  up.on("error", (e) => { res.writeHead(502); res.end("stub for " + host + " did not answer: " + e.message + "\\n"); });
+  req.pipe(up);
+}).listen(443, "127.0.0.1");
+`;
+  }
+});
+
+// src/commands/sandbox-proof.ts
+import { spawnSync as spawnSync2 } from "node:child_process";
+import { mkdirSync as mkdirSync2, writeFileSync as writeFileSync3 } from "node:fs";
+import { join as join8 } from "node:path";
+function parseSession(stdout) {
+  const key = stdout.search(/\{\s*"cookies"/);
+  const start = key >= 0 ? key : stdout.indexOf("{");
+  const end = stdout.lastIndexOf("}");
+  let doc;
+  try {
+    doc = JSON.parse(start >= 0 && end > start ? stdout.slice(start, end + 1) : stdout);
+  } catch (e) {
+    return `the command did not print {"cookies": [...]} as JSON: ${e.message}`;
+  }
+  const cookies = doc?.cookies;
+  if (!Array.isArray(cookies) || cookies.length === 0) return "the command printed no cookies";
+  const out = [];
+  for (const c of cookies) {
+    if (typeof c["name"] !== "string" || c["name"] === "" || typeof c["value"] !== "string") {
+      return "every cookie needs a name and a string value";
+    }
+    const same = c["sameSite"];
+    out.push({
+      name: c["name"],
+      value: c["value"],
+      ...typeof c["path"] === "string" ? { path: c["path"] } : {},
+      ...typeof c["httpOnly"] === "boolean" ? { httpOnly: c["httpOnly"] } : {},
+      ...typeof c["secure"] === "boolean" ? { secure: c["secure"] } : {},
+      ...same === "Strict" || same === "Lax" || same === "None" ? { sameSite: same } : {},
+      ...typeof c["expires"] === "number" ? { expires: c["expires"] } : {}
+    });
+  }
+  return out;
+}
+function mintSession(m, workspace, env, run4 = (command) => {
+  const r = spawnSync2("bash", ["-c", command], { cwd: workspace, env, encoding: "utf8", timeout: 12e4, maxBuffer: 8 * 1024 * 1024 });
+  return { status: r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
+}) {
+  if (m.sign_in === void 0) return { ok: false, cookies: [], detail: "the manifest declares no sign_in" };
+  const r = run4(m.sign_in.command);
+  if (r.status !== 0) {
+    const partial = parseSession(r.stdout);
+    return {
+      ok: false,
+      cookies: [],
+      detail: `sign_in exited ${String(r.status)}: ${`${r.stdout}
+${r.stderr}`.trim().split("\n").slice(-15).join("\n")}`,
+      ...typeof partial === "string" ? {} : { printed: partial }
+    };
+  }
+  const parsed = parseSession(r.stdout);
+  if (typeof parsed === "string") return { ok: false, cookies: [], detail: parsed };
+  return { ok: true, cookies: parsed, detail: `minted ${parsed.length} cookie(s): ${parsed.map((c) => c.name).join(", ")}` };
+}
+function cookieHeader(cookies) {
+  return cookies.map((c) => `${c.name}=${c.value}`).join("; ");
+}
+function storageState(cookies, host) {
+  return {
+    cookies: cookies.map((c) => ({
+      name: c.name,
+      value: c.value,
+      domain: host,
+      path: c.path ?? "/",
+      expires: c.expires ?? -1,
+      httpOnly: c.httpOnly ?? true,
+      // The roles reach the app over plain http; a Secure cookie would never be sent.
+      secure: false,
+      sameSite: c.sameSite ?? "Lax"
+    })),
+    origins: []
+  };
+}
+function samePath(a, b) {
+  const norm = (p) => p.length > 1 ? p.replace(/\/+$/, "") : p;
+  return norm(a) === norm(b);
+}
+function isBuildOnlyStub(m, dep) {
+  if (dep.stand_in !== "stub") return false;
+  const stubs = m.stubs ?? [];
+  const buildOnlyStubs = stubs.filter((s) => s.start === void 0 && s.port === void 0);
+  if (buildOnlyStubs.length === 0) return false;
+  if (buildOnlyStubs.length === stubs.length) return true;
+  const needle = dep.name.toLowerCase();
+  return buildOnlyStubs.some((s) => {
+    const hay = `${s.name} ${s.replaces ?? ""}`.toLowerCase();
+    return needle.split(/[^a-z0-9]+/).some((tok) => tok.length >= 4 && hay.includes(tok));
+  });
+}
+async function runProbe(appUrl, dep, probe2, cookies, fetcher = defaultFetch) {
+  const probeTargetLabel = probe2.url ?? probe2.path ?? "";
+  const base = { dependency: dep.name, path: probeTargetLabel, signed_in: probe2.signed_in };
+  if (probe2.url === void 0 && (probe2.path === void 0 || probe2.path.trim() === "")) {
+    return { ...base, ok: false, status: "failed", detail: "probe must specify either path or loopback url" };
+  }
+  if (probe2.signed_in && cookies.length === 0) {
+    return { ...base, ok: false, status: "failed", detail: "needs a signed-in session, and sign_in minted none" };
+  }
+  let target;
+  let origin;
+  if (probe2.url !== void 0) {
+    try {
+      target = new URL(probe2.url);
+    } catch {
+      return { ...base, ok: false, status: "failed", detail: `invalid probe url: ${probe2.url}` };
+    }
+    if (target.hostname !== "127.0.0.1" && target.hostname !== "localhost" || target.port === "") {
+      return { ...base, ok: false, status: "failed", detail: `probe url must target localhost or 127.0.0.1 with an explicit port: ${probe2.url}` };
+    }
+    origin = target.origin;
+  } else {
+    origin = new URL(appUrl).origin;
+    target = new URL(probe2.path, origin);
+  }
+  let url2 = target.toString();
+  let method = probe2.method ?? "GET";
+  let body = probe2.body;
+  for (let hop = 0; hop < 6; hop++) {
+    const headers = {};
+    if (probe2.signed_in) headers["cookie"] = cookieHeader(cookies);
+    if (body !== void 0) headers["content-type"] = probe2.content_type ?? "application/json";
+    let r;
+    try {
+      r = await fetcher(url2, { method, headers, ...body === void 0 ? {} : { body } });
+    } catch (e) {
+      return { ...base, ok: false, status: "failed", detail: `${method} ${url2}: ${e.message}` };
+    }
+    if (r.status >= 300 && r.status < 400 && r.location !== null) {
+      const next = new URL(r.location, url2);
+      if (next.origin !== origin) return { ...base, ok: false, status: "failed", detail: `redirected off the app to ${next.origin}${next.pathname}` };
+      url2 = next.toString();
+      if (r.status === 303 || method === "POST") {
+        method = "GET";
+        body = void 0;
+      }
+      continue;
+    }
+    const finalPath = new URL(url2).pathname;
+    if (r.status < 200 || r.status >= 300) {
+      const text = await r.text().catch(() => "");
+      return { ...base, ok: false, status: "failed", detail: `${finalPath} answered ${r.status}: ${text.replace(/\s+/g, " ").slice(0, 300)}` };
+    }
+    if (!samePath(finalPath, target.pathname)) {
+      return { ...base, ok: false, status: "failed", detail: `ended at ${finalPath} instead of ${target.pathname}${probe2.signed_in ? " (the session was not accepted)" : ""}` };
+    }
+    if (probe2.expect_text !== void 0) {
+      const text = await r.text().catch(() => "");
+      if (!text.includes(probe2.expect_text)) return { ...base, ok: false, status: "failed", detail: `${finalPath} answered ${r.status} without "${probe2.expect_text}"` };
+    }
+    return {
+      ...base,
+      ok: true,
+      status: "ok",
+      detail: `${probe2.method ?? "GET"} ${probeTargetLabel} answered ${r.status}${probe2.expect_text === void 0 ? "" : ` with "${probe2.expect_text}"`}`
+    };
+  }
+  return { ...base, ok: false, status: "failed", detail: "too many redirects" };
+}
+async function runProbes(m, appUrl, cookies, fetcher) {
+  const out = [];
+  for (const d of m.dependencies ?? []) {
+    if (d.stand_in === "inert") {
+      out.push({
+        dependency: d.name,
+        path: "",
+        signed_in: false,
+        ok: true,
+        status: "inert",
+        detail: "inert: declared not exercised"
+      });
+      continue;
+    }
+    if (d.probe === null) {
+      const buildOnly = isBuildOnlyStub(m, d);
+      out.push({
+        dependency: d.name,
+        path: "",
+        signed_in: false,
+        ok: buildOnly,
+        status: buildOnly ? "build_verified" : "missing_probe",
+        detail: buildOnly ? "build-time stand-in verified by build step" : "runtime dependency must declare a probe (app path or loopback service url)"
+      });
+      continue;
+    }
+    out.push(await runProbe(appUrl, d, d.probe, cookies, fetcher));
+  }
+  return out;
+}
+function visibleText(html) {
+  return html.replace(/<(script|style|noscript|template)\b[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+}
+async function lookAtPages(opts) {
+  const fetcher = opts.fetcher ?? defaultFetch;
+  mkdirSync2(opts.dir, { recursive: true });
+  const origin = new URL(opts.appUrl);
+  let storage = null;
+  if (opts.cookies.length > 0) {
+    storage = join8(opts.dir, "printed-session.json");
+    writeFileSync3(storage, `${JSON.stringify(storageState(opts.cookies, origin.hostname), null, 2)}
+`);
+  }
+  const out = [];
+  for (const [i, path2] of opts.paths.entries()) {
+    const start = new URL(path2, opts.appUrl).toString();
+    let url2 = start;
+    let status = null;
+    let body = "";
+    let error;
+    try {
+      for (let hop = 0; hop < 10; hop++) {
+        const headers = opts.cookies.length > 0 ? { cookie: cookieHeader(opts.cookies) } : {};
+        const r = await fetcher(url2, { method: "GET", headers });
+        status = r.status;
+        if (r.status >= 300 && r.status < 400 && r.location !== null) {
+          url2 = new URL(r.location, url2).toString();
+          if (new URL(url2).origin !== origin.origin) break;
+          continue;
+        }
+        body = await r.text().catch(() => "");
+        break;
+      }
+    } catch (e) {
+      error = e.message;
+    }
+    const titled = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(body);
+    const file = join8(opts.dir, `look-${i + 1}.png`);
+    let shot = null;
+    if (status !== null && opts.screenshot !== void 0) {
+      try {
+        if (opts.screenshot(start, file, storage)) shot = file;
+      } catch {
+      }
+    }
+    out.push({
+      url: start,
+      status,
+      final_url: status === null ? null : url2,
+      title: titled === null ? null : visibleText(titled[1] ?? "") || null,
+      text: visibleText(body).slice(0, 500),
+      screenshot: shot,
+      ...error === void 0 ? {} : { error }
+    });
+  }
+  writeFileSync3(join8(opts.dir, "diagnosis.json"), `${JSON.stringify(out, null, 2)}
+`);
+  return out;
+}
+function proofComplete(t) {
+  return (t.sign_in?.ok ?? true) && (t.probes ?? []).every((p) => p.ok);
+}
+var defaultFetch;
+var init_sandbox_proof = __esm({
+  "src/commands/sandbox-proof.ts"() {
+    "use strict";
+    defaultFetch = async (url2, init) => {
+      const r = await fetch(url2, { ...init, redirect: "manual", signal: AbortSignal.timeout(3e4) });
+      return { status: r.status, location: r.headers.get("location"), text: () => r.text() };
+    };
+  }
+});
+
+// src/commands/supervisor-source.ts
+var SUPERVISOR_SOURCE;
+var init_supervisor_source = __esm({
+  "src/commands/supervisor-source.ts"() {
+    "use strict";
+    SUPERVISOR_SOURCE = String.raw`import { spawn, spawnSync } from "node:child_process";
+import { watch } from "node:fs";
+const args = process.argv.slice(1);
+const [cmd, dir] = args;
+let first = args.length >= 4 ? args[2] : null;
+const IGNORE = /(^|\/)(\.git|node_modules|\.venv|venv|target|bin|obj|dist|build|\.next|coverage|__pycache__|\.vite|\.turbo|\.cache|\.parcel-cache|\.svelte-kit|\.nuxt|\.angular|\.factory\/sandbox)(\/|$)|\.timestamp-\d+-[0-9a-f]+\.[cm]?[jt]s$|\.log$/;
+const GRACE_MS = Number(process.env.BSF_SUPERVISOR_GRACE_MS ?? 60000);
+let child = null, timer = null, startedAt = 0;
+let restarts = [];
+const start = () => {
+  const now = first ?? cmd;
+  first = null;
+  child = spawn("bash", ["-c", now], { cwd: dir, stdio: "inherit", detached: true });
+  startedAt = Date.now();
+  console.log("[bsf] app started");
+};
+const stop = () => { try { process.kill(-child.pid, "SIGTERM"); } catch {} };
+process.on("SIGTERM", () => { stop(); process.exit(0); });
+const gitIgnored = (f) => spawnSync("git", ["check-ignore", "-q", "--", f], { cwd: dir }).status === 0;
+const restart = (f) => {
+  const now = Date.now();
+  restarts = restarts.filter((t) => now - t < 60000);
+  restarts.push(now);
+  if (restarts.length >= 3) {
+    console.log("[bsf] restart loop caused by " + f);
+    stop();
+    process.exit(3);
+  }
+  stop();
+  setTimeout(start, 1500);
+  console.log("[bsf] a file changed (" + f + "); restarting the app");
+};
+start();
+watch(dir, { recursive: true }, (_e, f) => {
+  if (!f || IGNORE.test(f)) return;
+  if (Date.now() - startedAt < GRACE_MS) return;
+  if (gitIgnored(f)) return;
+  clearTimeout(timer);
+  timer = setTimeout(() => restart(f), 1500);
+});
+`;
+  }
+});
+
+// src/commands/http-forward-source.ts
+var HTTP_FORWARD_SOURCE;
+var init_http_forward_source = __esm({
+  "src/commands/http-forward-source.ts"() {
+    "use strict";
+    HTTP_FORWARD_SOURCE = String.raw`import http from "node:http";
+import net from "node:net";
+import { appendFileSync, copyFileSync, existsSync } from "node:fs";
+const [listen, to, logFile, mirror] = process.argv.slice(1);
+const target = Number(to);
+const strip = (p) => {
+  const q = p.indexOf("?");
+  if (q < 0) return p;
+  const names = p.slice(q + 1).split("&").filter(Boolean).map((kv) => kv.split("=")[0] + "=");
+  return p.slice(0, q) + "?" + names.join("&");
+};
+const record = (entry) => {
+  try { appendFileSync(logFile, JSON.stringify(entry) + "\n"); } catch {}
+};
+const server = http.createServer((req, res) => {
+  const t = new Date().toISOString();
+  const dest = req.headers["sec-fetch-dest"] ?? null;
+  const up = http.request({ host: "127.0.0.1", port: target, method: req.method, path: req.url, headers: req.rawHeaders, setHost: false }, (r) => {
+    let bytes = 0;
+    r.on("data", (c) => { bytes += c.length; });
+    r.on("end", () => record({ t, method: req.method, path: strip(req.url ?? "/"), status: r.statusCode, dest, bytes }));
+    res.writeHead(r.statusCode ?? 502, r.statusMessage, r.rawHeaders);
+    res.flushHeaders();
+    r.pipe(res);
+  });
+  up.on("error", (e) => {
+    record({ t, method: req.method, path: strip(req.url ?? "/"), status: 502, dest, bytes: 0, error: e.message });
+    if (!res.headersSent) res.writeHead(502);
+    res.end();
+  });
+  req.pipe(up);
+});
+server.on("upgrade", (req, socket, head) => {
+  const t = new Date().toISOString();
+  const u = net.connect(target, "127.0.0.1", () => {
+    const lines = [req.method + " " + req.url + " HTTP/" + req.httpVersion];
+    for (let i = 0; i < req.rawHeaders.length; i += 2) lines.push(req.rawHeaders[i] + ": " + req.rawHeaders[i + 1]);
+    u.write(lines.join("\r\n") + "\r\n\r\n");
+    if (head && head.length > 0) u.write(head);
+    u.pipe(socket).pipe(u);
+    record({ t, method: req.method, path: strip(req.url ?? "/"), status: 101, dest: req.headers["sec-fetch-dest"] ?? null, bytes: 0 });
+  });
+  u.on("error", () => socket.destroy());
+  socket.on("error", () => u.destroy());
+});
+server.keepAliveTimeout = 65000;
+server.listen(Number(listen), "0.0.0.0");
+if (mirror) setInterval(() => { try { if (existsSync(logFile)) copyFileSync(logFile, mirror); } catch {} }, 3000).unref();
+`;
+  }
+});
+
+// src/commands/env-names.ts
+import { execFileSync as execFileSync4 } from "node:child_process";
+import { existsSync as existsSync6, readFileSync as readFileSync8, readdirSync as readdirSync4, statSync as statSync2 } from "node:fs";
+import { extname, join as join9, relative as relative4 } from "node:path";
+function isBuiltinSkip(name) {
+  if (BUILTIN_SKIP.has(name)) return true;
+  return name.startsWith("GITHUB_") || name.startsWith("RUNNER_") || name.startsWith("FACTORY_") || name.startsWith("GH_AW_");
+}
+function isClientName(name) {
+  return name.startsWith("NEXT_PUBLIC_") || name.startsWith("VITE_") || name.startsWith("PUBLIC_") || name.startsWith("REACT_APP_");
+}
+function scanConfigNames(root) {
+  const names2 = /* @__PURE__ */ new Map();
+  const dynamic = [];
+  const signIn = [];
+  let filesRead = 0;
+  for (const p of listScanFiles(root)) {
+    let info;
+    try {
+      info = statSync2(p);
+    } catch {
+      continue;
+    }
+    if (!info.isFile() || info.size > 1e6) continue;
+    filesRead += 1;
+    const rel2 = relative4(root, p).replace(/\\/g, "/");
+    readOne(p, rel2, names2, dynamic);
+  }
+  dynamic.sort();
+  return { names: names2, dynamic, signIn, filesRead };
+}
+function isScanFileName(name) {
+  return name === "package.json" || EXAMPLE.test(name) || CODE_EXT.has(extname(name).toLowerCase());
+}
+function listScanFiles(root) {
+  const fromGit = listScanFilesFromGit(root);
+  if (fromGit !== null) return fromGit;
+  return listScanFilesByWalk(root);
+}
+function listScanFilesFromGit(root) {
+  if (!existsSync6(join9(root, ".git"))) return null;
+  try {
+    execFileSync4("git", ["-C", root, "rev-parse", "--is-inside-work-tree"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"]
+    });
+  } catch {
+    return null;
+  }
+  let raw = "";
+  try {
+    raw = execFileSync4(
+      "git",
+      ["-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "."],
+      { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] }
+    );
+  } catch {
+    return null;
+  }
+  const files2 = [];
+  for (const rel2 of raw.split("\0")) {
+    if (rel2 === "") continue;
+    const parts = rel2.split(/[\\/]/);
+    if (parts.some((p) => SKIP_DIRS2.has(p))) continue;
+    const name = parts[parts.length - 1] ?? "";
+    if (!isScanFileName(name)) continue;
+    files2.push(join9(root, rel2));
+  }
+  return files2;
+}
+function listScanFilesByWalk(root) {
+  const files2 = [];
+  const walk3 = (dir, depth) => {
+    if (depth > 12) return;
+    let entries;
+    try {
+      entries = readdirSync4(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const ent of entries) {
+      const name = ent.name;
+      if (SKIP_DIRS2.has(name)) continue;
+      if (name.startsWith(".") && !EXAMPLE.test(name)) continue;
+      const p = join9(dir, name);
+      if (ent.isDirectory()) {
+        walk3(p, depth + 1);
+        continue;
+      }
+      if (!ent.isFile()) continue;
+      if (!isScanFileName(name)) continue;
+      files2.push(p);
+    }
+  };
+  walk3(root, 0);
+  return files2;
+}
+function readOne(path2, rel2, names2, dynamic) {
+  const text = safeRead(path2);
+  if (text === "") return;
+  const base = rel2.slice(rel2.lastIndexOf("/") + 1);
+  if (EXAMPLE.test(base)) {
+    text.split(/\r?\n/).forEach((line, i) => {
+      const m = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/.exec(line);
+      if (m?.[1] !== void 0 && !line.trim().startsWith("#") && !names2.has(m[1])) names2.set(m[1], `${rel2}:${i + 1}`);
+    });
+    return;
+  }
+  if (base === "package.json") return;
+  if (DYNAMIC.some((r) => r.test(text))) dynamic.push(rel2);
+  text.split(/\r?\n/).forEach((line, i) => {
+    for (const re of LITERAL) {
+      re.lastIndex = 0;
+      let m;
+      while ((m = re.exec(line)) !== null) {
+        const found = m[1];
+        if (found !== void 0 && !names2.has(found)) names2.set(found, `${rel2}:${i + 1}`);
+      }
+    }
+  });
+}
+function safeRead(path2) {
+  try {
+    return readFileSync8(path2, "utf8");
+  } catch {
+    return "";
+  }
+}
+var SKIP_DIRS2, CODE_EXT, BUILTIN_SKIP, LITERAL, DYNAMIC, EXAMPLE;
+var init_env_names = __esm({
+  "src/commands/env-names.ts"() {
+    "use strict";
+    SKIP_DIRS2 = /* @__PURE__ */ new Set([
+      "node_modules",
+      ".git",
+      "dist",
+      "build",
+      "out",
+      "vendor",
+      "target",
+      ".next",
+      ".factory",
+      "coverage",
+      "__pycache__",
+      ".venv",
+      "venv"
+    ]);
+    CODE_EXT = /* @__PURE__ */ new Set([".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".py", ".rb", ".go", ".rs", ".java", ".php"]);
+    BUILTIN_SKIP = /* @__PURE__ */ new Set(["PATH", "HOME", "CI", "NODE_ENV", "PORT", "ANTHROPIC_API_KEY"]);
+    LITERAL = [
+      /process\.env\.([A-Za-z_][A-Za-z0-9_]*)/g,
+      /process\.env\[['"]([A-Za-z_][A-Za-z0-9_]*)['"]\]/g,
+      /import\.meta\.env\.([A-Za-z_][A-Za-z0-9_]*)/g,
+      /os\.environ(?:\.get)?\(\s*['"]([A-Za-z_][A-Za-z0-9_]*)['"]/g,
+      /os\.environ\[\s*['"]([A-Za-z_][A-Za-z0-9_]*)['"]\s*\]/g,
+      /os\.getenv\(\s*['"]([A-Za-z_][A-Za-z0-9_]*)['"]/g,
+      /ENV(?:\.fetch)?\(\s*['"]([A-Za-z_][A-Za-z0-9_]*)['"]/g,
+      /os\.Getenv\(\s*"([A-Za-z_][A-Za-z0-9_]*)"\s*\)/g,
+      /System\.getenv\(\s*"([A-Za-z_][A-Za-z0-9_]*)"\s*\)/g
+    ];
+    DYNAMIC = [
+      /process\.env\s*\[(?!['"])/,
+      /os\.environ(?:\.get)?\(\s*(?!['"])/,
+      /os\.environ\[\s*(?!['"])/
+    ];
+    EXAMPLE = /^\.env\.(example|sample|template)$/i;
+  }
+});
+
+// src/commands/env-state.ts
+var env_state_exports = {};
+__export(env_state_exports, {
+  DECISIONS_PATH: () => DECISIONS_PATH,
+  FAILURES_PATH: () => FAILURES_PATH,
+  JOURNEY_HEADINGS_PATH: () => JOURNEY_HEADINGS_PATH,
+  NEXT_PATH: () => NEXT_PATH,
+  WAIT_PATH: () => WAIT_PATH,
+  applyChoice: () => applyChoice,
+  buildWait: () => buildWait,
+  emptyDecisions: () => emptyDecisions,
+  enqueue: () => enqueue,
+  finishLineJourneys: () => finishLineJourneys,
+  mergeDecisions: () => mergeDecisions,
+  parseDecisions: () => parseDecisions,
+  sameFailure: () => sameFailure,
+  waitingCount: () => waitingCount
+});
+function emptyDecisions() {
+  return { fake: [], ignore: [], replace: [], skipped_sign_in: [] };
+}
+function parseDecisions(raw) {
+  const obj = raw !== null && typeof raw === "object" ? raw : {};
+  const list = (key) => {
+    const v = obj[key];
+    if (!Array.isArray(v)) return [];
+    return [...new Set(v.filter((x) => typeof x === "string" && x !== ""))].sort();
+  };
+  return {
+    fake: list("fake"),
+    ignore: list("ignore"),
+    replace: list("replace"),
+    skipped_sign_in: list("skipped_sign_in")
+  };
+}
+function applyChoice(decisions, name, choice) {
+  const drop = (list) => list.filter((x) => x !== name);
+  const add2 = (list) => [.../* @__PURE__ */ new Set([...list, name])].sort();
+  if (choice === "skip") {
+    return { ...decisions, skipped_sign_in: add2(decisions.skipped_sign_in) };
+  }
+  if (choice === "undo") {
+    return {
+      fake: drop(decisions.fake),
+      ignore: drop(decisions.ignore),
+      replace: drop(decisions.replace),
+      skipped_sign_in: drop(decisions.skipped_sign_in)
+    };
+  }
+  const base = {
+    fake: drop(decisions.fake),
+    ignore: drop(decisions.ignore),
+    replace: drop(decisions.replace),
+    skipped_sign_in: decisions.skipped_sign_in
+  };
+  if (choice === "fake") return { ...base, fake: add2(base.fake) };
+  if (choice === "ignore") return { ...base, ignore: add2(base.ignore) };
+  return base;
+}
+function mergeDecisions(current, patch) {
+  let next = current;
+  for (const name of patch.undo ?? []) next = applyChoice(next, name, "undo");
+  for (const name of patch.use ?? []) next = applyChoice(next, name, "use");
+  for (const name of patch.fake ?? []) next = applyChoice(next, name, "fake");
+  for (const name of patch.ignore ?? []) next = applyChoice(next, name, "ignore");
+  for (const name of patch.skip ?? []) next = applyChoice(next, name, "skip");
+  if ((patch.replace ?? []).length > 0) {
+    next = { ...next, replace: [.../* @__PURE__ */ new Set([...next.replace, ...patch.replace ?? []])].sort() };
+  }
+  return next;
+}
+function buildWait(scan, decisions, secretKeys2, queue) {
+  const fake = new Set(decisions.fake);
+  const ignore = new Set(decisions.ignore);
+  const replace = new Set(decisions.replace);
+  const names2 = [];
+  for (const [name, where] of scan.names) {
+    if (isBuiltinSkip(name)) continue;
+    let decision = "missing";
+    if (replace.has(name)) decision = "replace";
+    else if (fake.has(name)) decision = "fake";
+    else if (ignore.has(name)) decision = "ignore";
+    else if (secretKeys2.has(name)) decision = "use";
+    names2.push({ name, where, decision, client: isClientName(name) });
+  }
+  names2.sort((a, b) => a.name.localeCompare(b.name));
+  const skipped = new Set(decisions.skipped_sign_in);
+  return {
+    names: names2,
+    dynamic: scan.dynamic,
+    sign_in: scan.signIn.filter((s) => !skipped.has(s.vendor)),
+    queue,
+    waiting: waitingCount(names2)
+  };
+}
+function waitingCount(names2) {
+  return names2.filter((n) => n.decision === "missing" || n.decision === "replace").length;
+}
+function enqueue(queue, job) {
+  const key = (j) => `${j.workflow}
+${JSON.stringify(j.inputs)}`;
+  if (queue.some((j) => key(j) === key(job))) return [...queue];
+  return [...queue, { workflow: job.workflow, inputs: { ...job.inputs } }];
+}
+function finishLineJourneys(markdown) {
+  const out = [];
+  let off = false;
+  for (const line of markdown.split(/\r?\n/)) {
+    if (/not on the finish line/i.test(line)) {
+      off = true;
+      continue;
+    }
+    const m = /^##\s+(.+?)\s*$/.exec(line);
+    if (m?.[1] === void 0 || off) continue;
+    if (/not on the finish line/i.test(m[1])) {
+      off = true;
+      continue;
+    }
+    out.push(m[1].trim());
+  }
+  return out;
+}
+function sameFailure(previous, summary2) {
+  const next = summary2.trim();
+  return next !== "" && previous !== null && previous.trim() === next;
+}
+var DECISIONS_PATH, WAIT_PATH, NEXT_PATH, FAILURES_PATH, JOURNEY_HEADINGS_PATH;
+var init_env_state = __esm({
+  "src/commands/env-state.ts"() {
+    "use strict";
+    init_env_names();
+    DECISIONS_PATH = "env/decisions.json";
+    WAIT_PATH = "env/wait.json";
+    NEXT_PATH = "env/setup-next.json";
+    FAILURES_PATH = "env/failures.json";
+    JOURNEY_HEADINGS_PATH = "env/journey-headings.json";
+  }
+});
+
+// src/lib/placeholders.ts
+var placeholders_exports = {};
+__export(placeholders_exports, {
+  looksLikePastedSecret: () => looksLikePastedSecret,
+  pastedSecrets: () => pastedSecrets
+});
+function looksLikePastedSecret(value) {
+  return PASTED.some((r) => r.test(value));
+}
+function pastedSecrets(entries) {
+  const problems = [];
+  for (const raw of entries) {
+    if (raw === null || typeof raw !== "object") continue;
+    const entry = raw;
+    const name = entry.name ?? "(unnamed)";
+    if (entry.kind === "test_mode" && entry.value !== void 0) {
+      problems.push(`${name} is a test-mode key and must be a secret name, not a value`);
+    } else if (entry.value !== void 0 && looksLikePastedSecret(entry.value)) {
+      problems.push(`${name} has a pasted password in its value; put the name in the recipe and the password in FACTORY_SANDBOX_ENV`);
+    }
+  }
+  return problems;
+}
+var PASTED;
+var init_placeholders = __esm({
+  "src/lib/placeholders.ts"() {
+    "use strict";
+    PASTED = [
+      /^(AKIA|ASIA)[0-9A-Z]{12,}$/,
+      /^sk_(live|test)_[A-Za-z0-9]+$/,
+      /^pk_(live|test)_[A-Za-z0-9]+$/,
+      /^gh[pousr]_[A-Za-z0-9]{20,}$/,
+      /^github_pat_[A-Za-z0-9_]{20,}$/,
+      /^xox[abprs]-[A-Za-z0-9-]{10,}$/
+    ];
+  }
+});
+
+// src/commands/boot-checks.ts
+var boot_checks_exports = {};
+__export(boot_checks_exports, {
+  bootProblems: () => bootProblems,
+  clientBuildProblem: () => clientBuildProblem,
+  defeatistExcuseProblem: () => defeatistExcuseProblem,
+  deletedJourneyProblem: () => deletedJourneyProblem,
+  droppedComposeServicesProblem: () => droppedComposeServicesProblem,
+  isMachineOnly: () => isMachineOnly,
+  localValuesInConfig: () => localValuesInConfig,
+  localValuesLeft: () => localValuesLeft,
+  loopbackPorts: () => loopbackPorts,
+  namesFromBootLog: () => namesFromBootLog,
+  repoTestCommands: () => repoTestCommands,
+  startedPorts: () => startedPorts,
+  staticRecipeProblems: () => staticRecipeProblems,
+  storeMarkerProblem: () => storeMarkerProblem,
+  stubPolicyProblem: () => stubPolicyProblem,
+  thinnerTest: () => thinnerTest,
+  unclickedJourneys: () => unclickedJourneys,
+  unusedSandboxKeysProblem: () => unusedSandboxKeysProblem
+});
+import { existsSync as existsSync7, readFileSync as readFileSync9, readdirSync as readdirSync5, statSync as statSync3 } from "node:fs";
+import { join as join10 } from "node:path";
+function repoUsesPytest(root) {
+  if (existsSync7(join10(root, "pytest.ini")) || existsSync7(join10(root, "conftest.py"))) return true;
+  for (const name of ["pyproject.toml", "setup.cfg"]) {
+    const file = join10(root, name);
+    if (!existsSync7(file)) continue;
+    try {
+      const content = readFileSync9(file, "utf8");
+      if (/\bpytest\b/i.test(content)) return true;
+    } catch {
+    }
+  }
+  return false;
+}
+function repoTestCommands(root) {
+  const commands = [];
+  const pkg = readTestScript(join10(root, "package.json"));
+  if (pkg !== null) commands.push(pkg);
+  const nested = findNestedPackageTest(root, 0);
+  if (nested !== null && !commands.includes(nested)) commands.push(nested);
+  if (existsSync7(join10(root, "go.mod"))) commands.push("go test ./...");
+  if (existsSync7(join10(root, "Cargo.toml"))) commands.push("cargo test");
+  if (repoUsesPytest(root)) commands.push("pytest");
+  const composer = readTestScript(join10(root, "composer.json"));
+  if (composer !== null && !commands.includes(composer)) commands.push(composer);
+  return commands;
+}
+function readTestScript(path2) {
+  if (!existsSync7(path2)) return null;
+  try {
+    const doc = JSON.parse(readFileSync9(path2, "utf8"));
+    if (typeof doc.scripts?.test === "string" && doc.scripts.test.trim() !== "") return doc.scripts.test.trim();
+  } catch {
+  }
+  return null;
+}
+function findNestedPackageTest(dir, depth) {
+  if (depth > 3) return null;
+  let entries;
+  try {
+    entries = readdirSync5(dir).sort();
+  } catch {
+    return null;
+  }
+  for (const name of entries) {
+    if (NESTED_PKG_SKIP.has(name) || name.startsWith(".")) continue;
+    const path2 = join10(dir, name);
+    let info;
+    try {
+      info = statSync3(path2);
+    } catch {
+      continue;
+    }
+    if (!info.isDirectory()) continue;
+    const script = readTestScript(join10(path2, "package.json"));
+    if (script !== null) return script;
+    const nested = findNestedPackageTest(path2, depth + 1);
+    if (nested !== null) return nested;
+  }
+  return null;
+}
+function thinnerTest(declared, actual) {
+  if (declared.length === 0) return null;
+  if (actual === null || actual.trim() === "") return "the repo has a test script and the recipe does not run it";
+  const cmd = actual.trim();
+  for (const one of declared) {
+    if (!cmd.includes(one) && !coversPackageTest(cmd, one)) {
+      return "the recipe runs a thinner slice than the repo's own test script";
+    }
+  }
+  if (/ -- |(?:^|\s)(?:-k|-m|--filter)\s/.test(cmd)) return "the recipe runs a thinner slice than the repo's own test script";
+  const tokens = cmd.split(/\s+/);
+  for (let i = 0; i < tokens.length; i += 1) {
+    const tok = tokens[i] ?? "";
+    const prev = i > 0 ? tokens[i - 1] ?? "" : "";
+    if (CONFIG_FLAGS.has(prev) || /^--config=/.test(tok)) continue;
+    if (/\.(py|ts|tsx|js|jsx|go|rb)$/.test(tok) || /\/(tests?|__tests__)\//.test(tok)) {
+      return "the recipe runs a thinner slice than the repo's own test script";
+    }
+  }
+  return null;
+}
+function coversPackageTest(cmd, declared) {
+  if (declared === "pytest" || declared === "go test ./..." || declared === "cargo test") return false;
+  if (cmd.includes(" -- ")) return false;
+  return /(?:^|&&|;|\()\s*(?:cd\s+[^&;()]+\s*&&\s*)?(npm|pnpm|yarn|bun)\s+(?:run\s+)?test(?=$|\s|\)|;|&&)/.test(cmd);
+}
+function isMachineOnly(value) {
+  const v = value.toLowerCase();
+  if (v.includes("localhost") || v.includes("127.0.0.1") || v.includes("0.0.0.0") || v.includes("host.docker.internal")) return true;
+  if (v.startsWith("file://") || v.startsWith("/users/") || v.startsWith("/home/") || v.startsWith("/tmp/")) return true;
+  if (/^[a-z]:[\\/]/i.test(v)) return true;
+  return false;
+}
+function localValuesLeft(secret, env, started = /* @__PURE__ */ new Set(), explicitSelfLoopback = /* @__PURE__ */ new Set()) {
+  const left = [];
+  for (const [name, value] of Object.entries(secret)) {
+    if (!isMachineOnly(value)) continue;
+    if (env[name] !== value) continue;
+    if (onlyStartedLoopback(value, started)) continue;
+    if (explicitSelfLoopback.has(name) && isPureLoopbackUrl(value)) continue;
+    left.push(name);
+  }
+  return left.sort();
+}
+function isPureLoopbackUrl(value) {
+  const v = value.toLowerCase().trim();
+  if (v.includes("host.docker.internal") || v.startsWith("file://") || /^[a-z]:[\\/]/i.test(v)) return false;
+  if (v.startsWith("/users/") || v.startsWith("/home/") || v.startsWith("/tmp/")) return false;
+  return /^https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0)(?::\d+)?(?:\/|$)/.test(v);
+}
+function loopbackPorts(value) {
+  const found = [...value.toLowerCase().matchAll(/(?:localhost|127\.0\.0\.1|0\.0\.0\.0):(\d+)/g)].map((m) => Number(m[1]));
+  return [...new Set(found)];
+}
+function startedPorts(manifest) {
+  const ports = /* @__PURE__ */ new Set();
+  for (const svc of manifest.services) {
+    ports.add(svc.port);
+    for (const extra of svc.extra_ports ?? []) ports.add(extra);
+  }
+  for (const extra of manifest.app_ports ?? []) ports.add(extra);
+  try {
+    const url2 = new URL(manifest.app_url ?? "");
+    if (url2.port !== "") ports.add(Number(url2.port));
+  } catch {
+  }
+  return ports;
+}
+function onlyStartedLoopback(value, started) {
+  const v = value.toLowerCase();
+  if (v.includes("host.docker.internal") || v.startsWith("file://") || /^[a-z]:[\\/]/i.test(v)) return false;
+  if (v.startsWith("/users/") || v.startsWith("/home/") || v.startsWith("/tmp/")) return false;
+  const hits = [...v.matchAll(/(?:localhost|127\.0\.0\.1|0\.0\.0\.0):(\d+)/g)];
+  const loopbackWords = (v.match(/localhost|127\.0\.0\.1|0\.0\.0\.0/g) ?? []).length;
+  if (hits.length === 0 || hits.length !== loopbackWords) return false;
+  return hits.every((m) => started.has(Number(m[1])));
+}
+function localValuesInConfig(root, secret) {
+  const wanted = Object.entries(secret).filter(([, value]) => isMachineOnly(value) && value.length >= 8);
+  if (wanted.length === 0) return [];
+  const hit = /* @__PURE__ */ new Set();
+  const consider = (text) => {
+    for (const [name, value] of wanted) {
+      if (text.includes(value)) hit.add(name);
+    }
+  };
+  const walk3 = (dir, depth) => {
+    if (depth > 4) return;
+    let entries;
+    try {
+      entries = readdirSync5(dir);
+    } catch {
+      return;
+    }
+    for (const name of entries) {
+      const isCheckedDotEnv = /^\.env($|\.(?!local$|development\.local$))/i.test(name);
+      if (name === "node_modules" || name === ".git" || name === ".next" || name === "dist" || name.startsWith(".") && !isCheckedDotEnv) continue;
+      const path2 = join10(dir, name);
+      let info;
+      try {
+        info = statSync3(path2);
+      } catch {
+        continue;
+      }
+      if (info.isDirectory()) {
+        walk3(path2, depth + 1);
+        continue;
+      }
+      if (info.size > 5e5) continue;
+      if (!/(\.env|compose\.ya?ml|next\.config\.|appsettings.*\.json|settings\.py)$/i.test(name) && name !== "docker-compose.yml") continue;
+      if (/\.example$|\.sample$|\.template$/i.test(name)) continue;
+      try {
+        consider(readFileSync9(path2, "utf8"));
+      } catch {
+      }
+    }
+  };
+  walk3(root, 0);
+  return [...hit].sort();
+}
+function storeMarkerProblem(manifest) {
+  const hasDbService = (manifest.dependencies ?? []).some(
+    (d) => d.kind === "database" && d.stand_in === "service"
+  );
+  if (!hasDbService) return null;
+  if (manifest.commands.seed == null || manifest.commands.seed.trim() === "") {
+    return "this boot starts a database service but does not seed it";
+  }
+  const shown = (manifest.dependencies ?? []).some((d) => (d.probe?.expect_text ?? "").trim() !== "");
+  if (!shown) return "this boot starts a database service, and its seed must write a marker verified by a probe's expect_text";
+  return null;
+}
+function clientBuildProblem(manifest, root) {
+  const scan = scanConfigNames(root);
+  const client = [...scan.names.keys()].filter((name) => isClientName(name)).sort();
+  if (client.length === 0) return null;
+  const present = new Set(manifest.env.map((e) => e.name));
+  const missing = client.filter((name) => !present.has(name));
+  if (missing.length > 0) return `the browser bundle reads ${missing.join(", ")} and the recipe does not set them at build`;
+  if (manifest.commands.build == null || manifest.commands.build.trim() === "") {
+    return `the browser bundle reads ${client.join(", ")} and the recipe has no build command`;
+  }
+  return null;
+}
+function stubPolicyProblem(manifest, root) {
+  const problems = [];
+  const stubs = manifest.stubs ?? [];
+  if (stubs.length === 0) return problems;
+  const hasSandboxDir = existsSync7(join10(root, ".factory", "sandbox"));
+  for (const stub of stubs) {
+    if ((stub.hosts ?? []).length > 0 && (stub.start === void 0 || stub.start.trim() === "" || stub.port === void 0)) {
+      problems.push(`stub "${stub.name}" declares hosts to intercept but is missing a runnable start command or port`);
+    }
+    if (hasSandboxDir && typeof stub.path === "string" && stub.path.trim() !== "") {
+      const underSandbox = join10(root, ".factory", "sandbox", stub.path);
+      const underRoot = join10(root, stub.path);
+      if (!existsSync7(underSandbox) && !existsSync7(underRoot)) {
+        problems.push(`stub "${stub.name}" points to missing file "${stub.path}"`);
+      }
+    }
+  }
+  return problems;
+}
+function excludedByDecisions(root) {
+  const path2 = join10(root, ".factory", "env-decisions.json");
+  if (!existsSync7(path2)) return /* @__PURE__ */ new Set();
+  try {
+    const decisions = parseDecisions(JSON.parse(readFileSync9(path2, "utf8")));
+    return /* @__PURE__ */ new Set([...decisions.fake, ...decisions.ignore]);
+  } catch {
+    return /* @__PURE__ */ new Set();
+  }
+}
+function unusedSandboxKeysProblem(manifest, root, secret, fake = null) {
+  const decisionSkipped = excludedByDecisions(root);
+  const explicitlySkipped = /* @__PURE__ */ new Set([...decisionSkipped, ...fake ?? []]);
+  const entries = Object.entries(secret).filter(
+    ([name, value]) => value.trim() !== "" && !isBuiltinSkip(name) && !isMachineOnly(value) && !explicitlySkipped.has(name)
+  );
+  if (entries.length === 0) return null;
+  const repoNames = scanConfigNames(root).names;
+  if (repoNames.size === 0) return null;
+  const wiredSecrets = new Set(
+    manifest.env.filter((e) => typeof e.secret === "string" && e.secret.trim() !== "" && e.kind !== "inert").map((e) => e.secret)
+  );
+  const wiredByName = new Set(
+    manifest.env.filter((e) => e.kind !== "inert" && (e.secret !== void 0 || e.value !== void 0 && e.value.trim() !== "")).map((e) => e.name)
+  );
+  const ignored = [];
+  for (const [name] of entries) {
+    if (!repoNames.has(name)) continue;
+    if (wiredSecrets.has(name)) continue;
+    const existing = manifest.env.find((e) => e.name === name);
+    if (existing === void 0 || existing.kind === "inert" || !wiredByName.has(name)) {
+      ignored.push(name);
+    }
+  }
+  if (ignored.length === 0) return null;
+  ignored.sort();
+  return `FACTORY_SANDBOX_ENV provides dev key(s) read by this repo that the recipe ignored or marked inert: ${ignored.join(", ")}`;
+}
+function findComposeFiles(root) {
+  const found = [];
+  const walk3 = (dir, depth) => {
+    if (depth > 3) return;
+    let entries;
+    try {
+      entries = readdirSync5(dir);
+    } catch {
+      return;
+    }
+    for (const name of entries) {
+      if (COMPOSE_SKIP_DIRS.has(name) || name.startsWith(".")) continue;
+      const full = join10(dir, name);
+      let info;
+      try {
+        info = statSync3(full);
+      } catch {
+        continue;
+      }
+      if (info.isDirectory()) {
+        walk3(full, depth + 1);
+      } else if (info.isFile() && COMPOSE_FILENAMES.has(name.toLowerCase())) {
+        found.push(full);
+      }
+    }
+  };
+  walk3(root, 0);
+  return found.sort();
+}
+function composeServicePorts(rawPorts) {
+  if (!Array.isArray(rawPorts)) return [];
+  const ports = [];
+  for (const item of rawPorts) {
+    if (typeof item === "number" && Number.isFinite(item)) {
+      ports.push(item);
+    } else if (typeof item === "string") {
+      const nums = item.match(/\d+/g);
+      if (nums !== null) {
+        for (const n of nums) {
+          const parsed = Number(n);
+          if (parsed > 0 && parsed <= 65535) ports.push(parsed);
+        }
+      }
+    } else if (item !== null && typeof item === "object") {
+      const target = item.target;
+      const published = item.published;
+      for (const candidate of [target, published]) {
+        const parsed = Number(candidate);
+        if (Number.isFinite(parsed) && parsed > 0 && parsed <= 65535) ports.push(parsed);
+      }
+    }
+  }
+  return [...new Set(ports)];
+}
+function composeCommandText(value) {
+  if (typeof value === "string") return value;
+  if (Array.isArray(value)) return value.filter((x) => typeof x === "string").join(" ");
+  return "";
+}
+function droppedComposeServicesProblem(manifest, root) {
+  const files2 = findComposeFiles(root);
+  if (files2.length === 0) return null;
+  const manifestServiceNames = new Set(manifest.services.map((s) => s.name.toLowerCase()));
+  const manifestImageBases = new Set(
+    manifest.services.map((s) => s.image.toLowerCase().split(":")[0] ?? "")
+  );
+  const manifestPorts = startedPorts(manifest);
+  const runCmd = (manifest.commands.run ?? "").toLowerCase();
+  const droppedEntries = manifest.dropped ?? [];
+  const isJustifiedDropped = (serviceName) => {
+    const re = new RegExp(`\\b${serviceName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
+    return droppedEntries.some((d) => {
+      if (!re.test(d.what)) return false;
+      return !DEFEATIST_EXCUSE_PATTERNS.some((p) => p.test(d.why));
+    });
+  };
+  const missing = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const file of files2) {
+    let doc;
+    try {
+      doc = (0, import_yaml3.parse)(readFileSync9(file, "utf8"));
+    } catch {
+      continue;
+    }
+    if (doc === null || typeof doc !== "object" || Array.isArray(doc)) continue;
+    const services = doc.services;
+    if (services === null || typeof services !== "object" || Array.isArray(services)) continue;
+    for (const [svcName, rawSvc] of Object.entries(services)) {
+      if (rawSvc === null || typeof rawSvc !== "object" || Array.isArray(rawSvc)) continue;
+      const lowerName = svcName.toLowerCase();
+      if (seen.has(lowerName)) continue;
+      const svc = rawSvc;
+      const image = typeof svc["image"] === "string" ? svc["image"].trim() : "";
+      const hasBuild = svc["build"] !== void 0;
+      const ports = composeServicePorts(svc["ports"]);
+      const cmdText = composeCommandText(svc["command"]);
+      const entryText = composeCommandText(svc["entrypoint"]);
+      if (ports.length === 0 && (/\bexit\s+0\b/i.test(entryText) || /\bexit\s+0\b/i.test(cmdText))) {
+        continue;
+      }
+      if (image !== "" && !hasBuild) {
+        seen.add(lowerName);
+        const imageBase = image.toLowerCase().split(":")[0] ?? "";
+        const matched = manifestServiceNames.has(lowerName) || imageBase !== "" && manifestImageBases.has(imageBase) || ports.some((p) => manifestPorts.has(p));
+        if (!matched && !isJustifiedDropped(svcName)) {
+          missing.push(svcName);
+        }
+      } else if (hasBuild && ports.length === 0 && cmdText.trim() !== "") {
+        seen.add(lowerName);
+        const distinctiveTokens = cmdText.toLowerCase().split(/\s+/).filter((tok) => tok.length >= 6 && !tok.startsWith("-") && !["python", "python3", "uvicorn", "bundle", "dotnet"].includes(tok));
+        const runningInApp = runCmd.includes(lowerName) || distinctiveTokens.some((tok) => runCmd.includes(tok));
+        if (!runningInApp && !isJustifiedDropped(svcName)) {
+          missing.push(svcName);
+        }
+      }
+    }
+  }
+  if (missing.length === 0) return null;
+  missing.sort();
+  return `docker-compose declares backing/worker service(s) that the recipe dropped without a valid technical reason: ${missing.join(", ")}`;
+}
+function defeatistExcuseProblem(manifest, secret = {}) {
+  const problems = [];
+  const hasRealSecretKeys = Object.entries(secret).some(
+    ([name, value]) => value.trim() !== "" && !isBuiltinSkip(name) && !isMachineOnly(value)
+  );
+  const checkField = (label, text) => {
+    if (typeof text !== "string" || text.trim() === "") return;
+    for (const pattern of DEFEATIST_EXCUSE_PATTERNS) {
+      const m = pattern.exec(text);
+      if (m !== null) {
+        problems.push(`${label} uses a false/defeatist excuse ("${m[0]}"): the sandbox has outbound egress, supports Docker services/workers, and supports local stateful stubs via stubs.ts`);
+        break;
+      }
+    }
+    if (hasRealSecretKeys) {
+      const m = NO_KEYS_EXCUSE_PATTERN.exec(text);
+      if (m !== null) {
+        problems.push(`${label} claims "${m[0]}", but FACTORY_SANDBOX_ENV provides dev keys that can be wired via secret references`);
+      }
+    }
+  };
+  checkField("tier_reason", manifest.tier_reason);
+  for (const d of manifest.dropped ?? []) {
+    checkField(`dropped["${d.what}"].why`, d.why);
+  }
+  for (const dep of manifest.dependencies ?? []) {
+    checkField(`dependencies["${dep.name}"].why`, dep.why);
+  }
+  for (const ne of manifest.capabilities?.not_exercised ?? []) {
+    checkField(`capabilities.not_exercised["${ne.what}"].why`, ne.why);
+  }
+  for (const r of manifest.egress_refused ?? []) {
+    checkField(`egress_refused["${r.host}"].seen_by_person`, r.seen_by_person);
+    if ((manifest.egress ?? []).includes(r.host)) {
+      problems.push(`${r.host} is in both egress and egress_refused; a host is either reached or refused, so keep it in one`);
+    }
+  }
+  return problems;
+}
+function staticRecipeProblems(manifest, root) {
+  const problems = [];
+  const thin = thinnerTest(repoTestCommands(root), manifest.commands.test);
+  if (thin !== null) problems.push(thin);
+  const marker = storeMarkerProblem(manifest);
+  if (marker !== null) problems.push(marker);
+  const client = clientBuildProblem(manifest, root);
+  if (client !== null) problems.push(client);
+  problems.push(...stubPolicyProblem(manifest, root));
+  const compose = droppedComposeServicesProblem(manifest, root);
+  if (compose !== null) problems.push(compose);
+  problems.push(...defeatistExcuseProblem(manifest));
+  return problems;
+}
+function bootProblems(manifest, root, secret, fake = null) {
+  const problems = [];
+  problems.push(...pastedSecrets(manifest.env));
+  problems.push(...staticRecipeProblems(manifest, root));
+  const env = resolveNames(manifest, secret);
+  const explicitSelfLoopback = new Set(
+    manifest.env.filter((e) => e.kind === "self" && e.value !== void 0 && e.secret === void 0).map((e) => e.name)
+  );
+  const left = [
+    .../* @__PURE__ */ new Set([
+      ...localValuesLeft(secret, env, startedPorts(manifest), explicitSelfLoopback),
+      ...localValuesInConfig(root, secret)
+    ])
+  ];
+  if (left.length > 0) problems.push(`these values only work on the person's computer and were not replaced: ${left.join(", ")}`);
+  const unused = unusedSandboxKeysProblem(manifest, root, secret, fake);
+  if (unused !== null) problems.push(unused);
+  for (const p of defeatistExcuseProblem(manifest, secret)) {
+    if (!problems.includes(p)) problems.push(p);
+  }
+  return problems;
+}
+function resolveNames(manifest, secret) {
+  const env = {};
+  for (const entry of manifest.env) {
+    if (entry.value !== void 0) env[entry.name] = entry.value;
+    else if (entry.secret !== void 0 && secret[entry.secret] !== void 0) env[entry.name] = secret[entry.secret] ?? "";
+  }
+  return env;
+}
+function unclickedJourneys(list, probed) {
+  const needles = probed.map((p) => p.toLowerCase());
+  return finishLineJourneys(list).filter((heading) => {
+    const h = heading.toLowerCase();
+    return !needles.some((p) => p.includes(h) || h.includes(p));
+  });
+}
+function deletedJourneyProblem(original, current) {
+  if (original.length === 0) return null;
+  const now = new Set(finishLineJourneys(current).map((h) => h.toLowerCase()));
+  const gone = original.filter((h) => !now.has(h.toLowerCase()));
+  if (gone.length === 0) return null;
+  return `a journey was removed from the finish line: ${gone.join(", ")}`;
+}
+function namesFromBootLog(log) {
+  const missing = /* @__PURE__ */ new Set();
+  const rejected = /* @__PURE__ */ new Set();
+  const name = "([A-Za-z_][A-Za-z0-9_]*)";
+  const missingRes = [
+    new RegExp(`(?:missing|undefined|unset) (?:required )?(?:environment |env )?(?:variable |var )?["']?${name}`, "gi"),
+    new RegExp(`environment variable ["']?${name}["']? (?:is )?(?:not set|missing|required)`, "gi"),
+    new RegExp(`KeyError: ['"]${name}['"]`, "g"),
+    new RegExp(`\\b${name}\\b is not set`, "gi")
+  ];
+  for (const re of missingRes) {
+    re.lastIndex = 0;
+    let m;
+    while ((m = re.exec(log)) !== null) {
+      const found = m[1];
+      if (found !== void 0) missing.add(found);
+    }
+  }
+  const rejectedRes = [
+    new RegExp(`(?:invalid|rejected|unauthorized) (?:api )?key(?: for)? ["']?${name}`, "gi"),
+    new RegExp(`${name}[^\\n]{0,80}(?:invalid api key|key was rejected|401)`, "gi")
+  ];
+  for (const re of rejectedRes) {
+    re.lastIndex = 0;
+    let m;
+    while ((m = re.exec(log)) !== null) {
+      const found = m[1];
+      if (found !== void 0 && /KEY|SECRET|TOKEN/i.test(found)) rejected.add(found);
+    }
+  }
+  return { missing: [...missing].sort(), rejected: [...rejected].sort() };
+}
+var import_yaml3, NESTED_PKG_SKIP, CONFIG_FLAGS, COMPOSE_FILENAMES, COMPOSE_SKIP_DIRS, DEFEATIST_EXCUSE_PATTERNS, NO_KEYS_EXCUSE_PATTERN;
+var init_boot_checks = __esm({
+  "src/commands/boot-checks.ts"() {
+    "use strict";
+    import_yaml3 = __toESM(require_dist(), 1);
+    init_env_names();
+    init_env_state();
+    init_placeholders();
+    NESTED_PKG_SKIP = /* @__PURE__ */ new Set([
+      "node_modules",
+      "dist",
+      "build",
+      "examples",
+      "example",
+      "docs",
+      "fixtures",
+      "templates",
+      "vendor",
+      "coverage"
+    ]);
+    CONFIG_FLAGS = /* @__PURE__ */ new Set(["-c", "--config", "--jest-config", "--setupFiles", "--tsconfig", "--project"]);
+    COMPOSE_FILENAMES = /* @__PURE__ */ new Set([
+      "docker-compose.yml",
+      "docker-compose.yaml",
+      "compose.yml",
+      "compose.yaml"
+    ]);
+    COMPOSE_SKIP_DIRS = /* @__PURE__ */ new Set([
+      "node_modules",
+      ".git",
+      ".factory",
+      ".next",
+      "dist",
+      "build",
+      "vendor",
+      ".venv",
+      "venv",
+      "target"
+    ]);
+    DEFEATIST_EXCUSE_PATTERNS = [
+      /\b(no egress|without egress|cannot run offline|minted offline|hosts are unreachable|is not reachable|are not reachable|unreachable in the sandbox)\b/i,
+      /\bnot needed to render\b/i,
+      /\bthird parties not stubbed\b/i
+    ];
+    NO_KEYS_EXCUSE_PATTERN = /\b(no provider keys|no owner credentials|keys unset)\b/i;
+  }
+});
+
+// src/commands/command-cache.ts
+import { createHash } from "node:crypto";
+import { spawnSync as spawnSync3 } from "node:child_process";
+import { existsSync as existsSync8, lstatSync, mkdirSync as mkdirSync3, readFileSync as readFileSync10, readdirSync as readdirSync6, readlinkSync, rmSync, unlinkSync, writeFileSync as writeFileSync4 } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { isAbsolute as isAbsolute2, join as join11, relative as relative5, resolve, sep as sep3 } from "node:path";
+function loadCommandCache(workspace) {
+  const path2 = join11(workspace, COMMAND_CACHE_DIR, "record.json");
+  if (!existsSync8(path2)) return { schema: SCHEMA, steps: {} };
+  keepOutOfGit(workspace);
+  try {
+    const parsed = JSON.parse(readFileSync10(path2, "utf8"));
+    if (parsed.schema !== SCHEMA || parsed.steps === null || typeof parsed.steps !== "object") {
+      return { schema: SCHEMA, steps: {} };
+    }
+    return parsed;
+  } catch {
+    return { schema: SCHEMA, steps: {} };
+  }
+}
+function saveCommandCache(workspace, cache2) {
+  const dir = keepOutOfGit(workspace);
+  writeFileSync4(join11(dir, "record.json"), `${JSON.stringify(cache2, null, 2)}
+`);
+}
+function keepOutOfGit(workspace) {
+  const dir = join11(workspace, COMMAND_CACHE_DIR);
+  mkdirSync3(dir, { recursive: true });
+  const ignore = join11(dir, ".gitignore");
+  if (!existsSync8(ignore)) writeFileSync4(ignore, ["# The factory's command cache: archives of installs, never committed.", "*", ""].join("\n"));
+  return dir;
+}
+function located(workspace, path2) {
+  return isAbsolute2(path2) ? path2 : join11(workspace, path2);
+}
+function hashFiles(workspace, rels) {
+  const hash = createHash("sha256");
+  for (const rel2 of [...rels].map(normalizeRel).sort()) {
+    hash.update(rel2);
+    hash.update("\0");
+    const abs = located(workspace, rel2);
+    let kind = "missing";
+    try {
+      const st = lstatSync(abs);
+      kind = st.isFile() ? "file" : st.isSymbolicLink() ? "link" : st.isDirectory() ? "dir" : "other";
+    } catch {
+    }
+    hash.update(kind === "file" ? readFileSync10(abs) : kind);
+    hash.update("\0");
+  }
+  return hash.digest("hex");
+}
+function snapshotStamps(workspace) {
+  const out = /* @__PURE__ */ new Map();
+  const cacheRel = normalizeRel(COMMAND_CACHE_DIR);
+  const walk3 = (dir) => {
+    let entries;
+    try {
+      entries = readdirSync6(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const ent of entries) {
+      const abs = join11(dir, ent.name);
+      const rel2 = normalizeRel(relative5(workspace, abs));
+      if (rel2 === ".git" || rel2.startsWith(".git/") || rel2 === cacheRel || rel2.startsWith(`${cacheRel}/`)) continue;
+      try {
+        if (ent.isSymbolicLink()) {
+          out.set(rel2, `l:${readlinkSync(abs)}`);
+        } else if (ent.isDirectory()) {
+          if (readdirSync6(abs).length === 0) out.set(rel2, "d");
+          else walk3(abs);
+        } else if (ent.isFile()) {
+          const st = lstatSync(abs);
+          out.set(rel2, `f:${st.size}:${st.mtimeMs}`);
+        }
+      } catch {
+      }
+    }
+  };
+  walk3(workspace);
+  return out;
+}
+function changedPaths2(before, after) {
+  const writes = [];
+  const removed = [];
+  for (const [path2, stamp] of after) {
+    if (before.get(path2) !== stamp) writes.push(path2);
+  }
+  for (const path2 of before.keys()) {
+    if (!after.has(path2) && !(before.get(path2) === "d" && [...after.keys()].some((p) => p.startsWith(`${path2}/`)))) {
+      removed.push(path2);
+    }
+  }
+  writes.sort();
+  removed.sort();
+  return { writes, removed };
+}
+function describeEntries(workspace, paths) {
+  const out = [];
+  for (const path2 of paths) {
+    const abs = located(workspace, path2);
+    try {
+      const st = lstatSync(abs);
+      if (st.isSymbolicLink()) out.push({ path: path2, type: "link", target: readlinkSync(abs) });
+      else if (st.isDirectory()) out.push({ path: path2, type: "dir" });
+      else if (st.isFile()) out.push({ path: path2, type: "file" });
+    } catch {
+    }
+  }
+  return out;
+}
+function fileEntries(stored) {
+  return (stored.entries ?? []).filter((e) => e.type === "file").map((e) => e.path);
+}
+function verifyEntries(workspace, stored) {
+  for (const e of stored.entries ?? []) {
+    const abs = located(workspace, e.path);
+    let st;
+    try {
+      st = lstatSync(abs);
+    } catch {
+      return `${e.path} is missing`;
+    }
+    const type = st.isSymbolicLink() ? "link" : st.isDirectory() ? "dir" : st.isFile() ? "file" : "other";
+    if (type !== e.type) return `${e.path} is a ${type}, not a ${e.type}`;
+    if (e.type === "link") {
+      let target = "";
+      try {
+        target = readlinkSync(abs);
+      } catch {
+      }
+      if (target !== e.target) return `${e.path} points at ${target}, not ${e.target ?? ""}`;
+    }
+  }
+  if (hashFiles(workspace, fileEntries(stored)) !== stored.writeHash) return "a restored file's bytes differ from the recorded ones";
+  for (const rel2 of stored.removed) {
+    if (existsSync8(join11(workspace, rel2))) return `${rel2} should have been removed`;
+  }
+  return null;
+}
+function cacheHit(workspace, step, stored, command) {
+  if (stored === void 0 || stored.command !== command || stored.notCacheable !== void 0) return false;
+  if (stored.entries === void 0) return false;
+  if (hashFiles(workspace, stored.reads) !== stored.readHash) return false;
+  if (verifyEntries(workspace, stored) === null) return true;
+  if (!restoreStep(workspace, step, stored)) return false;
+  return verifyEntries(workspace, stored) === null;
+}
+function rememberCommand(workspace, cache2, step, entry) {
+  cache2.steps[step] = entry;
+  if (entry.notCacheable === void 0) archiveWrites(workspace, step, [...entry.writes, ...entry.outside ?? []]);
+  else rmSync(archivePath(workspace, step), { force: true });
+  saveCommandCache(workspace, cache2);
+}
+function recordFor(workspace, command, reads, writes, removed, outsideWrites) {
+  const entries = describeEntries(workspace, writes);
+  const own = /* @__PURE__ */ new Set([...writes, ...removed]);
+  const inputs = reads.filter((r) => !own.has(r));
+  return {
+    command,
+    reads: inputs,
+    readHash: hashFiles(workspace, inputs),
+    writes,
+    entries,
+    removed,
+    writeHash: hashFiles(workspace, entries.filter((e) => e.type === "file").map((e) => e.path)),
+    ...outsideWrites.length === 0 ? {} : { outsideWrites }
+  };
+}
+function carryOutsideReads(workspace, cache2, laterReads, home = homedir(), reader) {
+  const notes = [];
+  if (laterReads.length === 0) return notes;
+  const read = new Set(laterReads);
+  const homeRoot = resolve(home);
+  const earlier = reader === void 0 ? CACHED_ORDER : CACHED_ORDER.slice(0, CACHED_ORDER.indexOf(reader));
+  for (const step of earlier) {
+    const stored = cache2.steps[step];
+    if (stored === void 0 || stored.notCacheable !== void 0) continue;
+    const hits = (stored.outsideWrites ?? []).filter((p) => read.has(p));
+    if (hits.length === 0) continue;
+    const system = hits.filter((p) => !(resolve(p) === homeRoot || resolve(p).startsWith(`${homeRoot}${sep3}`) || resolve(p).startsWith(`${homeRoot}/`)));
+    if (system.length > 0) {
+      const updated2 = { ...stored, notCacheable: `it wrote ${system[0]} outside the workspace and the home folder, and a later step read it` };
+      rememberCommand(workspace, cache2, step, updated2);
+      notes.push(`${step}: not cacheable, ${updated2.notCacheable}`);
+      continue;
+    }
+    const outside = [.../* @__PURE__ */ new Set([...stored.outside ?? [], ...hits])].sort();
+    const outsideEntries = describeEntries(workspace, outside);
+    const entries = [...(stored.entries ?? []).filter((e) => !isAbsolute2(e.path)), ...outsideEntries];
+    const updated = {
+      ...stored,
+      outside,
+      entries,
+      writeHash: hashFiles(workspace, entries.filter((e) => e.type === "file").map((e) => e.path))
+    };
+    rememberCommand(workspace, cache2, step, updated);
+    notes.push(`${step}: archived ${hits.length} file(s) it wrote under the home folder that a later step read`);
+  }
+  return notes;
+}
+function forgetFrom(workspace, cache2, step) {
+  const from = CACHED_ORDER.indexOf(step);
+  for (const name of CACHED_ORDER.slice(from)) {
+    delete cache2.steps[name];
+    rmSync(archivePath(workspace, name), { force: true });
+  }
+  saveCommandCache(workspace, cache2);
+}
+function hasTracer() {
+  if (process.env["BSF_TRACER"] === "off") return false;
+  if (tracerPresent === null) {
+    const r = spawnSync3("strace", ["-V"], { encoding: "utf8" });
+    tracerPresent = r.error === void 0 && r.status === 0;
+  }
+  return tracerPresent;
+}
+function usesSudo(command) {
+  return /(^|[\s;&|(`])sudo(\s|$)/.test(command);
+}
+function runObserved(workspace, command, env, timeoutMs, trace) {
+  const common = { cwd: workspace, env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: timeoutMs };
+  if (trace && hasTracer()) {
+    const traceFile = join11(tmpdir(), `bsf-strace-${process.pid}-${Date.now()}.log`);
+    const statusFile = `${traceFile}.status`;
+    const traced = spawnSync3("bash", ["-c", TRACED_RUN], {
+      ...common,
+      env: { ...env, BSF_TRACE_FILE: traceFile, BSF_TRACE_STATUS: statusFile, BSF_TRACE_COMMAND: command, BSF_TRACE_INNER: TRACED_INNER }
+    });
+    const parsed = parseStraceTrace(traceFile, workspace);
+    rmSync(traceFile, { force: true });
+    rmSync(statusFile, { force: true });
+    return {
+      status: traced.status,
+      stdout: traced.stdout ?? "",
+      stderr: traced.stderr ?? "",
+      reads: parsed?.reads ?? null,
+      outsideReads: parsed?.outsideReads ?? null,
+      outsideWrites: parsed?.outsideWrites ?? null,
+      traced: parsed !== null
+    };
+  }
+  const plain = spawnSync3("bash", ["-c", command], common);
+  return { status: plain.status, stdout: plain.stdout ?? "", stderr: plain.stderr ?? "", reads: null, traced: false };
+}
+function parseStraceTrace(traceFile, workspace) {
+  if (!existsSync8(traceFile)) return null;
+  let text = "";
+  try {
+    text = readFileSync10(traceFile, "utf8");
+  } catch {
+    return null;
+  }
+  if (text.trim() === "") return null;
+  const root = resolve(workspace);
+  const cacheRel = normalizeRel(COMMAND_CACHE_DIR);
+  const reads = /* @__PURE__ */ new Set();
+  const outsideReads = /* @__PURE__ */ new Set();
+  const outsideWrites = /* @__PURE__ */ new Set();
+  for (const line of text.split("\n")) {
+    const call = /^(?:\[pid\s+)?\d*\]?\s*(?:<\.\.\.\s+)?([a-z0-9_]+)[( ]/.exec(line.trim());
+    if (call === null) continue;
+    const name = call[1] ?? "";
+    if (/\)\s+=\s+-1\b/.test(line)) continue;
+    const writing = WRITING_CALLS.has(name) || (name === "open" || name === "openat" || name === "openat2") && /O_(WRONLY|RDWR|CREAT|TRUNC)/.test(line);
+    for (const match2 of line.matchAll(/"((?:\\.|[^"\\])*)"/g)) {
+      const raw = (match2[1] ?? "").replace(/\\(.)/g, "$1");
+      if (raw === "") continue;
+      const abs = resolve(workspace, raw);
+      const rel2 = normalizeRel(relative5(root, abs));
+      const inside2 = !(rel2.startsWith("..") || isAbsolute2(rel2) || rel2 === "");
+      if (inside2) {
+        if (writing) continue;
+        if (rel2 === ".git" || rel2.startsWith(".git/") || rel2 === cacheRel || rel2.startsWith(`${cacheRel}/`)) continue;
+        try {
+          if (lstatSync(abs).isFile()) reads.add(rel2);
+        } catch {
+        }
+        continue;
+      }
+      const posix2 = normalizeRel(abs);
+      if (OUTSIDE_IGNORED.some((d) => posix2 === d || posix2.startsWith(`${d}/`))) continue;
+      if (writing) outsideWrites.add(abs);
+      else {
+        try {
+          if (lstatSync(abs).isFile()) outsideReads.add(abs);
+        } catch {
+        }
+      }
+    }
+  }
+  return { reads: [...reads].sort(), outsideReads: [...outsideReads].sort(), outsideWrites: [...outsideWrites].sort() };
+}
+function normalizeRel(rel2) {
+  return rel2.replace(/\\/g, "/");
+}
+function archivePath(workspace, step) {
+  return join11(workspace, COMMAND_CACHE_DIR, `${step}.tar`);
+}
+function restoreStep(workspace, step, stored) {
+  const archive = archivePath(workspace, step);
+  for (const rel2 of stored.removed) {
+    const abs = join11(workspace, rel2);
+    if (!existsSync8(abs)) continue;
+    try {
+      unlinkSync(abs);
+    } catch {
+      rmSync(abs, { force: true, recursive: true });
+    }
+  }
+  const all = [...stored.writes, ...stored.outside ?? []];
+  if (all.length === 0) return true;
+  if (!existsSync8(archive)) return false;
+  for (const e of stored.entries ?? []) {
+    if (e.type === "dir") continue;
+    try {
+      lstatSync(located(workspace, e.path));
+      rmSync(located(workspace, e.path), { force: true, recursive: true });
+    } catch {
+    }
+  }
+  const unpacked = spawnSync3("tar", ["-xpPf", archive, "-C", workspace], { encoding: "utf8" });
+  if (unpacked.status !== 0) throw new Error(`the archive for ${step} could not be unpacked: ${(unpacked.stderr ?? "").trim().split("\n")[0] ?? ""}`);
+  return true;
+}
+function archiveWrites(workspace, step, writes) {
+  const archive = archivePath(workspace, step);
+  keepOutOfGit(workspace);
+  rmSync(archive, { force: true });
+  if (writes.length === 0) return;
+  const list = join11(workspace, COMMAND_CACHE_DIR, `${step}.list`);
+  writeFileSync4(list, `${writes.join("\n")}
+`);
+  const packed = spawnSync3("tar", ["--no-recursion", "-cPf", archive, "-C", workspace, "-T", list], { encoding: "utf8" });
+  rmSync(list, { force: true });
+  if (packed.status !== 0) {
+    rmSync(archive, { force: true });
+    throw new Error(`could not archive the ${step} step's outputs: ${(packed.stderr ?? "").trim().split("\n").slice(-1)[0] ?? ""}`);
+  }
+}
+var CACHED_ORDER, COMMAND_CACHE_DIR, SCHEMA, tracerPresent, TRACED_RUN, TRACED_INNER, WRITING_CALLS, OUTSIDE_IGNORED;
+var init_command_cache = __esm({
+  "src/commands/command-cache.ts"() {
+    "use strict";
+    CACHED_ORDER = ["install", "build", "seed", "test"];
+    COMMAND_CACHE_DIR = join11(".factory", "sandbox", "command-cache");
+    SCHEMA = "sandbox-command-cache/2";
+    tracerPresent = null;
+    TRACED_RUN = String.raw`
+bsf_status="$BSF_TRACE_STATUS"; bsf_trace="$BSF_TRACE_FILE"
+unset BSF_TRACE_STATUS BSF_TRACE_FILE
+BSF_TRACE_STATUS_INNER="$bsf_status" strace -I 2 -f --seccomp-bpf -e trace=%file -o "$bsf_trace" bash -c "$BSF_TRACE_INNER" &
+bsf_pid=$!
+trap 'kill -TERM "$bsf_pid" 2>/dev/null' TERM INT
+while kill -0 "$bsf_pid" 2>/dev/null; do
+  if [ -s "$bsf_status" ]; then
+    sleep 1
+    for bsf_st in /proc/[0-9]*/status; do
+      if [ "$(sed -n 's/^TracerPid:[[:space:]]*//p' "$bsf_st" 2>/dev/null)" = "$bsf_pid" ]; then
+        kill -KILL "$(basename "$(dirname "$bsf_st")")" 2>/dev/null
+      fi
+    done
+    kill -TERM "$bsf_pid" 2>/dev/null
+    break
+  fi
+  sleep 0.1
+done
+wait "$bsf_pid"; bsf_rc=$?
+if [ -s "$bsf_status" ]; then exit "$(cat "$bsf_status")"; fi
+exit "$bsf_rc"
+`;
+    TRACED_INNER = String.raw`
+bsf_s="$BSF_TRACE_STATUS_INNER"; bsf_c="$BSF_TRACE_COMMAND"
+unset BSF_TRACE_STATUS_INNER BSF_TRACE_COMMAND BSF_TRACE_INNER
+trap 'echo $? > "$bsf_s"' EXIT
+eval "$bsf_c"
+`;
+    WRITING_CALLS = /* @__PURE__ */ new Set([
+      "creat",
+      "mkdir",
+      "mkdirat",
+      "rename",
+      "renameat",
+      "renameat2",
+      "unlink",
+      "unlinkat",
+      "rmdir",
+      "symlink",
+      "symlinkat",
+      "link",
+      "linkat",
+      "truncate",
+      "chmod",
+      "fchmodat",
+      "chown",
+      "lchown",
+      "fchownat",
+      "utime",
+      "utimes",
+      "utimensat",
+      "futimesat",
+      "mknod",
+      "mknodat",
+      "setxattr",
+      "lsetxattr",
+      "removexattr",
+      "lremovexattr"
+    ]);
+    OUTSIDE_IGNORED = ["/proc", "/sys", "/dev", "/tmp", "/run", "/var/tmp"];
+  }
+});
+
+// src/commands/step-runner.ts
+import { spawnSync as spawnSync4 } from "node:child_process";
+function since(t0) {
+  return Math.round((Date.now() - t0) / 100) / 10;
+}
+function tailOf(buf, tailLines = 40, headLines = 25) {
+  const text = (buf ?? "").toString().trim();
+  if (text === "") return "";
+  const all = text.split(/\r?\n/);
+  if (all.length <= headLines + tailLines) {
+    if (text.length <= 14e3) return text;
+    return `${text.slice(0, 5e3)}
+... [truncated ${text.length - 13e3} chars] ...
+${text.slice(-8e3)}`;
+  }
+  const head = all.slice(0, headLines).join("\n").slice(0, 5e3);
+  const tail2 = all.slice(-tailLines).join("\n").slice(-8e3);
+  const omitted = all.length - headLines - tailLines;
+  return `${head}
+... [${omitted} line(s) omitted] ...
+${tail2}`;
+}
+function plainRun(runner, name, command, cwd, env, timeoutMs) {
+  const t0 = Date.now();
+  const r = spawnSync4("bash", ["-c", command], { cwd, env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: timeoutMs });
+  runner.mark(name, t0);
+  return { status: r.status, output: `${r.stdout ?? ""}
+${r.stderr ?? ""}` };
+}
+var SECOND_ATTEMPT_LIMIT_SECONDS, StepRunner;
+var init_step_runner = __esm({
+  "src/commands/step-runner.ts"() {
+    "use strict";
+    init_command_cache();
+    SECOND_ATTEMPT_LIMIT_SECONDS = 300;
+    StepRunner = class {
+      /**
+       * workspace: the checkout the commands run in.
+       * env: the closed environment for the commands.
+       * log: where progress lines go.
+       * traceReads: a test's stand-in for the tracer; when given, the real tracer is not used.
+       * timeoutMs: how long one command may run.
+       * cache: false to run every step for real without reading or writing the cache.
+       */
+      constructor(workspace, env, log, traceReads, timeoutMs = 30 * 60 * 1e3, cache2 = true) {
+        this.workspace = workspace;
+        this.env = env;
+        this.log = log;
+        this.traceReads = traceReads;
+        this.timeoutMs = timeoutMs;
+        this.cacheOn = cache2;
+        this.cache = null;
+        if (!cache2) return;
+        if (traceReads === void 0 && !hasTracer()) {
+          this.cacheOn = false;
+          log("no file tracer (strace) on this machine: every step runs, and none is skipped");
+          return;
+        }
+        this.guard(() => {
+          this.cache = loadCommandCache(workspace);
+        });
+      }
+      workspace;
+      env;
+      log;
+      traceReads;
+      timeoutMs;
+      phases = [];
+      /** Steps whose effect came from the cache in this run, in order. */
+      restored = [];
+      /** Steps that failed once and passed on the second attempt. */
+      unstable = [];
+      cache;
+      cacheOn;
+      lastSnapshot = null;
+      forcedReal = /* @__PURE__ */ new Set();
+      /** Whether the cache is still in use for this run. */
+      get cacheActive() {
+        return this.cacheOn && this.cache !== null;
+      }
+      /**
+       * Record a phase that has just ended.
+       *
+       * name: what the span was.
+       * t0: when it started, from `Date.now()`.
+       */
+      mark(name, t0) {
+        this.phases.push({ name, seconds: since(t0) });
+      }
+      /**
+       * Time a piece of work as one phase.
+       *
+       * name: what the span is.
+       * work: the work; its result is returned.
+       */
+      async time(name, work) {
+        const t0 = Date.now();
+        try {
+          return await work();
+        } finally {
+          this.mark(name, t0);
+        }
+      }
+      /** Something other than a recipe step may have changed the workspace: take a fresh snapshot next time. */
+      invalidateSnapshot() {
+        this.lastSnapshot = null;
+      }
+      /**
+       * Restored steps whose files are no longer what the restore put back, in order.
+       *
+       * Returns those steps; a step whose check itself fails counts as broken.
+       */
+      brokenRestores() {
+        const cache2 = this.cache;
+        if (cache2 === null) return [];
+        return this.restored.filter((s) => {
+          const stored = cache2.steps[s];
+          return stored !== void 0 && this.guard(() => verifyEntries(this.workspace, stored)) !== null;
+        });
+      }
+      /**
+       * Make the given steps, and every step after them, run for real from now on.
+       *
+       * steps: the steps whose restored effect is not trusted any more.
+       */
+      forceReal(steps) {
+        if (steps.length === 0) return;
+        const first = Math.min(...steps.map((s) => CACHED_ORDER.indexOf(s)));
+        for (const s of CACHED_ORDER.slice(first)) this.forcedReal.add(s);
+        const cache2 = this.cache;
+        if (cache2 !== null && this.cacheOn) this.guard(() => forgetFrom(this.workspace, cache2, CACHED_ORDER[first]));
+        this.lastSnapshot = null;
+      }
+      /**
+       * Run one recipe command.
+       *
+       * step: which step this is.
+       * command: the command, or null when the recipe declares none.
+       * opts.cacheable: whether the cache may skip or record this step.
+       * opts.retry: whether a failure is tried once more without the tracer.
+       * opts.beforeRetry: work to do before the second attempt, such as recreating services.
+       * opts.afterFailed: earlier steps that had already failed.
+       * Returns the outcome; the caller appends it to its list.
+       */
+      async run(step, command, opts) {
+        const after = opts.afterFailed !== void 0 && opts.afterFailed.length > 0 ? { after_failed: [...opts.afterFailed] } : {};
+        if (command === null) return { step, command: null, ok: true, exit: null, seconds: 0, tail: "", ...after };
+        const cached = opts.cacheable && CACHED_ORDER.includes(step) ? step : null;
+        let cacheSeconds = 0;
+        const cacheTime = (work) => {
+          const t02 = Date.now();
+          try {
+            return work();
+          } finally {
+            cacheSeconds += (Date.now() - t02) / 1e3;
+          }
+        };
+        if (cached !== null && this.cacheActive && !this.forcedReal.has(cached)) {
+          const cache2 = this.cache;
+          const hit = cacheTime(() => this.guard(() => cacheHit(this.workspace, cached, cache2.steps[cached], command)) ?? false);
+          if (hit) {
+            this.log(`${step}: skipped, the command and the files it read and wrote are unchanged`);
+            this.restored.push(cached);
+            this.lastSnapshot = null;
+            const seconds2 = Math.round(cacheSeconds * 10) / 10;
+            this.phases.push({ name: `${step} (restored from the cache)`, seconds: seconds2 });
+            return {
+              step,
+              command,
+              ok: true,
+              exit: 0,
+              seconds: 0,
+              tail: "skipped: the command and the files it read and wrote are unchanged",
+              restored: true,
+              cache_seconds: seconds2,
+              ...after
+            };
+          }
+        }
+        const sudo = usesSudo(command);
+        const record = cached !== null && this.cacheActive && !sudo;
+        const before = record ? cacheTime(() => this.guard(() => this.lastSnapshot ?? snapshotStamps(this.workspace)) ?? null) : null;
+        this.log(`${step}: ${command}`);
+        const attempts = [];
+        const t0 = Date.now();
+        const traceFirst = record && before !== null && this.traceReads === void 0;
+        const first = runObserved(this.workspace, command, this.env, this.timeoutMs, traceFirst);
+        attempts.push({ exit: first.status, seconds: since(t0), tail: tailOf(`${first.stdout}
+${first.stderr}`), traced: first.traced });
+        this.mark(step, t0);
+        let ok = first.status === 0;
+        if (!ok && opts.retry && (attempts[0]?.seconds ?? 0) <= SECOND_ATTEMPT_LIMIT_SECONDS) {
+          if (opts.beforeRetry !== void 0) await opts.beforeRetry();
+          this.log(`${step}: failed (exit ${String(first.status)}); trying once more without the tracer`);
+          const t1 = Date.now();
+          const second = runObserved(this.workspace, command, this.env, this.timeoutMs, false);
+          attempts.push({ exit: second.status, seconds: since(t1), tail: tailOf(`${second.stdout}
+${second.stderr}`), traced: false });
+          this.mark(`${step} (second attempt)`, t1);
+          ok = second.status === 0;
+          if (ok) this.unstable.push(step);
+        }
+        let notCached;
+        if (cached !== null && this.cacheActive) {
+          const cache2 = this.cache;
+          if (!ok) {
+            cacheTime(() => this.guard(() => forgetFrom(this.workspace, cache2, cached)));
+            this.lastSnapshot = null;
+          } else if (sudo) {
+            notCached = "the command calls sudo, which loses its privileges under the tracer, so it ran untraced";
+            cacheTime(() => this.guard(() => forgetFrom(this.workspace, cache2, cached)));
+            this.lastSnapshot = null;
+          } else if (attempts.length > 1 || before === null) {
+            notCached = "it passed only on the untraced second attempt, so what it read is unknown";
+            cacheTime(() => this.guard(() => forgetFrom(this.workspace, cache2, cached)));
+            this.lastSnapshot = null;
+          } else {
+            cacheTime(
+              () => this.guard(() => {
+                const afterSnap = snapshotStamps(this.workspace);
+                const { writes, removed } = changedPaths2(before, afterSnap);
+                const supplied = this.traceReads?.(cached, command, this.workspace) ?? null;
+                const reads = supplied ?? first.reads;
+                if (reads === null) {
+                  notCached = "the tracer did not report what the command read";
+                  forgetFrom(this.workspace, cache2, cached);
+                } else {
+                  rememberCommand(this.workspace, cache2, cached, recordFor(this.workspace, command, reads, writes, removed, first.outsideWrites ?? []));
+                  for (const note of carryOutsideReads(this.workspace, cache2, first.outsideReads ?? [], void 0, cached)) this.log(`cache: ${note}`);
+                }
+                this.lastSnapshot = afterSnap;
+              })
+            );
+          }
+        }
+        const seconds = Math.round(cacheSeconds * 10) / 10;
+        if (cacheSeconds > 0) this.phases.push({ name: `${step} (cache bookkeeping)`, seconds });
+        const last = attempts[attempts.length - 1];
+        return {
+          step,
+          command,
+          ok,
+          exit: last.exit,
+          seconds: Math.round(attempts.reduce((n, a) => n + a.seconds, 0)),
+          tail: last.tail,
+          attempts,
+          ...cached !== null && this.cacheActive ? { cache_seconds: seconds } : {},
+          ...notCached === void 0 ? {} : { not_cached: notCached },
+          ...after
+        };
+      }
+      /**
+       * Run a cache operation; on any error, log one line and turn the cache off for the rest of the run.
+       *
+       * work: the cache operation.
+       * Returns its result, or undefined when it threw.
+       */
+      guard(work) {
+        if (!this.cacheOn) return void 0;
+        try {
+          return work();
+        } catch (e) {
+          this.cacheOn = false;
+          this.cache = null;
+          this.log(`the command cache failed (${e.message}); it is off for the rest of this run, and every step runs`);
+          return void 0;
+        }
+      }
+    };
+  }
+});
+
+// src/commands/sandbox.ts
+var sandbox_exports = {};
+__export(sandbox_exports, {
+  AGENT_ENV: () => AGENT_ENV,
+  HOST_APP_PORT: () => HOST_APP_PORT,
+  HOST_SERVICE_PORTS: () => HOST_SERVICE_PORTS,
+  MANIFEST_PATH: () => MANIFEST_PATH,
+  RUNTIME_ENV: () => RUNTIME_ENV,
+  UNTIL_STAGES: () => UNTIL_STAGES,
+  agentEnv: () => agentEnv,
+  applyProof: () => applyProof,
+  clearContainer: () => clearContainer,
+  closedEnv: () => closedEnv,
+  defaultScreenshot: () => defaultScreenshot,
+  dockerRunArgs: () => dockerRunArgs,
+  findBrowser: () => findBrowser,
+  formatPhases: () => formatPhases,
+  freezeManifest: () => freezeManifest,
+  hostAppCommand: () => hostAppCommand,
+  httpProbe: () => httpProbe,
+  httpStatus: () => httpStatus,
+  inadequacyKey: () => inadequacyKey,
+  inadequacyProblems: () => inadequacyProblems,
+  loadManifest: () => loadManifest,
+  loadManifestAt: () => loadManifestAt,
+  needsHost: () => needsHost,
+  parseDotenv: () => parseDotenv,
+  portHolds: () => portHolds,
+  provenCount: () => provenCount,
+  reachedTier: () => reachedTier,
+  sandboxEnv: () => sandboxEnv,
+  screenshotPlan: () => screenshotPlan,
+  seedIsCacheable: () => seedIsCacheable,
+  serveOnHost: () => serveOnHost,
+  shellBase: () => shellBase,
+  startSandbox: () => startSandbox,
+  stopServing: () => stopServing,
+  stripHostSecrets: () => stripHostSecrets,
+  tailOf: () => tailOf,
+  tailOfFile: () => tailOfFile,
+  tierAtLeast: () => tierAtLeast,
+  toEnvFile: () => toEnvFile,
+  trialMet: () => trialMet,
+  trialSandbox: () => trialSandbox
+});
+import { createHash as createHash2 } from "node:crypto";
+import { execFileSync as execFileSync5, spawn as spawn3, spawnSync as spawnSync5 } from "node:child_process";
+import { appendFileSync, existsSync as existsSync9, mkdirSync as mkdirSync4, mkdtempSync, openSync as openSync2, readFileSync as readFileSync11, readdirSync as readdirSync7, writeFileSync as writeFileSync5 } from "node:fs";
+import { homedir as homedir2, tmpdir as tmpdir2 } from "node:os";
+import { connect as connect2 } from "node:net";
+import { dirname as dirname2, join as join12 } from "node:path";
+function loadManifest(root) {
+  return loadManifestAt(resolveRead(root, MANIFEST_PATH));
+}
+function loadManifestAt(path2) {
+  if (!existsSync9(path2)) return { kind: "missing" };
+  let doc;
+  try {
+    doc = JSON.parse(readFileSync11(path2, "utf8"));
+  } catch (e) {
+    return { kind: "invalid", errors: [`not JSON: ${e.message}`] };
+  }
+  const r = validate("sandbox", doc);
+  if (!r.ok) return { kind: "invalid", errors: r.errors.map((e) => `${e.path} ${e.message}`) };
+  return { kind: "ok", manifest: doc };
+}
+function shellBase() {
+  const base = {};
+  for (const k of ["PATH", "HOME", "TMPDIR", "LANG", "CI", "RUNNER_TEMP"]) {
+    const v = process.env[k];
+    if (v !== void 0) base[k] = v;
+  }
+  return base;
+}
+function closedEnv(workspace) {
+  const file = join12(workspace, RUNTIME_ENV);
+  if (!existsSync9(file)) return null;
+  return { ...shellBase(), ...parseDotenv(readFileSync11(file, "utf8")) };
+}
+function parseDotenv(text) {
+  const out = {};
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i] ?? "";
+    const trimmed = line.trim();
+    if (trimmed === "" || trimmed.startsWith("#")) continue;
+    const m = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/.exec(line);
+    if (m?.[1] === void 0) continue;
+    const key = m[1];
+    const raw = (m[2] ?? "").trimStart();
+    if (raw.startsWith('"') || raw.startsWith("'")) {
+      const quote = raw[0];
+      const inner = raw.slice(1);
+      const findClosing = (s) => {
+        for (let k = 0; k < s.length; k += 1) {
+          if (s[k] === quote && (quote === "'" || s[k - 1] !== "\\")) return k;
+        }
+        return -1;
+      };
+      let closeIdx = findClosing(inner);
+      if (closeIdx !== -1) {
+        out[key] = inner.slice(0, closeIdx);
+      } else {
+        const parts = [inner];
+        while (i + 1 < lines.length) {
+          i += 1;
+          const next = lines[i] ?? "";
+          closeIdx = findClosing(next);
+          if (closeIdx !== -1) {
+            parts.push(next.slice(0, closeIdx));
+            break;
+          }
+          parts.push(next);
+        }
+        out[key] = parts.join("\n");
+      }
+    } else {
+      out[key] = raw.trimEnd();
+    }
+  }
+  return out;
+}
+function sandboxEnv(manifest, secretBlob) {
+  const secrets = secretBlob === void 0 ? {} : parseDotenv(secretBlob);
+  const env = {};
+  const missing = [];
+  for (const v of manifest.env) {
+    if (v.value !== void 0) env[v.name] = v.value;
+    else if (v.secret !== void 0) {
+      const s = secrets[v.secret];
+      if (s === void 0) missing.push(`${v.name} (from ${v.secret} in FACTORY_SANDBOX_ENV)`);
+      else env[v.name] = s;
+    }
+  }
+  return { env, missing };
+}
+function toEnvFile(env) {
+  const q = (s) => `'${s.replace(/'/g, `'"'"'`)}'`;
+  return Object.keys(env).sort().map((k) => `export ${k}=${q(env[k] ?? "")}`).join("\n") + "\n";
+}
+function portOpen(port) {
+  return new Promise((resolve6) => {
+    const s = connect2({ host: "127.0.0.1", port });
+    s.setTimeout(1e3);
+    s.once("connect", () => {
+      s.destroy();
+      resolve6(true);
+    });
+    s.once("error", () => resolve6(false));
+    s.once("timeout", () => {
+      s.destroy();
+      resolve6(false);
+    });
+  });
+}
+function portHolds(port, holdMs = 500) {
+  return new Promise((resolve6) => {
+    let done = false;
+    const finish = (ok) => {
+      if (done) return;
+      done = true;
+      s.destroy();
+      resolve6(ok);
+    };
+    const s = connect2({ host: "127.0.0.1", port });
+    s.setTimeout(holdMs + 1e3);
+    s.once("connect", () => setTimeout(() => finish(true), holdMs));
+    s.once("data", () => finish(true));
+    s.once("end", () => finish(false));
+    s.once("close", () => finish(false));
+    s.once("error", () => finish(false));
+    s.once("timeout", () => finish(false));
+  });
+}
+function clearContainer(name) {
+  spawnSync5("docker", ["rm", "-f", name], { stdio: "ignore" });
+}
+async function waitForServiceReady(svc, timeoutMs = 9e4) {
+  const deadline = Date.now() + timeoutMs;
+  const container = `bsf-${svc.name}`;
+  while (Date.now() <= deadline) {
+    if (await portOpen(svc.port)) {
+      if (svc.ready_command !== void 0 && svc.ready_command.trim() !== "") {
+        const probe2 = spawnSync5("docker", ["exec", container, "sh", "-c", svc.ready_command], {
+          encoding: "utf8",
+          timeout: 15e3
+        });
+        if (probe2.status === 0) return true;
+      } else {
+        await new Promise((res) => setTimeout(res, 600));
+        const running = spawnSync5("docker", ["inspect", "-f", "{{.State.Running}}", container], {
+          encoding: "utf8",
+          timeout: 5e3
+        });
+        const state = running.stdout.trim().toLowerCase();
+        const containerAlive = running.status === 0 && state !== "false" && state !== "exited" && state !== "dead";
+        if (containerAlive && await portHolds(svc.port) && await portHolds(svc.port)) {
+          return true;
+        }
+      }
+    }
+    await new Promise((res) => setTimeout(res, 1e3));
+  }
+  return false;
+}
+function dockerRunArgs(svc) {
+  const targetPort = svc.container_port ?? svc.port;
+  const args = ["run", "-d", "--rm", "--name", `bsf-${svc.name}`, "-p", `127.0.0.1:${svc.port}:${targetPort}`];
+  for (const extra of svc.extra_ports ?? []) {
+    if (extra !== svc.port) args.push("-p", `127.0.0.1:${extra}:${extra}`);
+  }
+  for (const [k, v] of Object.entries(svc.env ?? {})) args.push("-e", `${k}=${v}`);
+  if (svc.entrypoint !== void 0 && svc.entrypoint.trim() !== "") {
+    args.push("--entrypoint", svc.entrypoint);
+  }
+  args.push(svc.image);
+  if (svc.command !== void 0 && svc.command.length > 0) {
+    args.push(...svc.command);
+  }
+  return args;
+}
+function stripHostSecrets(m, env) {
+  const secretNames = new Set(
+    m.env.filter((v) => v.secret !== void 0 || v.kind === "test_mode").map((v) => v.name)
+  );
+  const out = {};
+  for (const [k, v] of Object.entries(env)) {
+    if (!secretNames.has(k)) out[k] = v;
+  }
+  return out;
+}
+async function startSandbox(opts) {
+  const log = opts.log ?? ((l) => process.stdout.write(`${l}
+`));
+  const loaded = loadManifest(opts.root);
+  if (loaded.kind === "missing") {
+    throw new Error(`no ${MANIFEST_PATH} in this checkout: setup has not finished, so there is no sandbox to start`);
+  }
+  if (loaded.kind === "invalid") throw new Error(`${MANIFEST_PATH} is invalid:
+  ${loaded.errors.join("\n  ")}`);
+  const m = loaded.manifest;
+  const { env, missing } = sandboxEnv(m, opts.secretBlob);
+  if (missing.length > 0) throw new Error(`the sandbox needs values that are not set: ${missing.join(", ")}`);
+  for (const svc of m.services) {
+    clearContainer(`bsf-${svc.name}`);
+    const args = dockerRunArgs(svc);
+    log(`starting ${svc.name} (${svc.image}) on ${svc.port}`);
+    execFileSync5("docker", args, { stdio: "inherit" });
+    if (!await waitForServiceReady(svc, 9e4)) {
+      throw new Error(`${svc.name} did not become ready on port ${svc.port} within 90s`);
+    }
+  }
+  const stubDir = join12(process.env["RUNNER_TEMP"] ?? tmpdir2(), "bsf-stubs");
+  const interception = applyInterception(stubDir, m.stubs ?? [], log);
+  if (interception !== null) Object.assign(env, interception.env);
+  await startStubs(m.stubs ?? [], opts.workspace, { ...shellBase(), ...env }, join12(stubDir, "logs"), log);
+  const workspaceEnv = opts.keepSecretsOffWorkspace === true ? stripHostSecrets(m, env) : env;
+  const file = join12(opts.workspace, RUNTIME_ENV);
+  mkdirSync4(join12(opts.workspace, ".factory/sandbox"), { recursive: true });
+  writeFileSync5(file, toEnvFile(workspaceEnv), { mode: 384 });
+  const exclude = join12(opts.workspace, ".git/info/exclude");
+  if (existsSync9(join12(opts.workspace, ".git"))) {
+    mkdirSync4(join12(opts.workspace, ".git/info"), { recursive: true });
+    const current = existsSync9(exclude) ? readFileSync11(exclude, "utf8") : "";
+    if (!current.split("\n").includes(RUNTIME_ENV)) appendFileSync(exclude, `${RUNTIME_ENV}
+`);
+  }
+  if (m.commands.install !== null) {
+    const runner = opts.runner ?? new StepRunner(opts.workspace, { ...shellBase(), ...env }, log, void 0, 30 * 60 * 1e3, opts.cache ?? true);
+    const r = await runner.run("install", m.commands.install, { cacheable: true, retry: false });
+    if (r.tail !== "") log(r.tail);
+    if (!r.ok) throw new Error(`install failed (exit ${r.exit ?? "signal"}): ${m.commands.install}`);
+  }
+  if (m.commands.seed) {
+    log(`seeding: ${m.commands.seed}`);
+    const seeded = spawnSync5("bash", ["-c", m.commands.seed], {
+      cwd: opts.workspace,
+      env: { ...shellBase(), ...env },
+      stdio: "inherit"
+    });
+    if (seeded.status !== 0) throw new Error(`seed failed (exit ${seeded.status ?? "signal"}): ${m.commands.seed}`);
+  }
+  return {
+    tier: m.tier,
+    services: m.services.map((s) => s.name),
+    envNames: Object.keys(workspaceEnv).sort(),
+    envFile: RUNTIME_ENV,
+    resolvedEnv: { ...env }
+  };
+}
+function tierAtLeast(a, b) {
+  return TIER_RANK[a] >= TIER_RANK[b];
+}
+function listenSentence(status, address) {
+  if (status === null) return `; the app did not answer at ${address}`;
+  return `; the app answered ${status}`;
+}
+function reachedTier(steps, appOk, screenshot) {
+  const failed = (s) => steps.some((x) => x.step === s && !x.ok);
+  const ran = (s) => steps.some((x) => x.step === s && x.command !== null);
+  if (failed("install") || failed("build") || failed("seed")) return "static";
+  if (failed("control")) return "static";
+  if (!ran("build") && !ran("test") && !ran("install")) return "static";
+  if (appOk && screenshot) return "renders";
+  if (failed("test")) return "static";
+  return "build_and_test";
+}
+function trialMet(t) {
+  if (t.until !== void 0) return false;
+  const suiteFailed = t.steps.some((s) => s.step === "test" && s.command !== null && !s.ok);
+  if (suiteFailed) return false;
+  return t.reached === t.claimed && proofComplete(t);
+}
+function provenCount(t) {
+  return (t.probes ?? []).filter((p) => p.ok && p.status !== "inert").length + (t.sign_in?.ok === true ? 1 : 0);
+}
+function loopbackAlternate(url2) {
+  let parsed;
+  try {
+    parsed = new URL(url2);
+  } catch {
+    return null;
+  }
+  if (parsed.hostname === "localhost") parsed.hostname = "127.0.0.1";
+  else if (parsed.hostname === "127.0.0.1") parsed.hostname = "localhost";
+  else return null;
+  return parsed.toString();
+}
+function describeFetchError(err) {
+  if (!(err instanceof Error)) return String(err);
+  const cause = err.cause;
+  const causeCode = cause !== null && typeof cause === "object" && "code" in cause && typeof cause.code === "string" ? cause.code : null;
+  const causeMsg = cause instanceof Error ? cause.message : null;
+  const parts = [err.name || "Error"];
+  if (causeCode !== null) parts.push(causeCode);
+  else if (causeMsg !== null && causeMsg !== err.message) parts.push(causeMsg);
+  else if (err.message) parts.push(err.message);
+  return parts.join(": ");
+}
+async function httpProbe(url2, timeoutMs = 5e3) {
+  const once = async (target, limitMs) => {
+    const t0 = Date.now();
+    try {
+      const r = await fetch(target, { redirect: "manual", signal: AbortSignal.timeout(Math.max(100, limitMs)) });
+      return { status: r.status, url: target, elapsedMs: Date.now() - t0, error: null };
+    } catch (err) {
+      return { status: null, url: target, elapsedMs: Date.now() - t0, error: describeFetchError(err) };
+    }
+  };
+  const first = await once(url2, timeoutMs);
+  if (first.status !== null) return first;
+  const alt = loopbackAlternate(url2);
+  if (alt === null) return first;
+  const second = await once(alt, timeoutMs);
+  if (second.status !== null) return second;
+  return {
+    status: null,
+    url: first.url,
+    elapsedMs: first.elapsedMs,
+    error: `${first.error ?? "no response"} (${first.elapsedMs}ms); alternate ${second.url}: ${second.error ?? "no response"} (${second.elapsedMs}ms)`
+  };
+}
+async function httpStatus(url2) {
+  const res = await httpProbe(url2);
+  return res.status;
+}
+function shellSingleQuote(command) {
+  return `'${command.replace(/'/g, `'"'"'`)}'`;
+}
+function hostAppCommand(build2, run4) {
+  if (build2 === null || build2.trim() === "") return run4;
+  return `bash -c ${shellSingleQuote(build2)} && bash -c ${shellSingleQuote(run4)}`;
+}
+function seedIsCacheable(m) {
+  return m.services.length === 0;
+}
+async function trialSandbox(opts) {
+  const tStart = Date.now();
+  const log = opts.log ?? ((l) => process.stdout.write(`${l}
+`));
+  mkdirSync4(dirname2(opts.out), { recursive: true });
+  const loaded = loadManifestAt(opts.manifestPath);
+  if (loaded.kind !== "ok") {
+    const why = loaded.kind === "missing" ? "the candidate manifest was not written" : `the candidate manifest is invalid: ${loaded.errors.join("; ")}`;
+    const report2 = {
+      schema: "sandbox-trial/1",
+      claimed: "static",
+      reached: "static",
+      steps: [],
+      app_url: null,
+      app_status: null,
+      screenshot: null,
+      summary: why
+    };
+    writeFileSync5(opts.out, `${JSON.stringify(report2, null, 2)}
+`);
+    return report2;
+  }
+  const m = loaded.manifest;
+  const outDir = dirname2(opts.out);
+  const signInDir = join12(outDir, "sign-in");
+  const tRead = Date.now();
+  const { env, missing } = sandboxEnv(m, opts.secretBlob);
+  const runEnv = { ...shellBase(), ...env, BSF_SIGN_IN_DIR: signInDir, ...m.app_url === null ? {} : { BSF_APP_URL: m.app_url } };
+  const problems = bootProblems(m, opts.workspace, parseDotenv(opts.secretBlob ?? ""), opts.fakeKeys ?? null);
+  excludeFromGit(opts.workspace, ".factory/sandbox/command-cache/");
+  const runner = new StepRunner(opts.workspace, runEnv, (l) => log(`trial ${l}`), opts.traceReads, 30 * 60 * 1e3, opts.cache ?? true);
+  runner.mark("read the recipe and check it", tRead);
+  const skippedInstall = missing.length > 0 || problems.length > 0;
+  let steps = [];
+  let appStatus = null;
+  let shot = null;
+  let signIn;
+  let probes;
+  let heard = false;
+  let stopped = false;
+  let checks = [];
+  const stopAfter = (stage) => {
+    if (opts.until === stage) stopped = true;
+    return stopped;
+  };
+  const startServices = async (record) => {
+    let all = true;
+    for (const svc of m.services) {
+      clearContainer(`bsf-${svc.name}`);
+      const r = spawnSync5("docker", dockerRunArgs(svc), { encoding: "utf8" });
+      const up = r.status === 0 && await waitForServiceReady(svc, 9e4);
+      if (!up) {
+        all = false;
+        if (record) {
+          steps.push({
+            step: "install",
+            command: `docker run ${svc.image}`,
+            ok: false,
+            exit: r.status,
+            seconds: 0,
+            tail: tailOf(`${r.stdout ?? ""}
+${r.stderr ?? ""}
+${svc.name} did not open port ${svc.port}`)
+          });
+        }
+      }
+    }
+    return all;
+  };
+  const pass = async () => {
+    if (skippedInstall) {
+      steps.push({
+        step: "install",
+        command: null,
+        ok: false,
+        exit: null,
+        seconds: 0,
+        tail: missing.length > 0 ? `values not set: ${missing.join(", ")}` : problems.join("\n")
+      });
+      return;
+    }
+    if (m.services.length > 0 && !await runner.time("services", () => startServices(true))) return;
+    if ((m.stubs ?? []).length > 0) {
+      const stubDir = join12(outDir, "stubs");
+      const started = await runner.time("stubs", async () => {
+        try {
+          const interception = applyInterception(stubDir, m.stubs ?? [], log);
+          if (interception !== null) Object.assign(runEnv, interception.env);
+          await startStubs(m.stubs ?? [], opts.workspace, runEnv, join12(stubDir, "logs"), log);
+          return true;
+        } catch (e) {
+          steps.push({ step: "install", command: "start the stubs", ok: false, exit: null, seconds: 0, tail: e.message });
+          return false;
+        }
+      });
+      if (!started) return;
+    }
+    const failed = [];
+    const step = async (name, command, cacheable, beforeRetry) => {
+      opts.beforeStep?.(name, opts.workspace);
+      const outcome2 = await runner.run(name, command, {
+        cacheable,
+        retry: true,
+        afterFailed: failed,
+        ...beforeRetry === void 0 ? {} : { beforeRetry }
+      });
+      steps.push(outcome2);
+      if (!outcome2.ok) failed.push(name);
+      return outcome2.ok;
+    };
+    if (!await step("install", m.commands.install, true)) return;
+    if (stopAfter("install")) return;
+    const built = await step("build", m.commands.build, true);
+    if (stopAfter("build")) return;
+    if (m.commands.seed) {
+      await step(
+        "seed",
+        m.commands.seed,
+        seedIsCacheable(m),
+        m.services.length > 0 ? async () => {
+          await runner.time("services (recreated before the second seed)", () => startServices(false));
+        } : void 0
+      );
+    }
+    if (stopAfter("seed")) return;
+    if (built && m.commands.run !== null && (m.app_url ?? null) !== null) {
+      await hear(failed);
+      runner.invalidateSnapshot();
+    }
+    if (stopped || stopAfter("run") || stopAfter("sign_in") || stopAfter("probes")) return;
+    await step("test", m.commands.test, true);
+    if (stopAfter("test")) return;
+    const real = [m.commands.build, m.commands.test].filter((c) => c !== null);
+    if (real.length > 0 && steps.every((s) => s.ok)) {
+      const t0 = Date.now();
+      const empty2 = mkdtempSync(join12(tmpdir2(), "bsf-control-"));
+      const passedEmpty = real.every((c) => spawnSync5("bash", ["-c", c], { cwd: empty2, env: runEnv, encoding: "utf8", timeout: 10 * 60 * 1e3 }).status === 0);
+      runner.mark("empty-directory control", t0);
+      steps.push({
+        step: "control",
+        command: real.join(" && "),
+        ok: !passedEmpty,
+        exit: null,
+        seconds: Math.round((Date.now() - t0) / 1e3),
+        tail: passedEmpty ? "the build and test commands also pass in an empty directory, so they do not build or test this repo" : "the build and test commands fail in an empty directory: they depend on this repo's code"
+      });
+    }
+    if (steps.every((s) => s.ok)) checks = await runChecks();
+  };
+  const runChecks = async () => {
+    const found = [];
+    if (m.commands.coverage != null && m.commands.coverage.trim() !== "") {
+      const report2 = m.coverage_report;
+      if (report2 === void 0) {
+        found.push({ kind: "coverage", name: "coverage", ok: false, detail: "commands.coverage is set but coverage_report says nowhere to read it" });
+      } else {
+        let reseedErr = null;
+        if (m.commands.seed) {
+          log(`trial seed again, before coverage: ${m.commands.seed}`);
+          const reseed = plainRun(runner, "seed again, before coverage", m.commands.seed, opts.workspace, runEnv, 10 * 60 * 1e3);
+          if (reseed.status !== 0) {
+            reseedErr = `pre-coverage seed failed (exit ${String(reseed.status)}): ${tailOf(reseed.output)}`;
+            log(reseedErr);
+          }
+        }
+        if (reseedErr !== null) {
+          found.push({ kind: "coverage", name: "coverage", ok: false, detail: reseedErr });
+        } else {
+          log(`trial coverage: ${m.commands.coverage}`);
+          const r = plainRun(runner, "coverage", m.commands.coverage, opts.workspace, runEnv, 30 * 60 * 1e3);
+          const numbers = readCoverage(opts.workspace, report2);
+          const files2 = numbers === null ? 0 : Object.keys(numbers.by_file).length;
+          found.push({
+            kind: "coverage",
+            name: "coverage",
+            ok: r.status === 0 && files2 > 0,
+            detail: r.status !== 0 ? `exit ${String(r.status)}: ${tailOf(r.output)}` : files2 === 0 ? `no ${report2.format} report with any file in it at ${report2.path}` : `${report2.format} report at ${report2.path}: ${files2} file(s), ${numbers?.total_pct ?? 0}% of lines`,
+            ...r.status === 0 && files2 > 0 && numbers !== null ? { total_pct: numbers.total_pct } : {}
+          });
+        }
+      }
+    }
+    for (const check of m.static_checks ?? []) {
+      log(`trial static check ${check.name}: ${check.command}`);
+      const r = await runner.time(`static check ${check.name}`, () => runSarifCheck(opts.workspace, check, runEnv));
+      const n = Object.values(r.counts).reduce((a, f) => a + Object.values(f).reduce((x, y) => x + y, 0), 0);
+      found.push({
+        kind: "static",
+        name: check.name,
+        ok: !r.unavailable,
+        detail: r.unavailable ? r.detail : `SARIF at ${check.sarif}: ${n} finding(s) across ${Object.keys(r.counts).length} rule(s)`
+      });
+    }
+    return found;
+  };
+  async function hear(failedBefore) {
+    const address = m.app_url ?? null;
+    if (heard || m.commands.run === null || address === null) return;
+    heard = true;
+    log(`trial run: ${m.commands.run}`);
+    const child = spawn3("bash", ["-c", m.commands.run], {
+      cwd: opts.workspace,
+      env: runEnv,
+      // On Windows a detached process leaves a pid that taskkill cannot see,
+      // and the server keeps the port. The Unix process group still needs it.
+      detached: process.platform !== "win32"
+    });
+    let output = "";
+    child.stdout?.on("data", (d) => {
+      output += d.toString();
+    });
+    child.stderr?.on("data", (d) => {
+      output += d.toString();
+    });
+    try {
+      const t0 = Date.now();
+      const deadline = t0 + (opts.appWaitMs ?? 18e4);
+      let lastProbe = null;
+      while (Date.now() < deadline) {
+        const remaining = Math.max(250, deadline - Date.now());
+        lastProbe = await httpProbe(address, Math.min(5e3, remaining));
+        appStatus = lastProbe.status;
+        if (appStatus !== null) break;
+        if (child.exitCode !== null) break;
+        const sleepMs = Math.min(2e3, deadline - Date.now());
+        if (sleepMs <= 0) break;
+        await new Promise((res) => setTimeout(res, sleepMs));
+      }
+      runner.mark("run (waiting for the app to answer)", t0);
+      const answered = appStatus !== null;
+      const probeDetail = lastProbe?.error ? ` (last probe: ${lastProbe.error})` : "";
+      const listenNote = answered ? `the app answered ${appStatus}` : `${address} did not answer${probeDetail}`;
+      steps.push({
+        step: "run",
+        command: m.commands.run,
+        ok: answered,
+        exit: child.exitCode,
+        seconds: Math.round((Date.now() - t0) / 1e3),
+        tail: tailOf(`${output}
+${listenNote}`),
+        ...failedBefore.length > 0 ? { after_failed: [...failedBefore] } : {}
+      });
+      if (!answered) return;
+      const file = join12(outDir, "screenshot.png");
+      const took = await runner.time("screenshot", () => (opts.screenshot ?? defaultScreenshot)(address, file));
+      steps.push({ step: "screenshot", command: null, ok: took, exit: null, seconds: 0, tail: took ? file : "the screenshot could not be taken" });
+      if (took) shot = file;
+      if (opts.until === "run") return;
+      let cookies = [];
+      if (m.sign_in !== void 0) {
+        log(`trial sign_in: ${m.sign_in.command}`);
+        mkdirSync4(signInDir, { recursive: true });
+        const minted = await runner.time("sign-in", () => mintSession(m, opts.workspace, runEnv));
+        signIn = { ok: minted.ok, detail: minted.detail };
+        cookies = minted.cookies;
+        log(`  ${minted.detail}`);
+        if (!minted.ok) {
+          const printed = minted.printed ?? [];
+          signIn = { ...signIn, diagnosis: await runner.time("look at the pages after a failed sign-in", () => (opts.look ?? lookAtPages)({ appUrl: address, paths: signedInPaths(m), cookies: printed, dir: signInDir, screenshot: opts.screenshot ?? defaultScreenshot })) };
+        }
+      }
+      if (opts.until === "sign_in") return;
+      if ((m.dependencies ?? []).length > 0) {
+        probes = await runner.time("probes", () => runProbes(m, address, cookies));
+        for (const p of probes) log(`  probe ${p.dependency}: ${p.ok ? p.status ?? "ok" : "failed"}: ${p.detail}`);
+        const refused = probes.filter((p) => p.signed_in && !p.ok);
+        if (signIn?.ok === true && refused.length > 0) {
+          const paths = refused.map((p) => p.path).filter((p) => p.startsWith("/"));
+          signIn = { ...signIn, diagnosis: await runner.time("look at the pages a signed-in probe was refused", () => (opts.look ?? lookAtPages)({ appUrl: address, paths, cookies, dir: signInDir, screenshot: opts.screenshot ?? defaultScreenshot })) };
+        }
+      }
+    } finally {
+      stopChild(child);
+    }
+  }
+  await pass();
+  const restoredSteps = [...runner.restored];
+  const brokeAfterRestore = restoredSteps.length > 0 && !skippedInstall && (steps.some((s) => !s.ok && s.step !== "control" && s.step !== "screenshot") || heard && appStatus === null);
+  let healed = [];
+  if (brokeAfterRestore) {
+    const broken = runner.brokenRestores();
+    healed = broken.length > 0 ? [broken[0]] : restoredSteps;
+    log(`trial: something failed after ${healed.join(", ")} came from the cache; running ${healed.length === 1 ? "it" : "them"} for real and trying again`);
+    runner.forceReal(healed);
+    steps = [];
+    appStatus = null;
+    shot = null;
+    signIn = void 0;
+    probes = void 0;
+    heard = false;
+    stopped = false;
+    checks = [];
+    await pass();
+  }
+  const tReport = Date.now();
+  const listenBlocked = skippedInstall || steps.some((s) => !s.ok && (s.step === "install" || s.step === "build"));
+  const url2 = m.app_url ?? null;
+  const stoppedEarly = opts.until !== void 0 && UNTIL_STAGES.indexOf(opts.until) < UNTIL_STAGES.indexOf("sign_in");
+  if (!listenBlocked && !stoppedEarly && m.sign_in !== void 0 && signIn === void 0) signIn = { ok: false, detail: "the app did not answer, so no session was minted" };
+  if (!listenBlocked && !stoppedEarly && opts.until !== "sign_in" && probes === void 0 && (m.dependencies ?? []).length > 0) {
+    probes = (m.dependencies ?? []).map((d) => ({ dependency: d.name, path: d.probe?.url ?? d.probe?.path ?? "", signed_in: d.probe?.signed_in ?? false, ok: false, status: "failed", detail: "the app did not answer, so nothing was probed" }));
+  }
+  const named = namesFromBootLog(steps.map((s) => s.tail).join("\n"));
+  const measured = reachedTier(steps, appStatus !== null && appStatus < 500, shot !== null);
+  const reached = opts.until === void 0 ? measured : "static";
+  const failedSteps = steps.filter((s) => !s.ok);
+  const stopNote = opts.until === void 0 ? "" : `stopped after ${opts.until} as asked (--until), measured ${measured} so far; `;
+  const summaryBody = failedSteps.length === 0 ? `${stopNote}reached ${reached}${reached === m.tier ? ", as claimed" : `; the manifest claimed ${m.tier}`}` : `${stopNote}reached ${reached}: ${failedSteps.map((s) => `${s.step} failed${s.command === null ? "" : ` (${s.command})`}${s.after_failed === void 0 ? "" : ` after ${s.after_failed.join(", ")} failed`}`).join("; ")}`;
+  const listen = !heard || url2 === null ? "" : listenSentence(appStatus, url2);
+  const summary2 = summaryBody + listen;
+  const failedChecks = checks.filter((c) => !c.ok);
+  const unproven = [
+    ...signIn !== void 0 && !signIn.ok ? ["sign-in"] : [],
+    ...(probes ?? []).filter((p) => !p.ok).map((p) => p.dependency)
+  ];
+  runner.mark("write the report", tReport);
+  const wall = since(tStart);
+  const attributed = runner.phases.reduce((n, p) => n + p.seconds, 0);
+  const report = {
+    schema: "sandbox-trial/1",
+    claimed: m.tier,
+    reached,
+    steps,
+    app_url: url2,
+    app_status: appStatus,
+    screenshot: shot,
+    summary: summary2 + (failedChecks.length === 0 ? "" : `; ${failedChecks.map((c) => `${c.name} check failed`).join(", ")}`) + (unproven.length === 0 ? "" : `; not proven: ${unproven.join(", ")}`),
+    ...checks.length === 0 ? {} : { checks },
+    ...signIn === void 0 ? {} : { sign_in: signIn },
+    ...probes === void 0 ? {} : { probes },
+    ...named.missing.length === 0 ? {} : { return_to_screen: named.missing },
+    ...named.rejected.length === 0 ? {} : { rejected_names: named.rejected },
+    phases: runner.phases,
+    wall_seconds: wall,
+    unattributed_seconds: Math.max(0, Math.round((wall - attributed) * 10) / 10),
+    ...runner.unstable.length === 0 ? {} : { unstable: [...runner.unstable] },
+    ...healed.length === 0 ? {} : { healed },
+    ...opts.until === void 0 ? {} : { until: opts.until, measured_before_stop: measured }
+  };
+  writeFileSync5(opts.out, `${JSON.stringify(report, null, 2)}
+`);
+  log(summary2);
+  for (const line of formatPhases(report)) log(line);
+  return report;
+}
+function formatPhases(report) {
+  if (report.phases === void 0) return ["this trial did not record its phases"];
+  const width = Math.max(10, ...report.phases.map((p) => p.name.length));
+  return [
+    "where the trial's time went:",
+    ...report.phases.map((p) => `  ${p.name.padEnd(width)}  ${p.seconds.toFixed(1).padStart(7)} s`),
+    `  ${"total".padEnd(width)}  ${(report.wall_seconds ?? 0).toFixed(1).padStart(7)} s`,
+    `  ${"not in any phase".padEnd(width)}  ${(report.unattributed_seconds ?? 0).toFixed(1).padStart(7)} s`
+  ];
+}
+function signedInPaths(m) {
+  const paths = ["/"];
+  for (const d of m.dependencies ?? []) {
+    const p = d.probe?.path;
+    if (p !== void 0 && d.probe?.signed_in === true && !paths.includes(p)) paths.push(p);
+  }
+  return paths;
+}
+function stopChild(child) {
+  const pid = child.pid;
+  if (pid === void 0) return;
+  if (process.platform === "win32") {
+    spawnSync5("taskkill", ["/F", "/T", "/PID", String(pid)], { stdio: "ignore" });
+    return;
+  }
+  try {
+    process.kill(-pid, "SIGTERM");
+  } catch {
+  }
+  try {
+    child.kill("SIGTERM");
+  } catch {
+  }
+}
+function defaultScreenshot(url2, file, storage = null) {
+  const plan = screenshotPlan(findBrowser(), chromiumPresent(), url2, file, storage);
+  if (plan.install) {
+    const install = spawnSync5("npx", ["-y", "playwright@1", "install", "--with-deps", "chromium"], { stdio: "inherit" });
+    if (install.status !== 0) return false;
+  }
+  const r = spawnSync5("npx", ["-y", "playwright@1", ...plan.args], { stdio: "inherit" });
+  return r.status === 0 && existsSync9(file);
+}
+function findBrowser(exists = existsSync9) {
+  for (const channel of ["chrome", "msedge"]) {
+    const path2 = CHANNEL_PATHS[channel].find((p) => exists(p));
+    if (path2 !== void 0) return { channel, path: path2 };
+  }
+  return null;
+}
+function screenshotPlan(browser, chromiumCached, url2, file, storage) {
+  const args = ["screenshot", "--full-page", "--wait-for-timeout", "2000"];
+  if (browser !== null) args.push("--channel", browser.channel);
+  if (storage !== null) args.push("--load-storage", storage);
+  args.push(url2, file);
+  return { install: browser === null && !chromiumCached, args };
+}
+function chromiumPresent() {
+  const roots = [
+    process.env["PLAYWRIGHT_BROWSERS_PATH"],
+    join12(homedir2(), ".cache", "ms-playwright"),
+    join12(homedir2(), "AppData", "Local", "ms-playwright")
+  ].filter((p) => typeof p === "string" && p !== "");
+  for (const root of roots) {
+    if (!existsSync9(root)) continue;
+    try {
+      if (readdirSync7(root).some((name) => name.startsWith("chromium"))) return true;
+    } catch {
+    }
+  }
+  return false;
+}
+function freezeManifest(rounds, now) {
+  let best = null;
+  const trials = [];
+  rounds.forEach((r, i) => {
+    let t;
+    try {
+      t = JSON.parse(readFileSync11(r.trial, "utf8"));
+    } catch {
+      return;
+    }
+    trials.push(t);
+    const loaded = loadManifestAt(r.candidate);
+    if (loaded.kind !== "ok") return;
+    if (best === null || TIER_RANK[t.reached] > TIER_RANK[best.tier] || TIER_RANK[t.reached] === TIER_RANK[best.tier] && provenCount(t) >= provenCount(best.t)) {
+      best = { i, tier: t.reached, m: JSON.parse(readFileSync11(r.candidate, "utf8")), t };
+    }
+  });
+  if (best === null) throw new Error("no round produced a valid candidate manifest");
+  const b = best;
+  const agentEpisode = Array.isArray(b.m["episode"]) ? b.m["episode"] : [];
+  const next = agentEpisode.reduce((n, e) => Math.max(n, e.attempt), 0) + 1;
+  const kept = { ...b.m };
+  const droppedChecks = [];
+  for (const c of b.t.checks ?? []) {
+    if (c.ok) continue;
+    if (c.kind === "coverage") {
+      const commands = { ...kept["commands"] };
+      droppedChecks.push({ from: "trial", what: `commands.coverage: ${String(commands["coverage"])}`, why: c.detail });
+      delete commands["coverage"];
+      kept["commands"] = commands;
+      delete kept["coverage_report"];
+    } else {
+      const list = kept["static_checks"] ?? [];
+      const gone = list.find((x) => x.name === c.name);
+      kept["static_checks"] = list.filter((x) => x.name !== c.name);
+      droppedChecks.push({ from: "trial", what: `static check ${c.name}: ${gone?.command ?? ""}`, why: c.detail });
+    }
+  }
+  if (Array.isArray(kept["static_checks"]) && kept["static_checks"].length === 0) delete kept["static_checks"];
+  applyProof(kept, b.t, droppedChecks);
+  if (droppedChecks.length > 0) {
+    kept["dropped"] = [...kept["dropped"] ?? [], ...droppedChecks];
+  }
+  const manifest = {
+    ...kept,
+    tier: b.tier,
+    tier_reason: b.tier === "renders" ? null : b.t.claimed === b.tier ? b.m["tier_reason"] ?? b.t.summary : `measured: ${b.t.summary}`,
+    episode: [
+      ...agentEpisode,
+      ...trials.map((t, k) => ({
+        attempt: next + k,
+        tried: `trial of round ${k + 1}: ${t.steps.filter((s) => s.command !== null).map((s) => s.step).join(", ") || "nothing to run"}`,
+        observed: t.summary,
+        changed: null
+      }))
+    ],
+    frozen_at: now
+  };
+  const v = validate("sandbox", manifest);
+  if (!v.ok) throw new Error(`the frozen manifest is invalid: ${v.errors.map((e) => `${e.path} ${e.message}`).join("; ")}`);
+  return { manifest, chosen: b.i };
+}
+function applyProof(kept, t, dropped) {
+  const deps = kept["dependencies"] ?? [];
+  const caps = kept["capabilities"] ?? {
+    exercised: [],
+    not_exercised: []
+  };
+  const notEx = [...caps.not_exercised];
+  const listed = (what) => notEx.some((n) => n.what.toLowerCase() === what.toLowerCase());
+  const signInFailed = kept["sign_in"] !== void 0 && t.sign_in?.ok !== true;
+  if (signInFailed) {
+    const si = kept["sign_in"];
+    dropped.push({ from: "trial", what: `sign_in: ${si.command}`, why: t.sign_in?.detail ?? "it was not run" });
+    delete kept["sign_in"];
+    if (!listed("pages behind sign-in")) notEx.push({ what: "pages behind sign-in", why: `no session could be minted: ${t.sign_in?.detail ?? "not run"}` });
+  }
+  if (deps.length > 0) {
+    kept["dependencies"] = deps.map((d) => {
+      const p = (t.probes ?? []).find((x) => x.dependency === d.name);
+      const proven = p?.ok === true && p?.status !== "inert";
+      if (!proven && !listed(d.name)) notEx.push({ what: d.name, why: p?.detail ?? "not probed" });
+      return { ...d, proven };
+    });
+  }
+  const unproven = new Set((kept["dependencies"] ?? []).filter((d) => d.proven !== true).map((d) => d.name.toLowerCase()));
+  const exercised = caps.exercised.filter((e) => !unproven.has(e.toLowerCase()));
+  if (deps.length > 0 || signInFailed) kept["capabilities"] = { exercised, not_exercised: notEx };
+}
+function inadequacyProblems(r) {
+  if (typeof r !== "object" || r === null) return ["the report is not an object"];
+  const o = r;
+  const out = [];
+  for (const k of ["role", "needs", "why"]) {
+    if (typeof o[k] !== "string" || o[k].trim() === "") out.push(`${k} is required`);
+  }
+  if (!Array.isArray(o["paths"]) || !o["paths"].every((p) => typeof p === "string")) out.push("paths is a list of file paths");
+  if (o["needs_the_change"] !== void 0 && typeof o["needs_the_change"] !== "boolean") out.push("needs_the_change is true or false");
+  return out;
+}
+function inadequacyKey(r) {
+  const norm = `${r.needs.toLowerCase().replace(/\s+/g, " ").trim()}|${[...r.paths].sort().join(",")}`;
+  return createHash2("sha256").update(norm).digest("hex").slice(0, 16);
+}
+function needsHost(m) {
+  return m.services.length > 0 || (m.stubs ?? []).some((s) => (s.hosts ?? []).length > 0) || m.sign_in !== void 0 || m.env.some((v) => v.secret !== void 0 || v.kind === "test_mode");
+}
+function agentEnv(m, env) {
+  const out = stripHostSecrets(m, env);
+  m.services.slice(0, HOST_SERVICE_PORTS.length).forEach((svc, i) => {
+    const to = `host.docker.internal:${HOST_SERVICE_PORTS[i]}`;
+    const re = new RegExp(`(127\\.0\\.0\\.1|localhost):${svc.port}(?![0-9])`, "g");
+    for (const k of Object.keys(out)) out[k] = (out[k] ?? "").replace(re, to);
+  });
+  return out;
+}
+async function serveOnHost(opts) {
+  const m = opts.manifest;
+  stopServing();
+  const forwards = [];
+  m.services.slice(0, HOST_SERVICE_PORTS.length).forEach((svc, i) => {
+    forward(HOST_SERVICE_PORTS[i], svc.port);
+    forwards.push(`${svc.name}: host.docker.internal:${HOST_SERVICE_PORTS[i]}`);
+  });
+  if (m.services.length > HOST_SERVICE_PORTS.length) {
+    opts.log(`only the first ${HOST_SERVICE_PORTS.length} services are within the agent's reach; the rest run for the app only`);
+  }
+  writeFileSync5(join12(opts.workspace, AGENT_ENV), toEnvFile(agentEnv(m, opts.env)), { mode: 384 });
+  excludeFromGit(opts.workspace, AGENT_ENV);
+  const logDir = join12(process.env["RUNNER_TEMP"] ?? tmpdir2(), "bsf-app");
+  mkdirSync4(logDir, { recursive: true });
+  let url2 = null;
+  let failure = null;
+  let logTail = null;
+  let sessionFile = null;
+  let signInNote = null;
+  let requestLog = null;
+  if (m.commands.run !== null && m.app_url != null) {
+    const target = new URL(m.app_url);
+    const appPort = Number(target.port || (target.protocol === "https:" ? 443 : 80));
+    const command = hostAppCommand(m.commands.build, m.commands.run);
+    const appUrl = m.app_url;
+    const run4 = m.commands.run;
+    const build2 = m.commands.build;
+    opts.log(`running the app on the runner, rebuilt and restarted on every change: ${command}`);
+    const runner = opts.runner ?? new StepRunner(opts.workspace, { ...shellBase(), ...opts.env }, opts.log, void 0, 30 * 60 * 1e3, opts.cache ?? true);
+    let firstOnly = null;
+    let restoredBuild = false;
+    if (build2 !== null && build2.trim() !== "") {
+      const built = await runner.run("build", build2, { cacheable: true, retry: false });
+      if (built.ok) {
+        firstOnly = run4;
+        restoredBuild = built.restored === true;
+      } else {
+        opts.log(`the first build failed; the supervisor will try it again and its output is in the app log:
+${built.tail}`);
+      }
+    }
+    const out = openSync2(join12(logDir, "app.log"), "a");
+    const launch = async (first) => {
+      const sup = spawn3(process.execPath, ["--input-type=module", "-e", SUPERVISOR_SOURCE, command, opts.workspace, ...first === null ? [] : [first], SUPERVISOR_MARK], {
+        cwd: opts.workspace,
+        env: { ...shellBase(), ...opts.env },
+        detached: true,
+        stdio: ["ignore", out, out]
+      });
+      let supervisorExit2 = null;
+      sup.on("exit", (code) => {
+        supervisorExit2 = code ?? 1;
+      });
+      sup.unref();
+      const deadline = Date.now() + (build2 === null || first !== null ? 12e4 : 48e4);
+      let status2 = null;
+      let lastProbe2 = null;
+      while (Date.now() < deadline) {
+        lastProbe2 = await httpProbe(appUrl);
+        status2 = lastProbe2.status;
+        if (status2 !== null) break;
+        if (supervisorExit2 !== null) break;
+        await new Promise((r) => setTimeout(r, 2e3));
+      }
+      return { status: status2, lastProbe: lastProbe2, supervisorExit: supervisorExit2, pid: sup.pid };
+    };
+    let launched = await launch(firstOnly);
+    if (launched.status === null && restoredBuild) {
+      opts.log("the app did not answer on the restored build; building for real once and starting it again");
+      if (launched.pid !== void 0) {
+        try {
+          process.kill(-launched.pid, "SIGTERM");
+        } catch {
+        }
+      }
+      runner.forceReal(["build"]);
+      const rebuilt = await runner.run("build", build2, { cacheable: true, retry: false });
+      launched = await launch(rebuilt.ok ? run4 : null);
+    }
+    const status = launched.status;
+    const lastProbe = launched.lastProbe;
+    const supervisorExit = launched.supervisorExit;
+    if (status === null) {
+      const probeDetail = lastProbe?.error ? ` (last probe: ${lastProbe.error})` : "";
+      failure = supervisorExit === 3 ? "the app restarted itself in a loop (see the log tail)" : `the app did not answer at ${m.app_url}${probeDetail}`;
+      opts.log(`${failure} (see ${logDir}/app.log)`);
+      logTail = tailOfFile(join12(logDir, "app.log"), 200);
+      try {
+        mkdirSync4(dirname2(opts.infoFile), { recursive: true });
+        writeFileSync5(join12(dirname2(opts.infoFile), "app.log"), logTail);
+      } catch {
+      }
+    } else {
+      requestLog = opts.requestLog ?? join12(logDir, "requests.jsonl");
+      writeFileSync5(requestLog, "");
+      forwardHttp(HOST_APP_PORT, appPort, requestLog, join12(dirname2(opts.infoFile), "requests.jsonl"));
+      const fwdDeadline = Date.now() + 5e3;
+      while (Date.now() < fwdDeadline && !await portOpen(HOST_APP_PORT)) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      url2 = `${target.protocol}//host.docker.internal:${HOST_APP_PORT}${target.pathname}${target.search}`;
+      opts.log(
+        status >= 500 ? `the app answered ${status} at ${m.app_url}; the agent reaches it at ${url2}` : `the app answers at ${m.app_url}; the agent reaches it at ${url2}`
+      );
+      if (m.sign_in !== void 0) {
+        const minted = mintSession(m, opts.workspace, { ...shellBase(), ...opts.env });
+        if (minted.ok) {
+          sessionFile = join12(dirname2(opts.infoFile), "session.json");
+          mkdirSync4(dirname2(sessionFile), { recursive: true });
+          writeFileSync5(sessionFile, `${JSON.stringify(storageState(minted.cookies, "host.docker.internal"), null, 2)}
+`);
+          opts.log(`signed-in session ready: ${minted.detail}`);
+        } else {
+          signInNote = `no signed-in session: ${minted.detail}`;
+          opts.log(signInNote);
+        }
+      }
+    }
+  }
+  mkdirSync4(dirname2(opts.infoFile), { recursive: true });
+  writeFileSync5(
+    opts.infoFile,
+    `${JSON.stringify(
+      {
+        url: url2,
+        services: forwards,
+        env_file: AGENT_ENV,
+        restarts_on_change: url2 !== null,
+        log: join12(logDir, "app.log"),
+        ...failure === null ? {} : { error: failure, log_tail: logTail },
+        session_file: sessionFile,
+        request_log: requestLog,
+        ...signInNote === null ? {} : { sign_in_problem: signInNote }
+      },
+      null,
+      2
+    )}
+`
+  );
+  return { url: url2, services: forwards, appExpected: m.commands.run !== null && m.app_url != null, failure };
+}
+function tailOfFile(path2, lines) {
+  try {
+    return readFileSync11(path2, "utf8").split("\n").slice(-lines).join("\n");
+  } catch {
+    return "";
+  }
+}
+function forwardHttp(listen, to, logFile, mirror) {
+  try {
+    mkdirSync4(dirname2(mirror), { recursive: true });
+  } catch {
+  }
+  spawn3(process.execPath, ["--input-type=module", "-e", HTTP_FORWARD_SOURCE, String(listen), String(to), logFile, mirror, FORWARD_MARK], { detached: true, stdio: "ignore" }).unref();
+}
+function forward(listen, to) {
+  spawn3(process.execPath, ["--input-type=module", "-e", FORWARD_SOURCE, String(listen), String(to), FORWARD_MARK], { detached: true, stdio: "ignore" }).unref();
+}
+function stopServing() {
+  spawnSync5("pkill", ["-TERM", "-f", `${SUPERVISOR_MARK}$`]);
+  spawnSync5("pkill", ["-TERM", "-f", `${FORWARD_MARK}$`]);
+  spawnSync5("sleep", ["0.5"]);
+}
+function excludeFromGit(workspace, path2) {
+  const exclude = join12(workspace, ".git/info/exclude");
+  if (!existsSync9(join12(workspace, ".git"))) return;
+  mkdirSync4(join12(workspace, ".git/info"), { recursive: true });
+  const current = existsSync9(exclude) ? readFileSync11(exclude, "utf8") : "";
+  if (!current.split("\n").includes(path2)) appendFileSync(exclude, `${path2}
+`);
+}
+var MANIFEST_PATH, RUNTIME_ENV, TIER_RANK, UNTIL_STAGES, CHANNEL_PATHS, HOST_APP_PORT, HOST_SERVICE_PORTS, AGENT_ENV, SUPERVISOR_MARK, FORWARD_MARK, FORWARD_SOURCE;
+var init_sandbox = __esm({
+  "src/commands/sandbox.ts"() {
+    "use strict";
+    init_stubs();
+    init_sandbox_proof();
+    init_tools();
+    init_config();
+    init_schema();
+    init_supervisor_source();
+    init_http_forward_source();
+    init_boot_checks();
+    init_step_runner();
+    init_step_runner();
+    MANIFEST_PATH = ".factory/sandbox/manifest.json";
+    RUNTIME_ENV = ".factory/sandbox/.runtime.env";
+    TIER_RANK = { static: 0, build_and_test: 1, renders: 2 };
+    UNTIL_STAGES = ["install", "build", "seed", "run", "sign_in", "probes", "test"];
+    CHANNEL_PATHS = {
+      chrome: ["/opt/google/chrome/chrome", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"],
+      msedge: ["/opt/microsoft/msedge/msedge", "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge", "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"]
+    };
+    HOST_APP_PORT = 8787;
+    HOST_SERVICE_PORTS = [8788, 8789, 8790, 8791, 8792, 8793];
+    AGENT_ENV = ".factory/sandbox/.agent.env";
+    SUPERVISOR_MARK = "bsf-app-supervisor";
+    FORWARD_MARK = "bsf-port-forward";
+    FORWARD_SOURCE = `import net from "node:net";
+const [listen, to] = process.argv.slice(1).map(Number);
+net.createServer((c) => { const u = net.connect(to, "127.0.0.1"); c.pipe(u).pipe(c); u.on("error", () => c.destroy()); c.on("error", () => u.destroy()); }).listen(listen, "0.0.0.0");`;
+  }
+});
+
+// src/commands/sandbox-reports.ts
+var sandbox_reports_exports = {};
+__export(sandbox_reports_exports, {
+  MAX_ATTEMPTS: () => MAX_ATTEMPTS,
+  REPORTS: () => REPORTS,
+  escalationIssue: () => escalationIssue,
+  markLanded: () => markLanded,
+  recordReport: () => recordReport,
+  releaseReports: () => releaseReports,
+  reportState: () => reportState,
+  reportsHolding: () => reportsHolding,
+  sweepReports: () => sweepReports
+});
+async function recordReport(store, r, workItem, now) {
+  const key = inadequacyKey(r);
+  const path2 = `${REPORTS}${key}.json`;
+  const seen = await store.data.readJson(path2);
+  const entry = {
+    ...seen ?? {},
+    role: r.role,
+    needs: r.needs,
+    paths: r.paths,
+    why: r.why,
+    ...r.needs_the_change === true ? { needs_the_change: true } : {},
+    ...workItem === void 0 ? seen?.work_item === void 0 ? {} : { work_item: seen.work_item } : { work_item: workItem },
+    reported_at: seen?.reported_at ?? now,
+    last_reported_at: now,
+    reports: (seen?.reports ?? 0) + 1
+  };
+  if (r.needs_the_change !== true && "needs_the_change" in entry) delete entry.needs_the_change;
+  await store.put([{ path: path2, content: json(entry) }], `sandbox report ${key}: ${r.needs.slice(0, 60)}`);
+  return key;
+}
+function reportState(d, ledger, now = (/* @__PURE__ */ new Date()).toISOString(), amendmentRunning = true) {
+  if (d.dropped_at !== void 0 || d.escalated_at !== void 0) return { state: "done" };
+  if (d.dispatched_at !== void 0) {
+    const last = d.last_reported_at ?? d.reported_at;
+    if (d.landed_at !== void 0) {
+      if (last <= d.landed_at) return { state: "done" };
+    } else {
+      const age = Date.parse(now) - Date.parse(d.dispatched_at);
+      if (age < (amendmentRunning ? AMENDMENT_GIVE_UP_MS : AMENDMENT_ENDED_MS)) return { state: "in_amendment" };
+    }
+    if ((d.attempts ?? 1) >= MAX_ATTEMPTS) {
+      return { state: "escalate", why: `${d.attempts ?? 1} amendment(s) did not give the sandbox what this needs` };
+    }
+    return { state: "ready", why: "its last amendment did not fix it" };
+  }
+  if (d.needs_the_change !== true || d.work_item === void 0) return { state: "ready" };
+  if (ledger.open.some((o) => o.work_item === d.work_item)) return { state: "waits_for_merge" };
+  const recent = ledger.recent.find((o) => o.work_item === d.work_item);
+  if (recent !== void 0 && recent.merged_at === void 0) {
+    return { state: "dropped", why: `its change (${d.work_item}) closed without merging` };
+  }
+  return { state: "ready" };
+}
+async function amendmentUnderWay(gh) {
+  const active = await Promise.all(
+    ["queued", "in_progress", "waiting", "pending"].map(
+      (st) => gh.get(`repos/${gh.repo}/actions/workflows/factory-setup.yml/runs?status=${st}&per_page=1`).then((x) => x.total_count ?? 0, () => 0)
+    )
+  );
+  const openSetupPrs = await gh.get(`repos/${gh.repo}/pulls?state=open&per_page=100`).then((ps) => ps.filter((p) => p.head.ref.startsWith("factory/setup-")).length, () => 0);
+  return active.some((n) => n > 0) || openSetupPrs > 0;
+}
+function escalationIssue(items) {
+  const needs = items.map((d) => `- **${d.needs}** (reported ${d.reports} time(s), by the ${d.role})
+  ${d.why}`).join("\n");
+  return {
+    title: items.length === 1 ? `The sandbox cannot repair itself: ${items[0]?.needs.slice(0, 80) ?? ""}` : `The sandbox cannot repair itself (${items.length} needs)`,
+    body: `The factory tried ${MAX_ATTEMPTS} amendments of its sandbox for what is below, and the roles still cannot exercise it. It will not try again on its own.
+
+${needs}
+
+Each amendment's run and PR are in the factory-setup workflow's history. What usually helps: a test mode or test credential for the provider (named in \`FACTORY_SANDBOX_ENV\`), or a way to sign in that the app offers in development. Once the sandbox can do it, close this issue; a new report starts a new repair.`
+  };
+}
+async function sweepReports(opts) {
+  const ready = [];
+  const marks2 = [];
+  let waiting = 0;
+  let dropped = 0;
+  const pending = [];
+  const escalate = [];
+  const stored = [];
+  for (const path2 of await opts.store.data.list(REPORTS)) {
+    const d = await opts.store.data.readJson(path2);
+    if (d !== null) stored.push({ path: path2, d });
+  }
+  const awaiting = stored.some(({ d }) => d.dispatched_at !== void 0 && d.landed_at === void 0 && d.escalated_at === void 0 && d.dropped_at === void 0);
+  const running = awaiting ? await amendmentUnderWay(opts.gh) : false;
+  for (const { path: path2, d } of stored) {
+    const st = reportState(d, opts.ledger, opts.now, running);
+    if (st.state === "waits_for_merge") waiting += 1;
+    if (st.state === "dropped") {
+      dropped += 1;
+      marks2.push({ path: path2, content: json({ ...d, dropped_at: opts.now, dropped_why: st.why }) });
+    }
+    if (st.state === "ready") pending.push({ path: path2, d });
+    if (st.state === "escalate") escalate.push({ path: path2, d });
+  }
+  const underWay = (pending.length > 0 || escalate.length > 0) && (awaiting ? running : await amendmentUnderWay(opts.gh));
+  const room = pending.length > 0 && !underWay && opts.fits !== void 0 ? await opts.fits() : { ok: true, reason: "" };
+  const busy = underWay;
+  if (!room.ok) pending.length = 0;
+  let issue;
+  if (!busy && escalate.length > 0 && opts.plan !== true) {
+    const { title, body } = escalationIssue(escalate.map(({ path: path2, d }) => ({ ...d, key: keyOf(path2) })));
+    issue = await opts.gh.send("POST", `repos/${opts.gh.repo}/issues`, { title, body }).then((r) => r.number, () => void 0);
+    for (const { path: path2, d } of escalate) {
+      marks2.push({ path: path2, content: json({ ...d, escalated_at: opts.now, ...issue === void 0 ? {} : { issue } }) });
+    }
+  }
+  if (!busy) {
+    for (const { path: path2, d } of pending) {
+      ready.push({
+        role: d.role,
+        needs: d.needs,
+        paths: d.paths,
+        why: d.why,
+        key: keyOf(path2),
+        ...d.work_item === void 0 ? {} : { work_item: d.work_item }
+      });
+      const { landed_at: _landed, ...rest } = d;
+      void _landed;
+      marks2.push({ path: path2, content: json({ ...rest, dispatched_at: opts.now, attempts: (d.attempts ?? 0) + 1 }) });
+    }
+  }
+  if (marks2.length > 0 && opts.plan !== true) {
+    await opts.store.put(marks2, `sandbox reports: ${ready.length} to an amendment, ${dropped} dropped, ${busy ? 0 : escalate.length} put to a person`);
+  }
+  if (ready.length > 0 && opts.plan !== true) {
+    await opts.gh.dispatchWorkflow("factory-setup.yml", void 0, { amend: JSON.stringify({ reports: ready }) });
+  }
+  const escalated = busy ? 0 : escalate.length;
+  const why = [
+    ready.length > 0 ? `started factory-setup to amend the sandbox for ${ready.length} report(s)` : "",
+    escalated > 0 ? `put ${escalated} report(s) to a person${issue === void 0 ? "" : ` in #${issue}`} after ${MAX_ATTEMPTS} amendments` : "",
+    busy ? "an amendment is already under way; the reports wait for the next one" : "",
+    !room.ok ? `the reports wait for budget: ${room.reason}` : "",
+    ready.length === 0 && !busy && waiting > 0 ? `${waiting} report(s) wait for their change to merge` : ""
+  ].filter((x) => x !== "").join("; ") || "no report waiting";
+  return { dispatched: ready.length, waiting: busy ? waiting + pending.length : waiting, dropped, escalated, why };
+}
+function keyOf(path2) {
+  return path2.slice(REPORTS.length).replace(/\.json$/, "");
+}
+async function markLanded(store, keys, now) {
+  const marks2 = [];
+  for (const key of keys) {
+    const path2 = `${REPORTS}${key}.json`;
+    const d = await store.data.readJson(path2);
+    if (d === null) continue;
+    marks2.push({ path: path2, content: json({ ...d, landed_at: now }) });
+  }
+  if (marks2.length > 0) await store.put(marks2, `sandbox reports: ${marks2.length} repaired by an amendment`);
+  return marks2.length;
+}
+async function releaseReports(store, keys) {
+  const marks2 = [];
+  for (const key of keys) {
+    const path2 = `${REPORTS}${key}.json`;
+    const d = await store.data.readJson(path2);
+    if (d?.dispatched_at === void 0 || d.landed_at !== void 0) continue;
+    const { dispatched_at: _d, ...rest } = d;
+    void _d;
+    marks2.push({ path: path2, content: json({ ...rest, attempts: Math.max(0, (d.attempts ?? 1) - 1) }) });
+  }
+  if (marks2.length > 0) await store.put(marks2, `sandbox reports: ${marks2.length} back to waiting, their amendment never ran`);
+  return marks2.length;
+}
+async function reportsHolding(store, workItem, since2) {
+  const held2 = [];
+  for (const path2 of await store.data.list(REPORTS)) {
+    const d = await store.data.readJson(path2).catch(() => null);
+    if (d === null || d.work_item !== workItem) continue;
+    if (d.dropped_at !== void 0 || d.escalated_at !== void 0) continue;
+    const last = d.last_reported_at ?? d.reported_at;
+    if (last < since2) continue;
+    if (d.landed_at !== void 0 && last <= d.landed_at) continue;
+    held2.push(path2.slice(REPORTS.length).replace(/\.json$/, ""));
+  }
+  return held2;
+}
+var REPORTS, MAX_ATTEMPTS, AMENDMENT_GIVE_UP_MS, AMENDMENT_ENDED_MS;
+var init_sandbox_reports = __esm({
+  "src/commands/sandbox-reports.ts"() {
+    "use strict";
+    init_store();
+    init_sandbox();
+    REPORTS = "sandbox-reports/";
+    MAX_ATTEMPTS = 2;
+    AMENDMENT_GIVE_UP_MS = 3 * 60 * 60 * 1e3;
+    AMENDMENT_ENDED_MS = 30 * 60 * 1e3;
+  }
+});
+
+// src/commands/sandbox-land.ts
+var sandbox_land_exports = {};
+__export(sandbox_land_exports, {
+  landAmendment: () => landAmendment,
+  landBlockers: () => landBlockers
+});
+function landBlockers(i) {
+  const out = [];
+  if (i.mode === "reviewed") out.push("the factory is set to review every sandbox repair");
+  const outside = i.files.filter((f) => !f.startsWith(".factory/sandbox/"));
+  if (outside.length > 0) out.push(`it changes files outside .factory/sandbox/: ${outside.slice(0, 5).join(", ")}`);
+  if (i.main === null) {
+    out.push("there is no sandbox on main to compare it with");
+    return out;
+  }
+  const egress = new Set((i.main.egress ?? []).map((h) => h.toLowerCase()));
+  const newHosts = (i.candidate.egress ?? []).filter((h) => !egress.has(h.toLowerCase()));
+  if (newHosts.length > 0) out.push(`it lets the sandbox reach new hosts: ${newHosts.join(", ")}`);
+  const secrets = new Set(i.main.env.filter((v) => v.secret !== void 0).map((v) => v.secret));
+  const newSecrets = i.candidate.env.filter((v) => v.secret !== void 0 && !secrets.has(v.secret)).map((v) => v.secret ?? "");
+  if (newSecrets.length > 0) out.push(`it needs secrets main's sandbox does not: ${newSecrets.join(", ")}`);
+  if (!tierAtLeast(i.candidate.tier, i.main.tier)) {
+    out.push(`its trial reached ${i.candidate.tier}, below main's ${i.main.tier}`);
+  }
+  const proven = (deps) => new Set((deps ?? []).filter((d) => d.proven === true).map((d) => d.name.toLowerCase()));
+  const now = proven(i.candidate.dependencies);
+  const lost = [...proven(i.main.dependencies)].filter((n) => !now.has(n));
+  if (lost.length > 0) out.push(`it no longer proves what main's sandbox did: ${lost.join(", ")}`);
+  if (i.main.sign_in !== void 0 && i.candidate.sign_in === void 0) out.push("it loses the signed-in session main's sandbox has");
+  return out;
+}
+async function landAmendment(opts) {
+  const files2 = (await opts.gh.pullFiles(opts.pr)).map((f) => f.filename);
+  const blockers = landBlockers({ ...opts.input, files: files2 });
+  if (blockers.length > 0) {
+    const body = "This amendment waits for a person, because:\n\n" + blockers.map((b) => `- ${b}`).join("\n") + "\n\nMerge it if the sandbox should change this way; the changes that reported the need are verified again when the factory next runs them.";
+    await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${opts.pr}/comments`, { body }).catch(() => void 0);
+    for (const b of blockers) opts.log(`not merging: ${b}`);
+    return { merged: false, blockers, reverified: [] };
+  }
+  try {
+    await opts.gh.send("PUT", `repos/${opts.gh.repo}/pulls/${opts.pr}/merge`, {
+      merge_method: "squash",
+      commit_title: `Amend the factory's sandbox (#${opts.pr})`
+    });
+  } catch (e) {
+    const why = `GitHub refused the merge: ${e.message.split("\n")[0] ?? ""}`;
+    await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${opts.pr}/comments`, {
+      body: `This amendment met every condition to merge itself, but ${why}. Branch protection on the default branch is the usual cause; merge it by hand.`
+    }).catch(() => void 0);
+    opts.log(why);
+    return { merged: false, blockers: [why], reverified: [] };
+  }
+  opts.log(`merged #${opts.pr}: it changes only the sandbox and proves at least what main's did`);
+  const keys = opts.amend.reports.map((r) => r.key).filter((k) => typeof k === "string");
+  await markLanded(opts.store, keys, opts.now);
+  const items = new Set(opts.amend.reports.map((r) => r.work_item).filter((w) => typeof w === "string"));
+  const prs = [...new Set(opts.ledger.open.filter((o) => items.has(o.work_item) && typeof o.pr === "number").map((o) => o.pr))];
+  const reverified = [];
+  for (const pr of prs) {
+    const updated = await opts.gh.send("PUT", `repos/${opts.gh.repo}/pulls/${pr}/update-branch`, {}).then(() => true, () => false);
+    if (updated) {
+      reverified.push(pr);
+      opts.log(`#${pr}: brought up to date with main; it is verified again against the amended sandbox`);
+      continue;
+    }
+    const label = encodeURIComponent(opts.verifyLabel);
+    await opts.gh.send("DELETE", `repos/${opts.gh.repo}/issues/${pr}/labels/${label}`).catch(() => void 0);
+    const ok = await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${pr}/labels`, { labels: [opts.verifyLabel] }).then(() => true, () => false);
+    if (ok) reverified.push(pr);
+    opts.log(ok ? `#${pr}: verifying again against the amended sandbox` : `#${pr}: could not ask for verification again`);
+  }
+  return { merged: true, blockers: [], reverified };
+}
+var init_sandbox_land = __esm({
+  "src/commands/sandbox-land.ts"() {
+    "use strict";
+    init_sandbox_reports();
+    init_sandbox();
+  }
+});
+
 // src/commands/policy-run.ts
 var policy_run_exports = {};
 __export(policy_run_exports, {
+  amendmentBlockers: () => amendmentBlockers,
+  amendmentPolicyResult: () => amendmentPolicyResult,
   awaitingApproval: () => awaitingApproval,
   changedLinesOf: () => changedLinesOf,
   gatherPullFacts: () => gatherPullFacts,
   pipelineFromLabels: () => pipelineFromLabels,
   pipelineFromLedger: () => pipelineFromLedger,
   policyCheckReport: () => policyCheckReport,
+  recordedEnforcement: () => recordedEnforcement,
   runPolicyCommand: () => runPolicyCommand,
   sameChange: () => sameChange,
   summarize: () => summarize,
@@ -21133,7 +24684,7 @@ async function gatherPullFacts(gh, prNumber, declaredTestEdits = [], trusted = [
     author_association: pr.author_association,
     from_fork: fromFork,
     labels,
-    changed_files: changedPaths2(files2),
+    changed_files: changedPaths3(files2),
     added_files: files2.filter((f) => f.status === "added").map((f) => f.filename),
     reviews: await trustedReviews(gh, reviews, trusted, { pr: pr.number, headSha: pr.head.sha, base: pr.base.ref }),
     draft: pr.draft,
@@ -21195,7 +24746,7 @@ async function pipelineFromLedger(gh, pr) {
     return void 0;
   }
 }
-function changedPaths2(files2) {
+function changedPaths3(files2) {
   const out = /* @__PURE__ */ new Set();
   for (const f of files2) {
     out.add(f.filename);
@@ -21287,7 +24838,8 @@ function toReview(r) {
 async function runPolicyCommand(opts) {
   const policy = await loadPolicy(opts.loader);
   const pr = await gatherPullFacts(opts.gh, opts.pr, [], policy.trust.associations);
-  const result = runPolicy({ policy, pr, appLogins: opts.appLogins });
+  const amendment = await amendmentBlockers(opts.gh, opts.pr, policy.sandbox_repairs ?? "automatic");
+  const result = amendment === null ? runPolicy({ policy, pr, appLogins: opts.appLogins }) : amendmentPolicyResult(amendment);
   if (opts.report) {
     const report = policyCheckReport(result, await checksCanBeRequired(opts.gh));
     await opts.gh.reportCheck({
@@ -21303,10 +24855,32 @@ async function runPolicyCommand(opts) {
 async function checksCanBeRequired(gh) {
   try {
     const branch = await gh.defaultBranch();
+    const recorded = recordedEnforcement(await gh.fileAtRef(FACTORY_YAML, branch).catch(() => null));
+    if (recorded !== null) return recorded === "on";
     return await detectEnforcement(gh, branch) === "on";
   } catch {
     return true;
   }
+}
+function recordedEnforcement(yaml) {
+  if (yaml === null) return null;
+  try {
+    const doc = (0, import_yaml4.parse)(yaml);
+    const v = doc?.enforcement?.branch_protection;
+    return v === "on" || v === "off" ? v : null;
+  } catch {
+    return null;
+  }
+}
+function amendmentPolicyResult(blockers) {
+  if (blockers.length === 0) {
+    return { conclusion: "success", notes: ["A sandbox amendment that cannot widen what an agent may reach, by the same rules that let it merge itself."] };
+  }
+  return {
+    conclusion: "failure",
+    failures: [{ kind: "protected_path", files: [".factory/sandbox/manifest.json"], message: `This sandbox amendment waits for a person: ${blockers.join("; ")}.` }],
+    notes: blockers.map((b) => `Waiting for a person because ${b}.`)
+  };
 }
 function policyCheckReport(result, checksRequired) {
   if (result.conclusion === "success") {
@@ -21360,7 +24934,29 @@ function summarize(result) {
   }
   return lines.join("\n");
 }
-var PIPELINE_LABELS, APPROVAL_CLEARS;
+async function amendmentBlockers(gh, pr, mode) {
+  const pull = await gh.pull(pr);
+  const isBot = pull.user.type === "Bot" || /\[bot\]$/.test(pull.user.login);
+  const fromFork = (pull.head.repo?.full_name ?? null) !== pull.base.repo.full_name;
+  const ref = pull.head.ref ?? "";
+  if (fromFork || ref === "factory/setup" || !isSetupChange(ref, isBot, pr)) return null;
+  const { landBlockers: landBlockers2 } = await Promise.resolve().then(() => (init_sandbox_land(), sandbox_land_exports));
+  const manifest = ".factory/sandbox/manifest.json";
+  const branch = await gh.defaultBranch();
+  const read = async (ref2) => {
+    const text = await gh.fileAtRef(manifest, ref2).catch(() => null);
+    try {
+      return text === null ? null : JSON.parse(text);
+    } catch {
+      return null;
+    }
+  };
+  const candidate = await read(pull.head.sha);
+  if (candidate === null) return [`its head has no readable ${manifest}`];
+  const files2 = (await gh.pullFiles(pr)).map((f) => f.filename);
+  return landBlockers2({ mode, files: files2, main: await read(branch), candidate });
+}
+var import_yaml4, PIPELINE_LABELS, APPROVAL_CLEARS;
 var init_policy_run = __esm({
   "src/commands/policy-run.ts"() {
     "use strict";
@@ -21368,6 +24964,8 @@ var init_policy_run = __esm({
     init_config();
     init_store();
     init_enforcement();
+    import_yaml4 = __toESM(require_dist(), 1);
+    init_gates();
     init_policy();
     init_settings();
     PIPELINE_LABELS = {
@@ -21732,7 +25330,7 @@ Rules:
 });
 
 // src/commands/routing-run.ts
-import { createHash } from "node:crypto";
+import { createHash as createHash3 } from "node:crypto";
 function controlDispatch(eventName, payload) {
   if (eventName !== "workflow_dispatch") return null;
   const kind = payload.inputs?.["kind"];
@@ -21762,7 +25360,7 @@ function focusComment(eventName, payload) {
 }
 async function applyControl(store, c, now) {
   if (c.kind === "goal_add") {
-    const id = `goal_${createHash("sha256").update(`${c.text}${now}`).digest("hex").slice(0, 10)}`;
+    const id = `goal_${createHash3("sha256").update(`${c.text}${now}`).digest("hex").slice(0, 10)}`;
     await writeGoals(store, (cur) => addGoal(cur, { text: c.text, lane: c.lane, by: c.by, at: now, until: null }, id), `goals: add ${id}`);
     return { done: true, note: `standing goal ${id} recorded` };
   }
@@ -21880,11 +25478,11 @@ var init_ids = __esm({
 });
 
 // src/commands/mine-stores.ts
-import { createHash as createHash2 } from "node:crypto";
-import { spawn as spawn2 } from "node:child_process";
-import { existsSync as existsSync5, mkdirSync, readdirSync as readdirSync4, readFileSync as readFileSync7, realpathSync, statSync as statSync2 } from "node:fs";
-import { homedir, tmpdir } from "node:os";
-import { join as join7 } from "node:path";
+import { createHash as createHash4 } from "node:crypto";
+import { spawn as spawn4 } from "node:child_process";
+import { existsSync as existsSync10, mkdirSync as mkdirSync5, readdirSync as readdirSync8, readFileSync as readFileSync12, realpathSync, statSync as statSync4 } from "node:fs";
+import { homedir as homedir3, tmpdir as tmpdir3 } from "node:os";
+import { join as join13 } from "node:path";
 function memexAsset(platform, arch) {
   return MEMEX_ASSETS.find((a) => a.platform === platform && a.arch === arch) ?? null;
 }
@@ -21900,10 +25498,10 @@ function encodeClaudeProject(workspace) {
   return [...stripPath(workspace)].map((c) => isAsciiAlnum(c) ? c : "-").join("");
 }
 function locateSessions(repoPath, roots) {
-  const home = roots?.home ?? homedir();
+  const home = roots?.home ?? homedir3();
   const platform = roots?.platform ?? process.platform;
   const paths = pathVariants(repoPath);
-  const cursorRoot = join7(home, ".cursor", "projects");
+  const cursorRoot = join13(home, ".cursor", "projects");
   const claudeRoots = claudeProjectRoots(home, roots !== void 0);
   const lookedIn = [];
   const sessions = [];
@@ -21916,13 +25514,13 @@ function locateSessions(repoPath, roots) {
   };
   for (const path2 of paths) {
     const cursorSlug = encodeCursorProject(path2);
-    const cursorDir = join7(cursorRoot, cursorSlug);
-    lookedIn.push(join7(cursorDir, "agent-transcripts"));
+    const cursorDir = join13(cursorRoot, cursorSlug);
+    lookedIn.push(join13(cursorDir, "agent-transcripts"));
     const cursorFound = resolveEncodedDir(cursorRoot, cursorSlug, platform);
     if (cursorFound !== null) for (const s of cursorSessions(cursorFound)) add2(s);
     const claudeSlug = encodeClaudeProject(path2);
     for (const root of claudeRoots) {
-      const dir = join7(root, claudeSlug);
+      const dir = join13(root, claudeSlug);
       lookedIn.push(dir);
       const found = resolveEncodedDir(root, claudeSlug, platform);
       if (found !== null) for (const s of claudeSessions(found)) add2(s);
@@ -21937,8 +25535,8 @@ function openingFromTranscript(file) {
 function userTurnsFromTranscript(file, maxBytes) {
   let raw;
   try {
-    if (maxBytes === void 0) raw = readFileSync7(file, "utf8");
-    else raw = readFileSync7(file).subarray(0, maxBytes).toString("utf8");
+    if (maxBytes === void 0) raw = readFileSync12(file, "utf8");
+    else raw = readFileSync12(file).subarray(0, maxBytes).toString("utf8");
   } catch {
     return [];
   }
@@ -21951,29 +25549,29 @@ function userTurnsFromTranscript(file, maxBytes) {
   }
   return turns;
 }
-async function ensureMemex(home = homedir()) {
+async function ensureMemex(home = homedir3()) {
   const asset = memexAsset(process.platform, process.arch);
   if (asset === null) {
     throw new Error(
       `memex ${MEMEX_VERSION} has no build for ${process.platform}/${process.arch}`
     );
   }
-  const dir = join7(home, ".config", "bsf", "memex", MEMEX_VERSION);
-  const binary = join7(dir, process.platform === "win32" ? "memex.exe" : "memex");
+  const dir = join13(home, ".config", "bsf", "memex", MEMEX_VERSION);
+  const binary = join13(dir, process.platform === "win32" ? "memex.exe" : "memex");
   if (await memexVersionOk(binary)) return binary;
-  mkdirSync(dir, { recursive: true });
-  const archive = join7(tmpdir(), asset.file);
+  mkdirSync5(dir, { recursive: true });
+  const archive = join13(tmpdir3(), asset.file);
   const url2 = `https://github.com/nicosuave/memex/releases/download/v${MEMEX_VERSION}/${asset.file}`;
   const response = await fetch(url2);
   if (!response.ok) throw new Error(`memex download failed: ${response.status} ${url2}`);
   const bytes = Buffer.from(await response.arrayBuffer());
-  const digest = createHash2("sha256").update(bytes).digest("hex");
+  const digest = createHash4("sha256").update(bytes).digest("hex");
   if (digest !== asset.sha256) {
     throw new Error(`memex archive hash is ${digest}, the release says ${asset.sha256}`);
   }
   const { writeFileSync: writeFileSync30 } = await import("node:fs");
   writeFileSync30(archive, bytes);
-  await run("tar", ["-xf", archive, "-C", dir]);
+  await run2("tar", ["-xf", archive, "-C", dir]);
   const found = findBinary(dir);
   if (found === null) throw new Error(`memex archive unpacked but no binary was in ${dir}`);
   if (found !== binary) {
@@ -22006,12 +25604,12 @@ function pathVariants(repoPath) {
   return out;
 }
 function claudeProjectRoots(home, isolated) {
-  const roots = [join7(home, ".claude", "projects")];
+  const roots = [join13(home, ".claude", "projects")];
   if (isolated) return roots;
   const env = process.env["CLAUDE_CONFIG_DIR"];
-  if (env !== void 0 && env !== "") roots.push(join7(env, "projects"));
-  const alt = join7(home, ".config", "claude", "projects");
-  if (existsSync5(alt)) roots.push(alt);
+  if (env !== void 0 && env !== "") roots.push(join13(env, "projects"));
+  const alt = join13(home, ".config", "claude", "projects");
+  if (existsSync10(alt)) roots.push(alt);
   return roots;
 }
 function folderKey(path2, platform) {
@@ -22019,60 +25617,60 @@ function folderKey(path2, platform) {
   return platform === "win32" ? flat.toLowerCase() : flat;
 }
 function resolveEncodedDir(parent, slug, platform) {
-  if (!existsSync5(parent)) return null;
+  if (!existsSync10(parent)) return null;
   const want = platform === "win32" ? slug.toLowerCase() : slug;
   let names2;
   try {
-    names2 = readdirSync4(parent);
+    names2 = readdirSync8(parent);
   } catch {
     return null;
   }
   for (const name of names2) {
     const got = platform === "win32" ? name.toLowerCase() : name;
-    if (got === want) return join7(parent, name);
+    if (got === want) return join13(parent, name);
   }
   return null;
 }
 function cursorSessions(projectDir) {
-  const root = join7(projectDir, "agent-transcripts");
-  if (!existsSync5(root)) return [];
+  const root = join13(projectDir, "agent-transcripts");
+  if (!existsSync10(root)) return [];
   const out = [];
   let entries;
   try {
-    entries = readdirSync4(root, { withFileTypes: true });
+    entries = readdirSync8(root, { withFileTypes: true });
   } catch {
     return [];
   }
   for (const entry of entries) {
     if (entry.isDirectory()) {
-      const nested = join7(root, entry.name, `${entry.name}.jsonl`);
-      if (existsSync5(nested)) out.push({ session: entry.name, source: "cursor", file: nested });
+      const nested = join13(root, entry.name, `${entry.name}.jsonl`);
+      if (existsSync10(nested)) out.push({ session: entry.name, source: "cursor", file: nested });
       continue;
     }
     if (entry.name.endsWith(".jsonl")) {
       out.push({
         session: entry.name.slice(0, -".jsonl".length),
         source: "cursor",
-        file: join7(root, entry.name)
+        file: join13(root, entry.name)
       });
     }
   }
   return out;
 }
 function claudeSessions(projectDir) {
-  if (!existsSync5(projectDir)) return [];
+  if (!existsSync10(projectDir)) return [];
   let names2;
   try {
-    names2 = readdirSync4(projectDir);
+    names2 = readdirSync8(projectDir);
   } catch {
     return [];
   }
   const out = [];
   for (const name of names2) {
     if (!name.endsWith(".jsonl")) continue;
-    const file = join7(projectDir, name);
+    const file = join13(projectDir, name);
     try {
-      if (!statSync2(file).isFile()) continue;
+      if (!statSync4(file).isFile()) continue;
     } catch {
       continue;
     }
@@ -22138,8 +25736,8 @@ function visibleUserText(raw) {
   return body.replace(/<timestamp>[\s\S]*?<\/timestamp>\s*/g, "").trim();
 }
 function memexVersionOk(binary) {
-  if (!existsSync5(binary)) return Promise.resolve(false);
-  return run(binary, ["--version"]).then((out) => out.includes(MEMEX_VERSION)).catch(() => false);
+  if (!existsSync10(binary)) return Promise.resolve(false);
+  return run2(binary, ["--version"]).then((out) => out.includes(MEMEX_VERSION)).catch(() => false);
 }
 function findBinary(dir) {
   const stack = [dir];
@@ -22147,21 +25745,21 @@ function findBinary(dir) {
     const current = stack.pop();
     let entries;
     try {
-      entries = readdirSync4(current, { withFileTypes: true });
+      entries = readdirSync8(current, { withFileTypes: true });
     } catch {
       continue;
     }
     for (const entry of entries) {
-      const path2 = join7(current, entry.name);
+      const path2 = join13(current, entry.name);
       if (entry.isDirectory()) stack.push(path2);
       else if (entry.name === "memex" || entry.name === "memex.exe") return path2;
     }
   }
   return null;
 }
-function run(command, args) {
+function run2(command, args) {
   return new Promise((resolve6, reject) => {
-    const child = spawn2(command, args, { windowsHide: true });
+    const child = spawn4(command, args, { windowsHide: true });
     let out = "";
     let err = "";
     child.stdout?.on("data", (chunk) => {
@@ -22983,11 +26581,11 @@ function overlay(candidates, file) {
     return d === void 0 ? c : { ...c, status: d.status };
   });
 }
-function emptyDecisions() {
+function emptyDecisions2() {
   return { schema: "candidate-decisions/1", decisions: {} };
 }
 async function readDecisions(store) {
-  return await store.data.readJson(DECISIONS_PATH) ?? emptyDecisions();
+  return await store.data.readJson(DECISIONS_PATH2) ?? emptyDecisions2();
 }
 function candidateRequest(c) {
   const quotes = (c.sources ?? []).map((s) => s.quote).filter((q) => q !== void 0 && q !== "").slice(0, 5);
@@ -23013,15 +26611,15 @@ async function decideCandidate(opts) {
     ...file,
     decisions: { ...file.decisions, [opts.id]: { status: opts.status, by: opts.by, at: opts.now } }
   };
-  const commit = await store.put([{ path: DECISIONS_PATH, content: json(next) }], `candidate ${opts.id} ${opts.status} by ${opts.by}`);
+  const commit = await store.put([{ path: DECISIONS_PATH2, content: json(next) }], `candidate ${opts.id} ${opts.status} by ${opts.by}`);
   return { candidate, commit };
 }
-var DECISIONS_PATH, CANDIDATES_REPO_PATH;
+var DECISIONS_PATH2, CANDIDATES_REPO_PATH;
 var init_candidate_decisions = __esm({
   "src/commands/candidate-decisions.ts"() {
     "use strict";
     init_store();
-    DECISIONS_PATH = "guardrails/candidate-decisions.json";
+    DECISIONS_PATH2 = "guardrails/candidate-decisions.json";
     CANDIDATES_REPO_PATH = ".factory/guardrails/candidates.json";
   }
 });
@@ -23193,11 +26791,11 @@ __export(intake_exports, {
   sourceKind: () => sourceKind2,
   stripUntrustedText: () => stripUntrustedText
 });
-import { createHash as createHash3 } from "node:crypto";
+import { createHash as createHash5 } from "node:crypto";
 function fingerprint(input) {
   const text = `${input.title ?? ""} ${input.body ?? ""}`;
   const normalized = text.toLowerCase().replace(/```[\s\S]*?```/g, " ").replace(/https?:\/\/\S+/g, " ").replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((w) => w.length > 2 && !STOP.has(w)).sort().join(" ");
-  const h = createHash3("sha256");
+  const h = createHash5("sha256");
   h.update(normalized);
   h.update("\0");
   h.update(input.area ?? "");
@@ -23725,3465 +27323,6 @@ var init_intake = __esm({
   }
 });
 
-// src/commands/stubs.ts
-import { spawn as spawn3, spawnSync } from "node:child_process";
-import { existsSync as existsSync6, mkdirSync as mkdirSync2, openSync, readFileSync as readFileSync8, writeFileSync as writeFileSync2 } from "node:fs";
-import { connect } from "node:net";
-import { join as join8 } from "node:path";
-function interceptionProblems(stubs) {
-  const out = [];
-  const seen = /* @__PURE__ */ new Map();
-  for (const s of stubs) {
-    if (s.hosts === void 0 || s.hosts.length === 0) continue;
-    if (s.port === void 0) out.push(`stub ${s.name} names hosts but no port to forward them to`);
-    if (s.start === void 0) out.push(`stub ${s.name} names hosts but no command to start it`);
-    for (const h of s.hosts) {
-      if (!HOST.test(h)) out.push(`stub ${s.name}: "${h}" is not a hostname`);
-      const other = seen.get(h.toLowerCase());
-      if (other !== void 0) out.push(`${h} is claimed by both ${other} and ${s.name}`);
-      seen.set(h.toLowerCase(), s.name);
-    }
-  }
-  return out;
-}
-function routesOf(stubs) {
-  const routes = {};
-  for (const s of stubs) for (const h of s.hosts ?? []) if (s.port !== void 0) routes[h.toLowerCase()] = s.port;
-  return routes;
-}
-function run2(cmd, args) {
-  const r = spawnSync(cmd, args, { encoding: "utf8" });
-  if (r.status !== 0) throw new Error(`${cmd} ${args.join(" ")} failed: ${(r.stderr ?? "").trim() || `exit ${r.status}`}`);
-}
-function makeCertificates(dir, hosts) {
-  mkdirSync2(dir, { recursive: true });
-  const ca = join8(dir, "ca.crt");
-  const caKey = join8(dir, "ca.key");
-  const key = join8(dir, "stubs.key");
-  const csr = join8(dir, "stubs.csr");
-  const cert = join8(dir, "stubs.crt");
-  const ext2 = join8(dir, "stubs.ext");
-  run2("openssl", [
-    "req",
-    "-x509",
-    "-newkey",
-    "rsa:2048",
-    "-nodes",
-    "-keyout",
-    caKey,
-    "-out",
-    ca,
-    "-days",
-    "2",
-    "-subj",
-    "/CN=bsf sandbox stubs (this run only)",
-    // Strict verifiers (Python 3.13, Go) reject a CA without these.
-    "-addext",
-    "basicConstraints=critical,CA:TRUE",
-    "-addext",
-    "keyUsage=critical,keyCertSign,cRLSign",
-    "-addext",
-    "subjectKeyIdentifier=hash"
-  ]);
-  run2("openssl", ["req", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", csr, "-subj", `/CN=${hosts[0] ?? "stub"}`]);
-  writeFileSync2(
-    ext2,
-    `subjectAltName=${hosts.map((h) => `DNS:${h}`).join(",")}
-basicConstraints=CA:FALSE
-keyUsage=critical,digitalSignature,keyEncipherment
-extendedKeyUsage=serverAuth
-subjectKeyIdentifier=hash
-authorityKeyIdentifier=keyid,issuer
-`
-  );
-  run2("openssl", ["x509", "-req", "-in", csr, "-CA", ca, "-CAkey", caKey, "-CAcreateserial", "-out", cert, "-days", "2", "-extfile", ext2]);
-  return { ca, cert, key };
-}
-function applyInterception(dir, stubs, log) {
-  const routes = routesOf(stubs);
-  const hosts = Object.keys(routes);
-  if (hosts.length === 0) return null;
-  const problems = interceptionProblems(stubs);
-  if (problems.length > 0) throw new Error(`stubs cannot be set up:
-  ${problems.join("\n  ")}`);
-  const { ca, cert, key } = makeCertificates(dir, hosts);
-  const current = existsSync6("/etc/hosts") ? readFileSync8("/etc/hosts", "utf8") : "";
-  const add2 = hosts.filter((h) => !new RegExp(`\\s${h.replace(/\./g, "\\.")}(\\s|$)`, "m").test(current));
-  if (add2.length > 0) {
-    run2("sudo", ["sh", "-c", `printf '%s\\n' ${add2.map((h) => `'127.0.0.1 ${h}'`).join(" ")} >> /etc/hosts`]);
-  }
-  run2("sudo", ["cp", ca, "/usr/local/share/ca-certificates/bsf-sandbox-stubs.crt"]);
-  run2("sudo", ["update-ca-certificates"]);
-  const routesFile = join8(dir, "routes.json");
-  writeFileSync2(routesFile, JSON.stringify({ routes, cert, key }));
-  const logFile = openSync(join8(dir, "front.log"), "a");
-  const frontFile = join8(dir, "front.mjs");
-  spawnSync("sudo", ["pkill", "-f", "front\\.mjs .*routes\\.json"]);
-  writeFileSync2(frontFile, FRONT_SOURCE);
-  const front = spawn3("sudo", [process.execPath, frontFile, routesFile], {
-    detached: true,
-    stdio: ["ignore", logFile, logFile]
-  });
-  front.unref();
-  log(`stubs answer for ${hosts.join(", ")} through a TLS front on 443`);
-  const bundle = existsSync6(SYSTEM_BUNDLE) ? SYSTEM_BUNDLE : ca;
-  return {
-    caFile: ca,
-    routes,
-    env: {
-      // Node keeps its own CA list; the others read the system bundle,
-      // which update-ca-certificates has just extended.
-      NODE_EXTRA_CA_CERTS: ca,
-      SSL_CERT_FILE: bundle,
-      REQUESTS_CA_BUNDLE: bundle,
-      CURL_CA_BUNDLE: bundle
-    }
-  };
-}
-async function startStubs(stubs, root, env, logDir, log) {
-  mkdirSync2(logDir, { recursive: true });
-  for (const s of stubs) {
-    if (s.start === void 0 || s.port === void 0) continue;
-    log(`starting stub ${s.name} on ${s.port}: ${s.start}`);
-    const out = openSync(join8(logDir, `${s.name}.log`), "a");
-    const child = spawn3("bash", ["-c", s.start], {
-      cwd: root,
-      env: { ...env, PORT: String(s.port) },
-      detached: true,
-      stdio: ["ignore", out, out]
-    });
-    child.unref();
-    const deadline = Date.now() + 6e4;
-    while (!await listening(s.port)) {
-      if (Date.now() > deadline) throw new Error(`stub ${s.name} did not listen on ${s.port} within 60s (see ${logDir}/${s.name}.log)`);
-      await new Promise((r) => setTimeout(r, 500));
-    }
-  }
-}
-function listening(port) {
-  return new Promise((resolve6) => {
-    const sock = connect({ port, host: "127.0.0.1" }, () => {
-      sock.destroy();
-      resolve6(true);
-    });
-    sock.on("error", () => resolve6(false));
-  });
-}
-var HOST, SYSTEM_BUNDLE, FRONT_SOURCE;
-var init_stubs = __esm({
-  "src/commands/stubs.ts"() {
-    "use strict";
-    HOST = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i;
-    SYSTEM_BUNDLE = "/etc/ssl/certs/ca-certificates.crt";
-    FRONT_SOURCE = `import { readFileSync } from "node:fs";
-import { createServer } from "node:https";
-import { request } from "node:http";
-const { routes, cert, key } = JSON.parse(readFileSync(process.argv[2], "utf8"));
-createServer({ cert: readFileSync(cert), key: readFileSync(key) }, (req, res) => {
-  const host = (req.headers.host || "").replace(/:\\d+$/, "").toLowerCase();
-  const port = routes[host];
-  if (port === undefined) { res.writeHead(502); res.end("no stub answers for " + host + "\\n"); return; }
-  const up = request({ host: "127.0.0.1", port, method: req.method, path: req.url, headers: { ...req.headers, "x-forwarded-proto": "https" } }, (r) => { res.writeHead(r.statusCode || 502, r.headers); r.pipe(res); });
-  up.on("error", (e) => { res.writeHead(502); res.end("stub for " + host + " did not answer: " + e.message + "\\n"); });
-  req.pipe(up);
-}).listen(443, "127.0.0.1");
-`;
-  }
-});
-
-// src/commands/sandbox-proof.ts
-import { spawnSync as spawnSync2 } from "node:child_process";
-import { mkdirSync as mkdirSync3, writeFileSync as writeFileSync3 } from "node:fs";
-import { join as join9 } from "node:path";
-function parseSession(stdout) {
-  const key = stdout.search(/\{\s*"cookies"/);
-  const start = key >= 0 ? key : stdout.indexOf("{");
-  const end = stdout.lastIndexOf("}");
-  let doc;
-  try {
-    doc = JSON.parse(start >= 0 && end > start ? stdout.slice(start, end + 1) : stdout);
-  } catch (e) {
-    return `the command did not print {"cookies": [...]} as JSON: ${e.message}`;
-  }
-  const cookies = doc?.cookies;
-  if (!Array.isArray(cookies) || cookies.length === 0) return "the command printed no cookies";
-  const out = [];
-  for (const c of cookies) {
-    if (typeof c["name"] !== "string" || c["name"] === "" || typeof c["value"] !== "string") {
-      return "every cookie needs a name and a string value";
-    }
-    const same = c["sameSite"];
-    out.push({
-      name: c["name"],
-      value: c["value"],
-      ...typeof c["path"] === "string" ? { path: c["path"] } : {},
-      ...typeof c["httpOnly"] === "boolean" ? { httpOnly: c["httpOnly"] } : {},
-      ...typeof c["secure"] === "boolean" ? { secure: c["secure"] } : {},
-      ...same === "Strict" || same === "Lax" || same === "None" ? { sameSite: same } : {},
-      ...typeof c["expires"] === "number" ? { expires: c["expires"] } : {}
-    });
-  }
-  return out;
-}
-function mintSession(m, workspace, env, run4 = (command) => {
-  const r = spawnSync2("bash", ["-c", command], { cwd: workspace, env, encoding: "utf8", timeout: 12e4, maxBuffer: 8 * 1024 * 1024 });
-  return { status: r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
-}) {
-  if (m.sign_in === void 0) return { ok: false, cookies: [], detail: "the manifest declares no sign_in" };
-  const r = run4(m.sign_in.command);
-  if (r.status !== 0) {
-    const partial = parseSession(r.stdout);
-    return {
-      ok: false,
-      cookies: [],
-      detail: `sign_in exited ${String(r.status)}: ${`${r.stdout}
-${r.stderr}`.trim().split("\n").slice(-15).join("\n")}`,
-      ...typeof partial === "string" ? {} : { printed: partial }
-    };
-  }
-  const parsed = parseSession(r.stdout);
-  if (typeof parsed === "string") return { ok: false, cookies: [], detail: parsed };
-  return { ok: true, cookies: parsed, detail: `minted ${parsed.length} cookie(s): ${parsed.map((c) => c.name).join(", ")}` };
-}
-function cookieHeader(cookies) {
-  return cookies.map((c) => `${c.name}=${c.value}`).join("; ");
-}
-function storageState(cookies, host) {
-  return {
-    cookies: cookies.map((c) => ({
-      name: c.name,
-      value: c.value,
-      domain: host,
-      path: c.path ?? "/",
-      expires: c.expires ?? -1,
-      httpOnly: c.httpOnly ?? true,
-      // The roles reach the app over plain http; a Secure cookie would never be sent.
-      secure: false,
-      sameSite: c.sameSite ?? "Lax"
-    })),
-    origins: []
-  };
-}
-function samePath(a, b) {
-  const norm = (p) => p.length > 1 ? p.replace(/\/+$/, "") : p;
-  return norm(a) === norm(b);
-}
-function isBuildOnlyStub(m, dep) {
-  if (dep.stand_in !== "stub") return false;
-  const stubs = m.stubs ?? [];
-  const buildOnlyStubs = stubs.filter((s) => s.start === void 0 && s.port === void 0);
-  if (buildOnlyStubs.length === 0) return false;
-  if (buildOnlyStubs.length === stubs.length) return true;
-  const needle = dep.name.toLowerCase();
-  return buildOnlyStubs.some((s) => {
-    const hay = `${s.name} ${s.replaces ?? ""}`.toLowerCase();
-    return needle.split(/[^a-z0-9]+/).some((tok) => tok.length >= 4 && hay.includes(tok));
-  });
-}
-async function runProbe(appUrl, dep, probe2, cookies, fetcher = defaultFetch) {
-  const probeTargetLabel = probe2.url ?? probe2.path ?? "";
-  const base = { dependency: dep.name, path: probeTargetLabel, signed_in: probe2.signed_in };
-  if (probe2.url === void 0 && (probe2.path === void 0 || probe2.path.trim() === "")) {
-    return { ...base, ok: false, status: "failed", detail: "probe must specify either path or loopback url" };
-  }
-  if (probe2.signed_in && cookies.length === 0) {
-    return { ...base, ok: false, status: "failed", detail: "needs a signed-in session, and sign_in minted none" };
-  }
-  let target;
-  let origin;
-  if (probe2.url !== void 0) {
-    try {
-      target = new URL(probe2.url);
-    } catch {
-      return { ...base, ok: false, status: "failed", detail: `invalid probe url: ${probe2.url}` };
-    }
-    if (target.hostname !== "127.0.0.1" && target.hostname !== "localhost" || target.port === "") {
-      return { ...base, ok: false, status: "failed", detail: `probe url must target localhost or 127.0.0.1 with an explicit port: ${probe2.url}` };
-    }
-    origin = target.origin;
-  } else {
-    origin = new URL(appUrl).origin;
-    target = new URL(probe2.path, origin);
-  }
-  let url2 = target.toString();
-  let method = probe2.method ?? "GET";
-  let body = probe2.body;
-  for (let hop = 0; hop < 6; hop++) {
-    const headers = {};
-    if (probe2.signed_in) headers["cookie"] = cookieHeader(cookies);
-    if (body !== void 0) headers["content-type"] = probe2.content_type ?? "application/json";
-    let r;
-    try {
-      r = await fetcher(url2, { method, headers, ...body === void 0 ? {} : { body } });
-    } catch (e) {
-      return { ...base, ok: false, status: "failed", detail: `${method} ${url2}: ${e.message}` };
-    }
-    if (r.status >= 300 && r.status < 400 && r.location !== null) {
-      const next = new URL(r.location, url2);
-      if (next.origin !== origin) return { ...base, ok: false, status: "failed", detail: `redirected off the app to ${next.origin}${next.pathname}` };
-      url2 = next.toString();
-      if (r.status === 303 || method === "POST") {
-        method = "GET";
-        body = void 0;
-      }
-      continue;
-    }
-    const finalPath = new URL(url2).pathname;
-    if (r.status < 200 || r.status >= 300) {
-      const text = await r.text().catch(() => "");
-      return { ...base, ok: false, status: "failed", detail: `${finalPath} answered ${r.status}: ${text.replace(/\s+/g, " ").slice(0, 300)}` };
-    }
-    if (!samePath(finalPath, target.pathname)) {
-      return { ...base, ok: false, status: "failed", detail: `ended at ${finalPath} instead of ${target.pathname}${probe2.signed_in ? " (the session was not accepted)" : ""}` };
-    }
-    if (probe2.expect_text !== void 0) {
-      const text = await r.text().catch(() => "");
-      if (!text.includes(probe2.expect_text)) return { ...base, ok: false, status: "failed", detail: `${finalPath} answered ${r.status} without "${probe2.expect_text}"` };
-    }
-    return {
-      ...base,
-      ok: true,
-      status: "ok",
-      detail: `${probe2.method ?? "GET"} ${probeTargetLabel} answered ${r.status}${probe2.expect_text === void 0 ? "" : ` with "${probe2.expect_text}"`}`
-    };
-  }
-  return { ...base, ok: false, status: "failed", detail: "too many redirects" };
-}
-async function runProbes(m, appUrl, cookies, fetcher) {
-  const out = [];
-  for (const d of m.dependencies ?? []) {
-    if (d.stand_in === "inert") {
-      out.push({
-        dependency: d.name,
-        path: "",
-        signed_in: false,
-        ok: true,
-        status: "inert",
-        detail: "inert: declared not exercised"
-      });
-      continue;
-    }
-    if (d.probe === null) {
-      const buildOnly = isBuildOnlyStub(m, d);
-      out.push({
-        dependency: d.name,
-        path: "",
-        signed_in: false,
-        ok: buildOnly,
-        status: buildOnly ? "build_verified" : "missing_probe",
-        detail: buildOnly ? "build-time stand-in verified by build step" : "runtime dependency must declare a probe (app path or loopback service url)"
-      });
-      continue;
-    }
-    out.push(await runProbe(appUrl, d, d.probe, cookies, fetcher));
-  }
-  return out;
-}
-function visibleText(html) {
-  return html.replace(/<(script|style|noscript|template)\b[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
-}
-async function lookAtPages(opts) {
-  const fetcher = opts.fetcher ?? defaultFetch;
-  mkdirSync3(opts.dir, { recursive: true });
-  const origin = new URL(opts.appUrl);
-  let storage = null;
-  if (opts.cookies.length > 0) {
-    storage = join9(opts.dir, "printed-session.json");
-    writeFileSync3(storage, `${JSON.stringify(storageState(opts.cookies, origin.hostname), null, 2)}
-`);
-  }
-  const out = [];
-  for (const [i, path2] of opts.paths.entries()) {
-    const start = new URL(path2, opts.appUrl).toString();
-    let url2 = start;
-    let status = null;
-    let body = "";
-    let error;
-    try {
-      for (let hop = 0; hop < 10; hop++) {
-        const headers = opts.cookies.length > 0 ? { cookie: cookieHeader(opts.cookies) } : {};
-        const r = await fetcher(url2, { method: "GET", headers });
-        status = r.status;
-        if (r.status >= 300 && r.status < 400 && r.location !== null) {
-          url2 = new URL(r.location, url2).toString();
-          if (new URL(url2).origin !== origin.origin) break;
-          continue;
-        }
-        body = await r.text().catch(() => "");
-        break;
-      }
-    } catch (e) {
-      error = e.message;
-    }
-    const titled = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(body);
-    const file = join9(opts.dir, `look-${i + 1}.png`);
-    let shot = null;
-    if (status !== null && opts.screenshot !== void 0) {
-      try {
-        if (opts.screenshot(start, file, storage)) shot = file;
-      } catch {
-      }
-    }
-    out.push({
-      url: start,
-      status,
-      final_url: status === null ? null : url2,
-      title: titled === null ? null : visibleText(titled[1] ?? "") || null,
-      text: visibleText(body).slice(0, 500),
-      screenshot: shot,
-      ...error === void 0 ? {} : { error }
-    });
-  }
-  writeFileSync3(join9(opts.dir, "diagnosis.json"), `${JSON.stringify(out, null, 2)}
-`);
-  return out;
-}
-function proofComplete(t) {
-  return (t.sign_in?.ok ?? true) && (t.probes ?? []).every((p) => p.ok);
-}
-var defaultFetch;
-var init_sandbox_proof = __esm({
-  "src/commands/sandbox-proof.ts"() {
-    "use strict";
-    defaultFetch = async (url2, init) => {
-      const r = await fetch(url2, { ...init, redirect: "manual", signal: AbortSignal.timeout(3e4) });
-      return { status: r.status, location: r.headers.get("location"), text: () => r.text() };
-    };
-  }
-});
-
-// src/commands/supervisor-source.ts
-var SUPERVISOR_SOURCE;
-var init_supervisor_source = __esm({
-  "src/commands/supervisor-source.ts"() {
-    "use strict";
-    SUPERVISOR_SOURCE = String.raw`import { spawn, spawnSync } from "node:child_process";
-import { watch } from "node:fs";
-const args = process.argv.slice(1);
-const [cmd, dir] = args;
-let first = args.length >= 4 ? args[2] : null;
-const IGNORE = /(^|\/)(\.git|node_modules|\.venv|venv|target|bin|obj|dist|build|\.next|coverage|__pycache__|\.vite|\.turbo|\.cache|\.parcel-cache|\.svelte-kit|\.nuxt|\.angular|\.factory\/sandbox)(\/|$)|\.timestamp-\d+-[0-9a-f]+\.[cm]?[jt]s$|\.log$/;
-const GRACE_MS = Number(process.env.BSF_SUPERVISOR_GRACE_MS ?? 60000);
-let child = null, timer = null, startedAt = 0;
-let restarts = [];
-const start = () => {
-  const now = first ?? cmd;
-  first = null;
-  child = spawn("bash", ["-c", now], { cwd: dir, stdio: "inherit", detached: true });
-  startedAt = Date.now();
-  console.log("[bsf] app started");
-};
-const stop = () => { try { process.kill(-child.pid, "SIGTERM"); } catch {} };
-process.on("SIGTERM", () => { stop(); process.exit(0); });
-const gitIgnored = (f) => spawnSync("git", ["check-ignore", "-q", "--", f], { cwd: dir }).status === 0;
-const restart = (f) => {
-  const now = Date.now();
-  restarts = restarts.filter((t) => now - t < 60000);
-  restarts.push(now);
-  if (restarts.length >= 3) {
-    console.log("[bsf] restart loop caused by " + f);
-    stop();
-    process.exit(3);
-  }
-  stop();
-  setTimeout(start, 1500);
-  console.log("[bsf] a file changed (" + f + "); restarting the app");
-};
-start();
-watch(dir, { recursive: true }, (_e, f) => {
-  if (!f || IGNORE.test(f)) return;
-  if (Date.now() - startedAt < GRACE_MS) return;
-  if (gitIgnored(f)) return;
-  clearTimeout(timer);
-  timer = setTimeout(() => restart(f), 1500);
-});
-`;
-  }
-});
-
-// src/commands/http-forward-source.ts
-var HTTP_FORWARD_SOURCE;
-var init_http_forward_source = __esm({
-  "src/commands/http-forward-source.ts"() {
-    "use strict";
-    HTTP_FORWARD_SOURCE = String.raw`import http from "node:http";
-import net from "node:net";
-import { appendFileSync, copyFileSync, existsSync } from "node:fs";
-const [listen, to, logFile, mirror] = process.argv.slice(1);
-const target = Number(to);
-const strip = (p) => {
-  const q = p.indexOf("?");
-  if (q < 0) return p;
-  const names = p.slice(q + 1).split("&").filter(Boolean).map((kv) => kv.split("=")[0] + "=");
-  return p.slice(0, q) + "?" + names.join("&");
-};
-const record = (entry) => {
-  try { appendFileSync(logFile, JSON.stringify(entry) + "\n"); } catch {}
-};
-const server = http.createServer((req, res) => {
-  const t = new Date().toISOString();
-  const dest = req.headers["sec-fetch-dest"] ?? null;
-  const up = http.request({ host: "127.0.0.1", port: target, method: req.method, path: req.url, headers: req.rawHeaders, setHost: false }, (r) => {
-    let bytes = 0;
-    r.on("data", (c) => { bytes += c.length; });
-    r.on("end", () => record({ t, method: req.method, path: strip(req.url ?? "/"), status: r.statusCode, dest, bytes }));
-    res.writeHead(r.statusCode ?? 502, r.statusMessage, r.rawHeaders);
-    res.flushHeaders();
-    r.pipe(res);
-  });
-  up.on("error", (e) => {
-    record({ t, method: req.method, path: strip(req.url ?? "/"), status: 502, dest, bytes: 0, error: e.message });
-    if (!res.headersSent) res.writeHead(502);
-    res.end();
-  });
-  req.pipe(up);
-});
-server.on("upgrade", (req, socket, head) => {
-  const t = new Date().toISOString();
-  const u = net.connect(target, "127.0.0.1", () => {
-    const lines = [req.method + " " + req.url + " HTTP/" + req.httpVersion];
-    for (let i = 0; i < req.rawHeaders.length; i += 2) lines.push(req.rawHeaders[i] + ": " + req.rawHeaders[i + 1]);
-    u.write(lines.join("\r\n") + "\r\n\r\n");
-    if (head && head.length > 0) u.write(head);
-    u.pipe(socket).pipe(u);
-    record({ t, method: req.method, path: strip(req.url ?? "/"), status: 101, dest: req.headers["sec-fetch-dest"] ?? null, bytes: 0 });
-  });
-  u.on("error", () => socket.destroy());
-  socket.on("error", () => u.destroy());
-});
-server.keepAliveTimeout = 65000;
-server.listen(Number(listen), "0.0.0.0");
-if (mirror) setInterval(() => { try { if (existsSync(logFile)) copyFileSync(logFile, mirror); } catch {} }, 3000).unref();
-`;
-  }
-});
-
-// src/commands/env-names.ts
-import { execFileSync as execFileSync4 } from "node:child_process";
-import { existsSync as existsSync7, readFileSync as readFileSync9, readdirSync as readdirSync5, statSync as statSync3 } from "node:fs";
-import { extname, join as join10, relative as relative4 } from "node:path";
-function isBuiltinSkip(name) {
-  if (BUILTIN_SKIP.has(name)) return true;
-  return name.startsWith("GITHUB_") || name.startsWith("RUNNER_") || name.startsWith("FACTORY_") || name.startsWith("GH_AW_");
-}
-function isClientName(name) {
-  return name.startsWith("NEXT_PUBLIC_") || name.startsWith("VITE_") || name.startsWith("PUBLIC_") || name.startsWith("REACT_APP_");
-}
-function scanConfigNames(root) {
-  const names2 = /* @__PURE__ */ new Map();
-  const dynamic = [];
-  const signIn = [];
-  let filesRead = 0;
-  for (const p of listScanFiles(root)) {
-    let info;
-    try {
-      info = statSync3(p);
-    } catch {
-      continue;
-    }
-    if (!info.isFile() || info.size > 1e6) continue;
-    filesRead += 1;
-    const rel2 = relative4(root, p).replace(/\\/g, "/");
-    readOne(p, rel2, names2, dynamic);
-  }
-  dynamic.sort();
-  return { names: names2, dynamic, signIn, filesRead };
-}
-function isScanFileName(name) {
-  return name === "package.json" || EXAMPLE.test(name) || CODE_EXT.has(extname(name).toLowerCase());
-}
-function listScanFiles(root) {
-  const fromGit = listScanFilesFromGit(root);
-  if (fromGit !== null) return fromGit;
-  return listScanFilesByWalk(root);
-}
-function listScanFilesFromGit(root) {
-  if (!existsSync7(join10(root, ".git"))) return null;
-  try {
-    execFileSync4("git", ["-C", root, "rev-parse", "--is-inside-work-tree"], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"]
-    });
-  } catch {
-    return null;
-  }
-  let raw = "";
-  try {
-    raw = execFileSync4(
-      "git",
-      ["-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "."],
-      { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] }
-    );
-  } catch {
-    return null;
-  }
-  const files2 = [];
-  for (const rel2 of raw.split("\0")) {
-    if (rel2 === "") continue;
-    const parts = rel2.split(/[\\/]/);
-    if (parts.some((p) => SKIP_DIRS2.has(p))) continue;
-    const name = parts[parts.length - 1] ?? "";
-    if (!isScanFileName(name)) continue;
-    files2.push(join10(root, rel2));
-  }
-  return files2;
-}
-function listScanFilesByWalk(root) {
-  const files2 = [];
-  const walk3 = (dir, depth) => {
-    if (depth > 12) return;
-    let entries;
-    try {
-      entries = readdirSync5(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const ent of entries) {
-      const name = ent.name;
-      if (SKIP_DIRS2.has(name)) continue;
-      if (name.startsWith(".") && !EXAMPLE.test(name)) continue;
-      const p = join10(dir, name);
-      if (ent.isDirectory()) {
-        walk3(p, depth + 1);
-        continue;
-      }
-      if (!ent.isFile()) continue;
-      if (!isScanFileName(name)) continue;
-      files2.push(p);
-    }
-  };
-  walk3(root, 0);
-  return files2;
-}
-function readOne(path2, rel2, names2, dynamic) {
-  const text = safeRead(path2);
-  if (text === "") return;
-  const base = rel2.slice(rel2.lastIndexOf("/") + 1);
-  if (EXAMPLE.test(base)) {
-    text.split(/\r?\n/).forEach((line, i) => {
-      const m = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/.exec(line);
-      if (m?.[1] !== void 0 && !line.trim().startsWith("#") && !names2.has(m[1])) names2.set(m[1], `${rel2}:${i + 1}`);
-    });
-    return;
-  }
-  if (base === "package.json") return;
-  if (DYNAMIC.some((r) => r.test(text))) dynamic.push(rel2);
-  text.split(/\r?\n/).forEach((line, i) => {
-    for (const re of LITERAL) {
-      re.lastIndex = 0;
-      let m;
-      while ((m = re.exec(line)) !== null) {
-        const found = m[1];
-        if (found !== void 0 && !names2.has(found)) names2.set(found, `${rel2}:${i + 1}`);
-      }
-    }
-  });
-}
-function safeRead(path2) {
-  try {
-    return readFileSync9(path2, "utf8");
-  } catch {
-    return "";
-  }
-}
-var SKIP_DIRS2, CODE_EXT, BUILTIN_SKIP, LITERAL, DYNAMIC, EXAMPLE;
-var init_env_names = __esm({
-  "src/commands/env-names.ts"() {
-    "use strict";
-    SKIP_DIRS2 = /* @__PURE__ */ new Set([
-      "node_modules",
-      ".git",
-      "dist",
-      "build",
-      "out",
-      "vendor",
-      "target",
-      ".next",
-      ".factory",
-      "coverage",
-      "__pycache__",
-      ".venv",
-      "venv"
-    ]);
-    CODE_EXT = /* @__PURE__ */ new Set([".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".py", ".rb", ".go", ".rs", ".java", ".php"]);
-    BUILTIN_SKIP = /* @__PURE__ */ new Set(["PATH", "HOME", "CI", "NODE_ENV", "PORT", "ANTHROPIC_API_KEY"]);
-    LITERAL = [
-      /process\.env\.([A-Za-z_][A-Za-z0-9_]*)/g,
-      /process\.env\[['"]([A-Za-z_][A-Za-z0-9_]*)['"]\]/g,
-      /import\.meta\.env\.([A-Za-z_][A-Za-z0-9_]*)/g,
-      /os\.environ(?:\.get)?\(\s*['"]([A-Za-z_][A-Za-z0-9_]*)['"]/g,
-      /os\.environ\[\s*['"]([A-Za-z_][A-Za-z0-9_]*)['"]\s*\]/g,
-      /os\.getenv\(\s*['"]([A-Za-z_][A-Za-z0-9_]*)['"]/g,
-      /ENV(?:\.fetch)?\(\s*['"]([A-Za-z_][A-Za-z0-9_]*)['"]/g,
-      /os\.Getenv\(\s*"([A-Za-z_][A-Za-z0-9_]*)"\s*\)/g,
-      /System\.getenv\(\s*"([A-Za-z_][A-Za-z0-9_]*)"\s*\)/g
-    ];
-    DYNAMIC = [
-      /process\.env\s*\[(?!['"])/,
-      /os\.environ(?:\.get)?\(\s*(?!['"])/,
-      /os\.environ\[\s*(?!['"])/
-    ];
-    EXAMPLE = /^\.env\.(example|sample|template)$/i;
-  }
-});
-
-// src/commands/env-state.ts
-var env_state_exports = {};
-__export(env_state_exports, {
-  DECISIONS_PATH: () => DECISIONS_PATH2,
-  FAILURES_PATH: () => FAILURES_PATH,
-  JOURNEY_HEADINGS_PATH: () => JOURNEY_HEADINGS_PATH,
-  NEXT_PATH: () => NEXT_PATH,
-  WAIT_PATH: () => WAIT_PATH,
-  applyChoice: () => applyChoice,
-  buildWait: () => buildWait,
-  emptyDecisions: () => emptyDecisions2,
-  enqueue: () => enqueue,
-  finishLineJourneys: () => finishLineJourneys,
-  mergeDecisions: () => mergeDecisions,
-  parseDecisions: () => parseDecisions,
-  sameFailure: () => sameFailure,
-  waitingCount: () => waitingCount
-});
-function emptyDecisions2() {
-  return { fake: [], ignore: [], replace: [], skipped_sign_in: [] };
-}
-function parseDecisions(raw) {
-  const obj = raw !== null && typeof raw === "object" ? raw : {};
-  const list = (key) => {
-    const v = obj[key];
-    if (!Array.isArray(v)) return [];
-    return [...new Set(v.filter((x) => typeof x === "string" && x !== ""))].sort();
-  };
-  return {
-    fake: list("fake"),
-    ignore: list("ignore"),
-    replace: list("replace"),
-    skipped_sign_in: list("skipped_sign_in")
-  };
-}
-function applyChoice(decisions, name, choice) {
-  const drop = (list) => list.filter((x) => x !== name);
-  const add2 = (list) => [.../* @__PURE__ */ new Set([...list, name])].sort();
-  if (choice === "skip") {
-    return { ...decisions, skipped_sign_in: add2(decisions.skipped_sign_in) };
-  }
-  if (choice === "undo") {
-    return {
-      fake: drop(decisions.fake),
-      ignore: drop(decisions.ignore),
-      replace: drop(decisions.replace),
-      skipped_sign_in: drop(decisions.skipped_sign_in)
-    };
-  }
-  const base = {
-    fake: drop(decisions.fake),
-    ignore: drop(decisions.ignore),
-    replace: drop(decisions.replace),
-    skipped_sign_in: decisions.skipped_sign_in
-  };
-  if (choice === "fake") return { ...base, fake: add2(base.fake) };
-  if (choice === "ignore") return { ...base, ignore: add2(base.ignore) };
-  return base;
-}
-function mergeDecisions(current, patch) {
-  let next = current;
-  for (const name of patch.undo ?? []) next = applyChoice(next, name, "undo");
-  for (const name of patch.use ?? []) next = applyChoice(next, name, "use");
-  for (const name of patch.fake ?? []) next = applyChoice(next, name, "fake");
-  for (const name of patch.ignore ?? []) next = applyChoice(next, name, "ignore");
-  for (const name of patch.skip ?? []) next = applyChoice(next, name, "skip");
-  if ((patch.replace ?? []).length > 0) {
-    next = { ...next, replace: [.../* @__PURE__ */ new Set([...next.replace, ...patch.replace ?? []])].sort() };
-  }
-  return next;
-}
-function buildWait(scan, decisions, secretKeys2, queue) {
-  const fake = new Set(decisions.fake);
-  const ignore = new Set(decisions.ignore);
-  const replace = new Set(decisions.replace);
-  const names2 = [];
-  for (const [name, where] of scan.names) {
-    if (isBuiltinSkip(name)) continue;
-    let decision = "missing";
-    if (replace.has(name)) decision = "replace";
-    else if (fake.has(name)) decision = "fake";
-    else if (ignore.has(name)) decision = "ignore";
-    else if (secretKeys2.has(name)) decision = "use";
-    names2.push({ name, where, decision, client: isClientName(name) });
-  }
-  names2.sort((a, b) => a.name.localeCompare(b.name));
-  const skipped = new Set(decisions.skipped_sign_in);
-  return {
-    names: names2,
-    dynamic: scan.dynamic,
-    sign_in: scan.signIn.filter((s) => !skipped.has(s.vendor)),
-    queue,
-    waiting: waitingCount(names2)
-  };
-}
-function waitingCount(names2) {
-  return names2.filter((n) => n.decision === "missing" || n.decision === "replace").length;
-}
-function enqueue(queue, job) {
-  const key = (j) => `${j.workflow}
-${JSON.stringify(j.inputs)}`;
-  if (queue.some((j) => key(j) === key(job))) return [...queue];
-  return [...queue, { workflow: job.workflow, inputs: { ...job.inputs } }];
-}
-function finishLineJourneys(markdown) {
-  const out = [];
-  let off = false;
-  for (const line of markdown.split(/\r?\n/)) {
-    if (/not on the finish line/i.test(line)) {
-      off = true;
-      continue;
-    }
-    const m = /^##\s+(.+?)\s*$/.exec(line);
-    if (m?.[1] === void 0 || off) continue;
-    if (/not on the finish line/i.test(m[1])) {
-      off = true;
-      continue;
-    }
-    out.push(m[1].trim());
-  }
-  return out;
-}
-function sameFailure(previous, summary2) {
-  const next = summary2.trim();
-  return next !== "" && previous !== null && previous.trim() === next;
-}
-var DECISIONS_PATH2, WAIT_PATH, NEXT_PATH, FAILURES_PATH, JOURNEY_HEADINGS_PATH;
-var init_env_state = __esm({
-  "src/commands/env-state.ts"() {
-    "use strict";
-    init_env_names();
-    DECISIONS_PATH2 = "env/decisions.json";
-    WAIT_PATH = "env/wait.json";
-    NEXT_PATH = "env/setup-next.json";
-    FAILURES_PATH = "env/failures.json";
-    JOURNEY_HEADINGS_PATH = "env/journey-headings.json";
-  }
-});
-
-// src/lib/placeholders.ts
-var placeholders_exports = {};
-__export(placeholders_exports, {
-  looksLikePastedSecret: () => looksLikePastedSecret,
-  pastedSecrets: () => pastedSecrets
-});
-function looksLikePastedSecret(value) {
-  return PASTED.some((r) => r.test(value));
-}
-function pastedSecrets(entries) {
-  const problems = [];
-  for (const raw of entries) {
-    if (raw === null || typeof raw !== "object") continue;
-    const entry = raw;
-    const name = entry.name ?? "(unnamed)";
-    if (entry.kind === "test_mode" && entry.value !== void 0) {
-      problems.push(`${name} is a test-mode key and must be a secret name, not a value`);
-    } else if (entry.value !== void 0 && looksLikePastedSecret(entry.value)) {
-      problems.push(`${name} has a pasted password in its value; put the name in the recipe and the password in FACTORY_SANDBOX_ENV`);
-    }
-  }
-  return problems;
-}
-var PASTED;
-var init_placeholders = __esm({
-  "src/lib/placeholders.ts"() {
-    "use strict";
-    PASTED = [
-      /^(AKIA|ASIA)[0-9A-Z]{12,}$/,
-      /^sk_(live|test)_[A-Za-z0-9]+$/,
-      /^pk_(live|test)_[A-Za-z0-9]+$/,
-      /^gh[pousr]_[A-Za-z0-9]{20,}$/,
-      /^github_pat_[A-Za-z0-9_]{20,}$/,
-      /^xox[abprs]-[A-Za-z0-9-]{10,}$/
-    ];
-  }
-});
-
-// src/commands/boot-checks.ts
-var boot_checks_exports = {};
-__export(boot_checks_exports, {
-  bootProblems: () => bootProblems,
-  clientBuildProblem: () => clientBuildProblem,
-  defeatistExcuseProblem: () => defeatistExcuseProblem,
-  deletedJourneyProblem: () => deletedJourneyProblem,
-  droppedComposeServicesProblem: () => droppedComposeServicesProblem,
-  isMachineOnly: () => isMachineOnly,
-  localValuesInConfig: () => localValuesInConfig,
-  localValuesLeft: () => localValuesLeft,
-  loopbackPorts: () => loopbackPorts,
-  namesFromBootLog: () => namesFromBootLog,
-  repoTestCommands: () => repoTestCommands,
-  startedPorts: () => startedPorts,
-  staticRecipeProblems: () => staticRecipeProblems,
-  storeMarkerProblem: () => storeMarkerProblem,
-  stubPolicyProblem: () => stubPolicyProblem,
-  thinnerTest: () => thinnerTest,
-  unclickedJourneys: () => unclickedJourneys,
-  unusedSandboxKeysProblem: () => unusedSandboxKeysProblem
-});
-import { existsSync as existsSync8, readFileSync as readFileSync10, readdirSync as readdirSync6, statSync as statSync4 } from "node:fs";
-import { join as join11 } from "node:path";
-function repoUsesPytest(root) {
-  if (existsSync8(join11(root, "pytest.ini")) || existsSync8(join11(root, "conftest.py"))) return true;
-  for (const name of ["pyproject.toml", "setup.cfg"]) {
-    const file = join11(root, name);
-    if (!existsSync8(file)) continue;
-    try {
-      const content = readFileSync10(file, "utf8");
-      if (/\bpytest\b/i.test(content)) return true;
-    } catch {
-    }
-  }
-  return false;
-}
-function repoTestCommands(root) {
-  const commands = [];
-  const pkg = readTestScript(join11(root, "package.json"));
-  if (pkg !== null) commands.push(pkg);
-  const nested = findNestedPackageTest(root, 0);
-  if (nested !== null && !commands.includes(nested)) commands.push(nested);
-  if (existsSync8(join11(root, "go.mod"))) commands.push("go test ./...");
-  if (existsSync8(join11(root, "Cargo.toml"))) commands.push("cargo test");
-  if (repoUsesPytest(root)) commands.push("pytest");
-  const composer = readTestScript(join11(root, "composer.json"));
-  if (composer !== null && !commands.includes(composer)) commands.push(composer);
-  return commands;
-}
-function readTestScript(path2) {
-  if (!existsSync8(path2)) return null;
-  try {
-    const doc = JSON.parse(readFileSync10(path2, "utf8"));
-    if (typeof doc.scripts?.test === "string" && doc.scripts.test.trim() !== "") return doc.scripts.test.trim();
-  } catch {
-  }
-  return null;
-}
-function findNestedPackageTest(dir, depth) {
-  if (depth > 3) return null;
-  let entries;
-  try {
-    entries = readdirSync6(dir).sort();
-  } catch {
-    return null;
-  }
-  for (const name of entries) {
-    if (NESTED_PKG_SKIP.has(name) || name.startsWith(".")) continue;
-    const path2 = join11(dir, name);
-    let info;
-    try {
-      info = statSync4(path2);
-    } catch {
-      continue;
-    }
-    if (!info.isDirectory()) continue;
-    const script = readTestScript(join11(path2, "package.json"));
-    if (script !== null) return script;
-    const nested = findNestedPackageTest(path2, depth + 1);
-    if (nested !== null) return nested;
-  }
-  return null;
-}
-function thinnerTest(declared, actual) {
-  if (declared.length === 0) return null;
-  if (actual === null || actual.trim() === "") return "the repo has a test script and the recipe does not run it";
-  const cmd = actual.trim();
-  for (const one of declared) {
-    if (!cmd.includes(one) && !coversPackageTest(cmd, one)) {
-      return "the recipe runs a thinner slice than the repo's own test script";
-    }
-  }
-  if (/ -- |(?:^|\s)(?:-k|-m|--filter)\s/.test(cmd)) return "the recipe runs a thinner slice than the repo's own test script";
-  const tokens = cmd.split(/\s+/);
-  for (let i = 0; i < tokens.length; i += 1) {
-    const tok = tokens[i] ?? "";
-    const prev = i > 0 ? tokens[i - 1] ?? "" : "";
-    if (CONFIG_FLAGS.has(prev) || /^--config=/.test(tok)) continue;
-    if (/\.(py|ts|tsx|js|jsx|go|rb)$/.test(tok) || /\/(tests?|__tests__)\//.test(tok)) {
-      return "the recipe runs a thinner slice than the repo's own test script";
-    }
-  }
-  return null;
-}
-function coversPackageTest(cmd, declared) {
-  if (declared === "pytest" || declared === "go test ./..." || declared === "cargo test") return false;
-  if (cmd.includes(" -- ")) return false;
-  return /(?:^|&&|;|\()\s*(?:cd\s+[^&;()]+\s*&&\s*)?(npm|pnpm|yarn|bun)\s+(?:run\s+)?test(?=$|\s|\)|;|&&)/.test(cmd);
-}
-function isMachineOnly(value) {
-  const v = value.toLowerCase();
-  if (v.includes("localhost") || v.includes("127.0.0.1") || v.includes("0.0.0.0") || v.includes("host.docker.internal")) return true;
-  if (v.startsWith("file://") || v.startsWith("/users/") || v.startsWith("/home/") || v.startsWith("/tmp/")) return true;
-  if (/^[a-z]:[\\/]/i.test(v)) return true;
-  return false;
-}
-function localValuesLeft(secret, env, started = /* @__PURE__ */ new Set(), explicitSelfLoopback = /* @__PURE__ */ new Set()) {
-  const left = [];
-  for (const [name, value] of Object.entries(secret)) {
-    if (!isMachineOnly(value)) continue;
-    if (env[name] !== value) continue;
-    if (onlyStartedLoopback(value, started)) continue;
-    if (explicitSelfLoopback.has(name) && isPureLoopbackUrl(value)) continue;
-    left.push(name);
-  }
-  return left.sort();
-}
-function isPureLoopbackUrl(value) {
-  const v = value.toLowerCase().trim();
-  if (v.includes("host.docker.internal") || v.startsWith("file://") || /^[a-z]:[\\/]/i.test(v)) return false;
-  if (v.startsWith("/users/") || v.startsWith("/home/") || v.startsWith("/tmp/")) return false;
-  return /^https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0)(?::\d+)?(?:\/|$)/.test(v);
-}
-function loopbackPorts(value) {
-  const found = [...value.toLowerCase().matchAll(/(?:localhost|127\.0\.0\.1|0\.0\.0\.0):(\d+)/g)].map((m) => Number(m[1]));
-  return [...new Set(found)];
-}
-function startedPorts(manifest) {
-  const ports = /* @__PURE__ */ new Set();
-  for (const svc of manifest.services) {
-    ports.add(svc.port);
-    for (const extra of svc.extra_ports ?? []) ports.add(extra);
-  }
-  for (const extra of manifest.app_ports ?? []) ports.add(extra);
-  try {
-    const url2 = new URL(manifest.app_url ?? "");
-    if (url2.port !== "") ports.add(Number(url2.port));
-  } catch {
-  }
-  return ports;
-}
-function onlyStartedLoopback(value, started) {
-  const v = value.toLowerCase();
-  if (v.includes("host.docker.internal") || v.startsWith("file://") || /^[a-z]:[\\/]/i.test(v)) return false;
-  if (v.startsWith("/users/") || v.startsWith("/home/") || v.startsWith("/tmp/")) return false;
-  const hits = [...v.matchAll(/(?:localhost|127\.0\.0\.1|0\.0\.0\.0):(\d+)/g)];
-  const loopbackWords = (v.match(/localhost|127\.0\.0\.1|0\.0\.0\.0/g) ?? []).length;
-  if (hits.length === 0 || hits.length !== loopbackWords) return false;
-  return hits.every((m) => started.has(Number(m[1])));
-}
-function localValuesInConfig(root, secret) {
-  const wanted = Object.entries(secret).filter(([, value]) => isMachineOnly(value) && value.length >= 8);
-  if (wanted.length === 0) return [];
-  const hit = /* @__PURE__ */ new Set();
-  const consider = (text) => {
-    for (const [name, value] of wanted) {
-      if (text.includes(value)) hit.add(name);
-    }
-  };
-  const walk3 = (dir, depth) => {
-    if (depth > 4) return;
-    let entries;
-    try {
-      entries = readdirSync6(dir);
-    } catch {
-      return;
-    }
-    for (const name of entries) {
-      const isCheckedDotEnv = /^\.env($|\.(?!local$|development\.local$))/i.test(name);
-      if (name === "node_modules" || name === ".git" || name === ".next" || name === "dist" || name.startsWith(".") && !isCheckedDotEnv) continue;
-      const path2 = join11(dir, name);
-      let info;
-      try {
-        info = statSync4(path2);
-      } catch {
-        continue;
-      }
-      if (info.isDirectory()) {
-        walk3(path2, depth + 1);
-        continue;
-      }
-      if (info.size > 5e5) continue;
-      if (!/(\.env|compose\.ya?ml|next\.config\.|appsettings.*\.json|settings\.py)$/i.test(name) && name !== "docker-compose.yml") continue;
-      if (/\.example$|\.sample$|\.template$/i.test(name)) continue;
-      try {
-        consider(readFileSync10(path2, "utf8"));
-      } catch {
-      }
-    }
-  };
-  walk3(root, 0);
-  return [...hit].sort();
-}
-function storeMarkerProblem(manifest) {
-  const hasDbService = (manifest.dependencies ?? []).some(
-    (d) => d.kind === "database" && d.stand_in === "service"
-  );
-  if (!hasDbService) return null;
-  if (manifest.commands.seed == null || manifest.commands.seed.trim() === "") {
-    return "this boot starts a database service but does not seed it";
-  }
-  const shown = (manifest.dependencies ?? []).some((d) => (d.probe?.expect_text ?? "").trim() !== "");
-  if (!shown) return "this boot starts a database service, and its seed must write a marker verified by a probe's expect_text";
-  return null;
-}
-function clientBuildProblem(manifest, root) {
-  const scan = scanConfigNames(root);
-  const client = [...scan.names.keys()].filter((name) => isClientName(name)).sort();
-  if (client.length === 0) return null;
-  const present = new Set(manifest.env.map((e) => e.name));
-  const missing = client.filter((name) => !present.has(name));
-  if (missing.length > 0) return `the browser bundle reads ${missing.join(", ")} and the recipe does not set them at build`;
-  if (manifest.commands.build == null || manifest.commands.build.trim() === "") {
-    return `the browser bundle reads ${client.join(", ")} and the recipe has no build command`;
-  }
-  return null;
-}
-function stubPolicyProblem(manifest, root) {
-  const problems = [];
-  const stubs = manifest.stubs ?? [];
-  if (stubs.length === 0) return problems;
-  const hasSandboxDir = existsSync8(join11(root, ".factory", "sandbox"));
-  for (const stub of stubs) {
-    if ((stub.hosts ?? []).length > 0 && (stub.start === void 0 || stub.start.trim() === "" || stub.port === void 0)) {
-      problems.push(`stub "${stub.name}" declares hosts to intercept but is missing a runnable start command or port`);
-    }
-    if (hasSandboxDir && typeof stub.path === "string" && stub.path.trim() !== "") {
-      const underSandbox = join11(root, ".factory", "sandbox", stub.path);
-      const underRoot = join11(root, stub.path);
-      if (!existsSync8(underSandbox) && !existsSync8(underRoot)) {
-        problems.push(`stub "${stub.name}" points to missing file "${stub.path}"`);
-      }
-    }
-  }
-  return problems;
-}
-function excludedByDecisions(root) {
-  const path2 = join11(root, ".factory", "env-decisions.json");
-  if (!existsSync8(path2)) return /* @__PURE__ */ new Set();
-  try {
-    const decisions = parseDecisions(JSON.parse(readFileSync10(path2, "utf8")));
-    return /* @__PURE__ */ new Set([...decisions.fake, ...decisions.ignore]);
-  } catch {
-    return /* @__PURE__ */ new Set();
-  }
-}
-function unusedSandboxKeysProblem(manifest, root, secret, fake = null) {
-  const decisionSkipped = excludedByDecisions(root);
-  const explicitlySkipped = /* @__PURE__ */ new Set([...decisionSkipped, ...fake ?? []]);
-  const entries = Object.entries(secret).filter(
-    ([name, value]) => value.trim() !== "" && !isBuiltinSkip(name) && !isMachineOnly(value) && !explicitlySkipped.has(name)
-  );
-  if (entries.length === 0) return null;
-  const repoNames = scanConfigNames(root).names;
-  if (repoNames.size === 0) return null;
-  const wiredSecrets = new Set(
-    manifest.env.filter((e) => typeof e.secret === "string" && e.secret.trim() !== "" && e.kind !== "inert").map((e) => e.secret)
-  );
-  const wiredByName = new Set(
-    manifest.env.filter((e) => e.kind !== "inert" && (e.secret !== void 0 || e.value !== void 0 && e.value.trim() !== "")).map((e) => e.name)
-  );
-  const ignored = [];
-  for (const [name] of entries) {
-    if (!repoNames.has(name)) continue;
-    if (wiredSecrets.has(name)) continue;
-    const existing = manifest.env.find((e) => e.name === name);
-    if (existing === void 0 || existing.kind === "inert" || !wiredByName.has(name)) {
-      ignored.push(name);
-    }
-  }
-  if (ignored.length === 0) return null;
-  ignored.sort();
-  return `FACTORY_SANDBOX_ENV provides dev key(s) read by this repo that the recipe ignored or marked inert: ${ignored.join(", ")}`;
-}
-function findComposeFiles(root) {
-  const found = [];
-  const walk3 = (dir, depth) => {
-    if (depth > 3) return;
-    let entries;
-    try {
-      entries = readdirSync6(dir);
-    } catch {
-      return;
-    }
-    for (const name of entries) {
-      if (COMPOSE_SKIP_DIRS.has(name) || name.startsWith(".")) continue;
-      const full = join11(dir, name);
-      let info;
-      try {
-        info = statSync4(full);
-      } catch {
-        continue;
-      }
-      if (info.isDirectory()) {
-        walk3(full, depth + 1);
-      } else if (info.isFile() && COMPOSE_FILENAMES.has(name.toLowerCase())) {
-        found.push(full);
-      }
-    }
-  };
-  walk3(root, 0);
-  return found.sort();
-}
-function composeServicePorts(rawPorts) {
-  if (!Array.isArray(rawPorts)) return [];
-  const ports = [];
-  for (const item of rawPorts) {
-    if (typeof item === "number" && Number.isFinite(item)) {
-      ports.push(item);
-    } else if (typeof item === "string") {
-      const nums = item.match(/\d+/g);
-      if (nums !== null) {
-        for (const n of nums) {
-          const parsed = Number(n);
-          if (parsed > 0 && parsed <= 65535) ports.push(parsed);
-        }
-      }
-    } else if (item !== null && typeof item === "object") {
-      const target = item.target;
-      const published = item.published;
-      for (const candidate of [target, published]) {
-        const parsed = Number(candidate);
-        if (Number.isFinite(parsed) && parsed > 0 && parsed <= 65535) ports.push(parsed);
-      }
-    }
-  }
-  return [...new Set(ports)];
-}
-function composeCommandText(value) {
-  if (typeof value === "string") return value;
-  if (Array.isArray(value)) return value.filter((x) => typeof x === "string").join(" ");
-  return "";
-}
-function droppedComposeServicesProblem(manifest, root) {
-  const files2 = findComposeFiles(root);
-  if (files2.length === 0) return null;
-  const manifestServiceNames = new Set(manifest.services.map((s) => s.name.toLowerCase()));
-  const manifestImageBases = new Set(
-    manifest.services.map((s) => s.image.toLowerCase().split(":")[0] ?? "")
-  );
-  const manifestPorts = startedPorts(manifest);
-  const runCmd = (manifest.commands.run ?? "").toLowerCase();
-  const droppedEntries = manifest.dropped ?? [];
-  const isJustifiedDropped = (serviceName) => {
-    const re = new RegExp(`\\b${serviceName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
-    return droppedEntries.some((d) => {
-      if (!re.test(d.what)) return false;
-      return !DEFEATIST_EXCUSE_PATTERNS.some((p) => p.test(d.why));
-    });
-  };
-  const missing = [];
-  const seen = /* @__PURE__ */ new Set();
-  for (const file of files2) {
-    let doc;
-    try {
-      doc = (0, import_yaml3.parse)(readFileSync10(file, "utf8"));
-    } catch {
-      continue;
-    }
-    if (doc === null || typeof doc !== "object" || Array.isArray(doc)) continue;
-    const services = doc.services;
-    if (services === null || typeof services !== "object" || Array.isArray(services)) continue;
-    for (const [svcName, rawSvc] of Object.entries(services)) {
-      if (rawSvc === null || typeof rawSvc !== "object" || Array.isArray(rawSvc)) continue;
-      const lowerName = svcName.toLowerCase();
-      if (seen.has(lowerName)) continue;
-      const svc = rawSvc;
-      const image = typeof svc["image"] === "string" ? svc["image"].trim() : "";
-      const hasBuild = svc["build"] !== void 0;
-      const ports = composeServicePorts(svc["ports"]);
-      const cmdText = composeCommandText(svc["command"]);
-      const entryText = composeCommandText(svc["entrypoint"]);
-      if (ports.length === 0 && (/\bexit\s+0\b/i.test(entryText) || /\bexit\s+0\b/i.test(cmdText))) {
-        continue;
-      }
-      if (image !== "" && !hasBuild) {
-        seen.add(lowerName);
-        const imageBase = image.toLowerCase().split(":")[0] ?? "";
-        const matched = manifestServiceNames.has(lowerName) || imageBase !== "" && manifestImageBases.has(imageBase) || ports.some((p) => manifestPorts.has(p));
-        if (!matched && !isJustifiedDropped(svcName)) {
-          missing.push(svcName);
-        }
-      } else if (hasBuild && ports.length === 0 && cmdText.trim() !== "") {
-        seen.add(lowerName);
-        const distinctiveTokens = cmdText.toLowerCase().split(/\s+/).filter((tok) => tok.length >= 6 && !tok.startsWith("-") && !["python", "python3", "uvicorn", "bundle", "dotnet"].includes(tok));
-        const runningInApp = runCmd.includes(lowerName) || distinctiveTokens.some((tok) => runCmd.includes(tok));
-        if (!runningInApp && !isJustifiedDropped(svcName)) {
-          missing.push(svcName);
-        }
-      }
-    }
-  }
-  if (missing.length === 0) return null;
-  missing.sort();
-  return `docker-compose declares backing/worker service(s) that the recipe dropped without a valid technical reason: ${missing.join(", ")}`;
-}
-function defeatistExcuseProblem(manifest, secret = {}) {
-  const problems = [];
-  const hasRealSecretKeys = Object.entries(secret).some(
-    ([name, value]) => value.trim() !== "" && !isBuiltinSkip(name) && !isMachineOnly(value)
-  );
-  const checkField = (label, text) => {
-    if (typeof text !== "string" || text.trim() === "") return;
-    for (const pattern of DEFEATIST_EXCUSE_PATTERNS) {
-      const m = pattern.exec(text);
-      if (m !== null) {
-        problems.push(`${label} uses a false/defeatist excuse ("${m[0]}"): the sandbox has outbound egress, supports Docker services/workers, and supports local stateful stubs via stubs.ts`);
-        break;
-      }
-    }
-    if (hasRealSecretKeys) {
-      const m = NO_KEYS_EXCUSE_PATTERN.exec(text);
-      if (m !== null) {
-        problems.push(`${label} claims "${m[0]}", but FACTORY_SANDBOX_ENV provides dev keys that can be wired via secret references`);
-      }
-    }
-  };
-  checkField("tier_reason", manifest.tier_reason);
-  for (const d of manifest.dropped ?? []) {
-    checkField(`dropped["${d.what}"].why`, d.why);
-  }
-  for (const dep of manifest.dependencies ?? []) {
-    checkField(`dependencies["${dep.name}"].why`, dep.why);
-  }
-  for (const ne of manifest.capabilities?.not_exercised ?? []) {
-    checkField(`capabilities.not_exercised["${ne.what}"].why`, ne.why);
-  }
-  for (const r of manifest.egress_refused ?? []) {
-    checkField(`egress_refused["${r.host}"].seen_by_person`, r.seen_by_person);
-    if ((manifest.egress ?? []).includes(r.host)) {
-      problems.push(`${r.host} is in both egress and egress_refused; a host is either reached or refused, so keep it in one`);
-    }
-  }
-  return problems;
-}
-function staticRecipeProblems(manifest, root) {
-  const problems = [];
-  const thin = thinnerTest(repoTestCommands(root), manifest.commands.test);
-  if (thin !== null) problems.push(thin);
-  const marker = storeMarkerProblem(manifest);
-  if (marker !== null) problems.push(marker);
-  const client = clientBuildProblem(manifest, root);
-  if (client !== null) problems.push(client);
-  problems.push(...stubPolicyProblem(manifest, root));
-  const compose = droppedComposeServicesProblem(manifest, root);
-  if (compose !== null) problems.push(compose);
-  problems.push(...defeatistExcuseProblem(manifest));
-  return problems;
-}
-function bootProblems(manifest, root, secret, fake = null) {
-  const problems = [];
-  problems.push(...pastedSecrets(manifest.env));
-  problems.push(...staticRecipeProblems(manifest, root));
-  const env = resolveNames(manifest, secret);
-  const explicitSelfLoopback = new Set(
-    manifest.env.filter((e) => e.kind === "self" && e.value !== void 0 && e.secret === void 0).map((e) => e.name)
-  );
-  const left = [
-    .../* @__PURE__ */ new Set([
-      ...localValuesLeft(secret, env, startedPorts(manifest), explicitSelfLoopback),
-      ...localValuesInConfig(root, secret)
-    ])
-  ];
-  if (left.length > 0) problems.push(`these values only work on the person's computer and were not replaced: ${left.join(", ")}`);
-  const unused = unusedSandboxKeysProblem(manifest, root, secret, fake);
-  if (unused !== null) problems.push(unused);
-  for (const p of defeatistExcuseProblem(manifest, secret)) {
-    if (!problems.includes(p)) problems.push(p);
-  }
-  return problems;
-}
-function resolveNames(manifest, secret) {
-  const env = {};
-  for (const entry of manifest.env) {
-    if (entry.value !== void 0) env[entry.name] = entry.value;
-    else if (entry.secret !== void 0 && secret[entry.secret] !== void 0) env[entry.name] = secret[entry.secret] ?? "";
-  }
-  return env;
-}
-function unclickedJourneys(list, probed) {
-  const needles = probed.map((p) => p.toLowerCase());
-  return finishLineJourneys(list).filter((heading) => {
-    const h = heading.toLowerCase();
-    return !needles.some((p) => p.includes(h) || h.includes(p));
-  });
-}
-function deletedJourneyProblem(original, current) {
-  if (original.length === 0) return null;
-  const now = new Set(finishLineJourneys(current).map((h) => h.toLowerCase()));
-  const gone = original.filter((h) => !now.has(h.toLowerCase()));
-  if (gone.length === 0) return null;
-  return `a journey was removed from the finish line: ${gone.join(", ")}`;
-}
-function namesFromBootLog(log) {
-  const missing = /* @__PURE__ */ new Set();
-  const rejected = /* @__PURE__ */ new Set();
-  const name = "([A-Za-z_][A-Za-z0-9_]*)";
-  const missingRes = [
-    new RegExp(`(?:missing|undefined|unset) (?:required )?(?:environment |env )?(?:variable |var )?["']?${name}`, "gi"),
-    new RegExp(`environment variable ["']?${name}["']? (?:is )?(?:not set|missing|required)`, "gi"),
-    new RegExp(`KeyError: ['"]${name}['"]`, "g"),
-    new RegExp(`\\b${name}\\b is not set`, "gi")
-  ];
-  for (const re of missingRes) {
-    re.lastIndex = 0;
-    let m;
-    while ((m = re.exec(log)) !== null) {
-      const found = m[1];
-      if (found !== void 0) missing.add(found);
-    }
-  }
-  const rejectedRes = [
-    new RegExp(`(?:invalid|rejected|unauthorized) (?:api )?key(?: for)? ["']?${name}`, "gi"),
-    new RegExp(`${name}[^\\n]{0,80}(?:invalid api key|key was rejected|401)`, "gi")
-  ];
-  for (const re of rejectedRes) {
-    re.lastIndex = 0;
-    let m;
-    while ((m = re.exec(log)) !== null) {
-      const found = m[1];
-      if (found !== void 0 && /KEY|SECRET|TOKEN/i.test(found)) rejected.add(found);
-    }
-  }
-  return { missing: [...missing].sort(), rejected: [...rejected].sort() };
-}
-var import_yaml3, NESTED_PKG_SKIP, CONFIG_FLAGS, COMPOSE_FILENAMES, COMPOSE_SKIP_DIRS, DEFEATIST_EXCUSE_PATTERNS, NO_KEYS_EXCUSE_PATTERN;
-var init_boot_checks = __esm({
-  "src/commands/boot-checks.ts"() {
-    "use strict";
-    import_yaml3 = __toESM(require_dist(), 1);
-    init_env_names();
-    init_env_state();
-    init_placeholders();
-    NESTED_PKG_SKIP = /* @__PURE__ */ new Set([
-      "node_modules",
-      "dist",
-      "build",
-      "examples",
-      "example",
-      "docs",
-      "fixtures",
-      "templates",
-      "vendor",
-      "coverage"
-    ]);
-    CONFIG_FLAGS = /* @__PURE__ */ new Set(["-c", "--config", "--jest-config", "--setupFiles", "--tsconfig", "--project"]);
-    COMPOSE_FILENAMES = /* @__PURE__ */ new Set([
-      "docker-compose.yml",
-      "docker-compose.yaml",
-      "compose.yml",
-      "compose.yaml"
-    ]);
-    COMPOSE_SKIP_DIRS = /* @__PURE__ */ new Set([
-      "node_modules",
-      ".git",
-      ".factory",
-      ".next",
-      "dist",
-      "build",
-      "vendor",
-      ".venv",
-      "venv",
-      "target"
-    ]);
-    DEFEATIST_EXCUSE_PATTERNS = [
-      /\b(no egress|without egress|cannot run offline|minted offline|hosts are unreachable|is not reachable|are not reachable|unreachable in the sandbox)\b/i,
-      /\bnot needed to render\b/i,
-      /\bthird parties not stubbed\b/i
-    ];
-    NO_KEYS_EXCUSE_PATTERN = /\b(no provider keys|no owner credentials|keys unset)\b/i;
-  }
-});
-
-// src/commands/command-cache.ts
-import { createHash as createHash4 } from "node:crypto";
-import { spawnSync as spawnSync3 } from "node:child_process";
-import { existsSync as existsSync9, lstatSync, mkdirSync as mkdirSync4, readFileSync as readFileSync11, readdirSync as readdirSync7, readlinkSync, rmSync, unlinkSync, writeFileSync as writeFileSync4 } from "node:fs";
-import { homedir as homedir2, tmpdir as tmpdir2 } from "node:os";
-import { isAbsolute as isAbsolute2, join as join12, relative as relative5, resolve, sep as sep3 } from "node:path";
-function loadCommandCache(workspace) {
-  const path2 = join12(workspace, COMMAND_CACHE_DIR, "record.json");
-  if (!existsSync9(path2)) return { schema: SCHEMA, steps: {} };
-  keepOutOfGit(workspace);
-  try {
-    const parsed = JSON.parse(readFileSync11(path2, "utf8"));
-    if (parsed.schema !== SCHEMA || parsed.steps === null || typeof parsed.steps !== "object") {
-      return { schema: SCHEMA, steps: {} };
-    }
-    return parsed;
-  } catch {
-    return { schema: SCHEMA, steps: {} };
-  }
-}
-function saveCommandCache(workspace, cache2) {
-  const dir = keepOutOfGit(workspace);
-  writeFileSync4(join12(dir, "record.json"), `${JSON.stringify(cache2, null, 2)}
-`);
-}
-function keepOutOfGit(workspace) {
-  const dir = join12(workspace, COMMAND_CACHE_DIR);
-  mkdirSync4(dir, { recursive: true });
-  const ignore = join12(dir, ".gitignore");
-  if (!existsSync9(ignore)) writeFileSync4(ignore, ["# The factory's command cache: archives of installs, never committed.", "*", ""].join("\n"));
-  return dir;
-}
-function located(workspace, path2) {
-  return isAbsolute2(path2) ? path2 : join12(workspace, path2);
-}
-function hashFiles(workspace, rels) {
-  const hash = createHash4("sha256");
-  for (const rel2 of [...rels].map(normalizeRel).sort()) {
-    hash.update(rel2);
-    hash.update("\0");
-    const abs = located(workspace, rel2);
-    let kind = "missing";
-    try {
-      const st = lstatSync(abs);
-      kind = st.isFile() ? "file" : st.isSymbolicLink() ? "link" : st.isDirectory() ? "dir" : "other";
-    } catch {
-    }
-    hash.update(kind === "file" ? readFileSync11(abs) : kind);
-    hash.update("\0");
-  }
-  return hash.digest("hex");
-}
-function snapshotStamps(workspace) {
-  const out = /* @__PURE__ */ new Map();
-  const cacheRel = normalizeRel(COMMAND_CACHE_DIR);
-  const walk3 = (dir) => {
-    let entries;
-    try {
-      entries = readdirSync7(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const ent of entries) {
-      const abs = join12(dir, ent.name);
-      const rel2 = normalizeRel(relative5(workspace, abs));
-      if (rel2 === ".git" || rel2.startsWith(".git/") || rel2 === cacheRel || rel2.startsWith(`${cacheRel}/`)) continue;
-      try {
-        if (ent.isSymbolicLink()) {
-          out.set(rel2, `l:${readlinkSync(abs)}`);
-        } else if (ent.isDirectory()) {
-          if (readdirSync7(abs).length === 0) out.set(rel2, "d");
-          else walk3(abs);
-        } else if (ent.isFile()) {
-          const st = lstatSync(abs);
-          out.set(rel2, `f:${st.size}:${st.mtimeMs}`);
-        }
-      } catch {
-      }
-    }
-  };
-  walk3(workspace);
-  return out;
-}
-function changedPaths3(before, after) {
-  const writes = [];
-  const removed = [];
-  for (const [path2, stamp] of after) {
-    if (before.get(path2) !== stamp) writes.push(path2);
-  }
-  for (const path2 of before.keys()) {
-    if (!after.has(path2) && !(before.get(path2) === "d" && [...after.keys()].some((p) => p.startsWith(`${path2}/`)))) {
-      removed.push(path2);
-    }
-  }
-  writes.sort();
-  removed.sort();
-  return { writes, removed };
-}
-function describeEntries(workspace, paths) {
-  const out = [];
-  for (const path2 of paths) {
-    const abs = located(workspace, path2);
-    try {
-      const st = lstatSync(abs);
-      if (st.isSymbolicLink()) out.push({ path: path2, type: "link", target: readlinkSync(abs) });
-      else if (st.isDirectory()) out.push({ path: path2, type: "dir" });
-      else if (st.isFile()) out.push({ path: path2, type: "file" });
-    } catch {
-    }
-  }
-  return out;
-}
-function fileEntries(stored) {
-  return (stored.entries ?? []).filter((e) => e.type === "file").map((e) => e.path);
-}
-function verifyEntries(workspace, stored) {
-  for (const e of stored.entries ?? []) {
-    const abs = located(workspace, e.path);
-    let st;
-    try {
-      st = lstatSync(abs);
-    } catch {
-      return `${e.path} is missing`;
-    }
-    const type = st.isSymbolicLink() ? "link" : st.isDirectory() ? "dir" : st.isFile() ? "file" : "other";
-    if (type !== e.type) return `${e.path} is a ${type}, not a ${e.type}`;
-    if (e.type === "link") {
-      let target = "";
-      try {
-        target = readlinkSync(abs);
-      } catch {
-      }
-      if (target !== e.target) return `${e.path} points at ${target}, not ${e.target ?? ""}`;
-    }
-  }
-  if (hashFiles(workspace, fileEntries(stored)) !== stored.writeHash) return "a restored file's bytes differ from the recorded ones";
-  for (const rel2 of stored.removed) {
-    if (existsSync9(join12(workspace, rel2))) return `${rel2} should have been removed`;
-  }
-  return null;
-}
-function cacheHit(workspace, step, stored, command) {
-  if (stored === void 0 || stored.command !== command || stored.notCacheable !== void 0) return false;
-  if (stored.entries === void 0) return false;
-  if (hashFiles(workspace, stored.reads) !== stored.readHash) return false;
-  if (verifyEntries(workspace, stored) === null) return true;
-  if (!restoreStep(workspace, step, stored)) return false;
-  return verifyEntries(workspace, stored) === null;
-}
-function rememberCommand(workspace, cache2, step, entry) {
-  cache2.steps[step] = entry;
-  if (entry.notCacheable === void 0) archiveWrites(workspace, step, [...entry.writes, ...entry.outside ?? []]);
-  else rmSync(archivePath(workspace, step), { force: true });
-  saveCommandCache(workspace, cache2);
-}
-function recordFor(workspace, command, reads, writes, removed, outsideWrites) {
-  const entries = describeEntries(workspace, writes);
-  const own = /* @__PURE__ */ new Set([...writes, ...removed]);
-  const inputs = reads.filter((r) => !own.has(r));
-  return {
-    command,
-    reads: inputs,
-    readHash: hashFiles(workspace, inputs),
-    writes,
-    entries,
-    removed,
-    writeHash: hashFiles(workspace, entries.filter((e) => e.type === "file").map((e) => e.path)),
-    ...outsideWrites.length === 0 ? {} : { outsideWrites }
-  };
-}
-function carryOutsideReads(workspace, cache2, laterReads, home = homedir2(), reader) {
-  const notes = [];
-  if (laterReads.length === 0) return notes;
-  const read = new Set(laterReads);
-  const homeRoot = resolve(home);
-  const earlier = reader === void 0 ? CACHED_ORDER : CACHED_ORDER.slice(0, CACHED_ORDER.indexOf(reader));
-  for (const step of earlier) {
-    const stored = cache2.steps[step];
-    if (stored === void 0 || stored.notCacheable !== void 0) continue;
-    const hits = (stored.outsideWrites ?? []).filter((p) => read.has(p));
-    if (hits.length === 0) continue;
-    const system = hits.filter((p) => !(resolve(p) === homeRoot || resolve(p).startsWith(`${homeRoot}${sep3}`) || resolve(p).startsWith(`${homeRoot}/`)));
-    if (system.length > 0) {
-      const updated2 = { ...stored, notCacheable: `it wrote ${system[0]} outside the workspace and the home folder, and a later step read it` };
-      rememberCommand(workspace, cache2, step, updated2);
-      notes.push(`${step}: not cacheable, ${updated2.notCacheable}`);
-      continue;
-    }
-    const outside = [.../* @__PURE__ */ new Set([...stored.outside ?? [], ...hits])].sort();
-    const outsideEntries = describeEntries(workspace, outside);
-    const entries = [...(stored.entries ?? []).filter((e) => !isAbsolute2(e.path)), ...outsideEntries];
-    const updated = {
-      ...stored,
-      outside,
-      entries,
-      writeHash: hashFiles(workspace, entries.filter((e) => e.type === "file").map((e) => e.path))
-    };
-    rememberCommand(workspace, cache2, step, updated);
-    notes.push(`${step}: archived ${hits.length} file(s) it wrote under the home folder that a later step read`);
-  }
-  return notes;
-}
-function forgetFrom(workspace, cache2, step) {
-  const from = CACHED_ORDER.indexOf(step);
-  for (const name of CACHED_ORDER.slice(from)) {
-    delete cache2.steps[name];
-    rmSync(archivePath(workspace, name), { force: true });
-  }
-  saveCommandCache(workspace, cache2);
-}
-function hasTracer() {
-  if (process.env["BSF_TRACER"] === "off") return false;
-  if (tracerPresent === null) {
-    const r = spawnSync3("strace", ["-V"], { encoding: "utf8" });
-    tracerPresent = r.error === void 0 && r.status === 0;
-  }
-  return tracerPresent;
-}
-function usesSudo(command) {
-  return /(^|[\s;&|(`])sudo(\s|$)/.test(command);
-}
-function runObserved(workspace, command, env, timeoutMs, trace) {
-  const common = { cwd: workspace, env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: timeoutMs };
-  if (trace && hasTracer()) {
-    const traceFile = join12(tmpdir2(), `bsf-strace-${process.pid}-${Date.now()}.log`);
-    const statusFile = `${traceFile}.status`;
-    const traced = spawnSync3("bash", ["-c", TRACED_RUN], {
-      ...common,
-      env: { ...env, BSF_TRACE_FILE: traceFile, BSF_TRACE_STATUS: statusFile, BSF_TRACE_COMMAND: command, BSF_TRACE_INNER: TRACED_INNER }
-    });
-    const parsed = parseStraceTrace(traceFile, workspace);
-    rmSync(traceFile, { force: true });
-    rmSync(statusFile, { force: true });
-    return {
-      status: traced.status,
-      stdout: traced.stdout ?? "",
-      stderr: traced.stderr ?? "",
-      reads: parsed?.reads ?? null,
-      outsideReads: parsed?.outsideReads ?? null,
-      outsideWrites: parsed?.outsideWrites ?? null,
-      traced: parsed !== null
-    };
-  }
-  const plain = spawnSync3("bash", ["-c", command], common);
-  return { status: plain.status, stdout: plain.stdout ?? "", stderr: plain.stderr ?? "", reads: null, traced: false };
-}
-function parseStraceTrace(traceFile, workspace) {
-  if (!existsSync9(traceFile)) return null;
-  let text = "";
-  try {
-    text = readFileSync11(traceFile, "utf8");
-  } catch {
-    return null;
-  }
-  if (text.trim() === "") return null;
-  const root = resolve(workspace);
-  const cacheRel = normalizeRel(COMMAND_CACHE_DIR);
-  const reads = /* @__PURE__ */ new Set();
-  const outsideReads = /* @__PURE__ */ new Set();
-  const outsideWrites = /* @__PURE__ */ new Set();
-  for (const line of text.split("\n")) {
-    const call = /^(?:\[pid\s+)?\d*\]?\s*(?:<\.\.\.\s+)?([a-z0-9_]+)[( ]/.exec(line.trim());
-    if (call === null) continue;
-    const name = call[1] ?? "";
-    if (/\)\s+=\s+-1\b/.test(line)) continue;
-    const writing = WRITING_CALLS.has(name) || (name === "open" || name === "openat" || name === "openat2") && /O_(WRONLY|RDWR|CREAT|TRUNC)/.test(line);
-    for (const match2 of line.matchAll(/"((?:\\.|[^"\\])*)"/g)) {
-      const raw = (match2[1] ?? "").replace(/\\(.)/g, "$1");
-      if (raw === "") continue;
-      const abs = resolve(workspace, raw);
-      const rel2 = normalizeRel(relative5(root, abs));
-      const inside2 = !(rel2.startsWith("..") || isAbsolute2(rel2) || rel2 === "");
-      if (inside2) {
-        if (writing) continue;
-        if (rel2 === ".git" || rel2.startsWith(".git/") || rel2 === cacheRel || rel2.startsWith(`${cacheRel}/`)) continue;
-        try {
-          if (lstatSync(abs).isFile()) reads.add(rel2);
-        } catch {
-        }
-        continue;
-      }
-      const posix2 = normalizeRel(abs);
-      if (OUTSIDE_IGNORED.some((d) => posix2 === d || posix2.startsWith(`${d}/`))) continue;
-      if (writing) outsideWrites.add(abs);
-      else {
-        try {
-          if (lstatSync(abs).isFile()) outsideReads.add(abs);
-        } catch {
-        }
-      }
-    }
-  }
-  return { reads: [...reads].sort(), outsideReads: [...outsideReads].sort(), outsideWrites: [...outsideWrites].sort() };
-}
-function normalizeRel(rel2) {
-  return rel2.replace(/\\/g, "/");
-}
-function archivePath(workspace, step) {
-  return join12(workspace, COMMAND_CACHE_DIR, `${step}.tar`);
-}
-function restoreStep(workspace, step, stored) {
-  const archive = archivePath(workspace, step);
-  for (const rel2 of stored.removed) {
-    const abs = join12(workspace, rel2);
-    if (!existsSync9(abs)) continue;
-    try {
-      unlinkSync(abs);
-    } catch {
-      rmSync(abs, { force: true, recursive: true });
-    }
-  }
-  const all = [...stored.writes, ...stored.outside ?? []];
-  if (all.length === 0) return true;
-  if (!existsSync9(archive)) return false;
-  for (const e of stored.entries ?? []) {
-    if (e.type === "dir") continue;
-    try {
-      lstatSync(located(workspace, e.path));
-      rmSync(located(workspace, e.path), { force: true, recursive: true });
-    } catch {
-    }
-  }
-  const unpacked = spawnSync3("tar", ["-xpPf", archive, "-C", workspace], { encoding: "utf8" });
-  if (unpacked.status !== 0) throw new Error(`the archive for ${step} could not be unpacked: ${(unpacked.stderr ?? "").trim().split("\n")[0] ?? ""}`);
-  return true;
-}
-function archiveWrites(workspace, step, writes) {
-  const archive = archivePath(workspace, step);
-  keepOutOfGit(workspace);
-  rmSync(archive, { force: true });
-  if (writes.length === 0) return;
-  const list = join12(workspace, COMMAND_CACHE_DIR, `${step}.list`);
-  writeFileSync4(list, `${writes.join("\n")}
-`);
-  const packed = spawnSync3("tar", ["--no-recursion", "-cPf", archive, "-C", workspace, "-T", list], { encoding: "utf8" });
-  rmSync(list, { force: true });
-  if (packed.status !== 0) {
-    rmSync(archive, { force: true });
-    throw new Error(`could not archive the ${step} step's outputs: ${(packed.stderr ?? "").trim().split("\n").slice(-1)[0] ?? ""}`);
-  }
-}
-var CACHED_ORDER, COMMAND_CACHE_DIR, SCHEMA, tracerPresent, TRACED_RUN, TRACED_INNER, WRITING_CALLS, OUTSIDE_IGNORED;
-var init_command_cache = __esm({
-  "src/commands/command-cache.ts"() {
-    "use strict";
-    CACHED_ORDER = ["install", "build", "seed", "test"];
-    COMMAND_CACHE_DIR = join12(".factory", "sandbox", "command-cache");
-    SCHEMA = "sandbox-command-cache/2";
-    tracerPresent = null;
-    TRACED_RUN = String.raw`
-bsf_status="$BSF_TRACE_STATUS"; bsf_trace="$BSF_TRACE_FILE"
-unset BSF_TRACE_STATUS BSF_TRACE_FILE
-BSF_TRACE_STATUS_INNER="$bsf_status" strace -I 2 -f --seccomp-bpf -e trace=%file -o "$bsf_trace" bash -c "$BSF_TRACE_INNER" &
-bsf_pid=$!
-trap 'kill -TERM "$bsf_pid" 2>/dev/null' TERM INT
-while kill -0 "$bsf_pid" 2>/dev/null; do
-  if [ -s "$bsf_status" ]; then
-    sleep 1
-    for bsf_st in /proc/[0-9]*/status; do
-      if [ "$(sed -n 's/^TracerPid:[[:space:]]*//p' "$bsf_st" 2>/dev/null)" = "$bsf_pid" ]; then
-        kill -KILL "$(basename "$(dirname "$bsf_st")")" 2>/dev/null
-      fi
-    done
-    kill -TERM "$bsf_pid" 2>/dev/null
-    break
-  fi
-  sleep 0.1
-done
-wait "$bsf_pid"; bsf_rc=$?
-if [ -s "$bsf_status" ]; then exit "$(cat "$bsf_status")"; fi
-exit "$bsf_rc"
-`;
-    TRACED_INNER = String.raw`
-bsf_s="$BSF_TRACE_STATUS_INNER"; bsf_c="$BSF_TRACE_COMMAND"
-unset BSF_TRACE_STATUS_INNER BSF_TRACE_COMMAND BSF_TRACE_INNER
-trap 'echo $? > "$bsf_s"' EXIT
-eval "$bsf_c"
-`;
-    WRITING_CALLS = /* @__PURE__ */ new Set([
-      "creat",
-      "mkdir",
-      "mkdirat",
-      "rename",
-      "renameat",
-      "renameat2",
-      "unlink",
-      "unlinkat",
-      "rmdir",
-      "symlink",
-      "symlinkat",
-      "link",
-      "linkat",
-      "truncate",
-      "chmod",
-      "fchmodat",
-      "chown",
-      "lchown",
-      "fchownat",
-      "utime",
-      "utimes",
-      "utimensat",
-      "futimesat",
-      "mknod",
-      "mknodat",
-      "setxattr",
-      "lsetxattr",
-      "removexattr",
-      "lremovexattr"
-    ]);
-    OUTSIDE_IGNORED = ["/proc", "/sys", "/dev", "/tmp", "/run", "/var/tmp"];
-  }
-});
-
-// src/commands/step-runner.ts
-import { spawnSync as spawnSync4 } from "node:child_process";
-function since(t0) {
-  return Math.round((Date.now() - t0) / 100) / 10;
-}
-function tailOf(buf, tailLines = 40, headLines = 25) {
-  const text = (buf ?? "").toString().trim();
-  if (text === "") return "";
-  const all = text.split(/\r?\n/);
-  if (all.length <= headLines + tailLines) {
-    if (text.length <= 14e3) return text;
-    return `${text.slice(0, 5e3)}
-... [truncated ${text.length - 13e3} chars] ...
-${text.slice(-8e3)}`;
-  }
-  const head = all.slice(0, headLines).join("\n").slice(0, 5e3);
-  const tail2 = all.slice(-tailLines).join("\n").slice(-8e3);
-  const omitted = all.length - headLines - tailLines;
-  return `${head}
-... [${omitted} line(s) omitted] ...
-${tail2}`;
-}
-function plainRun(runner, name, command, cwd, env, timeoutMs) {
-  const t0 = Date.now();
-  const r = spawnSync4("bash", ["-c", command], { cwd, env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: timeoutMs });
-  runner.mark(name, t0);
-  return { status: r.status, output: `${r.stdout ?? ""}
-${r.stderr ?? ""}` };
-}
-var SECOND_ATTEMPT_LIMIT_SECONDS, StepRunner;
-var init_step_runner = __esm({
-  "src/commands/step-runner.ts"() {
-    "use strict";
-    init_command_cache();
-    SECOND_ATTEMPT_LIMIT_SECONDS = 300;
-    StepRunner = class {
-      /**
-       * workspace: the checkout the commands run in.
-       * env: the closed environment for the commands.
-       * log: where progress lines go.
-       * traceReads: a test's stand-in for the tracer; when given, the real tracer is not used.
-       * timeoutMs: how long one command may run.
-       * cache: false to run every step for real without reading or writing the cache.
-       */
-      constructor(workspace, env, log, traceReads, timeoutMs = 30 * 60 * 1e3, cache2 = true) {
-        this.workspace = workspace;
-        this.env = env;
-        this.log = log;
-        this.traceReads = traceReads;
-        this.timeoutMs = timeoutMs;
-        this.cacheOn = cache2;
-        this.cache = null;
-        if (!cache2) return;
-        if (traceReads === void 0 && !hasTracer()) {
-          this.cacheOn = false;
-          log("no file tracer (strace) on this machine: every step runs, and none is skipped");
-          return;
-        }
-        this.guard(() => {
-          this.cache = loadCommandCache(workspace);
-        });
-      }
-      workspace;
-      env;
-      log;
-      traceReads;
-      timeoutMs;
-      phases = [];
-      /** Steps whose effect came from the cache in this run, in order. */
-      restored = [];
-      /** Steps that failed once and passed on the second attempt. */
-      unstable = [];
-      cache;
-      cacheOn;
-      lastSnapshot = null;
-      forcedReal = /* @__PURE__ */ new Set();
-      /** Whether the cache is still in use for this run. */
-      get cacheActive() {
-        return this.cacheOn && this.cache !== null;
-      }
-      /**
-       * Record a phase that has just ended.
-       *
-       * name: what the span was.
-       * t0: when it started, from `Date.now()`.
-       */
-      mark(name, t0) {
-        this.phases.push({ name, seconds: since(t0) });
-      }
-      /**
-       * Time a piece of work as one phase.
-       *
-       * name: what the span is.
-       * work: the work; its result is returned.
-       */
-      async time(name, work) {
-        const t0 = Date.now();
-        try {
-          return await work();
-        } finally {
-          this.mark(name, t0);
-        }
-      }
-      /** Something other than a recipe step may have changed the workspace: take a fresh snapshot next time. */
-      invalidateSnapshot() {
-        this.lastSnapshot = null;
-      }
-      /**
-       * Restored steps whose files are no longer what the restore put back, in order.
-       *
-       * Returns those steps; a step whose check itself fails counts as broken.
-       */
-      brokenRestores() {
-        const cache2 = this.cache;
-        if (cache2 === null) return [];
-        return this.restored.filter((s) => {
-          const stored = cache2.steps[s];
-          return stored !== void 0 && this.guard(() => verifyEntries(this.workspace, stored)) !== null;
-        });
-      }
-      /**
-       * Make the given steps, and every step after them, run for real from now on.
-       *
-       * steps: the steps whose restored effect is not trusted any more.
-       */
-      forceReal(steps) {
-        if (steps.length === 0) return;
-        const first = Math.min(...steps.map((s) => CACHED_ORDER.indexOf(s)));
-        for (const s of CACHED_ORDER.slice(first)) this.forcedReal.add(s);
-        const cache2 = this.cache;
-        if (cache2 !== null && this.cacheOn) this.guard(() => forgetFrom(this.workspace, cache2, CACHED_ORDER[first]));
-        this.lastSnapshot = null;
-      }
-      /**
-       * Run one recipe command.
-       *
-       * step: which step this is.
-       * command: the command, or null when the recipe declares none.
-       * opts.cacheable: whether the cache may skip or record this step.
-       * opts.retry: whether a failure is tried once more without the tracer.
-       * opts.beforeRetry: work to do before the second attempt, such as recreating services.
-       * opts.afterFailed: earlier steps that had already failed.
-       * Returns the outcome; the caller appends it to its list.
-       */
-      async run(step, command, opts) {
-        const after = opts.afterFailed !== void 0 && opts.afterFailed.length > 0 ? { after_failed: [...opts.afterFailed] } : {};
-        if (command === null) return { step, command: null, ok: true, exit: null, seconds: 0, tail: "", ...after };
-        const cached = opts.cacheable && CACHED_ORDER.includes(step) ? step : null;
-        let cacheSeconds = 0;
-        const cacheTime = (work) => {
-          const t02 = Date.now();
-          try {
-            return work();
-          } finally {
-            cacheSeconds += (Date.now() - t02) / 1e3;
-          }
-        };
-        if (cached !== null && this.cacheActive && !this.forcedReal.has(cached)) {
-          const cache2 = this.cache;
-          const hit = cacheTime(() => this.guard(() => cacheHit(this.workspace, cached, cache2.steps[cached], command)) ?? false);
-          if (hit) {
-            this.log(`${step}: skipped, the command and the files it read and wrote are unchanged`);
-            this.restored.push(cached);
-            this.lastSnapshot = null;
-            const seconds2 = Math.round(cacheSeconds * 10) / 10;
-            this.phases.push({ name: `${step} (restored from the cache)`, seconds: seconds2 });
-            return {
-              step,
-              command,
-              ok: true,
-              exit: 0,
-              seconds: 0,
-              tail: "skipped: the command and the files it read and wrote are unchanged",
-              restored: true,
-              cache_seconds: seconds2,
-              ...after
-            };
-          }
-        }
-        const sudo = usesSudo(command);
-        const record = cached !== null && this.cacheActive && !sudo;
-        const before = record ? cacheTime(() => this.guard(() => this.lastSnapshot ?? snapshotStamps(this.workspace)) ?? null) : null;
-        this.log(`${step}: ${command}`);
-        const attempts = [];
-        const t0 = Date.now();
-        const traceFirst = record && before !== null && this.traceReads === void 0;
-        const first = runObserved(this.workspace, command, this.env, this.timeoutMs, traceFirst);
-        attempts.push({ exit: first.status, seconds: since(t0), tail: tailOf(`${first.stdout}
-${first.stderr}`), traced: first.traced });
-        this.mark(step, t0);
-        let ok = first.status === 0;
-        if (!ok && opts.retry && (attempts[0]?.seconds ?? 0) <= SECOND_ATTEMPT_LIMIT_SECONDS) {
-          if (opts.beforeRetry !== void 0) await opts.beforeRetry();
-          this.log(`${step}: failed (exit ${String(first.status)}); trying once more without the tracer`);
-          const t1 = Date.now();
-          const second = runObserved(this.workspace, command, this.env, this.timeoutMs, false);
-          attempts.push({ exit: second.status, seconds: since(t1), tail: tailOf(`${second.stdout}
-${second.stderr}`), traced: false });
-          this.mark(`${step} (second attempt)`, t1);
-          ok = second.status === 0;
-          if (ok) this.unstable.push(step);
-        }
-        let notCached;
-        if (cached !== null && this.cacheActive) {
-          const cache2 = this.cache;
-          if (!ok) {
-            cacheTime(() => this.guard(() => forgetFrom(this.workspace, cache2, cached)));
-            this.lastSnapshot = null;
-          } else if (sudo) {
-            notCached = "the command calls sudo, which loses its privileges under the tracer, so it ran untraced";
-            cacheTime(() => this.guard(() => forgetFrom(this.workspace, cache2, cached)));
-            this.lastSnapshot = null;
-          } else if (attempts.length > 1 || before === null) {
-            notCached = "it passed only on the untraced second attempt, so what it read is unknown";
-            cacheTime(() => this.guard(() => forgetFrom(this.workspace, cache2, cached)));
-            this.lastSnapshot = null;
-          } else {
-            cacheTime(
-              () => this.guard(() => {
-                const afterSnap = snapshotStamps(this.workspace);
-                const { writes, removed } = changedPaths3(before, afterSnap);
-                const supplied = this.traceReads?.(cached, command, this.workspace) ?? null;
-                const reads = supplied ?? first.reads;
-                if (reads === null) {
-                  notCached = "the tracer did not report what the command read";
-                  forgetFrom(this.workspace, cache2, cached);
-                } else {
-                  rememberCommand(this.workspace, cache2, cached, recordFor(this.workspace, command, reads, writes, removed, first.outsideWrites ?? []));
-                  for (const note of carryOutsideReads(this.workspace, cache2, first.outsideReads ?? [], void 0, cached)) this.log(`cache: ${note}`);
-                }
-                this.lastSnapshot = afterSnap;
-              })
-            );
-          }
-        }
-        const seconds = Math.round(cacheSeconds * 10) / 10;
-        if (cacheSeconds > 0) this.phases.push({ name: `${step} (cache bookkeeping)`, seconds });
-        const last = attempts[attempts.length - 1];
-        return {
-          step,
-          command,
-          ok,
-          exit: last.exit,
-          seconds: Math.round(attempts.reduce((n, a) => n + a.seconds, 0)),
-          tail: last.tail,
-          attempts,
-          ...cached !== null && this.cacheActive ? { cache_seconds: seconds } : {},
-          ...notCached === void 0 ? {} : { not_cached: notCached },
-          ...after
-        };
-      }
-      /**
-       * Run a cache operation; on any error, log one line and turn the cache off for the rest of the run.
-       *
-       * work: the cache operation.
-       * Returns its result, or undefined when it threw.
-       */
-      guard(work) {
-        if (!this.cacheOn) return void 0;
-        try {
-          return work();
-        } catch (e) {
-          this.cacheOn = false;
-          this.cache = null;
-          this.log(`the command cache failed (${e.message}); it is off for the rest of this run, and every step runs`);
-          return void 0;
-        }
-      }
-    };
-  }
-});
-
-// src/commands/sandbox.ts
-var sandbox_exports = {};
-__export(sandbox_exports, {
-  AGENT_ENV: () => AGENT_ENV,
-  HOST_APP_PORT: () => HOST_APP_PORT,
-  HOST_SERVICE_PORTS: () => HOST_SERVICE_PORTS,
-  MANIFEST_PATH: () => MANIFEST_PATH,
-  RUNTIME_ENV: () => RUNTIME_ENV,
-  UNTIL_STAGES: () => UNTIL_STAGES,
-  agentEnv: () => agentEnv,
-  applyProof: () => applyProof,
-  clearContainer: () => clearContainer,
-  closedEnv: () => closedEnv,
-  defaultScreenshot: () => defaultScreenshot,
-  dockerRunArgs: () => dockerRunArgs,
-  findBrowser: () => findBrowser,
-  formatPhases: () => formatPhases,
-  freezeManifest: () => freezeManifest,
-  hostAppCommand: () => hostAppCommand,
-  httpProbe: () => httpProbe,
-  httpStatus: () => httpStatus,
-  inadequacyKey: () => inadequacyKey,
-  inadequacyProblems: () => inadequacyProblems,
-  loadManifest: () => loadManifest,
-  loadManifestAt: () => loadManifestAt,
-  needsHost: () => needsHost,
-  parseDotenv: () => parseDotenv,
-  portHolds: () => portHolds,
-  provenCount: () => provenCount,
-  reachedTier: () => reachedTier,
-  sandboxEnv: () => sandboxEnv,
-  screenshotPlan: () => screenshotPlan,
-  seedIsCacheable: () => seedIsCacheable,
-  serveOnHost: () => serveOnHost,
-  shellBase: () => shellBase,
-  startSandbox: () => startSandbox,
-  stopServing: () => stopServing,
-  stripHostSecrets: () => stripHostSecrets,
-  tailOf: () => tailOf,
-  tailOfFile: () => tailOfFile,
-  tierAtLeast: () => tierAtLeast,
-  toEnvFile: () => toEnvFile,
-  trialMet: () => trialMet,
-  trialSandbox: () => trialSandbox
-});
-import { createHash as createHash5 } from "node:crypto";
-import { execFileSync as execFileSync5, spawn as spawn4, spawnSync as spawnSync5 } from "node:child_process";
-import { appendFileSync, existsSync as existsSync10, mkdirSync as mkdirSync5, mkdtempSync, openSync as openSync2, readFileSync as readFileSync12, readdirSync as readdirSync8, writeFileSync as writeFileSync5 } from "node:fs";
-import { homedir as homedir3, tmpdir as tmpdir3 } from "node:os";
-import { connect as connect2 } from "node:net";
-import { dirname as dirname2, join as join13 } from "node:path";
-function loadManifest(root) {
-  return loadManifestAt(resolveRead(root, MANIFEST_PATH));
-}
-function loadManifestAt(path2) {
-  if (!existsSync10(path2)) return { kind: "missing" };
-  let doc;
-  try {
-    doc = JSON.parse(readFileSync12(path2, "utf8"));
-  } catch (e) {
-    return { kind: "invalid", errors: [`not JSON: ${e.message}`] };
-  }
-  const r = validate("sandbox", doc);
-  if (!r.ok) return { kind: "invalid", errors: r.errors.map((e) => `${e.path} ${e.message}`) };
-  return { kind: "ok", manifest: doc };
-}
-function shellBase() {
-  const base = {};
-  for (const k of ["PATH", "HOME", "TMPDIR", "LANG", "CI", "RUNNER_TEMP"]) {
-    const v = process.env[k];
-    if (v !== void 0) base[k] = v;
-  }
-  return base;
-}
-function closedEnv(workspace) {
-  const file = join13(workspace, RUNTIME_ENV);
-  if (!existsSync10(file)) return null;
-  return { ...shellBase(), ...parseDotenv(readFileSync12(file, "utf8")) };
-}
-function parseDotenv(text) {
-  const out = {};
-  const lines = text.split(/\r?\n/);
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i] ?? "";
-    const trimmed = line.trim();
-    if (trimmed === "" || trimmed.startsWith("#")) continue;
-    const m = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/.exec(line);
-    if (m?.[1] === void 0) continue;
-    const key = m[1];
-    const raw = (m[2] ?? "").trimStart();
-    if (raw.startsWith('"') || raw.startsWith("'")) {
-      const quote = raw[0];
-      const inner = raw.slice(1);
-      const findClosing = (s) => {
-        for (let k = 0; k < s.length; k += 1) {
-          if (s[k] === quote && (quote === "'" || s[k - 1] !== "\\")) return k;
-        }
-        return -1;
-      };
-      let closeIdx = findClosing(inner);
-      if (closeIdx !== -1) {
-        out[key] = inner.slice(0, closeIdx);
-      } else {
-        const parts = [inner];
-        while (i + 1 < lines.length) {
-          i += 1;
-          const next = lines[i] ?? "";
-          closeIdx = findClosing(next);
-          if (closeIdx !== -1) {
-            parts.push(next.slice(0, closeIdx));
-            break;
-          }
-          parts.push(next);
-        }
-        out[key] = parts.join("\n");
-      }
-    } else {
-      out[key] = raw.trimEnd();
-    }
-  }
-  return out;
-}
-function sandboxEnv(manifest, secretBlob) {
-  const secrets = secretBlob === void 0 ? {} : parseDotenv(secretBlob);
-  const env = {};
-  const missing = [];
-  for (const v of manifest.env) {
-    if (v.value !== void 0) env[v.name] = v.value;
-    else if (v.secret !== void 0) {
-      const s = secrets[v.secret];
-      if (s === void 0) missing.push(`${v.name} (from ${v.secret} in FACTORY_SANDBOX_ENV)`);
-      else env[v.name] = s;
-    }
-  }
-  return { env, missing };
-}
-function toEnvFile(env) {
-  const q = (s) => `'${s.replace(/'/g, `'"'"'`)}'`;
-  return Object.keys(env).sort().map((k) => `export ${k}=${q(env[k] ?? "")}`).join("\n") + "\n";
-}
-function portOpen(port) {
-  return new Promise((resolve6) => {
-    const s = connect2({ host: "127.0.0.1", port });
-    s.setTimeout(1e3);
-    s.once("connect", () => {
-      s.destroy();
-      resolve6(true);
-    });
-    s.once("error", () => resolve6(false));
-    s.once("timeout", () => {
-      s.destroy();
-      resolve6(false);
-    });
-  });
-}
-function portHolds(port, holdMs = 500) {
-  return new Promise((resolve6) => {
-    let done = false;
-    const finish = (ok) => {
-      if (done) return;
-      done = true;
-      s.destroy();
-      resolve6(ok);
-    };
-    const s = connect2({ host: "127.0.0.1", port });
-    s.setTimeout(holdMs + 1e3);
-    s.once("connect", () => setTimeout(() => finish(true), holdMs));
-    s.once("data", () => finish(true));
-    s.once("end", () => finish(false));
-    s.once("close", () => finish(false));
-    s.once("error", () => finish(false));
-    s.once("timeout", () => finish(false));
-  });
-}
-function clearContainer(name) {
-  spawnSync5("docker", ["rm", "-f", name], { stdio: "ignore" });
-}
-async function waitForServiceReady(svc, timeoutMs = 9e4) {
-  const deadline = Date.now() + timeoutMs;
-  const container = `bsf-${svc.name}`;
-  while (Date.now() <= deadline) {
-    if (await portOpen(svc.port)) {
-      if (svc.ready_command !== void 0 && svc.ready_command.trim() !== "") {
-        const probe2 = spawnSync5("docker", ["exec", container, "sh", "-c", svc.ready_command], {
-          encoding: "utf8",
-          timeout: 15e3
-        });
-        if (probe2.status === 0) return true;
-      } else {
-        await new Promise((res) => setTimeout(res, 600));
-        const running = spawnSync5("docker", ["inspect", "-f", "{{.State.Running}}", container], {
-          encoding: "utf8",
-          timeout: 5e3
-        });
-        const state = running.stdout.trim().toLowerCase();
-        const containerAlive = running.status === 0 && state !== "false" && state !== "exited" && state !== "dead";
-        if (containerAlive && await portHolds(svc.port) && await portHolds(svc.port)) {
-          return true;
-        }
-      }
-    }
-    await new Promise((res) => setTimeout(res, 1e3));
-  }
-  return false;
-}
-function dockerRunArgs(svc) {
-  const targetPort = svc.container_port ?? svc.port;
-  const args = ["run", "-d", "--rm", "--name", `bsf-${svc.name}`, "-p", `127.0.0.1:${svc.port}:${targetPort}`];
-  for (const extra of svc.extra_ports ?? []) {
-    if (extra !== svc.port) args.push("-p", `127.0.0.1:${extra}:${extra}`);
-  }
-  for (const [k, v] of Object.entries(svc.env ?? {})) args.push("-e", `${k}=${v}`);
-  if (svc.entrypoint !== void 0 && svc.entrypoint.trim() !== "") {
-    args.push("--entrypoint", svc.entrypoint);
-  }
-  args.push(svc.image);
-  if (svc.command !== void 0 && svc.command.length > 0) {
-    args.push(...svc.command);
-  }
-  return args;
-}
-function stripHostSecrets(m, env) {
-  const secretNames = new Set(
-    m.env.filter((v) => v.secret !== void 0 || v.kind === "test_mode").map((v) => v.name)
-  );
-  const out = {};
-  for (const [k, v] of Object.entries(env)) {
-    if (!secretNames.has(k)) out[k] = v;
-  }
-  return out;
-}
-async function startSandbox(opts) {
-  const log = opts.log ?? ((l) => process.stdout.write(`${l}
-`));
-  const loaded = loadManifest(opts.root);
-  if (loaded.kind === "missing") {
-    throw new Error(`no ${MANIFEST_PATH} in this checkout: setup has not finished, so there is no sandbox to start`);
-  }
-  if (loaded.kind === "invalid") throw new Error(`${MANIFEST_PATH} is invalid:
-  ${loaded.errors.join("\n  ")}`);
-  const m = loaded.manifest;
-  const { env, missing } = sandboxEnv(m, opts.secretBlob);
-  if (missing.length > 0) throw new Error(`the sandbox needs values that are not set: ${missing.join(", ")}`);
-  for (const svc of m.services) {
-    clearContainer(`bsf-${svc.name}`);
-    const args = dockerRunArgs(svc);
-    log(`starting ${svc.name} (${svc.image}) on ${svc.port}`);
-    execFileSync5("docker", args, { stdio: "inherit" });
-    if (!await waitForServiceReady(svc, 9e4)) {
-      throw new Error(`${svc.name} did not become ready on port ${svc.port} within 90s`);
-    }
-  }
-  const stubDir = join13(process.env["RUNNER_TEMP"] ?? tmpdir3(), "bsf-stubs");
-  const interception = applyInterception(stubDir, m.stubs ?? [], log);
-  if (interception !== null) Object.assign(env, interception.env);
-  await startStubs(m.stubs ?? [], opts.workspace, { ...shellBase(), ...env }, join13(stubDir, "logs"), log);
-  const workspaceEnv = opts.keepSecretsOffWorkspace === true ? stripHostSecrets(m, env) : env;
-  const file = join13(opts.workspace, RUNTIME_ENV);
-  mkdirSync5(join13(opts.workspace, ".factory/sandbox"), { recursive: true });
-  writeFileSync5(file, toEnvFile(workspaceEnv), { mode: 384 });
-  const exclude = join13(opts.workspace, ".git/info/exclude");
-  if (existsSync10(join13(opts.workspace, ".git"))) {
-    mkdirSync5(join13(opts.workspace, ".git/info"), { recursive: true });
-    const current = existsSync10(exclude) ? readFileSync12(exclude, "utf8") : "";
-    if (!current.split("\n").includes(RUNTIME_ENV)) appendFileSync(exclude, `${RUNTIME_ENV}
-`);
-  }
-  if (m.commands.install !== null) {
-    const runner = opts.runner ?? new StepRunner(opts.workspace, { ...shellBase(), ...env }, log, void 0, 30 * 60 * 1e3, opts.cache ?? true);
-    const r = await runner.run("install", m.commands.install, { cacheable: true, retry: false });
-    if (r.tail !== "") log(r.tail);
-    if (!r.ok) throw new Error(`install failed (exit ${r.exit ?? "signal"}): ${m.commands.install}`);
-  }
-  if (m.commands.seed) {
-    log(`seeding: ${m.commands.seed}`);
-    const seeded = spawnSync5("bash", ["-c", m.commands.seed], {
-      cwd: opts.workspace,
-      env: { ...shellBase(), ...env },
-      stdio: "inherit"
-    });
-    if (seeded.status !== 0) throw new Error(`seed failed (exit ${seeded.status ?? "signal"}): ${m.commands.seed}`);
-  }
-  return {
-    tier: m.tier,
-    services: m.services.map((s) => s.name),
-    envNames: Object.keys(workspaceEnv).sort(),
-    envFile: RUNTIME_ENV,
-    resolvedEnv: { ...env }
-  };
-}
-function tierAtLeast(a, b) {
-  return TIER_RANK[a] >= TIER_RANK[b];
-}
-function listenSentence(status, address) {
-  if (status === null) return `; the app did not answer at ${address}`;
-  return `; the app answered ${status}`;
-}
-function reachedTier(steps, appOk, screenshot) {
-  const failed = (s) => steps.some((x) => x.step === s && !x.ok);
-  const ran = (s) => steps.some((x) => x.step === s && x.command !== null);
-  if (failed("install") || failed("build") || failed("seed")) return "static";
-  if (failed("control")) return "static";
-  if (!ran("build") && !ran("test") && !ran("install")) return "static";
-  if (appOk && screenshot) return "renders";
-  if (failed("test")) return "static";
-  return "build_and_test";
-}
-function trialMet(t) {
-  if (t.until !== void 0) return false;
-  const suiteFailed = t.steps.some((s) => s.step === "test" && s.command !== null && !s.ok);
-  if (suiteFailed) return false;
-  return t.reached === t.claimed && proofComplete(t);
-}
-function provenCount(t) {
-  return (t.probes ?? []).filter((p) => p.ok && p.status !== "inert").length + (t.sign_in?.ok === true ? 1 : 0);
-}
-function loopbackAlternate(url2) {
-  let parsed;
-  try {
-    parsed = new URL(url2);
-  } catch {
-    return null;
-  }
-  if (parsed.hostname === "localhost") parsed.hostname = "127.0.0.1";
-  else if (parsed.hostname === "127.0.0.1") parsed.hostname = "localhost";
-  else return null;
-  return parsed.toString();
-}
-function describeFetchError(err) {
-  if (!(err instanceof Error)) return String(err);
-  const cause = err.cause;
-  const causeCode = cause !== null && typeof cause === "object" && "code" in cause && typeof cause.code === "string" ? cause.code : null;
-  const causeMsg = cause instanceof Error ? cause.message : null;
-  const parts = [err.name || "Error"];
-  if (causeCode !== null) parts.push(causeCode);
-  else if (causeMsg !== null && causeMsg !== err.message) parts.push(causeMsg);
-  else if (err.message) parts.push(err.message);
-  return parts.join(": ");
-}
-async function httpProbe(url2, timeoutMs = 5e3) {
-  const once = async (target, limitMs) => {
-    const t0 = Date.now();
-    try {
-      const r = await fetch(target, { redirect: "manual", signal: AbortSignal.timeout(Math.max(100, limitMs)) });
-      return { status: r.status, url: target, elapsedMs: Date.now() - t0, error: null };
-    } catch (err) {
-      return { status: null, url: target, elapsedMs: Date.now() - t0, error: describeFetchError(err) };
-    }
-  };
-  const first = await once(url2, timeoutMs);
-  if (first.status !== null) return first;
-  const alt = loopbackAlternate(url2);
-  if (alt === null) return first;
-  const second = await once(alt, timeoutMs);
-  if (second.status !== null) return second;
-  return {
-    status: null,
-    url: first.url,
-    elapsedMs: first.elapsedMs,
-    error: `${first.error ?? "no response"} (${first.elapsedMs}ms); alternate ${second.url}: ${second.error ?? "no response"} (${second.elapsedMs}ms)`
-  };
-}
-async function httpStatus(url2) {
-  const res = await httpProbe(url2);
-  return res.status;
-}
-function shellSingleQuote(command) {
-  return `'${command.replace(/'/g, `'"'"'`)}'`;
-}
-function hostAppCommand(build2, run4) {
-  if (build2 === null || build2.trim() === "") return run4;
-  return `bash -c ${shellSingleQuote(build2)} && bash -c ${shellSingleQuote(run4)}`;
-}
-function seedIsCacheable(m) {
-  return m.services.length === 0;
-}
-async function trialSandbox(opts) {
-  const tStart = Date.now();
-  const log = opts.log ?? ((l) => process.stdout.write(`${l}
-`));
-  mkdirSync5(dirname2(opts.out), { recursive: true });
-  const loaded = loadManifestAt(opts.manifestPath);
-  if (loaded.kind !== "ok") {
-    const why = loaded.kind === "missing" ? "the candidate manifest was not written" : `the candidate manifest is invalid: ${loaded.errors.join("; ")}`;
-    const report2 = {
-      schema: "sandbox-trial/1",
-      claimed: "static",
-      reached: "static",
-      steps: [],
-      app_url: null,
-      app_status: null,
-      screenshot: null,
-      summary: why
-    };
-    writeFileSync5(opts.out, `${JSON.stringify(report2, null, 2)}
-`);
-    return report2;
-  }
-  const m = loaded.manifest;
-  const outDir = dirname2(opts.out);
-  const signInDir = join13(outDir, "sign-in");
-  const tRead = Date.now();
-  const { env, missing } = sandboxEnv(m, opts.secretBlob);
-  const runEnv = { ...shellBase(), ...env, BSF_SIGN_IN_DIR: signInDir, ...m.app_url === null ? {} : { BSF_APP_URL: m.app_url } };
-  const problems = bootProblems(m, opts.workspace, parseDotenv(opts.secretBlob ?? ""), opts.fakeKeys ?? null);
-  excludeFromGit(opts.workspace, ".factory/sandbox/command-cache/");
-  const runner = new StepRunner(opts.workspace, runEnv, (l) => log(`trial ${l}`), opts.traceReads, 30 * 60 * 1e3, opts.cache ?? true);
-  runner.mark("read the recipe and check it", tRead);
-  const skippedInstall = missing.length > 0 || problems.length > 0;
-  let steps = [];
-  let appStatus = null;
-  let shot = null;
-  let signIn;
-  let probes;
-  let heard = false;
-  let stopped = false;
-  let checks = [];
-  const stopAfter = (stage) => {
-    if (opts.until === stage) stopped = true;
-    return stopped;
-  };
-  const startServices = async (record) => {
-    let all = true;
-    for (const svc of m.services) {
-      clearContainer(`bsf-${svc.name}`);
-      const r = spawnSync5("docker", dockerRunArgs(svc), { encoding: "utf8" });
-      const up = r.status === 0 && await waitForServiceReady(svc, 9e4);
-      if (!up) {
-        all = false;
-        if (record) {
-          steps.push({
-            step: "install",
-            command: `docker run ${svc.image}`,
-            ok: false,
-            exit: r.status,
-            seconds: 0,
-            tail: tailOf(`${r.stdout ?? ""}
-${r.stderr ?? ""}
-${svc.name} did not open port ${svc.port}`)
-          });
-        }
-      }
-    }
-    return all;
-  };
-  const pass = async () => {
-    if (skippedInstall) {
-      steps.push({
-        step: "install",
-        command: null,
-        ok: false,
-        exit: null,
-        seconds: 0,
-        tail: missing.length > 0 ? `values not set: ${missing.join(", ")}` : problems.join("\n")
-      });
-      return;
-    }
-    if (m.services.length > 0 && !await runner.time("services", () => startServices(true))) return;
-    if ((m.stubs ?? []).length > 0) {
-      const stubDir = join13(outDir, "stubs");
-      const started = await runner.time("stubs", async () => {
-        try {
-          const interception = applyInterception(stubDir, m.stubs ?? [], log);
-          if (interception !== null) Object.assign(runEnv, interception.env);
-          await startStubs(m.stubs ?? [], opts.workspace, runEnv, join13(stubDir, "logs"), log);
-          return true;
-        } catch (e) {
-          steps.push({ step: "install", command: "start the stubs", ok: false, exit: null, seconds: 0, tail: e.message });
-          return false;
-        }
-      });
-      if (!started) return;
-    }
-    const failed = [];
-    const step = async (name, command, cacheable, beforeRetry) => {
-      opts.beforeStep?.(name, opts.workspace);
-      const outcome2 = await runner.run(name, command, {
-        cacheable,
-        retry: true,
-        afterFailed: failed,
-        ...beforeRetry === void 0 ? {} : { beforeRetry }
-      });
-      steps.push(outcome2);
-      if (!outcome2.ok) failed.push(name);
-      return outcome2.ok;
-    };
-    if (!await step("install", m.commands.install, true)) return;
-    if (stopAfter("install")) return;
-    const built = await step("build", m.commands.build, true);
-    if (stopAfter("build")) return;
-    if (m.commands.seed) {
-      await step(
-        "seed",
-        m.commands.seed,
-        seedIsCacheable(m),
-        m.services.length > 0 ? async () => {
-          await runner.time("services (recreated before the second seed)", () => startServices(false));
-        } : void 0
-      );
-    }
-    if (stopAfter("seed")) return;
-    if (built && m.commands.run !== null && (m.app_url ?? null) !== null) {
-      await hear(failed);
-      runner.invalidateSnapshot();
-    }
-    if (stopped || stopAfter("run") || stopAfter("sign_in") || stopAfter("probes")) return;
-    await step("test", m.commands.test, true);
-    if (stopAfter("test")) return;
-    const real = [m.commands.build, m.commands.test].filter((c) => c !== null);
-    if (real.length > 0 && steps.every((s) => s.ok)) {
-      const t0 = Date.now();
-      const empty2 = mkdtempSync(join13(tmpdir3(), "bsf-control-"));
-      const passedEmpty = real.every((c) => spawnSync5("bash", ["-c", c], { cwd: empty2, env: runEnv, encoding: "utf8", timeout: 10 * 60 * 1e3 }).status === 0);
-      runner.mark("empty-directory control", t0);
-      steps.push({
-        step: "control",
-        command: real.join(" && "),
-        ok: !passedEmpty,
-        exit: null,
-        seconds: Math.round((Date.now() - t0) / 1e3),
-        tail: passedEmpty ? "the build and test commands also pass in an empty directory, so they do not build or test this repo" : "the build and test commands fail in an empty directory: they depend on this repo's code"
-      });
-    }
-    if (steps.every((s) => s.ok)) checks = await runChecks();
-  };
-  const runChecks = async () => {
-    const found = [];
-    if (m.commands.coverage != null && m.commands.coverage.trim() !== "") {
-      const report2 = m.coverage_report;
-      if (report2 === void 0) {
-        found.push({ kind: "coverage", name: "coverage", ok: false, detail: "commands.coverage is set but coverage_report says nowhere to read it" });
-      } else {
-        let reseedErr = null;
-        if (m.commands.seed) {
-          log(`trial seed again, before coverage: ${m.commands.seed}`);
-          const reseed = plainRun(runner, "seed again, before coverage", m.commands.seed, opts.workspace, runEnv, 10 * 60 * 1e3);
-          if (reseed.status !== 0) {
-            reseedErr = `pre-coverage seed failed (exit ${String(reseed.status)}): ${tailOf(reseed.output)}`;
-            log(reseedErr);
-          }
-        }
-        if (reseedErr !== null) {
-          found.push({ kind: "coverage", name: "coverage", ok: false, detail: reseedErr });
-        } else {
-          log(`trial coverage: ${m.commands.coverage}`);
-          const r = plainRun(runner, "coverage", m.commands.coverage, opts.workspace, runEnv, 30 * 60 * 1e3);
-          const numbers = readCoverage(opts.workspace, report2);
-          const files2 = numbers === null ? 0 : Object.keys(numbers.by_file).length;
-          found.push({
-            kind: "coverage",
-            name: "coverage",
-            ok: r.status === 0 && files2 > 0,
-            detail: r.status !== 0 ? `exit ${String(r.status)}: ${tailOf(r.output)}` : files2 === 0 ? `no ${report2.format} report with any file in it at ${report2.path}` : `${report2.format} report at ${report2.path}: ${files2} file(s), ${numbers?.total_pct ?? 0}% of lines`,
-            ...r.status === 0 && files2 > 0 && numbers !== null ? { total_pct: numbers.total_pct } : {}
-          });
-        }
-      }
-    }
-    for (const check of m.static_checks ?? []) {
-      log(`trial static check ${check.name}: ${check.command}`);
-      const r = await runner.time(`static check ${check.name}`, () => runSarifCheck(opts.workspace, check, runEnv));
-      const n = Object.values(r.counts).reduce((a, f) => a + Object.values(f).reduce((x, y) => x + y, 0), 0);
-      found.push({
-        kind: "static",
-        name: check.name,
-        ok: !r.unavailable,
-        detail: r.unavailable ? r.detail : `SARIF at ${check.sarif}: ${n} finding(s) across ${Object.keys(r.counts).length} rule(s)`
-      });
-    }
-    return found;
-  };
-  async function hear(failedBefore) {
-    const address = m.app_url ?? null;
-    if (heard || m.commands.run === null || address === null) return;
-    heard = true;
-    log(`trial run: ${m.commands.run}`);
-    const child = spawn4("bash", ["-c", m.commands.run], {
-      cwd: opts.workspace,
-      env: runEnv,
-      // On Windows a detached process leaves a pid that taskkill cannot see,
-      // and the server keeps the port. The Unix process group still needs it.
-      detached: process.platform !== "win32"
-    });
-    let output = "";
-    child.stdout?.on("data", (d) => {
-      output += d.toString();
-    });
-    child.stderr?.on("data", (d) => {
-      output += d.toString();
-    });
-    try {
-      const t0 = Date.now();
-      const deadline = t0 + (opts.appWaitMs ?? 18e4);
-      let lastProbe = null;
-      while (Date.now() < deadline) {
-        const remaining = Math.max(250, deadline - Date.now());
-        lastProbe = await httpProbe(address, Math.min(5e3, remaining));
-        appStatus = lastProbe.status;
-        if (appStatus !== null) break;
-        if (child.exitCode !== null) break;
-        const sleepMs = Math.min(2e3, deadline - Date.now());
-        if (sleepMs <= 0) break;
-        await new Promise((res) => setTimeout(res, sleepMs));
-      }
-      runner.mark("run (waiting for the app to answer)", t0);
-      const answered = appStatus !== null;
-      const probeDetail = lastProbe?.error ? ` (last probe: ${lastProbe.error})` : "";
-      const listenNote = answered ? `the app answered ${appStatus}` : `${address} did not answer${probeDetail}`;
-      steps.push({
-        step: "run",
-        command: m.commands.run,
-        ok: answered,
-        exit: child.exitCode,
-        seconds: Math.round((Date.now() - t0) / 1e3),
-        tail: tailOf(`${output}
-${listenNote}`),
-        ...failedBefore.length > 0 ? { after_failed: [...failedBefore] } : {}
-      });
-      if (!answered) return;
-      const file = join13(outDir, "screenshot.png");
-      const took = await runner.time("screenshot", () => (opts.screenshot ?? defaultScreenshot)(address, file));
-      steps.push({ step: "screenshot", command: null, ok: took, exit: null, seconds: 0, tail: took ? file : "the screenshot could not be taken" });
-      if (took) shot = file;
-      if (opts.until === "run") return;
-      let cookies = [];
-      if (m.sign_in !== void 0) {
-        log(`trial sign_in: ${m.sign_in.command}`);
-        mkdirSync5(signInDir, { recursive: true });
-        const minted = await runner.time("sign-in", () => mintSession(m, opts.workspace, runEnv));
-        signIn = { ok: minted.ok, detail: minted.detail };
-        cookies = minted.cookies;
-        log(`  ${minted.detail}`);
-        if (!minted.ok) {
-          const printed = minted.printed ?? [];
-          signIn = { ...signIn, diagnosis: await runner.time("look at the pages after a failed sign-in", () => (opts.look ?? lookAtPages)({ appUrl: address, paths: signedInPaths(m), cookies: printed, dir: signInDir, screenshot: opts.screenshot ?? defaultScreenshot })) };
-        }
-      }
-      if (opts.until === "sign_in") return;
-      if ((m.dependencies ?? []).length > 0) {
-        probes = await runner.time("probes", () => runProbes(m, address, cookies));
-        for (const p of probes) log(`  probe ${p.dependency}: ${p.ok ? p.status ?? "ok" : "failed"}: ${p.detail}`);
-        const refused = probes.filter((p) => p.signed_in && !p.ok);
-        if (signIn?.ok === true && refused.length > 0) {
-          const paths = refused.map((p) => p.path).filter((p) => p.startsWith("/"));
-          signIn = { ...signIn, diagnosis: await runner.time("look at the pages a signed-in probe was refused", () => (opts.look ?? lookAtPages)({ appUrl: address, paths, cookies, dir: signInDir, screenshot: opts.screenshot ?? defaultScreenshot })) };
-        }
-      }
-    } finally {
-      stopChild(child);
-    }
-  }
-  await pass();
-  const restoredSteps = [...runner.restored];
-  const brokeAfterRestore = restoredSteps.length > 0 && !skippedInstall && (steps.some((s) => !s.ok && s.step !== "control" && s.step !== "screenshot") || heard && appStatus === null);
-  let healed = [];
-  if (brokeAfterRestore) {
-    const broken = runner.brokenRestores();
-    healed = broken.length > 0 ? [broken[0]] : restoredSteps;
-    log(`trial: something failed after ${healed.join(", ")} came from the cache; running ${healed.length === 1 ? "it" : "them"} for real and trying again`);
-    runner.forceReal(healed);
-    steps = [];
-    appStatus = null;
-    shot = null;
-    signIn = void 0;
-    probes = void 0;
-    heard = false;
-    stopped = false;
-    checks = [];
-    await pass();
-  }
-  const tReport = Date.now();
-  const listenBlocked = skippedInstall || steps.some((s) => !s.ok && (s.step === "install" || s.step === "build"));
-  const url2 = m.app_url ?? null;
-  const stoppedEarly = opts.until !== void 0 && UNTIL_STAGES.indexOf(opts.until) < UNTIL_STAGES.indexOf("sign_in");
-  if (!listenBlocked && !stoppedEarly && m.sign_in !== void 0 && signIn === void 0) signIn = { ok: false, detail: "the app did not answer, so no session was minted" };
-  if (!listenBlocked && !stoppedEarly && opts.until !== "sign_in" && probes === void 0 && (m.dependencies ?? []).length > 0) {
-    probes = (m.dependencies ?? []).map((d) => ({ dependency: d.name, path: d.probe?.url ?? d.probe?.path ?? "", signed_in: d.probe?.signed_in ?? false, ok: false, status: "failed", detail: "the app did not answer, so nothing was probed" }));
-  }
-  const named = namesFromBootLog(steps.map((s) => s.tail).join("\n"));
-  const measured = reachedTier(steps, appStatus !== null && appStatus < 500, shot !== null);
-  const reached = opts.until === void 0 ? measured : "static";
-  const failedSteps = steps.filter((s) => !s.ok);
-  const stopNote = opts.until === void 0 ? "" : `stopped after ${opts.until} as asked (--until), measured ${measured} so far; `;
-  const summaryBody = failedSteps.length === 0 ? `${stopNote}reached ${reached}${reached === m.tier ? ", as claimed" : `; the manifest claimed ${m.tier}`}` : `${stopNote}reached ${reached}: ${failedSteps.map((s) => `${s.step} failed${s.command === null ? "" : ` (${s.command})`}${s.after_failed === void 0 ? "" : ` after ${s.after_failed.join(", ")} failed`}`).join("; ")}`;
-  const listen = !heard || url2 === null ? "" : listenSentence(appStatus, url2);
-  const summary2 = summaryBody + listen;
-  const failedChecks = checks.filter((c) => !c.ok);
-  const unproven = [
-    ...signIn !== void 0 && !signIn.ok ? ["sign-in"] : [],
-    ...(probes ?? []).filter((p) => !p.ok).map((p) => p.dependency)
-  ];
-  runner.mark("write the report", tReport);
-  const wall = since(tStart);
-  const attributed = runner.phases.reduce((n, p) => n + p.seconds, 0);
-  const report = {
-    schema: "sandbox-trial/1",
-    claimed: m.tier,
-    reached,
-    steps,
-    app_url: url2,
-    app_status: appStatus,
-    screenshot: shot,
-    summary: summary2 + (failedChecks.length === 0 ? "" : `; ${failedChecks.map((c) => `${c.name} check failed`).join(", ")}`) + (unproven.length === 0 ? "" : `; not proven: ${unproven.join(", ")}`),
-    ...checks.length === 0 ? {} : { checks },
-    ...signIn === void 0 ? {} : { sign_in: signIn },
-    ...probes === void 0 ? {} : { probes },
-    ...named.missing.length === 0 ? {} : { return_to_screen: named.missing },
-    ...named.rejected.length === 0 ? {} : { rejected_names: named.rejected },
-    phases: runner.phases,
-    wall_seconds: wall,
-    unattributed_seconds: Math.max(0, Math.round((wall - attributed) * 10) / 10),
-    ...runner.unstable.length === 0 ? {} : { unstable: [...runner.unstable] },
-    ...healed.length === 0 ? {} : { healed },
-    ...opts.until === void 0 ? {} : { until: opts.until, measured_before_stop: measured }
-  };
-  writeFileSync5(opts.out, `${JSON.stringify(report, null, 2)}
-`);
-  log(summary2);
-  for (const line of formatPhases(report)) log(line);
-  return report;
-}
-function formatPhases(report) {
-  if (report.phases === void 0) return ["this trial did not record its phases"];
-  const width = Math.max(10, ...report.phases.map((p) => p.name.length));
-  return [
-    "where the trial's time went:",
-    ...report.phases.map((p) => `  ${p.name.padEnd(width)}  ${p.seconds.toFixed(1).padStart(7)} s`),
-    `  ${"total".padEnd(width)}  ${(report.wall_seconds ?? 0).toFixed(1).padStart(7)} s`,
-    `  ${"not in any phase".padEnd(width)}  ${(report.unattributed_seconds ?? 0).toFixed(1).padStart(7)} s`
-  ];
-}
-function signedInPaths(m) {
-  const paths = ["/"];
-  for (const d of m.dependencies ?? []) {
-    const p = d.probe?.path;
-    if (p !== void 0 && d.probe?.signed_in === true && !paths.includes(p)) paths.push(p);
-  }
-  return paths;
-}
-function stopChild(child) {
-  const pid = child.pid;
-  if (pid === void 0) return;
-  if (process.platform === "win32") {
-    spawnSync5("taskkill", ["/F", "/T", "/PID", String(pid)], { stdio: "ignore" });
-    return;
-  }
-  try {
-    process.kill(-pid, "SIGTERM");
-  } catch {
-  }
-  try {
-    child.kill("SIGTERM");
-  } catch {
-  }
-}
-function defaultScreenshot(url2, file, storage = null) {
-  const plan = screenshotPlan(findBrowser(), chromiumPresent(), url2, file, storage);
-  if (plan.install) {
-    const install = spawnSync5("npx", ["-y", "playwright@1", "install", "--with-deps", "chromium"], { stdio: "inherit" });
-    if (install.status !== 0) return false;
-  }
-  const r = spawnSync5("npx", ["-y", "playwright@1", ...plan.args], { stdio: "inherit" });
-  return r.status === 0 && existsSync10(file);
-}
-function findBrowser(exists = existsSync10) {
-  for (const channel of ["chrome", "msedge"]) {
-    const path2 = CHANNEL_PATHS[channel].find((p) => exists(p));
-    if (path2 !== void 0) return { channel, path: path2 };
-  }
-  return null;
-}
-function screenshotPlan(browser, chromiumCached, url2, file, storage) {
-  const args = ["screenshot", "--full-page", "--wait-for-timeout", "2000"];
-  if (browser !== null) args.push("--channel", browser.channel);
-  if (storage !== null) args.push("--load-storage", storage);
-  args.push(url2, file);
-  return { install: browser === null && !chromiumCached, args };
-}
-function chromiumPresent() {
-  const roots = [
-    process.env["PLAYWRIGHT_BROWSERS_PATH"],
-    join13(homedir3(), ".cache", "ms-playwright"),
-    join13(homedir3(), "AppData", "Local", "ms-playwright")
-  ].filter((p) => typeof p === "string" && p !== "");
-  for (const root of roots) {
-    if (!existsSync10(root)) continue;
-    try {
-      if (readdirSync8(root).some((name) => name.startsWith("chromium"))) return true;
-    } catch {
-    }
-  }
-  return false;
-}
-function freezeManifest(rounds, now) {
-  let best = null;
-  const trials = [];
-  rounds.forEach((r, i) => {
-    let t;
-    try {
-      t = JSON.parse(readFileSync12(r.trial, "utf8"));
-    } catch {
-      return;
-    }
-    trials.push(t);
-    const loaded = loadManifestAt(r.candidate);
-    if (loaded.kind !== "ok") return;
-    if (best === null || TIER_RANK[t.reached] > TIER_RANK[best.tier] || TIER_RANK[t.reached] === TIER_RANK[best.tier] && provenCount(t) >= provenCount(best.t)) {
-      best = { i, tier: t.reached, m: JSON.parse(readFileSync12(r.candidate, "utf8")), t };
-    }
-  });
-  if (best === null) throw new Error("no round produced a valid candidate manifest");
-  const b = best;
-  const agentEpisode = Array.isArray(b.m["episode"]) ? b.m["episode"] : [];
-  const next = agentEpisode.reduce((n, e) => Math.max(n, e.attempt), 0) + 1;
-  const kept = { ...b.m };
-  const droppedChecks = [];
-  for (const c of b.t.checks ?? []) {
-    if (c.ok) continue;
-    if (c.kind === "coverage") {
-      const commands = { ...kept["commands"] };
-      droppedChecks.push({ from: "trial", what: `commands.coverage: ${String(commands["coverage"])}`, why: c.detail });
-      delete commands["coverage"];
-      kept["commands"] = commands;
-      delete kept["coverage_report"];
-    } else {
-      const list = kept["static_checks"] ?? [];
-      const gone = list.find((x) => x.name === c.name);
-      kept["static_checks"] = list.filter((x) => x.name !== c.name);
-      droppedChecks.push({ from: "trial", what: `static check ${c.name}: ${gone?.command ?? ""}`, why: c.detail });
-    }
-  }
-  if (Array.isArray(kept["static_checks"]) && kept["static_checks"].length === 0) delete kept["static_checks"];
-  applyProof(kept, b.t, droppedChecks);
-  if (droppedChecks.length > 0) {
-    kept["dropped"] = [...kept["dropped"] ?? [], ...droppedChecks];
-  }
-  const manifest = {
-    ...kept,
-    tier: b.tier,
-    tier_reason: b.tier === "renders" ? null : b.t.claimed === b.tier ? b.m["tier_reason"] ?? b.t.summary : `measured: ${b.t.summary}`,
-    episode: [
-      ...agentEpisode,
-      ...trials.map((t, k) => ({
-        attempt: next + k,
-        tried: `trial of round ${k + 1}: ${t.steps.filter((s) => s.command !== null).map((s) => s.step).join(", ") || "nothing to run"}`,
-        observed: t.summary,
-        changed: null
-      }))
-    ],
-    frozen_at: now
-  };
-  const v = validate("sandbox", manifest);
-  if (!v.ok) throw new Error(`the frozen manifest is invalid: ${v.errors.map((e) => `${e.path} ${e.message}`).join("; ")}`);
-  return { manifest, chosen: b.i };
-}
-function applyProof(kept, t, dropped) {
-  const deps = kept["dependencies"] ?? [];
-  const caps = kept["capabilities"] ?? {
-    exercised: [],
-    not_exercised: []
-  };
-  const notEx = [...caps.not_exercised];
-  const listed = (what) => notEx.some((n) => n.what.toLowerCase() === what.toLowerCase());
-  const signInFailed = kept["sign_in"] !== void 0 && t.sign_in?.ok !== true;
-  if (signInFailed) {
-    const si = kept["sign_in"];
-    dropped.push({ from: "trial", what: `sign_in: ${si.command}`, why: t.sign_in?.detail ?? "it was not run" });
-    delete kept["sign_in"];
-    if (!listed("pages behind sign-in")) notEx.push({ what: "pages behind sign-in", why: `no session could be minted: ${t.sign_in?.detail ?? "not run"}` });
-  }
-  if (deps.length > 0) {
-    kept["dependencies"] = deps.map((d) => {
-      const p = (t.probes ?? []).find((x) => x.dependency === d.name);
-      const proven = p?.ok === true && p?.status !== "inert";
-      if (!proven && !listed(d.name)) notEx.push({ what: d.name, why: p?.detail ?? "not probed" });
-      return { ...d, proven };
-    });
-  }
-  const unproven = new Set((kept["dependencies"] ?? []).filter((d) => d.proven !== true).map((d) => d.name.toLowerCase()));
-  const exercised = caps.exercised.filter((e) => !unproven.has(e.toLowerCase()));
-  if (deps.length > 0 || signInFailed) kept["capabilities"] = { exercised, not_exercised: notEx };
-}
-function inadequacyProblems(r) {
-  if (typeof r !== "object" || r === null) return ["the report is not an object"];
-  const o = r;
-  const out = [];
-  for (const k of ["role", "needs", "why"]) {
-    if (typeof o[k] !== "string" || o[k].trim() === "") out.push(`${k} is required`);
-  }
-  if (!Array.isArray(o["paths"]) || !o["paths"].every((p) => typeof p === "string")) out.push("paths is a list of file paths");
-  if (o["needs_the_change"] !== void 0 && typeof o["needs_the_change"] !== "boolean") out.push("needs_the_change is true or false");
-  return out;
-}
-function inadequacyKey(r) {
-  const norm = `${r.needs.toLowerCase().replace(/\s+/g, " ").trim()}|${[...r.paths].sort().join(",")}`;
-  return createHash5("sha256").update(norm).digest("hex").slice(0, 16);
-}
-function needsHost(m) {
-  return m.services.length > 0 || (m.stubs ?? []).some((s) => (s.hosts ?? []).length > 0) || m.sign_in !== void 0 || m.env.some((v) => v.secret !== void 0 || v.kind === "test_mode");
-}
-function agentEnv(m, env) {
-  const out = stripHostSecrets(m, env);
-  m.services.slice(0, HOST_SERVICE_PORTS.length).forEach((svc, i) => {
-    const to = `host.docker.internal:${HOST_SERVICE_PORTS[i]}`;
-    const re = new RegExp(`(127\\.0\\.0\\.1|localhost):${svc.port}(?![0-9])`, "g");
-    for (const k of Object.keys(out)) out[k] = (out[k] ?? "").replace(re, to);
-  });
-  return out;
-}
-async function serveOnHost(opts) {
-  const m = opts.manifest;
-  stopServing();
-  const forwards = [];
-  m.services.slice(0, HOST_SERVICE_PORTS.length).forEach((svc, i) => {
-    forward(HOST_SERVICE_PORTS[i], svc.port);
-    forwards.push(`${svc.name}: host.docker.internal:${HOST_SERVICE_PORTS[i]}`);
-  });
-  if (m.services.length > HOST_SERVICE_PORTS.length) {
-    opts.log(`only the first ${HOST_SERVICE_PORTS.length} services are within the agent's reach; the rest run for the app only`);
-  }
-  writeFileSync5(join13(opts.workspace, AGENT_ENV), toEnvFile(agentEnv(m, opts.env)), { mode: 384 });
-  excludeFromGit(opts.workspace, AGENT_ENV);
-  const logDir = join13(process.env["RUNNER_TEMP"] ?? tmpdir3(), "bsf-app");
-  mkdirSync5(logDir, { recursive: true });
-  let url2 = null;
-  let failure = null;
-  let logTail = null;
-  let sessionFile = null;
-  let signInNote = null;
-  let requestLog = null;
-  if (m.commands.run !== null && m.app_url != null) {
-    const target = new URL(m.app_url);
-    const appPort = Number(target.port || (target.protocol === "https:" ? 443 : 80));
-    const command = hostAppCommand(m.commands.build, m.commands.run);
-    const appUrl = m.app_url;
-    const run4 = m.commands.run;
-    const build2 = m.commands.build;
-    opts.log(`running the app on the runner, rebuilt and restarted on every change: ${command}`);
-    const runner = opts.runner ?? new StepRunner(opts.workspace, { ...shellBase(), ...opts.env }, opts.log, void 0, 30 * 60 * 1e3, opts.cache ?? true);
-    let firstOnly = null;
-    let restoredBuild = false;
-    if (build2 !== null && build2.trim() !== "") {
-      const built = await runner.run("build", build2, { cacheable: true, retry: false });
-      if (built.ok) {
-        firstOnly = run4;
-        restoredBuild = built.restored === true;
-      } else {
-        opts.log(`the first build failed; the supervisor will try it again and its output is in the app log:
-${built.tail}`);
-      }
-    }
-    const out = openSync2(join13(logDir, "app.log"), "a");
-    const launch = async (first) => {
-      const sup = spawn4(process.execPath, ["--input-type=module", "-e", SUPERVISOR_SOURCE, command, opts.workspace, ...first === null ? [] : [first], SUPERVISOR_MARK], {
-        cwd: opts.workspace,
-        env: { ...shellBase(), ...opts.env },
-        detached: true,
-        stdio: ["ignore", out, out]
-      });
-      let supervisorExit2 = null;
-      sup.on("exit", (code) => {
-        supervisorExit2 = code ?? 1;
-      });
-      sup.unref();
-      const deadline = Date.now() + (build2 === null || first !== null ? 12e4 : 48e4);
-      let status2 = null;
-      let lastProbe2 = null;
-      while (Date.now() < deadline) {
-        lastProbe2 = await httpProbe(appUrl);
-        status2 = lastProbe2.status;
-        if (status2 !== null) break;
-        if (supervisorExit2 !== null) break;
-        await new Promise((r) => setTimeout(r, 2e3));
-      }
-      return { status: status2, lastProbe: lastProbe2, supervisorExit: supervisorExit2, pid: sup.pid };
-    };
-    let launched = await launch(firstOnly);
-    if (launched.status === null && restoredBuild) {
-      opts.log("the app did not answer on the restored build; building for real once and starting it again");
-      if (launched.pid !== void 0) {
-        try {
-          process.kill(-launched.pid, "SIGTERM");
-        } catch {
-        }
-      }
-      runner.forceReal(["build"]);
-      const rebuilt = await runner.run("build", build2, { cacheable: true, retry: false });
-      launched = await launch(rebuilt.ok ? run4 : null);
-    }
-    const status = launched.status;
-    const lastProbe = launched.lastProbe;
-    const supervisorExit = launched.supervisorExit;
-    if (status === null) {
-      const probeDetail = lastProbe?.error ? ` (last probe: ${lastProbe.error})` : "";
-      failure = supervisorExit === 3 ? "the app restarted itself in a loop (see the log tail)" : `the app did not answer at ${m.app_url}${probeDetail}`;
-      opts.log(`${failure} (see ${logDir}/app.log)`);
-      logTail = tailOfFile(join13(logDir, "app.log"), 200);
-      try {
-        mkdirSync5(dirname2(opts.infoFile), { recursive: true });
-        writeFileSync5(join13(dirname2(opts.infoFile), "app.log"), logTail);
-      } catch {
-      }
-    } else {
-      requestLog = opts.requestLog ?? join13(logDir, "requests.jsonl");
-      writeFileSync5(requestLog, "");
-      forwardHttp(HOST_APP_PORT, appPort, requestLog, join13(dirname2(opts.infoFile), "requests.jsonl"));
-      const fwdDeadline = Date.now() + 5e3;
-      while (Date.now() < fwdDeadline && !await portOpen(HOST_APP_PORT)) {
-        await new Promise((r) => setTimeout(r, 50));
-      }
-      url2 = `${target.protocol}//host.docker.internal:${HOST_APP_PORT}${target.pathname}${target.search}`;
-      opts.log(
-        status >= 500 ? `the app answered ${status} at ${m.app_url}; the agent reaches it at ${url2}` : `the app answers at ${m.app_url}; the agent reaches it at ${url2}`
-      );
-      if (m.sign_in !== void 0) {
-        const minted = mintSession(m, opts.workspace, { ...shellBase(), ...opts.env });
-        if (minted.ok) {
-          sessionFile = join13(dirname2(opts.infoFile), "session.json");
-          mkdirSync5(dirname2(sessionFile), { recursive: true });
-          writeFileSync5(sessionFile, `${JSON.stringify(storageState(minted.cookies, "host.docker.internal"), null, 2)}
-`);
-          opts.log(`signed-in session ready: ${minted.detail}`);
-        } else {
-          signInNote = `no signed-in session: ${minted.detail}`;
-          opts.log(signInNote);
-        }
-      }
-    }
-  }
-  mkdirSync5(dirname2(opts.infoFile), { recursive: true });
-  writeFileSync5(
-    opts.infoFile,
-    `${JSON.stringify(
-      {
-        url: url2,
-        services: forwards,
-        env_file: AGENT_ENV,
-        restarts_on_change: url2 !== null,
-        log: join13(logDir, "app.log"),
-        ...failure === null ? {} : { error: failure, log_tail: logTail },
-        session_file: sessionFile,
-        request_log: requestLog,
-        ...signInNote === null ? {} : { sign_in_problem: signInNote }
-      },
-      null,
-      2
-    )}
-`
-  );
-  return { url: url2, services: forwards, appExpected: m.commands.run !== null && m.app_url != null, failure };
-}
-function tailOfFile(path2, lines) {
-  try {
-    return readFileSync12(path2, "utf8").split("\n").slice(-lines).join("\n");
-  } catch {
-    return "";
-  }
-}
-function forwardHttp(listen, to, logFile, mirror) {
-  try {
-    mkdirSync5(dirname2(mirror), { recursive: true });
-  } catch {
-  }
-  spawn4(process.execPath, ["--input-type=module", "-e", HTTP_FORWARD_SOURCE, String(listen), String(to), logFile, mirror, FORWARD_MARK], { detached: true, stdio: "ignore" }).unref();
-}
-function forward(listen, to) {
-  spawn4(process.execPath, ["--input-type=module", "-e", FORWARD_SOURCE, String(listen), String(to), FORWARD_MARK], { detached: true, stdio: "ignore" }).unref();
-}
-function stopServing() {
-  spawnSync5("pkill", ["-TERM", "-f", `${SUPERVISOR_MARK}$`]);
-  spawnSync5("pkill", ["-TERM", "-f", `${FORWARD_MARK}$`]);
-  spawnSync5("sleep", ["0.5"]);
-}
-function excludeFromGit(workspace, path2) {
-  const exclude = join13(workspace, ".git/info/exclude");
-  if (!existsSync10(join13(workspace, ".git"))) return;
-  mkdirSync5(join13(workspace, ".git/info"), { recursive: true });
-  const current = existsSync10(exclude) ? readFileSync12(exclude, "utf8") : "";
-  if (!current.split("\n").includes(path2)) appendFileSync(exclude, `${path2}
-`);
-}
-var MANIFEST_PATH, RUNTIME_ENV, TIER_RANK, UNTIL_STAGES, CHANNEL_PATHS, HOST_APP_PORT, HOST_SERVICE_PORTS, AGENT_ENV, SUPERVISOR_MARK, FORWARD_MARK, FORWARD_SOURCE;
-var init_sandbox = __esm({
-  "src/commands/sandbox.ts"() {
-    "use strict";
-    init_stubs();
-    init_sandbox_proof();
-    init_tools();
-    init_config();
-    init_schema();
-    init_supervisor_source();
-    init_http_forward_source();
-    init_boot_checks();
-    init_step_runner();
-    init_step_runner();
-    MANIFEST_PATH = ".factory/sandbox/manifest.json";
-    RUNTIME_ENV = ".factory/sandbox/.runtime.env";
-    TIER_RANK = { static: 0, build_and_test: 1, renders: 2 };
-    UNTIL_STAGES = ["install", "build", "seed", "run", "sign_in", "probes", "test"];
-    CHANNEL_PATHS = {
-      chrome: ["/opt/google/chrome/chrome", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"],
-      msedge: ["/opt/microsoft/msedge/msedge", "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge", "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"]
-    };
-    HOST_APP_PORT = 8787;
-    HOST_SERVICE_PORTS = [8788, 8789, 8790, 8791, 8792, 8793];
-    AGENT_ENV = ".factory/sandbox/.agent.env";
-    SUPERVISOR_MARK = "bsf-app-supervisor";
-    FORWARD_MARK = "bsf-port-forward";
-    FORWARD_SOURCE = `import net from "node:net";
-const [listen, to] = process.argv.slice(1).map(Number);
-net.createServer((c) => { const u = net.connect(to, "127.0.0.1"); c.pipe(u).pipe(c); u.on("error", () => c.destroy()); c.on("error", () => u.destroy()); }).listen(listen, "0.0.0.0");`;
-  }
-});
-
-// src/commands/sandbox-reports.ts
-var sandbox_reports_exports = {};
-__export(sandbox_reports_exports, {
-  MAX_ATTEMPTS: () => MAX_ATTEMPTS,
-  REPORTS: () => REPORTS,
-  escalationIssue: () => escalationIssue,
-  markLanded: () => markLanded,
-  recordReport: () => recordReport,
-  releaseReports: () => releaseReports,
-  reportState: () => reportState,
-  reportsHolding: () => reportsHolding,
-  sweepReports: () => sweepReports
-});
-async function recordReport(store, r, workItem, now) {
-  const key = inadequacyKey(r);
-  const path2 = `${REPORTS}${key}.json`;
-  const seen = await store.data.readJson(path2);
-  const entry = {
-    ...seen ?? {},
-    role: r.role,
-    needs: r.needs,
-    paths: r.paths,
-    why: r.why,
-    ...r.needs_the_change === true ? { needs_the_change: true } : {},
-    ...workItem === void 0 ? seen?.work_item === void 0 ? {} : { work_item: seen.work_item } : { work_item: workItem },
-    reported_at: seen?.reported_at ?? now,
-    last_reported_at: now,
-    reports: (seen?.reports ?? 0) + 1
-  };
-  if (r.needs_the_change !== true && "needs_the_change" in entry) delete entry.needs_the_change;
-  await store.put([{ path: path2, content: json(entry) }], `sandbox report ${key}: ${r.needs.slice(0, 60)}`);
-  return key;
-}
-function reportState(d, ledger, now = (/* @__PURE__ */ new Date()).toISOString(), amendmentRunning = true) {
-  if (d.dropped_at !== void 0 || d.escalated_at !== void 0) return { state: "done" };
-  if (d.dispatched_at !== void 0) {
-    const last = d.last_reported_at ?? d.reported_at;
-    if (d.landed_at !== void 0) {
-      if (last <= d.landed_at) return { state: "done" };
-    } else {
-      const age = Date.parse(now) - Date.parse(d.dispatched_at);
-      if (age < (amendmentRunning ? AMENDMENT_GIVE_UP_MS : AMENDMENT_ENDED_MS)) return { state: "in_amendment" };
-    }
-    if ((d.attempts ?? 1) >= MAX_ATTEMPTS) {
-      return { state: "escalate", why: `${d.attempts ?? 1} amendment(s) did not give the sandbox what this needs` };
-    }
-    return { state: "ready", why: "its last amendment did not fix it" };
-  }
-  if (d.needs_the_change !== true || d.work_item === void 0) return { state: "ready" };
-  if (ledger.open.some((o) => o.work_item === d.work_item)) return { state: "waits_for_merge" };
-  const recent = ledger.recent.find((o) => o.work_item === d.work_item);
-  if (recent !== void 0 && recent.merged_at === void 0) {
-    return { state: "dropped", why: `its change (${d.work_item}) closed without merging` };
-  }
-  return { state: "ready" };
-}
-async function amendmentUnderWay(gh) {
-  const active = await Promise.all(
-    ["queued", "in_progress", "waiting", "pending"].map(
-      (st) => gh.get(`repos/${gh.repo}/actions/workflows/factory-setup.yml/runs?status=${st}&per_page=1`).then((x) => x.total_count ?? 0, () => 0)
-    )
-  );
-  const openSetupPrs = await gh.get(`repos/${gh.repo}/pulls?state=open&per_page=100`).then((ps) => ps.filter((p) => p.head.ref.startsWith("factory/setup-")).length, () => 0);
-  return active.some((n) => n > 0) || openSetupPrs > 0;
-}
-function escalationIssue(items) {
-  const needs = items.map((d) => `- **${d.needs}** (reported ${d.reports} time(s), by the ${d.role})
-  ${d.why}`).join("\n");
-  return {
-    title: items.length === 1 ? `The sandbox cannot repair itself: ${items[0]?.needs.slice(0, 80) ?? ""}` : `The sandbox cannot repair itself (${items.length} needs)`,
-    body: `The factory tried ${MAX_ATTEMPTS} amendments of its sandbox for what is below, and the roles still cannot exercise it. It will not try again on its own.
-
-${needs}
-
-Each amendment's run and PR are in the factory-setup workflow's history. What usually helps: a test mode or test credential for the provider (named in \`FACTORY_SANDBOX_ENV\`), or a way to sign in that the app offers in development. Once the sandbox can do it, close this issue; a new report starts a new repair.`
-  };
-}
-async function sweepReports(opts) {
-  const ready = [];
-  const marks2 = [];
-  let waiting = 0;
-  let dropped = 0;
-  const pending = [];
-  const escalate = [];
-  const stored = [];
-  for (const path2 of await opts.store.data.list(REPORTS)) {
-    const d = await opts.store.data.readJson(path2);
-    if (d !== null) stored.push({ path: path2, d });
-  }
-  const awaiting = stored.some(({ d }) => d.dispatched_at !== void 0 && d.landed_at === void 0 && d.escalated_at === void 0 && d.dropped_at === void 0);
-  const running = awaiting ? await amendmentUnderWay(opts.gh) : false;
-  for (const { path: path2, d } of stored) {
-    const st = reportState(d, opts.ledger, opts.now, running);
-    if (st.state === "waits_for_merge") waiting += 1;
-    if (st.state === "dropped") {
-      dropped += 1;
-      marks2.push({ path: path2, content: json({ ...d, dropped_at: opts.now, dropped_why: st.why }) });
-    }
-    if (st.state === "ready") pending.push({ path: path2, d });
-    if (st.state === "escalate") escalate.push({ path: path2, d });
-  }
-  const underWay = (pending.length > 0 || escalate.length > 0) && (awaiting ? running : await amendmentUnderWay(opts.gh));
-  const room = pending.length > 0 && !underWay && opts.fits !== void 0 ? await opts.fits() : { ok: true, reason: "" };
-  const busy = underWay;
-  if (!room.ok) pending.length = 0;
-  let issue;
-  if (!busy && escalate.length > 0 && opts.plan !== true) {
-    const { title, body } = escalationIssue(escalate.map(({ path: path2, d }) => ({ ...d, key: keyOf(path2) })));
-    issue = await opts.gh.send("POST", `repos/${opts.gh.repo}/issues`, { title, body }).then((r) => r.number, () => void 0);
-    for (const { path: path2, d } of escalate) {
-      marks2.push({ path: path2, content: json({ ...d, escalated_at: opts.now, ...issue === void 0 ? {} : { issue } }) });
-    }
-  }
-  if (!busy) {
-    for (const { path: path2, d } of pending) {
-      ready.push({
-        role: d.role,
-        needs: d.needs,
-        paths: d.paths,
-        why: d.why,
-        key: keyOf(path2),
-        ...d.work_item === void 0 ? {} : { work_item: d.work_item }
-      });
-      const { landed_at: _landed, ...rest } = d;
-      void _landed;
-      marks2.push({ path: path2, content: json({ ...rest, dispatched_at: opts.now, attempts: (d.attempts ?? 0) + 1 }) });
-    }
-  }
-  if (marks2.length > 0 && opts.plan !== true) {
-    await opts.store.put(marks2, `sandbox reports: ${ready.length} to an amendment, ${dropped} dropped, ${busy ? 0 : escalate.length} put to a person`);
-  }
-  if (ready.length > 0 && opts.plan !== true) {
-    await opts.gh.dispatchWorkflow("factory-setup.yml", void 0, { amend: JSON.stringify({ reports: ready }) });
-  }
-  const escalated = busy ? 0 : escalate.length;
-  const why = [
-    ready.length > 0 ? `started factory-setup to amend the sandbox for ${ready.length} report(s)` : "",
-    escalated > 0 ? `put ${escalated} report(s) to a person${issue === void 0 ? "" : ` in #${issue}`} after ${MAX_ATTEMPTS} amendments` : "",
-    busy ? "an amendment is already under way; the reports wait for the next one" : "",
-    !room.ok ? `the reports wait for budget: ${room.reason}` : "",
-    ready.length === 0 && !busy && waiting > 0 ? `${waiting} report(s) wait for their change to merge` : ""
-  ].filter((x) => x !== "").join("; ") || "no report waiting";
-  return { dispatched: ready.length, waiting: busy ? waiting + pending.length : waiting, dropped, escalated, why };
-}
-function keyOf(path2) {
-  return path2.slice(REPORTS.length).replace(/\.json$/, "");
-}
-async function markLanded(store, keys, now) {
-  const marks2 = [];
-  for (const key of keys) {
-    const path2 = `${REPORTS}${key}.json`;
-    const d = await store.data.readJson(path2);
-    if (d === null) continue;
-    marks2.push({ path: path2, content: json({ ...d, landed_at: now }) });
-  }
-  if (marks2.length > 0) await store.put(marks2, `sandbox reports: ${marks2.length} repaired by an amendment`);
-  return marks2.length;
-}
-async function releaseReports(store, keys) {
-  const marks2 = [];
-  for (const key of keys) {
-    const path2 = `${REPORTS}${key}.json`;
-    const d = await store.data.readJson(path2);
-    if (d?.dispatched_at === void 0 || d.landed_at !== void 0) continue;
-    const { dispatched_at: _d, ...rest } = d;
-    void _d;
-    marks2.push({ path: path2, content: json({ ...rest, attempts: Math.max(0, (d.attempts ?? 1) - 1) }) });
-  }
-  if (marks2.length > 0) await store.put(marks2, `sandbox reports: ${marks2.length} back to waiting, their amendment never ran`);
-  return marks2.length;
-}
-async function reportsHolding(store, workItem, since2) {
-  const held2 = [];
-  for (const path2 of await store.data.list(REPORTS)) {
-    const d = await store.data.readJson(path2).catch(() => null);
-    if (d === null || d.work_item !== workItem) continue;
-    if (d.dropped_at !== void 0 || d.escalated_at !== void 0) continue;
-    const last = d.last_reported_at ?? d.reported_at;
-    if (last < since2) continue;
-    if (d.landed_at !== void 0 && last <= d.landed_at) continue;
-    held2.push(path2.slice(REPORTS.length).replace(/\.json$/, ""));
-  }
-  return held2;
-}
-var REPORTS, MAX_ATTEMPTS, AMENDMENT_GIVE_UP_MS, AMENDMENT_ENDED_MS;
-var init_sandbox_reports = __esm({
-  "src/commands/sandbox-reports.ts"() {
-    "use strict";
-    init_store();
-    init_sandbox();
-    REPORTS = "sandbox-reports/";
-    MAX_ATTEMPTS = 2;
-    AMENDMENT_GIVE_UP_MS = 3 * 60 * 60 * 1e3;
-    AMENDMENT_ENDED_MS = 30 * 60 * 1e3;
-  }
-});
-
 // src/commands/run-plan.ts
 function rolesInOrder(pipeline) {
   if (pipeline === "product_work") {
@@ -27593,14 +27732,17 @@ __export(pr_report_exports, {
   MARKER: () => MARKER,
   REPORT_CHECK: () => REPORT_CHECK,
   REPORT_FILE: () => REPORT_FILE,
+  REPORT_ROLES: () => REPORT_ROLES,
   VERIFICATION_DIR: () => VERIFICATION_DIR,
   attachRecordings: () => attachRecordings,
   fallbackSummaryFor: () => fallbackSummaryFor,
   filesOf: () => filesOf,
   fitReport: () => fitReport,
+  gatesState: () => gatesState,
   listVerification: () => listVerification,
   needsVideo: () => needsVideo,
   proofGaps: () => proofGaps,
+  proofPlan: () => proofPlan,
   publishReport: () => publishReport,
   readReportFile: () => readReportFile,
   renderBlock: () => renderBlock,
@@ -27925,8 +28067,13 @@ ${fence(text, lang)}${cut}
 function renderReport(input) {
   const problems = [];
   const degraded = [];
-  const builder = input.reports.find((r) => r.role === "builder" || r.role === "setup") ?? input.reports[0];
-  if (builder === void 0) problems.push("no role wrote a report");
+  const builder = input.reports.find((r) => r.role === "builder" || r.role === "hardener" || r.role === "setup") ?? input.reports[0];
+  if (builder === void 0) {
+    problems.push(
+      input.authorRole === void 0 ? "no role wrote a report" : `the ${input.authorRole}'s report was never written: its step ended without storing one, so this is a crashed step, not a finding about the change`
+    );
+  }
+  problems.push(...input.crashed ?? []);
   for (const r of input.reports) {
     problems.push(...r.problems);
     degraded.push(...r.degraded ?? []);
@@ -27956,7 +28103,8 @@ function renderReport(input) {
   }
   const gaps = input.proof === void 0 ? [] : proofGaps(input.reports, input.proof);
   const checklist = input.proof?.pipeline === "product_work" || input.proof?.pipeline === "gardening";
-  if (proof.length === 0 && !checklist) problems.push("there is no proof: no screenshot, recording, log or diagram");
+  const bootLinked = input.kind === "setup" && (input.links ?? []).length > 0;
+  if (proof.length === 0 && !checklist && !bootLinked && builder !== void 0) problems.push("there is no proof: no screenshot, recording, log or diagram");
   problems.push(...gaps);
   if (input.needsVideo === true) {
     const hasVideo = input.reports.some((r) => r.report.blocks.some((b) => b.type === "file" && VIDEO_EXT2.has(extname3(b.file).toLowerCase())));
@@ -28061,6 +28209,29 @@ function splitBlocks(lines) {
   if (cur.length > 0) out.push(cur.join("\n"));
   return out;
 }
+async function gatesState(gh, sha) {
+  try {
+    const r = await gh.get(
+      `repos/${gh.repo}/commits/${sha}/check-runs?check_name=${encodeURIComponent("factory/gates")}&per_page=10`
+    );
+    const done = r.check_runs.find((c) => c.name === "factory/gates" && c.status === "completed");
+    if (done === void 0) return { done: false, agentPlanned: null };
+    const summary2 = done.output?.summary ?? "";
+    const planned = /^agent: planned/m.test(summary2) ? true : /^agent: not planned/m.test(summary2) ? false : null;
+    return { done: true, agentPlanned: planned };
+  } catch {
+    return { done: false, agentPlanned: null };
+  }
+}
+function proofPlan(input) {
+  const authorRole = input.pipeline === "hardening" && !input.reports.some((r) => r.role === "builder") ? "hardener" : "builder";
+  const verifier = input.reports.find((r) => r.role === "verifier" && (r.commit === void 0 || input.head === null || r.commit === input.head));
+  if (verifier === void 0 && !input.gates.done && input.gates.agentPlanned !== false && input.pipeline !== "definition") {
+    return { authorRole, waitingOn: "the gates and the verifier", crashed: [] };
+  }
+  const crashed = verifier === void 0 && input.gates.done && input.gates.agentPlanned === true ? ["the verifier's report was never written: its job ended without storing one, so this is a crashed step, not a finding about the change. The factory-gates run on this commit has its log."] : [];
+  return { authorRole, waitingOn: null, crashed };
+}
 function needsVideo(item, changedPaths4 = [], uiPaths = []) {
   return item?.pipeline === "product_work" && changedPaths4.some((p) => matchesAny2(p, uiPaths));
 }
@@ -28079,7 +28250,7 @@ function specMarkdown(item) {
 async function publishReport(opts) {
   const store = new FactoryStore(opts.gh);
   const reports = [];
-  for (const role of ["builder", "verifier", "briefer"]) {
+  for (const role of REPORT_ROLES) {
     const r = await store.data.readJson(reportPath(opts.workItem, role));
     if (r !== null) reports.push(r);
   }
@@ -28094,6 +28265,8 @@ async function publishReport(opts) {
   const pullFiles = await opts.gh.pullFiles(opts.pr).catch(() => []);
   const changedPaths4 = pullFiles.map((f) => f.filename);
   const pull = await opts.gh.pull(opts.pr).catch(() => null);
+  const gates = opts.gates ?? (pull === null ? { done: false, agentPlanned: null } : await gatesState(opts.gh, pull.head.sha));
+  const plan = proofPlan({ pipeline: item?.pipeline, reports, head: pull?.head.sha ?? null, gates });
   const fromDiff = pullFiles.filter((f) => f.status !== "removed" && f.filename.replace(/\\/g, "/").startsWith(`${VERIFICATION_DIR}/`)).map((f) => f.filename);
   const named = [
     ...item?.spec?.files ?? [],
@@ -28114,11 +28287,13 @@ async function publishReport(opts) {
       namedPaths: named
     },
     fallbackSummary: fallbackSummaryFor(item, changedPaths4),
-    footer: opts.footer ?? `Work item ${opts.workItem}`
+    footer: opts.footer ?? `Work item ${opts.workItem}`,
+    authorRole: plan.authorRole,
+    crashed: plan.crashed
   });
   await opts.gh.send("PATCH", `repos/${opts.gh.repo}/pulls/${opts.pr}`, { body: rendered.body });
   await upsertContinued(opts.gh, opts.pr, rendered.continued);
-  await reportCheck(opts.gh, opts.pr, rendered.problems, rendered.degraded);
+  await reportCheck(opts.gh, opts.pr, rendered.problems, rendered.degraded, plan.waitingOn);
   return rendered;
 }
 async function upsertContinued(gh, pr, text) {
@@ -28222,8 +28397,18 @@ async function renderSetupReport(opts) {
   };
   return renderReport({ repo: opts.gh.repo, kind: "setup", reports: [stored], links: opts.links, footer: `Setup run ${opts.runId}` });
 }
-async function reportCheck(gh, pr, problems, degraded = []) {
+async function reportCheck(gh, pr, problems, degraded = [], waitingOn = null) {
   const head = (await gh.pull(pr)).head.sha;
+  if (waitingOn !== null) {
+    await gh.reportCheck({
+      name: REPORT_CHECK,
+      headSha: head,
+      conclusion: "pending",
+      title: `Waiting for ${waitingOn}`,
+      summary: `Nothing is wrong yet: ${waitingOn} has not finished on this commit, and the proof it produces is part of this PR. This check is judged again as soon as factory/gates reports.`
+    });
+    return;
+  }
   const ok = problems.length === 0;
   const notes = degraded.length === 0 ? "" : `
 
@@ -28257,7 +28442,7 @@ function fallbackSummaryFor(item, changedPaths4) {
   }
   return out;
 }
-var PROOF_EXCUSES, REPORT_FILE, INLINE_CAP, TEXT_EXT, IMAGE_EXT, VIDEO_EXT2, reportPath, clip, VERIFICATION_DIR, MARKER, CONTINUED_MARKER, BODY_LIMIT, ROLE_HEADING, REPORT_CHECK, TEXT_CAPS;
+var PROOF_EXCUSES, REPORT_FILE, INLINE_CAP, TEXT_EXT, IMAGE_EXT, VIDEO_EXT2, reportPath, clip, VERIFICATION_DIR, MARKER, CONTINUED_MARKER, BODY_LIMIT, ROLE_HEADING, REPORT_CHECK, REPORT_ROLES, TEXT_CAPS;
 var init_pr_report = __esm({
   "src/commands/pr-report.ts"() {
     "use strict";
@@ -28290,11 +28475,13 @@ var init_pr_report = __esm({
     BODY_LIMIT = 6e4;
     ROLE_HEADING = {
       builder: "From the builder",
+      hardener: "From the hardener",
       verifier: "Checked independently by the verifier",
       setup: "From setup",
       briefer: "What was built, and how it was checked"
     };
     REPORT_CHECK = "factory/pr-report";
+    REPORT_ROLES = ["builder", "hardener", "verifier", "briefer"];
     TEXT_CAPS = [
       { path: ["summary", "*"], max: 200 },
       { path: ["blocks", "*", "caption"], max: 300 },
@@ -28388,6 +28575,7 @@ __export(run_lifecycle_exports, {
   gateFailuresPath: () => gateFailuresPath,
   gateVerdicts: () => gateVerdicts,
   handoffPath: () => handoffPath,
+  incompleteFrom: () => incompleteFrom,
   issueNumber: () => issueNumber,
   itemStatus: () => itemStatus,
   measuredCost: () => measuredCost,
@@ -28402,6 +28590,7 @@ __export(run_lifecycle_exports, {
   retryReviewedItem: () => retryReviewedItem,
   rolesFromStepPaths: () => rolesFromStepPaths,
   runRecord: () => runRecord,
+  saidIncomplete: () => saidIncomplete,
   setLiveStepForItem: () => setLiveStepForItem,
   startRun: () => startRun,
   stepErrorPath: () => stepErrorPath,
@@ -28616,7 +28805,9 @@ async function finishRun(opts) {
   if (pr === null) {
     const buildRan = opts.buildResult !== "" && opts.buildResult !== "not run" && opts.buildResult !== "skipped";
     const requeues = item.requeues ?? 0;
-    report = !buildRan ? requeues < 2 ? { next: "requeued", reason: `the run ended before the build (${opts.buildResult || "not run"})`, pr, attempt: opts.attempt } : { next: "escalate", reason: `the run ended before the build twice (${opts.buildResult || "not run"})`, pr, attempt: opts.attempt } : opts.attempt >= opts.maxAttempts ? { next: "escalate", reason: `the build made no PR (${opts.buildResult}) on attempt ${opts.attempt} of ${opts.maxAttempts}`, pr, attempt: opts.attempt } : { next: "retry", reason: `the build made no PR (${opts.buildResult})`, pr, attempt: opts.attempt + 1 };
+    const said = await saidIncomplete(store, live?.actions_run === void 0 ? "" : String(live.actions_run), ["brainstorm", "triage", "spec", "hardener", "builder"]);
+    const ended = said === null ? `the run ended before the build (${opts.buildResult || "not run"})` : `the ${said.step} agent could not finish: ${said.detail}`;
+    report = !buildRan ? requeues < 2 ? { next: "requeued", reason: ended, pr, attempt: opts.attempt } : { next: "escalate", reason: said === null ? `the run ended before the build twice (${opts.buildResult || "not run"})` : `${ended} (twice)`, pr, attempt: opts.attempt } : opts.attempt >= opts.maxAttempts ? { next: "escalate", reason: said === null ? `the build made no PR (${opts.buildResult}) on attempt ${opts.attempt} of ${opts.maxAttempts}` : `${ended}, on attempt ${opts.attempt} of ${opts.maxAttempts}`, pr, attempt: opts.attempt } : { next: "retry", reason: said === null ? `the build made no PR (${opts.buildResult})` : ended, pr, attempt: opts.attempt + 1 };
   } else {
     const opened = await ensureOpenedRun(store, item, opts.runId, pr, opts.now());
     if (item.pr !== pr) {
@@ -29469,7 +29660,9 @@ async function escalationBody(gh, workItem, reason, failures) {
     stored_at: "",
     report: {
       schema: "pr-report/1",
-      summary: ["Failing checks"],
+      // "Failing checks" over a run whose build never ran, with no check
+      // failing, told a person to look for something that was not there.
+      summary: [seen.length + items.length > 0 ? "Failing checks" : `What stopped it: ${reason}`.slice(0, 200)],
       blocks: [],
       focus: [
         ...seen,
@@ -29494,14 +29687,42 @@ async function strayHardeningFiles(gh, pr, item) {
   const isTest2 = (f) => /(^|\/)(tests?|__tests__|spec)\//.test(f) || /\.(test|spec)\.[a-z]+$/.test(f);
   return changed.filter((f) => !isTest2(f) && !scopesOverlap(scopeOf([f]), allowed2));
 }
-async function recordStepRejection(gh, runId2, step, detail, now) {
+async function recordStepRejection(gh, runId2, step, detail, now, kind = "rejected") {
   if (runId2.trim() === "") return;
   const store = new FactoryStore(gh);
   await store.put(
-    [{ path: stepErrorPath(runId2, step), content: `${JSON.stringify({ step, detail, at: now }, null, 2)}
+    [{ path: stepErrorPath(runId2, step), content: `${JSON.stringify({ step, detail, kind, at: now }, null, 2)}
 ` }],
     `step-error: ${runId2} ${step}`
   );
+}
+async function saidIncomplete(store, runId2, steps) {
+  if (runId2.trim() === "") return null;
+  for (const step of steps) {
+    const r = await store.data.readJson(stepErrorPath(runId2, step)).catch(() => null);
+    if (r?.kind === "incomplete" && typeof r.detail === "string" && r.detail.trim() !== "") return { step, detail: r.detail.trim() };
+  }
+  return null;
+}
+function incompleteFrom(jsonl) {
+  const said = [];
+  for (const line of jsonl.split("\n")) {
+    if (line.trim() === "") continue;
+    let o;
+    try {
+      o = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const type = typeof o["type"] === "string" ? o["type"] : "";
+    const reason = typeof o["reason"] === "string" ? o["reason"].trim() : "";
+    if (type === "report_incomplete" && reason !== "") said.push(reason);
+    else if (type === "report_missing_tool" || type === "missing_tool") {
+      const tool = typeof o["tool"] === "string" && o["tool"] !== "" ? o["tool"] : "a tool";
+      said.push(`it was missing ${tool}${reason === "" ? "" : `: ${reason}`}`);
+    }
+  }
+  return said.length === 0 ? null : [...new Set(said)].join("; ").slice(0, 900);
 }
 function agentFinishedCleanly(jobs, step) {
   const mine = jobs.filter((j) => j.name.toLowerCase().startsWith(`${step} / `) || j.name.toLowerCase().startsWith(`${step}/`));
@@ -29520,18 +29741,20 @@ function postStepRejectedOutput(jobs, step) {
 }
 async function failStep(opts) {
   const jobs = opts.jobs ?? (await opts.gh.get(`repos/${opts.gh.repo}/actions/runs/${opts.runId}/jobs?per_page=100`).catch(() => ({ jobs: [] }))).jobs;
-  if (agentFinishedCleanly(jobs, opts.step)) {
+  const store = new FactoryStore(opts.gh);
+  const read = (step) => store.data.readJson(stepErrorPath(opts.runId, step)).catch(() => null);
+  const recordedRejection = opts.runId.trim() === "" ? null : await read(opts.step) ?? (opts.step === "reproduce" ? await read("triage") : null);
+  const saidIncomplete2 = recordedRejection?.kind === "incomplete" && typeof recordedRejection.detail === "string";
+  if (!saidIncomplete2 && agentFinishedCleanly(jobs, opts.step)) {
     return { recovered: true, action: "recovered", reason: `the ${opts.step} agent finished; only gh-aw's closing report failed` };
   }
-  const store = new FactoryStore(opts.gh);
   const item = await store.get(workItemPath(opts.workItem), "work-item");
   if (item === null) throw new Error(`${opts.workItem} is not on the data ref`);
-  const recordedRejection = opts.runId.trim() === "" ? null : await store.data.readJson(stepErrorPath(opts.runId, opts.step)).catch(() => null);
   const rejectionDetail = typeof recordedRejection?.detail === "string" && recordedRejection.detail.trim() !== "" ? recordedRejection.detail.trim() : postStepRejectedOutput(jobs, opts.step) ? `its output file failed validation` : null;
   const requeues = item.requeues ?? 0;
   const escalate = requeues >= 2;
   const status = escalate ? "escalated" : "queued";
-  const reason = rejectionDetail !== null ? `${opts.step} finished, but its output file was rejected (${rejectionDetail})` : `${opts.step} failed before its agent finished`;
+  const reason = saidIncomplete2 ? `the ${opts.step} agent could not finish: ${recordedRejection?.detail ?? ""}` : rejectionDetail !== null ? `${opts.step} finished, but its output file was rejected (${rejectionDetail})` : `${opts.step} failed before its agent finished`;
   const updatedItem = {
     ...item,
     status,
@@ -29573,7 +29796,7 @@ async function failStep(opts) {
   await store.put(changes, `${item.id}: ${opts.step} failed, ${escalate ? "escalated" : "queued again"}`);
   const issue = issueNumber(item.source?.ref);
   if (issue !== null) {
-    const commentBody = rejectionDetail !== null ? escalate ? `The ${opts.step} step finished reading this request, but its output file was rejected twice (${rejectionDetail}), so it has stopped and needs a person. Comment /retry once that is sorted.` : `The ${opts.step} step finished reading this request, but its output file was rejected (${rejectionDetail}). Trying again in 5 minutes.` : escalate ? `The ${opts.step} step stopped before its agent finished twice, so it has stopped and needs a person. Comment /retry once that is sorted.` : `The ${opts.step} step stopped before its agent finished. Trying again in 5 minutes.`;
+    const commentBody = saidIncomplete2 ? escalate ? `The ${opts.step} agent could not finish, twice, and says why: ${recordedRejection?.detail ?? ""}. That is a fault in the factory, not in this request, so it has stopped and needs a person. Comment /retry once that is sorted.` : `The ${opts.step} agent could not finish, and says why: ${recordedRejection?.detail ?? ""}. Trying again in 5 minutes.` : rejectionDetail !== null ? escalate ? `The ${opts.step} step finished reading this request, but its output file was rejected twice (${rejectionDetail}), so it has stopped and needs a person. Comment /retry once that is sorted.` : `The ${opts.step} step finished reading this request, but its output file was rejected (${rejectionDetail}). Trying again in 5 minutes.` : escalate ? `The ${opts.step} step stopped before its agent finished twice, so it has stopped and needs a person. Comment /retry once that is sorted.` : `The ${opts.step} step stopped before its agent finished. Trying again in 5 minutes.`;
     await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${issue}/comments`, { body: commentBody }).catch(() => void 0);
     if (!escalate) await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${issue}/labels`, { labels: ["factory:queued"] }).catch(() => void 0);
   }
@@ -31491,7 +31714,7 @@ function storeOrNull() {
   return { store: new DataRefStore(gh), gh };
 }
 async function loadDecisions(root) {
-  let local = emptyDecisions2();
+  let local = emptyDecisions();
   const path2 = join35(root, ".factory", "env-decisions.json");
   if (existsSync32(path2)) {
     try {
@@ -31502,8 +31725,8 @@ async function loadDecisions(root) {
   const remote = storeOrNull();
   if (remote === null) return local;
   try {
-    const text = await remote.store.read(DECISIONS_PATH2);
-    const parsed = text === null ? emptyDecisions2() : parseDecisions(JSON.parse(text));
+    const text = await remote.store.read(DECISIONS_PATH);
+    const parsed = text === null ? emptyDecisions() : parseDecisions(JSON.parse(text));
     return mergeDecisions(parsed, { fake: local.fake, ignore: local.ignore, replace: local.replace, skip: local.skipped_sign_in });
   } catch {
     return local;
@@ -31516,7 +31739,7 @@ async function saveDecisions(root, decisions) {
 `);
   const remote = storeOrNull();
   if (remote === null) return;
-  await remote.store.updateJson(DECISIONS_PATH2, () => ({ next: decisions, result: true }), "Remember configuration decisions");
+  await remote.store.updateJson(DECISIONS_PATH, () => ({ next: decisions, result: true }), "Remember configuration decisions");
 }
 function secretKeys(args) {
   const keys = new Set(Object.keys(parseDotenv(process.env["FACTORY_SANDBOX_ENV"] ?? "")));
@@ -34652,6 +34875,109 @@ var init_product_intent = __esm({
   }
 });
 
+// src/commands/verdict-comment.ts
+var verdict_comment_exports = {};
+__export(verdict_comment_exports, {
+  postVerdict: () => postVerdict,
+  verdictBody: () => verdictBody,
+  verdictMarker: () => verdictMarker
+});
+function verdictBody(commit, outcome2) {
+  const findings = outcome2.findings;
+  const lines = [verdictMarker(commit)];
+  if (outcome2.verdict === "could_not_verify") {
+    lines.push(`**The verifier could not check \`${commit.slice(0, 7)}\`.** It ran, but could not run its checks, so nothing is known about this commit yet.`);
+    return lines.join("\n");
+  }
+  lines.push(
+    `**The verifier rejected \`${commit.slice(0, 7)}\`${findings.length === 0 ? "" : ` with ${findings.length} finding${findings.length === 1 ? "" : "s"}`}.** The factory hands these to the builder for its next attempt.`,
+    ""
+  );
+  for (const f of findings) {
+    lines.push(`- **${f.check}**${f.route === void 0 ? "" : ` (\`${f.route}\`)`}: expected ${f.expected.replace(/\.$/, "")}; saw ${f.observed.replace(/\.$/, "")}.`);
+    for (const e of f.evidence ?? []) lines.push(`  - ${e}`);
+  }
+  if (findings.length === 0) lines.push("It gave no itemised findings; its report on this PR has the details.");
+  return lines.join("\n");
+}
+async function postVerdict(gh, pr, commit, outcome2) {
+  if (outcome2.verdict !== "fail" && outcome2.verdict !== "could_not_verify") return "no rejection to post";
+  try {
+    const marker = verdictMarker(commit);
+    const existing = await gh.get(`repos/${gh.repo}/issues/${pr}/comments?per_page=100`);
+    if (existing.some((c) => (c.body ?? "").includes(marker))) return `the verdict on ${commit.slice(0, 7)} is already on PR #${pr}`;
+    await gh.send("POST", `repos/${gh.repo}/issues/${pr}/comments`, { body: verdictBody(commit, outcome2) });
+    return `posted the verifier's verdict on ${commit.slice(0, 7)} to PR #${pr}`;
+  } catch (e) {
+    return `could not post the verifier's verdict to PR #${pr} (${e instanceof Error ? e.message : String(e)})`;
+  }
+}
+var verdictMarker;
+var init_verdict_comment = __esm({
+  "src/commands/verdict-comment.ts"() {
+    "use strict";
+    verdictMarker = (commit) => `<!-- bsf:verdict ${commit} -->`;
+  }
+});
+
+// src/commands/stall.ts
+var stall_exports = {};
+__export(stall_exports, {
+  errorLine: () => errorLine,
+  reportStall: () => reportStall,
+  stallBody: () => stallBody,
+  stallMarker: () => stallMarker,
+  transient: () => transient,
+  withRetries: () => withRetries
+});
+function transient(e) {
+  const m = e instanceof Error ? `${e.name} ${e.message}` : String(e);
+  return /RefMoved|HTTP 5\d\d|HTTP 429|secondary rate limit|ETIMEDOUT|ECONNRESET|socket hang up|fetch failed/i.test(m);
+}
+async function withRetries(step, opts = {}) {
+  const tries = opts.tries ?? 3;
+  const sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+  let wait = opts.backoffMs ?? 5e3;
+  for (let i = 1; ; i++) {
+    try {
+      return await step();
+    } catch (e) {
+      if (i >= tries || !transient(e)) throw e;
+      await sleep(wait);
+      wait *= 2;
+    }
+  }
+}
+function errorLine(e) {
+  const m = e instanceof Error ? e.message : String(e);
+  return (m.split("\n").find((l) => l.trim() !== "") ?? "unknown error").trim().slice(0, 300);
+}
+function stallBody(step, key, error, next) {
+  return [
+    stallMarker(step, key),
+    `**The factory's \`${step}\` step crashed, so this change did not move on.** This is a fault in the factory, not a finding about the change.`,
+    "",
+    `- Error: \`${error.replace(/`/g, "'")}\``,
+    `- Next: ${next}`
+  ].join("\n");
+}
+async function reportStall(gh, pr, step, error, next) {
+  const key = Buffer.from(error).toString("base64url").slice(0, 24);
+  try {
+    const existing = await gh.get(`repos/${gh.repo}/issues/${pr}/comments?per_page=100`);
+    if (existing.some((c) => (c.body ?? "").includes(stallMarker(step, key)))) return;
+    await gh.send("POST", `repos/${gh.repo}/issues/${pr}/comments`, { body: stallBody(step, key, error, next) });
+  } catch {
+  }
+}
+var stallMarker;
+var init_stall = __esm({
+  "src/commands/stall.ts"() {
+    "use strict";
+    stallMarker = (step, key) => `<!-- bsf:stalled ${step} ${key} -->`;
+  }
+});
+
 // src/commands/sweep.ts
 var sweep_exports = {};
 __export(sweep_exports, {
@@ -34667,7 +34993,8 @@ __export(sweep_exports, {
   sweep: () => sweep,
   sweepAwIssues: () => sweepAwIssues,
   sweepStalledGates: () => sweepStalledGates,
-  sweepWaiting: () => sweepWaiting
+  sweepWaiting: () => sweepWaiting,
+  sweepWaitingReports: () => sweepWaitingReports
 });
 function stalledGatesAction(input) {
   if (input.ageMs < GATE_DEADLINE_MS) return "wait";
@@ -34693,6 +35020,7 @@ async function sweep(opts) {
   const actions = [];
   const steps = [
     ["stalled gates", () => sweepStalledGates(opts)],
+    ["PR reports left waiting", () => sweepWaitingReports(opts)],
     ["waiting on a person", () => sweepWaiting(opts)],
     ["the factory's own issues", () => sweepAwIssues(opts)]
   ];
@@ -34740,18 +35068,27 @@ async function sweepStalledGates(opts) {
     });
     if (action === "wait") continue;
     if (action === "decide") {
-      const r = await finishRun({
-        gh,
-        workItem: h.work_item,
-        runId: h.run,
-        attempt: h.attempt,
-        maxAttempts: opts.maxAttempts,
-        pr: h.pr,
-        buildResult: h.build_result,
-        now: () => opts.now,
-        waitMs: 0,
-        pollMs: 0
-      });
+      let r;
+      try {
+        r = await withRetries(
+          () => finishRun({
+            gh,
+            workItem: h.work_item,
+            runId: h.run,
+            attempt: h.attempt,
+            maxAttempts: opts.maxAttempts,
+            pr: h.pr,
+            buildResult: h.build_result,
+            now: () => opts.now,
+            waitMs: 0,
+            pollMs: 0
+          })
+        );
+      } catch (e) {
+        await reportStall(gh, h.pr, "decide", errorLine(e), "the factory's scheduled sweep tries again on its next pass. Comment `/retry` to try now.");
+        done.push(`${h.work_item}: could not act on the gates' verdict (${errorLine(e)})`);
+        continue;
+      }
       await say2(gh, h.pr, `The gates had finished on this commit but nothing had acted on them for ${Math.round(ageMs / HOUR)} hours. The factory has now: ${r.next}. ${r.reason}.`);
       done.push(`${h.work_item}: the gates had finished and nothing had acted; now ${r.next}`);
       continue;
@@ -34907,11 +35244,37 @@ ${sent ? "The factory asked for a recompile of the workflows, which is the repai
   }
   return done;
 }
+async function sweepWaitingReports(opts) {
+  const { gh } = opts;
+  const { publishReport: publishReport2, REPORT_CHECK: REPORT_CHECK2 } = await Promise.resolve().then(() => (init_pr_report(), pr_report_exports));
+  const ledger = await new FactoryStore(gh).ledger(opts.now);
+  const done = [];
+  for (const o of ledger.open) {
+    if (typeof o.pr !== "number") continue;
+    const pull = await gh.get(`repos/${gh.repo}/pulls/${o.pr}`).catch(() => null);
+    if (pull === null || pull.state !== "open") continue;
+    const runs = await gh.get(
+      `repos/${gh.repo}/commits/${pull.head.sha}/check-runs?check_name=${encodeURIComponent(REPORT_CHECK2)}&per_page=10`
+    ).catch(() => ({ check_runs: [] }));
+    const waiting = runs.check_runs.find((c) => c.name === REPORT_CHECK2 && c.status !== "completed");
+    if (waiting === void 0) continue;
+    const since2 = Date.parse(waiting.started_at ?? opts.now);
+    if (Date.parse(opts.now) - since2 < GATE_DEADLINE_MS) continue;
+    try {
+      const shown = await publishReport2({ gh, workItem: o.work_item, pr: o.pr, now: opts.now });
+      done.push(`#${o.pr}: the PR report had waited ${Math.round((Date.parse(opts.now) - since2) / HOUR)} hours; judged again (${shown.problems.length === 0 ? "it shows its proof" : shown.problems.length + " problem(s)"})`);
+    } catch (e) {
+      done.push(`#${o.pr}: could not judge the waiting PR report again (${errorLine(e)})`);
+    }
+  }
+  return done;
+}
 var HOUR, DAY, GATE_DEADLINE_MS, NUDGE_AFTER_MS, STALE_AFTER_MS, NEEDS_INFO_CLOSE_MS, SWEEP_EVERY_MS, NUDGE_MARKER, SWEEP_STATE, held, alreadyNudged;
 var init_sweep = __esm({
   "src/commands/sweep.ts"() {
     "use strict";
     init_store();
+    init_stall();
     init_run_lifecycle();
     init_gates_run();
     HOUR = 36e5;
@@ -35342,23 +35705,23 @@ function withoutCursorHook(existing, repoPath, platform = process.platform) {
   return next;
 }
 function withHermesHook(text, command, repoPath, platform = process.platform) {
-  const doc = (0, import_yaml8.parseDocument)(text);
+  const doc = (0, import_yaml9.parseDocument)(text);
   if (doc.errors.length > 0) throw new Error("config.yaml is not valid YAML");
   const hooks = doc.get("hooks", true);
-  if (hooks !== void 0 && hooks !== null && !(0, import_yaml8.isMap)(hooks)) throw new Error("hooks in config.yaml is not a map");
+  if (hooks !== void 0 && hooks !== null && !(0, import_yaml9.isMap)(hooks)) throw new Error("hooks in config.yaml is not a map");
   const list = doc.getIn(["hooks", HERMES_EVENT], true);
-  if (list !== void 0 && list !== null && !(0, import_yaml8.isSeq)(list)) throw new Error(`hooks.${HERMES_EVENT} in config.yaml is not a list`);
-  const existing = (0, import_yaml8.isSeq)(list) ? list.toJSON() : [];
+  if (list !== void 0 && list !== null && !(0, import_yaml9.isSeq)(list)) throw new Error(`hooks.${HERMES_EVENT} in config.yaml is not a list`);
+  const existing = (0, import_yaml9.isSeq)(list) ? list.toJSON() : [];
   if (existing.some((e) => isOurs(e?.command, repoPath, platform))) return null;
-  if ((0, import_yaml8.isSeq)(list)) list.add(doc.createNode({ command, timeout: 5 }));
+  if ((0, import_yaml9.isSeq)(list)) list.add(doc.createNode({ command, timeout: 5 }));
   else doc.setIn(["hooks", HERMES_EVENT], doc.createNode([{ command, timeout: 5 }]));
   return doc.toString({ lineWidth: 0 });
 }
 function withoutHermesHook(text, repoPath, platform = process.platform) {
-  const doc = (0, import_yaml8.parseDocument)(text);
+  const doc = (0, import_yaml9.parseDocument)(text);
   if (doc.errors.length > 0) throw new Error("config.yaml is not valid YAML");
   const list = doc.getIn(["hooks", HERMES_EVENT], true);
-  if (!(0, import_yaml8.isSeq)(list)) return null;
+  if (!(0, import_yaml9.isSeq)(list)) return null;
   let removed = false;
   for (let i = list.items.length - 1; i >= 0; i--) {
     const item = list.items[i];
@@ -35372,9 +35735,9 @@ function withoutHermesHook(text, repoPath, platform = process.platform) {
   if (list.items.length === 0) {
     doc.deleteIn(["hooks", HERMES_EVENT]);
     const hooks = doc.get("hooks", true);
-    if ((0, import_yaml8.isMap)(hooks) && hooks.items.length === 0) doc.delete("hooks");
+    if ((0, import_yaml9.isMap)(hooks) && hooks.items.length === 0) doc.delete("hooks");
   }
-  if ((0, import_yaml8.isMap)(doc.contents) && doc.contents.items.length === 0) return "";
+  if ((0, import_yaml9.isMap)(doc.contents) && doc.contents.items.length === 0) return "";
   return doc.toString({ lineWidth: 0 });
 }
 function readJson(path2) {
@@ -35420,7 +35783,7 @@ function installAgent(agent, a) {
         record();
         if (next === null) return { agent, changed: false, where, note: `${label}: already on here.` };
         mkdirSync26(dirname19(where), { recursive: true });
-        const tidied = text !== "" && (0, import_yaml8.parseDocument)(text).toString({ lineWidth: 0 }) !== text;
+        const tidied = text !== "" && (0, import_yaml9.parseDocument)(text).toString({ lineWidth: 0 }) !== text;
         if (tidied && !existsSync44(`${where}.bsf-backup`)) writeFileSync25(`${where}.bsf-backup`, text);
         writeFileSync25(where, next);
         return {
@@ -35531,11 +35894,11 @@ function deliverInBackground(runner, delivery) {
   child.stdin.end(JSON.stringify(delivery));
   child.unref();
 }
-var import_yaml8, HOOK_AGENTS, AGENT_LABEL, consentPath, CURSOR_EVENT, cursorFile, HERMES_EVENT, hermesFile, HAND_OVER_JS, PI_EXTENSION_SOURCE, KILO_PLUGIN_SOURCE, piFile, kiloFile, dump;
+var import_yaml9, HOOK_AGENTS, AGENT_LABEL, consentPath, CURSOR_EVENT, cursorFile, HERMES_EVENT, hermesFile, HAND_OVER_JS, PI_EXTENSION_SOURCE, KILO_PLUGIN_SOURCE, piFile, kiloFile, dump;
 var init_local_hook_agents = __esm({
   "src/commands/local-hook-agents.ts"() {
     "use strict";
-    import_yaml8 = __toESM(require_dist(), 1);
+    import_yaml9 = __toESM(require_dist(), 1);
     init_local_hook();
     HOOK_AGENTS = ["claude-code", "cursor", "pi", "kilo-code", "hermes-agent"];
     AGENT_LABEL = {
@@ -35844,88 +36207,6 @@ var init_browser_session = __esm({
       const page = await context.newPage();
       return { page, cookies: () => context.cookies(), close: () => browser.close() };
     };
-  }
-});
-
-// src/commands/sandbox-land.ts
-var sandbox_land_exports = {};
-__export(sandbox_land_exports, {
-  landAmendment: () => landAmendment,
-  landBlockers: () => landBlockers
-});
-function landBlockers(i) {
-  const out = [];
-  if (i.mode === "reviewed") out.push("the factory is set to review every sandbox repair");
-  const outside = i.files.filter((f) => !f.startsWith(".factory/sandbox/"));
-  if (outside.length > 0) out.push(`it changes files outside .factory/sandbox/: ${outside.slice(0, 5).join(", ")}`);
-  if (i.main === null) {
-    out.push("there is no sandbox on main to compare it with");
-    return out;
-  }
-  const egress = new Set((i.main.egress ?? []).map((h) => h.toLowerCase()));
-  const newHosts = (i.candidate.egress ?? []).filter((h) => !egress.has(h.toLowerCase()));
-  if (newHosts.length > 0) out.push(`it lets the sandbox reach new hosts: ${newHosts.join(", ")}`);
-  const secrets = new Set(i.main.env.filter((v) => v.secret !== void 0).map((v) => v.secret));
-  const newSecrets = i.candidate.env.filter((v) => v.secret !== void 0 && !secrets.has(v.secret)).map((v) => v.secret ?? "");
-  if (newSecrets.length > 0) out.push(`it needs secrets main's sandbox does not: ${newSecrets.join(", ")}`);
-  if (!tierAtLeast(i.candidate.tier, i.main.tier)) {
-    out.push(`its trial reached ${i.candidate.tier}, below main's ${i.main.tier}`);
-  }
-  const proven = (deps) => new Set((deps ?? []).filter((d) => d.proven === true).map((d) => d.name.toLowerCase()));
-  const now = proven(i.candidate.dependencies);
-  const lost = [...proven(i.main.dependencies)].filter((n) => !now.has(n));
-  if (lost.length > 0) out.push(`it no longer proves what main's sandbox did: ${lost.join(", ")}`);
-  if (i.main.sign_in !== void 0 && i.candidate.sign_in === void 0) out.push("it loses the signed-in session main's sandbox has");
-  return out;
-}
-async function landAmendment(opts) {
-  const files2 = (await opts.gh.pullFiles(opts.pr)).map((f) => f.filename);
-  const blockers = landBlockers({ ...opts.input, files: files2 });
-  if (blockers.length > 0) {
-    const body = "This amendment waits for a person, because:\n\n" + blockers.map((b) => `- ${b}`).join("\n") + "\n\nMerge it if the sandbox should change this way; the changes that reported the need are verified again when the factory next runs them.";
-    await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${opts.pr}/comments`, { body }).catch(() => void 0);
-    for (const b of blockers) opts.log(`not merging: ${b}`);
-    return { merged: false, blockers, reverified: [] };
-  }
-  try {
-    await opts.gh.send("PUT", `repos/${opts.gh.repo}/pulls/${opts.pr}/merge`, {
-      merge_method: "squash",
-      commit_title: `Amend the factory's sandbox (#${opts.pr})`
-    });
-  } catch (e) {
-    const why = `GitHub refused the merge: ${e.message.split("\n")[0] ?? ""}`;
-    await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${opts.pr}/comments`, {
-      body: `This amendment met every condition to merge itself, but ${why}. Branch protection on the default branch is the usual cause; merge it by hand.`
-    }).catch(() => void 0);
-    opts.log(why);
-    return { merged: false, blockers: [why], reverified: [] };
-  }
-  opts.log(`merged #${opts.pr}: it changes only the sandbox and proves at least what main's did`);
-  const keys = opts.amend.reports.map((r) => r.key).filter((k) => typeof k === "string");
-  await markLanded(opts.store, keys, opts.now);
-  const items = new Set(opts.amend.reports.map((r) => r.work_item).filter((w) => typeof w === "string"));
-  const prs = [...new Set(opts.ledger.open.filter((o) => items.has(o.work_item) && typeof o.pr === "number").map((o) => o.pr))];
-  const reverified = [];
-  for (const pr of prs) {
-    const updated = await opts.gh.send("PUT", `repos/${opts.gh.repo}/pulls/${pr}/update-branch`, {}).then(() => true, () => false);
-    if (updated) {
-      reverified.push(pr);
-      opts.log(`#${pr}: brought up to date with main; it is verified again against the amended sandbox`);
-      continue;
-    }
-    const label = encodeURIComponent(opts.verifyLabel);
-    await opts.gh.send("DELETE", `repos/${opts.gh.repo}/issues/${pr}/labels/${label}`).catch(() => void 0);
-    const ok = await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${pr}/labels`, { labels: [opts.verifyLabel] }).then(() => true, () => false);
-    if (ok) reverified.push(pr);
-    opts.log(ok ? `#${pr}: verifying again against the amended sandbox` : `#${pr}: could not ask for verification again`);
-  }
-  return { merged: true, blockers: [], reverified };
-}
-var init_sandbox_land = __esm({
-  "src/commands/sandbox-land.ts"() {
-    "use strict";
-    init_sandbox_reports();
-    init_sandbox();
   }
 });
 
@@ -36972,9 +37253,9 @@ import { existsSync as existsSync17, readFileSync as readFileSync19, rmSync as r
 import { join as join19, resolve as resolve2, sep as sep5 } from "node:path";
 
 // src/lib/yaml.ts
-var import_yaml4 = __toESM(require_dist(), 1);
-function parseYaml4(text) {
-  return (0, import_yaml4.parse)(text);
+var import_yaml5 = __toESM(require_dist(), 1);
+function parseYaml5(text) {
+  return (0, import_yaml5.parse)(text);
 }
 
 // src/commands/assess-check.ts
@@ -37317,7 +37598,7 @@ async function factoryCaches(gh) {
 function dataRepoFromFactoryYaml(text) {
   let doc;
   try {
-    doc = parseYaml4(text);
+    doc = parseYaml5(text);
   } catch {
     return null;
   }
@@ -38225,7 +38506,7 @@ async function runDoctor(opts) {
   })();
   const recompilerOn = (() => {
     try {
-      const doc = parseYaml4(readFileSync22(join22(opts.root, ".factory/definition/factory.yaml"), "utf8"));
+      const doc = parseYaml5(readFileSync22(join22(opts.root, ".factory/definition/factory.yaml"), "utf8"));
       return doc.recompiler?.enabled === true;
     } catch {
       return false;
@@ -38306,7 +38587,7 @@ function rubricsOf(config) {
 }
 function readYaml(path2) {
   try {
-    return parseYaml4(readFileSync22(path2, "utf8"));
+    return parseYaml5(readFileSync22(path2, "utf8"));
   } catch {
     return null;
   }
@@ -38314,7 +38595,7 @@ function readYaml(path2) {
 function yamlProblem(path2, schema) {
   let doc;
   try {
-    doc = parseYaml4(readFileSync22(path2, "utf8"));
+    doc = parseYaml5(readFileSync22(path2, "utf8"));
   } catch (err) {
     return `could not be parsed (${String(err).slice(0, 120)})`;
   }
@@ -39821,6 +40102,10 @@ async function fetchWorkItem(opts) {
     request: body === null ? null : { source: "user-supplied, untrusted", text: body },
     body_withheld: stripped ? "this item's author is not a trusted member, so their text is withheld" : null,
     related: item.related ?? [],
+    // Where the request came from, which the conversation roles need to talk
+    // to its author. The brainstorm prompt said these were here when they
+    // were not, so the agent had no issue to ask on.
+    source: sourceForAgent(item.source),
     spec: item.spec,
     // What done means, as the person and the chief of staff wrote it. The spec
     // makes at least one acceptance check prove it.
@@ -39940,6 +40225,14 @@ function* walk2(dir) {
 function write(path2, content) {
   mkdirSync12(dirname9(path2), { recursive: true });
   writeFileSync12(path2, content);
+}
+function sourceForAgent(source) {
+  const m = /#(\d+)\s*$/.exec(source?.ref ?? "") ?? /^(\d+)$/.exec(source?.ref ?? "");
+  return {
+    kind: source?.kind ?? null,
+    issue: m === null ? null : Number(m[1]),
+    author: source?.actor ?? null
+  };
 }
 
 // src/commands/role-steps.ts
@@ -40829,7 +41122,7 @@ function writeReport(path2, counts, classified, pending, note) {
 }
 
 // src/commands/score.ts
-var import_yaml7 = __toESM(require_dist(), 1);
+var import_yaml8 = __toESM(require_dist(), 1);
 import { execFile as execFile8 } from "node:child_process";
 import { promisify as promisify8 } from "node:util";
 import { readFileSync as readFileSync34, writeFileSync as writeFileSync15, mkdirSync as mkdirSync15, existsSync as existsSync31, readdirSync as readdirSync21 } from "node:fs";
@@ -41074,10 +41367,10 @@ ${e.stderr ?? ""}`.trim();
 }
 function loadRubrics(dir) {
   if (!existsSync31(dir)) return [];
-  return readdirSync21(dir).filter((f) => f.endsWith(".yaml") || f.endsWith(".yml")).map((f) => (0, import_yaml7.parse)(readFileSync34(join34(dir, f), "utf8"))).filter((r) => Array.isArray(r.criteria));
+  return readdirSync21(dir).filter((f) => f.endsWith(".yaml") || f.endsWith(".yml")).map((f) => (0, import_yaml8.parse)(readFileSync34(join34(dir, f), "utf8"))).filter((r) => Array.isArray(r.criteria));
 }
 function toYaml(doc) {
-  return (0, import_yaml7.stringify)(doc);
+  return (0, import_yaml8.stringify)(doc);
 }
 
 // src/cli.ts
@@ -41107,7 +41400,7 @@ var USAGE2 = `bsf ${VERSION} \u2014 Build Software Factory runner
       Gate 2's test half. Reads the repo's own test check for this commit when
       it has one; runs the tests itself if that check does not report in time.
 
-  bsf gates record --plan-static B --plan-verification B --plan-agent B --static R --verification R --agent R [--commit SHA]
+  bsf gates record --plan-static B --plan-verification B --plan-agent B --static R --verification R --agent R [--commit SHA] [--work-item ID] [--pr N]
       Report factory/gates: the verdict over every gate the plan called for.
       Record a gate's result against the head commit, so the same commit is
       never checked twice.
@@ -41275,6 +41568,7 @@ var USAGE2 = `bsf ${VERSION} \u2014 Build Software Factory runner
   bsf guardrails record [--out PATH]
   bsf run status WORK_ITEM
   bsf run fail-step WORK_ITEM --step triage
+  bsf run record-incomplete --step ROLE [--from FILE]
   bsf run announce WORK_ITEM
       Make sure a run that produced no PR still told the author why.
   bsf run closed --pr N --merged true|false
@@ -41524,7 +41818,7 @@ async function main(argv) {
         die(`unknown schema ${name}. Run \`bsf schemas\` for the list.`);
       }
       const text = readFileSync50(file, "utf8");
-      const doc = file.endsWith(".json") ? JSON.parse(text) : parseYaml4(text);
+      const doc = file.endsWith(".json") ? JSON.parse(text) : parseYaml5(text);
       try {
         assertValid(name, doc);
         process.stdout.write(`${file} is a valid ${name}
@@ -41974,10 +42268,17 @@ async function gatesRecord(args) {
     try {
       const { FactoryStore: FactoryStore4 } = await Promise.resolve().then(() => (init_store(), store_exports));
       const { verifierOutcome: verifierOutcome2, agentGate: agentGate2 } = await Promise.resolve().then(() => (init_verdict(), verdict_exports));
-      const outcome2 = await verifierOutcome2(new FactoryStore4(new GitHub({ repo: requireRepo() })), workItem, commit);
+      const gh = new GitHub({ repo: requireRepo() });
+      const outcome2 = await verifierOutcome2(new FactoryStore4(gh), workItem, commit);
       const g = agentGate2(agent, outcome2);
       agent = g.result;
       agentNote = g.note;
+      const pr = Number(args["pr"]);
+      if (Number.isInteger(pr) && pr > 0) {
+        const { postVerdict: postVerdict2 } = await Promise.resolve().then(() => (init_verdict_comment(), verdict_comment_exports));
+        process.stdout.write(`${await postVerdict2(gh, pr, commit, outcome2)}
+`);
+      }
     } catch (e) {
       process.stdout.write(`could not read the verifier's verdict (${e instanceof Error ? e.message : String(e)}); using how its job ended
 `);
@@ -41999,7 +42300,26 @@ ${lines.map((l) => `  ${l}`).join("\n")}
     summary: lines.join("\n")
   });
   if (verdict.conclusion === "success") await clearAfterGates(commit);
+  await rejudgeWaitingReport(Number(args["pr"]), workItem, commit, planned("plan-agent"));
   return verdict.conclusion === "success" ? 0 : 1;
+}
+async function rejudgeWaitingReport(pr, workItem, commit, agentPlanned) {
+  if (!Number.isInteger(pr) || pr <= 0 || workItem === "") return;
+  try {
+    const gh = new GitHub({ repo: requireRepo() });
+    const { publishReport: publishReport2, REPORT_CHECK: REPORT_CHECK2 } = await Promise.resolve().then(() => (init_pr_report(), pr_report_exports));
+    const runs = await gh.get(
+      `repos/${gh.repo}/commits/${commit}/check-runs?check_name=${encodeURIComponent(REPORT_CHECK2)}&per_page=10`
+    );
+    if (!runs.check_runs.some((c) => c.name === REPORT_CHECK2 && c.status !== "completed")) return;
+    const shown = await publishReport2({ gh, workItem, pr, now: nowIso(), gates: { done: true, agentPlanned } });
+    process.stdout.write(shown.problems.length === 0 ? `PR #${pr} shows its proof
+` : `PR #${pr} is missing: ${shown.problems.join("; ")}
+`);
+  } catch (e) {
+    process.stdout.write(`could not judge the PR report again (${e instanceof Error ? e.message : String(e)})
+`);
+  }
 }
 async function clearAfterGates(commit) {
   try {
@@ -42363,6 +42683,30 @@ roles: ${roles.join(" -> ") || "(none)"}
 `);
     return 0;
   }
+  if (second === "record-incomplete") {
+    const step = typeof args["step"] === "string" ? args["step"] : "";
+    if (step === "") die("usage: bsf run record-incomplete --step ROLE [--from FILE]");
+    const { incompleteFrom: incompleteFrom2, recordStepRejection: recordStepRejection2 } = await Promise.resolve().then(() => (init_run_lifecycle(), run_lifecycle_exports));
+    const candidates = [
+      typeof args["from"] === "string" ? args["from"] : "",
+      process.env["GH_AW_SAFE_OUTPUTS"] ?? "",
+      "/tmp/gh-aw/safeoutputs.jsonl",
+      join49(process.env["RUNNER_TEMP"] ?? "/tmp", "gh-aw", "safeoutputs", "outputs.jsonl")
+    ].filter((f) => f !== "" && existsSync48(f));
+    const said = candidates.map((f) => incompleteFrom2(readFileSync50(f, "utf8"))).find((x) => x !== null) ?? null;
+    if (said === null) {
+      process.stdout.write(`the ${step} agent reported nothing it could not do
+`);
+      return 0;
+    }
+    process.stdout.write(`the ${step} agent could not finish: ${said}
+`);
+    await recordStepRejection2(new GitHub({ repo: requireRepo() }), process.env["GITHUB_RUN_ID"] ?? "", step, said, nowIso(), "incomplete").catch(
+      (e) => process.stdout.write(`could not record it (${e instanceof Error ? e.message : String(e)})
+`)
+    );
+    return 0;
+  }
   if (second === "fail-step") {
     if (third === void 0 || typeof args["step"] !== "string") die("usage: bsf run fail-step WORK_ITEM --step triage");
     const { failStep: failStep3 } = await Promise.resolve().then(() => (init_run_lifecycle(), run_lifecycle_exports));
@@ -42477,22 +42821,38 @@ ${r.kind === "retried" ? `Started attempt ${String(r.attempt)}: ` : r.kind === "
     }
     store.data.unpin();
     const cfg = await factoryConfig().catch(() => ({}));
-    const r = await finishRun2({
-      gh,
-      workItem: handoff.work_item,
-      runId: handoff.run,
-      attempt: handoff.attempt,
-      maxAttempts: cfg.limits?.retry_cap ?? 3,
-      pr: handoff.pr,
-      buildResult: handoff.build_result,
-      now: nowIso,
-      // One look: the gates have just reported, or this was called too early.
-      waitMs: 0,
-      pollMs: 6e4,
-      // The verifier was charged under this workflow's run, so its step and
-      // cost belong in the run record this call finishes.
-      ...process.env["GITHUB_RUN_ID"] !== void 0 && process.env["GITHUB_RUN_ID"] !== "" ? { gatesRun: process.env["GITHUB_RUN_ID"] } : {}
-    });
+    const { withRetries: withRetries2, reportStall: reportStall2, errorLine: errorLine2 } = await Promise.resolve().then(() => (init_stall(), stall_exports));
+    const waiting = handoff;
+    let r;
+    try {
+      r = await withRetries2(
+        () => finishRun2({
+          gh,
+          workItem: waiting.work_item,
+          runId: waiting.run,
+          attempt: waiting.attempt,
+          maxAttempts: cfg.limits?.retry_cap ?? 3,
+          pr: waiting.pr,
+          buildResult: waiting.build_result,
+          now: nowIso,
+          // One look: the gates have just reported, or this was called too early.
+          waitMs: 0,
+          pollMs: 6e4,
+          // The verifier was charged under this workflow's run, so its step and
+          // cost belong in the run record this call finishes.
+          ...process.env["GITHUB_RUN_ID"] !== void 0 && process.env["GITHUB_RUN_ID"] !== "" ? { gatesRun: process.env["GITHUB_RUN_ID"] } : {}
+        })
+      );
+    } catch (e) {
+      await reportStall2(
+        gh,
+        waiting.pr,
+        "decide",
+        errorLine2(e),
+        "the handoff is still parked, so the factory's scheduled sweep will act on this verdict again. Comment `/retry` to try now."
+      );
+      throw e;
+    }
     process.stdout.write(`${r.next}: ${r.reason}${r.pr === null ? "" : ` (PR #${r.pr})`}
 `);
     setOutput("next", r.next);

@@ -357,6 +357,15 @@ post-steps:
       # the installation covers.
       owner: ${{ github.repository_owner }}
       repositories: ${{ github.event.repository.name }}
+  # An agent that says it cannot finish (gh-aw's report_incomplete or
+  # report_missing_tool) is kept in its own words, so the stop message says
+  # what it said rather than "Failing checks".
+  - name: Keep what the agent said it could not do
+    if: always()
+    shell: bash
+    env:
+      GH_TOKEN: ${{ steps.write-token.outputs.token }}
+    run: bsf run record-incomplete --step verifier
   - name: Write the StepReport with memex
     shell: bash
     env:
@@ -449,9 +458,12 @@ its own work.
 This sandbox was just booted for this check. It is not the writer's machine,
 and it does not keep the writer's leftovers. Sign in as the sandbox test user
 and drive the journeys this change touches. You may change the test database
-and the dev integrations to arrange a case: Stripe test mode, the Clerk dev
-instance, the mail catcher, and the other test surfaces the sandbox manifest
-names. Do not use production credentials.
+and the dev integrations to arrange a case: the test modes, dev instances
+and stand-ins the sandbox manifest names. Do not use production credentials.
+
+You rely on the gates for what they run: the build, the test command, the
+static checks and coverage. Do not run those again; judge what they cannot,
+which is the change working in the running app.
 
 1. Start the app with the manifest's `run` command, from a shell that has
    sourced the sandbox's environment first:
@@ -514,8 +526,10 @@ do not start the app or source `.runtime.env` yourself.
    result still belongs on the pull request.
 4. When the pipeline is gardening, show the same journeys before and after.
 5. Save the proof in `/tmp/gh-aw/agent/bsf/media/`. The pull request needs the
-   side effect, a screenshot, and at least one diagram. A short video is
-   encouraged. If you record one:
+   side effect, a screenshot, and at least one diagram. **Record a video of
+   the journeys** whenever there is anything to watch; it is the proof a
+   reviewer trusts most, and the dashboard plays it. Leave it out only when
+   there is truly nothing to watch. To record:
 
    ```bash
    playwright-cli video-start /tmp/gh-aw/agent/bsf/media/recordings/verification.webm

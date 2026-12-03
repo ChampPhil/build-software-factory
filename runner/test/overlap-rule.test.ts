@@ -153,6 +153,55 @@ describe("a failed triage (fix 22)", () => {
   });
 });
 
+describe("an agent that says it could not finish is not a recovery", () => {
+  it("reads report_incomplete and report_missing_tool from the agent's safe outputs", async () => {
+    const { incompleteFrom } = await import("../src/commands/run-lifecycle.js");
+    const jsonl = [
+      '{"type":"noop","message":"x"}',
+      '{"type":"report_incomplete","reason":"the bsf CLI is not installed in this runner and WORK_ITEM is unset"}',
+      '{"type":"report_missing_tool","tool":"bsf","reason":"command not found"}',
+      "not json",
+    ].join(String.fromCharCode(10));
+    expect(incompleteFrom(jsonl)).toBe("the bsf CLI is not installed in this runner and WORK_ITEM is unset; it was missing bsf: command not found");
+    expect(incompleteFrom('{"type":"noop"}')).toBeNull();
+    expect(incompleteFrom("")).toBeNull();
+  });
+
+  it("stops with the agent's own words even though its job ended cleanly", async () => {
+    // The brainstorm agent reported that bsf was missing; gh-aw only failed
+    // its closing job, which used to read as "the agent finished" and sent
+    // the item on to a build that was then skipped.
+    const { failStep } = await import("../src/commands/run-lifecycle.js");
+    const sent: string[] = [];
+    const gh = { repo: "o/r", send: async (m: string, p: string, b?: { body?: string }) => { sent.push(`${m} ${p} ${b?.body ?? ""}`); }, get: async () => ({}) } as never;
+    const files = new Map<string, unknown>();
+    const { FactoryStore } = await import("../src/lib/store.js");
+    const { DataRefStore } = await import("../src/lib/dataref.js");
+    const proto = FactoryStore.prototype as unknown as Record<string, unknown>;
+    const dataProto = DataRefStore.prototype as unknown as Record<string, unknown>;
+    const orig = { get: proto["get"], put: proto["put"], ledger: proto["ledger"] };
+    const origReadJson = dataProto["readJson"];
+    proto["get"] = async () => ({ id: "wi_1", pipeline: "product_work", status: "running", source: { ref: "#88" } });
+    dataProto["readJson"] = async (p: string) =>
+      p === "step-errors/7-brainstorm.json" ? { step: "brainstorm", kind: "incomplete", detail: "bsf: command not found" } : null;
+    proto["ledger"] = async () => ({ schema: "ledger/1", updated_at: "t", open: [{ work_item: "wi_1", pipeline: "product_work", status: "running" }], recent: [], merge_queue: [] });
+    proto["put"] = async (c: { path: string; content: string | null }[]) => { for (const x of c) files.set(x.path, x.content === null ? null : JSON.parse(x.content)); return "sha"; };
+    const clean = [
+      { name: "brainstorm / agent", conclusion: "success" },
+      { name: "brainstorm / conclusion", conclusion: "failure" },
+    ];
+    try {
+      const r = await failStep({ gh, workItem: "wi_1", step: "brainstorm", runId: "7", now: "2026-12-03T10:00:00Z", jobs: clean });
+      expect(r.recovered).toBe(false);
+      expect(r.reason).toBe("the brainstorm agent could not finish: bsf: command not found");
+      expect(sent.some((s) => s.includes("could not finish, and says why: bsf: command not found"))).toBe(true);
+    } finally {
+      Object.assign(proto, { get: orig.get, put: orig.put, ledger: orig.ledger });
+      dataProto["readJson"] = origReadJson;
+    }
+  });
+});
+
 describe("one comment is recorded once (fix 22)", () => {
   it("reads the comment id out of a GitHub comment URL", async () => {
     const { commentIdOf } = await import("../src/commands/intake-run.js");

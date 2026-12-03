@@ -112,6 +112,10 @@ export async function fetchWorkItem(opts: FetchWorkItemOptions): Promise<FetchWo
       ? "this item's author is not a trusted member, so their text is withheld"
       : null,
     related: item.related ?? [],
+    // Where the request came from, which the conversation roles need to talk
+    // to its author. The brainstorm prompt said these were here when they
+    // were not, so the agent had no issue to ask on.
+    source: sourceForAgent(item.source),
     spec: item.spec,
     // What done means, as the person and the chief of staff wrote it. The spec
     // makes at least one acceptance check prove it.
@@ -365,4 +369,21 @@ export async function recordRunArtifacts(
 function write(path: string, content: string): void {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, content);
+}
+
+/**
+ * The request's origin as an agent reads it: the kind, the issue or PR number
+ * when there is one, and the author's login.
+ *
+ * source: the work item's `source`, which may be missing on older items.
+ */
+export function sourceForAgent(
+  source: { readonly kind?: string; readonly ref?: string | null; readonly actor?: string } | undefined,
+): { readonly kind: string | null; readonly issue: number | null; readonly author: string | null } {
+  const m = /#(\d+)\s*$/.exec(source?.ref ?? "") ?? /^(\d+)$/.exec(source?.ref ?? "");
+  return {
+    kind: source?.kind ?? null,
+    issue: m === null ? null : Number(m[1]),
+    author: source?.actor ?? null,
+  };
 }

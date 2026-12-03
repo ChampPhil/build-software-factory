@@ -6,6 +6,46 @@ sees in their upgrade pull request.
 
 ## Unreleased
 
+Product work flows end to end again. A request now gets past brainstorm. A
+verifier's rejection reaches the PR and the builder even when a later step
+crashes. A correct PR no longer shows a red or never-ending factory check
+for a step its pipeline did not plan.
+
+- Role runtime contract. Each prompt that runs `bsf` runs it from
+  `/tmp/gh-aw/agent/bsf/bin/bsf`, which a pre-agent step stages from the
+  trusted runner. Each variable a prompt's commands expand is passed through
+  `engine.env`. A test reads every role's prompt and compiled lock and fails
+  on any gap. That covers the brainstorm role, which could not run `bsf` or
+  see `WORK_ITEM`, so every request stopped at its first question. It also
+  covers the briefer, spec and setup prompts. The agent's `work-item.json`
+  gains `source` (`kind`, `issue`, `author`).
+- An agent that reports it cannot finish (gh-aw's `report_incomplete` or
+  `report_missing_tool`) is recorded in its own words by
+  `bsf run record-incomplete`. The stop message on the issue quotes it,
+  rather than "the run ended before the build" under "Failing checks".
+- `DataRef.commit` drops a delete of a path its base tree does not hold.
+  GitHub's 422 (`BadObjectState`) for such a delete crashed `bsf run decide`
+  after a verdict.
+- `bsf gates record --pr N` posts the verifier's rejection on the PR, once
+  per commit, before any bookkeeping. `bsf run decide` retries its writes on
+  passing faults. When it still fails, the PR names the step and the error;
+  the scheduled sweep does the same for each handoff it acts on.
+- `factory/pr-report` follows the run plan. It waits, in progress, while
+  the gates and the verifier have not finished. It asks only for reports
+  from planned roles. It calls a planned role that left no report a crashed
+  step. It counts the linked boot as a setup or amendment PR's proof. The
+  hardener now stores its own report. The sweep judges a report again if it
+  has waited past the gates' deadline.
+- `factory/policy` reads `enforcement.branch_protection` as setup recorded
+  it, so a check that cannot be required finishes as neutral. A sandbox
+  amendment is judged by the same landing rules that merge it.
+- Prompts: the builder exercises each changed file in the tool that
+  consumes it. The builder and verifier are strongly encouraged to record a
+  video of the change working; no check requires one. Vendor names are gone
+  from the default prompts.
+- `scripts/compile-roles.mjs` compiles the role locks locally, as CI does,
+  with LF output on Windows too.
+
 - `bsf uninstall` now also removes what setup left outside the factory's own
   folders: the `bsf-command-cache-*` Actions caches, the factory's settings in
   `.playwright/cli.config.json` (the file goes when nothing else is in it), and

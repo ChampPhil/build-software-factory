@@ -73,6 +73,14 @@ engine:
     # The engine's env rather than $GITHUB_ENV, so the token is scoped to the
     # agent step instead of being readable by every later step in the job.
     GH_TOKEN: ${{ steps.talk-token.outputs.token }}
+    # What the prompt's commands name. The agent runs in its own container,
+    # which inherits neither the runner's PATH nor the job's environment, so
+    # every variable a command in the prompt expands is passed here, and
+    # `bsf` is staged where the container can see it (below). A test reads
+    # the prompt and fails if a command names anything this does not provide.
+    WORK_ITEM: ${{ inputs.work_item }}
+    GITHUB_REPOSITORY: ${{ github.repository }}
+    BSF_TRUSTED_ROOT: /tmp/gh-aw/agent/bsf/trusted
     # Bounds on any one request, which is what the budget's margin is built
     # on: the 200k window instead of 1M, and Claude Code's default output cap
     # made explicit. Change one and the budget's ceilings are wrong.
@@ -191,6 +199,17 @@ pre-agent-steps:
       echo "$RUNNER_TEMP/bsf" >> "$GITHUB_PATH"
       chmod +x "$RUNNER_TEMP/bsf/"*
       "$RUNNER_TEMP/bsf/bsf" --version
+  # The agent's container sees /tmp/gh-aw, not $RUNNER_TEMP, and not the
+  # runner's PATH. The trusted runner and the trusted definition are copied
+  # where it can run them, at the one path every prompt uses.
+  - name: Give the agent the trusted runner
+    shell: bash
+    run: |
+      mkdir -p /tmp/gh-aw/agent/bsf/bin /tmp/gh-aw/agent/bsf/trusted
+      cp -R "$RUNNER_TEMP/bsf/." /tmp/gh-aw/agent/bsf/bin/
+      cp -R "$RUNNER_TEMP/bsf-trusted/." /tmp/gh-aw/agent/bsf/trusted/
+      chmod +x /tmp/gh-aw/agent/bsf/bin/*
+      /tmp/gh-aw/agent/bsf/bin/bsf --version
   # The conventions this repository writes down for agents: AGENTS.md,
   # CLAUDE.md, .claude/skills/ and anything policy.yaml declares. Resolved on
   # every run rather than recorded at setup, so a file the owners added today
@@ -309,6 +328,15 @@ post-steps:
       # the installation covers.
       owner: ${{ github.repository_owner }}
       repositories: ${{ github.event.repository.name }}
+  # An agent that says it cannot finish (gh-aw's report_incomplete or
+  # report_missing_tool) is kept in its own words, so the stop message says
+  # what it said rather than "Failing checks".
+  - name: Keep what the agent said it could not do
+    if: always()
+    shell: bash
+    env:
+      GH_TOKEN: ${{ steps.write-token.outputs.token }}
+    run: bsf run record-incomplete --step brainstorm
   - name: Write the StepReport with memex
     shell: bash
     env:
@@ -403,7 +431,7 @@ question only they can answer and the answer redirects everything after it.
 An open question here just gets you a longer version of the issue text.
 
 Then, early — once an answer or two has settled which problem this is — teach
-the frame. One turn, with `bsf brainstorm frame`. You supply:
+the frame. One turn, with the `frame` command below. You supply:
 
 - `named` — what this is, one plain sentence, with the one term that names it.
 - `terms` — 8 to 12, **ranked by how much each would change what gets built**.
@@ -473,32 +501,33 @@ Three, and they are the only way you talk to them:
 
 ```bash
 # Ask. One comment on the issue, one turn in the log, both or neither.
-bsf brainstorm say "$WORK_ITEM" --issue <N> --text "your question"
+/tmp/gh-aw/agent/bsf/bin/bsf brainstorm say "$WORK_ITEM" --issue <N> --text "your question"
 
 # Teach the frame and ask the next question, in one turn. Write the JSON to a
 # file first; it is nested, and a shell will mangle a term's meaning quoted
 # into an argument. It is refused if a term has no means/names/unlocks, or a
 # neighbour no breaks_down, because those are what make it worth their read.
-bsf brainstorm frame "$WORK_ITEM" --issue <N> --file /tmp/frame.json \
+/tmp/gh-aw/agent/bsf/bin/bsf brainstorm frame "$WORK_ITEM" --issue <N> --file /tmp/frame.json \
   --question "your next question"
 
 # Wait for the answer. Blocks. Prints what they said, or prints "quiet" on the
 # first line if they have gone away.
-bsf brainstorm wait "$WORK_ITEM" --issue <N> --author <their login>
+/tmp/gh-aw/agent/bsf/bin/bsf brainstorm wait "$WORK_ITEM" --issue <N> --author <their login>
 
 # End it, with what you understood.
-bsf brainstorm close "$WORK_ITEM" --understood "what they are asking for"
+/tmp/gh-aw/agent/bsf/bin/bsf brainstorm close "$WORK_ITEM" --understood "what they are asking for"
 
 # Or, if reading the codebase and open items shows this request duplicates an
 # open work item or asks for something outside this repository's product scope,
 # close it cleanly without guessing:
-bsf brainstorm reject "$WORK_ITEM" --outcome duplicate --duplicate-of wi_... \
+/tmp/gh-aw/agent/bsf/bin/bsf brainstorm reject "$WORK_ITEM" --outcome duplicate --duplicate-of wi_... \
   --reason "plain-language explanation for the author"
-bsf brainstorm reject "$WORK_ITEM" --outcome out_of_scope \
+/tmp/gh-aw/agent/bsf/bin/bsf brainstorm reject "$WORK_ITEM" --outcome out_of_scope \
   --reason "plain-language explanation for the author"
 ```
 
-The issue number and the author's login are in the work item. Feature and Bug
+`$WORK_ITEM` is set for you. The issue number (`<N>`) is `source.issue` and the
+author's login is `source.author` in `/tmp/gh-aw/agent/bsf/work-item.json`. Feature and Bug
 requests with a chosen kind start directly in this conversation (without a
 pre-chat triage step), so check scope (`fundamentals.md`, `feature-map.md`) and
 any open duplicate candidates in `work-item.json` before asking questions —

@@ -570,6 +570,14 @@ export interface RenderInput {
   readonly proof?: ProofFacts;
   /** What to show when the builder wrote no summary: the spec's opening lines, then the changed files. */
   readonly fallbackSummary?: readonly string[];
+  /**
+   * The role that writes this PR's own account: the builder, or the hardener
+   * when it opened the PR itself. Named in the problem when its report is
+   * missing, so a crashed step reads as one.
+   */
+  readonly authorRole?: string;
+  /** Planned roles that finished without storing a report: each is said as a crashed step, not missing proof. */
+  readonly crashed?: readonly string[];
 }
 
 export interface Rendered {
@@ -589,6 +597,7 @@ const BODY_LIMIT = 60_000;
 
 const ROLE_HEADING: Readonly<Record<string, string>> = {
   builder: "From the builder",
+  hardener: "From the hardener",
   verifier: "Checked independently by the verifier",
   setup: "From setup",
   briefer: "What was built, and how it was checked",
@@ -639,8 +648,15 @@ export function renderBlock(repo: string, stored: StoredReport, b: Block, all: r
 export function renderReport(input: RenderInput): Rendered {
   const problems: string[] = [];
   const degraded: string[] = [];
-  const builder = input.reports.find((r) => r.role === "builder" || r.role === "setup") ?? input.reports[0];
-  if (builder === undefined) problems.push("no role wrote a report");
+  const builder = input.reports.find((r) => r.role === "builder" || r.role === "hardener" || r.role === "setup") ?? input.reports[0];
+  if (builder === undefined) {
+    problems.push(
+      input.authorRole === undefined
+        ? "no role wrote a report"
+        : `the ${input.authorRole}'s report was never written: its step ended without storing one, so this is a crashed step, not a finding about the change`,
+    );
+  }
+  problems.push(...(input.crashed ?? []));
   for (const r of input.reports) {
     problems.push(...r.problems);
     degraded.push(...(r.degraded ?? []));
@@ -677,7 +693,9 @@ export function renderReport(input: RenderInput): Rendered {
   }
   const gaps = input.proof === undefined ? [] : proofGaps(input.reports, input.proof);
   const checklist = input.proof?.pipeline === "product_work" || input.proof?.pipeline === "gardening";
-  if (proof.length === 0 && !checklist) problems.push("there is no proof: no screenshot, recording, log or diagram");
+  // A setup or amendment PR is proven by the boot that validated it; its link is the proof.
+  const bootLinked = input.kind === "setup" && (input.links ?? []).length > 0;
+  if (proof.length === 0 && !checklist && !bootLinked && builder !== undefined) problems.push("there is no proof: no screenshot, recording, log or diagram");
   problems.push(...gaps);
   if (input.needsVideo === true) {
     const hasVideo = input.reports.some((r) => r.report.blocks.some((b) => b.type === "file" && VIDEO_EXT.has(extname(b.file).toLowerCase())));
@@ -784,6 +802,71 @@ function splitBlocks(lines: readonly string[]): string[] {
 
 export const REPORT_CHECK = "factory/pr-report";
 
+/** Every role that stores a report for a PR, in the order the PR shows them. */
+export const REPORT_ROLES = ["builder", "hardener", "verifier", "briefer"] as const;
+
+/**
+ * Where the gates stand on a commit, as far as the PR report needs to know.
+ *
+ * done: `factory/gates` has reported on it, so every gate job, the verifier's included, has ended.
+ * agentPlanned: whether the verifier was part of the plan; null while that is not known yet.
+ */
+export interface GatesState {
+  readonly done: boolean;
+  readonly agentPlanned: boolean | null;
+}
+
+/** Read `factory/gates` on a commit: whether it reported, and whether it planned the verifier. */
+export async function gatesState(gh: GitHub, sha: string): Promise<GatesState> {
+  try {
+    const r = await gh.get<{ check_runs: { name: string; status: string; output?: { summary?: string | null } }[] }>(
+      `repos/${gh.repo}/commits/${sha}/check-runs?check_name=${encodeURIComponent("factory/gates")}&per_page=10`,
+    );
+    const done = r.check_runs.find((c) => c.name === "factory/gates" && c.status === "completed");
+    if (done === undefined) return { done: false, agentPlanned: null };
+    const summary = done.output?.summary ?? "";
+    const planned = /^agent: planned/m.test(summary) ? true : /^agent: not planned/m.test(summary) ? false : null;
+    return { done: true, agentPlanned: planned };
+  } catch {
+    return { done: false, agentPlanned: null };
+  }
+}
+
+/**
+ * What the PR's proof should come from, given the pipeline and where the gates are.
+ *
+ * The PR report used to ask the same three roles for proof on every PR, and
+ * judged as soon as it was asked: a PR whose verifier was still running was
+ * red for "no proof", and a hardening PR, which no builder touches, was red
+ * for "no role wrote a report" for good. Now it asks only for what the run
+ * planned, waits for a planned role that has not finished, and calls a
+ * planned role that finished without a report a crashed step.
+ *
+ * @param input.pipeline - the work item's pipeline
+ * @param input.reports - the reports stored for the work item
+ * @param input.head - the PR's head commit
+ * @param input.gates - where the gates stand on that commit
+ */
+export function proofPlan(input: {
+  readonly pipeline: string | undefined;
+  readonly reports: readonly StoredReport[];
+  readonly head: string | null;
+  readonly gates: GatesState;
+}): { readonly authorRole: string; readonly waitingOn: string | null; readonly crashed: readonly string[] } {
+  const authorRole = input.pipeline === "hardening" && !input.reports.some((r) => r.role === "builder") ? "hardener" : "builder";
+  const verifier = input.reports.find((r) => r.role === "verifier" && (r.commit === undefined || input.head === null || r.commit === input.head));
+  // Which pipelines verify in the app is the gates' plan, not this module's:
+  // until factory/gates reports, a verifier may still be running.
+  if (verifier === undefined && !input.gates.done && input.gates.agentPlanned !== false && input.pipeline !== "definition") {
+    return { authorRole, waitingOn: "the gates and the verifier", crashed: [] };
+  }
+  const crashed =
+    verifier === undefined && input.gates.done && input.gates.agentPlanned === true
+      ? ["the verifier's report was never written: its job ended without storing one, so this is a crashed step, not a finding about the change. The factory-gates run on this commit has its log."]
+      : [];
+  return { authorRole, waitingOn: null, crashed };
+}
+
 interface SpecDoc {
   readonly title?: string;
   readonly body?: string | null;
@@ -827,10 +910,15 @@ export async function publishReport(opts: {
   readonly pr: number;
   readonly now: string;
   readonly footer?: string;
+  /**
+   * Where the gates stand on the PR's head, when the caller knows (`gates
+   * record` does). Otherwise it is read from the head's `factory/gates` check.
+   */
+  readonly gates?: GatesState;
 }): Promise<Rendered> {
   const store = new FactoryStore(opts.gh);
   const reports: StoredReport[] = [];
-  for (const role of ["builder", "verifier", "briefer"]) {
+  for (const role of REPORT_ROLES) {
     const r = await store.data.readJson<StoredReport>(reportPath(opts.workItem, role));
     if (r !== null) reports.push(r);
   }
@@ -845,6 +933,8 @@ export async function publishReport(opts: {
   const pullFiles = await opts.gh.pullFiles(opts.pr).catch(() => []);
   const changedPaths = pullFiles.map((f) => f.filename);
   const pull = await opts.gh.pull(opts.pr).catch(() => null);
+  const gates = opts.gates ?? (pull === null ? { done: false, agentPlanned: null } : await gatesState(opts.gh, pull.head.sha));
+  const plan = proofPlan({ pipeline: item?.pipeline, reports, head: pull?.head.sha ?? null, gates });
   const fromDiff = pullFiles
     .filter((f) => f.status !== "removed" && f.filename.replace(/\\/g, "/").startsWith(`${VERIFICATION_DIR}/`))
     .map((f) => f.filename);
@@ -868,10 +958,12 @@ export async function publishReport(opts: {
     },
     fallbackSummary: fallbackSummaryFor(item, changedPaths),
     footer: opts.footer ?? `Work item ${opts.workItem}`,
+    authorRole: plan.authorRole,
+    crashed: plan.crashed,
   });
   await opts.gh.send("PATCH", `repos/${opts.gh.repo}/pulls/${opts.pr}`, { body: rendered.body });
   await upsertContinued(opts.gh, opts.pr, rendered.continued);
-  await reportCheck(opts.gh, opts.pr, rendered.problems, rendered.degraded);
+  await reportCheck(opts.gh, opts.pr, rendered.problems, rendered.degraded, plan.waitingOn);
   return rendered;
 }
 
@@ -1027,8 +1119,23 @@ export async function reportCheck(
   pr: number,
   problems: readonly string[],
   degraded: readonly string[] = [],
+  waitingOn: string | null = null,
 ): Promise<void> {
   const head = (await gh.pull(pr)).head.sha;
+  if (waitingOn !== null) {
+    // A planned role has not finished. Judging now would call the PR's proof
+    // missing while the role that produces it is still running.
+    await gh.reportCheck({
+      name: REPORT_CHECK,
+      headSha: head,
+      conclusion: "pending",
+      title: `Waiting for ${waitingOn}`,
+      summary:
+        `Nothing is wrong yet: ${waitingOn} has not finished on this commit, and the proof it produces is part of this PR. ` +
+        "This check is judged again as soon as factory/gates reports.",
+    });
+    return;
+  }
   const ok = problems.length === 0;
   const notes = degraded.length === 0 ? "" : `\n\nWorth knowing, and not a reason to hold the PR:\n\n${degraded.map((d) => `- ${d}`).join("\n")}`;
   await gh.reportCheck({

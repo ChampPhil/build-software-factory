@@ -3,6 +3,9 @@ import { GitHub, type PullFile, type ReviewResponse } from "../lib/github.js";
 import { loadPolicy, type Loader } from "../lib/config.js";
 import { FactoryStore } from "../lib/store.js";
 import { detectEnforcement } from "../lib/enforcement.js";
+import { parse as parseYaml } from "yaml";
+import { isSetupChange } from "./gates.js";
+import type { SandboxManifest } from "./sandbox.js";
 import { runPolicy, type PolicyResult } from "./policy.js";
 import { FACTORY_YAML, GARDEN_WORKFLOW, SETTINGS_LABEL, diffSettings, onlyCronLineChanged } from "../lib/settings.js";
 import type { Association, Pipeline, PullRequestFacts } from "../lib/types.js";
@@ -314,7 +317,8 @@ export async function runPolicyCommand(opts: PolicyRunOptions): Promise<PolicyRe
   const policy = await loadPolicy(opts.loader);
   const pr = await gatherPullFacts(opts.gh, opts.pr, [], policy.trust.associations);
 
-  const result = runPolicy({ policy, pr, appLogins: opts.appLogins });
+  const amendment = await amendmentBlockers(opts.gh, opts.pr, policy.sandbox_repairs ?? "automatic");
+  const result = amendment === null ? runPolicy({ policy, pr, appLogins: opts.appLogins }) : amendmentPolicyResult(amendment);
 
   if (opts.report) {
     const report = policyCheckReport(result, await checksCanBeRequired(opts.gh));
@@ -343,10 +347,58 @@ export async function runPolicyCommand(opts: PolicyRunOptions): Promise<PolicyRe
 async function checksCanBeRequired(gh: GitHub): Promise<boolean> {
   try {
     const branch = await gh.defaultBranch();
+    // Setup decides this once and records it in the factory definition. That record is
+    // what the rest of the factory reads (the dashboard, the merge queue), so
+    // it is what this check reads too: detecting it again here answered "on"
+    // for an audit-only repository whose protection read failed some other
+    // way, and an amendment sat "Awaiting your approval" for good.
+    const recorded = recordedEnforcement(await gh.fileAtRef(FACTORY_YAML, branch).catch(() => null));
+    if (recorded !== null) return recorded === "on";
     return (await detectEnforcement(gh, branch)) === "on";
   } catch {
     return true;
   }
+}
+
+/**
+ * `enforcement.branch_protection` as setup recorded it in the factory definition, or
+ * null when it says `auto` or nothing (not decided yet).
+ *
+ * yaml: factory.yaml's text, or null when there is none.
+ */
+export function recordedEnforcement(yaml: string | null): "on" | "off" | null {
+  if (yaml === null) return null;
+  try {
+    const doc = parseYaml(yaml) as { enforcement?: { branch_protection?: unknown } } | null;
+    const v = doc?.enforcement?.branch_protection;
+    return v === "on" || v === "off" ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The policy verdict on an amendment of the factory's sandbox.
+ *
+ * An amendment is judged by the landing rules (`landBlockers`), the same ones
+ * `bsf sandbox land` applies before it merges one. The generic protected-path
+ * rule used to judge it instead, so every amendment waited for an approval
+ * even when the landing rules would have merged it, and under branch
+ * protection the merge they attempted was refused. Now one rule decides:
+ * nothing blocks it, the check passes; something does, a person is asked,
+ * and told exactly what.
+ *
+ * blockers: what `landBlockers` found; empty when the amendment cannot widen the sandbox.
+ */
+export function amendmentPolicyResult(blockers: readonly string[]): PolicyResult {
+  if (blockers.length === 0) {
+    return { conclusion: "success", notes: ["A sandbox amendment that cannot widen what an agent may reach, by the same rules that let it merge itself."] };
+  }
+  return {
+    conclusion: "failure",
+    failures: [{ kind: "protected_path", files: [".factory/sandbox/manifest.json"], message: `This sandbox amendment waits for a person: ${blockers.join("; ")}.` }],
+    notes: blockers.map((b) => `Waiting for a person because ${b}.`),
+  };
 }
 
 /**
@@ -432,4 +484,36 @@ export function summarize(result: PolicyResult): string {
     for (const n of result.notes) lines.push(n, "");
   }
   return lines.join("\n");
+}
+
+/**
+ * What stops a sandbox amendment from merging itself, or null when the PR is
+ * not an amendment. An amendment is the factory App's PR on a
+ * `factory/setup-<run>` branch after setup has landed.
+ *
+ * gh: the repository.
+ * pr: the pull request number.
+ * mode: `sandbox_repairs` from the default branch's policy.
+ */
+export async function amendmentBlockers(gh: GitHub, pr: number, mode: "automatic" | "reviewed"): Promise<readonly string[] | null> {
+  const pull = await gh.pull(pr);
+  const isBot = pull.user.type === "Bot" || /\[bot\]$/.test(pull.user.login);
+  const fromFork = (pull.head.repo?.full_name ?? null) !== pull.base.repo.full_name;
+  const ref = pull.head.ref ?? "";
+  if (fromFork || ref === "factory/setup" || !isSetupChange(ref, isBot, pr)) return null;
+  const { landBlockers } = await import("./sandbox-land.js");
+  const manifest = ".factory/sandbox/manifest.json";
+  const branch = await gh.defaultBranch();
+  const read = async (ref: string): Promise<SandboxManifest | null> => {
+    const text = await gh.fileAtRef(manifest, ref).catch(() => null);
+    try {
+      return text === null ? null : (JSON.parse(text) as SandboxManifest);
+    } catch {
+      return null;
+    }
+  };
+  const candidate = await read(pull.head.sha);
+  if (candidate === null) return [`its head has no readable ${manifest}`];
+  const files = (await gh.pullFiles(pr)).map((f) => f.filename);
+  return landBlockers({ mode, files, main: await read(branch), candidate });
 }
