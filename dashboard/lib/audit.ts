@@ -74,3 +74,27 @@ export function failedFactoryAudit<T extends AuditWorkflowRun>(runs: readonly T[
   }
   return null;
 }
+
+/** What `bsf audit` records on the data ref after each audit (`audit.json`). */
+export interface AuditFile {
+  readonly schema?: string;
+  readonly commit: string;
+  readonly verdict: "ok" | "ok_merged_early" | "needs_attention";
+  readonly headline: string;
+  readonly action: string | null;
+  readonly prs?: readonly number[];
+  readonly at: string;
+  readonly run_url?: string;
+}
+
+/** The latest audit, when it needs a person. Shown amber, with its action: nothing is broken. */
+export function auditNeedsYou(file: AuditFile | null | undefined): AuditFile | null {
+  return file !== null && file !== undefined && file.verdict === "needs_attention" ? file : null;
+}
+
+/** A quiet line for a merge the gates caught up with afterwards, for a week. */
+export function auditNote(file: AuditFile | null | undefined, now: number = Date.now()): string | null {
+  if (file === null || file === undefined || file.verdict !== "ok_merged_early") return null;
+  const at = Date.parse(file.at);
+  return Number.isFinite(at) && now - at < 7 * 24 * 3600_000 ? file.headline : null;
+}

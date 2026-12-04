@@ -464,6 +464,11 @@ export class GitHubClient {
     return r.check_runs;
   }
 
+  /** One check run, by id: the live feed of a running step. */
+  async checkRun(id: number): Promise<CheckRunSummary & { readonly details_url?: string | null }> {
+    return this.get(`repos/${this.repo}/check-runs/${id}`);
+  }
+
   /** The repository's workflows: the factory's own are the ones whose file starts with `factory-`. */
   async workflows(): Promise<readonly WorkflowSummary[]> {
     const r = await this.get<{ workflows: WorkflowSummary[] }>(`repos/${this.repo}/actions/workflows?per_page=100`);

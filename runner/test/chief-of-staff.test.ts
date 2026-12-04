@@ -70,6 +70,13 @@ describe("routing a request", () => {
   });
   it("leaves the table's route when it cannot be reached or answers badly", async () => {
     expect((await route(input, async () => null, "claude-haiku-5-5")).skipped).toContain("could not be reached");
+    // Tried twice before the table's route stands, and the reason is kept.
+    let calls = 0;
+    const flaky = await route(input, async () => (++calls === 1 ? { text: "", tokensIn: 0, tokensOut: 0, error: "the model API answered HTTP 529" } : { text: good(), tokensIn: 2000, tokensOut: 100 }), "claude-haiku-5-5");
+    expect(calls).toBe(2);
+    expect(flaky.decision).not.toBeNull();
+    const down = await route(input, async () => ({ text: "", tokensIn: 0, tokensOut: 0, error: "the model API answered HTTP 529" }), "claude-haiku-5-5");
+    expect(down.skipped).toContain("HTTP 529");
     const bad = await route(input, async () => ({ text: "sure!", tokensIn: 10, tokensOut: 2 }), "claude-haiku-5-5");
     expect(bad.decision).toBeNull();
     expect(bad.skipped).toContain("unusable");
@@ -87,9 +94,11 @@ describe("routing a request", () => {
     expect(seen[0]!.body["tools"]).toBeUndefined();
     expect(seen[0]!.body["max_tokens"]).toBe(600);
   });
-  it("gives up quietly on an HTTP error", async () => {
+  it("gives up quietly on an HTTP error, and says which", async () => {
     const fake = (() => Promise.resolve(new Response("no", { status: 529 }))) as unknown as typeof fetch;
-    expect(await anthropicComplete("k", "m", fake)("s", "u")).toBeNull();
+    const r = await anthropicComplete("k", "m", fake)("s", "u");
+    expect(r?.text).toBe("");
+    expect(r?.error).toContain("HTTP 529");
   });
 });
 

@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { agentCommands, credentialGaps, runtimeGaps, AGENT_BSF, STAGE_LINE, TALK_START } from "../src/lib/role-runtime.js";
+import { agentCommands, capabilityGaps, credentialGaps, runtimeGaps, AGENT_BSF, STAGE_LINE, TALK_START } from "../src/lib/role-runtime.js";
 
 /**
  * Every role's prompt asks only for what its container provides.
@@ -63,6 +63,9 @@ describe("each role's prompt matches its runtime", () => {
       "  env:",
       "    WORK_ITEM: x",
       "    BSF_TALK_SOCKET: /tmp/gh-aw/agent/bsf/talk.sock",
+      "# bsf-needs: none",
+      "tools:",
+      "  github: false",
       "pre-agent-steps:",
       "  - run: |",
       `      ${STAGE_LINE}`,
@@ -85,5 +88,21 @@ describe("each role's prompt matches its runtime", () => {
     expect(credentialGaps(fm(["GH_TOKEN: ${{ steps.talk-token.outputs.token }}"]))[0]).toMatch(/passes GH_TOKEN/);
     expect(credentialGaps(fm(["SOME_SETTING: ${{ secrets.ANYTHING }}"]))[0]).toMatch(/passes SOME_SETTING/);
     expect(credentialGaps(fm(["OPENAI_API_KEY: literal"]))[0]).toMatch(/passes OPENAI_API_KEY/);
+  });
+
+  // Triage installed browsers and started the app for every request: ten
+  // minutes on a README typo, before 19 seconds of model work.
+  it("gives a role exactly what it declares, and declares what its prompt uses", () => {
+    const role = (needs: string, extra: string[], body = "Decide.") =>
+      ["---", `# bsf-needs: ${needs}`, "tools:", "  github: false", ...extra, "---", body].join("\n");
+    const app = ["pre-agent-steps:", "  - name: Start the sandbox", "    run: bsf sandbox start"];
+    expect(capabilityGaps(role("none", []))).toEqual([]);
+    expect(capabilityGaps(role("app", app))).toEqual([]);
+    expect(capabilityGaps(role("none", app))[0]).toMatch(/provides app, which bsf-needs does not declare/);
+    expect(capabilityGaps(role("app", []))[0]).toMatch(/declares app, which the frontmatter does not provide/);
+    expect(capabilityGaps(role("none", [], "Open it with playwright-cli."))[0]).toMatch(/the prompt uses browser/);
+    expect(capabilityGaps(role("browser", ["  playwright:"]))[0]).toMatch(/no line of the prompt uses/);
+    expect(capabilityGaps(["---", "# bsf-needs: none", "tools:", "  bash: true", "---", "x"].join("\n"))[0]).toMatch(/provides github_mcp/);
+    expect(capabilityGaps(["---", "tools:", "---", "x"].join("\n"))[0]).toMatch(/no `# bsf-needs:` line/);
   });
 });

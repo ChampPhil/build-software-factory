@@ -20,21 +20,53 @@
 # cannot edit the workflows that judge.
 name: factory-audit
 
+#
+# A person can merge seconds after a push, before the gates have run on the
+# pull request's head. The audit on that push waits for them (up to twenty
+# minutes after the merge), and a gates run that finishes later settles it
+# again through workflow_run. The run is green whatever it finds: what needs
+# a person is a neutral factory/audit check and an amber item on the
+# dashboard. Only an audit that could not run is red.
 on:
   push:
     branches: [main, master]
+  workflow_run:
+    workflows: [factory-gates]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: factory-audit-${{ github.sha }}
+  group: factory-audit-${{ github.event.workflow_run.head_sha || github.sha }}
   cancel-in-progress: false
 
 jobs:
-  audit:
+  # A gates run on a pull request that is still open settles nothing. Asking
+  # GitHub takes a second; checking out and minting a token would not.
+  merged:
+    if: github.event_name == 'workflow_run'
     runs-on: ubuntu-latest
+    outputs:
+      merged: ${{ steps.ask.outputs.merged }}
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - id: ask
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          n=$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD/pulls" --jq '[.[] | select(.merged_at != null)] | length' || echo 0)
+          echo "merged=$([ "$n" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+  audit:
+    needs: [merged]
+    if: always() && (github.event_name != 'workflow_run' || needs.merged.outputs.merged == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -98,4 +130,10 @@ jobs:
           # The App's own login, from the token step, so its approvals and
           # change requests are recognised without a variable to keep in sync.
           FACTORY_APP_LOGINS: ${{ steps.token.outputs.app-slug }}[bot]
-        run: bsf audit --commit "${{ github.sha }}"
+          HEAD: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_run" ]; then
+            bsf audit --gates-head "$HEAD"
+          else
+            bsf audit --commit "${{ github.sha }}"
+          fi

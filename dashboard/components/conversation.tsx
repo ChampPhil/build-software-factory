@@ -9,6 +9,7 @@ import { isFrameTurn, questionOf, sentence } from "@/lib/frame";
 import { useApp } from "@/components/app";
 import { Loading, autoGrow } from "@/components/ui";
 import { Prose } from "@/components/prose";
+import { useSentReplies } from "@/lib/sent-replies";
 
 const isBot = (login: string | undefined, type: string | undefined): boolean => type === "Bot" || /\[bot\]$/.test(login ?? "");
 
@@ -45,6 +46,8 @@ const WORD = ["no", "one", "two", "three", "four", "five", "six"];
 export function Conversation({ request }: { request: Request }) {
   const { client, repo, demo, act, version, issues, live: liveRuns } = useApp();
   const [mine, setMine] = useState<readonly Turn[]>([]);
+  // Replies sent from elsewhere on this dashboard (the Briefing), shown at once.
+  const elsewhere = useSentReplies(request.issue);
   const convo = useBrainstorm(client, request.pending !== undefined ? null : request.id, version);
   const comments = useIssueComments(client, request.issue, version);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -115,7 +118,8 @@ export function Conversation({ request }: { request: Request }) {
       : fromComments;
   const base: Turn[] = opening === null ? recorded : [opening, ...recorded];
   // A reply shows at once, then gives way to the copy the factory recorded.
-  const pending = mine.filter((m) => !recorded.some((t) => t.who === "person" && t.text.trim() === m.text.trim()));
+  const sentHere = [...mine, ...elsewhere.filter((e) => !mine.some((m) => m.text.trim() === e.text)).map((e): Turn => ({ at: e.at, who: "person", by: "You", text: e.text }))];
+  const pending = sentHere.filter((m) => !recorded.some((t) => t.who === "person" && t.text.trim() === m.text.trim()));
   const turns = [...base, ...pending];
   const lastFactory = [...turns].reverse().findIndex((t) => t.who === "factory");
   const latestIndex = lastFactory === -1 ? -1 : turns.length - 1 - lastFactory;

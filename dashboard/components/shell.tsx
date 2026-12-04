@@ -13,6 +13,7 @@ import { completeGithubLogin, needsRefresh, refreshSession, REFRESH_MARGIN_MS } 
 import { GitHubClient } from "@/lib/github";
 import { useClient, useFactorySettings, useGuardrails, useIndex, useIssues, useLedger, useLive, usePulls, useVerdicts, useWorkItems, type Loaded } from "@/lib/data";
 import { settleLive, signalsFrom } from "@/lib/truth";
+import { needSignal, useAttentionSignals } from "@/lib/notify";
 import type { LiveFile } from "@/lib/types";
 import { runAction, sweep, type Held, type HeldData } from "@/lib/optimistic";
 import { issueOf, needsFrom, requestsFrom, requestIds, statusName } from "@/lib/view";
@@ -361,11 +362,14 @@ function SignedIn({
   };
   const heldNow = useRef(heldData);
   heldNow.current = heldData;
+  const toldSlow = useRef(new Set<string>());
   useEffect(() => {
     if (Object.keys(held).length === 0) return;
     const check = (): void => {
       const r = sweep(held, Date.now(), heldNow.current);
-      if (r.timedOut.length > 0) toast("That did not go through. It is back on the list.");
+      const fresh = r.slow.filter((k) => !toldSlow.current.has(k));
+      for (const k of fresh) toldSlow.current.add(k);
+      if (fresh.length > 0) toast("The factory has not confirmed that after ten minutes. It was sent; check the issue on GitHub, or do it again.");
       if (Object.keys(r.held).length !== Object.keys(held).length) setHeld(r.held);
     };
     check();
@@ -373,7 +377,9 @@ function SignedIn({
     return () => window.clearInterval(id);
   }, [held, pulls, issues, ledger, guardrails, toast]);
 
-  // Every 15 seconds while the page is visible, ask whether the factory's records moved. A 304 costs nothing.
+  // Every 15 seconds while the page is visible, ask whether the factory's records moved; every 5
+  // while something the person did is waiting to be confirmed. A 304 costs nothing.
+  const waiting = Object.keys(held).length > 0;
   useEffect(() => {
     if (client === null || demo) return;
     let etag: string | null = null;
@@ -389,12 +395,12 @@ function SignedIn({
       }
     };
     void tick();
-    const id = window.setInterval(() => void tick(), 15_000);
+    const id = window.setInterval(() => void tick(), waiting ? 5_000 : 15_000);
     return () => {
       stopped = true;
       window.clearInterval(id);
     };
-  }, [client, demo, bump]);
+  }, [client, demo, bump, waiting]);
 
   // "/" or Ctrl-K opens the palette from anywhere that is not a text field.
   useEffect(() => {
@@ -435,8 +441,12 @@ function SignedIn({
     live: { active: settled?.active ?? [], stalled: settled?.stalled ?? [] },
     verdicts: verdicts.state === "ready" ? verdicts.data : {},
   });
-  const needs = needsList.length;
-  const signals = signalsFrom(needsList, settled?.active ?? []);
+  // A question the person just answered leaves the list at once; the hold keeps it out until the factory confirms.
+  const acted = (wi: string): boolean => [`answered:${wi}`, `dropped:${wi}`, `retry:${wi}`].some((k) => k in held);
+  const needsShown = needsList.filter((n) => !("item" in n && n.item !== null && n.item !== undefined && acted(n.item.work_item)));
+  const needs = needsShown.length;
+  const signals = signalsFrom(needsShown, settled?.active ?? []);
+  useAttentionSignals(needsShown.map(needSignal), (settled?.active ?? []).map((l) => ({ id: `run:${l.work_item}`, title: l.work_item })));
   const ready =
     [index, ledger, liveRaw, pulls, issues].every((r) => r.state !== "loading") && settled !== null && (verdictIds.length === 0 || verdicts.state !== "loading");
 
@@ -452,7 +462,7 @@ function SignedIn({
   }
 
   const app: App = {
-    repo: session.repo, demo, client, version, bump, index, ledger, live, stalled: settled?.stalled ?? [], needs: needsList, signals, ready, pulls, issues, guardrails, settings, installed,
+    repo: session.repo, demo, client, version, bump, index, ledger, live, stalled: settled?.stalled ?? [], needs: needsShown, signals, ready, pulls, issues, guardrails, settings, installed,
     toast, act, held: (key) => key in held, ask, compose: (initial) => setComposing(initial ?? null),
     pendingRequests, recordSentRequest,
   };

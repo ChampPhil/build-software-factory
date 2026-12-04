@@ -189,7 +189,7 @@ describe("role workflows", () => {
 
   it("there is one workflow per role", () => {
     // Plus the host-access variants, which are derived, not separate roles.
-    const files = readdirSync(WORKFLOWS).filter((f) => f.startsWith("factory-role-") && !f.endsWith("-host.md"));
+    const files = readdirSync(WORKFLOWS).filter((f) => f.startsWith("factory-role-") && !f.endsWith("-host.md") && !f.endsWith("-light.md"));
     expect(files).toHaveLength(ROLES.length);
     for (const r of ROLES) expect(files).toContain(`factory-role-${r}.md`);
   });
@@ -607,6 +607,23 @@ describe("host-access role variants", () => {
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
   });
+
+  it("are listed, with every role, in the generated capability table", () => {
+    const r = spawnSync(process.execPath, [join(ROOT, "scripts/capability-table.mjs"), "--check"], { encoding: "utf8" });
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+  });
+
+  // The decision-only triage is what every request's triage job runs; it
+  // must not install a browser or start the app (#128 on the owner's repo:
+  // ten minutes of setup for a README typo).
+  it("the triage job runs the decision-only triage, and its lock installs no browser and starts no app", () => {
+    const run = readFileSync(join(WORKFLOWS, "factory-run.yml"), "utf8");
+    expect(run).toMatch(/\n {2}triage:\n[\s\S]*?uses: \.\/\.github\/workflows\/factory-role-triage-light\.lock\.yml/);
+    expect(run).toMatch(/\n {2}reproduce:\n[\s\S]*?uses: \.\/\.github\/workflows\/factory-role-triage\.lock\.yml/);
+    const lock = readFileSync(join(ROOT, "templates/compiled/factory-role-triage-light.lock.yml"), "utf8");
+    expect(lock).not.toMatch(/playwright install|Install Playwright|bsf sandbox start|github-mcp-server/i);
+  });
 });
 
 describe("installer and the harness", () => {
@@ -778,7 +795,7 @@ describe("the budget in the workflows", () => {
     const { ROLE_CAPS, DETECTION } = await import("../src/commands/budget.js");
     for (const f of AGENT_FILES) {
       const doc = fm(f);
-      const role = f.replace(/^factory-(role-)?/, "").replace(/(-host)?\.md$/, "").replace("setup-agent", "setup");
+      const role = f.replace(/^factory-(role-)?/, "").replace(/(-host|-light)?\.md$/, "").replace("setup-agent", "setup");
       expect(ROLE_CAPS[role], `${f}: no cap for ${role}`).toBe(doc["max-ai-credits"]);
       const det = (doc["safe-outputs"] as { "threat-detection": { engine: { model: string }; "max-ai-credits": number } })["threat-detection"];
       expect(det["max-ai-credits"], f).toBe(DETECTION.capCredits);
@@ -853,4 +870,30 @@ describe("the budget in the workflows", () => {
     expect(wf).toContain("bsf setup ready --trusted .factory-trusted");
     expect(wf).not.toMatch(/if: github\.event_name == 'push'/);
   });
+});
+
+describe("every role reports live while its agent runs", () => {
+  // A running step was a black box until it ended. The reporter beside the
+  // agent publishes what it is doing and what it has spent, so every role
+  // starts it before the agent and stops it first after.
+  const files = readdirSync(WORKFLOWS).filter((f) => /^factory-(role|setup)-.*\.md$/.test(f));
+  for (const f of files) {
+    it(f, () => {
+      const doc = parseYaml(readFileSync(join(WORKFLOWS, f), "utf8").replace(/\r\n/g, "\n").split("\n---\n")[0]!.replace(/^---\n/, "")) as {
+        "pre-agent-steps"?: { run?: string; env?: Record<string, string> }[];
+        "post-steps"?: { run?: string; if?: string }[];
+      };
+      const pre = doc["pre-agent-steps"] ?? [];
+      const start = pre.findIndex((s) => /^bsf live start --role \S+/.test(s.run ?? ""));
+      expect(start, "a pre-agent step starts bsf live").toBeGreaterThanOrEqual(0);
+      // Early, so the sandbox's phases and a refused budget show too.
+      const sandbox = pre.findIndex((s) => /bsf sandbox start/.test(s.run ?? ""));
+      if (sandbox >= 0) expect(start, "it starts before the sandbox").toBeLessThan(sandbox);
+      expect(pre.slice(0, start).some((s) => /bsf.*--version/.test(s.run ?? "")), "it starts once bsf is on PATH").toBe(true);
+      expect(pre[start]!.env?.["FACTORY_APP_PRIVATE_KEY"]).toContain("secrets.FACTORY_APP_PRIVATE_KEY");
+      const post = doc["post-steps"] ?? [];
+      expect(post[0]?.run).toBe("bsf live stop");
+      expect(post[0]?.if).toBe("always()");
+    });
+  }
 });

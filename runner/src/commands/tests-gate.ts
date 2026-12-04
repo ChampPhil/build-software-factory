@@ -29,6 +29,12 @@ export interface TestsGateOptions {
    * Absent only in tests; the CLI always passes it.
    */
   readonly env?: Record<string, string>;
+  /**
+   * Starts what running the tests needs, when it was not started up front
+   * because the repo's own check was expected to answer. Returns the
+   * environment to run them in.
+   */
+  readonly prepare?: () => Promise<Record<string, string> | undefined>;
   readonly waitMs?: number;
   readonly pollMs?: number;
   /** Injected in tests. */
@@ -172,6 +178,10 @@ export async function runTestsGate(opts: TestsGateOptions): Promise<TestsGateRes
     };
   }
 
+  if (opts.prepare !== undefined) {
+    const env = await opts.prepare();
+    return runCommand({ ...opts, ...(env === undefined ? {} : { env }) });
+  }
   return runCommand(opts);
 }
 

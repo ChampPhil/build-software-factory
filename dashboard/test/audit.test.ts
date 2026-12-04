@@ -39,3 +39,26 @@ describe("a failed factory audit on the briefing", () => {
     expect(failedFactoryAudit([green, failed])).toBe(failed);
   });
 });
+
+describe("the audit's verdict", () => {
+  const file = (verdict: "ok" | "ok_merged_early" | "needs_attention", at = "2026-12-04T04:00:00Z") =>
+    ({ commit: "abc", verdict, headline: `h-${verdict}`, action: verdict === "needs_attention" ? "Revert #114, or fix it forward." : null, prs: [114], at });
+
+  it("needs a person only when it says so, and then is an amber item, never a failed run", async () => {
+    const { auditNeedsYou } = await import("../lib/audit");
+    expect(auditNeedsYou(file("needs_attention"))?.action).toBe("Revert #114, or fix it forward.");
+    expect(auditNeedsYou(file("ok"))).toBeNull();
+    expect(auditNeedsYou(file("ok_merged_early"))).toBeNull();
+    // The run that found it succeeded, so nothing red shows for it.
+    const run = { id: 1, name: "factory-audit", status: "completed", conclusion: "success", created_at: "2026-12-04T04:00:00Z", html_url: "" };
+    expect(failedFactoryAudit([run])).toBeNull();
+  });
+
+  it("a merge the gates caught up with is a quiet note for a week", async () => {
+    const { auditNote } = await import("../lib/audit");
+    const now = Date.parse("2026-12-05T00:00:00Z");
+    expect(auditNote(file("ok_merged_early"), now)).toBe("h-ok_merged_early");
+    expect(auditNote(file("ok_merged_early"), now + 8 * 24 * 3600_000)).toBeNull();
+    expect(auditNote(file("ok"), now)).toBeNull();
+  });
+});

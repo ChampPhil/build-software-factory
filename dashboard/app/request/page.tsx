@@ -275,7 +275,7 @@ function Callout({ request: r }: { request: Request }) {
   const need = needs.find((n) => workItemOfNeed(n) === r.id);
   if (need?.kind === "failed") {
     return (
-      <div className="callout stop">
+      <div className="callout care">
         <h2>Stalled: verification failed</h2>
         <p className="voice small">The factory built this and stopped. The sandbox check found {need.failures.length === 1 ? "a problem" : `${need.failures.length} problems`}, and nothing is working on it now.</p>
         <ul className="verdict" aria-label="What failed">
@@ -297,7 +297,7 @@ function Callout({ request: r }: { request: Request }) {
   if (need?.kind === "stalled") {
     const since = need.live?.started_at ?? r.created_at ?? undefined;
     return (
-      <div className="callout stop">
+      <div className="callout care">
         <h2>Stopped responding</h2>
         <p className="voice small">
           {need.live === null ? "The factory says it is running this, but nothing has reported" : `The last thing it reported was ${stepName(need.live.step).toLowerCase()}. Nothing has reported`}
@@ -315,7 +315,7 @@ function Callout({ request: r }: { request: Request }) {
   if (r.status === "escalated") {
     const said = comments.state === "ready" ? questionFrom(comments.data) : null;
     return (
-      <div className="callout stop">
+      <div className="callout care">
         <h2>Stuck, and waiting for you</h2>
         <Prose className="voice small" text={r.last_error ?? said ?? "It used its attempts without passing the gates, and stopped rather than guess."} />
         <div className="acts">
@@ -331,7 +331,7 @@ function Callout({ request: r }: { request: Request }) {
               Reply and retry
             </button>
           )}
-          <button className="btn" type="button" onClick={() => void act(() => client.retryRequest(r.id), "Started again from the first attempt.")}>
+          <button className="btn" type="button" onClick={() => void act(() => client.retryRequest(r.id), "Started again from the first attempt.", `retry:${r.id}`)}>
             Try again as it is
           </button>
           <DropButton id={r.id} />
@@ -376,11 +376,11 @@ function Callout({ request: r }: { request: Request }) {
   if (r.status === "queued") {
     if ((r.requeues ?? 0) > 0 && r.last_error != null) {
       return (
-        <div className="callout stop">
+        <div className="callout care">
           <h2>Attempt {r.requeues} hit a snag</h2>
           <Prose className="voice small" text={r.last_error} />
           <div className="acts">
-            <button className="btn go" type="button" onClick={() => void act(() => client.retryRequest(r.id), "Started again now.")}>
+            <button className="btn go" type="button" onClick={() => void act(() => client.retryRequest(r.id), "Started again now.", `retry:${r.id}`)}>
               Retry now
             </button>
             {!r.id.startsWith("issue-") && <DropButton id={r.id} />}
@@ -446,7 +446,7 @@ function DropButton({ id }: { id: string }) {
       type="button"
       onClick={() => void (async () => {
         const why = await ask({ title: "Drop this request?", body: "The factory stops working on it and closes its pull request with your reason.", placeholder: "Why", confirm: "Drop it", danger: true });
-        if (why !== null) await act(() => client.dropRequests([id], why), "Dropped. Its pull request closes in a minute.");
+        if (why !== null) await act(() => client.dropRequests([id], why), "Dropped. Its pull request closes in a minute.", `dropped:${id}`);
       })()}
     >
       Drop the request
@@ -455,11 +455,12 @@ function DropButton({ id }: { id: string }) {
 }
 
 function ReopenButton({ issue }: { issue: number }) {
-  const { client, act } = useApp();
+  const { client, act, held } = useApp();
+  const done = held(`issue-open:${issue}`);
   return (
     <div className="acts">
-      <button className="btn" type="button" onClick={() => void act(() => client.setIssueState(issue, "open"), `Reopened #${issue}. The factory reads it again.`)}>
-        Reopen #{issue}
+      <button className="btn" type="button" disabled={done} onClick={() => void act(() => client.setIssueState(issue, "open"), `Reopened #${issue}. The factory reads it again.`, `issue-open:${issue}`)}>
+        {done ? `Reopened #${issue}` : `Reopen #${issue}`}
       </button>
     </div>
   );
@@ -607,7 +608,7 @@ function Details({ request: r, spent, runs }: { request: Request; spent: number;
       <div className="side-acts">
         {r.issue !== null &&
           (CLOSED_STATUSES.includes(r.status) || r.status === "merged" ? (
-            <button className="btn" type="button" onClick={() => void act(() => client.setIssueState(r.issue!, "open"), `Reopened #${r.issue}.`)}>
+            <button className="btn" type="button" onClick={() => void act(() => client.setIssueState(r.issue!, "open"), `Reopened #${r.issue}.`, `issue-open:${r.issue}`)}>
               Reopen the issue
             </button>
           ) : (

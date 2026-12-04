@@ -93,7 +93,15 @@ timeout-minutes: 45
 # well under it; it stops a runaway before it costs a week's budget.
 max-ai-credits: 300
 
+# bsf-needs: app
+# What this role's job gives the agent, checked against the steps below
+# (runner/src/lib/role-runtime.ts capabilityGaps): add one only with the
+# step that provides it.
 tools:
+  # No prompt uses a GitHub MCP tool: the factory reads GitHub through bsf
+  # and writes through safe outputs, so the server gh-aw adds by default is
+  # an image pull and a startup for nothing.
+  github: false
   bash: [":*"]
   edit:
 
@@ -163,6 +171,18 @@ pre-agent-steps:
       echo "$RUNNER_TEMP/bsf" >> "$GITHUB_PATH"
       chmod +x "$RUNNER_TEMP/bsf/"*
       "$RUNNER_TEMP/bsf/bsf" --version
+  # What the agent is doing and what it has spent, published while it works:
+  # the factory/live check run and the request's status comment. It runs on
+  # the runner beside the agent; the App key reaches it on stdin and never
+  # the agent's container. It only shows, so it never fails the job.
+  - name: Start the live reporter
+    shell: bash
+    env:
+      FACTORY_APP_CLIENT_ID: ${{ vars.FACTORY_APP_CLIENT_ID }}
+      FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+      WORK_ITEM: ${{ inputs.work_item }}
+      ATTEMPT: ${{ inputs.attempt }}
+    run: bsf live start --role hardener --cap-credits 300 --work-item "$WORK_ITEM" --attempt "$ATTEMPT"
   # The agent's container sees /tmp/gh-aw, not $RUNNER_TEMP or the runner's
   # PATH, so the trusted runner is copied to the one path every prompt uses.
   - name: Give the agent the trusted runner
@@ -257,6 +277,12 @@ pre-agent-steps:
     run: bsf harden-context "$WORK_ITEM" --out /tmp/gh-aw/agent/bsf/harden.json
 
 post-steps:
+  # First, so the check and the status comment say the step ended before
+  # anything slower runs.
+  - name: Stop the live reporter
+    if: always()
+    shell: bash
+    run: bsf live stop
   # What this step spent, for the caller's settle job: the agent's cost as
   # the session recorded it (or priced from its tokens at list price, if
   # higher), and the name of the threat-detection artifact, whose usage the
@@ -304,14 +330,6 @@ post-steps:
     env:
       GH_TOKEN: ${{ steps.write-token.outputs.token }}
     run: bsf run record-incomplete --step hardener
-  # Recordings are re-encoded (small H.264 and a poster) before anything is
-  # stored, so a reviewer can watch them on the dashboard and the PR. That
-  # needs ffmpeg: the runner's packages, then a pinned, checksummed static
-  # build. Only when there is a recording, so a change with no video pays
-  # nothing; never fatal, and the report says when a video went up as written.
-  - name: Make ffmpeg available for the recordings
-    shell: bash
-    run: bsf media ensure-ffmpeg --dir /tmp/gh-aw/agent/bsf/report
   - name: Store the hardener's report for the PR
     shell: bash
     env:
@@ -492,11 +510,10 @@ you give. Before you finish, write into `/tmp/gh-aw/agent/bsf/report/`:
   plus how many existing violations it found and whether they are fixed or
   baselined. For a refactor, the before and after of the code path it changes.
   For a written practice, the instances it generalizes.
-- If the lever you chose changes anything a person can watch (a page, a
-  command's output, a file being produced), record a short video of it with
-  the recording tools this job has, and include it as a block with a `poster`.
-  A recording is the proof a reviewer trusts most; leave it out only when there
-  is truly nothing to watch.
+- If the lever you chose changes anything a person can see (a command's
+  output, a message, a file being produced), capture it before and after as
+  files under `report/files/` and include each as a `file` block. This job
+  has no browser and no screen recorder: captured output is the proof here.
 - `focus`: what a reviewer must notice, such as a new dependency, a changed
   contract or a migration. Not a file list.
 - `technical` and `conceptual`: `technical.md` and `conceptual.md`, the two

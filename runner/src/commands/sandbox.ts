@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { livePhase } from "../lib/live-phase.js";
 import { sandboxSettings } from "../lib/settings.js";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
@@ -442,6 +443,7 @@ export async function startSandbox(opts: {
   const { env, missing } = sandboxEnv(m, opts.secretBlob);
   if (missing.length > 0) throw new Error(`the sandbox needs values that are not set: ${missing.join(", ")}`);
 
+  if (m.services.length > 0) livePhase(`Sandbox: starting ${m.services.map((s) => s.name).join(", ")}`);
   for (const svc of m.services) {
     clearContainer(`bsf-${svc.name}`);
     const args = dockerRunArgs(svc);
@@ -488,6 +490,7 @@ export async function startSandbox(opts: {
     // absent rather than inherited. The last trial's install is restored
     // from the command cache when its inputs are unchanged.
     const runner = opts.runner ?? new StepRunner(opts.workspace, { ...shellBase(), ...env }, log, undefined, 30 * 60 * 1000, opts.cache ?? true);
+    livePhase("Sandbox: installing dependencies");
     const r = await runner.run("install", m.commands.install, { cacheable: true, retry: false });
     if (r.tail !== "") log(r.tail);
     if (!r.ok) throw new Error(`install failed (exit ${r.exit ?? "signal"}): ${m.commands.install}`);
@@ -498,6 +501,7 @@ export async function startSandbox(opts: {
   // later step adds them, are not applied here.
   if (m.commands.warm_up) {
     log(`warming up: ${m.commands.warm_up}`);
+    livePhase("Sandbox: warming up");
     const warmed = spawnSync("bash", ["-c", m.commands.warm_up], {
       cwd: opts.workspace,
       env: { ...shellBase(), ...env },
@@ -507,6 +511,7 @@ export async function startSandbox(opts: {
   }
   if (m.commands.seed) {
     log(`seeding: ${m.commands.seed}`);
+    livePhase("Sandbox: loading the seed data");
     const seeded = spawnSync("bash", ["-c", m.commands.seed], {
       cwd: opts.workspace,
       env: { ...shellBase(), ...env },

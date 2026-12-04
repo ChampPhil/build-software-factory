@@ -281,16 +281,26 @@ jobs:
           key: bsf-command-cache-${{ github.run_id }}
           restore-keys: |
             bsf-command-cache-
+      # Not started when the repo's own CI test check judges this commit (and
+      # no coverage run needs the app's install): the tests gate starts it only
+      # if that check never reports and it has to run the tests itself.
       - name: Start the sandbox
         env:
           FACTORY_SANDBOX_ENV: ${{ secrets.FACTORY_SANDBOX_ENV }}
-        run: bsf sandbox start --if-present
+          SKIP_IF_TEST_CHECK: ${{ needs.plan.outputs.coverage != 'true' }}
+        run: |
+          if [ "$SKIP_IF_TEST_CHECK" = "true" ]; then
+            bsf sandbox start --if-present --skip-if-test-check
+          else
+            bsf sandbox start --if-present
+          fi
       # Where the repo already has a CI test check that runs on factory
       # branches, this reads its result for the same commit rather than
       # re-running the tests; after wait_minutes with no result, it runs them.
       - name: Gate 2 — tests, or the repo's own test check
         env:
           GH_TOKEN: ${{ github.token }}
+          FACTORY_SANDBOX_ENV: ${{ secrets.FACTORY_SANDBOX_ENV }}
         run: bsf gates tests --report-check factory/gate-tests
       - name: Gate 2 — diff and total coverage
         if: needs.plan.outputs.coverage == 'true'

@@ -6,7 +6,7 @@ import { storedEnforcement } from "@/lib/settings";
 import { useActions, useHealthIssues, useStandingGoals, useWriters } from "@/lib/data";
 import { ago, day, workflowName } from "@/lib/view";
 import { useApp } from "@/components/app";
-import { AskFactory, Goals, SettingsForm } from "@/components/settings";
+import { AskFactory, Goals, NotifySetting, SettingsForm } from "@/components/settings";
 import { WorkflowState } from "@/components/run-view";
 import { Check, Cross, Loading, Out, Skel } from "@/components/ui";
 import { useTitle } from "@/components/title";
@@ -108,7 +108,7 @@ function HealthIssues({ issues, closeOne, closeMany }: { issues: readonly { numb
 
 /** How the factory runs here: what it may spend, what merges itself, what it is focused on, and what it runs on. */
 export default function Factory() {
-  const { client, index, settings, installed, act, repo, version } = useApp();
+  const { client, index, settings, installed, act, repo, version, held } = useApp();
   useTitle("Factory");
   const goals = useStandingGoals(client);
   const writers = useWriters(client);
@@ -150,6 +150,7 @@ export default function Factory() {
             {settings.state === "loading" && <Loading what="the settings" />}
             {settings.state === "ready" && settings.data === null && <p className="muted">There&rsquo;s no settings file yet. Setup writes it.</p>}
             {settings.state === "ready" && settings.data !== null && <SettingsForm yaml={settings.data} enforcement={health?.enforcement ?? storedEnforcement(settings.data)} />}
+            <NotifySetting />
           </section>
 
           <section id="goals">
@@ -241,8 +242,8 @@ export default function Factory() {
             <h2 className="sect">Health</h2>
             {healthIssues.state === "ready" && healthIssues.data.length > 0 && (
               <HealthIssues
-                issues={healthIssues.data}
-                closeOne={(n) => void act(() => client.setIssueState(n, "closed"), "Closed. It comes back only if the problem does.")}
+                issues={healthIssues.data.filter((i) => !held(`issue-gone:${i.number}`))}
+                closeOne={(n) => void act(() => client.setIssueState(n, "closed"), "Closed. It comes back only if the problem does.", `issue-gone:${n}`)}
                 closeMany={(ns) => void act(async () => { for (const n of ns) await client.setIssueState(n, "closed"); }, `Closed ${ns.length}. They come back only if the problem does.`)}
               />
             )}

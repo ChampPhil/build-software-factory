@@ -327,6 +327,7 @@ export function sampleFactory(now: number): {
   const liveRunDoc = {
     schema: "live/1", run: run(32), work_item: "wi-0145", pipeline: "product_work", step: "builder",
     attempt: 2, of: 3, started_at: at(18 * MIN), cost_usd_so_far: 1.12,
+    phase: null, updated_at: at(20_000), progress: { check_id: DEMO_LIVE_CHECK, sha: SHA, role: "builder" },
   };
   data[`live/${run(32)}.json`] = liveRunDoc;
 
@@ -372,6 +373,7 @@ export function sampleFactory(now: number): {
     [`refs/factory/live/${run(32)}`]: {
       schema: "live/1", run: run(32), work_item: "wi-0145", pipeline: "product_work", step: "builder",
       attempt: 2, of: 3, started_at: at(18 * MIN), cost_usd_so_far: 1.12,
+      phase: null, updated_at: at(20_000), progress: { check_id: DEMO_LIVE_CHECK, sha: SHA, role: "builder" },
     },
   };
 
@@ -453,6 +455,49 @@ function pullFiles(number: number): unknown[] {
   return [{ filename: "src/cart/total.ts", status: "modified", additions: 3, deletions: 3, changes: 6, patch: "@@ -4,6 +4,6 @@\n-export function cartTotal(items: Item[]) {\n+export function subtotal(items: Item[]) {\n   return items.reduce((n, i) => n + i.price * i.qty, 0);\n }" }];
 }
 
+/** The demo builder's live check: a feed that moves with the clock. */
+export const DEMO_LIVE_CHECK = 9001;
+const DEMO_FEED: readonly { readonly kind: string; readonly text: string; readonly tool?: string }[] = [
+  { kind: "phase", text: "Sandbox: installing dependencies" },
+  { kind: "phase", text: "Sandbox: ready (full)" },
+  { kind: "tool", tool: "Read", text: "Reading factory: spec.md" },
+  { kind: "say", text: "The export needs the month the invoices were issued, not paid." },
+  { kind: "tool", tool: "Grep", text: 'Searching for "invoiceRows"' },
+  { kind: "tool", tool: "Read", text: "Reading src/invoices/export.ts" },
+  { kind: "tool", tool: "Edit", text: "Editing src/invoices/export.ts" },
+  { kind: "tool", tool: "Write", text: "Writing src/invoices/ExportButton.tsx" },
+  { kind: "tool", tool: "Bash", text: "Run the invoice tests" },
+  { kind: "result", text: "tests: 1 failed, 41 passed" },
+  { kind: "tool", tool: "Edit", text: "Editing src/invoices/export.ts" },
+  { kind: "tool", tool: "Bash", text: "Run the invoice tests" },
+  { kind: "result", text: "tests: 42 passed" },
+  { kind: "tool", tool: "mcp__playwright__browser_navigate", text: "Browser: navigate" },
+  { kind: "tool", tool: "Bash", text: "Record the export walkthrough" },
+  { kind: "tool", tool: "Bash", text: "Commit the change" },
+];
+
+/** The live check at this moment: one more line every six seconds, round and round. */
+export function demoLiveCheck(now: number): unknown {
+  const step = 6_000;
+  const cycle = DEMO_FEED.length * step;
+  const into = now % cycle;
+  const shown = Math.floor(into / step) + 1;
+  const start = now - into;
+  const lines = DEMO_FEED.slice(0, shown).map((l, i) => ({ ...l, at: new Date(start + i * step).toISOString() }));
+  const spent = Math.round((0.18 + shown * 0.047) * 100) / 100;
+  const last = lines[lines.length - 1]!;
+  const payload = {
+    schema: "live-progress/1", role: "builder", work_item: "wi-0145", started_at: new Date(now - 18 * 60_000).toISOString(),
+    heartbeat_at: last.at, spent_usd: spent, cap_usd: 4, attempt: 2, finished: null, lines,
+  };
+  const doing = `${last.text.charAt(0).toLowerCase()}${last.text.slice(1)}`;
+  return {
+    id: DEMO_LIVE_CHECK, name: "factory/live: builder", status: "in_progress", conclusion: null,
+    details_url: "https://github.com/demo/storefront/actions/runs/1",
+    output: { title: `Builder: ${doing}, ${"$"}${spent.toFixed(2)} of ${"$"}4.00`, summary: `<!-- bsf:live ${JSON.stringify(payload)} -->` },
+  };
+}
+
 function checkRuns(): unknown {
   return {
     total_count: 4,
@@ -530,6 +575,7 @@ export function demoFetch(now: () => number = Date.now): typeof fetch {
       return json(pullDetail(t, n, base));
     }
     if (/^commits\/[^/]+\/check-runs$/.test(rest)) return json(checkRuns());
+    if (rest === `check-runs/${DEMO_LIVE_CHECK}`) return json(demoLiveCheck(t));
     if (rest === "actions/workflows") return json(workflows());
     if (rest === "actions/runs") return json(workflowRuns(t));
     if (rest === "issues") return json(url.searchParams.get("state") === "closed" ? [] : sample.issues);

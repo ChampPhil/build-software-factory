@@ -86,7 +86,7 @@ export class FactoryStore {
    * against what it read, are applied to the ledger as it is now, retried
    * until the ref has not moved underneath.
    */
-  async put(changes: readonly Change[], message: string): Promise<string> {
+  async put(changes: readonly Change[], message: string, opts: { readonly verify?: boolean } = {}): Promise<string> {
     for (const c of changes) {
       if (c.content === null || !c.path.endsWith(".json")) continue;
       const schema = schemaFor(c.path);
@@ -96,7 +96,14 @@ export class FactoryStore {
     const mine = changes.find((c) => c.path === LEDGER && c.content !== null);
     const base = mine === undefined ? undefined : this.data.baseOf(LEDGER);
     if (mine === undefined || base === undefined || base === null) {
-      const sha = await this.data.commit(changes, message);
+      // verify: a record other steps act on (a role's report) is checked
+      // after it lands, because GitHub now and then drops a write (harness
+      // #52: the verifier's report was stored, then gone, and the PR said the
+      // verifier had crashed).
+      const sha =
+        opts.verify === true && mine === undefined
+          ? await this.data.commitWithRetry(async () => changes, message, 4, { verify: true })
+          : await this.data.commit(changes, message);
       if (mine !== undefined) this.data.wrote(LEDGER, mine.content);
       return sha;
     }

@@ -394,7 +394,7 @@ export function scanUsage(text: string): { credits: number | null; tokens: { tok
     const o = v as Record<string, unknown>;
     const nums: Record<string, number> = {};
     for (const [k, x] of Object.entries(o)) if (typeof x === "number" && Number.isFinite(x)) nums[norm(k)] = x;
-    for (const k of ["ai_credits", "aic", "total_ai_credits", "cumulative_ai_credits"]) {
+    for (const k of ["ai_credits", "aic", "total_ai_credits", "cumulative_ai_credits", "ai_credits_total"]) {
       if (nums[k] !== undefined) credits = Math.max(credits ?? 0, nums[k]);
     }
     const inTok = nums["input_tokens"];

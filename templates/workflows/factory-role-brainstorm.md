@@ -140,7 +140,15 @@ timeout-minutes: 10
 # worse than no frame, because the person is then taught half a vocabulary.
 max-ai-credits: 25
 
+# bsf-needs: none
+# What this role's job gives the agent, checked against the steps below
+# (runner/src/lib/role-runtime.ts capabilityGaps): add one only with the
+# step that provides it.
 tools:
+  # No prompt uses a GitHub MCP tool: the factory reads GitHub through bsf
+  # and writes through safe outputs, so the server gh-aw adds by default is
+  # an image pull and a startup for nothing.
+  github: false
   bash: [":*"]
 
 safe-outputs:
@@ -195,6 +203,18 @@ pre-agent-steps:
       echo "$RUNNER_TEMP/bsf" >> "$GITHUB_PATH"
       chmod +x "$RUNNER_TEMP/bsf/"*
       "$RUNNER_TEMP/bsf/bsf" --version
+  # What the agent is doing and what it has spent, published while it works:
+  # the factory/live check run and the request's status comment. It runs on
+  # the runner beside the agent; the App key reaches it on stdin and never
+  # the agent's container. It only shows, so it never fails the job.
+  - name: Start the live reporter
+    shell: bash
+    env:
+      FACTORY_APP_CLIENT_ID: ${{ vars.FACTORY_APP_CLIENT_ID }}
+      FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+      WORK_ITEM: ${{ inputs.work_item }}
+      ATTEMPT: ${{ inputs.attempt }}
+    run: bsf live start --role brainstorm --cap-credits 25 --work-item "$WORK_ITEM" --attempt "$ATTEMPT"
   # The agent's container sees /tmp/gh-aw, not $RUNNER_TEMP, and not the
   # runner's PATH. The trusted runner and the trusted definition are copied
   # where it can run them, at the one path every prompt uses.
@@ -298,6 +318,12 @@ pre-agent-steps:
     run: bsf talk start --socket /tmp/gh-aw/agent/bsf/talk.sock --work-item-file /tmp/gh-aw/agent/bsf/work-item.json
 
 post-steps:
+  # First, so the check and the status comment say the step ended before
+  # anything slower runs.
+  - name: Stop the live reporter
+    if: always()
+    shell: bash
+    run: bsf live stop
   - name: Stop the conversation service
     if: always()
     shell: bash
@@ -533,6 +559,14 @@ Three, and they are the only way you talk to them:
   --reason "plain-language explanation for the author"
 /tmp/gh-aw/agent/bsf/bin/bsf brainstorm reject "$WORK_ITEM" --outcome out_of_scope \
   --reason "plain-language explanation for the author"
+
+# Or, if the person says to stop: it is already done ("already fixed on my
+# side", "this works now"), or they no longer want it ("never mind", "cancel
+# this"). It says "Alright, I'll stop here." on the issue, closes it and ends
+# the work. Then stop: ask nothing more. When you cannot tell whether they
+# want you to go on, ask that one question instead.
+/tmp/gh-aw/agent/bsf/bin/bsf brainstorm stop "$WORK_ITEM" --why done
+/tmp/gh-aw/agent/bsf/bin/bsf brainstorm stop "$WORK_ITEM" --why unwanted
 ```
 
 `$WORK_ITEM` is set for you. The issue number (`<N>`) is `source.issue` and the

@@ -1,6 +1,7 @@
 "use client";
 
 import type { BudgetFile, StepRecord } from "./spend";
+import type { AuditFile } from "./audit";
 import { isFactoryHealthIssue } from "./view";
 import { verdictOf } from "./truth";
 import { routingCandidates } from "./routing";
@@ -145,6 +146,12 @@ export function useIndex(client: GitHubClient | null, version = 0): Loaded<Index
  *
  * client: the signed-in GitHub client, or null before sign-in.
  */
+/** The latest audit's verdict, as `bsf audit` records it. */
+export function useAuditFile(client: GitHubClient | null, version = 0): Loaded<AuditFile | null> {
+  const load = client === null ? null : () => client.fileFromRef<AuditFile>("audit.json").catch(() => null);
+  return usePolled(load, 60_000, [client?.repo, version]);
+}
+
 export function useBudget(client: GitHubClient | null, version = 0): Loaded<BudgetFile | null> {
   const load = client === null ? null : () => client.fileFromRef<BudgetFile>("budget.json");
   return usePolled(load, 60_000, [client?.repo, version]);
@@ -550,6 +557,31 @@ export function useRunFiles(client: GitHubClient | null, ids: readonly string[])
           return runs.filter((r): r is RunFile => r !== null);
         };
   return usePolled(load, 60_000, [client?.repo, key]);
+}
+
+/**
+ * The most recent step records (`steps/<Actions run id>/*.json`), the ledger
+ * of what was actually spent. The folders are named by the Actions run that
+ * charged them, not the factory's run id, so they are listed rather than
+ * derived; newest (highest id) first.
+ */
+export function useRecentStepRecords(client: GitHubClient | null, limit = 60): Loaded<readonly StepRecord[]> {
+  const load =
+    client === null
+      ? null
+      : async () => {
+          const dirs = await client.listFromRef("steps").catch(() => [] as readonly string[]);
+          const ids = [...dirs].filter((d) => /^\d+$/.test(d)).sort((a, b) => Number(b) - Number(a)).slice(0, limit);
+          const perRun = await Promise.all(
+            ids.map(async (id) => {
+              const names = await client.listFromRef(`steps/${id}`).catch(() => [] as readonly string[]);
+              const docs = await Promise.all(names.map((n) => client.fileFromRef<StepRecord>(`steps/${id}/${n}`).catch(() => null)));
+              return docs.filter((d): d is StepRecord => d !== null);
+            }),
+          );
+          return perRun.flat();
+        };
+  return usePolled(load, 60_000, [client?.repo, limit]);
 }
 
 /** Every step record for the given runs (`steps/<run>/*.json`), the ledger of what was actually spent. */

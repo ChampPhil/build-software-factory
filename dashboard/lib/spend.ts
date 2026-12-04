@@ -13,6 +13,15 @@ export interface BudgetFile {
   readonly schema?: string;
   readonly month?: string;
   readonly spent_usd?: Readonly<Record<string, unknown>>;
+  /** Holds for steps running now: the most each may still cost. */
+  readonly inflight?: readonly { readonly role?: string; readonly agent_ceiling_usd?: number; readonly detection_ceiling_usd?: number }[];
+}
+
+/** What running steps hold against the budget, and how many there are. */
+export function heldFromBudget(file: BudgetFile | null | undefined): { readonly usd: number; readonly steps: number } {
+  const list: NonNullable<BudgetFile["inflight"]> = Array.isArray(file?.inflight) ? (file.inflight as NonNullable<BudgetFile["inflight"]>) : [];
+  const n = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+  return { usd: Math.round(list.reduce((a: number, f) => a + n(f.agent_ceiling_usd) + n(f.detection_ceiling_usd), 0) * 100) / 100, steps: list.length };
 }
 
 /** One step record the runner writes at `steps/<run>/<role>-<attempt>.json`. */

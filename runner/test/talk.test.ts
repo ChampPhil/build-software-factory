@@ -148,3 +148,71 @@ describe("the service keeps the conversation's heartbeat", () => {
     for (const k of [fresh, none, closed]) k.stop();
   });
 });
+
+describe("a person saying stop in the conversation", () => {
+  const scope: TalkScope = { workItem: "wi_A", issue: 7 };
+  it("lets the agent stop its own work item, and only that", () => {
+    expect(talkProblems({ argv: ["brainstorm", "stop", "wi_A", "--why", "done"] }, scope)).toEqual([]);
+    expect(talkProblems({ argv: ["brainstorm", "stop", "wi_B", "--why", "done"] }, scope).join(" ")).toMatch(/about wi_A/);
+    expect(talkProblems({ argv: ["brainstorm", "stop", "wi_A", "--why", "done", "--issue", "8"] }, scope).join(" ")).toMatch(/takes no --issue/);
+  });
+});
+
+describe("dropping the item a run is working on, from that run", () => {
+  it("leaves the run doing the dropping alone", async () => {
+    const files = new Map<string, string>([
+      ["ledger.json", JSON.stringify({ schema: "ledger/1", updated_at: "t", open: [{ work_item: "wi_A", pipeline: "product_work", status: "running", source_ref: "#7", created_at: "2026-12-04T00:00:00Z" }], recent: [], merge_queue: [] })],
+      ["work-items/wi_A.json", JSON.stringify({ schema: "work-item/1", id: "wi_A", pipeline: "product_work", status: "running", title: "t", body: "b", runs: ["run_1"] })],
+      ["live/run_1.json", JSON.stringify({ schema: "live/1", run: "run_1", work_item: "wi_A", actions_run: 555 })],
+    ]);
+    const { FactoryStore } = await import("../src/lib/store.js");
+    const { DataRefStore } = await import("../src/lib/dataref.js");
+    const ds = DataRefStore.prototype as unknown as Record<string, unknown>;
+    const fs0 = FactoryStore.prototype as unknown as Record<string, unknown>;
+    const saved = { read: ds["read"], readJson: ds["readJson"], put: fs0["put"], get: fs0["get"], ledger: fs0["ledger"] };
+    ds["read"] = async (p: string) => files.get(p) ?? null;
+    ds["readJson"] = async (p: string): Promise<unknown> => (files.has(p) ? (JSON.parse(files.get(p)!) as unknown) : null);
+    fs0["get"] = async (p: string): Promise<unknown> => (files.has(p) ? (JSON.parse(files.get(p)!) as unknown) : null);
+    fs0["ledger"] = async (): Promise<unknown> => JSON.parse(files.get("ledger.json")!) as unknown;
+    fs0["put"] = async () => "sha";
+    const cancelled: string[] = [];
+    const gh = { repo: "o/r", get: async () => ({}), send: async (_m: string, p: string) => { if (p.endsWith("/cancel")) cancelled.push(p); return {}; } } as never;
+    try {
+      const { dropItems } = await import("../src/commands/run-lifecycle.js");
+      await dropItems({ gh, ids: ["wi_A"], why: "they said stop", now: "2026-12-04T00:00:00Z", keepRun: 555 });
+      expect(cancelled).toEqual([]);
+      await dropItems({ gh, ids: ["wi_A"], why: "they said stop", now: "2026-12-04T00:00:00Z" });
+      expect(cancelled).toEqual(["repos/o/r/actions/runs/555/cancel"]);
+    } finally {
+      Object.assign(ds, { read: saved.read, readJson: saved.readJson });
+      Object.assign(fs0, { put: saved.put, get: saved.get, ledger: saved.ledger });
+    }
+  });
+});
+
+describe("a stopped conversation settles nothing (harness #50)", () => {
+  it("goes on to the spec only while the item is still the factory's", async () => {
+    const { conversationSettled } = await import("../src/commands/brainstorm.js");
+    const closed = { schema: "brainstorm/1", work_item: "wi_X", turns: [], understood: "Stopped: the person said it is already done.", open: [], closed_at: "2026-12-04T17:08:39Z" } as never;
+    expect(conversationSettled("needs_info", closed)).toBe(true);
+    expect(conversationSettled("rejected", closed)).toBe(false);
+    expect(conversationSettled("closed", closed)).toBe(false);
+    expect(conversationSettled("needs_info", null)).toBe(false);
+  });
+
+  it("says it stopped once, even when two stoppers race", async () => {
+    const { sayStopped } = await import("../src/commands/stop.js");
+    const comments: { id: number; body: string }[] = [];
+    const gh = {
+      repo: "o/r",
+      get: async () => comments,
+      send: async (m: string, _p: string, b: { body?: string }) => {
+        if (m === "POST") { const c = { id: comments.length + 1, body: b.body ?? "" }; comments.push(c); return c; }
+        return {};
+      },
+    } as never;
+    await sayStopped(gh, 50, "done");
+    await sayStopped(gh, 50, "done");
+    expect(comments.map((c) => c.body)).toEqual(["Alright, I'll stop here. Closing this as done."]);
+  });
+});

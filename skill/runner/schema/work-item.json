@@ -332,6 +332,11 @@
         "pending": {
           "type": "boolean"
         },
+        "detail": {
+          "type": "string",
+          "maxLength": 400,
+          "description": "Why the chief of staff gave no answer, when the table's route stands."
+        },
         "overrides": {
           "type": "array",
           "items": {

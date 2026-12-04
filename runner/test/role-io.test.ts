@@ -294,6 +294,29 @@ describe("the tests gate", () => {
     expect(sleep).toHaveBeenCalled();
   });
 
+  // The sandbox is left down when the repo's own check should answer: it is
+  // started only when the gate falls through to running the tests itself.
+  it("starts the sandbox only when it has to run the tests itself", async () => {
+    let started = 0;
+    const prepare = async () => {
+      started += 1;
+      return { PATH: process.env["PATH"] ?? "" };
+    };
+    const read = await runTestsGate({
+      gh: ghWithCheck([{ name: "ci / test", status: "completed", conclusion: "success" }]),
+      commit: "abcdef1234", existingCheck: "ci / test", command: "node --version", root: process.cwd(), prepare,
+    });
+    expect(read.source).toBe("existing_check");
+    expect(started).toBe(0);
+    const ran = await runTestsGate({
+      gh: ghWithCheck([]),
+      commit: "abcdef1234", existingCheck: "ci / test", command: "node --version", root: process.cwd(), prepare,
+      waitMs: 10, pollMs: 5, sleep: async () => {},
+    });
+    expect(ran.source).toBe("ran_tests");
+    expect(started).toBe(1);
+  });
+
   it("waits rather than giving up on a check still running", async () => {
     let calls = 0;
     const gh = {

@@ -192,6 +192,27 @@ export function nextLine(jobs, state, now) {
 }
 
 /**
+ * What the agent inside a running job is doing, from its live check
+ * (`factory/live: <role>`, written by `bsf live`). Its title reads like
+ * "Walkthrough: reading src/app.ts, $0.21 of $2.00, 3m 10s". A line is
+ * printed only when the doing part changes, so the clock ticking on its own
+ * is not news.
+ *
+ * @param {Array<{name: string, status: string, output?: {title?: string|null}}>} checks check runs on the run's commit
+ * @param {string|null} last the doing part printed last time
+ * @returns {{line: string|null, last: string|null}}
+ */
+export function liveFeedLine(checks, last) {
+  const live = checks.filter((c) => c.name.startsWith("factory/live: ") && c.status !== "completed");
+  const title = live.map((c) => c.output?.title ?? "").find((t) => t !== "");
+  if (title === undefined) return { line: null, last };
+  // The doing part is everything before the spend; the spend and clock follow it.
+  const doing = title.replace(/, \$\d[\d.]* of \$\d[\d.]*.*$/, "").replace(/, \d+m \d+s$|, \d+s$/, "");
+  if (doing === last) return { line: null, last };
+  return { line: `  ${title}`, last: doing };
+}
+
+/**
  * Choose which factory-setup run to follow.
  *
  * GitHub's list includes old failures next to the re-run. Adopting the old
@@ -279,11 +300,12 @@ if (runningAsEntryPoint(import.meta.url)) {
   let state = { job: null, at: 0 };
   let watchingId = null;
   let announced = null;
+  let feed = null;
   for (;;) {
     try {
       const runs = workflows.flatMap((workflow) => {
         const listed = JSON.parse(
-          gh(["run", "list", "--workflow", workflow, ...r, "--limit", "5", "--json", "databaseId,status,conclusion,createdAt"]),
+          gh(["run", "list", "--workflow", workflow, ...r, "--limit", "5", "--json", "databaseId,status,conclusion,createdAt,headSha"]),
         );
         return listed.map((run) => ({ ...run, workflow }));
       });
@@ -306,6 +328,18 @@ if (runningAsEntryPoint(import.meta.url)) {
         const out = nextLine(jobs, state, Date.now());
         state = out.state;
         if (out.line !== null) console.log(out.line);
+        // And what the agent in that job is doing, when it reports live.
+        if (run.status !== "completed" && typeof run.headSha === "string" && run.headSha !== "") {
+          try {
+            const repoName = repo ?? JSON.parse(gh(["repo", "view", "--json", "nameWithOwner"])).nameWithOwner;
+            const checks = JSON.parse(gh(["api", `repos/${repoName}/commits/${run.headSha}/check-runs?per_page=50`])).check_runs ?? [];
+            const next = liveFeedLine(checks, feed);
+            feed = next.last;
+            if (next.line !== null) console.log(next.line);
+          } catch {
+            /* no live feed this time; the stage line above still speaks */
+          }
+        }
         // Only the run we have been following. An old completed run never reaches here on the first look.
         if (run.status === "completed" && announced !== run.databaseId) {
           announced = run.databaseId;

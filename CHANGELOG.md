@@ -4,7 +4,136 @@ Dates are the day the work landed on `main`. Each release lists the schema
 versions the runner reads and writes, because that changelog is what a user
 sees in their upgrade pull request.
 
-## Unreleased
+## v0.7.0 (2026-12-04)
+
+### Red means the factory is broken, nothing else
+
+People merge their own pull requests seconds after a push, before the gates
+have started. The audit on that push found no gates, failed, and stayed red
+on the dashboard, though the gates passed minutes later every time.
+
+- **The audit settles.** On a push it waits, up to twenty minutes after the
+  merge, for the merged PR's gates to finish. A gates run that finishes later
+  settles it again, through a new `workflow_run` trigger.
+- **Three verdicts:**
+  - **ok** shows nothing.
+  - **Merged early** (the gates passed afterwards) is a quiet note under
+    "Landed recently".
+  - **Needs attention** is a neutral `factory/audit` check and an amber
+    Briefing item with the one action that fixes it, such as "Revert #N, or
+    fix it forward".
+- **Only an audit that could not run is red.** The run itself is green
+  whatever the audit finds.
+- **Amber across the dashboard.** Failed, stalled and stuck requests are amber
+  with an action. Red is kept for "the factory cannot run".
+- **The gardener's quiet nights stay green.** A night with nothing to clean
+  ends in `noop` and writes no picks. Filing them crashed on the missing file.
+- **A verifier that never started is not a crash.** When a gate before it
+  fails, the verifier is skipped. The PR report called its missing report "a
+  crashed step"; now the failing gate is the only news.
+- **A role's report is checked after it is stored.** GitHub now and then
+  drops a write to the factory's data. A verifier's report was stored and then
+  gone, and the PR said the verifier had crashed. Reports are now checked
+  after they land, and stored again if they were dropped.
+- **A direct push says only that.** Its audit no longer adds "not yet linked
+  to its pull request" beside it.
+
+### A person's word acts at once, and can end the work
+
+- **Optimistic everywhere.** An answer, retry, drop, merge, close, reopen,
+  settings change or candidate decision shows as done the moment it is taken.
+  - Each is held until the factory's data confirms it, and is no longer
+    dropped after 60 seconds.
+  - After ten minutes with no confirmation, the dashboard says so once.
+  - While anything is waiting on confirmation, the dashboard checks every 5
+    seconds instead of every 15.
+- **Answers show at once.** An answer appears at once in the request's
+  conversation, wherever it was typed. It leaves "Needs you" straight away.
+- **A reply can stop the work.** Intake reads each trusted reply for what the
+  person wants, using the router's small model:
+  - **Go on:** as before.
+  - **Already done** ("already fixed on my side"): "Alright, I'll stop here.
+    Closing this as done." The item is dropped, its runs (including one still
+    waiting to start) are cancelled, its PR is closed, and the issue is closed
+    as completed. No run starts.
+  - **No longer wanted** ("never mind"): the same, closed as not planned.
+  - **Can't tell:** one short question back, and nothing starts.
+  - **If the model fails:** the reply counts as "go on". An outage never
+    closes a request.
+- **Closing the issue stops the work.** `factory-intake` now hears `closed`.
+  A merge closing the issue of a change in review is not a stop.
+- **The conversation can stop too.** When the person says stop mid-
+  brainstorm, the agent runs `bsf brainstorm stop --why done|unwanted`. It is
+  the same stop, and the run ends there: a stopped conversation never goes on
+  to the spec.
+  - A reply to a conversation that is going is that conversation's to read.
+    Intake leaves it alone, so the stop is made, and said, once.
+- **The dashboard's Stop is the same stop.** It cancels a run still waiting
+  to start, and says "Alright, I'll stop here." on the issue.
+
+### Watch the factory work, as it works
+
+Until now a running step was a black box until it ended. Now every agent step
+reports what it is doing while it does it.
+
+- **`bsf live`** runs beside each role's agent, on the runner, never inside
+  the agent's sandbox. It reads the agent's activity and the API proxy's
+  exact spend, and every 30 seconds at most (a heartbeat every 2 minutes) it
+  updates a check run named `factory/live: <role>`. Its title reads like
+  "Builder: running npm test, $0.84 of $2.50, 6m 10s". Everything published
+  goes through the sandbox's redaction first.
+- **The request issue** gets one status comment, edited in place, with the
+  stage, the latest activity, spend so far and links. Editing sends no
+  notification.
+- **The pull request** shows the live check while a step runs, and its body
+  says "In progress" with a link to it until the step ends.
+- **Each Actions job** writes a step summary: the timeline, spend and result.
+  The plan job writes which steps it chose and why.
+- **Inside a step**, the sandbox names its phase: installing, warming up,
+  loading the seed data, ready.
+- **`bsf watch <issue | work item | run>`** prints the same feed in a
+  terminal, and setup's progress watch prints what the walkthrough agent is
+  doing.
+- **The dashboard** shows a live feed on every running request: the latest
+  lines easing in, a ticking clock, spend against the step's cap, and how
+  fresh the news is (quiet after 3 minutes, possibly stalled after 10). The
+  Briefing's spend line counts what running steps hold, the tab title and
+  icon carry the count of things waiting on you, and the Factory page can
+  turn on browser notifications.
+- **The Spend page shows step records again.** It looked for them under the
+  factory's run id; they are filed under the Actions run's.
+- Additive schema fields: `live.json` `phase`, `updated_at` and `progress`.
+- **Retrying is not broken.** A request on its second try is shown in amber,
+  not red. Red is kept for a factory that cannot run.
+
+### Each run gets only the steps it needs
+
+A README typo on the owner's repo (`factory-run #128`) spent fifteen minutes in
+triage: ten installing browsers, a minute and a half starting the app, and 19
+seconds of model work. Its router call had failed and nothing said why, so
+the request took the full product pipeline.
+
+- **Triage decides without the app.** Every triage job now runs
+  `factory-role-triage-light`: no browser, no sandbox, no command cache.
+  The full triage role runs only as the `reproduce` job, for bugs.
+- **Small text fixes are tidying.** The router sends a typo, a wording fix,
+  a docs or comment edit to `gardening` (builder and verifier only).
+- **The tidy label works however it arrives:** the form, a `[Tidy]` title, a
+  dashboard request, or the label added later to a waiting request.
+- **The router is tried twice**, and when it still gives no answer the work
+  item keeps why (`routing.detail`, an additive schema field).
+- **Each role declares what it needs** (`# bsf-needs:`), and a template that
+  provides anything it does not declare, or declares anything it does not
+  provide, fails. The table is in `docs/role-capabilities.md`.
+- **No GitHub MCP server in any role.** No prompt used one; gh-aw started it
+  by default in every agent job.
+- **The cloud setup agent has no browser**, which its prompt said not to
+  use, and **the hardener's prompt asks for captured output** rather than a
+  video it had no recorder for.
+- **Gate 2 skips the sandbox when the repo's own CI test check judges the
+  commit**, and starts it only if that check never reports.
+
+Schemas: `work-item.json` gains `routing.detail`, and `live.json` gains `phase`, `updated_at` and `progress` (all additive).
 
 ## v0.6.1 (2026-12-04)
 

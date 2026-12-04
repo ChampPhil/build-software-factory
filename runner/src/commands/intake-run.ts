@@ -103,6 +103,8 @@ export interface IntakeRunReport {
   readonly decision: DispatchDecision;
   /** The issues the factory commented on to say it had read them. */
   readonly acknowledged: readonly number[];
+  /** Items stopped because a person said so, or closed their issue. */
+  readonly stopped?: readonly string[];
   /** The work items the chief of staff routed. */
   readonly routed: readonly string[];
 }
@@ -114,7 +116,7 @@ export interface IntakeRunReport {
  */
 interface Payload {
   action?: string;
-  issue?: { number?: number; title?: string; body?: string | null; labels?: { name?: string }[]; user?: { login?: string; type?: string }; author_association?: string; state?: string; pull_request?: unknown };
+  issue?: { number?: number; title?: string; body?: string | null; labels?: { name?: string }[]; user?: { login?: string; type?: string }; author_association?: string; state?: string; state_reason?: string | null; pull_request?: unknown };
   comment?: { id?: number; body?: string | null; user?: { login?: string; type?: string }; author_association?: string; created_at?: string; html_url?: string };
   review?: { body?: string | null; state?: string; user?: { login?: string; type?: string }; author_association?: string; submitted_at?: string; html_url?: string };
   pull_request?: { number?: number; head?: { repo?: { full_name?: string } | null }; base?: { repo?: { full_name?: string } } };
@@ -152,6 +154,20 @@ export function normalizeEvent(
 
   const id = eventId(payload, now);
 
+  if (eventName === "issues" && payload.issue !== undefined && payload.action === "closed") {
+    if (payload.issue.pull_request !== undefined || payload.issue.number === undefined) return null;
+    // Only the author or someone with triage access can close an issue, so the
+    // closer is someone whose word about the request counts.
+    const byAuthor = payload.sender?.login !== undefined && payload.sender.login === payload.issue.user?.login;
+    return {
+      id, kind: "issue_closed", at: now,
+      actor: payload.sender?.login ?? "unknown",
+      actor_association: byAuthor ? assoc(payload.issue.author_association) : "MEMBER",
+      actor_is_bot: payload.sender?.type === "Bot",
+      ref: `#${payload.issue.number}`,
+      ...(payload.issue.state_reason == null ? {} : { state_reason: payload.issue.state_reason }),
+    };
+  }
   if (eventName === "issues" && payload.issue !== undefined) {
     const kind: EventKind = payload.action === "labeled" ? "issue_labeled" : "issue_opened";
     if (payload.action !== "opened" && payload.action !== "labeled") return null;
@@ -590,10 +606,46 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
     }
   }
 
+  // A person's word can end the work. Closing the issue says stop; a reply
+  // is read for whether it means go on, stop (done or no longer wanted), or
+  // cannot be told, which gets one short question back. Replies to a held
+  // conversation are read too: its run is cancelled when they say stop. A
+  // model that cannot answer leaves the reply as it was read before: go on.
+  const stopping = new Map<string, { why: "done" | "unwanted" | "closed"; actor: string; issue: number | null }>();
+  const askingBack = new Map<string, { issue: number; text: string }>();
+  const issueNumber = (ref: string | null | undefined): number | null => {
+    const n = /^#(\d+)$/.exec(ref ?? "")?.[1];
+    return n === undefined ? null : Number(n);
+  };
+  for (const d of decisions) {
+    if (d.openItem === undefined || stopping.has(d.openItem)) continue;
+    if (d.outcome === "stops_open_item") {
+      stopping.set(d.openItem, { why: "closed", actor: d.event.actor, issue: issueNumber(d.event.ref) });
+      continue;
+    }
+    // A reply to a conversation that is going is the conversation's to read:
+    // its own model hears "stop" too. Reading it here as well stopped the work
+    // twice and said so twice (harness #50).
+    const readable = d.outcome === "answers_open_item" || d.outcome === "context_for_open_item";
+    const reply = (d.event.body ?? "").trim();
+    if (!readable || d.event.kind !== "issue_comment" || reply === "" || opts.router === undefined || opts.plan === true) continue;
+    const { readIntent } = await import("./stop.js");
+    const read = await readIntent(opts.router.complete, null, reply);
+    if (read.error !== null) process.stderr.write(`reading the reply on ${d.openItem} as going on: ${read.error}
+`);
+    if (read.intent === "stop_done" || read.intent === "stop_unwanted") {
+      stopping.set(d.openItem, { why: read.intent === "stop_done" ? "done" : "unwanted", actor: d.event.actor, issue: issueNumber(d.event.ref) });
+    } else if (read.intent === "unclear" && read.followUp !== null && d.outcome === "answers_open_item") {
+      const issue = issueNumber(d.event.ref);
+      if (issue !== null) askingBack.set(d.openItem, { issue, text: read.followUp });
+    }
+  }
+
   // Answers and admissions put an existing item back in the queue.
   const requeued = new Map<string, { status: string; pipeline: string; priority?: string }>();
   for (const d of decisions) {
-    if ((d.outcome !== "answers_open_item" && d.outcome !== "admits_open_item" && d.outcome !== "retries_open_item") || d.openItem === undefined) continue;
+    if ((d.outcome !== "answers_open_item" && d.outcome !== "admits_open_item" && d.outcome !== "retries_open_item" && d.outcome !== "retidies_open_item") || d.openItem === undefined) continue;
+    if (stopping.has(d.openItem) || askingBack.has(d.openItem)) continue;
     // Two replies to one item in the same batch build on each other: the
     // second starts from the first's result, not from the stored copy, or the
     // first answer is lost from the body.
@@ -634,6 +686,12 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
       }).catch(() => undefined);
     }
     let next: Record<string, unknown> = { ...doc, status: "queued", body };
+    if (d.outcome === "retidies_open_item") {
+      next = { ...next, pipeline: "gardening", request_kind: "tidy", routing: { by: "person", reason: "label", at: opts.now } };
+      changes.push({ path: workItemPath(d.openItem), content: json(next) });
+      requeued.set(d.openItem, { status: "queued", pipeline: "gardening" });
+      continue;
+    }
     // A request admitted late, or one that was waiting on the chief of staff's
     // question, is routed now, with the answer in front of it.
     if (opts.router !== undefined) {
@@ -795,6 +853,7 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
     // One acknowledgement per item and outcome, however many replies the batch held.
     const said = new Set<string>();
     for (const d of decisions) {
+      if (d.openItem !== undefined && (stopping.has(d.openItem) || askingBack.has(d.openItem))) continue;
       const ack = acknowledgement(d, opts.policy.trust.accept_label);
       if (ack === null) continue;
       const once = `${d.openItem ?? d.workItem?.id ?? ""}|${d.outcome}|${ack.issue}`;
@@ -809,7 +868,30 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
     }
   }
 
-  return { result, dispatched, commit, decision, acknowledged, routed };
+  // Last, the stops and the questions back: the rest of the batch is recorded.
+  const stopped: string[] = [];
+  if (opts.plan !== true) {
+    for (const q of askingBack.values()) {
+      await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${q.issue}/comments`, { body: q.text }).catch(() => undefined);
+    }
+    if (stopping.size > 0) {
+      const { stopRequest } = await import("./stop.js");
+      const self = Number(process.env["GITHUB_RUN_ID"] ?? "");
+      for (const [item, s] of stopping) {
+        const r = await stopRequest({
+          gh: opts.gh, workItem: item, issue: s.issue, why: s.why, actor: s.actor, now: opts.now,
+          ...(Number.isFinite(self) && self > 0 ? { keepRun: self } : {}),
+        }).catch((e: unknown) => {
+          process.stderr.write(`could not stop ${item}: ${e instanceof Error ? e.message : String(e)}
+`);
+          return null;
+        });
+        if (r !== null) stopped.push(item);
+      }
+    }
+  }
+
+  return { result, dispatched, commit, decision, acknowledged, routed, stopped };
 }
 
 /* ------------------------------------------------------------- corrections */

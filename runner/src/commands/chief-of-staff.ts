@@ -40,6 +40,8 @@ export interface Routing {
   /** The question asked, waiting for an answer. */
   readonly pending?: boolean;
   readonly overrides?: readonly { readonly at: string; readonly by: string; readonly from: string; readonly to: string }[];
+  /** Why the chief of staff gave no answer, in its own words, when the table's route stands. */
+  readonly detail?: string;
 }
 
 export interface RouteInput {
@@ -59,7 +61,7 @@ const SYSTEM = `You are the chief of staff of a software factory. A person has m
 Pipelines:
 - product_work: a feature, a bug, or any change to what the product does or shows.
 - hardening: a mistake that keeps happening, or something that should be made impossible or caught automatically. The change is a rule, a stronger check, or a refactor, never new behaviour.
-- gardening: tidying and refactoring that must not change behaviour.
+- gardening: tidying and refactoring that must not change behaviour. This includes any change that alters no behaviour at all: a typo, a wording fix, a docs or comment edit, a rename. Such a change needs no plan and no reproduction, so it goes here, not to product_work.
 
 Reply with one JSON object and nothing else:
 {"pipeline": "product_work" | "hardening" | "gardening",
@@ -124,6 +126,8 @@ export interface Completion {
   readonly text: string;
   readonly tokensIn: number;
   readonly tokensOut: number;
+  /** Set when the call failed: what went wrong, for the item's routing detail. */
+  readonly error?: string;
 }
 
 /** One model call. Null when it could not be made, which is never a reason to stop the work. */
@@ -138,12 +142,12 @@ export function anthropicComplete(apiKey: string, model: string, fetchFn: typeof
         headers: { "content-type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
         body: JSON.stringify({ model, max_tokens: 600, system, messages: [{ role: "user", content: user }] }),
       });
-      if (!res.ok) return null;
+      if (!res.ok) return { text: "", tokensIn: 0, tokensOut: 0, error: `the model API answered HTTP ${res.status}` };
       const body = (await res.json()) as { content?: { type?: string; text?: string }[]; usage?: { input_tokens?: number; output_tokens?: number } };
       const text = (body.content ?? []).filter((c) => c.type === "text").map((c) => c.text ?? "").join("");
       return { text, tokensIn: body.usage?.input_tokens ?? 0, tokensOut: body.usage?.output_tokens ?? 0 };
-    } catch {
-      return null;
+    } catch (e) {
+      return { text: "", tokensIn: 0, tokensOut: 0, error: `the model API could not be reached (${e instanceof Error ? e.message : String(e)})` };
     }
   };
 }
@@ -158,12 +162,24 @@ export interface RouteOutcome {
 /** Ask the model, validate its answer, and say what it cost. */
 export async function route(input: RouteInput, complete: Complete, model: string): Promise<RouteOutcome> {
   const { system, user } = routingPrompt(input);
-  const done = await complete(system, user);
-  if (done === null) return { decision: null, skipped: "the chief of staff could not be reached", costUsd: null };
-  const cost = listCostUsd(model, { tokensIn: done.tokensIn, tokensOut: done.tokensOut, cacheRead: 0, cacheWrite: 0 });
-  const parsed = parseDecision(done.text, input.mayAsk);
-  if (!parsed.ok) return { decision: null, skipped: `its answer was unusable: ${parsed.why}`, costUsd: cost };
-  return { decision: parsed.decision, skipped: null, costUsd: cost };
+  // Two tries. One failed call used to send a request down the default
+  // pipeline with nothing recorded but "routing_fallback": a README typo ran
+  // triage, with a browser and the app, for fifteen minutes.
+  let spent: number | null = null;
+  let skipped = "the chief of staff could not be reached";
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const done = await complete(system, user);
+    if (done === null || done.error !== undefined) {
+      skipped = `the chief of staff could not be reached: ${done?.error ?? "no answer"}`;
+      continue;
+    }
+    const cost = listCostUsd(model, { tokensIn: done.tokensIn, tokensOut: done.tokensOut, cacheRead: 0, cacheWrite: 0 });
+    if (cost !== null) spent = (spent ?? 0) + cost;
+    const parsed = parseDecision(done.text, input.mayAsk);
+    if (parsed.ok) return { decision: parsed.decision, skipped: null, costUsd: spent };
+    skipped = `its answer was unusable: ${parsed.why}`;
+  }
+  return { decision: null, skipped, costUsd: spent };
 }
 
 /** Whether a request may go through the chief of staff. Requests a person made, already accepted, not yet routed. */
@@ -235,5 +251,8 @@ export function tableRouting(reason: string, now: string): Routing {
   // This path is the fallback. A sentence that is not already a code is the
   // router failing to answer, not a rule that matched.
   const code = stored === "router_unavailable" || stored === "label" || stored === "person" || stored === "table_match" ? stored : "routing_fallback";
-  return { by: "table", reason: code, at: now };
+  // The code is what the dashboard has a sentence for; the detail is what
+  // actually went wrong, which "routing_fallback" alone never said.
+  const detail = reason.trim().slice(0, 300);
+  return { by: "table", reason: code, at: now, ...(detail === "" || detail === code ? {} : { detail }) };
 }
