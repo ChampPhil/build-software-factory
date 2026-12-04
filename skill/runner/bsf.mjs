@@ -7871,6 +7871,12 @@ ${detail}`);
           });
           return parseConditional(String(stdout));
         } catch (err) {
+          const out = err.stdout;
+          if (out !== void 0 && out !== null) {
+            const res = parseConditional(out.toString());
+            if (res.status === 304) return res;
+          }
+          if (/\bHTTP 304\b/.test(errText(err))) return { status: 304, ...etag === void 0 || etag === "" ? {} : { etag } };
           throw new GitHubError(path2, errText(err));
         }
       }

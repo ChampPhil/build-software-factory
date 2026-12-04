@@ -733,3 +733,9 @@ yourself.
 - Report that the tests pass as evidence. The factory runs the gates itself, in
   a job you are not in; your own run of them is for your benefit, not the
   reviewer's.
+
+## Ending the run
+
+The run must end with a safe output. If you have nothing else to submit,
+call `noop` with one line saying what you did and why there is nothing to
+submit. A run that ends without any safe output is marked failed.

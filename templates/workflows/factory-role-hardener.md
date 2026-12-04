@@ -525,3 +525,9 @@ you give. Before you finish, write into `/tmp/gh-aw/agent/bsf/report/`:
 - Do not append a practice to a file that is already near its budget. Those
   files cost every run; consolidate instead.
 - Do not fix the single instance and call it hardening.
+
+## Ending the run
+
+The run must end with a safe output. If you have nothing else to submit,
+call `noop` with one line saying what you did and why there is nothing to
+submit. A run that ends without any safe output is marked failed.

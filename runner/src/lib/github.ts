@@ -223,6 +223,16 @@ export class GitHub {
       });
       return parseConditional<T>(String(stdout));
     } catch (err) {
+      // `gh api` exits non-zero on a 304, which is the answer a conditional
+      // poll hopes for most of the time: "nothing new". It still prints the
+      // response head with -i, so read that instead of failing the poll. A
+      // conversation's `wait` died on its first quiet poll this way.
+      const out = (err as { stdout?: string | Buffer }).stdout;
+      if (out !== undefined && out !== null) {
+        const res = parseConditional<T>(out.toString());
+        if (res.status === 304) return res;
+      }
+      if (/\bHTTP 304\b/.test(errText(err))) return { status: 304, ...(etag === undefined || etag === "" ? {} : { etag }) };
       throw new GitHubError(path, errText(err));
     }
   }

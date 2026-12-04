@@ -29,6 +29,18 @@ back in the queue to fail the same way.
   the agent. A command that needs GitHub must reach it through a service on
   the runner.
 
+Found while proving it live, on the ledgerly harness, request #23:
+
+- **A quiet poll no longer kills `wait`.** `gh api -i` exits non-zero on 304
+  Not Modified, which is the answer a conditional poll expects most of the
+  time. The client now reads it as "nothing new". Before this, a conversation's
+  `wait` died on its first quiet poll.
+- **Every role ends with a safe output.** gh-aw marks a run that ends with
+  none as failed (`missing_terminal_safe_output`). Brainstorm posts through
+  `bsf`, so even a good conversation ended with none and was reported as a
+  failure. Every role's prompt now ends with `noop` when nothing else fits,
+  and a test keeps it that way.
+
 Schemas: unchanged.
 
 ## v0.6.0 (2026-12-03)

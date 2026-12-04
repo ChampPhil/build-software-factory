@@ -569,3 +569,8 @@ conversation cannot see.
    play back your understanding with `say`, `wait` once for a correction, and
    then `close`.
 6. If you got `quiet` at any point: stop. Say nothing more.
+7. Last, whatever happened above, call the `noop` safe output with one line
+   saying where the conversation stands ("closed: …", "waiting on the
+   author", "rejected as a duplicate of …"). Your comments go through `bsf`,
+   not through a safe output, so without this the run ends with none and is
+   marked failed, even after a good conversation.
