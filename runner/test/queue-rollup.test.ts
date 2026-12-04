@@ -357,7 +357,7 @@ describe("a dispatched run counts as going before it writes anything", () => {
   it("reads the work item from the run's name, which factory-run sets", async () => {
     const { workItemOfRunTitle } = await import("../src/commands/run-lifecycle.js");
     const { readFileSync } = await import("node:fs");
-    const { join } = await import("node:path");
+    const { join } = await import("node:path").then((p) => ({ join: (...a: string[]) => p.join(...a) }));
     expect(workItemOfRunTitle("factory-run wi_01M8ZQE79G6EC20C3N9Z81H7JS (attempt 1)")).toBe("wi_01M8ZQE79G6EC20C3N9Z81H7JS");
     expect(workItemOfRunTitle("factory-run")).toBeNull();
     const wf = readFileSync(join(__dirname, "..", "..", "templates", "workflows", "factory-run.yml"), "utf8");
