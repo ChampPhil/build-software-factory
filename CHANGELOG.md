@@ -31,6 +31,12 @@ on the dashboard, though the gates passed minutes later every time.
 - **A verifier that never started is not a crash.** When a gate before it
   fails, the verifier is skipped. The PR report called its missing report "a
   crashed step"; now the failing gate is the only news.
+- **A role's report is checked after it is stored.** GitHub now and then
+  drops a write to the factory's data. A verifier's report was stored and then
+  gone, and the PR said the verifier had crashed. Reports are now checked
+  after they land, and stored again if they were dropped.
+- **A direct push says only that.** Its audit no longer adds "not yet linked
+  to its pull request" beside it.
 
 ### A person's word acts at once, and can end the work
 

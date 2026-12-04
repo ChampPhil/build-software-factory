@@ -18278,7 +18278,7 @@ var init_store = __esm({
        * against what it read, are applied to the ledger as it is now, retried
        * until the ref has not moved underneath.
        */
-      async put(changes, message) {
+      async put(changes, message, opts = {}) {
         for (const c of changes) {
           if (c.content === null || !c.path.endsWith(".json")) continue;
           const schema = schemaFor(c.path);
@@ -18288,7 +18288,7 @@ var init_store = __esm({
         const mine = changes.find((c) => c.path === LEDGER && c.content !== null);
         const base = mine === void 0 ? void 0 : this.data.baseOf(LEDGER);
         if (mine === void 0 || base === void 0 || base === null) {
-          const sha2 = await this.data.commit(changes, message);
+          const sha2 = opts.verify === true && mine === void 0 ? await this.data.commitWithRetry(async () => changes, message, 4, { verify: true }) : await this.data.commit(changes, message);
           if (mine !== void 0) this.data.wrote(LEDGER, mine.content);
           return sha2;
         }
@@ -28606,7 +28606,8 @@ async function storeReport(opts) {
   };
   await new FactoryStore(opts.gh).put(
     [{ path: reportPath(opts.workItem, opts.role), content: json(stored) }],
-    `${opts.role} report for ${opts.workItem}`
+    `${opts.role} report for ${opts.workItem}`,
+    { verify: true }
   );
   return stored;
 }

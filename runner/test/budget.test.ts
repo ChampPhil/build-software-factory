@@ -361,6 +361,32 @@ describe("updateJson", () => {
     expect(await store.read("events.txt")).toBe("issue #41\n");
   });
 
+  it("a role's report stored with verify is made again when GitHub drops it (harness #52)", async () => {
+    const ref = fakeRef();
+    const realGet = (ref.gh as unknown as { get: (u: string) => Promise<unknown> }).get;
+    (ref.gh as unknown as { get: (u: string) => Promise<unknown> }).get = async (url: string) => {
+      const cmp = /\/compare\/(\w+)\.\.\./.exec(url);
+      return cmp !== null ? { status: ref.compareStatus(cmp[1]!) } : realGet(url);
+    };
+    const { FactoryStore } = await import("../src/lib/store.js");
+    const fs0 = new FactoryStore(ref.gh as never);
+    await fs0.data.updateJson<{ keys: string[] }, void>("q.jsonl", () => ({ next: { keys: [] }, result: undefined }), "init");
+    fs0.data.verifyDelaysMs = [1];
+    let clobbered = false;
+    const realSend = (ref.gh as unknown as { send: (m: string, u: string, b?: unknown) => Promise<unknown> }).send;
+    (ref.gh as unknown as { send: (m: string, u: string, b?: unknown) => Promise<unknown> }).send = async (m, u, b) => {
+      const r = await realSend(m, u, b);
+      if (m === "PATCH" && !clobbered) { clobbered = true; ref.clobber(); }
+      return r;
+    };
+    let builds = 0;
+    const realCommit = fs0.data.commit.bind(fs0.data);
+    fs0.data.commit = async (...a: Parameters<typeof realCommit>) => { builds++; return realCommit(...a); };
+    await fs0.put([{ path: "reports/wi_R/notes.txt", content: "verified\n" }], "verifier report", { verify: true });
+    expect(builds).toBe(2);
+    expect(await fs0.data.read("reports/wi_R/notes.txt")).toBe("verified\n");
+  });
+
   it("re-reads and recomputes when another writer lands first, instead of writing a stale value", async () => {
     const { gh, moveHead } = fakeRef();
     const store = new DataRefStore(gh, "refs/factory/data");

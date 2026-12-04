@@ -368,6 +368,7 @@ export async function storeReport(opts: {
   await new FactoryStore(opts.gh).put(
     [{ path: reportPath(opts.workItem, opts.role), content: json(stored) }],
     `${opts.role} report for ${opts.workItem}`,
+    { verify: true },
   );
   return stored;
 }
