@@ -44,6 +44,11 @@ on:
         required: false
         default: 1
         type: number
+      feedback:
+        description: What the last attempt's briefing lacked, from the check, when this attempt writes it again
+        required: false
+        default: ''
+        type: string
       staged:
         required: false
         default: false
@@ -226,6 +231,20 @@ pre-agent-steps:
       WORK_ITEM: ${{ inputs.work_item }}
       PR: ${{ inputs.pr_number }}
     run: bsf report brief-context --work-item "$WORK_ITEM" --pr "$PR" --out /tmp/gh-aw/agent/bsf/brief-context
+  # A retry: the last briefing fell short, and the check's own list of what it
+  # lacked is this attempt's instructions.
+  - name: Hand this attempt what the last briefing lacked
+    if: inputs.feedback != ''
+    shell: bash
+    env:
+      FEEDBACK: ${{ inputs.feedback }}
+      ATTEMPT: ${{ inputs.attempt }}
+    run: |
+      {
+        echo "Attempt $((ATTEMPT - 1)) of this briefing fell short. The check found:"
+        echo
+        printf '%s\n' "$FEEDBACK"
+      } > /tmp/gh-aw/agent/bsf/brief-context/feedback.md
 
 post-steps:
   # What this step spent, for the caller's settle job: the agent's cost as
@@ -338,6 +357,11 @@ Everything is in `/tmp/gh-aw/agent/bsf/brief-context/`:
   `evidence/index.json`, which lists each as a ref like `@verifier/home.png`
   with the caption its author gave it and whether you can open it
 - `facts.json` — the facts the coverage checks use
+- `feedback.md`, **only on a retry** — an earlier briefing of this change fell
+  short, and this is the check's list of what it lacked. When it is there,
+  read it first: fixing every item on it is this run's job. Write the whole
+  briefing again from the material above, and run the check below until it
+  lists none of them
 - `/tmp/gh-aw/agent/bsf/repo-prose.md` — the conventions this repository writes
   down; read the ones that bear on the change
 
@@ -393,28 +417,21 @@ them together to `/tmp/gh-aw/agent/bsf/brief/report.json`.
   not belong in the two breakdowns, such as a data model, a decision record or
   a migration note. Each is its own markdown file of real content, not padding.
 
-### technical.md
+### technical.md and conceptual.md
 
-How the change works, file by file. For **every** file the change touches
-(except lockfiles and generated files), a section with its path as the heading:
-what it was, what it is now, and why, with the names of the functions,
-components, routes, fields and queries involved. Say what calls the new code
-and what the new code calls. Explain each non-obvious line or branch. Then
-cover what cuts across files: the order things happen in, error and empty
-states, data that is added, changed or removed, performance, accessibility,
-security, and anything that depends on configuration or an environment
-variable. End with what is not covered by tests and what the verifier did and
-did not exercise.
+These are the only prose most people read about the change. Write them for
+someone who has never opened this codebase, from the ground up, in short plain
+sentences, so one read is enough to really understand the change. The
+standard is exact and shared with every role that writes them; read it before
+you write a word:
 
-### conceptual.md
+```
+/tmp/gh-aw/agent/bsf/bin/bsf report guide
+```
 
-What the change means. Start from the user's problem in plain words, then the
-idea of the solution before any code: the model in your head that makes the
-rest obvious. Explain each concept a newcomer would trip on. Say what
-alternatives existed and why this shape was chosen, what was deliberately left
-out, what the change commits the codebase to, and what could go wrong later.
-Connect it to what already existed in the product. Write it so someone who
-never saw the request could explain the change to a colleague.
+Beyond it, you have what the other roles did not: the spec, the verifier's
+evidence and every role's report. Use them. Say which acceptance checks hold
+and what showed each, and point at the pictures by what they show.
 
 ## Before you finish
 
@@ -424,9 +441,9 @@ Run the factory's coverage checks, and fix everything they list:
 /tmp/gh-aw/agent/bsf/bin/bsf report brief-check --dir /tmp/gh-aw/agent/bsf/brief --context /tmp/gh-aw/agent/bsf/brief-context
 ```
 
-They test, with fixed rules and not judgement: every changed file is named in
-the technical breakdown, the breakdowns are as long as a change this size
-needs, every acceptance check in the spec is addressed, there are 3 to 7 real
+They test, with fixed rules and not judgement: the breakdowns meet the
+standard (their sections and order, every changed file explained, their
+length, short sentences), every acceptance check in the spec is addressed, there are 3 to 7 real
 diagrams, every picture is one the other roles took and has a caption that
 says what to look at, and a change that alters the UI shows it. When they
 pass, say so. If a check cannot be satisfied because it would require saying

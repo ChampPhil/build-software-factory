@@ -292,7 +292,10 @@ After you write the files this job asks for, you MUST run:
 
 Exit 0 means accepted. Exit 1 lists what to correct; correct exactly those
 and run it again. You get three answers. Exit 2 means stop; do not change
-the files again.
+the files again. When the round is accepted but its breakdowns fall short,
+exit 1 says so and lists what they lack: rewrite only `report/technical.md`
+and `report/conceptual.md` and run it again. The breakdowns have three
+retries of their own, which never cost you a round.
 
 **Always end the run the same way.** When `bsf setup submit` has answered
 (accepted, or told you to stop), call the `noop` safe output once, with one
@@ -665,6 +668,18 @@ to focus on, then links to the long version. Write
   factory will work on this repo.
 
 An amendment writes the same report, about what it changed and why.
+
+The two breakdowns are the only prose most people read about this PR. Write
+them for someone who has never opened this repository or the factory, from
+the ground up, in short plain sentences. The standard is exact; read it
+before you write, and check against it before you finish:
+
+```bash
+/tmp/gh-aw/agent/bsf/bin/bsf report guide
+/tmp/gh-aw/agent/bsf/bin/bsf report breakdown-check --dir /tmp/gh-aw/agent/bsf/setup/report
+```
+
+Fix everything the check lists. What still falls short is shown on the PR.
 
 ## Guardrails
 

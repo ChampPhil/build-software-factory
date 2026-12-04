@@ -773,7 +773,11 @@ describe("every setup step, on the synthetic status page", () => {
       "manifest.json": `${JSON.stringify(good, null, 2)}\n`,
       "recipe-journeys.json": `${JSON.stringify(recipeJourneys(), null, 2)}\n`,
     });
-    expect(submitRound(recipeDir, work).code).toBe(0);
+    // The round is right; its report's breakdowns are thin, so submit sends
+    // only those back, and saving the round does not wait on them.
+    const sentBack = submitRound(recipeDir, work);
+    expect(sentBack.code).toBe(1);
+    expect(sentBack.lines[0]).toMatch(/The round is accepted\. Its breakdowns fall short/);
     expect(await finishStep(box.world, "recipe", recipeDir, "", "success")).toBe(0);
     expect(box.dispatches.at(-1)).toBe("factory-setup-boot.yml");
     expect(saved(gitClient, "manifest.json")).toMatch(/NEXT_PUBLIC_SOME_KEY/);

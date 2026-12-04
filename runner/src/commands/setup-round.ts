@@ -54,6 +54,7 @@ import { join } from "node:path";
 import { MAX_ATTEMPTS, readAttempts, readJsonAnswer, recordAttempt, shapeProblems, type Shape } from "../lib/structured.js";
 import { pastedSecrets } from "../lib/placeholders.js";
 import { staticRecipeProblems } from "./boot-checks.js";
+import { BREAKDOWN_RETRIES, checkBreakdownDir } from "./breakdown.js";
 import { REPORT_FILE, readReportFile } from "./pr-report.js";
 import { loadManifestAt, type SandboxManifest } from "./sandbox.js";
 import type { SetupStep } from "./setup-record.js";
@@ -349,6 +350,33 @@ export function savedJourneys(stateDir: string | null, root: string): readonly J
 }
 
 /**
+ * The answer to an accepted round whose breakdowns may fall short.
+ *
+ * reportDir: the round's report folder, holding report.json and the breakdowns.
+ * logPath: where the breakdowns' own retries are counted.
+ * Returns exit 1 with the check's list while retries remain, so the writer
+ * rewrites only the breakdowns; exit 0 once they meet the standard, or once
+ * the retries are spent, when what they lack is left for the PR to say.
+ */
+export function breakdownAnswer(reportDir: string, logPath: string): { readonly code: number; readonly lines: readonly string[] } {
+  const short = checkBreakdownDir(reportDir, null);
+  if (short.length === 0) return { code: 0, lines: ["accepted"] };
+  const tries = readAttempts(logPath);
+  if (tries.attempts >= BREAKDOWN_RETRIES) {
+    return { code: 0, lines: ["accepted", `The breakdowns still fall short after ${BREAKDOWN_RETRIES} retries. Stop editing them: the setup PR says what they lack.`] };
+  }
+  const after = recordAttempt(logPath, short);
+  return {
+    code: 1,
+    lines: [
+      `The round is accepted. Its breakdowns fall short of the standard (retry ${after.attempts} of ${BREAKDOWN_RETRIES}):`,
+      ...short.map((p) => `- ${p}`),
+      "Rewrite report/technical.md and report/conceptual.md to fix exactly these (bsf report guide has the standard), then run the same command again. Change nothing else.",
+    ],
+  };
+}
+
+/**
  * The writer's own check of its round, with the three-answer limit.
  *
  * dir: the round. Its `amend.json` says which focus this is and carries the
@@ -391,6 +419,11 @@ export function submitRound(dir: string, root: string): { readonly code: number;
   if (check.ok) {
     // Running the command again on an accepted round is not another answer.
     if (!before.accepted) recordAttempt(logPath, []);
+    // The setup PR has no briefing: the writer's breakdowns are what a person
+    // reads. Ones that fall short are sent back with the check's list, on their
+    // own count, which never refuses the round: after the last retry the round
+    // stands and what they lack is said on the PR.
+    if (focus === "recipe" || focus === "amendment") return breakdownAnswer(join(dir, "report"), join(dir, "breakdowns.json"));
     return { code: 0, lines: ["accepted"] };
   }
   const after = recordAttempt(logPath, check.problems);

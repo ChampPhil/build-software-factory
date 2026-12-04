@@ -82,7 +82,7 @@ import { fileURLToPath } from "node:url";
  * and can be tested without a model.
  */
 
-const VERSION = "0.5.0";
+const VERSION = "0.6.0";
 
 const USAGE = `bsf ${VERSION} — Build Software Factory runner
 
@@ -174,6 +174,17 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf conflicts scan [--no-dispatch]
   bsf report store --role R --dir DIR --work-item WI [--attempt N] [--commit SHA] [--context DIR]
   bsf report brief-context --work-item WI --pr N --out DIR
+  bsf report shortfall --work-item WI --attempt N
+      Whether the briefing attempt N stored falls short and should be written
+      again (up to 3 retries), with the check's list for the next attempt, as
+      the step outputs short and feedback.
+  bsf report guide
+      Print the standard technical.md and conceptual.md are written to: for a
+      reader new to the codebase, from the ground up, in short plain sentences.
+  bsf report breakdown-check --dir DIR [--base REF]
+      Check the breakdowns a report.json in DIR names against that standard:
+      sections and their order, length, every changed file (from git, against
+      REF or the default branch), and sentence length. Exits 1 on a shortfall.
   bsf report brief-check --dir DIR --context DIR
   bsf report publish --work-item WI --pr N
   bsf report setup --dir D --trial-dir T --tier X --out BODY [--extra FILE]
@@ -4196,6 +4207,11 @@ async function reportCommand(second: string | undefined, args: Args): Promise<nu
     if (role === "briefer" && typeof args["context"] === "string" && args["context"] !== "") {
       const { checkBriefDir } = await import("./commands/brief.js");
       notes = checkBriefDir(dir, args["context"]).map((p) => `the briefing is incomplete: ${p}`);
+    } else if (role !== "verifier") {
+      // Every role's breakdowns are held to the briefer's standard: a PR
+      // without a briefing shows these, so they are what a person reads.
+      const { checkBreakdownDir } = await import("./commands/breakdown.js");
+      notes = checkBreakdownDir(dir, null).map((p) => `the breakdowns fall short: ${p}`);
     }
     const r = await storeReport({
       gh, dir, role, workItem, attempt: Number.isInteger(attempt) && attempt > 0 ? attempt : 1, now: nowIso(),
@@ -4219,6 +4235,42 @@ async function reportCommand(second: string | undefined, args: Args): Promise<nu
     const r = await writeBriefContext({ gh, workItem, pr, out });
     process.stdout.write(`laid out ${r.files} changed file(s) and ${r.evidence} piece(s) of evidence in ${out}\n`);
     return 0;
+  }
+  if (second === "shortfall") {
+    // `bsf report shortfall --work-item WI --attempt N`: whether the briefing just stored should be
+    // written again, and the check's list to give the next attempt. Sets the outputs short and feedback.
+    const attempt = Number(args["attempt"]);
+    if (workItem === "" || !Number.isInteger(attempt) || attempt < 1) die("usage: bsf report shortfall --work-item WI --attempt N");
+    const { briefShortfall } = await import("./commands/breakdown.js");
+    const { reportPath } = await import("./commands/pr-report.js");
+    const { FactoryStore } = await import("./lib/store.js");
+    const stored = await new FactoryStore(gh).data.readJson<{ attempt: number; degraded?: string[] }>(reportPath(workItem, "briefer"));
+    const r = briefShortfall(stored, attempt);
+    process.stdout.write(`${r.why}\n`);
+    setOutput("short", String(r.short));
+    setOutput("feedback", r.feedback);
+    return 0;
+  }
+  if (second === "guide") {
+    // `bsf report guide`: how to write technical.md and conceptual.md, for whichever role writes them.
+    const { BREAKDOWN_GUIDE } = await import("./commands/breakdown.js");
+    process.stdout.write(BREAKDOWN_GUIDE);
+    return 0;
+  }
+  if (second === "breakdown-check") {
+    // `bsf report breakdown-check --dir DIR [--base REF]`: the breakdowns against the standard.
+    const dir = typeof args["dir"] === "string" ? args["dir"] : "";
+    if (dir === "") die("usage: bsf report breakdown-check --dir DIR [--base REF]");
+    const { changedSince, checkBreakdownDir } = await import("./commands/breakdown.js");
+    const changed = changedSince(typeof args["base"] === "string" ? args["base"] : null);
+    if (changed === null) process.stdout.write("could not list the changed files from git, so file coverage is not checked\n");
+    const problems = checkBreakdownDir(dir, changed);
+    if (problems.length === 0) {
+      process.stdout.write("the breakdowns meet the standard\n");
+      return 0;
+    }
+    process.stdout.write(`the breakdowns are not done yet:\n${problems.map((p) => `  - ${p}`).join("\n")}\n`);
+    return 1;
   }
   if (second === "brief-check") {
     // `bsf report brief-check --dir DIR --context DIR`: the checks, for the briefer to run before it finishes.

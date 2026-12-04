@@ -91,7 +91,10 @@ the PR. One layout everywhere:
    at most 20 s, the original kept only as a workflow artifact. A UI-touching
    change (`ui_change: true` in the spec) fails the check with no video.
 3. **Key things to focus on** — the biggest changes to be aware of.
-4. **Read more** — the full spec, a technical and a conceptual breakdown.
+4. **Read more** — the full spec, a technical and a conceptual breakdown,
+   written to one standard for a reader new to the codebase (`bsf report guide`)
+   and checked by `bsf report breakdown-check`. A briefing that falls short is
+   written again with the check's list, at most 3 times.
 
 Files are stored on `refs/factory/media` under `reports/<work item>/`, and each
 has a URL there. `bsf report store` stores a role's report in its post-step;

@@ -3,6 +3,8 @@ import { dirname, extname, join, normalize } from "node:path";
 import type { GitHub } from "../lib/github.js";
 import { FactoryStore, workItemPath } from "../lib/store.js";
 import { reportPath, specMarkdown, type Block, type PrReport, type StoredReport } from "./pr-report.js";
+import { breakdownProblems, words } from "./breakdown.js";
+export { CONCEPTUAL_FLOOR, technicalFloor } from "./breakdown.js";
 
 /**
  * The briefer's package: what a reviewer reads before they open the diff.
@@ -57,25 +59,6 @@ const VIDEO = new Set([".mp4", ".webm", ".mov"]);
 /** The first word of a Mermaid diagram, which is how a real one is told from prose in a fence. */
 const DIAGRAM_KINDS = /^(flowchart|graph|sequenceDiagram|classDiagram|stateDiagram(-v2)?|erDiagram|journey|gantt|pie|mindmap|timeline|gitGraph|C4Context|C4Container|quadrantChart|requirementDiagram|sankey-beta|xychart-beta|block-beta)\b/;
 /** Files that change with every build and say nothing about the change. */
-const NOISE = /(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|Cargo\.lock|poetry\.lock|go\.sum)$|\.(snap|lock|map)$|(^|\/)\.factory\/verification\/|\.(png|jpe?g|gif|webp|mp4|webm|ico|woff2?)$/i;
-/** Wording that means the text was not finished. */
-const UNFINISHED = /\b(TODO|TBD|FIXME|lorem ipsum|to be written|coming soon)\b/i;
-
-const words = (text: string): number => (text.match(/[\p{L}\p{N}][\p{L}\p{N}'_-]*/gu) ?? []).length;
-
-/**
- * How long the technical breakdown must be, in words, for a change of this size.
- *
- * @param files - how many files the change touches that matter
- * @returns a floor that grows with the change and stops growing at 12 files, so a large change
- *   is not asked for a book and a one-line change is still explained properly
- */
-export function technicalFloor(files: number): number {
-  return 400 + 120 * Math.min(Math.max(files, 1), 12);
-}
-
-/** The shortest the conceptual breakdown may be, in words. */
-export const CONCEPTUAL_FLOOR = 400;
 /** The fewest and most diagrams a briefing carries. */
 export const DIAGRAMS_MIN = 3;
 export const DIAGRAMS_MAX = 7;
@@ -99,25 +82,10 @@ function keywords(text: string): string[] {
  */
 export function briefProblems(report: PrReport, read: (rel: string) => string | null, facts: BriefFacts): string[] {
   const out: string[] = [];
-  const meaningful = facts.changed.filter((p) => !NOISE.test(p));
   const technical = report.technical === undefined ? null : read(report.technical);
   const conceptual = report.conceptual === undefined ? null : read(report.conceptual);
 
-  if (technical === null || technical.trim() === "") out.push("the technical breakdown is missing: write it as `technical` in report.json");
-  else {
-    const have = words(technical);
-    const need = technicalFloor(meaningful.length);
-    if (have < need) out.push(`the technical breakdown is ${have} words; a change touching ${meaningful.length} file(s) needs at least ${need}. Go through it file by file and say what each change does and why`);
-    const unnamed = meaningful.filter((p) => !technical.includes(p) && !technical.includes(p.split("/").pop() ?? p));
-    if (unnamed.length > 0) out.push(`the technical breakdown never mentions ${unnamed.slice(0, 10).map((p) => `\`${p}\``).join(", ")}${unnamed.length > 10 ? ` and ${unnamed.length - 10} more` : ""}; every file the change touches needs its own explanation`);
-    if (UNFINISHED.test(technical)) out.push("the technical breakdown contains unfinished text (TODO, TBD or similar)");
-  }
-
-  if (conceptual === null || conceptual.trim() === "") out.push("the conceptual breakdown is missing: write it as `conceptual` in report.json");
-  else {
-    if (words(conceptual) < CONCEPTUAL_FLOOR) out.push(`the conceptual breakdown is ${words(conceptual)} words; it needs at least ${CONCEPTUAL_FLOOR}: what the change means, why it is shaped this way, what was decided against, and what a reader must know to follow it`);
-    if (UNFINISHED.test(conceptual)) out.push("the conceptual breakdown contains unfinished text (TODO, TBD or similar)");
-  }
+  out.push(...breakdownProblems(technical, conceptual, facts.changed));
 
   const prose = `${technical ?? ""}\n${conceptual ?? ""}\n${report.summary.join("\n")}\n${(report.focus ?? []).map((f) => `${f.title} ${f.detail}`).join("\n")}`.toLowerCase();
   const unaddressed = facts.acceptance.filter((a) => {

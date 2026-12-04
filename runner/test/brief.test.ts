@@ -11,7 +11,9 @@ import { filesOf, renderReport, type PrReport, type StoredReport } from "../src/
  * with the builder's and verifier's raw output moved to an appendix.
  */
 
-const para = (n: number): string => Array.from({ length: n }, (_, i) => `word${i}`).join(" ");
+// Words in short sentences, as the standard wants: ten words each.
+const para = (n: number): string =>
+  Array.from({ length: n }, (_, i) => `${i % 10 === 0 ? "W" : "w"}ord${i}${i % 10 === 9 ? "." : ""}`).join(" ");
 
 const facts: BriefFacts = {
   changed: ["src/pages/analytics.tsx", "src/components/Skeleton.tsx", "package-lock.json"],
@@ -26,8 +28,10 @@ const diagram = (title: string) => ({ type: "diagram" as const, title, mermaid: 
 
 /** A briefing that satisfies every rule, and the files it points at. */
 function good(): { report: PrReport; files: Record<string, string> } {
-  const technical = `# Technical\n\n## src/pages/analytics.tsx\n${para(500)}\n\n## src/components/Skeleton.tsx\n${para(500)}\n`;
-  const conceptual = `The analytics header skeleton placeholder while data loads. ${para(450)}`;
+  const technical = `# Technical\n\n## Start here\n${para(40)}\n\n## src/pages/analytics.tsx\n${para(500)}\n\n## src/components/Skeleton.tsx\n${para(500)}\n\n## What was not tested\n${para(20)}\n`;
+  const conceptual = ["The problem", "The idea", "How it works, step by step", "What we chose not to do", "What to watch for"]
+    .map((h, i) => `## ${h}\n\n${i === 0 ? "The analytics header shows a skeleton placeholder while the data loads. " : ""}${para(100)}`)
+    .join("\n\n");
   return {
     report: {
       schema: "pr-report/1",

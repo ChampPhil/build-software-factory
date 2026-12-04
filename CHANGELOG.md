@@ -6,6 +6,30 @@ sees in their upgrade pull request.
 
 ## Unreleased
 
+## v0.6.0 (2026-12-03)
+
+The two breakdowns on every factory PR, `technical.md` and `conceptual.md`,
+are now written for someone who has never opened the codebase, and checked.
+
+- One standard for every role that writes them: the briefer, and the builder,
+  hardener and setup agent when there is no briefing. `bsf report guide`
+  prints it. It asks for the ground-up order (the problem in plain words, the
+  idea, a step-by-step walk through one real example, what was decided
+  against, what to watch for), plain words before code names, and short
+  sentences.
+- `bsf report breakdown-check` checks the sections and their order, the
+  length, that every changed file is explained, and the sentence lengths.
+  Before, only the briefer was checked, so a builder's or setup agent's two
+  lines could reach the PR as "the conceptual breakdown".
+- A briefing that falls short is written again: only the briefer runs, given
+  the check's own list as its instructions, at most 3 times. The setup
+  writer's breakdowns get 3 retries of their own inside `bsf setup submit`,
+  which never cost the round. Whatever still falls short after that is listed
+  on the PR, as before.
+- The builder's and hardener's agents can now run the trusted `bsf` (staged
+  at `/tmp/gh-aw/agent/bsf/bin`), which their prompts call for the guide and
+  the check.
+
 ## v0.5.0 (2026-12-03)
 
 Product work flows end to end again. A request now gets past brainstorm. A
