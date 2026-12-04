@@ -593,7 +593,7 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
   // Answers and admissions put an existing item back in the queue.
   const requeued = new Map<string, { status: string; pipeline: string; priority?: string }>();
   for (const d of decisions) {
-    if ((d.outcome !== "answers_open_item" && d.outcome !== "admits_open_item" && d.outcome !== "retries_open_item") || d.openItem === undefined) continue;
+    if ((d.outcome !== "answers_open_item" && d.outcome !== "admits_open_item" && d.outcome !== "retries_open_item" && d.outcome !== "retidies_open_item") || d.openItem === undefined) continue;
     // Two replies to one item in the same batch build on each other: the
     // second starts from the first's result, not from the stored copy, or the
     // first answer is lost from the body.
@@ -634,6 +634,12 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
       }).catch(() => undefined);
     }
     let next: Record<string, unknown> = { ...doc, status: "queued", body };
+    if (d.outcome === "retidies_open_item") {
+      next = { ...next, pipeline: "gardening", request_kind: "tidy", routing: { by: "person", reason: "label", at: opts.now } };
+      changes.push({ path: workItemPath(d.openItem), content: json(next) });
+      requeued.set(d.openItem, { status: "queued", pipeline: "gardening" });
+      continue;
+    }
     // A request admitted late, or one that was waiting on the chief of staff's
     // question, is routed now, with the answer in front of it.
     if (opts.router !== undefined) {

@@ -114,6 +114,8 @@ export interface IntakeDecision {
     // and deliberately not dispatched: the held job answers it.
     | "conversation_in_progress"
     | "admits_open_item"
+    /** The tidy label landed on a request still waiting to run: it moves to the tidy pipeline. */
+    | "retidies_open_item"
     | "retries_open_item"
     | "ignored_untrusted_retry"
     /** A person's correction on a factory PR became a hardening work item. */
@@ -368,9 +370,12 @@ function decide(incoming: IncomingEvent, ctx: IntakeContext): IntakeDecision {
         incoming.kind === "issue_opened" && (incoming.labels ?? []).includes(hardenLabel)
         ? { ...incoming, kind: "correction" }
         : incoming;
-  // A request made with the tidy form arrives already labelled: it is
-  // gardening work a person asked for, not a bug or a feature.
-  const tidy = event.kind === "issue_opened" && (event.labels ?? []).includes(TIDY_LABEL);
+  // A tidy request is gardening work a person asked for, not a bug or a
+  // feature, however it says so: the form's label, a label added later, a
+  // "[Tidy]" title, or the dashboard. It used to count only when the issue was
+  // opened with the label; every other way ran the product pipeline, with
+  // triage and a spec, for a change that alters no behaviour.
+  const tidy = requestKind === "tidy";
   const route: { pipeline: Pipeline; cls: TriggerClass; priority?: "high" } = tidy
     ? { pipeline: "gardening", cls: "request" }
     : ROUTE[event.kind];
@@ -512,6 +517,13 @@ function decide(incoming: IncomingEvent, ctx: IntakeContext): IntakeDecision {
         return {
           event, workItem: null, outcome: "answers_open_item", openItem: open.work_item,
           reason: `${event.actor} answered the question on ${open.work_item}, so it goes back in the queue`,
+          duplicateShortlist: [],
+        };
+      }
+      if (event.kind === "issue_labeled" && event.label_added === TIDY_LABEL && (open.status === "queued" || open.status === "needs_info")) {
+        return {
+          event, workItem: null, outcome: "retidies_open_item", openItem: open.work_item,
+          reason: `${TIDY_LABEL} moves ${open.work_item} to the tidy pipeline`,
           duplicateShortlist: [],
         };
       }

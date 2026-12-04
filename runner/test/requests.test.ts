@@ -54,6 +54,19 @@ describe("how intake reads a request", () => {
     expect(decide(issue({ labels: ["factory:tidy"] })).workItem?.pipeline).toBe("gardening");
     expect(decide(issue()).workItem?.pipeline).toBe("product_work");
   });
+  // Only the form's label used to count. A "[Tidy]" title, a label added
+  // later or a dashboard request ran the product pipeline: triage, a spec,
+  // and for #69 on the owner's repo, fifteen minutes of browser setup.
+  it("sends a tidy request to gardening however it says so", () => {
+    expect(decide(issue({ title: "[Tidy] Fix the README typos" })).workItem?.pipeline).toBe("gardening");
+    expect(decide(issue({ kind: "dashboard_dispatch", labels: ["factory:tidy"] })).workItem?.pipeline).toBe("gardening");
+  });
+  it("moves a waiting request to the tidy pipeline when the tidy label lands later", () => {
+    const c = { ...ctx(), openItems: [{ work_item: "wi_9", source_ref: "#5", status: "queued" }] } as unknown as IntakeContext;
+    const d = runIntake([issue({ kind: "issue_labeled", label_added: "factory:tidy", labels: ["factory:tidy"] })], c).decisions[0]!;
+    expect(d.outcome).toBe("retidies_open_item");
+    expect(d.openItem).toBe("wi_9");
+  });
   it("sends a harden request to hardening", () => {
     expect(decide(issue({ labels: ["factory:harden"] })).workItem?.pipeline).toBe("hardening");
   });
