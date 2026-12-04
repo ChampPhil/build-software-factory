@@ -287,8 +287,13 @@ jobs:
       - name: Start the sandbox
         env:
           FACTORY_SANDBOX_ENV: ${{ secrets.FACTORY_SANDBOX_ENV }}
-          SKIP: ${{ needs.plan.outputs.coverage != 'true' && '--skip-if-test-check' || '' }}
-        run: bsf sandbox start --if-present $SKIP
+          SKIP_IF_TEST_CHECK: ${{ needs.plan.outputs.coverage != 'true' }}
+        run: |
+          if [ "$SKIP_IF_TEST_CHECK" = "true" ]; then
+            bsf sandbox start --if-present --skip-if-test-check
+          else
+            bsf sandbox start --if-present
+          fi
       # Where the repo already has a CI test check that runs on factory
       # branches, this reads its result for the same commit rather than
       # re-running the tests; after wait_minutes with no result, it runs them.
