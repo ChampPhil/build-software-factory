@@ -308,6 +308,20 @@ describe("events on an issue that already has an open item", () => {
     expect(d?.workItem).toBeNull();
   });
 
+  // #31 on the harness: the first answer requeued the item, the run it started
+  // held the conversation, and a second comment while the ledger still read
+  // "queued" restarted the work beside the conversation answering it.
+  it("leaves a comment alone when the conversation is held, whatever the ledger says", () => {
+    for (const status of ["queued", "running"]) {
+      const held = ctx({
+        openItems: [{ work_item: "wi_open", status, pipeline: "product_work", source_ref: "#142" }],
+        liveConversations: ["wi_open"],
+      });
+      const d = runIntake([ev({ kind: "issue_comment", body: "and cut long names" })], held).decisions[0];
+      expect(d).toMatchObject({ outcome: "conversation_in_progress", openItem: "wi_open" });
+    }
+  });
+
   it("answers it as before when the conversation is held open on a different item", () => {
     const held = ctx({
       openItems: [{ work_item: "wi_open", status: "needs_info", pipeline: "product_work", source_ref: "#142" }],

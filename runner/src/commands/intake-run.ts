@@ -498,7 +498,9 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
   // well would start a second conversation asking the same question again.
   const liveConversations: string[] = [];
   for (const o of openItems) {
-    if (o.status !== "needs_info" && o.status !== "running") continue;
+    // Queued too: an answer puts the item back in the queue, and the run it
+    // starts holds the conversation before the ledger says "running".
+    if (o.status !== "needs_info" && o.status !== "running" && o.status !== "queued") continue;
     const convo = await readBrainstorm(opts.gh, o.work_item).catch(() => null);
     if (heldLive(convo, new Date(opts.now))) liveConversations.push(o.work_item);
   }

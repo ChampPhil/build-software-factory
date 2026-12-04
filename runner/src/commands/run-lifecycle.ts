@@ -1345,6 +1345,11 @@ export const reapDeadRuns = reapStaleRuns;
  * cancellation woke the rollup, which dispatched it again, every 80 seconds,
  * for as long as the real run lasted.
  */
+/** The work item a factory-run's name carries (`run-name` in factory-run.yml). */
+export function workItemOfRunTitle(title: string): string | null {
+  return /\b(wi_[0-9A-Za-z]+)\b/.exec(title)?.[1] ?? null;
+}
+
 export async function itemsWithLiveRuns(gh: GitHub, now: string): Promise<ReadonlySet<string>> {
   const store = new FactoryStore(gh);
   const paths = (await store.data.list("live/").catch(() => [] as string[])).filter((p) => p.endsWith(".json"));
@@ -1361,6 +1366,22 @@ export async function itemsWithLiveRuns(gh: GitHub, now: string): Promise<Readon
       if (run.status !== "completed") active.add(live.work_item);
     } else if (live.started_at !== undefined && Date.parse(now) - Date.parse(live.started_at) <= STALE_MS) {
       active.add(live.work_item);
+    }
+  }
+  // A dispatched run has no live record until its plan job starts it, and
+  // a run waiting on its concurrency group none at all. Each rollup saw the
+  // item still "queued", dispatched it again, and the new run cancelled the
+  // pending one: a run every minute or two for as long as the real one
+  // lasted. The run's name carries its work item, so these count too.
+  for (const status of ["queued", "in_progress", "waiting", "pending", "requested"]) {
+    const runs = await gh
+      .get<{ workflow_runs?: { display_title?: string; name?: string }[] }>(
+        `repos/${gh.repo}/actions/workflows/factory-run.yml/runs?status=${status}&per_page=100`,
+      )
+      .catch(() => ({ workflow_runs: [] }));
+    for (const r of runs.workflow_runs ?? []) {
+      const wi = workItemOfRunTitle(r.display_title ?? "");
+      if (wi !== null) active.add(wi);
     }
   }
   return active;
@@ -1670,6 +1691,43 @@ export async function setLiveStepForItem(gh: GitHub, workItem: string, step: str
     [{ path: livePath(latestRun), content: json({ ...live, step }) }],
     `run ${latestRun}: live step ${step}`,
   );
+}
+
+/**
+ * Say where the running step's live progress is published: the check run the
+ * reporter writes to. One write per step, so the dashboard finds the feed
+ * without the reporter touching the data ref on every tick.
+ */
+export async function recordLiveProgress(
+  gh: GitHub,
+  workItem: string,
+  progress: { readonly check_id: number; readonly sha: string; readonly role: string },
+  now: () => string = () => new Date().toISOString(),
+): Promise<void> {
+  const store = new FactoryStore(gh);
+  const item = await store.get<WorkItemDoc>(workItemPath(workItem), "work-item");
+  const latestRun = item?.runs?.at(-1);
+  if (latestRun === undefined) return;
+  const live = await store.get<Record<string, unknown>>(livePath(latestRun), "live").catch(() => null);
+  if (live === null) return;
+  await store.put(
+    [{ path: livePath(latestRun), content: json({ ...live, progress, phase: null, updated_at: now() }) }],
+    `run ${latestRun}: live progress for ${progress.role}`,
+  );
+}
+
+/**
+ * Name the phase inside the running step (the sandbox's install, build, start
+ * and seed; a gate's check), at each change. A handful of writes per step.
+ */
+export async function setLivePhaseForItem(gh: GitHub, workItem: string, phase: string | null, now: () => string = () => new Date().toISOString()): Promise<void> {
+  const store = new FactoryStore(gh);
+  const item = await store.get<WorkItemDoc>(workItemPath(workItem), "work-item");
+  const latestRun = item?.runs?.at(-1);
+  if (latestRun === undefined) return;
+  const live = await store.get<Record<string, unknown>>(livePath(latestRun), "live").catch(() => null);
+  if (live === null || live["phase"] === phase) return;
+  await store.put([{ path: livePath(latestRun), content: json({ ...live, phase, updated_at: now() }) }], `run ${latestRun}: phase ${phase ?? "none"}`);
 }
 
 /**

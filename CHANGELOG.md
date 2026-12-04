@@ -46,11 +46,18 @@ Found while proving it live, on the ledgerly harness, request #23:
   which took longer than that, a reply put the item back in the queue beside
   the run still talking. The conversation service now keeps the heartbeat
   for as long as the agent runs.
+- **A reply while the conversation is held never restarts the work,
+  whatever the ledger says.** The first answer requeues the item, and the run
+  it starts holds the conversation while the item still reads "queued"; a
+  second comment then started another run beside it. Intake now checks for a
+  held conversation on any open item before reading the reply as an answer.
 - **The rollup never dispatches an item whose run is still going.** Such an
   item was dispatched again after every rollup. Its concurrency group
   cancelled each new run while it was pending, and each cancellation woke the
   rollup again: a new run every 80 seconds. The rollup now asks Actions
-  whether the run in each live record has finished.
+  whether the run in each live record has finished, and counts a run that is
+  queued or waiting before it has written anything: `factory-run` now names
+  its work item in the run's name.
 
 Schemas: unchanged.
 
