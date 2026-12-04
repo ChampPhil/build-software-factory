@@ -46748,7 +46748,10 @@ async function liveCommand(second, args) {
         linked = true;
         if (workItem !== null) {
           const { recordLiveProgress: recordLiveProgress2 } = await Promise.resolve().then(() => (init_run_lifecycle(), run_lifecycle_exports));
-          await recordLiveProgress2(await gh(), workItem, { check_id: reporter.check, sha, role }).catch(() => void 0);
+          await (async () => {
+            const writer = new GitHub({ repo, token: (await mintInstallationToken2(clientId, key2, repo, { contents: "write" })).token });
+            await recordLiveProgress2(writer, workItem, { check_id: reporter.check, sha, role });
+          })().catch((e) => say3(`the live record was not linked to the check: ${e instanceof Error ? e.message : String(e)}`));
         }
         const checkUrl = `${server}/${repo}/pull/${pr ?? 0}/checks?check_run_id=${reporter.check}`;
         await prBody(`The ${role} is working on this now. [Follow it live](${checkUrl}).`);

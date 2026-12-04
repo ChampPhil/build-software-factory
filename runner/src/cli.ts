@@ -3372,8 +3372,14 @@ async function liveCommand(second: string | undefined, args: Args): Promise<numb
         linked = true;
         if (workItem !== null) {
           const { recordLiveProgress } = await import("./commands/run-lifecycle.js");
-          // Once: the dashboard finds the check from the live record.
-          await recordLiveProgress(await gh(), workItem, { check_id: reporter.check, sha, role }).catch(() => undefined);
+          // Once: the dashboard and `bsf watch` find the check from the live
+          // record. The record is on the data ref, so this one write has its
+          // own short-lived contents token; the reporter's own token keeps to
+          // checks and issues. (Without it the link was never written.)
+          await (async () => {
+            const writer = new GitHub({ repo, token: (await mintInstallationToken(clientId, key, repo, { contents: "write" })).token });
+            await recordLiveProgress(writer, workItem, { check_id: reporter.check as number, sha, role });
+          })().catch((e: unknown) => say(`the live record was not linked to the check: ${e instanceof Error ? e.message : String(e)}`));
         }
         const checkUrl = `${server}/${repo}/pull/${pr ?? 0}/checks?check_run_id=${reporter.check}`;
         await prBody(`The ${role} is working on this now. [Follow it live](${checkUrl}).`);
