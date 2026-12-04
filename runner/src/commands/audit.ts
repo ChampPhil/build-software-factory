@@ -372,7 +372,8 @@ export function auditOutcome(report: AuditReport): AuditOutcome {
 /** The merged pull requests whose head is this commit: what a finished gates run on that head lets the audit settle. */
 export async function mergedPrsForHead(gh: GitHub, head: string): Promise<readonly AssociatedPr[]> {
   const prs = await gh.get<readonly AssociatedPr[]>(`repos/${gh.repo}/commits/${head}/pulls?per_page=20`).catch(() => [] as readonly AssociatedPr[]);
-  return (Array.isArray(prs) ? prs : []).filter((p) => p.merged_at !== null && p.merge_commit_sha !== null && p.head.sha === head);
+  const list: readonly AssociatedPr[] = Array.isArray(prs) ? (prs as readonly AssociatedPr[]) : [];
+  return list.filter((p) => p.merged_at !== null && p.merge_commit_sha !== null && p.head.sha === head);
 }
 
 /**

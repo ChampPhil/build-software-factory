@@ -69,7 +69,10 @@ const charged: number[] = [];
 let down = false;
 const router = (): Router => ({
   model: "claude-haiku-5-5",
-  complete: async (_s, user) => {
+  complete: async (system, user) => {
+    // Intake also reads each reply for whether to go on or stop; a real
+    // answer to the question goes on.
+    if (/say what they want to happen next/.test(system)) return { text: '{"intent":"continue","follow_up":""}', tokensIn: 1, tokensOut: 1 };
     prompts.push(user);
     if (down) return null;
     const title = /Title: (.*)\n/.exec(user)![1]!;

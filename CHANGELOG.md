@@ -4,7 +4,7 @@ Dates are the day the work landed on `main`. Each release lists the schema
 versions the runner reads and writes, because that changelog is what a user
 sees in their upgrade pull request.
 
-## Unreleased
+## v0.7.0 (2026-12-04)
 
 ### Red means the factory is broken, nothing else
 
@@ -124,7 +124,7 @@ the request took the full product pipeline.
 - **Gate 2 skips the sandbox when the repo's own CI test check judges the
   commit**, and starts it only if that check never reports.
 
-Schemas: `work-item.json` gains `routing.detail` (additive).
+Schemas: `work-item.json` gains `routing.detail`, and `live.json` gains `phase`, `updated_at` and `progress` (all additive).
 
 ## v0.6.1 (2026-12-04)
 

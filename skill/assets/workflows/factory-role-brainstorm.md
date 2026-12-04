@@ -559,6 +559,14 @@ Three, and they are the only way you talk to them:
   --reason "plain-language explanation for the author"
 /tmp/gh-aw/agent/bsf/bin/bsf brainstorm reject "$WORK_ITEM" --outcome out_of_scope \
   --reason "plain-language explanation for the author"
+
+# Or, if the person says to stop: it is already done ("already fixed on my
+# side", "this works now"), or they no longer want it ("never mind", "cancel
+# this"). It says "Alright, I'll stop here." on the issue, closes it and ends
+# the work. Then stop: ask nothing more. When you cannot tell whether they
+# want you to go on, ask that one question instead.
+/tmp/gh-aw/agent/bsf/bin/bsf brainstorm stop "$WORK_ITEM" --why done
+/tmp/gh-aw/agent/bsf/bin/bsf brainstorm stop "$WORK_ITEM" --why unwanted
 ```
 
 `$WORK_ITEM` is set for you. The issue number (`<N>`) is `source.issue` and the
