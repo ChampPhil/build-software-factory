@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useActions, useBudget, useFirstRequest, useRunFiles, useSetupSentence, useStandingGoals, useWaitingSettings, useWorkItems } from "@/lib/data";
+import { useActions, useAuditFile, useBudget, useFirstRequest, useRunFiles, useSetupSentence, useStandingGoals, useWaitingSettings, useWorkItems } from "@/lib/data";
 import { heldFromBudget, oneTimeSetupUsd, spendAsideFromSetup, spendFromBudget } from "@/lib/spend";
-import { failedFactoryAudit, type AuditWorkflowRun } from "@/lib/audit";
+import { auditNeedsYou, auditNote, failedFactoryAudit, type AuditFile, type AuditWorkflowRun } from "@/lib/audit";
 import { liveGoals } from "@/lib/routing";
 import { readSettings } from "@/lib/settings";
 import { workItemOfNeed } from "@/lib/truth";
@@ -61,6 +61,9 @@ export default function Briefing() {
   const setupRun = actions.state === "ready" ? (actions.data?.runs ?? []).find((r) => r.status !== "completed" && /factory-setup/.test(`${r.path ?? ""} ${r.name}`)) : undefined;
   const setupSentence = useSetupSentence(client, actions.state === "ready" ? (actions.data?.runs ?? []) : null);
   const audit = actions.state === "ready" && actions.data !== null ? failedFactoryAudit(actions.data.runs) : null;
+  const auditFile = useAuditFile(client, app.version);
+  const auditCare = auditNeedsYou(auditFile.state === "ready" ? auditFile.data : null);
+  const auditLine = auditNote(auditFile.state === "ready" ? auditFile.data : null);
   const untouched =
     ledger.state === "ready" &&
     app.pendingRequests.length === 0 &&
@@ -157,7 +160,7 @@ export default function Briefing() {
       <main className="wrap">
         <section className="lede">
           <p className="when">{L === null ? "Nothing waiting on you yet." : `${whenLine()} Nothing is waiting on you.`}</p>
-          <h1>{audit !== null ? "The factory audit failed." : installed === false ? "There's no factory here yet." : "The factory is ready for its first request."}</h1>
+          <h1>{audit !== null ? "The factory audit could not run." : installed === false ? "There's no factory here yet." : "The factory is ready for its first request."}</h1>
           <p className="rest">
             Describe one change. It will ask you a few questions, build it, check it in a sandbox, and come back with a pull request and a recording of it working.
           </p>
@@ -184,7 +187,7 @@ export default function Briefing() {
     );
   }
 
-  const attention = needs.length + (audit === null ? 0 : 1);
+  const attention = needs.length + (audit === null ? 0 : 1) + (auditCare === null ? 0 : 1);
   const head = attention === 0 ? "Nothing needs you." : `${countWord(attention)} ${attention === 1 ? "thing needs" : "things need"} you.`;
   const queued = (L?.open ?? []).filter((o) => o.status === "queued");
   const queue = L?.merge_queue ?? [];
@@ -202,7 +205,7 @@ export default function Briefing() {
   const budget = (m?.budget_usd ?? 0) > 0 ? (m?.budget_usd ?? 0) : settingBudget;
   const merged = m?.merged ?? 0;
   const happening = going.length > 0 || requeuedFailures.length > 0 || setupRun !== undefined;
-  const nothingWaiting = needs.length === 0 && audit === null && waitingSettings === 0;
+  const nothingWaiting = needs.length === 0 && audit === null && auditCare === null && waitingSettings === 0;
 
   return (
     <main className="wrap">
@@ -246,9 +249,9 @@ export default function Briefing() {
                 />
               ))}
               {requeuedFailures.map((f) => (
-                <article className="item alarm" key={f.work_item}>
+                <article className="item care" key={f.work_item}>
                   <div className="where">
-                    <span className="tag stop">Attempt {f.requeues} failed</span>
+                    <span className="tag care">Attempt {f.requeues} failed</span>
                     {f.source_ref != null && <span>{f.source_ref}</span>}
                   </div>
                   <h3 title={title(f.work_item, f.work_item)}>
@@ -274,6 +277,7 @@ export default function Briefing() {
             ) : (
               <div className="needs" aria-label="Waiting on you">
                 {audit !== null && <AuditAlarm run={audit} />}
+                {auditCare !== null && <AuditCare file={auditCare} />}
                 {needs.map((n, i) => (
                   <NeedCard key={`${n.kind}-${i}`} need={n} title={title} cost={cost} issues={issueList} />
                 ))}
@@ -284,6 +288,7 @@ export default function Briefing() {
           {landed.length > 0 && (
             <section className="landed" id="landed" aria-labelledby="landed-h">
               <Part id="landed-h" count={landed.length}>Landed recently</Part>
+              {auditLine !== null && <p className="audit-note">{auditLine}</p>}
               <ul className={landed.length >= 6 ? "done-list wide" : "done-list"}>
                 {landed.map((r) => {
                   const c = cost(r.work_item);
@@ -419,7 +424,39 @@ function BriefingSkeleton() {
 }
 
 /**
- * A red briefing item for a factory-audit run that has not gone green.
+ * An amber item for an audit that found something a person should act on: a
+ * merge whose checks failed or never ran, a direct push, a stale workflow.
+ * Nothing in the factory is broken, so it is not red; it names the one
+ * action that fixes it.
+ */
+function AuditCare({ file }: { file: AuditFile }) {
+  const { client, act, repo } = useApp();
+  const pr = file.prs?.[0];
+  const recompile = /factory-recompile/.test(file.action ?? "");
+  return (
+    <article className="item care">
+      <div className="where">
+        <span className="tag care">Needs you</span>
+        <span>{ago(file.at)}</span>
+      </div>
+      <h3>{file.headline}</h3>
+      {file.action !== null && <p>{file.action}</p>}
+      <div className="acts">
+        {recompile && (
+          <button className="btn small" type="button" onClick={() => void act(() => client.runWorkflowNow("factory-recompile.yml"), "Started factory-recompile.")}>
+            Recompile now
+          </button>
+        )}
+        {pr !== undefined && <Out href={`https://github.com/${repo}/pull/${pr}`}>Open #{pr}</Out>}
+        {file.run_url !== undefined && <Out href={file.run_url}>Open the audit</Out>}
+      </div>
+    </article>
+  );
+}
+
+/**
+ * A red briefing item for an audit that could not run at all: the one audit
+ * result that means the factory itself is failing.
  *
  * It stays until a later run of that workflow succeeds. The link is the
  * Actions log the dashboard already has for that run.
@@ -431,11 +468,11 @@ function AuditAlarm({ run }: { run: AuditWorkflowRun }) {
   return (
     <article className="item alarm">
       <div className="where">
-        <span className="tag stop">Audit failed</span>
+        <span className="tag stop">Audit could not run</span>
         <span>{ago(run.created_at)}</span>
       </div>
-      <h3>The factory audit is red</h3>
-      <p>A run of factory-audit failed. It stays here until a fresh run of that workflow passes.</p>
+      <h3>The factory audit could not run</h3>
+      <p>factory-audit stopped before it could judge what landed. It stays here until a fresh run of that workflow finishes.</p>
       <div className="acts">
         <button
           className="btn small"

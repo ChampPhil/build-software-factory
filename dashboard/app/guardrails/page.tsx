@@ -26,7 +26,7 @@ const FIX: Readonly<Record<string, string>> = {
  * loosen one needs a person to approve it.
  */
 export default function Guardrails() {
-  const { client, guardrails, ledger, act, installed, compose, demo, index } = useApp();
+  const { client, guardrails, ledger, act, installed, compose, demo, index, held } = useApp();
   const corrections = useCorrections(client, ledger.state === "ready" ? ledger.data : null);
   const improvement = useImprovement(client);
   const recent = index.state === "ready" ? (index.data?.recent_runs ?? []) : [];
@@ -62,7 +62,7 @@ export default function Guardrails() {
             {pending.length === 0 ? (
               <EmptyState title="No rules are waiting.">A candidate appears when people correct the same kind of thing more than once.</EmptyState>
             ) : (
-              pending.map((c) => (
+              pending.filter((c) => !held(`candidate-decided:${c.id}`)).map((c) => (
                 <article className="cand" key={c.id}>
                   <h3>{ruleName(c.problem_class)}</h3>
                   <p>
@@ -78,10 +78,10 @@ export default function Guardrails() {
                   ))}
                   <p className="muted small">Adding it starts a hardening run that writes {FIX[c.proposed_fix] ?? "a guardrail"}, with an example it must catch.</p>
                   <div className="acts">
-                    <button className="btn go" type="button" onClick={() => void act(() => client.decideCandidate(c.id, "accept"), "Accepted. Hardening starts shortly.")}>
+                    <button className="btn go" type="button" onClick={() => void act(() => client.decideCandidate(c.id, "accept"), "Accepted. Hardening starts shortly.", `candidate-decided:${c.id}`)}>
                       Add the rule
                     </button>
-                    <button className="btn" type="button" onClick={() => void act(() => client.decideCandidate(c.id, "reject"), "Noted. It won't be proposed again.")}>
+                    <button className="btn" type="button" onClick={() => void act(() => client.decideCandidate(c.id, "reject"), "Noted. It won't be proposed again.", `candidate-decided:${c.id}`)}>
                       Not a rule
                     </button>
                   </div>

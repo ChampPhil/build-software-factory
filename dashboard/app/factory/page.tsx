@@ -108,7 +108,7 @@ function HealthIssues({ issues, closeOne, closeMany }: { issues: readonly { numb
 
 /** How the factory runs here: what it may spend, what merges itself, what it is focused on, and what it runs on. */
 export default function Factory() {
-  const { client, index, settings, installed, act, repo, version } = useApp();
+  const { client, index, settings, installed, act, repo, version, held } = useApp();
   useTitle("Factory");
   const goals = useStandingGoals(client);
   const writers = useWriters(client);
@@ -242,8 +242,8 @@ export default function Factory() {
             <h2 className="sect">Health</h2>
             {healthIssues.state === "ready" && healthIssues.data.length > 0 && (
               <HealthIssues
-                issues={healthIssues.data}
-                closeOne={(n) => void act(() => client.setIssueState(n, "closed"), "Closed. It comes back only if the problem does.")}
+                issues={healthIssues.data.filter((i) => !held(`issue-gone:${i.number}`))}
+                closeOne={(n) => void act(() => client.setIssueState(n, "closed"), "Closed. It comes back only if the problem does.", `issue-gone:${n}`)}
                 closeMany={(ns) => void act(async () => { for (const n of ns) await client.setIssueState(n, "closed"); }, `Closed ${ns.length}. They come back only if the problem does.`)}
               />
             )}

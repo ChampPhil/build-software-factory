@@ -4,8 +4,11 @@
  * `act(fn, done, key)` marks `key` as held the moment it starts: the page hides
  * or relabels whatever the key names. The mark is dropped when
  *   - the call fails (with the reason said in words),
- *   - the factory's own records show the change (confirmed), or
- *   - sixty seconds pass without that (then it says so, and the thing is back).
+ *   - the factory's own records show the change (confirmed).
+ * Time alone never takes an action back: the factory can take minutes to
+ * write what it did, and showing the thing again made a done action look
+ * undone. After ten minutes without confirmation the page says so plainly,
+ * once, and the action stays shown as sent.
  *
  * Keys name what changed, and `isConfirmed` says how each is seen in the data:
  *   pr-gone:<n>            a pull request merged or closed: it is no longer open
@@ -13,8 +16,11 @@
  *   issue-accepted:<n>     the factory:accept label landed
  *   answered:<work item>   the request is no longer waiting on an answer
  *   candidate-decided:<id> the proposed rule is no longer pending
+ *   retry:<work item>      the request is moving again, or finished
+ *   dropped:<work item>    the request is no longer open
+ *   issue-open:<n>         a closed issue is open again
  */
-export const HOLD_MS = 60_000;
+export const SLOW_MS = 10 * 60_000;
 
 export type Held = Readonly<Record<string, number>>;
 
@@ -69,6 +75,12 @@ export function isConfirmed(key: string, d: HeldData): boolean {
     }
     case "answered":
       return d.open !== null && !d.open.some((o) => o.work_item === id && o.status === "needs_info");
+    case "retry":
+      return d.open !== null && !d.open.some((o) => o.work_item === id && (o.status === "escalated" || o.status === "needs_info" || o.status === "failed"));
+    case "issue-open":
+      return d.issues !== null && d.issues.some((i) => String(i.number) === id);
+    case "dropped":
+      return d.open !== null && !d.open.some((o) => o.work_item === id);
     case "candidate-decided":
       return d.pendingCandidates !== null && !d.pendingCandidates.includes(id);
     default:
@@ -76,17 +88,14 @@ export function isConfirmed(key: string, d: HeldData): boolean {
   }
 }
 
-/** Drop what the records confirmed, and what has been held past `holdMs`; say which timed out. */
-export function sweep(held: Held, now: number, d: HeldData, holdMs = HOLD_MS): { readonly held: Held; readonly timedOut: readonly string[] } {
+/** Drop what the records confirmed; keep the rest, and say which have waited past `slowMs`. */
+export function sweep(held: Held, now: number, d: HeldData, slowMs = SLOW_MS): { readonly held: Held; readonly slow: readonly string[] } {
   const next: Record<string, number> = {};
-  const timedOut: string[] = [];
+  const slow: string[] = [];
   for (const [key, at] of Object.entries(held)) {
     if (isConfirmed(key, d)) continue;
-    if (now - at >= holdMs) {
-      timedOut.push(key);
-      continue;
-    }
+    if (now - at >= slowMs) slow.push(key);
     next[key] = at;
   }
-  return { held: next, timedOut };
+  return { held: next, slow };
 }

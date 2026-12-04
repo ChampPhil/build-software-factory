@@ -1,6 +1,7 @@
 "use client";
 
 import type { BudgetFile, StepRecord } from "./spend";
+import type { AuditFile } from "./audit";
 import { isFactoryHealthIssue } from "./view";
 import { verdictOf } from "./truth";
 import { routingCandidates } from "./routing";
@@ -145,6 +146,12 @@ export function useIndex(client: GitHubClient | null, version = 0): Loaded<Index
  *
  * client: the signed-in GitHub client, or null before sign-in.
  */
+/** The latest audit's verdict, as `bsf audit` records it. */
+export function useAuditFile(client: GitHubClient | null, version = 0): Loaded<AuditFile | null> {
+  const load = client === null ? null : () => client.fileFromRef<AuditFile>("audit.json").catch(() => null);
+  return usePolled(load, 60_000, [client?.repo, version]);
+}
+
 export function useBudget(client: GitHubClient | null, version = 0): Loaded<BudgetFile | null> {
   const load = client === null ? null : () => client.fileFromRef<BudgetFile>("budget.json");
   return usePolled(load, 60_000, [client?.repo, version]);

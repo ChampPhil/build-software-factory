@@ -61,13 +61,54 @@ describe("isConfirmed", () => {
 });
 
 describe("sweep", () => {
-  it("holds an unconfirmed key for 60 seconds, then lets go of it and says it timed out", () => {
+  it("never takes an action back for time alone: after ten minutes it only says the factory is slow", () => {
     const held = { "pr-gone:5": 0 };
     const still = data({ pulls: [{ number: 5 }] });
-    expect(sweep(held, 59_000, still)).toEqual({ held, timedOut: [] });
-    expect(sweep(held, 60_000, still)).toEqual({ held: {}, timedOut: ["pr-gone:5"] });
+    expect(sweep(held, 60_000, still)).toEqual({ held, slow: [] });
+    expect(sweep(held, 10 * 60_000, still)).toEqual({ held, slow: ["pr-gone:5"] });
+    expect(sweep(held, 60 * 60_000, still).held).toEqual(held);
   });
-  it("drops a confirmed key silently, even before the minute is up", () => {
-    expect(sweep({ "pr-gone:5": 0 }, 5_000, data())).toEqual({ held: {}, timedOut: [] });
+  it("drops a confirmed key silently", () => {
+    expect(sweep({ "pr-gone:5": 0 }, 5_000, data())).toEqual({ held: {}, slow: [] });
+  });
+});
+
+describe("every action on a request shows done at once", () => {
+  it("retry and drop are confirmed by the ledger, not by time", () => {
+    const d = (open: { work_item: string; status: string }[]) => data({ open });
+    expect(isConfirmed("retry:wi_1", d([{ work_item: "wi_1", status: "escalated" }]))).toBe(false);
+    expect(isConfirmed("retry:wi_1", d([{ work_item: "wi_1", status: "queued" }]))).toBe(true);
+    expect(isConfirmed("dropped:wi_1", d([{ work_item: "wi_1", status: "queued" }]))).toBe(false);
+    expect(isConfirmed("dropped:wi_1", d([]))).toBe(true);
+  });
+
+  it("each call that changes a request, a pull request or an issue holds a key, so the page changes before GitHub answers", async () => {
+    const fs = await import("node:fs");
+    const { readFileSync, readdirSync, statSync } = { readFileSync: (p: string, e: "utf8") => fs.readFileSync(p, e), readdirSync: (p: string) => fs.readdirSync(p), statSync: (p: string) => fs.statSync(p) };
+    const path = await import("node:path");
+    const join = (...a: string[]) => path.join(...a);
+    const root = join(__dirname, "..");
+    const files: string[] = [];
+    const walk = (dir: string): void => {
+      for (const f of readdirSync(dir)) {
+        const p = join(dir, f);
+        if (statSync(p).isDirectory()) walk(p);
+        else if (p.endsWith(".tsx")) files.push(p);
+      }
+    };
+    walk(join(root, "app"));
+    walk(join(root, "components"));
+    const CHANGES = /act\(\(\) => client\.(retryRequest|dropRequests|mergePull|closePull|decideCandidate|setIssueState)\(/;
+    const missing: string[] = [];
+    for (const f of files) {
+      const lines = readFileSync(f, "utf8").split("\n");
+      lines.forEach((line, i) => {
+        if (!CHANGES.test(line)) return;
+        // The call and its arguments can wrap: read to the end of the statement.
+        const stmt = lines.slice(i, i + 4).join(" ");
+        if (!/,\s*`[a-z-]+:\$\{[^}]+\}`\s*\)/.test(stmt) && !/,\s*"[a-z-]+:[^"]+"\s*\)/.test(stmt)) missing.push(`${f.slice(root.length + 1)}:${i + 1}`);
+      });
+    }
+    expect(missing).toEqual([]);
   });
 });

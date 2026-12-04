@@ -219,3 +219,108 @@ describe("an item whose run is already dispatched", () => {
     }
   });
 });
+
+describe("a person's word can end the work", () => {
+  const waiting = () => {
+    emptyFactory();
+    files.set(LEDGER, JSON.stringify({ schema: "ledger/1", updated_at: "t", open: [{ work_item: "wi_S", pipeline: "product_work", status: "needs_info", source_ref: "#9", created_at: "2026-12-01T00:00:00Z" }], recent: [], merge_queue: [] }));
+    files.set(workItemPath("wi_S"), JSON.stringify({ schema: "work-item/1", id: "wi_S", pipeline: "product_work", status: "needs_info", title: "README typo", body: "Fix the typo", runs: [] }));
+  };
+  const runWith = (eventName: string, payload: unknown, dispatched: string[], modelSays: string | null) => {
+    const path = join(mkdtempSync(join(tmpdir(), "bsf-ev-")), "event.json");
+    writeFileSync(path, JSON.stringify(payload));
+    const sent: { method: string; path: string; body: unknown }[] = [];
+    const gh = {
+      repo: "o/r",
+      get: async (p: string) => (p.includes("/actions/") ? { workflow_runs: [] } : { permission: "admin" }),
+      send: async (m: string, p: string, b: { body?: string }) => { sent.push({ method: m, path: p, body: b }); if (b?.body !== undefined) posted.push({ path: p, body: b.body }); return {}; },
+      dispatchWorkflow: async (_w: string, _r: unknown, inputs: Record<string, string>) => { dispatched.push(inputs["work_item"]!); },
+      defaultBranch: async () => "main",
+    } as never;
+    const router = {
+      complete: async () => (modelSays === null ? { text: "", tokensIn: 0, tokensOut: 0, error: "the model API answered HTTP 529" } : { text: modelSays, tokensIn: 10, tokensOut: 10 }),
+      model: "m",
+      context: async () => ({ featureMap: "", history: "" }),
+    };
+    return runIntakeCommand({
+      gh, eventName, eventPath: path, now: "2026-12-04T10:00:00Z", policy,
+      triggers: { issues: true, comments: true, ci_failure_on_main: true, dashboard_dispatch: true },
+      maxRuns: 3, runningRuns: 0, setupFinished: true, router,
+    }).then((r) => ({ r, sent }));
+  };
+  const reply = (body: string) => ({ action: "created", issue: { number: 9, title: "t", labels: [] }, comment: { id: 5, body, user: { login: "philip", type: "User" }, author_association: "OWNER", created_at: "x" } });
+
+  it("'already fixed' stops it: no run, \"Alright, I'll stop here\", the item rejected and the issue closed as done", async () => {
+    waiting();
+    const dispatched: string[] = [];
+    const { r, sent } = await runWith("issue_comment", reply("Already fixed on my side"), dispatched, '{"intent":"stop_done","follow_up":""}');
+    expect(dispatched).toEqual([]);
+    expect(r.stopped).toEqual(["wi_S"]);
+    expect(JSON.parse(files.get(workItemPath("wi_S"))!).status).toBe("rejected");
+    expect(posted.some((p) => p.body === "Alright, I'll stop here. Closing this as done.")).toBe(true);
+    expect(posted.some((p) => (p.body ?? "").includes("picking this up"))).toBe(false);
+    expect(sent.find((s) => s.method === "PATCH" && s.path === "repos/o/r/issues/9")?.body).toEqual({ state: "closed", state_reason: "completed" });
+  });
+
+  it("'never mind' closes it as not planned", async () => {
+    waiting();
+    const { sent } = await runWith("issue_comment", reply("never mind"), [], '{"intent":"stop_unwanted","follow_up":""}');
+    expect(sent.find((s) => s.method === "PATCH" && s.path === "repos/o/r/issues/9")?.body).toEqual({ state: "closed", state_reason: "not_planned" });
+  });
+
+  it("a real answer goes on, as before", async () => {
+    waiting();
+    const dispatched: string[] = [];
+    await runWith("issue_comment", reply("The settings page."), dispatched, '{"intent":"continue","follow_up":""}');
+    expect(dispatched).toEqual(["wi_S"]);
+    expect(JSON.parse(files.get(workItemPath("wi_S"))!).status).toBe("queued");
+  });
+
+  it("an unclear reply gets one short question back and starts nothing", async () => {
+    waiting();
+    const dispatched: string[] = [];
+    await runWith("issue_comment", reply("hmm, maybe"), dispatched, '{"intent":"unclear","follow_up":"Should I go ahead with the fix, or leave it?"}');
+    expect(dispatched).toEqual([]);
+    expect(posted.at(-1)!.body).toBe("Should I go ahead with the fix, or leave it?");
+    expect(JSON.parse(files.get(workItemPath("wi_S"))!).status).toBe("needs_info");
+  });
+
+  it("a model outage never closes a request: the reply is taken as going on", async () => {
+    waiting();
+    const dispatched: string[] = [];
+    await runWith("issue_comment", reply("Already fixed on my side"), dispatched, null);
+    expect(dispatched).toEqual(["wi_S"]);
+  });
+
+  it("closing the issue stops the work, without closing anything twice", async () => {
+    waiting();
+    const dispatched: string[] = [];
+    const closed = { action: "closed", issue: { number: 9, title: "t", state: "closed", state_reason: "not_planned", labels: [], user: { login: "philip", type: "User" }, author_association: "OWNER" }, sender: { login: "philip", type: "User" } };
+    const { r, sent } = await runWith("issues", closed, dispatched, null);
+    expect(r.result.decisions[0]!.outcome).toBe("stops_open_item");
+    expect(r.stopped).toEqual(["wi_S"]);
+    expect(JSON.parse(files.get(workItemPath("wi_S"))!).status).toBe("rejected");
+    expect(sent.some((s) => s.method === "PATCH" && s.path === "repos/o/r/issues/9")).toBe(false);
+  });
+
+  it("a merge closing the issue of a change in review is not a stop", async () => {
+    emptyFactory();
+    files.set(LEDGER, JSON.stringify({ schema: "ledger/1", updated_at: "t", open: [{ work_item: "wi_R", pipeline: "product_work", status: "in_review", source_ref: "#9", pr: 12, created_at: "2026-12-01T00:00:00Z" }], recent: [], merge_queue: [] }));
+    files.set(workItemPath("wi_R"), JSON.stringify({ schema: "work-item/1", id: "wi_R", pipeline: "product_work", status: "in_review", title: "t", body: "b", runs: [], pr: 12 }));
+    const closed = { action: "closed", issue: { number: 9, title: "t", state: "closed", state_reason: "completed", labels: [], user: { login: "philip", type: "User" }, author_association: "OWNER" }, sender: { login: "philip", type: "User" } };
+    const { r } = await runWith("issues", closed, [], null);
+    expect(r.result.decisions[0]!.outcome).toBe("ignored_closed_issue");
+    expect(JSON.parse(files.get(workItemPath("wi_R"))!).status).toBe("in_review");
+  });
+});
+
+describe("reading a reply's intent", () => {
+  it("takes the model's word only when it is one of the four, and asks back only with a question", async () => {
+    const { parseIntent } = await import("../src/commands/stop.js");
+    expect(parseIntent('{"intent":"stop_done","follow_up":""}').intent).toBe("stop_done");
+    expect(parseIntent('Sure: {"intent":"unclear","follow_up":"Go on or stop?"}')).toEqual({ intent: "unclear", followUp: "Go on or stop?", error: null });
+    expect(parseIntent('{"intent":"unclear","follow_up":""}').intent).toBe("continue");
+    expect(parseIntent('{"intent":"delete_repo"}').intent).toBe("continue");
+    expect(parseIntent("no json").intent).toBe("continue");
+  });
+});

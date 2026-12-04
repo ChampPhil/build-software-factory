@@ -16,6 +16,7 @@ import type { IssueSummary } from "@/lib/github";
 import { useApp } from "@/components/app";
 import { Film } from "@/components/evidence";
 import { Check, Cross, Spin, Out, autoGrow } from "@/components/ui";
+import { forgetSentReply, recordSentReply } from "@/lib/sent-replies";
 
 export type Titles = (id: string | null | undefined, fallback: string) => string;
 const requestHref = (id: string, tab?: string): string => `/request/?id=${encodeURIComponent(id)}${tab === undefined ? "" : `&tab=${tab}`}`;
@@ -112,7 +113,13 @@ function QuestionCard({ id, issue, title, since }: { id: string; issue: number |
             const words = text.trim();
             if (words === "") return;
             setSent(true);
-            void act(() => client.comment(issue, words), `Answered on #${issue}.`, `answered:${id}`).then((ok) => { if (!ok) setSent(false); });
+            recordSentReply(issue, words);
+            void act(() => client.comment(issue, words), "Answered. The factory is picking it up.", `answered:${id}`).then((ok) => {
+              if (!ok) {
+                setSent(false);
+                forgetSentReply(issue, words);
+              }
+            });
           }}
         >
           <textarea className="field" rows={1} value={text} aria-label={`Your answer to ${title}`} placeholder="Answer here, or on the issue" onChange={(e) => { setText(e.target.value); autoGrow(e.target); }} />
@@ -270,9 +277,9 @@ function PracticeCard({ number, title, opened }: { number: number; title: string
 function FailedCard({ id, number, title, failures, opened, cost }: { id: string; number: number; title: string; failures: readonly string[]; opened: string; cost: number | null }) {
   const { client, act, ask } = useApp();
   return (
-    <article className="item alarm">
+    <article className="item care">
       <div className="where">
-        <span className="tag stop">Stalled: verification failed</span>
+        <span className="tag care">Stalled: verification failed</span>
         <span>PR #{number}</span>
         <span>opened {ago(opened)}</span>
       </div>
@@ -330,9 +337,9 @@ function StalledCard({ id, title, live, since, cost }: { id: string; title: stri
   const { client, act, ask } = useApp();
   const last = live === null ? "" : stepName(live.step).toLowerCase();
   return (
-    <article className="item alarm">
+    <article className="item care">
       <div className="where">
-        <span className="tag stop">Stopped responding</span>
+        <span className="tag care">Stopped responding</span>
         <span>No progress for {since === undefined ? "hours" : dur((Date.now() - Date.parse(since)) / 1000)}</span>
       </div>
       <h3>
@@ -350,7 +357,7 @@ function StalledCard({ id, title, live, since, cost }: { id: string; title: stri
           type="button"
           onClick={() => void (async () => {
             const why = await ask({ title: "Drop this request?", body: "The factory stops working on it and closes its pull request with your reason.", placeholder: "Why", confirm: "Drop it", danger: true });
-            if (why !== null) await act(() => client.dropRequests([id], why), "Dropped. Its pull request closes in a minute.");
+            if (why !== null) await act(() => client.dropRequests([id], why), "Dropped. Its pull request closes in a minute.", `dropped:${id}`);
           })()}
         >
           Drop it
@@ -377,7 +384,7 @@ function EscalatedCard({ id, title, target, issue, cost, since }: { id: string; 
   return (
     <article className="item">
       <div className="where">
-        <span className="tag stop">Stuck, needs you</span>
+        <span className="tag care">Stuck, needs you</span>
         {issue !== null && <span>#{issue}</span>}
         {since !== undefined && <span>{ago(since)}</span>}
       </div>
@@ -406,7 +413,7 @@ function EscalatedCard({ id, title, target, issue, cost, since }: { id: string; 
           type="button"
           onClick={() => void (async () => {
             const why = await ask({ title: "Drop this request?", body: "The factory stops working on it and closes its pull request with your reason.", placeholder: "Why", confirm: "Drop it", danger: true });
-            if (why !== null) await act(() => client.dropRequests([id], why), "Dropped. Its pull request closes in a minute.");
+            if (why !== null) await act(() => client.dropRequests([id], why), "Dropped. Its pull request closes in a minute.", `dropped:${id}`);
           })()}
         >
           Drop it

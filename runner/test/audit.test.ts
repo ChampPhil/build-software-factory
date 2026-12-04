@@ -4,7 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { staleLockFiles, runAuditCommand, blockingFindings } from "../src/commands/audit.js";
+import { staleLockFiles, runAuditCommand, blockingFindings, auditOutcome, mergedPrsForHead } from "../src/commands/audit.js";
 import type { GitHub as GitHubLike } from "../src/lib/github.js";
 
 /**
@@ -332,5 +332,84 @@ describe("a commit that arrived through a merged pull request", () => {
     } as unknown as GitHubLike;
     const r = await audit(enforced);
     expect(blockingFindings(r.findings).some((f) => f.kind === "gate_not_run" && f.detail.startsWith("factory/policy"))).toBe(true);
+  });
+});
+
+describe("an audit that settles: a merge before the gates ran", () => {
+  const MERGE = "m".repeat(40);
+  const HEAD = "h".repeat(40);
+  const MERGED_AT = Date.parse("2026-12-04T03:52:00Z");
+  /** The head's checks change over time: `timeline` gives what each look sees. */
+  const world = (timeline: (look: number) => { name: string; conclusion: string | null; status?: string; completed_at?: string }[]) => {
+    let looks = 0;
+    let clock = MERGED_AT + 5_000;
+    const gh = {
+      repo: "owner/repo",
+      get: async (path: string) => {
+        if (path === "app") throw new Error("not the App");
+        if (path.includes(`/commits/${MERGE}/check-runs`)) return { check_runs: [] };
+        if (path.includes(`/commits/${HEAD}/check-runs`)) return { check_runs: timeline(looks++) };
+        if (path.includes(`/commits/${MERGE}/pulls`) || path.includes(`/commits/${HEAD}/pulls`)) {
+          return [{ number: 114, merged_at: new Date(MERGED_AT).toISOString(), merge_commit_sha: MERGE, head: { sha: HEAD } }];
+        }
+        if (path.includes(`/commits/${MERGE}`)) return { parents: [{ sha: "a" }], commit: { message: "Squash #114" } };
+        if (path.startsWith("search/issues")) return { total_count: 0, items: [] };
+        if (path.includes("/branches/")) return { protected: false };
+        throw new Error(`unexpected ${path}`);
+      },
+    } as unknown as GitHubLike;
+    const run = () =>
+      runAuditCommand({
+        gh, commit: MERGE, root: "/nonexistent", configuredAppLogins: ["factory-bsf[bot]"],
+        settleMs: 20 * 60_000,
+        now: () => clock,
+        waitMs: async (ms) => { clock += ms; },
+      });
+    return { run, looks: () => looks, gh };
+  };
+  const late = (conclusion: string) => [
+    { name: "factory/gates", status: "completed", conclusion, completed_at: new Date(MERGED_AT + 5 * 60_000).toISOString() },
+    { name: "factory/policy", status: "completed", conclusion: "success", completed_at: new Date(MERGED_AT + 5 * 60_000).toISOString() },
+  ];
+
+  it("waits, and a late pass is ok: merged early, nothing to do", async () => {
+    const w = world((n) => (n < 4 ? [] : late("success")));
+    const r = await w.run();
+    expect(blockingFindings(r.findings)).toEqual([]);
+    expect(r.merged_before_gates).toBe(true);
+    const o = auditOutcome(r);
+    expect(o.verdict).toBe("ok_merged_early");
+    expect(o.headline).toBe("#114 was merged before its checks finished; they passed afterwards.");
+  });
+
+  it("a late failure needs attention, with the one action that fixes it", async () => {
+    const w = world((n) => (n < 2 ? [{ name: "factory/gates", status: "in_progress", conclusion: null }] : late("failure")));
+    const o = auditOutcome(await w.run());
+    expect(o.verdict).toBe("needs_attention");
+    expect(o.action).toBe("Revert #114, or fix it forward.");
+  });
+
+  it("gates that never come within the cap need attention, and the wait stops at the cap", async () => {
+    const w = world(() => []);
+    const r = await w.run();
+    expect(r.findings.map((f) => f.kind)).toContain("gate_not_run");
+    expect(auditOutcome(r).verdict).toBe("needs_attention");
+    expect(w.looks()).toBeLessThan(20);
+  });
+
+  it("gates already there need no wait and are plainly ok", async () => {
+    const before = new Date(MERGED_AT - 60_000).toISOString();
+    const w = world(() => [
+      { name: "factory/gates", status: "completed", conclusion: "success", completed_at: before },
+      { name: "factory/policy", status: "completed", conclusion: "success", completed_at: before },
+    ]);
+    const r = await w.run();
+    expect(w.looks()).toBe(1);
+    expect(auditOutcome(r).verdict).toBe("ok");
+  });
+
+  it("finds the merge a finished gates run settles, and only a merged one", async () => {
+    const w = world(() => []);
+    expect((await mergedPrsForHead(w.gh, HEAD)).map((p) => p.number)).toEqual([114]);
   });
 });

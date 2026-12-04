@@ -159,6 +159,11 @@ h3.sub { font-size: 1.05rem; margin: 1.5rem 0 .5rem; }
 .item.alarm h3 { color: var(--stop); }
 .item.alarm p { margin: .7rem 0 0; max-width: 40rem; }
 .item.alarm .acts { margin-top: .9rem; display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; }
+.tag.care { color: var(--care); }
+.item.care { background: var(--care-wash); border-radius: 20px; padding: 1.5rem 1.7rem 1.3rem; box-shadow: inset 4px 0 0 var(--care); margin-bottom: .75rem; }
+.item.care p { margin: .7rem 0 0; max-width: 40rem; }
+.item.care .acts { margin-top: .9rem; display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; }
+.audit-note { color: var(--ink-3); font-size: .92rem; margin: .6rem 0 0; }
 .in-progress-main { margin-bottom: 2.2rem; }
 .item.ask { background: var(--sheet); border-radius: 20px; padding: 1.9rem 2.1rem 1.6rem; box-shadow: inset 4px 0 0 var(--you); margin-bottom: .75rem; }
 .answer { margin-top: 1.25rem; display: grid; grid-template-columns: 1fr auto; gap: .6rem; align-items: end; max-width: 44rem; }
@@ -350,6 +355,7 @@ a.tr:hover, .tr:has(a:hover) { background: color-mix(in oklab, var(--sheet) 80%,
 .ids { margin: 1rem 0 0; font: .75rem var(--mono); color: var(--ink-3); overflow-wrap: anywhere; }
 .callout { background: var(--sheet); border-radius: var(--r-media); padding: 1.4rem 1.6rem; margin: 0 0 2rem; box-shadow: inset 0 0 0 1px var(--rule); }
 .callout.stop { box-shadow: inset 4px 0 0 var(--stop), inset 0 0 0 1px var(--rule); }
+.callout.care { box-shadow: inset 4px 0 0 var(--care), inset 0 0 0 1px var(--rule); }
 .callout h2 { font-size: 1.2rem; margin: 0 0 .4rem; }
 .callout p { margin: 0; max-width: var(--measure); }
 .callout .voice { margin-top: .3rem; }

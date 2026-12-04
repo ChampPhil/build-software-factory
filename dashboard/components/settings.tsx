@@ -221,7 +221,7 @@ function MergeIt({ pr, onDone }: { pr: number; onDone: () => void }) {
   return (
     <>
       {" "}
-      <button className="btn small go" type="button" onClick={() => void act(() => client.mergePull(pr, "squash"), "Merged. The setting takes effect now.").then((ok) => ok && onDone())}>
+      <button className="btn small go" type="button" onClick={() => void act(() => client.mergePull(pr, "squash"), "Merged. The setting takes effect now.", `pr-gone:${pr}`).then((ok) => ok && onDone())}>
         Merge it
       </button>
     </>

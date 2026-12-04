@@ -44,6 +44,15 @@ export interface AuditOptions {
   readonly configuredAppLogins?: readonly string[];
   /** Injected by the tests so the retry below does not really sleep. */
   readonly waitMs?: (ms: number) => Promise<void>;
+  /**
+   * How long after the merge to wait for gates that have not concluded on the
+   * merged pull request's head. A person can merge seconds after a push,
+   * before the gates have started; judging at that moment called a healthy
+   * merge a bypass. Unset: no waiting (a run on a person's machine).
+   */
+  readonly settleMs?: number;
+  /** The clock, for the tests. */
+  readonly now?: () => number;
 }
 
 export type AuditFinding =
@@ -61,6 +70,10 @@ export interface AuditReport {
   readonly commit: string;
   readonly findings: readonly AuditFinding[];
   readonly checked: readonly string[];
+  /** The pull requests merged to make this commit. */
+  readonly prs?: readonly number[];
+  /** The gates concluded after the merge (whatever they concluded). */
+  readonly merged_before_gates?: boolean;
 }
 
 interface CommitDetail {
@@ -71,7 +84,7 @@ interface SearchResult {
   readonly total_count: number;
   readonly items: readonly { readonly number: number }[];
 }
-interface AssociatedPr {
+export interface AssociatedPr {
   readonly number: number;
   readonly merged_at: string | null;
   readonly merge_commit_sha: string | null;
@@ -81,7 +94,11 @@ interface CheckRun {
   readonly name: string;
   readonly conclusion: string | null;
   readonly status?: string;
+  readonly completed_at?: string | null;
 }
+
+/** Waits between looks at gates still to come: quick at first, then every two minutes. */
+const SETTLE_DELAYS = [20_000, 30_000, 45_000, 60_000, 90_000, 120_000];
 
 /**
  * Findings that mean something actually got past the gates. The rest are
@@ -215,6 +232,29 @@ export async function runAuditCommand(opts: AuditOptions): Promise<AuditReport> 
     if (runs === null) headLookupFailed = true;
     else viaPr.push(...runs);
   }
+  // 2a. Gates still to come. A merge seconds after a push lands before the
+  // gates have run on the pull request's head; they run minutes later and
+  // usually pass. Wait for them, up to the cap, rather than judge too early.
+  const concluded = (r: CheckRun | undefined): boolean => r !== undefined && (r.status === undefined || r.status === "completed");
+  const gateNow = (): CheckRun | undefined => own.find((c) => c.name === gatesCheck) ?? viaPr.find((c) => c.name === gatesCheck);
+  if (opts.settleMs !== undefined && heads.length > 0 && !headLookupFailed && !concluded(gateNow())) {
+    checked.push("waited for the gates still to come on the merged pull request");
+    const now = opts.now ?? Date.now;
+    const wait = opts.waitMs ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+    const mergedAt = Math.min(...mergedPrs.map((p) => Date.parse(p.merged_at ?? "")).filter(Number.isFinite));
+    const deadline = (Number.isFinite(mergedAt) ? mergedAt : now()) + opts.settleMs;
+    for (let i = 0; now() < deadline; i++) {
+      await wait(Math.min(SETTLE_DELAYS[Math.min(i, SETTLE_DELAYS.length - 1)]!, Math.max(1, deadline - now())));
+      const again = await Promise.all(heads.map((h) => fetchRuns(h).catch(() => null)));
+      if (again.every((r) => r !== null)) viaPr.splice(0, viaPr.length, ...again.flat());
+      if (concluded(gateNow())) break;
+    }
+  }
+  const gate = gateNow();
+  const firstMerge = Math.min(...mergedPrs.map((p) => Date.parse(p.merged_at ?? "")).filter(Number.isFinite));
+  const mergedBeforeGates =
+    gate !== undefined && typeof gate.completed_at === "string" && Number.isFinite(firstMerge) && Date.parse(gate.completed_at) > firstMerge;
+
   for (const name of [gatesCheck, policyCheck]) {
     const run = own.find((c) => c.name === name) ?? viaPr.find((c) => c.name === name);
     if (run === undefined) {
@@ -270,7 +310,69 @@ export async function runAuditCommand(opts: AuditOptions): Promise<AuditReport> 
   checked.push("every .lock.yml matches the .md it was compiled from");
   findings.push(...(await staleLockFiles(opts.root, opts.workflowsDir ?? ".github/workflows")));
 
-  return { commit: opts.commit, findings, checked };
+  return { commit: opts.commit, findings, checked, prs: mergedPrs.map((p) => p.number), merged_before_gates: mergedBeforeGates };
+}
+
+export type AuditVerdict = "ok" | "ok_merged_early" | "needs_attention";
+
+export interface AuditOutcome {
+  readonly verdict: AuditVerdict;
+  /** One sentence for a person. */
+  readonly headline: string;
+  /** The one thing that fixes it, when it needs attention. */
+  readonly action: string | null;
+}
+
+/**
+ * The audit's answer, in the three forms a person can act on. Only a finding
+ * that means something got past the gates needs attention; anything else is
+ * fine, and a merge the gates caught up with afterwards is a quiet note.
+ * None of these is a failure of the factory: that is reserved for an audit
+ * that could not run at all.
+ */
+export function auditOutcome(report: AuditReport): AuditOutcome {
+  const blocking = blockingFindings(report.findings);
+  const pr = (report.prs ?? [])[0];
+  const which = pr === undefined ? report.commit.slice(0, 8) : `#${pr}`;
+  if (blocking.length === 0) {
+    if (report.merged_before_gates === true)
+      return { verdict: "ok_merged_early", headline: `${which} was merged before its checks finished; they passed afterwards.`, action: null };
+    return { verdict: "ok", headline: `${which} passed every gate it should have.`, action: null };
+  }
+  const first = blocking[0]!;
+  const action = (() => {
+    switch (first.kind) {
+      case "gate_failed_but_merged":
+      case "gate_not_run":
+        return pr === undefined ? "Revert it, or fix it forward." : `Revert #${pr}, or fix it forward.`;
+      case "direct_push":
+        return "Revert it, or open a pull request that puts it through the gates.";
+      case "app_login_stale":
+        return "Update FACTORY_APP_LOGINS to the App's current name.";
+      case "lock_file_stale":
+      case "lock_file_missing":
+        return "Recompile the role workflows: run factory-recompile.";
+      default:
+        return null;
+    }
+  })();
+  const headline =
+    first.kind === "gate_failed_but_merged"
+      ? `${which} was merged, and its checks failed.`
+      : first.kind === "gate_not_run"
+        ? `${which} was merged, and its checks never ran.`
+        : first.kind === "direct_push"
+          ? `${report.commit.slice(0, 8)} reached the default branch without a pull request.`
+          : first.kind === "app_login_stale"
+            ? "The factory's App has a new name the settings do not know."
+            : "A role workflow no longer matches its source.";
+  return { verdict: "needs_attention", headline, action };
+}
+
+/** The merged pull requests whose head is this commit: what a finished gates run on that head lets the audit settle. */
+export async function mergedPrsForHead(gh: GitHub, head: string): Promise<readonly AssociatedPr[]> {
+  const prs = await gh.get<readonly AssociatedPr[]>(`repos/${gh.repo}/commits/${head}/pulls?per_page=20`).catch(() => [] as readonly AssociatedPr[]);
+  return (Array.isArray(prs) ? prs : []).filter((p) => p.merged_at !== null && p.merge_commit_sha !== null && p.head.sha === head);
 }
 
 /**

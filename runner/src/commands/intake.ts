@@ -26,7 +26,9 @@ export type EventKind =
   /** `/practice …` from a trusted person: a standing instruction for every agent. */
   | "practice_declared"
   /** `/retry` from a trusted person: an escalated item goes back in the queue. */
-  | "retry_requested";
+  | "retry_requested"
+  /** A person closed a request's issue: the work on it stops. */
+  | "issue_closed";
 
 export interface IncomingEvent {
   /** Monotonic per-repo event id. The cursor is the highest id processed. */
@@ -57,6 +59,8 @@ export interface IncomingEvent {
   readonly url?: string;
   /** For a `human_push`: the files the person changed. */
   readonly files?: readonly string[];
+  /** For `issue_closed`: GitHub's reason, `completed` or `not_planned`. */
+  readonly state_reason?: string;
 }
 
 export type RequestKind = "feature" | "bug" | "harden" | "tidy";
@@ -110,6 +114,10 @@ export interface IntakeDecision {
     | "ignored_bot"
     | "context_for_open_item"
     | "answers_open_item"
+    /** A person closed the issue of a request still in progress: the work stops. */
+    | "stops_open_item"
+    /** A closed issue with nothing in progress, or whose change is already in review: nothing to do. */
+    | "ignored_closed_issue"
     // A comment on an item whose conversation is being held open. Recorded,
     // and deliberately not dispatched: the held job answers it.
     | "conversation_in_progress"
@@ -214,6 +222,7 @@ const ROUTE: Readonly<Record<EventKind, { pipeline: Pipeline; cls: TriggerClass;
   // A practice changes what every agent reads, which is the definition.
   practice_declared: { pipeline: "definition", cls: "request" },
   retry_requested: { pipeline: "product_work", cls: "request" },
+  issue_closed: { pipeline: "product_work", cls: "request" },
   schedule_gardening: { pipeline: "gardening", cls: "scheduled" },
   review_routed: { pipeline: "hardening", cls: "self" },
   conflict_detected: { pipeline: "conflict", cls: "dev_event" },
@@ -493,6 +502,22 @@ function decide(incoming: IncomingEvent, ctx: IntakeContext): IntakeDecision {
     };
   }
 
+  // Closing the issue is a person saying stop. Not when the change is in
+  // review and the issue was closed as completed: that is how a merge closes
+  // it, and the merge path finishes the item.
+  if (event.kind === "issue_closed") {
+    const open = event.ref == null ? undefined : ctx.openItems.find((o) => o.source_ref === event.ref);
+    const merging = open !== undefined && open.status === "in_review" && event.state_reason !== "not_planned";
+    if (open === undefined || merging) {
+      return { event, workItem: null, outcome: "ignored_closed_issue", reason: `${event.ref ?? "an issue"} was closed with nothing to stop`, duplicateShortlist: [] };
+    }
+    return {
+      event, workItem: null, outcome: "stops_open_item", openItem: open.work_item,
+      reason: `${event.actor} closed ${event.ref ?? "the issue"}, so the work on ${open.work_item} stops`,
+      duplicateShortlist: [],
+    };
+  }
+
   // A comment or label on an issue that already has an open item belongs to
   // that item. It answers a question triage asked, admits an item that was
   // waiting for trust, or is conversation — never a second item for the
@@ -766,6 +791,7 @@ export function sourceKind(kind: EventKind): string {
     case "human_push": return "correction";
     case "practice_declared": return "practice";
     case "retry_requested": return "dashboard";
+    case "issue_closed": return "issue";
   }
 }
 

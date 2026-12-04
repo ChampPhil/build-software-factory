@@ -17,7 +17,7 @@ import { runMergeCommand } from "./commands/merge-run.js";
 import { runGardenCommand } from "./commands/garden.js";
 import { runConflictsCommand } from "./commands/conflicts.js";
 import { runSyncCommand } from "./commands/sync-settings.js";
-import { auditVerdict, runAuditCommand } from "./commands/audit.js";
+import { auditOutcome, auditVerdict, mergedPrsForHead, runAuditCommand } from "./commands/audit.js";
 import { scanAssetHosts } from "./commands/asset-hosts.js";
 import {
   scanProse, renderProse, budgetVerdict, budgetBytes, alwaysLoaded, proseBaseSizes, prosePayload,
@@ -1810,11 +1810,30 @@ async function runCommand(second: string | undefined, args: Args, third?: string
     const why = typeof args["why"] === "string" && args["why"].trim() !== "" ? args["why"].trim() : "no reason given";
     if (items.length === 0) die("usage: bsf run drop --items ID[,ID...] --why TEXT");
     const { dropItems } = await import("./commands/run-lifecycle.js");
-    const r = await dropItems({ gh: new GitHub({ repo: requireRepo() }), ids: items, why, now: nowIso() });
+    const { cancelPendingRuns, sayStopped } = await import("./commands/stop.js");
+    const { FactoryStore } = await import("./lib/store.js");
+    const gh = new GitHub({ repo: requireRepo() });
+    // Where each item came from, read before the drop rewrites it.
+    const issues = new Map<string, number>();
+    for (const id of items) {
+      const doc = await new FactoryStore(gh).data.readJson<{ source?: { ref?: string | null } }>(`work-items/${id}.json`).catch(() => null);
+      const n = /^#(\d+)$/.exec(doc?.source?.ref ?? "")?.[1];
+      if (n !== undefined) issues.set(id, Number(n));
+    }
+    const r = await dropItems({ gh, ids: items, why, now: nowIso() });
+    // The same stop a reply or a closed issue makes: a run still waiting to
+    // start is cancelled too, and the request's issue hears it in words.
+    const self = Number(process.env["GITHUB_RUN_ID"] ?? "");
+    const cancelledRuns = [...r.cancelledRuns];
+    for (const id of r.dropped) {
+      cancelledRuns.push(...(await cancelPendingRuns(gh, id, [...cancelledRuns, ...(Number.isFinite(self) && self > 0 ? [self] : [])])));
+      const issue = issues.get(id);
+      if (issue !== undefined) await sayStopped(gh, issue, "unwanted", why === "no reason given" ? undefined : `Why: ${why}`);
+    }
     process.stdout.write(
       `dropped ${r.dropped.length}: ${r.dropped.join(", ") || "none"}\n` +
         r.skipped.map((s) => `skipped ${s.work_item}: ${s.why}\n`).join("") +
-        (r.cancelledRuns.length > 0 ? `cancelled run(s) ${r.cancelledRuns.join(", ")}\n` : "") +
+        (cancelledRuns.length > 0 ? `cancelled run(s) ${cancelledRuns.join(", ")}\n` : "") +
         (r.closedPrs.length > 0 ? `closed PR(s) ${r.closedPrs.map((n) => `#${n}`).join(", ")}\n` : ""),
     );
     return 0;
@@ -3492,12 +3511,24 @@ async function uninstallCommand(args: Args): Promise<number> {
 
 async function auditCommand(args: Args): Promise<number> {
   const gh = new GitHub({ repo: requireRepo() });
-  const commit = typeof args["commit"] === "string" ? args["commit"] : headSha();
+  const inActions = process.env["GITHUB_ACTIONS"] === "true";
+  // After a gates run finishes: audit the merge it lets settle, if its head was merged.
+  let commit = typeof args["commit"] === "string" ? args["commit"] : headSha();
+  const gatesHead = typeof args["gates-head"] === "string" ? args["gates-head"] : null;
+  if (gatesHead !== null) {
+    const merged = await mergedPrsForHead(gh, gatesHead);
+    if (merged.length === 0) {
+      process.stdout.write(`${gatesHead.slice(0, 8)} is not the head of a merged pull request; nothing to audit\n`);
+      return 0;
+    }
+    commit = merged[0]!.merge_commit_sha!;
+  }
   const report = await runAuditCommand({
     gh,
     commit,
     root: process.cwd(),
     configuredAppLogins: appLogins(),
+    ...(inActions && gatesHead === null ? { settleMs: 20 * 60_000 } : {}),
   });
   for (const c of report.checked) process.stdout.write(`checked: ${c}\n`);
   const { blocking, cannotCheckLocally } = auditVerdict(report.findings, process.env["GITHUB_ACTIONS"] !== "true");
@@ -3514,11 +3545,46 @@ async function auditCommand(args: Args): Promise<number> {
     for (const f of cannotCheckLocally) process.stdout.write(`  ${f.kind}: ${f.detail}\n`);
   }
   setOutput("findings", String(blocking.length));
-  if (blocking.length === 0) {
-    process.stdout.write(`${commit.slice(0, 8)} passed every gate it should have\n`);
-    return 0;
+  const outcome = auditOutcome(report);
+  setOutput("verdict", outcome.verdict);
+  process.stdout.write(`${outcome.headline}${outcome.action === null ? "" : ` ${outcome.action}`}\n`);
+  if (!inActions) return blocking.length === 0 ? 0 : 1;
+  // In Actions the run is green whatever the verdict: red is kept for an
+  // audit that could not run. The verdict goes where a person looks: a check
+  // on the commit (neutral when it needs attention), the step summary, and
+  // the factory's data, which the dashboard reads.
+  const runUrl = `${process.env["GITHUB_SERVER_URL"] ?? "https://github.com"}/${gh.repo}/actions/runs/${process.env["GITHUB_RUN_ID"] ?? ""}`;
+  const summary = [outcome.headline, outcome.action ?? "", ...report.findings.map((f) => `- ${f.kind}: ${f.detail}`)].filter((l) => l !== "").join("\n");
+  await gh
+    .send("POST", `repos/${gh.repo}/check-runs`, {
+      name: "factory/audit",
+      head_sha: commit,
+      status: "completed",
+      conclusion: outcome.verdict === "needs_attention" ? "neutral" : "success",
+      details_url: runUrl,
+      output: { title: outcome.headline, summary },
+    })
+    .catch((e: unknown) => process.stderr.write(`the audit check was not written: ${e instanceof Error ? e.message : String(e)}\n`));
+  const record = {
+    schema: "audit/1",
+    commit,
+    verdict: outcome.verdict,
+    headline: outcome.headline,
+    action: outcome.action,
+    prs: report.prs ?? [],
+    findings: report.findings,
+    at: new Date().toISOString(),
+    run_url: runUrl,
+  };
+  const { FactoryStore } = await import("./lib/store.js");
+  await new FactoryStore(gh)
+    .put([{ path: "audit.json", content: `${JSON.stringify(record, null, 2)}\n` }], `audit ${commit.slice(0, 8)}: ${outcome.verdict}`)
+    .catch((e: unknown) => process.stderr.write(`the audit was not recorded: ${e instanceof Error ? e.message : String(e)}\n`));
+  const summaryFile = process.env["GITHUB_STEP_SUMMARY"];
+  if (summaryFile !== undefined) {
+    appendFileSync(summaryFile, `### Audit of ${commit.slice(0, 8)}\n\n${outcome.headline}${outcome.action === null ? "" : `\n\n**What fixes it:** ${outcome.action}`}\n`);
   }
-  return 1;
+  return 0;
 }
 
 /**
