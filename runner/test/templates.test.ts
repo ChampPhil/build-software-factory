@@ -871,3 +871,29 @@ describe("the budget in the workflows", () => {
     expect(wf).not.toMatch(/if: github\.event_name == 'push'/);
   });
 });
+
+describe("every role reports live while its agent runs", () => {
+  // A running step was a black box until it ended. The reporter beside the
+  // agent publishes what it is doing and what it has spent, so every role
+  // starts it before the agent and stops it first after.
+  const files = readdirSync(WORKFLOWS).filter((f) => /^factory-(role|setup)-.*\.md$/.test(f));
+  for (const f of files) {
+    it(f, () => {
+      const doc = parseYaml(readFileSync(join(WORKFLOWS, f), "utf8").replace(/\r\n/g, "\n").split("\n---\n")[0]!.replace(/^---\n/, "")) as {
+        "pre-agent-steps"?: { run?: string; env?: Record<string, string> }[];
+        "post-steps"?: { run?: string; if?: string }[];
+      };
+      const pre = doc["pre-agent-steps"] ?? [];
+      const start = pre.findIndex((s) => /^bsf live start --role \S+/.test(s.run ?? ""));
+      expect(start, "a pre-agent step starts bsf live").toBeGreaterThanOrEqual(0);
+      // Early, so the sandbox's phases and a refused budget show too.
+      const sandbox = pre.findIndex((s) => /bsf sandbox start/.test(s.run ?? ""));
+      if (sandbox >= 0) expect(start, "it starts before the sandbox").toBeLessThan(sandbox);
+      expect(pre.slice(0, start).some((s) => /bsf.*--version/.test(s.run ?? "")), "it starts once bsf is on PATH").toBe(true);
+      expect(pre[start]!.env?.["FACTORY_APP_PRIVATE_KEY"]).toContain("secrets.FACTORY_APP_PRIVATE_KEY");
+      const post = doc["post-steps"] ?? [];
+      expect(post[0]?.run).toBe("bsf live stop");
+      expect(post[0]?.if).toBe("always()");
+    });
+  }
+});

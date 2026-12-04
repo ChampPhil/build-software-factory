@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useActions, useBudget, useFirstRequest, useRunFiles, useSetupSentence, useStandingGoals, useWaitingSettings, useWorkItems } from "@/lib/data";
-import { oneTimeSetupUsd, spendAsideFromSetup, spendFromBudget } from "@/lib/spend";
+import { heldFromBudget, oneTimeSetupUsd, spendAsideFromSetup, spendFromBudget } from "@/lib/spend";
 import { failedFactoryAudit, type AuditWorkflowRun } from "@/lib/audit";
 import { liveGoals } from "@/lib/routing";
 import { readSettings } from "@/lib/settings";
@@ -190,6 +190,7 @@ export default function Briefing() {
   const queue = L?.merge_queue ?? [];
   const m = index.state === "ready" ? index.data?.metrics : undefined;
   const budgetSpent = budgetFile.state === "ready" ? spendFromBudget(budgetFile.data?.spent_usd) : null;
+  const held = heldFromBudget(budgetFile.state === "ready" ? budgetFile.data : null);
   const setupUsd = oneTimeSetupUsd(budgetFile.state === "ready" ? budgetFile.data?.spent_usd : undefined);
   const shownSpend = budgetSpent ?? m?.spend_usd ?? 0;
   const sinceSetup = spendAsideFromSetup(shownSpend, setupUsd);
@@ -338,6 +339,7 @@ export default function Briefing() {
                   <b>{usd(shownSpend)}</b>
                   {budget > 0 ? ` of your ${usd(budget)} budget.` : " spent."}
                   {setupUsd > 0 && ` ${usd(setupUsd)} of that was one-time setup. ${usd(sinceSetup)} is the factory working since then.`}
+                  {held.steps > 0 && ` ${countWord(held.steps)} running ${held.steps === 1 ? "step holds" : "steps hold"} up to ${usd(held.usd)} more; what they spend shows on each run as it happens.`}
                   {m.automation_rate !== undefined && merged >= MIN_MERGES_FOR_RATE && ` ${pct(m.automation_rate)} of merges needed no edits.`}
                   {m.automation_rate !== undefined && merged > 0 && merged < MIN_MERGES_FOR_RATE && ` ${merged === 1 ? "One merge" : `${countWord(merged)} merges`} so far.`}{" "}
                   <Link href="/spend/">Spend</Link>

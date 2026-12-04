@@ -31,6 +31,9 @@ on:
         required: true
       FACTORY_SANDBOX_ENV:
         required: false
+      # Only for the live reporter; without it the walkthrough runs unreported.
+      FACTORY_APP_PRIVATE_KEY:
+        required: false
 
 engine:
   id: claude
@@ -126,6 +129,16 @@ pre-agent-steps:
       echo "$RUNNER_TEMP/bsf" >> "$GITHUB_PATH"
       chmod +x "$RUNNER_TEMP/bsf/"*
       "$RUNNER_TEMP/bsf/bsf" --version
+  # What the agent is doing and what it has spent, published while it works:
+  # the factory/live check run and the request's status comment. It runs on
+  # the runner beside the agent; the App key reaches it on stdin and never
+  # the agent's container. It only shows, so it never fails the job.
+  - name: Start the live reporter
+    shell: bash
+    env:
+      FACTORY_APP_CLIENT_ID: ${{ vars.FACTORY_APP_CLIENT_ID }}
+      FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+    run: bsf live start --role walkthrough --cap-credits 200
   - name: Let the firewall reach the hosts this repo's manifest lists
     shell: bash
     env:
@@ -262,6 +275,12 @@ pre-agent-steps:
     run: bsf browser serve
 
 post-steps:
+  # First, so the check and the status comment say the step ended before
+  # anything slower runs.
+  - name: Stop the live reporter
+    if: always()
+    shell: bash
+    run: bsf live stop
   # The firewall writes its log as root. A copy the runner can read is what
   # the gate checks the report against, and what `bsf setup boot` downloads.
   - name: Copy the firewall's log where the check can read it

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { useBudget, useRunFiles, useStepRecords, useWorkItems } from "@/lib/data";
+import { useBudget, useRecentStepRecords, useRunFiles, useWorkItems } from "@/lib/data";
 import { headlineSpend, medianRequestToPr, minutesFromSteps, oneTimeSetupUsd, sharesFromBudget, spendAsideFromSetup, spendFromBudget, spendFromSteps, spentByShare } from "@/lib/spend";
 import { projectToMonthEnd, shareUse } from "@/lib/metrics";
 import { readSettings } from "@/lib/settings";
@@ -26,7 +26,7 @@ export default function Spend() {
   const budgetFile = useBudget(client);
   const runs = useRunFiles(client, ids.slice(0, 60));
   const top = runs.state === "ready" ? [...runs.data].sort((a, b) => b.cost_usd - a.cost_usd).slice(0, 6) : [];
-  const steps = useStepRecords(client, ids.slice(0, 60));
+  const steps = useRecentStepRecords(client, 60);
   const docs = useWorkItems(client, top.map((r) => r.work_item));
 
   if (index.state === "loading") return <Page><Loading what="the figures" /></Page>;

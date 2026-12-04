@@ -180,3 +180,15 @@ test("waitForInstall resolves via polling fallback when the redirect never arriv
   assert.equal(id, "12345");
   assert.equal(polls, 2);
 });
+
+test("progress prints what the agent is doing from its live check, once per change", async () => {
+  const { liveFeedLine } = await import("./progress.mjs");
+  const check = (title, status = "in_progress") => ({ name: "factory/live: walkthrough", status, output: { title } });
+  const a = liveFeedLine([check("Walkthrough: reading src/app.ts, $0.21 of $2.00, 3m 10s")], null);
+  assert.equal(a.line, "  Walkthrough: reading src/app.ts, $0.21 of $2.00, 3m 10s");
+  const same = liveFeedLine([check("Walkthrough: reading src/app.ts, $0.22 of $2.00, 3m 40s")], a.last);
+  assert.equal(same.line, null);
+  const next = liveFeedLine([check("Walkthrough: browser: navigate, $0.30 of $2.00, 4m 2s")], a.last);
+  assert.match(next.line ?? "", /browser: navigate/);
+  assert.equal(liveFeedLine([check("Walkthrough: done", "completed"), { name: "ci", status: "in_progress" }], null).line, null);
+});

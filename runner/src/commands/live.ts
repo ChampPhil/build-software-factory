@@ -1,0 +1,373 @@
+/**
+ * `bsf live`: what a running agent is doing, published while it does it.
+ *
+ * A role's agent step was a black box until it ended. This runs beside it on
+ * the runner (started by a pre-agent step, stopped by a post-step) and reads
+ * the two files gh-aw writes as the agent works: the stream log, for what it
+ * is doing, and the API proxy's usage log, for exactly what it has spent. It
+ * publishes them to one check run per step (`factory/live: <role>`), which
+ * the dashboard reads and GitHub shows on the PR, and keeps one status comment
+ * on the request's issue up to date.
+ *
+ * Writes are throttled: at most one every 30 seconds, only when something
+ * changed, with a heartbeat every two minutes, so a step stays far under
+ * GitHub's content-write limits even with several agents at once.
+ */
+import { activityFrom, creditsFromUsage, type Activity } from "../lib/stream-events.js";
+import { redact } from "./mine.js";
+
+export const LIVE_CHECK_PREFIX = "factory/live: ";
+export const STATUS_MARK = (workItem: string): string => `<!-- bsf:status:${workItem} -->`;
+
+const PR_LINE_OPEN = "<!-- bsf:live-pr -->";
+const PR_LINE_CLOSE = "<!-- /bsf:live-pr -->";
+
+/**
+ * A pull request body with the "In progress" line set (or, with null, taken
+ * out). The line sits under the report's marker, or first when there is none;
+ * anything else in the body is kept as it was. The report's own render
+ * replaces the whole body, so the line never outlives the step.
+ */
+export function withProgressLine(body: string, line: string | null): string {
+  const open = body.indexOf(PR_LINE_OPEN);
+  const close = body.indexOf(PR_LINE_CLOSE, open);
+  let rest = body;
+  if (open >= 0 && close >= 0) rest = (body.slice(0, open) + body.slice(close + PR_LINE_CLOSE.length)).replace(/^\n+/, "").replace(/\n{3,}/g, "\n\n");
+  if (line === null) return rest;
+  const block = `${PR_LINE_OPEN}\n> **In progress.** ${line}\n${PR_LINE_CLOSE}\n`;
+  const marker = /^<!-- bsf:pr-report v1 -->\n/;
+  return marker.test(rest) ? rest.replace(marker, (m) => `${m}${block}`) : `${block}\n${rest}`;
+}
+export const PUBLISH_EVERY_MS = 30_000;
+export const HEARTBEAT_MS = 120_000;
+export const COMMENT_EVERY_MS = 120_000;
+/** How many lines a check shows. */
+export const FEED_LINES = 12;
+
+const ROLE_NAMES: Readonly<Record<string, string>> = {
+  triage: "Triage",
+  reproduce: "Reproducing",
+  brainstorm: "Brainstorm",
+  spec: "Spec",
+  builder: "Builder",
+  verifier: "Verifier",
+  briefer: "Briefer",
+  gardener: "Gardener",
+  hardener: "Hardener",
+  scorer: "Scorer",
+  setup: "Setup",
+  walkthrough: "Walkthrough",
+};
+
+export interface LiveLine extends Activity {
+  /** ISO time it was seen. */
+  readonly at: string;
+}
+
+export interface LiveState {
+  readonly role: string;
+  readonly workItem: string | null;
+  readonly startedAt: string;
+  readonly lines: readonly LiveLine[];
+  readonly spentUsd: number | null;
+  readonly capUsd: number | null;
+  readonly attempt: number;
+  readonly finished: "success" | "neutral" | null;
+  readonly heartbeatAt: string;
+}
+
+/** The machine-readable block the dashboard parses out of the check's summary. */
+export interface LivePayload {
+  readonly schema: "live-progress/1";
+  readonly role: string;
+  readonly work_item: string | null;
+  readonly started_at: string;
+  readonly heartbeat_at: string;
+  readonly spent_usd: number | null;
+  readonly cap_usd: number | null;
+  readonly attempt: number;
+  readonly finished: "success" | "neutral" | null;
+  readonly lines: readonly { readonly at: string; readonly kind: string; readonly text: string; readonly tool?: string }[];
+}
+
+/** Secret values the sandbox registered, and the generic patterns. Long values first. */
+export function redactor(values: readonly string[]): (text: string) => string {
+  const vs = [...new Set(values)].filter((v) => v.length >= 6).sort((a, b) => b.length - a.length);
+  return (text) => {
+    let out = text;
+    for (const v of vs) out = out.split(v).join("[redacted]");
+    return redact(out);
+  };
+}
+
+export function roleName(role: string): string {
+  return ROLE_NAMES[role] ?? role.charAt(0).toUpperCase() + role.slice(1);
+}
+
+export function elapsed(fromIso: string, now: Date): string {
+  const s = Math.max(0, Math.round((now.getTime() - Date.parse(fromIso)) / 1000));
+  const m = Math.floor(s / 60);
+  return m === 0 ? `${s}s` : m < 60 ? `${m}m ${s % 60}s` : `${Math.floor(m / 60)}h ${m % 60}m`;
+}
+
+const usd = (n: number): string => `$${n.toFixed(2)}`;
+
+/** `Builder: running tests, $0.84 of $2.50, 6m 10s` */
+export function liveTitle(s: LiveState, now: Date): string {
+  const last = [...s.lines].reverse().find((l) => l.kind === "tool" || l.kind === "result" || l.kind === "done" || l.kind === "phase");
+  const doing = s.finished !== null ? (s.finished === "success" ? "finished" : "stopped") : last === undefined ? "starting" : last.text.charAt(0).toLowerCase() + last.text.slice(1);
+  const spend = s.spentUsd === null ? null : s.capUsd === null ? usd(s.spentUsd) : `${usd(s.spentUsd)} of ${usd(s.capUsd)}`;
+  const t = [`${roleName(s.role)}: ${doing}`, spend, elapsed(s.startedAt, now)].filter((x): x is string => x !== null).join(", ");
+  return t.length <= 240 ? t : `${t.slice(0, 239)}…`;
+}
+
+export function payloadOf(s: LiveState): LivePayload {
+  return {
+    schema: "live-progress/1",
+    role: s.role,
+    work_item: s.workItem,
+    started_at: s.startedAt,
+    heartbeat_at: s.heartbeatAt,
+    spent_usd: s.spentUsd,
+    cap_usd: s.capUsd,
+    attempt: s.attempt,
+    finished: s.finished,
+    lines: s.lines.slice(-FEED_LINES).map((l) => ({ at: l.at, kind: l.kind, text: l.text, ...(l.tool === undefined ? {} : { tool: l.tool }) })),
+  };
+}
+
+const MARK_OPEN = "<!-- bsf:live ";
+const MARK_CLOSE = " -->";
+
+/** The check's summary: the payload for machines, then the feed for people. */
+export function liveSummary(s: LiveState, now: Date): string {
+  const p = payloadOf(s);
+  const feed = p.lines.length === 0 ? "_Nothing yet._" : [...p.lines].reverse().map((l) => `- \`${l.at.slice(11, 19)}\` ${l.text.replace(/`/g, "'")}`).join("\n");
+  return [
+    `${MARK_OPEN}${JSON.stringify(p).replace(/--/g, "\\u002d\\u002d")}${MARK_CLOSE}`,
+    `**${liveTitle(s, now)}**`,
+    "",
+    feed,
+    "",
+    `Attempt ${s.attempt}. Last heartbeat ${s.heartbeatAt.slice(11, 19)} UTC.`,
+  ].join("\n");
+}
+
+/** The payload back out of a check's summary, or null. */
+export function parseLiveSummary(summary: string | null | undefined): LivePayload | null {
+  if (summary === null || summary === undefined) return null;
+  const i = summary.indexOf(MARK_OPEN);
+  const j = summary.indexOf(MARK_CLOSE, i + MARK_OPEN.length);
+  if (i < 0 || j < 0) return null;
+  try {
+    const p = JSON.parse(summary.slice(i + MARK_OPEN.length, j)) as LivePayload;
+    return p.schema === "live-progress/1" ? p : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The issue's status comment. Edited in place, so it notifies nobody. */
+export function statusComment(s: LiveState, links: { readonly dashboard?: string; readonly run?: string }, now: Date): string {
+  const last = [...s.lines].reverse().slice(0, 3).map((l) => `> ${l.text}`);
+  const spend = s.spentUsd === null ? "" : ` · ${usd(s.spentUsd)} so far`;
+  const linkLine = [links.dashboard === undefined ? null : `[Dashboard](${links.dashboard})`, links.run === undefined ? null : `[Run](${links.run})`]
+    .filter((x): x is string => x !== null)
+    .join(" · ");
+  return [
+    STATUS_MARK(s.workItem ?? ""),
+    `**Now:** ${roleName(s.role)}${s.finished === null ? "" : s.finished === "success" ? " (finished)" : " (stopped)"} · ${elapsed(s.startedAt, now)}${spend}`,
+    ...(last.length === 0 ? [] : ["", ...last]),
+    ...(linkLine === "" ? [] : ["", linkLine]),
+    "",
+    `<sub>Updated ${now.toISOString().slice(11, 16)} UTC. This comment is kept up to date while the factory works.</sub>`,
+  ].join("\n");
+}
+
+/** Whether to write now: something changed and 30s passed, or the heartbeat is due. */
+export function shouldPublish(o: { readonly changed: boolean; readonly lastAt: number | null; readonly now: number; readonly every?: number; readonly heartbeat?: number }): boolean {
+  if (o.lastAt === null) return true;
+  const since = o.now - o.lastAt;
+  if (o.changed && since >= (o.every ?? PUBLISH_EVERY_MS)) return true;
+  return since >= (o.heartbeat ?? HEARTBEAT_MS);
+}
+
+/** What the reporter needs from the outside: files and GitHub. */
+export interface LiveIO {
+  /** Bytes of the stream log after `offset`, and the new offset. */
+  readonly readLog: (offset: number) => { readonly text: string; readonly offset: number };
+  readonly readUsage: () => string;
+  /** Lines of the phases file after `offset` (`bsf sandbox start` and the like write it). */
+  readonly readPhases?: (offset: number) => { readonly text: string; readonly offset: number };
+  readonly createCheck: (title: string, summary: string) => Promise<number>;
+  readonly updateCheck: (id: number, title: string, summary: string, conclusion?: "success" | "neutral") => Promise<void>;
+  /** Create or edit the status comment; returns its id, or null while there is no issue to comment on yet. */
+  readonly upsertComment?: (id: number | null, body: string) => Promise<number | null>;
+  readonly now: () => Date;
+  readonly log?: (line: string) => void;
+}
+
+/** The reporter's loop, one tick at a time, so it can be driven by a test. */
+export class LiveReporter {
+  private state: LiveState;
+  private offset = 0;
+  private phaseOffset = 0;
+  private checkId: number | null = null;
+  private commentId: number | null = null;
+  private lastPublish: number | null = null;
+  private lastComment: number | null = null;
+  private dirty = true;
+  private readonly clean: (t: string) => string;
+
+  constructor(
+    private readonly io: LiveIO,
+    init: { readonly role: string; readonly workItem: string | null; readonly capUsd: number | null; readonly attempt: number; readonly redactValues?: readonly string[]; readonly links?: { readonly dashboard?: string; readonly run?: string } },
+  ) {
+    const now = io.now().toISOString();
+    this.state = { role: init.role, workItem: init.workItem, startedAt: now, lines: [], spentUsd: null, capUsd: init.capUsd, attempt: init.attempt, finished: null, heartbeatAt: now };
+    this.clean = redactor(init.redactValues ?? []);
+    this.links = init.links ?? {};
+  }
+
+  private readonly links: { readonly dashboard?: string; readonly run?: string };
+
+  get current(): LiveState {
+    return this.state;
+  }
+
+  get check(): number | null {
+    return this.checkId;
+  }
+
+  /** Read what is new. Returns whether anything changed. */
+  read(): boolean {
+    const { text, offset } = this.io.readLog(this.offset);
+    this.offset = offset;
+    const at = this.io.now().toISOString();
+    const phases: LiveLine[] = [];
+    if (this.io.readPhases !== undefined) {
+      const read = this.io.readPhases(this.phaseOffset);
+      this.phaseOffset = read.offset;
+      for (const line of read.text.split("\n")) {
+        try {
+          const o = JSON.parse(line) as { at?: string; phase?: string };
+          if (typeof o.phase === "string") phases.push({ kind: "phase", text: this.clean(o.phase), at: typeof o.at === "string" ? o.at : at });
+        } catch {
+          /* a partial line */
+        }
+      }
+    }
+    const fresh = [...phases, ...activityFrom(text).map((a) => ({ ...a, text: this.clean(a.text), at }))];
+    const spent = creditsFromUsage(this.io.readUsage());
+    let changed = fresh.length > 0;
+    let finished = this.state.finished;
+    const done = fresh.find((l) => l.kind === "done");
+    if (done !== undefined && finished === null) finished = done.text === "Finished" ? "success" : "neutral";
+    if (spent !== null && spent !== this.state.spentUsd) changed = true;
+    if (changed) {
+      this.state = {
+        ...this.state,
+        lines: [...this.state.lines, ...fresh].slice(-200),
+        spentUsd: spent ?? this.state.spentUsd,
+        finished,
+      };
+      this.dirty = true;
+    }
+    return changed;
+  }
+
+  /** Publish if due. */
+  async tick(): Promise<void> {
+    this.read();
+    const now = this.io.now();
+    if (this.checkId === null) {
+      this.state = { ...this.state, heartbeatAt: now.toISOString() };
+      this.checkId = await this.io.createCheck(liveTitle(this.state, now), liveSummary(this.state, now));
+      this.lastPublish = now.getTime();
+      this.dirty = false;
+    } else if (shouldPublish({ changed: this.dirty, lastAt: this.lastPublish, now: now.getTime() })) {
+      this.state = { ...this.state, heartbeatAt: now.toISOString() };
+      await this.io.updateCheck(this.checkId, liveTitle(this.state, now), liveSummary(this.state, now));
+      this.lastPublish = now.getTime();
+      this.dirty = false;
+    }
+    await this.comment(false);
+  }
+
+  private async comment(force: boolean): Promise<void> {
+    if (this.io.upsertComment === undefined || this.state.workItem === null) return;
+    const now = this.io.now();
+    if (!force && this.lastComment !== null && now.getTime() - this.lastComment < COMMENT_EVERY_MS) return;
+    this.commentId = await this.io.upsertComment(this.commentId, statusComment(this.state, this.links, now));
+    this.lastComment = now.getTime();
+  }
+
+  /** The last read, the final line and the conclusion. */
+  async finish(outcome?: "success" | "neutral"): Promise<LiveState> {
+    this.read();
+    const finished = outcome ?? this.state.finished ?? "neutral";
+    const now = this.io.now();
+    this.state = { ...this.state, finished, heartbeatAt: now.toISOString() };
+    if (this.checkId === null) this.checkId = await this.io.createCheck(liveTitle(this.state, now), liveSummary(this.state, now));
+    await this.io.updateCheck(this.checkId, liveTitle(this.state, now), liveSummary(this.state, now), finished);
+    await this.comment(true).catch(() => undefined);
+    return this.state;
+  }
+}
+
+/** The step summary: the step's timeline, spend and result. */
+export function stepSummary(s: LiveState, now: Date): string {
+  const rows = s.lines.filter((l) => l.kind !== "say").slice(-40).map((l) => `| ${l.at.slice(11, 19)} | ${l.text.replace(/\|/g, "\\|")} |`);
+  return [
+    `### ${roleName(s.role)}: ${s.finished === "success" ? "finished" : "stopped"} after ${elapsed(s.startedAt, now)}`,
+    "",
+    s.spentUsd === null ? "No model spend was recorded." : `Spent ${usd(s.spentUsd)}${s.capUsd === null ? "" : ` of its ${usd(s.capUsd)} cap`}.`,
+    "",
+    ...(rows.length === 0 ? ["Nothing was recorded."] : ["| Time (UTC) | What it did |", "|---|---|", ...rows]),
+    "",
+  ].join("\n");
+}
+
+/** What `bsf watch` needs to read. */
+export interface WatchIO {
+  /** The live record of the item's running run, or null when nothing runs. */
+  readonly liveRecord: () => Promise<{ readonly step: string; readonly phase?: string | null; readonly progress?: { readonly check_id: number } } | null>;
+  readonly check: (id: number) => Promise<{ readonly status: string; readonly conclusion: string | null; readonly output?: { readonly title?: string | null; readonly summary?: string | null } } | null>;
+  readonly print: (line: string) => void;
+  readonly sleep: (ms: number) => Promise<void>;
+}
+
+/**
+ * Follow a request in the terminal: the step and its phase, then the live
+ * feed and spend of the running agent, each line once, until nothing runs.
+ */
+export async function watch(io: WatchIO, opts: { readonly once?: boolean; readonly everyMs?: number; readonly maxTicks?: number } = {}): Promise<number> {
+  const seen = new Set<string>();
+  let lastHead = "";
+  for (let tick = 0; tick < (opts.maxTicks ?? Number.POSITIVE_INFINITY); tick++) {
+    const rec = await io.liveRecord();
+    if (rec === null) {
+      io.print(tick === 0 ? "Nothing is running for this request." : "Done: nothing is running any more.");
+      return 0;
+    }
+    let head = `${roleName(rec.step)}${rec.phase === undefined || rec.phase === null ? "" : ` (${rec.phase})`}`;
+    if (rec.progress !== undefined) {
+      const c = await io.check(rec.progress.check_id).catch(() => null);
+      const p = parseLiveSummary(c?.output?.summary);
+      if (c?.output?.title !== undefined && c.output.title !== null) head = c.output.title;
+      for (const l of p?.lines ?? []) {
+        const key = `${l.at}|${l.text}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        io.print(`${l.at.slice(11, 19)}  ${l.text}`);
+      }
+    }
+    if (head !== lastHead) {
+      io.print(`== ${head}`);
+      lastHead = head;
+    }
+    if (opts.once === true) return 0;
+    await io.sleep(opts.everyMs ?? 10_000);
+  }
+  return 0;
+}

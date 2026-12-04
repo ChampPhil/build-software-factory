@@ -234,6 +234,15 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       End the conversation. The log stays; it is what the spec stage reads.
   bsf brainstorm reject WORK_ITEM --outcome duplicate|out_of_scope --reason TEXT [--duplicate-of wi_...]
       Close the request as a duplicate or out of scope from inside the conversation.
+  bsf live start --role R [--work-item WI] [--cap-credits N] [--attempt N] [--pr N]
+  bsf live serve --role R [--work-item WI] [--cap-credits N] [--attempt N] [--pr N]
+  bsf live stop [--outcome success|neutral]
+      The live reporter beside a role's agent: what it is doing and what it
+      has spent, on the factory/live check run and the request's status
+      comment, while it works. stop concludes the check and writes the step
+      summary. Never fails the job.
+  bsf watch ISSUE|wi_...|RUN_ID [--once]
+      Print a running request's live feed and spend in the terminal.
   bsf talk start --socket PATH --work-item-file FILE
   bsf talk serve --socket PATH --work-item-file FILE
   bsf talk stop --socket PATH
@@ -694,6 +703,10 @@ async function main(argv: readonly string[]): Promise<number> {
       return brainstormCommand(second, command.slice(2), args);
     case "talk":
       return talkCommand(second, args);
+    case "watch":
+      return watchCommand(second, args);
+    case "live":
+      return liveCommand(second, args);
 
     case "consistency":
       return consistencyCommand(args);
@@ -1762,6 +1775,30 @@ async function runCommand(second: string | undefined, args: Args, third?: string
               ? "verifier"
               : (roles[0] ?? "builder");
     setOutput("first_step", firstStep);
+    // The plan, on the run's own page: which roles run, which are skipped
+    // and why, so a person reading the Actions run knows what to expect.
+    const summaryPath = process.env["GITHUB_STEP_SUMMARY"];
+    if (summaryPath !== undefined) {
+      const { appendFileSync } = await import("node:fs");
+      const steps = [
+        runsTriage ? (needsReproduce ? "triage (decision only), then reproduce the bug" : "triage (decision only)") : null,
+        effectiveBrainstormOpen ? "a conversation with the requester" : null,
+        ...roles,
+      ].filter((s): s is string => s !== null);
+      appendFileSync(
+        summaryPath,
+        [
+          `### Plan for ${workItemId}`,
+          "",
+          `**Pipeline:** ${pipeline}${plan.escalate ? " (escalated to a person)" : budgetWait ? " (waiting for budget)" : ""}`,
+          "",
+          `**Steps:** ${steps.length === 0 ? "none" : steps.join(" → ")}`,
+          "",
+          `**Why:** ${plan.reason}`,
+          "",
+        ].join("\n"),
+      );
+    }
     // Escalation is an outcome, not a crash: the jobs downstream read
     // `proceed`, and failing this job would bury the reason under red.
     return 0;
@@ -3104,6 +3141,282 @@ async function talkCommand(second: string | undefined, args: Args): Promise<numb
   die(`the conversation service did not start; its log is at ${logPath}`);
 }
 
+/**
+ * `bsf live start|serve|stop`: the progress reporter beside a role's agent.
+ *
+ * It only shows; it never decides. So nothing here fails the job: a reporter
+ * that cannot start or publish says so in the log and the role runs as before.
+ *
+ *   start  --role R [--work-item WI] [--cap-credits N] [--attempt N] [--pr N]
+ *          reads FACTORY_APP_CLIENT_ID and FACTORY_APP_PRIVATE_KEY from its own
+ *          step's environment and hands the key to `serve` on stdin
+ *   serve  the loop (started by start, detached)
+ *   stop   [--outcome success|neutral] the final line, the conclusion, and the
+ *          step summary
+ */
+async function liveCommand(second: string | undefined, args: Args): Promise<number> {
+  const pjoin = join;
+  const { existsSync: exists, mkdirSync: mkdir, readFileSync: read, writeFileSync: write, rmSync: rm, openSync, readSync, closeSync, statSync, appendFileSync } = await import("node:fs");
+  const dir = pjoin(process.env["RUNNER_TEMP"] ?? "/tmp", "bsf-live");
+  const pidFile = pjoin(dir, "serve.pid");
+  const stateFile = pjoin(dir, "state.json");
+  const stopFile = pjoin(dir, "stop");
+  const doneFile = pjoin(dir, "done");
+  const say = (l: string): void => void process.stdout.write(`${l}\n`);
+  if (second === "stop") {
+    const outcome = args["outcome"] === "success" || args["outcome"] === "neutral" ? String(args["outcome"]) : "";
+    if (!exists(pidFile)) {
+      say("the live reporter was not running");
+      return 0;
+    }
+    write(stopFile, outcome);
+    for (let i = 0; i < 120 && !exists(doneFile); i++) await new Promise((r) => setTimeout(r, 250));
+    if (!exists(doneFile)) {
+      try {
+        process.kill(Number(read(pidFile, "utf8").trim()), "SIGTERM");
+      } catch {
+        /* gone */
+      }
+      say("the live reporter did not finish in time; stopped it");
+    }
+    const summaryPath = process.env["GITHUB_STEP_SUMMARY"];
+    if (summaryPath !== undefined && exists(stateFile)) {
+      const { stepSummary } = await import("./commands/live.js");
+      appendFileSync(summaryPath, stepSummary(JSON.parse(read(stateFile, "utf8")) as import("./commands/live.js").LiveState, new Date()));
+    }
+    return 0;
+  }
+  if (second === "serve") {
+    const live = await import("./commands/live.js");
+    const { mintInstallationToken, tokenSource } = await import("./lib/app-token.js");
+    const key = await new Promise<string>((resolve) => {
+      let text = "";
+      process.stdin.setEncoding("utf8");
+      process.stdin.on("data", (d: string) => (text += d));
+      process.stdin.on("end", () => resolve(text));
+    });
+    const repo = requireRepo();
+    const clientId = process.env["FACTORY_APP_CLIENT_ID"] ?? "";
+    const token = tokenSource(() => mintInstallationToken(clientId, key, repo, { checks: "write", issues: "write" }));
+    const gh = async (): Promise<GitHub> => new GitHub({ repo, token: await token() });
+    const role = String(args["role"]);
+    const workItem = typeof args["work-item"] === "string" && args["work-item"] !== "" ? args["work-item"] : null;
+    const pr = typeof args["pr"] === "string" && /^\d+$/.test(args["pr"]) ? Number(args["pr"]) : null;
+    let sha = process.env["GITHUB_SHA"] ?? "";
+    if (pr !== null) sha = (await (await gh()).get<{ head: { sha: string } }>(`repos/${repo}/pulls/${pr}`).catch(() => null))?.head.sha ?? sha;
+    // The reporter starts before the work item is fetched, so the issue is
+    // looked up when it is first needed.
+    const { issueOfWorkItem } = await import("./commands/talk.js");
+    let issue: number | null = null;
+    const issueNow = (): number | null => {
+      if (issue !== null || workItem === null) return issue;
+      try {
+        issue = issueOfWorkItem(JSON.parse(read("/tmp/gh-aw/agent/bsf/work-item.json", "utf8")) as Parameters<typeof issueOfWorkItem>[0]);
+      } catch {
+        issue = null;
+      }
+      return issue;
+    };
+    const { liveDir, PHASES_FILE } = await import("./lib/live-phase.js");
+    const phasesPath = pjoin(liveDir(), PHASES_FILE);
+    let redactValues: string[] = [];
+    try {
+      redactValues = JSON.parse(read(pjoin(process.env["RUNNER_TEMP"] ?? "/tmp", "bsf-app", "redact.json"), "utf8")) as string[];
+    } catch {
+      /* no sandbox in this step */
+    }
+    const stdio = "/tmp/gh-aw/agent-stdio.log";
+    const usage = "/tmp/gh-aw/sandbox/firewall/logs/api-proxy-logs/token-usage.jsonl";
+    const capCredits = typeof args["cap-credits"] === "string" ? Number(args["cap-credits"]) : NaN;
+    const server = process.env["GITHUB_SERVER_URL"] ?? "https://github.com";
+    const runId = process.env["GITHUB_RUN_ID"];
+    const reporter = new live.LiveReporter(
+      {
+        readLog: (offset) => {
+          if (!exists(stdio)) return { text: "", offset };
+          const size = statSync(stdio).size;
+          if (size <= offset) return { text: "", offset: size < offset ? 0 : offset };
+          const fd = openSync(stdio, "r");
+          const len = Math.min(size - offset, 4 * 1024 * 1024);
+          const buf = Buffer.alloc(len);
+          readSync(fd, buf, 0, len, offset);
+          closeSync(fd);
+          // Only whole lines: the rest is read next time.
+          const text = buf.toString("utf8");
+          const cut = text.lastIndexOf("\n");
+          return cut < 0 ? { text: "", offset } : { text: text.slice(0, cut + 1), offset: offset + Buffer.byteLength(text.slice(0, cut + 1)) };
+        },
+        readUsage: () => (exists(usage) ? read(usage, "utf8") : ""),
+        readPhases: (offset) => {
+          if (!exists(phasesPath)) return { text: "", offset };
+          const all = read(phasesPath, "utf8");
+          return { text: all.slice(offset), offset: all.length };
+        },
+        createCheck: async (title, summary) =>
+          (
+            await (await gh()).send<{ id: number }>("POST", `repos/${repo}/check-runs`, {
+              name: `${live.LIVE_CHECK_PREFIX}${role}`,
+              head_sha: sha,
+              status: "in_progress",
+              ...(runId === undefined ? {} : { details_url: `${server}/${repo}/actions/runs/${runId}`, external_id: `${runId}:${role}` }),
+              output: { title, summary },
+            })
+          ).id,
+        updateCheck: async (id, title, summary, conclusion) => {
+          await (await gh()).send("PATCH", `repos/${repo}/check-runs/${id}`, {
+            output: { title, summary },
+            ...(conclusion === undefined ? {} : { status: "completed", conclusion }),
+          });
+        },
+        ...(workItem === null
+          ? {}
+          : {
+              upsertComment: async (id: number | null, body: string) => {
+                const issue = issueNow();
+                if (issue === null) return null;
+                const client = await gh();
+                if (id !== null) {
+                  await client.send("PATCH", `repos/${repo}/issues/comments/${id}`, { body });
+                  return id;
+                }
+                const mark = live.STATUS_MARK(workItem ?? "");
+                const existing = (await client.get<{ id: number; body?: string }[]>(`repos/${repo}/issues/${issue}/comments?per_page=100`).catch(() => [])).find((c) =>
+                  (c.body ?? "").startsWith(mark),
+                );
+                if (existing !== undefined) {
+                  await client.send("PATCH", `repos/${repo}/issues/comments/${existing.id}`, { body });
+                  return existing.id;
+                }
+                return (await client.send<{ id: number }>("POST", `repos/${repo}/issues/${issue}/comments`, { body })).id;
+              },
+            }),
+        now: () => new Date(),
+        log: say,
+      },
+      {
+        role,
+        workItem,
+        capUsd: Number.isFinite(capCredits) ? capCredits / 100 : null,
+        attempt: typeof args["attempt"] === "string" ? Math.max(1, Number(args["attempt"]) || 1) : 1,
+        redactValues,
+        links: {
+          ...(runId === undefined ? {} : { run: `${server}/${repo}/actions/runs/${runId}` }),
+          ...(process.env["BSF_DASHBOARD_URL"] === undefined || workItem === null ? {} : { dashboard: `${process.env["BSF_DASHBOARD_URL"]}/request?id=${workItem}` }),
+        },
+      },
+    );
+    write(pidFile, String(process.pid));
+    say(`reporting ${role} on ${sha.slice(0, 8)}`);
+    // The pull request says the step is running, once at the start and once
+    // at the end, through its own token: one that cannot edit pull requests
+    // only loses this line.
+    const prBody = async (line: string | null): Promise<void> => {
+      if (pr === null) return;
+      try {
+        const client = new GitHub({ repo, token: await mintInstallationToken(clientId, key, repo, { pull_requests: "write" }).then((t) => t.token) });
+        const now = await client.get<{ body: string | null }>(`repos/${repo}/pulls/${pr}`);
+        const next = live.withProgressLine(now.body ?? "", line);
+        if (next !== (now.body ?? "")) await client.send("PATCH", `repos/${repo}/pulls/${pr}`, { body: next });
+      } catch (e) {
+        say(`the pull request's progress line was not written: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    };
+    let linked = false;
+    for (;;) {
+      await reporter.tick().catch((e: unknown) => say(`not published: ${e instanceof Error ? e.message : String(e)}`));
+      if (!linked && reporter.check !== null) {
+        linked = true;
+        if (workItem !== null) {
+          const { recordLiveProgress } = await import("./commands/run-lifecycle.js");
+          // Once: the dashboard finds the check from the live record.
+          await recordLiveProgress(await gh(), workItem, { check_id: reporter.check, sha, role }).catch(() => undefined);
+        }
+        const checkUrl = `${server}/${repo}/pull/${pr ?? 0}/checks?check_run_id=${reporter.check}`;
+        await prBody(`The ${role} is working on this now. [Follow it live](${checkUrl}).`);
+      }
+      write(stateFile, JSON.stringify(reporter.current));
+      if (exists(stopFile)) {
+        const outcome = read(stopFile, "utf8").trim();
+        if (linked) await prBody(null);
+        try {
+          const final = await reporter.finish(outcome === "success" || outcome === "neutral" ? outcome : undefined);
+          write(stateFile, JSON.stringify(final));
+        } catch (e) {
+          say(`the final update was not published: ${e instanceof Error ? e.message : String(e)}`);
+        }
+        write(doneFile, "1");
+        return 0;
+      }
+      await new Promise((r) => setTimeout(r, 5000));
+    }
+  }
+  if (second !== "start") die("usage: bsf live start --role R [--work-item WI] [--cap-credits N] [--attempt N] [--pr N] | bsf live stop [--outcome success|neutral]");
+  const key = process.env["FACTORY_APP_PRIVATE_KEY"] ?? "";
+  if (key === "" || (process.env["FACTORY_APP_CLIENT_ID"] ?? "") === "" || typeof args["role"] !== "string") {
+    say("the live reporter needs --role, FACTORY_APP_CLIENT_ID and FACTORY_APP_PRIVATE_KEY; this step runs without it");
+    return 0;
+  }
+  mkdir(dir, { recursive: true });
+  for (const f of [pidFile, stopFile, doneFile, stateFile]) rm(f, { force: true });
+  const { spawn } = await import("node:child_process");
+  const out = openSync(pjoin(dir, "serve.log"), "a");
+  const pass = ["role", "work-item", "cap-credits", "attempt", "pr"].flatMap((k) => (typeof args[k] === "string" && args[k] !== "" ? [`--${k}`, String(args[k])] : []));
+  const env = { ...process.env };
+  delete env["FACTORY_APP_PRIVATE_KEY"];
+  const child = spawn(process.execPath, [process.argv[1]!, "live", "serve", ...pass], { detached: true, stdio: ["pipe", out, out], env });
+  child.stdin?.end(key);
+  child.unref();
+  for (let i = 0; i < 60; i++) {
+    await new Promise((r) => setTimeout(r, 250));
+    if (exists(pidFile)) {
+      say(`the live reporter is up for ${String(args["role"])} (log: ${pjoin(dir, "serve.log")})`);
+      return 0;
+    }
+  }
+  say(`the live reporter did not start; its log is at ${pjoin(dir, "serve.log")}`);
+  return 0;
+}
+
+/** `bsf watch ISSUE|wi_...|RUN_ID [--once]`: a running request's live feed, in the terminal. */
+async function watchCommand(target: string | undefined, args: Args): Promise<number> {
+  if (target === undefined || target === "") die("usage: bsf watch ISSUE|wi_...|RUN_ID [--once]");
+  const { watch } = await import("./commands/live.js");
+  const { FactoryStore, livePath, workItemPath } = await import("./lib/store.js");
+  const gh = new GitHub({ repo: requireRepo() });
+  const store = new FactoryStore(gh);
+  type Rec = { step: string; phase?: string | null; progress?: { check_id: number }; actions_run?: number; work_item?: string };
+  const findItem = async (): Promise<string | null> => {
+    if (target.startsWith("wi_")) return target;
+    const n = Number(target.replace(/^#/, ""));
+    if (!Number.isInteger(n) || n <= 0) return null;
+    const ledger = await store.ledger(new Date().toISOString());
+    const byIssue = ledger.open.find((o) => (o as { source_ref?: string | null }).source_ref === `#${n}`);
+    if (byIssue !== undefined) return byIssue.work_item;
+    // Not an issue number: an Actions run id.
+    for (const p of (await store.data.list("live/").catch(() => [] as readonly string[])).filter((x) => x.endsWith(".json"))) {
+      const rec = await store.data.readJson<Rec>(p).catch(() => null);
+      if (rec?.actions_run === n && rec.work_item !== undefined) return rec.work_item;
+    }
+    return null;
+  };
+  const item = await findItem();
+  if (item === null) die(`no request matches ${target}`);
+  return watch(
+    {
+      liveRecord: async () => {
+        const doc = await store.get<{ runs?: string[] }>(workItemPath(item), "work-item").catch(() => null);
+        const run = doc?.runs?.at(-1);
+        if (run === undefined) return null;
+        return store.get<Rec>(livePath(run), "live").catch(() => null);
+      },
+      check: (id) => gh.get(`repos/${gh.repo}/check-runs/${id}`),
+      print: (l) => void process.stdout.write(`${l}\n`),
+      sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    },
+    { once: args["once"] === true },
+  );
+}
+
 async function uninstallCommand(args: Args): Promise<number> {
   const root = typeof args["root"] === "string" ? args["root"] : process.cwd();
   const gh = new GitHub({ repo: requireRepo() });
@@ -3354,6 +3667,8 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
         `${r.envNames.length} variable(s) in ${r.envFile}\n`,
     );
     setOutput("tier", r.tier);
+    const { livePhase } = await import("./lib/live-phase.js");
+    livePhase(`Sandbox: ready (${r.tier})`);
     // --serve: a role that looks at the app. Where the sandbox needs the
     // runner (or --always-host is passed by the setup walkthrough), the app
     // runs here, with its services and stubs, and the agent finds the address

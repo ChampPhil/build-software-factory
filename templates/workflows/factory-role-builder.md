@@ -199,6 +199,19 @@ pre-agent-steps:
       echo "$RUNNER_TEMP/bsf" >> "$GITHUB_PATH"
       chmod +x "$RUNNER_TEMP/bsf/"*
       "$RUNNER_TEMP/bsf/bsf" --version
+  # What the agent is doing and what it has spent, published while it works:
+  # the factory/live check run and the request's status comment. It runs on
+  # the runner beside the agent; the App key reaches it on stdin and never
+  # the agent's container. It only shows, so it never fails the job.
+  - name: Start the live reporter
+    shell: bash
+    env:
+      FACTORY_APP_CLIENT_ID: ${{ vars.FACTORY_APP_CLIENT_ID }}
+      FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+      WORK_ITEM: ${{ inputs.work_item }}
+      ATTEMPT: ${{ inputs.attempt }}
+      PR: ${{ inputs.pr_number }}
+    run: bsf live start --role builder --cap-credits 400 --work-item "$WORK_ITEM" --attempt "$ATTEMPT" --pr "$PR"
   # The agent's container sees /tmp/gh-aw, not $RUNNER_TEMP or the runner's
   # PATH, so the trusted runner is copied to the one path every prompt uses.
   - name: Give the agent the trusted runner
@@ -379,6 +392,12 @@ pre-agent-steps:
     run: bsf conflicts context "$WORK_ITEM" --out /tmp/gh-aw/agent/bsf/rebuild
 
 post-steps:
+  # First, so the check and the status comment say the step ended before
+  # anything slower runs.
+  - name: Stop the live reporter
+    if: always()
+    shell: bash
+    run: bsf live stop
   # What this step spent, for the caller's settle job: the agent's cost as
   # the session recorded it (or priced from its tokens at list price, if
   # higher), and the name of the threat-detection artifact, whose usage the

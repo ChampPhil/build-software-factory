@@ -13,6 +13,7 @@ import { completeGithubLogin, needsRefresh, refreshSession, REFRESH_MARGIN_MS } 
 import { GitHubClient } from "@/lib/github";
 import { useClient, useFactorySettings, useGuardrails, useIndex, useIssues, useLedger, useLive, usePulls, useVerdicts, useWorkItems, type Loaded } from "@/lib/data";
 import { settleLive, signalsFrom } from "@/lib/truth";
+import { needSignal, useAttentionSignals } from "@/lib/notify";
 import type { LiveFile } from "@/lib/types";
 import { runAction, sweep, type Held, type HeldData } from "@/lib/optimistic";
 import { issueOf, needsFrom, requestsFrom, requestIds, statusName } from "@/lib/view";
@@ -437,6 +438,7 @@ function SignedIn({
   });
   const needs = needsList.length;
   const signals = signalsFrom(needsList, settled?.active ?? []);
+  useAttentionSignals(needsList.map(needSignal), (settled?.active ?? []).map((l) => ({ id: `run:${l.work_item}`, title: l.work_item })));
   const ready =
     [index, ledger, liveRaw, pulls, issues].every((r) => r.state !== "loading") && settled !== null && (verdictIds.length === 0 || verdicts.state !== "loading");
 

@@ -6,6 +6,8 @@ import type { WorkflowRunSummary } from "@/lib/github";
 import { costMismatch, recordedModel, recordedTokens } from "@/lib/metrics";
 import { clock, dur, pathFor, pipeName, since, stepName, STEP_SHORT, usd, outcomeName } from "@/lib/view";
 import { Check, Cross, OutcomeBadge, Pending, Spin, Tries } from "@/components/ui";
+import { LiveFeed } from "@/components/live-feed";
+import { useApp } from "@/components/app";
 
 /**
  * A model's name without the vendor prefix, or an empty string when the run
@@ -107,6 +109,7 @@ export function RunCard({ run, open }: { run: RunFile; open: boolean }) {
 
 /** A run that is going now: where it is, how long, what it has spent. */
 export function LiveRun({ live, title, requestKind }: { live: LiveFile; title?: string | undefined; requestKind?: string | null | undefined }) {
+  const { client } = useApp();
   const path = pathFor(live.pipeline, requestKind);
   const at = live.step === "gate" ? path.indexOf("gate") : path.indexOf(live.step);
   return (
@@ -115,6 +118,7 @@ export function LiveRun({ live, title, requestKind }: { live: LiveFile; title?: 
       <p className="live-line">
         <Spin />
         {stepName(live.step)}
+        {live.phase != null && live.phase !== "" ? <span className="muted">: {live.phase}</span> : null}
         {(live.attempt ?? 1) > 1 ? `, try ${live.attempt} of ${live.of ?? 3}` : ""}.
         <Tries attempt={live.attempt ?? 1} of={live.of ?? 3} />
       </p>
@@ -150,6 +154,7 @@ export function LiveRun({ live, title, requestKind }: { live: LiveFile; title?: 
           </div>
         )}
       </div>
+      <LiveFeed client={client} live={live} />
     </section>
   );
 }
@@ -199,6 +204,7 @@ export function WorkItemCard({
   issueUrl?: string | null | undefined;
   prUrl?: string | null | undefined;
 }) {
+  const { client } = useApp();
   const path = pathFor(live.pipeline, requestKind);
   const at = path.indexOf(live.step === "gate" ? "gate" : live.step);
   const attempt = live.attempt ?? 1;
@@ -227,6 +233,7 @@ export function WorkItemCard({
           );
         })}
       </ol>
+      <LiveFeed client={client} live={live} compact />
       <div className="wi-foot">
         <dl className="wi-figs">
           <div>

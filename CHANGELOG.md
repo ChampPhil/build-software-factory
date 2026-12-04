@@ -6,6 +6,41 @@ sees in their upgrade pull request.
 
 ## Unreleased
 
+### Watch the factory work, as it works
+
+Until now a running step was a black box until it ended. Now every agent step
+reports what it is doing while it does it.
+
+- **`bsf live`** runs beside each role's agent, on the runner, never inside
+  the agent's sandbox. It reads the agent's activity and the API proxy's
+  exact spend, and every 30 seconds at most (a heartbeat every 2 minutes) it
+  updates a check run named `factory/live: <role>`. Its title reads like
+  "Builder: running npm test, $0.84 of $2.50, 6m 10s". Everything published
+  goes through the sandbox's redaction first.
+- **The request issue** gets one status comment, edited in place, with the
+  stage, the latest activity, spend so far and links. Editing sends no
+  notification.
+- **The pull request** shows the live check while a step runs, and its body
+  says "In progress" with a link to it until the step ends.
+- **Each Actions job** writes a step summary: the timeline, spend and result.
+  The plan job writes which steps it chose and why.
+- **Inside a step**, the sandbox names its phase: installing, warming up,
+  loading the seed data, ready.
+- **`bsf watch <issue | work item | run>`** prints the same feed in a
+  terminal, and setup's progress watch prints what the walkthrough agent is
+  doing.
+- **The dashboard** shows a live feed on every running request: the latest
+  lines easing in, a ticking clock, spend against the step's cap, and how
+  fresh the news is (quiet after 3 minutes, possibly stalled after 10). The
+  Briefing's spend line counts what running steps hold, the tab title and
+  icon carry the count of things waiting on you, and the Factory page can
+  turn on browser notifications.
+- **The Spend page shows step records again.** It looked for them under the
+  factory's run id; they are filed under the Actions run's.
+- Additive schema fields: `live.json` `phase`, `updated_at` and `progress`.
+- **Retrying is not broken.** A request on its second try is shown in amber,
+  not red. Red is kept for a factory that cannot run.
+
 ### Each run gets only the steps it needs
 
 A README typo on the owner's repo (`factory-run #128`) spent fifteen minutes in

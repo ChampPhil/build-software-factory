@@ -11,6 +11,7 @@ import type { StandingGoalsFile } from "@/lib/types";
 import { useApp, explain } from "@/components/app";
 import { usePull, useCheckRuns } from "@/lib/data";
 import { Out } from "@/components/ui";
+import { useNotifySetting } from "@/lib/notify";
 
 const STAGE_TEXT: Readonly<Record<Stage, string>> = {
   reading: "Reading the current settings…",
@@ -312,5 +313,23 @@ export function AskFactory() {
         </button>
       </div>
     </form>
+  );
+}
+
+/** A browser notification when a run finishes or something needs you. Kept in this browser only. */
+export function NotifySetting() {
+  const [on, set, supported] = useNotifySetting();
+  if (!supported) return <p className="muted">This browser can&rsquo;t show notifications.</p>;
+  return (
+    <div className="setting">
+      <label htmlFor="s-notify">
+        <b>Tell me when something changes</b>
+        <span className="muted"> A notification from this browser when a run finishes or something needs you, even in another tab.</span>
+      </label>
+      <span className="switch">
+        <input id="s-notify" type="checkbox" role="switch" checked={on} onChange={(e) => set(e.target.checked)} />
+        <span />
+      </span>
+    </div>
   );
 }

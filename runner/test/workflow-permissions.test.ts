@@ -77,9 +77,11 @@ describe("every runner step that may call GitHub has a token", () => {
   // `repo-prose` and `prose-budget` are local too: the repo's own conventions
   // are files in the checkout, and the budget is their size.
   // `journeys look` compares the journey list with the pages in the checkout.
+  // `live start` mints its own short-lived tokens from the App key, so the
+  // reporter can outlive an hour-long token; `live stop` only signals it.
   // `browser serve` starts Chromium on the runner; `media ensure-ffmpeg`
   // installs the encoder from the runner's packages or a pinned download.
-  const LOCAL_ONLY = /\bbsf (models|--version|browser serve|media ensure-ffmpeg|recompile-prepare|sandbox (start|trial|freeze|check|walkthrough-check|app-log|report --trial)|spec check|budget measure|repo-prose|prose-budget|journeys look|credentials check|setup (ready|submit|status)|talk stop)\b/;
+  const LOCAL_ONLY = /\bbsf (models|--version|browser serve|media ensure-ffmpeg|recompile-prepare|sandbox (start|trial|freeze|check|walkthrough-check|app-log|report --trial)|spec check|budget measure|repo-prose|prose-budget|journeys look|credentials check|setup (ready|submit|status)|talk stop|live (start|stop))\b/;
   const files = readdirSync(WORKFLOWS).filter((f) => /^factory-.*\.(yml|md)$/.test(f));
   for (const file of files) {
     it(file, () => {

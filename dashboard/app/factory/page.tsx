@@ -6,7 +6,7 @@ import { storedEnforcement } from "@/lib/settings";
 import { useActions, useHealthIssues, useStandingGoals, useWriters } from "@/lib/data";
 import { ago, day, workflowName } from "@/lib/view";
 import { useApp } from "@/components/app";
-import { AskFactory, Goals, SettingsForm } from "@/components/settings";
+import { AskFactory, Goals, NotifySetting, SettingsForm } from "@/components/settings";
 import { WorkflowState } from "@/components/run-view";
 import { Check, Cross, Loading, Out, Skel } from "@/components/ui";
 import { useTitle } from "@/components/title";
@@ -150,6 +150,7 @@ export default function Factory() {
             {settings.state === "loading" && <Loading what="the settings" />}
             {settings.state === "ready" && settings.data === null && <p className="muted">There&rsquo;s no settings file yet. Setup writes it.</p>}
             {settings.state === "ready" && settings.data !== null && <SettingsForm yaml={settings.data} enforcement={health?.enforcement ?? storedEnforcement(settings.data)} />}
+            <NotifySetting />
           </section>
 
           <section id="goals">

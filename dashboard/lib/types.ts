@@ -125,6 +125,13 @@ export interface LiveFile {
   readonly of?: number;
   readonly started_at: string;
   readonly cost_usd_so_far?: number;
+  /** The phase inside the step: the sandbox's install, a gate's check. */
+  readonly phase?: string | null;
+  readonly updated_at?: string;
+  /** The Actions run carrying it. */
+  readonly actions_run?: number;
+  /** Where the running step publishes its live feed: the factory/live check run. */
+  readonly progress?: { readonly check_id: number; readonly sha: string; readonly role: string };
 }
 
 export interface RunFile {
