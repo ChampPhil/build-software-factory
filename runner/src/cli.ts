@@ -233,6 +233,7 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf brainstorm close WORK_ITEM --understood TEXT
       End the conversation. The log stays; it is what the spec stage reads.
   bsf brainstorm reject WORK_ITEM --outcome duplicate|out_of_scope --reason TEXT [--duplicate-of wi_...]
+  bsf brainstorm stop WORK_ITEM --why done|unwanted
       Close the request as a duplicate or out of scope from inside the conversation.
   bsf live start --role R [--work-item WI] [--cap-credits N] [--attempt N] [--pr N]
   bsf live serve --role R [--work-item WI] [--cap-credits N] [--attempt N] [--pr N]
@@ -2880,7 +2881,7 @@ async function brainstormCommand(second: string | undefined, rest: readonly stri
   // `bsf brainstorm say|wait|close WORK_ITEM ...` holds the conversation;
   // `bsf brainstorm WORK_ITEM` reads it. The verbs are checked first, so a
   // work item is never mistaken for one.
-  if (second === "say" || second === "wait" || second === "close" || second === "frame" || second === "reject") {
+  if (second === "say" || second === "wait" || second === "close" || second === "frame" || second === "reject" || second === "stop") {
     return brainstormTurnCommand(second, rest[0], args);
   }
   const id = second;
@@ -2905,7 +2906,7 @@ async function brainstormCommand(second: string | undefined, rest: readonly stri
  * anything being re-read or re-primed.
  */
 async function brainstormTurnCommand(
-  sub: "say" | "wait" | "close" | "frame" | "reject",
+  sub: "say" | "wait" | "close" | "frame" | "reject" | "stop",
   workItem: string | undefined,
   args: Args,
 ): Promise<number> {
@@ -2942,6 +2943,29 @@ async function brainstormTurnCommand(
     if (understood === "") die("usage: bsf brainstorm close WORK_ITEM --understood TEXT");
     await bs.closeBrainstorm(gh, workItem, understood, nowIso());
     process.stdout.write("the conversation is closed; the spec stage reads the log from here\n");
+    return 0;
+  }
+
+  if (sub === "stop") {
+    // The person said stop mid-conversation: it is already done, or they no
+    // longer want it. The same stop a reply to intake makes, so the issue
+    // hears "Alright, I'll stop here." and nothing more is built.
+    const why = typeof args["why"] === "string" ? args["why"].trim() : "";
+    if (why !== "done" && why !== "unwanted") die("usage: bsf brainstorm stop WORK_ITEM --why done|unwanted");
+    const { stopRequest } = await import("./commands/stop.js");
+    const { issueOfWorkItem } = await import("./commands/talk.js");
+    const { FactoryStore } = await import("./lib/store.js");
+    const item = await new FactoryStore(gh).data.readJson<{ source?: { ref?: string | null } }>(`work-items/${workItem}.json`).catch(() => null);
+    const convo = await bs.readBrainstorm(gh, workItem).catch(() => null);
+    const asker = [...(convo?.turns ?? [])].reverse().find((t) => t.who !== "factory");
+    await bs.closeBrainstorm(gh, workItem, why === "done" ? "Stopped: the person said it is already done." : "Stopped: the person no longer wants it.", nowIso());
+    const self = Number(process.env["GITHUB_RUN_ID"] ?? "");
+    const r = await stopRequest({
+      gh, workItem, issue: issueOfWorkItem(item), why, actor: asker?.who ?? "the author", now: nowIso(),
+      ...(Number.isFinite(self) && self > 0 ? { keepRun: self } : {}),
+    });
+    process.stdout.write(`${workItem} stopped${r.closedPrs.length > 0 ? `; closed ${r.closedPrs.map((n) => `#${n}`).join(", ")}` : ""}. End here: nothing more is built.
+`);
     return 0;
   }
 

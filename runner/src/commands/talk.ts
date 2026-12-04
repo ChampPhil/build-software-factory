@@ -28,6 +28,8 @@ export const TALK_VERBS: Readonly<Record<string, readonly string[]>> = {
   wait: ["issue", "author", "idle", "poll"],
   close: ["understood"],
   reject: ["outcome", "reason", "duplicate-of"],
+  // The person said stop in the conversation: "never mind", "already fixed".
+  stop: ["why"],
 };
 
 /** Verbs that act on the issue, so their `--issue` must be this run's. */

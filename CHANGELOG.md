@@ -56,6 +56,9 @@ on the dashboard, though the gates passed minutes later every time.
     closes a request.
 - **Closing the issue stops the work.** `factory-intake` now hears `closed`.
   A merge closing the issue of a change in review is not a stop.
+- **The conversation can stop too.** When the person says stop mid-
+  brainstorm, the agent runs `bsf brainstorm stop --why done|unwanted`. It is
+  the same stop, and the run ends there.
 - **The dashboard's Stop is the same stop.** It cancels a run still waiting
   to start, and says "Alright, I'll stop here." on the issue.
 

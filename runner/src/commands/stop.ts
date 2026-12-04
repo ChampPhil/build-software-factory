@@ -133,7 +133,10 @@ export async function stopRequest(opts: {
 }): Promise<StopReport> {
   const { gh } = opts;
   const words = opts.why === "done" ? "the work is already done" : opts.why === "unwanted" ? "they no longer want it" : "they closed the issue";
-  const r = await dropItems({ gh, ids: [opts.workItem], why: words, now: opts.now, by: `@${opts.actor} said ${words}` });
+  const r = await dropItems({
+    gh, ids: [opts.workItem], why: words, now: opts.now, by: `@${opts.actor} said ${words}`,
+    ...(opts.keepRun === undefined ? {} : { keepRun: opts.keepRun }),
+  });
   const cancelled = [...r.cancelledRuns, ...(await cancelPendingRuns(gh, opts.workItem, [...r.cancelledRuns, ...(opts.keepRun === undefined ? [] : [opts.keepRun])]))];
   if (opts.issue !== null) await sayStopped(gh, opts.issue, opts.why);
   return { dropped: r.dropped.length > 0, cancelledRuns: cancelled, closedPrs: r.closedPrs };

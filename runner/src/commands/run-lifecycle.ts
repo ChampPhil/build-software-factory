@@ -1939,6 +1939,8 @@ export async function dropItems(opts: {
   readonly now: string;
   /** How the PR comment names who dropped it. Defaults to an owner; the stale sweep says the factory did. */
   readonly by?: string;
+  /** The Actions run doing the dropping, which must not cancel itself. */
+  readonly keepRun?: number;
 }): Promise<DropReport> {
   const store = new FactoryStore(opts.gh);
   const ledger = await store.ledger(opts.now);
@@ -1963,7 +1965,7 @@ export async function dropItems(opts: {
     if (runId !== undefined) {
       const live = await store.get<{ actions_run?: number }>(livePath(runId), "live");
       if (live !== null) {
-        if (live.actions_run !== undefined) {
+        if (live.actions_run !== undefined && live.actions_run !== opts.keepRun) {
           await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/runs/${live.actions_run}/cancel`, {}).then(
             () => cancelledRuns.push(live.actions_run as number),
             () => undefined,
