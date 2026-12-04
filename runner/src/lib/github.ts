@@ -68,7 +68,8 @@ function execWithInput(
       if (killed) return;
       if (overflow) reject(new Error(`output exceeded ${opts.maxBuffer} bytes`));
       else if (code === 0) resolve({ stdout });
-      else reject(Object.assign(new Error(stderr.trim() || `${file} exited ${String(code)}`), { stderr }));
+      // stdout too: `gh api -i` prints a 304's head and still exits non-zero.
+      else reject(Object.assign(new Error(stderr.trim() || `${file} exited ${String(code)}`), { stderr, stdout }));
     });
     // EPIPE if the child exits before reading it all, which is not an error
     // here: it already has what it needs, or it failed for its own reasons.

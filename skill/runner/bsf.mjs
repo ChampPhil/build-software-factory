@@ -7735,7 +7735,7 @@ function execWithInput(file, args, opts) {
       if (killed) return;
       if (overflow) reject(new Error(`output exceeded ${opts.maxBuffer} bytes`));
       else if (code === 0) resolve6({ stdout });
-      else reject(Object.assign(new Error(stderr.trim() || `${file} exited ${String(code)}`), { stderr }));
+      else reject(Object.assign(new Error(stderr.trim() || `${file} exited ${String(code)}`), { stderr, stdout }));
     });
     child.stdin.on("error", () => void 0);
     child.stdin.end(opts.input);
