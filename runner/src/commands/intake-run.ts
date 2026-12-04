@@ -868,7 +868,7 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
   // Last, the stops and the questions back: the rest of the batch is recorded.
   const stopped: string[] = [];
   if (opts.plan !== true) {
-    for (const [item, q] of askingBack) {
+    for (const q of askingBack.values()) {
       await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${q.issue}/comments`, { body: q.text }).catch(() => undefined);
     }
     if (stopping.size > 0) {

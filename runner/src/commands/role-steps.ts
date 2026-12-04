@@ -97,6 +97,9 @@ export async function gardenFile(opts: {
   readonly freeSlots?: number;
   readonly plan?: boolean;
 }): Promise<GardenFileReport> {
+  // A night with nothing worth cleaning ends in `noop` and writes no picks.
+  // That is the quiet outcome, not a failure: it used to turn the run red.
+  if (!existsSync(opts.from)) return { filed: [], dispatched: [], handedOff: [], rejected: [] };
   const picks = JSON.parse(readFileSync(opts.from, "utf8")) as { picks?: GardenPick[] } | GardenPick[];
   const list = Array.isArray(picks) ? picks : picks.picks ?? [];
 

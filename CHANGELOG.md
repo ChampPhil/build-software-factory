@@ -6,6 +6,56 @@ sees in their upgrade pull request.
 
 ## Unreleased
 
+### Red means the factory is broken, nothing else
+
+People merge their own pull requests seconds after a push, before the gates
+have started. The audit on that push found no gates, failed, and stayed red
+on the dashboard, though the gates passed minutes later every time.
+
+- **The audit settles.** On a push it waits, up to twenty minutes after the
+  merge, for the merged PR's gates to finish. A gates run that finishes later
+  settles it again, through a new `workflow_run` trigger.
+- **Three verdicts:**
+  - **ok** shows nothing.
+  - **Merged early** (the gates passed afterwards) is a quiet note under
+    "Landed recently".
+  - **Needs attention** is a neutral `factory/audit` check and an amber
+    Briefing item with the one action that fixes it, such as "Revert #N, or
+    fix it forward".
+- **Only an audit that could not run is red.** The run itself is green
+  whatever the audit finds.
+- **Amber across the dashboard.** Failed, stalled and stuck requests are amber
+  with an action. Red is kept for "the factory cannot run".
+- **The gardener's quiet nights stay green.** A night with nothing to clean
+  ends in `noop` and writes no picks. Filing them crashed on the missing file.
+
+### A person's word acts at once, and can end the work
+
+- **Optimistic everywhere.** An answer, retry, drop, merge, close, reopen,
+  settings change or candidate decision shows as done the moment it is taken.
+  - Each is held until the factory's data confirms it, and is no longer
+    dropped after 60 seconds.
+  - After ten minutes with no confirmation, the dashboard says so once.
+  - While anything is waiting on confirmation, the dashboard checks every 5
+    seconds instead of every 15.
+- **Answers show at once.** An answer appears at once in the request's
+  conversation, wherever it was typed. It leaves "Needs you" straight away.
+- **A reply can stop the work.** Intake reads each trusted reply for what the
+  person wants, using the router's small model:
+  - **Go on:** as before.
+  - **Already done** ("already fixed on my side"): "Alright, I'll stop here.
+    Closing this as done." The item is dropped, its runs (including one still
+    waiting to start) are cancelled, its PR is closed, and the issue is closed
+    as completed. No run starts.
+  - **No longer wanted** ("never mind"): the same, closed as not planned.
+  - **Can't tell:** one short question back, and nothing starts.
+  - **If the model fails:** the reply counts as "go on". An outage never
+    closes a request.
+- **Closing the issue stops the work.** `factory-intake` now hears `closed`.
+  A merge closing the issue of a change in review is not a stop.
+- **The dashboard's Stop is the same stop.** It cancels a run still waiting
+  to start, and says "Alright, I'll stop here." on the issue.
+
 ### Watch the factory work, as it works
 
 Until now a running step was a black box until it ended. Now every agent step
