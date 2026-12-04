@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { freshness, parseLivePayload } from "../lib/live-progress";
+import { freshness, parseLivePayload, spentSoFar } from "../lib/live-progress";
 import { demoFetch, DEMO_LIVE_CHECK, DEMO_REPO } from "../lib/demo";
 import { changes } from "../lib/notify";
 import { heldFromBudget } from "../lib/spend";
@@ -75,5 +75,22 @@ describe("a result line", () => {
     expect(r("tests: 42 passed")).toBe(false);
     expect(r("exit 2")).toBe(true);
     expect(r("build failed")).toBe(true);
+  });
+});
+
+describe("what a run has spent so far", () => {
+  const p = (spentUsd: number | null, finished: "success" | "neutral" | null) =>
+    ({ role: "builder", title: null, startedAt: "t", heartbeatAt: "t", spentUsd, capUsd: 4, finished, lines: [], url: null }) as const;
+  it("adds the running step's live spend to what has settled (harness #54)", () => {
+    expect(spentSoFar(0, p(0.21, null))).toBeCloseTo(0.21);
+    expect(spentSoFar(1.12, p(0.3, null))).toBeCloseTo(1.42);
+    expect(spentSoFar(undefined, p(0.21, null))).toBeCloseTo(0.21);
+  });
+  it("leaves a finished step to its settle, so it is never counted twice", () => {
+    expect(spentSoFar(0.21, p(0.21, "success"))).toBeCloseTo(0.21);
+  });
+  it("is the settled figure when there is no feed", () => {
+    expect(spentSoFar(0.5, null)).toBe(0.5);
+    expect(spentSoFar(undefined, null)).toBeNull();
   });
 });

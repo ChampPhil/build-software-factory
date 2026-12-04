@@ -70,6 +70,19 @@ export function bad(l: LiveLine): boolean {
   return /\b(fail(ed|ing|ure)?|errors?|exit [1-9]\d*)\b/i.test(l.text);
 }
 
+/**
+ * What a run has spent so far: the steps already settled, plus what the step
+ * still running has spent on its live feed. A finished step is left to its
+ * settle, which adds it to the settled figure, so nothing is counted twice.
+ * (Harness #54: the panel said "$0.00 spent so far" beside "$0.21 of $4.00
+ * for this step".)
+ */
+export function spentSoFar(settledUsd: number | null | undefined, progress: LiveProgress | null): number | null {
+  const running = progress !== null && progress.finished === null && progress.spentUsd !== null ? progress.spentUsd : 0;
+  if ((settledUsd === null || settledUsd === undefined) && running === 0) return settledUsd ?? null;
+  return (settledUsd ?? 0) + running;
+}
+
 /** How fresh the feed is: quiet after 3 minutes, possibly stalled after 10. */
 export function freshness(heartbeatAt: string, now: number): "fresh" | "quiet" | "stalled" {
   const age = now - Date.parse(heartbeatAt);

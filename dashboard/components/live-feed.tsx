@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import type { GitHubClient } from "@/lib/github";
 import type { LiveFile } from "@/lib/types";
-import { bad, freshness, useLiveProgress, type LiveLine } from "@/lib/live-progress";
+import { bad, freshness, useLiveProgress, type LiveLine, type LiveProgress } from "@/lib/live-progress";
+import type { Loaded } from "@/lib/data";
 import { usd } from "@/lib/view";
 
 /** Seconds since an instant, ticking on the client. */
@@ -49,8 +50,10 @@ function glyph(l: LiveLine): string {
  * what it has spent against its cap, how long it has run, and how fresh that
  * news is. Nothing shows until the step's reporter has published once.
  */
-export function LiveFeed({ client, live, compact = false }: { client: GitHubClient | null; live: LiveFile; compact?: boolean }) {
-  const loaded = useLiveProgress(client, live);
+export function LiveFeed({ client, live, compact = false, progress }: { client: GitHubClient | null; live: LiveFile; compact?: boolean; progress?: Loaded<LiveProgress | null> }) {
+  // A parent that already polls the check passes what it has, so the check is read once.
+  const own = useLiveProgress(progress === undefined ? client : null, live);
+  const loaded = progress ?? own;
   const now = useNow();
   const p = loaded.state === "ready" ? loaded.data : null;
   const phase = live.phase ?? null;
