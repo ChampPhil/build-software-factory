@@ -732,10 +732,20 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
 
   // Queued items from earlier runs are dispatched here too, not only the ones
   // this run created: a slot that frees up should not wait for the next event.
+  // Not one whose run is already queued or going: an item reads "queued"
+  // until its run's plan job starts, and an intake in that gap dispatched it
+  // a second time (harness #44, 32 seconds after the first).
+  const earlier = ledger.open.filter(
+    (o) => (o.status === "queued" || requeued.get(o.work_item)?.status === "queued") && !newItems.some((i) => i.id === o.work_item),
+  );
+  const going =
+    earlier.length === 0 || opts.plan === true
+      ? new Set<string>()
+      : await (await import("./run-lifecycle.js")).itemsWithLiveRuns(opts.gh, opts.now).catch(() => new Set<string>());
   const queuedItems = [
     ...newItems.filter((i) => i.status === "queued"),
-    ...ledger.open
-      .filter((o) => (o.status === "queued" || requeued.get(o.work_item)?.status === "queued") && !newItems.some((i) => i.id === o.work_item))
+    ...earlier
+      .filter((o) => !going.has(o.work_item))
       .map((o) => ({
         id: o.work_item,
         pipeline: requeued.get(o.work_item)?.pipeline ?? o.pipeline,

@@ -49,6 +49,8 @@ const policy: Policy = {
 };
 
 const posted: { path: string; body: string; labels?: string[] }[] = [];
+/** factory-run runs Actions holds queued, by the work item their name carries. */
+let runsQueued: string[] = [];
 function runEvent(eventName: string, payload: unknown, dispatched: string[], now: string, record: true): Promise<Awaited<ReturnType<typeof recordIntakeCommand>>>;
 function runEvent(eventName: string, payload: unknown, dispatched: string[], now: string, record?: false): ReturnType<typeof runIntakeCommand>;
 function runEvent(eventName: string, payload: unknown, dispatched: string[], now: string, record = false): Promise<unknown> {
@@ -56,7 +58,10 @@ function runEvent(eventName: string, payload: unknown, dispatched: string[], now
   writeFileSync(path, JSON.stringify(payload));
   const gh = {
     repo: "o/r",
-    get: async (path: string) => ({ permission: path.includes("/stranger/") ? "none" : "admin" }),
+    get: async (path: string) =>
+      path.includes("/actions/workflows/factory-run.yml/runs?status=queued")
+        ? { workflow_runs: runsQueued.map((wi) => ({ display_title: `factory-run ${wi} (attempt 1)` })) }
+        : { permission: path.includes("/stranger/") ? "none" : "admin" },
     send: async (_m: string, p: string, b: { body: string; labels?: string[] }) => { posted.push({ path: p, body: b?.body, ...(b?.labels === undefined ? {} : { labels: b.labels }) }); return {}; },
     dispatchWorkflow: async (_w: string, _r: unknown, inputs: Record<string, string>) => { dispatched.push(inputs["work_item"]!); },
     defaultBranch: async () => "main",
@@ -192,5 +197,25 @@ describe("a reply while the conversation is held", () => {
     expect(r.result.decisions.at(-1)!.outcome).toBe("conversation_in_progress");
     expect(dispatched).toEqual([]);
     expect(posted.length).toBe(posted0);
+  });
+});
+
+describe("an item whose run is already dispatched", () => {
+  it("is not dispatched again by the next intake while its run waits to start (#44 on the harness)", async () => {
+    emptyFactory();
+    files.set(LEDGER, JSON.stringify({ schema: "ledger/1", updated_at: "t", open: [{ work_item: "wi_Q", pipeline: "product_work", status: "queued", source_ref: "#44", created_at: "2026-12-04T14:53:00Z" }], recent: [], merge_queue: [] }));
+    files.set(workItemPath("wi_Q"), JSON.stringify({ schema: "work-item/1", id: "wi_Q", pipeline: "product_work", status: "queued", title: "t", body: "b", runs: [] }));
+    const other = { action: "opened", issue: { number: 50, title: "[factory] note", body: "x", labels: [], user: { login: "factory-blsh[bot]", type: "Bot" }, author_association: "NONE" }, sender: { login: "factory-blsh[bot]", type: "Bot" } };
+    runsQueued = ["wi_Q"];
+    try {
+      const dispatched: string[] = [];
+      await runEvent("issues", other, dispatched, "2026-12-04T14:54:40Z");
+      expect(dispatched).toEqual([]);
+      runsQueued = [];
+      await runEvent("issues", other, dispatched, "2026-12-04T14:54:41Z");
+      expect(dispatched).toEqual(["wi_Q"]);
+    } finally {
+      runsQueued = [];
+    }
   });
 });

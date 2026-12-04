@@ -30960,10 +30960,10 @@ The factory weighs it when it routes new requests. Remove it from the dashboard'
   const requeued = /* @__PURE__ */ new Map();
   for (const d of decisions) {
     if (d.outcome !== "answers_open_item" && d.outcome !== "admits_open_item" && d.outcome !== "retries_open_item" || d.openItem === void 0) continue;
-    const earlier = changes.findIndex((c) => c.path === workItemPath(d.openItem));
-    const doc = earlier >= 0 ? JSON.parse(changes[earlier].content) : await store.get(workItemPath(d.openItem), "work-item");
+    const earlier2 = changes.findIndex((c) => c.path === workItemPath(d.openItem));
+    const doc = earlier2 >= 0 ? JSON.parse(changes[earlier2].content) : await store.get(workItemPath(d.openItem), "work-item");
     if (doc === null) continue;
-    if (earlier >= 0) changes.splice(earlier, 1);
+    if (earlier2 >= 0) changes.splice(earlier2, 1);
     if (d.outcome === "retries_open_item" && doc.status === "in_review" && opts.plan !== true) {
       const { retryReviewedItem: retryReviewedItem2 } = await Promise.resolve().then(() => (init_run_lifecycle(), run_lifecycle_exports));
       const r = await retryReviewedItem2({ gh: opts.gh, workItem: d.openItem, maxAttempts: 3, now: () => opts.now }).catch(
@@ -31066,9 +31066,13 @@ ${d.event.body ?? ""}` : doc.body;
   if (changes.length > 0) {
     commit = await store.put(changes, `intake: ${newItems.length} work item(s), cursor ${result.cursor}`);
   }
+  const earlier = ledger.open.filter(
+    (o) => (o.status === "queued" || requeued.get(o.work_item)?.status === "queued") && !newItems.some((i) => i.id === o.work_item)
+  );
+  const going = earlier.length === 0 || opts.plan === true ? /* @__PURE__ */ new Set() : await (await Promise.resolve().then(() => (init_run_lifecycle(), run_lifecycle_exports))).itemsWithLiveRuns(opts.gh, opts.now).catch(() => /* @__PURE__ */ new Set());
   const queuedItems = [
     ...newItems.filter((i) => i.status === "queued"),
-    ...ledger.open.filter((o) => (o.status === "queued" || requeued.get(o.work_item)?.status === "queued") && !newItems.some((i) => i.id === o.work_item)).map((o) => ({
+    ...earlier.filter((o) => !going.has(o.work_item)).map((o) => ({
       id: o.work_item,
       pipeline: requeued.get(o.work_item)?.pipeline ?? o.pipeline,
       priority: o.priority ?? "normal",

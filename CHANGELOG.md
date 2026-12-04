@@ -81,6 +81,10 @@ Found while proving it live, on the ledgerly harness, request #23:
   made a second work item for it and said "Got it" twice. Recording a
   request and every ledger write are now checked after they land, and made
   again if they were dropped, as budget writes already were.
+- **An item is dispatched once.** An item reads "queued" until its run's
+  first job starts. An intake in that gap dispatched it a second time
+  (harness #44, 32 seconds later). Intake now leaves out items whose run is
+  already queued or going in Actions, as the rollup does.
 
 Schemas: unchanged.
 
