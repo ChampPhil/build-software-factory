@@ -6,6 +6,31 @@ sees in their upgrade pull request.
 
 ## Unreleased
 
+## v0.6.1 (2026-12-04)
+
+**The brainstorm conversation works past its first question.** On v0.6.0,
+every product request stopped at brainstorm: the agent asked its question,
+then could not read the answer or say anything else, and the request was put
+back in the queue to fail the same way.
+
+- **Why.** The agent runs inside AWF, which lets the first process that
+  reads a token keep it and clears it for every process that one starts.
+  Claude Code read `GH_TOKEN` first, so each `bsf brainstorm` the agent ran
+  had none ("gh: To use GitHub CLI in a GitHub Actions workflow, set the
+  GH_TOKEN…").
+- **Fix.** The token never enters the agent's container. A new conversation
+  service, `bsf talk`, runs on the runner and holds it, listening on a socket
+  under `/tmp/gh-aw`. Inside the container, `bsf brainstorm say|frame|wait|
+  close|reject` send their arguments there. The service runs only those five
+  commands, only for this run's work item and only on its issue.
+- **The rule that stops this class.** The role-runtime check now fails any
+  role template that passes a credential into the agent through
+  `engine.env`, apart from the engine's own model key, which AWF keeps from
+  the agent. A command that needs GitHub must reach it through a service on
+  the runner.
+
+Schemas: unchanged.
+
 ## v0.6.0 (2026-12-03)
 
 The two breakdowns on every factory PR, `technical.md` and `conceptual.md`,

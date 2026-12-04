@@ -82,7 +82,7 @@ import { fileURLToPath } from "node:url";
  * and can be tested without a model.
  */
 
-const VERSION = "0.6.0";
+const VERSION = "0.6.1";
 
 const USAGE = `bsf ${VERSION} — Build Software Factory runner
 
@@ -234,6 +234,13 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       End the conversation. The log stays; it is what the spec stage reads.
   bsf brainstorm reject WORK_ITEM --outcome duplicate|out_of_scope --reason TEXT [--duplicate-of wi_...]
       Close the request as a duplicate or out of scope from inside the conversation.
+  bsf talk start --socket PATH --work-item-file FILE
+  bsf talk serve --socket PATH --work-item-file FILE
+  bsf talk stop --socket PATH
+      The conversation service, run on the runner with the token. start runs
+      serve in the background; stop ends it. Inside the
+      agent's container, with BSF_TALK_SOCKET set, the brainstorm commands
+      above go through it and can reach only this work item's issue.
       After a push to main: did anything reach main without passing the gates,
       and is every compiled role workflow current with its source?
 
@@ -685,6 +692,8 @@ async function main(argv: readonly string[]): Promise<number> {
       return uninstallCommand(args);
     case "brainstorm":
       return brainstormCommand(second, command.slice(2), args);
+    case "talk":
+      return talkCommand(second, args);
 
     case "consistency":
       return consistencyCommand(args);
@@ -2845,6 +2854,30 @@ async function brainstormTurnCommand(
   args: Args,
 ): Promise<number> {
   if (workItem === undefined || workItem === "") die(`usage: bsf brainstorm ${sub} WORK_ITEM ...`);
+  // Inside the agent's container there is no token: the conversation service
+  // on the runner holds it and runs this command there (commands/talk.ts).
+  const talk = await import("./commands/talk.js");
+  const socket = process.env[talk.TALK_SOCKET_ENV] ?? "";
+  if (socket !== "" && process.env[talk.TALK_CHILD_ENV] !== "1") {
+    let frame: string | undefined;
+    if (sub === "frame") {
+      const file = typeof args["file"] === "string" ? args["file"] : "";
+      try {
+        frame = readFileSync(file, "utf8");
+      } catch (e) {
+        die(`cannot read the frame at ${file}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+    let r: import("./commands/talk.js").TalkReply;
+    try {
+      r = await talk.talkClient(socket, { argv: process.argv.slice(2), ...(frame === undefined ? {} : { frame }) });
+    } catch (e) {
+      die(`the conversation service on the runner did not answer (${e instanceof Error ? e.message : String(e)})`);
+    }
+    process.stdout.write(r.stdout);
+    process.stderr.write(r.stderr);
+    return r.code;
+  }
   const gh = new GitHub({ repo: requireRepo() });
   const bs = await import("./commands/brainstorm.js");
 
@@ -2985,6 +3018,75 @@ async function brainstormTurnCommand(
     `quiet\nNothing said for ${Math.round(outcome.waitedMs / 1000)}s. Stop here; their next comment starts a new conversation.\n`,
   );
   return 0;
+}
+
+/**
+ * `bsf talk start|serve|stop --socket PATH [--work-item-file FILE]` — the
+ * conversation service the brainstorm agent reaches GitHub through. `start`
+ * runs `serve` in the background and returns once the socket answers.
+ */
+async function talkCommand(second: string | undefined, args: Args): Promise<number> {
+  const talk = await import("./commands/talk.js");
+  const socket = typeof args["socket"] === "string" ? args["socket"] : "";
+  if (socket === "" || (second !== "start" && second !== "serve" && second !== "stop")) {
+    die("usage: bsf talk start|serve|stop --socket PATH [--work-item-file FILE]");
+  }
+  const pidFile = `${socket}.pid`;
+  if (second === "stop") {
+    try {
+      process.kill(Number(readFileSync(pidFile, "utf8").trim()), "SIGTERM");
+      process.stdout.write("the conversation service has stopped\n");
+    } catch {
+      process.stdout.write("the conversation service was not running\n");
+    }
+    return 0;
+  }
+  const file = typeof args["work-item-file"] === "string" ? args["work-item-file"] : "";
+  if (file === "") die("usage: bsf talk start|serve --socket PATH --work-item-file FILE");
+  type Item = { readonly id?: string; readonly source?: { readonly issue?: number | null; readonly ref?: string | null } | null } | null;
+  let item: Item = null;
+  try {
+    item = JSON.parse(readFileSync(file, "utf8")) as Item;
+  } catch (e) {
+    die(`cannot read the work item at ${file}: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  const issue = talk.issueOfWorkItem(item);
+  const workItem = item?.id ?? "";
+  if (issue === null || workItem === "") die(`${file} names no work item from an issue, so there is no conversation to serve`);
+  if (second === "serve") {
+    await talk.talkServer({
+      socket,
+      scope: { workItem, issue },
+      run: talk.runChild(process.argv[1]!, process.env),
+      log: (l) => process.stdout.write(`${new Date().toISOString()} ${l}
+`),
+    });
+    writeFileSync(pidFile, String(process.pid));
+    process.stdout.write(`serving the conversation on #${issue} for ${workItem} at ${socket}
+`);
+    // Runs until the job's post-step stops it.
+    await new Promise<never>(() => undefined);
+  }
+  const { spawn } = await import("node:child_process");
+  const { openSync } = await import("node:fs");
+  const logPath = `${socket}.log`;
+  rmSync(pidFile, { force: true });
+  const out = openSync(logPath, "a");
+  const child = spawn(process.execPath, [process.argv[1]!, "talk", "serve", "--socket", socket, "--work-item-file", file], {
+    detached: true,
+    stdio: ["ignore", out, out],
+    env: process.env,
+  });
+  child.unref();
+  for (let i = 0; i < 60; i++) {
+    await new Promise((r) => setTimeout(r, 250));
+    if (existsSync(pidFile)) {
+      process.stdout.write(`the conversation service is up on #${issue} (log: ${logPath})
+`);
+      return 0;
+    }
+  }
+  die(`the conversation service did not start; its log is at ${logPath}`);
 }
 
 async function uninstallCommand(args: Args): Promise<number> {
