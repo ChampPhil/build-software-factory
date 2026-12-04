@@ -175,3 +175,22 @@ describe("the label an issue gets while it waits (D53)", () => {
     expect(posted.filter((p) => p.path.endsWith("/labels")).map((p) => p.labels)).toEqual([["factory:awaiting-maintainer"]]);
   });
 });
+
+describe("a reply while the conversation is held", () => {
+  it("stays in the conversation even when the holder's heartbeat is newer than the comment (#39 on the harness)", async () => {
+    emptyFactory();
+    files.set(LEDGER, JSON.stringify({ schema: "ledger/1", updated_at: "t", open: [{ work_item: "wi_H", pipeline: "product_work", status: "running", source_ref: "#9", created_at: "2026-12-04T13:32:00Z" }], recent: [], merge_queue: [] }));
+    files.set(workItemPath("wi_H"), JSON.stringify({ schema: "work-item/1", id: "wi_H", pipeline: "product_work", status: "running", title: "t", body: "Mark paid", runs: [] }));
+    // The holder wrote its heartbeat after the comment was posted, and seconds ago.
+    const beat = new Date(Date.now() - 10_000).toISOString();
+    files.set("brainstorms/wi_H.json", JSON.stringify({ schema: "brainstorm/1", work_item: "wi_H", turns: [], understood: null, open: [], holder: "47345007808", heartbeat_at: beat }));
+    const dispatched: string[] = [];
+    const posted0 = posted.length;
+    const reply = { action: "created", issue: { number: 9, title: "t", labels: [] }, comment: { id: 3, body: "Only for invoices still 'sent'.", user: { login: "philip", type: "User" }, author_association: "OWNER", created_at: "x" } };
+    // Intake reads the comment as of a minute before the heartbeat.
+    const r = await runEvent("issue_comment", reply, dispatched, new Date(Date.parse(beat) - 50_000).toISOString());
+    expect(r.result.decisions.at(-1)!.outcome).toBe("conversation_in_progress");
+    expect(dispatched).toEqual([]);
+    expect(posted.length).toBe(posted0);
+  });
+});

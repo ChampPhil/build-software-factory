@@ -542,3 +542,18 @@ describe("a failed CI run", () => {
     }, now, named)).toBeNull();
   });
 });
+
+describe("a conversation held while intake catches up", () => {
+  it("is still held when the holder's heartbeat is newer than the comment intake is reading", async () => {
+    const { heldForEvent, heldLive } = await import("../src/commands/brainstorm.js");
+    // Seen on the harness (#39): the reply at 13:38:21, intake running at
+    // 13:39:30, the holder's last heartbeat at 13:39:11.
+    const b = { schema: "brainstorm/1", work_item: "wi_1", turns: [], understood: null, open: [], holder: "47345007808", heartbeat_at: "2026-12-04T13:39:11Z" } as const;
+    const event = new Date("2026-12-04T13:38:21Z");
+    const now = new Date("2026-12-04T13:39:30Z");
+    expect(heldLive(b as never, event)).toBe(false);
+    expect(heldForEvent(b as never, event, now)).toBe(true);
+    // A holder gone for minutes is gone at either time.
+    expect(heldForEvent({ ...b, heartbeat_at: "2026-12-04T13:30:00Z" }, event, now)).toBe(false);
+  });
+});

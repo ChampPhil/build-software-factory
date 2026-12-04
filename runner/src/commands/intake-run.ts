@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { effectiveAssociation, type GitHub } from "../lib/github.js";
 import { FactoryStore, CURSOR, INCOMING, LEDGER, json, workItemPath, runPath } from "../lib/store.js";
-import { appendTurn, readBrainstorm, heldLive } from "./brainstorm.js";
+import { appendTurn, readBrainstorm, heldForEvent } from "./brainstorm.js";
 import type { CorrectionRecord } from "./corrections.js";
 import { decideCandidate, candidateRequest } from "./candidate-decisions.js";
 import type { Change } from "../lib/dataref.js";
@@ -502,7 +502,7 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
     // starts holds the conversation before the ledger says "running".
     if (o.status !== "needs_info" && o.status !== "running" && o.status !== "queued") continue;
     const convo = await readBrainstorm(opts.gh, o.work_item).catch(() => null);
-    if (heldLive(convo, new Date(opts.now))) liveConversations.push(o.work_item);
+    if (heldForEvent(convo, new Date(opts.now), new Date())) liveConversations.push(o.work_item);
   }
 
   // What each open item is already doing, so a correction that repeats it or
@@ -592,8 +592,16 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
   const requeued = new Map<string, { status: string; pipeline: string; priority?: string }>();
   for (const d of decisions) {
     if ((d.outcome !== "answers_open_item" && d.outcome !== "admits_open_item" && d.outcome !== "retries_open_item") || d.openItem === undefined) continue;
-    const doc = await store.get<{ status: string; body: string } & Record<string, unknown>>(workItemPath(d.openItem), "work-item");
+    // Two replies to one item in the same batch build on each other: the
+    // second starts from the first's result, not from the stored copy, or the
+    // first answer is lost from the body.
+    const earlier = changes.findIndex((c) => c.path === workItemPath(d.openItem!));
+    const doc =
+      earlier >= 0
+        ? (JSON.parse(changes[earlier]!.content as string) as { status: string; body: string } & Record<string, unknown>)
+        : await store.get<{ status: string; body: string } & Record<string, unknown>>(workItemPath(d.openItem), "work-item");
     if (doc === null) continue;
+    if (earlier >= 0) changes.splice(earlier, 1);
     // `/retry` on a change that is waiting in review is not a new build: it is
     // the next attempt on the same PR, with what failed handed to the builder.
     // Putting it back in the queue would start it again from attempt 1.
@@ -772,9 +780,14 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
         // The item is already waiting; a comment that fails to post loses nothing.
       }
     }
+    // One acknowledgement per item and outcome, however many replies the batch held.
+    const said = new Set<string>();
     for (const d of decisions) {
       const ack = acknowledgement(d, opts.policy.trust.accept_label);
       if (ack === null) continue;
+      const once = `${d.openItem ?? d.workItem?.id ?? ""}|${d.outcome}|${ack.issue}`;
+      if (d.openItem !== undefined && said.has(once)) continue;
+      said.add(once);
       try {
         await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${ack.issue}/comments`, { body: ack.body });
         acknowledged.push(ack.issue);

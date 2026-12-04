@@ -156,6 +156,17 @@ export function heldLive(b: Brainstorm | null, now: Date): boolean {
   return beat <= now.getTime() + 5_000 && now.getTime() - beat < HEARTBEAT_STALE_MS;
 }
 
+/**
+ * Whether a job holds the conversation, for a reader that runs after the event
+ * it is reading: intake reads a comment a minute or more after it was posted,
+ * and the holder has written newer heartbeats since. Judged against the event
+ * time alone, those looked like heartbeats from the future and the held
+ * conversation looked abandoned, so a second reply started a second run.
+ */
+export function heldForEvent(b: Brainstorm | null, eventAt: Date, now: Date): boolean {
+  return heldLive(b, eventAt) || heldLive(b, now);
+}
+
 export const empty = (workItem: string): Brainstorm => ({
   schema: "brainstorm/1",
   work_item: workItem,

@@ -26482,6 +26482,7 @@ __export(brainstorm_exports, {
   closeBrainstorm: () => closeBrainstorm,
   drifting: () => drifting,
   empty: () => empty,
+  heldForEvent: () => heldForEvent,
   heldLive: () => heldLive,
   isGoAhead: () => isGoAhead,
   mark: () => mark,
@@ -26502,6 +26503,9 @@ function heldLive(b, now) {
   const beat = Date.parse(b.heartbeat_at);
   if (Number.isNaN(beat)) return false;
   return beat <= now.getTime() + 5e3 && now.getTime() - beat < HEARTBEAT_STALE_MS;
+}
+function heldForEvent(b, eventAt, now) {
+  return heldLive(b, eventAt) || heldLive(b, now);
 }
 async function readBrainstorm(gh, workItem) {
   return new FactoryStore(gh).get(brainstormPath(workItem), "brainstorm");
@@ -30840,7 +30844,7 @@ The factory weighs it when it routes new requests. Remove it from the dashboard'
   for (const o of openItems) {
     if (o.status !== "needs_info" && o.status !== "running" && o.status !== "queued") continue;
     const convo = await readBrainstorm(opts.gh, o.work_item).catch(() => null);
-    if (heldLive(convo, new Date(opts.now))) liveConversations.push(o.work_item);
+    if (heldForEvent(convo, new Date(opts.now), /* @__PURE__ */ new Date())) liveConversations.push(o.work_item);
   }
   const openItemBodies = {};
   if (queued.some((e) => e.pr !== void 0 && e.id > cursor)) {
@@ -30904,8 +30908,10 @@ The factory weighs it when it routes new requests. Remove it from the dashboard'
   const requeued = /* @__PURE__ */ new Map();
   for (const d of decisions) {
     if (d.outcome !== "answers_open_item" && d.outcome !== "admits_open_item" && d.outcome !== "retries_open_item" || d.openItem === void 0) continue;
-    const doc = await store.get(workItemPath(d.openItem), "work-item");
+    const earlier = changes.findIndex((c) => c.path === workItemPath(d.openItem));
+    const doc = earlier >= 0 ? JSON.parse(changes[earlier].content) : await store.get(workItemPath(d.openItem), "work-item");
     if (doc === null) continue;
+    if (earlier >= 0) changes.splice(earlier, 1);
     if (d.outcome === "retries_open_item" && doc.status === "in_review" && opts.plan !== true) {
       const { retryReviewedItem: retryReviewedItem2 } = await Promise.resolve().then(() => (init_run_lifecycle(), run_lifecycle_exports));
       const r = await retryReviewedItem2({ gh: opts.gh, workItem: d.openItem, maxAttempts: 3, now: () => opts.now }).catch(
@@ -31056,9 +31062,13 @@ Reply here and the factory picks the request up again. Nothing times out, so tak
       } catch {
       }
     }
+    const said = /* @__PURE__ */ new Set();
     for (const d of decisions) {
       const ack = acknowledgement(d, opts.policy.trust.accept_label);
       if (ack === null) continue;
+      const once = `${d.openItem ?? d.workItem?.id ?? ""}|${d.outcome}|${ack.issue}`;
+      if (d.openItem !== void 0 && said.has(once)) continue;
+      said.add(once);
       try {
         await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${ack.issue}/comments`, { body: ack.body });
         acknowledged.push(ack.issue);

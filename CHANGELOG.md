@@ -51,6 +51,13 @@ Found while proving it live, on the ledgerly harness, request #23:
   it starts holds the conversation while the item still reads "queued"; a
   second comment then started another run beside it. Intake now checks for a
   held conversation on any open item before reading the reply as an answer.
+- **The hold is judged when intake runs, not only when the comment was
+  posted.** Intake starts a minute or more after a comment, and by then the
+  holder has written a newer heartbeat; measured against the comment's time
+  that heartbeat looked like one from the future, the conversation looked
+  abandoned, and a second reply started two more runs (seen on the harness,
+  #39). Two replies read in one batch now also build on each other, with one
+  acknowledgement between them.
 - **The rollup never dispatches an item whose run is still going.** Such an
   item was dispatched again after every rollup. Its concurrency group
   cancelled each new run while it was pending, and each cancellation woke the
