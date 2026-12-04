@@ -32,11 +32,14 @@ export interface HeldData {
 }
 
 export interface ActionDeps {
-  readonly say: (text: string) => void;
+  /** slot: a toast with the same slot replaces the one before it. */
+  readonly say: (text: string, slot?: string) => void;
   readonly refresh: () => void;
   readonly hold: (key: string) => void;
   readonly release: (key: string) => void;
 }
+
+let actions = 0;
 
 export async function runAction(
   fn: () => Promise<unknown>,
@@ -46,15 +49,19 @@ export async function runAction(
   reason: (e: unknown) => string,
 ): Promise<boolean> {
   if (key !== undefined) deps.hold(key);
-  deps.say("Saving…");
+  // The outcome replaces "Saving…": the two side by side read as two things
+  // happening (seen after an answer on the harness: "Saving…" stayed up under
+  // "Answered").
+  const slot = `action-${++actions}`;
+  deps.say("Saving…", slot);
   try {
     await fn();
-    deps.say(done);
+    deps.say(done, slot);
     deps.refresh();
     return true;
   } catch (e) {
     if (key !== undefined) deps.release(key);
-    deps.say(`Could not do that: ${reason(e)}`);
+    deps.say(`Could not do that: ${reason(e)}`, slot);
     return false;
   }
 }

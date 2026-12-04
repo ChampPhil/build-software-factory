@@ -113,6 +113,7 @@ export function LiveRun({ live, title, requestKind }: { live: LiveFile; title?: 
   const { client } = useApp();
   const progress = useLiveProgress(client, live);
   const spent = spentSoFar(live.cost_usd_so_far, progress.state === "ready" ? progress.data : null);
+  const finishing = progress.state === "ready" && progress.data !== null && progress.data.finished !== null && progress.data.role === live.step;
   const path = pathFor(live.pipeline, requestKind);
   const at = live.step === "gate" ? path.indexOf("gate") : path.indexOf(live.step);
   return (
@@ -121,7 +122,8 @@ export function LiveRun({ live, title, requestKind }: { live: LiveFile; title?: 
       <p className="live-line">
         <Spin />
         {stepName(live.step)}
-        {live.phase != null && live.phase !== "" ? <span className="muted">: {live.phase}</span> : null}
+        {/* The agent is done and the step is settling up: say so, not "Building." beside "Finished". */}
+        {finishing ? <span className="muted">: done, wrapping up</span> : live.phase != null && live.phase !== "" ? <span className="muted">: {live.phase}</span> : null}
         {(live.attempt ?? 1) > 1 ? `, try ${live.attempt} of ${live.of ?? 3}` : ""}.
         <Tries attempt={live.attempt ?? 1} of={live.of ?? 3} />
       </p>
@@ -208,6 +210,8 @@ export function WorkItemCard({
   prUrl?: string | null | undefined;
 }) {
   const { client } = useApp();
+  const progress = useLiveProgress(client, live);
+  const spent = spentSoFar(live.cost_usd_so_far, progress.state === "ready" ? progress.data : null);
   const path = pathFor(live.pipeline, requestKind);
   const at = path.indexOf(live.step === "gate" ? "gate" : live.step);
   const attempt = live.attempt ?? 1;
@@ -236,7 +240,7 @@ export function WorkItemCard({
           );
         })}
       </ol>
-      <LiveFeed client={client} live={live} compact />
+      <LiveFeed client={client} live={live} compact progress={progress} />
       <div className="wi-foot">
         <dl className="wi-figs">
           <div>
@@ -245,7 +249,7 @@ export function WorkItemCard({
           </div>
           <div>
             <dt>Spent</dt>
-            <dd>{usd(live.cost_usd_so_far)}</dd>
+            <dd>{usd(spent)}</dd>
           </div>
           {live.attempt !== undefined && (
             <div>

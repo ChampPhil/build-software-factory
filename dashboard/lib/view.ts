@@ -640,6 +640,37 @@ export function runsFor(runs: readonly RunFile[], workItem: string): readonly Ru
   return runs.filter((r) => r.work_item === workItem).sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at));
 }
 
+/**
+ * How many runs a request has had, counting one still going: a run writes its
+ * run file only when it ends, so its live record is all there is until then.
+ * (The Runs tab said 0 beside "Reading the request · 11 min so far".)
+ */
+export function runCount(recorded: readonly { readonly id: string }[], going: readonly { readonly run: string; readonly work_item: string }[], workItem: string): number {
+  return runTotals(recorded.map((r) => ({ id: r.id, cost_usd: 0 })), going, workItem).count;
+}
+
+/**
+ * A request's runs and what they have spent, a run still going included: its
+ * settled steps are on its live record until its run file is written.
+ * (The details said "$0.00 over 0 runs" while a run was building.)
+ */
+export function runTotals(
+  recorded: readonly { readonly id: string; readonly cost_usd: number }[],
+  going: readonly { readonly run: string; readonly work_item: string; readonly cost_usd_so_far?: number | undefined }[],
+  workItem: string,
+): { readonly count: number; readonly spentUsd: number; readonly going: boolean } {
+  const ids = new Set(recorded.map((r) => r.id));
+  let spentUsd = recorded.reduce((n, r) => n + r.cost_usd, 0);
+  let live = false;
+  for (const g of going) {
+    if (g.work_item !== workItem || ids.has(g.run)) continue;
+    ids.add(g.run);
+    live = true;
+    spentUsd += g.cost_usd_so_far ?? 0;
+  }
+  return { count: ids.size, spentUsd, going: live };
+}
+
 /** A run's id, short enough to say: "run-0031" stays, a ULID loses its prefix. */
 export const shortRun = (id: string): string => id.replace(/^run_/, "").toLowerCase();
 
