@@ -369,7 +369,7 @@ describe("updateJson", () => {
       return cmp !== null ? { status: ref.compareStatus(cmp[1]!) } : realGet(url);
     };
     const { FactoryStore } = await import("../src/lib/store.js");
-    const fs0 = new FactoryStore(ref.gh as never);
+    const fs0 = new FactoryStore(ref.gh);
     await fs0.data.updateJson<{ keys: string[] }, void>("q.jsonl", () => ({ next: { keys: [] }, result: undefined }), "init");
     fs0.data.verifyDelaysMs = [1];
     let clobbered = false;
