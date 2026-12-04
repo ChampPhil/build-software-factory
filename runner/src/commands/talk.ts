@@ -234,3 +234,49 @@ export function talkClient(socket: string, req: TalkRequest): Promise<TalkReply>
     r.end(body);
   });
 }
+
+/** How often the service checks the conversation's heartbeat. */
+export const TALK_BEAT_EVERY_MS = 30_000;
+
+/**
+ * Keep the conversation's heartbeat fresh while the service runs.
+ *
+ * Intake treats a reply as part of a live conversation only while the
+ * heartbeat is under 90 seconds old, and `wait` refreshed it only while
+ * polling. While the agent wrote its next turn, which can take longer, the
+ * conversation looked dead, and a reply in that gap put the item back in the
+ * queue beside the run still talking. The service lives exactly as long as
+ * the agent, so it keeps the beat for the whole step. It writes only when the
+ * last beat is older than half the stale limit, and stops once the
+ * conversation is closed.
+ */
+export function keepHeartbeat(opts: {
+  readonly read: () => Promise<{ readonly closed_at?: string; readonly heartbeat_at?: string } | null>;
+  readonly beat: (now: string) => Promise<void>;
+  readonly staleMs: number;
+  readonly now?: () => Date;
+  readonly everyMs?: number;
+  readonly log?: (line: string) => void;
+}): { readonly tick: () => Promise<boolean>; readonly stop: () => void } {
+  const now = opts.now ?? (() => new Date());
+  let closed = false;
+  const tick = async (): Promise<boolean> => {
+    if (closed) return false;
+    const doc = await opts.read().catch(() => null);
+    // Nothing said yet: the first `say` starts the log, and a beat here would
+    // make a conversation look open that never began.
+    if (doc === null) return false;
+    if (doc.closed_at !== undefined) {
+      closed = true;
+      return false;
+    }
+    const last = doc.heartbeat_at === undefined ? Number.NaN : Date.parse(doc.heartbeat_at);
+    const t = now();
+    if (Number.isFinite(last) && t.getTime() - last < opts.staleMs / 2) return false;
+    await opts.beat(t.toISOString()).catch((e: unknown) => opts.log?.(`heartbeat not written: ${(e as Error).message}`));
+    return true;
+  };
+  const timer = setInterval(() => void tick(), opts.everyMs ?? TALK_BEAT_EVERY_MS);
+  timer.unref();
+  return { tick, stop: () => clearInterval(timer) };
+}

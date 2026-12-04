@@ -149,6 +149,20 @@ describe("criterion: a cancelled run doesn't stall the queue — the next rollup
     expect(res.openItems.map((i) => i.id)).toEqual(["wi_running"]);
     expect(res.dispatch).toEqual([]);
   });
+
+  // A reply put an item back to "queued" while its run was still talking. Each
+  // dispatch was cancelled pending by the item's concurrency group, and each
+  // cancellation woke the rollup again: a new run every 80 seconds on the
+  // ledgerly harness (#25) for as long as the real one lasted.
+  it("never dispatches a queued item whose run is still going", () => {
+    const res = runRollup({
+      now: "2026-11-19T12:00:00Z", runs: [],
+      workItems: [item({ id: "wi_talking", status: "queued" }), item({ id: "wi_waiting", status: "queued", created_at: "2026-11-19T09:30:00Z" })],
+      mergeQueue: [], runningRuns: 1, maxRuns: 5, pausedPipelines: [], windowDays: 30,
+      activeItems: new Set(["wi_talking"]),
+    });
+    expect(res.dispatch).toEqual(["wi_waiting"]);
+  });
 });
 
 describe("metrics", () => {

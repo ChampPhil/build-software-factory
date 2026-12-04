@@ -3061,6 +3061,21 @@ async function talkCommand(second: string | undefined, args: Args): Promise<numb
       log: (l) => process.stdout.write(`${new Date().toISOString()} ${l}
 `),
     });
+    // Liveness for intake: a reply while the agent writes its next turn is
+    // part of this conversation, not a reason to start another run.
+    const bs = await import("./commands/brainstorm.js");
+    const gh = new GitHub({ repo: requireRepo() });
+    const holder = process.env["GITHUB_RUN_ID"] ?? "local";
+    const beats = talk.keepHeartbeat({
+      read: () => bs.readBrainstorm(gh, workItem),
+      beat: async (now) => {
+        await bs.mark(gh, workItem, { holder, now });
+      },
+      staleMs: bs.HEARTBEAT_STALE_MS,
+      log: (l) => process.stdout.write(`${new Date().toISOString()} ${l}
+`),
+    });
+    void beats.tick();
     writeFileSync(pidFile, String(process.pid));
     process.stdout.write(`serving the conversation on #${issue} for ${workItem} at ${socket}
 `);

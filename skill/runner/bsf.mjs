@@ -29140,6 +29140,7 @@ __export(run_lifecycle_exports, {
   incompleteFrom: () => incompleteFrom,
   issueNumber: () => issueNumber,
   itemStatus: () => itemStatus,
+  itemsWithLiveRuns: () => itemsWithLiveRuns,
   measuredCost: () => measuredCost,
   normalizeTriageResult: () => normalizeTriageResult,
   openedRunRecord: () => openedRunRecord,
@@ -29894,6 +29895,22 @@ async function reapStaleRuns(gh, now) {
     await store.put(changes, `reap ${reaped.length} run(s) that ended without finishing`);
   }
   return { reaped };
+}
+async function itemsWithLiveRuns(gh, now) {
+  const store = new FactoryStore(gh);
+  const paths = (await store.data.list("live/").catch(() => [])).filter((p) => p.endsWith(".json"));
+  const active = /* @__PURE__ */ new Set();
+  for (const p of paths) {
+    const live = await store.data.readJson(p).catch(() => null);
+    if (live?.work_item === void 0) continue;
+    if (live.actions_run !== void 0) {
+      const run4 = await gh.get(`repos/${gh.repo}/actions/runs/${live.actions_run}`).catch(() => ({ status: "completed" }));
+      if (run4.status !== "completed") active.add(live.work_item);
+    } else if (live.started_at !== void 0 && Date.parse(now) - Date.parse(live.started_at) <= STALE_MS) {
+      active.add(live.work_item);
+    }
+  }
+  return active;
 }
 function stepsForRecord(steps) {
   const by = /* @__PURE__ */ new Map();
@@ -37031,10 +37048,12 @@ var init_budget_sweep = __esm({
 // src/commands/talk.ts
 var talk_exports = {};
 __export(talk_exports, {
+  TALK_BEAT_EVERY_MS: () => TALK_BEAT_EVERY_MS,
   TALK_CHILD_ENV: () => TALK_CHILD_ENV,
   TALK_SOCKET_ENV: () => TALK_SOCKET_ENV,
   TALK_VERBS: () => TALK_VERBS,
   issueOfWorkItem: () => issueOfWorkItem,
+  keepHeartbeat: () => keepHeartbeat,
   runChild: () => runChild,
   talkClient: () => talkClient,
   talkProblems: () => talkProblems,
@@ -37196,7 +37215,28 @@ function talkClient(socket, req) {
     r.end(body);
   });
 }
-var TALK_VERBS, ON_ISSUE, TALK_SOCKET_ENV, TALK_CHILD_ENV;
+function keepHeartbeat(opts) {
+  const now = opts.now ?? (() => /* @__PURE__ */ new Date());
+  let closed = false;
+  const tick = async () => {
+    if (closed) return false;
+    const doc = await opts.read().catch(() => null);
+    if (doc === null) return false;
+    if (doc.closed_at !== void 0) {
+      closed = true;
+      return false;
+    }
+    const last = doc.heartbeat_at === void 0 ? Number.NaN : Date.parse(doc.heartbeat_at);
+    const t = now();
+    if (Number.isFinite(last) && t.getTime() - last < opts.staleMs / 2) return false;
+    await opts.beat(t.toISOString()).catch((e) => opts.log?.(`heartbeat not written: ${e.message}`));
+    return true;
+  };
+  const timer = setInterval(() => void tick(), opts.everyMs ?? TALK_BEAT_EVERY_MS);
+  timer.unref();
+  return { tick, stop: () => clearInterval(timer) };
+}
+var TALK_VERBS, ON_ISSUE, TALK_SOCKET_ENV, TALK_CHILD_ENV, TALK_BEAT_EVERY_MS;
 var init_talk = __esm({
   "src/commands/talk.ts"() {
     "use strict";
@@ -37210,6 +37250,7 @@ var init_talk = __esm({
     ON_ISSUE = /* @__PURE__ */ new Set(["say", "frame", "wait"]);
     TALK_SOCKET_ENV = "BSF_TALK_SOCKET";
     TALK_CHILD_ENV = "BSF_TALK_CHILD";
+    TALK_BEAT_EVERY_MS = 3e4;
   }
 });
 
@@ -38381,7 +38422,7 @@ function runRollup(input) {
     const at = i.merged_at ?? i.closed_at;
     return at !== void 0 && !OPEN_STATUSES.has(i.status) && withinWindow(at, input.now, 30);
   });
-  const queued = openItems.filter((i) => i.status === "queued").map((i) => ({ work_item: i.id, pipeline: i.pipeline, priority: i.priority, created_at: i.created_at }));
+  const queued = openItems.filter((i) => i.status === "queued" && input.activeItems?.has(i.id) !== true).map((i) => ({ work_item: i.id, pipeline: i.pipeline, priority: i.priority, created_at: i.created_at }));
   const dispatch = chooseDispatches(queued, {
     maxRuns: input.maxRuns,
     running: input.runningRuns,
@@ -38491,6 +38532,8 @@ async function runRollupCommand(opts) {
   const ledger = await store.ledger(opts.now);
   const paused = pausedPipelines(opts.budget);
   const running = runs.filter((r) => r.outcome === "running").length;
+  const { itemsWithLiveRuns: itemsWithLiveRuns2 } = await Promise.resolve().then(() => (init_run_lifecycle(), run_lifecycle_exports));
+  const activeItems = await itemsWithLiveRuns2(opts.gh, opts.now).catch(() => /* @__PURE__ */ new Set());
   const result = runRollup({
     now: opts.now,
     runs,
@@ -38500,6 +38543,7 @@ async function runRollupCommand(opts) {
     maxRuns: opts.maxRuns,
     pausedPipelines: paused,
     windowDays: opts.windowDays,
+    activeItems,
     ...opts.setupFinished === void 0 ? {} : { setupFinished: opts.setupFinished }
   });
   const budgetDoc = await store.data.readJson(BUDGET);
@@ -45542,6 +45586,19 @@ async function talkCommand(second, args) {
       log: (l) => process.stdout.write(`${(/* @__PURE__ */ new Date()).toISOString()} ${l}
 `)
     });
+    const bs = await Promise.resolve().then(() => (init_brainstorm(), brainstorm_exports));
+    const gh = new GitHub({ repo: requireRepo() });
+    const holder = process.env["GITHUB_RUN_ID"] ?? "local";
+    const beats = talk.keepHeartbeat({
+      read: () => bs.readBrainstorm(gh, workItem),
+      beat: async (now) => {
+        await bs.mark(gh, workItem, { holder, now });
+      },
+      staleMs: bs.HEARTBEAT_STALE_MS,
+      log: (l) => process.stdout.write(`${(/* @__PURE__ */ new Date()).toISOString()} ${l}
+`)
+    });
+    void beats.tick();
     writeFileSync33(pidFile, String(process.pid));
     process.stdout.write(`serving the conversation on #${issue} for ${workItem} at ${socket}
 `);

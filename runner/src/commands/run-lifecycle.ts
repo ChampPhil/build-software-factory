@@ -1337,6 +1337,35 @@ export async function reapStaleRuns(gh: GitHub, now: string): Promise<ReapReport
 /** The same reaper, under the name the lifecycle calls it. */
 export const reapDeadRuns = reapStaleRuns;
 
+/**
+ * Work items whose run is still going: its live record names an Actions run
+ * that has not completed. Such an item may read "queued" (a reply put it back
+ * while its run was still working), and dispatching it again only queues a
+ * run that the item's concurrency group cancels while pending. Each
+ * cancellation woke the rollup, which dispatched it again, every 80 seconds,
+ * for as long as the real run lasted.
+ */
+export async function itemsWithLiveRuns(gh: GitHub, now: string): Promise<ReadonlySet<string>> {
+  const store = new FactoryStore(gh);
+  const paths = (await store.data.list("live/").catch(() => [] as string[])).filter((p) => p.endsWith(".json"));
+  const active = new Set<string>();
+  for (const p of paths) {
+    const live = await store.data
+      .readJson<{ work_item?: string; started_at?: string; actions_run?: number }>(p)
+      .catch(() => null);
+    if (live?.work_item === undefined) continue;
+    if (live.actions_run !== undefined) {
+      const run = await gh
+        .get<{ status?: string }>(`repos/${gh.repo}/actions/runs/${live.actions_run}`)
+        .catch(() => ({ status: "completed" }));
+      if (run.status !== "completed") active.add(live.work_item);
+    } else if (live.started_at !== undefined && Date.parse(now) - Date.parse(live.started_at) <= STALE_MS) {
+      active.add(live.work_item);
+    }
+  }
+  return active;
+}
+
 /* -------------------------------------------------------------- run record */
 
 /** Host job names the budget records, and the role the run schema allows. */

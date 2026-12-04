@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Server } from "node:http";
-import { issueOfWorkItem, talkClient, talkProblems, talkServer, type TalkScope } from "../src/commands/talk.js";
+import { issueOfWorkItem, keepHeartbeat, talkClient, talkProblems, talkServer, type TalkScope } from "../src/commands/talk.js";
 
 /**
  * The conversation service: the brainstorm agent's only way to GitHub.
@@ -117,5 +117,34 @@ describe("the service over its socket", () => {
     });
     const r = await talkClient(socket, { argv: ["brainstorm", "wait", "wi_A", "--issue", "7", "--author", "ann"] });
     expect(r.stdout).toMatch(/the pricing page/);
+  });
+});
+
+describe("the service keeps the conversation's heartbeat", () => {
+  const at = (iso: string) => () => new Date(iso);
+
+  it("beats when the last beat is older than half the stale limit", async () => {
+    const beats: string[] = [];
+    const k = keepHeartbeat({
+      read: async () => ({ heartbeat_at: "2026-12-04T05:00:00.000Z" }),
+      beat: async (now) => void beats.push(now),
+      staleMs: 90_000,
+      now: at("2026-12-04T05:01:00.000Z"),
+      everyMs: 3_600_000,
+    });
+    expect(await k.tick()).toBe(true);
+    expect(beats).toEqual(["2026-12-04T05:01:00.000Z"]);
+    k.stop();
+  });
+
+  it("writes nothing while the beat is fresh, before anything was said, or once the conversation closed", async () => {
+    let writes = 0;
+    const beat = async () => void (writes += 1);
+    const fresh = keepHeartbeat({ read: async () => ({ heartbeat_at: "2026-12-04T05:00:30.000Z" }), beat, staleMs: 90_000, now: at("2026-12-04T05:01:00.000Z"), everyMs: 3_600_000 });
+    const none = keepHeartbeat({ read: async () => null, beat, staleMs: 90_000, now: at("2026-12-04T05:01:00.000Z"), everyMs: 3_600_000 });
+    const closed = keepHeartbeat({ read: async () => ({ closed_at: "2026-12-04T05:00:00.000Z" }), beat, staleMs: 90_000, now: at("2026-12-04T06:00:00.000Z"), everyMs: 3_600_000 });
+    expect([await fresh.tick(), await none.tick(), await closed.tick(), await closed.tick()]).toEqual([false, false, false, false]);
+    expect(writes).toBe(0);
+    for (const k of [fresh, none, closed]) k.stop();
   });
 });

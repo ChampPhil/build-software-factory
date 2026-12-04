@@ -40,6 +40,17 @@ Found while proving it live, on the ledgerly harness, request #23:
   `bsf`, so even a good conversation ended with none and was reported as a
   failure. Every role's prompt now ends with `noop` when nothing else fits,
   and a test keeps it that way.
+- **A reply while the agent is thinking stays in the conversation.** Intake
+  counts a conversation as live only while its heartbeat is under 90 seconds
+  old, and only `wait` refreshed it. While the agent wrote its next turn,
+  which took longer than that, a reply put the item back in the queue beside
+  the run still talking. The conversation service now keeps the heartbeat
+  for as long as the agent runs.
+- **The rollup never dispatches an item whose run is still going.** Such an
+  item was dispatched again after every rollup. Its concurrency group
+  cancelled each new run while it was pending, and each cancellation woke the
+  rollup again: a new run every 80 seconds. The rollup now asks Actions
+  whether the run in each live record has finished.
 
 Schemas: unchanged.
 
