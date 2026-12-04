@@ -12,7 +12,7 @@ import { sentence } from "@/lib/frame";
 import { reasonText, routingSentence } from "@/lib/reasons";
 import { workItemOfNeed } from "@/lib/truth";
 import {
-  CLOSED_STATUSES, OPEN_STATUSES, SOURCE, ago, clock, dur, issueOf, pipeName, stepName, requestIds, requestsFrom, runsFor, statusName, titleOf, usd, type Request,
+  CLOSED_STATUSES, OPEN_STATUSES, SOURCE, ago, clock, dur, issueOf, pipeName, stepName, requestIds, requestsFrom, runsFor, runTotals, statusName, titleOf, usd, type Request,
 } from "@/lib/view";
 import type { RunFile, WorkItemDoc } from "@/lib/types";
 import type { IssueSummary } from "@/lib/github";
@@ -45,7 +45,7 @@ function OneRequest() {
   const issueParam = params.get("issue");
   const issueNum = issueParam !== null && /^\d+$/.test(issueParam) ? Number(issueParam) : null;
   const asked = params.get("tab") as Tab | null;
-  const { client, ledger, issues, index, pendingRequests, version, ready, needs } = useApp();
+  const { client, ledger, issues, index, pendingRequests, version, ready, needs, live } = useApp();
   const L = ledger.state === "ready" ? ledger.data : null;
   const ids = [...new Set([...requestIds(L), ...(id === "" ? [] : [id])])];
   const docs = useWorkItems(client, ids);
@@ -115,12 +115,13 @@ function OneRequest() {
   const need = needs.find((n) => workItemOfNeed(n) === r.id);
   const shownStatus = need?.kind === "stalled" ? "stalled" : need?.kind === "failed" ? "verify_failed" : r.status;
   const mine = runs.state === "ready" ? runsFor(runs.data, r.id) : [];
-  const spent = mine.reduce((n, x) => n + x.cost_usd, 0);
+  const totals = runTotals(mine, live.state === "ready" ? live.data : [], r.id);
+  const spent = totals.spentUsd;
   const hasTalk = r.issue !== null || (convo.state === "ready" && convo.data !== null);
   const tabs: { id: Tab; label: string; count?: number }[] = [];
   if (hasTalk) tabs.push({ id: "talk", label: "Conversation" });
   if (r.pr !== null) tabs.push({ id: "pr", label: "Pull request" });
-  tabs.push({ id: "runs", label: "Runs", count: mine.length });
+  tabs.push({ id: "runs", label: "Runs", count: totals.count });
   tabs.push({ id: "activity", label: "Activity" });
   const prefersTalk =
     hasTalk &&
@@ -177,7 +178,7 @@ function OneRequest() {
     );
 
   if (tab === "talk") {
-    return <TalkLayout request={r} head={head} tabRow={tabRow} spent={spent} runs={mine.length} pane={pane} />;
+    return <TalkLayout request={r} head={head} tabRow={tabRow} spent={spent} runs={totals.count} going={totals.going} pane={pane} />;
   }
 
   return (
@@ -191,21 +192,21 @@ function OneRequest() {
             Details: {statusName(r.status).toLowerCase()}, {pipeName(r.pipeline).toLowerCase()}
             {spent > 0 ? `, ${usd(spent)} spent` : ""}
           </summary>
-          <Details request={r} spent={spent} runs={mine.length} />
+          <Details request={r} spent={spent} runs={totals.count} going={totals.going} />
         </details>
         <div className="req-main">
           <Callout request={r} />
           {pane}
         </div>
         <aside className="details" aria-label="Details">
-          <Details request={r} spent={spent} runs={mine.length} />
+          <Details request={r} spent={spent} runs={totals.count} going={totals.going} />
         </aside>
       </div>
     </main>
   );
 }
 
-function TalkLayout({ request, head, tabRow, spent, runs, pane }: { request: Request; head: ReactNode; tabRow: ReactNode; spent: number; runs: number; pane: ReactNode }) {
+function TalkLayout({ request, head, tabRow, spent, runs, going, pane }: { request: Request; head: ReactNode; tabRow: ReactNode; spent: number; runs: number; going: boolean; pane: ReactNode }) {
   const [drawer, setDrawer] = useState(false);
   return (
     <main className="wrap talking">
@@ -230,7 +231,7 @@ function TalkLayout({ request, head, tabRow, spent, runs, pane }: { request: Req
             </button>
           </div>
           <div className="details">
-            <Details request={request} spent={spent} runs={runs} />
+            <Details request={request} spent={spent} runs={runs} going={going} />
           </div>
         </Dialog>
       )}
@@ -466,7 +467,7 @@ function ReopenButton({ issue }: { issue: number }) {
   );
 }
 
-function Details({ request: r, spent, runs }: { request: Request; spent: number; runs: number }) {
+function Details({ request: r, spent, runs, going }: { request: Request; spent: number; runs: number; going: boolean }) {
   const { client, act, ask, issues, repo, held, needs } = useApp();
   const need = needs.find((n) => workItemOfNeed(n) === r.id);
   const shownStatus = need?.kind === "stalled" ? "stalled" : need?.kind === "failed" ? "verify_failed" : r.status;
@@ -565,7 +566,7 @@ function Details({ request: r, spent, runs }: { request: Request; spent: number;
         )}
         <dt>Spent</dt>
         <dd>
-          {spent === 0 && runs > 0 ? "Not measured yet" : `${usd(spent)} over ${runs} ${runs === 1 ? "run" : "runs"}`}
+          {spent === 0 && runs > 0 && !going ? "Not measured yet" : `${usd(spent)} over ${runs} ${runs === 1 ? "run" : "runs"}${going ? ", with a step still running" : ""}`}
         </dd>
         {frame?.reading_taken !== undefined && (
           <>
@@ -639,6 +640,9 @@ function RunsPane({ request: r, runs, loading }: { request: Request; runs: reado
   return (
     <>
       {r.status !== "running" && going.map((g) => <LiveRun key={g.run} live={g} />)}
+      {r.status === "running" && going.length > 0 && (
+        <p className="muted">One run is going now; its progress is at the top of this page. A run is listed here once it ends.</p>
+      )}
       {runs.map((x, i) => (
         <RunCard key={x.id} run={x} open={i === 0} />
       ))}

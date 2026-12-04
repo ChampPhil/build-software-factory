@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ago, dur, issueOf, needsFrom, pathFor, pipelineOfLabels, requestsFrom, sortRequests, summaryOf, titleOf, usd, day, countWord } from "../lib/view";
+import { ago, dur, issueOf, needsFrom, pathFor, pipelineOfLabels, requestsFrom, sortRequests, summaryOf, titleOf, usd, day, countWord, runCount, runTotals } from "../lib/view";
 import { parsePatch } from "../lib/diff";
 import type { LedgerFile, WorkItemDoc } from "../lib/types";
 import type { IssueSummary, PullSummary } from "../lib/github";
@@ -230,5 +230,28 @@ describe("pathFor and optimistic pending requests", () => {
       pending,
     );
     expect(afterIntake.map((r) => [r.id, r.status, r.issue])).toEqual([["wi-88", "running", 88]]);
+  });
+});
+
+describe("the Runs tab's count", () => {
+  it("counts a run still going, which has no run file until it ends", () => {
+    expect(runCount([], [{ run: "run_A", work_item: "wi_1" }], "wi_1")).toBe(1);
+  });
+  it("counts a run once when it has both a file and a live record, and ignores other requests' runs", () => {
+    expect(runCount([{ id: "run_A" }], [{ run: "run_A", work_item: "wi_1" }, { run: "run_B", work_item: "wi_2" }], "wi_1")).toBe(1);
+    expect(runCount([{ id: "run_A" }], [{ run: "run_C", work_item: "wi_1" }], "wi_1")).toBe(2);
+  });
+});
+
+describe("a request's run totals", () => {
+  it("adds a running run's settled steps and says a step is still running (harness #54)", () => {
+    const t = runTotals([{ id: "run_A", cost_usd: 0.4 }], [{ run: "run_B", work_item: "wi_1", cost_usd_so_far: 0.1 }], "wi_1");
+    expect(t.count).toBe(2);
+    expect(t.spentUsd).toBeCloseTo(0.5);
+    expect(t.going).toBe(true);
+  });
+  it("does not add a run that already has its file", () => {
+    const t = runTotals([{ id: "run_A", cost_usd: 0.4 }], [{ run: "run_A", work_item: "wi_1", cost_usd_so_far: 0.4 }], "wi_1");
+    expect(t).toEqual({ count: 1, spentUsd: 0.4, going: false });
   });
 });

@@ -45,7 +45,7 @@ export interface App {
   /** The factory's settings file as text; null when there is none. */
   readonly settings: Loaded<string | null>;
   readonly installed: boolean | null;
-  readonly toast: (text: string) => void;
+  readonly toast: (text: string, slot?: string) => void;
   /**
    * Run an action against GitHub and say how it went. Returns whether it worked.
    * A refusal (the demo, a missing permission) is said in words, never thrown.
@@ -95,15 +95,20 @@ export function explain(e: unknown): string {
 
 /** Toasts and the ask dialog, which the shell renders once. */
 export function useTalkBack(): {
-  toast: (text: string) => void;
+  toast: (text: string, slot?: string) => void;
   ask: (q: Ask) => Promise<string | null>;
   layer: ReactNode;
 } {
-  const [toasts, setToasts] = useState<readonly { id: number; text: string }[]>([]);
+  const [toasts, setToasts] = useState<readonly { id: number; text: string; slot?: string }[]>([]);
   const next = useRef(1);
-  const toast = useCallback((text: string) => {
+  const toast = useCallback((text: string, slot?: string) => {
     const id = next.current++;
-    setToasts((t) => [...t.slice(-2), { id, text }]);
+    // A toast in the same slot takes the place of the one before it.
+    setToasts((t) => {
+      const at = slot === undefined ? -1 : t.findIndex((x) => x.slot === slot);
+      if (at < 0) return [...t.slice(-2), { id, text, ...(slot === undefined ? {} : { slot }) }];
+      return t.map((x, i) => (i === at ? { id, text, ...(slot === undefined ? {} : { slot }) } : x));
+    });
     window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 6000);
   }, []);
 

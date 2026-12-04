@@ -26,6 +26,16 @@ describe("runAction", () => {
     expect(d.held.has("pr-gone:5")).toBe(false);
     expect(d.said).toEqual(["Saving…", "Could not do that: 403"]);
   });
+  it("puts the outcome in the place of Saving…, so the two never show side by side", async () => {
+    const slots: (string | undefined)[] = [];
+    const d = { ...deps(), say: (_t: string, slot?: string) => { slots.push(slot); } };
+    await runAction(async () => undefined, "Answered.", d, "answered:wi_1", String);
+    await runAction(async () => { throw new Error("x"); }, "Merged.", d, undefined, String);
+    expect(slots[0]).toBeDefined();
+    expect(slots[1]).toBe(slots[0]);
+    expect(slots[3]).toBe(slots[2]);
+    expect(slots[2]).not.toBe(slots[0]);
+  });
   it("works with no key at all", async () => {
     const d = deps();
     expect(await runAction(async () => undefined, "Done.", d, undefined, String)).toBe(true);
