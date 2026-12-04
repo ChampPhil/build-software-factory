@@ -495,18 +495,20 @@ function decide(incoming: IncomingEvent, ctx: IntakeContext): IntakeDecision {
   if ((event.kind === "issue_comment" || event.kind === "issue_labeled" || event.kind === "issue_opened") && event.ref != null) {
     const open = ctx.openItems.find((o) => o.source_ref === event.ref);
     if (open !== undefined) {
+      // Somebody is already listening. The held job sees this comment on its
+      // next poll, a second or two from now, and answers it in the session
+      // that asked the question, so it knows what the earlier answers
+      // settled. Whatever the ledger says: an answer requeues the item, and
+      // the run it starts holds the conversation while the item still reads
+      // "queued" (#31 on the harness was restarted that way mid-conversation).
+      if (event.kind === "issue_comment" && trusted && (ctx.liveConversations ?? []).includes(open.work_item)) {
+        return {
+          event, workItem: null, outcome: "conversation_in_progress", openItem: open.work_item,
+          reason: `a conversation is open on ${open.work_item} and will pick this up itself`,
+          duplicateShortlist: [],
+        };
+      }
       if (event.kind === "issue_comment" && open.status === "needs_info" && trusted) {
-        // Somebody is already listening. The held job sees this comment on its
-        // next poll, a second or two from now, and answers it in the session
-        // that asked the question — so it knows what the first three answers
-        // settled. Starting a run here would ask them the same thing twice.
-        if ((ctx.liveConversations ?? []).includes(open.work_item)) {
-          return {
-            event, workItem: null, outcome: "conversation_in_progress", openItem: open.work_item,
-            reason: `a conversation is open on ${open.work_item} and will pick this up itself`,
-            duplicateShortlist: [],
-          };
-        }
         return {
           event, workItem: null, outcome: "answers_open_item", openItem: open.work_item,
           reason: `${event.actor} answered the question on ${open.work_item}, so it goes back in the queue`,

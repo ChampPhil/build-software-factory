@@ -454,3 +454,9 @@ gated.
 - Do not add acceptance checks the request did not ask for.
 - Do not plan any new markdown file.
 - Do not cite a source you did not read.
+
+## Ending the run
+
+The run must end with a safe output. If you have nothing else to submit,
+call `noop` with one line saying what you did and why there is nothing to
+submit. A run that ends without any safe output is marked failed.

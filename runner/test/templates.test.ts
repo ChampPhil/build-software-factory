@@ -304,6 +304,17 @@ describe("role workflows", () => {
     }
   });
 
+  // gh-aw marks a run that ends with no safe output as failed
+  // (missing_terminal_safe_output). Brainstorm posts through `bsf`, so a good
+  // conversation ended with none, and every one was reported as a failure.
+  it("every role's prompt tells its agent to end with a safe output, noop when nothing else fits", () => {
+    for (const role of ROLES) {
+      const text = readFileSync(join(WORKFLOWS, `factory-role-${role}.md`), "utf8");
+      const body = text.slice(text.indexOf("\n---", 4) + 4);
+      expect(body, `${role}'s prompt never names noop`).toMatch(/`noop`/);
+    }
+  });
+
   it("the verifier never pushes code: it has no PR-writing safe output", () => {
     const so = frontmatter("verifier")["safe-outputs"] as Record<string, unknown>;
     expect(so).not.toHaveProperty("create-pull-request");

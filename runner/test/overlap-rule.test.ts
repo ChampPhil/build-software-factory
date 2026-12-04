@@ -211,16 +211,21 @@ describe("one comment is recorded once (fix 22)", () => {
 
   it("appendTurn skips a turn whose comment is already in the log", async () => {
     const { appendTurn } = await import("../src/commands/brainstorm.js");
-    const { FactoryStore } = await import("../src/lib/store.js");
-    const proto = FactoryStore.prototype as unknown as Record<string, unknown>;
-    const orig = { get: proto["get"], put: proto["put"] };
+    const { DataRefStore } = await import("../src/lib/dataref.js");
+    const proto = DataRefStore.prototype as unknown as Record<string, unknown>;
+    const orig = { updateJson: proto["updateJson"] };
     let puts = 0;
-    proto["get"] = async () => ({ schema: "brainstorm/1", work_item: "wi_1", turns: [{ at: "t", who: "person", text: "build it", comment: 77 }], understood: null, open: [] });
-    proto["put"] = async () => { puts++; return "sha"; };
+    const log = { schema: "brainstorm/1", work_item: "wi_1", turns: [{ at: "2026-12-04T10:00:00Z", who: "person", text: "build it", comment: 77 }], understood: null, open: [] };
+    // The turn is computed on the log as read; a write happens only when there is a next value.
+    proto["updateJson"] = async (_p: string, step: (cur: unknown) => { next: unknown; result: unknown }) => {
+      const r = step(log);
+      if (r.next !== null) puts++;
+      return r.result;
+    };
     try {
-      await appendTurn({} as never, "wi_1", { at: "t2", who: "person", text: "build it", comment: 77 });
+      await appendTurn({} as never, "wi_1", { at: "2026-12-04T10:01:00Z", who: "person", text: "build it", comment: 77 });
       expect(puts).toBe(0);
-      await appendTurn({} as never, "wi_1", { at: "t3", who: "person", text: "different", comment: 78 });
+      await appendTurn({} as never, "wi_1", { at: "2026-12-04T10:02:00Z", who: "person", text: "different", comment: 78 });
       expect(puts).toBe(1);
     } finally {
       Object.assign(proto, orig);

@@ -69,10 +69,13 @@ engine:
   model: ${{ inputs.model }}
   env:
     ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-    # How `bsf brainstorm` reaches GitHub from inside the agent's container.
-    # The engine's env rather than $GITHUB_ENV, so the token is scoped to the
-    # agent step instead of being readable by every later step in the job.
-    GH_TOKEN: ${{ steps.talk-token.outputs.token }}
+    # How `bsf brainstorm` reaches GitHub from inside the agent's container:
+    # through the conversation service on the runner, which holds the token
+    # (started below). No token is passed here. AWF lets the first process
+    # that reads one keep it and clears it for everything that process starts,
+    # so a token here reached Claude Code and never the `bsf` it ran: every
+    # conversation stopped after its first question.
+    BSF_TALK_SOCKET: /tmp/gh-aw/agent/bsf/talk.sock
     # What the prompt's commands name. The agent runs in its own container,
     # which inherits neither the runner's PATH nor the job's environment, so
     # every variable a command in the prompt expands is passed here, and
@@ -158,13 +161,6 @@ safe-outputs:
       env:
         CLAUDE_CODE_DISABLE_1M_CONTEXT: "1"
         CLAUDE_CODE_MAX_OUTPUT_TOKENS: "32000"
-        # Overrides the role engine's GH_TOKEN, which gh-aw copies into this
-        # job as well. `steps.talk-token` exists only in the agent job, so
-        # inherited here the expression dangles and the compiler warns about
-        # it in every repo that compiles this file. Empty is also the right
-        # value: detection reads one diff and one transcript off disk and has
-        # no business reaching GitHub.
-        GH_TOKEN: ""
     max-ai-credits: 50
 
 pre-agent-steps:
@@ -291,8 +287,21 @@ pre-agent-steps:
       GH_TOKEN: ${{ steps.read-token.outputs.token }}
       WORK_ITEM: ${{ inputs.work_item }}
     run: bsf brainstorm "$WORK_ITEM" --out /tmp/gh-aw/agent/bsf/brainstorm.txt
+  # The conversation token stays on the runner. This service holds it and
+  # performs the agent's `bsf brainstorm say|frame|wait|close|reject`,
+  # refusing any other command, work item or issue (runner/src/commands/talk.ts).
+  # The socket is under /tmp/gh-aw, which the agent's container mounts.
+  - name: Start the conversation service
+    shell: bash
+    env:
+      GH_TOKEN: ${{ steps.talk-token.outputs.token }}
+    run: bsf talk start --socket /tmp/gh-aw/agent/bsf/talk.sock --work-item-file /tmp/gh-aw/agent/bsf/work-item.json
 
 post-steps:
+  - name: Stop the conversation service
+    if: always()
+    shell: bash
+    run: bsf talk stop --socket /tmp/gh-aw/agent/bsf/talk.sock
   # What this step spent, for the caller's settle job: the agent's cost as
   # the session recorded it (or priced from its tokens at list price, if
   # higher), and the name of the threat-detection artifact, whose usage the
@@ -560,3 +569,8 @@ conversation cannot see.
    play back your understanding with `say`, `wait` once for a correction, and
    then `close`.
 6. If you got `quiet` at any point: stop. Say nothing more.
+7. Last, whatever happened above, call the `noop` safe output with one line
+   saying where the conversation stands ("closed: …", "waiting on the
+   author", "rejected as a duplicate of …"). Your comments go through `bsf`,
+   not through a safe output, so without this the run ends with none and is
+   marked failed, even after a good conversation.

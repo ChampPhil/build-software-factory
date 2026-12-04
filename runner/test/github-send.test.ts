@@ -140,3 +140,45 @@ describe("a gh that never finishes", () => {
     }
   }, 20_000);
 });
+
+describe("a spent rate limit", () => {
+  it("names GitHub's primary and secondary limits, and nothing else", async () => {
+    const { rateLimited } = await import("../src/lib/github.js");
+    expect(rateLimited("gh: API rate limit exceeded for installation ID 186890762. (HTTP 403)")).toBe("primary");
+    expect(rateLimited("You have exceeded a secondary rate limit. (HTTP 403)")).toBe("secondary");
+    expect(rateLimited("gh: Resource not accessible by integration (HTTP 403)")).toBeNull();
+  });
+
+  it.skipIf(process.platform === "win32")("waits for the reset and tries again, rather than failing halfway through a change", async () => {
+    const d = mkdtempSync(join(tmpdir(), "bsf-limited-gh-"));
+    const count = join(d, "count");
+    writeFileSync(
+      join(d, "gh"),
+      [
+        "#!/bin/sh",
+        "cat > /dev/null",
+        'case "$*" in *rate_limit*) date +%s; exit 0;; esac',
+        `n=$(cat ${JSON.stringify(count)} 2>/dev/null || echo 0)`,
+        `echo $((n+1)) > ${JSON.stringify(count)}`,
+        'if [ "$n" = "0" ]; then echo "gh: API rate limit exceeded for installation ID 1. (HTTP 403)" >&2; exit 1; fi',
+        `echo '{"id":77}'`,
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+    const saved = process.env["PATH"];
+    process.env["PATH"] = `${d}:${saved ?? ""}`;
+    const waits: number[] = [];
+    try {
+      const client = new GitHub({ repo: "owner/repo", rateLimitWaitMs: 60_000, sleep: async (ms) => { waits.push(ms); } });
+      await expect(client.send("POST", "repos/owner/repo/issues/41/comments", { body: "q" })).resolves.toEqual({ id: 77 });
+      expect(waits).toHaveLength(1);
+      expect(readFileSync(count, "utf8").trim()).toBe("2");
+      // Outside Actions, with no wait allowed, it fails as before.
+      writeFileSync(count, "0");
+      await expect(new GitHub({ repo: "owner/repo", rateLimitWaitMs: 0 }).send("POST", "x", {})).rejects.toThrow(/rate limit/);
+    } finally {
+      process.env["PATH"] = saved ?? "";
+      rmSync(d, { recursive: true, force: true });
+    }
+  });
+});

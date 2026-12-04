@@ -108,7 +108,7 @@ export class FactoryStore {
           ? mine.content
           : json(mergeLedgers(JSON.parse(base) as Ledger, JSON.parse(mine.content as string) as Ledger, JSON.parse(current) as Ledger));
       return changes.map((c) => (c.path === LEDGER ? { ...c, content: written } : c));
-    }, message);
+    }, message, 4, { verify: true });
     this.data.wrote(LEDGER, written);
     return sha;
   }

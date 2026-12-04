@@ -9,6 +9,9 @@
 # Gate retries are this workflow re-dispatching itself for attempt n+1, so each
 # attempt's cost is billed and reported separately.
 name: factory-run
+# The work item in the run's name: the rollup reads which items have a run
+# queued or going from this, before the run has written anything itself.
+run-name: factory-run ${{ inputs.work_item }} (attempt ${{ inputs.attempt }})
 
 on:
   workflow_dispatch:

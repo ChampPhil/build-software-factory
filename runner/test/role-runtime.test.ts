@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { agentCommands, runtimeGaps, AGENT_BSF, STAGE_LINE } from "../src/lib/role-runtime.js";
+import { agentCommands, credentialGaps, runtimeGaps, AGENT_BSF, STAGE_LINE, TALK_START } from "../src/lib/role-runtime.js";
 
 /**
  * Every role's prompt asks only for what its container provides.
@@ -53,7 +53,8 @@ describe("each role's prompt matches its runtime", () => {
     const gaps = runtimeGaps(template).join("\n");
     expect(gaps).toMatch(/cannot run; use \/tmp\/gh-aw\/agent\/bsf\/bin\/bsf/);
     expect(gaps).toMatch(/\$WORK_ITEM, which engine.env does not pass/);
-    expect(gaps).toMatch(/does not pass GH_TOKEN/);
+    expect(gaps).toMatch(/does not pass BSF_TALK_SOCKET/);
+    expect(gaps).toMatch(/no pre-agent step starts the conversation service/);
     expect(gaps).toMatch(/no pre-agent step stages it/);
 
     const fixed = [
@@ -61,16 +62,28 @@ describe("each role's prompt matches its runtime", () => {
       "engine:",
       "  env:",
       "    WORK_ITEM: x",
-      "    GH_TOKEN: y",
-      "    GITHUB_REPOSITORY: z",
+      "    BSF_TALK_SOCKET: /tmp/gh-aw/agent/bsf/talk.sock",
       "pre-agent-steps:",
       "  - run: |",
       `      ${STAGE_LINE}`,
+      `  - run: ${TALK_START} --work-item-file /tmp/gh-aw/agent/bsf/work-item.json`,
       "---",
       "```",
       `${AGENT_BSF} brainstorm say "$WORK_ITEM"`,
       "```",
     ].join("\n");
     expect(runtimeGaps(fixed)).toEqual([]);
+  });
+
+  // AWF clears a token after the first process reads it, so one passed to the
+  // agent reached Claude Code and never the `bsf` it ran: the brainstorm
+  // conversation died after its first question on every installed factory.
+  it("refuses any credential passed into the agent's container, apart from the engine's own key", () => {
+    const fm = (lines: string[]) => ["engine:", "  env:", ...lines.map((l) => `    ${l}`)].join("\n");
+    expect(credentialGaps(fm(["ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}"]))).toEqual([]);
+    expect(credentialGaps(fm(['CLAUDE_CODE_MAX_OUTPUT_TOKENS: "32000"', "WORK_ITEM: x"]))).toEqual([]);
+    expect(credentialGaps(fm(["GH_TOKEN: ${{ steps.talk-token.outputs.token }}"]))[0]).toMatch(/passes GH_TOKEN/);
+    expect(credentialGaps(fm(["SOME_SETTING: ${{ secrets.ANYTHING }}"]))[0]).toMatch(/passes SOME_SETTING/);
+    expect(credentialGaps(fm(["OPENAI_API_KEY: literal"]))[0]).toMatch(/passes OPENAI_API_KEY/);
   });
 });

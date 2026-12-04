@@ -18,7 +18,15 @@ import { parse as parseYaml } from "yaml";
  * - A template whose prompt runs `bsf` stages the trusted runner there.
  * - Every `$VARIABLE` such a command expands is in `engine.env`, and in the
  *   compiled lock, so the agent's shell has it.
- * - A command that talks to GitHub has `GH_TOKEN` and `GITHUB_REPOSITORY`.
+ * - A command that talks to GitHub goes through the conversation service:
+ *   `engine.env` passes {@link TALK_SOCKET}, and a pre-agent step starts the
+ *   service there (`bsf talk start`), which holds the token on the runner.
+ * - No credential is passed into the container through `engine.env`, apart
+ *   from the engine's own model key, which AWF keeps from the agent. AWF lets
+ *   the first process that reads a token keep it and clears it for every
+ *   process that one starts, so a token there reaches Claude Code and never
+ *   the commands it runs. The brainstorm role passed `GH_TOKEN` that way, and
+ *   every conversation stopped after its first question.
  */
 
 /** Where every role stages the trusted runner for its agent, and the path its prompt uses. */
@@ -27,8 +35,47 @@ export const AGENT_BSF = "/tmp/gh-aw/agent/bsf/bin/bsf";
 /** The pre-agent line that stages the trusted runner at {@link AGENT_BSF}. */
 export const STAGE_LINE = 'cp -R "$RUNNER_TEMP/bsf/." /tmp/gh-aw/agent/bsf/bin/';
 
-/** `bsf` subcommands that call GitHub, and so need a token and the repository inside the container. */
+/** `bsf` subcommands that call GitHub, and so need the conversation service inside the container. */
 const NETWORK_SUBCOMMANDS = new Set(["brainstorm"]);
+
+/** Where the conversation service listens, as the agent sees it. */
+export const TALK_SOCKET = "/tmp/gh-aw/agent/bsf/talk.sock";
+
+/** The step line that starts the conversation service at {@link TALK_SOCKET}. */
+export const TALK_START = `bsf talk start --socket ${TALK_SOCKET}`;
+
+/** The one credential `engine.env` may carry: the engine's own key, which AWF excludes from the agent and proxies. */
+const ENGINE_OWN_CREDENTIALS = new Set(["ANTHROPIC_API_KEY"]);
+
+/** A value that is a secret or a minted token. */
+const SECRET_VALUE = /\$\{\{\s*(secrets\.|steps\.[\w-]+\.outputs\.token)/;
+
+/** A name that says it holds a credential. */
+const SECRET_NAME = /(^|_)(TOKEN|SECRET|PASSWORD|PAT)$|_KEY$/;
+
+/** `engine.env` entries that would hand a credential to the agent's container. */
+export function credentialGaps(frontmatter: string): readonly string[] {
+  let env: Record<string, unknown> = {};
+  try {
+    const doc = parseYaml(frontmatter) as { engine?: { env?: Record<string, unknown> } } | null;
+    env = doc?.engine?.env ?? {};
+  } catch {
+    return [];
+  }
+  const gaps: string[] = [];
+  for (const [k, v] of Object.entries(env)) {
+    if (ENGINE_OWN_CREDENTIALS.has(k)) continue;
+    const value = typeof v === "string" ? v : "";
+    if (SECRET_VALUE.test(value) || (SECRET_NAME.test(k) && value !== "")) {
+      gaps.push(
+        `engine.env passes ${k} into the agent's container. AWF clears a token after its first read, so it never reaches ` +
+          "the commands the agent runs, and a credential should not be in the agent's reach: hold it on the runner and serve " +
+          "the agent through a service, as `bsf talk` does",
+      );
+    }
+  }
+  return gaps;
+}
 
 /** Variables a shell has without anyone passing them. */
 const SHELL_VARS = new Set(["HOME", "PATH", "PWD", "TMPDIR", "USER"]);
@@ -101,8 +148,9 @@ export function engineEnv(frontmatter: string): ReadonlySet<string> {
 export function runtimeGaps(template: string, lock?: string): readonly string[] {
   const { frontmatter, body } = splitTemplate(template);
   const commands = agentCommands(body);
-  if (commands.length === 0) return [];
-  const gaps: string[] = [];
+  const credentials = credentialGaps(frontmatter);
+  if (commands.length === 0) return credentials;
+  const gaps: string[] = [...credentials];
   const env = engineEnv(frontmatter);
   // The agent's own step in the lock: a variable other steps set is not one
   // the agent's shell has.
@@ -117,8 +165,11 @@ export function runtimeGaps(template: string, lock?: string): readonly string[] 
       else if (typeof agentStep === "string" && !new RegExp(`^\\s+${v}:`, "m").test(agentStep)) gaps.push(`$${v} is in engine.env but not in the compiled agent step; recompile`);
     }
     if (NETWORK_SUBCOMMANDS.has(c.subcommand)) {
-      for (const v of ["GH_TOKEN", "GITHUB_REPOSITORY"]) {
-        if (!env.has(v)) gaps.push(`\`bsf ${c.subcommand}\` talks to GitHub from inside the container, and engine.env does not pass ${v}`);
+      if (!env.has("BSF_TALK_SOCKET")) {
+        gaps.push(`\`bsf ${c.subcommand}\` talks to GitHub from inside the container, and engine.env does not pass BSF_TALK_SOCKET (${TALK_SOCKET})`);
+      }
+      if (!frontmatter.includes(TALK_START)) {
+        gaps.push(`\`bsf ${c.subcommand}\` talks to GitHub from inside the container, and no pre-agent step starts the conversation service (${TALK_START})`);
       }
     }
   }

@@ -6,6 +6,88 @@ sees in their upgrade pull request.
 
 ## Unreleased
 
+## v0.6.1 (2026-12-04)
+
+**The brainstorm conversation works past its first question.** On v0.6.0,
+every product request stopped at brainstorm: the agent asked its question,
+then could not read the answer or say anything else, and the request was put
+back in the queue to fail the same way.
+
+- **Why.** The agent runs inside AWF, which lets the first process that
+  reads a token keep it and clears it for every process that one starts.
+  Claude Code read `GH_TOKEN` first, so each `bsf brainstorm` the agent ran
+  had none ("gh: To use GitHub CLI in a GitHub Actions workflow, set the
+  GH_TOKEN…").
+- **Fix.** The token never enters the agent's container. A new conversation
+  service, `bsf talk`, runs on the runner and holds it, listening on a socket
+  under `/tmp/gh-aw`. Inside the container, `bsf brainstorm say|frame|wait|
+  close|reject` send their arguments there. The service runs only those five
+  commands, only for this run's work item and only on its issue.
+- **The rule that stops this class.** The role-runtime check now fails any
+  role template that passes a credential into the agent through
+  `engine.env`, apart from the engine's own model key, which AWF keeps from
+  the agent. A command that needs GitHub must reach it through a service on
+  the runner.
+
+Found while proving it live, on the ledgerly harness, request #23:
+
+- **A quiet poll no longer kills `wait`.** `gh api -i` exits non-zero on 304
+  Not Modified, which is the answer a conditional poll expects most of the
+  time. The client now reads it as "nothing new". Before this, a conversation's
+  `wait` died on its first quiet poll.
+- **Every role ends with a safe output.** gh-aw marks a run that ends with
+  none as failed (`missing_terminal_safe_output`). Brainstorm posts through
+  `bsf`, so even a good conversation ended with none and was reported as a
+  failure. Every role's prompt now ends with `noop` when nothing else fits,
+  and a test keeps it that way.
+- **A reply while the agent is thinking stays in the conversation.** Intake
+  counts a conversation as live only while its heartbeat is under 90 seconds
+  old, and only `wait` refreshed it. While the agent wrote its next turn,
+  which took longer than that, a reply put the item back in the queue beside
+  the run still talking. The conversation service now keeps the heartbeat
+  for as long as the agent runs.
+- **A reply while the conversation is held never restarts the work,
+  whatever the ledger says.** The first answer requeues the item, and the run
+  it starts holds the conversation while the item still reads "queued"; a
+  second comment then started another run beside it. Intake now checks for a
+  held conversation on any open item before reading the reply as an answer.
+- **The hold is judged when intake runs, not only when the comment was
+  posted.** Intake starts a minute or more after a comment, and by then the
+  holder has written a newer heartbeat; measured against the comment's time
+  that heartbeat looked like one from the future, the conversation looked
+  abandoned, and a second reply started two more runs (seen on the harness,
+  #39). Two replies read in one batch now also build on each other, with one
+  acknowledgement between them.
+- **The rollup never dispatches an item whose run is still going.** Such an
+  item was dispatched again after every rollup. Its concurrency group
+  cancelled each new run while it was pending, and each cancellation woke the
+  rollup again: a new run every 80 seconds. The rollup now asks Actions
+  whether the run in each live record has finished, and counts a run that is
+  queued or waiting before it has written anything: `factory-run` now names
+  its work item in the run's name.
+- **A question is asked once, even when GitHub's rate limit runs out.** On
+  harness #41 the installation spent its 5,000 calls an hour. The agent's
+  question was posted, then could not be recorded, so the agent asked it
+  again and the conversation ended. Three changes:
+  - The runner's GitHub client now waits for a spent limit to reset (up to
+    15 minutes in Actions) and tries again, rather than failing partway
+    through a change.
+  - `say` and `frame` read the issue first: when its latest comment is this
+    very question, it is recorded instead of posted again.
+  - Each turn is one write, made on the head it was read from and retried
+    when another writer lands first.
+- **A request is never taken in twice.** GitHub let a non-fast-forward
+  update replace intake's ledger write. The next intake saw #41 as missed,
+  made a second work item for it and said "Got it" twice. Recording a
+  request and every ledger write are now checked after they land, and made
+  again if they were dropped, as budget writes already were.
+- **An item is dispatched once.** An item reads "queued" until its run's
+  first job starts. An intake in that gap dispatched it a second time
+  (harness #44, 32 seconds later). Intake now leaves out items whose run is
+  already queued or going in Actions, as the rollup does.
+
+Schemas: unchanged.
+
 ## v0.6.0 (2026-12-03)
 
 The two breakdowns on every factory PR, `technical.md` and `conceptual.md`,

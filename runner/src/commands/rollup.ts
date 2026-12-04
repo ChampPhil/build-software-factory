@@ -55,6 +55,8 @@ export interface RollupInput {
   readonly windowDays: number;
   /** False until setup's PR has merged; see chooseDispatches. */
   readonly setupFinished?: boolean;
+  /** Items with a run still going, which are never dispatched again (run-lifecycle `itemsWithLiveRuns`). */
+  readonly activeItems?: ReadonlySet<string>;
 }
 
 export interface Metrics {
@@ -152,7 +154,7 @@ export function runRollup(input: RollupInput): RollupResult {
   // Dispatch queued items when slots are free. This is the backstop that keeps
   // a cancelled run from stalling the queue.
   const queued: QueuedItem[] = openItems
-    .filter((i) => i.status === "queued")
+    .filter((i) => i.status === "queued" && input.activeItems?.has(i.id) !== true)
     .map((i) => ({ work_item: i.id, pipeline: i.pipeline, priority: i.priority, created_at: i.created_at }));
 
   const dispatch = chooseDispatches(queued, {

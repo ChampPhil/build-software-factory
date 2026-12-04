@@ -351,3 +351,9 @@ Gardening getting cheaper over time is the system working.
   change is product work.
 - Do not raise any rule's count anywhere to lower it somewhere else.
 - Do not pick more than the limit because the night looks quiet.
+
+## Ending the run
+
+The run must end with a safe output. If you have nothing else to submit,
+call `noop` with one line saying what you did and why there is nothing to
+submit. A run that ends without any safe output is marked failed.

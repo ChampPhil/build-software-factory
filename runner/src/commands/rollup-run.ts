@@ -91,6 +91,8 @@ export async function runRollupCommand(opts: RollupOptions): Promise<RollupRepor
 
   const paused = pausedPipelines(opts.budget);
   const running = runs.filter((r) => r.outcome === "running").length;
+  const { itemsWithLiveRuns } = await import("./run-lifecycle.js");
+  const activeItems = await itemsWithLiveRuns(opts.gh, opts.now).catch(() => new Set<string>());
 
   const result = runRollup({
     now: opts.now,
@@ -101,6 +103,7 @@ export async function runRollupCommand(opts: RollupOptions): Promise<RollupRepor
     maxRuns: opts.maxRuns,
     pausedPipelines: paused,
     windowDays: opts.windowDays,
+    activeItems,
     ...(opts.setupFinished === undefined ? {} : { setupFinished: opts.setupFinished }),
   });
 

@@ -360,3 +360,9 @@ Equally, do not invent failures to look rigorous. A genuinely good run is a 5.
 - Do not score a run you lack the evidence to judge. Say what is missing.
 - Do not propose fixes. Routing is the review's job, not yours.
 - Do not score your own earlier scoring runs.
+
+## Ending the run
+
+The run must end with a safe output. If you have nothing else to submit,
+call `noop` with one line saying what you did and why there is nothing to
+submit. A run that ends without any safe output is marked failed.
