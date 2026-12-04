@@ -820,6 +820,11 @@ export const REPORT_ROLES = ["builder", "hardener", "verifier", "briefer"] as co
 export interface GatesState {
   readonly done: boolean;
   readonly agentPlanned: boolean | null;
+  /**
+   * The verifier was planned but never started, because a gate before it
+   * failed. Its missing report is then no crash: the failing gate is the news.
+   */
+  readonly agentSkipped?: boolean;
 }
 
 /** Read `factory/gates` on a commit: whether it reported, and whether it planned the verifier. */
@@ -832,7 +837,7 @@ export async function gatesState(gh: GitHub, sha: string): Promise<GatesState> {
     if (done === undefined) return { done: false, agentPlanned: null };
     const summary = done.output?.summary ?? "";
     const planned = /^agent: planned/m.test(summary) ? true : /^agent: not planned/m.test(summary) ? false : null;
-    return { done: true, agentPlanned: planned };
+    return { done: true, agentPlanned: planned, ...(/^agent: planned, skipped/m.test(summary) ? { agentSkipped: true } : {}) };
   } catch {
     return { done: false, agentPlanned: null };
   }
@@ -867,7 +872,7 @@ export function proofPlan(input: {
     return { authorRole, waitingOn: "the gates and the verifier", crashed: [] };
   }
   const crashed =
-    verifier === undefined && input.gates.done && input.gates.agentPlanned === true
+    verifier === undefined && input.gates.done && input.gates.agentPlanned === true && input.gates.agentSkipped !== true
       ? ["the verifier's report was never written: its job ended without storing one, so this is a crashed step, not a finding about the change. The factory-gates run on this commit has its log."]
       : [];
   return { authorRole, waitingOn: null, crashed };

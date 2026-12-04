@@ -43,6 +43,11 @@ describe("the PR report asks only for planned proof, and waits for planned roles
     expect(p.crashed.join(" ")).toMatch(/crashed step/);
   });
 
+  it("does not call a verifier a crash when a gate before it failed and it never started (harness #47)", () => {
+    const p = proofPlan({ pipeline: "product_work", reports: [report("builder")], head: "h", gates: { done: true, agentPlanned: true, agentSkipped: true } });
+    expect(p.crashed).toEqual([]);
+  });
+
   it("ignores a verifier report about an older commit", () => {
     const p = proofPlan({ pipeline: "product_work", reports: [report("builder"), report("verifier", "old")], head: "new", gates: { done: false, agentPlanned: true } });
     expect(p.waitingOn).not.toBeNull();

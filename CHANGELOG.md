@@ -28,6 +28,9 @@ on the dashboard, though the gates passed minutes later every time.
   with an action. Red is kept for "the factory cannot run".
 - **The gardener's quiet nights stay green.** A night with nothing to clean
   ends in `noop` and writes no picks. Filing them crashed on the missing file.
+- **A verifier that never started is not a crash.** When a gate before it
+  fails, the verifier is skipped. The PR report called its missing report "a
+  crashed step"; now the failing gate is the only news.
 
 ### A person's word acts at once, and can end the work
 
