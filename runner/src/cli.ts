@@ -3327,6 +3327,19 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
       setOutput("tier", "none");
       return 0;
     }
+    // --skip-if-test-check: the tests gate reads the repo's own CI test check
+    // for this commit when factory.yaml names one, so installing, building and
+    // starting services up front is work the gate usually throws away. The
+    // gate starts the sandbox itself if that check never reports.
+    if (args["skip-if-test-check"] === true) {
+      const cfg = await factoryConfig();
+      const check = cfg.existing_ci?.test_check ?? null;
+      if (check !== null && check !== "") {
+        process.stdout.write(`not started: the repo's own check "${check}" judges this commit, and the tests gate starts the sandbox only if it has to run the tests itself\n`);
+        setOutput("tier", "none");
+        return 0;
+      }
+    }
     const loaded = loadManifest(process.cwd());
     const alwaysHost = args["always-host"] === true;
     const host = loaded.kind === "ok" && (alwaysHost || servesOnHost(loaded.manifest, trustedRoot() ?? process.cwd()));
@@ -4639,6 +4652,23 @@ async function gatesTests(args: Args): Promise<number> {
         : null,
     root: process.cwd(),
     ...(env === undefined ? {} : { env }),
+    // The sandbox was left down because the repo's own check judges this
+    // commit. If that check never reports, the gate runs the tests itself,
+    // and only then is the sandbox worth starting.
+    ...(env === undefined && test.kind === "command" && existingCheck !== null
+      ? {
+          prepare: async () => {
+            const { startSandbox, closedEnv } = await import("./commands/sandbox.js");
+            const workspace = process.env["GITHUB_WORKSPACE"] ?? process.cwd();
+            await startSandbox({
+              root: process.cwd(),
+              workspace,
+              ...(process.env["FACTORY_SANDBOX_ENV"] === undefined ? {} : { secretBlob: process.env["FACTORY_SANDBOX_ENV"] }),
+            });
+            return closedEnv(workspace) ?? undefined;
+          },
+        }
+      : {}),
   });
   process.stdout.write(`${result.summary}\n`);
   await maybeReportCheck(

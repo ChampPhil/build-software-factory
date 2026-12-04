@@ -145,10 +145,75 @@ export function engineEnv(frontmatter: string): ReadonlySet<string> {
  * @param lock - its compiled lock file, when there is one
  * @returns one sentence per gap; empty when the prompt and the runtime agree
  */
+/**
+ * What a role's job can give its agent, each of which costs time on every run.
+ *
+ *   browser     the Playwright tool or `bsf browser serve` (a browser install)
+ *   app         `bsf sandbox start` (install, build, services, the app itself)
+ *   encoder     `bsf media ensure-ffmpeg`
+ *   github_mcp  the GitHub MCP server gh-aw adds unless `github: false`
+ */
+export const CAPABILITIES = ["browser", "app", "encoder", "github_mcp"] as const;
+export type Capability = (typeof CAPABILITIES)[number];
+
+const NEEDS_LINE = /^# bsf-needs:\s*([^\n]*)$/m;
+
+/** What the frontmatter provides. */
+export function providedCapabilities(frontmatter: string): ReadonlySet<Capability> {
+  const out = new Set<Capability>();
+  if (/^ {2}playwright:/m.test(frontmatter) || /run: bsf browser serve/.test(frontmatter)) out.add("browser");
+  if (/run: bsf sandbox start/.test(frontmatter)) out.add("app");
+  if (/run: bsf media ensure-ffmpeg/.test(frontmatter)) out.add("encoder");
+  if (!/^ {2}github:\s*false\s*$/m.test(frontmatter)) out.add("github_mcp");
+  return out;
+}
+
+/** What the prompt itself shows it uses. */
+function promptCapabilities(body: string): ReadonlySet<Capability> {
+  const out = new Set<Capability>();
+  if (/playwright-cli|"before" screenshot/.test(body)) out.add("browser");
+  if (/mcp__github|GitHub MCP tool/.test(body)) out.add("github_mcp");
+  return out;
+}
+
+/**
+ * A role gets exactly what it declares, and declares what its prompt uses.
+ *
+ * Triage once installed browsers and started the app for every request, bugs
+ * or not: ten minutes on a README typo before 19 seconds of model work. The
+ * cloud setup agent installed a browser its prompt says not to use, and the
+ * hardener's prompt asked for a video it had no recorder for. Each was a
+ * capability nobody had decided on. Here each one is a decision written in
+ * the template (`# bsf-needs: browser, app`), and anything provided without
+ * it, declared without being provided, or used by the prompt without either,
+ * fails the template.
+ */
+export function capabilityGaps(template: string): readonly string[] {
+  const { frontmatter, body } = splitTemplate(template);
+  const m = NEEDS_LINE.exec(frontmatter);
+  if (m === null) return ["the frontmatter has no `# bsf-needs:` line saying what this role needs (none, or some of: " + CAPABILITIES.join(", ") + ")"];
+  const words = (m[1] ?? "").split(",").map((w) => w.trim()).filter((w) => w !== "" && w !== "none");
+  const gaps: string[] = [];
+  const declared = new Set<Capability>();
+  for (const w of words) {
+    if ((CAPABILITIES as readonly string[]).includes(w)) declared.add(w as Capability);
+    else gaps.push(`bsf-needs names "${w}", which is not a capability (${CAPABILITIES.join(", ")})`);
+  }
+  const provided = providedCapabilities(frontmatter);
+  const used = promptCapabilities(body);
+  for (const c of CAPABILITIES) {
+    if (provided.has(c) && !declared.has(c)) gaps.push(`provides ${c}, which bsf-needs does not declare: every run pays for it`);
+    if (declared.has(c) && !provided.has(c)) gaps.push(`declares ${c}, which the frontmatter does not provide`);
+    if (used.has(c) && !declared.has(c)) gaps.push(`the prompt uses ${c}, which the role does not have`);
+  }
+  if (declared.has("browser") && !used.has("browser")) gaps.push("declares a browser that no line of the prompt uses");
+  return gaps;
+}
+
 export function runtimeGaps(template: string, lock?: string): readonly string[] {
   const { frontmatter, body } = splitTemplate(template);
   const commands = agentCommands(body);
-  const credentials = credentialGaps(frontmatter);
+  const credentials = [...credentialGaps(frontmatter), ...capabilityGaps(template)];
   if (commands.length === 0) return credentials;
   const gaps: string[] = [...credentials];
   const env = engineEnv(frontmatter);

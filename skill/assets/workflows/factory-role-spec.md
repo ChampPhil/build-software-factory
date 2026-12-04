@@ -104,7 +104,15 @@ timeout-minutes: 45
 # well under it; it stops a runaway before it costs a week's budget.
 max-ai-credits: 300
 
+# bsf-needs: none
+# What this role's job gives the agent, checked against the steps below
+# (runner/src/lib/role-runtime.ts capabilityGaps): add one only with the
+# step that provides it.
 tools:
+  # No prompt uses a GitHub MCP tool: the factory reads GitHub through bsf
+  # and writes through safe outputs, so the server gh-aw adds by default is
+  # an image pull and a startup for nothing.
+  github: false
   bash: [":*"]
   # Research beyond the repo: a library's current API, a standard, how the
   # thing the request names is usually done. The spec cites what it used.

@@ -187,6 +187,8 @@ jobs:
         run: bsf run start "$WORK_ITEM" --attempt "$ATTEMPT" --escalate "$ESCALATE" --first-step "$FIRST_STEP" --reason "$REASON" --pr "$PR"
 
   triage:
+    # The decision only: no app, no browser, no sandbox. Reproducing a bug is
+    # the reproduce job below, which runs the full triage role for bugs alone.
     needs: plan
     if: needs.plan.outputs.needs_triage == 'true' && needs.plan.outputs.proceed == 'true'
     # What the compiled role's own jobs request. A caller must grant at
@@ -199,7 +201,7 @@ jobs:
       id-token: write
       issues: write
       pull-requests: write
-    uses: ./.github/workflows/factory-role-triage.lock.yml
+    uses: ./.github/workflows/factory-role-triage-light.lock.yml
     with:
       budget_key: ${{ github.run_id }}-${{ github.run_attempt }}-triage
       model: ${{ needs.plan.outputs.model_triage }}

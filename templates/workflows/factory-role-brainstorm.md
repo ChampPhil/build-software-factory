@@ -140,7 +140,15 @@ timeout-minutes: 10
 # worse than no frame, because the person is then taught half a vocabulary.
 max-ai-credits: 25
 
+# bsf-needs: none
+# What this role's job gives the agent, checked against the steps below
+# (runner/src/lib/role-runtime.ts capabilityGaps): add one only with the
+# step that provides it.
 tools:
+  # No prompt uses a GitHub MCP tool: the factory reads GitHub through bsf
+  # and writes through safe outputs, so the server gh-aw adds by default is
+  # an image pull and a startup for nothing.
+  github: false
   bash: [":*"]
 
 safe-outputs:

@@ -6,6 +6,35 @@ sees in their upgrade pull request.
 
 ## Unreleased
 
+### Each run gets only the steps it needs
+
+A README typo on the owner's repo (`factory-run #128`) spent fifteen minutes in
+triage: ten installing browsers, a minute and a half starting the app, and 19
+seconds of model work. Its router call had failed and nothing said why, so
+the request took the full product pipeline.
+
+- **Triage decides without the app.** Every triage job now runs
+  `factory-role-triage-light`: no browser, no sandbox, no command cache.
+  The full triage role runs only as the `reproduce` job, for bugs.
+- **Small text fixes are tidying.** The router sends a typo, a wording fix,
+  a docs or comment edit to `gardening` (builder and verifier only).
+- **The tidy label works however it arrives:** the form, a `[Tidy]` title, a
+  dashboard request, or the label added later to a waiting request.
+- **The router is tried twice**, and when it still gives no answer the work
+  item keeps why (`routing.detail`, an additive schema field).
+- **Each role declares what it needs** (`# bsf-needs:`), and a template that
+  provides anything it does not declare, or declares anything it does not
+  provide, fails. The table is in `docs/role-capabilities.md`.
+- **No GitHub MCP server in any role.** No prompt used one; gh-aw started it
+  by default in every agent job.
+- **The cloud setup agent has no browser**, which its prompt said not to
+  use, and **the hardener's prompt asks for captured output** rather than a
+  video it had no recorder for.
+- **Gate 2 skips the sandbox when the repo's own CI test check judges the
+  commit**, and starts it only if that check never reports.
+
+Schemas: `work-item.json` gains `routing.detail` (additive).
+
 ## v0.6.1 (2026-12-04)
 
 **The brainstorm conversation works past its first question.** On v0.6.0,

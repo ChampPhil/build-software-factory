@@ -93,7 +93,15 @@ timeout-minutes: 45
 # well under it; it stops a runaway before it costs a week's budget.
 max-ai-credits: 300
 
+# bsf-needs: app
+# What this role's job gives the agent, checked against the steps below
+# (runner/src/lib/role-runtime.ts capabilityGaps): add one only with the
+# step that provides it.
 tools:
+  # No prompt uses a GitHub MCP tool: the factory reads GitHub through bsf
+  # and writes through safe outputs, so the server gh-aw adds by default is
+  # an image pull and a startup for nothing.
+  github: false
   bash: [":*"]
   edit:
 
@@ -304,14 +312,6 @@ post-steps:
     env:
       GH_TOKEN: ${{ steps.write-token.outputs.token }}
     run: bsf run record-incomplete --step hardener
-  # Recordings are re-encoded (small H.264 and a poster) before anything is
-  # stored, so a reviewer can watch them on the dashboard and the PR. That
-  # needs ffmpeg: the runner's packages, then a pinned, checksummed static
-  # build. Only when there is a recording, so a change with no video pays
-  # nothing; never fatal, and the report says when a video went up as written.
-  - name: Make ffmpeg available for the recordings
-    shell: bash
-    run: bsf media ensure-ffmpeg --dir /tmp/gh-aw/agent/bsf/report
   - name: Store the hardener's report for the PR
     shell: bash
     env:
@@ -492,11 +492,10 @@ you give. Before you finish, write into `/tmp/gh-aw/agent/bsf/report/`:
   plus how many existing violations it found and whether they are fixed or
   baselined. For a refactor, the before and after of the code path it changes.
   For a written practice, the instances it generalizes.
-- If the lever you chose changes anything a person can watch (a page, a
-  command's output, a file being produced), record a short video of it with
-  the recording tools this job has, and include it as a block with a `poster`.
-  A recording is the proof a reviewer trusts most; leave it out only when there
-  is truly nothing to watch.
+- If the lever you chose changes anything a person can see (a command's
+  output, a message, a file being produced), capture it before and after as
+  files under `report/files/` and include each as a `file` block. This job
+  has no browser and no screen recorder: captured output is the proof here.
 - `focus`: what a reviewer must notice, such as a new dependency, a changed
   contract or a migration. Not a file list.
 - `technical` and `conceptual`: `technical.md` and `conceptual.md`, the two

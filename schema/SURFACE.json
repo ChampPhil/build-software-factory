@@ -1,5 +1,5 @@
 {
-  "frozen_at": "2026-12-03",
+  "frozen_at": "2026-12-04",
   "schema_major": 1,
   "note": "The shape of every schema at the frozen major. `bsf schema-surface --check` compares the live schemas against this and fails on a breaking change. Regenerate with `bsf schema-surface --freeze` only alongside an additive change, or alongside a major bump that ships a migration in `bsf migrate`.",
   "surface": {
@@ -4127,6 +4127,7 @@
         "properties": [
           "at",
           "by",
+          "detail",
           "from",
           "overrides",
           "pending",
@@ -4158,6 +4159,10 @@
       },
       "/properties/routing/properties/pending": {
         "type": "boolean"
+      },
+      "/properties/routing/properties/detail": {
+        "type": "string",
+        "maxLength": 400
       },
       "/properties/routing/properties/overrides": {
         "type": "array"

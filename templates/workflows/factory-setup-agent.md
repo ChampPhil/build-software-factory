@@ -137,10 +137,17 @@ max-ai-credits: 1000
 # high enough that zero-spend estimates do not block the rest of setup.
 max-daily-ai-credits: 50000
 
+# bsf-needs: none
+# What this role's job gives the agent, checked against the steps below
+# (runner/src/lib/role-runtime.ts capabilityGaps): add one only with the
+# step that provides it.
 tools:
+  # No prompt uses a GitHub MCP tool: the factory reads GitHub through bsf
+  # and writes through safe outputs, so the server gh-aw adds by default is
+  # an image pull and a startup for nothing.
+  github: false
   bash: [":*"]
   edit:
-  playwright:
   web-fetch:
   web-search:
 

@@ -60,13 +60,62 @@ export function hostVariant(source, role) {
   return `${fm}${body}`;
 }
 
+/**
+ * The decision-only triage: the triage role without the app, the browser or
+ * the sandbox.
+ *
+ * Triage needs the app only to reproduce a bug, and the reproduce job (bug
+ * requests only) keeps the full role for that. Everything else triage decides
+ * from the request, the conversation and the code. With the full role, a
+ * README typo on the owner's repo spent ten minutes installing browsers and
+ * starting the app before 19 seconds of model work.
+ */
+export function lightTriage(source) {
+  const cut = (text, from, to, what) => {
+    const i = text.indexOf(from);
+    const j = text.indexOf(to, i + from.length);
+    if (i < 0 || j < 0) throw new Error(`triage-light: ${what} not found`);
+    return text.slice(0, i) + text.slice(j);
+  };
+  const swap = (text, from, to, what) => {
+    if (text.split(from).length !== 2) throw new Error(`triage-light: expected one ${what}`);
+    return text.replace(from, to);
+  };
+  let t = source;
+  t = swap(
+    t,
+    "---\n# Triage role.",
+    "---\n# Decision-only triage, derived from factory-role-triage.md by\n# runner/scripts/host-variants.mjs: no app, no browser, no sandbox. Edit the\n# triage role, then regenerate.\n# Triage role.",
+    "header",
+  );
+  t = cut(t, "    - node\n", "\nsandbox:\n", "the package ecosystems");
+  t = swap(t, "timeout-minutes: 45", "timeout-minutes: 15", "timeout");
+  t = swap(t, "# bsf-needs: browser, app\n", "# bsf-needs: none\n", "bsf-needs line");
+  t = swap(t, '  bash: [":*"]\n  playwright:\n', '  bash: [":*"]\n', "playwright tool");
+  t = swap(t, "  upload-artifact:\n  threat-detection:", "  threat-detection:", "upload-artifact output");
+  t = cut(t, "  # The frozen sandbox, as the manifest", "  - name: Fetch the work item and intake's duplicate shortlist", "the sandbox steps");
+  t = cut(t, "  - name: Store any before-screenshots", "  # The outcome is what decides", "the screenshot step");
+  t = cut(t, "2. **For a bug, reproduce it.**", "3. **Check the duplicate shortlist.**", "the reproduce step");
+  t = swap(
+    t,
+    "3. **Check the duplicate shortlist.**",
+    "2. **Do not start the app.** This triage decides from the request, the\n   conversation and the code; there is no app or browser here. Reproducing a\n   bug is a separate step that runs after this one, for bug requests only.\n3. **Check the duplicate shortlist.**",
+    "shortlist step",
+  );
+  const fm = t.slice(0, t.indexOf("\n---\n", 4));
+  if (/playwright|sandbox start|store-media/.test(fm)) throw new Error("triage-light: the app or browser is still provided");
+  return t;
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const check = process.argv.includes("--check");
   let stale = 0;
-  for (const role of ROLES) {
-    const base = readFileSync(join(DIR, `factory-role-${role}.md`), "utf8");
-    const want = hostVariant(base, role);
-    const path = join(DIR, `factory-role-${role}-host.md`);
+  const outputs = [
+    ...ROLES.map((role) => ({ path: join(DIR, `factory-role-${role}-host.md`), make: () => hostVariant(readFileSync(join(DIR, `factory-role-${role}.md`), "utf8"), role) })),
+    { path: join(DIR, "factory-role-triage-light.md"), make: () => lightTriage(readFileSync(join(DIR, "factory-role-triage.md"), "utf8")) },
+  ];
+  for (const { path, make } of outputs) {
+    const want = make();
     const have = existsSync(path) ? readFileSync(path, "utf8") : null;
     if (have === want) continue;
     if (check) {
