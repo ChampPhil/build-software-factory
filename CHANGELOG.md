@@ -65,6 +65,22 @@ Found while proving it live, on the ledgerly harness, request #23:
   whether the run in each live record has finished, and counts a run that is
   queued or waiting before it has written anything: `factory-run` now names
   its work item in the run's name.
+- **A question is asked once, even when GitHub's rate limit runs out.** On
+  harness #41 the installation spent its 5,000 calls an hour. The agent's
+  question was posted, then could not be recorded, so the agent asked it
+  again and the conversation ended. Three changes:
+  - The runner's GitHub client now waits for a spent limit to reset (up to
+    15 minutes in Actions) and tries again, rather than failing partway
+    through a change.
+  - `say` and `frame` read the issue first: when its latest comment is this
+    very question, it is recorded instead of posted again.
+  - Each turn is one write, made on the head it was read from and retried
+    when another writer lands first.
+- **A request is never taken in twice.** GitHub let a non-fast-forward
+  update replace intake's ledger write. The next intake saw #41 as missed,
+  made a second work item for it and said "Got it" twice. Recording a
+  request and every ledger write are now checked after they land, and made
+  again if they were dropped, as budget writes already were.
 
 Schemas: unchanged.
 

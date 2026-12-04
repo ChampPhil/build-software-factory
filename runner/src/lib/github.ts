@@ -93,6 +93,20 @@ export interface GitHubOptions {
   readonly timeoutMs?: number;
   readonly repo: string; // owner/name
   readonly token?: string;
+  /**
+   * The longest one call waits for a spent rate limit to reset before it
+   * fails. Default fifteen minutes in Actions; none elsewhere.
+   */
+  readonly rateLimitWaitMs?: number;
+  /** For tests: how to wait. */
+  readonly sleep?: (ms: number) => Promise<void>;
+}
+
+/** GitHub's words for a spent primary limit and for a secondary one. */
+export function rateLimited(text: string): "primary" | "secondary" | null {
+  if (/secondary rate limit|abuse detection/i.test(text)) return "secondary";
+  if (/API rate limit exceeded/i.test(text)) return "primary";
+  return null;
 }
 
 export class GitHubError extends Error {
@@ -170,6 +184,46 @@ export class GitHub {
     return this.opts.repo;
   }
 
+  /**
+   * Run `gh`, and when GitHub says the rate limit is spent, wait for it and
+   * try again rather than failing halfway through a change. A busy factory
+   * can spend an installation's 5,000 calls in an hour; a brainstorm that had
+   * posted its question and then could not record it asked it twice, and the
+   * conversation died. The reset time comes from `rate_limit`, which does not
+   * count against the limit.
+   */
+  private async exec(args: readonly string[], input: string, maxBuffer: number): Promise<{ stdout: string }> {
+    const budget = this.opts.rateLimitWaitMs ?? (process.env["GITHUB_ACTIONS"] === "true" ? 15 * 60_000 : 0);
+    const sleep = this.opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+    let waited = 0;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const r = await execWithInput("gh", args, {
+          env: this.env(),
+          input,
+          maxBuffer,
+          ...(this.opts.timeoutMs === undefined ? {} : { timeoutMs: this.opts.timeoutMs }),
+        });
+        return { stdout: String(r.stdout) };
+      } catch (err) {
+        const kind = rateLimited(errText(err));
+        if (kind === null || waited >= budget || attempt >= 5) throw err;
+        let ms = 60_000 * (attempt + 1);
+        if (kind === "primary") {
+          const reset = await execWithInput("gh", ["api", "rate_limit", "--jq", ".resources.core.reset"], { env: this.env(), input: "", maxBuffer: 1024 })
+            .then((r) => Number(String(r.stdout).trim()))
+            .catch(() => Number.NaN);
+          if (Number.isFinite(reset)) ms = Math.max(1_000, reset * 1000 - Date.now() + 2_000);
+        }
+        ms = Math.min(ms, budget - waited);
+        if (ms <= 0) throw err;
+        process.stderr.write(`GitHub's ${kind} rate limit is spent; waiting ${Math.round(ms / 1000)}s before trying again\n`);
+        await sleep(ms);
+        waited += ms;
+      }
+    }
+  }
+
   private env(): NodeJS.ProcessEnv {
     const env = { ...process.env };
     if (this.opts.token !== undefined) env["GH_TOKEN"] = this.opts.token;
@@ -181,12 +235,7 @@ export class GitHub {
     const args = ["api", path];
     if (paginate) args.push("--paginate", "--slurp");
     try {
-      const { stdout } = await execWithInput("gh", args, {
-        env: this.env(),
-        input: "",
-        maxBuffer: 64 * 1024 * 1024,
-        ...(this.opts.timeoutMs === undefined ? {} : { timeoutMs: this.opts.timeoutMs }),
-      });
+      const { stdout } = await this.exec(args, "", 64 * 1024 * 1024);
       const parsed = JSON.parse(String(stdout)) as unknown;
       // --slurp wraps each page in an array; flatten one level.
       if (paginate && Array.isArray(parsed)) {
@@ -216,12 +265,7 @@ export class GitHub {
     const args = ["api", "-i", path];
     if (etag !== undefined && etag !== "") args.push("-H", `If-None-Match: ${etag}`);
     try {
-      const { stdout } = await execWithInput("gh", args, {
-        env: this.env(),
-        input: "",
-        maxBuffer: 64 * 1024 * 1024,
-        ...(this.opts.timeoutMs === undefined ? {} : { timeoutMs: this.opts.timeoutMs }),
-      });
+      const { stdout } = await this.exec(args, "", 64 * 1024 * 1024);
       return parseConditional<T>(String(stdout));
     } catch (err) {
       // `gh api` exits non-zero on a 304, which is the answer a conditional
@@ -245,12 +289,7 @@ export class GitHub {
     try {
       // The body goes in on stdin rather than as -f pairs, so a value
       // containing a newline or a quote survives intact.
-      const { stdout } = await execWithInput("gh", args, {
-        env: this.env(),
-        input: body === undefined ? "" : JSON.stringify(body),
-        maxBuffer: 16 * 1024 * 1024,
-        ...(this.opts.timeoutMs === undefined ? {} : { timeoutMs: this.opts.timeoutMs }),
-      });
+      const { stdout } = await this.exec(args, body === undefined ? "" : JSON.stringify(body), 16 * 1024 * 1024);
       const text = String(stdout).trim();
       return (text === "" ? {} : JSON.parse(text)) as T;
     } catch (err) {

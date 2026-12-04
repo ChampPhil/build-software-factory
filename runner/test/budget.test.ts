@@ -338,6 +338,29 @@ describe("updateJson", () => {
     expect(JSON.parse((await store.read("b.json"))!)).toEqual({ keys: ["settle-1"] });
   });
 
+  it("a verified commitWithRetry (a request recorded, the ledger) is made again when it is dropped", async () => {
+    const ref = fakeRef();
+    const realGet = (ref.gh as unknown as { get: (u: string) => Promise<unknown> }).get;
+    (ref.gh as unknown as { get: (u: string) => Promise<unknown> }).get = async (url: string) => {
+      const cmp = /\/compare\/(\w+)\.\.\./.exec(url);
+      return cmp !== null ? { status: ref.compareStatus(cmp[1]!) } : realGet(url);
+    };
+    const store = new DataRefStore(ref.gh, "refs/factory/data");
+    await store.updateJson<{ keys: string[] }, void>("q.jsonl", () => ({ next: { keys: [] }, result: undefined }), "init");
+    store.verifyDelaysMs = [1];
+    let clobbered = false;
+    const realSend = (ref.gh as unknown as { send: (m: string, u: string, b?: unknown) => Promise<unknown> }).send;
+    (ref.gh as unknown as { send: (m: string, u: string, b?: unknown) => Promise<unknown> }).send = async (m, u, b) => {
+      const r = await realSend(m, u, b);
+      if (m === "PATCH" && !clobbered) { clobbered = true; ref.clobber(); }
+      return r;
+    };
+    let builds = 0;
+    await store.commitWithRetry(async () => { builds++; return [{ path: "events.txt", content: "issue #41\n" }]; }, "intake: record", 4, { verify: true });
+    expect(builds).toBe(2);
+    expect(await store.read("events.txt")).toBe("issue #41\n");
+  });
+
   it("re-reads and recomputes when another writer lands first, instead of writing a stale value", async () => {
     const { gh, moveHead } = fakeRef();
     const store = new DataRefStore(gh, "refs/factory/data");
@@ -426,5 +449,54 @@ describe("every pipeline dispatch can start is one the budget knows", () => {
     for (const p of ["product_work", "gardening", "hardening", "conflict", "definition"]) {
       expect(largestHoldUsd(p, MODELS), p).toBeGreaterThan(0);
     }
+  });
+});
+
+describe("a brainstorm turn on a busy data ref", () => {
+  it("say meets a moved ref: the question goes out once and is recorded once", async () => {
+    const ref = fakeRef();
+    const store = new DataRefStore(ref.gh, "refs/factory/data");
+    await store.updateJson<{ n: number }, void>("seed.json", () => ({ next: { n: 1 }, result: undefined }), "init");
+    const g = ref.gh as unknown as { send: (m: string, u: string, b?: unknown) => Promise<unknown>; get: (u: string) => Promise<unknown> };
+    const realSend = g.send;
+    const comments: string[] = [];
+    g.send = async (m, u, b) => {
+      if (u.includes("/issues/")) {
+        if (u.endsWith("/comments")) comments.push(String((b as { body: string }).body));
+        return { id: 77 };
+      }
+      return realSend(m, u, b);
+    };
+    ref.moveHead();
+    const { say, brainstormPath } = await import("../src/commands/brainstorm.js");
+    await say(ref.gh, { workItem: "wi_A", issue: 41, text: "Internal memo or customer-facing?", now: "2026-12-04T13:55:20Z" });
+    expect(comments).toHaveLength(1);
+    const doc = JSON.parse((await store.read(brainstormPath("wi_A")))!) as { turns: { text: string }[]; last_comment_id: number };
+    expect(doc.turns.map((t) => t.text)).toEqual(["Internal memo or customer-facing?"]);
+    expect(doc.last_comment_id).toBe(77);
+  });
+});
+
+describe("a turn asked again after its record failed", () => {
+  it("is found on the issue and recorded, not posted a second time", async () => {
+    const ref = fakeRef();
+    const store = new DataRefStore(ref.gh, "refs/factory/data");
+    await store.updateJson<{ n: number }, void>("seed.json", () => ({ next: { n: 1 }, result: undefined }), "init");
+    const g = ref.gh as unknown as { send: (m: string, u: string, b?: unknown) => Promise<unknown>; get: (u: string) => Promise<unknown> };
+    const { say, brainstormPath, FACTORY_MARKER } = await import("../src/commands/brainstorm.js");
+    const q = "Internal memo or customer-facing?";
+    const realGet = g.get;
+    g.get = async (u) => (u.includes("/issues/41/comments") ? [{ id: 5, body: "an earlier reply" }, { id: 76, body: `${q}\n\n${FACTORY_MARKER}` }] : realGet(u));
+    const realSend = g.send;
+    const posts: string[] = [];
+    g.send = async (m, u, b) => {
+      if (u.includes("/issues/")) { if (u.endsWith("/comments")) posts.push(u); return { id: 99 }; }
+      return realSend(m, u, b);
+    };
+    await say(ref.gh, { workItem: "wi_A", issue: 41, text: q, now: "2026-12-04T13:55:26Z" });
+    expect(posts).toEqual([]);
+    const doc = JSON.parse((await store.read(brainstormPath("wi_A")))!) as { turns: unknown[]; last_comment_id: number };
+    expect(doc.turns).toHaveLength(1);
+    expect(doc.last_comment_id).toBe(76);
   });
 });

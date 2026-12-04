@@ -29,6 +29,7 @@
 
 import type { GitHub } from "../lib/github.js";
 import { FactoryStore, LEDGER, json, workItemPath, type Ledger } from "../lib/store.js";
+import { assertValid } from "../lib/schema.js";
 import { redact } from "./mine.js";
 import { untrustedBlock } from "../lib/untrusted.js";
 
@@ -180,28 +181,64 @@ export async function readBrainstorm(gh: GitHub, workItem: string): Promise<Brai
 }
 
 /** Append a turn, and update what the factory thinks it has understood. */
+/**
+ * Change the conversation on the head it was read from, retrying from a fresh
+ * read when another writer lands first. The data ref is busy (rollups,
+ * settles, intake); a plain write that met a moved ref threw after the
+ * question was already on the issue, and the agent asked it again.
+ *
+ * verify: check a turn is still on the ref after it lands. A heartbeat does
+ * not need it: the next one rewrites it.
+ */
+export async function updateBrainstorm(
+  gh: GitHub,
+  workItem: string,
+  change: (current: Brainstorm) => Brainstorm | null,
+  message: string,
+  opts: { readonly verify?: boolean } = {},
+): Promise<Brainstorm> {
+  const store = new FactoryStore(gh);
+  return store.data.updateJson<Brainstorm, Brainstorm>(
+    brainstormPath(workItem),
+    (cur) => {
+      const current = cur ?? empty(workItem);
+      const next = change(current);
+      if (next === null) return { next: null, result: current };
+      assertValid("brainstorm", next);
+      return { next, result: next };
+    },
+    message,
+    8,
+    { verify: opts.verify ?? true },
+  );
+}
+
 export async function appendTurn(
   gh: GitHub,
   workItem: string,
   turn: BrainstormTurn,
   understood?: string | null,
   open?: readonly string[],
+  extra?: { readonly lastCommentId?: number; readonly now?: string; readonly frame?: Brainstorm["frame"] },
 ): Promise<Brainstorm> {
-  const store = new FactoryStore(gh);
-  const current = (await store.get<Brainstorm>(brainstormPath(workItem), "brainstorm")) ?? empty(workItem);
-  // The same comment seen by the held job and by intake is one answer.
-  if (turn.comment !== undefined && current.turns.some((t) => t.comment === turn.comment)) return current;
-  const next: Brainstorm = {
-    ...current,
-    turns: [...current.turns, turn],
-    understood: understood === undefined ? current.understood : understood,
-    open: open === undefined ? current.open : [...open],
-  };
-  await store.put(
-    [{ path: brainstormPath(workItem), content: `${JSON.stringify(next, null, 2)}\n` }],
+  return updateBrainstorm(
+    gh,
+    workItem,
+    (current) => {
+      // The same comment seen by the held job and by intake is one answer.
+      if (turn.comment !== undefined && current.turns.some((t) => t.comment === turn.comment)) return null;
+      return {
+        ...current,
+        turns: [...current.turns, turn],
+        understood: understood === undefined ? current.understood : understood,
+        open: open === undefined ? current.open : [...open],
+        ...(extra?.frame === undefined ? {} : { frame: extra.frame }),
+        ...(extra?.now === undefined ? {} : { heartbeat_at: extra.now }),
+        ...(extra?.lastCommentId === undefined ? {} : { last_comment_id: extra.lastCommentId }),
+      };
+    },
     `brainstorm: ${workItem} ${turn.who}`,
   );
-  return next;
 }
 
 /**
@@ -666,6 +703,25 @@ export function renderFrameTurn(frame: Frame, question: string): string {
  * the person is owed a conversation. The structure goes in the log for the spec
  * stage; the prose goes on the issue for them.
  */
+/**
+ * Post a factory turn, or find it already posted.
+ *
+ * A turn is posted and then recorded. When the recording failed (the rate
+ * limit was spent, the ref moved), the agent ran the command again and the
+ * person was asked the same question twice. So before posting, the issue's
+ * latest comment is read: when it is this very text, with nothing from anyone
+ * since, that is the turn, and it is recorded rather than posted again.
+ */
+async function postOnce(gh: GitHub, issue: number, body: string): Promise<{ readonly id: number }> {
+  const since = new Date(Date.now() - 15 * 60_000).toISOString();
+  const recent = await gh
+    .get<{ id: number; body?: string | null }[]>(`repos/${gh.repo}/issues/${issue}/comments?since=${since}&per_page=100`)
+    .catch(() => [] as { id: number; body?: string | null }[]);
+  const last = Array.isArray(recent) ? recent.at(-1) : undefined;
+  if (last !== undefined && (last.body ?? "").trim() === body.trim()) return { id: last.id };
+  return gh.send<{ id: number }>("POST", `repos/${gh.repo}/issues/${issue}/comments`, { body });
+}
+
 export async function sayFrame(
   gh: GitHub,
   opts: {
@@ -680,23 +736,13 @@ export async function sayFrame(
   const question = saneComment(opts.question);
   if (question === "") throw new Error("a frame needs a question after it, or it is a document rather than a turn");
   const text = saneComment(renderFrameTurn(opts.frame, question), FRAME_LIMIT);
-  const posted = await gh.send<{ id: number }>(`POST`, `repos/${gh.repo}/issues/${opts.issue}/comments`, {
-    body: `${text}\n\n${FACTORY_MARKER}`,
-  });
+  const posted = await postOnce(gh, opts.issue, `${text}\n\n${FACTORY_MARKER}`);
   const store = new FactoryStore(gh);
-  const current = (await store.get<Brainstorm>(brainstormPath(opts.workItem), "brainstorm")) ?? empty(opts.workItem);
-  const next: Brainstorm = {
-    ...current,
-    turns: [...current.turns, { at: opts.now, who: "factory", text }],
+  await appendTurn(gh, opts.workItem, { at: opts.now, who: "factory", text }, undefined, opts.open, {
     frame: opts.frame,
-    ...(opts.open === undefined ? {} : { open: opts.open }),
-    heartbeat_at: opts.now,
-    last_comment_id: posted.id,
-  };
-  await store.put(
-    [{ path: brainstormPath(opts.workItem), content: `${JSON.stringify(next, null, 2)}\n` }],
-    `brainstorm: ${opts.workItem} framed`,
-  );
+    now: opts.now,
+    lastCommentId: posted.id,
+  });
   await markWaitingForAnswer(gh, store, opts.workItem, question, opts.issue, opts.now).catch(() => undefined);
   return { commentId: posted.id };
 }
@@ -723,19 +769,12 @@ export async function say(
 ): Promise<{ readonly commentId: number }> {
   const text = saneComment(opts.text);
   if (text === "") throw new Error("nothing to ask: the question was empty once redacted");
-  const posted = await gh.send<{ id: number }>(`POST`, `repos/${gh.repo}/issues/${opts.issue}/comments`, {
-    body: `${text}\n\n${FACTORY_MARKER}`,
+  const posted = await postOnce(gh, opts.issue, `${text}\n\n${FACTORY_MARKER}`);
+  // The turn and the comment it went out as, in one write.
+  await appendTurn(gh, opts.workItem, { at: opts.now, who: "factory", text }, opts.understood, opts.open, {
+    now: opts.now,
+    lastCommentId: posted.id,
   });
-  await appendTurn(
-    gh,
-    opts.workItem,
-    { at: opts.now, who: "factory", text },
-    opts.understood,
-    opts.open,
-  );
-  // Recorded after the turn: if this write fails the question is still in the
-  // log, and a holder that re-reads will not ask it twice.
-  await mark(gh, opts.workItem, { lastCommentId: posted.id, now: opts.now });
   await markWaitingForAnswer(gh, new FactoryStore(gh), opts.workItem, text, opts.issue, opts.now).catch(() => undefined);
   return { commentId: posted.id };
 }
@@ -746,19 +785,18 @@ export async function mark(
   workItem: string,
   opts: { readonly holder?: string; readonly lastCommentId?: number; readonly now: string },
 ): Promise<Brainstorm> {
-  const store = new FactoryStore(gh);
-  const current = (await store.get<Brainstorm>(brainstormPath(workItem), "brainstorm")) ?? empty(workItem);
-  const next: Brainstorm = {
-    ...current,
-    ...(opts.holder === undefined ? {} : { holder: opts.holder }),
-    heartbeat_at: opts.now,
-    ...(opts.lastCommentId === undefined ? {} : { last_comment_id: opts.lastCommentId }),
-  };
-  await store.put(
-    [{ path: brainstormPath(workItem), content: `${JSON.stringify(next, null, 2)}\n` }],
+  return updateBrainstorm(
+    gh,
+    workItem,
+    (current) => ({
+      ...current,
+      ...(opts.holder === undefined ? {} : { holder: opts.holder }),
+      heartbeat_at: opts.now,
+      ...(opts.lastCommentId === undefined ? {} : { last_comment_id: opts.lastCommentId }),
+    }),
     `brainstorm: ${workItem} holding`,
+    { verify: opts.lastCommentId !== undefined },
   );
-  return next;
 }
 
 export type WaitOutcome =

@@ -272,16 +272,29 @@ export class DataRefStore implements Loader {
     return commit.sha;
   }
 
-  /** Write files, re-reading and reapplying once if another writer intervened. */
+  /**
+   * Write files, re-reading and reapplying once if another writer intervened.
+   *
+   * verify: check the write is still on the ref after it lands, and make it
+   * again from a fresh read if it was dropped. GitHub lets a non-fast-forward
+   * update through now and then; for a write that must not be lost (a
+   * request recorded, the ledger) that is checked rather than trusted.
+   */
   async commitWithRetry(
     build: () => Promise<readonly Change[]>,
     message: string,
     attempts = 4,
+    opts: { readonly verify?: boolean } = {},
   ): Promise<string> {
     let lastError: unknown;
     for (let i = 0; i < attempts; i++) {
       try {
-        return await this.commit(await build(), message);
+        const sha = await this.commit(await build(), message);
+        if (opts.verify === true && this.verifyDelaysMs.length > 0 && (await this.lost(sha))) {
+          process.stderr.write(`the write "${message}" was dropped from ${this.ref}; making it again\n`);
+          throw new RefMoved(this.ref);
+        }
+        return sha;
       } catch (err) {
         if (!(err instanceof RefMoved)) throw err;
         lastError = err;
@@ -305,6 +318,7 @@ export class DataRefStore implements Loader {
     step: (current: T | null) => { readonly next: T | null; readonly result: R },
     message: string,
     attempts = 8,
+    opts: { readonly verify?: boolean } = {},
   ): Promise<R> {
     let lastError: unknown;
     for (let i = 0; i < attempts; i++) {
@@ -320,7 +334,7 @@ export class DataRefStore implements Loader {
         // lands, and made again from a fresh read if it was lost. `step` is
         // idempotent for every caller (a key already settled or held is not
         // applied twice), so making it again is safe.
-        if (this.verifyDelaysMs.length > 0 && (await this.lost(sha))) {
+        if (opts.verify !== false && this.verifyDelaysMs.length > 0 && (await this.lost(sha))) {
           throw new RefMoved(this.ref);
         }
         this.lastRead.set(path, `${JSON.stringify(next, null, 2)}\n`);

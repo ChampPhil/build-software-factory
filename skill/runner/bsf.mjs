@@ -7695,7 +7695,8 @@ __export(github_exports, {
   apiCallCount: () => apiCallCount,
   closePullWithReason: () => closePullWithReason,
   effectiveAssociation: () => effectiveAssociation,
-  parseConditional: () => parseConditional
+  parseConditional: () => parseConditional,
+  rateLimited: () => rateLimited
 });
 import { spawn } from "node:child_process";
 function apiCallCount() {
@@ -7740,6 +7741,11 @@ function execWithInput(file, args, opts) {
     child.stdin.on("error", () => void 0);
     child.stdin.end(opts.input);
   });
+}
+function rateLimited(text) {
+  if (/secondary rate limit|abuse detection/i.test(text)) return "secondary";
+  if (/API rate limit exceeded/i.test(text)) return "primary";
+  return null;
 }
 function parseConditional(raw) {
   const text = raw.replace(/\r\n/g, "\n");
@@ -7820,6 +7826,44 @@ ${detail}`);
       get repo() {
         return this.opts.repo;
       }
+      /**
+       * Run `gh`, and when GitHub says the rate limit is spent, wait for it and
+       * try again rather than failing halfway through a change. A busy factory
+       * can spend an installation's 5,000 calls in an hour; a brainstorm that had
+       * posted its question and then could not record it asked it twice, and the
+       * conversation died. The reset time comes from `rate_limit`, which does not
+       * count against the limit.
+       */
+      async exec(args, input, maxBuffer) {
+        const budget = this.opts.rateLimitWaitMs ?? (process.env["GITHUB_ACTIONS"] === "true" ? 15 * 6e4 : 0);
+        const sleep = this.opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+        let waited = 0;
+        for (let attempt = 0; ; attempt++) {
+          try {
+            const r = await execWithInput("gh", args, {
+              env: this.env(),
+              input,
+              maxBuffer,
+              ...this.opts.timeoutMs === void 0 ? {} : { timeoutMs: this.opts.timeoutMs }
+            });
+            return { stdout: String(r.stdout) };
+          } catch (err) {
+            const kind = rateLimited(errText(err));
+            if (kind === null || waited >= budget || attempt >= 5) throw err;
+            let ms = 6e4 * (attempt + 1);
+            if (kind === "primary") {
+              const reset = await execWithInput("gh", ["api", "rate_limit", "--jq", ".resources.core.reset"], { env: this.env(), input: "", maxBuffer: 1024 }).then((r) => Number(String(r.stdout).trim())).catch(() => Number.NaN);
+              if (Number.isFinite(reset)) ms = Math.max(1e3, reset * 1e3 - Date.now() + 2e3);
+            }
+            ms = Math.min(ms, budget - waited);
+            if (ms <= 0) throw err;
+            process.stderr.write(`GitHub's ${kind} rate limit is spent; waiting ${Math.round(ms / 1e3)}s before trying again
+`);
+            await sleep(ms);
+            waited += ms;
+          }
+        }
+      }
       env() {
         const env = { ...process.env };
         if (this.opts.token !== void 0) env["GH_TOKEN"] = this.opts.token;
@@ -7830,12 +7874,7 @@ ${detail}`);
         const args = ["api", path2];
         if (paginate) args.push("--paginate", "--slurp");
         try {
-          const { stdout } = await execWithInput("gh", args, {
-            env: this.env(),
-            input: "",
-            maxBuffer: 64 * 1024 * 1024,
-            ...this.opts.timeoutMs === void 0 ? {} : { timeoutMs: this.opts.timeoutMs }
-          });
+          const { stdout } = await this.exec(args, "", 64 * 1024 * 1024);
           const parsed = JSON.parse(String(stdout));
           if (paginate && Array.isArray(parsed)) {
             return parsed.flat();
@@ -7863,12 +7902,7 @@ ${detail}`);
         const args = ["api", "-i", path2];
         if (etag !== void 0 && etag !== "") args.push("-H", `If-None-Match: ${etag}`);
         try {
-          const { stdout } = await execWithInput("gh", args, {
-            env: this.env(),
-            input: "",
-            maxBuffer: 64 * 1024 * 1024,
-            ...this.opts.timeoutMs === void 0 ? {} : { timeoutMs: this.opts.timeoutMs }
-          });
+          const { stdout } = await this.exec(args, "", 64 * 1024 * 1024);
           return parseConditional(String(stdout));
         } catch (err) {
           const out = err.stdout;
@@ -7885,12 +7919,7 @@ ${detail}`);
         const args = ["api", "-X", method, path2];
         if (body !== void 0) args.push("--input", "-");
         try {
-          const { stdout } = await execWithInput("gh", args, {
-            env: this.env(),
-            input: body === void 0 ? "" : JSON.stringify(body),
-            maxBuffer: 16 * 1024 * 1024,
-            ...this.opts.timeoutMs === void 0 ? {} : { timeoutMs: this.opts.timeoutMs }
-          });
+          const { stdout } = await this.exec(args, body === void 0 ? "" : JSON.stringify(body), 16 * 1024 * 1024);
           const text = String(stdout).trim();
           return text === "" ? {} : JSON.parse(text);
         } catch (err) {
@@ -18023,12 +18052,25 @@ var init_dataref = __esm({
         if (this.pinned !== void 0) this.pinned = commit.sha;
         return commit.sha;
       }
-      /** Write files, re-reading and reapplying once if another writer intervened. */
-      async commitWithRetry(build2, message, attempts = 4) {
+      /**
+       * Write files, re-reading and reapplying once if another writer intervened.
+       *
+       * verify: check the write is still on the ref after it lands, and make it
+       * again from a fresh read if it was dropped. GitHub lets a non-fast-forward
+       * update through now and then; for a write that must not be lost (a
+       * request recorded, the ledger) that is checked rather than trusted.
+       */
+      async commitWithRetry(build2, message, attempts = 4, opts = {}) {
         let lastError;
         for (let i = 0; i < attempts; i++) {
           try {
-            return await this.commit(await build2(), message);
+            const sha = await this.commit(await build2(), message);
+            if (opts.verify === true && this.verifyDelaysMs.length > 0 && await this.lost(sha)) {
+              process.stderr.write(`the write "${message}" was dropped from ${this.ref}; making it again
+`);
+              throw new RefMoved(this.ref);
+            }
+            return sha;
           } catch (err) {
             if (!(err instanceof RefMoved)) throw err;
             lastError = err;
@@ -18044,7 +18086,7 @@ var init_dataref = __esm({
        * The budget depends on this: two runs reading the same remaining dollar
        * must not both be told yes.
        */
-      async updateJson(path2, step, message, attempts = 8) {
+      async updateJson(path2, step, message, attempts = 8, opts = {}) {
         let lastError;
         for (let i = 0; i < attempts; i++) {
           const head = await this.fetchHead();
@@ -18054,7 +18096,7 @@ var init_dataref = __esm({
           try {
             const sha = await this.commit([{ path: path2, content: `${JSON.stringify(next, null, 2)}
 ` }], message, head);
-            if (this.verifyDelaysMs.length > 0 && await this.lost(sha)) {
+            if (opts.verify !== false && this.verifyDelaysMs.length > 0 && await this.lost(sha)) {
               throw new RefMoved(this.ref);
             }
             this.lastRead.set(path2, `${JSON.stringify(next, null, 2)}
@@ -18255,7 +18297,7 @@ var init_store = __esm({
           const current = await this.data.read(LEDGER);
           written = current === null || current === base ? mine.content : json(mergeLedgers(JSON.parse(base), JSON.parse(mine.content), JSON.parse(current)));
           return changes.map((c) => c.path === LEDGER ? { ...c, content: written } : c);
-        }, message);
+        }, message, 4, { verify: true });
         this.data.wrote(LEDGER, written);
         return sha;
       }
@@ -26494,6 +26536,7 @@ __export(brainstorm_exports, {
   saneComment: () => saneComment,
   say: () => say,
   sayFrame: () => sayFrame,
+  updateBrainstorm: () => updateBrainstorm,
   waitForAnswer: () => waitForAnswer,
   wroteByFactory: () => wroteByFactory
 });
@@ -26510,22 +26553,40 @@ function heldForEvent(b, eventAt, now) {
 async function readBrainstorm(gh, workItem) {
   return new FactoryStore(gh).get(brainstormPath(workItem), "brainstorm");
 }
-async function appendTurn(gh, workItem, turn, understood, open) {
+async function updateBrainstorm(gh, workItem, change, message, opts = {}) {
   const store = new FactoryStore(gh);
-  const current = await store.get(brainstormPath(workItem), "brainstorm") ?? empty(workItem);
-  if (turn.comment !== void 0 && current.turns.some((t) => t.comment === turn.comment)) return current;
-  const next = {
-    ...current,
-    turns: [...current.turns, turn],
-    understood: understood === void 0 ? current.understood : understood,
-    open: open === void 0 ? current.open : [...open]
-  };
-  await store.put(
-    [{ path: brainstormPath(workItem), content: `${JSON.stringify(next, null, 2)}
-` }],
+  return store.data.updateJson(
+    brainstormPath(workItem),
+    (cur) => {
+      const current = cur ?? empty(workItem);
+      const next = change(current);
+      if (next === null) return { next: null, result: current };
+      assertValid("brainstorm", next);
+      return { next, result: next };
+    },
+    message,
+    8,
+    { verify: opts.verify ?? true }
+  );
+}
+async function appendTurn(gh, workItem, turn, understood, open, extra) {
+  return updateBrainstorm(
+    gh,
+    workItem,
+    (current) => {
+      if (turn.comment !== void 0 && current.turns.some((t) => t.comment === turn.comment)) return null;
+      return {
+        ...current,
+        turns: [...current.turns, turn],
+        understood: understood === void 0 ? current.understood : understood,
+        open: open === void 0 ? current.open : [...open],
+        ...extra?.frame === void 0 ? {} : { frame: extra.frame },
+        ...extra?.now === void 0 ? {} : { heartbeat_at: extra.now },
+        ...extra?.lastCommentId === void 0 ? {} : { last_comment_id: extra.lastCommentId }
+      };
+    },
     `brainstorm: ${workItem} ${turn.who}`
   );
-  return next;
 }
 async function closeBrainstorm(gh, workItem, understood, now) {
   const store = new FactoryStore(gh);
@@ -26762,67 +26823,55 @@ function renderFrameTurn(frame, question) {
   out.push(question);
   return out.join("\n\n");
 }
+async function postOnce(gh, issue, body) {
+  const since2 = new Date(Date.now() - 15 * 6e4).toISOString();
+  const recent = await gh.get(`repos/${gh.repo}/issues/${issue}/comments?since=${since2}&per_page=100`).catch(() => []);
+  const last = Array.isArray(recent) ? recent.at(-1) : void 0;
+  if (last !== void 0 && (last.body ?? "").trim() === body.trim()) return { id: last.id };
+  return gh.send("POST", `repos/${gh.repo}/issues/${issue}/comments`, { body });
+}
 async function sayFrame(gh, opts) {
   const question = saneComment(opts.question);
   if (question === "") throw new Error("a frame needs a question after it, or it is a document rather than a turn");
   const text = saneComment(renderFrameTurn(opts.frame, question), FRAME_LIMIT);
-  const posted = await gh.send(`POST`, `repos/${gh.repo}/issues/${opts.issue}/comments`, {
-    body: `${text}
+  const posted = await postOnce(gh, opts.issue, `${text}
 
-${FACTORY_MARKER}`
-  });
+${FACTORY_MARKER}`);
   const store = new FactoryStore(gh);
-  const current = await store.get(brainstormPath(opts.workItem), "brainstorm") ?? empty(opts.workItem);
-  const next = {
-    ...current,
-    turns: [...current.turns, { at: opts.now, who: "factory", text }],
+  await appendTurn(gh, opts.workItem, { at: opts.now, who: "factory", text }, void 0, opts.open, {
     frame: opts.frame,
-    ...opts.open === void 0 ? {} : { open: opts.open },
-    heartbeat_at: opts.now,
-    last_comment_id: posted.id
-  };
-  await store.put(
-    [{ path: brainstormPath(opts.workItem), content: `${JSON.stringify(next, null, 2)}
-` }],
-    `brainstorm: ${opts.workItem} framed`
-  );
+    now: opts.now,
+    lastCommentId: posted.id
+  });
   await markWaitingForAnswer(gh, store, opts.workItem, question, opts.issue, opts.now).catch(() => void 0);
   return { commentId: posted.id };
 }
 async function say(gh, opts) {
   const text = saneComment(opts.text);
   if (text === "") throw new Error("nothing to ask: the question was empty once redacted");
-  const posted = await gh.send(`POST`, `repos/${gh.repo}/issues/${opts.issue}/comments`, {
-    body: `${text}
+  const posted = await postOnce(gh, opts.issue, `${text}
 
-${FACTORY_MARKER}`
+${FACTORY_MARKER}`);
+  await appendTurn(gh, opts.workItem, { at: opts.now, who: "factory", text }, opts.understood, opts.open, {
+    now: opts.now,
+    lastCommentId: posted.id
   });
-  await appendTurn(
-    gh,
-    opts.workItem,
-    { at: opts.now, who: "factory", text },
-    opts.understood,
-    opts.open
-  );
-  await mark(gh, opts.workItem, { lastCommentId: posted.id, now: opts.now });
   await markWaitingForAnswer(gh, new FactoryStore(gh), opts.workItem, text, opts.issue, opts.now).catch(() => void 0);
   return { commentId: posted.id };
 }
 async function mark(gh, workItem, opts) {
-  const store = new FactoryStore(gh);
-  const current = await store.get(brainstormPath(workItem), "brainstorm") ?? empty(workItem);
-  const next = {
-    ...current,
-    ...opts.holder === void 0 ? {} : { holder: opts.holder },
-    heartbeat_at: opts.now,
-    ...opts.lastCommentId === void 0 ? {} : { last_comment_id: opts.lastCommentId }
-  };
-  await store.put(
-    [{ path: brainstormPath(workItem), content: `${JSON.stringify(next, null, 2)}
-` }],
-    `brainstorm: ${workItem} holding`
+  return updateBrainstorm(
+    gh,
+    workItem,
+    (current) => ({
+      ...current,
+      ...opts.holder === void 0 ? {} : { holder: opts.holder },
+      heartbeat_at: opts.now,
+      ...opts.lastCommentId === void 0 ? {} : { last_comment_id: opts.lastCommentId }
+    }),
+    `brainstorm: ${workItem} holding`,
+    { verify: opts.lastCommentId !== void 0 }
   );
-  return next;
 }
 async function waitForAnswer(gh, opts) {
   const started = opts.now().getTime();
@@ -26867,6 +26916,7 @@ var init_brainstorm = __esm({
   "src/commands/brainstorm.ts"() {
     "use strict";
     init_store();
+    init_schema();
     init_mine();
     init_untrusted();
     brainstormPath = (workItem) => `brainstorms/${workItem}.json`;
@@ -30817,7 +30867,9 @@ The factory weighs it when it routes new requests. Remove it from the dashboard'
         return [{ path: INCOMING, content: `${text}${JSON.stringify(incoming)}
 ` }];
       },
-      `intake: record ${incoming.kind}`
+      `intake: record ${incoming.kind}`,
+      4,
+      { verify: true }
     );
   }
   if (opts.recordOnly === true) {

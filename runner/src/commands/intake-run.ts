@@ -458,6 +458,8 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
         return [{ path: INCOMING, content: `${text}${JSON.stringify(incoming)}\n` }];
       },
       `intake: record ${incoming.kind}`,
+      4,
+      { verify: true },
     );
   }
 
