@@ -258,6 +258,9 @@ export async function runAuditCommand(opts: AuditOptions): Promise<AuditReport> 
   for (const name of [gatesCheck, policyCheck]) {
     const run = own.find((c) => c.name === name) ?? viaPr.find((c) => c.name === name);
     if (run === undefined) {
+      // A direct push has no pull request to link, so "not yet linked" would
+      // only send a person looking for one: the direct push is the finding.
+      if (findings.some((f) => f.kind === "direct_push")) continue;
       // Only an accusation when we know where to look. If the association was
       // never resolved, or reading the head's checks failed, the audit has
       // established nothing — and saying "the gates never ran" in that case is

@@ -281,6 +281,11 @@ describe("a commit that arrived through a merged pull request", () => {
     expect(r.findings.map((f) => f.kind)).toContain("direct_push");
   });
 
+  it("says only that it was a direct push, not that a pull request is yet to be linked (harness 326b570)", async () => {
+    const r = await audit(gh([], { parents: 1, prs: [] }));
+    expect(r.findings.map((f) => f.kind)).toEqual(["direct_push"]);
+  });
+
   it("does not fail the audit when factory/policy is missing on an unprotected branch and factory/gates passed", async () => {
     const unprotected = {
       repo: "owner/repo",
