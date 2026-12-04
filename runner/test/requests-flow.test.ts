@@ -52,8 +52,8 @@ const posted: { path: string; body: string; labels?: string[] }[] = [];
 /** factory-run runs Actions holds queued, by the work item their name carries. */
 let runsQueued: string[] = [];
 function runEvent(eventName: string, payload: unknown, dispatched: string[], now: string, record: true): Promise<Awaited<ReturnType<typeof recordIntakeCommand>>>;
-function runEvent(eventName: string, payload: unknown, dispatched: string[], now: string, record?: false): ReturnType<typeof runIntakeCommand>;
-function runEvent(eventName: string, payload: unknown, dispatched: string[], now: string, record = false): Promise<unknown> {
+function runEvent(eventName: string, payload: unknown, dispatched: string[], now: string, record?: false, router?: unknown): ReturnType<typeof runIntakeCommand>;
+function runEvent(eventName: string, payload: unknown, dispatched: string[], now: string, record = false, router?: unknown): Promise<unknown> {
   const path = join(mkdtempSync(join(tmpdir(), "bsf-ev-")), "event.json");
   writeFileSync(path, JSON.stringify(payload));
   const gh = {
@@ -70,6 +70,7 @@ function runEvent(eventName: string, payload: unknown, dispatched: string[], now
     gh, eventName, eventPath: path, now, policy,
     triggers: { issues: true, comments: true, ci_failure_on_main: true, dashboard_dispatch: true },
     maxRuns: 3, runningRuns: 0, setupFinished: true,
+    ...(router === undefined ? {} : { router: router as never }),
   });
 }
 
@@ -197,6 +198,24 @@ describe("a reply while the conversation is held", () => {
     expect(r.result.decisions.at(-1)!.outcome).toBe("conversation_in_progress");
     expect(dispatched).toEqual([]);
     expect(posted.length).toBe(posted0);
+  });
+
+  it("leaves a stop said in a going conversation to that conversation, so it is said once (harness #50)", async () => {
+    emptyFactory();
+    files.set(LEDGER, JSON.stringify({ schema: "ledger/1", updated_at: "t", open: [{ work_item: "wi_H", pipeline: "product_work", status: "running", source_ref: "#9", created_at: "2026-12-04T13:32:00Z" }], recent: [], merge_queue: [] }));
+    files.set(workItemPath("wi_H"), JSON.stringify({ schema: "work-item/1", id: "wi_H", pipeline: "product_work", status: "running", title: "t", body: "Totals", runs: [] }));
+    const beat = new Date(Date.now() - 10_000).toISOString();
+    files.set("brainstorms/wi_H.json", JSON.stringify({ schema: "brainstorm/1", work_item: "wi_H", turns: [], understood: null, open: [], holder: "47345007808", heartbeat_at: beat }));
+    const posted0 = posted.length;
+    let asked = 0;
+    const router = { complete: async () => { asked++; return { text: '{"intent":"stop_done","follow_up":""}', tokensIn: 1, tokensOut: 1 }; }, model: "m", context: async () => ({ featureMap: "", history: "" }) };
+    const reply = { action: "created", issue: { number: 9, title: "t", labels: [] }, comment: { id: 4, body: "Already fixed on my side.", user: { login: "philip", type: "User" }, author_association: "OWNER", created_at: "x" } };
+    const r = await runEvent("issue_comment", reply, [], new Date(Date.parse(beat) - 50_000).toISOString(), false, router);
+    expect(r.result.decisions.at(-1)!.outcome).toBe("conversation_in_progress");
+    expect(asked).toBe(0);
+    expect(r.stopped ?? []).toEqual([]);
+    expect(posted.length).toBe(posted0);
+    expect(JSON.parse(files.get(workItemPath("wi_H"))!).status).toBe("running");
   });
 });
 

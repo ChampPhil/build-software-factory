@@ -623,7 +623,10 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
       stopping.set(d.openItem, { why: "closed", actor: d.event.actor, issue: issueNumber(d.event.ref) });
       continue;
     }
-    const readable = d.outcome === "answers_open_item" || d.outcome === "conversation_in_progress" || d.outcome === "context_for_open_item";
+    // A reply to a conversation that is going is the conversation's to read:
+    // its own model hears "stop" too. Reading it here as well stopped the work
+    // twice and said so twice (harness #50).
+    const readable = d.outcome === "answers_open_item" || d.outcome === "context_for_open_item";
     const reply = (d.event.body ?? "").trim();
     if (!readable || d.event.kind !== "issue_comment" || reply === "" || opts.router === undefined || opts.plan === true) continue;
     const { readIntent } = await import("./stop.js");

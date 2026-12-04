@@ -97,7 +97,9 @@ export async function cancelPendingRuns(gh: GitHub, workItem: string, skip: read
 export async function sayStopped(gh: GitHub, issue: number, why: "done" | "unwanted" | "closed", reason?: string): Promise<void> {
   const say = why === "done" ? STOP_DONE : why === "unwanted" ? STOP_UNWANTED : STOP_CLOSED;
   const body = reason === undefined || reason.trim() === "" ? say : `${say}\n\n${reason.trim()}`;
-  await gh.send("POST", `repos/${gh.repo}/issues/${issue}/comments`, { body }).catch(() => undefined);
+  // Once, even when two stoppers race (intake and the conversation, or a retry).
+  const { postOnce } = await import("./brainstorm.js");
+  await postOnce(gh, issue, body).catch(() => undefined);
   if (why === "closed") return;
   await gh
     .send("PATCH", `repos/${gh.repo}/issues/${issue}`, { state: "closed", state_reason: why === "done" ? "completed" : "not_planned" })

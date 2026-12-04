@@ -26566,6 +26566,7 @@ __export(brainstorm_exports, {
   brainstormPath: () => brainstormPath,
   clearBrainstormHolderChange: () => clearBrainstormHolderChange,
   closeBrainstorm: () => closeBrainstorm,
+  conversationSettled: () => conversationSettled,
   drifting: () => drifting,
   empty: () => empty,
   heldForEvent: () => heldForEvent,
@@ -26574,6 +26575,7 @@ __export(brainstorm_exports, {
   mark: () => mark,
   nextAnswer: () => nextAnswer,
   parseFrame: () => parseFrame,
+  postOnce: () => postOnce,
   readBrainstorm: () => readBrainstorm,
   render: () => render,
   renderFrameTurn: () => renderFrameTurn,
@@ -26584,6 +26586,9 @@ __export(brainstorm_exports, {
   waitForAnswer: () => waitForAnswer,
   wroteByFactory: () => wroteByFactory
 });
+function conversationSettled(status, b) {
+  return !ENDED_STATUSES.has(status) && b !== null && b.closed_at !== void 0 && b.understood !== null;
+}
 function heldLive(b, now) {
   if (b === null || b.closed_at !== void 0) return false;
   if (b.holder === void 0 || b.heartbeat_at === void 0) return false;
@@ -26955,7 +26960,7 @@ async function waitForAnswer(gh, opts) {
     await opts.sleep(Math.max(opts.pollMs, asked));
   }
 }
-var brainstormPath, HEARTBEAT_STALE_MS, empty, GO_AHEAD, FACTORY_MARKER, wroteByFactory, QUESTION_LIMIT, FRAME_LIMIT, FRAME_TERMS_SHOWN, FRAME_NEIGHBORS_SHOWN, FRAME_UNMENTIONED_SHOWN, str, count, sentence;
+var brainstormPath, HEARTBEAT_STALE_MS, ENDED_STATUSES, empty, GO_AHEAD, FACTORY_MARKER, wroteByFactory, QUESTION_LIMIT, FRAME_LIMIT, FRAME_TERMS_SHOWN, FRAME_NEIGHBORS_SHOWN, FRAME_UNMENTIONED_SHOWN, str, count, sentence;
 var init_brainstorm = __esm({
   "src/commands/brainstorm.ts"() {
     "use strict";
@@ -26965,6 +26970,7 @@ var init_brainstorm = __esm({
     init_untrusted();
     brainstormPath = (workItem) => `brainstorms/${workItem}.json`;
     HEARTBEAT_STALE_MS = 9e4;
+    ENDED_STATUSES = /* @__PURE__ */ new Set(["merged", "duplicate", "rejected", "closed"]);
     empty = (workItem) => ({
       schema: "brainstorm/1",
       work_item: workItem,
@@ -30728,7 +30734,8 @@ async function sayStopped(gh, issue, why, reason) {
   const body = reason === void 0 || reason.trim() === "" ? say3 : `${say3}
 
 ${reason.trim()}`;
-  await gh.send("POST", `repos/${gh.repo}/issues/${issue}/comments`, { body }).catch(() => void 0);
+  const { postOnce: postOnce2 } = await Promise.resolve().then(() => (init_brainstorm(), brainstorm_exports));
+  await postOnce2(gh, issue, body).catch(() => void 0);
   if (why === "closed") return;
   await gh.send("PATCH", `repos/${gh.repo}/issues/${issue}`, { state: "closed", state_reason: why === "done" ? "completed" : "not_planned" }).catch(() => void 0);
 }
@@ -31161,7 +31168,7 @@ The factory weighs it when it routes new requests. Remove it from the dashboard'
       stopping.set(d.openItem, { why: "closed", actor: d.event.actor, issue: issueNumber2(d.event.ref) });
       continue;
     }
-    const readable = d.outcome === "answers_open_item" || d.outcome === "conversation_in_progress" || d.outcome === "context_for_open_item";
+    const readable = d.outcome === "answers_open_item" || d.outcome === "context_for_open_item";
     const reply = (d.event.body ?? "").trim();
     if (!readable || d.event.kind !== "issue_comment" || reply === "" || opts.router === void 0 || opts.plan === true) continue;
     const { readIntent: readIntent2 } = await Promise.resolve().then(() => (init_stop(), stop_exports));
@@ -40806,6 +40813,7 @@ async function runAuditCommand(opts) {
   for (const name of [gatesCheck, policyCheck]) {
     const run4 = own.find((c) => c.name === name) ?? viaPr.find((c) => c.name === name);
     if (run4 === void 0) {
+      if (findings.some((f) => f.kind === "direct_push")) continue;
       if (mergedPrs.length === 0 || headLookupFailed) {
         findings.push({
           kind: "unconfirmed",
@@ -40868,7 +40876,8 @@ function auditOutcome(report) {
 }
 async function mergedPrsForHead(gh, head) {
   const prs = await gh.get(`repos/${gh.repo}/commits/${head}/pulls?per_page=20`).catch(() => []);
-  return (Array.isArray(prs) ? prs : []).filter((p) => p.merged_at !== null && p.merge_commit_sha !== null && p.head.sha === head);
+  const list = Array.isArray(prs) ? prs : [];
+  return list.filter((p) => p.merged_at !== null && p.merge_commit_sha !== null && p.head.sha === head);
 }
 async function isCheckRequiredOnDefaultBranch(gh, checkName) {
   try {
@@ -45458,12 +45467,12 @@ roles: ${roles.join(" -> ") || "(none)"}
 `);
     setOutput("status", status);
     setOutput("proceed", String(status === "running"));
-    const { readBrainstorm: readBrainstorm2, heldLive: heldLive2 } = await Promise.resolve().then(() => (init_brainstorm(), brainstorm_exports));
+    const { readBrainstorm: readBrainstorm2, heldLive: heldLive2, conversationSettled: conversationSettled2 } = await Promise.resolve().then(() => (init_brainstorm(), brainstorm_exports));
     const convo = await readBrainstorm2(gh, third).catch(() => null);
     const live = heldLive2(convo, /* @__PURE__ */ new Date());
     const wants = status === "needs_info" && !live;
     setOutput("wants_conversation", String(wants));
-    const settled = convo?.closed_at !== void 0 && convo.understood !== null;
+    const settled = conversationSettled2(status, convo);
     setOutput("understood", String(settled));
     if (wants) {
       await setLiveStepForItem2(gh, third, "brainstorm").catch(() => void 0);

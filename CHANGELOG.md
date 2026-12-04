@@ -58,7 +58,10 @@ on the dashboard, though the gates passed minutes later every time.
   A merge closing the issue of a change in review is not a stop.
 - **The conversation can stop too.** When the person says stop mid-
   brainstorm, the agent runs `bsf brainstorm stop --why done|unwanted`. It is
-  the same stop, and the run ends there.
+  the same stop, and the run ends there: a stopped conversation never goes on
+  to the spec.
+  - A reply to a conversation that is going is that conversation's to read.
+    Intake leaves it alone, so the stop is made, and said, once.
 - **The dashboard's Stop is the same stop.** It cancels a run still waiting
   to start, and says "Alright, I'll stop here." on the issue.
 

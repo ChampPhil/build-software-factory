@@ -147,6 +147,19 @@ export interface Brainstorm {
  */
 export const HEARTBEAT_STALE_MS = 90_000;
 
+/** Item statuses after which nothing more is built. */
+const ENDED_STATUSES = new Set(["merged", "duplicate", "rejected", "closed"]);
+
+/**
+ * Whether the conversation settled what to build, so the run goes on to the
+ * spec. A conversation a person stopped is closed too, but its item has ended
+ * (harness #50: the run went on to write a spec for a request the person had
+ * just called done).
+ */
+export function conversationSettled(status: string, b: Brainstorm | null): boolean {
+  return !ENDED_STATUSES.has(status) && b !== null && b.closed_at !== undefined && b.understood !== null;
+}
+
 /** Is a job listening to this conversation right now? */
 export function heldLive(b: Brainstorm | null, now: Date): boolean {
   if (b === null || b.closed_at !== undefined) return false;
@@ -712,7 +725,7 @@ export function renderFrameTurn(frame: Frame, question: string): string {
  * latest comment is read: when it is this very text, with nothing from anyone
  * since, that is the turn, and it is recorded rather than posted again.
  */
-async function postOnce(gh: GitHub, issue: number, body: string): Promise<{ readonly id: number }> {
+export async function postOnce(gh: GitHub, issue: number, body: string): Promise<{ readonly id: number }> {
   const since = new Date(Date.now() - 15 * 60_000).toISOString();
   const recent = await gh
     .get<{ id: number; body?: string | null }[]>(`repos/${gh.repo}/issues/${issue}/comments?since=${since}&per_page=100`)

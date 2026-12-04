@@ -1918,14 +1918,15 @@ async function runCommand(second: string | undefined, args: Args, third?: string
     // goes on to a conversation. Two things have to be true — triage asked for
     // information, and nobody is already talking to them, because a second
     // conversation would ask the same question twice.
-    const { readBrainstorm, heldLive } = await import("./commands/brainstorm.js");
+    const { readBrainstorm, heldLive, conversationSettled } = await import("./commands/brainstorm.js");
     const convo = await readBrainstorm(gh, third).catch(() => null);
     const live = heldLive(convo, new Date());
     const wants = status === "needs_info" && !live;
     setOutput("wants_conversation", String(wants));
     // Set when a conversation has already run and settled, which is what lets
     // the spec step proceed from an item triage had marked needs_info.
-    const settled = convo?.closed_at !== undefined && convo.understood !== null;
+    // An item a person stopped mid-conversation settles nothing: the run ends here.
+    const settled = conversationSettled(status, convo);
     setOutput("understood", String(settled));
 
     // Keep live/<runId>.json pointing at the stage this run is entering next.
