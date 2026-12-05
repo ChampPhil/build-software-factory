@@ -31,7 +31,9 @@ permissions:
 jobs:
   settle:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # A spent hour of GitHub requests is waited out (up to 15 minutes): a
+    # settle cut off while waiting leaves its hold on the budget.
+    timeout-minutes: 25
     steps:
       - name: Fetch the factory runner from the default branch
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
