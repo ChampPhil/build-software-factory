@@ -336,7 +336,15 @@ const scenarios = {
   async l7() {
     const num = Number(opt("pr"));
     const pr = api(`repos/${REPO}/pulls/${num}`);
-    gh(["api", "-X", "PUT", `repos/${REPO}/pulls/${num}/update-branch`]);
+    try {
+      gh(["api", "-X", "PUT", `repos/${REPO}/pulls/${num}/update-branch`]);
+    } catch (e) {
+      if (!/no new commits/i.test(e.message)) throw e;
+      // Already up to date: an empty commit is the fresh push.
+      const tree = api(`repos/${REPO}/git/commits/${pr.head.sha}`).tree.sha;
+      const made = JSON.parse(gh(["api", `repos/${REPO}/git/commits`, "--input", "-"], JSON.stringify({ message: "Fresh push before merging", tree, parents: [pr.head.sha] })));
+      gh(["api", "-X", "PATCH", `repos/${REPO}/git/refs/heads/${pr.head.ref}`, "-f", `sha=${made.sha}`]);
+    }
     const pushed = await until("the new head", () => { const p = api(`repos/${REPO}/pulls/${num}`); return p.head.sha !== pr.head.sha && p.mergeable !== null ? p : null; }, { timeoutSec: 120, everySec: 3 });
     if (pushed.draft) gh(["pr", "ready", String(num), "-R", REPO]);
     gh(["pr", "merge", String(num), "-R", REPO, "--squash"]);
