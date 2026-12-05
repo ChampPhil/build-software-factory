@@ -133,6 +133,8 @@ export const OUTCOME: Readonly<Record<string, string>> = {
   cancelled: "Cancelled",
   rejected: "Turned down",
   no_action: "Nothing to do",
+  asked: "Asked a question",
+  talked: "Talked it through",
 };
 export const outcomeName = (o: string): string => OUTCOME[o] ?? o.replace(/_/g, " ");
 export function outcomeTone(o: string): Tone {

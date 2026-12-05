@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { activityFrom, creditsFromUsage, describeTool, testSummary } from "../src/lib/stream-events.js";
-import { LiveReporter, liveSummary, liveTitle, parseLiveSummary, shouldPublish, statusComment, stepSummary, watch, STATUS_MARK, type LiveIO } from "../src/commands/live.js";
+import { activityFrom, describeTool, testSummary } from "../src/lib/stream-events.js";
+import { LiveReporter, liveSummary, liveTitle, parseLiveSummary, shouldPublish, standingOf, statusComment, stepSummary, watch, STATUS_MARK, type LiveIO } from "../src/commands/live.js";
 import { scanUsage } from "../src/commands/budget.js";
+import { awfCost } from "../src/lib/awf-cost.js";
 
 /**
  * The live reporter: what a running agent is doing, from the files gh-aw
@@ -55,16 +56,16 @@ describe("the stream, as lines a person can follow", () => {
   });
 });
 
-describe("spend, from the API proxy's running total", () => {
+describe("spend, from the API proxy's metering", () => {
   // The stream's own usage undercounts output about ninefold; the proxy's
-  // ai_credits_total matched the final bill exactly on the probe.
+  // credits matched the final bill exactly on the probe.
   const usage = [
-    '{"event":"token_usage","output_tokens":123,"ai_credits_this_response":0.5,"ai_credits_total":21.73393}',
+    '{"event":"token_usage","output_tokens":123,"ai_credits_this_response":21.73393,"ai_credits_total":21.73393}',
     '{"event":"token_usage","output_tokens":388,"ai_credits_this_response":0.86632,"ai_credits_total":22.60025}',
   ].join("\n");
-  it("reads the last running total, 100 credits to the dollar", () => {
-    expect(creditsFromUsage(usage)).toBeCloseTo(0.2260025, 7);
-    expect(creditsFromUsage("")).toBeNull();
+  it("sums each request's credits, a cent each, which is the proxy's own running total", () => {
+    expect(awfCost(usage)?.usd).toBeCloseTo(0.2260025, 6);
+    expect(awfCost("")).toBeNull();
   });
   it("is what the budget's measure reads too", () => {
     expect(scanUsage(usage).credits).toBe(22.60025);
@@ -140,7 +141,7 @@ describe("publishing", () => {
   });
 
   it("concludes the check with the outcome and writes a final line", async () => {
-    const h = harness([], ['{"ai_credits_total":84}']);
+    const h = harness([], ['{"ai_credits_this_response":84,"ai_credits_total":84}']);
     const r = new LiveReporter(h.io, { role: "verifier", workItem: "wi_2", capUsd: 2.5, attempt: 2 });
     await r.tick();
     h.append(ev({ type: "result", subtype: "success", is_error: false }));
@@ -168,7 +169,7 @@ describe("publishing", () => {
 });
 
 describe("bsf watch", () => {
-  it("prints the step, then each new line once, until nothing runs", async () => {
+  it("follows the request: each new line once, between runs where it stands, until its PR is ready", async () => {
     const printed: string[] = [];
     const summary = (lines: string[]) =>
       liveSummary(
@@ -180,13 +181,24 @@ describe("bsf watch", () => {
     await watch(
       {
         liveRecord: async () => (tick < 2 ? { step: "builder", progress: { check_id: 1 } } : null),
+        standing: async () => standingOf({ status: "in_review", pr: 7, pull: { draft: tick < 4, state: "open", merged: false } }),
         check: async () => ({ status: "in_progress", conclusion: null, output: { title: "Builder: busy", summary: states[Math.min(tick, 1)]! } }),
         print: (l) => void printed.push(l),
         sleep: async () => void (tick += 1),
       },
-      { maxTicks: 5 },
+      { maxTicks: 9 },
     );
-    expect(printed).toEqual(["12:00:00  Reading a.ts", "== Builder: busy", "12:00:01  Editing a.ts", "Done: nothing is running any more."]);
+    expect(printed).toEqual(["12:00:00  Reading a.ts", "== Builder: busy", "12:00:01  Editing a.ts", "== PR #7: waiting for its checks.", "== PR #7 is ready for review."]);
+    expect(tick).toBe(4);
+  });
+
+  it("says where a request stands, and ends only when nothing more will happen", () => {
+    const at = (status: string, pr: number | null = null, pull: { draft: boolean; state: string; merged: boolean } | null = null) => standingOf({ status, pr, pull });
+    expect(at("queued")).toMatchObject({ done: false });
+    expect(at("needs_info").line).toContain("Waiting on you");
+    expect(at("escalated")).toMatchObject({ done: false });
+    expect(at("rejected")).toMatchObject({ done: true });
+    expect(at("in_review", 4, { draft: false, state: "closed", merged: true })).toEqual({ line: "PR #4 merged.", done: true });
   });
 });
 
@@ -207,5 +219,20 @@ describe("the pull request's progress line", () => {
     expect(withProgressLine("Draft.", "x").startsWith("<!-- bsf:live-pr -->")).toBe(true);
     expect(withProgressLine(withProgressLine("Draft.", "x"), null)).toBe("Draft.");
     expect(withProgressLine("Draft.", null)).toBe("Draft.");
+  });
+});
+
+describe("the activity a finished step keeps", () => {
+  it("holds the whole feed, and numbers a second step of the same role and attempt", async () => {
+    const { activityDoc, activityPath } = await import("../src/commands/live.js");
+    const lines = Array.from({ length: 40 }, (_, i) => ({ kind: "tool" as const, text: `line ${i}`, at: "2026-12-04T00:00:00Z" }));
+    const doc = activityDoc(
+      { role: "builder", workItem: "wi_1", startedAt: "2026-12-04T00:00:00Z", lines, spentUsd: 0.4, capUsd: 2, attempt: 2, finished: "success", heartbeatAt: "2026-12-04T00:01:00Z" },
+      { actionsRun: 77, checkId: 5, runUrl: "https://github.com/o/r/actions/runs/77", now: new Date("2026-12-04T00:02:00Z") },
+    );
+    expect(doc.lines).toHaveLength(40);
+    expect(doc).toMatchObject({ actions_run: 77, check_id: 5, spent_usd: 0.4, finished: "success" });
+    expect(activityPath(77, "builder", 2, [])).toBe("activity/77/builder-2.json");
+    expect(activityPath(77, "builder", 2, ["activity/77/builder-2.json"])).toBe("activity/77/builder-2-2.json");
   });
 });

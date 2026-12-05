@@ -39,7 +39,7 @@ describe("a hold whose step ended but never settled", () => {
     expect(out[0]?.detectionUsd).toBeGreaterThan(0.007);
   });
 
-  it("is left alone while its run is going, and charged at the ceiling when nothing was measured", async () => {
+  it("is left alone while its run is going, and charged its allowance when nothing was measured", async () => {
     const running = await staleHolds(doc([hold("1-1-x", "2026-11-22T02:50:00Z")]), NOW, 4 * 3600, {
       runStatus: async () => ({ status: "in_progress", updated_at: NOW }), artifact: async () => null, log: () => {},
     });
@@ -48,7 +48,7 @@ describe("a hold whose step ended but never settled", () => {
       runStatus: async () => null, artifact: async () => null, log: () => {},
     });
     expect(lost[0]).toMatchObject({ agentUsd: null, detectionUsd: null });
-    expect(lost[0]?.why).toMatch(/ceiling/);
+    expect(lost[0]?.why).toMatch(/allowance/);
   });
 
   it("waits out its own settle job's grace period after the run ends", async () => {

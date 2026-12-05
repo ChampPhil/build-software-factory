@@ -11,6 +11,7 @@ import type { RunFile } from "@/lib/types";
 import { useApp } from "@/components/app";
 import { Evidence, hasEvidence } from "@/components/evidence";
 import { LiveRun, StepsAndGates, WorkflowState } from "@/components/run-view";
+import { RunActivity } from "@/components/activity";
 import { Loading, OutcomeBadge, Out, Problem, Skel } from "@/components/ui";
 import { useTitle } from "@/components/title";
 import { EmptyFactoryNote } from "@/components/empty-factory";
@@ -35,7 +36,7 @@ const FILTERS: readonly { id: string; label: string; fits: (o: string) => boolea
   { id: "merged", label: "Merged", fits: (o) => o === "merged" },
   { id: "escalated", label: "Handed to you", fits: (o) => o === "escalated" },
   { id: "failed", label: "Failed", fits: (o) => o === "failed" || o === "cancelled" || o === "stalled" },
-  { id: "other", label: "Other", fits: (o) => ["duplicate", "rejected", "no_action"].includes(o) },
+  { id: "other", label: "Other", fits: (o) => ["duplicate", "rejected", "no_action", "asked", "talked"].includes(o) },
 ];
 
 /**
@@ -247,8 +248,11 @@ function OneRun({ id }: { id: string }) {
           {going !== undefined && <LiveRun live={going} />}
           {r !== null && (
             <>
+              {r.summary !== undefined && <p className="rest">{r.summary}</p>}
               <h2 className="sect">Steps and gates</h2>
               <StepsAndGates run={r} />
+              <h2 className="sect">What each step did</h2>
+              <RunActivity client={client} run={r} />
               {proof.state === "ready" &&
                 proof.data.filter((p) => hasEvidence(p.report)).map((p) => (
                   <div key={p.role}>

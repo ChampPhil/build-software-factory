@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import type { GitHub } from "../lib/github.js";
 
 /**
- * `bsf comment <n> (--body TEXT | --body-file FILE)` and `bsf retry <n> [--why TEXT]`.
+ * `bsf comment <n> (--body TEXT | --body-file FILE)`, `bsf retry <n> [--why TEXT]`
+ * and `bsf dispatch <n>`.
  *
  * Posting a comment through a shell broke on Windows: Git Bash rewrites an
  * argument that starts with `/` into a Windows path, so `/retry` arrived on the
@@ -36,6 +37,36 @@ export function numberOf(raw: string | undefined): number | null {
   const m = /^(?:#?(\d+)|https:\/\/github\.com\/[^/]+\/[^/]+\/(?:issues|pull)\/(\d+)\/?)$/.exec(raw.trim());
   const n = Number(m?.[1] ?? m?.[2] ?? NaN);
   return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+/** What the ledger says about open work. */
+export interface OpenWork {
+  readonly open: readonly { readonly work_item: string; readonly status: string; readonly pr?: number | null; readonly source_ref?: string | null }[];
+}
+
+function openItemFor(ledger: OpenWork, n: number): OpenWork["open"][number] | null {
+  return ledger.open.find((o) => o.source_ref === `#${n}` || o.pr === n) ?? null;
+}
+
+/** What `/retry` on this issue or PR will do, said before it is posted. */
+export function retryForecast(ledger: OpenWork, n: number, issue: { readonly state: string; readonly isPull: boolean }): string {
+  const item = openItemFor(ledger, n);
+  if (item !== null) {
+    if (item.status === "escalated") return `#${n} is ${item.work_item}, stopped: the factory takes it up again from the first attempt.`;
+    if (item.status === "needs_info") return `#${n} is ${item.work_item}, waiting on an answer: put the answer in --why and it carries on with it.`;
+    return `#${n} is ${item.work_item}, ${item.status.replace(/_/g, " ")}: it has not stopped, so the factory will say so and change nothing.`;
+  }
+  if (issue.isPull) return `#${n} is a pull request with no open work item: the factory will refuse, and say so.`;
+  if (issue.state !== "open") return `#${n} is closed with no open work item: the factory will refuse. Reopen it first.`;
+  return `#${n} has no open work item: it starts again as a new request.`;
+}
+
+/** The work item `bsf dispatch <n>` may start now, or why not. */
+export function dispatchTarget(ledger: OpenWork, n: number): { readonly workItem: string } | { readonly why: string } {
+  const item = openItemFor(ledger, n);
+  if (item === null) return { why: `#${n} has no open work item: bsf retry ${n} starts it again` };
+  if (item.status !== "queued") return { why: `${item.work_item} is ${item.status.replace(/_/g, " ")}, not queued${item.status === "escalated" ? `: bsf retry ${n} hands it back` : ""}` };
+  return { workItem: item.work_item };
 }
 
 /** The text of a `/retry` comment: the command alone on its first line, then why. */

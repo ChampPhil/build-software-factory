@@ -1,9 +1,10 @@
 import { describe, it, expect } from "vitest";
 import {
-  reserve, settle, sweepStale, ceilingUsd, used, shareLimitUsd, creditsToUsd, emptyBudget,
+  reserve, settle, sweepStale, used, shareLimitUsd, creditsToUsd, emptyBudget, canStart,
   type BudgetDoc, type BudgetLimits, type ReserveRequest,
 } from "../src/commands/budget.js";
-import { worstRequestUsd, PRICES } from "../src/lib/prices.js";
+import { priceRequest } from "../src/lib/prices.js";
+import { awfCost } from "../src/lib/awf-cost.js";
 import { DataRefStore } from "../src/lib/dataref.js";
 import type { GitHub } from "../src/lib/github.js";
 
@@ -19,8 +20,6 @@ const step = (over: Partial<ReserveRequest> = {}): ReserveRequest => ({
   pipeline: "product_work",
   role: "builder",
   model: "claude-sonnet-5-5",
-  capCredits: 400,
-  detectionModel: "claude-haiku-5-5",
   detectionCapCredits: 50,
   ...over,
 });
@@ -31,54 +30,91 @@ const okDoc = (r: ReturnType<typeof reserve>): BudgetDoc => {
 };
 
 describe("prices", () => {
-  it("bound one request by the largest input Claude Code sends at the dearest rate, plus its output cap", () => {
-    // Sonnet 5.5: 250k x $4 (1h cache write) + 32k x $10 = $1.32.
-    expect(worstRequestUsd("claude-sonnet-5-5")).toBeCloseTo(1.32, 6);
-    // Opus 5.5: 250k x $8 + 32k x $20 = $2.64.
-    expect(worstRequestUsd("claude-opus-5-5")).toBeCloseTo(2.64, 6);
-    expect(worstRequestUsd("not-a-model")).toBeNull();
+  it("reproduce the proxy's metering of a real request, five-minute cache write and all", () => {
+    // go-cli run 44946845429: 23,243 tokens written to the 5-minute cache,
+    // 2 uncached input and 267 out; gh-aw metered 6.07815 credits.
+    const usd = priceRequest("claude-sonnet-5-5", { tokensIn: 2, tokensOut: 267, cacheRead: 0, cacheWrite: 23_243 })!;
+    expect(usd * 100).toBeCloseTo(6.07815, 4);
   });
 
-  it("reproduce the live cap test's metered cost from list prices", () => {
-    // go-cli run 44946845429: 23,243 tokens written to the 5-minute cache at
-    // $2.50/M, 2 uncached input at $2/M and 267 out at $10/M; gh-aw metered
-    // 6.07815 credits and Claude Code reported $0.0607815.
-    const p = PRICES["claude-sonnet-5-5"]!;
-    const cost = (23_243 * 2.5 + 2 * p.input + 267 * p.output) / 1_000_000;
-    expect(cost * 100).toBeCloseTo(6.07815, 4);
+  it("charge Claude Haiku 5.5 by the length of each request's prompt", () => {
+    // At or under 100k prompt tokens, cache included: $0.10 in, $0.50 out.
+    expect(priceRequest("claude-haiku-5-5", { tokensIn: 40_000, tokensOut: 1_000, cacheRead: 60_000, cacheWrite: 0 })).toBeCloseTo(0.0051, 8);
+    // One token more, and the whole request is billed at five times that.
+    expect(priceRequest("claude-haiku-5-5", { tokensIn: 40_001, tokensOut: 1_000, cacheRead: 60_000, cacheWrite: 0 })).toBeCloseTo(0.0255005, 8);
+    expect(priceRequest("not-a-model", { tokensIn: 1, tokensOut: 1, cacheRead: 0, cacheWrite: 0 })).toBeNull();
+  });
+});
+
+describe("what a step cost", () => {
+  const line = (o: object): string => JSON.stringify({ model: "claude-haiku-5-5", ...o });
+
+  it("is the sum of the proxy's credits for each request, a cent a credit", () => {
+    const log = [
+      line({ input_tokens: 2, output_tokens: 123, ai_credits_this_response: 0.5, ai_credits_total: 0.5 }),
+      line({ input_tokens: 2, output_tokens: 388, cache_read_tokens: 900, ai_credits_this_response: 0.86632, ai_credits_total: 1.36632 }),
+      '{"half a line',
+    ].join("\n");
+    const c = awfCost(log)!;
+    expect(c.usd).toBeCloseTo(0.0136632, 8);
+    expect(c.requests).toBe(2);
+    expect(c.tokens).toEqual({ in: 4, out: 511, cached: 900, cacheWrite: 0 });
+  });
+
+  it("prices a request the proxy could not, from its own tokens", () => {
+    expect(awfCost(line({ input_tokens: 1000, output_tokens: 100 }))!.usd).toBeCloseTo(0.00015, 8);
+  });
+
+  it("is absent, not zero, when the log holds no request", () => {
+    expect(awfCost("")).toBeNull();
+    expect(awfCost("{}")).toBeNull();
   });
 });
 
 describe("reserve", () => {
-  it("holds the cap plus one request for the agent and for detection", () => {
+  it("hands a step a share of what is left and holds exactly that, with detection's cap", () => {
     const r = reserve(null, step(), LIMITS, NOW);
-    const agent = ceilingUsd(400, "claude-sonnet-5-5")!;
-    const detection = ceilingUsd(50, "claude-haiku-5-5")!;
     expect(r.ok).toBe(true);
-    if (r.ok) expect(r.holdUsd).toBeCloseTo(agent + detection, 4);
-    expect(okDoc(r).inflight).toHaveLength(1);
+    // Product work may use the whole $35; five run slots are free, so one
+    // step gets a fifth of what is left after detection's 50 cents.
+    if (r.ok) {
+      expect(r.allowanceUsd).toBe(6.9);
+      expect(r.holdUsd).toBeCloseTo(7.4, 4);
+    }
+    expect(okDoc(r).inflight[0]).toMatchObject({ agent_ceiling_usd: 6.9, detection_ceiling_usd: 0.5 });
   });
 
-  it("refuses a step that could pass the monthly budget, even with money left", () => {
-    const doc: BudgetDoc = { ...emptyBudget(NOW), spent_usd: { product_work: 30 } };
+  it("never hands out more than is left, however many steps run at once", () => {
+    let doc: BudgetDoc | null = null;
+    let n = 0;
+    for (; n < 100; n++) {
+      const r = reserve(doc, step({ key: `k${n}` }), LIMITS, NOW);
+      if (!r.ok) break;
+      doc = r.doc;
+    }
+    // Five run slots: the fifth step takes what the first four left.
+    expect(n).toBe(5);
+    expect(used(doc!, null).total).toBeLessThanOrEqual(35);
+  });
+
+  it("gives the last step everything that is left, and refuses once nothing useful is", () => {
+    const doc: BudgetDoc = { ...emptyBudget(NOW), spent_usd: { product_work: 34 } };
     const r = reserve(doc, step(), LIMITS, NOW);
-    // $30 spent + ~$6.3 for this step could pass the $35 budget, with $5 still left.
-    expect(r.ok).toBe(false);
-    expect(r.reason).toMatch(/could cost up to/);
+    expect(r.ok && r.allowanceUsd).toBe(0.5);
+    const full: BudgetDoc = { ...emptyBudget(NOW), spent_usd: { product_work: 34.48 } };
+    const refused = reserve(full, step(), LIMITS, NOW);
+    expect(refused.ok).toBe(false);
+    expect(refused.reason).toMatch(/\$0\.52 left/);
   });
 
-  it("counts steps still running, so two runs cannot both take the last dollars", () => {
-    const first = okDoc(reserve(null, step({ key: "a" }), LIMITS, NOW));
-    const second = reserve(first, step({ key: "b" }), LIMITS, NOW);
-    const third = reserve(okDoc(second), step({ key: "c" }), LIMITS, NOW);
-    // Each Sonnet builder holds ~$6.31; five fit in $35, a sixth would not.
-    expect(third.ok).toBe(true);
-    let doc = okDoc(third);
-    for (const k of ["d", "e"]) doc = okDoc(reserve(doc, step({ key: k }), LIMITS, NOW));
-    expect(reserve(doc, step({ key: "f" }), LIMITS, NOW).ok).toBe(false);
+  it("keeps to an owner's per-step limit, and to a caller's", () => {
+    const a = reserve(null, step(), { ...LIMITS, maxStepUsd: 2 }, NOW);
+    expect(a.ok && a.allowanceUsd).toBe(2);
+    const b = reserve(null, step({ maxUsd: 0.25 }), LIMITS, NOW);
+    expect(b.ok && b.allowanceUsd).toBe(0.25);
   });
 
-  it("refuses a model with no list price rather than guess its cost", () => {
+  it("refuses a model with no list price, since the proxy could not cap it", () => {
     const r = reserve(null, step({ model: "auto" }), LIMITS, NOW);
     expect(r.ok).toBe(false);
     expect(r.reason).toMatch(/no list price for auto/);
@@ -97,10 +133,17 @@ describe("reserve", () => {
   });
 
   it("keeps gardening within its share while product work may use what is left", () => {
-    const doc: BudgetDoc = { ...emptyBudget(NOW), spent_usd: { gardening: 5 } };
-    // Gardening's share is 25% of $35 = $8.75: $5 + a ~$6.3 builder does not fit.
+    const doc: BudgetDoc = { ...emptyBudget(NOW), spent_usd: { gardening: 8.5 } };
+    // Gardening's share is 25% of $35 = $8.75: 25 cents cannot cover detection.
     expect(reserve(doc, step({ pipeline: "gardening" }), LIMITS, NOW).ok).toBe(false);
     expect(reserve(doc, step(), LIMITS, NOW).ok).toBe(true);
+  });
+
+  it("two steps started at once on a small share never get more than it between them", () => {
+    const limits: BudgetLimits = { ...LIMITS, monthlyUsd: 12 };
+    const a = reserve(null, step({ key: "a", pipeline: "gardening" }), limits, NOW);
+    const b = reserve(okDoc(a), step({ key: "b", pipeline: "gardening" }), limits, NOW);
+    expect(used(b.doc, "gardening").share).toBeLessThanOrEqual(3);
   });
 
   it("never lets the shares add up past the budget", () => {
@@ -110,8 +153,9 @@ describe("reserve", () => {
       for (const pipeline of ["product_work", "gardening", "review"]) {
         const r = reserve(doc, step({ key: `${pipeline}${i}`, pipeline }), LIMITS, NOW);
         if (!r.ok) continue;
-        doc = settle(r.doc, { key: `${pipeline}${i}`, agentUsd: 2, detectionUsd: 0.01 }, NOW).doc;
-        spent += 2.01;
+        const agentUsd = Math.min(2, r.allowanceUsd);
+        doc = settle(r.doc, { key: `${pipeline}${i}`, agentUsd, detectionUsd: 0.01 }, NOW).doc;
+        spent += agentUsd + 0.01;
       }
     }
     expect(used(doc!, null).total).toBeLessThanOrEqual(35);
@@ -121,7 +165,7 @@ describe("reserve", () => {
   it("remembers a refused key, so the setup finish can tell a refused writer from one that ran", () => {
     // Live: a refused writer's threat-detection job still spent $0.07 and was
     // settled, which put its key in `settled`. Only `refused` says it never ran.
-    const full: BudgetDoc = { ...emptyBudget(NOW), spent_usd: { setup: 34 } };
+    const full: BudgetDoc = { ...emptyBudget(NOW), spent_usd: { setup: 34.6 } };
     const refused = reserve(full, step({ key: "r1-1-writer", pipeline: "setup", role: "setup" }), LIMITS, NOW);
     expect(refused.ok).toBe(false);
     expect(refused.doc.refused).toEqual(["r1-1-writer"]);
@@ -136,7 +180,7 @@ describe("reserve", () => {
   });
 
   it("keeps only the most recent refused keys", () => {
-    let doc: BudgetDoc = { ...emptyBudget(NOW), spent_usd: { setup: 34 } };
+    let doc: BudgetDoc = { ...emptyBudget(NOW), spent_usd: { setup: 34.6 } };
     for (let i = 0; i < 60; i++) doc = reserve(doc, step({ key: `k${i}`, pipeline: "setup", role: "setup" }), LIMITS, NOW).doc;
     expect(doc.refused).toHaveLength(50);
     expect(doc.refused?.at(-1)).toBe("k59");
@@ -144,7 +188,7 @@ describe("reserve", () => {
   });
 
   it("charges setup against the total only", () => {
-    const r = reserve(null, step({ pipeline: "setup", role: "setup", capCredits: 1000 }), LIMITS, NOW);
+    const r = reserve(null, step({ pipeline: "setup", role: "setup" }), LIMITS, NOW);
     expect(r.ok).toBe(true);
   });
 
@@ -163,10 +207,10 @@ describe("settle", () => {
     expect(r.doc.spent_usd["product_work"]).toBeCloseTo(1.244, 4);
   });
 
-  it("charges the ceiling when a cost is missing: absence is not zero", () => {
+  it("charges the whole allowance when a cost is missing: absence is not zero", () => {
     const held = okDoc(reserve(null, step(), LIMITS, NOW));
     const r = settle(held, { key: step().key, agentUsd: null, detectionUsd: 0.01 }, NOW);
-    expect(r.chargedUsd).toBeCloseTo(ceilingUsd(400, "claude-sonnet-5-5")! + 0.01, 4);
+    expect(r.chargedUsd).toBeCloseTo(6.91, 4);
   });
 
   it("records nothing for a step whose hold was refused", () => {
@@ -208,7 +252,7 @@ describe("a run through the budget", () => {
     for (let i = 0; i < 50; i++) {
       const r = reserve(doc, step({ key: `run${i}` }), LIMITS, NOW);
       if (!r.ok) break;
-      doc = settle(r.doc, { key: `run${i}`, agentUsd: 3, detectionUsd: 0.02 }, NOW).doc;
+      doc = settle(r.doc, { key: `run${i}`, agentUsd: Math.min(3, r.allowanceUsd), detectionUsd: 0.02 }, NOW).doc;
       runs++;
     }
     const spent = used(doc!, "product_work").share;
@@ -218,12 +262,12 @@ describe("a run through the budget", () => {
     expect(reserve(doc, step({ key: "next" }), LIMITS, NOW).ok).toBe(false);
   });
 
-  it("charges holds left by a dead run at their ceiling once stale", () => {
+  it("charges holds left by a dead run their whole allowance once stale", () => {
     const held = okDoc(reserve(null, step(), LIMITS, "2026-11-21T10:00:00Z"));
     const r = sweepStale(held, NOW, 4 * 3600);
     expect(r.swept).toEqual([step().key]);
     expect(r.doc.inflight).toHaveLength(0);
-    expect(r.doc.spent_usd["product_work"]).toBeCloseTo(ceilingUsd(400, "claude-sonnet-5-5")! + ceilingUsd(50, "claude-haiku-5-5")!, 4);
+    expect(r.doc.spent_usd["product_work"]).toBeCloseTo(7.4, 4);
   });
 });
 
@@ -421,35 +465,30 @@ describe("reading gh-aw's usage files", () => {
 });
 
 describe("the tokens a step record may carry", () => {
-  const usage = (over: Partial<import("../src/lib/session.js").SessionUsage> = {}): import("../src/lib/session.js").SessionUsage => ({
-    tokensIn: 900, tokensOut: 120, cacheRead: 0, cacheWrite: 0, costUsd: 0.5, from: "agent_session", ...over,
+  const cost = (over: Partial<import("../src/lib/awf-cost.js").AwfCost["tokens"]> = {}): import("../src/lib/awf-cost.js").AwfCost => ({
+    usd: 0.5, requests: 1, tokens: { in: 900, out: 120, cached: 0, cacheWrite: 0, ...over },
   });
 
-  it("are the counts the session reported", async () => {
+  it("are the counts the proxy metered", async () => {
     const { measuredTokens } = await import("../src/commands/budget.js");
-    expect(measuredTokens(usage())).toEqual({ in: 900, out: 120 });
-    expect(measuredTokens(usage({ cacheRead: 40 }))).toEqual({ in: 900, out: 120, cached: 40 });
+    expect(measuredTokens(cost())).toEqual({ in: 900, out: 120 });
+    expect(measuredTokens(cost({ cached: 40 }))).toEqual({ in: 900, out: 120, cached: 40 });
   });
 
-  it("are absent, never a zero pair, when the session had none", async () => {
+  it("are absent, never a zero pair, when nothing was metered", async () => {
     const { measuredTokens } = await import("../src/commands/budget.js");
     expect(measuredTokens(null)).toBeUndefined();
-    expect(measuredTokens(usage({ tokensIn: 0, tokensOut: 0 }))).toBeUndefined();
+    expect(measuredTokens(cost({ in: 0, out: 0 }))).toBeUndefined();
   });
 });
 
 describe("whether a run can start", () => {
-  const MODELS = { triage: "claude-haiku-5-5", spec: "claude-opus-5-5", builder: "claude-sonnet-5-5", verifier: "claude-haiku-5-5", gardener: "claude-sonnet-5-5", hardener: "claude-sonnet-5-5", scorer: "claude-haiku-5-5" };
-  it("waits when its largest step no longer fits, though a smaller one would", async () => {
-    const { canStart, largestHoldUsd } = await import("../src/commands/budget.js");
-    const spec = largestHoldUsd("product_work", MODELS)!;
-    // The Opus spec (cap $3 + $2.64 + detection) is product work's largest step.
-    expect(spec).toBeCloseTo(ceilingUsd(300, "claude-opus-5-5")! + ceilingUsd(50, "claude-haiku-5-5")!, 4);
-    const doc: BudgetDoc = { ...emptyBudget(NOW), spent_usd: { product_work: 35 - spec + 0.01 } };
-    expect(canStart(doc, LIMITS, "product_work", MODELS, NOW).ok).toBe(false);
-    expect(canStart(null, LIMITS, "product_work", MODELS, NOW).ok).toBe(true);
-    // A retry runs only builder and verifier, so it needs less.
-    expect(canStart(doc, LIMITS, "product_work", MODELS, NOW, ["builder", "verifier"]).ok).toBe(true);
+  it("waits when a step could not be given anything, and not before", () => {
+    expect(canStart(null, LIMITS, "product_work", NOW).ok).toBe(true);
+    expect(canStart({ ...emptyBudget(NOW), spent_usd: { product_work: 34 } }, LIMITS, "product_work", NOW).ok).toBe(true);
+    const gone = canStart({ ...emptyBudget(NOW), spent_usd: { product_work: 34.6 } }, LIMITS, "product_work", NOW);
+    expect(gone.ok).toBe(false);
+    expect(gone.reason).toMatch(/is left/);
   });
 });
 
@@ -465,16 +504,6 @@ describe("a report written a little too long", () => {
     expect(validate("pr-report", r.report).ok).toBe(true);
     expect(r.report.summary[0]!.length).toBe(200);
     expect(r.trimmed.join("; ")).toMatch(/summary line 1 was shortened/);
-  });
-});
-
-describe("every pipeline dispatch can start is one the budget knows", () => {
-  it("covers every pipeline the run plan has, so none is dispatched again and again while it waits", async () => {
-    const { largestHoldUsd } = await import("../src/commands/budget.js");
-    const MODELS = { triage: "claude-haiku-5-5", spec: "claude-opus-5-5", builder: "claude-sonnet-5-5", verifier: "claude-haiku-5-5", gardener: "claude-sonnet-5-5", hardener: "claude-sonnet-5-5", scorer: "claude-haiku-5-5" };
-    for (const p of ["product_work", "gardening", "hardening", "conflict", "definition"]) {
-      expect(largestHoldUsd(p, MODELS), p).toBeGreaterThan(0);
-    }
   });
 });
 
@@ -524,5 +553,32 @@ describe("a turn asked again after its record failed", () => {
     const doc = JSON.parse((await store.read(brainstormPath("wi_A")))!) as { turns: unknown[]; last_comment_id: number };
     expect(doc.turns).toHaveLength(1);
     expect(doc.last_comment_id).toBe(76);
+  });
+});
+
+describe("correcting this month to what was metered", () => {
+  const step = (role: string, cost_usd: number, tokensIn: number, at = "2026-12-02T00:00:00Z") => ({
+    path: `steps/100/${role}-1.json`, role, run_id: "100", attempt: 1, at, cost_usd, tokens: { in: tokensIn, out: 5, cached: 7 },
+  });
+
+  it("takes each step's figure from the usage record with its exact token counts, and keeps the rest", async () => {
+    const { corrections, correctedBudget } = await import("../src/commands/budget-rederive.js");
+    const found = await corrections(
+      [step("triage", 0.18, 10), step("builder", 1.2, 20), step("spec", 0.5, 30), step("triage", 9, 10, "2026-11-30T00:00:00Z")],
+      "2026-12",
+      async () => [
+        { usd: 1.2, tokens: { in: 20, out: 5, cached: 7 } },
+        { usd: 0.0224, tokens: { in: 10, out: 5, cached: 7 } },
+      ],
+    );
+    expect(found.changes).toEqual([{ path: "steps/100/triage-1.json", key: "100-1-triage", from: 0.18, to: 0.0224 }]);
+    expect(found.unmatched).toEqual(["100-1-spec"]);
+    const doc = correctedBudget(
+      { schema: "budget/2", month: "2026-12", spent_usd: { product_work: 2, gardening: 1 }, inflight: [], settled: [], updated_at: "2026-12-02T00:00:00Z" },
+      found.changes,
+      () => "gardening",
+      "2026-12-04T00:00:00Z",
+    );
+    expect(doc.spent_usd).toEqual({ product_work: 2, gardening: 0.8424 });
   });
 });

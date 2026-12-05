@@ -1,68 +1,65 @@
 /**
  * Anthropic list prices, USD per million tokens, and each model's limits.
  *
- * Source: platform.claude.com/docs/en/about-claude/pricing and each model's
- * overview page, read 2026-11-21. They are used for one thing the budget
- * cannot do without: an upper bound on what a single request can cost, which
- * is how far a step may run past its gh-aw credit cap (the cap is checked
- * before each request, so the request that crosses it still goes through).
+ * Source: platform.claude.com/docs/en/about-claude/pricing, read 2026-12-04.
+ * They price a request from its usage, the same way the AWF proxy does: a
+ * model with a long-prompt tier (Claude Haiku 5.5 above 100,000 prompt
+ * tokens, counting cache reads and writes) charges that whole request,
+ * output included, at the higher row.
  *
- * A model missing here has no bound, so the budget refuses to start it
- * rather than guess.
+ * A model missing here cannot be priced, so nothing that spends starts on it.
  */
-export interface ModelPrice {
-  /** Base input. */
+export interface Rates {
   readonly input: number;
-  /** The dearest way an input token can be billed: a one-hour cache write. */
+  readonly cacheWrite5m: number;
   readonly cacheWrite1h: number;
   readonly cacheRead: number;
   readonly output: number;
+}
+
+export interface ModelPrice extends Rates {
+  /** Above this many prompt tokens, `long` applies to the whole request. */
+  readonly longOver?: number;
+  readonly long?: Rates;
   readonly contextTokens: number;
   readonly maxOutputTokens: number;
 }
 
+const rates = (input: number, cacheWrite5m: number, cacheWrite1h: number, cacheRead: number, output: number): Rates =>
+  ({ input, cacheWrite5m, cacheWrite1h, cacheRead, output });
+const LIMITS = { contextTokens: 1_000_000, maxOutputTokens: 128_000 } as const;
+
 export const PRICES: Readonly<Record<string, ModelPrice>> = {
-  "claude-opus-5-5": { input: 4, cacheWrite1h: 8, cacheRead: 0.2, output: 20, contextTokens: 1_000_000, maxOutputTokens: 128_000 },
-  "claude-sonnet-5-5": { input: 2, cacheWrite1h: 4, cacheRead: 0.1, output: 10, contextTokens: 1_000_000, maxOutputTokens: 128_000 },
-  // Haiku 5.5 is priced by prompt length; the over-100k rates are the bound.
-  "claude-haiku-5-5": { input: 0.5, cacheWrite1h: 1, cacheRead: 0.05, output: 2.5, contextTokens: 1_000_000, maxOutputTokens: 128_000 },
-  "claude-opus-5": { input: 5, cacheWrite1h: 10, cacheRead: 0.5, output: 25, contextTokens: 1_000_000, maxOutputTokens: 128_000 },
-  "claude-sonnet-5": { input: 2, cacheWrite1h: 4, cacheRead: 0.2, output: 10, contextTokens: 1_000_000, maxOutputTokens: 128_000 },
+  "claude-opus-5-5": { ...rates(4, 5, 8, 0.2, 20), ...LIMITS },
+  "claude-sonnet-5-5": { ...rates(2, 2.5, 4, 0.1, 10), ...LIMITS },
+  "claude-haiku-5-5": { ...rates(0.1, 0.125, 0.2, 0.01, 0.5), longOver: 100_000, long: rates(0.5, 0.625, 1, 0.05, 2.5), ...LIMITS },
+  "claude-opus-5": { ...rates(5, 6.25, 10, 0.5, 25), ...LIMITS },
+  "claude-sonnet-5": { ...rates(2, 2.5, 4, 0.2, 10), ...LIMITS },
 };
 
 /**
  * What Claude Code lets one request carry, as every role workflow configures
- * it: CLAUDE_CODE_DISABLE_1M_CONTEXT keeps the window at 200k (Claude Code
- * compacts before a request would pass it), and one tool result can land on
- * top before it does, which Claude Code caps at about 30k; 250k covers both.
- * CLAUDE_CODE_MAX_OUTPUT_TOKENS caps output at 32k. A test fails if a role
- * workflow stops setting either.
+ * it: CLAUDE_CODE_DISABLE_1M_CONTEXT keeps the window at 200k, and
+ * CLAUDE_CODE_MAX_OUTPUT_TOKENS caps output at 32k. A request past the credit
+ * cap still goes through, so these also bound how far a step can overshoot.
  */
 export const HARNESS_LIMITS = { contextTokens: 250_000, maxOutputTokens: 32_000 } as const;
 
-/**
- * The most one request to this model can cost: the largest input it can be
- * sent, billed at the dearest input rate, plus the most output it can
- * return. Null for a model with no listed price.
- */
-export function worstRequestUsd(model: string): number | null {
-  const p = PRICES[model];
-  if (p === undefined) return null;
-  const input = Math.min(p.contextTokens, HARNESS_LIMITS.contextTokens);
-  const output = Math.min(p.maxOutputTokens, HARNESS_LIMITS.maxOutputTokens);
-  return (input * p.cacheWrite1h + output * p.output) / 1_000_000;
+/** One request's tokens, as the API and the AWF proxy report them. */
+export interface RequestUsage {
+  readonly tokensIn: number;
+  readonly tokensOut: number;
+  readonly cacheRead: number;
+  /** Cache writes with a five-minute life, or all writes when the split is unknown. */
+  readonly cacheWrite: number;
+  readonly cacheWrite1h?: number;
 }
 
-/**
- * What a step's tokens cost at list price, every input token at the rate it
- * was billed (cache writes at the one-hour rate, the dearer of the two).
- * Null for a model with no listed price.
- */
-export function listCostUsd(
-  model: string,
-  usage: { readonly tokensIn: number; readonly tokensOut: number; readonly cacheRead: number; readonly cacheWrite: number },
-): number | null {
+/** What one request costs at list price. Null for a model with no listed price. */
+export function priceRequest(model: string, u: RequestUsage): number | null {
   const p = PRICES[model];
   if (p === undefined) return null;
-  return (usage.tokensIn * p.input + usage.tokensOut * p.output + usage.cacheRead * p.cacheRead + usage.cacheWrite * p.cacheWrite1h) / 1_000_000;
+  const prompt = u.tokensIn + u.cacheRead + u.cacheWrite + (u.cacheWrite1h ?? 0);
+  const r: Rates = p.long !== undefined && p.longOver !== undefined && prompt > p.longOver ? p.long : p;
+  return (u.tokensIn * r.input + u.tokensOut * r.output + u.cacheRead * r.cacheRead + u.cacheWrite * r.cacheWrite5m + (u.cacheWrite1h ?? 0) * r.cacheWrite1h) / 1_000_000;
 }

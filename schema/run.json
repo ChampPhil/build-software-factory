@@ -72,8 +72,22 @@
         "failed",
         "cancelled",
         "rejected",
-        "no_action"
+        "no_action",
+        "asked",
+        "talked"
       ]
+    },
+    "summary": {
+      "type": "string",
+      "maxLength": 600,
+      "description": "What happened, in a sentence, where the outcome alone does not say it."
+    },
+    "activity": {
+      "type": "array",
+      "description": "Paths on the data ref of what each step showed while it ran.",
+      "items": {
+        "type": "string"
+      }
     },
     "pr": {
       "type": [

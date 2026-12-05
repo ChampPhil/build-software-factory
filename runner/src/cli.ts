@@ -54,7 +54,7 @@ import { buildStepReport, writeStepReport, changedFilesFromGit, type Harness } f
 import { pausedPipelines, type BudgetState } from "./commands/rollup.js";
 import {
   BUDGET_PATH, reserve as reserveBudget, settle as settleBudget, rollMonth, used, creditsToUsd,
-  measuredUsd, measuredTokens, detectionUsd, canStart, type BudgetDoc, type BudgetLimits, type BudgetMeasure,
+  measuredTokens, detectionUsd, canStart, type BudgetDoc, type BudgetLimits, type BudgetMeasure,
 } from "./commands/budget.js";
 import { loadFactory, trustedRoot } from "./lib/config.js";
 import { reportApiCalls } from "./lib/apicalls.js";
@@ -158,7 +158,7 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
 
   bsf budget settle --key K [--measured PATH] [--detection-dir DIR]
       Replace a step's hold with its measured cost; anything unmeasured is
-      charged at the ceiling.
+      charged its allowance.
 
   bsf budget status
   bsf budget verify   (budget.json and steps/ must agree to the cent)
@@ -242,7 +242,7 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       has spent, on the factory/live check run and the request's status
       comment, while it works. stop concludes the check and writes the step
       summary. Never fails the job.
-  bsf watch ISSUE|wi_...|RUN_ID [--once]
+  bsf watch ISSUE|wi_...|RUN_ID [--repo owner/name] [--once]
       Print a running request's live feed and spend in the terminal.
   bsf talk start --socket PATH --work-item-file FILE
   bsf talk serve --socket PATH --work-item-file FILE
@@ -280,7 +280,10 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       Run every installed rule on its own bad and good examples; record the
       result in .factory/guardrails/proofs.json.
   bsf retry <n> [--why TEXT] [--repo owner/name]
-      Post /retry on an issue or PR through the API (safe from Git Bash's path rewriting).
+      Say what a retry will do, then post /retry on the issue or PR through the
+      API (safe from Git Bash's path rewriting).
+  bsf dispatch <n> [--repo owner/name]
+      Start a queued request now, without waiting for the factory to pick it up.
   bsf comment <n> (--body TEXT | --body-file FILE) [--repo owner/name]
       Post a comment through the API, exactly as given.
   bsf browser serve [--port N]
@@ -684,8 +687,33 @@ async function main(argv: readonly string[]): Promise<number> {
       if (repo === null) die("could not tell which repository: pass --repo owner/name");
       const body = first === "retry" ? retryBody(typeof args["why"] === "string" ? args["why"] : undefined) : bodyFrom(args);
       if (body === null) die("give the comment with --body TEXT or --body-file FILE (- reads stdin)");
-      const url = await postComment(new GitHub({ repo }), n, body);
+      const gh = new GitHub({ repo });
+      if (first === "retry") {
+        const { retryForecast } = await import("./commands/post-comment.js");
+        const { FactoryStore } = await import("./lib/store.js");
+        // Saying what will happen only helps; a failed read does not stop the retry.
+        const said = await (async () => {
+          const issue = await gh.get<{ state: string; pull_request?: unknown }>(`repos/${repo}/issues/${n}`);
+          return retryForecast(await new FactoryStore(gh).ledger(nowIso()), n, { state: issue.state, isPull: issue.pull_request !== undefined });
+        })().catch(() => null);
+        if (said !== null) process.stdout.write(`${said}\n`);
+      }
+      const url = await postComment(gh, n, body);
       process.stdout.write(`${first === "retry" ? "asked the factory to retry" : "commented"}: ${url}\n`);
+      return 0;
+    }
+    case "dispatch": {
+      const { dispatchTarget, numberOf, resolveRepo } = await import("./commands/post-comment.js");
+      const n = numberOf(second);
+      if (n === null) die("usage: bsf dispatch <issue or PR number> [--repo owner/name]");
+      const repo = resolveRepo(typeof args["repo"] === "string" ? args["repo"] : undefined);
+      if (repo === null) die("could not tell which repository: pass --repo owner/name");
+      const gh = new GitHub({ repo });
+      const { FactoryStore } = await import("./lib/store.js");
+      const t = dispatchTarget(await new FactoryStore(gh).ledger(nowIso()), n);
+      if ("why" in t) die(t.why);
+      await gh.dispatchWorkflow("factory-run.yml", undefined, { work_item: t.workItem });
+      process.stdout.write(`started ${t.workItem}; follow it with: bsf watch ${n}\n`);
       return 0;
     }
     case "browser": {
@@ -1316,7 +1344,7 @@ interface FactoryConfig {
     product_work_hard_stop_pct?: number;
   };
   data?: { media_retention_months?: number };
-  limits?: { retry_cap?: number; step_time_budget_sec?: number; concurrency?: { max_runs?: number } };
+  limits?: { retry_cap?: number; max_step_usd?: number; step_time_budget_sec?: number; concurrency?: { max_runs?: number } };
   review?: { every_days?: number; run_early_at_runs?: number; skip_below_runs?: number };
   pipelines?: Record<string, { auto_merge?: boolean; max_prs_per_run?: number }>;
   enforcement?: { merge_queue?: "auto" | "native" | "fallback" };
@@ -1471,6 +1499,8 @@ function budgetLimits(cfg: FactoryConfig): BudgetLimits {
       review_and_benchmarks: shares["review_and_benchmarks"] ?? 15,
     },
     productHardStopPct: cfg.budget?.product_work_hard_stop_pct ?? 110,
+    maxRuns: cfg.limits?.concurrency?.max_runs ?? 5,
+    ...(cfg.limits?.max_step_usd === undefined ? {} : { maxStepUsd: cfg.limits.max_step_usd }),
   };
 }
 
@@ -1490,11 +1520,10 @@ async function budgetState(cfg: FactoryConfig, gh: GitHub): Promise<BudgetState>
     for (const share of ["product_work", "gardening", "review_and_benchmarks"] as const) spentUsd[share] = used(doc, share).share;
     spentUsd["setup"] = used(doc, null).total - Object.values(spentUsd).reduce((a, b) => a + b, 0);
   }
-  // A pipeline is paused when its largest step no longer fits: its queued
+  // A pipeline is paused when nothing is left to give a step: its queued
   // work then waits rather than starting runs the budget would refuse.
-  const models = (cfg.models ?? {});
   const paused = (["product_work", "gardening", "hardening", "conflict", "definition"] as const).filter(
-    (p) => !canStart(doc, limits, p, models, nowIso()).ok,
+    (p) => !canStart(doc, limits, p, nowIso()).ok,
   );
   return {
     limitUsd: limits.monthlyUsd,
@@ -1711,7 +1740,7 @@ async function runCommand(second: string | undefined, args: Args, third?: string
       /* no policy in this checkout: keep the safe default */
     }
 
-    // The budget: a run whose largest step does not fit what is left waits
+    // The budget: a run with nothing left to give its steps waits
     // in the queue instead of starting and being refused halfway. Dispatch
     // applies the same rule, so a waiting item is not dispatched again until
     // the budget allows it.
@@ -1720,7 +1749,7 @@ async function runCommand(second: string | undefined, args: Args, third?: string
       const { FactoryStore } = await import("./lib/store.js");
       const raw = await new FactoryStore(new GitHub({ repo: requireRepo() })).data.readJson<BudgetDoc>(BUDGET_PATH).catch(() => null);
       const doc = raw !== null && raw.schema === "budget/2" ? raw : null;
-      const check = canStart(doc, budgetLimits(cfg), pipeline, (cfg.models ?? {}), nowIso(), roles);
+      const check = canStart(doc, budgetLimits(cfg), pipeline, nowIso());
       if (!check.ok) {
         budgetWait = true;
         process.stdout.write(`waiting for budget: ${check.reason}\n`);
@@ -2237,10 +2266,12 @@ function summary(markdown: string): void {
 const STALE_HOLD_SEC = 4 * 3600;
 
 /**
- * `bsf budget reserve --key K --pipeline P --role R --model M --cap N
- * [--detection-model M --detection-cap N]`: hold this step's ceiling, or
- * refuse. Run before the agent starts; a refusal exits 1, so the agent does
- * not run, and says why on the job's summary.
+ * `bsf budget reserve --key K --pipeline P --role R --model M
+ * [--detection-model M --detection-cap N] [--max-usd N]`: hand this step its
+ * allowance out of what is left and hold it, or refuse. Run before the agent
+ * starts; a refusal exits 1, so the agent does not run, and says why on the
+ * job's summary. The allowance goes to $GITHUB_ENV as BSF_ALLOWANCE_CREDITS,
+ * which the role workflow gives gh-aw as the agent's AI-credit cap.
  */
 async function budgetReserveCommand(args: Args): Promise<number> {
   const str = (k: string): string | undefined => (typeof args[k] === "string" ? (args[k]) : undefined);
@@ -2248,9 +2279,9 @@ async function budgetReserveCommand(args: Args): Promise<number> {
   const pipeline = str("pipeline") ?? "product_work";
   const role = str("role");
   const model = str("model");
-  const cap = Number(str("cap"));
-  if (key === undefined || role === undefined || model === undefined || !Number.isFinite(cap)) {
-    die("usage: bsf budget reserve --key K --pipeline P --role R --model M --cap CREDITS [--detection-model M --detection-cap CREDITS]");
+  const maxUsd = str("max-usd") === undefined ? undefined : Number(str("max-usd"));
+  if (key === undefined || role === undefined || model === undefined || (maxUsd !== undefined && !Number.isFinite(maxUsd))) {
+    die("usage: bsf budget reserve --key K --pipeline P --role R --model M [--detection-model M --detection-cap CREDITS] [--max-usd N]");
   }
   const cfg = await factoryConfig();
   // The budget rests on gh-aw's credit cap, which stops Claude Code and was
@@ -2271,9 +2302,9 @@ async function budgetReserveCommand(args: Args): Promise<number> {
     (current) => {
       const base = current !== null && current.schema === "budget/2" ? current : null;
       const r = reserveBudget(base, {
-        key, pipeline, role, model, capCredits: cap,
-        detectionModel: str("detection-model") ?? "claude-haiku-5-5",
+        key, pipeline, role, model,
         detectionCapCredits: Number(str("detection-cap") ?? "0"),
+        ...(maxUsd === undefined ? {} : { maxUsd }),
       }, limits, now);
       // A refusal is written too: it records the key under `refused`.
       return { next: r.doc !== base ? r.doc : null, result: r };
@@ -2287,6 +2318,11 @@ async function budgetReserveCommand(args: Args): Promise<number> {
       `It starts again next month, or when the monthly budget is raised on the dashboard's Factory page.\n`);
     return 1;
   }
+  const credits = Math.floor(outcome.allowanceUsd * 100 + 1e-6);
+  setOutput("allowance_credits", String(credits));
+  const envFile = process.env["GITHUB_ENV"];
+  if (envFile !== undefined) appendFileSync(envFile, `BSF_ALLOWANCE_CREDITS=${credits}\n`);
+  summary(`This step may spend up to $${outcome.allowanceUsd.toFixed(2)} (${credits} AI credits).\n`);
   return 0;
 }
 
@@ -2303,15 +2339,15 @@ async function budgetMeasureCommand(args: Args): Promise<number> {
   if (out === undefined || key === undefined || model === undefined) {
     die("usage: bsf budget measure --key K --model M --detection-artifact NAME --out PATH");
   }
-  const { readSessionUsage } = await import("./lib/session.js");
-  const usage = readSessionUsage(sessionDirs(args));
-  const tokens = measuredTokens(usage);
+  const { readAwfCost } = await import("./lib/awf-cost.js");
+  const cost = readAwfCost(sessionDirs(args), model);
+  const tokens = measuredTokens(cost);
   const measure: BudgetMeasure = {
     schema: "budget-measure/1",
     key,
     model,
     ...(str("pipeline") === undefined ? {} : { pipeline: str("pipeline")! }),
-    agent_usd: measuredUsd(model, usage),
+    agent_usd: cost?.usd ?? null,
     detection_artifact: str("detection-artifact") ?? "",
     // Tokens are written only when the session evidence held some, so the
     // step record can leave them out instead of showing a zero.
@@ -2319,7 +2355,7 @@ async function budgetMeasureCommand(args: Args): Promise<number> {
   };
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, `${JSON.stringify(measure, null, 2)}\n`);
-  process.stdout.write(`${key}: agent ${measure.agent_usd === null ? "not measured (the ceiling will be charged)" : `$${measure.agent_usd.toFixed(4)}`}\n`);
+  process.stdout.write(`${key}: agent ${measure.agent_usd === null ? "not measured (the whole allowance will be charged)" : `$${measure.agent_usd.toFixed(4)}`}\n`);
   return 0;
 }
 
@@ -2327,7 +2363,7 @@ async function budgetMeasureCommand(args: Args): Promise<number> {
  * `bsf budget settle --key K [--measured PATH] [--detection-dir DIR]
  * [--detection-model M] [--agent-aic N] [--detection-aic N] [--pipeline P]`:
  * replace a step's hold with what it measured. A missing number is charged
- * at the ceiling, never as zero.
+ * its allowance, never as zero.
  */
 async function budgetSettleCommand(args: Args): Promise<number> {
   const str = (k: string): string | undefined => (typeof args[k] === "string" ? (args[k]) : undefined);
@@ -2349,7 +2385,7 @@ async function budgetSettleCommand(args: Args): Promise<number> {
       if (m.key === key && typeof m.model === "string" && m.model.trim() !== "") stepModel = m.model.trim();
       if (m.key === key && m.tokens !== undefined && Number.isFinite(m.tokens.in) && Number.isFinite(m.tokens.out)) stepTokens = m.tokens;
     } catch {
-      /* an unreadable measure is a missing one: the ceiling is charged */
+      /* an unreadable measure is a missing one: the allowance is charged */
     }
   }
   let detUsd = creditsToUsd(str("detection-aic"));
@@ -2397,6 +2433,73 @@ async function budgetSettleCommand(args: Args): Promise<number> {
 }
 
 /**
+ * Replaces this month's step charges with what the AWF proxy metered, once
+ * (commands/budget-rederive.ts). The step files, the budget and the marker
+ * that stops a second pass are one commit.
+ */
+async function rederiveMonth(gh: GitHub, store: import("./lib/store.js").FactoryStore): Promise<void> {
+  const { corrections, correctedBudget, meteredFrom, rederivedPath } = await import("./commands/budget-rederive.js");
+  const { githubSweepDeps } = await import("./commands/budget-sweep.js");
+  const { RefMoved } = await import("./lib/dataref.js");
+  const month = nowIso().slice(0, 7);
+  if ((await store.data.read(rederivedPath(month))) !== null) return;
+  const raw = await store.data.readJson<BudgetDoc>(BUDGET_PATH);
+  if (raw === null || raw.schema !== "budget/2" || raw.month !== month) return;
+  const steps: import("./commands/budget-rederive.js").StepOnRef[] = [];
+  for (const path of (await store.data.list("steps/")).filter((n) => n.endsWith(".json"))) {
+    const d = await store.data.readJson<Omit<import("./commands/budget-rederive.js").StepOnRef, "path">>(path).catch(() => null);
+    if (d !== null && typeof d.cost_usd === "number" && typeof d.at === "string") steps.push({ ...d, path });
+  }
+  const deps = githubSweepDeps(gh, (l) => void process.stdout.write(`${l}\n`));
+  const found = await corrections(steps, month, async (run) => {
+    const list = await gh
+      .get<{ artifacts: { name: string; expired: boolean }[] }>(`repos/${gh.repo}/actions/runs/${run}/artifacts?per_page=100`)
+      .catch(() => ({ artifacts: [] }));
+    const out = [];
+    for (const a of list.artifacts.filter((x) => !x.expired && x.name.endsWith("-usage"))) {
+      const dir = await deps.artifact(Number(run), a.name).catch(() => null);
+      const m = dir === null ? null : meteredFrom(dir);
+      if (m !== null) out.push(m);
+    }
+    return out;
+  });
+  const pipelines = new Map<string, string>();
+  for (const c of found.changes) {
+    const dir = await deps.artifact(Number(c.key.split("-")[0]), `budget-${c.key}`).catch(() => null);
+    const file = dir === null ? null : join(dir, "measure.json");
+    if (file === null || !existsSync(file)) continue;
+    const m = JSON.parse(readFileSync(file, "utf8")) as { pipeline?: string };
+    if (typeof m.pipeline === "string") pipelines.set(c.key, m.pipeline);
+  }
+  for (let attempt = 0; ; attempt++) {
+    const head = await store.data.pin();
+    try {
+      const current = await store.data.readJson<BudgetDoc>(BUDGET_PATH);
+      if (current === null || current.month !== month || (await store.data.read(rederivedPath(month))) !== null) return;
+      const changes = [];
+      for (const c of found.changes) {
+        const step = await store.data.readJson<Record<string, unknown>>(c.path);
+        if (step !== null) changes.push({ path: c.path, content: `${JSON.stringify({ ...step, cost_usd: c.to }, null, 2)}\n` });
+      }
+      const doc = correctedBudget(current, found.changes, (k) => pipelines.get(k) ?? null, nowIso());
+      const marker = { month, at: nowIso(), corrected: found.changes, kept_as_charged: found.unmatched };
+      await store.data.commit(
+        [...changes, { path: BUDGET_PATH, content: `${JSON.stringify(doc, null, 2)}\n` }, { path: rederivedPath(month), content: `${JSON.stringify(marker, null, 2)}\n` }],
+        `budget: ${month} corrected to what was metered`,
+        head,
+      );
+      const delta = found.changes.reduce((n, c) => n + c.to - c.from, 0);
+      process.stdout.write(`${month}: ${found.changes.length} step charges corrected to what was metered (${delta < 0 ? "-" : "+"}$${Math.abs(delta).toFixed(4)}); ${found.unmatched.length} kept as charged, with no usage record left\n`);
+      return;
+    } catch (e) {
+      if (!(e instanceof RefMoved) || attempt >= 4) throw e;
+    } finally {
+      store.data.unpin();
+    }
+  }
+}
+
+/**
  * `bsf budget verify`: budget.json and steps/ must agree to the cent. When
  * they do not, say so, file a factory_health item once, and exit 1.
  */
@@ -2404,6 +2507,9 @@ async function budgetVerifyCommand(): Promise<number> {
   const gh = new GitHub({ repo: requireRepo() });
   const { FactoryStore, LEDGER, json, workItemPath } = await import("./lib/store.js");
   const store = new FactoryStore(gh);
+  // Once a month at most, and only ever from the proxy's own records. A
+  // failure here leaves the month as it was, to be tried again next time.
+  await rederiveMonth(gh, store).catch((e: unknown) => process.stdout.write(`could not correct this month's charges (${e instanceof Error ? e.message : String(e)})\n`));
   const raw = await store.data.readJson<BudgetDoc>(BUDGET_PATH);
   const doc = raw !== null && raw.schema === "budget/2" ? raw : null;
   const names = (await store.data.list("steps/")).filter((n) => n.endsWith(".json"));
@@ -2507,12 +2613,12 @@ async function amendmentFits(gh: GitHub, cfg: Awaited<ReturnType<typeof factoryC
   const { FactoryStore } = await import("./lib/store.js");
   const raw = await new FactoryStore(gh).data.readJson<BudgetDoc>(BUDGET_PATH).catch(() => null);
   const doc = raw !== null && raw.schema === "budget/2" ? raw : null;
-  return canStart(doc, budgetLimits(cfg), "setup", cfg.models ?? {}, nowIso(), ["setup"]);
+  return canStart(doc, budgetLimits(cfg), "setup", nowIso());
 }
 
 /**
  * Settle holds whose step has ended but never settled: from the step's own
- * measure, in its run's artifacts, and at the ceiling only when there is
+ * measure, in its run's artifacts, and its allowance only when there is
  * none. Run by the rollup and before a repair is started.
  */
 async function sweepStaleHolds(gh: GitHub): Promise<void> {
@@ -3270,7 +3376,7 @@ async function liveCommand(second: string | undefined, args: Args): Promise<numb
       /* no sandbox in this step */
     }
     const stdio = "/tmp/gh-aw/agent-stdio.log";
-    const usage = "/tmp/gh-aw/sandbox/firewall/logs/api-proxy-logs/token-usage.jsonl";
+    const usage = (await import("./lib/awf-cost.js")).AWF_USAGE_LOG;
     const capCredits = typeof args["cap-credits"] === "string" ? Number(args["cap-credits"]) : NaN;
     const server = process.env["GITHUB_SERVER_URL"] ?? "https://github.com";
     const runId = process.env["GITHUB_RUN_ID"];
@@ -3391,6 +3497,18 @@ async function liveCommand(second: string | undefined, args: Args): Promise<numb
         try {
           const final = await reporter.finish(outcome === "success" || outcome === "neutral" ? outcome : undefined);
           write(stateFile, JSON.stringify(final));
+          // The whole feed, kept: the run's page shows it after the run ends.
+          if (runId !== undefined) {
+            await (async () => {
+              const writer = new GitHub({ repo, token: (await mintInstallationToken(clientId, key, repo, { contents: "write" })).token });
+              const { FactoryStore, json } = await import("./lib/store.js");
+              const store = new FactoryStore(writer);
+              const actionsRun = Number(runId);
+              const taken = await store.data.list(live.activityDir(actionsRun)).catch(() => [] as readonly string[]);
+              const doc = live.activityDoc(final, { actionsRun, checkId: reporter.check, runUrl: `${server}/${repo}/actions/runs/${runId}`, now: new Date() });
+              await store.put([{ path: live.activityPath(actionsRun, final.role, final.attempt, taken), content: json(doc) }], `activity: ${final.role} of run ${runId}`);
+            })().catch((e: unknown) => say(`the activity was not kept: ${e instanceof Error ? e.message : String(e)}`));
+          }
         } catch (e) {
           say(`the final update was not published: ${e instanceof Error ? e.message : String(e)}`);
         }
@@ -3427,12 +3545,16 @@ async function liveCommand(second: string | undefined, args: Args): Promise<numb
   return 0;
 }
 
-/** `bsf watch ISSUE|wi_...|RUN_ID [--once]`: a running request's live feed, in the terminal. */
+/** `bsf watch ISSUE|wi_...|RUN_ID [--repo R] [--once]`: follow a request in the terminal until its PR is ready or it is over. */
 async function watchCommand(target: string | undefined, args: Args): Promise<number> {
-  if (target === undefined || target === "") die("usage: bsf watch ISSUE|wi_...|RUN_ID [--once]");
-  const { watch } = await import("./commands/live.js");
+  if (target === undefined || target === "") die("usage: bsf watch ISSUE|wi_...|RUN_ID [--repo owner/name] [--once]");
+  const { watch, standingOf } = await import("./commands/live.js");
   const { FactoryStore, livePath, workItemPath } = await import("./lib/store.js");
-  const gh = new GitHub({ repo: requireRepo() });
+  const { resolveRepo } = await import("./commands/post-comment.js");
+  // From a person's checkout there is no GITHUB_REPOSITORY: the origin says which repo.
+  const repo = resolveRepo(typeof args["repo"] === "string" ? args["repo"] : undefined);
+  if (repo === null) die("could not tell which repository: pass --repo owner/name");
+  const gh = new GitHub({ repo });
   const store = new FactoryStore(gh);
   type Rec = { step: string; phase?: string | null; progress?: { check_id: number }; actions_run?: number; work_item?: string };
   const findItem = async (): Promise<string | null> => {
@@ -3440,26 +3562,44 @@ async function watchCommand(target: string | undefined, args: Args): Promise<num
     const n = Number(target.replace(/^#/, ""));
     if (!Number.isInteger(n) || n <= 0) return null;
     const ledger = await store.ledger(new Date().toISOString());
-    const byIssue = ledger.open.find((o) => (o as { source_ref?: string | null }).source_ref === `#${n}`);
+    const byIssue = ledger.open.find((o) => o.source_ref === `#${n}`);
     if (byIssue !== undefined) return byIssue.work_item;
-    // Not an issue number: an Actions run id.
+    // Not an open issue's number: an Actions run id, or a finished request.
     for (const p of (await store.data.list("live/").catch(() => [] as readonly string[])).filter((x) => x.endsWith(".json"))) {
       const rec = await store.data.readJson<Rec>(p).catch(() => null);
       if (rec?.actions_run === n && rec.work_item !== undefined) return rec.work_item;
     }
+    for (const r of [...ledger.recent].reverse()) {
+      const doc = await store.data.readJson<{ source?: { ref?: string } }>(workItemPath(r.work_item)).catch(() => null);
+      if (doc?.source?.ref === `#${n}`) return r.work_item;
+    }
     return null;
   };
-  const item = await findItem();
-  if (item === null) die(`no request matches ${target}`);
+  // A request filed a moment ago has no work item until intake has run.
+  let item = await findItem();
+  for (let i = 0; item === null && i < 24 && args["once"] !== true; i++) {
+    if (i === 0) process.stdout.write(`== Waiting for the factory to pick up ${target}\n`);
+    await new Promise((r) => setTimeout(r, 5_000));
+    item = await findItem();
+  }
+  if (item === null) die(`no request matches ${target} in ${repo}`);
+  const found = item;
   return watch(
     {
       liveRecord: async () => {
-        const doc = await store.get<{ runs?: string[] }>(workItemPath(item), "work-item").catch(() => null);
+        const doc = await store.get<{ runs?: string[] }>(workItemPath(found), "work-item").catch(() => null);
         const run = doc?.runs?.at(-1);
         if (run === undefined) return null;
         return store.get<Rec>(livePath(run), "live").catch(() => null);
       },
       check: (id) => gh.get(`repos/${gh.repo}/check-runs/${id}`),
+      standing: async () => {
+        const ledger = await store.ledger(new Date().toISOString());
+        const entry = ledger.open.find((o) => o.work_item === found) ?? [...ledger.recent].reverse().find((r) => r.work_item === found);
+        const pr = entry?.pr ?? null;
+        const pull = pr === null ? null : await gh.get<{ draft: boolean; state: string; merged: boolean }>(`repos/${gh.repo}/pulls/${pr}`).catch(() => null);
+        return standingOf({ status: entry?.status ?? "queued", pr, pull });
+      },
       print: (l) => void process.stdout.write(`${l}\n`),
       sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     },

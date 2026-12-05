@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
+import { RunActivity } from "@/components/activity";
 import type { LiveFile, RunFile } from "@/lib/types";
 import type { WorkflowRunSummary } from "@/lib/github";
 import { costMismatch, recordedModel, recordedTokens } from "@/lib/metrics";
@@ -85,9 +87,12 @@ export function StepsAndGates({ run }: { run: RunFile }) {
 
 /** One run, folded, inside a request. */
 export function RunCard({ run, open }: { run: RunFile; open: boolean }) {
+  const { client } = useApp();
   const gap = costMismatch(run);
+  // The activity is read only once the card has been opened.
+  const [shown, setShown] = useState(open);
   return (
-    <details className="run-card" open={open}>
+    <details className="run-card" open={open} onToggle={(e) => e.currentTarget.open && setShown(true)}>
       <summary>
         <span className="t">
           {outcomeName(run.outcome)}
@@ -98,6 +103,8 @@ export function RunCard({ run, open }: { run: RunFile; open: boolean }) {
         </span>
       </summary>
       <StepsAndGates run={run} />
+      {run.summary !== undefined && <p className="small">{run.summary}</p>}
+      {shown && (run.activity?.length ?? 0) > 0 && <RunActivity client={client} run={run} />}
       {gap !== null && <p className="muted small">The steps add up to {usd(run.cost_usd - gap)}; the run recorded {usd(run.cost_usd)}, which is the figure used everywhere.</p>}
       <div className="acts">
         <Link className="btn quiet" href={`/runs/?id=${encodeURIComponent(run.id)}`}>

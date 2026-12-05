@@ -66,7 +66,7 @@ describe("changing a setting from the dashboard", () => {
     expect(written.branch).toMatch(/^factory-settings\//);
     const text = decodeBase64(written.content);
     expect((parseYaml(text) as { budget: { monthly_usd: number } }).budget.monthly_usd).toBe(50);
-    expect(text).toContain("a ceiling, not an");
+    expect(text).toContain("The most the factory spends on models in a month");
 
     const label = calls.find((c) => c.path.endsWith("/labels"))!;
     expect(label.body).toEqual({ labels: ["factory:settings"] });

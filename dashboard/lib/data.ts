@@ -15,7 +15,7 @@ import type { IssueComment } from "./questions";
 import { demoFetch, isDemo } from "./demo";
 import { overlayDecisions, correctionCandidates, correctionsOf } from "./corrections";
 import type {
-  IndexFile, LedgerFile, LiveFile, RunFile, BaselinesFile, CoverageFile, CandidatesFile,
+  IndexFile, LedgerFile, LiveFile, ActivityDoc, RunFile, BaselinesFile, CoverageFile, CandidatesFile,
   ReviewFile, StoredRoleReport, DecisionsFile, WorkItemDoc, StandingGoalsFile, LedgerOpenItem,
 } from "./types";
 
@@ -255,6 +255,18 @@ export function useImprovement(client: GitHubClient | null): Loaded<{
           return { reviews: reviews.filter((r): r is ReviewFile => r !== null) };
         };
   return usePolled(load, 300_000, [client?.repo]);
+}
+
+/** What each step of a finished run showed. The files never change once written. */
+export function useActivity(client: GitHubClient | null, paths: readonly string[]): Loaded<readonly ActivityDoc[]> {
+  const load =
+    client === null
+      ? null
+      : async () => {
+          const found = await Promise.all(paths.map((p) => client.fileFromRef<ActivityDoc>(p)));
+          return found.filter((d): d is ActivityDoc => d !== null && d.schema === "activity/1");
+        };
+  return usePolled(load, 3_600_000, [client?.repo, paths.join("|")]);
 }
 
 export function useRun(client: GitHubClient | null, id: string | null): Loaded<RunFile | null> {

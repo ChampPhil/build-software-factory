@@ -1,4 +1,5 @@
 import { scopeOf, scopesOverlap, filesNamedIn } from "../lib/scope.js";
+import { setStatus } from "./live.js";
 import { closePullWithReason } from "../lib/github.js";
 import { runId as newRunId } from "../lib/ids.js";
 import { FactoryStore, LEDGER, json, livePath, runPath, workItemPath, type Ledger } from "../lib/store.js";
@@ -450,14 +451,15 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
     opts.gatesRun !== undefined && opts.gatesRun !== opts.runId ? opts.gatesRun : "",
   ]);
   const carried = opts.steps ?? handed?.steps ?? [];
-  const steps = stepsForRecord([...raw, ...carried.filter((c) => !raw.some((r) => r.role === c.role))]);
+  const steps = stepsForRecord([...raw, ...carried.filter((c) => !raw.some((r) => r.role === stepRole(c.role)))]);
+  const activity = await activityFor(store, [live?.actions_run ?? "", opts.gatesRun ?? ""]);
   const record = (report: AfterGatesReport, checks: readonly GateCheck[], commit: string | null, status: string) => ({
     path: runPath(opts.runId),
     content: json(
       runRecord({
         runId: opts.runId, workItem: item.id, pipeline: item.pipeline,
         startedAt: live?.started_at ?? opts.now(), endedAt: opts.now(), attempt: opts.attempt,
-        report, itemStatus: status, steps, checks, commit,
+        report, itemStatus: status, steps, checks, commit, activity,
       }),
     ),
   });
@@ -470,7 +472,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
     const clearHolder = item.status === "needs_info" ? await clearBrainstormHolderChange(store, item.id) : null;
     await store.put(
       [
-        { path: livePath(opts.runId), content: null },
+        ...endLive(opts.runId, item.id, live?.actions_run, opts.now()),
         record(stood, [], null, item.status),
         ...(clearHolder === null ? [] : [clearHolder]),
       ],
@@ -495,7 +497,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
     // An agent that said why it could not go on is the reason, in its words.
     // "The run ended before the build (skipped)" told a person nothing when
     // the brainstorm agent had said exactly what was missing.
-    const said = await saidIncomplete(store, live?.actions_run === undefined ? "" : String(live.actions_run), ["brainstorm", "triage", "spec", "hardener", "builder"]);
+    const said = await saidIncomplete(store, live?.actions_run === undefined ? "" : String(live.actions_run), ["brainstorm", "triage", "reproduce", "spec", "hardener", "builder"]);
     const ended = said === null ? `the run ended before the build (${opts.buildResult || "not run"})` : `the ${said.step} agent could not finish: ${said.detail}`;
     report = !buildRan
       ? requeues < 2
@@ -691,6 +693,8 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
       ],
       `run ${opts.runId}: ${item.id} verifier did not run; verifying PR #${pr} again (${waiting.reverifies} of ${MAX_REVERIFY})`,
     );
+    const asker = issueNumber(item.source?.ref);
+    if (asker !== null) await setStatus(opts.gh, asker, item.id, withSpend(roundHeadline(report), steps), new Date(at));
     const head = finalHead ?? (await opts.gh.pull(pr)).head.sha;
     await opts.gh.dispatchWorkflow("factory-reverify.yml", undefined, { pr_number: String(pr), head_sha: head }).catch(async (e: unknown) => {
       // A repo that has not installed the workflow yet must not hang: the
@@ -743,13 +747,16 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
     [
       { path: workItemPath(item.id), content: json(next) },
       { path: LEDGER, content: json(withStatus(ledger, next, status, pr, now)) },
-      { path: livePath(opts.runId), content: null },
+      ...endLive(opts.runId, item.id, live?.actions_run, now),
       ...(handed === null ? [] : [{ path: handoffPath(opts.runId), content: null }]),
       record(report, finalChecks, finalHead, status),
       ...(failures === null ? [] : [{ path: gateFailuresPath(item.id), content: json(failures) }]),
     ],
     `run ${opts.runId}: ${item.id} ${report.next}`,
   );
+
+  const asked = issueNumber(item.source?.ref);
+  if (asked !== null) await setStatus(opts.gh, asked, item.id, withSpend(roundHeadline(report), steps), new Date(now));
 
   if (report.next === "retry") {
     await opts.gh.dispatchWorkflow("factory-run.yml", undefined, {
@@ -774,7 +781,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
       const hhmm = `${String(at.getUTCHours()).padStart(2, "0")}:${String(at.getUTCMinutes()).padStart(2, "0")} UTC`;
       await opts.gh
         .send("POST", `repos/${opts.gh.repo}/issues/${issue}/comments`, {
-          body: `I picked this up at ${hhmm} but could not finish the step (${report.reason}). Trying again in 5 minutes.`,
+          body: `I picked this up at ${hhmm} but could not finish the step (${report.reason}).${factoryFault(report.reason) ? ` ${NOT_YOURS}` : ""} Trying again in 5 minutes.`,
         })
         .catch(() => undefined);
       await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${issue}/labels`, { labels: ["factory:queued"] }).catch(() => undefined);
@@ -792,10 +799,8 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
   if (report.next === "escalate") {
     const target = pr ?? issueNumber(item.source?.ref);
     if (target !== null) {
-      const body = await escalationBody(opts.gh, item.id, report.reason, failures).catch(
-        () =>
-          `The factory stopped on this and needs a person: ${report.reason}.\n\n` +
-          `Fix what it needs (or push to the PR yourself), then comment \`/retry\` here to hand it back.`,
+      const body = await escalationBody(opts.gh, item.id, report.reason, failures, pr).catch(
+        () => `The factory stopped on this and needs a person: ${report.reason}.\n\n${whatNext(report.reason, pr)}`,
       );
       await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${target}/comments`, { body }).catch(() => undefined);
     }
@@ -1350,7 +1355,42 @@ export function workItemOfRunTitle(title: string): string | null {
   return /\b(wi_[0-9A-Za-z]+)\b/.exec(title)?.[1] ?? null;
 }
 
-export async function itemsWithLiveRuns(gh: GitHub, now: string): Promise<ReadonlySet<string>> {
+/**
+ * An Actions run that has ended its work on an item although it is still going
+ * (tearing down): `released/<actions run>.json`. Without it, a person's answer
+ * that arrived during teardown found the item "live", was not dispatched, and
+ * sat until a scheduled sweep (85 minutes on one request).
+ */
+export const releasedPath = (actionsRun: number): string => `released/${actionsRun}.json`;
+
+/** The data ref changes that end a run's live record and release its Actions run. */
+export function endLive(
+  runId: string,
+  workItem: string,
+  actionsRun: number | undefined,
+  at: string,
+): { path: string; content: string | null }[] {
+  return [
+    { path: livePath(runId), content: null },
+    ...(actionsRun === undefined ? [] : [{ path: releasedPath(actionsRun), content: json({ run: runId, work_item: workItem, at }) }]),
+  ];
+}
+
+/** Release markers old enough that their Actions run cannot still be going. */
+export async function oldReleases(store: FactoryStore, now: string): Promise<{ path: string; content: null }[]> {
+  const out: { path: string; content: null }[] = [];
+  for (const p of await store.data.list("released/")) {
+    const doc = await store.data.readJson<{ at?: string }>(p).catch(() => null);
+    if (doc?.at === undefined || Date.parse(now) - Date.parse(doc.at) > STALE_MS) out.push({ path: p, content: null });
+  }
+  return out;
+}
+
+export async function itemsWithLiveRuns(
+  gh: GitHub,
+  now: string,
+  opts: { readonly selfRun?: number } = {},
+): Promise<ReadonlySet<string>> {
   const store = new FactoryStore(gh);
   const paths = (await store.data.list("live/").catch(() => [] as string[])).filter((p) => p.endsWith(".json"));
   const active = new Set<string>();
@@ -1359,6 +1399,7 @@ export async function itemsWithLiveRuns(gh: GitHub, now: string): Promise<Readon
       .readJson<{ work_item?: string; started_at?: string; actions_run?: number }>(p)
       .catch(() => null);
     if (live?.work_item === undefined) continue;
+    if (live.actions_run !== undefined && live.actions_run === opts.selfRun) continue;
     if (live.actions_run !== undefined) {
       const run = await gh
         .get<{ status?: string }>(`repos/${gh.repo}/actions/runs/${live.actions_run}`)
@@ -1373,13 +1414,18 @@ export async function itemsWithLiveRuns(gh: GitHub, now: string): Promise<Readon
   // item still "queued", dispatched it again, and the new run cancelled the
   // pending one: a run every minute or two for as long as the real one
   // lasted. The run's name carries its work item, so these count too.
+  // A run that has released its item (or the caller's own run, whose end is
+  // what this call is part of) no longer holds it: a new run for the item
+  // waits in the item's concurrency group and starts the moment it exits.
+  const released = new Set((await store.data.list("released/").catch(() => [] as string[])).map((p) => Number(/(\d+)\.json$/.exec(p)?.[1])));
   for (const status of ["queued", "in_progress", "waiting", "pending", "requested"]) {
     const runs = await gh
-      .get<{ workflow_runs?: { display_title?: string; name?: string }[] }>(
+      .get<{ workflow_runs?: { id?: number; display_title?: string; name?: string }[] }>(
         `repos/${gh.repo}/actions/workflows/factory-run.yml/runs?status=${status}&per_page=100`,
       )
       .catch(() => ({ workflow_runs: [] }));
     for (const r of runs.workflow_runs ?? []) {
+      if (r.id !== undefined && (r.id === opts.selfRun || (status === "in_progress" && released.has(r.id)))) continue;
       const wi = workItemOfRunTitle(r.display_title ?? "");
       if (wi !== null) active.add(wi);
     }
@@ -1389,45 +1435,45 @@ export async function itemsWithLiveRuns(gh: GitHub, now: string): Promise<Readon
 
 /* -------------------------------------------------------------- run record */
 
-/** Host job names the budget records, and the role the run schema allows. */
-const RECORD_ROLE: Readonly<Record<string, string>> = {
-  triage: "triage",
-  spec: "spec",
-  builder: "builder",
-  build: "builder",
-  "build-host": "builder",
-  verifier: "verifier",
-  "agent-verification-host": "verifier",
-  gardener: "gardener",
-  hardener: "hardener",
-  scorer: "scorer",
-  briefer: "briefer",
-};
+/** The roles a run record names (schema/_common.json). */
+const RECORD_ROLES = new Set(["triage", "spec", "builder", "verifier", "briefer", "gardener", "hardener", "scorer", "reproduce", "brainstorm", "talk", "setup", "other"]);
+/** Budget job names that differ from their role's name. */
+const JOB_ROLE: Readonly<Record<string, string>> = { build: "builder", "agent-verification": "verifier", score: "scorer", writer: "setup" };
 
 /**
- * Step reports folded onto the roles a run record is allowed to name.
+ * The role a budget step's job name stands for. Host variants, light variants
+ * and numbered retries (`build-host`, `agent-verification-host`,
+ * `briefer-retry-2`) are the role they retry. A name this does not know is
+ * recorded as "other", so no step and no dollar is ever left out of a run.
+ */
+export function stepRole(name: string): string {
+  const base = name.replace(/-(retry-)?\d+$/, "").replace(/-(host|light)$/, "");
+  const role = JOB_ROLE[base] ?? base;
+  return RECORD_ROLES.has(role) ? role : "other";
+}
+
+/**
+ * Step reports folded onto roles, one line per role and attempt.
  *
- * Budget settle writes `build-host` and `agent-verification-host`. The run
- * schema only names `builder` and `verifier`, so those costs are kept under
- * the role they belong to instead of being dropped. Two reports for one role
- * are added together; tokens are added only when both counted them, and a
- * model is kept only when one was recorded, so nothing is made up.
+ * Two reports for one role in one attempt are added together; tokens are added
+ * only when both counted them, and a model is kept only when one was recorded,
+ * so nothing is made up.
  *
  * steps: what `steps/` recorded, in any role name the settle command used.
  */
 export function stepsForRecord(steps: readonly StepReportDoc[]): StepReportDoc[] {
   const by = new Map<string, StepReportDoc>();
   for (const step of steps) {
-    const role = RECORD_ROLE[step.role];
-    if (role === undefined) continue;
-    const prev = by.get(role);
+    const role = stepRole(step.role);
+    const key = `${role}:${step.attempt ?? 0}`;
+    const prev = by.get(key);
     if (prev === undefined) {
-      by.set(role, { ...step, role });
+      by.set(key, { ...step, role });
       continue;
     }
     const model = prev.model ?? step.model;
     const { tokens: _prevTokens, ...rest } = prev;
-    by.set(role, {
+    by.set(key, {
       ...rest,
       ...(model === undefined ? {} : { model }),
       duration_sec: prev.duration_sec + step.duration_sec,
@@ -1438,6 +1484,15 @@ export function stepsForRecord(steps: readonly StepReportDoc[]): StepReportDoc[]
     });
   }
   return [...by.values()];
+}
+
+/** The activity every step of these Actions runs left, as paths on the data ref. */
+export async function activityFor(store: FactoryStore, actionsRuns: readonly (string | number)[]): Promise<string[]> {
+  const out: string[] = [];
+  for (const id of new Set(actionsRuns.map(String).filter((x) => /^\d+$/.test(x)))) {
+    out.push(...(await store.data.list(`activity/${id}/`).catch(() => [] as readonly string[])).filter((n) => n.endsWith(".json")));
+  }
+  return out.sort();
 }
 
 /**
@@ -1464,6 +1519,8 @@ export function measuredCost(steps: readonly { readonly cost_usd: number }[], fl
  */
 export interface StepReportDoc {
   readonly role: string;
+  /** The Actions run attempt the step was charged under, when known. */
+  readonly attempt?: number;
   readonly model?: string;
   readonly exit: "ok" | "error" | "timeout" | "refused";
   readonly duration_sec: number;
@@ -1485,7 +1542,7 @@ const OUTCOME: Record<string, string> = {
 const STATUS_OUTCOME: Record<string, string> = {
   duplicate: "duplicate",
   rejected: "rejected",
-  needs_info: "no_action",
+  needs_info: "asked",
   escalated: "escalated",
 };
 
@@ -1519,6 +1576,7 @@ export function openedRunRecord(input: {
   const steps = input.steps.map((s) => ({
     role: s.role,
     model: s.model,
+    ...(s.attempt === undefined ? {} : { attempt: s.attempt }),
     duration_sec: s.duration_sec,
     tokens: s.tokens,
     cost_usd: s.cost_usd,
@@ -1791,6 +1849,8 @@ export function runRecord(input: {
   readonly steps: readonly StepReportDoc[];
   readonly checks: readonly GateCheck[];
   readonly commit: string | null;
+  /** Paths of the activity each step left. */
+  readonly activity?: readonly string[];
 }): Record<string, unknown> {
   const outcome =
     input.report.next === "stood_down"
@@ -1804,7 +1864,7 @@ export function runRecord(input: {
   const steps = input.steps.map((s) => ({
     role: s.role,
     ...(s.model === undefined ? {} : { model: s.model }),
-    attempt: input.attempt,
+    attempt: s.attempt ?? input.attempt,
     duration_sec: s.duration_sec,
     ...(s.tokens === undefined ? {} : { tokens: s.tokens }),
     cost_usd: s.cost_usd,
@@ -1839,6 +1899,7 @@ export function runRecord(input: {
     gates,
     cost_usd: cost,
     escalated: outcome === "escalated",
+    ...(input.activity === undefined || input.activity.length === 0 ? {} : { activity: [...input.activity] }),
   };
 }
 
@@ -2000,12 +2061,18 @@ export async function dropItems(opts: {
   return { dropped, skipped, cancelledRuns, closedPrs };
 }
 
+/** What a person does about a stop: nothing to answer for a factory fault, and no "push to the PR" without one. */
+function whatNext(reason: string, pr: number | null): string {
+  if (factoryFault(reason)) return `${NOT_YOURS} Once it is sorted, comment \`/retry\` here to hand it back.`;
+  return `Fix what it needs${pr === null ? "" : ", or push to the PR yourself"}, then comment \`/retry\` here to hand it back.`;
+}
+
 /**
  * An escalation, in the same layout as a PR: why it stopped first, then the
  * proof the roles captured, the failing checks as the things to focus on, and
  * what to do next.
  */
-async function escalationBody(gh: GitHub, workItem: string, reason: string, failures: unknown): Promise<string> {
+async function escalationBody(gh: GitHub, workItem: string, reason: string, failures: unknown, pr: number | null): Promise<string> {
   const { renderReport, reportPath } = await import("./pr-report.js");
   type Stored = import("./pr-report.js").StoredReport;
   const store = new FactoryStore(gh);
@@ -2045,7 +2112,7 @@ async function escalationBody(gh: GitHub, workItem: string, reason: string, fail
     repo: gh.repo,
     kind: "escalation",
     reports: [...reports, failing],
-    lead: [`The factory stopped on this and needs a person: ${reason}.`, "Fix what it needs, or push to the PR yourself, then comment `/retry` here to hand it back."],
+    lead: [`The factory stopped on this and needs a person: ${reason}.`, whatNext(reason, pr)],
     footer: `Work item ${workItem}`,
   });
   return rendered.body;
@@ -2111,6 +2178,56 @@ export async function recordStepRejection(
  *   command its prompt names is not in its container.
  */
 export type StepErrorKind = "rejected" | "incomplete";
+
+/**
+ * Whether what stopped a step is the factory's own environment (GitHub, a
+ * token, the network, credentials, the runner) rather than something the
+ * person asking has to answer. Such a stop says so, so nobody goes looking in
+ * their request for a fault that is not there.
+ */
+export function factoryFault(detail: string): boolean {
+  return FACTORY_FAULTS.some((p) => p.test(detail));
+}
+
+// The words alone are not enough: a request about tokens or Docker is not a
+// broken factory. Each pattern is the shape of an environment failure.
+const FACTORY_FAULTS: readonly RegExp[] = [
+  /github request failed|factory's problem|resource not accessible by integration|bad credentials|permission denied/i,
+  /\b(missing|invalid|expired|unset|no) (api |github |access |installation )?(token|credentials?|api key)\b/i,
+  /\b(token|credentials?|api key) (is |are |was |were )?(missing|invalid|expired|unset|not set)\b/i,
+  /\b(ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN)\b|could not resolve host|network (is )?(unreachable|error)/i,
+  /\b(HTTP|status)( code)? ?(401|403|429|500|502|503|504)\b|rate limit (was )?(exceeded|hit|reached)|rate.limited/i,
+  /command not found|not installed (in|on) (this|the) (runner|container|sandbox)|\b[A-Z_]{4,} (is|are) unset\b|it was missing /,
+];
+
+const NOT_YOURS = "This is a factory problem, not something you need to answer.";
+
+/** A headline ending in what the run's steps were charged, as metered. */
+export function withSpend(headline: string, steps: readonly { readonly cost_usd: number }[]): string {
+  const spent = steps.reduce((n, s) => n + s.cost_usd, 0);
+  return spent > 0 ? `${headline.replace(/\.$/, "")}. This run spent $${spent.toFixed(2)}.` : headline;
+}
+
+/** The status comment's headline once a round has ended. */
+export function roundHeadline(report: AfterGatesReport): string {
+  const pr = report.pr === null ? "The pull request" : `PR #${report.pr}`;
+  switch (report.next) {
+    case "clear":
+      return `${pr} is ready for review`;
+    case "retry":
+      return `Trying again, attempt ${report.attempt}: ${report.reason}`;
+    case "requeued":
+      return `Trying again in 5 minutes: ${report.reason}`;
+    case "escalate":
+      return `Stopped: ${report.reason}${factoryFault(report.reason) ? `. ${NOT_YOURS}` : ""}`;
+    case "reverify":
+      return `Running the verifier again on ${pr}`;
+    case "wait_sandbox":
+      return `Waiting for the sandbox to be repaired before ${pr} is verified again`;
+    default:
+      return `${pr} is waiting on its checks`;
+  }
+}
 
 /**
  * The first of a run's roles whose agent said it could not finish, with what it said.
@@ -2272,7 +2389,7 @@ export async function failStep(opts: {
   const live =
     latestRunId === undefined
       ? null
-      : await store.data.readJson<{ started_at?: string }>(livePath(latestRunId)).catch(() => null);
+      : await store.data.readJson<{ started_at?: string; actions_run?: number }>(livePath(latestRunId)).catch(() => null);
   const recordedSteps = opts.runId.trim() === "" ? [] : await stepsFromRef(store, opts.runId);
   const clearHolder = await clearBrainstormHolderChange(store, item.id);
   const failReport: AfterGatesReport = escalate
@@ -2285,7 +2402,7 @@ export async function failStep(opts: {
     ...(latestRunId === undefined
       ? []
       : [
-          { path: livePath(latestRunId), content: null },
+          ...endLive(latestRunId, item.id, live?.actions_run, opts.now),
           {
             path: runPath(latestRunId),
             content: json(
@@ -2301,6 +2418,7 @@ export async function failStep(opts: {
                 steps: recordedSteps,
                 checks: [],
                 commit: null,
+                activity: await activityFor(store, [live?.actions_run ?? ""]),
               }),
             ),
           },
@@ -2312,10 +2430,11 @@ export async function failStep(opts: {
 
   const issue = issueNumber(item.source?.ref);
   if (issue !== null) {
+    const ours = factoryFault(reason) ? ` ${NOT_YOURS}` : "";
     const commentBody = saidIncomplete
       ? escalate
-        ? `The ${opts.step} agent could not finish, twice, and says why: ${recordedRejection?.detail ?? ""}. That is a fault in the factory, not in this request, so it has stopped and needs a person. Comment /retry once that is sorted.`
-        : `The ${opts.step} agent could not finish, and says why: ${recordedRejection?.detail ?? ""}. Trying again in 5 minutes.`
+        ? `The ${opts.step} agent could not finish, twice, and says why: ${recordedRejection?.detail ?? ""}.${ours} It has stopped and needs a person. Comment /retry once that is sorted.`
+        : `The ${opts.step} agent could not finish, and says why: ${recordedRejection?.detail ?? ""}.${ours} Trying again in 5 minutes.`
       : rejectionDetail !== null
         ? escalate
           ? `The ${opts.step} step finished reading this request, but its output file was rejected twice (${rejectionDetail}), so it has stopped and needs a person. Comment /retry once that is sorted.`
@@ -2327,6 +2446,7 @@ export async function failStep(opts: {
       .send("POST", `repos/${opts.gh.repo}/issues/${issue}/comments`, { body: commentBody })
       .catch(() => undefined);
     if (!escalate) await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${issue}/labels`, { labels: ["factory:queued"] }).catch(() => undefined);
+    await setStatus(opts.gh, issue, item.id, escalate ? `Stopped: ${reason}${ours === "" ? "" : `.${ours}`}` : `Trying again in 5 minutes: ${reason}`, new Date(opts.now));
   }
   return {
     recovered: false,
@@ -2352,7 +2472,7 @@ export async function stepsForRun(store: FactoryStore, ids: readonly string[]): 
   for (const id of ids) {
     if (id === "") continue;
     for (const step of await stepsFromRef(store, id)) {
-      const key = `${id}:${step.role}`;
+      const key = `${id}:${step.role}:${step.attempt ?? 0}`;
       if (seen.has(key)) continue;
       seen.add(key);
       out.push(step);
@@ -2372,9 +2492,8 @@ export async function stepsFromRef(store: FactoryStore, runId: string): Promise<
     // model or tokens. Writing "unknown" and zeros here made the dashboard
     // show invented values next to a real cost.
     out.push({
-      // The gates workflow charges its verifier under a job name; the run
-      // record, the dashboard and the review all call that role the verifier.
-      role: /^agent-verification(-host)?$/.test(d.role) ? "verifier" : d.role,
+      role: stepRole(d.role),
+      ...(typeof d.attempt === "number" && d.attempt > 0 ? { attempt: d.attempt } : {}),
       ...(d.model === undefined || d.model.trim() === "" ? {} : { model: d.model }),
       exit: "ok",
       duration_sec: d.duration_sec,

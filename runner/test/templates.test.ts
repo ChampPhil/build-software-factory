@@ -745,16 +745,24 @@ describe("the budget in the workflows", () => {
     return parseYaml(text.slice(4, text.indexOf("\n---\n", 4))) as Record<string, unknown>;
   };
 
-  it("every agent step holds its budget before the agent, with its own cap", () => {
+  it("every step a workflow charges has a role the run record names", async () => {
+    const { stepRole } = await import("../src/commands/run-lifecycle.js");
+    const jobs = readdirSync(WORKFLOWS)
+      .filter((f) => f.endsWith(".yml"))
+      .flatMap((f) => [...readFileSync(join(WORKFLOWS, f), "utf8").matchAll(/budget_key: \$\{\{ github\.run_id \}\}-\$\{\{ github\.run_attempt \}\}-([\w-]+)/g)].map((m) => m[1]!));
+    expect(jobs.length).toBeGreaterThan(10);
+    for (const j of jobs) expect(stepRole(j), j).not.toBe("other");
+  });
+
+  it("every agent step holds its budget before the agent, with detection's own cap", () => {
     for (const f of AGENT_FILES) {
       const doc = fm(f);
       const pre = (doc["pre-agent-steps"] as { run?: string }[]).map((s) => s.run ?? "").join("\n");
-      const m = /bsf budget reserve .*--cap (\d+) --detection-model ([\w.-]+) --detection-cap (\d+)/.exec(pre);
+      const m = /bsf budget reserve .*--detection-model ([\w.-]+) --detection-cap (\d+)/.exec(pre);
       expect(m, `${f} holds no budget`).not.toBeNull();
-      expect(Number(m![1]), `${f}: --cap differs from max-ai-credits`).toBe(doc["max-ai-credits"]);
       const det = (doc["safe-outputs"] as { "threat-detection": { engine: { model: string }; "max-ai-credits": number } })["threat-detection"];
-      expect(m![2], f).toBe(det.engine.model);
-      expect(Number(m![3]), `${f}: --detection-cap differs`).toBe(det["max-ai-credits"]);
+      expect(m![1], f).toBe(det.engine.model);
+      expect(Number(m![2]), `${f}: --detection-cap differs`).toBe(det["max-ai-credits"]);
       // The hold comes before the sandbox starts or anything is fetched.
       const steps = doc["pre-agent-steps"] as { name: string }[];
       const hold = steps.findIndex((s) => s.name === "Hold this step's budget");
@@ -791,22 +799,34 @@ describe("the budget in the workflows", () => {
     expect(lock).toContain('GH_AW_NOOP_REPORT_AS_ISSUE: "false"');
   });
 
-  it("the budget's table of caps matches every role workflow", async () => {
-    const { ROLE_CAPS, DETECTION } = await import("../src/commands/budget.js");
+  it("every agent step is capped at the allowance reserved for it, in the source and in the lock", async () => {
+    const { DETECTION } = await import("../src/commands/budget.js");
     for (const f of AGENT_FILES) {
+      // gh-aw has no per-run cap the walkthrough could reserve against: it is setup's own bounded step.
+      if (f === "factory-setup-walkthrough.md") continue;
       const doc = fm(f);
-      const role = f.replace(/^factory-(role-)?/, "").replace(/(-host|-light)?\.md$/, "").replace("setup-agent", "setup");
-      expect(ROLE_CAPS[role], `${f}: no cap for ${role}`).toBe(doc["max-ai-credits"]);
+      const env = (doc["engine"] as { env: Record<string, string> }).env;
+      expect(env["GH_AW_MAX_AI_CREDITS"], f).toBe("${{ env.BSF_ALLOWANCE_CREDITS || '1' }}");
+      // The compiler silently drops an expression here, so neither form may be used.
+      expect(doc["max-ai-credits"], f).toBeUndefined();
+      const text = readFileSync(join(WORKFLOWS, f), "utf8");
+      expect(text, f).toContain("bsf budget reserve");
+      expect(text.indexOf("bsf budget reserve"), f).toBeLessThan(text.indexOf("bsf live start"));
+      expect(text, f).toContain('--cap-credits "$BSF_ALLOWANCE_CREDITS"');
+      const lock = readFileSync(join(ROOT, "templates/compiled", f.replace(/\.md$/, ".lock.yml")), "utf8");
+      const agent = lock.slice(lock.indexOf("\n  agent:\n"), lock.indexOf("\n  conclusion:\n"));
+      expect(agent, `${f}: the lock's agent step does not take the allowance`).toContain("GH_AW_MAX_AI_CREDITS: ${{ env.BSF_ALLOWANCE_CREDITS || '1' }}");
+      expect(agent, f).toContain('GH_AW_MAX_AI_CREDITS="${GH_AW_MAX_AI_CREDITS:-1000}"');
       const det = (doc["safe-outputs"] as { "threat-detection": { engine: { model: string }; "max-ai-credits": number } })["threat-detection"];
       expect(det["max-ai-credits"], f).toBe(DETECTION.capCredits);
       expect(det.engine.model, f).toBe(DETECTION.model);
+      expect(lock.slice(lock.indexOf("\n  detection:\n")), f).toContain(`GH_AW_MAX_AI_CREDITS="${DETECTION.capCredits}"`);
     }
   });
 
-  it("every agent step is capped, and bounds each request the way the budget's margin assumes", () => {
+  it("every agent step bounds each request, so it can pass its cap by at most one modest one", () => {
     for (const f of AGENT_FILES) {
       const doc = fm(f);
-      expect(typeof doc["max-ai-credits"], `${f} has no credit cap`).toBe("number");
       const env = (doc["engine"] as { env: Record<string, string> }).env;
       expect(env["CLAUDE_CODE_DISABLE_1M_CONTEXT"], f).toBe("1");
       expect(env["CLAUDE_CODE_MAX_OUTPUT_TOKENS"], f).toBe("32000");
@@ -896,4 +916,12 @@ describe("every role reports live while its agent runs", () => {
       expect(post[0]?.if).toBe("always()");
     });
   }
+});
+
+describe("the rollup that catches what a run leaves queued", () => {
+  it("runs after every factory run, successful or not", () => {
+    const y = readFileSync(new URL("../../templates/workflows/factory-rollup.yml", import.meta.url), "utf8");
+    expect(y).toContain("workflows: [factory-run]");
+    expect(y).not.toMatch(/if:.*workflow_run\.conclusion/);
+  });
 });

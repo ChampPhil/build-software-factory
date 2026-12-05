@@ -79,6 +79,8 @@ export function acknowledgement(d: IntakeDecision, acceptLabel: string): Acknowl
       };
     case "retries_open_item":
       return { issue, body: "Trying this again." };
+    case "retry_refused":
+      return { issue, body: `I couldn't retry this: ${d.reason}.` };
     default:
       return null;
   }

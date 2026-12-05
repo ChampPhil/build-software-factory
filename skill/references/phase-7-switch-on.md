@@ -149,8 +149,8 @@ Keep it to what they need to know:
   exception, and only if they did not say they would merge those by hand.
 - **Their enforcement level** and what it means: branch protection, or the
   audit fallback with its revert PR.
-- **What it will cost**, from phase 6's estimate, and that the dashboard shows
-  real spend from the first run.
+- **The monthly budget** set in phase 6 and what it guarantees, and that the
+  dashboard shows real spend from the first run.
 
 ## What to watch for
 

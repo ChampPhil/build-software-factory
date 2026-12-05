@@ -396,6 +396,11 @@ function Callout({ request: r }: { request: Request }) {
         <p>{r.priority === "high" ? "High priority, so it goes next." : othersRunning ? "It starts when the active run frees up." : "The factory is starting your request now."}</p>
         {!r.id.startsWith("issue-") && (
           <div className="acts">
+            {!othersRunning && (
+              <button className="btn" type="button" disabled={held(`retry:${r.id}`)} onClick={() => void act(() => client.retryRequest(r.id), "Started now.", `retry:${r.id}`)}>
+                Start now
+              </button>
+            )}
             <DropButton id={r.id} />
           </div>
         )}

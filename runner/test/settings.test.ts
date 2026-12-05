@@ -41,7 +41,7 @@ describe("changing a setting", () => {
     const r = applySettings(template, { monthly_budget: 50 });
     expect(r.problems).toEqual([]);
     expect(r.yaml).toContain("monthly_usd: 50");
-    expect(r.yaml).toContain("a ceiling, not an");
+    expect(r.yaml).toContain("The most the factory spends on models in a month");
     expect(changedPaths(parseYaml(template), parseYaml(r.yaml))).toEqual(["budget.monthly_usd"]);
   });
 

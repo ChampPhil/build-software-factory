@@ -67,10 +67,11 @@ engine:
   id: claude
   model: ${{ inputs.model }}
   env:
+    # Fails closed: without a reserved allowance the agent gets one credit.
+    GH_AW_MAX_AI_CREDITS: ${{ env.BSF_ALLOWANCE_CREDITS || '1' }}
     ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-    # Bounds on any one request, which is what the budget's margin is built
-    # on: the 200k window instead of 1M, and Claude Code's default output cap
-    # made explicit. Change one and the budget's ceilings are wrong.
+    # Bounds on any one request, so a step can pass its cap by at most one
+    # modest request: the 200k window instead of 1M, and the output cap.
     CLAUDE_CODE_DISABLE_1M_CONTEXT: "1"
     CLAUDE_CODE_MAX_OUTPUT_TOKENS: "32000"
     # Writing a long, exact account is reasoning about the change, not typing.
@@ -103,9 +104,9 @@ sandbox:
       - ${{ github.workspace }}:/workspace:rw
 
 timeout-minutes: 30
-# A ceiling per run, in gh-aw AI credits (1 credit = $0.01). A normal run is
-# well under it; it stops a runaway before it costs a week's budget.
-max-ai-credits: 250
+# The step's cap is the allowance the budget hands it just before the agent
+# starts (engine.env below); gh-aw's proxy enforces it. A frontmatter
+# `max-ai-credits` expression is dropped by the compiler, so it is not used.
 
 # bsf-needs: none
 # What this role's job gives the agent, checked against the steps below
@@ -171,19 +172,6 @@ pre-agent-steps:
       echo "$RUNNER_TEMP/bsf" >> "$GITHUB_PATH"
       chmod +x "$RUNNER_TEMP/bsf/"*
       "$RUNNER_TEMP/bsf/bsf" --version
-  # What the agent is doing and what it has spent, published while it works:
-  # the factory/live check run and the request's status comment. It runs on
-  # the runner beside the agent; the App key reaches it on stdin and never
-  # the agent's container. It only shows, so it never fails the job.
-  - name: Start the live reporter
-    shell: bash
-    env:
-      FACTORY_APP_CLIENT_ID: ${{ vars.FACTORY_APP_CLIENT_ID }}
-      FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
-      WORK_ITEM: ${{ inputs.work_item }}
-      ATTEMPT: ${{ inputs.attempt }}
-      PR: ${{ inputs.pr_number }}
-    run: bsf live start --role briefer --cap-credits 250 --work-item "$WORK_ITEM" --attempt "$ATTEMPT" --pr "$PR"
   # The agent's container sees /tmp/gh-aw, not $RUNNER_TEMP or the runner's
   # PATH, so the trusted runner is copied to the one path every prompt uses.
   - name: Give the agent the trusted runner
@@ -199,10 +187,9 @@ pre-agent-steps:
   - name: Resolve the conventions this repository writes down
     shell: bash
     run: bsf repo-prose --out /tmp/gh-aw/agent/bsf/repo-prose.md
-  # The budget: this step starts only if what is spent this month, what
-  # running steps hold, and the most this step can cost (its credit cap plus
-  # one request past it, for the agent and for threat detection) all fit.
-  # A refusal fails here, before the agent spends anything.
+  # The budget: this step is handed an allowance out of what is left this
+  # month and the budget holds it, with threat detection's small fixed cap. With
+  # nothing left it is refused here, before the agent spends anything.
   - name: Mint a token for the budget record
     id: budget-token
     uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
@@ -219,7 +206,20 @@ pre-agent-steps:
       BUDGET_KEY: ${{ inputs.budget_key || format('{0}-{1}-briefer-{2}', github.run_id, github.run_attempt, inputs.attempt) }}
       PIPELINE: ${{ inputs.pipeline }}
       MODEL: ${{ inputs.model }}
-    run: bsf budget reserve --key "$BUDGET_KEY" --pipeline "$PIPELINE" --role briefer --model "$MODEL" --cap 250 --detection-model claude-haiku-5-5 --detection-cap 50
+    run: bsf budget reserve --key "$BUDGET_KEY" --pipeline "$PIPELINE" --role briefer --model "$MODEL" --detection-model claude-haiku-5-5 --detection-cap 50
+  # What the agent is doing and what it has spent, published while it works:
+  # the factory/live check run and the request's status comment. It runs on
+  # the runner beside the agent; the App key reaches it on stdin and never
+  # the agent's container. It only shows, so it never fails the job.
+  - name: Start the live reporter
+    shell: bash
+    env:
+      FACTORY_APP_CLIENT_ID: ${{ vars.FACTORY_APP_CLIENT_ID }}
+      FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+      WORK_ITEM: ${{ inputs.work_item }}
+      ATTEMPT: ${{ inputs.attempt }}
+      PR: ${{ inputs.pr_number }}
+    run: bsf live start --role briefer --cap-credits "$BSF_ALLOWANCE_CREDITS" --work-item "$WORK_ITEM" --attempt "$ATTEMPT" --pr "$PR"
   # Read-only, for the steps that fetch this change's data before the agent
   # starts. Minted here rather than handed to the agent: step outputs never
   # reach the agent's sandbox.
@@ -278,7 +278,7 @@ post-steps:
   # the session recorded it (or priced from its tokens at list price, if
   # higher), and the name of the threat-detection artifact, whose usage the
   # settle job prices. Runs even when the agent failed: a failed step spent
-  # too, and a missing measure is charged at the ceiling.
+  # too, and a missing measure is charged the allowance.
   - name: Measure this step's cost for the budget
     if: always()
     shell: bash

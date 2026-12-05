@@ -122,29 +122,28 @@ with a monthly spend limit at or a little above the factory's budget. The
 factory's budget already stops before it can be passed; the workspace limit is
 Anthropic stopping it too, if anything were ever wrong in the factory.
 
-## 4. Estimate the budget
+## 4. Set the budget
 
 `node ../scripts/estimate-spend.mjs --repo <owner/name>`
 
-It reads the repo's last 90 days and estimates product runs, nightly gardening
-and the scheduled reviews, as model spend **and** Actions minutes separately.
+It reads the repo's last 90 days and says how many runs to expect a month:
+product work, nightly gardening and the scheduled reviews. It gives a cost, in
+model spend **and** Actions minutes, only from runs the factory has made on
+this repo. Before the first run it says "no runs yet": do not put a figure of
+your own in its place.
 
-Minutes are usually the binding limit, not dollars. A private Free-plan repo
-gets 2,000 minutes a month, and nightly gardening at 5 PRs a night can use
-most of that on its own — the script lowers the nightly cap rather than letting
-it overrun, and says so. Show the user that number. It is the one most likely
-to surprise them.
+Minutes can bind before dollars: a private Free-plan repo gets 2,000 a month.
+Once there are runs to measure, the script lowers the nightly gardening cap
+rather than letting it overrun, and says so. Show the user that.
 
 The user confirms or changes the budget, the minutes limit and the shares
 (default: $35 a month; product 60%, gardening 25%, reviews and practices 15%).
 
 Say what the budget guarantees, in these words or close to them: **the
-factory will stop before it spends more than this, even if that means
-stopping with some money left.** Each agent step reserves the most it could
-cost before it starts (its credit cap, plus one request past it), and does not
-start if that could pass the month's budget or its pipeline's share. Afterwards
-it is charged what it measured. So the last few dollars of a month may go
-unused; they are never overspent.
+factory does not spend past it.** Each agent step is given an allowance out of
+what its pipeline has left, and is stopped when it has spent it. It is then
+charged what it measured. An allowance too small to finish a step stops that
+step, and the request says so.
 
 ## 5. Scorers
 

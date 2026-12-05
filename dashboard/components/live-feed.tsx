@@ -27,7 +27,7 @@ export function clockSince(fromIso: string, now: number): string {
 
 
 /** A glyph for what kind of thing a line is. Text, so it needs no icon set. */
-function glyph(l: LiveLine): string {
+export function glyph(l: LiveLine): string {
   if (l.kind === "phase") return "◆";
   if (l.kind === "say") return "“";
   if (l.kind === "result") return bad(l) ? "×" : "✓";

@@ -9,9 +9,10 @@ name: factory-rollup
 on:
   workflow_call:
   workflow_dispatch:
-  # A run that was cancelled or crashed never reaches its own rollup, so its
-  # live record held a slot and its item sat "running" until the next
-  # unrelated workflow ended. This ends them when the run itself ends.
+  # The backstop for every factory run, however it ended. A cancelled or
+  # crashed run never reaches its own rollup, and a run that succeeded can
+  # still leave work queued behind it: an answer that landed during its
+  # teardown sat 85 minutes when this skipped successful runs.
   workflow_run:
     workflows: [factory-run]
     types: [completed]
@@ -32,8 +33,6 @@ concurrency:
 
 jobs:
   rollup:
-    # A run that succeeded ends in its own rollup; only the ones that did not need this one.
-    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion != 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
