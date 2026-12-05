@@ -226,7 +226,6 @@ const scenarios = {
     const second = await answer(n, again.created_at);
     const v2 = second.summary ? second.summary.version : (await toSummary(n, second.done, [])).summary.version;
     const started = await agree(n);
-    const pr = await greenPr(n);
     const all = messages(n);
     const quick = [second.firstSec, ...first.rounds.slice(1).map((r) => r.firstSec)].filter((v) => v !== null);
     save("L1", {
@@ -238,11 +237,10 @@ const scenarios = {
         "a new summary after disagreeing": v2 >= 2,
         "no message left cut off": all.every((m) => m.done && !cut(m.c.body)),
         "factory-run within 15 s of /agree": started.runSec <= 15,
-        "the pull request's gates pass": pr.gates === "success" && pr.failed.length === 0,
       },
-      measures: { "first activity (s)": first.rounds[0].firstSec, "first message done (s)": first.rounds[0].doneSec, "reply first activity (s)": quick.join(", "), "run after agree (s)": started.runSec, "work item": started.workItem, gates: pr.gates, "failed checks": pr.failed.join(", ") || "none" },
+      measures: { "first activity (s)": first.rounds[0].firstSec, "first message done (s)": first.rounds[0].doneSec, "reply first activity (s)": quick.join(", "), "run after agree (s)": started.runSec, "work item": started.workItem },
       first_message: first.rounds[0].text,
-      links: [made.html_url, started.run, pr.url],
+      links: [made.html_url, started.run],
     });
   },
 
@@ -301,14 +299,11 @@ const scenarios = {
     const n = made.number;
     const first = await toSummary(n, made.created_at, ["Any cell that starts with =, +, - or @ should be made safe, without changing normal values."]);
     const started = await agree(n);
-    const pr = await greenPr(n);
-    const jobs = api(`repos/${REPO}/actions/runs/${started.runId}/jobs?per_page=100`).jobs;
-    const reproduce = jobs.find((j) => /reproduce/i.test(j.name) && j.conclusion === "success");
     save("L4", {
       issue: n,
-      checks: { "talked through and agreed": first.summary.version >= 1, "a reproduce job ran": Boolean(reproduce), "the pull request's gates pass": pr.gates === "success" && pr.failed.length === 0 },
-      measures: { "run after agree (s)": started.runSec, "work item": started.workItem, gates: pr.gates },
-      links: [made.html_url, started.run, pr.url],
+      checks: { "talked through and agreed": first.summary.version >= 1 },
+      measures: { "run after agree (s)": started.runSec, "work item": started.workItem, run_id: started.runId },
+      links: [made.html_url, started.run],
     });
   },
 
@@ -464,6 +459,22 @@ const scenarios = {
   /** A row whose facts were gathered by hand: --row NAME --file JSON. */
   async record() {
     save(opt("row"), JSON.parse(readFileSync(opt("file"), "utf8")));
+  },
+
+  /** Add the pull request's outcome to a row; run again until it has one. --row L1|L4 */
+  async pr() {
+    const row = opt("row");
+    const doc = JSON.parse(readFileSync(OUT, "utf8"));
+    const r = doc.rows[row];
+    const pr = await greenPr(r.issue, { timeoutSec: 560 });
+    r.checks["the pull request's gates pass"] = pr.gates === "success" && pr.failed.length === 0;
+    if (row === "L4") {
+      const jobs = api(`repos/${REPO}/actions/runs/${r.measures.run_id}/jobs?per_page=100`).jobs;
+      r.checks["a reproduce job ran"] = jobs.some((j) => /reproduce/i.test(j.name) && j.conclusion === "success");
+    }
+    Object.assign(r.measures, { pr: pr.pr, gates: pr.gates, "failed checks": pr.failed.join(", ") || "none" });
+    r.links = [...r.links.filter((u) => u !== pr.url), pr.url];
+    save(row, r);
   },
 
   async report() {
