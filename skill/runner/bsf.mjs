@@ -7789,9 +7789,11 @@ var github_exports = {};
 __export(github_exports, {
   GitHub: () => GitHub,
   GitHubError: () => GitHubError,
+  QUOTA_FLOOR: () => QUOTA_FLOOR,
   apiCallCount: () => apiCallCount,
   closePullWithReason: () => closePullWithReason,
   effectiveAssociation: () => effectiveAssociation,
+  notFound: () => notFound,
   parseConditional: () => parseConditional,
   rateLimited: () => rateLimited
 });
@@ -7843,6 +7845,10 @@ function rateLimited(text2) {
   if (/secondary rate limit|abuse detection/i.test(text2)) return "secondary";
   if (/API rate limit exceeded/i.test(text2)) return "primary";
   return null;
+}
+function notFound(e) {
+  const said2 = e instanceof Error ? e.message : String(e);
+  return rateLimited(said2) === null && /HTTP 404|\bNot Found\b|\b404\b/.test(said2);
 }
 function parseConditional(raw) {
   const text2 = raw.replace(/\r\n/g, "\n");
@@ -7898,7 +7904,7 @@ async function closePullWithReason(gh, pr, text2) {
     () => false
   );
 }
-var apiCalls, GitHubError, GitHub;
+var apiCalls, GitHubError, QUOTA_FLOOR, GitHub;
 var init_github = __esm({
   "src/lib/github.ts"() {
     "use strict";
@@ -7915,11 +7921,32 @@ ${detail}`);
       path;
       detail;
     };
+    QUOTA_FLOOR = 400;
     GitHub = class {
       constructor(opts) {
         this.opts = opts;
       }
       opts;
+      /**
+       * Wait until the hour has room again, when it has next to none. Reading
+       * `rate_limit` does not count against it. Never fails: a limit that cannot
+       * be read is not waited for, and the work that follows says what is wrong.
+       */
+      async waitForQuota(floor = QUOTA_FLOOR) {
+        const sleep2 = this.opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+        try {
+          const { resources } = await this.get("rate_limit");
+          const { remaining, reset } = resources.core;
+          if (remaining >= floor) return `${remaining} requests left this hour`;
+          const ms = Math.min(Math.max(0, reset * 1e3 - Date.now()) + 5e3, 366e4);
+          process.stdout.write(`${remaining} requests left; waiting ${Math.round(ms / 1e3)}s for the reset
+`);
+          await sleep2(ms);
+          return "the limit has reset";
+        } catch (e) {
+          return `the rate limit could not be read: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`;
+        }
+      }
       /** The `owner/repo` this client acts on. */
       get repo() {
         return this.opts.repo;
@@ -8119,12 +8146,19 @@ ${detail}`);
       }
       /**
        * Whether setup has finished: its PR, which adds the sandbox manifest, is
-       * on the default branch. A read that errors counts as not yet, so the
-       * worst case is one poll's delay, never a run that cannot start.
+       * on the default branch. No only when GitHub says the file is not there.
+       * Any other failure is thrown: read as "not yet", a spent rate limit told
+       * a factory long since set up that its work waits for the setup PR.
        */
       async setupFinished() {
-        const branch = await this.defaultBranch().catch(() => "HEAD");
-        return await this.fileAtRef(".factory/sandbox/manifest.json", branch) !== null;
+        const branch = await this.defaultBranch();
+        try {
+          await this.get(`${this.base}/contents/.factory/sandbox/manifest.json?ref=${encodeURIComponent(branch)}`);
+          return true;
+        } catch (e) {
+          if (notFound(e)) return false;
+          throw e;
+        }
       }
       async defaultBranch() {
         const r = await this.get(this.base);
@@ -29999,6 +30033,7 @@ __export(run_lifecycle_exports, {
   factoryFault: () => factoryFault,
   failStep: () => failStep,
   finishRun: () => finishRun,
+  finishStalledRuns: () => finishStalledRuns,
   furthestLiveStep: () => furthestLiveStep,
   gateChecks: () => gateChecks,
   gateFailures: () => gateFailures,
@@ -30016,6 +30051,7 @@ __export(run_lifecycle_exports, {
   openedRunRecord: () => openedRunRecord,
   parseBudgetKey: () => parseBudgetKey,
   prClosed: () => prClosed,
+  pullOfActionsRun: () => pullOfActionsRun,
   reapDeadRuns: () => reapDeadRuns,
   reapStaleRuns: () => reapStaleRuns,
   recordLiveProgress: () => recordLiveProgress,
@@ -30402,6 +30438,7 @@ Why it could not judge: ${report.reason}.`
     return report;
   }
   const status = report.next === "clear" || report.next === "verify" || report.next === "timed_out" || report.next === "wait_sandbox" ? "in_review" : report.next === "retry" ? "running" : report.next === "requeued" ? "queued" : report.next === "nothing_to_change" ? "needs_info" : "escalated";
+  if (pr !== null && report.next === "clear") await opts.gh.markReady(pr);
   const now = opts.now();
   const ledger = await store.ledger(now);
   const unreminded = Object.fromEntries(Object.entries(item).filter(([k]) => k !== "nudged_at"));
@@ -30419,7 +30456,9 @@ Why it could not judge: ${report.reason}.`
     [
       { path: workItemPath(item.id), content: json(next) },
       { path: LEDGER, content: json(withStatus(ledger, next, status, pr, now)) },
-      ...endLive(opts.runId, item.id, live?.actions_run, now),
+      // A retry's live record goes only once the next attempt is dispatched,
+      // so a dispatch GitHub refuses is made again (finishStalledRuns).
+      ...report.next !== "retry" ? endLive(opts.runId, item.id, live?.actions_run, now) : live?.schema === "live/1" ? [{ path: livePath(opts.runId), content: json({ ...live, finishing_at: now }) }] : [],
       ...handed === null ? [] : [{ path: handoffPath(opts.runId), content: null }],
       record(report, finalChecks, finalHead, status),
       ...failures === null ? [] : [{ path: gateFailuresPath(item.id), content: json(failures) }]
@@ -30434,6 +30473,7 @@ Why it could not judge: ${report.reason}.`
       attempt: String(report.attempt),
       pr_number: String(pr ?? 0)
     });
+    await store.put(endLive(opts.runId, item.id, live?.actions_run, opts.now()), `run ${opts.runId}: attempt ${report.attempt} dispatched`);
     if (pr !== null) {
       await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${pr}/comments`, {
         body: retryComment(report, opts.maxAttempts, failures)
@@ -30450,9 +30490,6 @@ Why it could not judge: ${report.reason}.`
       }).catch(() => void 0);
       await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${issue}/labels`, { labels: ["factory:queued"] }).catch(() => void 0);
     }
-  }
-  if (pr !== null && report.next === "clear") {
-    await opts.gh.markReady(pr);
   }
   if (pr !== null && (report.next === "clear" || report.next === "escalate")) {
     const label = report.next === "clear" ? "factory:cleared" : "factory:escalated";
@@ -30738,6 +30775,75 @@ async function itemStatus(gh, workItem) {
   if (item === null) throw new Error(`${workItem} is not on the data ref`);
   return item.status;
 }
+async function actionsRunStatus(gh, run5) {
+  const seen = runStatuses.get(gh) ?? /* @__PURE__ */ new Map();
+  runStatuses.set(gh, seen);
+  const was = seen.get(run5);
+  if (was !== void 0 && Date.now() - was.at < STATUS_FRESH_MS) return was.status;
+  let status;
+  try {
+    status = (await gh.get(`repos/${gh.repo}/actions/runs/${run5}`)).status ?? "unknown";
+  } catch (e) {
+    status = notFound(e) ? "completed" : "unknown";
+  }
+  if (status !== "unknown") seen.set(run5, { status, at: Date.now() });
+  return status;
+}
+async function pullOfActionsRun(gh, actionsRun) {
+  const open2 = await gh.get(
+    `repos/${gh.repo}/pulls?state=open&per_page=100`
+  );
+  const marker = new RegExp(`<!-- gh-aw-agentic-workflow:[^\\n]*?[ ,]id: ${actionsRun}[ ,]`);
+  const found = (Array.isArray(open2) ? open2 : []).find(
+    (p) => p.user?.type === "Bot" && p.head?.repo?.full_name === gh.repo && (p.head.ref ?? "").startsWith("factory/") && marker.test(p.body ?? "")
+  );
+  return found?.number ?? null;
+}
+async function buildResultOf(gh, actionsRun) {
+  const { jobs } = await gh.get(`repos/${gh.repo}/actions/runs/${actionsRun}/jobs?per_page=100`);
+  const ran = (jobs ?? []).filter((j) => /^(build|build-host|hardener)( \/ |$)/.test(j.name) && j.conclusion !== "skipped");
+  if (ran.length === 0) return "";
+  return ran.find((j) => j.conclusion === "failure" || j.conclusion === "cancelled")?.conclusion ?? "success";
+}
+async function finishStalledRuns(opts) {
+  const store = new FactoryStore(opts.gh);
+  const done = [];
+  for (const p of (await store.data.list("live/")).filter((x) => x.endsWith(".json"))) {
+    try {
+      const live = await store.data.readJson(p);
+      if (live === null || live.actions_run === void 0) continue;
+      if (live.finishing_at !== void 0 && Date.parse(opts.now()) - Date.parse(live.finishing_at) < FINISHING_MS) continue;
+      if (await store.data.read(handoffPath(live.run)) !== null) continue;
+      const item = await store.get(workItemPath(live.work_item), "work-item");
+      if (item === null || (item.runs ?? []).at(-1) !== live.run) continue;
+      if (await actionsRunStatus(opts.gh, live.actions_run) !== "completed") continue;
+      const running = item.status === "running";
+      const pr = running ? item.pr ?? await pullOfActionsRun(opts.gh, live.actions_run) : item.pr ?? null;
+      if (running && pr === null) continue;
+      const built = pr === null ? "" : running && item.pr !== null && item.pr !== void 0 ? await buildResultOf(opts.gh, live.actions_run) : "success";
+      if (running && pr !== null) {
+        await opts.publish?.(item.id, pr).catch((e) => opts.log?.(`PR #${pr}: its report is not on it yet (${e instanceof Error ? e.message.split("\n")[0] : String(e)})`));
+      }
+      const r = await finishRun({
+        gh: opts.gh,
+        workItem: item.id,
+        runId: live.run,
+        attempt: live.attempt ?? 1,
+        maxAttempts: opts.maxAttempts,
+        pr,
+        buildResult: built,
+        now: opts.now,
+        waitMs: 0,
+        pollMs: 6e4
+      });
+      if (!running) await announceTerminalState(opts.gh, item.id);
+      done.push({ run: live.run, work_item: item.id, next: r.next, pr });
+    } catch (e) {
+      opts.log?.(`${p} could not be finished yet: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
+    }
+  }
+  return done;
+}
 async function reapStaleRuns(gh, now) {
   const store = new FactoryStore(gh);
   const paths = (await store.data.list("live/")).filter((p) => p.endsWith(".json"));
@@ -30749,15 +30855,18 @@ async function reapStaleRuns(gh, now) {
     if (live === null) continue;
     let dead;
     if (live.actions_run !== void 0) {
-      const run5 = await gh.get(`repos/${gh.repo}/actions/runs/${live.actions_run}`).catch(() => ({ status: "completed" }));
-      dead = run5.status === "completed";
+      dead = await actionsRunStatus(gh, live.actions_run) === "completed";
     } else {
       dead = Date.parse(now) - Date.parse(live.started_at) > STALE_MS;
     }
     if (!dead) continue;
-    changes.push({ path: p, content: null });
     const item = await store.get(workItemPath(live.work_item), "work-item");
     const requeue = item !== null && item.status === "running" && (item.runs ?? []).at(-1) === live.run;
+    if (requeue && live.actions_run !== void 0 && Date.parse(now) - Date.parse(live.started_at) < STALE_MS) {
+      const opened = item.pr ?? await pullOfActionsRun(gh, live.actions_run).catch(() => "unknown");
+      if (opened !== null && opened !== void 0) continue;
+    }
+    changes.push({ path: p, content: null });
     if (requeue) {
       changes.push({ path: workItemPath(item.id), content: json({ ...item, status: "queued" }) });
       ledger = withStatus(ledger, item, "queued", item.pr ?? null, now);
@@ -30796,8 +30905,7 @@ async function itemsWithLiveRuns(gh, now, opts = {}) {
     if (live?.work_item === void 0) continue;
     if (live.actions_run !== void 0 && live.actions_run === opts.selfRun) continue;
     if (live.actions_run !== void 0) {
-      const run5 = await gh.get(`repos/${gh.repo}/actions/runs/${live.actions_run}`).catch(() => ({ status: "completed" }));
-      if (run5.status !== "completed") active.add(live.work_item);
+      if (await actionsRunStatus(gh, live.actions_run) !== "completed") active.add(live.work_item);
     } else if (live.started_at !== void 0 && Date.parse(now) - Date.parse(live.started_at) <= STALE_MS) {
       active.add(live.work_item);
     }
@@ -30806,7 +30914,10 @@ async function itemsWithLiveRuns(gh, now, opts = {}) {
   for (const status of ["queued", "in_progress", "waiting", "pending", "requested"]) {
     const runs = await gh.get(
       `repos/${gh.repo}/actions/workflows/factory-run.yml/runs?status=${status}&per_page=100`
-    ).catch(() => ({ workflow_runs: [] }));
+    ).catch((e) => {
+      if (notFound(e)) return { workflow_runs: [] };
+      throw e;
+    });
     for (const r of runs.workflow_runs ?? []) {
       if (r.id !== void 0 && (r.id === opts.selfRun || status === "in_progress" && released.has(r.id))) continue;
       const wi = workItemOfRunTitle(r.display_title ?? "");
@@ -31422,7 +31533,7 @@ function parseBudgetKey(key) {
   const m = /^(\d+)-(\d+)-(.+)$/.exec(key);
   return m === null ? null : { run: m[1], attempt: Number(m[2]), role: m[3] };
 }
-var gateFailuresPath, handoffPath, MAX_TEXT2, MAX_REVISIONS, HOLD_LABEL, MAX_REVERIFY, TRIAGE_OUTCOMES, TRIAGE_STATUS, TRIAGE_LABEL, triageMarker, STALE_MS, reapDeadRuns, releasedPath, RECORD_ROLES, JOB_ROLE, STEP_ORDER, OUTCOME, STATUS_OUTCOME, DROPPABLE, stepErrorPath, FACTORY_FAULTS, NOT_YOURS;
+var gateFailuresPath, handoffPath, MAX_TEXT2, MAX_REVISIONS, HOLD_LABEL, MAX_REVERIFY, TRIAGE_OUTCOMES, TRIAGE_STATUS, TRIAGE_LABEL, triageMarker, STATUS_FRESH_MS, runStatuses, FINISHING_MS, STALE_MS, reapDeadRuns, releasedPath, RECORD_ROLES, JOB_ROLE, STEP_ORDER, OUTCOME, STATUS_OUTCOME, DROPPABLE, stepErrorPath, FACTORY_FAULTS, NOT_YOURS;
 var init_run_lifecycle = __esm({
   "src/commands/run-lifecycle.ts"() {
     "use strict";
@@ -31455,6 +31566,9 @@ var init_run_lifecycle = __esm({
       duplicate: "factory:duplicate"
     };
     triageMarker = (workItem) => `<!-- bsf:triage:${workItem} -->`;
+    STATUS_FRESH_MS = 2e4;
+    runStatuses = /* @__PURE__ */ new WeakMap();
+    FINISHING_MS = 10 * 6e4;
     STALE_MS = 6 * 36e5;
     reapDeadRuns = reapStaleRuns;
     releasedPath = (actionsRun) => `released/${actionsRun}.json`;
@@ -33056,6 +33170,7 @@ var init_setup_shapes = __esm({
 var budget_exports = {};
 __export(budget_exports, {
   BUDGET_PATH: () => BUDGET_PATH,
+  DEFAULT_DAILY_AI_CREDITS: () => DEFAULT_DAILY_AI_CREDITS,
   DETECTION: () => DETECTION,
   LEAST_ALLOWANCE_USD: () => LEAST_ALLOWANCE_USD,
   MIN_ALLOWANCE_USD: () => MIN_ALLOWANCE_USD,
@@ -33063,6 +33178,7 @@ __export(budget_exports, {
   availableUsd: () => availableUsd,
   canStart: () => canStart,
   creditsToUsd: () => creditsToUsd,
+  dailyRoleLimitUsd: () => dailyRoleLimitUsd,
   detectionUsd: () => detectionUsd,
   emptyBudget: () => emptyBudget,
   measuredTokens: () => measuredTokens,
@@ -33094,6 +33210,12 @@ function shareOf(pipeline) {
     default:
       return null;
   }
+}
+function dailyRoleLimitUsd(setting) {
+  const m = /^\s*(-?\d+(?:\.\d+)?)\s*([kKmM]?)\s*$/.exec(setting ?? "");
+  const n = m === null ? DEFAULT_DAILY_AI_CREDITS : Number(m[1]) * (m[2] === "" ? 1 : /k/i.test(m[2]) ? 1e3 : 1e6);
+  if (n < 0) return void 0;
+  return (n === 0 ? DEFAULT_DAILY_AI_CREDITS : n) / 100;
 }
 function rollMonth(doc, now) {
   const month = now.slice(0, 7);
@@ -33142,8 +33264,20 @@ function reserveOrRefuse(current, req, limits, now) {
   }
   if (PRICES[req.model] === void 0) return { ok: false, doc, reason: `no list price for ${req.model}, so its spend cannot be capped; it does not start` };
   if (limits.monthlyUsd <= 0) return { ok: false, doc, reason: "the monthly budget is $0; no agent step runs" };
+  let dayLeft;
+  if (limits.dailyRoleUsd !== void 0) {
+    const spent = sum([
+      ...lastDay(doc, now).filter((r) => r.role === req.role).map((r) => r.usd),
+      ...doc.inflight.filter((f) => f.role === req.role).map(inflightUsd)
+    ]);
+    dayLeft = round42(limits.dailyRoleUsd - spent);
+    if (dayLeft <= req.detectionCapCredits / 100 + LEAST_ALLOWANCE_USD) {
+      return { ok: false, doc, reason: `the ${req.role} role has used $${spent.toFixed(2)} of its $${limits.dailyRoleUsd.toFixed(2)} limit for 24 hours` };
+    }
+  }
   const detection = round42(req.detectionCapCredits / 100);
-  const allowance = allowanceFor(doc, limits, req.pipeline, detection, req.maxUsd);
+  const capped = dayLeft === void 0 ? req.maxUsd : Math.min(req.maxUsd ?? Number.POSITIVE_INFINITY, round42(dayLeft - detection));
+  const allowance = allowanceFor(doc, limits, req.pipeline, detection, capped);
   const left = availableUsd(doc, limits, req.pipeline);
   if (allowance <= 0) {
     return { ok: false, doc, reason: `there is $${left.usd.toFixed(2)} left for this ${req.role} step: ${left.because}` };
@@ -33200,6 +33334,7 @@ function settle(current, input, now) {
     doc: {
       ...doc,
       spent_usd: spent,
+      ...held2 === void 0 ? {} : { recent: [...lastDay(doc, now), { role: held2.role, usd: charged, at: now }] },
       inflight: doc.inflight.filter((f) => f.key !== input.key),
       settled: [...doc.settled, input.key].slice(-SETTLED_KEEP),
       updated_at: now
@@ -33338,7 +33473,7 @@ function verifySpend(budget, steps2, tolerance = 0.01) {
   const diff = Math.abs(round42(budgetUsd) - round42(stepsUsd));
   return { ok: diff <= tolerance, budget_usd: round42(budgetUsd), steps_usd: round42(stepsUsd), difference_usd: round42(diff) };
 }
-var BUDGET_PATH, MIN_ALLOWANCE_USD, LEAST_ALLOWANCE_USD, emptyBudget, round42, sum, SETTLED_KEEP, inflightUsd, REFUSED_KEEP, DETECTION;
+var BUDGET_PATH, MIN_ALLOWANCE_USD, LEAST_ALLOWANCE_USD, emptyBudget, DAY_MS2, DEFAULT_DAILY_AI_CREDITS, lastDay, round42, sum, SETTLED_KEEP, inflightUsd, REFUSED_KEEP, DETECTION;
 var init_budget = __esm({
   "src/commands/budget.ts"() {
     "use strict";
@@ -33355,6 +33490,9 @@ var init_budget = __esm({
       settled: [],
       updated_at: now
     });
+    DAY_MS2 = 24 * 36e5;
+    DEFAULT_DAILY_AI_CREDITS = 5e3;
+    lastDay = (doc, now) => (doc.recent ?? []).filter((r) => Date.parse(now) - Date.parse(r.at) < DAY_MS2);
     round42 = (n) => Math.round(n * 1e4) / 1e4;
     sum = (xs) => xs.reduce((a, b) => a + b, 0);
     SETTLED_KEEP = 500;
@@ -74939,7 +75077,7 @@ async function runRollupCommand(opts) {
   const running = runs.filter((r) => r.outcome === "running").length;
   const { itemsWithLiveRuns: itemsWithLiveRuns2, oldReleases: oldReleases2 } = await Promise.resolve().then(() => (init_run_lifecycle(), run_lifecycle_exports));
   const self2 = Number(process.env["GITHUB_RUN_ID"] ?? "");
-  const activeItems = await itemsWithLiveRuns2(opts.gh, opts.now, Number.isFinite(self2) && self2 > 0 ? { selfRun: self2 } : {}).catch(() => /* @__PURE__ */ new Set());
+  const activeItems = await itemsWithLiveRuns2(opts.gh, opts.now, Number.isFinite(self2) && self2 > 0 ? { selfRun: self2 } : {});
   const result = runRollup({
     now: opts.now,
     runs,
@@ -75173,19 +75311,21 @@ async function runMergeCommand(opts) {
   );
   const candidates = [];
   const humanPrs = [];
-  for (const brief of list) {
-    const pr = await opts.gh.pull(brief.number);
-    const queued = ledger.merge_queue.find((q) => q.pr === pr.number);
-    const item = ledger.open.find((o) => o.pr === pr.number);
+  for (const listed of list) {
+    const queued = ledger.merge_queue.find((q) => q.pr === listed.number);
+    const item = ledger.open.find((o) => o.pr === listed.number);
     const pipeline = queued?.pipeline ?? item?.pipeline;
-    const checks = await opts.gh.get(
-      `repos/${opts.gh.repo}/commits/${pr.head.sha}/check-runs?per_page=100`
+    const checks = listed.draft ? { check_runs: [] } : await opts.gh.get(
+      `repos/${opts.gh.repo}/commits/${listed.head.sha}/check-runs?per_page=100`
     );
     const conclusionOf = (name) => checks.check_runs.find((c) => c.name === name)?.conclusion ?? null;
     const gatesPassed = conclusionOf(gatesCheck) === "success";
     const policyPassed = conclusionOf(policyCheck) === "success";
-    const reviews = await opts.gh.pullReviews(pr.number);
-    const approvedByHuman = hasTrustedHumanApproval({
+    const pr = gatesPassed ? await opts.gh.pull(listed.number) : listed;
+    const moved = pr.head.sha !== listed.head.sha;
+    const passed = gatesPassed && !moved;
+    const reviews = passed && pipeline !== void 0 ? await opts.gh.pullReviews(pr.number) : null;
+    const approvedByHuman = reviews !== null && hasTrustedHumanApproval({
       policy: opts.policy,
       pr: {
         number: pr.number,
@@ -75205,7 +75345,7 @@ async function runMergeCommand(opts) {
     if (pipeline === void 0) {
       const may = humanPrMayMerge({
         up_to_date: pr.mergeable_state !== "behind",
-        deterministic_gates_passed_on: gatesPassed ? pr.head.sha : null,
+        deterministic_gates_passed_on: passed ? pr.head.sha : null,
         head_sha: pr.head.sha
       });
       humanPrs.push({ pr: pr.number, reason: may.reason });
@@ -75216,7 +75356,7 @@ async function runMergeCommand(opts) {
       work_item: queued?.work_item ?? item?.work_item ?? "",
       pipeline,
       eligible_at: queued?.eligible_at ?? pr.updated_at ?? opts.now,
-      gates_passed_on: gatesPassed && !pr.draft ? pr.head.sha : null,
+      gates_passed_on: passed && !pr.draft ? pr.head.sha : null,
       head_sha: pr.head.sha,
       approved_by_human: approvedByHuman,
       auto_merge_on: opts.autoMerge[pipeline] === true,
@@ -77059,9 +77199,9 @@ function dashboardHandler(root) {
     }
     const file = await resolveFile(root, req.url ?? "/");
     if (file === null) {
-      const notFound = join28(root, "404.html");
-      const body2 = existsSync24(notFound) ? await readFile(notFound) : Buffer.from("not found\n");
-      res.writeHead(404, { "content-type": existsSync24(notFound) ? TYPES[".html"] : TYPES[".txt"] });
+      const notFound2 = join28(root, "404.html");
+      const body2 = existsSync24(notFound2) ? await readFile(notFound2) : Buffer.from("not found\n");
+      res.writeHead(404, { "content-type": existsSync24(notFound2) ? TYPES[".html"] : TYPES[".txt"] });
       res.end(req.method === "HEAD" ? void 0 : body2);
       return;
     }
@@ -79730,6 +79870,7 @@ var USAGE2 = `bsf ${VERSION3} \u2014 Build Software Factory runner
       Spent, held and left this month.
 
   bsf merge-queue [--apply]
+  bsf quota wait
       Work the queue: update the head PR from main, or merge it.
 
   bsf garden [--max N] [--plan]
@@ -80151,6 +80292,12 @@ async function main(argv) {
       return budgetCommand(args);
     case "merge-queue":
       return mergeCommand(args);
+    case "quota": {
+      if (second !== "wait") die("usage: bsf quota wait");
+      process.stdout.write(`${await new GitHub({ repo: requireRepo() }).waitForQuota()}
+`);
+      return 0;
+    }
     case "garden":
       return gardenCommand(args);
     case "conflicts":
@@ -80912,7 +81059,8 @@ async function intakeCommand(args) {
     maxRuns: cfg.limits?.concurrency?.max_runs ?? 5,
     runningRuns: await runningRuns(gh),
     pausedPipelines: pausedPipelines(await budgetState(cfg, gh)),
-    setupFinished: await gh.setupFinished(),
+    // Recording an event dispatches nothing, so it need not stop for this.
+    ...args["record-only"] === true ? {} : { setupFinished: await gh.setupFinished() },
     ...args["plan"] === true ? { plan: true } : {},
     ...await chiefOfStaff(cfg, gh),
     ...await ciWatch(gh, cfg)
@@ -81358,7 +81506,27 @@ async function rollupCommand(args) {
   const gh = new GitHub({ repo: requireRepo() });
   const now = nowIso();
   await preloadRecords(gh, ["steps/", "runs/", "work-items/", "brainstorms/", "reports/"]);
-  if (args["plan"] !== true) await sweepStaleHolds(gh);
+  if (args["plan"] !== true) {
+    await sweepStaleHolds(gh);
+    try {
+      const { finishStalledRuns: finishStalledRuns2 } = await Promise.resolve().then(() => (init_run_lifecycle(), run_lifecycle_exports));
+      const { publishReport: publishReport2 } = await Promise.resolve().then(() => (init_pr_report(), pr_report_exports));
+      const late = await finishStalledRuns2({
+        gh,
+        now: nowIso,
+        maxAttempts: cfg.limits?.retry_cap ?? 3,
+        publish: (workItem, pr) => publishReport2({ gh, workItem, pr, now: nowIso() }),
+        log: (l) => process.stdout.write(`${l}
+`)
+      });
+      for (const f of late) process.stdout.write(`finished ${f.run} (${f.work_item}), which its own run did not: ${f.next}${f.pr === null ? "" : ` (PR #${f.pr})`}
+`);
+    } catch (e) {
+      process.stdout.write(`could not look for unfinished runs: ${e instanceof Error ? e.message : String(e)}
+`);
+    }
+    await runningRuns(gh);
+  }
   const { loadBaselines: lb, loadCoverage: lc } = await Promise.resolve().then(() => (init_config(), config_exports));
   const loader = new DiskLoader(process.cwd());
   const baselines = await lb(loader);
@@ -81449,6 +81617,8 @@ The factory is set to the \`${String(cfg.harness)}\` harness. It runs only on Cl
   }
   const gh = new GitHub({ repo: requireRepo() });
   const { holdStep: holdStep2 } = await Promise.resolve().then(() => (init_budget_store(), budget_store_exports));
+  const { dailyRoleLimitUsd: dailyRoleLimitUsd2 } = await Promise.resolve().then(() => (init_budget(), budget_exports));
+  const daily = process.env["BSF_MAX_DAILY_AI_CREDITS"] === void 0 ? void 0 : dailyRoleLimitUsd2(process.env["BSF_MAX_DAILY_AI_CREDITS"]);
   const outcome2 = await holdStep2(gh, {
     key,
     pipeline,
@@ -81456,7 +81626,7 @@ The factory is set to the \`${String(cfg.harness)}\` harness. It runs only on Cl
     model,
     detectionCapCredits: Number(str3("detection-cap") ?? "0"),
     ...maxUsd === void 0 ? {} : { maxUsd }
-  }, budgetLimits(cfg), nowIso());
+  }, { ...budgetLimits(cfg), ...daily === void 0 ? {} : { dailyRoleUsd: daily } }, nowIso());
   process.stdout.write(`${outcome2.ok ? "reserved" : "refused"}: ${outcome2.reason}
 `);
   setOutput("allowed", String(outcome2.ok));
@@ -83782,7 +83952,7 @@ ${test.errors.join("\n")}`;
   }
   if (test.kind === "no_manifest" && existingCheck === null) {
     const { missingManifestTests: missingManifestTests2 } = await Promise.resolve().then(() => (init_tests_gate(), tests_gate_exports));
-    const setupDone = await gh.setupFinished().catch(() => false);
+    const setupDone = await gh.setupFinished().catch(() => true);
     const verdict = missingManifestTests2(setupDone);
     process.stdout.write(`${verdict.summary}
 `);

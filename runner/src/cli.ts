@@ -167,6 +167,7 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       Spent, held and left this month.
 
   bsf merge-queue [--apply]
+  bsf quota wait
       Work the queue: update the head PR from main, or merge it.
 
   bsf garden [--max N] [--plan]
@@ -600,6 +601,12 @@ async function main(argv: readonly string[]): Promise<number> {
 
     case "merge-queue":
       return mergeCommand(args);
+
+    case "quota": {
+      if (second !== "wait") die("usage: bsf quota wait");
+      process.stdout.write(`${await new GitHub({ repo: requireRepo() }).waitForQuota()}\n`);
+      return 0;
+    }
 
     case "garden":
       return gardenCommand(args);
@@ -1625,7 +1632,8 @@ async function intakeCommand(args: Args): Promise<number> {
     maxRuns: cfg.limits?.concurrency?.max_runs ?? 5,
     runningRuns: await runningRuns(gh),
     pausedPipelines: pausedPipelines(await budgetState(cfg, gh)),
-    setupFinished: await gh.setupFinished(),
+    // Recording an event dispatches nothing, so it need not stop for this.
+    ...(args["record-only"] === true ? {} : { setupFinished: await gh.setupFinished() }),
     ...(args["plan"] === true ? { plan: true } : {}),
     ...(await chiefOfStaff(cfg, gh)),
     ...(await ciWatch(gh, cfg)),
@@ -2155,7 +2163,25 @@ async function rollupCommand(args: Args): Promise<number> {
   const gh = new GitHub({ repo: requireRepo() });
   const now = nowIso();
   await preloadRecords(gh, ["steps/", "runs/", "work-items/", "brainstorms/", "reports/"]);
-  if (args["plan"] !== true) await sweepStaleHolds(gh);
+  if (args["plan"] !== true) {
+    await sweepStaleHolds(gh);
+    // Runs whose own finishing step failed are finished here, from the records.
+    try {
+      const { finishStalledRuns } = await import("./commands/run-lifecycle.js");
+      const { publishReport } = await import("./commands/pr-report.js");
+      const late = await finishStalledRuns({
+        gh,
+        now: nowIso,
+        maxAttempts: cfg.limits?.retry_cap ?? 3,
+        publish: (workItem, pr) => publishReport({ gh, workItem, pr, now: nowIso() }),
+        log: (l) => process.stdout.write(`${l}\n`),
+      });
+      for (const f of late) process.stdout.write(`finished ${f.run} (${f.work_item}), which its own run did not: ${f.next}${f.pr === null ? "" : ` (PR #${f.pr})`}\n`);
+    } catch (e) {
+      process.stdout.write(`could not look for unfinished runs: ${e instanceof Error ? e.message : String(e)}\n`);
+    }
+    await runningRuns(gh);
+  }
   const { loadBaselines: lb, loadCoverage: lc } = await import("./lib/config.js");
   const loader = new DiskLoader(process.cwd());
   const baselines = await lb(loader);
@@ -2264,11 +2290,14 @@ async function budgetReserveCommand(args: Args): Promise<number> {
   }
   const gh = new GitHub({ repo: requireRepo() });
   const { holdStep } = await import("./commands/budget-store.js");
+  const { dailyRoleLimitUsd } = await import("./commands/budget.js");
+  // Set by the role workflows, which turn gh-aw's own daily check off.
+  const daily = process.env["BSF_MAX_DAILY_AI_CREDITS"] === undefined ? undefined : dailyRoleLimitUsd(process.env["BSF_MAX_DAILY_AI_CREDITS"]);
   const outcome = await holdStep(gh, {
     key, pipeline, role, model,
     detectionCapCredits: Number(str("detection-cap") ?? "0"),
     ...(maxUsd === undefined ? {} : { maxUsd }),
-  }, budgetLimits(cfg), nowIso());
+  }, { ...budgetLimits(cfg), ...(daily === undefined ? {} : { dailyRoleUsd: daily }) }, nowIso());
   process.stdout.write(`${outcome.ok ? "reserved" : "refused"}: ${outcome.reason}\n`);
   setOutput("allowed", String(outcome.ok));
   if (!outcome.ok) {
@@ -4848,7 +4877,8 @@ async function gatesTests(args: Args): Promise<number> {
     // pull request that lets setup write the manifest. After that, a missing
     // manifest is a real failure: a change would merge with no tests run.
     const { missingManifestTests } = await import("./commands/tests-gate.js");
-    const setupDone = await gh.setupFinished().catch(() => false);
+    // Unknown counts as finished: a gate that cannot tell does not pass for want of a sandbox.
+    const setupDone = await gh.setupFinished().catch(() => true);
     const verdict = missingManifestTests(setupDone);
     process.stdout.write(`${verdict.summary}\n`);
     await maybeReportCheck(args, verdict.conclusion, verdict.title, verdict.summary, "factory/gate-tests");

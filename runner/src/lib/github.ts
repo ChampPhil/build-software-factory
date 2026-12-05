@@ -118,6 +118,12 @@ export function rateLimited(text: string): "primary" | "secondary" | null {
   return null;
 }
 
+/** Whether GitHub answered that the thing is not there, which is an answer; anything else is not. */
+export function notFound(e: unknown): boolean {
+  const said = e instanceof Error ? e.message : String(e);
+  return rateLimited(said) === null && /HTTP 404|\bNot Found\b|\b404\b/.test(said);
+}
+
 export class GitHubError extends Error {
   constructor(
     readonly path: string,
@@ -185,7 +191,31 @@ export function parseConditional<T>(raw: string): ConditionalResponse<T> {
   };
 }
 
+/** Under this many requests left, a rollup would stop partway. */
+export const QUOTA_FLOOR = 400;
+
 export class GitHub {
+  /**
+   * Wait until the hour has room again, when it has next to none. Reading
+   * `rate_limit` does not count against it. Never fails: a limit that cannot
+   * be read is not waited for, and the work that follows says what is wrong.
+   */
+  async waitForQuota(floor: number = QUOTA_FLOOR): Promise<string> {
+    const sleep = this.opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+    try {
+      const { resources } = await this.get<{ resources: { core: { remaining: number; reset: number } } }>("rate_limit");
+      const { remaining, reset } = resources.core;
+      if (remaining >= floor) return `${remaining} requests left this hour`;
+      // The limit's window is an hour, so no honest reset is further off.
+      const ms = Math.min(Math.max(0, reset * 1000 - Date.now()) + 5_000, 3_660_000);
+      process.stdout.write(`${remaining} requests left; waiting ${Math.round(ms / 1000)}s for the reset\n`);
+      await sleep(ms);
+      return "the limit has reset";
+    } catch (e) {
+      return `the rate limit could not be read: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`;
+    }
+  }
+
   constructor(private readonly opts: GitHubOptions) {}
 
   /** The `owner/repo` this client acts on. */
@@ -430,12 +460,19 @@ export class GitHub {
 
   /**
    * Whether setup has finished: its PR, which adds the sandbox manifest, is
-   * on the default branch. A read that errors counts as not yet, so the
-   * worst case is one poll's delay, never a run that cannot start.
+   * on the default branch. No only when GitHub says the file is not there.
+   * Any other failure is thrown: read as "not yet", a spent rate limit told
+   * a factory long since set up that its work waits for the setup PR.
    */
   async setupFinished(): Promise<boolean> {
-    const branch = await this.defaultBranch().catch(() => "HEAD");
-    return (await this.fileAtRef(".factory/sandbox/manifest.json", branch)) !== null;
+    const branch = await this.defaultBranch();
+    try {
+      await this.get(`${this.base}/contents/.factory/sandbox/manifest.json?ref=${encodeURIComponent(branch)}`);
+      return true;
+    } catch (e) {
+      if (notFound(e)) return false;
+      throw e;
+    }
   }
 
   async defaultBranch(): Promise<string> {

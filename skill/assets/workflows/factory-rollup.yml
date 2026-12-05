@@ -72,6 +72,23 @@ jobs:
           HAS_APP_ID: ${{ vars.FACTORY_APP_CLIENT_ID != '' }}
           HAS_APP_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY != '' }}
         run: bsf credentials check --need app
+      # A run whose finishing step met a spent rate limit is finished by the
+      # rollup that follows it, so that rollup has to outlast the limit. The
+      # wait reads `rate_limit`, which costs nothing; the token the rollup
+      # works with is minted after it, because one lasts only an hour.
+      - name: Mint a token to read the rate limit
+        id: probe
+        uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
+        with:
+          app-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+          permission-contents: read
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+      - name: Wait out a spent rate limit
+        env:
+          GH_TOKEN: ${{ steps.probe.outputs.token }}
+        run: bsf quota wait
       - name: Mint a token
         id: token
         uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1

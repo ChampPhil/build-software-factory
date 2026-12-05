@@ -120,6 +120,8 @@ async function answer(n, since, { timeoutSec = 600 } = {}) {
   return { first, done, seen, summary, firstSec: secs(since, first), doneSec: secs(since, done) };
 }
 
+const GO_AHEAD = "Go with whatever you recommend for each of those. Keep it small.";
+
 /** Reply until a summary is on the table. Returns the exchange. */
 async function toSummary(n, since, answers) {
   const rounds = [];
@@ -128,7 +130,7 @@ async function toSummary(n, since, answers) {
     const a = await answer(n, at);
     rounds.push({ firstSec: a.firstSec, doneSec: a.doneSec, summary: a.summary?.version ?? null, text: a.seen.map((m) => m.text ?? m.c.body).join("\n").slice(0, 4000) });
     if (a.summary) return { rounds, summary: a.summary };
-    at = reply(n, answers[i] ?? "Go with whatever you recommend for each of those. Keep it small.").created_at;
+    at = reply(n, answers[i] ?? GO_AHEAD).created_at;
   }
   throw new Error(`#${n}: no summary after six replies`);
 }
@@ -205,7 +207,9 @@ const scenarios = {
     const first = await toSummary(n, made.created_at, [opt("answer", "Just a flag with a short reason, set from the invoice page. Go with your recommendation for the rest.")]);
     const again = reply(n, opt("change", "Something's off: I also want the disputed flag to show on the invoices list, next to the status."));
     const second = await answer(n, again.created_at);
-    const v2 = second.summary ? second.summary.version : (await toSummary(n, second.done, [])).summary.version;
+    // A further question instead of a new summary waits on a reply: nothing
+    // more arrives until one is given.
+    const v2 = second.summary ? second.summary.version : (await toSummary(n, reply(n, GO_AHEAD).created_at, [])).summary.version;
     const started = await agree(n);
     const all = messages(n);
     const quick = [second.firstSec, ...first.rounds.slice(1).map((r) => r.firstSec)].filter((v) => v !== null);
