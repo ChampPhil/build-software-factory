@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
+import { assertValid } from "../src/lib/schema.js";
 import {
-  reserve, settle, sweepStale, used, shareLimitUsd, creditsToUsd, emptyBudget, canStart,
+  reserve, settle, sweepStale, used, shareLimitUsd, creditsToUsd, emptyBudget, canStart, spendMismatchItem, unrecordedCharge, verifySpend,
   type BudgetDoc, type BudgetLimits, type ReserveRequest,
 } from "../src/commands/budget.js";
 import { priceRequest } from "../src/lib/prices.js";
@@ -531,5 +532,22 @@ describe("correcting this month to what was metered", () => {
       "2026-12-04T00:00:00Z",
     );
     expect(doc.spent_usd).toEqual({ product_work: 2, gardening: 0.8424 });
+  });
+});
+
+describe("when the two records of spend disagree", () => {
+  const budget = { ...emptyBudget("2026-12-04T00:00:00Z"), month: "2026-12", spent_usd: { product_work: 3, setup: 1 } };
+  const steps = [{ at: "2026-12-02T00:00:00Z", cost_usd: 2.5 }, { at: "2026-11-30T00:00:00Z", cost_usd: 9 }];
+
+  it("files an item the schema accepts", () => {
+    const item = spendMismatchItem(verifySpend(budget, steps), "wi_01M7ZGEAFGTTWNPPHGYVCCPVAK", `sha256:${"f".repeat(64)}`, "2026-12-04T00:00:00Z");
+    expect(() => assertValid("work-item", item)).not.toThrow();
+  });
+
+  it("records once what was charged without a step record, and then they agree", () => {
+    const missing = unrecordedCharge(budget, steps, "2026-12-04T00:00:00Z")!;
+    expect(missing.record["cost_usd"]).toBe(1.5);
+    expect(verifySpend(budget, [...steps, missing.record as { at: string; cost_usd: number }]).ok).toBe(true);
+    expect(unrecordedCharge(budget, [...steps, missing.record as { at: string; cost_usd: number }], "x")).toBeNull();
   });
 });

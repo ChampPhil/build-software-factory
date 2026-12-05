@@ -80,3 +80,11 @@ describe("the factory's data ref, against the Git Data API's real paths", () => 
     expect(after.open.map((o) => `${o.work_item.slice(-4)}:${o.status}`)).toEqual(["PVAK:in_review", "NV3W:queued"]);
   });
 });
+
+describe("a ref that cannot be read", () => {
+  it("is nothing only when it is not there, and an error otherwise", async () => {
+    const failing = (message: string) => new DataRefStore({ repo: "o/r", get: async () => { throw new Error(message); } } as never);
+    expect(await failing("gh: Not Found (HTTP 404)").read("a.json")).toBeNull();
+    await expect(failing("gh: You have exceeded a secondary rate limit (HTTP 403)").read("a.json")).rejects.toThrow(/rate limit/);
+  });
+});

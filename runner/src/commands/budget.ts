@@ -462,6 +462,33 @@ export interface SpendCheck {
 }
 
 /**
+ * The step record for money charged before 0.8.0 that has none: routing calls
+ * and holds settled by the sweep charged the budget and recorded no step. It
+ * is written once, by the month's correction, so the two records agree.
+ */
+export function unrecordedCharge(budget: BudgetDoc, steps: readonly { readonly at: string; readonly cost_usd: number }[], now: string): { readonly path: string; readonly record: Record<string, unknown> } | null {
+  const v = verifySpend(budget, steps);
+  const gap = round4(v.budget_usd - v.steps_usd);
+  if (gap <= 0.01) return null;
+  return {
+    path: `steps/unrecorded/${budget.month}.json`,
+    record: { role: "unrecorded", run_id: "0", attempt: 1, at: now, cost_usd: gap, duration_sec: 0, note: "charged before 0.8.0 without a step record" },
+  };
+}
+
+/** The work item filed when the two records of spend disagree. */
+export function spendMismatchItem(v: SpendCheck, id: string, fingerprint: string, now: string) {
+  return {
+    schema: "work-item/1" as const, id, created_at: now,
+    source: { kind: "review", ref: null, actor: "factory", via: null },
+    trigger_class: "self" as const, pipeline: "factory_health" as const,
+    title: "The factory's two records of spend disagree",
+    body: `budget.json says $${v.budget_usd.toFixed(4)} and steps/ says $${v.steps_usd.toFixed(4)}. They are written by the same command, so a write was lost.`,
+    priority: "high" as const, fingerprint, status: "queued" as const, runs: [], pr: null, parent: null, related: [], spec: null,
+  };
+}
+
+/**
  * Do the two records of the month's spend agree? `budget.json` holds a total
  * per pipeline; `steps/` holds one record per charged step. They are written
  * by the same command, so a difference means one write was lost.

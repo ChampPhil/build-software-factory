@@ -90,13 +90,20 @@ export class DataRefStore implements Loader {
     return this.pinned !== undefined ? this.pinned : this.fetchHead();
   }
 
-  /** Always asks GitHub: the compare-and-swap checks need the real head. */
+  /**
+   * Always asks GitHub: the compare-and-swap checks need the real head. Null
+   * only when there is no such ref: any other failure is thrown, because
+   * "nothing there" read from a refused request makes a command skip its work
+   * without a word.
+   */
   private async fetchHead(): Promise<string | null> {
     try {
       const r = await this.gh.get<RefResponse>(`${this.base}/git/ref/${this.shortRef}`);
       return r.object.sha;
-    } catch {
-      return null;
+    } catch (e) {
+      const said = e instanceof Error ? e.message : String(e);
+      if (/\b404\b|Not Found|HTTP 409|Git Repository is empty/i.test(said)) return null;
+      throw e;
     }
   }
 
