@@ -236,6 +236,39 @@ export function statusComment(s: LiveState, links: { readonly dashboard?: string
   ].join("\n");
 }
 
+/** The status comment between and after steps: one headline, saying what is true now. */
+export function standingComment(workItem: string, headline: string, now: Date, run?: string): string {
+  return [
+    STATUS_MARK(workItem),
+    `**Now:** ${headline}`,
+    ...(run === undefined ? [] : ["", `[Run](${run})`]),
+    "",
+    `<sub>Updated ${now.toISOString().slice(11, 16)} UTC. This comment is kept up to date while the factory works.</sub>`,
+  ].join("\n");
+}
+
+/**
+ * Put a headline on a request's status comment, creating it if there is none.
+ * It only shows, so a failure to write it is swallowed.
+ */
+export async function setStatus(
+  gh: { readonly repo: string; get<T>(path: string): Promise<T>; send<T>(method: "POST" | "PATCH", path: string, body: unknown): Promise<T> },
+  issue: number,
+  workItem: string,
+  headline: string,
+  now: Date,
+): Promise<void> {
+  try {
+    const body = standingComment(workItem, headline.length > 700 ? `${headline.slice(0, 699)}…` : headline, now);
+    const mark = STATUS_MARK(workItem);
+    const found = (await gh.get<{ id: number; body?: string }[]>(`repos/${gh.repo}/issues/${issue}/comments?per_page=100`)).find((c) => (c.body ?? "").startsWith(mark));
+    if (found === undefined) await gh.send("POST", `repos/${gh.repo}/issues/${issue}/comments`, { body });
+    else await gh.send("PATCH", `repos/${gh.repo}/issues/comments/${found.id}`, { body });
+  } catch {
+    /* the request carries on without its headline */
+  }
+}
+
 /** Whether to write now: something changed and 30s passed, or the heartbeat is due. */
 export function shouldPublish(o: { readonly changed: boolean; readonly lastAt: number | null; readonly now: number; readonly every?: number; readonly heartbeat?: number }): boolean {
   if (o.lastAt === null) return true;
@@ -385,41 +418,77 @@ export interface WatchIO {
   /** The live record of the item's running run, or null when nothing runs. */
   readonly liveRecord: () => Promise<{ readonly step: string; readonly phase?: string | null; readonly progress?: { readonly check_id: number } } | null>;
   readonly check: (id: number) => Promise<{ readonly status: string; readonly conclusion: string | null; readonly output?: { readonly title?: string | null; readonly summary?: string | null } } | null>;
+  /** Where the request stands while no step is running. */
+  readonly standing: () => Promise<Standing>;
   readonly print: (line: string) => void;
   readonly sleep: (ms: number) => Promise<void>;
 }
 
+export interface Standing {
+  readonly line: string;
+  /** Nothing more will happen without a new request: a PR is ready, or it is over. */
+  readonly done: boolean;
+}
+
+/** Where a request stands, from its ledger entry and its pull request. */
+export function standingOf(o: {
+  readonly status: string;
+  readonly pr: number | null;
+  readonly pull: { readonly draft: boolean; readonly state: string; readonly merged: boolean } | null;
+}): Standing {
+  const pr = o.pr === null ? "" : `PR #${o.pr}`;
+  if (o.pull?.merged === true || o.status === "merged") return { line: pr === "" ? "Merged." : `${pr} merged.`, done: true };
+  if (o.status === "rejected" || o.status === "duplicate") return { line: o.status === "duplicate" ? "Closed as a duplicate." : "Closed without a change.", done: true };
+  if (o.pull !== null && o.pull.state !== "open") return { line: `${pr} was closed.`, done: true };
+  if (o.status === "in_review") return o.pull?.draft === false ? { line: `${pr} is ready for review.`, done: true } : { line: `${pr}: waiting for its checks.`, done: false };
+  if (o.status === "needs_info") return { line: "Waiting on you: answer on the issue or the dashboard.", done: false };
+  if (o.status === "waiting_trust") return { line: "Waiting for a maintainer to let it start.", done: false };
+  if (o.status === "escalated") return { line: "Stopped and waiting for a person. Fix what it asks for, then comment /retry.", done: false };
+  if (o.status === "queued") return { line: "Queued: it starts when a run slot is free.", done: false };
+  return { line: "Between steps.", done: false };
+}
+
 /**
- * Follow a request in the terminal: the step and its phase, then the live
- * feed and spend of the running agent, each line once, until nothing runs.
+ * Follow a request in the terminal, across its runs: the running step, its
+ * phase, feed and spend, and where the request stands between runs. It ends
+ * when a pull request is ready or the request is over.
  */
 export async function watch(io: WatchIO, opts: { readonly once?: boolean; readonly everyMs?: number; readonly maxTicks?: number } = {}): Promise<number> {
   const seen = new Set<string>();
   let lastHead = "";
+  const say = (head: string): void => {
+    if (head === lastHead) return;
+    io.print(`== ${head}`);
+    lastHead = head;
+  };
   for (let tick = 0; tick < (opts.maxTicks ?? Number.POSITIVE_INFINITY); tick++) {
-    const rec = await io.liveRecord();
-    if (rec === null) {
-      io.print(tick === 0 ? "Nothing is running for this request." : "Done: nothing is running any more.");
-      return 0;
-    }
-    let head = `${roleName(rec.step)}${rec.phase === undefined || rec.phase === null ? "" : ` (${rec.phase})`}`;
-    if (rec.progress !== undefined) {
-      const c = await io.check(rec.progress.check_id).catch(() => null);
-      const p = parseLiveSummary(c?.output?.summary);
-      if (c?.output?.title !== undefined && c.output.title !== null) head = c.output.title;
-      for (const l of p?.lines ?? []) {
-        const key = `${l.at}|${l.text}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        io.print(`${l.at.slice(11, 19)}  ${l.text}`);
+    try {
+      const rec = await io.liveRecord();
+      if (rec === null) {
+        const at = await io.standing();
+        say(at.line);
+        if (at.done) return 0;
+      } else {
+        let head = `${roleName(rec.step)}${rec.phase === undefined || rec.phase === null ? "" : ` (${rec.phase})`}`;
+        if (rec.progress !== undefined) {
+          const c = await io.check(rec.progress.check_id).catch(() => null);
+          const p = parseLiveSummary(c?.output?.summary);
+          if (c?.output?.title !== undefined && c.output.title !== null) head = c.output.title;
+          for (const l of p?.lines ?? []) {
+            const key = `${l.at}|${l.text}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            io.print(`${l.at.slice(11, 19)}  ${l.text}`);
+          }
+        }
+        say(head);
       }
-    }
-    if (head !== lastHead) {
-      io.print(`== ${head}`);
-      lastHead = head;
+    } catch (e) {
+      // A failed read is a blink, not the end of the request.
+      io.print(`(could not read GitHub, trying again: ${e instanceof Error ? e.message : String(e)})`);
     }
     if (opts.once === true) return 0;
-    await io.sleep(opts.everyMs ?? 10_000);
+    await io.sleep(opts.everyMs ?? 5_000);
   }
   return 0;
 }

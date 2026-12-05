@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { activityFrom, describeTool, testSummary } from "../src/lib/stream-events.js";
-import { LiveReporter, liveSummary, liveTitle, parseLiveSummary, shouldPublish, statusComment, stepSummary, watch, STATUS_MARK, type LiveIO } from "../src/commands/live.js";
+import { LiveReporter, liveSummary, liveTitle, parseLiveSummary, shouldPublish, standingOf, statusComment, stepSummary, watch, STATUS_MARK, type LiveIO } from "../src/commands/live.js";
 import { scanUsage } from "../src/commands/budget.js";
 import { awfCost } from "../src/lib/awf-cost.js";
 
@@ -169,7 +169,7 @@ describe("publishing", () => {
 });
 
 describe("bsf watch", () => {
-  it("prints the step, then each new line once, until nothing runs", async () => {
+  it("follows the request: each new line once, between runs where it stands, until its PR is ready", async () => {
     const printed: string[] = [];
     const summary = (lines: string[]) =>
       liveSummary(
@@ -181,13 +181,24 @@ describe("bsf watch", () => {
     await watch(
       {
         liveRecord: async () => (tick < 2 ? { step: "builder", progress: { check_id: 1 } } : null),
+        standing: async () => standingOf({ status: "in_review", pr: 7, pull: { draft: tick < 4, state: "open", merged: false } }),
         check: async () => ({ status: "in_progress", conclusion: null, output: { title: "Builder: busy", summary: states[Math.min(tick, 1)]! } }),
         print: (l) => void printed.push(l),
         sleep: async () => void (tick += 1),
       },
-      { maxTicks: 5 },
+      { maxTicks: 9 },
     );
-    expect(printed).toEqual(["12:00:00  Reading a.ts", "== Builder: busy", "12:00:01  Editing a.ts", "Done: nothing is running any more."]);
+    expect(printed).toEqual(["12:00:00  Reading a.ts", "== Builder: busy", "12:00:01  Editing a.ts", "== PR #7: waiting for its checks.", "== PR #7 is ready for review."]);
+    expect(tick).toBe(4);
+  });
+
+  it("says where a request stands, and ends only when nothing more will happen", () => {
+    const at = (status: string, pr: number | null = null, pull: { draft: boolean; state: string; merged: boolean } | null = null) => standingOf({ status, pr, pull });
+    expect(at("queued")).toMatchObject({ done: false });
+    expect(at("needs_info").line).toContain("Waiting on you");
+    expect(at("escalated")).toMatchObject({ done: false });
+    expect(at("rejected")).toMatchObject({ done: true });
+    expect(at("in_review", 4, { draft: false, state: "closed", merged: true })).toEqual({ line: "PR #4 merged.", done: true });
   });
 });
 

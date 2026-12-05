@@ -616,3 +616,52 @@ describe("what a run record carries", () => {
     expect(rec.cost_usd).toBe(2.5);
   });
 });
+describe("what a stop says", () => {
+  it("names the factory's own failures, and not a request that merely mentions the same things", async () => {
+    const { factoryFault } = await import("../src/commands/run-lifecycle.js");
+    for (const fault of [
+      "GitHub request failed: POST /repos/o/r/pulls",
+      "the builder agent could not finish: the bsf CLI is not installed in this runner and WORK_ITEM is unset",
+      "the spec agent could not finish: it was missing bsf: no such tool",
+      "Resource not accessible by integration",
+      "the API answered HTTP 429",
+      "the installation token expired",
+      "this is the factory's problem, not the change's",
+    ])
+      expect(factoryFault(fault), fault).toBe(true);
+    for (const theirs of [
+      "the request asks for token handling but does not say which tokens",
+      "should the Docker runner be part of the export?",
+      "the price is 500 dollars and the page shows 403 items",
+      "the build made no PR (failure) on attempt 3 of 3",
+    ])
+      expect(factoryFault(theirs), theirs).toBe(false);
+  });
+
+  it("heads the status comment with the real reason", async () => {
+    const { roundHeadline } = await import("../src/commands/run-lifecycle.js");
+    expect(roundHeadline({ next: "clear", reason: "", pr: 4, attempt: 1 })).toBe("PR #4 is ready for review");
+    expect(roundHeadline({ next: "escalate", reason: "the build made no PR (failure)", pr: null, attempt: 3 })).toBe("Stopped: the build made no PR (failure)");
+    expect(roundHeadline({ next: "escalate", reason: "GitHub request failed: 502", pr: null, attempt: 1 })).toContain("not something you need to answer");
+  });
+
+  it("writes the headline to one status comment, updating it in place", async () => {
+    const { setStatus, STATUS_MARK } = await import("../src/commands/live.js");
+    const comments: { id: number; body: string }[] = [];
+    const gh = {
+      repo: "o/r",
+      get: async <T,>() => comments as unknown as T,
+      send: async <T,>(method: "POST" | "PATCH", _path: string, body: unknown) => {
+        const text = (body as { body: string }).body;
+        if (method === "POST") comments.push({ id: 1, body: text });
+        else comments[0]!.body = text;
+        return {} as T;
+      },
+    };
+    await setStatus(gh, 3, "wi_1", "Trying again", new Date("2026-12-04T12:00:00Z"));
+    await setStatus(gh, 3, "wi_1", "Stopped: x", new Date("2026-12-04T12:05:00Z"));
+    expect(comments).toHaveLength(1);
+    expect(comments[0]!.body.startsWith(STATUS_MARK("wi_1"))).toBe(true);
+    expect(comments[0]!.body).toContain("**Now:** Stopped: x");
+  });
+});

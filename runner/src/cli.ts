@@ -242,7 +242,7 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       has spent, on the factory/live check run and the request's status
       comment, while it works. stop concludes the check and writes the step
       summary. Never fails the job.
-  bsf watch ISSUE|wi_...|RUN_ID [--once]
+  bsf watch ISSUE|wi_...|RUN_ID [--repo owner/name] [--once]
       Print a running request's live feed and spend in the terminal.
   bsf talk start --socket PATH --work-item-file FILE
   bsf talk serve --socket PATH --work-item-file FILE
@@ -3447,12 +3447,16 @@ async function liveCommand(second: string | undefined, args: Args): Promise<numb
   return 0;
 }
 
-/** `bsf watch ISSUE|wi_...|RUN_ID [--once]`: a running request's live feed, in the terminal. */
+/** `bsf watch ISSUE|wi_...|RUN_ID [--repo R] [--once]`: follow a request in the terminal until its PR is ready or it is over. */
 async function watchCommand(target: string | undefined, args: Args): Promise<number> {
-  if (target === undefined || target === "") die("usage: bsf watch ISSUE|wi_...|RUN_ID [--once]");
-  const { watch } = await import("./commands/live.js");
+  if (target === undefined || target === "") die("usage: bsf watch ISSUE|wi_...|RUN_ID [--repo owner/name] [--once]");
+  const { watch, standingOf } = await import("./commands/live.js");
   const { FactoryStore, livePath, workItemPath } = await import("./lib/store.js");
-  const gh = new GitHub({ repo: requireRepo() });
+  const { resolveRepo } = await import("./commands/post-comment.js");
+  // From a person's checkout there is no GITHUB_REPOSITORY: the origin says which repo.
+  const repo = resolveRepo(typeof args["repo"] === "string" ? args["repo"] : undefined);
+  if (repo === null) die("could not tell which repository: pass --repo owner/name");
+  const gh = new GitHub({ repo });
   const store = new FactoryStore(gh);
   type Rec = { step: string; phase?: string | null; progress?: { check_id: number }; actions_run?: number; work_item?: string };
   const findItem = async (): Promise<string | null> => {
@@ -3460,26 +3464,44 @@ async function watchCommand(target: string | undefined, args: Args): Promise<num
     const n = Number(target.replace(/^#/, ""));
     if (!Number.isInteger(n) || n <= 0) return null;
     const ledger = await store.ledger(new Date().toISOString());
-    const byIssue = ledger.open.find((o) => (o as { source_ref?: string | null }).source_ref === `#${n}`);
+    const byIssue = ledger.open.find((o) => o.source_ref === `#${n}`);
     if (byIssue !== undefined) return byIssue.work_item;
-    // Not an issue number: an Actions run id.
+    // Not an open issue's number: an Actions run id, or a finished request.
     for (const p of (await store.data.list("live/").catch(() => [] as readonly string[])).filter((x) => x.endsWith(".json"))) {
       const rec = await store.data.readJson<Rec>(p).catch(() => null);
       if (rec?.actions_run === n && rec.work_item !== undefined) return rec.work_item;
     }
+    for (const r of [...ledger.recent].reverse()) {
+      const doc = await store.data.readJson<{ source?: { ref?: string } }>(workItemPath(r.work_item)).catch(() => null);
+      if (doc?.source?.ref === `#${n}`) return r.work_item;
+    }
     return null;
   };
-  const item = await findItem();
-  if (item === null) die(`no request matches ${target}`);
+  // A request filed a moment ago has no work item until intake has run.
+  let item = await findItem();
+  for (let i = 0; item === null && i < 24 && args["once"] !== true; i++) {
+    if (i === 0) process.stdout.write(`== Waiting for the factory to pick up ${target}\n`);
+    await new Promise((r) => setTimeout(r, 5_000));
+    item = await findItem();
+  }
+  if (item === null) die(`no request matches ${target} in ${repo}`);
+  const found = item;
   return watch(
     {
       liveRecord: async () => {
-        const doc = await store.get<{ runs?: string[] }>(workItemPath(item), "work-item").catch(() => null);
+        const doc = await store.get<{ runs?: string[] }>(workItemPath(found), "work-item").catch(() => null);
         const run = doc?.runs?.at(-1);
         if (run === undefined) return null;
         return store.get<Rec>(livePath(run), "live").catch(() => null);
       },
       check: (id) => gh.get(`repos/${gh.repo}/check-runs/${id}`),
+      standing: async () => {
+        const ledger = await store.ledger(new Date().toISOString());
+        const entry = ledger.open.find((o) => o.work_item === found) ?? [...ledger.recent].reverse().find((r) => r.work_item === found);
+        const pr = entry?.pr ?? null;
+        const pull = pr === null ? null : await gh.get<{ draft: boolean; state: string; merged: boolean }>(`repos/${gh.repo}/pulls/${pr}`).catch(() => null);
+        return standingOf({ status: entry?.status ?? "queued", pr, pull });
+      },
       print: (l) => void process.stdout.write(`${l}\n`),
       sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     },

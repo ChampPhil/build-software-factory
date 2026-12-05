@@ -1,4 +1,5 @@
 import { scopeOf, scopesOverlap, filesNamedIn } from "../lib/scope.js";
+import { setStatus } from "./live.js";
 import { closePullWithReason } from "../lib/github.js";
 import { runId as newRunId } from "../lib/ids.js";
 import { FactoryStore, LEDGER, json, livePath, runPath, workItemPath, type Ledger } from "../lib/store.js";
@@ -496,7 +497,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
     // An agent that said why it could not go on is the reason, in its words.
     // "The run ended before the build (skipped)" told a person nothing when
     // the brainstorm agent had said exactly what was missing.
-    const said = await saidIncomplete(store, live?.actions_run === undefined ? "" : String(live.actions_run), ["brainstorm", "triage", "spec", "hardener", "builder"]);
+    const said = await saidIncomplete(store, live?.actions_run === undefined ? "" : String(live.actions_run), ["brainstorm", "triage", "reproduce", "spec", "hardener", "builder"]);
     const ended = said === null ? `the run ended before the build (${opts.buildResult || "not run"})` : `the ${said.step} agent could not finish: ${said.detail}`;
     report = !buildRan
       ? requeues < 2
@@ -692,6 +693,8 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
       ],
       `run ${opts.runId}: ${item.id} verifier did not run; verifying PR #${pr} again (${waiting.reverifies} of ${MAX_REVERIFY})`,
     );
+    const asker = issueNumber(item.source?.ref);
+    if (asker !== null) await setStatus(opts.gh, asker, item.id, roundHeadline(report), new Date(at));
     const head = finalHead ?? (await opts.gh.pull(pr)).head.sha;
     await opts.gh.dispatchWorkflow("factory-reverify.yml", undefined, { pr_number: String(pr), head_sha: head }).catch(async (e: unknown) => {
       // A repo that has not installed the workflow yet must not hang: the
@@ -752,6 +755,9 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
     `run ${opts.runId}: ${item.id} ${report.next}`,
   );
 
+  const asked = issueNumber(item.source?.ref);
+  if (asked !== null) await setStatus(opts.gh, asked, item.id, roundHeadline(report), new Date(now));
+
   if (report.next === "retry") {
     await opts.gh.dispatchWorkflow("factory-run.yml", undefined, {
       work_item: item.id,
@@ -775,7 +781,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
       const hhmm = `${String(at.getUTCHours()).padStart(2, "0")}:${String(at.getUTCMinutes()).padStart(2, "0")} UTC`;
       await opts.gh
         .send("POST", `repos/${opts.gh.repo}/issues/${issue}/comments`, {
-          body: `I picked this up at ${hhmm} but could not finish the step (${report.reason}). Trying again in 5 minutes.`,
+          body: `I picked this up at ${hhmm} but could not finish the step (${report.reason}).${factoryFault(report.reason) ? ` ${NOT_YOURS}` : ""} Trying again in 5 minutes.`,
         })
         .catch(() => undefined);
       await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${issue}/labels`, { labels: ["factory:queued"] }).catch(() => undefined);
@@ -793,10 +799,8 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
   if (report.next === "escalate") {
     const target = pr ?? issueNumber(item.source?.ref);
     if (target !== null) {
-      const body = await escalationBody(opts.gh, item.id, report.reason, failures).catch(
-        () =>
-          `The factory stopped on this and needs a person: ${report.reason}.\n\n` +
-          `Fix what it needs (or push to the PR yourself), then comment \`/retry\` here to hand it back.`,
+      const body = await escalationBody(opts.gh, item.id, report.reason, failures, pr).catch(
+        () => `The factory stopped on this and needs a person: ${report.reason}.\n\n${whatNext(report.reason, pr)}`,
       );
       await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${target}/comments`, { body }).catch(() => undefined);
     }
@@ -2057,12 +2061,18 @@ export async function dropItems(opts: {
   return { dropped, skipped, cancelledRuns, closedPrs };
 }
 
+/** What a person does about a stop: nothing to answer for a factory fault, and no "push to the PR" without one. */
+function whatNext(reason: string, pr: number | null): string {
+  if (factoryFault(reason)) return `${NOT_YOURS} Once it is sorted, comment \`/retry\` here to hand it back.`;
+  return `Fix what it needs${pr === null ? "" : ", or push to the PR yourself"}, then comment \`/retry\` here to hand it back.`;
+}
+
 /**
  * An escalation, in the same layout as a PR: why it stopped first, then the
  * proof the roles captured, the failing checks as the things to focus on, and
  * what to do next.
  */
-async function escalationBody(gh: GitHub, workItem: string, reason: string, failures: unknown): Promise<string> {
+async function escalationBody(gh: GitHub, workItem: string, reason: string, failures: unknown, pr: number | null): Promise<string> {
   const { renderReport, reportPath } = await import("./pr-report.js");
   type Stored = import("./pr-report.js").StoredReport;
   const store = new FactoryStore(gh);
@@ -2102,7 +2112,7 @@ async function escalationBody(gh: GitHub, workItem: string, reason: string, fail
     repo: gh.repo,
     kind: "escalation",
     reports: [...reports, failing],
-    lead: [`The factory stopped on this and needs a person: ${reason}.`, "Fix what it needs, or push to the PR yourself, then comment `/retry` here to hand it back."],
+    lead: [`The factory stopped on this and needs a person: ${reason}.`, whatNext(reason, pr)],
     footer: `Work item ${workItem}`,
   });
   return rendered.body;
@@ -2168,6 +2178,50 @@ export async function recordStepRejection(
  *   command its prompt names is not in its container.
  */
 export type StepErrorKind = "rejected" | "incomplete";
+
+/**
+ * Whether what stopped a step is the factory's own environment (GitHub, a
+ * token, the network, credentials, the runner) rather than something the
+ * person asking has to answer. Such a stop says so, so nobody goes looking in
+ * their request for a fault that is not there.
+ */
+export function factoryFault(detail: string): boolean {
+  return FACTORY_FAULTS.some((p) => p.test(detail));
+}
+
+// The words alone are not enough: a request about tokens or Docker is not a
+// broken factory. Each pattern is the shape of an environment failure.
+const FACTORY_FAULTS: readonly RegExp[] = [
+  /github request failed|factory's problem|resource not accessible by integration|bad credentials|permission denied/i,
+  /\b(missing|invalid|expired|unset|no) (api |github |access |installation )?(token|credentials?|api key)\b/i,
+  /\b(token|credentials?|api key) (is |are |was |were )?(missing|invalid|expired|unset|not set)\b/i,
+  /\b(ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN)\b|could not resolve host|network (is )?(unreachable|error)/i,
+  /\b(HTTP|status)( code)? ?(401|403|429|500|502|503|504)\b|rate limit (was )?(exceeded|hit|reached)|rate.limited/i,
+  /command not found|not installed (in|on) (this|the) (runner|container|sandbox)|\b[A-Z_]{4,} (is|are) unset\b|it was missing /,
+];
+
+const NOT_YOURS = "This is a factory problem, not something you need to answer.";
+
+/** The status comment's headline once a round has ended. */
+export function roundHeadline(report: AfterGatesReport): string {
+  const pr = report.pr === null ? "The pull request" : `PR #${report.pr}`;
+  switch (report.next) {
+    case "clear":
+      return `${pr} is ready for review`;
+    case "retry":
+      return `Trying again, attempt ${report.attempt}: ${report.reason}`;
+    case "requeued":
+      return `Trying again in 5 minutes: ${report.reason}`;
+    case "escalate":
+      return `Stopped: ${report.reason}${factoryFault(report.reason) ? `. ${NOT_YOURS}` : ""}`;
+    case "reverify":
+      return `Running the verifier again on ${pr}`;
+    case "wait_sandbox":
+      return `Waiting for the sandbox to be repaired before ${pr} is verified again`;
+    default:
+      return `${pr} is waiting on its checks`;
+  }
+}
 
 /**
  * The first of a run's roles whose agent said it could not finish, with what it said.
@@ -2370,10 +2424,11 @@ export async function failStep(opts: {
 
   const issue = issueNumber(item.source?.ref);
   if (issue !== null) {
+    const ours = factoryFault(reason) ? ` ${NOT_YOURS}` : "";
     const commentBody = saidIncomplete
       ? escalate
-        ? `The ${opts.step} agent could not finish, twice, and says why: ${recordedRejection?.detail ?? ""}. That is a fault in the factory, not in this request, so it has stopped and needs a person. Comment /retry once that is sorted.`
-        : `The ${opts.step} agent could not finish, and says why: ${recordedRejection?.detail ?? ""}. Trying again in 5 minutes.`
+        ? `The ${opts.step} agent could not finish, twice, and says why: ${recordedRejection?.detail ?? ""}.${ours} It has stopped and needs a person. Comment /retry once that is sorted.`
+        : `The ${opts.step} agent could not finish, and says why: ${recordedRejection?.detail ?? ""}.${ours} Trying again in 5 minutes.`
       : rejectionDetail !== null
         ? escalate
           ? `The ${opts.step} step finished reading this request, but its output file was rejected twice (${rejectionDetail}), so it has stopped and needs a person. Comment /retry once that is sorted.`
@@ -2385,6 +2440,7 @@ export async function failStep(opts: {
       .send("POST", `repos/${opts.gh.repo}/issues/${issue}/comments`, { body: commentBody })
       .catch(() => undefined);
     if (!escalate) await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${issue}/labels`, { labels: ["factory:queued"] }).catch(() => undefined);
+    await setStatus(opts.gh, issue, item.id, escalate ? `Stopped: ${reason}${ours === "" ? "" : `.${ours}`}` : `Trying again in 5 minutes: ${reason}`, new Date(opts.now));
   }
   return {
     recovered: false,
