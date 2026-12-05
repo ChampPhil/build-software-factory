@@ -16772,7 +16772,7 @@ function checkCoverage(current, measured) {
   const failures = [];
   if (measured.diff_pct < current.diff_min_pct) {
     failures.push(
-      `diff coverage ${measured.diff_pct}% is below the minimum ${current.diff_min_pct}%`
+      `diff coverage ${measured.diff_pct}% is below the minimum ${current.diff_min_pct}%` + (measured.uncovered === void 0 || measured.uncovered.length === 0 ? "" : `. No test runs these changed lines: ${measured.uncovered.join("; ")}`)
     );
   }
   if (measured.total_pct < current.floor_pct) {
@@ -17290,6 +17290,32 @@ function diffCoverage(coverage, changedFiles, changedLines) {
   if (total === 0) return null;
   return Math.round(covered / total * 1e3) / 10;
 }
+function uncoveredChanged(coverage, changedFiles, changedLines) {
+  const out = [];
+  for (const file of changedFiles) {
+    const byLine = coverage.lines?.[file];
+    const changed = changedLines?.[file];
+    if (byLine !== void 0 && changed !== void 0) {
+      const missed = [...changed].filter((n) => byLine[n] === 0).sort((a, b) => a - b);
+      if (missed.length > 0) out.push({ missed: missed.length, text: `${file} lines ${ranges(missed)}` });
+      continue;
+    }
+    const entry = coverage.by_file[file];
+    if (entry !== void 0 && entry.covered < entry.total) out.push({ missed: entry.total - entry.covered, text: `${file} (${entry.total - entry.covered} of ${entry.total} lines)` });
+  }
+  const sorted = out.sort((a, b) => b.missed - a.missed).map((x) => x.text);
+  return sorted.length <= 12 ? sorted : [...sorted.slice(0, 12), `and ${sorted.length - 12} more files`];
+}
+function ranges(sorted) {
+  const out = [];
+  for (const n of sorted) {
+    const last = out.at(-1);
+    if (last !== void 0 && n === last[1] + 1) last[1] = n;
+    else out.push([n, n]);
+  }
+  const text2 = out.map(([a, b]) => a === b ? `${a}` : `${a}-${b}`);
+  return text2.length <= 20 ? text2.join(", ") : `${text2.slice(0, 20).join(", ")}, and more`;
+}
 async function countSkips(root) {
   const patterns = [
     /\b(?:it|test|describe)\.skip\s*\(/g,
@@ -17763,7 +17789,8 @@ async function runCoverageGate(args) {
     // the change touched nothing the report covers, such as a config file.
     diff_pct: behaviourPreserving ? 100 : diff ?? 100,
     total_pct: coverage.total_pct,
-    skips
+    skips,
+    uncovered: uncoveredChanged(coverage, args.changedFiles, args.changedLines)
   });
   const lines = [];
   lines.push(
@@ -18920,7 +18947,7 @@ var init_parse_class = __esm({
       if (glob2.charAt(pos) !== "[") {
         throw new Error("not in a brace expression");
       }
-      const ranges = [];
+      const ranges2 = [];
       const negs = [];
       let i = pos + 1;
       let sawStart = false;
@@ -18957,7 +18984,7 @@ var init_parse_class = __esm({
               if (neg)
                 negs.push(unip);
               else
-                ranges.push(unip);
+                ranges2.push(unip);
               continue WHILE;
             }
           }
@@ -18966,16 +18993,16 @@ var init_parse_class = __esm({
         const n = norm2(c);
         if (rangeStart) {
           if (n.codePointAt(0) > rangeStart.codePointAt(0)) {
-            ranges.push(braceEscape(rangeStart) + "-" + braceEscape(n));
+            ranges2.push(braceEscape(rangeStart) + "-" + braceEscape(n));
           } else if (n === rangeStart) {
-            ranges.push(braceEscape(n));
+            ranges2.push(braceEscape(n));
           }
           rangeStart = "";
           i += c.length;
           continue;
         }
         if (glob2.startsWith("-]", i + c.length)) {
-          ranges.push(braceEscape(n + "-"));
+          ranges2.push(braceEscape(n + "-"));
           i += c.length + 1;
           continue;
         }
@@ -18984,18 +19011,18 @@ var init_parse_class = __esm({
           i += c.length + 1;
           continue;
         }
-        ranges.push(braceEscape(n));
+        ranges2.push(braceEscape(n));
         i += c.length;
       }
       if (endPos < i) {
         return [noMatch, 0];
       }
-      if (!ranges.length && !negs.length) {
+      if (!ranges2.length && !negs.length) {
         return [noMatch, glob2.length - pos];
       }
-      const sranges = "[" + (negate ? "^" : "") + ranges.join("") + "]";
+      const sranges = "[" + (negate ? "^" : "") + ranges2.join("") + "]";
       const snegs = "[" + (negate ? "" : "^") + negs.join("") + "]";
-      const comb = "^" + (ranges.length && negs.length ? "(" + sranges + "|" + snegs + ")" : ranges.length ? sranges : snegs);
+      const comb = "^" + (ranges2.length && negs.length ? "(" + sranges + "|" + snegs + ")" : ranges2.length ? sranges : snegs);
       return [new RegExp(comb, nocase ? "iu" : "u"), endPos - pos];
     };
   }
@@ -79206,7 +79233,7 @@ function toYaml(doc) {
 import { readFileSync as readFileSync60, appendFileSync as appendFileSync8, writeFileSync as writeFileSync32, mkdirSync as mkdirSync34, existsSync as existsSync57, readdirSync as readdirSync28, statSync as statSync18, rmSync as rmSync11 } from "node:fs";
 import { dirname as dirname24, join as join61 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-var VERSION3 = "0.8.0-rc.3";
+var VERSION3 = "0.8.0-rc.4";
 var USAGE2 = `bsf ${VERSION3} \u2014 Build Software Factory runner
 
   bsf policy --pr N [--report-check NAME]

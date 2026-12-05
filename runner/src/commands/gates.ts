@@ -258,6 +258,8 @@ export interface CoverageMeasurement {
   readonly diff_pct: number;
   readonly total_pct: number;
   readonly skips: number;
+  /** Changed lines no test runs, per file. */
+  readonly uncovered?: readonly string[];
 }
 
 export interface CoverageVerdict {
@@ -277,7 +279,8 @@ export function checkCoverage(current: Coverage, measured: CoverageMeasurement):
 
   if (measured.diff_pct < current.diff_min_pct) {
     failures.push(
-      `diff coverage ${measured.diff_pct}% is below the minimum ${current.diff_min_pct}%`,
+      `diff coverage ${measured.diff_pct}% is below the minimum ${current.diff_min_pct}%` +
+        (measured.uncovered === undefined || measured.uncovered.length === 0 ? "" : `. No test runs these changed lines: ${measured.uncovered.join("; ")}`),
     );
   }
   if (measured.total_pct < current.floor_pct) {

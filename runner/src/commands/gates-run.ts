@@ -16,7 +16,7 @@ import {
   eslintSuppressions,
   parseEslintSuppressions,
   readCoverage,
-  diffCoverage,
+  diffCoverage, uncoveredChanged,
   countSkips,
   type Finding,
   type ToolRunResult,
@@ -576,6 +576,7 @@ export async function runCoverageGate(args: {
     diff_pct: behaviourPreserving ? 100 : (diff ?? 100),
     total_pct: coverage.total_pct,
     skips,
+    uncovered: uncoveredChanged(coverage, args.changedFiles, args.changedLines),
   });
 
   const lines: string[] = [];
