@@ -16,6 +16,7 @@
 import { awfCost } from "../lib/awf-cost.js";
 import { activityFrom, type Activity } from "../lib/stream-events.js";
 import { redact } from "./mine.js";
+import { rateLimited } from "../lib/github.js";
 
 export const LIVE_CHECK_PREFIX = "factory/live: ";
 export const STATUS_MARK = (workItem: string): string => `<!-- bsf:status:${workItem} -->`;
@@ -460,6 +461,8 @@ export function standingOf(o: {
 export async function watch(io: WatchIO, opts: { readonly once?: boolean; readonly everyMs?: number; readonly maxTicks?: number } = {}): Promise<number> {
   const seen = new Set<string>();
   let lastHead = "";
+  let failures = 0;
+  let lastError = "";
   const say = (head: string): void => {
     if (head === lastHead) return;
     io.print(`== ${head}`);
@@ -492,12 +495,26 @@ export async function watch(io: WatchIO, opts: { readonly once?: boolean; readon
         }
         say(head);
       }
+      failures = 0;
+      lastError = "";
     } catch (e) {
-      // A failed read is a blink, not the end of the request.
-      io.print(`(could not read GitHub, trying again: ${e instanceof Error ? e.message : String(e)})`);
+      // A failed read is a blink, not the end of the request. One that keeps
+      // failing is said once and asked less often: retrying every five seconds
+      // against a spent request limit kept it spent.
+      failures++;
+      const said = e instanceof Error ? e.message : String(e);
+      const spent = rateLimited(said) !== null;
+      const line = spent
+        ? "(your GitHub request limit is spent; checking again every few minutes until it resets)"
+        : `(could not read GitHub, trying again: ${said})`;
+      const key = spent ? line : said.replace(/request ID \S+|timestamp [^.]+/g, "");
+      if (key !== lastError) io.print(line);
+      lastError = key;
+      if (spent) failures = Math.max(failures, 7);
     }
     if (opts.once === true) return 0;
-    await io.sleep(opts.everyMs ?? (lastHead.startsWith("== Talking") || lastHead.startsWith("Talking") ? 2_000 : 5_000));
+    const every = opts.everyMs ?? (lastHead.startsWith("== Talking") || lastHead.startsWith("Talking") ? 2_000 : 5_000);
+    await io.sleep(failures === 0 ? every : Math.min(every * 2 ** Math.min(failures - 1, 10), 5 * 60_000));
   }
   return 0;
 }

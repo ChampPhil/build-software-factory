@@ -3247,7 +3247,9 @@ async function watchCommand(target: string | undefined, args: Args): Promise<num
   // From a person's checkout there is no GITHUB_REPOSITORY: the origin says which repo.
   const repo = resolveRepo(typeof args["repo"] === "string" ? args["repo"] : undefined);
   if (repo === null) die("could not tell which repository: pass --repo owner/name");
-  const gh = new GitHub({ repo });
+  // The records come over git, which GitHub's request limit does not count: a
+  // watch left open for hours would otherwise spend the person's own limit.
+  const gh = new GitHub({ repo, ...(process.env["BSF_DATA_OVER_GIT"] === "0" ? {} : { gitRemote: `https://github.com/${repo}.git` }) });
   const store = new FactoryStore(gh);
   type Rec = { step: string; phase?: string | null; progress?: { check_id: number }; actions_run?: number; work_item?: string };
   const findItem = async (): Promise<string | null> => {

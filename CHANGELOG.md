@@ -6,6 +6,8 @@ sees in their upgrade pull request.
 
 ## v0.8.0 (2026-12-05)
 
+- `bsf watch` reads the factory's records over git, says a spent request limit
+  once and waits it out instead of asking again every five seconds.
 - A conversation read while GitHub had dropped one of its writes keeps what was
   already said: a changed summary is v2, not a second v1.
 - A busy factory no longer spends GitHub's hourly limit on itself: the data

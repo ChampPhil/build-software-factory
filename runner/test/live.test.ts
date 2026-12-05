@@ -236,3 +236,24 @@ describe("the activity a finished step keeps", () => {
     expect(activityPath(77, "builder", 2, ["activity/77/builder-2.json"])).toBe("activity/77/builder-2-2.json");
   });
 });
+
+describe("watch against a failing GitHub", () => {
+  it("says a spent limit once and waits minutes, not seconds", async () => {
+    const printed: string[] = [];
+    const waits: number[] = [];
+    await watch(
+      {
+        liveRecord: async () => {
+          throw new Error("gh: API rate limit exceeded for user ID 1. request ID A:B timestamp x.");
+        },
+        standing: async () => ({ line: "", done: false }),
+        check: async () => null,
+        print: (l) => void printed.push(l),
+        sleep: async (ms) => void waits.push(ms),
+      },
+      { maxTicks: 5 },
+    );
+    expect(printed).toHaveLength(1);
+    expect(Math.min(...waits)).toBeGreaterThanOrEqual(5 * 60_000);
+  });
+});

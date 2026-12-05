@@ -26910,6 +26910,8 @@ function standingOf(o) {
 async function watch(io, opts = {}) {
   const seen = /* @__PURE__ */ new Set();
   let lastHead = "";
+  let failures = 0;
+  let lastError = "";
   const say2 = (head) => {
     if (head === lastHead) return;
     io.print(`== ${head}`);
@@ -26942,11 +26944,21 @@ async function watch(io, opts = {}) {
         }
         say2(head);
       }
+      failures = 0;
+      lastError = "";
     } catch (e) {
-      io.print(`(could not read GitHub, trying again: ${e instanceof Error ? e.message : String(e)})`);
+      failures++;
+      const said2 = e instanceof Error ? e.message : String(e);
+      const spent = rateLimited(said2) !== null;
+      const line = spent ? "(your GitHub request limit is spent; checking again every few minutes until it resets)" : `(could not read GitHub, trying again: ${said2})`;
+      const key = spent ? line : said2.replace(/request ID \S+|timestamp [^.]+/g, "");
+      if (key !== lastError) io.print(line);
+      lastError = key;
+      if (spent) failures = Math.max(failures, 7);
     }
     if (opts.once === true) return 0;
-    await io.sleep(opts.everyMs ?? (lastHead.startsWith("== Talking") || lastHead.startsWith("Talking") ? 2e3 : 5e3));
+    const every = opts.everyMs ?? (lastHead.startsWith("== Talking") || lastHead.startsWith("Talking") ? 2e3 : 5e3);
+    await io.sleep(failures === 0 ? every : Math.min(every * 2 ** Math.min(failures - 1, 10), 5 * 6e4));
   }
   return 0;
 }
@@ -26957,6 +26969,7 @@ var init_live = __esm({
     init_awf_cost();
     init_stream_events();
     init_mine();
+    init_github();
     LIVE_CHECK_PREFIX = "factory/live: ";
     STATUS_MARK = (workItem) => `<!-- bsf:status:${workItem} -->`;
     PR_LINE_OPEN = "<!-- bsf:live-pr -->";
@@ -82307,7 +82320,7 @@ async function watchCommand(target, args) {
   const { resolveRepo: resolveRepo2 } = await Promise.resolve().then(() => (init_post_comment(), post_comment_exports));
   const repo = resolveRepo2(typeof args["repo"] === "string" ? args["repo"] : void 0);
   if (repo === null) die("could not tell which repository: pass --repo owner/name");
-  const gh = new GitHub({ repo });
+  const gh = new GitHub({ repo, ...process.env["BSF_DATA_OVER_GIT"] === "0" ? {} : { gitRemote: `https://github.com/${repo}.git` } });
   const store = new FactoryStore4(gh);
   const findItem = async () => {
     if (target.startsWith("wi_")) return target;
