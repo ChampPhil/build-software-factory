@@ -6,6 +6,12 @@ sees in their upgrade pull request.
 
 ## v0.8.0 (2026-12-05)
 
+- A busy factory no longer spends GitHub's hourly limit on itself: the data
+  ref is read over git in Actions, a conflict scan no longer restarts a rebuild
+  that is already queued (a run every 22 seconds), and a settle the limit
+  blocks keeps its hold for a rollup to charge from the step's measure, never
+  at the allowance for want of a request.
+
 ### A request is talked through live, and nothing is built until you agree
 
 Asking for a feature took five and a half minutes to get a first question, and

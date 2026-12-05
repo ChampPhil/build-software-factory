@@ -1,5 +1,6 @@
 import type { GitHub, PullResponse } from "../lib/github.js";
-import { FactoryStore } from "../lib/store.js";
+import { FactoryStore, json } from "../lib/store.js";
+import { itemsWithLiveRuns } from "./run-lifecycle.js";
 
 /**
  * `bsf conflicts scan` — runs on every push to main (doc 07).
@@ -17,6 +18,9 @@ import { FactoryStore } from "../lib/store.js";
  * and conflicts with its siblings, so the first to merge sends the rest back
  * for another rebuild. Five PRs on one file can cost twenty rebuilds that way,
  * each one a full builder run.
+ *
+ * A scan starts nothing while a conflicting item has a run queued or going,
+ * and starts one PR's rebuild at most once an hour on an unchanged main.
  *
  * Serialising costs nothing because the queue drains itself: a rebuild that
  * lands is a push to main, which is this scan's trigger. A rebuild that fails
@@ -36,6 +40,8 @@ export interface ConflictsOptions {
   readonly waitMs?: number;
   readonly ref?: string;
   readonly dispatch?: boolean;
+  /** The default branch's commit this scan runs against, when the workflow knows it. */
+  readonly main?: string;
   /**
    * A client on the workflow's own GITHUB_TOKEN, for the factory/conflicts
    * check. Its "Rebuild on main" button reaches a workflow only when the check
@@ -75,19 +81,35 @@ export async function runConflictsCommand(opts: ConflictsOptions): Promise<Confl
 
   const dispatched: string[] = [];
   const queued: string[] = [];
-  if (opts.dispatch !== false) {
-    const [head, ...waiting] = ordered;
-    if (head !== undefined) {
-      await requestRebuild(opts.gh, head.work_item, head.pr, opts.ref);
-      dispatched.push(head.work_item);
+  if (opts.dispatch !== false && ordered.length > 0) {
+    const status = new Map(ledger.open.map((o) => [o.work_item, o.status]));
+    const live = await itemsWithLiveRuns(opts.gh, opts.now);
+    // One rebuild at a time: while one has a run queued or going, another
+    // dispatch only replaces the run waiting behind it, whose cancellation
+    // started this scan again, which dispatched again: a run every 22 seconds.
+    let current = ordered.find((c) => live.has(c.work_item));
+    if (current === undefined) {
+      const tried = await readTried(store, opts.now);
+      const main = opts.main ?? "";
+      // Only an item a rebuild can claim, and not one already tried on this
+      // main: a rebuild that ends without replacing its PR would otherwise be
+      // started again by its own end, forever. The next in order goes instead.
+      current = ordered.find((c) => ["in_review", "escalated"].includes(status.get(c.work_item) ?? "") && !triedOn(tried[String(c.pr)], main, opts.now));
+      if (current !== undefined) {
+        await store.put([{ path: TRIED, content: json({ ...tried, [String(current.pr)]: { main, at: opts.now } }) }], `conflicts: rebuild #${current.pr}`, { verify: false });
+        await requestRebuild(opts.gh, current.work_item, current.pr, opts.ref);
+        dispatched.push(current.work_item);
+      }
     }
-    for (const w of waiting) queued.push(w.work_item);
+    for (const c of ordered) if (c !== current) queued.push(c.work_item);
 
     // Every conflicting PR gets the check, so each one says what is happening
-    // to it. A queued PR that said nothing would read as forgotten.
-    if (opts.checks !== undefined) {
-      for (let i = 0; i < ordered.length; i++) {
-        const c = ordered[i]!;
+    // to it. A queued PR that said nothing would read as forgotten. With no
+    // rebuild going or starting, the checks already there stand.
+    if (opts.checks !== undefined && current !== undefined) {
+      const inOrder = [current, ...ordered.filter((c) => c !== current)];
+      for (let i = 0; i < inOrder.length; i++) {
+        const c = inOrder[i]!;
         await conflictCheck(opts.checks, c.pr, i === 0 ? undefined : i).catch((e: Error) => {
           process.stderr.write(`could not put the factory/conflicts check on #${c.pr}: ${e.message}\n`);
         });
@@ -98,6 +120,23 @@ export async function runConflictsCommand(opts: ConflictsOptions): Promise<Confl
   }
 
   return { conflicting, clean, unknown, dispatched, queued };
+}
+
+/** Rebuilds the scan started, by PR: the main they were started on, and when. */
+const TRIED = "conflicts/tried.json";
+/** On an unchanged main, a rebuild that did not replace its PR waits this long before the scan starts it again. */
+export const RETRY_AFTER_MS = 60 * 60 * 1000;
+
+type Tried = Record<string, { readonly main: string; readonly at: string }>;
+
+/** What the scan tried lately; older entries are dropped on the next write. */
+async function readTried(store: FactoryStore, now: string): Promise<Tried> {
+  const all = (await store.data.readJson<Tried>(TRIED)) ?? {};
+  return Object.fromEntries(Object.entries(all).filter(([, t]) => Date.parse(now) - Date.parse(t.at) < RETRY_AFTER_MS));
+}
+
+function triedOn(t: Tried[string] | undefined, main: string, now: string): boolean {
+  return t !== undefined && t.main === main && Date.parse(now) - Date.parse(t.at) < RETRY_AFTER_MS;
 }
 
 export interface Conflicting {
