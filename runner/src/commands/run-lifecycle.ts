@@ -1,6 +1,6 @@
 import { scopeOf, scopesOverlap, filesNamedIn } from "../lib/scope.js";
 import { setStatus } from "./live.js";
-import { closePullWithReason } from "../lib/github.js";
+import { closePullWithReason, notFound } from "../lib/github.js";
 import { runId as newRunId } from "../lib/ids.js";
 import { FactoryStore, LEDGER, json, livePath, runPath, workItemPath, type Ledger } from "../lib/store.js";
 import { appendTurn } from "./brainstorm.js";
@@ -727,6 +727,11 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
           : report.next === "nothing_to_change"
             ? "needs_info"
             : "escalated";
+  // Merge reads only PRs that are out of draft, so clearing is what hands the
+  // PR to merge (or to a person, when its pipeline needs one). Before the run
+  // is recorded as finished: if GitHub refuses, the run is still unfinished
+  // and is finished later, never recorded as cleared behind a draft.
+  if (pr !== null && report.next === "clear") await opts.gh.markReady(pr);
   const now = opts.now();
   const ledger = await store.ledger(now);
   // New news about the item, so the one reminder it may get starts over.
@@ -747,7 +752,13 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
     [
       { path: workItemPath(item.id), content: json(next) },
       { path: LEDGER, content: json(withStatus(ledger, next, status, pr, now)) },
-      ...endLive(opts.runId, item.id, live?.actions_run, now),
+      // A retry's live record goes only once the next attempt is dispatched,
+      // so a dispatch GitHub refuses is made again (finishStalledRuns).
+      ...(report.next !== "retry"
+        ? endLive(opts.runId, item.id, live?.actions_run, now)
+        : (live as { schema?: string } | null)?.schema === "live/1"
+          ? [{ path: livePath(opts.runId), content: json({ ...live, finishing_at: now }) }]
+          : []),
       ...(handed === null ? [] : [{ path: handoffPath(opts.runId), content: null }]),
       record(report, finalChecks, finalHead, status),
       ...(failures === null ? [] : [{ path: gateFailuresPath(item.id), content: json(failures) }]),
@@ -764,6 +775,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
       attempt: String(report.attempt),
       pr_number: String(pr ?? 0),
     });
+    await store.put(endLive(opts.runId, item.id, live?.actions_run, opts.now()), `run ${opts.runId}: attempt ${report.attempt} dispatched`);
     // Say, where the reviewer is looking, that the factory is not waiting for
     // them: what was rejected, and that it is already fixing it.
     if (pr !== null) {
@@ -786,11 +798,6 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
         .catch(() => undefined);
       await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${issue}/labels`, { labels: ["factory:queued"] }).catch(() => undefined);
     }
-  }
-  if (pr !== null && report.next === "clear") {
-    // Merge reads only PRs that are out of draft, so clearing is what hands
-    // the PR to merge (or to a person, when its pipeline needs one).
-    await opts.gh.markReady(pr);
   }
   if (pr !== null && (report.next === "clear" || report.next === "escalate")) {
     const label = report.next === "clear" ? "factory:cleared" : "factory:escalated";
@@ -1289,6 +1296,136 @@ export async function itemStatus(gh: GitHub, workItem: string): Promise<string> 
 
 /* ------------------------------------------------------------------ reaper */
 
+/**
+ * An Actions run's status. A run GitHub no longer has is over. Any other
+ * failure to ask is "unknown", never over: with the rate limit spent, every
+ * live run read as dead, and its item was queued to be built a second time.
+ */
+async function actionsRunStatus(gh: GitHub, run: number): Promise<string> {
+  // A rollup asks about the same live runs three times over; one answer
+  // serves it for the few seconds it takes.
+  const seen = runStatuses.get(gh) ?? new Map<number, { status: string; at: number }>();
+  runStatuses.set(gh, seen);
+  const was = seen.get(run);
+  if (was !== undefined && Date.now() - was.at < STATUS_FRESH_MS) return was.status;
+  let status: string;
+  try {
+    status = (await gh.get<{ status?: string }>(`repos/${gh.repo}/actions/runs/${run}`)).status ?? "unknown";
+  } catch (e) {
+    status = notFound(e) ? "completed" : "unknown";
+  }
+  if (status !== "unknown") seen.set(run, { status, at: Date.now() });
+  return status;
+}
+
+const STATUS_FRESH_MS = 20_000;
+const runStatuses = new WeakMap<GitHub, Map<number, { status: string; at: number }>>();
+
+interface LiveRecord {
+  readonly run: string;
+  readonly work_item: string;
+  readonly started_at: string;
+  readonly attempt?: number;
+  readonly actions_run?: number;
+  readonly finishing_at?: string;
+}
+
+/** How long a run being finished is left to the job finishing it. */
+const FINISHING_MS = 10 * 60_000;
+
+/**
+ * The pull request an Actions run opened: gh-aw writes the run's id into the
+ * body of the one it opens. Only the factory's own branches opened by a bot
+ * count, so nobody else's text can claim a run.
+ */
+export async function pullOfActionsRun(gh: GitHub, actionsRun: number): Promise<number | null> {
+  const open = await gh.get<{ number: number; body?: string | null; user?: { type?: string }; head?: { ref?: string; repo?: { full_name?: string } | null } }[]>(
+    `repos/${gh.repo}/pulls?state=open&per_page=100`,
+  );
+  const marker = new RegExp(`<!-- gh-aw-agentic-workflow:[^\\n]*?[ ,]id: ${actionsRun}[ ,]`);
+  const found = (Array.isArray(open) ? open : []).find(
+    (p) => p.user?.type === "Bot" && p.head?.repo?.full_name === gh.repo && (p.head.ref ?? "").startsWith("factory/") && marker.test(p.body ?? ""),
+  );
+  return found?.number ?? null;
+}
+
+/** What the build of an Actions run came to, as after-gates is told it. */
+async function buildResultOf(gh: GitHub, actionsRun: number): Promise<string> {
+  const { jobs } = await gh.get<{ jobs?: { name: string; conclusion: string | null }[] }>(`repos/${gh.repo}/actions/runs/${actionsRun}/jobs?per_page=100`);
+  const ran = (jobs ?? []).filter((j) => /^(build|build-host|hardener)( \/ |$)/.test(j.name) && j.conclusion !== "skipped");
+  if (ran.length === 0) return "";
+  return ran.find((j) => j.conclusion === "failure" || j.conclusion === "cancelled")?.conclusion ?? "success";
+}
+
+export interface FinishedLate {
+  readonly run: string;
+  readonly work_item: string;
+  readonly next: string;
+  readonly pr: number | null;
+}
+
+/**
+ * Finish the runs whose own finishing step never did: after-gates failed on a
+ * spent rate limit, and the item read "running" for good, its pull request a
+ * draft without its report and no run record written. Everything needed is
+ * recorded: the live record names the run, its item and its Actions run, the
+ * steps are on the data ref, and the pull request names the run that opened
+ * it. A run with no pull request is left to the reaper, which queues it again,
+ * except where the item already says what became of it.
+ *
+ * publish renders the pull request's report, as after-gates does first.
+ */
+export async function finishStalledRuns(opts: {
+  readonly gh: GitHub;
+  readonly now: () => string;
+  readonly maxAttempts: number;
+  readonly publish?: (workItem: string, pr: number) => Promise<unknown>;
+  readonly log?: (line: string) => void;
+}): Promise<readonly FinishedLate[]> {
+  const store = new FactoryStore(opts.gh);
+  const done: FinishedLate[] = [];
+  for (const p of (await store.data.list("live/")).filter((x) => x.endsWith(".json"))) {
+    try {
+      const live = await store.data.readJson<LiveRecord>(p);
+      if (live === null || live.actions_run === undefined) continue;
+      if (live.finishing_at !== undefined && Date.parse(opts.now()) - Date.parse(live.finishing_at) < FINISHING_MS) continue;
+      // Parked on the gates: factory-gates' decide job, or the sweep, finishes it.
+      if ((await store.data.read(handoffPath(live.run))) !== null) continue;
+      const item = await store.get<WorkItemDoc>(workItemPath(live.work_item), "work-item");
+      // A later run has had the item since: this record is only left over.
+      if (item === null || (item.runs ?? []).at(-1) !== live.run) continue;
+      if ((await actionsRunStatus(opts.gh, live.actions_run)) !== "completed") continue;
+      const running = item.status === "running";
+      const pr = running ? item.pr ?? (await pullOfActionsRun(opts.gh, live.actions_run)) : item.pr ?? null;
+      if (running && pr === null) continue;
+      // The run that opened a pull request built it. One working on a pull
+      // request it was given may not have got that far.
+      const built = pr === null ? "" : running && item.pr !== null && item.pr !== undefined ? await buildResultOf(opts.gh, live.actions_run) : "success";
+      if (running && pr !== null) {
+        await opts.publish?.(item.id, pr).catch((e: unknown) => opts.log?.(`PR #${pr}: its report is not on it yet (${e instanceof Error ? e.message.split("\n")[0] : String(e)})`));
+      }
+      const r = await finishRun({
+        gh: opts.gh,
+        workItem: item.id,
+        runId: live.run,
+        attempt: live.attempt ?? 1,
+        maxAttempts: opts.maxAttempts,
+        pr,
+        buildResult: built,
+        now: opts.now,
+        waitMs: 0,
+        pollMs: 60_000,
+      });
+      if (!running) await announceTerminalState(opts.gh, item.id);
+      done.push({ run: live.run, work_item: item.id, next: r.next, pr });
+    } catch (e) {
+      // The live record stays, so the next rollup tries again.
+      opts.log?.(`${p} could not be finished yet: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
+    }
+  }
+  return done;
+}
+
 /** A live record older than this with no Actions run to ask about is presumed dead. */
 const STALE_MS = 6 * 3_600_000;
 
@@ -1313,19 +1450,23 @@ export async function reapStaleRuns(gh: GitHub, now: string): Promise<ReapReport
     if (live === null) continue;
     let dead: boolean;
     if (live.actions_run !== undefined) {
-      const run = await gh
-        .get<{ status?: string }>(`repos/${gh.repo}/actions/runs/${live.actions_run}`)
-        .catch(() => ({ status: "completed" }));
-      dead = run.status === "completed";
+      dead = (await actionsRunStatus(gh, live.actions_run)) === "completed";
     } else {
       dead = Date.parse(now) - Date.parse(live.started_at) > STALE_MS;
     }
     if (!dead) continue;
-    changes.push({ path: p, content: null });
     const item = await store.get<WorkItemDoc>(workItemPath(live.work_item), "work-item");
     // Requeue only if this run was the item's latest and left it running: a
     // later run, or a person, has had it since.
     const requeue = item !== null && item.status === "running" && (item.runs ?? []).at(-1) === live.run;
+    // A run with a pull request is not thrown away and built again: it is
+    // finished (finishStalledRuns), so its record is kept for that.
+    // After a day of failing to, it is queued again like any other.
+    if (requeue && live.actions_run !== undefined && Date.parse(now) - Date.parse(live.started_at) < STALE_MS) {
+      const opened = item.pr ?? (await pullOfActionsRun(gh, live.actions_run).catch(() => "unknown" as const));
+      if (opened !== null && opened !== undefined) continue;
+    }
+    changes.push({ path: p, content: null });
     if (requeue) {
       changes.push({ path: workItemPath(item.id), content: json({ ...item, status: "queued" }) });
       ledger = withStatus(ledger, item, "queued", item.pr ?? null, now);
@@ -1401,10 +1542,7 @@ export async function itemsWithLiveRuns(
     if (live?.work_item === undefined) continue;
     if (live.actions_run !== undefined && live.actions_run === opts.selfRun) continue;
     if (live.actions_run !== undefined) {
-      const run = await gh
-        .get<{ status?: string }>(`repos/${gh.repo}/actions/runs/${live.actions_run}`)
-        .catch(() => ({ status: "completed" }));
-      if (run.status !== "completed") active.add(live.work_item);
+      if ((await actionsRunStatus(gh, live.actions_run)) !== "completed") active.add(live.work_item);
     } else if (live.started_at !== undefined && Date.parse(now) - Date.parse(live.started_at) <= STALE_MS) {
       active.add(live.work_item);
     }
@@ -1423,7 +1561,12 @@ export async function itemsWithLiveRuns(
       .get<{ workflow_runs?: { id?: number; display_title?: string; name?: string }[] }>(
         `repos/${gh.repo}/actions/workflows/factory-run.yml/runs?status=${status}&per_page=100`,
       )
-      .catch(() => ({ workflow_runs: [] }));
+      // No such workflow is no runs. A refused request is not: read as "no
+      // runs", it started a second run of an item that already had one.
+      .catch((e: unknown) => {
+        if (notFound(e)) return { workflow_runs: [] };
+        throw e;
+      });
     for (const r of runs.workflow_runs ?? []) {
       if (r.id !== undefined && (r.id === opts.selfRun || (status === "in_progress" && released.has(r.id)))) continue;
       const wi = workItemOfRunTitle(r.display_title ?? "");

@@ -35,7 +35,7 @@ vi.mock("../src/lib/store.js", async (orig) => {
   return { ...real, FactoryStore };
 });
 
-const { startRun, finishRun, gateVerdicts, gateFailuresPath, reapStaleRuns, prClosed, dropItems, clearHeldChange, advanceLiveFromSteps, furthestLiveStep, stepsFromRef, stepsForRecord, measuredCost, openedRunRecord } = await import("../src/commands/run-lifecycle.js");
+const { startRun, finishRun, gateVerdicts, gateFailuresPath, reapStaleRuns, prClosed, dropItems, clearHeldChange, advanceLiveFromSteps, furthestLiveStep, stepsFromRef, stepsForRecord, measuredCost, openedRunRecord, finishStalledRuns } = await import("../src/commands/run-lifecycle.js");
 
 const WI = "wi_01M7XHGA7F5CNWC3BD3BSP0WYW";
 const RUN = "run_01M7XHGA7F5CNWC3BD3BSP0WYX";
@@ -744,5 +744,83 @@ describe("what holds an item (an answer must never be stranded)", () => {
   it("a dispatched run that has not started yet holds it, so it is not dispatched twice", async () => {
     const { itemsWithLiveRuns } = await import("../src/commands/run-lifecycle.js");
     expect([...(await itemsWithLiveRuns(actions([{ id: 78, status: "queued", display_title: `factory run ${WI}` }]), NOW))]).toEqual([WI]);
+  });
+});
+
+describe("a run whose finishing step met a spent rate limit", () => {
+  const body = "<!-- gh-aw-agentic-workflow: Builder, engine: claude, id: 42, workflow_id: factory-role-builder, run: u -->";
+  const passed = [{ name: "factory/gates", status: "completed", conclusion: "success" }];
+  const world = (checks: typeof passed) => {
+    const w = fakeGh([checks]);
+    const gh = w.gh as unknown as { get: (p: string) => Promise<unknown>; markReady: () => Promise<void> };
+    const inner = gh.get;
+    gh.get = async (path: string) => {
+      if (path.endsWith("/actions/runs/42")) return { status: "completed" };
+      if (path.includes("/actions/runs/42/jobs")) return { jobs: [{ name: "build / agent", conclusion: "success" }] };
+      if (path.includes("/pulls?state=open")) return [{ number: 5, body, user: { type: "Bot" }, head: { ref: "factory/feat/x", repo: { full_name: "o/r" } } }];
+      return inner(path);
+    };
+    return { ...w, raw: gh };
+  };
+  const later = (gh: never, published: number[]) =>
+    finishStalledRuns({ gh, now: () => "2026-11-20T02:00:00Z", maxAttempts: 3, publish: async (_w, pr) => void published.push(pr) });
+  beforeEach(() => {
+    files.set(`work-items/${WI}.json`, JSON.stringify({ ...item("running"), runs: [RUN] }));
+    files.set(`live/${RUN}.json`, JSON.stringify({ run: RUN, work_item: WI, started_at: "2026-11-20T00:00:00Z", attempt: 1, actions_run: 42 }));
+  });
+
+  it("is finished later: the report published, the PR ready, the run recorded", async () => {
+    const w = world(passed);
+    const published: number[] = [];
+    const done = await later(w.gh, published);
+    expect(done).toEqual([{ run: RUN, work_item: WI, next: "clear", pr: 5 }]);
+    expect(published).toEqual([5]);
+    expect(w.sent.some((s) => s.method === "READY")).toBe(true);
+    expect(JSON.parse(files.get(`work-items/${WI}.json`)!)).toMatchObject({ status: "in_review", pr: 5 });
+    expect(files.has(`runs/${RUN}.json`)).toBe(true);
+    expect(files.has(`live/${RUN}.json`)).toBe(false);
+    await expect(later(w.gh, published)).resolves.toEqual([]);
+  });
+
+  it("is handed to the gates when they have not reported", async () => {
+    const w = world([]);
+    await later(w.gh, []);
+    expect(files.has(`handoff/${RUN}.json`)).toBe(true);
+    expect(JSON.parse(files.get(`work-items/${WI}.json`)!).status).toBe("in_review");
+  });
+
+  it("stays unfinished while GitHub still refuses, and is never recorded as cleared behind a draft", async () => {
+    const w = world(passed);
+    const ready = w.raw.markReady;
+    w.raw.markReady = async () => {
+      throw new Error("gh: API rate limit exceeded");
+    };
+    await expect(later(w.gh, [])).resolves.toEqual([]);
+    expect(files.has(`live/${RUN}.json`)).toBe(true);
+    expect(JSON.parse(files.get(`work-items/${WI}.json`)!).status).toBe("running");
+    // The reaper does not throw it away and build it again meanwhile.
+    await expect(reapStaleRuns(w.gh, "2026-11-20T02:00:00Z")).resolves.toEqual({ reaped: [] });
+    w.raw.markReady = ready;
+    await expect(later(w.gh, [])).resolves.toHaveLength(1);
+  });
+
+  it("makes a retry's dispatch again when GitHub refused it", async () => {
+    const w = world([
+      { name: "factory/gate-static", status: "completed", conclusion: "failure" },
+      { name: "factory/gates", status: "completed", conclusion: "failure" },
+    ]);
+    const gh = w.raw as unknown as { dispatchWorkflow: (...a: unknown[]) => Promise<void> };
+    const dispatch = gh.dispatchWorkflow;
+    gh.dispatchWorkflow = async () => {
+      throw new Error("gh: API rate limit exceeded");
+    };
+    files.set(`live/${RUN}.json`, JSON.stringify({ schema: "live/1", run: RUN, work_item: WI, pipeline: "product_work", step: "gate", started_at: "2026-11-20T00:00:00Z", attempt: 1, actions_run: 42 }));
+    await expect(later(w.gh, [])).resolves.toEqual([]);
+    expect(files.has(`live/${RUN}.json`)).toBe(true);
+    gh.dispatchWorkflow = dispatch;
+    const much = await finishStalledRuns({ gh: w.gh, now: () => "2026-11-20T03:00:00Z", maxAttempts: 3 });
+    expect(much).toEqual([{ run: RUN, work_item: WI, next: "retry", pr: 5 }]);
+    expect(w.dispatched).toHaveLength(1);
+    expect(files.has(`live/${RUN}.json`)).toBe(false);
   });
 });

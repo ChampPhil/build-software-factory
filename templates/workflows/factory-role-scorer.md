@@ -49,6 +49,14 @@ github-app:
   client-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
   private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
 
+# gh-aw's own daily AI-credits check is off: on a pull request it re-read every
+# run of the day, about 80 requests of the App's hour per role, could not
+# account a caller with two roles, and so assumed the limit was passed
+# (gh-aw v1.3.1 check_daily_aic_workflow_guardrail.cjs; reference/cost-management
+# documents -1). `bsf budget reserve` holds the same 24-hour limit, per role,
+# from the factory's own record, set by GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS.
+max-daily-ai-credits: -1
+
 engine:
   id: claude
   model: ${{ inputs.model }}
@@ -104,6 +112,9 @@ tools:
   bash: [":*"]
 
 safe-outputs:
+  # An ordinary link in what the agent writes, such as Claude Code's footer.
+  # Only URL domains: secret redaction is separate and unchanged.
+  allowed-domains: [claude.com]
   upload-artifact:
   threat-detection:
     enabled: true
@@ -177,6 +188,7 @@ pre-agent-steps:
       BUDGET_KEY: ${{ inputs.budget_key || format('{0}-{1}-scorer-{2}', github.run_id, github.run_attempt, inputs.attempt) }}
       PIPELINE: ${{ inputs.pipeline }}
       MODEL: ${{ inputs.model }}
+      BSF_MAX_DAILY_AI_CREDITS: ${{ vars.GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS || '5000' }}
     run: bsf budget reserve --key "$BUDGET_KEY" --pipeline "$PIPELINE" --role scorer --model "$MODEL" --detection-model claude-haiku-5-5 --detection-cap 50
   # What the agent is doing and what it has spent, published while it works:
   # the factory/live check run and the request's status comment. It runs on

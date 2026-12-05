@@ -734,6 +734,7 @@ jobs:
           PR: ${{ needs.build.outputs.created_pr_number || needs.build-host.outputs.created_pr_number || needs.hardener.outputs.created_pr_number || inputs.pr_number }}
         run: bsf report publish --work-item "$WORK_ITEM" --pr "$PR"
       - name: Hand the run to the gates, or decide now if they are already in
+        id: hand
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           WORK_ITEM: ${{ inputs.work_item }}
@@ -744,8 +745,9 @@ jobs:
         run: >-
           bsf run after-gates "$WORK_ITEM" --run-id "$RUN_ID" --attempt "$ATTEMPT" --pr "$PR"
           --build-result "$BUILD_RESULT" --steps-dir "$RUNNER_TEMP/step-reports" --wait-min 0
+      # Handed off, the verifier has said nothing yet: the report just shown stands.
       - name: Show the verifier's evidence on the PR
-        if: always() && (needs.build.outputs.created_pr_number != '' || needs.build-host.outputs.created_pr_number != '' || needs.hardener.outputs.created_pr_number != '' || inputs.pr_number != '0')
+        if: always() && steps.hand.outputs.next != 'awaiting_gates' && (needs.build.outputs.created_pr_number != '' || needs.build-host.outputs.created_pr_number != '' || needs.hardener.outputs.created_pr_number != '' || inputs.pr_number != '0')
         continue-on-error: true
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
@@ -826,8 +828,6 @@ jobs:
           WORK_ITEM: ${{ inputs.work_item }}
         run: bsf run announce "$WORK_ITEM"
 
-  rollup:
-    needs: [plan, after-gates]
-    if: always()
-    uses: ./.github/workflows/factory-rollup.yml
-    secrets: inherit
+  # No rollup job here: factory-rollup runs when this workflow completes,
+  # however it ended. Calling it from here as well rebuilt everything twice
+  # for every run, from the same hour of the App's rate limit.

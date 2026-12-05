@@ -15,6 +15,16 @@ sees in their upgrade pull request.
   that is already queued (a run every 22 seconds), and a settle the limit
   blocks keeps its hold for a rollup to charge from the step's measure, never
   at the allowance for want of a request.
+- Much less of that limit is used: the merge queue asks a draft nothing and a
+  change whose gates have not passed only for its checks (71 requests a pass to
+  27 on a repository with 15 open PRs); gh-aw's daily AI-credits check, about 80
+  requests per role on a pull request, is off, and `bsf budget reserve` holds
+  the same 24-hour limit per role; `factory-run` no longer runs a second rollup.
+- A spent limit is harmless: a rollup waits for the reset and finishes any run
+  whose own finishing step failed (report published, PR ready, run recorded),
+  a failed request is never read as "setup has not finished" or "that run is
+  over", and a refused retry dispatch is made again.
+- Claude Code's footer link is no longer redacted out of pull request text.
 
 ### A request is talked through live, and nothing is built until you agree
 

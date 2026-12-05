@@ -65,23 +65,36 @@ export async function runMergeCommand(opts: MergeOptions): Promise<MergeReport> 
   const candidates: QueueCandidate[] = [];
   const humanPrs: { pr: number; reason: string }[] = [];
 
-  for (const brief of list) {
-    // mergeable and mergeable_state come only from the single-PR endpoint.
-    const pr = await opts.gh.pull(brief.number);
-    const queued = ledger.merge_queue.find((q) => q.pr === pr.number);
-    const item = ledger.open.find((o) => o.pr === pr.number);
+  // Every open pull request is looked at on every event that wakes the queue,
+  // so each one is asked only what can still change the answer: the pull
+  // request, four requests each, spent a third of the installation's hour on
+  // drafts and failed changes that could not merge. A draft is asked nothing;
+  // one whose gates have not passed on its head, only for its checks.
+  for (const listed of list) {
+    const queued = ledger.merge_queue.find((q) => q.pr === listed.number);
+    const item = ledger.open.find((o) => o.pr === listed.number);
     const pipeline = (queued?.pipeline ?? item?.pipeline) as Pipeline | undefined;
 
-    const checks = await opts.gh.get<{ readonly check_runs: readonly CheckRun[] }>(
-      `repos/${opts.gh.repo}/commits/${pr.head.sha}/check-runs?per_page=100`,
-    );
+    const checks: { readonly check_runs: readonly CheckRun[] } = listed.draft
+      ? { check_runs: [] }
+      : await opts.gh.get<{ readonly check_runs: readonly CheckRun[] }>(
+          `repos/${opts.gh.repo}/commits/${listed.head.sha}/check-runs?per_page=100`,
+        );
     const conclusionOf = (name: string): string | null =>
       checks.check_runs.find((c) => c.name === name)?.conclusion ?? null;
 
     const gatesPassed = conclusionOf(gatesCheck) === "success";
     const policyPassed = conclusionOf(policyCheck) === "success";
-    const reviews = await opts.gh.pullReviews(pr.number);
-    const approvedByHuman = hasTrustedHumanApproval({
+    // mergeable and mergeable_state come only from the single-PR endpoint.
+    // The head it returns is the one merged, so its gates are asked again if
+    // it moved since the list was read.
+    const pr = gatesPassed ? await opts.gh.pull(listed.number) : listed;
+    const moved = pr.head.sha !== listed.head.sha;
+    const passed = gatesPassed && !moved;
+    // A human's pull request is only reported on, and approval decides nothing
+    // about a change whose gates have not passed.
+    const reviews = passed && pipeline !== undefined ? await opts.gh.pullReviews(pr.number) : null;
+    const approvedByHuman = reviews !== null && hasTrustedHumanApproval({
       policy: opts.policy,
       pr: {
         number: pr.number,
@@ -105,7 +118,7 @@ export async function runMergeCommand(opts: MergeOptions): Promise<MergeReport> 
       // a human PR and a factory PR cannot each pass alone and break main.
       const may = humanPrMayMerge({
         up_to_date: pr.mergeable_state !== "behind",
-        deterministic_gates_passed_on: gatesPassed ? pr.head.sha : null,
+        deterministic_gates_passed_on: passed ? pr.head.sha : null,
         head_sha: pr.head.sha,
       });
       humanPrs.push({ pr: pr.number, reason: may.reason });
@@ -117,7 +130,7 @@ export async function runMergeCommand(opts: MergeOptions): Promise<MergeReport> 
       work_item: queued?.work_item ?? item?.work_item ?? "",
       pipeline,
       eligible_at: queued?.eligible_at ?? pr.updated_at ?? opts.now,
-      gates_passed_on: gatesPassed && !pr.draft ? pr.head.sha : null,
+      gates_passed_on: passed && !pr.draft ? pr.head.sha : null,
       head_sha: pr.head.sha,
       approved_by_human: approvedByHuman,
       auto_merge_on: opts.autoMerge[pipeline] === true,
