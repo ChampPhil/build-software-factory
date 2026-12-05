@@ -28,7 +28,7 @@ describe("bsf settings", () => {
     expect(r.ok).toBe(true);
     expect(r.lines).toEqual(["Monthly budget: $35 -> $50", "Merge gardening by itself: off -> on"]);
     const text = readFileSync(join(root, ".factory/definition/factory.yaml"), "utf8");
-    expect(text).toContain("a ceiling, not an");
+    expect(text).toContain("The most the factory spends on models in a month");
     expect((parseYaml(text) as { budget: { monthly_usd: number } }).budget.monthly_usd).toBe(50);
   });
 
