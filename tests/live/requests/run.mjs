@@ -1,0 +1,479 @@
+#!/usr/bin/env node
+/**
+ * Live proof of a request's whole life on a real harness repository: the
+ * conversation, agreement, the run, parking, stopping, tidying, merging early,
+ * cost agreement and the allowance. Latencies come from GitHub's own
+ * timestamps. It files issues and posts replies as the signed-in `gh` user,
+ * who must be trusted on the harness. Never point it at a repository whose
+ * owner has not asked for it.
+ *
+ *   node tests/live/requests/run.mjs <scenario> --repo OWNER/REPO --out FILE.json [--issue N]
+ *
+ * Scenarios: l1 l2 l3 l4 l5 l6 l7 retry-at-teardown cost report
+ * Every scenario writes its row into FILE.json and a table beside it (.md).
+ */
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const argv = process.argv.slice(2);
+const scenario = argv[0];
+const opt = (name, fallback) => {
+  const i = argv.indexOf(`--${name}`);
+  return i === -1 ? fallback : argv[i + 1];
+};
+const REPO = opt("repo");
+const OUT = opt("out");
+if (!scenario || !REPO || !OUT) {
+  console.error("usage: node tests/live/requests/run.mjs <scenario> --repo OWNER/REPO --out FILE.json [--issue N]");
+  process.exit(2);
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const stamp = () => new Date().toISOString().slice(11, 19);
+const log = (...a) => console.log(stamp(), ...a);
+const secs = (from, to) => (from && to ? Math.round((Date.parse(to) - Date.parse(from)) / 100) / 10 : null);
+
+function gh(args, input) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return execFileSync("gh", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, input, stdio: ["pipe", "pipe", "pipe"] });
+    } catch (e) {
+      const text = String(e.stderr ?? e.message);
+      if (attempt >= 4 || /HTTP 404|HTTP 422/.test(text)) throw new Error(text.trim());
+      execFileSync("node", ["-e", `setTimeout(()=>{}, ${attempt * 2000})`]);
+    }
+  }
+}
+const api = (path) => JSON.parse(gh(["api", path]));
+const post = (path, body) => JSON.parse(gh(["api", "-X", "POST", path, "--input", "-"], JSON.stringify(body)));
+/** A file on the factory's data ref, or null. */
+function data(path) {
+  try {
+    return JSON.parse(gh(["api", "-H", "Accept: application/vnd.github.raw+json", `repos/${REPO}/contents/${path}?ref=refs/factory/data`]));
+  } catch (e) {
+    if (/404/.test(e.message)) return null;
+    throw e;
+  }
+}
+
+const issue = (n) => api(`repos/${REPO}/issues/${n}`);
+const comments = (n) => api(`repos/${REPO}/issues/${n}/comments?per_page=100`);
+function fileIssue(title, body, labels = []) {
+  const made = post(`repos/${REPO}/issues`, { title, body, labels });
+  log(`filed #${made.number} ${title}`);
+  return made;
+}
+function reply(n, body) {
+  const made = post(`repos/${REPO}/issues/${n}/comments`, { body });
+  log(`#${n} replied: ${body.split("\n")[0].slice(0, 90)}`);
+  return made;
+}
+
+/** The factory's conversation messages on an issue, oldest first. */
+function messages(n) {
+  const out = [];
+  for (const c of comments(n)) {
+    if (!c.body.includes("<!-- bsf:brainstorm -->")) continue;
+    const dataLine = /<!-- bsf:talk-data (.*?) -->/s.exec(c.body)?.[1];
+    const summary = /<!-- bsf:summary:[^:]+:v(\d+) -->/.exec(c.body);
+    if (summary) {
+      out.push({ kind: "summary", version: Number(summary[1]), c, done: true });
+    } else if (dataLine) {
+      const d = JSON.parse(dataLine);
+      const text = /<!-- bsf:talk-text -->\n?([\s\S]*?)\n?<!-- \/bsf:talk-text -->/.exec(c.body)?.[1] ?? "";
+      out.push({ kind: "talk", done: d.state === "done", steps: d.steps.length, text, c });
+    } else {
+      out.push({ kind: "note", done: true, text: c.body, c });
+    }
+  }
+  return out;
+}
+
+/** The ledger entry and work item behind an issue. */
+function workItemOf(n) {
+  const ledger = data("ledger.json");
+  const open = ledger?.open?.find((o) => o.source_ref === `#${n}`);
+  if (open) return { id: open.work_item, entry: open, item: data(`work-items/${open.work_item}.json`) };
+  const index = data("index.json");
+  const closed = (index?.items ?? index?.work_items ?? []).find((o) => o.source_ref === `#${n}`);
+  const id = closed?.work_item ?? closed?.id;
+  return id ? { id, entry: closed, item: data(`work-items/${id}.json`) } : null;
+}
+
+async function until(what, fn, { timeoutSec = 600, everySec = 3 } = {}) {
+  const end = Date.now() + timeoutSec * 1000;
+  for (;;) {
+    const got = await fn();
+    if (got) return got;
+    if (Date.now() > end) throw new Error(`timed out after ${timeoutSec}s waiting for ${what}`);
+    await sleep(everySec * 1000);
+  }
+}
+
+/**
+ * Wait for the factory to finish answering what came after `since` (an ISO
+ * time): returns when its first word appeared, when it was done, and the
+ * messages.
+ */
+async function answer(n, since, { timeoutSec = 600 } = {}) {
+  let first = null;
+  const seen = await until(
+    `an answer on #${n}`,
+    () => {
+      const after = messages(n).filter((m) => Date.parse(m.c.created_at) >= Date.parse(since) - 999);
+      if (after.length === 0) return null;
+      if (first === null) {
+        first = after[0].c.created_at;
+        log(`#${n} first activity ${secs(since, first)}s`);
+      }
+      const last = after.at(-1);
+      return after.every((m) => m.done) && Date.now() - Date.parse(last.c.updated_at) > 8000 ? after : null;
+    },
+    { timeoutSec, everySec: 2 },
+  );
+  const summary = seen.findLast((m) => m.kind === "summary") ?? null;
+  const done = seen.at(-1).c.updated_at;
+  log(`#${n} done ${secs(since, done)}s ${summary ? `summary v${summary.version}` : "message"}`);
+  return { first, done, seen, summary, firstSec: secs(since, first), doneSec: secs(since, done) };
+}
+
+/** Reply until a summary is on the table. Returns the exchange. */
+async function toSummary(n, since, answers) {
+  const rounds = [];
+  let at = since;
+  for (let i = 0; i < 6; i += 1) {
+    const a = await answer(n, at);
+    rounds.push({ firstSec: a.firstSec, doneSec: a.doneSec, summary: a.summary?.version ?? null, text: a.seen.map((m) => m.text ?? m.c.body).join("\n").slice(0, 4000) });
+    if (a.summary) return { rounds, summary: a.summary };
+    at = reply(n, answers[i] ?? "Go with whatever you recommend for each of those. Keep it small.").created_at;
+  }
+  throw new Error(`#${n}: no summary after six replies`);
+}
+
+const workflowRuns = (file, since) => api(`repos/${REPO}/actions/workflows/${file}/runs?per_page=50&created=${encodeURIComponent(`>=${since.slice(0, 19)}Z`)}`).workflow_runs;
+
+/** Agree, and measure how long until factory-run exists. */
+async function agree(n, text = "/agree") {
+  const wi = workItemOf(n);
+  const said = reply(n, text);
+  const run = await until(
+    "factory-run to start",
+    () => workflowRuns("factory-run.yml", said.created_at).find((r) => (r.display_title ?? r.name).includes(wi.id)),
+    { timeoutSec: 180, everySec: 3 },
+  );
+  const sec = secs(said.created_at, run.created_at);
+  log(`#${n} factory-run ${run.html_url} ${sec}s after /agree`);
+  return { workItem: wi.id, agreedAt: said.created_at, runSec: sec, run: run.html_url, runId: run.id };
+}
+
+/** Wait for the request's pull request and its checks to finish. */
+async function greenPr(n, { timeoutSec = 3600 } = {}) {
+  const pr = await until(
+    `a pull request for #${n}`,
+    () => {
+      const w = workItemOf(n);
+      const num = w?.item?.pr ?? w?.entry?.pr;
+      if (num) return api(`repos/${REPO}/pulls/${num}`);
+      if (w?.item && ["failed", "dropped", "stuck"].includes(w.item.status)) throw new Error(`#${n} is ${w.item.status}`);
+      return null;
+    },
+    { timeoutSec, everySec: 20 },
+  );
+  log(`#${n} PR #${pr.number} ${pr.html_url}`);
+  const checks = await until(
+    `checks on #${pr.number}`,
+    () => {
+      const head = api(`repos/${REPO}/pulls/${pr.number}`).head.sha;
+      const list = api(`repos/${REPO}/commits/${head}/check-runs?per_page=100`).check_runs;
+      const gates = list.find((c) => c.name === "factory/gates" && c.status === "completed");
+      const busy = list.filter((c) => c.status !== "completed" && !["factory/policy"].includes(c.name) && !c.name.startsWith("factory/live"));
+      return gates && busy.length === 0 ? list : null;
+    },
+    { timeoutSec, everySec: 20 },
+  );
+  const final = api(`repos/${REPO}/pulls/${pr.number}`);
+  const gates = checks.find((c) => c.name === "factory/gates");
+  return { pr: final.number, url: final.html_url, gates: gates.conclusion, draft: final.draft, failed: checks.filter((c) => c.conclusion === "failure").map((c) => c.name) };
+}
+
+function save(row, result) {
+  const doc = existsSync(OUT) ? JSON.parse(readFileSync(OUT, "utf8")) : { repo: REPO, rows: {} };
+  doc.rows[row] = { ...result, recorded_at: new Date().toISOString() };
+  writeFileSync(OUT, `${JSON.stringify(doc, null, 2)}\n`);
+  const lines = [`# Live proof on ${REPO}`, "", "| Row | Result | Measures |", "|---|---|---|"];
+  for (const [name, r] of Object.entries(doc.rows).sort(([a], [b]) => a.localeCompare(b, "en", { numeric: true }))) {
+    const checks = Object.entries(r.checks ?? {}).map(([k, v]) => `${v ? "✅" : "❌"} ${k}`);
+    const facts = Object.entries(r.measures ?? {}).map(([k, v]) => `${k}: ${v}`);
+    const links = (r.links ?? []).map((u) => `[link](${u})`);
+    lines.push(`| ${name} | ${checks.join("<br>")} | ${[...facts, links.join(" ")].join("<br>")} |`);
+  }
+  writeFileSync(OUT.replace(/\.json$/, ".md"), `${lines.join("\n")}\n`);
+  const failed = Object.entries(result.checks ?? {}).filter(([, v]) => !v);
+  log(`${row}: ${failed.length === 0 ? "PASS" : `FAIL (${failed.map(([k]) => k).join("; ")})`}`);
+}
+
+const cut = (text) => text.includes("▍") || text.includes("_Writing…_");
+
+const scenarios = {
+  /** A feature: talked through, disagreed with once, agreed, built, green. */
+  async l1() {
+    const made = fileIssue("[Feature] Let me mark an invoice as disputed", "### What do you want?\n\nSometimes a customer disputes an invoice. I want to mark that on the invoice so I stop chasing it.\n", []);
+    const n = made.number;
+    const first = await toSummary(n, made.created_at, ["Just a flag with a short reason, set from the invoice page. Go with your recommendation for the rest."]);
+    const again = reply(n, "Something's off: I also want the disputed flag to show on the invoices list, next to the status.");
+    const second = await answer(n, again.created_at);
+    const v2 = second.summary ? second.summary.version : (await toSummary(n, second.done, [])).summary.version;
+    const started = await agree(n);
+    const pr = await greenPr(n);
+    const all = messages(n);
+    const quick = [second.firstSec, ...first.rounds.slice(1).map((r) => r.firstSec)].filter((v) => v !== null);
+    save("L1", {
+      issue: n,
+      checks: {
+        "first activity within 30 s": first.rounds[0].firstSec <= 30,
+        "first message within 60 s": first.rounds[0].doneSec <= 60,
+        "replies answered within 10 s": quick.length > 0 && quick.every((v) => v <= 10),
+        "a new summary after disagreeing": v2 >= 2,
+        "no message left cut off": all.every((m) => m.done && !cut(m.c.body)),
+        "factory-run within 15 s of /agree": started.runSec <= 15,
+        "the pull request's gates pass": pr.gates === "success" && pr.failed.length === 0,
+      },
+      measures: { "first activity (s)": first.rounds[0].firstSec, "first message done (s)": first.rounds[0].doneSec, "reply first activity (s)": quick.join(", "), "run after agree (s)": started.runSec, "work item": started.workItem, gates: pr.gates, "failed checks": pr.failed.join(", ") || "none" },
+      first_message: first.rounds[0].text,
+      links: [made.html_url, started.run, pr.url],
+    });
+  },
+
+  /** Parks when nobody replies, and a later reply wakes it with the transcript. Needs a short idle_minutes. */
+  async l2() {
+    const idle = Number(opt("idle", "3"));
+    const made = fileIssue("[Feature] Show who last edited an invoice", "### What do you want?\n\nOn the invoice page I want to know who last changed it.\n");
+    const n = made.number;
+    const opening = await answer(n, made.created_at);
+    const id = workItemOf(n).id;
+    const parked = await until("the conversation to park", () => { const b = data(`brainstorms/${id}.json`); return b?.state === "parked" ? b : null; }, { timeoutSec: idle * 60 + 420, everySec: 10 });
+    const parkedAt = new Date().toISOString();
+    const before = data(`brainstorms/${id}.json`).turns.length;
+    const later = reply(n, "Name and date is enough. What would you need to change?");
+    const back = await answer(n, later.created_at);
+    const after = data(`brainstorms/${id}.json`);
+    save("L2", {
+      issue: n,
+      checks: {
+        [`parks after about ${idle} min`]: parked.state === "parked" && secs(opening.done, parkedAt) >= idle * 60 - 20,
+        "a later reply is answered within 60 s": back.firstSec <= 60,
+        "the transcript is intact": after.turns.length > before && after.turns[0]?.text === parked.turns[0]?.text,
+      },
+      measures: { "parked after (s)": secs(opening.done, parkedAt), "woke in (s)": back.firstSec, "work item": id },
+      links: [made.html_url],
+    });
+    reply(n, "Never mind, I no longer want this.");
+  },
+
+  /** A reply posted at the moment of parking is not lost. Needs a short idle_minutes. */
+  async l3() {
+    const idle = Number(opt("idle", "3"));
+    const made = fileIssue("[Feature] Let me sort the invoices list by due date", "### What do you want?\n\nI want the invoices list sorted by when they are due.\n");
+    const n = made.number;
+    const opening = await answer(n, made.created_at);
+    const wait = Date.parse(opening.done) + idle * 60_000 - Date.now();
+    log(`replying as it parks, in ${Math.round(wait / 1000)}s`);
+    await sleep(Math.max(0, wait - 1500));
+    const said = reply(n, "Soonest due first, and keep paid ones at the bottom.");
+    const back = await answer(n, said.created_at, { timeoutSec: 240 });
+    save("L3", {
+      issue: n,
+      checks: { "a reply at the moment of parking is answered": back.firstSec !== null && back.firstSec <= 90 },
+      measures: { "answered after (s)": back.firstSec },
+      links: [made.html_url],
+    });
+    reply(n, "Never mind, I no longer want this.");
+  },
+
+  /** A bug: talked through, agreed, reproduced with the full triage, fixed. */
+  async l4() {
+    const made = fileIssue(
+      "[Bug] A customer name starting with = runs as a formula in the exported CSV",
+      "### What happened?\n\nIf a customer is called something like `=1+1`, the CSV from Export opens in a spreadsheet with that cell calculated as a formula.\n\n### What did you expect?\n\nThe name as text.\n",
+    );
+    const n = made.number;
+    const first = await toSummary(n, made.created_at, ["Any cell that starts with =, +, - or @ should be made safe, without changing normal values."]);
+    const started = await agree(n);
+    const pr = await greenPr(n);
+    const jobs = api(`repos/${REPO}/actions/runs/${started.runId}/jobs?per_page=100`).jobs;
+    const reproduce = jobs.find((j) => /reproduce/i.test(j.name) && j.conclusion === "success");
+    save("L4", {
+      issue: n,
+      checks: { "talked through and agreed": first.summary.version >= 1, "a reproduce job ran": Boolean(reproduce), "the pull request's gates pass": pr.gates === "success" && pr.failed.length === 0 },
+      measures: { "run after agree (s)": started.runSec, "work item": started.workItem, gates: pr.gates },
+      links: [made.html_url, started.run, pr.url],
+    });
+  },
+
+  /** A typo fix goes straight to gardening: no conversation, no triage. */
+  async l5() {
+    const made = fileIssue("[Tidy] README: say which Node version to use", "The README's local development section does not say which Node version is needed. Say Node 22.", []);
+    const n = made.number;
+    const wi = await until("a work item", () => workItemOf(n), { timeoutSec: 300, everySec: 5 });
+    const run = await until("factory-run", () => workflowRuns("factory-run.yml", made.created_at).find((r) => (r.display_title ?? "").includes(wi.id)), { timeoutSec: 600, everySec: 5 });
+    const pr = await greenPr(n);
+    const jobs = api(`repos/${REPO}/actions/runs/${run.id}/jobs?per_page=100`).jobs.filter((j) => j.conclusion !== "skipped");
+    save("L5", {
+      issue: n,
+      checks: { "no conversation": messages(n).length === 0, "no triage": !jobs.some((j) => /triage|reproduce|spec/i.test(j.name)), "the pull request's gates pass": pr.gates === "success" },
+      measures: { "filed to run (s)": secs(made.created_at, run.created_at), "filed to PR (s)": secs(made.created_at, api(`repos/${REPO}/pulls/${pr.pr}`).created_at), pr: pr.pr, jobs: jobs.map((j) => j.name).join(", ") },
+      links: [made.html_url, run.html_url, pr.url],
+    });
+  },
+
+  /** "Already fixed" stops a conversation; closing an issue stops one too. */
+  async l6() {
+    const one = fileIssue("[Feature] Show the currency on the dashboard totals", "### What do you want?\n\nShow which currency the outstanding total is in.\n");
+    await answer(one.number, one.created_at);
+    const said = reply(one.number, "Oh, I already fixed this on my side, no need.");
+    const closed = await until("the issue to close", () => { const i = issue(one.number); return i.state === "closed" ? i : null; }, { timeoutSec: 240, everySec: 3 });
+    const two = fileIssue("[Feature] Add a dark mode to the dashboard", "### What do you want?\n\nA dark theme.\n");
+    await answer(two.number, two.created_at);
+    const shut = JSON.parse(gh(["api", "-X", "PATCH", `repos/${REPO}/issues/${two.number}`, "-f", "state=closed", "-f", "state_reason=not_planned"]));
+    await sleep(150_000);
+    const ids = [one.number, two.number].map((n) => workItemOf(n)?.id).filter(Boolean);
+    const started = workflowRuns("factory-run.yml", one.created_at).filter((r) => ids.some((id) => (r.display_title ?? "").includes(id)));
+    save("L6", {
+      issues: [one.number, two.number],
+      checks: {
+        "the factory says it is stopping": comments(one.number).some((c) => /stop here/i.test(c.body) && Date.parse(c.created_at) >= Date.parse(said.created_at)),
+        "the issue is closed": closed.state === "closed",
+        "closing the other stops it": shut.state === "closed",
+        "no run starts": started.length === 0,
+      },
+      measures: { "closed after (s)": secs(said.created_at, closed.closed_at) },
+      links: [one.html_url, two.html_url],
+    });
+  },
+
+  /** Merge a factory pull request seconds after its latest push: the audit waits and passes. */
+  async l7() {
+    const num = Number(opt("pr"));
+    const pr = api(`repos/${REPO}/pulls/${num}`);
+    gh(["api", "-X", "PUT", `repos/${REPO}/pulls/${num}/update-branch`]);
+    const pushed = await until("the new head", () => { const p = api(`repos/${REPO}/pulls/${num}`); return p.head.sha !== pr.head.sha && p.mergeable !== null ? p : null; }, { timeoutSec: 120, everySec: 3 });
+    if (pushed.draft) gh(["pr", "ready", String(num), "-R", REPO]);
+    gh(["pr", "merge", String(num), "-R", REPO, "--squash"]);
+    const merged = api(`repos/${REPO}/pulls/${num}`);
+    log(`merged #${num} at ${merged.merged_at}`);
+    const audit = await until(
+      "the audit",
+      () => workflowRuns("factory-audit.yml", merged.merged_at).find((r) => r.status === "completed" && r.event === "push"),
+      { timeoutSec: 1800, everySec: 20 },
+    );
+    await sleep(20_000);
+    const doc = data("audit.json");
+    const text = JSON.stringify(doc);
+    save("L7", {
+      checks: { "the audit run is green": audit.conclusion === "success", "the merge reads merged early or ok": /ok_merged_early|merged_early|"ok"/.test(text) },
+      measures: { audit: audit.conclusion, "audit took (s)": secs(merged.merged_at, audit.updated_at), verdicts: [...text.matchAll(/"verdict":"([a-z_]+)"/g)].slice(-3).map((m) => m[1]).join(", ") },
+      links: [merged.html_url, audit.html_url],
+    });
+  },
+
+  /** `/retry` while a run is in teardown: the item runs again as soon as that run ends. */
+  async "retry-at-teardown"() {
+    const n = Number(opt("issue"));
+    const id = workItemOf(n).id;
+    const running = await until("a run in progress", () => api(`repos/${REPO}/actions/workflows/factory-run.yml/runs?status=in_progress&per_page=20`).workflow_runs.find((r) => (r.display_title ?? "").includes(id)), { timeoutSec: 3600, everySec: 10 });
+    const before = new Set((workItemOf(n).item.runs ?? []));
+    await until("the run to finish its work", () => { const w = workItemOf(n); const last = w?.item?.runs?.at(-1); return last && data(`live/${last}.json`) === null && data(`runs/${last}.json`) !== null ? last : null; }, { timeoutSec: 5400, everySec: 3 });
+    const status = api(`repos/${REPO}/actions/runs/${running.id}`).status;
+    const said = reply(n, "/retry");
+    const ended = await until("the first run to end", () => { const r = api(`repos/${REPO}/actions/runs/${running.id}`); return r.status === "completed" ? r : null; }, { timeoutSec: 900, everySec: 3 });
+    const next = await until("the next run", () => workflowRuns("factory-run.yml", said.created_at).find((r) => r.id !== running.id && (r.display_title ?? "").includes(id)), { timeoutSec: 300, everySec: 3 });
+    const from = Date.parse(ended.updated_at) > Date.parse(said.created_at) ? ended.updated_at : said.created_at;
+    const started = await until("the next run to leave the queue", () => { const r = api(`repos/${REPO}/actions/runs/${next.id}`); return r.status !== "queued" && r.status !== "pending" ? new Date().toISOString() : null; }, { timeoutSec: 300, everySec: 2 });
+    save("L3b", {
+      issue: n,
+      checks: { "/retry arrived while the run was tearing down": status !== "completed", "dispatched within 30 s of the run ending": secs(from, next.created_at) <= 30 && secs(from, started) <= 60 },
+      measures: { "run status at /retry": status, "next run created after end (s)": secs(from, next.created_at), "earlier runs": before.size },
+      links: [ended.html_url, next.html_url],
+    });
+  },
+
+  /** Every step's cost agrees: the proxy's log, the step record, the run record and the activity. */
+  async cost() {
+    const since = opt("since");
+    const runs = workflowRuns("factory-run.yml", since).filter((r) => r.status === "completed" && r.conclusion !== "skipped");
+    const rows = [];
+    for (const r of runs) {
+      const dir = mkdtempSync(join(tmpdir(), "bsf-cost-"));
+      let names;
+      try {
+        names = api(`repos/${REPO}/actions/runs/${r.id}/artifacts?per_page=100`).artifacts.map((a) => a.name).filter((a) => /usage/i.test(a));
+      } catch {
+        names = [];
+      }
+      let proxy = 0;
+      let requests = 0;
+      for (const name of names) {
+        const into = join(dir, name);
+        gh(["run", "download", String(r.id), "-R", REPO, "-n", name, "-D", into]);
+        const walk = (d) => readdirSync(d).flatMap((f) => (statSync(join(d, f)).isDirectory() ? walk(join(d, f)) : [join(d, f)]));
+        for (const f of walk(into).filter((p) => /token[-_]usage\.jsonl$/.test(p))) {
+          for (const line of readFileSync(f, "utf8").split("\n").filter(Boolean)) {
+            const o = JSON.parse(line);
+            if (typeof o.ai_credits_this_response === "number") {
+              proxy += o.ai_credits_this_response * 0.01;
+              requests += 1;
+            }
+          }
+        }
+      }
+      let files = [];
+      try {
+        files = api(`repos/${REPO}/contents/steps/${r.id}?ref=refs/factory/data`);
+      } catch {
+        // a run with no agent step
+      }
+      const steps = files.map((f) => ({ name: f.name, doc: data(f.path) }));
+      const stepUsd = steps.reduce((t, s) => t + (s.doc?.cost_usd ?? 0), 0);
+      const record = (data("index.json")?.runs ?? []).find((x) => x.actions_run === r.id);
+      const wi = /wi-[0-9a-z-]+/i.exec(r.display_title ?? "")?.[0];
+      const item = wi ? data(`work-items/${wi}.json`) : null;
+      const runDocs = (item?.runs ?? []).map((id) => data(`runs/${id}.json`)).filter((d) => d && (d.actions_run === r.id || String(d.run_url ?? "").includes(String(r.id))));
+      const runUsd = runDocs.length ? runDocs.reduce((t, d) => t + (d.cost_usd ?? (d.steps ?? []).reduce((a, s) => a + (s.cost_usd ?? 0), 0)), 0) : null;
+      const live = [];
+      try {
+        for (const f of api(`repos/${REPO}/contents/activity/${r.id}?ref=refs/factory/data`)) live.push({ name: f.name, spent: data(f.path)?.spent_usd });
+      } catch {
+        // no agent step kept activity
+      }
+      rows.push({ run: r.id, url: r.html_url, work_item: wi ?? record?.work_item ?? null, requests, proxy_usd: +proxy.toFixed(6), steps_usd: +stepUsd.toFixed(6), run_usd: runUsd === null ? null : +runUsd.toFixed(6), activity: live });
+      log(`${r.id} proxy $${proxy.toFixed(4)} steps $${stepUsd.toFixed(4)} run ${runUsd === null ? "-" : `$${runUsd.toFixed(4)}`}`);
+    }
+    const used = rows.filter((r) => r.requests > 0);
+    save("L9", {
+      checks: {
+        "step records equal the proxy's log to $0.01": used.length > 0 && used.every((r) => Math.abs(r.proxy_usd - r.steps_usd) <= 0.01),
+        "run records equal the step records to $0.01": used.every((r) => r.run_usd === null || Math.abs(r.run_usd - r.steps_usd) <= 0.01),
+      },
+      measures: { runs: used.length, "proxy total ($)": used.reduce((t, r) => t + r.proxy_usd, 0).toFixed(4), "step total ($)": used.reduce((t, r) => t + r.steps_usd, 0).toFixed(4) },
+      rows,
+    });
+  },
+
+  /** A row whose facts were gathered by hand: --row NAME --file JSON. */
+  async record() {
+    save(opt("row"), JSON.parse(readFileSync(opt("file"), "utf8")));
+  },
+
+  async report() {
+    console.log(readFileSync(OUT.replace(/\.json$/, ".md"), "utf8"));
+  },
+};
+
+const run = scenarios[scenario];
+if (!run) {
+  console.error(`no scenario ${scenario}`);
+  process.exit(2);
+}
+await run();
