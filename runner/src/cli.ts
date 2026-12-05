@@ -3399,6 +3399,18 @@ async function liveCommand(second: string | undefined, args: Args): Promise<numb
         try {
           const final = await reporter.finish(outcome === "success" || outcome === "neutral" ? outcome : undefined);
           write(stateFile, JSON.stringify(final));
+          // The whole feed, kept: the run's page shows it after the run ends.
+          if (runId !== undefined) {
+            await (async () => {
+              const writer = new GitHub({ repo, token: (await mintInstallationToken(clientId, key, repo, { contents: "write" })).token });
+              const { FactoryStore, json } = await import("./lib/store.js");
+              const store = new FactoryStore(writer);
+              const actionsRun = Number(runId);
+              const taken = await store.data.list(live.activityDir(actionsRun)).catch(() => [] as readonly string[]);
+              const doc = live.activityDoc(final, { actionsRun, checkId: reporter.check, runUrl: `${server}/${repo}/actions/runs/${runId}`, now: new Date() });
+              await store.put([{ path: live.activityPath(actionsRun, final.role, final.attempt, taken), content: json(doc) }], `activity: ${final.role} of run ${runId}`);
+            })().catch((e: unknown) => say(`the activity was not kept: ${e instanceof Error ? e.message : String(e)}`));
+          }
         } catch (e) {
           say(`the final update was not published: ${e instanceof Error ? e.message : String(e)}`);
         }

@@ -571,10 +571,17 @@ describe("a step the settle command could not name or count", () => {
 describe("what a run record carries", () => {
   const step = (role: string, cost: number, extra: Record<string, unknown> = {}) => ({ role, exit: "ok" as const, duration_sec: 10, cost_usd: cost, transcript: null, ...extra });
 
-  it("files the host jobs under the roles the run schema names, adds a role's reports, and drops what has no role", () => {
-    const out = stepsForRecord([step("build-host", 1), step("builder", 0.5), step("agent-verification-host", 2), step("briefer", 0.25), step("nonsense", 9)]);
-    expect(out.map((s) => s.role).sort()).toEqual(["briefer", "builder", "verifier"]);
+  it("files the host jobs and retries under their roles, adds a role's reports, and keeps what it does not know", () => {
+    const out = stepsForRecord([step("build-host", 1), step("builder", 0.5), step("agent-verification-host", 2), step("briefer", 0.25), step("briefer-retry-2", 0.25), step("reproduce", 0.1), step("nonsense", 9)]);
+    expect(out.map((s) => s.role).sort()).toEqual(["briefer", "builder", "other", "reproduce", "verifier"]);
     expect(out.find((s) => s.role === "builder")).toMatchObject({ cost_usd: 1.5, duration_sec: 20 });
+    expect(out.find((s) => s.role === "briefer")).toMatchObject({ cost_usd: 0.5 });
+    expect(measuredCost(out)).toBeCloseTo(13.1, 4);
+  });
+
+  it("keeps each attempt of a step on its own line", () => {
+    const out = stepsForRecord([step("build", 1, { attempt: 1 }), step("build", 2, { attempt: 2 })]);
+    expect(out.map((s) => [s.attempt, s.cost_usd])).toEqual([[1, 1], [2, 2]]);
   });
 
   it("adds tokens only when both reports counted them, and keeps a model only when one was recorded", () => {

@@ -450,14 +450,15 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
     opts.gatesRun !== undefined && opts.gatesRun !== opts.runId ? opts.gatesRun : "",
   ]);
   const carried = opts.steps ?? handed?.steps ?? [];
-  const steps = stepsForRecord([...raw, ...carried.filter((c) => !raw.some((r) => r.role === c.role))]);
+  const steps = stepsForRecord([...raw, ...carried.filter((c) => !raw.some((r) => r.role === stepRole(c.role)))]);
+  const activity = await activityFor(store, [live?.actions_run ?? "", opts.gatesRun ?? ""]);
   const record = (report: AfterGatesReport, checks: readonly GateCheck[], commit: string | null, status: string) => ({
     path: runPath(opts.runId),
     content: json(
       runRecord({
         runId: opts.runId, workItem: item.id, pipeline: item.pipeline,
         startedAt: live?.started_at ?? opts.now(), endedAt: opts.now(), attempt: opts.attempt,
-        report, itemStatus: status, steps, checks, commit,
+        report, itemStatus: status, steps, checks, commit, activity,
       }),
     ),
   });
@@ -1430,45 +1431,45 @@ export async function itemsWithLiveRuns(
 
 /* -------------------------------------------------------------- run record */
 
-/** Host job names the budget records, and the role the run schema allows. */
-const RECORD_ROLE: Readonly<Record<string, string>> = {
-  triage: "triage",
-  spec: "spec",
-  builder: "builder",
-  build: "builder",
-  "build-host": "builder",
-  verifier: "verifier",
-  "agent-verification-host": "verifier",
-  gardener: "gardener",
-  hardener: "hardener",
-  scorer: "scorer",
-  briefer: "briefer",
-};
+/** The roles a run record names (schema/_common.json). */
+const RECORD_ROLES = new Set(["triage", "spec", "builder", "verifier", "briefer", "gardener", "hardener", "scorer", "reproduce", "brainstorm", "talk", "setup", "other"]);
+/** Budget job names that differ from their role's name. */
+const JOB_ROLE: Readonly<Record<string, string>> = { build: "builder", "agent-verification": "verifier", score: "scorer", writer: "setup" };
 
 /**
- * Step reports folded onto the roles a run record is allowed to name.
+ * The role a budget step's job name stands for. Host variants, light variants
+ * and numbered retries (`build-host`, `agent-verification-host`,
+ * `briefer-retry-2`) are the role they retry. A name this does not know is
+ * recorded as "other", so no step and no dollar is ever left out of a run.
+ */
+export function stepRole(name: string): string {
+  const base = name.replace(/-(retry-)?\d+$/, "").replace(/-(host|light)$/, "");
+  const role = JOB_ROLE[base] ?? base;
+  return RECORD_ROLES.has(role) ? role : "other";
+}
+
+/**
+ * Step reports folded onto roles, one line per role and attempt.
  *
- * Budget settle writes `build-host` and `agent-verification-host`. The run
- * schema only names `builder` and `verifier`, so those costs are kept under
- * the role they belong to instead of being dropped. Two reports for one role
- * are added together; tokens are added only when both counted them, and a
- * model is kept only when one was recorded, so nothing is made up.
+ * Two reports for one role in one attempt are added together; tokens are added
+ * only when both counted them, and a model is kept only when one was recorded,
+ * so nothing is made up.
  *
  * steps: what `steps/` recorded, in any role name the settle command used.
  */
 export function stepsForRecord(steps: readonly StepReportDoc[]): StepReportDoc[] {
   const by = new Map<string, StepReportDoc>();
   for (const step of steps) {
-    const role = RECORD_ROLE[step.role];
-    if (role === undefined) continue;
-    const prev = by.get(role);
+    const role = stepRole(step.role);
+    const key = `${role}:${step.attempt ?? 0}`;
+    const prev = by.get(key);
     if (prev === undefined) {
-      by.set(role, { ...step, role });
+      by.set(key, { ...step, role });
       continue;
     }
     const model = prev.model ?? step.model;
     const { tokens: _prevTokens, ...rest } = prev;
-    by.set(role, {
+    by.set(key, {
       ...rest,
       ...(model === undefined ? {} : { model }),
       duration_sec: prev.duration_sec + step.duration_sec,
@@ -1479,6 +1480,15 @@ export function stepsForRecord(steps: readonly StepReportDoc[]): StepReportDoc[]
     });
   }
   return [...by.values()];
+}
+
+/** The activity every step of these Actions runs left, as paths on the data ref. */
+export async function activityFor(store: FactoryStore, actionsRuns: readonly (string | number)[]): Promise<string[]> {
+  const out: string[] = [];
+  for (const id of new Set(actionsRuns.map(String).filter((x) => /^\d+$/.test(x)))) {
+    out.push(...(await store.data.list(`activity/${id}/`).catch(() => [] as readonly string[])).filter((n) => n.endsWith(".json")));
+  }
+  return out.sort();
 }
 
 /**
@@ -1505,6 +1515,8 @@ export function measuredCost(steps: readonly { readonly cost_usd: number }[], fl
  */
 export interface StepReportDoc {
   readonly role: string;
+  /** The Actions run attempt the step was charged under, when known. */
+  readonly attempt?: number;
   readonly model?: string;
   readonly exit: "ok" | "error" | "timeout" | "refused";
   readonly duration_sec: number;
@@ -1526,7 +1538,7 @@ const OUTCOME: Record<string, string> = {
 const STATUS_OUTCOME: Record<string, string> = {
   duplicate: "duplicate",
   rejected: "rejected",
-  needs_info: "no_action",
+  needs_info: "asked",
   escalated: "escalated",
 };
 
@@ -1560,6 +1572,7 @@ export function openedRunRecord(input: {
   const steps = input.steps.map((s) => ({
     role: s.role,
     model: s.model,
+    ...(s.attempt === undefined ? {} : { attempt: s.attempt }),
     duration_sec: s.duration_sec,
     tokens: s.tokens,
     cost_usd: s.cost_usd,
@@ -1832,6 +1845,8 @@ export function runRecord(input: {
   readonly steps: readonly StepReportDoc[];
   readonly checks: readonly GateCheck[];
   readonly commit: string | null;
+  /** Paths of the activity each step left. */
+  readonly activity?: readonly string[];
 }): Record<string, unknown> {
   const outcome =
     input.report.next === "stood_down"
@@ -1845,7 +1860,7 @@ export function runRecord(input: {
   const steps = input.steps.map((s) => ({
     role: s.role,
     ...(s.model === undefined ? {} : { model: s.model }),
-    attempt: input.attempt,
+    attempt: s.attempt ?? input.attempt,
     duration_sec: s.duration_sec,
     ...(s.tokens === undefined ? {} : { tokens: s.tokens }),
     cost_usd: s.cost_usd,
@@ -1880,6 +1895,7 @@ export function runRecord(input: {
     gates,
     cost_usd: cost,
     escalated: outcome === "escalated",
+    ...(input.activity === undefined || input.activity.length === 0 ? {} : { activity: [...input.activity] }),
   };
 }
 
@@ -2342,6 +2358,7 @@ export async function failStep(opts: {
                 steps: recordedSteps,
                 checks: [],
                 commit: null,
+                activity: await activityFor(store, [live?.actions_run ?? ""]),
               }),
             ),
           },
@@ -2393,7 +2410,7 @@ export async function stepsForRun(store: FactoryStore, ids: readonly string[]): 
   for (const id of ids) {
     if (id === "") continue;
     for (const step of await stepsFromRef(store, id)) {
-      const key = `${id}:${step.role}`;
+      const key = `${id}:${step.role}:${step.attempt ?? 0}`;
       if (seen.has(key)) continue;
       seen.add(key);
       out.push(step);
@@ -2413,9 +2430,8 @@ export async function stepsFromRef(store: FactoryStore, runId: string): Promise<
     // model or tokens. Writing "unknown" and zeros here made the dashboard
     // show invented values next to a real cost.
     out.push({
-      // The gates workflow charges its verifier under a job name; the run
-      // record, the dashboard and the review all call that role the verifier.
-      role: /^agent-verification(-host)?$/.test(d.role) ? "verifier" : d.role,
+      role: stepRole(d.role),
+      ...(typeof d.attempt === "number" && d.attempt > 0 ? { attempt: d.attempt } : {}),
       ...(d.model === undefined || d.model.trim() === "" ? {} : { model: d.model }),
       exit: "ok",
       duration_sec: d.duration_sec,

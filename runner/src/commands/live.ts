@@ -44,6 +44,8 @@ export const HEARTBEAT_MS = 120_000;
 export const COMMENT_EVERY_MS = 120_000;
 /** How many lines a check shows. */
 export const FEED_LINES = 12;
+/** How many lines a step keeps, and so how many its record shows once it has ended. */
+export const KEPT_LINES = 2000;
 
 const ROLE_NAMES: Readonly<Record<string, string>> = {
   triage: "Triage",
@@ -75,6 +77,55 @@ export interface LiveState {
   readonly attempt: number;
   readonly finished: "success" | "neutral" | null;
   readonly heartbeatAt: string;
+}
+
+/**
+ * Everything one step showed while it ran, kept on the data ref once it ends:
+ * `activity/<actions run>/<role>-<attempt>.json`. The check shows the last few
+ * lines and the live record is deleted with the run, so without this the page
+ * of a finished run had nothing of what a person had been watching.
+ */
+export interface ActivityDoc {
+  readonly schema: "activity/1";
+  readonly actions_run: number;
+  readonly role: string;
+  readonly attempt: number;
+  readonly work_item: string | null;
+  readonly check_id: number | null;
+  readonly run_url: string | null;
+  readonly started_at: string;
+  readonly ended_at: string;
+  readonly finished: "success" | "neutral" | null;
+  readonly spent_usd: number | null;
+  readonly lines: readonly LiveLine[];
+}
+
+export function activityDoc(s: LiveState, o: { readonly actionsRun: number; readonly checkId: number | null; readonly runUrl: string | null; readonly now: Date }): ActivityDoc {
+  return {
+    schema: "activity/1",
+    actions_run: o.actionsRun,
+    role: s.role,
+    attempt: s.attempt,
+    work_item: s.workItem,
+    check_id: o.checkId,
+    run_url: o.runUrl,
+    started_at: s.startedAt,
+    ended_at: o.now.toISOString(),
+    finished: s.finished,
+    spent_usd: s.spentUsd,
+    lines: s.lines.slice(-KEPT_LINES),
+  };
+}
+
+export const activityDir = (actionsRun: number | string): string => `activity/${actionsRun}/`;
+
+/** Where a step's activity goes: `<role>-<attempt>.json`, numbered when two steps of a role share an attempt. */
+export function activityPath(actionsRun: number, role: string, attempt: number, existing: readonly string[]): string {
+  const base = `${activityDir(actionsRun)}${role}-${attempt}`;
+  for (let n = 1; ; n++) {
+    const p = n === 1 ? `${base}.json` : `${base}-${n}.json`;
+    if (!existing.includes(p)) return p;
+  }
 }
 
 /** The machine-readable block the dashboard parses out of the check's summary. */
@@ -268,7 +319,7 @@ export class LiveReporter {
     if (changed) {
       this.state = {
         ...this.state,
-        lines: [...this.state.lines, ...fresh].slice(-200),
+        lines: [...this.state.lines, ...fresh].slice(-KEPT_LINES),
         spentUsd: spent ?? this.state.spentUsd,
         finished,
       };

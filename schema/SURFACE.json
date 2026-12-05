@@ -77,12 +77,17 @@
       "/$defs/role": {
         "type": "string",
         "enum": [
+          "\"brainstorm\"",
           "\"briefer\"",
           "\"builder\"",
           "\"gardener\"",
           "\"hardener\"",
+          "\"other\"",
+          "\"reproduce\"",
           "\"scorer\"",
+          "\"setup\"",
           "\"spec\"",
+          "\"talk\"",
           "\"triage\"",
           "\"verifier\""
         ]
@@ -2693,6 +2698,7 @@
       "/": {
         "type": "object",
         "properties": [
+          "activity",
           "actor",
           "artifacts",
           "cost_usd",
@@ -2709,6 +2715,7 @@
           "schema",
           "started_at",
           "steps",
+          "summary",
           "work_item"
         ],
         "required": [
@@ -2775,6 +2782,7 @@
       "/properties/outcome": {
         "type": "string",
         "enum": [
+          "\"asked\"",
           "\"cancelled\"",
           "\"draft_pr\"",
           "\"duplicate\"",
@@ -2782,8 +2790,19 @@
           "\"failed\"",
           "\"merged\"",
           "\"no_action\"",
-          "\"rejected\""
+          "\"rejected\"",
+          "\"talked\""
         ]
+      },
+      "/properties/summary": {
+        "type": "string",
+        "maxLength": 600
+      },
+      "/properties/activity": {
+        "type": "array"
+      },
+      "/properties/activity/items": {
+        "type": "string"
       },
       "/properties/pr": {
         "type": "integer|null",

@@ -745,6 +745,15 @@ describe("the budget in the workflows", () => {
     return parseYaml(text.slice(4, text.indexOf("\n---\n", 4))) as Record<string, unknown>;
   };
 
+  it("every step a workflow charges has a role the run record names", async () => {
+    const { stepRole } = await import("../src/commands/run-lifecycle.js");
+    const jobs = readdirSync(WORKFLOWS)
+      .filter((f) => f.endsWith(".yml"))
+      .flatMap((f) => [...readFileSync(join(WORKFLOWS, f), "utf8").matchAll(/budget_key: \$\{\{ github\.run_id \}\}-\$\{\{ github\.run_attempt \}\}-([\w-]+)/g)].map((m) => m[1]!));
+    expect(jobs.length).toBeGreaterThan(10);
+    for (const j of jobs) expect(stepRole(j), j).not.toBe("other");
+  });
+
   it("every agent step holds its budget before the agent, with detection's own cap", () => {
     for (const f of AGENT_FILES) {
       const doc = fm(f);

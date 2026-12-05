@@ -153,6 +153,25 @@ export interface RunFile {
   };
   readonly cost_usd: number;
   readonly escalated?: boolean;
+  readonly summary?: string;
+  /** Paths on the data ref of what each step showed while it ran. */
+  readonly activity?: readonly string[];
+}
+
+/** Everything one step showed while it ran (`activity/<actions run>/…`, runner/src/commands/live.ts). */
+export interface ActivityDoc {
+  readonly schema: "activity/1";
+  readonly actions_run: number;
+  readonly role: string;
+  readonly attempt: number;
+  readonly work_item: string | null;
+  readonly check_id: number | null;
+  readonly run_url: string | null;
+  readonly started_at: string;
+  readonly ended_at: string;
+  readonly finished: "success" | "neutral" | null;
+  readonly spent_usd: number | null;
+  readonly lines: readonly { readonly at: string; readonly kind: "tool" | "say" | "result" | "error" | "done" | "phase"; readonly text: string; readonly tool?: string }[];
 }
 
 export interface RunStep {

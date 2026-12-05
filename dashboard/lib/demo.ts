@@ -168,6 +168,23 @@ export function sampleFactory(now: number): {
     runDoc(run(26), "wi-0137", "product_work", "duplicate", 52, 1, [step("triage", "claude-haiku-5-5", 41, 0.02)], { gates: [] }),
     runDoc(run(25), "wi-0136", "gardening", "no_action", 68, 6, [step("gardener", "claude-sonnet-5-5", 330, 0.22)], { gates: [] }),
   ];
+  const kept = (role: string, minutesAgo: number, spent: number, lines: readonly { kind: string; text: string; tool?: string }[]) => ({
+    schema: "activity/1", actions_run: 4100, role, attempt: 1, work_item: "wi-0146", check_id: 9002,
+    run_url: "https://github.com/demo/storefront/actions/runs/4100",
+    started_at: at(minutesAgo * MIN), ended_at: at((minutesAgo - lines.length) * MIN), finished: "success", spent_usd: spent,
+    lines: lines.map((l, i) => ({ ...l, at: at((minutesAgo - i) * MIN + 20_000) })),
+  });
+  const activity = {
+    "activity/4100/builder-1.json": kept("builder", 205, 1.42, DEMO_FEED),
+    "activity/4100/verifier-1.json": kept("verifier", 188, 0.33, [
+      { kind: "phase", text: "Sandbox: ready (full)" },
+      { kind: "tool", tool: "mcp__playwright__browser_navigate", text: "Browser: navigate" },
+      { kind: "say", text: "Exporting March and opening the file to check every amount keeps its currency." },
+      { kind: "result", text: "tests: 44 passed" },
+      { kind: "done", text: "Finished" },
+    ]),
+  };
+  Object.assign(runs[0]!, { activity: Object.keys(activity) });
   const runDocs = Object.fromEntries(runs.map((r) => [`runs/${r.id}.json`, r]));
 
   const workItem = (id: string, pipeline: string, title: string, status: string, ageMs: number, extra: Record<string, unknown> = {}): [string, unknown] => [
@@ -274,6 +291,7 @@ export function sampleFactory(now: number): {
     },
     "guardrails/candidate-decisions.json": { schema: "decisions/1", decisions: {} },
     ...runDocs,
+    ...activity,
     ...Object.fromEntries([
       workItem("wi-0143", "product_work", "Let customers filter order history by date", "needs_info", 26 * HOUR, {
         source: { kind: "issue", ref: "#42", actor: "maya" },

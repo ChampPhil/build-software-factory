@@ -453,6 +453,14 @@ details.file summary .fname { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .lmeter .bar { height: 6px; border-radius: 3px; background: var(--busy-wash); overflow: hidden; }
 .lmeter .bar i { display: block; height: 100%; background: var(--you); border-radius: 3px; transition: width .6s ease; }
 
+/* A finished run: every step's lines, oldest first, as they were shown live. */
+.activity { display: grid; gap: 1.4rem; margin: .4rem 0 1rem; }
+.activity-step { border-top: 1px solid var(--rule); padding-top: .9rem; }
+.activity-step .links { margin-left: auto; display: flex; gap: .8rem; }
+.activity-step .btn { margin-bottom: .4rem; }
+.feed.kept li { animation: none; }
+.feed.kept li:first-child .txt { color: var(--ink-2); font-weight: inherit; }
+
 /* Conversation */
 .talk-col { max-width: 46rem; }
 .thread { padding: .5rem 0 1rem; display: flex; flex-direction: column; gap: 1.6rem; }
