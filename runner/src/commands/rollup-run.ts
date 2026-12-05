@@ -91,8 +91,12 @@ export async function runRollupCommand(opts: RollupOptions): Promise<RollupRepor
 
   const paused = pausedPipelines(opts.budget);
   const running = runs.filter((r) => r.outcome === "running").length;
-  const { itemsWithLiveRuns } = await import("./run-lifecycle.js");
-  const activeItems = await itemsWithLiveRuns(opts.gh, opts.now).catch(() => new Set<string>());
+  const { itemsWithLiveRuns, oldReleases } = await import("./run-lifecycle.js");
+  // This rollup may be the last job of the run that just ended an item: it must
+  // not see its own run as still holding it.
+  const self = Number(process.env["GITHUB_RUN_ID"] ?? "");
+  const activeItems = await itemsWithLiveRuns(opts.gh, opts.now, Number.isFinite(self) && self > 0 ? { selfRun: self } : {})
+    .catch(() => new Set<string>());
 
   const result = runRollup({
     now: opts.now,
@@ -154,6 +158,7 @@ export async function runRollupCommand(opts: RollupOptions): Promise<RollupRepor
   };
 
   const changes: Change[] = [
+    ...(await oldReleases(store, opts.now).catch(() => [])),
     { path: INDEX, content: json(index) },
     { path: LEDGER, content: json(nextLedger) },
     // budget.json is not written here: it is the reserve and settle steps'

@@ -470,7 +470,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
     const clearHolder = item.status === "needs_info" ? await clearBrainstormHolderChange(store, item.id) : null;
     await store.put(
       [
-        { path: livePath(opts.runId), content: null },
+        ...endLive(opts.runId, item.id, live?.actions_run, opts.now()),
         record(stood, [], null, item.status),
         ...(clearHolder === null ? [] : [clearHolder]),
       ],
@@ -743,7 +743,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
     [
       { path: workItemPath(item.id), content: json(next) },
       { path: LEDGER, content: json(withStatus(ledger, next, status, pr, now)) },
-      { path: livePath(opts.runId), content: null },
+      ...endLive(opts.runId, item.id, live?.actions_run, now),
       ...(handed === null ? [] : [{ path: handoffPath(opts.runId), content: null }]),
       record(report, finalChecks, finalHead, status),
       ...(failures === null ? [] : [{ path: gateFailuresPath(item.id), content: json(failures) }]),
@@ -1350,7 +1350,42 @@ export function workItemOfRunTitle(title: string): string | null {
   return /\b(wi_[0-9A-Za-z]+)\b/.exec(title)?.[1] ?? null;
 }
 
-export async function itemsWithLiveRuns(gh: GitHub, now: string): Promise<ReadonlySet<string>> {
+/**
+ * An Actions run that has ended its work on an item although it is still going
+ * (tearing down): `released/<actions run>.json`. Without it, a person's answer
+ * that arrived during teardown found the item "live", was not dispatched, and
+ * sat until a scheduled sweep (85 minutes on one request).
+ */
+export const releasedPath = (actionsRun: number): string => `released/${actionsRun}.json`;
+
+/** The data ref changes that end a run's live record and release its Actions run. */
+export function endLive(
+  runId: string,
+  workItem: string,
+  actionsRun: number | undefined,
+  at: string,
+): { path: string; content: string | null }[] {
+  return [
+    { path: livePath(runId), content: null },
+    ...(actionsRun === undefined ? [] : [{ path: releasedPath(actionsRun), content: json({ run: runId, work_item: workItem, at }) }]),
+  ];
+}
+
+/** Release markers old enough that their Actions run cannot still be going. */
+export async function oldReleases(store: FactoryStore, now: string): Promise<{ path: string; content: null }[]> {
+  const out: { path: string; content: null }[] = [];
+  for (const p of await store.data.list("released/")) {
+    const doc = await store.data.readJson<{ at?: string }>(p).catch(() => null);
+    if (doc?.at === undefined || Date.parse(now) - Date.parse(doc.at) > STALE_MS) out.push({ path: p, content: null });
+  }
+  return out;
+}
+
+export async function itemsWithLiveRuns(
+  gh: GitHub,
+  now: string,
+  opts: { readonly selfRun?: number } = {},
+): Promise<ReadonlySet<string>> {
   const store = new FactoryStore(gh);
   const paths = (await store.data.list("live/").catch(() => [] as string[])).filter((p) => p.endsWith(".json"));
   const active = new Set<string>();
@@ -1359,6 +1394,7 @@ export async function itemsWithLiveRuns(gh: GitHub, now: string): Promise<Readon
       .readJson<{ work_item?: string; started_at?: string; actions_run?: number }>(p)
       .catch(() => null);
     if (live?.work_item === undefined) continue;
+    if (live.actions_run !== undefined && live.actions_run === opts.selfRun) continue;
     if (live.actions_run !== undefined) {
       const run = await gh
         .get<{ status?: string }>(`repos/${gh.repo}/actions/runs/${live.actions_run}`)
@@ -1373,13 +1409,18 @@ export async function itemsWithLiveRuns(gh: GitHub, now: string): Promise<Readon
   // item still "queued", dispatched it again, and the new run cancelled the
   // pending one: a run every minute or two for as long as the real one
   // lasted. The run's name carries its work item, so these count too.
+  // A run that has released its item (or the caller's own run, whose end is
+  // what this call is part of) no longer holds it: a new run for the item
+  // waits in the item's concurrency group and starts the moment it exits.
+  const released = new Set((await store.data.list("released/").catch(() => [] as string[])).map((p) => Number(/(\d+)\.json$/.exec(p)?.[1])));
   for (const status of ["queued", "in_progress", "waiting", "pending", "requested"]) {
     const runs = await gh
-      .get<{ workflow_runs?: { display_title?: string; name?: string }[] }>(
+      .get<{ workflow_runs?: { id?: number; display_title?: string; name?: string }[] }>(
         `repos/${gh.repo}/actions/workflows/factory-run.yml/runs?status=${status}&per_page=100`,
       )
       .catch(() => ({ workflow_runs: [] }));
     for (const r of runs.workflow_runs ?? []) {
+      if (r.id !== undefined && (r.id === opts.selfRun || (status === "in_progress" && released.has(r.id)))) continue;
       const wi = workItemOfRunTitle(r.display_title ?? "");
       if (wi !== null) active.add(wi);
     }
@@ -2272,7 +2313,7 @@ export async function failStep(opts: {
   const live =
     latestRunId === undefined
       ? null
-      : await store.data.readJson<{ started_at?: string }>(livePath(latestRunId)).catch(() => null);
+      : await store.data.readJson<{ started_at?: string; actions_run?: number }>(livePath(latestRunId)).catch(() => null);
   const recordedSteps = opts.runId.trim() === "" ? [] : await stepsFromRef(store, opts.runId);
   const clearHolder = await clearBrainstormHolderChange(store, item.id);
   const failReport: AfterGatesReport = escalate
@@ -2285,7 +2326,7 @@ export async function failStep(opts: {
     ...(latestRunId === undefined
       ? []
       : [
-          { path: livePath(latestRunId), content: null },
+          ...endLive(latestRunId, item.id, live?.actions_run, opts.now),
           {
             path: runPath(latestRunId),
             content: json(

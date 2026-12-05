@@ -1,5 +1,5 @@
 {
-  "frozen_at": "2026-12-04",
+  "frozen_at": "2026-12-05",
   "schema_major": 1,
   "note": "The shape of every schema at the frozen major. `bsf schema-surface --check` compares the live schemas against this and fails on a breaking change. Regenerate with `bsf schema-surface --freeze` only alongside an additive change, or alongside a major bump that ships a migration in `bsf migrate`.",
   "surface": {
@@ -770,6 +770,7 @@
         "type": "object",
         "properties": [
           "concurrency",
+          "max_step_usd",
           "retry_cap",
           "step_time_budget_sec"
         ],
@@ -783,6 +784,9 @@
       "/properties/limits/properties/retry_cap": {
         "type": "integer",
         "minimum": 1
+      },
+      "/properties/limits/properties/max_step_usd": {
+        "type": "number"
       },
       "/properties/limits/properties/step_time_budget_sec": {
         "ref": "_common.json#/$defs/seconds"
@@ -3834,6 +3838,7 @@
         "type": "string",
         "enum": [
           "\"price_table\"",
+          "\"proxy\"",
           "\"session_log\"",
           "\"unknown\""
         ]

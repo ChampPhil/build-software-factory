@@ -68,6 +68,8 @@ engine:
   id: claude
   model: ${{ inputs.model }}
   env:
+    # Fails closed: without a reserved allowance the agent gets one credit.
+    GH_AW_MAX_AI_CREDITS: ${{ env.BSF_ALLOWANCE_CREDITS || '1' }}
     ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
     # How `bsf brainstorm` reaches GitHub from inside the agent's container:
     # through the conversation service on the runner, which holds the token
@@ -84,9 +86,8 @@ engine:
     WORK_ITEM: ${{ inputs.work_item }}
     GITHUB_REPOSITORY: ${{ github.repository }}
     BSF_TRUSTED_ROOT: /tmp/gh-aw/agent/bsf/trusted
-    # Bounds on any one request, which is what the budget's margin is built
-    # on: the 200k window instead of 1M, and Claude Code's default output cap
-    # made explicit. Change one and the budget's ceilings are wrong.
+    # Bounds on any one request, so a step can pass its cap by at most one
+    # modest request: the 200k window instead of 1M, and the output cap.
     CLAUDE_CODE_DISABLE_1M_CONTEXT: "1"
     CLAUDE_CODE_MAX_OUTPUT_TOKENS: "32000"
 
@@ -129,16 +130,9 @@ sandbox:
 # up after five quiet minutes by itself; this is the hard stop behind it, and
 # the conversation resumes from its saved log on the person's next comment.
 timeout-minutes: 10
-# A ceiling per run, in gh-aw AI credits (1 credit = $0.01). A normal run is
-# well under it; it stops a runaway before it costs a week's budget.
-# A conversation is cheap: a question and a reply, several times over. Well
-# under a build, and it stops a loop that will not end from costing real money.
-# Raised from 15 for the frame. Naming what a request is — the terms, the
-# neighbouring fields, where each analogy fails — is the one part of this role
-# that is real thinking rather than a question and a reply, and it happens
-# once per conversation. A frame that runs out of credits half-written is
-# worse than no frame, because the person is then taught half a vocabulary.
-max-ai-credits: 25
+# The step's cap is the allowance the budget hands it just before the agent
+# starts (engine.env below); gh-aw's proxy enforces it. A frontmatter
+# `max-ai-credits` expression is dropped by the compiler, so it is not used.
 
 # bsf-needs: none
 # What this role's job gives the agent, checked against the steps below
@@ -203,18 +197,6 @@ pre-agent-steps:
       echo "$RUNNER_TEMP/bsf" >> "$GITHUB_PATH"
       chmod +x "$RUNNER_TEMP/bsf/"*
       "$RUNNER_TEMP/bsf/bsf" --version
-  # What the agent is doing and what it has spent, published while it works:
-  # the factory/live check run and the request's status comment. It runs on
-  # the runner beside the agent; the App key reaches it on stdin and never
-  # the agent's container. It only shows, so it never fails the job.
-  - name: Start the live reporter
-    shell: bash
-    env:
-      FACTORY_APP_CLIENT_ID: ${{ vars.FACTORY_APP_CLIENT_ID }}
-      FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
-      WORK_ITEM: ${{ inputs.work_item }}
-      ATTEMPT: ${{ inputs.attempt }}
-    run: bsf live start --role brainstorm --cap-credits 25 --work-item "$WORK_ITEM" --attempt "$ATTEMPT"
   # The agent's container sees /tmp/gh-aw, not $RUNNER_TEMP, and not the
   # runner's PATH. The trusted runner and the trusted definition are copied
   # where it can run them, at the one path every prompt uses.
@@ -234,10 +216,9 @@ pre-agent-steps:
   - name: Resolve the conventions this repository writes down
     shell: bash
     run: bsf repo-prose --out /tmp/gh-aw/agent/bsf/repo-prose.md
-  # The budget: this step starts only if what is spent this month, what
-  # running steps hold, and the most this step can cost (its credit cap plus
-  # one request past it, for the agent and for threat detection) all fit.
-  # A refusal fails here, before the agent spends anything.
+  # The budget: this step is handed an allowance out of what is left this
+  # month and the budget holds it, with threat detection's small fixed cap. With
+  # nothing left it is refused here, before the agent spends anything.
   - name: Mint a token for the budget record
     id: budget-token
     uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
@@ -254,7 +235,19 @@ pre-agent-steps:
       BUDGET_KEY: ${{ inputs.budget_key || format('{0}-{1}-brainstorm-{2}', github.run_id, github.run_attempt, inputs.attempt) }}
       PIPELINE: ${{ inputs.pipeline }}
       MODEL: ${{ inputs.model }}
-    run: bsf budget reserve --key "$BUDGET_KEY" --pipeline "$PIPELINE" --role brainstorm --model "$MODEL" --cap 25 --detection-model claude-haiku-5-5 --detection-cap 50
+    run: bsf budget reserve --key "$BUDGET_KEY" --pipeline "$PIPELINE" --role brainstorm --model "$MODEL" --detection-model claude-haiku-5-5 --detection-cap 50
+  # What the agent is doing and what it has spent, published while it works:
+  # the factory/live check run and the request's status comment. It runs on
+  # the runner beside the agent; the App key reaches it on stdin and never
+  # the agent's container. It only shows, so it never fails the job.
+  - name: Start the live reporter
+    shell: bash
+    env:
+      FACTORY_APP_CLIENT_ID: ${{ vars.FACTORY_APP_CLIENT_ID }}
+      FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+      WORK_ITEM: ${{ inputs.work_item }}
+      ATTEMPT: ${{ inputs.attempt }}
+    run: bsf live start --role brainstorm --cap-credits "$BSF_ALLOWANCE_CREDITS" --work-item "$WORK_ITEM" --attempt "$ATTEMPT"
   # Read-only, for the steps that fetch this item's data before the agent
   # starts. Minted here rather than handed to the agent: step outputs never
   # reach the agent's sandbox.

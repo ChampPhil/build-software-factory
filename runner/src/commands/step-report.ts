@@ -1,5 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, existsSync, writeFileSync, mkdirSync } from "node:fs";
+import { readAwfCost } from "../lib/awf-cost.js";
+import { priceRequest } from "../lib/prices.js";
 import { readSessionUsage } from "../lib/session.js";
 import type { Harness } from "../lib/types.js";
 import { join, dirname } from "node:path";
@@ -8,20 +10,17 @@ import { join, dirname } from "node:path";
  * `bsf step-report` — writes one role's step report (doc 09).
  *
  * This runs in the role workflow's `post-steps`, after the agent has finished,
- * and asks four sources in order:
+ * and asks in order:
  *
- * 1. **gh-aw's own session evidence** — `agent-session.jsonl` and the API
- *    proxy's `token-usage.jsonl`, both present in the agent job. Proxy
- *    metering beats a CLI's self-report, and gh-aw has already normalized it.
- * 2. **The harness's own session log**, read with memex, when gh-aw's evidence
- *    carried nothing for this step.
- * 3. **The bundled price table**, to price tokens that arrived with no cost.
- * 4. **Nothing** — `cost_source: "unknown"`.
+ * 1. **The API proxy's log**, `token-usage.jsonl`: the metering the step's
+ *    credit cap was enforced on, and the one cost the factory records.
+ * 2. **Tokens from the session evidence**, priced at list price, when the
+ *    proxy's log is missing.
+ * 3. **Nothing** — `cost_source: "unknown"`.
  *
- * The fourth is the point. A cost invented here is averaged into the spend the
- * budget pauses pipelines on, so a guessed zero quietly raises the ceiling on
- * what the factory may spend. gh-aw's session specification states the same
- * rule for the same reason: absence is not zero.
+ * A harness's own dollar figure is never used: it disagreed with the proxy by
+ * about 8x. And absence is not zero: a cost invented here would quietly raise
+ * what the factory may spend.
  */
 
 /** The harnesses the schemas name (schema/_common.json). */
@@ -39,7 +38,8 @@ export interface StepReportInput {
   readonly usagePath?: string;
   /** Where gh-aw left its session evidence in this job. */
   readonly sessionDirs?: readonly string[];
-  readonly priceTable?: Readonly<Record<string, { readonly in: number; readonly out: number }>>;
+  /** The proxy's log, when it is not at its usual place. */
+  readonly proxyLog?: string;
 }
 
 export interface StepReport {
@@ -51,9 +51,9 @@ export interface StepReport {
   readonly duration_sec: number;
   readonly tokens: { readonly in: number; readonly out: number };
   readonly cost_usd: number;
-  readonly cost_source: "session_log" | "price_table" | "unknown";
+  readonly cost_source: "proxy" | "price_table" | "unknown";
   /** Which evidence the numbers came from, for diagnosing a missing cost. */
-  readonly usage_source?: "agent_session" | "token_usage" | "harness_log";
+  readonly usage_source?: "proxy_log" | "agent_session" | "token_usage" | "harness_log";
   readonly files_changed: readonly string[];
   readonly transcript: string;
 }
@@ -61,13 +61,11 @@ export interface StepReport {
 interface Usage {
   readonly input_tokens?: number;
   readonly output_tokens?: number;
-  readonly total_cost_usd?: number;
   readonly usage?: { readonly input_tokens?: number; readonly output_tokens?: number };
-  readonly cost?: { readonly total_usd?: number };
 }
 
 /** Read whichever of the harnesses' usage shapes is present. */
-export function readUsage(path: string): { tokensIn: number; tokensOut: number; costUsd: number | null } | null {
+export function readUsage(path: string): { tokensIn: number; tokensOut: number } | null {
   if (!existsSync(path)) return null;
   let doc: Usage;
   try {
@@ -77,32 +75,30 @@ export function readUsage(path: string): { tokensIn: number; tokensOut: number; 
   }
   const tokensIn = doc.input_tokens ?? doc.usage?.input_tokens ?? 0;
   const tokensOut = doc.output_tokens ?? doc.usage?.output_tokens ?? 0;
-  const costUsd = doc.total_cost_usd ?? doc.cost?.total_usd ?? null;
-  if (tokensIn === 0 && tokensOut === 0 && costUsd === null) return null;
-  return { tokensIn, tokensOut, costUsd };
+  if (tokensIn === 0 && tokensOut === 0) return null;
+  return { tokensIn, tokensOut };
 }
 
 export function buildStepReport(input: StepReportInput): StepReport {
-  // gh-aw first, the harness's own log second.
-  const session = input.sessionDirs === undefined ? null : readSessionUsage(input.sessionDirs);
-  const harnessLog = input.usagePath === undefined ? null : readUsage(input.usagePath);
+  const proxy = readAwfCost(input.sessionDirs ?? [], input.model, input.proxyLog);
+  // gh-aw's session evidence next, the harness's own log last.
+  const session = proxy !== null || input.sessionDirs === undefined ? null : readSessionUsage(input.sessionDirs);
+  const harnessLog = proxy !== null || input.usagePath === undefined ? null : readUsage(input.usagePath);
 
-  const usage: { tokensIn: number; tokensOut: number; costUsd: number | null; from: StepReport["usage_source"] } | null =
-    session !== null
-      ? { tokensIn: session.tokensIn, tokensOut: session.tokensOut, costUsd: session.costUsd, from: session.from }
-      : harnessLog !== null
-        ? { tokensIn: harnessLog.tokensIn, tokensOut: harnessLog.tokensOut, costUsd: harnessLog.costUsd, from: "harness_log" }
-        : null;
+  const usage: { tokensIn: number; tokensOut: number; cacheRead: number; cacheWrite: number; from: StepReport["usage_source"] } | null =
+    proxy !== null
+      ? { tokensIn: proxy.tokens.in, tokensOut: proxy.tokens.out, cacheRead: proxy.tokens.cached, cacheWrite: proxy.tokens.cacheWrite, from: "proxy_log" }
+      : session !== null
+        ? { tokensIn: session.tokensIn, tokensOut: session.tokensOut, cacheRead: session.cacheRead, cacheWrite: session.cacheWrite, from: session.from }
+        : harnessLog !== null
+          ? { tokensIn: harnessLog.tokensIn, tokensOut: harnessLog.tokensOut, cacheRead: 0, cacheWrite: 0, from: "harness_log" }
+          : null;
 
-  let cost = 0;
-  let source: StepReport["cost_source"] = "unknown";
-
-  if (usage?.costUsd != null) {
-    cost = round4(usage.costUsd);
-    source = "session_log";
-  } else if (usage !== null && input.priceTable?.[input.model] !== undefined) {
-    const price = input.priceTable[input.model]!;
-    cost = round4((usage.tokensIn / 1_000_000) * price.in + (usage.tokensOut / 1_000_000) * price.out);
+  let cost = proxy === null ? 0 : round4(proxy.usd);
+  let source: StepReport["cost_source"] = proxy === null ? "unknown" : "proxy";
+  const priced = proxy === null && usage !== null ? priceRequest(input.model, usage) : null;
+  if (priced !== null) {
+    cost = round4(priced);
     source = "price_table";
   }
 

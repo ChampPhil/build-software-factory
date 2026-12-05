@@ -112,36 +112,38 @@ describe("step report, wired to gh-aw's evidence", () => {
     transcript: "sessions/run-1/builder.jsonl",
   };
 
-  it("takes gh-aw's cost over the harness's own log", () => {
-    const sess = mkdtempSync(join(tmpdir(), "session-"));
-    writeFileSync(
-      join(sess, "agent-session.jsonl"),
-      JSON.stringify({ totalCostUsd: 0.25, usage: { input_tokens: 10, output_tokens: 2 } }),
-    );
+  const proxy = (credits: number): string => {
+    const dir = mkdtempSync(join(tmpdir(), "proxy-"));
+    writeFileSync(join(dir, "token-usage.jsonl"), JSON.stringify({ input_tokens: 10, output_tokens: 2, ai_credits_this_response: credits }));
+    return dir;
+  };
+
+  it("takes the proxy's metering over what any harness says it cost", () => {
     const harness = mkdtempSync(join(tmpdir(), "usage-"));
     const p = join(harness, "usage.json");
     writeFileSync(p, JSON.stringify({ input_tokens: 999, output_tokens: 999, total_cost_usd: 9.99 }));
-
-    const r = buildStepReport({ ...base, sessionDirs: [sess], usagePath: p });
+    const r = buildStepReport({ ...base, sessionDirs: [proxy(25)], usagePath: p });
     expect(r.cost_usd).toBe(0.25);
+    expect(r.cost_source).toBe("proxy");
     expect(r.tokens.in).toBe(10);
-    expect(r.usage_source).toBe("agent_session");
+    expect(r.usage_source).toBe("proxy_log");
   });
 
-  it("falls back to the harness's log when gh-aw left no accounting", () => {
+  it("prices the harness's tokens, never its dollars, when gh-aw left no accounting", () => {
     const harness = mkdtempSync(join(tmpdir(), "usage-"));
     const p = join(harness, "usage.json");
-    writeFileSync(p, JSON.stringify({ input_tokens: 7, output_tokens: 1, total_cost_usd: 0.01 }));
+    writeFileSync(p, JSON.stringify({ input_tokens: 1_000_000, output_tokens: 0, total_cost_usd: 99 }));
     const r = buildStepReport({ ...base, sessionDirs: [mkdtempSync(join(tmpdir(), "empty-"))], usagePath: p });
     expect(r.usage_source).toBe("harness_log");
-    expect(r.cost_usd).toBe(0.01);
+    expect(r.cost_usd).toBe(5);
+    expect(r.cost_source).toBe("price_table");
   });
 
-  it("prices gh-aw's tokens when gh-aw reported no cost", () => {
+  it("prices gh-aw's session tokens when the proxy's log is missing", () => {
     const sess = mkdtempSync(join(tmpdir(), "session-"));
-    writeFileSync(join(sess, "agent-session.jsonl"), JSON.stringify({ usage: { input_tokens: 1_000_000, output_tokens: 0 } }));
-    const r = buildStepReport({ ...base, sessionDirs: [sess], priceTable: { "claude-opus-5": { in: 3, out: 15 } } });
-    expect(r.cost_usd).toBe(3);
+    writeFileSync(join(sess, "agent-session.jsonl"), JSON.stringify({ totalCostUsd: 99, usage: { input_tokens: 1_000_000, output_tokens: 0 } }));
+    const r = buildStepReport({ ...base, sessionDirs: [sess] });
+    expect(r.cost_usd).toBe(5);
     expect(r.cost_source).toBe("price_table");
     expect(r.usage_source).toBe("agent_session");
   });

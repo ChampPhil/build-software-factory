@@ -387,7 +387,7 @@ describe("/retry", () => {
   });
 
   it("does nothing to an item that has not stopped, and never for an untrusted person", () => {
-    expect(runIntake([ev({ kind: "retry_requested" })], open("running")).decisions[0]?.outcome).toBe("context_for_open_item");
+    expect(runIntake([ev({ kind: "retry_requested" })], open("running")).decisions[0]?.outcome).toBe("retry_refused");
     expect(runIntake([ev({ kind: "retry_requested", actor: "stranger", actor_association: "NONE" })], open("escalated")).decisions[0]?.outcome).toBe("ignored_untrusted_retry");
   });
 });

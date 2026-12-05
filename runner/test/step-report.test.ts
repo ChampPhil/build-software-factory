@@ -20,25 +20,12 @@ describe("buildStepReport", () => {
     assertValid("step-report", buildStepReport(base));
   });
 
-  it("prefers the harness's own cost when it reported one", () => {
+  it("prices the harness's tokens at list price when the proxy left no log", () => {
     const dir = mkdtempSync(join(tmpdir(), "usage-"));
     const p = join(dir, "usage.json");
-    writeFileSync(p, JSON.stringify({ input_tokens: 1000, output_tokens: 500, total_cost_usd: 0.1234 }));
+    writeFileSync(p, JSON.stringify({ input_tokens: 1_000_000, output_tokens: 1_000_000, total_cost_usd: 0.1234 }));
     const r = buildStepReport({ ...base, usagePath: p });
-    expect(r.cost_usd).toBe(0.1234);
-    expect(r.cost_source).toBe("session_log");
-  });
-
-  it("falls back to the price table when the harness reported only tokens", () => {
-    const dir = mkdtempSync(join(tmpdir(), "usage-"));
-    const p = join(dir, "usage.json");
-    writeFileSync(p, JSON.stringify({ input_tokens: 1_000_000, output_tokens: 1_000_000 }));
-    const r = buildStepReport({
-      ...base,
-      usagePath: p,
-      priceTable: { "claude-opus-5": { in: 3, out: 15 } },
-    });
-    expect(r.cost_usd).toBe(18);
+    expect(r.cost_usd).toBe(30);
     expect(r.cost_source).toBe("price_table");
   });
 
@@ -50,11 +37,11 @@ describe("buildStepReport", () => {
     expect(r.cost_source).toBe("unknown");
   });
 
-  it("does not invent a price when the model is not in the table", () => {
+  it("does not invent a price for a model with none", () => {
     const dir = mkdtempSync(join(tmpdir(), "usage-"));
     const p = join(dir, "usage.json");
     writeFileSync(p, JSON.stringify({ input_tokens: 10, output_tokens: 10 }));
-    const r = buildStepReport({ ...base, usagePath: p, priceTable: { "some-other-model": { in: 3, out: 15 } } });
+    const r = buildStepReport({ ...base, model: "some-other-model", usagePath: p });
     expect(r.cost_source).toBe("unknown");
   });
 
@@ -62,7 +49,7 @@ describe("buildStepReport", () => {
     const dir = mkdtempSync(join(tmpdir(), "usage-"));
     const p = join(dir, "usage.json");
     writeFileSync(p, JSON.stringify({ usage: { input_tokens: 7, output_tokens: 3 }, cost: { total_usd: 0.5 } }));
-    expect(readUsage(p)).toEqual({ tokensIn: 7, tokensOut: 3, costUsd: 0.5 });
+    expect(readUsage(p)).toEqual({ tokensIn: 7, tokensOut: 3 });
   });
 
   it("treats a missing or unparseable usage file as no usage, not as zero cost measured", () => {

@@ -71,6 +71,7 @@
     "cost_source": {
       "type": "string",
       "enum": [
+        "proxy",
         "session_log",
         "price_table",
         "unknown"

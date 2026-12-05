@@ -6,7 +6,7 @@
  * the agent says becomes one short line through a fixed mapping: no model is
  * involved, so it costs nothing and cannot make anything up. Spend is not read
  * from here; the stream's own usage undercounts output about ninefold, and the
- * API proxy's running total is exact (see `creditsFromUsage`).
+ * API proxy's metering is exact (see `awf-cost.ts`).
  */
 
 export type ActivityKind = "tool" | "say" | "result" | "error" | "done" | "phase";
@@ -142,17 +142,4 @@ export function activityFrom(text: string): readonly Activity[] {
     }
   }
   return out;
-}
-
-/** The API proxy's exact running total, in USD (100 credits = $1), or null before the first request. */
-export function creditsFromUsage(text: string): number | null {
-  let last: number | null = null;
-  for (const line of text.split("\n")) {
-    const m = /"ai_credits_total"\s*:\s*([0-9.]+)/.exec(line);
-    if (m?.[1] !== undefined) {
-      const n = Number(m[1]);
-      if (Number.isFinite(n)) last = Math.max(last ?? 0, n);
-    }
-  }
-  return last === null ? null : last / 100;
 }

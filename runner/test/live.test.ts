@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { activityFrom, creditsFromUsage, describeTool, testSummary } from "../src/lib/stream-events.js";
+import { activityFrom, describeTool, testSummary } from "../src/lib/stream-events.js";
 import { LiveReporter, liveSummary, liveTitle, parseLiveSummary, shouldPublish, statusComment, stepSummary, watch, STATUS_MARK, type LiveIO } from "../src/commands/live.js";
 import { scanUsage } from "../src/commands/budget.js";
+import { awfCost } from "../src/lib/awf-cost.js";
 
 /**
  * The live reporter: what a running agent is doing, from the files gh-aw
@@ -55,16 +56,16 @@ describe("the stream, as lines a person can follow", () => {
   });
 });
 
-describe("spend, from the API proxy's running total", () => {
+describe("spend, from the API proxy's metering", () => {
   // The stream's own usage undercounts output about ninefold; the proxy's
-  // ai_credits_total matched the final bill exactly on the probe.
+  // credits matched the final bill exactly on the probe.
   const usage = [
-    '{"event":"token_usage","output_tokens":123,"ai_credits_this_response":0.5,"ai_credits_total":21.73393}',
+    '{"event":"token_usage","output_tokens":123,"ai_credits_this_response":21.73393,"ai_credits_total":21.73393}',
     '{"event":"token_usage","output_tokens":388,"ai_credits_this_response":0.86632,"ai_credits_total":22.60025}',
   ].join("\n");
-  it("reads the last running total, 100 credits to the dollar", () => {
-    expect(creditsFromUsage(usage)).toBeCloseTo(0.2260025, 7);
-    expect(creditsFromUsage("")).toBeNull();
+  it("sums each request's credits, a cent each, which is the proxy's own running total", () => {
+    expect(awfCost(usage)?.usd).toBeCloseTo(0.2260025, 6);
+    expect(awfCost("")).toBeNull();
   });
   it("is what the budget's measure reads too", () => {
     expect(scanUsage(usage).credits).toBe(22.60025);
@@ -140,7 +141,7 @@ describe("publishing", () => {
   });
 
   it("concludes the check with the outcome and writes a final line", async () => {
-    const h = harness([], ['{"ai_credits_total":84}']);
+    const h = harness([], ['{"ai_credits_this_response":84,"ai_credits_total":84}']);
     const r = new LiveReporter(h.io, { role: "verifier", workItem: "wi_2", capUsd: 2.5, attempt: 2 });
     await r.tick();
     h.append(ev({ type: "result", subtype: "success", is_error: false }));

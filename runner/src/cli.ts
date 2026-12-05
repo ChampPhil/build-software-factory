@@ -54,7 +54,7 @@ import { buildStepReport, writeStepReport, changedFilesFromGit, type Harness } f
 import { pausedPipelines, type BudgetState } from "./commands/rollup.js";
 import {
   BUDGET_PATH, reserve as reserveBudget, settle as settleBudget, rollMonth, used, creditsToUsd,
-  measuredUsd, measuredTokens, detectionUsd, canStart, type BudgetDoc, type BudgetLimits, type BudgetMeasure,
+  measuredTokens, detectionUsd, canStart, type BudgetDoc, type BudgetLimits, type BudgetMeasure,
 } from "./commands/budget.js";
 import { loadFactory, trustedRoot } from "./lib/config.js";
 import { reportApiCalls } from "./lib/apicalls.js";
@@ -1316,7 +1316,7 @@ interface FactoryConfig {
     product_work_hard_stop_pct?: number;
   };
   data?: { media_retention_months?: number };
-  limits?: { retry_cap?: number; step_time_budget_sec?: number; concurrency?: { max_runs?: number } };
+  limits?: { retry_cap?: number; max_step_usd?: number; step_time_budget_sec?: number; concurrency?: { max_runs?: number } };
   review?: { every_days?: number; run_early_at_runs?: number; skip_below_runs?: number };
   pipelines?: Record<string, { auto_merge?: boolean; max_prs_per_run?: number }>;
   enforcement?: { merge_queue?: "auto" | "native" | "fallback" };
@@ -1471,6 +1471,8 @@ function budgetLimits(cfg: FactoryConfig): BudgetLimits {
       review_and_benchmarks: shares["review_and_benchmarks"] ?? 15,
     },
     productHardStopPct: cfg.budget?.product_work_hard_stop_pct ?? 110,
+    maxRuns: cfg.limits?.concurrency?.max_runs ?? 5,
+    ...(cfg.limits?.max_step_usd === undefined ? {} : { maxStepUsd: cfg.limits.max_step_usd }),
   };
 }
 
@@ -1490,11 +1492,10 @@ async function budgetState(cfg: FactoryConfig, gh: GitHub): Promise<BudgetState>
     for (const share of ["product_work", "gardening", "review_and_benchmarks"] as const) spentUsd[share] = used(doc, share).share;
     spentUsd["setup"] = used(doc, null).total - Object.values(spentUsd).reduce((a, b) => a + b, 0);
   }
-  // A pipeline is paused when its largest step no longer fits: its queued
+  // A pipeline is paused when nothing is left to give a step: its queued
   // work then waits rather than starting runs the budget would refuse.
-  const models = (cfg.models ?? {});
   const paused = (["product_work", "gardening", "hardening", "conflict", "definition"] as const).filter(
-    (p) => !canStart(doc, limits, p, models, nowIso()).ok,
+    (p) => !canStart(doc, limits, p, nowIso()).ok,
   );
   return {
     limitUsd: limits.monthlyUsd,
@@ -1711,7 +1712,7 @@ async function runCommand(second: string | undefined, args: Args, third?: string
       /* no policy in this checkout: keep the safe default */
     }
 
-    // The budget: a run whose largest step does not fit what is left waits
+    // The budget: a run with nothing left to give its steps waits
     // in the queue instead of starting and being refused halfway. Dispatch
     // applies the same rule, so a waiting item is not dispatched again until
     // the budget allows it.
@@ -1720,7 +1721,7 @@ async function runCommand(second: string | undefined, args: Args, third?: string
       const { FactoryStore } = await import("./lib/store.js");
       const raw = await new FactoryStore(new GitHub({ repo: requireRepo() })).data.readJson<BudgetDoc>(BUDGET_PATH).catch(() => null);
       const doc = raw !== null && raw.schema === "budget/2" ? raw : null;
-      const check = canStart(doc, budgetLimits(cfg), pipeline, (cfg.models ?? {}), nowIso(), roles);
+      const check = canStart(doc, budgetLimits(cfg), pipeline, nowIso());
       if (!check.ok) {
         budgetWait = true;
         process.stdout.write(`waiting for budget: ${check.reason}\n`);
@@ -2237,10 +2238,12 @@ function summary(markdown: string): void {
 const STALE_HOLD_SEC = 4 * 3600;
 
 /**
- * `bsf budget reserve --key K --pipeline P --role R --model M --cap N
- * [--detection-model M --detection-cap N]`: hold this step's ceiling, or
- * refuse. Run before the agent starts; a refusal exits 1, so the agent does
- * not run, and says why on the job's summary.
+ * `bsf budget reserve --key K --pipeline P --role R --model M
+ * [--detection-model M --detection-cap N] [--max-usd N]`: hand this step its
+ * allowance out of what is left and hold it, or refuse. Run before the agent
+ * starts; a refusal exits 1, so the agent does not run, and says why on the
+ * job's summary. The allowance goes to $GITHUB_ENV as BSF_ALLOWANCE_CREDITS,
+ * which the role workflow gives gh-aw as the agent's AI-credit cap.
  */
 async function budgetReserveCommand(args: Args): Promise<number> {
   const str = (k: string): string | undefined => (typeof args[k] === "string" ? (args[k]) : undefined);
@@ -2248,9 +2251,9 @@ async function budgetReserveCommand(args: Args): Promise<number> {
   const pipeline = str("pipeline") ?? "product_work";
   const role = str("role");
   const model = str("model");
-  const cap = Number(str("cap"));
-  if (key === undefined || role === undefined || model === undefined || !Number.isFinite(cap)) {
-    die("usage: bsf budget reserve --key K --pipeline P --role R --model M --cap CREDITS [--detection-model M --detection-cap CREDITS]");
+  const maxUsd = str("max-usd") === undefined ? undefined : Number(str("max-usd"));
+  if (key === undefined || role === undefined || model === undefined || (maxUsd !== undefined && !Number.isFinite(maxUsd))) {
+    die("usage: bsf budget reserve --key K --pipeline P --role R --model M [--detection-model M --detection-cap CREDITS] [--max-usd N]");
   }
   const cfg = await factoryConfig();
   // The budget rests on gh-aw's credit cap, which stops Claude Code and was
@@ -2271,9 +2274,9 @@ async function budgetReserveCommand(args: Args): Promise<number> {
     (current) => {
       const base = current !== null && current.schema === "budget/2" ? current : null;
       const r = reserveBudget(base, {
-        key, pipeline, role, model, capCredits: cap,
-        detectionModel: str("detection-model") ?? "claude-haiku-5-5",
+        key, pipeline, role, model,
         detectionCapCredits: Number(str("detection-cap") ?? "0"),
+        ...(maxUsd === undefined ? {} : { maxUsd }),
       }, limits, now);
       // A refusal is written too: it records the key under `refused`.
       return { next: r.doc !== base ? r.doc : null, result: r };
@@ -2287,6 +2290,11 @@ async function budgetReserveCommand(args: Args): Promise<number> {
       `It starts again next month, or when the monthly budget is raised on the dashboard's Factory page.\n`);
     return 1;
   }
+  const credits = Math.floor(outcome.allowanceUsd * 100 + 1e-6);
+  setOutput("allowance_credits", String(credits));
+  const envFile = process.env["GITHUB_ENV"];
+  if (envFile !== undefined) appendFileSync(envFile, `BSF_ALLOWANCE_CREDITS=${credits}\n`);
+  summary(`This step may spend up to $${outcome.allowanceUsd.toFixed(2)} (${credits} AI credits).\n`);
   return 0;
 }
 
@@ -2303,15 +2311,15 @@ async function budgetMeasureCommand(args: Args): Promise<number> {
   if (out === undefined || key === undefined || model === undefined) {
     die("usage: bsf budget measure --key K --model M --detection-artifact NAME --out PATH");
   }
-  const { readSessionUsage } = await import("./lib/session.js");
-  const usage = readSessionUsage(sessionDirs(args));
-  const tokens = measuredTokens(usage);
+  const { readAwfCost } = await import("./lib/awf-cost.js");
+  const cost = readAwfCost(sessionDirs(args), model);
+  const tokens = measuredTokens(cost);
   const measure: BudgetMeasure = {
     schema: "budget-measure/1",
     key,
     model,
     ...(str("pipeline") === undefined ? {} : { pipeline: str("pipeline")! }),
-    agent_usd: measuredUsd(model, usage),
+    agent_usd: cost?.usd ?? null,
     detection_artifact: str("detection-artifact") ?? "",
     // Tokens are written only when the session evidence held some, so the
     // step record can leave them out instead of showing a zero.
@@ -2319,7 +2327,7 @@ async function budgetMeasureCommand(args: Args): Promise<number> {
   };
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, `${JSON.stringify(measure, null, 2)}\n`);
-  process.stdout.write(`${key}: agent ${measure.agent_usd === null ? "not measured (the ceiling will be charged)" : `$${measure.agent_usd.toFixed(4)}`}\n`);
+  process.stdout.write(`${key}: agent ${measure.agent_usd === null ? "not measured (the whole allowance will be charged)" : `$${measure.agent_usd.toFixed(4)}`}\n`);
   return 0;
 }
 
@@ -2507,7 +2515,7 @@ async function amendmentFits(gh: GitHub, cfg: Awaited<ReturnType<typeof factoryC
   const { FactoryStore } = await import("./lib/store.js");
   const raw = await new FactoryStore(gh).data.readJson<BudgetDoc>(BUDGET_PATH).catch(() => null);
   const doc = raw !== null && raw.schema === "budget/2" ? raw : null;
-  return canStart(doc, budgetLimits(cfg), "setup", cfg.models ?? {}, nowIso(), ["setup"]);
+  return canStart(doc, budgetLimits(cfg), "setup", nowIso());
 }
 
 /**
@@ -3270,7 +3278,7 @@ async function liveCommand(second: string | undefined, args: Args): Promise<numb
       /* no sandbox in this step */
     }
     const stdio = "/tmp/gh-aw/agent-stdio.log";
-    const usage = "/tmp/gh-aw/sandbox/firewall/logs/api-proxy-logs/token-usage.jsonl";
+    const usage = (await import("./lib/awf-cost.js")).AWF_USAGE_LOG;
     const capCredits = typeof args["cap-credits"] === "string" ? Number(args["cap-credits"]) : NaN;
     const server = process.env["GITHUB_SERVER_URL"] ?? "https://github.com";
     const runId = process.env["GITHUB_RUN_ID"];

@@ -13,7 +13,7 @@
  * reaches this, so `waiting_trust` and `factory:accept` are unchanged.
  */
 
-import { listCostUsd } from "../lib/prices.js";
+import { priceRequest } from "../lib/prices.js";
 import type { Pipeline } from "../lib/types.js";
 import { goalLines, type StandingGoal } from "./standing-goals.js";
 import { untrustedBlock } from "../lib/untrusted.js";
@@ -173,7 +173,7 @@ export async function route(input: RouteInput, complete: Complete, model: string
       skipped = `the chief of staff could not be reached: ${done?.error ?? "no answer"}`;
       continue;
     }
-    const cost = listCostUsd(model, { tokensIn: done.tokensIn, tokensOut: done.tokensOut, cacheRead: 0, cacheWrite: 0 });
+    const cost = priceRequest(model, { tokensIn: done.tokensIn, tokensOut: done.tokensOut, cacheRead: 0, cacheWrite: 0 });
     if (cost !== null) spent = (spent ?? 0) + cost;
     const parsed = parseDecision(done.text, input.mayAsk);
     if (parsed.ok) return { decision: parsed.decision, skipped: null, costUsd: spent };

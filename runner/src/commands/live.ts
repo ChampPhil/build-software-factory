@@ -13,7 +13,8 @@
  * changed, with a heartbeat every two minutes, so a step stays far under
  * GitHub's content-write limits even with several agents at once.
  */
-import { activityFrom, creditsFromUsage, type Activity } from "../lib/stream-events.js";
+import { awfCost } from "../lib/awf-cost.js";
+import { activityFrom, type Activity } from "../lib/stream-events.js";
 import { redact } from "./mine.js";
 
 export const LIVE_CHECK_PREFIX = "factory/live: ";
@@ -258,7 +259,7 @@ export class LiveReporter {
       }
     }
     const fresh = [...phases, ...activityFrom(text).map((a) => ({ ...a, text: this.clean(a.text), at }))];
-    const spent = creditsFromUsage(this.io.readUsage());
+    const spent = awfCost(this.io.readUsage())?.usd ?? null;
     let changed = fresh.length > 0;
     let finished = this.state.finished;
     const done = fresh.find((l) => l.kind === "done");

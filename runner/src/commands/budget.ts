@@ -1,23 +1,22 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { worstRequestUsd, listCostUsd } from "../lib/prices.js";
-import type { SessionUsage } from "../lib/session.js";
+import { awfCost } from "../lib/awf-cost.js";
+import { PRICES, priceRequest } from "../lib/prices.js";
+import type { AwfCost } from "../lib/awf-cost.js";
 
 /**
  * The monthly budget, as a hard ceiling (doc 07, §Budget).
  *
- * The rule: an agent step starts only if
+ * Nothing is estimated. Before an agent starts it is handed an allowance out of
+ * what its pipeline has left, and the budget holds exactly that. gh-aw's AWF
+ * proxy enforces the allowance as the step's AI-credit cap (the request that
+ * crosses it still completes, and is charged). When the step ends the proxy's
+ * metered cost replaces the hold. Threat detection is a second agent with its
+ * own small fixed cap, held and settled the same way.
  *
- *   spent this month + the ceilings of steps still running + this step's ceiling
- *
- * fits within the budget (and within its pipeline's share). When the step
- * ends its measured cost replaces its ceiling. A step's ceiling is the most it
- * can spend: its gh-aw credit cap, plus one request past it, because gh-aw
- * checks the cap before each request and lets the one that crosses it finish.
- * Threat detection is a second agent with its own cap and is counted the same
- * way.
- *
- * So the factory may stop with money left; it cannot spend past the budget.
+ * Several steps run at once, so one never takes the whole remainder: what is
+ * left is shared between the run slots still free. The factory may stop with
+ * money left; it cannot hand out money twice.
  * Every write is a compare-and-swap on the data ref, so two runs cannot both
  * take the last dollar.
  */
@@ -32,7 +31,9 @@ export interface InFlight {
   readonly pipeline: string;
   readonly role: string;
   readonly model: string;
+  /** The agent's allowance: the most gh-aw's proxy lets it spend. */
   readonly agent_ceiling_usd: number;
+  /** Threat detection's fixed cap. */
   readonly detection_ceiling_usd: number;
   readonly started_at: string;
 }
@@ -60,7 +61,16 @@ export interface BudgetLimits {
   readonly monthlyUsd: number;
   readonly shares: Readonly<Record<Share, number>>;
   readonly productHardStopPct: number;
+  /** Run slots, so concurrent steps share what is left. Default 5. */
+  readonly maxRuns?: number;
+  /** An owner's own limit on any one step's allowance, in dollars. */
+  readonly maxStepUsd?: number;
 }
+
+/** Below this an agent cannot do anything useful, so a smaller fair share is rounded up to it when the money is there. */
+export const MIN_ALLOWANCE_USD = 0.5;
+/** Under this much, nothing starts: it would not pay for one request. */
+export const LEAST_ALLOWANCE_USD = 0.05;
 
 export const emptyBudget = (now: string): BudgetDoc => ({
   schema: "budget/2",
@@ -91,13 +101,6 @@ export function shareOf(pipeline: string): Share | null {
 const round4 = (n: number): number => Math.round(n * 10_000) / 10_000;
 const sum = (xs: readonly number[]): number => xs.reduce((a, b) => a + b, 0);
 const SETTLED_KEEP = 500;
-
-/** A step's ceiling in dollars, or null when its model has no listed price. */
-export function ceilingUsd(capCredits: number, model: string): number | null {
-  const worst = worstRequestUsd(model);
-  if (worst === null || !Number.isFinite(capCredits) || capCredits < 0) return null;
-  return round4(capCredits / 100 + worst);
-}
 
 /** A new month starts with nothing spent; steps still running keep their hold. */
 export function rollMonth(doc: BudgetDoc, now: string): BudgetDoc {
@@ -132,23 +135,46 @@ export interface ReserveRequest {
   readonly pipeline: string;
   readonly role: string;
   readonly model: string;
-  readonly capCredits: number;
-  readonly detectionModel: string;
   readonly detectionCapCredits: number;
+  /** A limit on this step's allowance beyond what is left, such as a conversation's. */
+  readonly maxUsd?: number;
 }
 
 export type ReserveOutcome =
-  | { readonly ok: true; readonly doc: BudgetDoc; readonly reason: string; readonly holdUsd: number }
+  | { readonly ok: true; readonly doc: BudgetDoc; readonly reason: string; readonly holdUsd: number; readonly allowanceUsd: number }
   | { readonly ok: false; readonly doc: BudgetDoc; readonly reason: string };
+
+/** What is left to hand out for one pipeline: the month's total and its share, less what is spent and held. */
+export function availableUsd(doc: BudgetDoc, limits: BudgetLimits, pipeline: string): { usd: number; because: string } {
+  const share = shareOf(pipeline);
+  const u = used(doc, share);
+  const total = limits.monthlyUsd - u.total;
+  if (share === null) return { usd: round4(Math.max(0, total)), because: `$${u.total.toFixed(2)} of the $${limits.monthlyUsd.toFixed(2)} monthly budget is spent or held` };
+  const cap = shareLimitUsd(limits, share);
+  const left = cap - u.share;
+  return left < total
+    ? { usd: round4(Math.max(0, left)), because: `$${u.share.toFixed(2)} of ${share}'s $${cap.toFixed(2)} share is spent or held` }
+    : { usd: round4(Math.max(0, total)), because: `$${u.total.toFixed(2)} of the $${limits.monthlyUsd.toFixed(2)} monthly budget is spent or held` };
+}
+
+/** The agent allowance a step gets from what is available, in whole cents (AI credits). */
+export function allowanceFor(doc: BudgetDoc, limits: BudgetLimits, pipeline: string, detectionUsdCap: number, maxUsd?: number): number {
+  const free = availableUsd(doc, limits, pipeline).usd - detectionUsdCap;
+  if (free < LEAST_ALLOWANCE_USD) return 0;
+  const slots = Math.max(1, (limits.maxRuns ?? 5) - doc.inflight.length);
+  let a = Math.min(free, Math.max(free / slots, MIN_ALLOWANCE_USD));
+  for (const cap of [limits.maxStepUsd, maxUsd]) if (cap !== undefined && cap > 0) a = Math.min(a, cap);
+  return Math.floor(a * 100 + 1e-6) / 100;
+}
 
 /** How many refused keys the record keeps. */
 const REFUSED_KEEP = 50;
 
 /**
- * Hold the most a step can cost, or refuse and remember that it was refused.
+ * Hand a step its allowance and hold it, or refuse and remember that it was refused.
  *
  * current: the budget record, or null when there is none yet.
- * req: the step asking: its key, pipeline, role, model and credit caps.
+ * req: the step asking: its key, pipeline, role, model and detection cap.
  * limits: the monthly budget and the shares.
  * now: the current time as an ISO timestamp.
  * Returns ok with the record that includes the hold, or not ok with a record
@@ -167,57 +193,36 @@ function reserveOrRefuse(current: BudgetDoc | null, req: ReserveRequest, limits:
   const doc = rollMonth(current ?? emptyBudget(now), now);
   // The same step asking twice (a re-run of the job) holds once.
   const existing = doc.inflight.find((f) => f.key === req.key);
-  if (existing !== undefined) return { ok: true, doc, reason: `${req.key} already holds its ceiling`, holdUsd: inflightUsd(existing) };
+  if (existing !== undefined) return { ok: true, doc, reason: `${req.key} already holds its allowance`, holdUsd: inflightUsd(existing), allowanceUsd: existing.agent_ceiling_usd };
   if (doc.settled.includes(req.key)) {
     return { ok: false, doc, reason: `${req.key} has already run and been charged; it does not run twice` };
   }
-
-  const agent = ceilingUsd(req.capCredits, req.model);
-  const detection = req.detectionCapCredits > 0 ? ceilingUsd(req.detectionCapCredits, req.detectionModel) : 0;
-  if (agent === null || detection === null) {
-    const unknown = agent === null ? req.model : req.detectionModel;
-    return { ok: false, doc, reason: `no list price for ${unknown}, so the most this step could cost is unknown; it does not start` };
-  }
-  const hold = round4(agent + detection);
-  const share = shareOf(req.pipeline);
-  const u = used(doc, share);
-
+  // The proxy cannot count what it cannot price, so an unpriced model would run uncapped.
+  if (PRICES[req.model] === undefined) return { ok: false, doc, reason: `no list price for ${req.model}, so its spend cannot be capped; it does not start` };
   if (limits.monthlyUsd <= 0) return { ok: false, doc, reason: "the monthly budget is $0; no agent step runs" };
-  if (u.total + hold > limits.monthlyUsd) {
-    return {
-      ok: false,
-      doc,
-      reason:
-        `this ${req.role} step could cost up to $${hold.toFixed(2)}, and $${u.total.toFixed(2)} of the ` +
-        `$${limits.monthlyUsd.toFixed(2)} monthly budget is spent or held: starting it could pass the budget`,
-    };
+
+  const detection = round4(req.detectionCapCredits / 100);
+  const allowance = allowanceFor(doc, limits, req.pipeline, detection, req.maxUsd);
+  const left = availableUsd(doc, limits, req.pipeline);
+  if (allowance <= 0) {
+    return { ok: false, doc, reason: `there is $${left.usd.toFixed(2)} left for this ${req.role} step: ${left.because}` };
   }
-  if (share !== null) {
-    const cap = shareLimitUsd(limits, share);
-    if (u.share + hold > cap) {
-      return {
-        ok: false,
-        doc,
-        reason:
-          `this ${req.role} step could cost up to $${hold.toFixed(2)}, and ${share}'s share ` +
-          `($${cap.toFixed(2)}) has $${u.share.toFixed(2)} spent or held`,
-      };
-    }
-  }
+  const hold = round4(allowance + detection);
   const entry: InFlight = {
     key: req.key,
     pipeline: req.pipeline,
     role: req.role,
     model: req.model,
-    agent_ceiling_usd: agent,
+    agent_ceiling_usd: allowance,
     detection_ceiling_usd: detection,
     started_at: now,
   };
   return {
     ok: true,
     doc: { ...doc, inflight: [...doc.inflight, entry], updated_at: now },
-    reason: `held $${hold.toFixed(2)} for ${req.role}; $${round4(limits.monthlyUsd - u.total - hold).toFixed(2)} left`,
+    reason: `${req.role} may spend up to $${allowance.toFixed(2)}; $${round4(left.usd - hold).toFixed(2)} more is left`,
     holdUsd: hold,
+    allowanceUsd: allowance,
   };
 }
 
@@ -230,7 +235,7 @@ export function creditsToUsd(aic: string | undefined): number | null {
 
 export interface SettleInput {
   readonly key: string;
-  /** Measured, or null when it could not be read: then the ceiling is charged. */
+  /** Measured by the proxy, or null when its log could not be read: then the whole allowance is charged. */
   readonly agentUsd: number | null;
   readonly detectionUsd: number | null;
   /** Used only when the key was never reserved, so the charge has a home. */
@@ -272,7 +277,7 @@ export function settle(current: BudgetDoc | null, input: SettleInput, now: strin
   const spent = { ...doc.spent_usd, [pipeline]: round4((doc.spent_usd[pipeline] ?? 0) + charged) };
   const how =
     input.agentUsd === null || (held !== undefined && held.detection_ceiling_usd > 0 && input.detectionUsd === null)
-      ? " (some of it at the ceiling, because the measured cost was missing)"
+      ? " (some of it as the whole allowance, because the proxy's log was missing)"
       : "";
   return {
     doc: {
@@ -289,7 +294,7 @@ export function settle(current: BudgetDoc | null, input: SettleInput, now: strin
 
 /**
  * Holds whose step never settled (its run was cancelled, its runner died)
- * are charged at their ceiling once they are older than any step can run.
+ * are charged their whole allowance once they are older than any step can run.
  */
 export function sweepStale(current: BudgetDoc | null, now: string, maxAgeSec: number): { doc: BudgetDoc; swept: readonly string[] } {
   const doc = rollMonth(current ?? emptyBudget(now), now);
@@ -298,19 +303,6 @@ export function sweepStale(current: BudgetDoc | null, now: string, maxAgeSec: nu
   let next = doc;
   for (const f of stale) next = settle(next, { key: f.key, agentUsd: null, detectionUsd: null }, now).doc;
   return { doc: next, swept: stale.map((f) => f.key) };
-}
-
-/**
- * A step's measured cost: the larger of what its session reported and what
- * its tokens cost at list price, so neither an under-reporting log nor a
- * stale price table can make a step look cheaper than it was. Null when
- * there is nothing to measure.
- */
-export function measuredUsd(model: string, usage: SessionUsage | null): number | null {
-  if (usage === null) return null;
-  const list = listCostUsd(model, usage);
-  if (usage.costUsd === null && list === null) return null;
-  return round4(Math.max(usage.costUsd ?? 0, list ?? 0));
 }
 
 /**
@@ -337,11 +329,11 @@ export interface BudgetMeasure {
 /**
  * The token counts to record for a step, or undefined when none were measured.
  *
- * usage: the agent session's usage, or null when no evidence was found.
+ * cost: what the proxy metered, or null when its log was not found.
  */
-export function measuredTokens(usage: SessionUsage | null): BudgetMeasure["tokens"] | undefined {
-  if (usage === null || (usage.tokensIn === 0 && usage.tokensOut === 0)) return undefined;
-  return { in: usage.tokensIn, out: usage.tokensOut, ...(usage.cacheRead > 0 ? { cached: usage.cacheRead } : {}) };
+export function measuredTokens(cost: AwfCost | null): BudgetMeasure["tokens"] | undefined {
+  if (cost === null || (cost.tokens.in === 0 && cost.tokens.out === 0)) return undefined;
+  return { in: cost.tokens.in, out: cost.tokens.out, ...(cost.tokens.cached > 0 ? { cached: cost.tokens.cached } : {}) };
 }
 
 /** Every file under a directory, for an artifact whose layout gh-aw owns. */
@@ -414,101 +406,49 @@ export function scanUsage(text: string): { credits: number | null; tokens: { tok
 }
 
 /**
- * What threat detection cost, from its uploaded artifact: the larger of
- * gh-aw's own credit total and the tokens at list price. Null when the
- * artifact holds neither, and the caller then charges the ceiling.
+ * What threat detection cost, from its uploaded artifact: the proxy's
+ * per-request credits, or gh-aw's own cumulative credit total. Null when the
+ * artifact holds neither, and the caller then charges its cap.
  */
 export function detectionUsd(dir: string, model: string, log: (line: string) => void = () => {}): number | null {
-  const files = filesUnder(dir).filter((f) => /detection_usage\.jsonl?$|token-usage\.jsonl$/.test(f));
-  // gh-aw's detection record first; the proxy's metering only when it is absent.
-  files.sort((a, b) => Number(/token-usage/.test(a)) - Number(/token-usage/.test(b)));
+  const files = [...filesUnder(dir)].filter((f) => /detection_usage\.jsonl?$|token[-_]usage\.jsonl$/.test(f));
+  // The proxy's per-request log first: it is what the cap was enforced on.
+  files.sort((a, b) => Number(/detection_usage/.test(a)) - Number(/detection_usage/.test(b)));
   for (const f of files) {
-    const scan = scanUsage(readFileSync(f, "utf8"));
-    const fromCredits = scan.credits === null ? null : scan.credits / 100;
-    const fromTokens = scan.tokens === null ? null : listCostUsd(model, scan.tokens);
-    log(`detection usage ${f.slice(dir.length + 1)}: credits ${scan.credits ?? "none"}, tokens ${scan.tokens === null ? "none" : JSON.stringify(scan.tokens)}`);
-    if (fromCredits !== null || fromTokens !== null) return round4(Math.max(fromCredits ?? 0, fromTokens ?? 0));
+    const text = readFileSync(f, "utf8");
+    const scan = scanUsage(text);
+    const metered = text.includes("ai_credits_this_response") ? awfCost(text, model)?.usd ?? null : null;
+    const cumulative = scan.credits === null ? null : scan.credits / 100;
+    const priced = scan.tokens === null ? null : priceRequest(model, scan.tokens);
+    const usd = metered ?? cumulative ?? priced;
+    log(`detection usage ${f.slice(dir.length + 1)}: ${usd === null ? "nothing to read" : `$${usd.toFixed(4)}`}`);
+    if (usd !== null) return round4(usd);
   }
   log(`no detection usage found under ${dir} (${filesUnder(dir).length} file(s))`);
   return null;
 }
 
-/**
- * Each role's gh-aw credit cap, as its workflow declares it, and threat
- * detection's. A test fails if a workflow's cap and this table disagree.
- */
-export const ROLE_CAPS: Readonly<Record<string, number>> = {
-  triage: 30,
-  // A conversation is a question and a reply, several times over: cheap beside
-  // any step that writes code, and capped low so a loop that will not end
-  // cannot cost real money.
-  brainstorm: 25,
-  spec: 300,
-  builder: 400,
-  verifier: 200,
-  briefer: 250,
-  gardener: 150,
-  hardener: 300,
-  scorer: 150,
-  setup: 1000,
-};
+/** Threat detection's model and fixed cap, as every role workflow declares it. */
 export const DETECTION = { model: "claude-haiku-5-5", capCredits: 50 } as const;
 
-/** The agent steps a run of each pipeline holds, one at a time. */
-const PIPELINE_ROLES: Readonly<Record<string, readonly string[]>> = {
-  // The conversation is not here on purpose. It holds its own budget at run
-  // time with ROLE_CAPS.brainstorm, and this list is only the pre-flight check
-  // that a run's *largest* step fits what is left — which a 15-credit
-  // conversation never is beside a 400-credit build. Listing it would make
-  // every factory name a model for it before any run could start.
-  product_work: ["triage", "spec", "builder", "verifier"],
-  gardening: ["builder", "verifier"],
-  hardening: ["hardener", "spec", "builder", "verifier"],
-  conflict: ["builder", "verifier"],
-  // A definition change is drafted by the builder alone (run-plan.ts).
-  definition: ["builder"],
-};
-
-/** The largest hold any one step of a pipeline's run takes, at the configured models. */
-export function largestHoldUsd(pipeline: string, models: Readonly<Record<string, string>>, roles?: readonly string[]): number | null {
-  let worst = 0;
-  for (const role of roles ?? PIPELINE_ROLES[pipeline] ?? []) {
-    const model = models[role === "setup" ? "builder" : role];
-    if (model === undefined) return null;
-    const agent = ceilingUsd(ROLE_CAPS[role] ?? 0, model);
-    const det = ceilingUsd(DETECTION.capCredits, DETECTION.model);
-    if (agent === null || det === null) return null;
-    worst = Math.max(worst, agent + det);
-  }
-  return round4(worst);
-}
-
 /**
- * Whether a run of this pipeline can start: its largest step must fit in
- * what is left of the total and of its share. A run that could be refused
- * halfway is not started, so a short budget leaves work queued, not failed.
+ * Whether a run of this pipeline can start: there must be enough left for a
+ * step to do something. A run that could not pay for its first request is not
+ * started, so a short budget leaves work queued, not failed.
  */
 export function canStart(
   current: BudgetDoc | null,
   limits: BudgetLimits,
   pipeline: string,
-  models: Readonly<Record<string, string>>,
   now: string,
-  roles?: readonly string[],
 ): { readonly ok: boolean; readonly reason: string } {
   const doc = rollMonth(current ?? emptyBudget(now), now);
-  const need = largestHoldUsd(pipeline, models, roles);
-  if (need === null) return { ok: false, reason: `a ${pipeline} step uses a model with no list price` };
-  if (need === 0) return { ok: false, reason: `the budget knows no steps for the ${pipeline} pipeline` };
-  const share = shareOf(pipeline);
-  const u = used(doc, share);
-  if (u.total + need > limits.monthlyUsd) {
-    return { ok: false, reason: `its largest step can cost up to $${need.toFixed(2)}; $${(limits.monthlyUsd - u.total).toFixed(2)} of the $${limits.monthlyUsd.toFixed(2)} budget is left` };
-  }
-  if (share !== null && u.share + need > shareLimitUsd(limits, share)) {
-    return { ok: false, reason: `its largest step can cost up to $${need.toFixed(2)}; $${(shareLimitUsd(limits, share) - u.share).toFixed(2)} of ${share}'s share is left` };
-  }
-  return { ok: true, reason: `its largest step (up to $${need.toFixed(2)}) fits` };
+  if (limits.monthlyUsd <= 0) return { ok: false, reason: "the monthly budget is $0" };
+  const allowance = allowanceFor(doc, limits, pipeline, DETECTION.capCredits / 100);
+  const left = availableUsd(doc, limits, pipeline);
+  return allowance <= 0
+    ? { ok: false, reason: `$${left.usd.toFixed(2)} is left: ${left.because}` }
+    : { ok: true, reason: `$${left.usd.toFixed(2)} is left, and a step would get $${allowance.toFixed(2)}` };
 }
 
 

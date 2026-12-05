@@ -209,6 +209,16 @@ export function normalizeEvent(
         actor_is_bot: payload.comment.user?.type === "Bot",
         ref: `#${payload.pull_request?.number ?? payload.issue?.number ?? 0}`,
         ...(payload.pull_request === undefined ? {} : { from_fork: isFork(payload.pull_request) }),
+        ...(onPr || payload.issue?.title === undefined
+          ? {}
+          : {
+              retry_issue: {
+                title: payload.issue.title,
+                body: payload.issue.body ?? "",
+                labels: (payload.issue.labels ?? []).map((l) => l.name ?? "").filter((n) => n !== ""),
+                state: payload.issue.state ?? "open",
+              },
+            }),
       };
     }
     if (closed) return null;

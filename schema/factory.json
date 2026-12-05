@@ -161,6 +161,11 @@
           "type": "integer",
           "minimum": 1
         },
+        "max_step_usd": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "An owner's own limit on the allowance any one agent step is handed. Unset, a step's allowance comes from what its pipeline has left."
+        },
         "step_time_budget_sec": {
           "$ref": "_common.json#/$defs/seconds"
         },

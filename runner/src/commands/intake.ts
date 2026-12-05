@@ -61,6 +61,8 @@ export interface IncomingEvent {
   readonly files?: readonly string[];
   /** For `issue_closed`: GitHub's reason, `completed` or `not_planned`. */
   readonly state_reason?: string;
+  /** For `/retry` on an issue: the issue itself, so one with no open item can start again. */
+  readonly retry_issue?: { readonly title: string; readonly body: string; readonly labels: readonly string[]; readonly state: string };
 }
 
 export type RequestKind = "feature" | "bug" | "harden" | "tidy";
@@ -101,6 +103,8 @@ export interface IntakeDecision {
   readonly event: IncomingEvent;
   /** A new work item, or null when the event is a revision of an existing run. */
   readonly workItem: WorkItemDraft | null;
+  /** A `/retry` that started an issue with no open item again. */
+  readonly restarted?: boolean;
   readonly outcome:
     | "queued"
     | "waiting_trust"
@@ -113,6 +117,8 @@ export interface IntakeDecision {
     | "ignored_untrusted_ask"
     | "ignored_bot"
     | "context_for_open_item"
+    /** A trusted `/retry` that could not start anything, which says why on the issue. */
+    | "retry_refused"
     | "answers_open_item"
     /** A person closed the issue of a request still in progress: the work stops. */
     | "stops_open_item"
@@ -482,7 +488,16 @@ function decide(incoming: IncomingEvent, ctx: IntakeContext): IntakeDecision {
         (prNum !== undefined && o.pr === Number(prNum)),
     );
     if (open === undefined) {
-      return { event, workItem: null, outcome: "context_for_open_item", reason: "/retry names no open work item", duplicateShortlist: [] };
+      const issue = event.retry_issue;
+      // An issue whose item was dropped, or that never had one, starts again
+      // from the issue itself. `/retry` used to be refused without a word.
+      if (issue !== undefined && issue.state !== "closed" && event.pr === undefined) {
+        const { retry_issue: _, ...rest } = event;
+        const fresh = decide({ ...rest, kind: "issue_opened", title: issue.title, body: issue.body, labels: issue.labels }, ctx);
+        return { ...fresh, event, ...(fresh.outcome === "queued" ? { reason: `${event.actor} asked to retry ${event.ref}, which had no open work item: it starts again` } : {}), restarted: true };
+      }
+      const why = issue?.state === "closed" ? "its issue is closed: reopen it to start again" : "no open work item names it";
+      return { event, workItem: null, outcome: "retry_refused", reason: why, duplicateShortlist: [] };
     }
     // A change waiting in review is retryable too: when its gates failed the
     // factory retries by itself, but a person can still say "again now", and
@@ -490,7 +505,7 @@ function decide(incoming: IncomingEvent, ctx: IntakeContext): IntakeDecision {
     // leaves an item in.
     if (open.status !== "escalated" && open.status !== "needs_info" && open.status !== "in_review") {
       return {
-        event, workItem: null, outcome: "context_for_open_item", openItem: open.work_item,
+        event, workItem: null, outcome: "retry_refused", openItem: open.work_item,
         reason: `${open.work_item} is ${open.status}, not stopped, so there is nothing to retry`,
         duplicateShortlist: [],
       };
