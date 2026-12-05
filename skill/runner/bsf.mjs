@@ -18231,6 +18231,37 @@ var init_dataref = __esm({
         }
         throw lastError;
       }
+      /**
+       * Read several files on one commit, and write what follows from them as one
+       * commit on it, retrying from a fresh read if the ref moved. `step` reads
+       * through this store, and must be safe to apply again: a dropped write is
+       * made again the same way.
+       */
+      async updateAll(step, message, attempts = 8) {
+        let lastError;
+        for (let i = 0; i < attempts; i++) {
+          const head = await this.pin();
+          try {
+            const { changes, result } = await step();
+            if (changes === null) return result;
+            const sha = await this.commit(changes, message, head);
+            if (this.verifyDelaysMs.length > 0) {
+              const paths = changes.map((c) => c.path);
+              this.unpin();
+              if (later) unchecked.push({ store: this, sha, at: Date.now(), paths, redo: () => this.updateAll(step, message, attempts) });
+              else if (await this.lost(sha)) throw new RefMoved(this.ref);
+            }
+            return result;
+          } catch (err) {
+            if (!(err instanceof RefMoved)) throw err;
+            lastError = err;
+            await new Promise((r) => setTimeout(r, 100 * (i + 1) + Math.floor(Math.random() * 100)));
+          } finally {
+            this.unpin();
+          }
+        }
+        throw lastError;
+      }
       /** When a write is checked after it lands; none under the test runner unless a test sets them. */
       verifyDelaysMs = process.env["VITEST"] === void 0 ? [5e3, 15e3] : [];
       /** A write made again is checked before anything else goes on. */
@@ -18249,7 +18280,9 @@ var init_dataref = __esm({
        * commit is a stale read, not a loss.
        */
       async lost(sha, since2 = Date.now()) {
-        for (const at of this.verifyDelaysMs) {
+        for (const [i, at] of this.verifyDelaysMs.entries()) {
+          const next = this.verifyDelaysMs[i + 1];
+          if (next !== void 0 && since2 + next <= Date.now()) continue;
           await new Promise((r) => setTimeout(r, Math.max(0, since2 + at - Date.now())));
           if (await this.gone(sha)) return true;
         }
@@ -29177,7 +29210,7 @@ function proofGaps(reports, facts) {
   const sides = /* @__PURE__ */ new Set();
   const diagrams = /* @__PURE__ */ new Set();
   const placed = [];
-  const take = (kind, key) => {
+  const take2 = (kind, key) => {
     if (kind === "screenshot") screenshots.add(key);
     else if (kind === "side") sides.add(key);
     else if (kind === "diagram") diagrams.add(key);
@@ -29186,14 +29219,14 @@ function proofGaps(reports, facts) {
     r.report.blocks.forEach((b, bi) => {
       const kind = blockKind(b);
       const key = b.type === "file" ? normPath(b.file) : `diagram:${ri}:${bi}`;
-      take(kind, key);
+      take2(kind, key);
       if (b.type === "file" && kind !== "video") placed.push(normPath(b.file));
     });
   });
   for (const file of facts.verificationFiles ?? []) {
     const path5 = normPath(file);
     const kind = verificationKind(path5);
-    take(kind, path5);
+    take2(kind, path5);
     if (kind !== "video") placed.push(path5);
   }
   const body = facts.pullBody ?? "";
@@ -31362,33 +31395,11 @@ __export(talk_agree_exports, {
 });
 async function agree(o) {
   const { gh } = o;
-  const convo = await readBrainstorm(gh, o.workItem);
-  const latest = convo?.summaries?.at(-1);
-  if (latest === void 0) return { kind: "stale", latest: null };
-  if (convo.agreed === void 0) {
-    if (latest.version !== o.version) return { kind: "stale", latest: latest.version };
-    await updateBrainstorm(
-      gh,
-      o.workItem,
-      (c) => {
-        if (c.agreed !== void 0) return null;
-        const { holder: _h, heartbeat_at: _b, ...rest } = c;
-        return {
-          ...rest,
-          agreed: { version: o.version, by: o.by, at: o.now },
-          state: "agreed",
-          understood: summaryText(latest),
-          open: [],
-          closed_at: o.now
-        };
-      },
-      `talk: ${o.workItem} agreed to v${o.version}`
-    );
-  }
-  const duplicateOf = latest.duplicate_of;
-  const moved = await moveItem(gh, o.workItem, duplicateOf === void 0 ? "queued" : "duplicate", duplicateOf, o.now);
-  if (moved === null) return { kind: "already" };
+  const taken = await take(o);
+  if (taken.kind !== "taken") return taken;
+  const { moved, latest } = taken;
   const issue = Number(/^#(\d+)$/.exec(moved.source?.ref ?? "")?.[1] ?? 0);
+  const duplicateOf = latest.duplicate_of;
   if (duplicateOf !== void 0) {
     if (issue > 0) {
       await setStatus(gh, issue, o.workItem, `Done: closed as a duplicate of \`${duplicateOf}\`.`, new Date(o.now));
@@ -31416,49 +31427,56 @@ async function agree(o) {
   }
   return { kind: "agreed", dispatched };
 }
-async function moveItem(gh, workItem, status, of, now) {
-  const store = new FactoryStore(gh);
-  for (let attempt = 0; ; attempt++) {
-    const head = await store.data.pin();
-    try {
-      const item = await store.get(workItemPath(workItem), "work-item");
-      if (item === null || !WAITING.has(item.status)) return null;
-      const next = {
-        ...item,
-        status,
-        ...of === void 0 ? {} : { related: [.../* @__PURE__ */ new Set([...item.related ?? [], of])], closed_at: now }
+async function take(o) {
+  const store = new FactoryStore(o.gh);
+  return store.data.updateAll(async () => {
+    const convo = await store.get(brainstormPath(o.workItem), "brainstorm");
+    const latest = convo?.summaries?.at(-1);
+    if (convo === null || latest === void 0) return { changes: null, result: { kind: "stale", latest: null } };
+    const changes = [];
+    if (convo.agreed === void 0) {
+      if (latest.version !== o.version) return { changes: null, result: { kind: "stale", latest: latest.version } };
+      const { holder: _h, heartbeat_at: _b, ...rest } = convo;
+      const agreed = {
+        ...rest,
+        agreed: { version: o.version, by: o.by, at: o.now },
+        state: "agreed",
+        understood: summaryText(latest),
+        open: [],
+        closed_at: o.now
       };
-      const ledger = await store.ledger(now);
-      const open2 = ledger.open.map((x) => x.work_item === workItem ? { ...x, status } : x);
-      const nextLedger = status === "queued" ? { ...ledger, updated_at: now, open: open2 } : {
-        ...ledger,
-        updated_at: now,
-        open: open2.filter((x) => x.work_item !== workItem),
-        recent: [...ledger.recent.filter((r) => r.work_item !== workItem), { work_item: workItem, status }]
-      };
-      await store.data.commit(
-        [
-          { path: workItemPath(workItem), content: json(next) },
-          { path: LEDGER, content: json(nextLedger) }
-        ],
-        `talk: ${workItem} ${status}`,
-        head
-      );
-      return next;
-    } catch (e) {
-      if (!(e instanceof RefMoved) || attempt >= 6) throw e;
-      await new Promise((r) => setTimeout(r, 150 * (attempt + 1)));
-    } finally {
-      store.data.unpin();
+      assertValid("brainstorm", agreed);
+      changes.push({ path: brainstormPath(o.workItem), content: json(agreed) });
     }
-  }
+    const item = await store.get(workItemPath(o.workItem), "work-item");
+    if (item === null || !WAITING.has(item.status)) return { changes: changes.length === 0 ? null : changes, result: { kind: "already" } };
+    const of = latest.duplicate_of;
+    const status = of === void 0 ? "queued" : "duplicate";
+    const moved = {
+      ...item,
+      status,
+      ...of === void 0 ? {} : { related: [.../* @__PURE__ */ new Set([...item.related ?? [], of])], closed_at: o.now }
+    };
+    const ledger = await store.ledger(o.now);
+    const open2 = ledger.open.map((x) => x.work_item === o.workItem ? { ...x, status } : x);
+    const next = status === "queued" ? { ...ledger, updated_at: o.now, open: open2 } : {
+      ...ledger,
+      updated_at: o.now,
+      open: open2.filter((x) => x.work_item !== o.workItem),
+      recent: [...ledger.recent.filter((r) => r.work_item !== o.workItem), { work_item: o.workItem, status }]
+    };
+    assertValid("work-item", moved);
+    assertValid("ledger", next);
+    changes.push({ path: workItemPath(o.workItem), content: json(moved) }, { path: LEDGER, content: json(next) });
+    return { changes, result: { kind: "taken", moved, latest } };
+  }, `talk: ${o.workItem} agreed to v${o.version}`);
 }
 var WAITING;
 var init_talk_agree = __esm({
   "src/commands/talk-agree.ts"() {
     "use strict";
-    init_dataref();
     init_store();
+    init_schema();
     init_brainstorm();
     init_live();
     init_talk_agreement();
@@ -79381,7 +79399,7 @@ function toYaml(doc) {
 import { readFileSync as readFileSync60, appendFileSync as appendFileSync8, writeFileSync as writeFileSync32, mkdirSync as mkdirSync34, existsSync as existsSync57, readdirSync as readdirSync28, statSync as statSync18, rmSync as rmSync11 } from "node:fs";
 import { dirname as dirname24, join as join61 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-var VERSION3 = "0.8.0-rc.9";
+var VERSION3 = "0.8.0-rc.10";
 var USAGE2 = `bsf ${VERSION3} \u2014 Build Software Factory runner
 
   bsf policy --pr N [--report-check NAME]
