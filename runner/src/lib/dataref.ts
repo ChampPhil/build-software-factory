@@ -94,9 +94,29 @@ export async function checkWrites(opts: { readonly dueOnly?: boolean } = {}): Pr
     if (!dropped && !w.paths.some((p) => replaying.has(p))) continue;
     if (dropped) process.stderr.write(`a write to ${w.paths.join(", ")} was dropped from the ref; making it again\n`);
     for (const p of w.paths) replaying.add(p);
-    await w.redo();
+    await w.store.checkedNow(w.redo);
   }
   replaying.clear();
+}
+
+/**
+ * What was just read says less than this command wrote: a write was dropped,
+ * and someone is waiting on it. Make again what is gone from the ref now,
+ * without sitting out any check; what is made again is checked later like any
+ * other write.
+ */
+export async function redoDroppedNow(): Promise<void> {
+  const again = new Set<string>();
+  for (const w of unchecked.splice(0)) {
+    const dropped = await w.store.gone(w.sha);
+    if (!dropped && !w.paths.some((p) => again.has(p))) {
+      unchecked.push(w);
+      continue;
+    }
+    if (dropped) process.stderr.write(`a write to ${w.paths.join(", ")} was dropped from the ref; making it again\n`);
+    for (const p of w.paths) again.add(p);
+    await w.redo();
+  }
 }
 
 const caches = new WeakMap<GitHub, { trees: Map<string, Promise<TreeResponse>>; blobs: Map<string, string> }>();
@@ -382,7 +402,7 @@ export class DataRefStore implements Loader {
         );
         if (opts.verify === true && this.verifyDelaysMs.length > 0) {
           if (later) {
-            unchecked.push({ store: this, sha, at: Date.now(), paths, redo: () => this.checkedNow(() => this.commitWithRetry(build, message, attempts, opts)) });
+            unchecked.push({ store: this, sha, at: Date.now(), paths, redo: () => this.commitWithRetry(build, message, attempts, opts) });
           } else if (await this.lost(sha)) {
             process.stderr.write(`the write "${message}" was dropped from ${this.ref}; making it again\n`);
             throw new RefMoved(this.ref);
@@ -430,7 +450,7 @@ export class DataRefStore implements Loader {
         // applied twice), so making it again is safe.
         if (opts.verify !== false && this.verifyDelaysMs.length > 0) {
           if (later) {
-            unchecked.push({ store: this, sha, at: Date.now(), paths: [path], redo: () => this.checkedNow(() => this.updateJson(path, step, message, attempts, opts)) });
+            unchecked.push({ store: this, sha, at: Date.now(), paths: [path], redo: () => this.updateJson(path, step, message, attempts, opts) });
           } else if (await this.lost(sha)) {
             throw new RefMoved(this.ref);
           }
@@ -450,7 +470,7 @@ export class DataRefStore implements Loader {
   verifyDelaysMs: readonly number[] = process.env["VITEST"] === undefined ? [5_000, 15_000] : [];
 
   /** A write made again is checked before anything else goes on. */
-  private async checkedNow<T>(write: () => Promise<T>): Promise<T> {
+  async checkedNow<T>(write: () => Promise<T>): Promise<T> {
     const was = later;
     later = false;
     try {
@@ -468,15 +488,18 @@ export class DataRefStore implements Loader {
   async lost(sha: string, since: number = Date.now()): Promise<boolean> {
     for (const at of this.verifyDelaysMs) {
       await new Promise((r) => setTimeout(r, Math.max(0, since + at - Date.now())));
-      const head = await this.fetchHead();
-      if (head === null) return true;
-      if (head === sha) continue;
-      const cmp = await this.gh
-        .get<{ status: string }>(`${this.base}/compare/${sha}...${head}`)
-        .catch(() => null);
-      if (cmp?.status === "diverged") return true;
+      if (await this.gone(sha)) return true;
     }
     return false;
+  }
+
+  /** Whether the ref, as it is now, no longer contains this commit. */
+  async gone(sha: string): Promise<boolean> {
+    const head = await this.fetchHead();
+    if (head === null) return true;
+    if (head === sha) return false;
+    const cmp = await this.gh.get<{ status: string }>(`${this.base}/compare/${sha}...${head}`).catch(() => null);
+    return cmp?.status === "diverged";
   }
 
   /**

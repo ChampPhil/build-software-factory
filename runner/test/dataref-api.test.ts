@@ -123,6 +123,43 @@ describe("a command someone is waiting on checks its writes afterwards", () => {
   });
 });
 
+describe("a write found missing while someone waits", () => {
+  it("is made again at once, without sitting out the later check", async () => {
+    const { checkWrites, checkWritesLater, redoDroppedNow } = await import("../src/lib/dataref.js");
+    const { gh } = fakeDataGitHub();
+    const dropped = new Set<string>();
+    const realGet = gh.get.bind(gh);
+    gh.get = (async (url: string) => {
+      const cmp = /\/compare\/(\w+)\.\.\./.exec(url);
+      return cmp !== null ? { status: dropped.has(cmp[1]!) ? "diverged" : "ahead" } : realGet(url);
+    }) as typeof gh.get;
+    const store = new DataRefStore(gh);
+    // A check that would take a minute: nothing here may wait for it.
+    store.verifyDelaysMs = [60_000];
+    const made: string[] = [];
+    const add = (v: string) =>
+      store.updateJson<{ v: string[] }, void>("t.json", (c) => {
+        made.push(v);
+        return { next: c?.v.includes(v) === true ? null : { v: [...(c?.v ?? []), v] }, result: undefined };
+      }, v);
+    checkWritesLater();
+    try {
+      await add("a");
+      dropped.add((await store.head())!);
+      // Something else is written after it, over what the dropped write left.
+      await store.commit([{ path: "other.json", content: "1" }], "other");
+      await redoDroppedNow();
+      expect(made).toEqual(["a", "a"]);
+      dropped.clear();
+      store.verifyDelaysMs = [1];
+      await checkWrites();
+      expect(made).toEqual(["a", "a"]);
+    } finally {
+      checkWritesLater(false);
+    }
+  });
+});
+
 describe("reading many records", () => {
   it("fetches them a hundred to a request, and reads none of them again", async () => {
     const { gh, calls } = fakeDataGitHub();
