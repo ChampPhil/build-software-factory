@@ -141,7 +141,7 @@ describe("reading many records", () => {
         const shas = [...body.query!.matchAll(/(b\d+):object\(oid:"([^"]+)"\)/g)];
         const repository: Record<string, unknown> = {};
         for (const [, alias, sha] of shas) {
-          const blob = (await realGet(`repos/${gh.repo}/git/blobs/${sha}`)) as { content: string };
+          const blob = await realGet<{ content: string }>(`repos/${gh.repo}/git/blobs/${sha}`);
           held.set(sha!, blob.content);
           repository[alias!] = { text: Buffer.from(blob.content, "base64").toString("utf8"), isTruncated: false, isBinary: false };
         }

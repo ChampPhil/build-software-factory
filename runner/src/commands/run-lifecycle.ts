@@ -566,8 +566,11 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
         // A verification the sandbox could not give is not the change's
         // failure. Rebuilding would spend the budget on the same verdict, so
         // the change waits for the repair and is verified again when it lands.
+        // Lines no test runs, in tests that ran and passed, are the change's
+        // own doing whatever else the sandbox could not give.
+        const untested = checks.some((c) => c.name === "factory/gate-coverage" && c.conclusion === "failure") && checks.some((c) => c.name === "factory/gate-tests" && c.conclusion === "success");
         const stuck =
-          gateVerdicts(checks).staticGate !== "failed"
+          gateVerdicts(checks).staticGate !== "failed" && !untested
             ? await reportsHolding(store, item.id, live?.started_at ?? opts.now()).catch(() => [])
             : [];
         // What the verifier itself concluded about this commit, if it did.

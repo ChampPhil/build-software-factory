@@ -533,8 +533,17 @@ with the services and stubs the app needs, and the steps above do not apply:
 do not start the app or source `.runtime.env` yourself.
 
 - its `url` is the app, already running. Open it with the browser tool; do
-  not start another. It serves from this workspace and **restarts by itself a
-  couple of seconds after you change a file**, so wait for it and reload;
+  not start another. It serves from this workspace and **rebuilds and restarts
+  by itself after you change a file** (not before a minute has passed since it
+  last started). While it builds it answers 502, often for a minute or two.
+  Finish your edits, then wait for it before you judge it:
+
+  ```bash
+  for i in $(seq 60); do curl -sf -o /dev/null "<url>/" && break; sleep 5; done
+  ```
+
+  If it still does not answer, run the manifest's `build` command to see why,
+  fix what it says, and wait again. Report the app as unavailable only after that;
 - its `session_file`, when set, signs you in as the sandbox's test user. Load
   it before opening any page behind sign-in:
 

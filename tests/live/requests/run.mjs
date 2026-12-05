@@ -41,8 +41,10 @@ function gh(args, input) {
       return execFileSync("gh", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, input, stdio: ["pipe", "pipe", "pipe"] });
     } catch (e) {
       const text = String(e.stderr ?? e.message);
-      if (attempt >= 4 || /HTTP 404|HTTP 422/.test(text)) throw new Error(text.trim());
-      execFileSync("node", ["-e", `setTimeout(()=>{}, ${attempt * 2000})`]);
+      // A dropped connection is this machine's, not the factory's: waited out for longer.
+      const offline = /error connecting to|connection (reset|refused)|timeout|EOF/i.test(text);
+      if (attempt >= (offline ? 12 : 4) || /HTTP 404|HTTP 422/.test(text)) throw new Error(text.trim());
+      execFileSync("node", ["-e", `setTimeout(()=>{}, ${Math.min(attempt * 2000, 15000)})`]);
     }
   }
 }
@@ -309,8 +311,9 @@ const scenarios = {
 
   /** A typo fix goes straight to gardening: no conversation, no triage. */
   async l5() {
-    const made = fileIssue("[Tidy] README: say which Node version to use", "The README's local development section does not say which Node version is needed. Say Node 22.", []);
+    const made = opt("issue") ? issue(Number(opt("issue"))) : fileIssue("[Tidy] README: say which Node version to use", "The README's local development section does not say which Node version is needed. Say Node 22.", []);
     const n = made.number;
+    if (argv.includes("--file-only")) return;
     const wi = await until("a work item", () => workItemOf(n), { timeoutSec: 300, everySec: 5 });
     const run = await until("factory-run", () => workflowRuns("factory-run.yml", made.created_at).find((r) => (r.display_title ?? "").includes(wi.id)), { timeoutSec: 600, everySec: 5 });
     const pr = await greenPr(n);
@@ -325,14 +328,16 @@ const scenarios = {
 
   /** "Already fixed" stops a conversation; closing an issue stops one too. */
   async l6() {
-    const one = fileIssue("[Feature] Show the currency on the dashboard totals", "### What do you want?\n\nShow which currency the outstanding total is in.\n");
-    await answer(one.number, one.created_at);
-    const said = reply(one.number, "Oh, I already fixed this on my side, no need.");
+    // --one and --two read back a scenario already played, when only the check was interrupted.
+    const played = opt("one") && opt("two");
+    const one = played ? issue(Number(opt("one"))) : fileIssue("[Feature] Show the currency on the dashboard totals", "### What do you want?\n\nShow which currency the outstanding total is in.\n");
+    if (!played) await answer(one.number, one.created_at);
+    const said = played ? comments(one.number).find((m) => /already fixed/i.test(m.body)) : reply(one.number, "Oh, I already fixed this on my side, no need.");
     const closed = await until("the issue to close", () => { const i = issue(one.number); return i.state === "closed" ? i : null; }, { timeoutSec: 240, everySec: 3 });
-    const two = fileIssue("[Feature] Add a dark mode to the dashboard", "### What do you want?\n\nA dark theme.\n");
-    await answer(two.number, two.created_at);
-    const shut = JSON.parse(gh(["api", "-X", "PATCH", `repos/${REPO}/issues/${two.number}`, "-f", "state=closed", "-f", "state_reason=not_planned"]));
-    await sleep(150_000);
+    const two = played ? issue(Number(opt("two"))) : fileIssue("[Feature] Add a dark mode to the dashboard", "### What do you want?\n\nA dark theme.\n");
+    if (!played) await answer(two.number, two.created_at);
+    const shut = played ? two : JSON.parse(gh(["api", "-X", "PATCH", `repos/${REPO}/issues/${two.number}`, "-f", "state=closed", "-f", "state_reason=not_planned"]));
+    if (!played) await sleep(150_000);
     const ids = [one.number, two.number].map((n) => workItemOf(n)?.id).filter(Boolean);
     const started = workflowRuns("factory-run.yml", one.created_at).filter((r) => ids.some((id) => (r.display_title ?? "").includes(id)));
     save("L6", {

@@ -278,6 +278,19 @@ describe("finishRun", () => {
     expect(dispatched).toHaveLength(1);
   });
 
+  it("still retries lines no test runs, even with a sandbox report open", async () => {
+    files.set(`live/${RUN}.json`, JSON.stringify({ started_at: "2026-11-22T00:00:00.000Z" }));
+    files.set("sandbox-reports/abc.json", JSON.stringify({ work_item: WI, reported_at: "2026-11-22T00:10:00.000Z", last_reported_at: "2026-11-22T00:10:00.000Z" }));
+    const { gh, dispatched } = fakeGh([[
+      { name: "factory/gate-static", status: "completed", conclusion: "success" },
+      { name: "factory/gate-tests", status: "completed", conclusion: "success" },
+      { name: "factory/gate-coverage", status: "completed", conclusion: "failure" },
+      { name: "factory/gates", status: "completed", conclusion: "failure" },
+    ]]);
+    expect((await finishRun({ ...base, gh, attempt: 1, pr: 5 })).next).toBe("retry");
+    expect(dispatched).toHaveLength(1);
+  });
+
   it("does not hold on a report that was repaired, put to a person, or filed before this run", async () => {
     files.set(`live/${RUN}.json`, JSON.stringify({ started_at: "2026-11-22T00:00:00.000Z" }));
     files.set("sandbox-reports/a.json", JSON.stringify({ work_item: WI, reported_at: "2026-11-22T00:10:00.000Z", last_reported_at: "2026-11-22T00:10:00.000Z", landed_at: "2026-11-22T00:20:00.000Z" }));
