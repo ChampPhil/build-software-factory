@@ -17898,7 +17898,8 @@ __export(dataref_exports, {
   MEDIA_REF: () => MEDIA_REF,
   RefMoved: () => RefMoved,
   checkWrites: () => checkWrites,
-  checkWritesLater: () => checkWritesLater
+  checkWritesLater: () => checkWritesLater,
+  redoDroppedNow: () => redoDroppedNow
 });
 function checkWritesLater(on = true) {
   later = on;
@@ -17913,9 +17914,23 @@ async function checkWrites(opts = {}) {
     if (dropped) process.stderr.write(`a write to ${w.paths.join(", ")} was dropped from the ref; making it again
 `);
     for (const p of w.paths) replaying.add(p);
-    await w.redo();
+    await w.store.checkedNow(w.redo);
   }
   replaying.clear();
+}
+async function redoDroppedNow() {
+  const again = /* @__PURE__ */ new Set();
+  for (const w of unchecked.splice(0)) {
+    const dropped = await w.store.gone(w.sha);
+    if (!dropped && !w.paths.some((p) => again.has(p))) {
+      unchecked.push(w);
+      continue;
+    }
+    if (dropped) process.stderr.write(`a write to ${w.paths.join(", ")} was dropped from the ref; making it again
+`);
+    for (const p of w.paths) again.add(p);
+    await w.redo();
+  }
 }
 function cacheOf(gh) {
   let c = caches.get(gh);
@@ -18165,7 +18180,7 @@ var init_dataref = __esm({
             );
             if (opts.verify === true && this.verifyDelaysMs.length > 0) {
               if (later) {
-                unchecked.push({ store: this, sha, at: Date.now(), paths, redo: () => this.checkedNow(() => this.commitWithRetry(build2, message, attempts, opts)) });
+                unchecked.push({ store: this, sha, at: Date.now(), paths, redo: () => this.commitWithRetry(build2, message, attempts, opts) });
               } else if (await this.lost(sha)) {
                 process.stderr.write(`the write "${message}" was dropped from ${this.ref}; making it again
 `);
@@ -18200,7 +18215,7 @@ var init_dataref = __esm({
 ` }], message, head);
             if (opts.verify !== false && this.verifyDelaysMs.length > 0) {
               if (later) {
-                unchecked.push({ store: this, sha, at: Date.now(), paths: [path5], redo: () => this.checkedNow(() => this.updateJson(path5, step, message, attempts, opts)) });
+                unchecked.push({ store: this, sha, at: Date.now(), paths: [path5], redo: () => this.updateJson(path5, step, message, attempts, opts) });
               } else if (await this.lost(sha)) {
                 throw new RefMoved(this.ref);
               }
@@ -18236,13 +18251,17 @@ var init_dataref = __esm({
       async lost(sha, since2 = Date.now()) {
         for (const at of this.verifyDelaysMs) {
           await new Promise((r) => setTimeout(r, Math.max(0, since2 + at - Date.now())));
-          const head = await this.fetchHead();
-          if (head === null) return true;
-          if (head === sha) continue;
-          const cmp = await this.gh.get(`${this.base}/compare/${sha}...${head}`).catch(() => null);
-          if (cmp?.status === "diverged") return true;
+          if (await this.gone(sha)) return true;
         }
         return false;
+      }
+      /** Whether the ref, as it is now, no longer contains this commit. */
+      async gone(sha) {
+        const head = await this.fetchHead();
+        if (head === null) return true;
+        if (head === sha) return false;
+        const cmp = await this.gh.get(`${this.base}/compare/${sha}...${head}`).catch(() => null);
+        return cmp?.status === "diverged";
       }
       /**
        * Replace the ref with a single parentless commit holding exactly the paths
@@ -72735,7 +72754,12 @@ ${t.text}`);
           const reading = readReply(this.convo, body, c.id);
           if (reading.kind === "agree") {
             const running = this.o.runningRuns().catch(() => 0);
-            const r = await agree({ gh: this.o.gh, workItem: this.entry.work_item, version: reading.version, by: login, now: this.o.now().toISOString(), maxRuns: this.o.maxRuns, running });
+            const ask = () => agree({ gh: this.o.gh, workItem: this.entry.work_item, version: reading.version, by: login, now: this.o.now().toISOString(), maxRuns: this.o.maxRuns, running });
+            let r = await ask();
+            if (r.kind === "stale" && this.convo?.summaries?.at(-1)?.version === reading.version) {
+              await redoDroppedNow();
+              r = await ask();
+            }
             const said2 = { at: this.o.now().toISOString(), who: "person", text: body, comment: c.id, login };
             await this.record(
               (cur) => cur.turns.some((t) => t.comment === c.id && t.who === "person") ? cur : { ...cur, turns: [...cur.turns, said2], last_comment_id: Math.max(cur.last_comment_id ?? 0, c.id) },
@@ -79357,7 +79381,7 @@ function toYaml(doc) {
 import { readFileSync as readFileSync60, appendFileSync as appendFileSync8, writeFileSync as writeFileSync32, mkdirSync as mkdirSync34, existsSync as existsSync57, readdirSync as readdirSync28, statSync as statSync18, rmSync as rmSync11 } from "node:fs";
 import { dirname as dirname24, join as join61 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-var VERSION3 = "0.8.0-rc.8";
+var VERSION3 = "0.8.0-rc.9";
 var USAGE2 = `bsf ${VERSION3} \u2014 Build Software Factory runner
 
   bsf policy --pr N [--report-check NAME]
