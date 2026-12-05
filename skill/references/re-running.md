@@ -16,6 +16,42 @@ touching anything.
 
 ## Update mode
 
+Work through these in order. It is the whole of an update.
+
+1. **Diagnose.** `bsf doctor --repo OWNER/REPO`, above. Note the enforcement
+   mode it reports.
+2. **Read the requests to change the factory** (further down) and fold them in.
+3. **Install on a branch.** `node scripts/install-factory.mjs --into <checkout>`.
+   It writes only files that differ, and prints where it wrote the pull
+   request's body, outside the repository. Open the pull request with that file:
+
+   ```
+   gh pr create --title "Upgrade the software factory" --body-file <the path it printed>
+   ```
+
+4. **Read its checks.** `factory/gates` reads "Upgrade: every file matches
+   vX" when each changed file is exactly what the release ships. If it is
+   neutral and lists files, someone changed those by hand: show the person the
+   difference before merging. `factory/policy` waits for a trusted person's
+   approval either way.
+5. **Re-mine corrections, with consent.** Run `bsf mine-corrections --list`,
+   show the person the sessions it would read, and ask once which to leave out.
+   Then mine, as below.
+6. **Look at the open work, from the records.** After the merge, read the
+   ledger; do not work from memory of earlier conversations:
+
+   ```
+   gh api -H "Accept: application/vnd.github.raw+json" "repos/OWNER/REPO/contents/ledger.json?ref=refs/factory/data"
+   ```
+
+   For each item under `open`, say where it stands and what it needs. Follow
+   one in the terminal with `bsf watch <issue number>` (from the checkout:
+   `.factory/bin/bsf watch 12`, or on Windows `.factory\bin\bsf.cmd watch 12`).
+   It follows the conversation and every run until the pull request is ready.
+7. **Ask once before closing anything.** Closing an issue or a pull request may
+   need the person's permission in your own tool. Ask one time, naming every
+   one you propose to close, and why.
+
 **Keep what the user has changed.** Their settings, their trust rules, their
 context files and their rubrics are theirs; they were changed from the
 dashboard or by a definition PR. Treat the templates as a source for *new* things,
@@ -80,7 +116,8 @@ the user asks, rather than investigating them as bugs.
   here. Do not wait on `factory/policy`. `bsf doctor` reports the repository's
   enforcement mode, and `audit` is this one.
 - **`factory-audit` runs on every push and may report `gate_pending` or
-  `unconfirmed`.** Both are informational and neither fails the run. The audit
+  `unconfirmed`.** Both are informational and neither fails the run. An
+  unfinished `factory/policy` is not reported where nothing requires it. The audit
   is the fallback for repositories that cannot require checks: it reads what
   actually landed on the default branch and only fails on a commit that really
   did bypass the gates. A revert PR follows only where

@@ -17,7 +17,8 @@
 // a time), so CI can rebuild it into a scratch folder and diff it against the
 // committed copy. A difference means someone changed a template and forgot to
 // run `npm run bundle:skill`.
-import { cpSync, existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -61,7 +62,45 @@ export function bundleSkill(out, root = repo) {
     cpSync(src, join(out, to), { recursive: true });
     count += countFiles(join(out, to));
   }
-  return count;
+  // The release notes travel with the skill, for the upgrade pull request's body.
+  if (existsSync(join(root, "CHANGELOG.md"))) {
+    cpSync(join(root, "CHANGELOG.md"), join(out, "CHANGELOG.md"));
+    count++;
+  }
+  writeFileSync(join(out, "MANIFEST"), manifest(out, join(root, "skill/runner")));
+  return count + 1;
+}
+
+/** Which bundle folders the installer copies into a repository, and where. */
+export const INSTALLED = [
+  ["definition", ".factory/definition"],
+  ["guardrails", ".factory/guardrails"],
+  ["rules", ".factory/rules"],
+  ["issue-forms", ".github/ISSUE_TEMPLATE"],
+  ["workflows", ".github/workflows"],
+  ["compiled", ".github/workflows"],
+  ["aw", ".github/aw"],
+];
+
+/**
+ * `<sha256>  <installed path>` for every file a release installs, line endings
+ * normalised. An upgrade pull request is checked against the released copy.
+ * The packed runner is checked by the tree digest in VERSION instead, and the
+ * runner pin by rebuilding it from its template.
+ */
+export function manifest(assets, runner) {
+  const lines = new Map();
+  const add = (path, file) => lines.set(path, createHash("sha256").update(readFileSync(file).toString("latin1").replace(/\r\n/g, "\n"), "latin1").digest("hex"));
+  const walk = (dir, rel, to) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const r = rel === "" ? e.name : `${rel}/${e.name}`;
+      if (e.isDirectory()) walk(join(dir, e.name), r, to);
+      else add(`${to}/${r}`, join(dir, e.name));
+    }
+  };
+  for (const [from, to] of INSTALLED) if (existsSync(join(assets, from))) walk(join(assets, from), "", to);
+  for (const f of ["bsf", "bsf.cmd", "VERSION"]) if (existsSync(join(runner, f))) add(`.factory/bin/${f}`, join(runner, f));
+  return [...lines.keys()].sort().map((p) => `${lines.get(p)}  ${p}\n`).join("");
 }
 
 /** Counts the files under a directory, descending into folders. */

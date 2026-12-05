@@ -288,6 +288,9 @@ export async function runAuditCommand(opts: AuditOptions): Promise<AuditReport> 
         findings.push({ kind: "gate_not_run", detail: `${name} never reported on ${opts.commit.slice(0, 8)}` });
       }
     } else if (run.status !== undefined && run.status !== "completed") {
+      // Where the default branch cannot or does not require factory/policy (audit
+      // enforcement), it rests unfinished on every merge: that is nothing to report.
+      if (name === policyCheck && !(await isCheckRequiredOnDefaultBranch(opts.gh, policyCheck))) continue;
       // Not a failure: nothing bypassed anything. `factory/policy` sits here
       // permanently on a private repo on GitHub Free, where a check can be
       // reported but never required, so it is reported and the audit passes.

@@ -1,6 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { GATES_CHECK } from "./gates-run.js";
+import { measuredEnforcement } from "../lib/enforcement.js";
 import { validate, type SchemaName } from "../lib/schema.js";
 import { parseYaml } from "../lib/yaml.js";
 import { staleLockFiles } from "./audit.js";
@@ -33,6 +35,8 @@ export interface Finding {
 
 export interface DoctorReport {
   readonly installed: boolean;
+  /** How the default branch is guarded, when it could be read. */
+  readonly enforcement?: "branch_protection" | "audit";
   readonly findings: readonly Finding[];
   readonly checked: readonly string[];
 }
@@ -414,7 +418,10 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
     );
   }
 
-  return { installed: true, findings, checked };
+  did("enforcement");
+  const enforcement = await measuredEnforcement(opts.gh, GATES_CHECK);
+
+  return { installed: true, findings, checked, ...(enforcement === null ? {} : { enforcement }) };
 }
 
 function lockFinding(f: { readonly kind: string; readonly detail: string }): Finding {
@@ -524,8 +531,16 @@ export function formatReport(report: DoctorReport): string {
   if (!report.installed) {
     return report.findings.map((f) => `${f.severity.padEnd(9)} ${f.detail}`).join("\n");
   }
+  const guarded =
+    report.enforcement === undefined
+      ? []
+      : [
+          report.enforcement === "audit"
+            ? "enforcement: audit (nothing requires factory/gates here; merge when it passes, and factory-audit checks afterwards)"
+            : "enforcement: branch_protection (the default branch requires factory/gates)",
+        ];
   if (report.findings.length === 0) {
-    return `nothing wrong (${report.checked.join(", ")} all checked)`;
+    return [`nothing wrong (${report.checked.join(", ")} all checked)`, ...guarded].join("\n");
   }
   const order: Record<Severity, number> = { broken: 0, degraded: 1, note: 2 };
   const lines = [...report.findings]
@@ -534,6 +549,7 @@ export function formatReport(report: DoctorReport): string {
   const broken = report.findings.filter((f) => f.severity === "broken").length;
   return [
     ...lines,
+    ...guarded,
     "",
     broken > 0
       ? `${broken} thing(s) broken. Nothing has been changed; fix these before relying on the factory.`

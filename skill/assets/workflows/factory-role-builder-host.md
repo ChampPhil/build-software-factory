@@ -1,4 +1,5 @@
 ---
+name: Builder (host access)
 # Builder role. Compiled by `gh aw compile` into factory-role-builder.lock.yml.
 #
 # A workflow_call reusable workflow, called as a job by factory-run (spike §3).

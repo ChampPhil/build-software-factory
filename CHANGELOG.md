@@ -4,6 +4,102 @@ Dates are the day the work landed on `main`. Each release lists the schema
 versions the runner reads and writes, because that changelog is what a user
 sees in their upgrade pull request.
 
+## v0.8.0 (2026-12-04)
+
+### A request is talked through live, and nothing is built until you agree
+
+Asking for a feature took five and a half minutes to get a first question, and
+every answer cost another fifteen. The conversation ran as a full agent job.
+
+- **`factory-talk` is a plain job outside the pipeline.** It starts as soon as
+  the request is filed, reads the repository with read-only tools, and streams
+  what it looks at and what it writes onto the issue. A reply is answered in
+  seconds while the job waits, and wakes it when it has parked.
+- **It asks what it needs,** independent questions together, and says what it
+  will build. No message is cut off.
+- **One structured step: Agree.** A summary says what will be built, the goal
+  it is checked against, your decisions and what is left out. Reply `/agree`,
+  press **Agree** in the dashboard, or say so plainly. Any other reply keeps
+  the conversation going and brings the next version. `factory-run` starts the
+  moment you agree.
+- **The dashboard's conversation is a chat.** Messages stream in, with what
+  the factory is looking at; your reply shows at once; the summary is a card
+  with its versions; a line says whether it is writing, waiting on you or
+  paused, and what the conversation has spent against its allowance.
+- After agreement the run is: reproduce (bugs only), spec, builder, verifier.
+  The `brainstorm` role, its lock and the `bsf brainstorm` commands are gone.
+- Settings: `models.brainstorm` (defaults to `models.triage`),
+  `brainstorm.effort`, `brainstorm.idle_minutes` (20), and
+  `limits.brainstorm_usd` (1).
+
+### Answers are never stranded
+
+- A run that has finished its work no longer counts as running while GitHub
+  tears it down, so an answer arriving then starts the next run. The end of a
+  run, and a rollup after every run, both dispatch what is waiting.
+- `/retry` on an issue with no open item starts it again, and always says what
+  happened. `bsf dispatch <issue>` and the dashboard's **Start now** start a
+  queued request by hand.
+- A stop says what is true: it quotes why the step stopped, a failure of the
+  factory itself is named as that and asks nothing of you, and a run with no
+  pull request does not ask you to push to one.
+
+### Money is measured, not estimated
+
+- Each step is handed an allowance out of what its pipeline's month has left,
+  and gh-aw's proxy stops the agent at it. Per-role caps are gone;
+  `limits.max_step_usd` is yours to set if you want one.
+- A step's cost is what the proxy metered, request by request, and the live
+  line, the step record, the budget and the run record all show that one sum.
+- Claude Haiku 5.5 is priced by prompt length, as it is billed. Earlier
+  releases charged the budget its long-prompt price for short prompts, about
+  eight times too much.
+
+### What you watched is kept
+
+- A finished run shows each step with its time, cost, model, full activity and
+  links to its check and job, in the dashboard.
+- `bsf watch <issue>` follows a request from the conversation through every
+  run until its pull request is ready, and reads the repository from `origin`.
+
+### Installing and upgrading
+
+- An upgrade writes only files that differ (a line-ending difference is not
+  one), writes its pull request body outside the repository, and no longer
+  reports the runner pin as removed.
+- **The upgrade pull request is checked against the release.** Each install
+  records `.factory/bin/MANIFEST`. When every changed file is exactly what the
+  release ships, `factory/gates` passes and says so; otherwise it lists the
+  files that differ.
+- The audit says nothing about `factory/policy` where the branch does not
+  require it, and `bsf doctor` reports the enforcement mode.
+- The host-access builder and verifier and the decision-only triage have their
+  own names in GitHub, and CI compiles every template in gh-aw's strict mode.
+
+### Upgrading
+
+1. `npx skills update -g`, then run the installer on a branch of your
+   repository and open the pull request with the body it writes
+   (`references/re-running.md`, update mode).
+2. `factory/gates` should read "Upgrade: every file matches v0.8.0". Approve
+   and merge.
+3. **This month's spend is corrected once.** The first rollup re-prices this
+   month's step records from the proxy's own meter, so `spent_usd` for the
+   month drops where Haiku steps were overcharged. Earlier months are left as
+   recorded.
+4. A request that was in the middle of the old brainstorm continues as a
+   conversation on its next reply.
+
+No new secrets or App permissions.
+
+Schemas (all additive): `brainstorm.json` gains the conversation's state,
+summaries, agreement, issue, spend and each turn's author and activity;
+`factory.json` gains `models.brainstorm`, the `brainstorm` settings,
+`limits.brainstorm_usd` and `limits.max_step_usd`; `work-item.json` gains the
+`in_conversation` status; `run.json` gains `summary`, `activity` and the
+`asked` and `talked` outcomes; `step-report.json` gains the `proxy` cost
+source; and the role names include `reproduce`, `talk`, `setup` and `other`.
+
 ## v0.7.0 (2026-12-04)
 
 ### Red means the factory is broken, nothing else

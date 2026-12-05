@@ -18313,6 +18313,7 @@ var enforcement_exports = {};
 __export(enforcement_exports, {
   detectEnforcement: () => detectEnforcement,
   enforcementFromConfig: () => enforcementFromConfig,
+  measuredEnforcement: () => measuredEnforcement,
   withBranchProtection: () => withBranchProtection
 });
 async function detectEnforcement(gh, branch) {
@@ -18336,6 +18337,16 @@ function enforcementFromConfig(value) {
   if (value === "on") return "branch_protection";
   if (value === "off") return "audit";
   return null;
+}
+async function measuredEnforcement(gh, check) {
+  try {
+    const b = await gh.get(
+      `repos/${gh.repo}/branches/${await gh.defaultBranch()}`
+    );
+    return b.protected === true && (b.protection?.required_status_checks?.contexts ?? []).includes(check) ? "branch_protection" : "audit";
+  } catch {
+    return null;
+  }
 }
 var init_enforcement = __esm({
   "src/lib/enforcement.ts"() {
@@ -75830,6 +75841,7 @@ async function runAuditCommand(opts) {
         findings.push({ kind: "gate_not_run", detail: `${name} never reported on ${opts.commit.slice(0, 8)}` });
       }
     } else if (run4.status !== void 0 && run4.status !== "completed") {
+      if (name === policyCheck && !await isCheckRequiredOnDefaultBranch(opts.gh, policyCheck)) continue;
       findings.push({
         kind: "gate_pending",
         detail: `${name} is still ${run4.status} on ${opts.commit.slice(0, 8)}. On a private repository on GitHub Free this is its normal resting state and nothing is wrong.`
@@ -76058,6 +76070,8 @@ init_brainstorm();
 init_gates();
 
 // src/commands/doctor.ts
+init_gates_run();
+init_enforcement();
 init_schema();
 import { execFileSync as execFileSync9 } from "node:child_process";
 import { existsSync as existsSync23, readFileSync as readFileSync25, readdirSync as readdirSync16 } from "node:fs";
@@ -76326,7 +76340,9 @@ async function runDoctor(opts) {
       "nothing \u2014 the first run creates it"
     );
   }
-  return { installed: true, findings, checked };
+  did("enforcement");
+  const enforcement = await measuredEnforcement(opts.gh, GATES_CHECK);
+  return { installed: true, findings, checked, ...enforcement === null ? {} : { enforcement } };
 }
 function lockFinding(f) {
   return {
@@ -76405,8 +76421,11 @@ function formatReport(report) {
   if (!report.installed) {
     return report.findings.map((f) => `${f.severity.padEnd(9)} ${f.detail}`).join("\n");
   }
+  const guarded2 = report.enforcement === void 0 ? [] : [
+    report.enforcement === "audit" ? "enforcement: audit (nothing requires factory/gates here; merge when it passes, and factory-audit checks afterwards)" : "enforcement: branch_protection (the default branch requires factory/gates)"
+  ];
   if (report.findings.length === 0) {
-    return `nothing wrong (${report.checked.join(", ")} all checked)`;
+    return [`nothing wrong (${report.checked.join(", ")} all checked)`, ...guarded2].join("\n");
   }
   const order = { broken: 0, degraded: 1, note: 2 };
   const lines = [...report.findings].sort((a, b) => order[a.severity] - order[b.severity]).map((f) => `${f.severity.padEnd(9)} ${f.check.padEnd(11)} ${f.detail}${f.repair === null ? "" : `
@@ -76414,6 +76433,7 @@ ${" ".repeat(22)}\u2192 ${f.repair}`}`);
   const broken = report.findings.filter((f) => f.severity === "broken").length;
   return [
     ...lines,
+    ...guarded2,
     "",
     broken > 0 ? `${broken} thing(s) broken. Nothing has been changed; fix these before relying on the factory.` : "Nothing broken. Nothing has been changed."
   ].join("\n");
@@ -80178,14 +80198,9 @@ async function measuredHealth(gh, cfg) {
     if (last !== void 0) out.last_review = last;
   } catch {
   }
-  try {
-    const b = await gh.get(
-      `repos/${gh.repo}/branches/${await gh.defaultBranch()}`
-    );
-    const contexts = b.protection?.required_status_checks?.contexts ?? [];
-    out.enforcement = b.protected === true && contexts.includes(GATES_CHECK) ? "branch_protection" : "audit";
-  } catch {
-  }
+  const { measuredEnforcement: measuredEnforcement2 } = await Promise.resolve().then(() => (init_enforcement(), enforcement_exports));
+  const enforcement = await measuredEnforcement2(gh, GATES_CHECK);
+  if (enforcement !== null) out.enforcement = enforcement;
   try {
     const garden = readFileSync60(join61(process.env["GITHUB_WORKSPACE"] ?? process.cwd(), ".github/workflows/factory-garden.yml"), "utf8");
     out.gardening_schedule_active = /^\s*schedule:/m.test(garden) && cfg.pipelines?.["gardening"]?.max_prs_per_run !== 0;

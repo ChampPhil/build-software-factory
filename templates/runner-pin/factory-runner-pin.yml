@@ -111,7 +111,9 @@ jobs:
           repository: __RUNNER_REPO__
           ref: ${{ steps.pin.outputs.sha }}
           path: .runner-release
-          sparse-checkout: skill/runner
+          sparse-checkout: |
+            skill/runner
+            skill/assets/MANIFEST
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - name: Copy it over .factory/bin
@@ -134,6 +136,9 @@ jobs:
             # holds runner.tgz.
             cp -R "$src/." .factory/bin/
           fi
+          # The release's record of its installed files, which its upgrade is
+          # checked against. Releases before it have none.
+          if [ -f .runner-release/skill/assets/MANIFEST ]; then cp .runner-release/skill/assets/MANIFEST .factory/bin/; fi
           rm -rf .runner-release
       - name: Mint the recompiler's token
         if: steps.app.outputs.present == 'true'

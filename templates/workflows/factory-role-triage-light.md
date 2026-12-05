@@ -1,4 +1,5 @@
 ---
+name: Triage (decision only)
 # Decision-only triage, derived from factory-role-triage.md by
 # runner/scripts/host-variants.mjs: no app, no browser, no sandbox. Edit the
 # triage role, then regenerate.

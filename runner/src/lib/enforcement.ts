@@ -39,3 +39,21 @@ export function enforcementFromConfig(value: string | null | undefined): "branch
   if (value === "off") return "audit";
   return null;
 }
+
+/**
+ * How the default branch is guarded today: `branch_protection` when it requires
+ * the gates, `audit` when nothing does and the factory checks after the merge.
+ * Null when it cannot be read.
+ */
+export async function measuredEnforcement(gh: GitHub, check: string): Promise<"branch_protection" | "audit" | null> {
+  try {
+    // The branch endpoint carries the protection summary with only contents
+    // access; the protection endpoint needs admin.
+    const b = await gh.get<{ protected?: boolean; protection?: { required_status_checks?: { contexts?: string[] } } }>(
+      `repos/${gh.repo}/branches/${await gh.defaultBranch()}`,
+    );
+    return b.protected === true && (b.protection?.required_status_checks?.contexts ?? []).includes(check) ? "branch_protection" : "audit";
+  } catch {
+    return null;
+  }
+}

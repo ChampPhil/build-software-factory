@@ -556,7 +556,7 @@ describe("factory-gates on a PR that upgrades the factory", () => {
   const doc = parseYaml(text) as { jobs: { plan: { steps: { id?: string; run?: string }[] } } };
   const script = doc.jobs.plan.steps.find((st) => st.id === "trusted")!.run!;
 
-  function runPlanStep(change: (dir: string) => void): string {
+  function runPlanStep(change: (dir: string) => void, inBase: (dir: string) => void = () => {}): string {
     const dir = mkdtempSync(join(tmpdir(), "bsf-upgrade-"));
     const git = (...a: string[]) => execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", ...a], { cwd: dir });
     git("init", "-q");
@@ -565,6 +565,7 @@ describe("factory-gates on a PR that upgrades the factory", () => {
     writeFileSync(join(dir, ".factory/bin/VERSION"), "0.1.0 aaa\n");
     writeFileSync(join(dir, ".factory/bin/bsf"), "#!/bin/sh\necho bsf\n", { mode: 0o755 });
     writeFileSync(join(dir, "src/a.js"), "1\n");
+    inBase(dir);
     git("add", "-A");
     git("commit", "-qm", "base");
     const base = execFileSync("git", ["rev-parse", "HEAD"], { cwd: dir, encoding: "utf8" }).trim();
@@ -589,6 +590,24 @@ describe("factory-gates on a PR that upgrades the factory", () => {
     expect(out).toContain("installed=false");
     expect(out).toContain("upgrade=true");
     expect(out).toMatch(/upgrades the factory from 0\.1\.0 aaa to 0\.2\.0 bbb/);
+  });
+
+  it("names the release to check against only from the base branch's pin and a plain version", () => {
+    const pin = (d: string) => {
+      mkdirSync(join(d, ".github/workflows"), { recursive: true });
+      writeFileSync(join(d, ".github/workflows/factory-runner-pin.yml"), `        uses: o/factory/runner@${"a".repeat(40)} # v0.1.0\n`);
+    };
+    const to = (version: string) => (d: string) => writeFileSync(join(d, ".factory/bin/VERSION"), `${version} bbb\n`);
+    expect(runPlanStep(to("0.2.0-rc.1"), pin)).toMatch(/^repo=o\/factory\r?\ntag=v0\.2\.0-rc\.1$/m);
+    // No pin on the base branch, or a version that is not one: nothing to check against.
+    expect(runPlanStep(to("0.2.0"))).not.toMatch(/^tag=/m);
+    expect(runPlanStep(to("main"), pin)).not.toMatch(/^tag=/m);
+    const releaseSteps = (doc.jobs.plan.steps as { name?: string; if?: string; run?: string; with?: Record<string, unknown> }[]);
+    const fetch = releaseSteps.find((st) => st.name === "Fetch the release this upgrade says it is")!;
+    expect(fetch.with).toMatchObject({ repository: "${{ steps.trusted.outputs.repo }}", ref: "${{ steps.trusted.outputs.tag }}", path: ".factory-release", "persist-credentials": false });
+    const report = releaseSteps.find((st) => st.name === "Report factory/gates for an upgrade")!;
+    expect(report.run).toContain("node .factory-release/skill/scripts/verify-upgrade.mjs");
+    expect(script).toContain('git show "$BASE_SHA:.github/workflows/factory-runner-pin.yml"');
   });
 
   it("still judges a PR that changes the runner and app code together", () => {

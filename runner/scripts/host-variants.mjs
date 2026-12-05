@@ -56,7 +56,10 @@ export function hostVariant(source, role) {
   fm = fm.replace("\nsandbox:\n  agent:\n", insert);
   if (fm.split(START).length !== 2) throw new Error(`${role}: expected one "bsf sandbox start --serve" step`);
   fm = fm.replace(START, START + BROWSER_STEP);
-  fm = fm.replace(/^name: (.*)$/m, (_m, n) => `name: ${n.replace(/^"|"$/g, "")} (host access)`);
+  // gh-aw takes a workflow's name from its heading, which the two variants
+  // share, so the variant states its own.
+  if (/^name:/m.test(fm)) throw new Error(`${role}: the base role now sets a name; derive the variant's from it`);
+  fm = fm.replace(/^---\n/, `---\nname: ${role[0].toUpperCase()}${role.slice(1)} (host access)\n`);
   return `${fm}${body}`;
 }
 
@@ -85,7 +88,8 @@ export function lightTriage(source) {
   t = swap(
     t,
     "---\n# Triage role.",
-    "---\n# Decision-only triage, derived from factory-role-triage.md by\n# runner/scripts/host-variants.mjs: no app, no browser, no sandbox. Edit the\n# triage role, then regenerate.\n# Triage role.",
+    // Its own name: gh-aw would take the heading it shares with the full role.
+    "---\nname: Triage (decision only)\n# Decision-only triage, derived from factory-role-triage.md by\n# runner/scripts/host-variants.mjs: no app, no browser, no sandbox. Edit the\n# triage role, then regenerate.\n# Triage role.",
     "header",
   );
   t = cut(t, "    - node\n", "\nsandbox:\n", "the package ecosystems");
