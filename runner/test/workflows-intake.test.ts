@@ -71,19 +71,16 @@ describe("bot noise (fix 5)", () => {
   });
 });
 
-describe("factory-run routes on state (fix 7 + direct brainstorm)", () => {
+describe("factory-run routes on state", () => {
   const run = wf("factory-run.yml")["jobs"];
-  it("exposes skip_triage, brainstorm_open, and needs_reproduce from plan", () => {
+  it("exposes skip_triage and needs_reproduce from plan", () => {
     expect(run["plan"]["outputs"]["skip_triage"]).toBeDefined();
-    expect(run["plan"]["outputs"]["brainstorm_open"]).toBeDefined();
     expect(run["plan"]["outputs"]["needs_reproduce"]).toBeDefined();
   });
-  it("a reply or direct product-work request goes to brainstorm, reproduces bugs after talk, and lets build proceed once settled", () => {
-    expect(String(run["brainstorm"]["if"])).toContain("brainstorm_open == 'true'");
+  it("holds no conversation inside a run, and reproduces a bug before its spec", () => {
+    expect(Object.keys(run).filter((j) => /brainstorm/.test(j))).toEqual([]);
+    expect(JSON.stringify(run)).not.toMatch(/brainstorm/);
     expect(String(run["reproduce"]["if"])).toContain("needs_reproduce == 'true'");
-    expect(String(run["spec"]["if"])).toContain("brainstorm_open != 'true'");
     expect(String(run["spec"]["if"])).toContain("needs.reproduce.result == 'skipped' || needs.reproduced.outputs.proceed == 'true'");
-    expect(String(run["build"]["if"])).toContain("needs.brainstormed.outputs.understood == 'true'");
-    expect(String(run["build-host"]["if"])).toContain("needs.brainstormed.outputs.understood == 'true'");
   });
 });

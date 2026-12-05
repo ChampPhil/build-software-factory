@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { agentCommands, capabilityGaps, credentialGaps, runtimeGaps, AGENT_BSF, STAGE_LINE, TALK_START } from "../src/lib/role-runtime.js";
+import { agentCommands, capabilityGaps, credentialGaps, runtimeGaps, AGENT_BSF, STAGE_LINE } from "../src/lib/role-runtime.js";
 
 /**
  * Every role's prompt asks only for what its container provides.
@@ -53,8 +53,7 @@ describe("each role's prompt matches its runtime", () => {
     const gaps = runtimeGaps(template).join("\n");
     expect(gaps).toMatch(/cannot run; use \/tmp\/gh-aw\/agent\/bsf\/bin\/bsf/);
     expect(gaps).toMatch(/\$WORK_ITEM, which engine.env does not pass/);
-    expect(gaps).toMatch(/does not pass BSF_TALK_SOCKET/);
-    expect(gaps).toMatch(/no pre-agent step starts the conversation service/);
+    expect(gaps).toMatch(/the agent's container has no token/);
     expect(gaps).toMatch(/no pre-agent step stages it/);
 
     const fixed = [
@@ -62,17 +61,15 @@ describe("each role's prompt matches its runtime", () => {
       "engine:",
       "  env:",
       "    WORK_ITEM: x",
-      "    BSF_TALK_SOCKET: /tmp/gh-aw/agent/bsf/talk.sock",
       "# bsf-needs: none",
       "tools:",
       "  github: false",
       "pre-agent-steps:",
       "  - run: |",
       `      ${STAGE_LINE}`,
-      `  - run: ${TALK_START} --work-item-file /tmp/gh-aw/agent/bsf/work-item.json`,
       "---",
       "```",
-      `${AGENT_BSF} brainstorm say "$WORK_ITEM"`,
+      `${AGENT_BSF} spec check --file "$WORK_ITEM"`,
       "```",
     ].join("\n");
     expect(runtimeGaps(fixed)).toEqual([]);

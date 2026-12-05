@@ -7,9 +7,17 @@ harness: claude-code
 # Model per step. A person chooses these; the review never changes them.
 # Reasoning goes where the decisions are made — the spec says what to build
 # and how to check it — and cheaper models do the work the spec lays out.
+brainstorm:
+  # The conversation about a request: how hard its model thinks, and how long
+  # it waits for a reply before it parks (the next reply wakes it).
+  effort: medium
+  idle_minutes: 20
+
 models:
   # Routes each request a person makes and writes its goal. One small call, no tools.
   chief_of_staff: claude-haiku-5-5
+  # Talks each request through with the person who asked, before anything is built.
+  brainstorm: claude-haiku-5-5
   triage: claude-haiku-5-5
   spec: claude-opus-5-5
   builder: claude-sonnet-5-5
@@ -49,6 +57,8 @@ review:
   skip_below_runs: 5
 
 limits:
+  # The most one request's conversation may spend on its model.
+  brainstorm_usd: 1
   retry_cap: 3
   # The longest any one role may run. The builder's write, run, look, fix
   # loop is the longest; each role workflow's timeout stays within this.

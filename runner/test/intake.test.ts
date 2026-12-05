@@ -291,44 +291,17 @@ describe("events on an issue that already has an open item", () => {
     expect(d).toMatchObject({ outcome: "answers_open_item", openItem: "wi_open" });
   });
 
-  /**
-   * The one way this goes visibly wrong for a person. A held job is blocked on
-   * `bsf brainstorm wait` and picks their comment up within seconds, in the
-   * session that asked the question. Requeuing the item as well starts a
-   * second conversation that asks them the same thing again.
-   */
-  it("leaves a comment alone when a conversation is already being held open", () => {
-    const held = ctx({
-      openItems: [{ work_item: "wi_open", status: "needs_info", pipeline: "product_work", source_ref: "#142" }],
-      liveConversations: ["wi_open"],
-    });
-    const d = runIntake([ev({ kind: "issue_comment", body: "it is the CSV export" })], held).decisions[0];
+  // The conversation's own job answers these. Putting the item back in the
+  // queue as well would start building before anyone agreed to anything.
+  it("leaves a reply on a request being talked through to the conversation", () => {
+    const d = runIntake([ev({ kind: "issue_comment", body: "it is the CSV export" })], open("in_conversation")).decisions[0];
     expect(d).toMatchObject({ outcome: "conversation_in_progress", openItem: "wi_open" });
-    // Recorded, and deliberately not dispatched: the held job answers it.
     expect(d?.workItem).toBeNull();
   });
 
-  // #31 on the harness: the first answer requeued the item, the run it started
-  // held the conversation, and a second comment while the ledger still read
-  // "queued" restarted the work beside the conversation answering it.
-  it("leaves a comment alone when the conversation is held, whatever the ledger says", () => {
-    for (const status of ["queued", "running"]) {
-      const held = ctx({
-        openItems: [{ work_item: "wi_open", status, pipeline: "product_work", source_ref: "#142" }],
-        liveConversations: ["wi_open"],
-      });
-      const d = runIntake([ev({ kind: "issue_comment", body: "and cut long names" })], held).decisions[0];
-      expect(d).toMatchObject({ outcome: "conversation_in_progress", openItem: "wi_open" });
-    }
-  });
-
-  it("answers it as before when the conversation is held open on a different item", () => {
-    const held = ctx({
-      openItems: [{ work_item: "wi_open", status: "needs_info", pipeline: "product_work", source_ref: "#142" }],
-      liveConversations: ["wi_somebody_else"],
-    });
-    const d = runIntake([ev({ kind: "issue_comment", body: "the CSV export" })], held).decisions[0];
-    expect(d?.outcome).toBe("answers_open_item");
+  it("does not let a conversation swallow an untrusted comment", () => {
+    const d = runIntake([ev({ kind: "issue_comment", actor: "stranger", actor_association: "NONE" })], open("in_conversation")).decisions[0];
+    expect(d?.outcome).toBe("context_for_open_item");
   });
 
   it("answers it as before when nothing is held open", () => {
@@ -336,20 +309,6 @@ describe("events on an issue that already has an open item", () => {
     // so the item goes back in the queue and a run picks it up.
     const d = runIntake([ev({ kind: "issue_comment", body: "the CSV export" })], open("needs_info")).decisions[0];
     expect(d?.outcome).toBe("answers_open_item");
-  });
-
-  it("does not let a held conversation swallow an untrusted comment either way", () => {
-    const held = ctx({
-      openItems: [{ work_item: "wi_open", status: "needs_info", pipeline: "product_work", source_ref: "#142" }],
-      liveConversations: ["wi_open"],
-    });
-    const d = runIntake(
-      [ev({ kind: "issue_comment", actor: "stranger", actor_association: "NONE" })],
-      held,
-    ).decisions[0];
-    // Still just context: a conversation that decides what gets built is not
-    // open to passers-by, held or not.
-    expect(d?.outcome).toBe("context_for_open_item");
   });
 
   it("an untrusted reply does not re-queue it", () => {
@@ -543,33 +502,22 @@ describe("a failed CI run", () => {
   });
 });
 
-describe("a conversation held while intake catches up", () => {
-  it("is still held when the holder's heartbeat is newer than the comment intake is reading", async () => {
-    const { heldForEvent, heldLive } = await import("../src/commands/brainstorm.js");
-    // Seen on the harness (#39): the reply at 13:38:21, intake running at
-    // 13:39:30, the holder's last heartbeat at 13:39:11.
-    const b = { schema: "brainstorm/1", work_item: "wi_1", turns: [], understood: null, open: [], holder: "47345007808", heartbeat_at: "2026-12-04T13:39:11Z" } as const;
-    const event = new Date("2026-12-04T13:38:21Z");
-    const now = new Date("2026-12-04T13:39:30Z");
-    expect(heldLive(b as never, event)).toBe(false);
-    expect(heldForEvent(b as never, event, now)).toBe(true);
-    // A holder gone for minutes is gone at either time.
-    expect(heldForEvent({ ...b, heartbeat_at: "2026-12-04T13:30:00Z" }, event, now)).toBe(false);
-  });
-});
+describe("what is talked through before it is built", () => {
+  const item = (over: Record<string, unknown> = {}) => ({ pipeline: "product_work", status: "queued", source: { ref: "#5", kind: "issue" }, ...over });
 
-describe("/retry on an issue that has no open work item", () => {
-  const retry = (retry_issue: { title: string; body: string; labels: string[]; state: string } | undefined) =>
-    runIntake([ev({ kind: "retry_requested", ref: "#999", ...(retry_issue === undefined ? {} : { retry_issue }) })], ctx({ openItems: [] })).decisions[0];
-
-  it("starts the issue again, so a dropped request needs no closing and reopening", () => {
-    const d = retry({ title: "[Feature] Export invoices", body: "As CSV.", labels: [], state: "open" });
-    expect(d?.outcome).toBe("queued");
-    expect(d?.reason).toContain("starts again");
+  it("is product work asked for on an issue, whoever filed it", async () => {
+    const { talkedThrough } = await import("../src/commands/intake.js");
+    expect(talkedThrough(item()).status).toBe("in_conversation");
+    // A question the router would have asked is the conversation's to ask.
+    expect(talkedThrough(item({ status: "needs_info" })).status).toBe("in_conversation");
+    expect(talkedThrough(item({ source: { ref: "#5", kind: "dashboard" } })).status).toBe("in_conversation");
   });
 
-  it("refuses a closed one, and says why", () => {
-    const d = retry({ title: "x", body: "", labels: [], state: "closed" });
-    expect(d?.outcome).toBe("retry_refused");
+  it("is not work with nobody to talk to, nor another pipeline, nor an untrusted request", async () => {
+    const { talkedThrough } = await import("../src/commands/intake.js");
+    expect(talkedThrough(item({ source: { ref: null, kind: "ci_failure" } })).status).toBe("queued");
+    expect(talkedThrough(item({ source: { ref: "#5", kind: "review_comment" } })).status).toBe("queued");
+    expect(talkedThrough(item({ pipeline: "gardening", status: "in_conversation" })).status).toBe("queued");
+    expect(talkedThrough(item({ status: "waiting_trust" })).status).toBe("waiting_trust");
   });
 });

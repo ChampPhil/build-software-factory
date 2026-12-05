@@ -53,52 +53,117 @@ budget:
     product_work: 60
     gardening: 25
     review_and_benchmarks: 15
+limits:
+  brainstorm_usd: 1
 `;
 
 /**
- * The words the conversation worked out for the date filter, ranked by how
- * much each changes what gets built. Six here, four shown, as the runner does.
+ * The conversation about the date filter, in the comment format the runner
+ * writes. The last message is written while you watch: what it reads, then
+ * what it says, then a second version of the summary.
  */
-const FRAME_0143 = {
-  named: "A date-range filter: narrowing order history, refunds included, to what happened between two dates",
-  terms: [
-    { term: "Transaction date", means: "The day money moved, as distinct from the day the order was placed", names: "\u201ca refund is part of the order's story\u201d", unlocks: "deciding whether a refund appears under its own date or its order's" },
-    { term: "Time zone of record", means: "The zone whose midnight decides which day something happened on", names: "nothing yet. It decides whether an order at 11pm counts as today or tomorrow", unlocks: "dates in the filter that match the dates on the customer's receipts" },
-    { term: "Inclusive range", means: "A range that counts both its first and last day", names: "\u201cby date\u201d, which leaves open whether the end day is in", unlocks: "presets like Last 30 days that mean the same thing every time" },
-    { term: "Filter state in the URL", means: "The chosen range kept in the page address", names: "nothing yet", unlocks: "a filtered history the customer can bookmark or send to support", prior_art: "most store admin panels, Shopify's among them" },
-    { term: "Statement period", means: "A fixed span, usually a month, that a summary covers", names: "what a customer reaching for a month at a time is really after", unlocks: "one-click months as well as free ranges" },
-    { term: "Empty state", means: "What a list says when nothing matches", names: "a range with no orders in it", unlocks: "a message that says no orders rather than looking broken" },
-  ],
-  neighbors: [
-    { field: "Bank statements", carries_over: "A date range over a mixed list of payments and refunds, each on the day the money moved", breaks_down: "A statement carries a running balance from one period to the next; order history has no balance to carry", terms: ["posting date", "value date"] },
-    { field: "Calendar search", carries_over: "Picking a range of days quickly, with presets for the common ones", breaks_down: "Calendar events have a start and an end; an order happens at one moment" },
-  ],
-  unmentioned: [
-    "Which time zone decides the day an order falls on",
-    "Whether the range is kept when the customer comes back",
-    "What an empty range should say",
-  ],
-  readings: [
-    { problem: "Narrow the list to a range of dates", term: "date-range filter", tells_it_apart: "the list stays the same, only shorter" },
-    { problem: "A downloadable statement for a period", term: "statement", tells_it_apart: "a new document with totals, not a filtered list" },
-  ],
-  reading_taken: "A filter on the list, because the request is about finding orders, not about a document to keep.",
+const WRITTEN_AFTER = 11_000;
+const PROPOSED_AFTER = 12_500;
+
+interface DemoStep {
+  readonly kind: "tool" | "thought";
+  readonly text: string;
+}
+
+function talkBody(steps: readonly DemoStep[], text: string, writing: boolean): string {
+  const data = JSON.stringify({ v: 1, state: writing ? "writing" : "done", steps });
+  return `<!-- bsf:brainstorm -->\n<!-- bsf:talk-data ${data} -->\n<!-- bsf:talk-text -->\n${text}\n<!-- /bsf:talk-text -->`;
+}
+
+const proposalBody = (workItem: string, s: { readonly version: number }): string =>
+  `<!-- bsf:brainstorm -->\n<!-- bsf:summary:${workItem}:v${s.version} -->\n<!-- bsf:summary-data ${JSON.stringify(s)} -->\nHere's what I'll build.`;
+
+const FIRST_STEPS: readonly DemoStep[] = [
+  { kind: "tool", text: "Reading `app/orders/history.tsx`" },
+  { kind: "tool", text: "Searching for `refund` in `app/orders`" },
+  { kind: "thought", text: "Refunds are stored as rows of their own, each with the day the money moved." },
+  { kind: "tool", text: "Reading `lib/orders/query.ts`" },
+];
+
+const FIRST_WORDS = `Order history is one list today, newest first, and refunds sit in it as rows of their own (\`lib/orders/query.ts\`). So this is a **filter on that list**, not a new statement or export.
+
+Two things change what gets built:
+
+1. When a range is picked, should refunds show too, or only orders?
+2. Should a refund be filed under the day it happened, or the day of the order it refunds?`;
+
+const SECOND_STEPS: readonly DemoStep[] = [
+  { kind: "tool", text: "Reading `app/orders/page.tsx`" },
+  { kind: "tool", text: "Searching for `useSearchParams`" },
+  { kind: "thought", text: "The page already keeps its sort order in the address, so a range can sit beside it." },
+  { kind: "tool", text: "Reading the history of `app/orders`" },
+];
+
+const SECOND_WORDS = `That's cheap here. The page already keeps the sort order in the address, so the range goes beside it as \`?from=\` and \`?to=\`, and a support link opens the same view the customer sees.
+
+I'll count a day in the shop's time zone, which is what the receipts print.`;
+
+const PROPOSAL = {
+  version: 1,
+  build: "A date range filter on order history, with presets for the last 30 days and last month. Refunds show in the range by the day the money moved.",
+  goal: "Picking Last 30 days shows only the orders and refunds from those days.",
+  decisions: ["Refunds show alongside orders", "A refund is filed under the day it happened"],
+  left_out: ["Downloading a statement"],
 };
 
-/** The frame turn as the runner writes it into the log: Markdown, ending on the question. */
-function frameText(f: typeof FRAME_0143, question: string): string {
-  const terms = f.terms.slice(0, 4).map((t) => `- **${t.term}** — ${t.means}.\n  From what you wrote: ${t.names}.\n  Lets you ask for: ${t.unlocks}.`).join("\n");
-  const near = f.neighbors.map((n) => `- **${n.field}** — ${n.carries_over}.\n  Where it stops being the same problem: ${n.breaks_down}.`).join("\n");
-  return [
-    `Before I ask anything else — **${f.named}**`,
-    "The four words that change what gets built here:",
-    terms,
-    "Where this has been solved before, under other names:",
-    near,
-    "Things you did not mention that will decide something:",
-    f.unmentioned.map((u) => `- ${u}.`).join("\n"),
-    question,
-  ].join("\n\n");
+const PROPOSAL_2 = {
+  version: 2,
+  build: PROPOSAL.build,
+  goal: "Picking Last 30 days shows only those days, and opening the copied address shows the same list.",
+  decisions: [...PROPOSAL.decisions, "The range is kept in the page address", "Days are counted in the shop's time zone"],
+  left_out: PROPOSAL.left_out,
+};
+
+const INVOICES = {
+  version: 1,
+  build: "A CSV export of the invoice list. Each amount stays in the customer's currency, with the exchange rate on the invoice date in its own column.",
+  goal: "March exports to a file that opens in a spreadsheet with nothing to retype.",
+  decisions: ["Amounts stay in the customer's currency"],
+  left_out: ["Converting totals to dollars"],
+};
+
+/** The second message as it stands `elapsed` milliseconds after the page opened. */
+function secondMessage(elapsed: number): string {
+  const steps = SECOND_STEPS.slice(0, Math.min(SECOND_STEPS.length, 1 + Math.floor(elapsed / 1_500)));
+  if (elapsed >= WRITTEN_AFTER) return talkBody(SECOND_STEPS, SECOND_WORDS, false);
+  const words = SECOND_WORDS.split(" ");
+  const shown = Math.max(0, Math.round(((elapsed - 5_500) / (WRITTEN_AFTER - 5_500)) * words.length));
+  return talkBody(steps, shown === 0 ? "" : `${words.slice(0, shown).join(" ")} ▍`, true);
+}
+
+function dateFilterTalk(now: number, elapsed: number): { readonly comments: readonly unknown[]; readonly record: unknown } {
+  const at = (msAgo: number): string => new Date(now - msAgo).toISOString();
+  const started = Math.min(elapsed, 60_000);
+  const v1 = { ...PROPOSAL, at: at(3 * MIN) };
+  const v2 = { ...PROPOSAL_2, at: at(Math.max(0, started - PROPOSED_AFTER)) };
+  const proposed = elapsed >= PROPOSED_AFTER;
+  const comments = [
+    { id: 1, body: talkBody(FIRST_STEPS, FIRST_WORDS, false), created_at: at(6 * MIN), user: BOT },
+    { id: 2, body: "Both. A refund is part of the order's story, so file it under the day it happened.", created_at: at(4 * MIN), user: ME },
+    { id: 3, body: proposalBody("wi-0143", v1), created_at: v1.at, user: BOT },
+    { id: 4, body: "Nearly. Support needs to open exactly what the customer sees, so keep the range in the address.", created_at: at(started + 20_000), user: ME },
+    { id: 5, body: secondMessage(elapsed), created_at: at(started), user: BOT },
+    ...(proposed ? [{ id: 6, body: proposalBody("wi-0143", v2), created_at: v2.at, user: BOT }] : []),
+  ];
+  const record = {
+    schema: "brainstorm/1",
+    work_item: "wi-0143",
+    issue: 42,
+    turns: [],
+    understood: null,
+    open: [],
+    state: elapsed >= PROPOSED_AFTER ? "waiting" : "writing",
+    summaries: proposed ? [v1, v2] : [v1],
+    spent_usd: elapsed >= WRITTEN_AFTER ? 0.058 : 0.041,
+    holder: "run-0033",
+    heartbeat_at: at(1_000),
+  };
+  return { comments, record };
 }
 
 /**
@@ -107,7 +172,11 @@ function frameText(f: typeof FRAME_0143, question: string): string {
  * to show: a question being answered live, a change ready to merge with its
  * proof, one running, one stuck, one from a stranger, one merging itself.
  */
-export function sampleFactory(now: number): {
+export function sampleFactory(
+  now: number,
+  /** Milliseconds since the page opened: how far the conversation being written has got. */
+  elapsed = Number.POSITIVE_INFINITY,
+): {
   readonly data: Readonly<Record<string, unknown>>;
   readonly dirs: Readonly<Record<string, readonly string[]>>;
   readonly repoFiles: Readonly<Record<string, unknown>>;
@@ -119,6 +188,7 @@ export function sampleFactory(now: number): {
   const at = (msAgo: number): string => new Date(now - msAgo).toISOString();
   const dayOf = (n: number): string => new Date(now - n * DAY).toISOString().slice(0, 10);
   const run = (n: number): string => `run-${String(n).padStart(4, "0")}`;
+  const filter = dateFilterTalk(now, elapsed);
 
   const daily = Array.from({ length: 21 }, (_, i) => {
     const n = 20 - i;
@@ -231,7 +301,7 @@ export function sampleFactory(now: number): {
       schema: "ledger/1",
       updated_at: at(MIN),
       open: [
-        { work_item: "wi-0143", pipeline: "product_work", status: "needs_info", created_at: at(26 * HOUR), source_ref: "#42" },
+        { work_item: "wi-0143", pipeline: "product_work", status: "in_conversation", created_at: at(26 * HOUR), source_ref: "#42" },
         { work_item: "wi-0146", pipeline: "product_work", status: "in_review", created_at: at(5 * HOUR), source_ref: "#45", pr: 59 },
         { work_item: "wi-0145", pipeline: "product_work", status: "running", created_at: at(40 * MIN), source_ref: "#44", priority: "high" },
         { work_item: "wi-0147", pipeline: "product_work", status: "escalated", created_at: at(28 * HOUR), source_ref: "#46" },
@@ -252,29 +322,19 @@ export function sampleFactory(now: number): {
       schema: "standing-goals/1",
       goals: [{ id: "g-1", text: "Harden checkout this month", lane: "hardening", by: "maya", at: at(4 * DAY), until: null }],
     },
-    "brainstorms/wi-0143.json": {
-      work_item: "wi-0143",
-      turns: [
-        { at: at(26 * HOUR - 4 * MIN), who: "factory", text: "When a customer picks a date range, should refunds in that range show too, or only orders?" },
-        { at: at(25 * HOUR), who: "person", text: "Both. A refund is part of the order's story." },
-        { at: at(25 * HOUR - MIN), who: "factory", text: frameText(FRAME_0143, "Should a refund show under the date it happened, or under the date of the order it refunds?") },
-      ],
-      understood: null,
-      open: ["Which date a refund is filed under"],
-      holder: run(33),
-      heartbeat_at: at(20_000),
-      frame: FRAME_0143,
-    },
+    "brainstorms/wi-0143.json": filter.record,
     "brainstorms/wi-0146.json": {
+      schema: "brainstorm/1",
       work_item: "wi-0146",
-      turns: [
-        { at: at(5 * HOUR), who: "factory", text: "Should the export keep each amount in the customer's currency, or convert everything to dollars?" },
-        { at: at(5 * HOUR - 3 * MIN), who: "person", text: "Keep their currency. Our accountant reconciles per currency." },
-      ],
-      understood: "Add a CSV export of the invoice list. Each amount stays in the customer's currency, with the exchange rate on the invoice date in its own column.",
+      issue: 45,
+      turns: [],
+      understood: INVOICES.build,
       open: [],
       closed_at: at(5 * HOUR - 4 * MIN),
-      frame: { named: "A CSV export of invoices that keeps each customer's currency" },
+      state: "agreed",
+      summaries: [{ ...INVOICES, at: at(5 * HOUR - 3 * MIN) }],
+      agreed: { version: 1, by: "maya", at: at(5 * HOUR - 4 * MIN) },
+      spent_usd: 0.024,
     },
     "reviews/2026-review-0003.json": {
       schema: "review/1",
@@ -293,7 +353,7 @@ export function sampleFactory(now: number): {
     ...runDocs,
     ...activity,
     ...Object.fromEntries([
-      workItem("wi-0143", "product_work", "Let customers filter order history by date", "needs_info", 26 * HOUR, {
+      workItem("wi-0143", "product_work", "Let customers filter order history by date", "in_conversation", 26 * HOUR, {
         source: { kind: "issue", ref: "#42", actor: "maya" },
         goal: "A customer can narrow order history to a date range", success_check: "Pick last 30 days and only those orders show",
         ...cos("A new capability on an existing page.", 26 * HOUR),
@@ -327,10 +387,12 @@ export function sampleFactory(now: number): {
   };
 
   const comments: Record<string, unknown> = {
-    "42": [
-      { id: 1, body: "When a customer picks a date range, should refunds in that range show too, or only orders?", created_at: at(26 * HOUR - 4 * MIN), user: BOT },
-      { id: 2, body: "Both. A refund is part of the order's story.", created_at: at(25 * HOUR), user: ME },
-      { id: 3, body: "Should a refund show under the date it happened, or under the date of the order it refunds?", created_at: at(25 * HOUR - MIN), user: BOT },
+    "42": filter.comments,
+    "45": [
+      { id: 11, body: talkBody([{ kind: "tool", text: "Reading `app/invoices/list.tsx`" }], "Should the export keep each amount in the customer's currency, or convert everything to dollars?", false), created_at: at(5 * HOUR), user: BOT },
+      { id: 12, body: "Keep their currency. Our accountant reconciles per currency.", created_at: at(5 * HOUR - 2 * MIN), user: ME },
+      { id: 13, body: proposalBody("wi-0146", { ...INVOICES, at: at(5 * HOUR - 3 * MIN) } as { version: number }), created_at: at(5 * HOUR - 3 * MIN), user: BOT },
+      { id: 14, body: "/agree v1", created_at: at(5 * HOUR - 4 * MIN), user: ME },
     ],
     "46": [
       { id: 4, body: "Shoppers on Safari are signed out after the laptop sleeps.", created_at: at(28 * HOUR), user: { login: "devon", type: "User" } },
@@ -566,6 +628,7 @@ const notFound = (): Response => json({ message: "Not Found" }, 404);
 
 /** A fetch that answers as GitHub would for the sample factory, and refuses every write. */
 export function demoFetch(now: () => number = Date.now): typeof fetch {
+  const began = now();
   return async (input, init) => {
     const method = (init?.method ?? "GET").toUpperCase();
     if (method !== "GET") throw new Error(DEMO_REFUSAL);
@@ -577,7 +640,7 @@ export function demoFetch(now: () => number = Date.now): typeof fetch {
     if (!url.pathname.startsWith(prefix)) return notFound();
     const rest = decodeURIComponent(url.pathname.slice(prefix.length)).replace(/^\//, "");
     const t = now();
-    const sample = sampleFactory(t);
+    const sample = sampleFactory(t, t - began);
 
     if (rest === "") {
       return json({ default_branch: "main", private: true, permissions: { push: true, admin: true, pull: true } });

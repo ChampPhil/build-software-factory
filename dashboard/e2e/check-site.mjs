@@ -255,10 +255,20 @@ try {
     await page.getByText(/This is a demo/).waitFor();
     await visitAll(page, base, "demo");
     await page.goto(`${base}/request/?id=wi-0143`);
-    await page.getByText("words that change what gets built").waitFor();
+    await page.locator(".said-f.writing .trail-read li").first().waitFor();
+    ok("a message being written shows what the factory is reading");
+    check(await page.locator(".presence.live").count() === 1, "and the presence line says something is happening");
+    await page.getByRole("region", { name: /version 2/ }).waitFor({ timeout: 30000 });
+    await page.getByText("$0.06 of $1.00").waitFor({ timeout: 10000 }).catch(() => undefined);
     const talk = await page.locator("main").innerText();
-    check(/Transaction date/.test(talk) && /not yet checked/.test(talk) && /Where it stops being the same problem/.test(talk), "the frame is taught as a turn, unverified credits marked");
-    check(/Should a refund show under the date it happened/.test(talk) && !/\*\*/.test(talk), "and ends on its question, with no Markdown showing");
+    check(/Done when/.test(talk) && /You decided/.test(talk) && /Not part of this/.test(talk) && /Version 1, replaced/.test(talk), "the summary card lays out the goal, decisions and what is left out, with the old version folded");
+    check(!/\*\*|bsf:|▍/.test(talk), "with no Markdown or markers showing");
+    check(/Looked at 3 things/.test(talk) && /\$0\.06 of \$1\.00/.test(talk), "a finished message folds its trail, and the spend is shown against the allowance");
+    await page.getByRole("button", { name: "Something’s off" }).click();
+    check(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")) === "Your reply", "disagreeing goes straight to the reply box");
+    await page.getByRole("button", { name: "Agree and build it" }).click();
+    await page.getByText("nothing is saved").first().waitFor();
+    ok("agreeing in the demo is refused in words");
     for (const [from, to] of Object.entries(MOVED)) {
       await page.goto(base + from);
       await page.waitForURL((u) => u.pathname === to, { timeout: 5000 }).catch(() => {});

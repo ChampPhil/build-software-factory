@@ -1,4 +1,5 @@
 import { acknowledgement } from "./acknowledge.js";
+import { setStatus } from "./live.js";
 import { applyControl, controlDispatch, focusComment, routeRequest, type Router, type RoutableDoc } from "./routing-run.js";
 import { isTrustedActor } from "./policy.js";
 import type { WorkItemDraft } from "./intake.js";
@@ -6,11 +7,12 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { effectiveAssociation, type GitHub } from "../lib/github.js";
 import { FactoryStore, CURSOR, INCOMING, LEDGER, json, workItemPath, runPath } from "../lib/store.js";
-import { appendTurn, readBrainstorm, heldForEvent } from "./brainstorm.js";
+import { appendTurn, readBrainstorm } from "./brainstorm.js";
+import { readReply } from "./talk-agreement.js";
 import type { CorrectionRecord } from "./corrections.js";
 import { decideCandidate, candidateRequest } from "./candidate-decisions.js";
 import type { Change } from "../lib/dataref.js";
-import { runIntake, chooseDispatches, type IncomingEvent, type EventKind, type IntakeResult, type LedgerOpenItem, type DispatchDecision } from "./intake.js";
+import { runIntake, chooseDispatches, type IncomingEvent, type EventKind, type IntakeResult, type LedgerOpenItem, type DispatchDecision, talkedThrough } from "./intake.js";
 import type { Policy, Association, Pipeline as QueuedPipeline } from "../lib/types.js";
 import { workItemId } from "../lib/ids.js";
 
@@ -520,19 +522,6 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
 
   const prItems = await prItemsFor(store, ledger, queued.filter((e) => e.id > cursor));
 
-  // Which conversations have a job holding them open. Only the items that
-  // could be answered are read, which is almost always none or one: a held
-  // job answers its own comments within seconds, and requeuing the item as
-  // well would start a second conversation asking the same question again.
-  const liveConversations: string[] = [];
-  for (const o of openItems) {
-    // Queued too: an answer puts the item back in the queue, and the run it
-    // starts holds the conversation before the ledger says "running".
-    if (o.status !== "needs_info" && o.status !== "running" && o.status !== "queued") continue;
-    const convo = await readBrainstorm(opts.gh, o.work_item).catch(() => null);
-    if (heldForEvent(convo, new Date(opts.now), new Date())) liveConversations.push(o.work_item);
-  }
-
   // What each open item is already doing, so a correction that repeats it or
   // edits the same files folds into it rather than opening a second PR.
   const openItemBodies: Record<string, string> = {};
@@ -550,7 +539,6 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
     triggers: opts.triggers,
     cursor,
     openItems,
-    liveConversations,
     recentlyMerged: ledger.recent
       .filter((r) => r.merged_at !== undefined)
       .map((r) => ({
@@ -587,11 +575,14 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
       if (r !== null) {
         routed.push(d.workItem.id);
         if (r.question !== null) questions.push({ issue: d.workItem.source.ref, text: r.question });
-        decisions.push({ ...d, workItem: r.item });
+        const item = talkedThrough(r.item);
+        // A question about work that is talked through is the conversation's to ask.
+        if (item.status === "in_conversation") questions.pop();
+        decisions.push({ ...d, workItem: item });
         continue;
       }
     }
-    decisions.push(d);
+    decisions.push(d.workItem === null ? d : { ...d, workItem: talkedThrough(d.workItem) });
   }
 
   // A trusted reviewer's "changes requested" on a change waiting in review has
@@ -713,6 +704,14 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
           const ref = (doc["source"] as { ref?: string | null } | undefined)?.ref ?? null;
           questions.push({ issue: ref, text: r.question });
         }
+      }
+    }
+    if (d.outcome === "admits_open_item") {
+      const before = next["status"];
+      next = talkedThrough(next as Record<string, unknown> & { pipeline: string; status: string });
+      if (next["status"] === "in_conversation" && before === "needs_info") {
+        const at = questions.findIndex((q) => q.issue === (doc["source"] as { ref?: string | null } | undefined)?.ref);
+        if (at >= 0) questions.splice(at, 1);
       }
     }
     changes.push({ path: workItemPath(d.openItem), content: json(next) });
@@ -845,6 +844,43 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
     }
   }
 
+  // Agreement to a summary is heard here as well as by the conversation: the
+  // build must start even if no conversation job is listening.
+  if (opts.plan !== true) {
+    for (const d of decisions) {
+      if (d.outcome !== "conversation_in_progress" || d.openItem === undefined || d.event.kind !== "issue_comment") continue;
+      const convo = await readBrainstorm(opts.gh, d.openItem).catch(() => null);
+      const read = readReply(convo, d.event.body ?? "", commentIdOf(d.event.url) ?? undefined);
+      if (read.kind !== "agree") continue;
+      const { agree } = await import("./talk-agree.js");
+      const r = await agree({
+        gh: opts.gh, workItem: d.openItem, version: read.version, by: d.event.actor, now: opts.now,
+        maxRuns: opts.maxRuns, running: opts.runningRuns + dispatched.length,
+        ...(opts.runWorkflow === undefined ? {} : { runWorkflow: opts.runWorkflow }),
+        ...(opts.ref === undefined ? {} : { ref: opts.ref }),
+      }).catch((e: unknown) => {
+        process.stderr.write(`could not record the agreement on ${d.openItem}: ${e instanceof Error ? e.message : String(e)}\n`);
+        return null;
+      });
+      if (r?.kind === "agreed" && r.dispatched) dispatched.push(d.openItem);
+    }
+
+    // The conversation job starts on a new issue by itself. A request that
+    // reached its conversation another way (admitted, retried) is started here.
+    const talk = new Set<string>();
+    for (const d of decisions) {
+      const admitted = d.outcome === "admits_open_item" && requeued.get(d.openItem ?? "")?.status === "in_conversation";
+      const ref = d.workItem?.status === "in_conversation" && d.event.kind !== "issue_opened" ? d.workItem.source.ref : admitted ? d.event.ref : undefined;
+      const n = /^#(\d+)$/.exec(ref ?? "")?.[1];
+      if (n !== undefined) talk.add(n);
+    }
+    for (const issue of talk) {
+      await opts.gh.dispatchWorkflow("factory-talk.yml", opts.ref, { issue }).catch((e: unknown) => {
+        process.stderr.write(`could not start the conversation on #${issue}: ${e instanceof Error ? e.message : String(e)}\n`);
+      });
+    }
+  }
+
   // Say so on the issue, last: the request is already safe in the data ref,
   // so a comment that fails to post loses nothing.
   const acknowledged: number[] = [];
@@ -875,6 +911,13 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
       } catch {
         // A missing permission or a deleted issue must not fail intake.
       }
+    }
+    // An answer is acknowledged on the request's one status comment, not by
+    // another comment under it.
+    for (const d of decisions) {
+      if (d.outcome !== "answers_open_item" || d.openItem === undefined || requeued.get(d.openItem)?.status !== "queued") continue;
+      const n = Number(/^#(\d+)$/.exec(d.event.ref ?? "")?.[1] ?? 0);
+      if (n > 0) await setStatus(opts.gh, n, d.openItem, `Read @${d.event.actor}'s answer. Picking this up again.`, new Date(opts.now));
     }
   }
 

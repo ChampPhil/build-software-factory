@@ -8,7 +8,7 @@ The factory runs three fixed pipelines; each ends in a draft PR that has passed 
 
 | Pipeline | Flow | Started by | Reviewer sees |
 | --- | --- | --- | --- |
-| **Product work** | Incoming work → triage → spec → build (factory clear) → draft PR | Requests, events, signals | The new behavior works: screenshots, videos |
+| **Product work** | Incoming work → conversation → spec → build (factory clear) → draft PR | Requests, events, signals | The new behavior works: screenshots, videos |
 | **Gardening** | Scheduled scan → find drift → fix (factory clear) → draft PR | Schedule | Behavior unchanged (before/after) + what was cleaned |
 | **Hardening** | Correction or repeated failure → generalize to the problem class → write the check or codebase change → fix existing violations (factory clear) → draft PR | Recurring or flagged corrections, repeated failures | The rule in plain language, why it exists, proof it works, its impact |
 
@@ -21,13 +21,15 @@ The factory runs three fixed pipelines; each ends in a draft PR that has passed 
 
 ## Product work
 
-**Incoming work → triage → spec → build (factory clear) → draft PR**
+**Incoming work → conversation → spec → build (factory clear) → draft PR**
 
-1. **Triage** (triage role)
-   - Reads the work item and the context; for bugs, reproduces in the sandbox and captures a "before" screenshot.
-   - Checks the duplicate shortlist from intake: marks the item *duplicate* only if it asks for the same thing as an open item; a follow-up to merged work proceeds with the earlier PR as context.
-   - Outcomes: *proceed*, *needs info* (comments a specific question on the source and waits), *out of scope* (comments why and closes the item), *duplicate*.
+1. **Talk it through** (the `factory-talk` workflow, outside the run)
+   - A conversation on the issue and the dashboard, written while the person watches. It ends in a summary of what will be built; nothing is dispatched until a trusted person agrees to it.
+   - It can instead end the request (the person says it is done or unwanted) or propose closing it as a duplicate, which the person confirms the same way.
+   - For a bug, the run starts by reproducing it in the sandbox (triage role) and capturing a "before" screenshot.
+   - A product request started without a conversation is read by triage instead: *proceed*, *needs info*, *out of scope* or *duplicate*.
 2. **Spec** (spec role)
+   - Takes the agreed summary as the request: its goal, each decision as a requirement, and what it leaves out.
    - Writes the plan into the work item: files and feature folders to change, behavior before and after, acceptance checks, tests to add, and existing tests that will change (`tests_changed`).
    - The spec is posted as a comment on the source issue so the requester can see what will be built. No human approval step.
 3. **Build** (builder role, factory-clear loop) — implements the spec plus tests.

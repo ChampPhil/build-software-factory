@@ -53,6 +53,7 @@ export function retryForecast(ledger: OpenWork, n: number, issue: { readonly sta
   const item = openItemFor(ledger, n);
   if (item !== null) {
     if (item.status === "escalated") return `#${n} is ${item.work_item}, stopped: the factory takes it up again from the first attempt.`;
+    if (item.status === "in_conversation") return `#${n} is ${item.work_item}, being talked through: a paused or failed conversation picks up again.`;
     if (item.status === "needs_info") return `#${n} is ${item.work_item}, waiting on an answer: put the answer in --why and it carries on with it.`;
     return `#${n} is ${item.work_item}, ${item.status.replace(/_/g, " ")}: it has not stopped, so the factory will say so and change nothing.`;
   }
@@ -65,6 +66,7 @@ export function retryForecast(ledger: OpenWork, n: number, issue: { readonly sta
 export function dispatchTarget(ledger: OpenWork, n: number): { readonly workItem: string } | { readonly why: string } {
   const item = openItemFor(ledger, n);
   if (item === null) return { why: `#${n} has no open work item: bsf retry ${n} starts it again` };
+  if (item.status === "in_conversation") return { why: `${item.work_item} is being talked through: it starts when the summary is agreed to (comment /agree on #${n})` };
   if (item.status !== "queued") return { why: `${item.work_item} is ${item.status.replace(/_/g, " ")}, not queued${item.status === "escalated" ? `: bsf retry ${n} hands it back` : ""}` };
   return { workItem: item.work_item };
 }

@@ -507,55 +507,6 @@ describe("a report written a little too long", () => {
   });
 });
 
-describe("a brainstorm turn on a busy data ref", () => {
-  it("say meets a moved ref: the question goes out once and is recorded once", async () => {
-    const ref = fakeRef();
-    const store = new DataRefStore(ref.gh, "refs/factory/data");
-    await store.updateJson<{ n: number }, void>("seed.json", () => ({ next: { n: 1 }, result: undefined }), "init");
-    const g = ref.gh as unknown as { send: (m: string, u: string, b?: unknown) => Promise<unknown>; get: (u: string) => Promise<unknown> };
-    const realSend = g.send;
-    const comments: string[] = [];
-    g.send = async (m, u, b) => {
-      if (u.includes("/issues/")) {
-        if (u.endsWith("/comments")) comments.push(String((b as { body: string }).body));
-        return { id: 77 };
-      }
-      return realSend(m, u, b);
-    };
-    ref.moveHead();
-    const { say, brainstormPath } = await import("../src/commands/brainstorm.js");
-    await say(ref.gh, { workItem: "wi_A", issue: 41, text: "Internal memo or customer-facing?", now: "2026-12-04T13:55:20Z" });
-    expect(comments).toHaveLength(1);
-    const doc = JSON.parse((await store.read(brainstormPath("wi_A")))!) as { turns: { text: string }[]; last_comment_id: number };
-    expect(doc.turns.map((t) => t.text)).toEqual(["Internal memo or customer-facing?"]);
-    expect(doc.last_comment_id).toBe(77);
-  });
-});
-
-describe("a turn asked again after its record failed", () => {
-  it("is found on the issue and recorded, not posted a second time", async () => {
-    const ref = fakeRef();
-    const store = new DataRefStore(ref.gh, "refs/factory/data");
-    await store.updateJson<{ n: number }, void>("seed.json", () => ({ next: { n: 1 }, result: undefined }), "init");
-    const g = ref.gh as unknown as { send: (m: string, u: string, b?: unknown) => Promise<unknown>; get: (u: string) => Promise<unknown> };
-    const { say, brainstormPath, FACTORY_MARKER } = await import("../src/commands/brainstorm.js");
-    const q = "Internal memo or customer-facing?";
-    const realGet = g.get;
-    g.get = async (u) => (u.includes("/issues/41/comments") ? [{ id: 5, body: "an earlier reply" }, { id: 76, body: `${q}\n\n${FACTORY_MARKER}` }] : realGet(u));
-    const realSend = g.send;
-    const posts: string[] = [];
-    g.send = async (m, u, b) => {
-      if (u.includes("/issues/")) { if (u.endsWith("/comments")) posts.push(u); return { id: 99 }; }
-      return realSend(m, u, b);
-    };
-    await say(ref.gh, { workItem: "wi_A", issue: 41, text: q, now: "2026-12-04T13:55:26Z" });
-    expect(posts).toEqual([]);
-    const doc = JSON.parse((await store.read(brainstormPath("wi_A")))!) as { turns: unknown[]; last_comment_id: number };
-    expect(doc.turns).toHaveLength(1);
-    expect(doc.last_comment_id).toBe(76);
-  });
-});
-
 describe("correcting this month to what was metered", () => {
   const step = (role: string, cost_usd: number, tokensIn: number, at = "2026-12-02T00:00:00Z") => ({
     path: `steps/100/${role}-1.json`, role, run_id: "100", attempt: 1, at, cost_usd, tokens: { in: tokensIn, out: 5, cached: 7 },

@@ -361,35 +361,24 @@ what it asks for or what may be touched.
 ## What they actually said
 
 If `/tmp/gh-aw/agent/bsf/brainstorm.txt` has anything in it, read it before
-you research anything. It is the conversation triage held with the person who
-filed this, and it is the closest thing you have to having them in the room.
-What they said there outranks what you would otherwise infer from the issue
-text: they were asked directly, and they answered.
+you research anything. It is the conversation held with the person who asked,
+and it is the closest thing you have to having them in the room. What they said
+there outranks what you would otherwise infer from the issue text.
+
+When it opens with **What they agreed to**, that summary is the request. The
+spec's goal is its goal, each of its decisions is a requirement, and what it
+leaves out stays out. The conversation below it is why.
 
 Where the conversation settled something, it is settled — do not research it
 again or second-guess it. Where it marks something as the factory's own
 assumption that they did not correct, it is still an assumption, and the spec
 says so rather than stating it as fact.
 
-**The words the conversation settled on are your research anchors, and they are
-unverified.** If the log has a section of terms and neighbouring fields, that
-is the conversation naming what this is in the terms the field uses — and it
-had no web access, so nothing in it was checked. Two jobs follow from that:
-
-- **Use them.** Searching for the issue title finds nothing; searching for the
-  term that names the problem, and for how the neighbouring field solved the
-  same shape of problem, finds the prior art you are supposed to be reading.
-  This is the cheapest research lead you will get.
-- **Confirm or cut.** Open what you can for each term and each claimed piece of
-  prior art, and check it is used that way. Cut anything you cannot confirm,
-  and never repeat an attribution you have not read. A wrong term here is worse
-  than no term, because it is now in the person's vocabulary too: they were
-  taught it. If a term turns out to be wrong, say so in the spec in a line —
-  that correction is worth more than quietly dropping it.
-
-Where a neighbouring field is marked with where the analogy breaks down, treat
-that limit as binding. It is there to stop the pattern being carried further
-than it holds.
+**The terms the conversation used are research anchors, and they are
+unverified.** It could read this repository and had no web access. Searching
+for the issue title finds nothing; searching for the term that names the
+problem finds the prior art you are supposed to be reading. Open what you can
+for each term and each claim it made, and cut anything you cannot confirm.
 
 They are not going to read your spec. They had their say in the conversation.
 This is for the roles that build and verify.

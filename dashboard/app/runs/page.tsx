@@ -31,7 +31,7 @@ function Runs() {
 
 const FILTERS: readonly { id: string; label: string; fits: (o: string) => boolean }[] = [
   { id: "all", label: "All", fits: () => true },
-  { id: "running", label: "Running", fits: (o) => o === "running" || o === "queued" || o === "needs_info" },
+  { id: "running", label: "Running", fits: (o) => o === "running" || o === "queued" || o === "needs_info" || o === "in_conversation" },
   { id: "draft_pr", label: "Opened a PR", fits: (o) => o === "draft_pr" },
   { id: "merged", label: "Merged", fits: (o) => o === "merged" },
   { id: "escalated", label: "Handed to you", fits: (o) => o === "escalated" },
@@ -116,7 +116,7 @@ function AllRuns() {
                   ? `/runs/?id=${encodeURIComponent(r.id)}`
                   : r.source === "pending" && r.issue != null
                     ? `/request/?issue=${r.issue}&tab=talk`
-                    : `/request/?id=${encodeURIComponent(r.work_item)}&tab=${r.step === "brainstorm" ? "talk" : "runs"}`;
+                    : `/request/?id=${encodeURIComponent(r.work_item)}&tab=${r.step === "talk" || r.step === "brainstorm" ? "talk" : "runs"}`;
               const rowTitle = title(r);
               return (
                 <Link className="tr" role="row" key={`${r.source}:${r.id}`} href={rowHref}>

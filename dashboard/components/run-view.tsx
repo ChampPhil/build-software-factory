@@ -6,7 +6,7 @@ import { RunActivity } from "@/components/activity";
 import type { LiveFile, RunFile } from "@/lib/types";
 import type { WorkflowRunSummary } from "@/lib/github";
 import { costMismatch, recordedModel, recordedTokens } from "@/lib/metrics";
-import { clock, dur, pathFor, pipeName, since, stepName, STEP_SHORT, usd, outcomeName } from "@/lib/view";
+import { clock, dur, pathFor, pipeName, since, stepName, usd, outcomeName, stationName } from "@/lib/view";
 import { Check, Cross, OutcomeBadge, Pending, Spin, Tries } from "@/components/ui";
 import { LiveFeed } from "@/components/live-feed";
 import { spentSoFar, useLiveProgress } from "@/lib/live-progress";
@@ -137,7 +137,7 @@ export function LiveRun({ live, title, requestKind }: { live: LiveFile; title?: 
       <span className="trail" aria-hidden="true">
         {path.map((p, j) => (
           <i key={p} className={j < at ? "ok" : j === at ? "at" : ""}>
-            {STEP_SHORT[p] ?? p}
+            {stationName(p, requestKind)}
           </i>
         ))}
       </span>
@@ -185,7 +185,7 @@ export function RunLine({ live, title, href, requestKind }: { live: LiveFile; ti
       <span className="trail" aria-hidden="true">
         {path.map((p, j) => (
           <i key={p} className={j < at ? "ok" : j === at ? "at" : ""}>
-            {STEP_SHORT[p] ?? p}
+            {stationName(p, requestKind)}
           </i>
         ))}
       </span>
@@ -242,7 +242,7 @@ export function WorkItemCard({
           return (
             <li key={p} className={state} aria-current={state === "now" || state === "again" ? "step" : undefined}>
               <span className="dot" aria-hidden="true" />
-              <span className="lbl">{STEP_SHORT[p] ?? p}</span>
+              <span className="lbl">{stationName(p, requestKind)}</span>
             </li>
           );
         })}

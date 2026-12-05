@@ -57,7 +57,7 @@ export function focusComment(
   };
 }
 
-const CHANGEABLE = new Set(["queued", "needs_info", "waiting_trust", "escalated"]);
+const CHANGEABLE = new Set(["queued", "needs_info", "waiting_trust", "escalated", "in_conversation"]);
 
 export interface ControlResult {
   readonly done: boolean;

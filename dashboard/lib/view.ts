@@ -36,6 +36,7 @@ export const STATUS: Readonly<Record<string, string>> = {
   rejected: "Turned down",
   waiting_trust: "Waiting for your OK",
   needs_info: "Question for you",
+  in_conversation: "Talking it through",
   closed: "Closed",
   stalled: "Stopped responding",
   verify_failed: "Stalled: verification failed",
@@ -91,6 +92,7 @@ export type Tone = "you" | "stop" | "busy" | "done" | "";
 export function toneOf(status: string): Tone {
   switch (status) {
     case "needs_info":
+    case "in_conversation":
     case "in_review":
     case "waiting_trust":
       return "you";
@@ -109,8 +111,8 @@ export function toneOf(status: string): Tone {
   }
 }
 
-export const OPEN_STATUSES: readonly string[] = ["starting", "queued", "running", "in_review", "queued_to_merge", "escalated", "waiting_trust", "needs_info"];
-export const NEEDS_STATUSES: readonly string[] = ["needs_info", "in_review", "escalated", "waiting_trust"];
+export const OPEN_STATUSES: readonly string[] = ["starting", "queued", "running", "in_review", "queued_to_merge", "escalated", "waiting_trust", "needs_info", "in_conversation"];
+export const NEEDS_STATUSES: readonly string[] = ["needs_info", "in_conversation", "in_review", "escalated", "waiting_trust"];
 
 /**
  * How long a run may go without finishing before the dashboard stops calling it "running" and asks a
@@ -135,12 +137,13 @@ export const OUTCOME: Readonly<Record<string, string>> = {
   no_action: "Nothing to do",
   asked: "Asked a question",
   talked: "Talked it through",
+  in_conversation: "Talking it through",
 };
 export const outcomeName = (o: string): string => OUTCOME[o] ?? o.replace(/_/g, " ");
 export function outcomeTone(o: string): Tone {
   if (o === "merged") return "done";
   if (o === "failed" || o === "escalated" || o === "stalled") return "stop";
-  if (o === "needs_info") return "you";
+  if (o === "needs_info" || o === "in_conversation") return "you";
   if (o === "running") return "busy";
   return "";
 }
@@ -148,6 +151,7 @@ export function outcomeTone(o: string): Tone {
 export const STEP: Readonly<Record<string, string>> = {
   starting: "Picking this up",
   queued: "Waiting for a slot",
+  talk: "Conversation",
   triage: "Reading the request",
   brainstorm: "Talking it through",
   spec: "Writing the spec",
@@ -194,15 +198,17 @@ export function workflowName(raw: string): string {
   const key = (raw.split("/").pop() ?? raw).replace(/\.ya?ml$/, "").replace(/^factory-/, "");
   return WORKFLOW[key] ?? key.replace(/[-_]/g, " ").replace(/^./, (c) => c.toUpperCase());
 }
+/** A station's short name on a trail. For a bug, the triage role's job is to reproduce it. */
+export const stationName = (step: string, requestKind?: string | null): string =>
+  step === "triage" && requestKind === "bug" ? "Reproduce" : (STEP_SHORT[step] ?? step);
 export const STEP_SHORT: Readonly<Record<string, string>> = {
   starting: "Start", queued: "Queue",
-  triage: "Read", brainstorm: "Talk", spec: "Spec", builder: "Build", verifier: "Verify", gate: "Gate",
+  talk: "Talk", triage: "Read", brainstorm: "Talk", spec: "Spec", builder: "Build", verifier: "Verify", gate: "Gate",
   gardener: "Tidy", hardener: "Harden", scorer: "Score", merge: "Merge",
 };
 /**
  * Returns the ordered stations a run passes through for its progress trail (`LiveRun` / `RunLine`).
- * Chosen `feature` requests go straight to `Talk` (`brainstorm`) without a pre-chat `Read` (`triage`);
- * chosen `bug` requests open `Talk` first and reproduce (`Read`) after; bare GitHub issues `Read` then `Talk`.
+ * Product work starts as a conversation (`talk`); what follows it is the run.
  *
  * @param pipeline - Factory pipeline (`"product_work"`, `"gardening"`, `"hardening"`).
  * @param requestKind - Optional chosen `request_kind` (`"feature"`, `"bug"`, `"harden"`, `"tidy"`).
@@ -211,9 +217,9 @@ export const STEP_SHORT: Readonly<Record<string, string>> = {
 export function pathFor(pipeline: string, requestKind?: string | null): readonly string[] {
   if (pipeline === "gardening") return ["gardener", "verifier", "gate"];
   if (pipeline === "hardening") return ["triage", "hardener", "verifier", "gate"];
-  if (requestKind === "feature") return ["brainstorm", "spec", "builder", "verifier", "gate"];
-  if (requestKind === "bug") return ["brainstorm", "triage", "spec", "builder", "verifier", "gate"];
-  return ["triage", "brainstorm", "spec", "builder", "verifier", "gate"];
+  // A bug is reproduced (the triage role) after the conversation about it.
+  if (requestKind === "bug") return ["talk", "triage", "spec", "builder", "verifier", "gate"];
+  return ["talk", "spec", "builder", "verifier", "gate"];
 }
 
 export const SOURCE: Readonly<Record<string, string>> = {
@@ -390,7 +396,7 @@ export function requestIds(ledger: LedgerFile | null, cap = 40): readonly string
   return [...new Set(ids)].slice(0, cap);
 }
 
-const ORDER = ["starting", "needs_info", "escalated", "in_review", "waiting_trust", "running", "queued_to_merge", "queued", "merged", "duplicate", "rejected", "closed"];
+const ORDER = ["starting", "needs_info", "in_conversation", "escalated", "in_review", "waiting_trust", "running", "queued_to_merge", "queued", "merged", "duplicate", "rejected", "closed"];
 export function sortRequests(list: readonly Request[]): readonly Request[] {
   const rank = (s: string): number => {
     const i = ORDER.indexOf(s);
@@ -482,7 +488,7 @@ export function needsFrom(input: {
   const open = input.ledger?.open ?? [];
   const byPr = new Map(open.flatMap((o) => (o.pr == null ? [] : [[o.pr, o] as const])));
   const out: Need[] = [];
-  for (const item of open.filter((o) => o.status === "needs_info")) {
+  for (const item of open.filter((o) => o.status === "needs_info" || o.status === "in_conversation")) {
     out.push({ kind: "question", item, issue: issueOf(item.source_ref) });
   }
   const factory = input.pulls.filter(isFactoryPull);

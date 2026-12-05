@@ -295,11 +295,11 @@ export async function sweepWaiting(opts: { readonly gh: GitHub; readonly now: st
   const now = Date.parse(opts.now);
 
   for (const entry of ledger.open) {
-    if (entry.status !== "in_review" && entry.status !== "escalated" && entry.status !== "needs_info") continue;
+    if (entry.status !== "in_review" && entry.status !== "escalated" && entry.status !== "needs_info" && entry.status !== "in_conversation") continue;
     const item = await store.get<WorkItem>(workItemPath(entry.work_item), "work-item");
     if (item === null || item.status !== entry.status) continue;
 
-    if (item.status === "needs_info") {
+    if (item.status === "needs_info" || item.status === "in_conversation") {
       const issue = issueNumber(item.source?.ref);
       if (issue === null) continue;
       const found = await gh.get<{ state: string; updated_at: string; labels: { name: string }[] }>(`repos/${gh.repo}/issues/${issue}`).catch(() => null);

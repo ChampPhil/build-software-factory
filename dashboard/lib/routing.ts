@@ -4,7 +4,7 @@ import type { LedgerOpenItem, StandingGoalsFile, WorkItemDoc } from "./types";
 export const MOVABLE = ["product_work", "gardening", "hardening"] as const;
 
 /** Statuses the factory lets a person move a request from; later than these the work has started. */
-const MOVABLE_STATUS = new Set(["queued", "needs_info", "waiting_trust", "escalated"]);
+const MOVABLE_STATUS = new Set(["queued", "needs_info", "in_conversation", "waiting_trust", "escalated"]);
 
 export function canMove(status: string): boolean {
   return MOVABLE_STATUS.has(status);

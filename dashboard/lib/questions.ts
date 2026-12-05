@@ -1,4 +1,5 @@
 import type { LedgerOpenItem } from "./types";
+import { lastAsked, parseTalk } from "./talk";
 
 /**
  * Questions the factory asked before starting.
@@ -14,11 +15,9 @@ export interface IssueComment {
   readonly user: { readonly login: string; readonly type?: string } | null;
 }
 
-/** The newest comment the factory itself wrote, which is the question. */
+/** What the factory last put to the person: its latest message or summary, in words. */
 export function questionFrom(comments: readonly IssueComment[]): string | null {
-  const mine = comments.filter((c) => c.user?.type === "Bot" || /\[bot\]$/.test(c.user?.login ?? ""));
-  const last = mine[mine.length - 1];
-  return last === undefined ? null : last.body.trim();
+  return lastAsked(parseTalk(comments));
 }
 
 export interface Waiting {
@@ -30,7 +29,7 @@ export interface Waiting {
 /** The items waiting on an answer, each with the issue to answer on. */
 export function waitingOn(open: readonly LedgerOpenItem[]): readonly Waiting[] {
   return open
-    .filter((i) => i.status === "needs_info")
+    .filter((i) => i.status === "needs_info" || i.status === "in_conversation")
     .map((item) => {
       const m = /^#(\d+)$/.exec(item.source_ref ?? "");
       return { item, issue: m === null ? null : Number(m[1]) };

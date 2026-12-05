@@ -93,6 +93,8 @@ export interface GitHubOptions {
   readonly timeoutMs?: number;
   readonly repo: string; // owner/name
   readonly token?: string;
+  /** Asked before each call, for a process that outlives one token's hour. */
+  readonly tokenFrom?: () => Promise<string>;
   /**
    * The longest one call waits for a spent rate limit to reset before it
    * fails. Default fifteen minutes in Actions; none elsewhere.
@@ -199,7 +201,7 @@ export class GitHub {
     for (let attempt = 0; ; attempt++) {
       try {
         const r = await execWithInput("gh", args, {
-          env: this.env(),
+          env: await this.env(),
           input,
           maxBuffer,
           ...(this.opts.timeoutMs === undefined ? {} : { timeoutMs: this.opts.timeoutMs }),
@@ -210,7 +212,7 @@ export class GitHub {
         if (kind === null || waited >= budget || attempt >= 5) throw err;
         let ms = 60_000 * (attempt + 1);
         if (kind === "primary") {
-          const reset = await execWithInput("gh", ["api", "rate_limit", "--jq", ".resources.core.reset"], { env: this.env(), input: "", maxBuffer: 1024 })
+          const reset = await execWithInput("gh", ["api", "rate_limit", "--jq", ".resources.core.reset"], { env: await this.env(), input: "", maxBuffer: 1024 })
             .then((r) => Number(String(r.stdout).trim()))
             .catch(() => Number.NaN);
           if (Number.isFinite(reset)) ms = Math.max(1_000, reset * 1000 - Date.now() + 2_000);
@@ -224,9 +226,10 @@ export class GitHub {
     }
   }
 
-  private env(): NodeJS.ProcessEnv {
+  private async env(): Promise<NodeJS.ProcessEnv> {
     const env = { ...process.env };
-    if (this.opts.token !== undefined) env["GH_TOKEN"] = this.opts.token;
+    const token = this.opts.tokenFrom === undefined ? this.opts.token : await this.opts.tokenFrom();
+    if (token !== undefined) env["GH_TOKEN"] = token;
     return env;
   }
 

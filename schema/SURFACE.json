@@ -165,13 +165,18 @@
       "/": {
         "type": "object",
         "properties": [
+          "agreed",
           "closed_at",
           "frame",
           "heartbeat_at",
           "holder",
+          "issue",
           "last_comment_id",
           "open",
           "schema",
+          "spent_usd",
+          "state",
+          "summaries",
           "turns",
           "understood",
           "work_item"
@@ -197,8 +202,10 @@
       "/properties/turns/items": {
         "type": "object",
         "properties": [
+          "activity",
           "at",
           "comment",
+          "login",
           "text",
           "who"
         ],
@@ -223,6 +230,33 @@
       },
       "/properties/turns/items/properties/comment": {
         "type": "integer"
+      },
+      "/properties/turns/items/properties/login": {
+        "type": "string"
+      },
+      "/properties/turns/items/properties/activity": {
+        "type": "array"
+      },
+      "/properties/turns/items/properties/activity/items": {
+        "type": "object",
+        "properties": [
+          "kind",
+          "text"
+        ],
+        "required": [
+          "kind",
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "/properties/turns/items/properties/activity/items/properties/kind": {
+        "enum": [
+          "\"thought\"",
+          "\"tool\""
+        ]
+      },
+      "/properties/turns/items/properties/activity/items/properties/text": {
+        "type": "string"
       },
       "/properties/understood": {
         "type": "null|string"
@@ -365,6 +399,104 @@
       },
       "/properties/frame/properties/unmentioned/items": {
         "type": "string"
+      },
+      "/properties/issue": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "/properties/state": {
+        "enum": [
+          "\"agreed\"",
+          "\"parked\"",
+          "\"parking\"",
+          "\"stopped\"",
+          "\"waiting\"",
+          "\"writing\""
+        ]
+      },
+      "/properties/summaries": {
+        "type": "array"
+      },
+      "/properties/summaries/items": {
+        "type": "object",
+        "properties": [
+          "at",
+          "build",
+          "comment",
+          "decisions",
+          "duplicate_of",
+          "goal",
+          "left_out",
+          "version"
+        ],
+        "required": [
+          "at",
+          "build",
+          "decisions",
+          "goal",
+          "left_out",
+          "version"
+        ],
+        "additionalProperties": false
+      },
+      "/properties/summaries/items/properties/version": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "/properties/summaries/items/properties/at": {
+        "type": "string"
+      },
+      "/properties/summaries/items/properties/comment": {
+        "type": "integer"
+      },
+      "/properties/summaries/items/properties/build": {
+        "type": "string"
+      },
+      "/properties/summaries/items/properties/goal": {
+        "type": "string"
+      },
+      "/properties/summaries/items/properties/decisions": {
+        "type": "array"
+      },
+      "/properties/summaries/items/properties/decisions/items": {
+        "type": "string"
+      },
+      "/properties/summaries/items/properties/left_out": {
+        "type": "array"
+      },
+      "/properties/summaries/items/properties/left_out/items": {
+        "type": "string"
+      },
+      "/properties/summaries/items/properties/duplicate_of": {
+        "type": "string"
+      },
+      "/properties/agreed": {
+        "type": "object",
+        "properties": [
+          "at",
+          "by",
+          "version"
+        ],
+        "required": [
+          "at",
+          "by",
+          "version"
+        ],
+        "additionalProperties": false
+      },
+      "/properties/agreed/properties/version": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "/properties/agreed/properties/by": {
+        "type": "string"
+      },
+      "/properties/agreed/properties/at": {
+        "type": "string"
+      },
+      "/properties/spent_usd": {
+        "type": "number",
+        "minimum": 0
       }
     },
     "candidates.json": {
@@ -591,6 +723,7 @@
       "/": {
         "type": "object",
         "properties": [
+          "brainstorm",
           "budget",
           "data",
           "enforcement",
@@ -627,6 +760,7 @@
       "/properties/models": {
         "type": "object",
         "properties": [
+          "brainstorm",
           "briefer",
           "builder",
           "chief_of_staff",
@@ -673,6 +807,9 @@
         "type": "string"
       },
       "/properties/models/properties/chief_of_staff": {
+        "type": "string"
+      },
+      "/properties/models/properties/brainstorm": {
         "type": "string"
       },
       "/properties/pipelines": {
@@ -774,6 +911,7 @@
       "/properties/limits": {
         "type": "object",
         "properties": [
+          "brainstorm_usd",
           "concurrency",
           "max_step_usd",
           "retry_cap",
@@ -809,6 +947,10 @@
       "/properties/limits/properties/concurrency/properties/max_runs": {
         "type": "integer",
         "minimum": 1
+      },
+      "/properties/limits/properties/brainstorm_usd": {
+        "type": "number",
+        "minimum": 0
       },
       "/properties/budget": {
         "type": "object",
@@ -1049,6 +1191,28 @@
       },
       "/properties/recompiler/properties/ghaw_version": {
         "type": "string"
+      },
+      "/properties/brainstorm": {
+        "type": "object",
+        "properties": [
+          "effort",
+          "idle_minutes"
+        ],
+        "additionalProperties": false
+      },
+      "/properties/brainstorm/properties/effort": {
+        "enum": [
+          "\"high\"",
+          "\"low\"",
+          "\"max\"",
+          "\"medium\"",
+          "\"xhigh\""
+        ]
+      },
+      "/properties/brainstorm/properties/idle_minutes": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 300
       }
     },
     "index.json": {
@@ -4012,6 +4176,7 @@
         "enum": [
           "\"duplicate\"",
           "\"escalated\"",
+          "\"in_conversation\"",
           "\"in_review\"",
           "\"merged\"",
           "\"needs_info\"",

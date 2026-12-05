@@ -53,7 +53,7 @@ import { planRun, afterGates } from "./commands/run-plan.js";
 import { buildStepReport, writeStepReport, changedFilesFromGit, type Harness } from "./commands/step-report.js";
 import { pausedPipelines, type BudgetState } from "./commands/rollup.js";
 import {
-  BUDGET_PATH, reserve as reserveBudget, settle as settleBudget, rollMonth, used, creditsToUsd,
+  BUDGET_PATH, settle as settleBudget, rollMonth, used, creditsToUsd,
   measuredTokens, detectionUsd, canStart, type BudgetDoc, type BudgetLimits, type BudgetMeasure,
 } from "./commands/budget.js";
 import { loadFactory, trustedRoot } from "./lib/config.js";
@@ -205,6 +205,8 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf attribution
       The credit line, as Markdown, from the one place it is defined.
   bsf audit [--commit SHA]
+      After a push to main: did anything reach main without passing the gates,
+      and is every compiled role workflow current with its source?
   bsf scan-asset-hosts [--root DIR] [--why]
       The external hosts this repo's own pages load. Each needs a sandbox stub.
   bsf repo-prose [--root DIR] [--out PATH] [--json]
@@ -221,20 +223,12 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       --apply also deletes the .factory/ folder on this computer, including
       files that were never committed.
   bsf brainstorm WORK_ITEM [--out PATH]
-      The conversation held with the author so far, for a role to read.
-  bsf brainstorm say WORK_ITEM --issue N --text TEXT [--understood TEXT]
-  bsf brainstorm frame WORK_ITEM --issue N --file FRAME.json --question TEXT
-      Ask the author something: one comment on the issue, one turn in the log.
-  bsf brainstorm wait WORK_ITEM --issue N [--idle SECONDS] [--poll SECONDS]
-      Block until the author answers, then print what they said. Exits 0 with
-      "quiet" on the first line when they have said nothing for --idle.
-      Conditional polling, so watching costs no rate limit while nothing
-      happens.
-  bsf brainstorm close WORK_ITEM --understood TEXT
-      End the conversation. The log stays; it is what the spec stage reads.
-  bsf brainstorm reject WORK_ITEM --outcome duplicate|out_of_scope --reason TEXT [--duplicate-of wi_...]
-  bsf brainstorm stop WORK_ITEM --why done|unwanted
-      Close the request as a duplicate or out of scope from inside the conversation.
+      The conversation held with the author, and what they agreed to, for a
+      role to read.
+  bsf talk run --issue N
+      Hold the conversation about a request: stream replies onto the issue,
+      wait for answers, and start the build when the person agrees to the
+      summary. factory-talk runs this.
   bsf live start --role R [--work-item WI] [--cap-credits N] [--attempt N] [--pr N]
   bsf live serve --role R [--work-item WI] [--cap-credits N] [--attempt N] [--pr N]
   bsf live stop [--outcome success|neutral]
@@ -243,16 +237,8 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       comment, while it works. stop concludes the check and writes the step
       summary. Never fails the job.
   bsf watch ISSUE|wi_...|RUN_ID [--repo owner/name] [--once]
-      Print a running request's live feed and spend in the terminal.
-  bsf talk start --socket PATH --work-item-file FILE
-  bsf talk serve --socket PATH --work-item-file FILE
-  bsf talk stop --socket PATH
-      The conversation service, run on the runner with the token. start runs
-      serve in the background; stop ends it. Inside the
-      agent's container, with BSF_TALK_SOCKET set, the brainstorm commands
-      above go through it and can reach only this work item's issue.
-      After a push to main: did anything reach main without passing the gates,
-      and is every compiled role workflow current with its source?
+      Follow a request in the terminal: the conversation, each run's feed and
+      spend, until its pull request is ready.
 
   bsf local-hook [--agent NAME] [--repo OWNER/NAME] [--repo-path PATH]
       The correction hook for a local agent session. Reads the message from
@@ -729,7 +715,7 @@ async function main(argv: readonly string[]): Promise<number> {
     case "uninstall":
       return uninstallCommand(args);
     case "brainstorm":
-      return brainstormCommand(second, command.slice(2), args);
+      return brainstormCommand(second, args);
     case "talk":
       return talkCommand(second, args);
     case "watch":
@@ -1672,10 +1658,11 @@ async function runCommand(second: string | undefined, args: Args, third?: string
     // Fix 7 + Spec Change 1: what the item already knows — and whether a kind
     // was already chosen — decides which steps run and in what order.
     let skipTriage = false;
-    let brainstormOpen = false;
     let requestKind: string | undefined;
     let hasTriageReason = false;
-    let convoSettled = false;
+    // Talked through and agreed: the agreed summary is the decision triage
+    // would have made.
+    let talked = false;
     if (typeof workItemId === "string") {
       const { FactoryStore, workItemPath } = await import("./lib/store.js");
       const store = new FactoryStore(new GitHub({ repo: requireRepo() }));
@@ -1699,13 +1686,8 @@ async function runCommand(second: string | undefined, args: Args, third?: string
         skipTriage =
           hasTriageReason &&
           spec !== null && typeof spec === "object" && Object.keys(spec).length > 0;
-        // A conversation is still open on this item: the reply goes to it.
-        const { brainstormPath } = await import("./commands/brainstorm.js");
-        const b = await store
-          .data.readJson<{ closed_at?: string; understood?: string | null }>(brainstormPath(workItemId))
-          .catch(() => null);
-        brainstormOpen = b !== null && b.closed_at === undefined;
-        convoSettled = b !== null && b.closed_at !== undefined && typeof b.understood === "string" && b.understood !== "";
+        const { readBrainstorm, conversationSettled } = await import("./commands/brainstorm.js");
+        talked = conversationSettled("queued", await readBrainstorm(new GitHub({ repo: requireRepo() }), workItemId).catch(() => null));
       }
     }
     // A conflict rebuild: the same change, rebuilt on the current main by the
@@ -1762,27 +1744,14 @@ async function runCommand(second: string | undefined, args: Args, third?: string
     setOutput("pipeline", pipeline);
     setOutput("roles", roles.join(","));
 
-    // Feature and Bug already picked product_work: they open the live brainstorm
-    // conversation immediately without booting the sandbox in pre-chat triage.
-    // A Bug reproduces in the sandbox after the conversation settles; a Feature
-    // goes straight from conversation to spec. Bare GitHub issues with no chosen
-    // kind still start at triage.
-    const chosenProductWork =
-      (requestKind === "feature" || requestKind === "bug") &&
-      roles.includes("triage") &&
-      !skipTriage;
-    const opensConversationDirectly = chosenProductWork && !convoSettled;
-    const effectiveBrainstormOpen = brainstormOpen || opensConversationDirectly;
-    const runsTriage = roles.includes("triage") && !skipTriage && !effectiveBrainstormOpen && !chosenProductWork;
-    const needsReproduce =
-      requestKind === "bug" &&
-      roles.includes("triage") &&
-      !skipTriage &&
-      !hasTriageReason;
+    // A request that was talked through goes to the spec (a bug is reproduced
+    // first). Work nobody was asked about, such as a failed build on main,
+    // still starts at triage.
+    const runsTriage = roles.includes("triage") && !skipTriage && !talked;
+    const needsReproduce = requestKind === "bug" && roles.includes("triage") && !skipTriage && !hasTriageReason;
 
     setOutput("needs_triage", String(runsTriage));
-    setOutput("skip_triage", String(skipTriage || effectiveBrainstormOpen || chosenProductWork));
-    setOutput("brainstorm_open", String(effectiveBrainstormOpen));
+    setOutput("skip_triage", String(skipTriage || talked));
     setOutput("needs_reproduce", String(needsReproduce));
     setOutput("needs_hardener", String(roles.includes("hardener")));
     setOutput("needs_spec", String(roles.includes("spec")));
@@ -1795,15 +1764,13 @@ async function runCommand(second: string | undefined, args: Args, third?: string
       setOutput("host_access", String(loadedM.kind === "ok" && servesOnHost(loadedM.manifest, trustedRoot() ?? process.cwd())));
     }
     const firstStep =
-      effectiveBrainstormOpen && !runsTriage
-        ? "brainstorm"
-        : needsReproduce && !runsTriage
-          ? "triage"
-          : chosenProductWork && convoSettled && roles.includes("spec")
-            ? "spec"
-            : roles[0] === "verifier"
-              ? "verifier"
-              : (roles[0] ?? "builder");
+      needsReproduce && !runsTriage
+        ? "triage"
+        : talked && !runsTriage && roles.includes("spec")
+          ? "spec"
+          : roles[0] === "verifier"
+            ? "verifier"
+            : (roles[0] ?? "builder");
     setOutput("first_step", firstStep);
     // The plan, on the run's own page: which roles run, which are skipped
     // and why, so a person reading the Actions run knows what to expect.
@@ -1812,8 +1779,8 @@ async function runCommand(second: string | undefined, args: Args, third?: string
       const { appendFileSync } = await import("node:fs");
       const steps = [
         runsTriage ? (needsReproduce ? "triage (decision only), then reproduce the bug" : "triage (decision only)") : null,
-        effectiveBrainstormOpen ? "a conversation with the requester" : null,
-        ...roles,
+        needsReproduce && !runsTriage ? "reproduce the bug" : null,
+        ...roles.filter((r) => r !== "triage"),
       ].filter((s): s is string => s !== null);
       appendFileSync(
         summaryPath,
@@ -1943,36 +1910,14 @@ async function runCommand(second: string | undefined, args: Args, third?: string
     setOutput("status", status);
     setOutput("proceed", String(status === "running"));
 
-    // A request triage could not pin down is not a dead end any more: the run
-    // goes on to a conversation. Two things have to be true — triage asked for
-    // information, and nobody is already talking to them, because a second
-    // conversation would ask the same question twice.
-    const { readBrainstorm, heldLive, conversationSettled } = await import("./commands/brainstorm.js");
-    const convo = await readBrainstorm(gh, third).catch(() => null);
-    const live = heldLive(convo, new Date());
-    const wants = status === "needs_info" && !live;
-    setOutput("wants_conversation", String(wants));
-    // Set when a conversation has already run and settled, which is what lets
-    // the spec step proceed from an item triage had marked needs_info.
-    // An item a person stopped mid-conversation settles nothing: the run ends here.
-    const settled = conversationSettled(status, convo);
-    setOutput("understood", String(settled));
-
     // Keep live/<runId>.json pointing at the stage this run is entering next.
-    if (wants) {
-      await setLiveStepForItem(gh, third, "brainstorm").catch(() => undefined);
-    } else if (status === "running") {
+    if (status === "running") {
       const item = await new FactoryStore(gh)
         .get<{ request_kind?: string; triage_reason?: unknown }>(workItemPath(third), "work-item")
         .catch(() => null);
-      const nextStage =
-        settled && item?.request_kind === "bug" && typeof item.triage_reason !== "string"
-          ? "triage"
-          : "spec";
+      const nextStage = item?.request_kind === "bug" && typeof item.triage_reason !== "string" ? "triage" : "spec";
       await setLiveStepForItem(gh, third, nextStage).catch(() => undefined);
     }
-
-    if (live) process.stdout.write(`a conversation is already open on ${third}; not starting another\n`);
     return 0;
   }
 
@@ -2293,24 +2238,12 @@ async function budgetReserveCommand(args: Args): Promise<number> {
     return 1;
   }
   const gh = new GitHub({ repo: requireRepo() });
-  const { FactoryStore } = await import("./lib/store.js");
-  const store = new FactoryStore(gh);
-  const limits = budgetLimits(cfg);
-  const now = nowIso();
-  const outcome = await store.data.updateJson<BudgetDoc, ReturnType<typeof reserveBudget>>(
-    BUDGET_PATH,
-    (current) => {
-      const base = current !== null && current.schema === "budget/2" ? current : null;
-      const r = reserveBudget(base, {
-        key, pipeline, role, model,
-        detectionCapCredits: Number(str("detection-cap") ?? "0"),
-        ...(maxUsd === undefined ? {} : { maxUsd }),
-      }, limits, now);
-      // A refusal is written too: it records the key under `refused`.
-      return { next: r.doc !== base ? r.doc : null, result: r };
-    },
-    `budget: reserve ${key}`,
-  );
+  const { holdStep } = await import("./commands/budget-store.js");
+  const outcome = await holdStep(gh, {
+    key, pipeline, role, model,
+    detectionCapCredits: Number(str("detection-cap") ?? "0"),
+    ...(maxUsd === undefined ? {} : { maxUsd }),
+  }, budgetLimits(cfg), nowIso());
   process.stdout.write(`${outcome.ok ? "reserved" : "refused"}: ${outcome.reason}\n`);
   setOutput("allowed", String(outcome.ok));
   if (!outcome.ok) {
@@ -2392,43 +2325,17 @@ async function budgetSettleCommand(args: Args): Promise<number> {
   const detDir = str("detection-dir");
   if (detUsd === null && detDir !== undefined) detUsd = detectionUsd(detDir, str("detection-model") ?? "claude-haiku-5-5", (l) => process.stdout.write(`${l}\n`));
   const gh = new GitHub({ repo: requireRepo() });
-  const { FactoryStore } = await import("./lib/store.js");
-  const store = new FactoryStore(gh);
-  const now = nowIso();
-  let heldSince: string | null = null;
-  const r = await store.data.updateJson<BudgetDoc, ReturnType<typeof settleBudget>>(
-    BUDGET_PATH,
-    (current) => {
-      const base = current !== null && current.schema === "budget/2" ? current : null;
-      heldSince = base?.inflight.find((f) => f.key === key)?.started_at ?? null;
-      const out = settleBudget(base, { key, agentUsd, detectionUsd: detUsd, ...(pipeline === undefined ? {} : { pipeline }), ...(release ? { release: true } : {}) }, now);
-      return { next: out.doc === base || (base !== null && base.settled.includes(key)) ? null : out.doc, result: out };
-    },
-    `budget: settle ${key}`,
-  );
+  const { chargeStep } = await import("./commands/budget-store.js");
+  const r = await chargeStep(gh, {
+    key, agentUsd, detectionUsd: detUsd,
+    ...(pipeline === undefined ? {} : { pipeline }),
+    ...(release ? { release: true } : {}),
+    model: stepModel,
+    tokens: stepTokens,
+    now: nowIso(),
+    billedMinutes: (run) => billedMinutes(gh, run),
+  });
   process.stdout.write(`${key}: ${r.reason}\n`);
-  // The same command that charged the budget records the step, so the two
-  // cannot disagree about what a run cost (fix 23).
-  const parsed = (await import("./commands/run-lifecycle.js")).parseBudgetKey(key);
-  if (parsed !== null && r.chargedUsd > 0) {
-    const started = heldSince === null ? Date.parse(now) : Date.parse(heldSince);
-    const billed = await billedMinutes(gh, parsed.run);
-    const record: import("./commands/run-lifecycle.js").StepRecord = {
-      role: parsed.role,
-      run_id: parsed.run,
-      attempt: parsed.attempt,
-      at: now,
-      cost_usd: r.chargedUsd,
-      duration_sec: Math.max(0, Math.round((Date.parse(now) - started) / 1000)),
-      ...(billed === null ? {} : { billed_minutes: billed }),
-      ...(stepModel === undefined ? {} : { model: stepModel }),
-      ...(stepTokens === undefined ? {} : { tokens: stepTokens }),
-    };
-    await store.put([{ path: `steps/${parsed.run}/${parsed.role}-${parsed.attempt}.json`, content: `${JSON.stringify(record, null, 2)}\n` }], `steps: ${key}`);
-    const { advanceLiveFromSteps, advanceLiveForActionsRun } = await import("./commands/run-lifecycle.js");
-    await advanceLiveFromSteps(gh, parsed.run).catch(() => undefined);
-    await advanceLiveForActionsRun(gh, parsed.run, parsed.role, r.chargedUsd).catch(() => undefined);
-  }
   return 0;
 }
 
@@ -2978,21 +2885,12 @@ function scanAssetHostsCommand(args: Args): number {
  * the folder again if it is there.
  */
 /**
- * `bsf brainstorm WORK_ITEM` — the conversation so far, as prose.
- *
- * Triage reads it at the top of every run so a second turn builds on the
- * first instead of starting again; spec reads it because what the person said
- * when asked directly beats anything inferred from the issue text.
+ * `bsf brainstorm WORK_ITEM` — the conversation so far, as prose. Spec and
+ * triage read it: what the person agreed to beats anything inferred from the
+ * issue text.
  */
-async function brainstormCommand(second: string | undefined, rest: readonly string[], args: Args): Promise<number> {
-  // `bsf brainstorm say|wait|close WORK_ITEM ...` holds the conversation;
-  // `bsf brainstorm WORK_ITEM` reads it. The verbs are checked first, so a
-  // work item is never mistaken for one.
-  if (second === "say" || second === "wait" || second === "close" || second === "frame" || second === "reject" || second === "stop") {
-    return brainstormTurnCommand(second, rest[0], args);
-  }
-  const id = second;
-  if (id === undefined) die("usage: bsf brainstorm WORK_ITEM [--out PATH] | bsf brainstorm say|wait|close|reject WORK_ITEM ...");
+async function brainstormCommand(id: string | undefined, args: Args): Promise<number> {
+  if (id === undefined) die("usage: bsf brainstorm WORK_ITEM [--out PATH]");
   const text = renderBrainstorm(await readBrainstorm(new GitHub({ repo: requireRepo() }), id));
   const out = args["out"];
   if (typeof out === "string") {
@@ -3004,291 +2902,45 @@ async function brainstormCommand(second: string | undefined, rest: readonly stri
   return 0;
 }
 
-/**
- * The commands a held conversation runs between questions.
- *
- * The agent asks with `say`, blocks on `wait`, and ends with `close`. Keeping
- * the loop in the agent's own session is the point: the conversation is its
- * context, so a fourth question knows what the first three settled without
- * anything being re-read or re-primed.
- */
-async function brainstormTurnCommand(
-  sub: "say" | "wait" | "close" | "frame" | "reject" | "stop",
-  workItem: string | undefined,
-  args: Args,
-): Promise<number> {
-  if (workItem === undefined || workItem === "") die(`usage: bsf brainstorm ${sub} WORK_ITEM ...`);
-  // Inside the agent's container there is no token: the conversation service
-  // on the runner holds it and runs this command there (commands/talk.ts).
-  const talk = await import("./commands/talk.js");
-  const socket = process.env[talk.TALK_SOCKET_ENV] ?? "";
-  if (socket !== "" && process.env[talk.TALK_CHILD_ENV] !== "1") {
-    let frame: string | undefined;
-    if (sub === "frame") {
-      const file = typeof args["file"] === "string" ? args["file"] : "";
-      try {
-        frame = readFileSync(file, "utf8");
-      } catch (e) {
-        die(`cannot read the frame at ${file}: ${e instanceof Error ? e.message : String(e)}`);
-      }
-    }
-    let r: import("./commands/talk.js").TalkReply;
-    try {
-      r = await talk.talkClient(socket, { argv: process.argv.slice(2), ...(frame === undefined ? {} : { frame }) });
-    } catch (e) {
-      die(`the conversation service on the runner did not answer (${e instanceof Error ? e.message : String(e)})`);
-    }
-    process.stdout.write(r.stdout);
-    process.stderr.write(r.stderr);
-    return r.code;
-  }
-  const gh = new GitHub({ repo: requireRepo() });
-  const bs = await import("./commands/brainstorm.js");
-
-  if (sub === "close") {
-    const understood = typeof args["understood"] === "string" ? args["understood"] : "";
-    if (understood === "") die("usage: bsf brainstorm close WORK_ITEM --understood TEXT");
-    await bs.closeBrainstorm(gh, workItem, understood, nowIso());
-    process.stdout.write("the conversation is closed; the spec stage reads the log from here\n");
-    return 0;
-  }
-
-  if (sub === "stop") {
-    // The person said stop mid-conversation: it is already done, or they no
-    // longer want it. The same stop a reply to intake makes, so the issue
-    // hears "Alright, I'll stop here." and nothing more is built.
-    const why = typeof args["why"] === "string" ? args["why"].trim() : "";
-    if (why !== "done" && why !== "unwanted") die("usage: bsf brainstorm stop WORK_ITEM --why done|unwanted");
-    const { stopRequest } = await import("./commands/stop.js");
-    const { issueOfWorkItem } = await import("./commands/talk.js");
-    const { FactoryStore } = await import("./lib/store.js");
-    const item = await new FactoryStore(gh).data.readJson<{ source?: { ref?: string | null } }>(`work-items/${workItem}.json`).catch(() => null);
-    const convo = await bs.readBrainstorm(gh, workItem).catch(() => null);
-    const asker = [...(convo?.turns ?? [])].reverse().find((t) => t.who !== "factory");
-    await bs.closeBrainstorm(gh, workItem, why === "done" ? "Stopped: the person said it is already done." : "Stopped: the person no longer wants it.", nowIso());
-    const self = Number(process.env["GITHUB_RUN_ID"] ?? "");
-    const r = await stopRequest({
-      gh, workItem, issue: issueOfWorkItem(item), why, actor: asker?.who ?? "the author", now: nowIso(),
-      ...(Number.isFinite(self) && self > 0 ? { keepRun: self } : {}),
-    });
-    process.stdout.write(`${workItem} stopped${r.closedPrs.length > 0 ? `; closed ${r.closedPrs.map((n) => `#${n}`).join(", ")}` : ""}. End here: nothing more is built.
-`);
-    return 0;
-  }
-
-  if (sub === "reject") {
-    const outcome = typeof args["outcome"] === "string" ? args["outcome"].trim() : "";
-    const reason = typeof args["reason"] === "string" ? args["reason"].trim() : "";
-    const duplicateOf = typeof args["duplicate-of"] === "string" ? args["duplicate-of"].trim() : undefined;
-    if ((outcome !== "duplicate" && outcome !== "out_of_scope") || reason === "") {
-      die("usage: bsf brainstorm reject WORK_ITEM --outcome duplicate|out_of_scope --reason TEXT [--duplicate-of wi_...]");
-    }
-    const { triageProblems, writeTriage } = await import("./commands/run-lifecycle.js");
-    const payload: import("./commands/run-lifecycle.js").TriageResult = {
-      outcome,
-      reason,
-      ...(duplicateOf === undefined || duplicateOf === "" ? {} : { duplicate_of: duplicateOf }),
-    };
-    const problems = triageProblems(payload);
-    if (problems.length > 0) die(`cannot reject ${workItem}:\n  - ${problems.join("\n  - ")}`);
-    const status = await writeTriage(gh, workItem, payload, nowIso());
-    process.stdout.write(`${workItem} closed as ${status}\n`);
-    return 0;
-  }
-
-  const issue = Number(args["issue"]);
-  if (!Number.isInteger(issue) || issue <= 0) die(`usage: bsf brainstorm ${sub} WORK_ITEM --issue N ...`);
-
-  if (sub === "say") {
-    const text = typeof args["text"] === "string" ? args["text"].trim() : "";
-    if (text === "") die("usage: bsf brainstorm say WORK_ITEM --issue N --text TEXT");
-    const r = await bs.say(gh, {
-      workItem,
-      issue,
-      text,
-      now: nowIso(),
-      ...(typeof args["understood"] === "string" ? { understood: args["understood"] } : {}),
-    });
-    process.stdout.write(`asked on #${issue} (comment ${r.commentId})\n`);
-    return 0;
-  }
-
-  if (sub === "frame") {
-    // Structure in a file rather than a dozen flags: the frame is nested, and
-    // a shell quoting a term's meaning into an argument is how one of them
-    // ends up truncated at an apostrophe.
-    const file = typeof args["file"] === "string" ? args["file"] : "";
-    const question = typeof args["question"] === "string" ? args["question"].trim() : "";
-    if (file === "" || question === "") {
-      die("usage: bsf brainstorm frame WORK_ITEM --issue N --file FRAME.json --question TEXT");
-    }
-    let raw: unknown;
-    try {
-      raw = JSON.parse(readFileSync(file, "utf8"));
-    } catch (e) {
-      die(`cannot read the frame at ${file}: ${e instanceof Error ? e.message : String(e)}`);
-    }
-    const frame = bs.parseFrame(raw);
-    const r = await bs.sayFrame(gh, {
-      workItem,
-      issue,
-      frame,
-      question,
-      now: nowIso(),
-      ...(Array.isArray(args["open"]) ? { open: (args["open"] as string[]) } : {}),
-    });
-    process.stdout.write(`framed and asked on #${issue} (comment ${r.commentId})\n`);
-    return 0;
-  }
-
-  // The author of the request is always trusted to answer it; anyone else has
-  // to be someone the repo trusts. A conversation that decides what gets built
-  // is not open to passers-by.
-  const policy = (await policyOrNull(process.cwd())).policy;
-  const { isTrustedActor } = await import("./commands/policy.js");
-  const author = typeof args["author"] === "string" ? args["author"] : "";
-  const trusted = (c: {
-    readonly body?: string | undefined;
-    readonly user?: { readonly login?: string | undefined } | undefined;
-    readonly author_association?: string | undefined;
-  }): boolean => {
-    if (bs.wroteByFactory(c)) return false;
-    const login = c.user?.login ?? "";
-    if (login !== "" && login === author) return true;
-    if (policy === null) return false;
-    return isTrustedActor(policy, login, (c.author_association ?? "NONE") as Parameters<typeof isTrustedActor>[2]);
-  };
-
-  const idleMs = (Number(args["idle"]) > 0 ? Number(args["idle"]) : 300) * 1000;
-  const pollMs = (Number(args["poll"]) > 0 ? Number(args["poll"]) : 3) * 1000;
-  const holder = process.env["GITHUB_RUN_ID"] ?? "local";
-  const outcome = await bs.waitForAnswer(gh, {
-    issue,
-    idleMs,
-    pollMs,
-    trusted,
-    after: (await bs.readBrainstorm(gh, workItem))?.last_comment_id ?? 0,
-    now: () => new Date(),
-    sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
-    onAnswer: async (c) => {
-      await bs.mark(gh, workItem, { holder, lastCommentId: c.id, now: nowIso() });
-      await bs.appendTurn(gh, workItem, {
-        at: c.created_at ?? nowIso(),
-        who: "person",
-        text: (c.body ?? "").trim(),
-        comment: c.id,
-      });
-    },
-    onHeartbeat: async () => {
-      await bs.mark(gh, workItem, { holder, now: nowIso() });
-    },
-    // "Build it" ends the conversation with what the factory understood, and
-    // says nothing back: the run goes straight on to spec (fix 7).
-    onGoAhead: async () => {
-      const current = await bs.readBrainstorm(gh, workItem);
-      const lastFactory = [...(current?.turns ?? [])].reverse().find((t) => t.who === "factory")?.text ?? "";
-      await bs.closeBrainstorm(gh, workItem, current?.understood ?? lastFactory, nowIso());
-    },
-  });
-
-  if (outcome.kind === "answer") {
-    process.stdout.write(`answer from ${outcome.from}:\n${outcome.text}\n`);
-    return 0;
-  }
-  if (outcome.kind === "closed") {
-    process.stdout.write("closed\nThe conversation was closed while you were waiting.\n");
-    return 0;
-  }
-  // Exits 0: nobody saying anything is an ordinary way for a conversation to
-  // pause, not a failure, and a non-zero here would fail the whole run.
-  process.stdout.write(
-    `quiet\nNothing said for ${Math.round(outcome.waitedMs / 1000)}s. Stop here; their next comment starts a new conversation.\n`,
-  );
-  return 0;
-}
-
-/**
- * `bsf talk start|serve|stop --socket PATH [--work-item-file FILE]` — the
- * conversation service the brainstorm agent reaches GitHub through. `start`
- * runs `serve` in the background and returns once the socket answers.
- */
+/** `bsf talk run --issue N`: the conversation, as factory-talk runs it. */
 async function talkCommand(second: string | undefined, args: Args): Promise<number> {
-  const talk = await import("./commands/talk.js");
-  const socket = typeof args["socket"] === "string" ? args["socket"] : "";
-  if (socket === "" || (second !== "start" && second !== "serve" && second !== "stop")) {
-    die("usage: bsf talk start|serve|stop --socket PATH [--work-item-file FILE]");
+  const issue = Number(typeof args["issue"] === "string" ? args["issue"] : "");
+  if (second !== "run" || !Number.isInteger(issue) || issue <= 0) die("usage: bsf talk run --issue N");
+  const apiKey = process.env["ANTHROPIC_API_KEY"] ?? "";
+  if (apiKey === "") die("ANTHROPIC_API_KEY is not set, so the conversation cannot be held");
+  const cfg = await factoryConfig();
+  const { talkRun } = await import("./commands/talk-run.js");
+  const server = process.env["GITHUB_SERVER_URL"] ?? "https://github.com";
+  const actionsRun = Number(process.env["GITHUB_RUN_ID"] ?? "") || Date.now();
+  const repo = requireRepo();
+  // A conversation can outlast a token's hour, so with the App's key it mints
+  // its own. The key leaves the environment at once: nothing this process
+  // starts inherits it.
+  const clientId = process.env["FACTORY_APP_CLIENT_ID"] ?? "";
+  const appKey = process.env["FACTORY_APP_PRIVATE_KEY"] ?? "";
+  delete process.env["FACTORY_APP_PRIVATE_KEY"];
+  let gh = new GitHub({ repo });
+  if (clientId !== "" && appKey !== "") {
+    const { mintInstallationToken, tokenSource } = await import("./lib/app-token.js");
+    gh = new GitHub({ repo, tokenFrom: tokenSource(() => mintInstallationToken(clientId, appKey, repo, { contents: "write", issues: "write", actions: "write", pull_requests: "read" })) });
   }
-  const pidFile = `${socket}.pid`;
-  if (second === "stop") {
-    try {
-      process.kill(Number(readFileSync(pidFile, "utf8").trim()), "SIGTERM");
-      process.stdout.write("the conversation service has stopped\n");
-    } catch {
-      process.stdout.write("the conversation service was not running\n");
-    }
-    return 0;
-  }
-  const file = typeof args["work-item-file"] === "string" ? args["work-item-file"] : "";
-  if (file === "") die("usage: bsf talk start|serve --socket PATH --work-item-file FILE");
-  type Item = { readonly id?: string; readonly source?: { readonly issue?: number | null; readonly ref?: string | null } | null } | null;
-  let item: Item = null;
-  try {
-    item = JSON.parse(readFileSync(file, "utf8")) as Item;
-  } catch (e) {
-    die(`cannot read the work item at ${file}: ${e instanceof Error ? e.message : String(e)}`);
-  }
-  const issue = talk.issueOfWorkItem(item);
-  const workItem = item?.id ?? "";
-  if (issue === null || workItem === "") die(`${file} names no work item from an issue, so there is no conversation to serve`);
-  if (second === "serve") {
-    await talk.talkServer({
-      socket,
-      scope: { workItem, issue },
-      run: talk.runChild(process.argv[1]!, process.env),
-      log: (l) => process.stdout.write(`${new Date().toISOString()} ${l}
-`),
-    });
-    // Liveness for intake: a reply while the agent writes its next turn is
-    // part of this conversation, not a reason to start another run.
-    const bs = await import("./commands/brainstorm.js");
-    const gh = new GitHub({ repo: requireRepo() });
-    const holder = process.env["GITHUB_RUN_ID"] ?? "local";
-    const beats = talk.keepHeartbeat({
-      read: () => bs.readBrainstorm(gh, workItem),
-      beat: async (now) => {
-        await bs.mark(gh, workItem, { holder, now });
-      },
-      staleMs: bs.HEARTBEAT_STALE_MS,
-      log: (l) => process.stdout.write(`${new Date().toISOString()} ${l}
-`),
-    });
-    void beats.tick();
-    writeFileSync(pidFile, String(process.pid));
-    process.stdout.write(`serving the conversation on #${issue} for ${workItem} at ${socket}
-`);
-    // Runs until the job's post-step stops it.
-    await new Promise<never>(() => undefined);
-  }
-  const { spawn } = await import("node:child_process");
-  const { openSync } = await import("node:fs");
-  const logPath = `${socket}.log`;
-  rmSync(pidFile, { force: true });
-  const out = openSync(logPath, "a");
-  const child = spawn(process.execPath, [process.argv[1]!, "talk", "serve", "--socket", socket, "--work-item-file", file], {
-    detached: true,
-    stdio: ["ignore", out, out],
-    env: process.env,
+  const report = await talkRun({
+    gh,
+    policy: await loadPolicy(new DiskLoader(process.cwd())),
+    settings: cfg,
+    budget: budgetLimits(cfg),
+    issue,
+    eventName: process.env["GITHUB_EVENT_NAME"] ?? "workflow_dispatch",
+    root: process.cwd(),
+    apiKey,
+    actionsRun,
+    attempt: Number(process.env["GITHUB_RUN_ATTEMPT"] ?? "1") || 1,
+    runUrl: process.env["GITHUB_RUN_ID"] === undefined ? null : `${server}/${repo}/actions/runs/${actionsRun}`,
+    log: (l) => void process.stdout.write(`${new Date().toISOString()} ${l}\n`),
   });
-  child.unref();
-  for (let i = 0; i < 60; i++) {
-    await new Promise((r) => setTimeout(r, 250));
-    if (existsSync(pidFile)) {
-      process.stdout.write(`the conversation service is up on #${issue} (log: ${logPath})
-`);
-      return 0;
-    }
-  }
-  die(`the conversation service did not start; its log is at ${logPath}`);
+  process.stdout.write(`${report.kind}: ${report.why} ($${report.spentUsd.toFixed(4)})\n`);
+  summary(`### Conversation on #${issue}\n\n${report.kind}: ${report.why}\n\nModel cost: $${report.spentUsd.toFixed(4)}\n`);
+  return report.kind === "failed" ? 1 : 0;
 }
 
 /**
@@ -3356,7 +3008,7 @@ async function liveCommand(second: string | undefined, args: Args): Promise<numb
     if (pr !== null) sha = (await (await gh()).get<{ head: { sha: string } }>(`repos/${repo}/pulls/${pr}`).catch(() => null))?.head.sha ?? sha;
     // The reporter starts before the work item is fetched, so the issue is
     // looked up when it is first needed.
-    const { issueOfWorkItem } = await import("./commands/talk.js");
+    const { issueOfWorkItem } = await import("./commands/brainstorm.js");
     let issue: number | null = null;
     const issueNow = (): number | null => {
       if (issue !== null || workItem === null) return issue;
@@ -3593,6 +3245,13 @@ async function watchCommand(target: string | undefined, args: Args): Promise<num
         return store.get<Rec>(livePath(run), "live").catch(() => null);
       },
       check: (id) => gh.get(`repos/${gh.repo}/check-runs/${id}`),
+      conversation: async () => {
+        const item = await store.get<{ source?: { ref?: string | null }; pipeline?: string }>(workItemPath(found), "work-item").catch(() => null);
+        const n = /^#(\d+)$/.exec(item?.source?.ref ?? "")?.[1];
+        if (n === undefined || item?.pipeline !== "product_work") return [];
+        const { conversationFeed } = await import("./commands/talk-feed.js");
+        return conversationFeed(await gh.get<import("./commands/talk-feed.js").FeedComment[]>(`repos/${gh.repo}/issues/${n}/comments?per_page=100`));
+      },
       standing: async () => {
         const ledger = await store.ledger(new Date().toISOString());
         const entry = ledger.open.find((o) => o.work_item === found) ?? [...ledger.recent].reverse().find((r) => r.work_item === found);

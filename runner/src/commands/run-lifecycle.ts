@@ -3,7 +3,7 @@ import { setStatus } from "./live.js";
 import { closePullWithReason } from "../lib/github.js";
 import { runId as newRunId } from "../lib/ids.js";
 import { FactoryStore, LEDGER, json, livePath, runPath, workItemPath, type Ledger } from "../lib/store.js";
-import { appendTurn, brainstormPath, clearBrainstormHolderChange, closeBrainstorm, empty as emptyBrainstorm, type Brainstorm } from "./brainstorm.js";
+import { appendTurn } from "./brainstorm.js";
 import { reportsHolding } from "./sandbox-reports.js";
 import type { GitHub } from "../lib/github.js";
 import { afterGates, rolesInOrder, type AfterGates } from "./run-plan.js";
@@ -140,30 +140,11 @@ export async function startRun(opts: {
     ...(opts.actionsRun === undefined ? {} : { actions_run: opts.actionsRun }),
   };
 
-  // When a run enters the held conversation directly (`firstStep === "brainstorm"`),
-  // write the liveness heartbeat in the same commit so the dashboard shows the
-  // green "Listening" state immediately and intake does not start a second run.
-  let heldConvo: { path: string; content: string } | null = null;
-  if (!opts.escalate && opts.firstStep === "brainstorm") {
-    const existing =
-      (await store.get<Brainstorm>(brainstormPath(item.id), "brainstorm").catch(() => null)) ??
-      emptyBrainstorm(item.id);
-    if (existing.closed_at === undefined) {
-      const updatedConvo: Brainstorm = {
-        ...existing,
-        holder: String(opts.actionsRun ?? id),
-        heartbeat_at: opts.now,
-      };
-      heldConvo = { path: brainstormPath(item.id), content: `${JSON.stringify(updatedConvo, null, 2)}\n` };
-    }
-  }
-
   await store.put(
     [
       { path: workItemPath(item.id), content: json(next) },
       { path: LEDGER, content: json(withStatus(ledger, next, status, null, opts.now)) },
       ...(opts.escalate ? [] : [{ path: livePath(id), content: json(live) }]),
-      ...(heldConvo === null ? [] : [heldConvo]),
     ],
     `run ${id}: ${item.id} ${status} (attempt ${opts.attempt})`,
   );
@@ -469,12 +450,10 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
   // retry; the run only ends its live record.
   if (item.status !== "running" && !(handed !== null && item.status === "in_review")) {
     const stood: AfterGatesReport = { next: "stood_down", reason: `${item.id} is ${item.status}`, pr, attempt: opts.attempt };
-    const clearHolder = item.status === "needs_info" ? await clearBrainstormHolderChange(store, item.id) : null;
     await store.put(
       [
         ...endLive(opts.runId, item.id, live?.actions_run, opts.now()),
         record(stood, [], null, item.status),
-        ...(clearHolder === null ? [] : [clearHolder]),
       ],
       `run ${opts.runId}: ${item.id} stood down (${item.status})`,
     );
@@ -1225,18 +1204,6 @@ export async function writeTriage(gh: GitHub, workItem: string, rawResult: Triag
     { path: LEDGER, content: json(withStatus(ledger, updatedItem, status, null, now)) },
   ];
 
-  // Closing out-of-scope or duplicate from inside an open brainstorm ends its holder too.
-  if (result.outcome === "out_of_scope" || result.outcome === "duplicate") {
-    const convo = await store.get<Brainstorm>(brainstormPath(item.id), "brainstorm").catch(() => null);
-    if (convo !== null && convo.closed_at === undefined) {
-      const { holder: _holder, heartbeat_at: _beat, ...rest } = convo;
-      changes.push({
-        path: brainstormPath(item.id),
-        content: `${JSON.stringify({ ...rest, open: [], closed_at: now }, null, 2)}\n`,
-      });
-    }
-  }
-
   await store.put(changes, `triage: ${item.id} ${result.outcome}`);
   // The factory speaks for itself. This used to be a line in the role's prompt
   // asking the agent to "also comment", which meant the author heard nothing
@@ -1249,8 +1216,6 @@ export async function writeTriage(gh: GitHub, workItem: string, rawResult: Triag
     await appendTurn(gh, item.id, { at: now, who: "factory", text: result.question }, result.understood ?? null, [
       result.question,
     ]).catch(() => undefined);
-  } else if (result.outcome === "proceed" && result.understood !== undefined) {
-    await closeBrainstorm(gh, item.id, result.understood, now).catch(() => undefined);
   }
   return status;
 }
@@ -1986,7 +1951,7 @@ export interface DropReport {
   readonly closedPrs: readonly number[];
 }
 
-const DROPPABLE = new Set(["queued", "running", "in_review", "escalated", "needs_info", "waiting_trust"]);
+const DROPPABLE = new Set(["queued", "running", "in_review", "escalated", "needs_info", "waiting_trust", "in_conversation"]);
 
 /**
  * An owner drops work items: each becomes `rejected`, its live Actions run is
@@ -2391,7 +2356,6 @@ export async function failStep(opts: {
       ? null
       : await store.data.readJson<{ started_at?: string; actions_run?: number }>(livePath(latestRunId)).catch(() => null);
   const recordedSteps = opts.runId.trim() === "" ? [] : await stepsFromRef(store, opts.runId);
-  const clearHolder = await clearBrainstormHolderChange(store, item.id);
   const failReport: AfterGatesReport = escalate
     ? { next: "escalate", reason, pr: item.pr ?? null, attempt: 1 }
     : { next: "requeued", reason, pr: item.pr ?? null, attempt: 1 };
@@ -2423,7 +2387,6 @@ export async function failStep(opts: {
             ),
           },
         ]),
-    ...(clearHolder === null ? [] : [clearHolder]),
   ];
 
   await store.put(changes, `${item.id}: ${opts.step} failed, ${escalate ? "escalated" : "queued again"}`);

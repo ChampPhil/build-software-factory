@@ -107,7 +107,7 @@ export default function Briefing() {
     return {
       live: g,
       title: title(g.work_item, g.work_item),
-      href: `/request/?id=${encodeURIComponent(g.work_item)}&tab=${g.step === "brainstorm" ? "talk" : "runs"}`,
+      href: `/request/?id=${encodeURIComponent(g.work_item)}&tab=${g.step === "talk" || g.step === "brainstorm" ? "talk" : "runs"}`,
       requestKind: openEntry?.request_kind ?? docMap[g.work_item]?.request_kind,
     };
   });

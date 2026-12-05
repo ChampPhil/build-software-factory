@@ -10,6 +10,7 @@ import { FACTORY_YAML } from "./settings";
 import { questionFrom, type Waiting } from "./questions";
 import { readFirstRequest, type FirstRequest } from "./request";
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { Summary } from "./talk";
 import { GitHubClient, GitHubHttpError, type Auth, type PullSummary, type IssueSummary, type PullDetail, type PullFile, type CheckRunSummary, type WorkflowSummary, type WorkflowRunSummary } from "./github";
 import type { IssueComment } from "./questions";
 import { demoFetch, isDemo } from "./demo";
@@ -409,37 +410,15 @@ export interface BrainstormFile {
   readonly understood: string | null;
   readonly open: readonly string[];
   readonly closed_at?: string;
-  /** The run holding the conversation open, and when it last said so. */
+  /** The job holding the conversation open, and when it last said so. */
   readonly holder?: string;
   readonly heartbeat_at?: string;
-  /**
-   * The words the conversation settled on and taught the person.
-   *
-   * `named` is the useful one for a surface: "what the factory thinks this is",
-   * in one sentence, which is a far better line to show beside a request than
-   * its issue title. The rest is there for anyone who wants to show the
-   * vocabulary itself. All of it is the conversation's unverified claim — it
-   * had no web access — so do not present a term as established fact.
-   */
-  readonly frame?: {
-    readonly named?: string;
-    readonly reading_taken?: string;
-    readonly readings?: readonly { readonly problem: string; readonly term: string; readonly tells_it_apart: string }[];
-    readonly terms?: readonly {
-      readonly term: string;
-      readonly means: string;
-      readonly names: string;
-      readonly prior_art?: string;
-      readonly unlocks: string;
-    }[];
-    readonly neighbors?: readonly {
-      readonly field: string;
-      readonly carries_over: string;
-      readonly breaks_down: string;
-      readonly terms?: readonly string[];
-    }[];
-    readonly unmentioned?: readonly string[];
-  };
+  readonly issue?: number;
+  readonly state?: "writing" | "waiting" | "parking" | "parked" | "agreed" | "stopped";
+  /** Every version of what the factory proposed to build, oldest first. */
+  readonly summaries?: readonly Summary[];
+  readonly agreed?: { readonly version: number; readonly by: string; readonly at: string };
+  readonly spent_usd?: number;
 }
 
 /**
@@ -477,6 +456,35 @@ export function useBrainstorm(client: GitHubClient | null, workItem: string | nu
   return usePolled(load, 5_000, [client?.repo, workItem, version]);
 }
 
+
+/**
+ * The comments of an issue being talked on, asked for every two seconds with
+ * the last ETag so an unchanged issue costs nothing. Slower once nothing there
+ * is expected to move.
+ *
+ * @param live - True while the conversation is open.
+ */
+export function useTalkComments(client: GitHubClient | null, n: number | null, live: boolean, version = 0): Loaded<readonly IssueComment[]> {
+  const seen = useRef<{ key: string; etag: string | null; comments: readonly IssueComment[] } | null>(null);
+  const load =
+    client === null || n === null
+      ? null
+      : async (): Promise<readonly IssueComment[]> => {
+          const key = `${client.repo}#${n}`;
+          const have = seen.current?.key === key ? seen.current : null;
+          const r = await client.issueCommentsSince(n, have?.etag ?? null);
+          if (r.unchanged) return have?.comments ?? [];
+          seen.current = { key, etag: r.etag, comments: r.comments };
+          return r.comments;
+        };
+  return usePolled(load, live ? 2_000 : 20_000, [client?.repo, n, version]);
+}
+
+/** Whether the signed-in person may steer the factory here. */
+export function useCanWrite(client: GitHubClient | null): Loaded<boolean> {
+  const load = client === null ? null : () => client.canWrite();
+  return usePolled(load, 600_000, [client?.repo]);
+}
 
 /* ------------------------------------------------------------------ GitHub's side of the factory */
 
