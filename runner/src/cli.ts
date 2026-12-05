@@ -1257,7 +1257,9 @@ async function gatesRecord(args: Args): Promise<number> {
     summary: lines.join("\n"),
   });
   if (verdict.conclusion === "success") await clearAfterGates(commit);
-  await rejudgeWaitingReport(Number(args["pr"]), workItem, commit, planned("plan-agent"));
+  // A verifier that never started, because a gate before it failed, has no
+  // report to be missing: that gate is the news.
+  await rejudgeWaitingReport(Number(args["pr"]), workItem, commit, planned("plan-agent"), result("agent") === "skipped" && verdict.conclusion !== "success");
   return verdict.conclusion === "success" ? 0 : 1;
 }
 
@@ -1267,7 +1269,7 @@ async function gatesRecord(args: Args): Promise<number> {
  * PR whose run had nothing more to do) would show "Waiting for the gates" for
  * good. Never fails the gates: the next publish tries again.
  */
-async function rejudgeWaitingReport(pr: number, workItem: string, commit: string, agentPlanned: boolean): Promise<void> {
+async function rejudgeWaitingReport(pr: number, workItem: string, commit: string, agentPlanned: boolean, agentSkipped: boolean): Promise<void> {
   if (!Number.isInteger(pr) || pr <= 0 || workItem === "") return;
   try {
     const gh = new GitHub({ repo: requireRepo() });
@@ -1276,7 +1278,7 @@ async function rejudgeWaitingReport(pr: number, workItem: string, commit: string
       `repos/${gh.repo}/commits/${commit}/check-runs?check_name=${encodeURIComponent(REPORT_CHECK)}&per_page=10`,
     );
     if (!runs.check_runs.some((c) => c.name === REPORT_CHECK && c.status !== "completed")) return;
-    const shown = await publishReport({ gh, workItem, pr, now: nowIso(), gates: { done: true, agentPlanned } });
+    const shown = await publishReport({ gh, workItem, pr, now: nowIso(), gates: { done: true, agentPlanned, ...(agentSkipped ? { agentSkipped: true } : {}) } });
     process.stdout.write(shown.problems.length === 0 ? `PR #${pr} shows its proof
 ` : `PR #${pr} is missing: ${shown.problems.join("; ")}
 `);
