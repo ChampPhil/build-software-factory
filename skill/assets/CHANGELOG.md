@@ -4,7 +4,7 @@ Dates are the day the work landed on `main`. Each release lists the schema
 versions the runner reads and writes, because that changelog is what a user
 sees in their upgrade pull request.
 
-## v0.8.0 (2026-12-04)
+## v0.8.0 (2026-12-05)
 
 ### A request is talked through live, and nothing is built until you agree
 
@@ -75,6 +75,27 @@ every answer cost another fifteen. The conversation ran as a full agent job.
   require it, and `bsf doctor` reports the enforcement mode.
 - The host-access builder and verifier and the decision-only triage have their
   own names in GitHub, and CI compiles every template in gh-aw's strict mode.
+
+### Found on a real repository and fixed before release
+
+- **Replies are quick.** A waiting person is answered before the write is
+  checked, a first reply shows as read while intake is still recording it, and
+  `/agree` is one commit, so the build starts without waiting on intake.
+- **A write GitHub drops is made again.** An agreement is no longer answered
+  "That summary has been replaced" because a transcript write was lost.
+- **A like title is not a duplicate.** The conversation sees only work whose
+  issue is open, with what each one asks for.
+- **A coverage failure names the changed lines no test runs,** and sends them
+  back to the builder instead of waiting for a sandbox repair.
+- **The app under test stays up.** Edits made just after a start are applied
+  rather than dropped, and an app that exited restarts on the next edit.
+- A verifier that never started is no longer reported as crashed.
+- **The factory uses fewer GitHub requests.** Rollup and budget verify read
+  records a hundred to a request, a waiting conversation uses conditional
+  requests, and a budget settle waits out a spent hour instead of being
+  cancelled.
+- Every budget charge records its step, so the two records agree, and a data
+  ref that cannot be read is an error rather than an empty one.
 
 ### Upgrading
 
