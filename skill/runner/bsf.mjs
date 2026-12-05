@@ -79399,7 +79399,7 @@ function toYaml(doc) {
 import { readFileSync as readFileSync60, appendFileSync as appendFileSync8, writeFileSync as writeFileSync32, mkdirSync as mkdirSync34, existsSync as existsSync57, readdirSync as readdirSync28, statSync as statSync18, rmSync as rmSync11 } from "node:fs";
 import { dirname as dirname24, join as join61 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-var VERSION3 = "0.8.0-rc.10";
+var VERSION3 = "0.8.0-rc.11";
 var USAGE2 = `bsf ${VERSION3} \u2014 Build Software Factory runner
 
   bsf policy --pr N [--report-check NAME]
@@ -80431,10 +80431,10 @@ ${lines.map((l) => `  ${l}`).join("\n")}
     summary: lines.join("\n")
   });
   if (verdict.conclusion === "success") await clearAfterGates(commit);
-  await rejudgeWaitingReport(Number(args["pr"]), workItem, commit, planned("plan-agent"));
+  await rejudgeWaitingReport(Number(args["pr"]), workItem, commit, planned("plan-agent"), result("agent") === "skipped" && verdict.conclusion !== "success");
   return verdict.conclusion === "success" ? 0 : 1;
 }
-async function rejudgeWaitingReport(pr, workItem, commit, agentPlanned) {
+async function rejudgeWaitingReport(pr, workItem, commit, agentPlanned, agentSkipped) {
   if (!Number.isInteger(pr) || pr <= 0 || workItem === "") return;
   try {
     const gh = new GitHub({ repo: requireRepo() });
@@ -80443,7 +80443,7 @@ async function rejudgeWaitingReport(pr, workItem, commit, agentPlanned) {
       `repos/${gh.repo}/commits/${commit}/check-runs?check_name=${encodeURIComponent(REPORT_CHECK2)}&per_page=10`
     );
     if (!runs.check_runs.some((c) => c.name === REPORT_CHECK2 && c.status !== "completed")) return;
-    const shown = await publishReport2({ gh, workItem, pr, now: nowIso(), gates: { done: true, agentPlanned } });
+    const shown = await publishReport2({ gh, workItem, pr, now: nowIso(), gates: { done: true, agentPlanned, ...agentSkipped ? { agentSkipped: true } : {} } });
     process.stdout.write(shown.problems.length === 0 ? `PR #${pr} shows its proof
 ` : `PR #${pr} is missing: ${shown.problems.join("; ")}
 `);
