@@ -13,9 +13,10 @@
 // replaced whole on every install, upgrades included. Anything else that
 // already exists — the definition, the context, the guardrails — is the
 // user's, and is kept unless --force.
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, chmodSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, chmodSync, rmSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { tmpdir } from "node:os";
 import { gzipSync } from "node:zlib";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -58,6 +59,14 @@ if (!existsSync(join(into, ".git"))) {
   console.error(`${into} is not a git checkout`);
   process.exit(2);
 }
+// An upgrade: the factory is here already. Read before anything is written.
+const isUpdate = existsSync(join(into, ".factory/definition/factory.yaml"));
+const versionFile = join(into, ".factory/bin/VERSION");
+const had = existsSync(versionFile) ? readFileSync(versionFile, "utf8").trim().split(/\s+/)[0] : undefined;
+
+/** The same file whatever the checkout did to its line endings. */
+const sameText = (a, b) => a.equals(b) || a.toString("latin1").replace(/\r\n/g, "\n") === b.toString("latin1").replace(/\r\n/g, "\n");
+const unchanged = (target, data) => existsSync(target) && sameText(readFileSync(target), data);
 
 /** [source, destination-in-repo]. Directories are copied file by file; later entries win. */
 const PLAN = [
@@ -199,7 +208,18 @@ const OWNED = [
   { dir: ".github/workflows", match: (name) => /^factory-.*\.(md|ya?ml)$/.test(name) },
 ];
 
-const shipped = new Set([...RUNNER_LOOSE, "runner.tgz"].map((f) => join(RUNNER_DEST, f)));
+// The runner upgrade path's pin (see below). skill/RUNNER_PIN holds
+// "<owner/repo> <40-hex sha> <version>" once a release is cut.
+const pinFile = arg("pin-file") ?? join(skill, "RUNNER_PIN");
+const PIN_WORKFLOW = ".github/workflows/factory-runner-pin.yml";
+const pinWorkflow = join(into, PIN_WORKFLOW);
+const pinText = existsSync(pinFile) ? readFileSync(pinFile, "utf8").trim() : "unreleased";
+const pin = /^([\w.-]+\/[\w.-]+) ([0-9a-f]{40}) (v\d+\.\d+\.\d+\S*)$/.exec(pinText);
+// The release's list of what it installs, which the upgrade pull request is checked against.
+const MANIFEST = "MANIFEST";
+
+const shipped = new Set([...RUNNER_LOOSE, "runner.tgz", MANIFEST].map((f) => join(RUNNER_DEST, f)));
+if (pin !== null) shipped.add(join(PIN_WORKFLOW));
 for (const [src, dest] of PLAN) {
   if (!existsSync(src)) continue;
   for (const file of files(src)) shipped.add(join(dest, relative(src, file)));
@@ -237,6 +257,7 @@ for (const { dir, match } of OWNED) {
 
 const written = [];
 const kept = [];
+let same = 0;
 for (const [src, dest] of PLAN) {
   if (!existsSync(src)) {
     console.error(
@@ -252,6 +273,11 @@ for (const [src, dest] of PLAN) {
     const owned = isOwnedTarget(into, target);
     if (existsSync(target) && !force && !owned) {
       kept.push(relative(into, target));
+      continue;
+    }
+    // Only a real difference is written, so an upgrade's diff is what changed.
+    if (unchanged(target, readFileSync(file))) {
+      same++;
       continue;
     }
     written.push(relative(into, target));
@@ -281,21 +307,37 @@ if (recorded === undefined || !digest.startsWith(recorded)) {
   );
   process.exit(1);
 }
-for (const f of [...RUNNER_LOOSE, "runner.tgz"]) written.push(join(RUNNER_DEST, f));
-if (!dryRun) {
-  mkdirSync(join(into, RUNNER_DEST), { recursive: true });
-  for (const f of RUNNER_LOOSE) cpSync(join(runnerSrc, f), join(into, RUNNER_DEST, f));
-  writeFileSync(join(into, RUNNER_DEST, "runner.tgz"), packRunner(runnerSrc));
+/** Writes one of the factory's own files when it differs. */
+function put(rel, data) {
+  const target = join(into, rel);
+  if (unchanged(target, data)) {
+    same++;
+    return false;
+  }
+  written.push(join(rel));
+  if (!dryRun) {
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, data);
+  }
+  return true;
 }
+// The archive's bytes depend on the gzip that made them; VERSION names its contents.
+const packed = join(into, RUNNER_DEST, "runner.tgz");
+if (existsSync(packed) && unchanged(versionFile, readFileSync(join(runnerSrc, "VERSION")))) same++;
+else {
+  written.push(join(RUNNER_DEST, "runner.tgz"));
+  if (!dryRun) {
+    mkdirSync(dirname(packed), { recursive: true });
+    writeFileSync(packed, packRunner(runnerSrc));
+  }
+}
+for (const f of RUNNER_LOOSE) put(`${RUNNER_DEST}/${f}`, readFileSync(join(runnerSrc, f)));
+if (existsSync(join(assets, MANIFEST))) put(`${RUNNER_DEST}/${MANIFEST}`, readFileSync(join(assets, MANIFEST)));
 // The runner upgrade path (docs/Architecture.md, "Upgrades open themselves"). The pin
 // workflow and the Dependabot entry exist only for a published release: a pin
 // has to name a commit that is on GitHub, and one that is not would fail every
 // run. skill/RUNNER_PIN holds "<owner/repo> <40-hex sha> <version>" once a
 // release has been cut (scripts/pin-release.mjs), and "unreleased" before.
-const pinFile = arg("pin-file") ?? join(skill, "RUNNER_PIN");
-const pinWorkflow = join(into, ".github/workflows/factory-runner-pin.yml");
-const pinText = existsSync(pinFile) ? readFileSync(pinFile, "utf8").trim() : "unreleased";
-const pin = /^([\w.-]+\/[\w.-]+) ([0-9a-f]{40}) (v\d+\.\d+\.\d+\S*)$/.exec(pinText);
 if (pin === null) {
   if (!dryRun && existsSync(pinWorkflow)) rmSync(pinWorkflow);
   console.log(
@@ -305,8 +347,7 @@ if (pin === null) {
 } else if (!dryRun) {
   const [, repo, sha, version] = pin;
   const tmpl = readFileSync(join(assets, "runner-pin/factory-runner-pin.yml"), "utf8");
-  mkdirSync(dirname(pinWorkflow), { recursive: true });
-  writeFileSync(pinWorkflow, tmpl.replaceAll("__RUNNER_REPO__", repo).replaceAll("__RUNNER_SHA__", sha).replaceAll("__RUNNER_VERSION__", version));
+  put(PIN_WORKFLOW, Buffer.from(tmpl.replaceAll("__RUNNER_REPO__", repo).replaceAll("__RUNNER_SHA__", sha).replaceAll("__RUNNER_VERSION__", version)));
   console.log(`pinned the runner at ${repo}@${sha.slice(0, 12)} (${version}) in ${relative(into, pinWorkflow)}`);
   console.log(addDependabotEntry(join(into, ".github/dependabot.yml"), repo));
 }
@@ -432,17 +473,13 @@ if (existsSync(cfgPath) && !dryRun) {
   }
 }
 
-// The bootstrap PR's body, written here rather than composed by the agent.
+// The pull request's body, written here rather than composed by the agent.
 //
-// It used to be a description in the skill's prose — "end the body with this
-// line, exactly" — and the agent wrote the rest freehand. On the first live
-// install that produced a mangled link to assessment.md ("assetmnet", with
-// stray slashes and a question mark) and an attribution whose link text had
-// drifted from the one place it is defined. A body nobody types cannot be
-// mistyped, and the attribution comes from `bsf attribution`, so adding a
-// product to PRODUCTS reaches this PR too.
+// A body the agent composed once arrived with a mangled link and a drifted
+// attribution; a body nobody types cannot be mistyped, and the attribution
+// comes from `bsf attribution`. It goes to the machine's temp folder: written
+// into the repository it ended up committed.
 if (!dryRun) {
-  const bodyPath = join(into, ".factory/bootstrap-pr.md");
   let attribution = "";
   try {
     const bsfBin = join(into, ".factory/bin", process.platform === "win32" ? "bsf.cmd" : "bsf");
@@ -456,7 +493,7 @@ if (!dryRun) {
   } catch {
     attribution = "";
   }
-  const body = [
+  const install = [
     "## The factory, installed but not running",
     "",
     "This adds the factory to the repository: the packed runner in `.factory/bin`,",
@@ -482,14 +519,49 @@ if (!dryRun) {
     "verifying it via `factory-setup-boot.yml` on GitHub Actions, proving guardrails,",
     "and opening the final setup PR that switches the factory on.",
     "",
-    attribution,
-    "",
-  ].join("\n");
+  ];
+  const body = [...(isUpdate ? upgradeBody() : install), attribution, ""].join("\n");
+  const bodyPath = join(mkdtempSync(join(tmpdir(), "factory-pr-")), isUpdate ? "upgrade-pr.md" : "bootstrap-pr.md");
   writeFileSync(bodyPath, body);
-  console.log(`wrote the bootstrap PR body to ${relative(into, bodyPath)}`);
+  console.log(`wrote the ${isUpdate ? "upgrade" : "bootstrap"} PR body to ${bodyPath}`);
 }
 
-console.log(`${dryRun ? "would write" : "wrote"} ${written.length} file(s) into ${into}`);
+/** What an upgrade changes: the versions, the release's own notes, and what it left alone. */
+function upgradeBody() {
+  const now = readFileSync(join(runnerSrc, "VERSION"), "utf8").trim().split(/\s+/)[0];
+  const log = join(assets, "CHANGELOG.md");
+  const notes = existsSync(log) ? releaseNotes(readFileSync(log, "utf8"), had, now) : [];
+  return [
+    `## Upgrade the factory${had === undefined || had === now ? "" : ` from ${had}`} to ${now}`,
+    "",
+    "Only the factory's own files change: the runner in `.factory/bin`, the shipped",
+    "rule packs and the `factory-*` workflows. Your definition, context, guardrail",
+    "baselines and the factory's records are untouched.",
+    "",
+    "`factory/gates` reports success when every changed file is exactly what the",
+    "release ships. `factory/policy` still waits for a trusted person's approval.",
+    ...(notes.length === 0 ? [] : ["", "### What the release says", "", ...notes]),
+    "",
+  ];
+}
+
+/** The CHANGELOG sections after `from`, up to and including `to`. */
+function releaseNotes(text, from, to) {
+  const sections = text.replace(/\r\n/g, "\n").split(/\n(?=## )/).filter((x) => x.startsWith("## "));
+  const version = (x) => /^## \[?v?(\d+\.\d+\.\d+[\w.-]*)/.exec(x)?.[1];
+  const first = sections.findIndex((x) => version(x) === to.replace(/-rc\.\d+$/, "") || version(x) === to);
+  if (first < 0) return [];
+  const out = [];
+  for (const x of sections.slice(first)) {
+    if (version(x) === from) break;
+    out.push(x.trim().replace(/^## /, "#### ").replace(/^### /gm, "##### "), "");
+    if (from === undefined) break;
+  }
+  const joined = out.join("\n").trim();
+  return (joined.length > 20_000 ? `${joined.slice(0, 20_000)}\n\n[cut: see the CHANGELOG]` : joined).split("\n");
+}
+
+console.log(`${dryRun ? "would write" : "wrote"} ${written.length} file(s) into ${into}${same === 0 ? "" : `; ${same} already as shipped`}`);
 if (removed.length > 0) {
   console.log(`${dryRun ? "would remove" : "removed"} ${removed.length} file(s) the factory no longer ships:`);
   for (const r of removed.slice(0, 20)) console.log(`  ${r}`);

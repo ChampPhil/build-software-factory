@@ -237,6 +237,19 @@ describe("a commit that arrived through a merged pull request", () => {
     expect(blockingFindings(r.findings)).toEqual([]);
   });
 
+  it("says nothing about an unfinished factory/policy where the branch does not require it", async () => {
+    const base = gh([
+      { name: "factory/gates", conclusion: "success", status: "completed" },
+      { name: "factory/policy", conclusion: null, status: "in_progress" },
+    ]);
+    const unprotected = Object.assign(Object.create(base) as typeof base, {
+      get: async (path: string) => (/\/branches\//.test(path) ? { protected: false } : /^repos\/[^/]+\/[^/]+$/.test(path) ? { default_branch: "main" } : base.get(path)),
+    });
+    const r = await audit(unprotected);
+    expect(r.findings.map((f) => f.kind)).not.toContain("gate_pending");
+    expect(blockingFindings(r.findings)).toEqual([]);
+  });
+
   it("says it could not confirm, rather than accusing, when GitHub has not linked the PR yet", async () => {
     // This audit is triggered by the very merge it is auditing, and GitHub
     // links a commit to its pull request a moment later. Asking once and

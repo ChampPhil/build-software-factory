@@ -60,6 +60,25 @@ jobs:
           # secret the last one did not have is exactly what it should flag.
           gh aw compile --approve --verbose 2>&1 | tee /tmp/compile.log
 
+      # Strict mode is gh-aw's leak check: among other things it refuses a
+      # secret that pre-agent steps put anywhere but a step's own env or an
+      # action's inputs. The shipped locks are not compiled this way, because
+      # it would override the builder's and verifier's `strict: false` (their
+      # sandbox has full outbound access), so the templates are only checked.
+      # Two roles showing the same name in GitHub fails the check too.
+      - name: The templates pass strict mode
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          mkdir -p /tmp/strict/.github/workflows
+          cp templates/workflows/*.md /tmp/strict/.github/workflows/
+          cd /tmp/strict
+          git init -q && git config user.email ci@example.com && git config user.name ci
+          git add -A && git commit -qm scratch
+          gh aw compile --strict --approve 2>&1 | tee /tmp/compile-strict.log
+          ! grep -q "Duplicate workflow name" /tmp/compile-strict.log
+
       # The live tests (tests/live): deliberate runs against the real
       # services, such as proving the credit cap stops an agent.
       - name: Compile the live tests

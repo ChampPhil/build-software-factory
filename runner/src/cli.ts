@@ -1434,17 +1434,9 @@ async function measuredHealth(gh: GitHub, cfg: FactoryConfig): Promise<{
   } catch {
     /* unreadable: leave it out */
   }
-  try {
-    // The branch endpoint carries the protection summary with only contents
-    // access, which the rollup's token has; the protection endpoint needs admin.
-    const b = await gh.get<{ protected?: boolean; protection?: { required_status_checks?: { contexts?: string[] } } }>(
-      `repos/${gh.repo}/branches/${await gh.defaultBranch()}`,
-    );
-    const contexts = b.protection?.required_status_checks?.contexts ?? [];
-    out.enforcement = b.protected === true && contexts.includes(GATES_CHECK) ? "branch_protection" : "audit";
-  } catch {
-    /* unreadable: leave it out */
-  }
+  const { measuredEnforcement } = await import("./lib/enforcement.js");
+  const enforcement = await measuredEnforcement(gh, GATES_CHECK);
+  if (enforcement !== null) out.enforcement = enforcement;
   try {
     const garden = readFileSync(join(process.env["GITHUB_WORKSPACE"] ?? process.cwd(), ".github/workflows/factory-garden.yml"), "utf8");
     out.gardening_schedule_active = /^\s*schedule:/m.test(garden) && cfg.pipelines?.["gardening"]?.max_prs_per_run !== 0;

@@ -39,7 +39,7 @@ describe("visible attribution", () => {
     expect(read("README.md")).toContain("Built by Philip Valcin");
     // The literal is gone on purpose: the bootstrap PR body is generated, and
     // the skill tells the agent to use it rather than retyping the line.
-    expect(read("skill/references/phase-2-sandbox.md")).toContain(".factory/bootstrap-pr.md");
+    expect(read("skill/references/phase-2-sandbox.md")).toContain("--body-file <the path it printed>");
     expect(read("dashboard/components/shell.tsx")).toContain("<BrandCredit />");
   });
 

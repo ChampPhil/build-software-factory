@@ -112,11 +112,13 @@ an early one.
    added into a file that is read only when a task needs it. Do not delete
    a product rule to get under the cap.
 
-   Open the bootstrap pull request with the body the installer
-   wrote, at `.factory/bootstrap-pr.md`. Do not compose that body yourself.
+   Open the bootstrap pull request with the body the installer wrote. It
+   prints the file's path (`bootstrap-pr.md` in the computer's temporary
+   folder, so it cannot be committed by accident). Do not compose that body
+   yourself.
 
    ```
-   gh pr create --title "Install the software factory" --body-file .factory/bootstrap-pr.md
+   gh pr create --title "Install the software factory" --body-file <the path it printed>
    ```
 
    Merging it does not start the long job. If the person is merging setup

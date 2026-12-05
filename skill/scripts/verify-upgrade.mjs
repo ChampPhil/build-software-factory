@@ -1,0 +1,112 @@
+#!/usr/bin/env node
+// Is an upgrade pull request exactly what the release ships?
+//
+//   node verify-upgrade.mjs --release PATH --into PATH --base SHA --repo OWNER/REPO --sha SHA --version vX.Y.Z
+//
+// factory-gates runs this from a checkout of the pinned factory repository at
+// the release's tag, never from the pull request, and compares every changed
+// file in the pull request with that release: the manifest of installed files,
+// the runner's tree digest, and the pin workflow rebuilt from its template.
+// It prints one JSON line: { "ok": true } or { "ok": false, "differs": [..] }.
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const PIN = ".github/workflows/factory-runner-pin.yml";
+const PACKED = ".factory/bin/runner.tgz";
+const MANIFEST = ".factory/bin/MANIFEST";
+
+const lf = (buf) => buf.toString("latin1").replace(/\r\n/g, "\n");
+const sha256 = (text) => createHash("sha256").update(text, "latin1").digest("hex");
+
+/** The digest VERSION records: sha256 of `<sha256>  <path>` for bsf.mjs, schema/ and vendor/. */
+function treeDigest(dir) {
+  const walk = (rel) => (statSync(join(dir, rel)).isDirectory() ? readdirSync(join(dir, rel)).flatMap((n) => walk(`${rel}/${n}`)) : [rel]);
+  const all = ["bsf.mjs", ...walk("schema"), ...walk("vendor")].sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
+  return createHash("sha256")
+    .update(all.map((rel) => `${createHash("sha256").update(readFileSync(join(dir, rel))).digest("hex")}  ${rel}\n`).join(""))
+    .digest("hex");
+}
+
+function packedMatches(file, versionLine) {
+  const want = versionLine.trim().split(/\s+/)[1];
+  if (want === undefined) return false;
+  const look = mkdtempSync(join(tmpdir(), "factory-runner-"));
+  try {
+    // Relative names, run in the target: a Windows drive letter is not a host name to tar.
+    execFileSync("tar", ["-xzf", "-", "-C", "."], { cwd: look, input: readFileSync(file), stdio: ["pipe", "ignore", "ignore"] });
+    return treeDigest(look).startsWith(want);
+  } catch {
+    return false;
+  } finally {
+    rmSync(look, { recursive: true, force: true });
+  }
+}
+
+/**
+ * The changed files that are not exactly what the release ships.
+ *
+ * changed: [{ status: "A"|"M"|"D", path }] from the pull request.
+ * release: a checkout of the factory's repository at the release.
+ * into: the pull request's checkout.
+ * pin: { repo, sha, version } the pin workflow must name.
+ */
+export function differences({ changed, release, into, pin }) {
+  const listing = lf(readFileSync(join(release, "skill/assets/MANIFEST")));
+  const manifest = new Map(listing.split("\n").filter(Boolean).map((l) => [l.slice(66), l.slice(0, 64)]));
+  const out = [];
+  for (const { status, path } of changed) {
+    const file = join(into, path);
+    if (status === "D") {
+      if (manifest.has(path) || path === PACKED || path === MANIFEST) out.push(`${path} (removed, but the release ships it)`);
+      continue;
+    }
+    if (!existsSync(file)) {
+      out.push(`${path} (missing)`);
+    } else if (path === PACKED) {
+      if (!packedMatches(file, readFileSync(join(release, "skill/runner/VERSION"), "utf8"))) out.push(path);
+    } else if (path === MANIFEST) {
+      if (lf(readFileSync(file)) !== listing) out.push(path);
+    } else if (path === PIN) {
+      const want = lf(readFileSync(join(release, "skill/assets/runner-pin/factory-runner-pin.yml")))
+        .replaceAll("__RUNNER_REPO__", pin.repo)
+        .replaceAll("__RUNNER_SHA__", pin.sha)
+        .replaceAll("__RUNNER_VERSION__", pin.version);
+      if (lf(readFileSync(file)) !== want) out.push(path);
+    } else if (manifest.get(path) !== sha256(lf(readFileSync(file)))) {
+      out.push(path);
+    }
+  }
+  return out;
+}
+
+/** `git diff --name-status` of a pull request, without rename detection. */
+export function changedFiles(into, base) {
+  const text = execFileSync("git", ["-C", into, "diff", "--name-status", "--no-renames", "-z", `${base}...HEAD`], { encoding: "utf8" });
+  const parts = text.split("\0").filter(Boolean);
+  const out = [];
+  for (let i = 0; i + 1 < parts.length; i += 2) out.push({ status: parts[i], path: parts[i + 1] });
+  return out;
+}
+
+if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  if (process.argv.includes("--help")) {
+    console.log("usage: node verify-upgrade.mjs --release PATH --into PATH --base SHA --repo OWNER/REPO --sha SHA --version vX.Y.Z");
+    console.log("Says whether every file a pull request changes is exactly what that release of the factory ships.");
+    process.exit(0);
+  }
+  const arg = (name) => {
+    const i = process.argv.indexOf(`--${name}`);
+    if (i === -1 || process.argv[i + 1] === undefined) {
+      console.error(`missing --${name}`);
+      process.exit(2);
+    }
+    return process.argv[i + 1];
+  };
+  const into = arg("into");
+  const differs = differences({ changed: changedFiles(into, arg("base")), release: arg("release"), into, pin: { repo: arg("repo"), sha: arg("sha"), version: arg("version") } });
+  console.log(JSON.stringify(differs.length === 0 ? { ok: true } : { ok: false, differs: differs.slice(0, 20) }));
+}

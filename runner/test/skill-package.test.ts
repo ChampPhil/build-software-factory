@@ -122,7 +122,7 @@ describe("the runner the skill ships is plain files, and the install packs it", 
     const into = gitRepo();
     const r = install(into);
     expect(r.status, r.stderr).toBe(0);
-    expect(listFiles(join(into, ".factory/bin"))).toEqual(["VERSION", "bsf", "bsf.cmd", "runner.tgz"]);
+    expect(listFiles(join(into, ".factory/bin"))).toEqual(["MANIFEST", "VERSION", "bsf", "bsf.cmd", "runner.tgz"]);
     for (const f of ["bsf", "bsf.cmd", "VERSION"]) {
       expect(readFileSync(join(into, ".factory/bin", f)).equals(readFileSync(join(runnerDir, f))), `${f} was changed on the way in`).toBe(true);
     }
@@ -166,7 +166,7 @@ describe("the runner the skill ships is plain files, and the install packs it", 
     writeFileSync(join(into, ".factory/bin/runner.tgz"), "an older archive");
     const r = install(into);
     expect(r.status, r.stderr).toBe(0);
-    expect(listFiles(join(into, ".factory/bin"))).toEqual(["VERSION", "bsf", "bsf.cmd", "runner.tgz"]);
+    expect(listFiles(join(into, ".factory/bin"))).toEqual(["MANIFEST", "VERSION", "bsf", "bsf.cmd", "runner.tgz"]);
     expect(readFileSync(join(into, ".factory/bin/runner.tgz")).length).toBeGreaterThan(1000);
   });
 
@@ -193,7 +193,7 @@ describe("the skill works with nothing of this repository beside it", () => {
 
   it("installs the same files the repository's templates and rules hold", () => {
     const into = gitRepo();
-    execFileSync("node", [join(installed, "scripts/install-factory.mjs"), "--into", into], { stdio: "pipe" });
+    const said = execFileSync("node", [join(installed, "scripts/install-factory.mjs"), "--into", into], { encoding: "utf8", stdio: "pipe" });
 
     // The destinations are the installer's own mapping; the sources are the
     // repository's tested copies, not the bundle, so a stale bundle fails here.
@@ -213,7 +213,10 @@ describe("the skill works with nothing of this repository beside it", () => {
       }
     }
     expect(existsSync(join(into, ".factory/bin/runner.tgz"))).toBe(true);
-    expect(existsSync(join(into, ".factory/bootstrap-pr.md"))).toBe(true);
+    // The pull request body is written outside the repository, where it cannot be committed.
+    expect(existsSync(join(into, ".factory/bootstrap-pr.md"))).toBe(false);
+    const body = /wrote the bootstrap PR body to (.+)$/m.exec(said)?.[1]?.trim() ?? "";
+    expect(readFileSync(body, "utf8")).toContain("installed but not running");
   });
 
   it("explains how to recover when its bundle is incomplete", () => {
@@ -240,5 +243,57 @@ describe("the skill works with nothing of this repository beside it", () => {
       expect(src, `${name} reads above the skill folder`).not.toMatch(/"\.\.",\s*"\.\."|\.\.\/\.\.\//);
       expect(src, `${name} reads from the repository root`).not.toMatch(/\brepoRoot\b/);
     }
+  });
+});
+
+// Each case installs the factory twice over a real git repository.
+describe("an upgrade changes only what the release changed", { timeout: 60_000 }, () => {
+  const script = join(skill, "scripts/install-factory.mjs");
+  const run = (into: string) => execFileSync("node", [script, "--into", into], { encoding: "utf8", stdio: "pipe" });
+  const git = (into: string, ...a: string[]) => execFileSync("git", ["-C", into, ...a], { encoding: "utf8" });
+
+  /** An installed repository, committed, then given an older runner and one shipped workflow of the past. */
+  function older(): { into: string; base: string } {
+    const into = gitRepo();
+    run(into);
+    writeFileSync(join(into, ".factory/bin/VERSION"), "0.0.1 000000000000\n");
+    writeFileSync(join(into, ".github/workflows/factory-role-gone.md"), "old\n");
+    const audit = join(into, ".github/workflows/factory-audit.yml");
+    writeFileSync(audit, `${readFileSync(audit, "utf8")}# old\n`);
+    // A rule pack checked out with CRLF is the same rule pack.
+    const pack = listFiles(join(into, ".factory/rules")).find((f) => /\.ya?ml$/.test(f))!;
+    const at = join(into, ".factory/rules", pack);
+    writeFileSync(at, readFileSync(at, "utf8").replace(/\r?\n/g, "\r\n"));
+    git(into, "add", "-A");
+    git(into, "commit", "-q", "-m", "an older factory");
+    return { into, base: git(into, "rev-parse", "HEAD").trim() };
+  }
+
+  it("writes only real differences, an upgrade body outside the repository, and no removal of the pin", () => {
+    const { into } = older();
+    const said = run(into);
+    expect(said).toMatch(/already as shipped/);
+    expect(said).not.toMatch(/removed .*factory-runner-pin/);
+    const changed = git(into, "status", "--porcelain").split("\n").filter(Boolean).map((l) => l.slice(3));
+    expect(changed.sort()).toEqual([".factory/bin/VERSION", ".github/workflows/factory-audit.yml", ".github/workflows/factory-role-gone.md"]);
+    const body = readFileSync(/wrote the upgrade PR body to (.+)$/m.exec(said)![1]!.trim(), "utf8");
+    expect(body).toMatch(/Upgrade the factory from 0\.0\.1 to /);
+    expect(body).toContain("untouched");
+  });
+
+  it("is verified file by file against the release, and anything else is named", async () => {
+    // @ts-expect-error plain JavaScript module with no type declarations
+    const { changedFiles, differences } = await import("../../skill/scripts/verify-upgrade.mjs");
+    const { into, base } = older();
+    run(into);
+    git(into, "add", "-A");
+    git(into, "commit", "-q", "-m", "upgrade");
+    const pinText = readFileSync(join(skill, "RUNNER_PIN"), "utf8").trim().split(/\s+/);
+    const pin = { repo: pinText[0], sha: pinText[1], version: pinText[2] };
+    const check = () => differences({ changed: changedFiles(into, base), release: root, into, pin }) as string[];
+    expect(check()).toEqual([]);
+    appendFileSync(join(into, ".github/workflows/factory-audit.yml"), "# slipped in\n");
+    git(into, "commit", "-q", "-am", "tamper");
+    expect(check()).toEqual([".github/workflows/factory-audit.yml"]);
   });
 });

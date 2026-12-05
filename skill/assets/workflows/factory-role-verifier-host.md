@@ -1,4 +1,5 @@
 ---
+name: Verifier (host access)
 # Verifier role. Compiled by `gh aw compile` into factory-role-verifier.lock.yml.
 #
 # Runs as its own workflow_call job, on its own runner. That is what makes
