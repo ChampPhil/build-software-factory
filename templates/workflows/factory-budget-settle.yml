@@ -6,7 +6,9 @@
 # the next role starts: it reads that measure and the role's threat-detection
 # usage, and the hold becomes the real charge. A cost that cannot be read is
 # charged its allowance, never as zero. A hold nobody settles (a cancelled
-# run) is charged its allowance by the rollup after four hours.
+# run), or one this job could not write because GitHub's rate limit was spent,
+# is settled by a later rollup from the same measure, and charged its
+# allowance only when no measure exists.
 name: factory-budget-settle
 
 on:
@@ -31,9 +33,9 @@ permissions:
 jobs:
   settle:
     runs-on: ubuntu-latest
-    # A spent hour of GitHub requests is waited out (up to 15 minutes): a
-    # settle cut off while waiting leaves its hold on the budget.
-    timeout-minutes: 25
+    # A spent hour of GitHub requests is waited out only when it resets
+    # within ten minutes; otherwise the hold is left for a rollup.
+    timeout-minutes: 20
     steps:
       - name: Fetch the factory runner from the default branch
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -86,6 +88,7 @@ jobs:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           KEY: ${{ inputs.key }}
           RAN: ${{ inputs.ran }}
+          BSF_RATE_LIMIT_WAIT_SEC: "600"
         run: |
           if [ "$RAN" = "false" ]; then
             bsf budget settle --key "$KEY" --not-run

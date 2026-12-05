@@ -2,7 +2,7 @@
 import { runSettings } from "./commands/settings-run.js";
 import * as settingsLib from "./lib/settings.js";
 import { dashboardLink } from "./lib/dashboard-link.js";
-import { GitHub } from "./lib/github.js";
+import { GitHub, rateLimited } from "./lib/github.js";
 import {
   DiskLoader, RefLoader, loadPolicy, loadBaselines, loadCoverage, changedFilesSince, changedLinesSince,
   POLICY_PATH, resolveRead,
@@ -153,7 +153,7 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       request past it, for the agent and its threat detection), or refuse and
       exit 1 if spent + held + this would pass the budget or the share.
 
-  bsf budget measure --key K [--pipeline P] --model M --detection-artifact NAME --out PATH
+  bsf budget measure --key K [--pipeline P] --model M --detection-artifact NAME [--agent-outcome O] --out PATH
       After the agent: write what it spent (the larger of its session's cost
       and its tokens at list price) for the settle step.
 
@@ -2299,13 +2299,16 @@ async function budgetMeasureCommand(args: Args): Promise<number> {
   }
   const { readAwfCost } = await import("./lib/awf-cost.js");
   const cost = readAwfCost(sessionDirs(args), model);
+  // An agent step that was skipped made no request: that is a measured zero,
+  // not a missing measure to charge at the whole allowance.
+  const neverRan = cost === null && str("agent-outcome") === "skipped";
   const tokens = measuredTokens(cost);
   const measure: BudgetMeasure = {
     schema: "budget-measure/1",
     key,
     model,
     ...(str("pipeline") === undefined ? {} : { pipeline: str("pipeline")! }),
-    agent_usd: cost?.usd ?? null,
+    agent_usd: neverRan ? 0 : cost?.usd ?? null,
     detection_artifact: str("detection-artifact") ?? "",
     // Tokens are written only when the session evidence held some, so the
     // step record can leave them out instead of showing a zero.
@@ -2346,21 +2349,36 @@ async function budgetSettleCommand(args: Args): Promise<number> {
       /* an unreadable measure is a missing one: the allowance is charged */
     }
   }
+  // The measure did not arrive (a failed download, say). Charging now would
+  // give up the measured cost for the allowance; the hold stays, and the
+  // rollup settles it from the run's own artifacts.
+  if (!release && measuredPath !== undefined && !existsSync(measuredPath) && agentUsd === null) {
+    process.stdout.write(`::warning::${key}: its measure did not arrive, so the hold stays; a rollup settles it from the artifact budget-${key}\n`);
+    return 0;
+  }
   let detUsd = creditsToUsd(str("detection-aic"));
   const detDir = str("detection-dir");
   if (detUsd === null && detDir !== undefined) detUsd = detectionUsd(detDir, str("detection-model") ?? "claude-haiku-5-5", (l) => process.stdout.write(`${l}\n`));
   const gh = new GitHub({ repo: requireRepo() });
   const { chargeStep } = await import("./commands/budget-store.js");
-  const r = await chargeStep(gh, {
-    key, agentUsd, detectionUsd: detUsd,
-    ...(pipeline === undefined ? {} : { pipeline }),
-    ...(release ? { release: true } : {}),
-    model: stepModel,
-    tokens: stepTokens,
-    now: nowIso(),
-    billedMinutes: (run) => billedMinutes(gh, run),
-  });
-  process.stdout.write(`${key}: ${r.reason}\n`);
+  try {
+    const r = await chargeStep(gh, {
+      key, agentUsd, detectionUsd: detUsd,
+      ...(pipeline === undefined ? {} : { pipeline }),
+      ...(release ? { release: true } : {}),
+      model: stepModel,
+      tokens: stepTokens,
+      now: nowIso(),
+      billedMinutes: (run) => billedMinutes(gh, run),
+    });
+    process.stdout.write(`${key}: ${r.reason}\n`);
+  } catch (e) {
+    // A spent hour is not a broken pipeline: the hold stays, the measure is in
+    // the run's artifacts, and a rollup charges it when it can write. A step
+    // that did not run leaves no measure, so its release has to land here.
+    if (release || rateLimited(e instanceof Error ? e.message : String(e)) === null) throw e;
+    process.stdout.write(`::warning::${key}: GitHub's rate limit is spent, so the hold stays; a rollup settles it from the artifact budget-${key}\n`);
+  }
   return 0;
 }
 
@@ -2569,7 +2587,7 @@ async function sweepStaleHolds(gh: GitHub): Promise<void> {
   if (verdicts.length === 0) return;
   const { chargeStep } = await import("./commands/budget-store.js");
   for (const v of verdicts) {
-    await chargeStep(gh, { key: v.key, agentUsd: v.agentUsd, detectionUsd: v.detectionUsd, ...(v.pipeline === undefined ? {} : { pipeline: v.pipeline }), now });
+    await chargeStep(gh, { key: v.key, agentUsd: v.agentUsd, detectionUsd: v.detectionUsd, ...(v.pipeline === undefined ? {} : { pipeline: v.pipeline }), model: v.model, tokens: v.tokens, now });
     log(`budget: settled ${v.key}: ${v.why}`);
   }
 }
@@ -2683,6 +2701,7 @@ async function conflictsCommand(args: Args, second?: string, third?: string): Pr
   const report = await runConflictsCommand({
     gh,
     now: nowIso(),
+    ...(process.env["GITHUB_SHA"] ? { main: process.env["GITHUB_SHA"] } : {}),
     ...(args["no-dispatch"] === true ? { dispatch: false } : {}),
     ...(checksToken === undefined || checksToken === "" ? {} : { checks: new GitHub({ repo: requireRepo(), token: checksToken }) }),
   });

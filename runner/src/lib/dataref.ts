@@ -1,4 +1,5 @@
 import type { GitHub } from "./github.js";
+import type { GitData } from "./gitdata.js";
 import type { Loader } from "./config.js";
 
 /**
@@ -9,9 +10,10 @@ import type { Loader } from "./config.js";
  * branch list, and a push to them starts no `push` workflow (doc 07). A team
  * CI that runs `on: push` would otherwise run on every factory write.
  *
- * Everything here goes through the Git Data API rather than `git push`,
- * because the workflows that write data have no checkout of the data ref and
- * a GitHub App token cannot push to a ref it has no checkout for.
+ * Writes go through the Git Data API rather than `git push`, because the
+ * workflows that write data have no checkout of the data ref and a GitHub App
+ * token cannot push to a ref it has no checkout for. In Actions the data ref
+ * is read over git (gitdata.ts), which the API's rate limit does not count.
  *
  * One commit per write, with the parent read at the start of the write: if
  * another writer moved the ref in between, the update is rejected and the
@@ -165,6 +167,14 @@ export class DataRefStore implements Loader {
    * without a word.
    */
   private async fetchHead(): Promise<string | null> {
+    const git = this.git();
+    if (git !== null) {
+      try {
+        return await git.head(this.ref);
+      } catch (e) {
+        this.gh.dropGitData((e as Error).message);
+      }
+    }
     try {
       const r = await this.gh.get<RefResponse>(`${this.base}/git/ref/${this.shortRef}`);
       return r.object.sha;
@@ -173,6 +183,11 @@ export class DataRefStore implements Loader {
       if (/\b404\b|Not Found|HTTP 409|Git Repository is empty/i.test(said)) return null;
       throw e;
     }
+  }
+
+  /** The data ref over git, when this client reads it so. Media stays on the API: a fetch would carry every recording. */
+  private git(): GitData | null {
+    return this.ref === DATA_REF && typeof this.gh.gitData === "function" ? this.gh.gitData() : null;
   }
 
   private get base(): string {
@@ -234,10 +249,16 @@ export class DataRefStore implements Loader {
     if (entry?.sha === undefined || entry.sha === null) return null;
     const cached = this.blobs.get(entry.sha);
     if (cached !== undefined) return cached;
-    const blob = await this.gh.get<BlobResponse>(`${this.base}/git/blobs/${entry.sha}`);
-    const text = blob.encoding !== "base64" ? blob.content : Buffer.from(blob.content, "base64").toString("utf8");
+    const text = await this.blobText(entry.sha);
     this.blobs.set(entry.sha, text);
     return text;
+  }
+
+  private async blobText(sha: string): Promise<string> {
+    const local = await this.git()?.blob(sha).catch(() => null);
+    if (typeof local === "string") return local;
+    const blob = await this.gh.get<BlobResponse>(`${this.base}/git/blobs/${sha}`);
+    return blob.encoding !== "base64" ? blob.content : Buffer.from(blob.content, "base64").toString("utf8");
   }
 
   // Commits and blobs never change once written, so one command reads each
@@ -259,6 +280,8 @@ export class DataRefStore implements Loader {
    * hour turns. What cannot be read this way is read one by one, as before.
    */
   async preload(prefixes: readonly string[]): Promise<void> {
+    // Over git the files come with the fetch, and cost no request.
+    if (this.git() !== null) return;
     const head = await this.head();
     if (head === null) return;
     const tree = await this.treeOf(head);
@@ -281,6 +304,8 @@ export class DataRefStore implements Loader {
     let t = this.trees.get(commit);
     if (t === undefined) {
       t = (async () => {
+        const local = await this.git()?.tree(commit).catch(() => null);
+        if (local) return local;
         const c = await this.gh.get<CommitResponse>(`${this.base}/git/commits/${commit}`);
         return this.gh.get<TreeResponse>(`${this.base}/git/trees/${c.tree.sha}?recursive=1`);
       })();
