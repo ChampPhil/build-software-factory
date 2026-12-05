@@ -88,3 +88,37 @@ describe("a ref that cannot be read", () => {
     await expect(failing("gh: You have exceeded a secondary rate limit (HTTP 403)").read("a.json")).rejects.toThrow(/rate limit/);
   });
 });
+
+describe("a command someone is waiting on checks its writes afterwards", () => {
+  it("returns at once, and makes a dropped write and the ones after it again, in order", async () => {
+    const { checkWrites, checkWritesLater } = await import("../src/lib/dataref.js");
+    const { gh } = fakeDataGitHub();
+    const dropped = new Set<string>();
+    const realGet = gh.get.bind(gh);
+    gh.get = (async (url: string) => {
+      const cmp = /\/compare\/(\w+)\.\.\./.exec(url);
+      return cmp !== null ? { status: dropped.has(cmp[1]!) ? "diverged" : "ahead" } : realGet(url);
+    }) as typeof gh.get;
+    const store = new DataRefStore(gh);
+    store.verifyDelaysMs = [1];
+    const made: string[] = [];
+    const add = (v: string) =>
+      store.updateJson<{ v: string[] }, void>("t.json", (c) => {
+        made.push(v);
+        return { next: c?.v.includes(v) === true ? null : { v: [...(c?.v ?? []), v] }, result: undefined };
+      }, v);
+    checkWritesLater();
+    try {
+      await add("a");
+      dropped.add((await store.head())!);
+      await add("b");
+      expect(made).toEqual(["a", "b"]);
+      await checkWrites();
+      expect(made).toEqual(["a", "b", "a", "b"]);
+      await checkWrites();
+      expect(made).toHaveLength(4);
+    } finally {
+      checkWritesLater(false);
+    }
+  });
+});

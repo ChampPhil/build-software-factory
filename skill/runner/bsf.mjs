@@ -17869,9 +17869,28 @@ __export(dataref_exports, {
   DATA_REF: () => DATA_REF,
   DataRefStore: () => DataRefStore,
   MEDIA_REF: () => MEDIA_REF,
-  RefMoved: () => RefMoved
+  RefMoved: () => RefMoved,
+  checkWrites: () => checkWrites,
+  checkWritesLater: () => checkWritesLater
 });
-var DATA_REF, MEDIA_REF, RefMoved, DataRefStore;
+function checkWritesLater(on = true) {
+  later = on;
+}
+async function checkWrites(opts = {}) {
+  while (unchecked.length > 0) {
+    const w = unchecked[0];
+    if (opts.dueOnly === true && Date.now() < w.at + (w.store.verifyDelaysMs.at(-1) ?? 0)) return;
+    unchecked.shift();
+    const dropped = await w.store.lost(w.sha, w.at);
+    if (!dropped && !w.paths.some((p) => replaying.has(p))) continue;
+    if (dropped) process.stderr.write(`a write to ${w.paths.join(", ")} was dropped from the ref; making it again
+`);
+    for (const p of w.paths) replaying.add(p);
+    await w.redo();
+  }
+  replaying.clear();
+}
+var DATA_REF, MEDIA_REF, RefMoved, unchecked, replaying, later, DataRefStore;
 var init_dataref = __esm({
   "src/lib/dataref.ts"() {
     "use strict";
@@ -17885,6 +17904,9 @@ var init_dataref = __esm({
       }
       ref;
     };
+    unchecked = [];
+    replaying = /* @__PURE__ */ new Set();
+    later = false;
     DataRefStore = class {
       constructor(gh, ref = DATA_REF) {
         this.gh = gh;
@@ -17911,13 +17933,20 @@ var init_dataref = __esm({
       async head() {
         return this.pinned !== void 0 ? this.pinned : this.fetchHead();
       }
-      /** Always asks GitHub: the compare-and-swap checks need the real head. */
+      /**
+       * Always asks GitHub: the compare-and-swap checks need the real head. Null
+       * only when there is no such ref: any other failure is thrown, because
+       * "nothing there" read from a refused request makes a command skip its work
+       * without a word.
+       */
       async fetchHead() {
         try {
           const r = await this.gh.get(`${this.base}/git/ref/${this.shortRef}`);
           return r.object.sha;
-        } catch {
-          return null;
+        } catch (e) {
+          const said2 = e instanceof Error ? e.message : String(e);
+          if (/\b404\b|Not Found|HTTP 409|Git Repository is empty/i.test(said2)) return null;
+          throw e;
         }
       }
       get base() {
@@ -18065,11 +18094,22 @@ var init_dataref = __esm({
         let lastError;
         for (let i = 0; i < attempts; i++) {
           try {
-            const sha = await this.commit(await build2(), message);
-            if (opts.verify === true && this.verifyDelaysMs.length > 0 && await this.lost(sha)) {
-              process.stderr.write(`the write "${message}" was dropped from ${this.ref}; making it again
+            let paths = [];
+            const sha = await this.commit(
+              await build2().then((c) => {
+                paths = c.map((x) => x.path);
+                return c;
+              }),
+              message
+            );
+            if (opts.verify === true && this.verifyDelaysMs.length > 0) {
+              if (later) {
+                unchecked.push({ store: this, sha, at: Date.now(), paths, redo: () => this.checkedNow(() => this.commitWithRetry(build2, message, attempts, opts)) });
+              } else if (await this.lost(sha)) {
+                process.stderr.write(`the write "${message}" was dropped from ${this.ref}; making it again
 `);
-              throw new RefMoved(this.ref);
+                throw new RefMoved(this.ref);
+              }
             }
             return sha;
           } catch (err) {
@@ -18097,8 +18137,12 @@ var init_dataref = __esm({
           try {
             const sha = await this.commit([{ path: path5, content: `${JSON.stringify(next, null, 2)}
 ` }], message, head);
-            if (opts.verify !== false && this.verifyDelaysMs.length > 0 && await this.lost(sha)) {
-              throw new RefMoved(this.ref);
+            if (opts.verify !== false && this.verifyDelaysMs.length > 0) {
+              if (later) {
+                unchecked.push({ store: this, sha, at: Date.now(), paths: [path5], redo: () => this.checkedNow(() => this.updateJson(path5, step, message, attempts, opts)) });
+              } else if (await this.lost(sha)) {
+                throw new RefMoved(this.ref);
+              }
             }
             this.lastRead.set(path5, `${JSON.stringify(next, null, 2)}
 `);
@@ -18113,16 +18157,24 @@ var init_dataref = __esm({
       }
       /** When a write is checked after it lands; none under the test runner unless a test sets them. */
       verifyDelaysMs = process.env["VITEST"] === void 0 ? [5e3, 15e3] : [];
+      /** A write made again is checked before anything else goes on. */
+      async checkedNow(write3) {
+        const was = later;
+        later = false;
+        try {
+          return await write3();
+        } finally {
+          later = was;
+        }
+      }
       /**
-       * Whether a commit this store wrote has since been dropped from the ref:
+       * Whether a commit this store wrote at `since` has been dropped from the ref:
        * the head no longer contains it. A head that only looks older than the
        * commit is a stale read, not a loss.
        */
-      async lost(sha) {
-        let waited = 0;
+      async lost(sha, since2 = Date.now()) {
         for (const at of this.verifyDelaysMs) {
-          await new Promise((r) => setTimeout(r, Math.max(0, at - waited)));
-          waited = at;
+          await new Promise((r) => setTimeout(r, Math.max(0, since2 + at - Date.now())));
           const head = await this.fetchHead();
           if (head === null) return true;
           if (head === sha) continue;
@@ -32639,7 +32691,9 @@ __export(budget_exports, {
   settle: () => settle,
   shareLimitUsd: () => shareLimitUsd,
   shareOf: () => shareOf,
+  spendMismatchItem: () => spendMismatchItem,
   sweepStale: () => sweepStale,
+  unrecordedCharge: () => unrecordedCharge,
   used: () => used,
   verifySpend: () => verifySpend
 });
@@ -32866,6 +32920,35 @@ function canStart(current, limits, pipeline, now) {
   const allowance = allowanceFor(doc, limits, pipeline, DETECTION.capCredits / 100);
   const left = availableUsd(doc, limits, pipeline);
   return allowance <= 0 ? { ok: false, reason: `$${left.usd.toFixed(2)} is left: ${left.because}` } : { ok: true, reason: `$${left.usd.toFixed(2)} is left, and a step would get $${allowance.toFixed(2)}` };
+}
+function unrecordedCharge(budget, steps2, now) {
+  const v = verifySpend(budget, steps2);
+  const gap = round42(v.budget_usd - v.steps_usd);
+  if (gap <= 0.01) return null;
+  return {
+    path: `steps/unrecorded/${budget.month}.json`,
+    record: { role: "unrecorded", run_id: "0", attempt: 1, at: now, cost_usd: gap, duration_sec: 0, note: "charged before 0.8.0 without a step record" }
+  };
+}
+function spendMismatchItem(v, id, fingerprint2, now) {
+  return {
+    schema: "work-item/1",
+    id,
+    created_at: now,
+    source: { kind: "review", ref: null, actor: "factory", via: null },
+    trigger_class: "self",
+    pipeline: "factory_health",
+    title: "The factory's two records of spend disagree",
+    body: `budget.json says $${v.budget_usd.toFixed(4)} and steps/ says $${v.steps_usd.toFixed(4)}. They are written by the same command, so a write was lost.`,
+    priority: "high",
+    fingerprint: fingerprint2,
+    status: "queued",
+    runs: [],
+    pr: null,
+    parent: null,
+    related: [],
+    spec: null
+  };
 }
 function verifySpend(budget, steps2, tolerance = 0.01) {
   const month = budget?.month ?? "";
@@ -37307,6 +37390,70 @@ var init_verdict_comment = __esm({
   }
 });
 
+// src/commands/budget-store.ts
+var budget_store_exports = {};
+__export(budget_store_exports, {
+  chargeStep: () => chargeStep,
+  holdStep: () => holdStep
+});
+async function holdStep(gh, req, limits, now) {
+  return new FactoryStore(gh).data.updateJson(
+    BUDGET_PATH,
+    (current) => {
+      const base = budgetOf(current);
+      const r = reserve(base, req, limits, now);
+      return { next: r.doc !== base ? r.doc : null, result: r };
+    },
+    `budget: reserve ${req.key}`
+  );
+}
+async function chargeStep(gh, input) {
+  const store = new FactoryStore(gh);
+  const { key, now } = input;
+  let heldSince = null;
+  const r = await store.data.updateJson(
+    BUDGET_PATH,
+    (current) => {
+      const base = budgetOf(current);
+      heldSince = base?.inflight.find((f) => f.key === key)?.started_at ?? null;
+      const out = settle(base, input, now);
+      return { next: out.doc === base || base !== null && base.settled.includes(key) ? null : out.doc, result: out };
+    },
+    `budget: settle ${key}`
+  );
+  const parsed = parseBudgetKey(key);
+  if (parsed !== null && r.chargedUsd > 0) {
+    const started = heldSince === null ? Date.parse(now) : Date.parse(heldSince);
+    const billed = input.billedMinutes === void 0 ? null : await input.billedMinutes(parsed.run);
+    const record = {
+      role: parsed.role,
+      run_id: parsed.run,
+      attempt: parsed.attempt,
+      at: now,
+      cost_usd: r.chargedUsd,
+      duration_sec: Math.max(0, Math.round((Date.parse(now) - started) / 1e3)),
+      ...billed === null ? {} : { billed_minutes: billed },
+      ...input.model === void 0 ? {} : { model: input.model },
+      ...input.tokens === void 0 ? {} : { tokens: input.tokens }
+    };
+    await store.put([{ path: `steps/${parsed.run}/${parsed.role}-${parsed.attempt}.json`, content: `${JSON.stringify(record, null, 2)}
+` }], `steps: ${key}`);
+    await advanceLiveFromSteps(gh, parsed.run).catch(() => void 0);
+    await advanceLiveForActionsRun(gh, parsed.run, parsed.role, r.chargedUsd).catch(() => void 0);
+  }
+  return { chargedUsd: r.chargedUsd, reason: r.reason };
+}
+var budgetOf;
+var init_budget_store = __esm({
+  "src/commands/budget-store.ts"() {
+    "use strict";
+    init_store();
+    init_budget();
+    init_run_lifecycle();
+    budgetOf = (raw) => raw !== null && raw.schema === "budget/2" ? raw : null;
+  }
+});
+
 // src/commands/stall.ts
 var stall_exports = {};
 __export(stall_exports, {
@@ -37609,25 +37756,25 @@ async function sweepAwIssues(opts) {
     const body = issue.body ?? "";
     const runId2 = /actions\/runs\/(\d+)/.exec(body)?.[1];
     const pullNumber = /\/pull\/(\d+)/.exec(body)?.[1];
-    let later = false;
+    let later2 = false;
     if (runId2 !== void 0) {
       const run4 = await gh.get(`repos/${gh.repo}/actions/runs/${runId2}`).catch(() => null);
       if (run4 !== null && run4.head_branch !== null) {
         const ok = await gh.get(
           `repos/${gh.repo}/actions/workflows/${run4.workflow_id}/runs?branch=${encodeURIComponent(run4.head_branch)}&status=success&per_page=1`
         ).catch(() => ({ workflow_runs: [] }));
-        later = ok.workflow_runs.some((r) => Date.parse(r.created_at) > Date.parse(issue.created_at));
+        later2 = ok.workflow_runs.some((r) => Date.parse(r.created_at) > Date.parse(issue.created_at));
       }
     }
     let pullClosed = false;
     if (pullNumber !== void 0) {
       pullClosed = await gh.get(`repos/${gh.repo}/pulls/${pullNumber}`).then((p) => p.state !== "open", () => false);
     }
-    const action = awIssueAction({ title: issue.title, answeredByLaterSuccess: later, pullClosed });
+    const action = awIssueAction({ title: issue.title, answeredByLaterSuccess: later2, pullClosed });
     if (action === "close") {
-      await say(gh, issue.number, later ? "A later run of this workflow on the same branch passed, so the failure was transient or has been fixed. Closed by the factory." : "The pull request this was about is closed. Closed by the factory.");
+      await say(gh, issue.number, later2 ? "A later run of this workflow on the same branch passed, so the failure was transient or has been fixed. Closed by the factory." : "The pull request this was about is closed. Closed by the factory.");
       await gh.send("PATCH", `repos/${gh.repo}/issues/${issue.number}`, { state: "closed", state_reason: "completed" }).catch(() => void 0);
-      done.push(`#${issue.number}: closed, ${later ? "a later run passed" : "its PR is closed"}`);
+      done.push(`#${issue.number}: closed, ${later2 ? "a later run passed" : "its PR is closed"}`);
     } else if (action === "recompile" && !await hasMarker(gh, issue.number, "bsf:recompile-requested")) {
       const sent = await gh.dispatchWorkflow("factory-recompile.yml", void 0, {}).then(() => true, () => false);
       await say(gh, issue.number, `<!-- bsf:recompile-requested -->
@@ -37767,70 +37914,6 @@ var init_sweep = __esm({
     held = (p) => p.labels.some((l) => l.name === HOLD_LABEL);
     alreadyNudged = (gh, number) => hasMarker(gh, number, NUDGE_MARKER);
     CHECK_EXPIRY_MS = 6 * HOUR;
-  }
-});
-
-// src/commands/budget-store.ts
-var budget_store_exports = {};
-__export(budget_store_exports, {
-  chargeStep: () => chargeStep,
-  holdStep: () => holdStep
-});
-async function holdStep(gh, req, limits, now) {
-  return new FactoryStore(gh).data.updateJson(
-    BUDGET_PATH,
-    (current) => {
-      const base = budgetOf(current);
-      const r = reserve(base, req, limits, now);
-      return { next: r.doc !== base ? r.doc : null, result: r };
-    },
-    `budget: reserve ${req.key}`
-  );
-}
-async function chargeStep(gh, input) {
-  const store = new FactoryStore(gh);
-  const { key, now } = input;
-  let heldSince = null;
-  const r = await store.data.updateJson(
-    BUDGET_PATH,
-    (current) => {
-      const base = budgetOf(current);
-      heldSince = base?.inflight.find((f) => f.key === key)?.started_at ?? null;
-      const out = settle(base, input, now);
-      return { next: out.doc === base || base !== null && base.settled.includes(key) ? null : out.doc, result: out };
-    },
-    `budget: settle ${key}`
-  );
-  const parsed = parseBudgetKey(key);
-  if (parsed !== null && r.chargedUsd > 0) {
-    const started = heldSince === null ? Date.parse(now) : Date.parse(heldSince);
-    const billed = input.billedMinutes === void 0 ? null : await input.billedMinutes(parsed.run);
-    const record = {
-      role: parsed.role,
-      run_id: parsed.run,
-      attempt: parsed.attempt,
-      at: now,
-      cost_usd: r.chargedUsd,
-      duration_sec: Math.max(0, Math.round((Date.parse(now) - started) / 1e3)),
-      ...billed === null ? {} : { billed_minutes: billed },
-      ...input.model === void 0 ? {} : { model: input.model },
-      ...input.tokens === void 0 ? {} : { tokens: input.tokens }
-    };
-    await store.put([{ path: `steps/${parsed.run}/${parsed.role}-${parsed.attempt}.json`, content: `${JSON.stringify(record, null, 2)}
-` }], `steps: ${key}`);
-    await advanceLiveFromSteps(gh, parsed.run).catch(() => void 0);
-    await advanceLiveForActionsRun(gh, parsed.run, parsed.role, r.chargedUsd).catch(() => void 0);
-  }
-  return { chargedUsd: r.chargedUsd, reason: r.reason };
-}
-var budgetOf;
-var init_budget_store = __esm({
-  "src/commands/budget-store.ts"() {
-    "use strict";
-    init_store();
-    init_budget();
-    init_run_lifecycle();
-    budgetOf = (raw) => raw !== null && raw.schema === "budget/2" ? raw : null;
   }
 });
 
@@ -72299,6 +72382,7 @@ var askAnthropic, MAX_REQUESTS_PER_TURN, HEARTBEAT_EVERY_MS, JOB_MS, STATE_EVERY
 var init_talk_agent = __esm({
   "src/commands/talk-agent.ts"() {
     "use strict";
+    init_dataref();
     init_github();
     init_prices();
     init_store();
@@ -72351,6 +72435,8 @@ var init_talk_agent = __esm({
       trustCache = /* @__PURE__ */ new Map();
       openWork = [];
       begun = 0;
+      /** The message for a reply just heard, on the page before the reply is filed. */
+      queued;
       log;
       labels() {
         return (this.issue.labels ?? []).map((l) => typeof l === "string" ? l : l.name ?? "").filter((n) => n !== "");
@@ -72516,6 +72602,11 @@ ${t.text}`);
        */
       async hear(replies) {
         let answer = false;
+        const kinds = replies.map((c) => {
+          const body = (c.body ?? "").trim();
+          return /^\/retry\b/i.test(body) ? "retry" : readReply(this.convo, body, c.id).kind;
+        });
+        if (!kinds.includes("agree") && kinds.some((k) => k !== "stale")) this.queued ??= this.newComment();
         for (const c of replies) {
           this.lastSeen = Math.max(this.lastSeen, c.id);
           const body = (c.body ?? "").trim();
@@ -72526,9 +72617,13 @@ ${t.text}`);
           }
           const reading = readReply(this.convo, body, c.id);
           if (reading.kind === "agree") {
-            await this.addTurns([{ at: this.o.now().toISOString(), who: "person", text: body, comment: c.id, login }], "waiting");
             const running = await this.o.runningRuns().catch(() => 0);
             const r = await agree({ gh: this.o.gh, workItem: this.entry.work_item, version: reading.version, by: login, now: this.o.now().toISOString(), maxRuns: this.o.maxRuns, running });
+            const said2 = { at: this.o.now().toISOString(), who: "person", text: body, comment: c.id, login };
+            await this.record(
+              (cur) => cur.turns.some((t) => t.comment === c.id && t.who === "person") ? cur : { ...cur, turns: [...cur.turns, said2], last_comment_id: Math.max(cur.last_comment_id ?? 0, c.id) },
+              "agreement heard"
+            );
             if (r.kind === "stale") {
               await this.say(`That summary has been replaced. The newest is v${r.latest ?? "?"}: reply /agree to start it, or tell me what's wrong.`);
               continue;
@@ -72588,14 +72683,41 @@ ${text2}`);
         comment.looking("Reading the request");
         return comment;
       }
-      async turn(comment = this.newComment()) {
+      /**
+       * Say who is writing, in the record and on the status comment. For a new
+       * request this is also where intake's work item arrives. Returns why the
+       * conversation is not this job's, when it is not.
+       */
+      async claim(pending) {
+        if (pending !== null) {
+          this.entry = await pending;
+          if (this.entry === null) return { why: "intake did not open a conversation for this issue", say: "I couldn't find this request in the factory's records. Reply /retry to start it." };
+          if (this.entry.status !== "in_conversation") return { why: `the request is ${this.entry.status}`, say: "This request is already being handled." };
+          this.convo = await readBrainstorm(this.o.gh, this.entry.work_item) ?? empty(this.entry.work_item);
+          if (heldLive(this.convo, this.o.now()) && this.convo.holder !== this.o.holder) return { why: "another job is holding this conversation", say: "This request is already being handled." };
+        }
+        await this.record((c) => this.held_(c, "writing"), "writing");
+        await this.status("Talking it through. Writing a reply.");
+        return null;
+      }
+      take() {
+        const comment = this.queued ?? this.newComment();
+        this.queued = void 0;
+        return comment;
+      }
+      async turn(comment = this.take(), pending = null) {
         if (this.messages.at(-1)?.role === "assistant") this.messages.push({ role: "user", content: "(They asked you to carry on.)" });
         let proposal = null;
         let stop2 = null;
         let note = "";
-        await this.record((c) => this.held_(c, "writing"), "writing");
-        await this.status("Talking it through. Writing a reply.");
+        let notOurs = false;
+        const claimed = this.claim(pending).then((left2) => {
+          notOurs = left2 !== null;
+          return left2;
+        });
+        claimed.catch(() => void 0);
         for (let n = 0; ; n++) {
+          if (notOurs) break;
           if (this.spent >= this.allowance) {
             note = `I've used this conversation's allowance ($${this.o.limitUsd.toFixed(2)}). An owner can raise \`limits.brainstorm_usd\` and reply /retry.`;
             break;
@@ -72654,6 +72776,13 @@ ${text2}`);
           }
           this.messages.push({ role: "user", content: results });
         }
+        const left = await claimed;
+        if (left !== null) {
+          comment.paragraph();
+          comment.write(left.say);
+          await comment.finish("");
+          return this.report("left", left.why);
+        }
         if (note !== "") comment.paragraph();
         if (note !== "") comment.write(note);
         await comment.finish(proposal === null ? stop2 === null ? "I have nothing to add yet. Tell me more, or reply /retry." : "" : "Here is what I'd build.");
@@ -72708,6 +72837,7 @@ ${summaryText(summary2)}`, comment: posted.id });
               if (h.answer) return null;
             }
           }
+          await checkWrites({ dueOnly: true }).catch((e) => this.log(`could not check earlier writes: ${e instanceof Error ? e.message : String(e)}`));
           const now = this.o.now().getTime();
           if (now - looked2 >= STATE_EVERY_MS) {
             looked2 = now;
@@ -72811,33 +72941,25 @@ ${summaryText(summary2)}`, comment: posted.id });
         if (!answer) return this.report("skipped", "nothing is waiting for an answer");
         const remaining = Math.round((this.o.limitUsd - this.spentBefore) * 100) / 100;
         if (remaining < 0.01) {
-          await this.say(`This conversation has used its allowance ($${this.o.limitUsd.toFixed(2)}). An owner can raise \`limits.brainstorm_usd\`, then reply /retry.`);
+          await this.take().finish(`This conversation has used its allowance ($${this.o.limitUsd.toFixed(2)}). An owner can raise \`limits.brainstorm_usd\`, then reply /retry.`);
           await this.status("Stopped: the conversation's allowance is spent.");
           return this.report("refused", "the conversation's allowance is spent");
         }
+        const first = this.take();
         const hold = await this.o.money.reserve(remaining);
         if (!hold.ok) {
-          await this.say(`I can't start: ${hold.reason}. The monthly budget is on the dashboard's Factory page; reply /retry after raising it.`);
+          await first.finish(`I can't start: ${hold.reason}. The monthly budget is on the dashboard's Factory page; reply /retry after raising it.`);
           await this.status(`Stopped: over budget. ${hold.reason}.`);
           return this.report("refused", hold.reason);
         }
         this.held = true;
         this.allowance = hold.allowanceUsd;
         try {
-          let comment;
-          if (pending !== null) {
-            comment = this.newComment();
-            this.entry = await pending;
-            if (this.entry === null || this.entry.status !== "in_conversation") {
-              await comment.finish(this.entry === null ? "I couldn't find this request in the factory's records. Reply /retry to start it." : "This request is already being handled.");
-              return this.report("left", "intake did not open a conversation for this issue");
-            }
-            this.convo = await readBrainstorm(this.o.gh, this.entry.work_item) ?? empty(this.entry.work_item);
-            if (heldLive(this.convo, this.o.now()) && this.convo.holder !== this.o.holder) return this.report("left", "another job is holding this conversation");
-          }
+          let comment = first;
           for (; ; ) {
-            const ended = await this.turn(comment);
+            const ended = await this.turn(comment, pending);
             comment = void 0;
+            pending = null;
             if (ended !== null) return ended;
             if (this.spent >= this.allowance) {
               await this.release("parked");
@@ -72913,6 +73035,7 @@ async function finish(o, model, key, startedAt, report) {
   const endedAt = (/* @__PURE__ */ new Date()).toISOString();
   const tokens = { in: report.tokens.in, out: report.tokens.out, ...report.tokens.cached > 0 ? { cached: report.tokens.cached } : {} };
   if (report.held) {
+    await checkWrites();
     const r = await chargeStep(o.gh, { key, agentUsd: report.spentUsd, detectionUsd: 0, pipeline: "product_work", model, tokens, now: endedAt });
     o.log(`${key}: ${r.reason}`);
   }
@@ -72967,6 +73090,7 @@ var init_talk_run = __esm({
   "src/commands/talk-run.ts"() {
     "use strict";
     init_sdk();
+    init_dataref();
     init_ids();
     init_prices();
     init_store();
@@ -78424,14 +78548,14 @@ async function findAppliedReviews(opts) {
     }
     const found = [];
     for (const note of notes) {
-      const later = commits.filter((commit) => {
+      const later2 = commits.filter((commit) => {
         const date = commit.commit?.committer?.date;
         return typeof commit.sha === "string" && typeof date === "string" && date > (note.created_at ?? "");
       });
-      if (later.length === 0) continue;
+      if (later2.length === 0) continue;
       let sawFiles = false;
       let hit = false;
-      for (const commit of later) {
+      for (const commit of later2) {
         const files2 = await Promise.resolve(filesInCommit2(commit.sha ?? ""));
         if (files2.length > 0) sawFiles = true;
         if (files2.includes(note.path ?? "")) hit = true;
@@ -79082,7 +79206,7 @@ function toYaml(doc) {
 import { readFileSync as readFileSync60, appendFileSync as appendFileSync8, writeFileSync as writeFileSync32, mkdirSync as mkdirSync34, existsSync as existsSync57, readdirSync as readdirSync28, statSync as statSync18, rmSync as rmSync11 } from "node:fs";
 import { dirname as dirname24, join as join61 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-var VERSION3 = "0.8.0-rc.2";
+var VERSION3 = "0.8.0-rc.3";
 var USAGE2 = `bsf ${VERSION3} \u2014 Build Software Factory runner
 
   bsf policy --pr N [--report-check NAME]
@@ -80272,8 +80396,6 @@ async function chiefOfStaff(cfg, gh) {
   if (key === void 0 || key === "") return {};
   if (pausedPipelines(await budgetState(cfg, gh)).includes("product_work")) return {};
   const { anthropicComplete: anthropicComplete2 } = await Promise.resolve().then(() => (init_chief_of_staff(), chief_of_staff_exports));
-  const { FactoryStore: FactoryStore4 } = await Promise.resolve().then(() => (init_store(), store_exports));
-  const store = new FactoryStore4(gh);
   const model = cfg.models?.["chief_of_staff"] ?? "claude-haiku-5-5";
   const cap = (text2, n) => text2 === null ? "" : text2.slice(0, n);
   return {
@@ -80290,15 +80412,9 @@ async function chiefOfStaff(cfg, gh) {
         return { featureMap: cap(featureMap, 6e3), history: h.length > 3e3 ? h.slice(-3e3) : h };
       },
       charge: async (usd2, chargeKey) => {
-        await store.data.updateJson(
-          BUDGET_PATH,
-          (current) => {
-            const base = current !== null && current.schema === "budget/2" ? current : null;
-            const r = settle(base, { key: chargeKey, agentUsd: usd2, detectionUsd: 0, pipeline: "product_work" }, nowIso());
-            return { next: r.doc, result: null };
-          },
-          `budget: routing ${chargeKey}`
-        );
+        const { chargeStep: chargeStep2 } = await Promise.resolve().then(() => (init_budget_store(), budget_store_exports));
+        const key2 = `${process.env["GITHUB_RUN_ID"] ?? "0"}-${process.env["GITHUB_RUN_ATTEMPT"] ?? "1"}-${chargeKey}`;
+        await chargeStep2(gh, { key: key2, agentUsd: usd2, detectionUsd: 0, pipeline: "product_work", model, now: nowIso() });
       }
     }
   };
@@ -80312,6 +80428,7 @@ async function ciWatch(gh, cfg) {
   }
 }
 async function intakeCommand(args) {
+  (await Promise.resolve().then(() => (init_dataref(), dataref_exports))).checkWritesLater();
   const cfg = await factoryConfig();
   const gh = new GitHub({ repo: requireRepo() });
   const eventName = typeof args["event-name"] === "string" ? args["event-name"] : process.env["GITHUB_EVENT_NAME"] ?? "";
@@ -80959,17 +81076,14 @@ async function budgetSettleCommand(args) {
 }
 async function rederiveMonth(gh, store) {
   const { corrections: corrections2, correctedBudget: correctedBudget2, meteredFrom: meteredFrom2, rederivedPath: rederivedPath2 } = await Promise.resolve().then(() => (init_budget_rederive(), budget_rederive_exports));
+  const { unrecordedCharge: unrecordedCharge2 } = await Promise.resolve().then(() => (init_budget(), budget_exports));
   const { githubSweepDeps: githubSweepDeps2 } = await Promise.resolve().then(() => (init_budget_sweep(), budget_sweep_exports));
   const { RefMoved: RefMoved2 } = await Promise.resolve().then(() => (init_dataref(), dataref_exports));
   const month = nowIso().slice(0, 7);
   if (await store.data.read(rederivedPath2(month)) !== null) return;
   const raw = await store.data.readJson(BUDGET_PATH);
   if (raw === null || raw.schema !== "budget/2" || raw.month !== month) return;
-  const steps2 = [];
-  for (const path5 of (await store.data.list("steps/")).filter((n) => n.endsWith(".json"))) {
-    const d = await store.data.readJson(path5).catch(() => null);
-    if (d !== null && typeof d.cost_usd === "number" && typeof d.at === "string") steps2.push({ ...d, path: path5 });
-  }
+  const steps2 = await stepRecords(store);
   const deps = githubSweepDeps2(gh, (l) => void process.stdout.write(`${l}
 `));
   const found = await corrections2(steps2, month, async (run4) => {
@@ -81002,7 +81116,11 @@ async function rederiveMonth(gh, store) {
 ` });
       }
       const doc = correctedBudget2(current, found.changes, (k) => pipelines.get(k) ?? null, nowIso());
-      const marker = { month, at: nowIso(), corrected: found.changes, kept_as_charged: found.unmatched };
+      const to = new Map(found.changes.map((c) => [c.path, c.to]));
+      const missing = unrecordedCharge2(doc, steps2.map((s) => ({ at: s.at, cost_usd: to.get(s.path) ?? s.cost_usd })), nowIso());
+      if (missing !== null) changes.push({ path: missing.path, content: `${JSON.stringify(missing.record, null, 2)}
+` });
+      const marker = { month, at: nowIso(), corrected: found.changes, kept_as_charged: found.unmatched, unrecorded_usd: missing?.record["cost_usd"] ?? 0 };
       await store.data.commit(
         [...changes, { path: BUDGET_PATH, content: `${JSON.stringify(doc, null, 2)}
 ` }, { path: rederivedPath2(month), content: `${JSON.stringify(marker, null, 2)}
@@ -81021,21 +81139,26 @@ async function rederiveMonth(gh, store) {
     }
   }
 }
+async function stepRecords(store) {
+  const out = [];
+  for (const path5 of (await store.data.list("steps/")).filter((n) => n.endsWith(".json"))) {
+    const d = await store.data.readJson(path5).catch(() => null);
+    if (d !== null && typeof d.cost_usd === "number" && typeof d.at === "string") out.push({ ...d, path: path5 });
+  }
+  return out;
+}
 async function budgetVerifyCommand() {
   const gh = new GitHub({ repo: requireRepo() });
   const { FactoryStore: FactoryStore4, LEDGER: LEDGER2, json: json2, workItemPath: workItemPath2 } = await Promise.resolve().then(() => (init_store(), store_exports));
   const store = new FactoryStore4(gh);
   await rederiveMonth(gh, store).catch((e) => process.stdout.write(`could not correct this month's charges (${e instanceof Error ? e.message : String(e)})
 `));
+  await store.data.pin();
   const raw = await store.data.readJson(BUDGET_PATH);
   const doc = raw !== null && raw.schema === "budget/2" ? raw : null;
-  const names2 = (await store.data.list("steps/")).filter((n) => n.endsWith(".json"));
-  const steps2 = [];
-  for (const n of names2) {
-    const d = await store.data.readJson(n).catch(() => null);
-    if (d !== null && typeof d.cost_usd === "number" && typeof d.at === "string") steps2.push({ at: d.at, cost_usd: d.cost_usd });
-  }
-  const { verifySpend: verifySpend2 } = await Promise.resolve().then(() => (init_budget(), budget_exports));
+  const steps2 = await stepRecords(store);
+  store.data.unpin();
+  const { verifySpend: verifySpend2, spendMismatchItem: spendMismatchItem2 } = await Promise.resolve().then(() => (init_budget(), budget_exports));
   const v = verifySpend2(doc, steps2);
   process.stdout.write(`budget.json $${v.budget_usd.toFixed(4)}, steps/ $${v.steps_usd.toFixed(4)}: ${v.ok ? "they agree" : `they differ by $${v.difference_usd.toFixed(4)}`}
 `);
@@ -81047,24 +81170,7 @@ async function budgetVerifyCommand() {
   const fp = fingerprint2({ title: "factory_health", body: "spend_mismatch" });
   if (!ledger.open.some((o) => o.fingerprint === fp && o.status === "queued")) {
     const id = workItemId2(Date.parse(now));
-    const item = {
-      schema: "work-item/1",
-      id,
-      created_at: now,
-      source: { kind: "review_routed", ref: null, actor: "factory", via: null },
-      trigger_class: "self",
-      pipeline: "factory_health",
-      title: "The factory's two records of spend disagree",
-      body: `budget.json says $${v.budget_usd.toFixed(4)} and steps/ says $${v.steps_usd.toFixed(4)}. They are written by the same command, so a write was lost.`,
-      priority: "high",
-      fingerprint: fp,
-      status: "queued",
-      runs: [],
-      pr: null,
-      parent: null,
-      related: [],
-      spec: null
-    };
+    const item = spendMismatchItem2(v, id, fp, now);
     await store.put(
       [
         { path: workItemPath2(id), content: json2(item) },
@@ -81082,6 +81188,7 @@ async function budgetMinutesCommand() {
   const store = new FactoryStore4(gh);
   const month = nowIso().slice(0, 7);
   let used2 = 0;
+  await store.data.pin();
   for (const n of (await store.data.list("steps/")).filter((x) => x.endsWith(".json"))) {
     const d = await store.data.readJson(n).catch(() => null);
     if (d !== null && typeof d.at === "string" && d.at.startsWith(month) && typeof d.billed_minutes === "number") used2 += d.billed_minutes;
@@ -81147,20 +81254,11 @@ async function sweepStaleHolds(gh) {
 `);
   const verdicts = await staleHolds2(raw, now, STALE_HOLD_SEC, githubSweepDeps2(gh, log));
   if (verdicts.length === 0) return;
-  await store.data.updateJson(
-    BUDGET_PATH,
-    (current) => {
-      if (current === null || current.schema !== "budget/2") return { next: null, result: null };
-      let doc = current;
-      for (const v of verdicts) {
-        if (!doc.inflight.some((f) => f.key === v.key)) continue;
-        doc = settle(doc, { key: v.key, agentUsd: v.agentUsd, detectionUsd: v.detectionUsd, ...v.pipeline === void 0 ? {} : { pipeline: v.pipeline } }, now).doc;
-      }
-      return { next: doc === current ? null : doc, result: null };
-    },
-    `budget: settle ${verdicts.length} hold(s) whose step ended`
-  );
-  for (const v of verdicts) log(`budget: settled ${v.key}: ${v.why}`);
+  const { chargeStep: chargeStep2 } = await Promise.resolve().then(() => (init_budget_store(), budget_store_exports));
+  for (const v of verdicts) {
+    await chargeStep2(gh, { key: v.key, agentUsd: v.agentUsd, detectionUsd: v.detectionUsd, ...v.pipeline === void 0 ? {} : { pipeline: v.pipeline }, now });
+    log(`budget: settled ${v.key}: ${v.why}`);
+  }
 }
 async function budgetCommand(args) {
   const cfg = await factoryConfig();
@@ -81467,6 +81565,7 @@ async function talkCommand(second, args) {
   if (apiKey === "") die("ANTHROPIC_API_KEY is not set, so the conversation cannot be held");
   const cfg = await factoryConfig();
   const { talkRun: talkRun2 } = await Promise.resolve().then(() => (init_talk_run(), talk_run_exports));
+  (await Promise.resolve().then(() => (init_dataref(), dataref_exports))).checkWritesLater();
   const server = process.env["GITHUB_SERVER_URL"] ?? "https://github.com";
   const actionsRun = Number(process.env["GITHUB_RUN_ID"] ?? "") || Date.now();
   const repo = requireRepo();
@@ -83411,7 +83510,10 @@ async function scoreCommand(args) {
   );
   return 0;
 }
-main(process.argv.slice(2)).then((code) => process.exit(code)).catch((err) => {
+main(process.argv.slice(2)).then(async (code) => {
+  await (await Promise.resolve().then(() => (init_dataref(), dataref_exports))).checkWrites();
+  process.exit(code);
+}).catch((err) => {
   process.stderr.write(`bsf: ${err.message ?? String(err)}
 `);
   process.exit(2);

@@ -61,6 +61,44 @@ export class RefMoved extends Error {
   }
 }
 
+/** A write whose check is still to come: what it wrote, and how to make it again. */
+interface Unchecked {
+  readonly store: DataRefStore;
+  readonly sha: string;
+  readonly at: number;
+  readonly paths: readonly string[];
+  readonly redo: () => Promise<unknown>;
+}
+
+const unchecked: Unchecked[] = [];
+/** Paths a dropped write touched: later writes to them are made again too, in order. */
+const replaying = new Set<string>();
+let later = false;
+
+/**
+ * Checking that a write stayed on the ref takes 15 seconds. A command someone
+ * is waiting on answers first and checks after: each verified write returns as
+ * soon as it lands, and `checkWrites` confirms them all before the command ends.
+ */
+export function checkWritesLater(on = true): void {
+  later = on;
+}
+
+/** Make again, in order, whatever was dropped. `dueOnly` never waits. */
+export async function checkWrites(opts: { readonly dueOnly?: boolean } = {}): Promise<void> {
+  while (unchecked.length > 0) {
+    const w = unchecked[0]!;
+    if (opts.dueOnly === true && Date.now() < w.at + (w.store.verifyDelaysMs.at(-1) ?? 0)) return;
+    unchecked.shift();
+    const dropped = await w.store.lost(w.sha, w.at);
+    if (!dropped && !w.paths.some((p) => replaying.has(p))) continue;
+    if (dropped) process.stderr.write(`a write to ${w.paths.join(", ")} was dropped from the ref; making it again\n`);
+    for (const p of w.paths) replaying.add(p);
+    await w.redo();
+  }
+  replaying.clear();
+}
+
 export class DataRefStore implements Loader {
   constructor(
     private readonly gh: GitHub,
@@ -296,10 +334,21 @@ export class DataRefStore implements Loader {
     let lastError: unknown;
     for (let i = 0; i < attempts; i++) {
       try {
-        const sha = await this.commit(await build(), message);
-        if (opts.verify === true && this.verifyDelaysMs.length > 0 && (await this.lost(sha))) {
-          process.stderr.write(`the write "${message}" was dropped from ${this.ref}; making it again\n`);
-          throw new RefMoved(this.ref);
+        let paths: readonly string[] = [];
+        const sha = await this.commit(
+          await build().then((c) => {
+            paths = c.map((x) => x.path);
+            return c;
+          }),
+          message,
+        );
+        if (opts.verify === true && this.verifyDelaysMs.length > 0) {
+          if (later) {
+            unchecked.push({ store: this, sha, at: Date.now(), paths, redo: () => this.checkedNow(() => this.commitWithRetry(build, message, attempts, opts)) });
+          } else if (await this.lost(sha)) {
+            process.stderr.write(`the write "${message}" was dropped from ${this.ref}; making it again\n`);
+            throw new RefMoved(this.ref);
+          }
         }
         return sha;
       } catch (err) {
@@ -341,8 +390,12 @@ export class DataRefStore implements Loader {
         // lands, and made again from a fresh read if it was lost. `step` is
         // idempotent for every caller (a key already settled or held is not
         // applied twice), so making it again is safe.
-        if (opts.verify !== false && this.verifyDelaysMs.length > 0 && (await this.lost(sha))) {
-          throw new RefMoved(this.ref);
+        if (opts.verify !== false && this.verifyDelaysMs.length > 0) {
+          if (later) {
+            unchecked.push({ store: this, sha, at: Date.now(), paths: [path], redo: () => this.checkedNow(() => this.updateJson(path, step, message, attempts, opts)) });
+          } else if (await this.lost(sha)) {
+            throw new RefMoved(this.ref);
+          }
         }
         this.lastRead.set(path, `${JSON.stringify(next, null, 2)}\n`);
         return result;
@@ -358,16 +411,25 @@ export class DataRefStore implements Loader {
   /** When a write is checked after it lands; none under the test runner unless a test sets them. */
   verifyDelaysMs: readonly number[] = process.env["VITEST"] === undefined ? [5_000, 15_000] : [];
 
+  /** A write made again is checked before anything else goes on. */
+  private async checkedNow<T>(write: () => Promise<T>): Promise<T> {
+    const was = later;
+    later = false;
+    try {
+      return await write();
+    } finally {
+      later = was;
+    }
+  }
+
   /**
-   * Whether a commit this store wrote has since been dropped from the ref:
+   * Whether a commit this store wrote at `since` has been dropped from the ref:
    * the head no longer contains it. A head that only looks older than the
    * commit is a stale read, not a loss.
    */
-  private async lost(sha: string): Promise<boolean> {
-    let waited = 0;
+  async lost(sha: string, since: number = Date.now()): Promise<boolean> {
     for (const at of this.verifyDelaysMs) {
-      await new Promise((r) => setTimeout(r, Math.max(0, at - waited)));
-      waited = at;
+      await new Promise((r) => setTimeout(r, Math.max(0, since + at - Date.now())));
       const head = await this.fetchHead();
       if (head === null) return true;
       if (head === sha) continue;

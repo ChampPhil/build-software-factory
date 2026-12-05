@@ -82,7 +82,7 @@ import { fileURLToPath } from "node:url";
  * and can be tested without a model.
  */
 
-const VERSION = "0.8.0-rc.2";
+const VERSION = "0.8.0-rc.3";
 
 const USAGE = `bsf ${VERSION} — Build Software Factory runner
 
@@ -1524,8 +1524,6 @@ async function chiefOfStaff(cfg: FactoryConfig, gh: GitHub): Promise<{ router?: 
   if (key === undefined || key === "") return {};
   if (pausedPipelines(await budgetState(cfg, gh)).includes("product_work")) return {};
   const { anthropicComplete } = await import("./commands/chief-of-staff.js");
-  const { FactoryStore } = await import("./lib/store.js");
-  const store = new FactoryStore(gh);
   const model = (cfg.models)?.["chief_of_staff"] ?? "claude-haiku-5-5";
   const cap = (text: string | null, n: number): string => (text === null ? "" : text.slice(0, n));
   return {
@@ -1572,6 +1570,8 @@ async function ciWatch(
 }
 
 async function intakeCommand(args: Args): Promise<number> {
+  // The conversation and the next run wait on what this records.
+  (await import("./lib/dataref.js")).checkWritesLater();
   const cfg = await factoryConfig();
   const gh = new GitHub({ repo: requireRepo() });
   const eventName =
@@ -2890,6 +2890,8 @@ async function talkCommand(second: string | undefined, args: Args): Promise<numb
   if (apiKey === "") die("ANTHROPIC_API_KEY is not set, so the conversation cannot be held");
   const cfg = await factoryConfig();
   const { talkRun } = await import("./commands/talk-run.js");
+  // Someone is waiting for the answer: writes are checked while it is written.
+  (await import("./lib/dataref.js")).checkWritesLater();
   const server = process.env["GITHUB_SERVER_URL"] ?? "https://github.com";
   const actionsRun = Number(process.env["GITHUB_RUN_ID"] ?? "") || Date.now();
   const repo = requireRepo();
@@ -5043,7 +5045,10 @@ async function scoreCommand(args: Args): Promise<number> {
 }
 
 main(process.argv.slice(2))
-  .then((code) => process.exit(code))
+  .then(async (code) => {
+    await (await import("./lib/dataref.js")).checkWrites();
+    process.exit(code);
+  })
   .catch((err: unknown) => {
     process.stderr.write(`bsf: ${(err as Error).message ?? String(err)}\n`);
     process.exit(2);

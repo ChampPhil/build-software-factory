@@ -13,6 +13,7 @@
  * come to the same thing.
  */
 import type Anthropic from "@anthropic-ai/sdk";
+import { checkWrites } from "../lib/dataref.js";
 import { effectiveAssociation, type GitHub } from "../lib/github.js";
 import { priceRequest } from "../lib/prices.js";
 import { FactoryStore, workItemPath } from "../lib/store.js";
@@ -145,6 +146,8 @@ class Conversation {
   private readonly trustCache = new Map<string, boolean>();
   private openWork: readonly OpenWorkLine[] = [];
   private begun = 0;
+  /** The message for a reply just heard, on the page before the reply is filed. */
+  private queued: TalkComment | undefined;
   private readonly log: (line: string) => void;
 
   constructor(
@@ -338,6 +341,12 @@ class Conversation {
    */
   private async hear(replies: readonly IssueComment[]): Promise<{ readonly end: TalkReport | null; readonly answer: boolean }> {
     let answer = false;
+    const kinds = replies.map((c) => {
+      const body = (c.body ?? "").trim();
+      return /^\/retry\b/i.test(body) ? "retry" : readReply(this.convo, body, c.id).kind;
+    });
+    // They see it was read at once; filing it takes a few seconds.
+    if (!kinds.includes("agree") && kinds.some((k) => k !== "stale")) this.queued ??= this.newComment();
     for (const c of replies) {
       this.lastSeen = Math.max(this.lastSeen, c.id);
       const body = (c.body ?? "").trim();
@@ -348,9 +357,14 @@ class Conversation {
       }
       const reading = readReply(this.convo, body, c.id);
       if (reading.kind === "agree") {
-        await this.addTurns([{ at: this.o.now().toISOString(), who: "person", text: body, comment: c.id, login }], "waiting");
+        // The build starts first; the reply is filed after.
         const running = await this.o.runningRuns().catch(() => 0);
         const r = await agree({ gh: this.o.gh, workItem: this.entry!.work_item, version: reading.version, by: login, now: this.o.now().toISOString(), maxRuns: this.o.maxRuns, running });
+        const said: BrainstormTurn = { at: this.o.now().toISOString(), who: "person", text: body, comment: c.id, login };
+        await this.record(
+          (cur) => (cur.turns.some((t) => t.comment === c.id && t.who === "person") ? cur : { ...cur, turns: [...cur.turns, said], last_comment_id: Math.max(cur.last_comment_id ?? 0, c.id) }),
+          "agreement heard",
+        );
         if (r.kind === "stale") {
           await this.say(`That summary has been replaced. The newest is v${r.latest ?? "?"}: reply /agree to start it, or tell me what's wrong.`);
           continue;
@@ -416,16 +430,46 @@ class Conversation {
     return comment;
   }
 
-  private async turn(comment: TalkComment = this.newComment()): Promise<TalkReport | null> {
+  /**
+   * Say who is writing, in the record and on the status comment. For a new
+   * request this is also where intake's work item arrives. Returns why the
+   * conversation is not this job's, when it is not.
+   */
+  private async claim(pending: Promise<Entry | null> | null): Promise<{ readonly why: string; readonly say: string } | null> {
+    if (pending !== null) {
+      this.entry = await pending;
+      if (this.entry === null) return { why: "intake did not open a conversation for this issue", say: "I couldn't find this request in the factory's records. Reply /retry to start it." };
+      if (this.entry.status !== "in_conversation") return { why: `the request is ${this.entry.status}`, say: "This request is already being handled." };
+      this.convo = (await readBrainstorm(this.o.gh, this.entry.work_item)) ?? empty(this.entry.work_item);
+      if (heldLive(this.convo, this.o.now()) && this.convo.holder !== this.o.holder) return { why: "another job is holding this conversation", say: "This request is already being handled." };
+    }
+    await this.record((c) => this.held_(c, "writing"), "writing");
+    await this.status("Talking it through. Writing a reply.");
+    return null;
+  }
+
+  private take(): TalkComment {
+    const comment = this.queued ?? this.newComment();
+    this.queued = undefined;
+    return comment;
+  }
+
+  private async turn(comment: TalkComment = this.take(), pending: Promise<Entry | null> | null = null): Promise<TalkReport | null> {
     // A retry with nothing new said still needs the turn to be theirs.
     if (this.messages.at(-1)?.role === "assistant") this.messages.push({ role: "user", content: "(They asked you to carry on.)" });
     let proposal: Omit<Summary, "version" | "at" | "comment"> | null = null;
     let stop: { kind: "done" | "unwanted"; reason: string } | null = null;
     let note = "";
-    await this.record((c) => this.held_(c, "writing"), "writing");
-    await this.status("Talking it through. Writing a reply.");
+    // The model reads while the record is written: neither waits for the other.
+    let notOurs = false;
+    const claimed = this.claim(pending).then((left) => {
+      notOurs = left !== null;
+      return left;
+    });
+    claimed.catch(() => undefined);
 
     for (let n = 0; ; n++) {
+      if (notOurs) break;
       if (this.spent >= this.allowance) {
         note = `I've used this conversation's allowance ($${this.o.limitUsd.toFixed(2)}). An owner can raise \`limits.brainstorm_usd\` and reply /retry.`;
         break;
@@ -486,6 +530,13 @@ class Conversation {
       this.messages.push({ role: "user", content: results });
     }
 
+    const left = await claimed;
+    if (left !== null) {
+      comment.paragraph();
+      comment.write(left.say);
+      await comment.finish("");
+      return this.report("left", left.why);
+    }
     if (note !== "") comment.paragraph();
     if (note !== "") comment.write(note);
     await comment.finish(proposal === null ? (stop === null ? "I have nothing to add yet. Tell me more, or reply /retry." : "") : "Here is what I'd build.");
@@ -549,6 +600,7 @@ class Conversation {
           if (h.answer) return null;
         }
       }
+      await checkWrites({ dueOnly: true }).catch((e: unknown) => this.log(`could not check earlier writes: ${e instanceof Error ? e.message : String(e)}`));
       const now = this.o.now().getTime();
       if (now - looked >= STATE_EVERY_MS) {
         looked = now;
@@ -665,13 +717,15 @@ class Conversation {
 
     const remaining = Math.round((this.o.limitUsd - this.spentBefore) * 100) / 100;
     if (remaining < 0.01) {
-      await this.say(`This conversation has used its allowance ($${this.o.limitUsd.toFixed(2)}). An owner can raise \`limits.brainstorm_usd\`, then reply /retry.`);
+      await this.take().finish(`This conversation has used its allowance ($${this.o.limitUsd.toFixed(2)}). An owner can raise \`limits.brainstorm_usd\`, then reply /retry.`);
       await this.status("Stopped: the conversation's allowance is spent.");
       return this.report("refused", "the conversation's allowance is spent");
     }
+    // On the page before the money is held and the request is on record.
+    const first = this.take();
     const hold = await this.o.money.reserve(remaining);
     if (!hold.ok) {
-      await this.say(`I can't start: ${hold.reason}. The monthly budget is on the dashboard's Factory page; reply /retry after raising it.`);
+      await first.finish(`I can't start: ${hold.reason}. The monthly budget is on the dashboard's Factory page; reply /retry after raising it.`);
       await this.status(`Stopped: over budget. ${hold.reason}.`);
       return this.report("refused", hold.reason);
     }
@@ -679,21 +733,11 @@ class Conversation {
     this.allowance = hold.allowanceUsd;
 
     try {
-      let comment: TalkComment | undefined;
-      if (pending !== null) {
-        // The first look is on the page while intake finishes.
-        comment = this.newComment();
-        this.entry = await pending;
-        if (this.entry === null || this.entry.status !== "in_conversation") {
-          await comment.finish(this.entry === null ? "I couldn't find this request in the factory's records. Reply /retry to start it." : "This request is already being handled.");
-          return this.report("left", "intake did not open a conversation for this issue");
-        }
-        this.convo = (await readBrainstorm(this.o.gh, this.entry.work_item)) ?? empty(this.entry.work_item);
-        if (heldLive(this.convo, this.o.now()) && this.convo.holder !== this.o.holder) return this.report("left", "another job is holding this conversation");
-      }
+      let comment: TalkComment | undefined = first;
       for (;;) {
-        const ended = await this.turn(comment);
+        const ended = await this.turn(comment, pending);
         comment = undefined;
+        pending = null;
         if (ended !== null) return ended;
         if (this.spent >= this.allowance) {
           await this.release("parked");
