@@ -182,6 +182,27 @@ describe("the conversation, end to end", () => {
     expect(w.dispatched).toHaveLength(1);
   });
 
+  it("shows a reply was read while intake is still recording the request", async () => {
+    const w = world();
+    const model = scripted([{ text: "CSV or JSON?" }, { text: "CSV it is." }]);
+    let seeded = false;
+    let shownBeforeRecord = 0;
+    const r = await runTalk(
+      options(w, model.ask, { itemWaitMs: 600_000 }, (elapsed) => {
+        if (elapsed >= 3000 && w.comments.length === 1) w.person("CSV");
+        if (elapsed >= 30_000 && !seeded) {
+          seeded = true;
+          shownBeforeRecord = w.comments.filter((c) => c.body.includes("bsf:talk-data")).length;
+          void w.seed();
+        }
+      }),
+    );
+    expect(shownBeforeRecord).toBe(2);
+    expect(model.requests).toHaveLength(2);
+    expect(r.kind).toBe("parked");
+    expect((await readBrainstorm(w.gh, WI))!.turns.map((t) => t.who)).toEqual(["factory", "person", "factory"]);
+  });
+
   it("answers a reply that crosses the moment of parking", async () => {
     const w = world();
     await w.seed();

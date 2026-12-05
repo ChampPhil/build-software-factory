@@ -22,7 +22,8 @@ export interface AgreeOptions {
   readonly ref?: string;
   /** Run slots in all, and how many are taken; with no slot free the item waits in the queue. */
   readonly maxRuns?: number;
-  readonly running?: number;
+  /** May still be being counted: it is only needed once the agreement is written. */
+  readonly running?: number | Promise<number>;
 }
 
 export type AgreeResult =
@@ -83,7 +84,7 @@ export async function agree(o: AgreeOptions): Promise<AgreeResult> {
     return { kind: "duplicate", of: duplicateOf };
   }
 
-  const free = o.maxRuns === undefined || (o.running ?? 0) < o.maxRuns;
+  const free = o.maxRuns === undefined || ((await o.running) ?? 0) < o.maxRuns;
   let dispatched = false;
   if (free) {
     // A dispatch that fails leaves the item queued, where the rollup finds it.

@@ -364,7 +364,7 @@ class Conversation {
       const reading = readReply(this.convo, body, c.id);
       if (reading.kind === "agree") {
         // The build starts first; the reply is filed after.
-        const running = await this.o.runningRuns().catch(() => 0);
+        const running = this.o.runningRuns().catch(() => 0);
         const r = await agree({ gh: this.o.gh, workItem: this.entry!.work_item, version: reading.version, by: login, now: this.o.now().toISOString(), maxRuns: this.o.maxRuns, running });
         const said: BrainstormTurn = { at: this.o.now().toISOString(), who: "person", text: body, comment: c.id, login };
         await this.record(
@@ -391,6 +391,27 @@ class Conversation {
       answer = true;
     }
     return { end: null, answer };
+  }
+
+  /**
+   * Intake can take a minute to record a new request. A reply posted meanwhile
+   * is shown as being read at once; it is answered when the record is there.
+   */
+  private async seenMeanwhile<T>(work: Promise<T>): Promise<T> {
+    let settled = false;
+    const done = work.finally(() => {
+      settled = true;
+    });
+    const quiet = done.catch(() => undefined);
+    while (!settled) {
+      await Promise.race([quiet, this.o.sleep(this.o.pollMs ?? 2000)]);
+      if (settled || this.queued !== undefined) continue;
+      const list = await this.comments(false).catch(() => null);
+      const replies = list === null ? [] : await this.fresh(list).catch(() => []);
+      const waiting = replies.some((c) => !["agree", "stale"].includes(readReply(this.convo, (c.body ?? "").trim(), c.id).kind));
+      if (waiting && !settled) this.queued = this.newComment();
+    }
+    return done;
   }
 
   /* ------------------------------------------------------------------ a turn */
@@ -540,9 +561,9 @@ class Conversation {
     if (note !== "") comment.write(note);
     // The message is whole as soon as it is written; filing it can follow.
     await comment.finish(proposal === null ? (stop === null ? "I have nothing to add yet. Tell me more, or reply /retry." : "") : "Here is what I'd build.");
-    const left = await claimed;
+    const left = pending === null ? await claimed : await this.seenMeanwhile(claimed);
     if (left !== null) {
-      await this.say(left.say);
+      await (this.queued === undefined ? this.say(left.say) : this.take().finish(left.say));
       return this.report("left", left.why);
     }
     const at = this.o.now().toISOString();
@@ -569,6 +590,7 @@ class Conversation {
     else if (Array.isArray(tail.content) && tail.content.some((b) => b.type === "tool_use")) tail.content = note === "" ? "(Waiting for their reply.)" : note;
 
     if (stop !== null) {
+      if (this.queued !== undefined) await this.take().finish("This request is being closed.");
       await this.release("stopped");
       await this.record((c) => ({ ...c, closed_at: at }), "closed");
       const by = [...(this.convo?.turns ?? [])].reverse().find((t) => t.who === "person")?.login ?? this.issue.user?.login ?? "someone";
