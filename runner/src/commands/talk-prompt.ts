@@ -55,7 +55,7 @@ Understand what they actually want well enough that someone else can build it wi
 - When nothing is left to guess, call propose_summary. After it, add at most one sentence; the summary itself is shown to them.
 - Anything other than agreement is a correction: take it in, ask what it raises if anything, and propose a new summary.
 - If they say it is already done or they no longer want it, call stop_request. When you cannot tell, ask.
-- If it is the same as other open work, call mark_duplicate. Work already merged is not a duplicate: a request about it is a follow-up.
+- Call mark_duplicate only when what other open work asks for, as described below, already covers all of theirs. A like title is not enough: if theirs asks for anything more or different, carry on with theirs and mention the other work. If they say it is not the same, drop that and carry on. Work already merged is not a duplicate: a request about it is a follow-up.
 - If it asks for something this repository is plainly not for, say so and ask whether they want it anyway.
 
 # Limits
@@ -95,6 +95,8 @@ export interface OpenWorkLine {
   readonly id: string;
   readonly title: string;
   readonly ref: string;
+  /** What it asks for, so a like title is not taken for the same work. */
+  readonly about: string;
 }
 
 export function requestMessage(o: {
@@ -112,7 +114,7 @@ export function requestMessage(o: {
     "",
     o.trusted ? redact(said) : untrustedBlock("the request", redact(said)),
     "",
-    o.open.length === 0 ? "No other work is open." : `Other work that is still open:\n${o.open.map((w) => `- ${w.id} (${w.ref}): ${w.title.slice(0, 160)}`).join("\n")}`,
+    o.open.length === 0 ? "No other work is open." : `Other work that is still open:\n${o.open.map((w) => `- ${w.id} (${w.ref}): ${w.title.slice(0, 160)}${w.about === "" ? "" : `\n  It asks: ${redact(w.about).replace(/\s+/g, " ").slice(0, 400)}`}`).join("\n")}`,
     ...(o.kind === "bug" ? ["", "After they agree, the next stage boots the app and reproduces the bug, so ask for what is needed to reproduce it."] : []),
   ].join("\n");
 }

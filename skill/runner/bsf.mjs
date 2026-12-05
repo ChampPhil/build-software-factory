@@ -72304,7 +72304,8 @@ ${o.body.trim() === "" ? "(no description)" : o.body.trim()}`.slice(0, 12e3);
     o.trusted ? redact(said2) : untrustedBlock("the request", redact(said2)),
     "",
     o.open.length === 0 ? "No other work is open." : `Other work that is still open:
-${o.open.map((w) => `- ${w.id} (${w.ref}): ${w.title.slice(0, 160)}`).join("\n")}`,
+${o.open.map((w) => `- ${w.id} (${w.ref}): ${w.title.slice(0, 160)}${w.about === "" ? "" : `
+  It asks: ${redact(w.about).replace(/\s+/g, " ").slice(0, 400)}`}`).join("\n")}`,
     ...o.kind === "bug" ? ["", "After they agree, the next stage boots the app and reproduces the bug, so ask for what is needed to reproduce it."] : []
   ].join("\n");
 }
@@ -72362,7 +72363,7 @@ Understand what they actually want well enough that someone else can build it wi
 - When nothing is left to guess, call propose_summary. After it, add at most one sentence; the summary itself is shown to them.
 - Anything other than agreement is a correction: take it in, ask what it raises if anything, and propose a new summary.
 - If they say it is already done or they no longer want it, call stop_request. When you cannot tell, ask.
-- If it is the same as other open work, call mark_duplicate. Work already merged is not a duplicate: a request about it is a follow-up.
+- Call mark_duplicate only when what other open work asks for, as described below, already covers all of theirs. A like title is not enough: if theirs asks for anything more or different, carry on with theirs and mention the other work. If they say it is not the same, drop that and carry on. Work already merged is not a duplicate: a request about it is a follow-up.
 - If it asks for something this repository is plainly not for, say so and ask whether they want it anyway.
 
 # Limits
@@ -72594,11 +72595,13 @@ ${t.text}`);
       async otherWork() {
         const store = new FactoryStore(this.o.gh);
         const ledger = await store.ledger(this.o.now().toISOString());
-        const others = ledger.open.filter((x) => x.source_ref !== `#${this.o.issue}`).slice(-15);
+        const issues = await this.o.gh.get(`repos/${this.o.gh.repo}/issues?state=open&per_page=100`).catch(() => null);
+        const open2 = issues === null ? null : new Set(issues.map((i) => `#${i.number}`));
+        const others = ledger.open.filter((x) => x.source_ref !== `#${this.o.issue}`).filter((x) => open2 === null || !/^#\d+$/.test(x.source_ref ?? "") || open2.has(x.source_ref)).slice(-15);
         const lines = await Promise.all(
           others.map(async (x) => {
             const doc = await store.get(workItemPath(x.work_item), "work-item").catch(() => null);
-            return { id: x.work_item, title: doc?.title ?? "(untitled)", ref: x.source_ref ?? "no issue" };
+            return { id: x.work_item, title: doc?.title ?? "(untitled)", ref: x.source_ref ?? "no issue", about: (doc?.body ?? "").trim() };
           })
         );
         return lines;
@@ -72803,16 +72806,14 @@ ${text2}`);
           }
           this.messages.push({ role: "user", content: results });
         }
-        const left = await claimed;
-        if (left !== null) {
-          comment.paragraph();
-          comment.write(left.say);
-          await comment.finish("");
-          return this.report("left", left.why);
-        }
         if (note !== "") comment.paragraph();
         if (note !== "") comment.write(note);
         await comment.finish(proposal === null ? stop2 === null ? "I have nothing to add yet. Tell me more, or reply /retry." : "" : "Here is what I'd build.");
+        const left = await claimed;
+        if (left !== null) {
+          await this.say(left.say);
+          return this.report("left", left.why);
+        }
         const at = this.o.now().toISOString();
         const steps2 = comment.steps.filter((s) => s.text !== "Reading the request");
         this.activity.push(...comment.steps.map((s) => ({ ...s, at })));
@@ -79233,7 +79234,7 @@ function toYaml(doc) {
 import { readFileSync as readFileSync60, appendFileSync as appendFileSync8, writeFileSync as writeFileSync32, mkdirSync as mkdirSync34, existsSync as existsSync57, readdirSync as readdirSync28, statSync as statSync18, rmSync as rmSync11 } from "node:fs";
 import { dirname as dirname24, join as join61 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-var VERSION3 = "0.8.0-rc.4";
+var VERSION3 = "0.8.0-rc.5";
 var USAGE2 = `bsf ${VERSION3} \u2014 Build Software Factory runner
 
   bsf policy --pr N [--report-check NAME]

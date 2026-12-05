@@ -301,11 +301,17 @@ class Conversation {
   private async otherWork(): Promise<readonly OpenWorkLine[]> {
     const store = new FactoryStore(this.o.gh);
     const ledger = await store.ledger(this.o.now().toISOString());
-    const others = ledger.open.filter((x) => x.source_ref !== `#${this.o.issue}`).slice(-15);
+    // Work whose issue a person has closed is on its way out, not open.
+    const issues = await this.o.gh.get<{ number: number }[]>(`repos/${this.o.gh.repo}/issues?state=open&per_page=100`).catch(() => null);
+    const open = issues === null ? null : new Set(issues.map((i) => `#${i.number}`));
+    const others = ledger.open
+      .filter((x) => x.source_ref !== `#${this.o.issue}`)
+      .filter((x) => open === null || !/^#\d+$/.test(x.source_ref ?? "") || open.has(x.source_ref!))
+      .slice(-15);
     const lines = await Promise.all(
       others.map(async (x) => {
-        const doc = await store.get<{ title?: string }>(workItemPath(x.work_item), "work-item").catch(() => null);
-        return { id: x.work_item, title: doc?.title ?? "(untitled)", ref: x.source_ref ?? "no issue" };
+        const doc = await store.get<{ title?: string; body?: string }>(workItemPath(x.work_item), "work-item").catch(() => null);
+        return { id: x.work_item, title: doc?.title ?? "(untitled)", ref: x.source_ref ?? "no issue", about: (doc?.body ?? "").trim() };
       }),
     );
     return lines;
@@ -530,16 +536,15 @@ class Conversation {
       this.messages.push({ role: "user", content: results });
     }
 
-    const left = await claimed;
-    if (left !== null) {
-      comment.paragraph();
-      comment.write(left.say);
-      await comment.finish("");
-      return this.report("left", left.why);
-    }
     if (note !== "") comment.paragraph();
     if (note !== "") comment.write(note);
+    // The message is whole as soon as it is written; filing it can follow.
     await comment.finish(proposal === null ? (stop === null ? "I have nothing to add yet. Tell me more, or reply /retry." : "") : "Here is what I'd build.");
+    const left = await claimed;
+    if (left !== null) {
+      await this.say(left.say);
+      return this.report("left", left.why);
+    }
     const at = this.o.now().toISOString();
     const steps = comment.steps.filter((s) => s.text !== "Reading the request");
     this.activity.push(...comment.steps.map((s) => ({ ...s, at })));
