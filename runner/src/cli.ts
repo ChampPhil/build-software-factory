@@ -82,7 +82,7 @@ import { fileURLToPath } from "node:url";
  * and can be tested without a model.
  */
 
-const VERSION = "0.8.0-rc.6";
+const VERSION = "0.8.0-rc.7";
 
 const USAGE = `bsf ${VERSION} — Build Software Factory runner
 
@@ -2112,10 +2112,17 @@ async function runCommand(second: string | undefined, args: Args, third?: string
   die("usage: bsf run plan|start|decide|after-gates");
 }
 
+/** Fetch the records a command is about to read all of, a hundred to a request. */
+async function preloadRecords(gh: GitHub, prefixes: readonly string[]): Promise<void> {
+  const { DataRefStore } = await import("./lib/dataref.js");
+  await new DataRefStore(gh).preload(prefixes);
+}
+
 async function rollupCommand(args: Args): Promise<number> {
   const cfg = await factoryConfig();
   const gh = new GitHub({ repo: requireRepo() });
   const now = nowIso();
+  await preloadRecords(gh, ["steps/", "runs/", "work-items/", "brainstorms/", "reports/"]);
   if (args["plan"] !== true) await sweepStaleHolds(gh);
   const { loadBaselines: lb, loadCoverage: lc } = await import("./lib/config.js");
   const loader = new DiskLoader(process.cwd());
@@ -2408,6 +2415,7 @@ async function stepRecords<T extends { readonly at: string; readonly cost_usd: n
  */
 async function budgetVerifyCommand(): Promise<number> {
   const gh = new GitHub({ repo: requireRepo() });
+  await preloadRecords(gh, ["steps/"]);
   const { FactoryStore, LEDGER, json, workItemPath } = await import("./lib/store.js");
   const store = new FactoryStore(gh);
   // Once a month at most, and only ever from the proxy's own records. A

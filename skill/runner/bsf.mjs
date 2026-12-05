@@ -17917,7 +17917,12 @@ async function checkWrites(opts = {}) {
   }
   replaying.clear();
 }
-var DATA_REF, MEDIA_REF, RefMoved, unchecked, replaying, later, DataRefStore;
+function cacheOf(gh) {
+  let c = caches.get(gh);
+  if (c === void 0) caches.set(gh, c = { trees: /* @__PURE__ */ new Map(), blobs: /* @__PURE__ */ new Map() });
+  return c;
+}
+var DATA_REF, MEDIA_REF, RefMoved, unchecked, replaying, later, caches, DataRefStore;
 var init_dataref = __esm({
   "src/lib/dataref.ts"() {
     "use strict";
@@ -17934,6 +17939,7 @@ var init_dataref = __esm({
     unchecked = [];
     replaying = /* @__PURE__ */ new Set();
     later = false;
+    caches = /* @__PURE__ */ new WeakMap();
     DataRefStore = class {
       constructor(gh, ref = DATA_REF) {
         this.gh = gh;
@@ -18028,11 +18034,39 @@ var init_dataref = __esm({
         return text2;
       }
       // Commits and blobs never change once written, so one command reads each
-      // at most once. Without this every read cost four API calls, and a rollup
-      // reading every run and work item ran an App installation out of its hourly
-      // limit. The ref's head is still read each time: other writers move it.
-      trees = /* @__PURE__ */ new Map();
-      blobs = /* @__PURE__ */ new Map();
+      // at most once, whichever store asked. Without this every read cost four API
+      // calls, and a rollup reading every run and work item ran an App
+      // installation out of its hourly limit. The ref's head is still read each
+      // time: other writers move it.
+      get trees() {
+        return cacheOf(this.gh).trees;
+      }
+      get blobs() {
+        return cacheOf(this.gh).blobs;
+      }
+      /**
+       * Read every file under these prefixes, a hundred to a request. A command
+       * that reads a month of records one request at a time spends hundreds of the
+       * installation's 5,000 an hour, and the factory then stands still until the
+       * hour turns. What cannot be read this way is read one by one, as before.
+       */
+      async preload(prefixes) {
+        const head = await this.head();
+        if (head === null) return;
+        const tree = await this.treeOf(head);
+        const want = tree.tree.flatMap((e) => e.type === "blob" && e.sha !== null && !this.blobs.has(e.sha) && prefixes.some((p) => e.path.startsWith(p)) ? [e.sha] : []);
+        const [owner, name] = this.gh.repo.split("/");
+        for (let i = 0; i < want.length; i += 100) {
+          const slice = want.slice(i, i + 100);
+          const query = `query($owner:String!,$name:String!){repository(owner:$owner,name:$name){${slice.map((sha, k) => `b${k}:object(oid:"${sha}"){... on Blob{text isTruncated isBinary}}`).join(" ")}}}`;
+          const r = await this.gh.send("POST", "graphql", { query, variables: { owner, name } }).catch(() => null);
+          if (r === null) return;
+          slice.forEach((sha, k) => {
+            const b = r.data?.repository?.[`b${k}`];
+            if (typeof b?.text === "string" && !b.isTruncated && b.isBinary !== true) this.blobs.set(sha, b.text);
+          });
+        }
+      }
       treeOf(commit) {
         let t = this.trees.get(commit);
         if (t === void 0) {
@@ -27390,7 +27424,7 @@ var init_brainstorm = __esm({
     init_untrusted();
     init_talk_agreement();
     brainstormPath = (workItem) => `brainstorms/${workItem}.json`;
-    HEARTBEAT_STALE_MS = 9e4;
+    HEARTBEAT_STALE_MS = 18e4;
     ENDED_STATUSES = /* @__PURE__ */ new Set(["merged", "duplicate", "rejected", "closed"]);
     empty = (workItem) => ({
       schema: "brainstorm/1",
@@ -72432,7 +72466,7 @@ var init_talk_agent = __esm({
       return stream2.finalMessage();
     };
     MAX_REQUESTS_PER_TURN = 30;
-    HEARTBEAT_EVERY_MS = 3e4;
+    HEARTBEAT_EVERY_MS = 6e4;
     JOB_MS = 330 * 6e4;
     STATE_EVERY_MS = 15e3;
     Conversation = class {
@@ -72453,6 +72487,7 @@ var init_talk_agent = __esm({
       lastSeen = 0;
       since;
       etag;
+      seen = /* @__PURE__ */ new Map();
       spentBefore = 0;
       spent = 0;
       allowance = 0;
@@ -72905,8 +72940,23 @@ ${summaryText(summary2)}`, comment: posted.id });
       old() {
         return this.o.now().getTime() - this.begun >= JOB_MS;
       }
+      /**
+       * Whether the issue or the factory's records have changed since the last
+       * look. An unchanged answer costs none of the hour's requests, and a
+       * conversation looks several times a minute for as long as it waits.
+       */
+      async moved() {
+        let moved = false;
+        for (const path5 of [`repos/${this.o.gh.repo}/issues/${this.o.issue}`, `repos/${this.o.gh.repo}/git/ref/factory/data`]) {
+          const res = await this.o.gh.getConditional(path5, this.seen.get(path5));
+          if (res.etag !== void 0) this.seen.set(path5, res.etag);
+          if (res.status !== 304) moved = true;
+        }
+        return moved;
+      }
       /** The request ended some other way: closed, dropped, or agreed to elsewhere. */
       async gone() {
+        if (!await this.moved().catch(() => true)) return null;
         const issue = await this.o.gh.get(`repos/${this.o.gh.repo}/issues/${this.o.issue}`);
         const item = await new FactoryStore(this.o.gh).get(workItemPath(this.entry.work_item), "work-item");
         if (issue.state === "open" && item?.status === "in_conversation") return null;
@@ -75623,7 +75673,7 @@ async function planUninstall(opts) {
   }
   rewrite(".gitattributes", stripFactoryLineEndings);
   rewrite(PLAYWRIGHT_CLI_CONFIG, stripFactoryPlaywrightConfig);
-  const caches = await factoryCaches(opts.gh);
+  const caches2 = await factoryCaches(opts.gh);
   let dataRepo = null;
   try {
     dataRepo = dataRepoFromFactoryYaml(readFileSync22(join23(opts.root, ".factory/definition/factory.yaml"), "utf8"));
@@ -75702,7 +75752,7 @@ async function planUninstall(opts) {
     variables: [...FACTORY_VARIABLES],
     dependabot,
     rewrites,
-    caches,
+    caches: caches2,
     localHook: opts.localHook === true,
     localHookAgents: opts.localHookAgents ?? [],
     dataRepo,
@@ -79255,7 +79305,7 @@ function toYaml(doc) {
 import { readFileSync as readFileSync60, appendFileSync as appendFileSync8, writeFileSync as writeFileSync32, mkdirSync as mkdirSync34, existsSync as existsSync57, readdirSync as readdirSync28, statSync as statSync18, rmSync as rmSync11 } from "node:fs";
 import { dirname as dirname24, join as join61 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-var VERSION3 = "0.8.0-rc.6";
+var VERSION3 = "0.8.0-rc.7";
 var USAGE2 = `bsf ${VERSION3} \u2014 Build Software Factory runner
 
   bsf policy --pr N [--report-check NAME]
@@ -80929,10 +80979,15 @@ ${r.kind === "retried" ? `Started attempt ${String(r.attempt)}: ` : r.kind === "
   }
   die("usage: bsf run plan|start|decide|after-gates");
 }
+async function preloadRecords(gh, prefixes) {
+  const { DataRefStore: DataRefStore2 } = await Promise.resolve().then(() => (init_dataref(), dataref_exports));
+  await new DataRefStore2(gh).preload(prefixes);
+}
 async function rollupCommand(args) {
   const cfg = await factoryConfig();
   const gh = new GitHub({ repo: requireRepo() });
   const now = nowIso();
+  await preloadRecords(gh, ["steps/", "runs/", "work-items/", "brainstorms/", "reports/"]);
   if (args["plan"] !== true) await sweepStaleHolds(gh);
   const { loadBaselines: lb, loadCoverage: lc } = await Promise.resolve().then(() => (init_config(), config_exports));
   const loader = new DiskLoader(process.cwd());
@@ -81198,6 +81253,7 @@ async function stepRecords(store) {
 }
 async function budgetVerifyCommand() {
   const gh = new GitHub({ repo: requireRepo() });
+  await preloadRecords(gh, ["steps/"]);
   const { FactoryStore: FactoryStore4, LEDGER: LEDGER2, json: json2, workItemPath: workItemPath2 } = await Promise.resolve().then(() => (init_store(), store_exports));
   const store = new FactoryStore4(gh);
   await rederiveMonth(gh, store).catch((e) => process.stdout.write(`could not correct this month's charges (${e instanceof Error ? e.message : String(e)})

@@ -122,3 +122,37 @@ describe("a command someone is waiting on checks its writes afterwards", () => {
     }
   });
 });
+
+describe("reading many records", () => {
+  it("fetches them a hundred to a request, and reads none of them again", async () => {
+    const { gh, calls } = fakeDataGitHub();
+    const writer = new DataRefStore(gh);
+    await writer.commit(Array.from({ length: 150 }, (_, i) => ({ path: `steps/${i}.json`, content: String(i) })), "seed");
+    const held = new Map<string, string>();
+    const realGet = gh.get.bind(gh);
+    const realSend = gh.send.bind(gh);
+    // A second client, with nothing cached, as the next command would be.
+    const next = {
+      repo: gh.repo,
+      get: async (url: string) => realGet(url),
+      send: async (method: string, url: string, body: { query?: string }) => {
+        if (url !== "graphql") return realSend(method as "POST", url, body);
+        calls.push("POST graphql");
+        const shas = [...body.query!.matchAll(/(b\d+):object\(oid:"([^"]+)"\)/g)];
+        const repository: Record<string, unknown> = {};
+        for (const [, alias, sha] of shas) {
+          const blob = (await realGet(`repos/${gh.repo}/git/blobs/${sha}`)) as { content: string };
+          held.set(sha!, blob.content);
+          repository[alias!] = { text: Buffer.from(blob.content, "base64").toString("utf8"), isTruncated: false, isBinary: false };
+        }
+        return { data: { repository } };
+      },
+    } as unknown as typeof gh;
+    const store = new DataRefStore(next);
+    await store.preload(["steps/"]);
+    calls.length = 0;
+    for (let i = 0; i < 150; i++) expect(await new DataRefStore(next).read(`steps/${i}.json`)).toBe(String(i));
+    expect(calls.filter((c) => c.includes("/git/blobs/"))).toHaveLength(0);
+    expect(held.size).toBe(150);
+  });
+});

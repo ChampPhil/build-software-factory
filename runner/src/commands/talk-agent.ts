@@ -105,7 +105,7 @@ export interface TalkOptions {
 }
 
 const MAX_REQUESTS_PER_TURN = 30;
-const HEARTBEAT_EVERY_MS = 30_000;
+const HEARTBEAT_EVERY_MS = 60_000;
 /** One job hands over to the next before GitHub's six-hour limit cuts it off. */
 export const JOB_MS = 330 * 60_000;
 const STATE_EVERY_MS = 15_000;
@@ -136,6 +136,7 @@ class Conversation {
   private lastSeen = 0;
   private since: string;
   private etag: string | undefined;
+  private readonly seen = new Map<string, string>();
   private spentBefore = 0;
   private spent = 0;
   private allowance = 0;
@@ -648,8 +649,24 @@ class Conversation {
     return this.o.now().getTime() - this.begun >= JOB_MS;
   }
 
+  /**
+   * Whether the issue or the factory's records have changed since the last
+   * look. An unchanged answer costs none of the hour's requests, and a
+   * conversation looks several times a minute for as long as it waits.
+   */
+  private async moved(): Promise<boolean> {
+    let moved = false;
+    for (const path of [`repos/${this.o.gh.repo}/issues/${this.o.issue}`, `repos/${this.o.gh.repo}/git/ref/factory/data`]) {
+      const res = await this.o.gh.getConditional<unknown>(path, this.seen.get(path));
+      if (res.etag !== undefined) this.seen.set(path, res.etag);
+      if (res.status !== 304) moved = true;
+    }
+    return moved;
+  }
+
   /** The request ended some other way: closed, dropped, or agreed to elsewhere. */
   private async gone(): Promise<TalkReport | null> {
+    if (!(await this.moved().catch(() => true))) return null;
     const issue = await this.o.gh.get<Issue>(`repos/${this.o.gh.repo}/issues/${this.o.issue}`);
     const item = await new FactoryStore(this.o.gh).get<{ status: string }>(workItemPath(this.entry!.work_item), "work-item");
     if (issue.state === "open" && item?.status === "in_conversation") return null;

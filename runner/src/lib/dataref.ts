@@ -99,6 +99,14 @@ export async function checkWrites(opts: { readonly dueOnly?: boolean } = {}): Pr
   replaying.clear();
 }
 
+const caches = new WeakMap<GitHub, { trees: Map<string, Promise<TreeResponse>>; blobs: Map<string, string> }>();
+
+function cacheOf(gh: GitHub): { trees: Map<string, Promise<TreeResponse>>; blobs: Map<string, string> } {
+  let c = caches.get(gh);
+  if (c === undefined) caches.set(gh, (c = { trees: new Map(), blobs: new Map() }));
+  return c;
+}
+
 export class DataRefStore implements Loader {
   constructor(
     private readonly gh: GitHub,
@@ -211,11 +219,41 @@ export class DataRefStore implements Loader {
   }
 
   // Commits and blobs never change once written, so one command reads each
-  // at most once. Without this every read cost four API calls, and a rollup
-  // reading every run and work item ran an App installation out of its hourly
-  // limit. The ref's head is still read each time: other writers move it.
-  private readonly trees = new Map<string, Promise<TreeResponse>>();
-  private readonly blobs = new Map<string, string>();
+  // at most once, whichever store asked. Without this every read cost four API
+  // calls, and a rollup reading every run and work item ran an App
+  // installation out of its hourly limit. The ref's head is still read each
+  // time: other writers move it.
+  private get trees(): Map<string, Promise<TreeResponse>> {
+    return cacheOf(this.gh).trees;
+  }
+  private get blobs(): Map<string, string> {
+    return cacheOf(this.gh).blobs;
+  }
+
+  /**
+   * Read every file under these prefixes, a hundred to a request. A command
+   * that reads a month of records one request at a time spends hundreds of the
+   * installation's 5,000 an hour, and the factory then stands still until the
+   * hour turns. What cannot be read this way is read one by one, as before.
+   */
+  async preload(prefixes: readonly string[]): Promise<void> {
+    const head = await this.head();
+    if (head === null) return;
+    const tree = await this.treeOf(head);
+    const want = tree.tree.flatMap((e) => (e.type === "blob" && e.sha !== null && !this.blobs.has(e.sha) && prefixes.some((p) => e.path.startsWith(p)) ? [e.sha] : []));
+    const [owner, name] = this.gh.repo.split("/");
+    for (let i = 0; i < want.length; i += 100) {
+      const slice = want.slice(i, i + 100);
+      const query = `query($owner:String!,$name:String!){repository(owner:$owner,name:$name){${slice.map((sha, k) => `b${k}:object(oid:"${sha}"){... on Blob{text isTruncated isBinary}}`).join(" ")}}}`;
+      type Blob = { text: string | null; isTruncated: boolean; isBinary: boolean | null } | null;
+      const r = await this.gh.send<{ data?: { repository?: Record<string, Blob> } }>("POST", "graphql", { query, variables: { owner, name } }).catch(() => null);
+      if (r === null) return;
+      slice.forEach((sha, k) => {
+        const b = r.data?.repository?.[`b${k}`];
+        if (typeof b?.text === "string" && !b.isTruncated && b.isBinary !== true) this.blobs.set(sha, b.text);
+      });
+    }
+  }
 
   private treeOf(commit: string): Promise<TreeResponse> {
     let t = this.trees.get(commit);

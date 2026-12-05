@@ -143,7 +143,7 @@ export interface Brainstorm {
  * actually gone rather than busy: a wedged holder must not be able to block a
  * conversation for the six hours a job may live.
  */
-export const HEARTBEAT_STALE_MS = 90_000;
+export const HEARTBEAT_STALE_MS = 180_000;
 
 /** Item statuses after which nothing more is built. */
 const ENDED_STATUSES = new Set(["merged", "duplicate", "rejected", "closed"]);
