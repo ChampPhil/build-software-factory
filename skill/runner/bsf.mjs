@@ -76138,7 +76138,7 @@ function execBitProblems(root) {
 }
 function isLauncher(path5) {
   const name = path5.split("/").pop() ?? path5;
-  return !name.endsWith(".cmd") && !name.endsWith(".tgz") && name !== "VERSION";
+  return !name.endsWith(".cmd") && !name.endsWith(".tgz") && name !== "VERSION" && name !== "MANIFEST";
 }
 function restoreExecBits(root, files2) {
   try {

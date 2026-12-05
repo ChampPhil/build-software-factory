@@ -145,15 +145,15 @@ export function execBitProblems(root: string): string[] | null {
 /**
  * True when a path under `.factory/bin` is a program a workflow runs.
  *
- * The folder also holds data the launcher reads (the packed runner and its
- * version stamp) and the Windows launcher; none of those are executed on
+ * The folder also holds data (the packed runner, its version stamp and the
+ * record of installed files) and the Windows launcher; none of those are executed on
  * GitHub's Linux machines, so none need the execute bit.
  *
  * path: the repository-relative path from `git ls-files`.
  */
 function isLauncher(path: string): boolean {
   const name = path.split("/").pop() ?? path;
-  return !name.endsWith(".cmd") && !name.endsWith(".tgz") && name !== "VERSION";
+  return !name.endsWith(".cmd") && !name.endsWith(".tgz") && name !== "VERSION" && name !== "MANIFEST";
 }
 
 /** Re-commit the modes: stage the bit, which the caller then commits. */
