@@ -156,7 +156,7 @@ const workflowRuns = (file, since) => api(`repos/${REPO}/actions/workflows/${fil
 
 /** Agree, and measure how long until factory-run exists. */
 async function agree(n, text = "/agree") {
-  const wi = workItemOf(n);
+  const wi = await until("the work item", () => workItemOf(n), { timeoutSec: 300, everySec: 5 });
   const said = reply(n, text);
   const run = await until(
     "factory-run to start",
@@ -219,7 +219,7 @@ const cut = (text) => text.includes("▍") || text.includes("_Writing…_");
 const scenarios = {
   /** A feature: talked through, disagreed with once, agreed, built, green. */
   async l1() {
-    const made = fileIssue("[Feature] Let me mark an invoice as disputed", "### What do you want?\n\nSometimes a customer disputes an invoice. I want to mark that on the invoice so I stop chasing it.\n", []);
+    const made = fileIssue(opt("title", "[Feature] Let me mark an invoice as disputed"), `### What do you want?\n\n${opt("body", "Sometimes a customer disputes an invoice. I want to mark that on the invoice so I stop chasing it.")}\n`, []);
     const n = made.number;
     const first = await toSummary(n, made.created_at, ["Just a flag with a short reason, set from the invoice page. Go with your recommendation for the rest."]);
     const again = reply(n, "Something's off: I also want the disputed flag to show on the invoices list, next to the status.");
@@ -228,7 +228,7 @@ const scenarios = {
     const started = await agree(n);
     const all = messages(n);
     const quick = [second.firstSec, ...first.rounds.slice(1).map((r) => r.firstSec)].filter((v) => v !== null);
-    save("L1", {
+    save(opt("row", "L1"), {
       issue: n,
       checks: {
         "first activity within 30 s": first.rounds[0].firstSec <= 30,
@@ -247,10 +247,10 @@ const scenarios = {
   /** Parks when nobody replies, and a later reply wakes it with the transcript. Needs a short idle_minutes. */
   async l2() {
     const idle = Number(opt("idle", "3"));
-    const made = fileIssue("[Feature] Show who last edited an invoice", "### What do you want?\n\nOn the invoice page I want to know who last changed it.\n");
+    const made = opt("issue") ? issue(Number(opt("issue"))) : fileIssue("[Feature] Show who last edited an invoice", "### What do you want?\n\nOn the invoice page I want to know who last changed it.\n");
     const n = made.number;
     const opening = await answer(n, made.created_at);
-    const id = workItemOf(n).id;
+    const id = (await until("the work item", () => workItemOf(n), { timeoutSec: 300, everySec: 5 })).id;
     const parked = await until("the conversation to park", () => { const b = data(`brainstorms/${id}.json`); return b?.state === "parked" ? b : null; }, { timeoutSec: idle * 60 + 420, everySec: 10 });
     const parkedAt = new Date().toISOString();
     const before = data(`brainstorms/${id}.json`).turns.length;
@@ -468,7 +468,7 @@ const scenarios = {
     const r = doc.rows[row];
     const pr = await greenPr(r.issue, { timeoutSec: 560 });
     r.checks["the pull request's gates pass"] = pr.gates === "success" && pr.failed.length === 0;
-    if (row === "L4") {
+    if (row === "L4" && r.measures.run_id) {
       const jobs = api(`repos/${REPO}/actions/runs/${r.measures.run_id}/jobs?per_page=100`).jobs;
       r.checks["a reproduce job ran"] = jobs.some((j) => /reproduce/i.test(j.name) && j.conclusion === "success");
     }
