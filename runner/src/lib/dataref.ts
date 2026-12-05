@@ -466,6 +466,42 @@ export class DataRefStore implements Loader {
     throw lastError;
   }
 
+  /**
+   * Read several files on one commit, and write what follows from them as one
+   * commit on it, retrying from a fresh read if the ref moved. `step` reads
+   * through this store, and must be safe to apply again: a dropped write is
+   * made again the same way.
+   */
+  async updateAll<R>(
+    step: () => Promise<{ readonly changes: readonly Change[] | null; readonly result: R }>,
+    message: string,
+    attempts = 8,
+  ): Promise<R> {
+    let lastError: unknown;
+    for (let i = 0; i < attempts; i++) {
+      const head = await this.pin();
+      try {
+        const { changes, result } = await step();
+        if (changes === null) return result;
+        const sha = await this.commit(changes, message, head);
+        if (this.verifyDelaysMs.length > 0) {
+          const paths = changes.map((c) => c.path);
+          this.unpin();
+          if (later) unchecked.push({ store: this, sha, at: Date.now(), paths, redo: () => this.updateAll(step, message, attempts) });
+          else if (await this.lost(sha)) throw new RefMoved(this.ref);
+        }
+        return result;
+      } catch (err) {
+        if (!(err instanceof RefMoved)) throw err;
+        lastError = err;
+        await new Promise((r) => setTimeout(r, 100 * (i + 1) + Math.floor(Math.random() * 100)));
+      } finally {
+        this.unpin();
+      }
+    }
+    throw lastError;
+  }
+
   /** When a write is checked after it lands; none under the test runner unless a test sets them. */
   verifyDelaysMs: readonly number[] = process.env["VITEST"] === undefined ? [5_000, 15_000] : [];
 
@@ -486,7 +522,10 @@ export class DataRefStore implements Loader {
    * commit is a stale read, not a loss.
    */
   async lost(sha: string, since: number = Date.now()): Promise<boolean> {
-    for (const at of this.verifyDelaysMs) {
+    for (const [i, at] of this.verifyDelaysMs.entries()) {
+      // Checks whose time has all passed are one look, not several.
+      const next = this.verifyDelaysMs[i + 1];
+      if (next !== undefined && since + next <= Date.now()) continue;
       await new Promise((r) => setTimeout(r, Math.max(0, since + at - Date.now())));
       if (await this.gone(sha)) return true;
     }
