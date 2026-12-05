@@ -557,3 +557,19 @@ describe("a conversation held while intake catches up", () => {
     expect(heldForEvent({ ...b, heartbeat_at: "2026-12-04T13:30:00Z" }, event, now)).toBe(false);
   });
 });
+
+describe("/retry on an issue that has no open work item", () => {
+  const retry = (retry_issue: { title: string; body: string; labels: string[]; state: string } | undefined) =>
+    runIntake([ev({ kind: "retry_requested", ref: "#999", ...(retry_issue === undefined ? {} : { retry_issue }) })], ctx({ openItems: [] })).decisions[0];
+
+  it("starts the issue again, so a dropped request needs no closing and reopening", () => {
+    const d = retry({ title: "[Feature] Export invoices", body: "As CSV.", labels: [], state: "open" });
+    expect(d?.outcome).toBe("queued");
+    expect(d?.reason).toContain("starts again");
+  });
+
+  it("refuses a closed one, and says why", () => {
+    const d = retry({ title: "x", body: "", labels: [], state: "closed" });
+    expect(d?.outcome).toBe("retry_refused");
+  });
+});

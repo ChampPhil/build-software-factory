@@ -280,7 +280,10 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       Run every installed rule on its own bad and good examples; record the
       result in .factory/guardrails/proofs.json.
   bsf retry <n> [--why TEXT] [--repo owner/name]
-      Post /retry on an issue or PR through the API (safe from Git Bash's path rewriting).
+      Say what a retry will do, then post /retry on the issue or PR through the
+      API (safe from Git Bash's path rewriting).
+  bsf dispatch <n> [--repo owner/name]
+      Start a queued request now, without waiting for the factory to pick it up.
   bsf comment <n> (--body TEXT | --body-file FILE) [--repo owner/name]
       Post a comment through the API, exactly as given.
   bsf browser serve [--port N]
@@ -684,8 +687,33 @@ async function main(argv: readonly string[]): Promise<number> {
       if (repo === null) die("could not tell which repository: pass --repo owner/name");
       const body = first === "retry" ? retryBody(typeof args["why"] === "string" ? args["why"] : undefined) : bodyFrom(args);
       if (body === null) die("give the comment with --body TEXT or --body-file FILE (- reads stdin)");
-      const url = await postComment(new GitHub({ repo }), n, body);
+      const gh = new GitHub({ repo });
+      if (first === "retry") {
+        const { retryForecast } = await import("./commands/post-comment.js");
+        const { FactoryStore } = await import("./lib/store.js");
+        // Saying what will happen only helps; a failed read does not stop the retry.
+        const said = await (async () => {
+          const issue = await gh.get<{ state: string; pull_request?: unknown }>(`repos/${repo}/issues/${n}`);
+          return retryForecast(await new FactoryStore(gh).ledger(nowIso()), n, { state: issue.state, isPull: issue.pull_request !== undefined });
+        })().catch(() => null);
+        if (said !== null) process.stdout.write(`${said}\n`);
+      }
+      const url = await postComment(gh, n, body);
       process.stdout.write(`${first === "retry" ? "asked the factory to retry" : "commented"}: ${url}\n`);
+      return 0;
+    }
+    case "dispatch": {
+      const { dispatchTarget, numberOf, resolveRepo } = await import("./commands/post-comment.js");
+      const n = numberOf(second);
+      if (n === null) die("usage: bsf dispatch <issue or PR number> [--repo owner/name]");
+      const repo = resolveRepo(typeof args["repo"] === "string" ? args["repo"] : undefined);
+      if (repo === null) die("could not tell which repository: pass --repo owner/name");
+      const gh = new GitHub({ repo });
+      const { FactoryStore } = await import("./lib/store.js");
+      const t = dispatchTarget(await new FactoryStore(gh).ledger(nowIso()), n);
+      if ("why" in t) die(t.why);
+      await gh.dispatchWorkflow("factory-run.yml", undefined, { work_item: t.workItem });
+      process.stdout.write(`started ${t.workItem}; follow it with: bsf watch ${n}\n`);
       return 0;
     }
     case "browser": {

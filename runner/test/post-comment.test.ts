@@ -31,3 +31,28 @@ describe("comments go through the API, exactly as typed", () => {
     expect(resolveRepo(undefined, {}, () => { throw new Error("no git"); })).toBeNull();
   });
 });
+
+describe("what a retry or a dispatch will do", () => {
+  const ledger = {
+    open: [
+      { work_item: "wi_a", status: "escalated", source_ref: "#4", pr: 9 },
+      { work_item: "wi_b", status: "queued", source_ref: "#5" },
+    ],
+  };
+
+  it("says it before posting, from the ledger", async () => {
+    const { retryForecast } = await import("../src/commands/post-comment.js");
+    expect(retryForecast(ledger, 9, { state: "open", isPull: true })).toContain("wi_a, stopped");
+    expect(retryForecast(ledger, 5, { state: "open", isPull: false })).toContain("has not stopped");
+    expect(retryForecast(ledger, 6, { state: "open", isPull: false })).toContain("starts again as a new request");
+    expect(retryForecast(ledger, 6, { state: "closed", isPull: false })).toContain("Reopen it");
+    expect(retryForecast(ledger, 7, { state: "open", isPull: true })).toContain("refuse");
+  });
+
+  it("dispatches only a queued item", async () => {
+    const { dispatchTarget } = await import("../src/commands/post-comment.js");
+    expect(dispatchTarget(ledger, 5)).toEqual({ workItem: "wi_b" });
+    expect(dispatchTarget(ledger, 4)).toMatchObject({ why: expect.stringContaining("bsf retry 4") });
+    expect(dispatchTarget(ledger, 6)).toMatchObject({ why: expect.stringContaining("no open work item") });
+  });
+});

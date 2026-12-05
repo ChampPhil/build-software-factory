@@ -665,3 +665,43 @@ describe("what a stop says", () => {
     expect(comments[0]!.body).toContain("**Now:** Stopped: x");
   });
 });
+
+describe("what holds an item (an answer must never be stranded)", () => {
+  const NOW = "2026-11-20T01:00:00Z";
+  function actions(runs: { id: number; status: string; display_title: string }[]) {
+    return {
+      repo: "o/r",
+      get: async (path: string) => {
+        const status = /status=(\w+)/.exec(path)?.[1];
+        if (status !== undefined) return { workflow_runs: runs.filter((r) => r.status === status) };
+        const id = Number(/runs\/(\d+)$/.exec(path)?.[1]);
+        return { status: runs.find((r) => r.id === id)?.status ?? "completed" };
+      },
+    } as never;
+  }
+  const going = [{ id: 77, status: "in_progress", display_title: `factory run ${WI}` }];
+
+  it("a run still working holds it", async () => {
+    const { itemsWithLiveRuns } = await import("../src/commands/run-lifecycle.js");
+    files.set(`live/${RUN}.json`, JSON.stringify({ work_item: WI, actions_run: 77, started_at: NOW }));
+    expect([...(await itemsWithLiveRuns(actions(going), NOW))]).toEqual([WI]);
+  });
+
+  it("a run in teardown, which has released it, does not", async () => {
+    const { endLive, itemsWithLiveRuns } = await import("../src/commands/run-lifecycle.js");
+    const released = endLive(RUN, WI, 77, NOW).find((c) => c.content !== null)!;
+    files.set(released.path, released.content!);
+    expect((await itemsWithLiveRuns(actions(going), NOW)).size).toBe(0);
+  });
+
+  it("the rollup inside a run does not count its own run", async () => {
+    const { itemsWithLiveRuns } = await import("../src/commands/run-lifecycle.js");
+    files.set(`live/${RUN}.json`, JSON.stringify({ work_item: WI, actions_run: 77, started_at: NOW }));
+    expect((await itemsWithLiveRuns(actions(going), NOW, { selfRun: 77 })).size).toBe(0);
+  });
+
+  it("a dispatched run that has not started yet holds it, so it is not dispatched twice", async () => {
+    const { itemsWithLiveRuns } = await import("../src/commands/run-lifecycle.js");
+    expect([...(await itemsWithLiveRuns(actions([{ id: 78, status: "queued", display_title: `factory run ${WI}` }]), NOW))]).toEqual([WI]);
+  });
+});

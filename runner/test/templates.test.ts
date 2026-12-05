@@ -917,3 +917,11 @@ describe("every role reports live while its agent runs", () => {
     });
   }
 });
+
+describe("the rollup that catches what a run leaves queued", () => {
+  it("runs after every factory run, successful or not", () => {
+    const y = readFileSync(new URL("../../templates/workflows/factory-rollup.yml", import.meta.url), "utf8");
+    expect(y).toContain("workflows: [factory-run]");
+    expect(y).not.toMatch(/if:.*workflow_run\.conclusion/);
+  });
+});
