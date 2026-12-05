@@ -1,50 +1,32 @@
 #!/usr/bin/env node
 /**
- * Estimates what the factory will cost per month on this repo, from the repo's
- * own last 90 days rather than from a generic guess.
+ * What the factory is likely to cost a month on this repo.
  *
- * Three things go into it: product work driven by the repo's real issue and PR
- * rate, nightly gardening while baselines remain, and the scheduled reviews. Model spend and Actions minutes are estimated
- * separately, because on a private Free-plan repo the minutes run out first
- * and that is the limit that actually bites.
+ * How many runs to expect comes from the repo's own last 90 days. What a run
+ * costs comes only from runs the factory has made here (the measured daily
+ * record on `refs/factory/data`). Before the first run there is nothing to
+ * measure, so no figure is given: the monthly budget is the limit either way.
  *
  * Usage:
  *   node estimate-spend.mjs [--repo owner/name] [--days 90]
- *                           [--gardening-prs 1] [--json]
+ *                           [--gardening-prs 1] [--index FILE] [--json]
  */
 
 import { execFileSync } from "node:child_process";
-
-/**
- * Per-run costs. Deliberately conservative: an estimate that comes in under
- * what the user is then billed is worse than one that comes in over, because
- * the first is discovered on the invoice.
- */
-const COST = {
-  // A product run is triage + spec + build + verify, with gate retries.
-  product_run_usd: 1.85,
-  product_run_minutes: 22,
-  // Gardening is one cleanup PR: gardener picks, builder changes, gates run.
-  gardening_run_usd: 0.55,
-  gardening_run_minutes: 11,
-  // A review scores recent runs and files hardening work for what failed.
-  review_usd: 2.4,
-  review_minutes: 18,
-  // What an idle day still costs: the daily review check and the rollup sweep.
-  idle_day_minutes: 2,
-};
+import { readFileSync } from "node:fs";
 
 const FREE_PRIVATE_MINUTES = 2000;
 const DEFAULT_MONTHLY_USD = 35;
 
 function parseArgs(argv) {
-  const args = { days: 90, gardeningPrs: 1, json: false, visibility: null, plan: null };
+  const args = { days: 90, gardeningPrs: 1, json: false, visibility: null, plan: null, index: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--repo") args.repo = argv[++i];
     else if (a === "--days") args.days = Number(argv[++i]);
     else if (a === "--gardening-prs") args.gardeningPrs = Number(argv[++i]);
     else if (a === "--json") args.json = true;
+    else if (a === "--index") args.index = argv[++i];
     else if (a === "--private") args.visibility = "private";
     else if (a === "--public") args.visibility = "public";
     else if (a === "--plan") args.plan = argv[++i];
@@ -119,7 +101,32 @@ function countRecentActivity(repo, days) {
   };
 }
 
-function estimate({ activity, days, gardeningPrs, isPrivate, planName }) {
+/** The average cost of a run, from the factory's own daily record; null before the first run. */
+function measuredRuns(index) {
+  const days = Array.isArray(index?.daily) ? index.daily : [];
+  const runs = days.reduce((n, d) => n + (d.runs ?? 0), 0);
+  if (runs === 0) return null;
+  const usd = days.reduce((n, d) => n + (d.spend_usd ?? 0), 0);
+  const minutes = days.reduce((n, d) => n + (d.actions_minutes ?? 0), 0);
+  return { runs, usd_per_run: usd / runs, minutes_per_run: minutes > 0 ? minutes / runs : null };
+}
+
+/** The factory's index on the data ref, or from --index; null when there is none to read. */
+function readIndex(repo, file) {
+  if (file !== null) return JSON.parse(readFileSync(file, "utf8"));
+  const ref = ghJson(`repos/${repo}/git/ref/factory/data`, { allowFail: true });
+  const sha = ref?.object?.sha;
+  if (typeof sha !== "string") return null;
+  const doc = ghJson(`repos/${repo}/contents/index.json?ref=${sha}`, { allowFail: true });
+  if (typeof doc?.content !== "string") return null;
+  try {
+    return JSON.parse(Buffer.from(doc.content, "base64").toString("utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function estimate({ activity, days, gardeningPrs, isPrivate, planName, measured }) {
   const perMonth = 30 / days;
 
   // Not every issue becomes a factory run: some are questions, some are
@@ -132,17 +139,10 @@ function estimate({ activity, days, gardeningPrs, isPrivate, planName }) {
 
   // A review every 3 days.
   const reviews = 10;
+  const total = productRuns + gardeningRuns + reviews;
 
-  const modelUsd =
-    productRuns * COST.product_run_usd +
-    gardeningRuns * COST.gardening_run_usd +
-    reviews * COST.review_usd;
-
-  const minutes =
-    productRuns * COST.product_run_minutes +
-    gardeningRuns * COST.gardening_run_minutes +
-    reviews * COST.review_minutes +
-    30 * COST.idle_day_minutes;
+  const modelUsd = measured === null ? null : Math.round(total * measured.usd_per_run * 100) / 100;
+  const minutes = measured === null || measured.minutes_per_run === null ? null : Math.round(total * measured.minutes_per_run);
 
   const minutesLimit = isPrivate && (planName === null || planName === "free") ? FREE_PRIVATE_MINUTES : null;
 
@@ -150,58 +150,39 @@ function estimate({ activity, days, gardeningPrs, isPrivate, planName }) {
   // rather than silently overrunning it.
   let suggestedGardeningPrs = gardeningPrs;
   let minutesNote = null;
-  if (minutesLimit !== null && minutes > minutesLimit) {
-    const nonGardening = minutes - gardeningRuns * COST.gardening_run_minutes;
-    const gardeningShare = minutesLimit * 0.25;
-    const affordableRuns = Math.max(0, Math.floor(gardeningShare / COST.gardening_run_minutes));
+  if (minutes !== null && minutesLimit !== null && minutes > minutesLimit) {
+    const affordableRuns = Math.max(0, Math.floor((minutesLimit * 0.25) / measured.minutes_per_run));
     suggestedGardeningPrs = Math.max(1, Math.floor(affordableRuns / 30));
     minutesNote =
-      `${Math.round(minutes)} minutes is over the ${minutesLimit} this plan includes, so ` +
-      `gardening drops from ${gardeningPrs} PRs a night to ${suggestedGardeningPrs}. ` +
-      `Non-gardening work alone is about ${Math.round(nonGardening)} minutes.`;
+      `${minutes} minutes is over the ${minutesLimit} this plan includes, so ` +
+      `gardening drops from ${gardeningPrs} PRs a night to ${suggestedGardeningPrs}.`;
   }
-
-  // The default is $35 a month; a repo busier than that buys gets told what
-  // the default covers and what more would, rather than a silently larger bill.
-  const budget = DEFAULT_MONTHLY_USD;
-  const buys = (usd) => ({
-    monthly_usd: usd,
-    product_prs: Math.floor((usd * 0.6) / COST.product_run_usd),
-    gardening_prs: Math.floor((usd * 0.25) / COST.gardening_run_usd),
-    reviews: Math.floor((usd * 0.15) / COST.review_usd),
-  });
 
   return {
     window_days: days,
     activity,
     runs_per_month: { product: productRuns, gardening: gardeningRuns, reviews },
-    model_usd_per_month: Math.round(modelUsd * 100) / 100,
-    actions_minutes_per_month: Math.round(minutes),
+    measured: measured === null ? null : { runs: measured.runs, usd_per_run: Math.round(measured.usd_per_run * 10000) / 10000, minutes_per_run: measured.minutes_per_run },
+    model_usd_per_month: modelUsd,
+    actions_minutes_per_month: minutes,
     actions_minutes_limit: minutesLimit,
-    buys: buys(budget),
-    needed_for_this_activity_usd: Math.ceil(modelUsd),
     suggested: {
-      monthly_usd: budget,
+      monthly_usd: DEFAULT_MONTHLY_USD,
       gardening_prs_per_run: suggestedGardeningPrs,
       shares: { product_work: 60, gardening: 25, review_and_benchmarks: 15 },
     },
     notes: [
+      ...(measured === null
+        ? ["No runs yet, so there is no cost figure to give. The monthly budget is the limit: the factory does not spend past it."]
+        : []),
       ...(minutesNote === null ? [] : [minutesNote]),
       ...(activity.capped
         ? ["The activity count hit the listing cap, so the real rate is higher than this."]
         : []),
       ...(activity.source.startsWith("unavailable")
-        ? [
-            "Activity could not be read for this repo, so product work is estimated at " +
-              "zero and this is a floor, not an estimate. The figures below cover " +
-              "gardening and reviews only.",
-          ]
+        ? ["Activity could not be read for this repo, so product runs are counted as zero. This is not a measurement of a quiet repo."]
         : activity.issues === 0
-          ? [
-              "No issues in the window, so product work is estimated at zero. The budget " +
-                "below covers gardening and reviews only; it will need raising once people " +
-                "start filing work.",
-            ]
+          ? ["No issues in the window, so no product runs are expected yet. The budget will need raising once people start filing work."]
           : []),
     ],
   };
@@ -210,7 +191,7 @@ function estimate({ activity, days, gardeningPrs, isPrivate, planName }) {
 const args = parseArgs(process.argv.slice(2));
 if (args.help) {
   process.stdout.write(`
-Estimate the factory's monthly cost from this repo's last 90 days.
+Estimate the factory's monthly cost from this repo's activity and its own measured runs.
 
   --repo owner/name     Default: the origin remote
   --days N              Window to measure (default 90)
@@ -218,6 +199,7 @@ Estimate the factory's monthly cost from this repo's last 90 days.
   --private | --public  State the repo's visibility instead of reading it
   --plan NAME         State the owner's plan (free, pro, team, enterprise).
                       With both of these, no API call is made at all
+  --index FILE          Read the factory's index.json from a file instead of the data ref
   --json                Print JSON
 `);
   process.exit(0);
@@ -259,6 +241,7 @@ if (args.visibility !== null && args.plan !== null) {
 
 const activity = countRecentActivity(repo, args.days);
 const result = estimate({
+  measured: measuredRuns(readIndex(repo, args.index)),
   activity,
   days: args.days,
   gardeningPrs: args.gardeningPrs,
@@ -272,38 +255,31 @@ if (args.json) {
 }
 
 const r = result;
+const money = r.model_usd_per_month === null ? "no runs yet" : `$${r.model_usd_per_month.toFixed(2)} a month, at $${r.measured.usd_per_run.toFixed(2)} a run over ${r.measured.runs} runs here`;
+const mins = r.actions_minutes_per_month === null ? "no runs yet" : String(r.actions_minutes_per_month);
 process.stdout.write(`
-Estimated monthly cost for ${repo}
+Monthly cost for ${repo}
 
   From the last ${r.window_days} days
     issues created            ${r.activity.issues}
     pull requests created     ${r.activity.prs}
 
-  Runs a month
+  Runs to expect a month
     product work              ${r.runs_per_month.product}
     gardening                 ${r.runs_per_month.gardening}  (${args.gardeningPrs} a night)
     reviews                   ${r.runs_per_month.reviews}
 
-  Model spend                 $${r.model_usd_per_month.toFixed(2)} a month
-  Actions minutes             ${r.actions_minutes_per_month}${
+  Model spend                 ${money}
+  Actions minutes             ${mins}${
     r.actions_minutes_limit === null
       ? "  (public repo: standard runners are free)"
-      : ` of ${r.actions_minutes_limit} included`
+      : ` (${r.actions_minutes_limit} included)`
   }
 
   Suggested
     monthly budget            $${r.suggested.monthly_usd}
     gardening PRs a night     ${r.suggested.gardening_prs_per_run}
     shares                    product ${r.suggested.shares.product_work}% · gardening ${r.suggested.shares.gardening}% · review ${r.suggested.shares.review_and_benchmarks}%
-
-  What $${r.buys.monthly_usd} a month buys
-    product PRs               about ${r.buys.product_prs}
-    gardening PRs             about ${r.buys.gardening_prs}
-    scheduled reviews         about ${r.buys.reviews}${
-    r.needed_for_this_activity_usd > r.buys.monthly_usd
-      ? `\n\n  This repo's activity would use about $${r.needed_for_this_activity_usd}. At $${r.buys.monthly_usd} each pipeline pauses when it\n  has spent its share, and resumes next month; raise the monthly budget on the dashboard's Factory page (or tell me the number) to do more.`
-      : ""
-  }
 `);
 for (const n of r.notes) process.stdout.write(`\n  Note: ${n}\n`);
-process.stdout.write("\nThese are estimates. The dashboard shows real spend from the first run.\n\n");
+process.stdout.write("\nThe dashboard shows real spend from the first run.\n\n");

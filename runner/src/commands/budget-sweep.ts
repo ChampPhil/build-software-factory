@@ -7,11 +7,11 @@ import { detectionUsd, type BudgetDoc, type BudgetMeasure } from "./budget.js";
 
 /**
  * Holds whose step has ended but never settled: settled from what the step
- * measured, and charged at the ceiling only when nothing was measured.
+ * measured, and charged its allowance only when nothing was measured.
  *
  * A hold outlives its step when the settle job did not run (the workflow was
  * cancelled) or when its record was lost to a concurrent write. Charging
- * those at the ceiling, as the sweep did, charged a step that was already
+ * those their whole allowance, as the sweep did, charged a step that was already
  * paid for a second time at the most it could have cost: on trinsports, four
  * finished steps held $15.60 and blocked a sandbox repair. The step's own
  * measure is still in its run's artifacts, so it is read from there.
@@ -82,7 +82,7 @@ export async function staleHolds(doc: BudgetDoc, now: string, maxAgeSec: number,
             }
           }
         } catch {
-          /* unreadable: charged at the ceiling */
+          /* unreadable: charged its allowance */
         }
       }
     }
@@ -91,7 +91,7 @@ export async function staleHolds(doc: BudgetDoc, now: string, maxAgeSec: number,
       agentUsd,
       detectionUsd: detUsd,
       ...(pipeline === undefined ? {} : { pipeline }),
-      why: `${ended ? "its run ended" : "older than the limit"}; ${agentUsd === null ? "no measure found, charged at the ceiling" : `measured $${agentUsd.toFixed(4)}`}`,
+      why: `${ended ? "its run ended" : "older than the limit"}; ${agentUsd === null ? "no measure found, charged its allowance" : `measured $${agentUsd.toFixed(4)}`}`,
     });
   }
   return out;

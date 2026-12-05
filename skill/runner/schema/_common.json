@@ -84,7 +84,12 @@
         "briefer",
         "gardener",
         "hardener",
-        "scorer"
+        "scorer",
+        "reproduce",
+        "brainstorm",
+        "talk",
+        "setup",
+        "other"
       ]
     },
     "triggerClass": {

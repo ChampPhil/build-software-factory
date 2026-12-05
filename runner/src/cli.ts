@@ -158,7 +158,7 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
 
   bsf budget settle --key K [--measured PATH] [--detection-dir DIR]
       Replace a step's hold with its measured cost; anything unmeasured is
-      charged at the ceiling.
+      charged its allowance.
 
   bsf budget status
   bsf budget verify   (budget.json and steps/ must agree to the cent)
@@ -2363,7 +2363,7 @@ async function budgetMeasureCommand(args: Args): Promise<number> {
  * `bsf budget settle --key K [--measured PATH] [--detection-dir DIR]
  * [--detection-model M] [--agent-aic N] [--detection-aic N] [--pipeline P]`:
  * replace a step's hold with what it measured. A missing number is charged
- * at the ceiling, never as zero.
+ * its allowance, never as zero.
  */
 async function budgetSettleCommand(args: Args): Promise<number> {
   const str = (k: string): string | undefined => (typeof args[k] === "string" ? (args[k]) : undefined);
@@ -2385,7 +2385,7 @@ async function budgetSettleCommand(args: Args): Promise<number> {
       if (m.key === key && typeof m.model === "string" && m.model.trim() !== "") stepModel = m.model.trim();
       if (m.key === key && m.tokens !== undefined && Number.isFinite(m.tokens.in) && Number.isFinite(m.tokens.out)) stepTokens = m.tokens;
     } catch {
-      /* an unreadable measure is a missing one: the ceiling is charged */
+      /* an unreadable measure is a missing one: the allowance is charged */
     }
   }
   let detUsd = creditsToUsd(str("detection-aic"));
@@ -2433,6 +2433,73 @@ async function budgetSettleCommand(args: Args): Promise<number> {
 }
 
 /**
+ * Replaces this month's step charges with what the AWF proxy metered, once
+ * (commands/budget-rederive.ts). The step files, the budget and the marker
+ * that stops a second pass are one commit.
+ */
+async function rederiveMonth(gh: GitHub, store: import("./lib/store.js").FactoryStore): Promise<void> {
+  const { corrections, correctedBudget, meteredFrom, rederivedPath } = await import("./commands/budget-rederive.js");
+  const { githubSweepDeps } = await import("./commands/budget-sweep.js");
+  const { RefMoved } = await import("./lib/dataref.js");
+  const month = nowIso().slice(0, 7);
+  if ((await store.data.read(rederivedPath(month))) !== null) return;
+  const raw = await store.data.readJson<BudgetDoc>(BUDGET_PATH);
+  if (raw === null || raw.schema !== "budget/2" || raw.month !== month) return;
+  const steps: import("./commands/budget-rederive.js").StepOnRef[] = [];
+  for (const path of (await store.data.list("steps/")).filter((n) => n.endsWith(".json"))) {
+    const d = await store.data.readJson<Omit<import("./commands/budget-rederive.js").StepOnRef, "path">>(path).catch(() => null);
+    if (d !== null && typeof d.cost_usd === "number" && typeof d.at === "string") steps.push({ ...d, path });
+  }
+  const deps = githubSweepDeps(gh, (l) => void process.stdout.write(`${l}\n`));
+  const found = await corrections(steps, month, async (run) => {
+    const list = await gh
+      .get<{ artifacts: { name: string; expired: boolean }[] }>(`repos/${gh.repo}/actions/runs/${run}/artifacts?per_page=100`)
+      .catch(() => ({ artifacts: [] }));
+    const out = [];
+    for (const a of list.artifacts.filter((x) => !x.expired && x.name.endsWith("-usage"))) {
+      const dir = await deps.artifact(Number(run), a.name).catch(() => null);
+      const m = dir === null ? null : meteredFrom(dir);
+      if (m !== null) out.push(m);
+    }
+    return out;
+  });
+  const pipelines = new Map<string, string>();
+  for (const c of found.changes) {
+    const dir = await deps.artifact(Number(c.key.split("-")[0]), `budget-${c.key}`).catch(() => null);
+    const file = dir === null ? null : join(dir, "measure.json");
+    if (file === null || !existsSync(file)) continue;
+    const m = JSON.parse(readFileSync(file, "utf8")) as { pipeline?: string };
+    if (typeof m.pipeline === "string") pipelines.set(c.key, m.pipeline);
+  }
+  for (let attempt = 0; ; attempt++) {
+    const head = await store.data.pin();
+    try {
+      const current = await store.data.readJson<BudgetDoc>(BUDGET_PATH);
+      if (current === null || current.month !== month || (await store.data.read(rederivedPath(month))) !== null) return;
+      const changes = [];
+      for (const c of found.changes) {
+        const step = await store.data.readJson<Record<string, unknown>>(c.path);
+        if (step !== null) changes.push({ path: c.path, content: `${JSON.stringify({ ...step, cost_usd: c.to }, null, 2)}\n` });
+      }
+      const doc = correctedBudget(current, found.changes, (k) => pipelines.get(k) ?? null, nowIso());
+      const marker = { month, at: nowIso(), corrected: found.changes, kept_as_charged: found.unmatched };
+      await store.data.commit(
+        [...changes, { path: BUDGET_PATH, content: `${JSON.stringify(doc, null, 2)}\n` }, { path: rederivedPath(month), content: `${JSON.stringify(marker, null, 2)}\n` }],
+        `budget: ${month} corrected to what was metered`,
+        head,
+      );
+      const delta = found.changes.reduce((n, c) => n + c.to - c.from, 0);
+      process.stdout.write(`${month}: ${found.changes.length} step charges corrected to what was metered (${delta < 0 ? "-" : "+"}$${Math.abs(delta).toFixed(4)}); ${found.unmatched.length} kept as charged, with no usage record left\n`);
+      return;
+    } catch (e) {
+      if (!(e instanceof RefMoved) || attempt >= 4) throw e;
+    } finally {
+      store.data.unpin();
+    }
+  }
+}
+
+/**
  * `bsf budget verify`: budget.json and steps/ must agree to the cent. When
  * they do not, say so, file a factory_health item once, and exit 1.
  */
@@ -2440,6 +2507,9 @@ async function budgetVerifyCommand(): Promise<number> {
   const gh = new GitHub({ repo: requireRepo() });
   const { FactoryStore, LEDGER, json, workItemPath } = await import("./lib/store.js");
   const store = new FactoryStore(gh);
+  // Once a month at most, and only ever from the proxy's own records. A
+  // failure here leaves the month as it was, to be tried again next time.
+  await rederiveMonth(gh, store).catch((e: unknown) => process.stdout.write(`could not correct this month's charges (${e instanceof Error ? e.message : String(e)})\n`));
   const raw = await store.data.readJson<BudgetDoc>(BUDGET_PATH);
   const doc = raw !== null && raw.schema === "budget/2" ? raw : null;
   const names = (await store.data.list("steps/")).filter((n) => n.endsWith(".json"));
@@ -2548,7 +2618,7 @@ async function amendmentFits(gh: GitHub, cfg: Awaited<ReturnType<typeof factoryC
 
 /**
  * Settle holds whose step has ended but never settled: from the step's own
- * measure, in its run's artifacts, and at the ceiling only when there is
+ * measure, in its run's artifacts, and its allowance only when there is
  * none. Run by the rollup and before a repair is started.
  */
 async function sweepStaleHolds(gh: GitHub): Promise<void> {

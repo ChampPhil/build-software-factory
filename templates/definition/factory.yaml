@@ -57,10 +57,9 @@ limits:
     max_runs: 5
 
 budget:
-  # The most the factory spends on models in a month: a ceiling, not an
-  # estimate. Every agent step reserves the most it could cost before it
-  # starts, and does not start if that could pass this or its share (below),
-  # so the factory may stop with a little left but never spends past it.
+  # The most the factory spends on models in a month. Every agent step is given
+  # an allowance out of what this and its share (below) have left, and is
+  # stopped when it has spent it.
   monthly_usd: 35
   # Defaults to the plan's included minutes; null on public repos, where
   # standard runners are free.

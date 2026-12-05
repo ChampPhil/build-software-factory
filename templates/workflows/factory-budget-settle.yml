@@ -5,8 +5,8 @@
 # artifact budget-<key>. The caller runs this right after the role, before
 # the next role starts: it reads that measure and the role's threat-detection
 # usage, and the hold becomes the real charge. A cost that cannot be read is
-# charged at the ceiling, never as zero. A hold nobody settles (a cancelled
-# run) is charged at its ceiling by the rollup after four hours.
+# charged its allowance, never as zero. A hold nobody settles (a cancelled
+# run) is charged its allowance by the rollup after four hours.
 name: factory-budget-settle
 
 on:

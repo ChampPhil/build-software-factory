@@ -12,7 +12,7 @@ The factory enforces its rules with its own gates, and uses GitHub's branch prot
 8. **Human PRs keep their normal flow.** They run the deterministic gates (static rules, tests, coverage) and merge however the team already merges, through those checks. Agent runtime verification runs on a human PR only when someone adds `factory:verify`. Where the repo already has a CI test check that runs on the factory's branches, Gate 2 reads its result instead of re-running the tests; if that result hasn't arrived within 15 minutes, the gate runs the tests itself.
 9. **Audit where it isn't.** On free private repos, `factory-audit` re-runs the gates on every push to main and flags any bypass on the dashboard, with an optional revert PR.
 10. **Fork PRs.** PRs from forks run only the gates that need no secrets; agent work never starts from a fork.
-11. **A budget that cannot be passed.** Every agent step reserves its worst case before it starts and is charged what it measured afterwards; gardening and review stay within their shares and product work may use the rest, never past the total ([Budget](Budget.md)).
+11. **A budget that cannot be passed.** Every agent step is given an allowance out of what is left, is stopped by gh-aw when it has spent it, and is charged what it measured; gardening and review stay within their shares and product work may use the rest, never past the total ([Budget](Budget.md)).
 
 ## What the GitHub plan changes
 

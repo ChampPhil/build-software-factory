@@ -278,7 +278,7 @@ post-steps:
   # the session recorded it (or priced from its tokens at list price, if
   # higher), and the name of the threat-detection artifact, whose usage the
   # settle job prices. Runs even when the agent failed: a failed step spent
-  # too, and a missing measure is charged at the ceiling.
+  # too, and a missing measure is charged the allowance.
   - name: Measure this step's cost for the budget
     if: always()
     shell: bash

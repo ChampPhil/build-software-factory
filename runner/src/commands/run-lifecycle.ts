@@ -694,7 +694,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
       `run ${opts.runId}: ${item.id} verifier did not run; verifying PR #${pr} again (${waiting.reverifies} of ${MAX_REVERIFY})`,
     );
     const asker = issueNumber(item.source?.ref);
-    if (asker !== null) await setStatus(opts.gh, asker, item.id, roundHeadline(report), new Date(at));
+    if (asker !== null) await setStatus(opts.gh, asker, item.id, withSpend(roundHeadline(report), steps), new Date(at));
     const head = finalHead ?? (await opts.gh.pull(pr)).head.sha;
     await opts.gh.dispatchWorkflow("factory-reverify.yml", undefined, { pr_number: String(pr), head_sha: head }).catch(async (e: unknown) => {
       // A repo that has not installed the workflow yet must not hang: the
@@ -756,7 +756,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
   );
 
   const asked = issueNumber(item.source?.ref);
-  if (asked !== null) await setStatus(opts.gh, asked, item.id, roundHeadline(report), new Date(now));
+  if (asked !== null) await setStatus(opts.gh, asked, item.id, withSpend(roundHeadline(report), steps), new Date(now));
 
   if (report.next === "retry") {
     await opts.gh.dispatchWorkflow("factory-run.yml", undefined, {
@@ -2201,6 +2201,12 @@ const FACTORY_FAULTS: readonly RegExp[] = [
 ];
 
 const NOT_YOURS = "This is a factory problem, not something you need to answer.";
+
+/** A headline ending in what the run's steps were charged, as metered. */
+export function withSpend(headline: string, steps: readonly { readonly cost_usd: number }[]): string {
+  const spent = steps.reduce((n, s) => n + s.cost_usd, 0);
+  return spent > 0 ? `${headline.replace(/\.$/, "")}. This run spent $${spent.toFixed(2)}.` : headline;
+}
 
 /** The status comment's headline once a round has ended. */
 export function roundHeadline(report: AfterGatesReport): string {

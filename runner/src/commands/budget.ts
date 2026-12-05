@@ -5,7 +5,7 @@ import { PRICES, priceRequest } from "../lib/prices.js";
 import type { AwfCost } from "../lib/awf-cost.js";
 
 /**
- * The monthly budget, as a hard ceiling (doc 07, §Budget).
+ * The monthly budget, as a hard limit (doc 07, §Budget).
  *
  * Nothing is estimated. Before an agent starts it is handed an allowance out of
  * what its pipeline has left, and the budget holds exactly that. gh-aw's AWF

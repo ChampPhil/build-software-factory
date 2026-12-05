@@ -555,3 +555,30 @@ describe("a turn asked again after its record failed", () => {
     expect(doc.last_comment_id).toBe(76);
   });
 });
+
+describe("correcting this month to what was metered", () => {
+  const step = (role: string, cost_usd: number, tokensIn: number, at = "2026-12-02T00:00:00Z") => ({
+    path: `steps/100/${role}-1.json`, role, run_id: "100", attempt: 1, at, cost_usd, tokens: { in: tokensIn, out: 5, cached: 7 },
+  });
+
+  it("takes each step's figure from the usage record with its exact token counts, and keeps the rest", async () => {
+    const { corrections, correctedBudget } = await import("../src/commands/budget-rederive.js");
+    const found = await corrections(
+      [step("triage", 0.18, 10), step("builder", 1.2, 20), step("spec", 0.5, 30), step("triage", 9, 10, "2026-11-30T00:00:00Z")],
+      "2026-12",
+      async () => [
+        { usd: 1.2, tokens: { in: 20, out: 5, cached: 7 } },
+        { usd: 0.0224, tokens: { in: 10, out: 5, cached: 7 } },
+      ],
+    );
+    expect(found.changes).toEqual([{ path: "steps/100/triage-1.json", key: "100-1-triage", from: 0.18, to: 0.0224 }]);
+    expect(found.unmatched).toEqual(["100-1-spec"]);
+    const doc = correctedBudget(
+      { schema: "budget/2", month: "2026-12", spent_usd: { product_work: 2, gardening: 1 }, inflight: [], settled: [], updated_at: "2026-12-02T00:00:00Z" },
+      found.changes,
+      () => "gardening",
+      "2026-12-04T00:00:00Z",
+    );
+    expect(doc.spent_usd).toEqual({ product_work: 2, gardening: 0.8424 });
+  });
+});

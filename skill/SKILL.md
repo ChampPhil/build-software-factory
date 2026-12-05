@@ -744,7 +744,7 @@ said they will merge those by hand.
 `references/phase-6-instrument.md`
 
 The key and the app were done at the start. Do not ask for them again.
-Create the data refs, estimate the budget, install the scorers, and record
+Create the data refs, set the budget, install the scorers, and record
 the starting counts so the dashboard shows progress from day one.
 
 - Data refs: `node scripts/init-data-refs.mjs`

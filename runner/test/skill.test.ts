@@ -242,34 +242,39 @@ describe("estimate-spend.mjs", () => {
     const r = JSON.parse(out) as { notes: string[] };
     // "0 issues" would read as a quiet repo rather than as no measurement.
     expect(r.notes.join(" ")).toContain("could not be read");
-    expect(r.notes.join(" ")).toContain("a floor, not an estimate");
+    expect(r.notes.join(" ")).toContain("not a measurement of a quiet repo");
   });
 
 
-  it("estimates Actions minutes as well as dollars, since minutes usually bind first", () => {
-    const { out } = node("estimate-spend.mjs", [...FIXED_REPO, "--json"]);
+  it("gives no cost figure before the first run, rather than a guess", () => {
+    const { out } = node("estimate-spend.mjs", [...FIXED_REPO, "--json"], { noGh: true });
+    const r = JSON.parse(out) as { model_usd_per_month: number | null; actions_minutes_per_month: number | null; notes: string[] };
+    expect(r.model_usd_per_month).toBeNull();
+    expect(r.actions_minutes_per_month).toBeNull();
+    expect(r.notes.join(" ")).toContain("No runs yet");
+  });
+
+  it("measures money and minutes from the runs made here, and lowers gardening rather than overrunning minutes", () => {
+    const dir = mkdtempSync(join(tmpdir(), "bsf-index-"));
+    const index = join(dir, "index.json");
+    writeFileSync(index, JSON.stringify({ daily: [{ date: "2026-12-01", runs: 4, spend_usd: 2, actions_minutes: 100 }, { date: "2026-12-02", runs: 1, spend_usd: 1, actions_minutes: 25 }] }));
+    const { out } = node("estimate-spend.mjs", [...FIXED_REPO, "--gardening-prs", "5", "--index", index, "--json"], { noGh: true });
     const r = JSON.parse(out) as {
+      measured: { runs: number; usd_per_run: number };
+      runs_per_month: { product: number; gardening: number; reviews: number };
       model_usd_per_month: number;
       actions_minutes_per_month: number;
-      actions_minutes_limit: number | null;
-    };
-    expect(r.model_usd_per_month).toBeGreaterThan(0);
-    expect(r.actions_minutes_per_month).toBeGreaterThan(0);
-  });
-
-  it("lowers the nightly gardening cap rather than overrunning the included minutes", () => {
-    const { out } = node("estimate-spend.mjs", [...FIXED_REPO, "--gardening-prs", "5", "--json"]);
-    const r = JSON.parse(out) as {
-      actions_minutes_per_month: number;
-      actions_minutes_limit: number | null;
       suggested: { gardening_prs_per_run: number };
       notes: string[];
     };
-    if (r.actions_minutes_limit !== null && r.actions_minutes_per_month > r.actions_minutes_limit) {
-      expect(r.suggested.gardening_prs_per_run).toBeLessThan(5);
-      expect(r.notes.join(" ")).toMatch(/over the \d+ this plan includes/);
-    }
+    const total = r.runs_per_month.product + r.runs_per_month.gardening + r.runs_per_month.reviews;
+    expect(r.measured).toMatchObject({ runs: 5, usd_per_run: 0.6 });
+    expect(r.model_usd_per_month).toBeCloseTo(total * 0.6, 2);
+    expect(r.actions_minutes_per_month).toBe(total * 25);
+    expect(r.suggested.gardening_prs_per_run).toBeLessThan(5);
+    expect(r.notes.join(" ")).toMatch(/over the 2000 this plan includes/);
   });
+
 
   it("says so when there is no recent activity, rather than implying the budget is complete", () => {
     const { out } = node("estimate-spend.mjs", [...FIXED_REPO, "--json"]);
@@ -279,7 +284,7 @@ describe("estimate-spend.mjs", () => {
     // Two honest readings of zero, and the note has to distinguish them: no
     // issues were filed, or nothing could be measured. Either way the figure
     // must not read as a finished budget.
-    expect(notes).toMatch(/will need raising|a floor, not an estimate/);
+    expect(notes).toMatch(/will need raising|not a measurement of a quiet repo/);
     if (r.activity.source.startsWith("unavailable")) {
       expect(notes).toContain("could not be read");
     } else {
