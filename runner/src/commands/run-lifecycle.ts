@@ -1483,8 +1483,15 @@ export function stepsForRecord(steps: readonly StepReportDoc[]): StepReportDoc[]
         : {}),
     });
   }
-  return [...by.values()];
+  const rank = (role: string): number => {
+    const i = STEP_ORDER.indexOf(role);
+    return i < 0 ? STEP_ORDER.length : i;
+  };
+  return [...by.values()].sort((a, b) => (a.attempt ?? 0) - (b.attempt ?? 0) || rank(a.role) - rank(b.role));
 }
+
+/** The order roles work in, which is the order a run lists its steps. */
+const STEP_ORDER: readonly string[] = ["setup", "talk", "brainstorm", "triage", "reproduce", "spec", "builder", "gardener", "hardener", "verifier", "briefer", "scorer"];
 
 /** The activity every step of these Actions runs left, as paths on the data ref. */
 export async function activityFor(store: FactoryStore, actionsRuns: readonly (string | number)[]): Promise<string[]> {

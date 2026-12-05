@@ -100,6 +100,20 @@ every answer cost another fifteen. The conversation ran as a full agent job.
 - A verifier that never started is no longer reported as crashed.
 - A run that waited on its gates keeps its start time and its build's steps
   when it finishes, and a bug's reproduce step is counted once.
+- **A spent rate limit is called that.** The dashboard no longer reports GitHub's
+  rate-limit refusal as a missing permission; it says the limit is used up and
+  when it resets.
+- **A finished run reads in order.** Its steps are listed in the order they
+  worked, a bug's reproduce step is called that while it runs and after, and it
+  shows only the proof its own steps made. A phone shows each step's time,
+  tokens and cost, and every request tab.
+- **The conversation opens at its latest message** and follows the writing
+  above the composer. Nested lists keep their numbering, what the agent said is
+  shown without Markdown marks, gh-aw's signature line is left out, a closed
+  request says it was closed rather than turned down or paused, and spend under
+  a cent no longer reads as $0.00.
+- An update removes the `.factory/bootstrap-pr.md` an earlier release
+  committed.
 - **The factory uses fewer GitHub requests.** Rollup and budget verify read
   records a hundred to a request, a waiting conversation uses conditional
   requests, and a budget settle waits out a spent hour instead of being

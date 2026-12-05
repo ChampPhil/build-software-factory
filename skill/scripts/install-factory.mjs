@@ -255,6 +255,14 @@ for (const { dir, match } of OWNED) {
   }
 }
 
+// Releases before 0.8 committed the setup pull request's body. An update removes
+// it, only when it is the factory's own text.
+const oldBody = join(into, ".factory/bootstrap-pr.md");
+if (isUpdate && existsSync(oldBody) && readFileSync(oldBody, "utf8").startsWith("## The factory, installed but not running")) {
+  removed.push(relative(into, oldBody));
+  if (!dryRun) rmSync(oldBody);
+}
+
 const written = [];
 const kept = [];
 let same = 0;

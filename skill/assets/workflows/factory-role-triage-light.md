@@ -196,7 +196,9 @@ pre-agent-steps:
       FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
       WORK_ITEM: ${{ inputs.work_item }}
       ATTEMPT: ${{ inputs.attempt }}
-    run: bsf live start --role triage --cap-credits "$BSF_ALLOWANCE_CREDITS" --work-item "$WORK_ITEM" --attempt "$ATTEMPT"
+      # A bug's reproduce step runs this workflow, and reports under its own name.
+      LIVE_ROLE: ${{ endsWith(inputs.budget_key, '-reproduce') && 'reproduce' || 'triage' }}
+    run: bsf live start --role "$LIVE_ROLE" --cap-credits "$BSF_ALLOWANCE_CREDITS" --work-item "$WORK_ITEM" --attempt "$ATTEMPT"
   # Read-only, for the steps that fetch this item's data before the agent
   # starts. Minted here rather than handed to the agent: step outputs never
   # reach the agent's sandbox.

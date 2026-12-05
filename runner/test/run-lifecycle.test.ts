@@ -620,6 +620,7 @@ describe("what a run record carries", () => {
   });
 
   it("keeps each attempt of a step on its own line", () => {
+    expect(stepsForRecord([step("verifier", 1), step("builder", 1), step("spec", 1), step("reproduce", 1)]).map((s) => s.role)).toEqual(["reproduce", "spec", "builder", "verifier"]);
     const out = stepsForRecord([step("build", 1, { attempt: 1 }), step("build", 2, { attempt: 2 })]);
     expect(out.map((s) => [s.attempt, s.cost_usd])).toEqual([[1, 1], [2, 2]]);
   });

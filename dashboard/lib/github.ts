@@ -16,19 +16,55 @@ export interface Auth {
   readonly repo: string; // owner/name
 }
 
+/** A refusal for asking too much. `resetAt` is when GitHub says to ask again, if it said. */
+export interface RateRefusal {
+  readonly resetAt: Date | null;
+}
+
+/**
+ * Whether a refusal is GitHub's rate limit. It answers 403 (or 429) for that as
+ * well as for a missing permission, and only the headers and body tell them apart.
+ */
+export function rateRefusal(status: number, headers: Headers, body: string, now: number = Date.now()): RateRefusal | null {
+  if (status !== 403 && status !== 429) return null;
+  const retry = headers.get("retry-after");
+  const spent = headers.get("x-ratelimit-remaining") === "0";
+  if (status !== 429 && retry === null && !spent && !/rate limit/i.test(body)) return null;
+  if (retry !== null && Number.isFinite(Number(retry))) return { resetAt: new Date(now + Number(retry) * 1000) };
+  const reset = Number(headers.get("x-ratelimit-reset") ?? Number.NaN);
+  return { resetAt: spent && Number.isFinite(reset) ? new Date(reset * 1000) : null };
+}
+
+/** The sentence for a rate limit, naming the time it lifts. */
+export function rateLimitMessage(refusal: RateRefusal, now: number = Date.now()): string {
+  const what = "GitHub's rate limit for this sign-in is used up. Your permissions are fine.";
+  if (refusal.resetAt === null) return `${what} Try again in a few minutes.`;
+  const minutes = Math.max(1, Math.ceil((refusal.resetAt.getTime() - now) / 60_000));
+  const at = refusal.resetAt.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  return `${what} It resets at ${at}, in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`;
+}
+
 export class GitHubHttpError extends Error {
   constructor(
     readonly status: number,
     readonly path: string,
     readonly body: string,
     readonly method: string = "GET",
+    readonly rate: RateRefusal | null = null,
   ) {
     super(`GitHub ${status} on ${path}`);
     this.name = "GitHubHttpError";
   }
 
+  /** The error for a refused response. */
+  static async from(res: Response, path: string, method = "GET"): Promise<GitHubHttpError> {
+    const body = await res.text();
+    return new GitHubHttpError(res.status, path, body, method, rateRefusal(res.status, res.headers, body));
+  }
+
   /** A message worth showing a person, rather than a status code. */
   get human(): string {
+    if (this.rate !== null) return rateLimitMessage(this.rate);
     switch (this.status) {
       case 401:
         return "That token was refused. It may have expired, or been revoked.";
@@ -128,7 +164,7 @@ export class GitHubClient {
 
   async get<T>(path: string): Promise<T> {
     const res = await this.request(path);
-    if (!res.ok) throw new GitHubHttpError(res.status, path, await res.text(), "GET");
+    if (!res.ok) throw await GitHubHttpError.from(res, path, "GET");
     return (await res.json()) as T;
   }
 
@@ -136,7 +172,7 @@ export class GitHubClient {
   async getOrNull<T>(path: string): Promise<T | null> {
     const res = await this.request(path);
     if (res.status === 404) return null;
-    if (!res.ok) throw new GitHubHttpError(res.status, path, await res.text(), "GET");
+    if (!res.ok) throw await GitHubHttpError.from(res, path, "GET");
     return (await res.json()) as T;
   }
 
@@ -145,7 +181,7 @@ export class GitHubClient {
       method,
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
-    if (!res.ok) throw new GitHubHttpError(res.status, path, await res.text(), method);
+    if (!res.ok) throw await GitHubHttpError.from(res, path, method);
     const text = await res.text();
     return (text === "" ? {} : JSON.parse(text)) as T;
   }
@@ -250,7 +286,7 @@ export class GitHubClient {
     const url = `repos/${this.auth.repo}/contents/${path.split("/").map(encodeURIComponent).join("/")}?ref=${encodeURIComponent(ref)}`;
     const res = await this.request(url, { headers: { accept: "application/vnd.github.raw+json" } });
     if (res.status === 404) return null;
-    if (!res.ok) throw new GitHubHttpError(res.status, url, await res.text());
+    if (!res.ok) throw await GitHubHttpError.from(res, url);
     return await res.blob();
   }
 
@@ -324,7 +360,7 @@ export class GitHubClient {
     const path = `repos/${this.auth.repo}/issues/${number}/comments?per_page=100`;
     const res = await this.request(path, { cache: "no-store", ...(etag === null ? {} : { headers: { "if-none-match": etag } }) });
     if (res.status === 304) return { unchanged: true };
-    if (!res.ok) throw new GitHubHttpError(res.status, path, await res.text(), "GET");
+    if (!res.ok) throw await GitHubHttpError.from(res, path, "GET");
     return { unchanged: false, etag: res.headers.get("etag"), comments: (await res.json()) as IssueComment[] };
   }
 
@@ -593,6 +629,10 @@ export class GitHubClient {
     if (repoRes.status === 401) {
       return { ok: false, reason: "GitHub refused that token. It may be mistyped, expired or revoked." };
     }
+    if (repoRes.status === 403 || repoRes.status === 429) {
+      const refused = await GitHubHttpError.from(repoRes.clone(), base);
+      if (refused.rate !== null) return { ok: false, reason: refused.human };
+    }
     if (repoRes.status === 404 || repoRes.status === 403) {
       return {
         ok: false,
@@ -600,7 +640,7 @@ export class GitHubClient {
           "The token cannot see this repository. Check the name, and that the token's repository access includes it (for a repository owned by an organization, the token must be made for that organization).",
       };
     }
-    if (!repoRes.ok) throw new GitHubHttpError(repoRes.status, base, await repoRes.text(), "GET");
+    if (!repoRes.ok) throw await GitHubHttpError.from(repoRes, base);
     const repo = (await repoRes.json()) as { permissions?: Record<string, boolean> };
 
     // Checks is not probed. A fine-grained token has no Checks permission, and
@@ -612,9 +652,13 @@ export class GitHubClient {
       ["issues", `${base}/issues?per_page=1`],
       ["actions", `${base}/actions/workflows?per_page=1`],
     ];
-    const results = await Promise.all(
-      probes.map(async ([key, path]) => [key, (await this.request(path)).status] as const),
-    );
+    const answers = await Promise.all(probes.map(async ([key, path]) => [key, path, await this.request(path)] as const));
+    for (const [, path, res] of answers) {
+      if (res.status !== 403 && res.status !== 429) continue;
+      const refused = await GitHubHttpError.from(res.clone(), path);
+      if (refused.rate !== null) return { ok: false, reason: refused.human };
+    }
+    const results = answers.map(([key, , res]) => [key, res.status] as const);
     const missing: PermissionNeed[] = results
       .filter(([, status]) => status === 403)
       .flatMap(([key]) => PERMISSIONS.filter((p) => p.key === key));

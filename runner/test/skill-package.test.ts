@@ -281,6 +281,17 @@ describe("an upgrade changes only what the release changed", { timeout: 60_000 }
     expect(body).toContain("untouched");
   });
 
+  it("removes the setup body an older release committed, and leaves a file of the owner's", () => {
+    const { into } = older();
+    const body = join(into, ".factory/bootstrap-pr.md");
+    writeFileSync(body, "## Notes of our own");
+    run(into);
+    expect(existsSync(body)).toBe(true);
+    writeFileSync(body, "## The factory, installed but not running");
+    expect(run(into)).toMatch(/removed 1 file/);
+    expect(existsSync(body)).toBe(false);
+  });
+
   it("is verified file by file against the release, and anything else is named", async () => {
     // @ts-expect-error plain JavaScript module with no type declarations
     const { changedFiles, differences } = await import("../../skill/scripts/verify-upgrade.mjs");

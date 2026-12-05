@@ -429,10 +429,12 @@ function Callout({ request: r }: { request: Request }) {
     );
   }
   if (r.status === "rejected") {
+    // Triage records why it turned something down. Without that, a person closed it.
+    const triaged = r.doc?.triage_reason;
     return (
       <div className="callout">
-        <h2>Turned down at triage</h2>
-        <p>{reasonText(r.doc?.routing?.reason) || "It judged there was nothing worth doing here."}</p>
+        <h2>{triaged !== undefined ? "Turned down at triage" : r.pr !== null ? "Closed without merging" : "Closed before anything was built"}</h2>
+        <p>{triaged !== undefined ? reasonText(triaged) : r.pr !== null ? "Its pull request was closed, so the factory stopped." : "The factory stopped working on it."}</p>
         {r.issue !== null && <ReopenButton issue={r.issue} />}
       </div>
     );

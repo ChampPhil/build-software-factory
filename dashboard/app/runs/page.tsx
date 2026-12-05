@@ -10,6 +10,7 @@ import { ago, clock, dur, outcomeName, pipeName, since, stepName, titleOf, usd, 
 import type { RunFile } from "@/lib/types";
 import { useApp } from "@/components/app";
 import { Evidence, hasEvidence } from "@/components/evidence";
+import { reportOfRun } from "@/lib/evidence";
 import { LiveRun, StepsAndGates, WorkflowState } from "@/components/run-view";
 import { RunActivity } from "@/components/activity";
 import { Loading, OutcomeBadge, Out, Problem, Skel } from "@/components/ui";
@@ -199,6 +200,12 @@ function ActionsRuns() {
   );
 }
 
+/** `builder · attempt 2` as the steps above name it. */
+function costLabel(label: string): string {
+  const [role = "", attempt] = label.split(" · attempt ");
+  return `${stepName(role)}${Number(attempt ?? 1) > 1 ? `, try ${attempt}` : ""}`;
+}
+
 function OneRun({ id }: { id: string }) {
   const { client, live, stalled, repo } = useApp();
   const run = useRun(client, id);
@@ -254,7 +261,7 @@ function OneRun({ id }: { id: string }) {
               <h2 className="sect">What each step did</h2>
               <RunActivity client={client} run={r} />
               {proof.state === "ready" &&
-                proof.data.filter((p) => hasEvidence(p.report)).map((p) => (
+                proof.data.filter((p) => reportOfRun(r, p.role, p.report) && hasEvidence(p.report)).map((p) => (
                   <div key={p.role}>
                     <h2 className="sect">{p.role === "verifier" ? "What the verifier saw" : p.role === "builder" ? "What the builder showed" : "What the hardener showed"}</h2>
                     <Evidence client={client} report={p.report} />
@@ -272,7 +279,7 @@ function OneRun({ id }: { id: string }) {
                     </div>
                     {cost.rows.map((c, i) => (
                       <div className="tr" role="row" key={i}>
-                        <span role="cell">{c.label.replace(/ · attempt (\d+)/, ", try $1")}</span>
+                        <span role="cell">{costLabel(c.label)}</span>
                         {detailed && (
                           <span role="cell" className={c.model === null ? "muted" : undefined}>
                             {c.model === null ? "Not recorded" : c.model.replace(/^claude-/, "")}

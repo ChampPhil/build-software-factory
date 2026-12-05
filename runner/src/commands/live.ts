@@ -49,7 +49,7 @@ export const KEPT_LINES = 2000;
 
 const ROLE_NAMES: Readonly<Record<string, string>> = {
   triage: "Triage",
-  reproduce: "Reproducing",
+  reproduce: "Reproduce",
   talk: "Conversation",
   brainstorm: "Conversation",
   spec: "Spec",

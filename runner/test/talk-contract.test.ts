@@ -89,7 +89,7 @@ describe("the presence line", () => {
 describe("the allowance", () => {
   it("is read from the factory's settings", () => {
     expect(talkLimit("limits:\n  runs: 3\n  brainstorm_usd: 1.5\n")).toBe(1.5);
-    expect(talkLimit("limits:\n  runs: 3\n")).toBeNull();
+    expect(talkLimit("limits:\n  runs: 3\n")).toBe(1);
     expect(talkLimit(null)).toBeNull();
   });
 });

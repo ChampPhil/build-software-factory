@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { conversationLive, useBrainstorm, useCanWrite, useFactorySettings, useTalkComments } from "@/lib/data";
 import type { Request } from "@/lib/view";
-import { clock, usd } from "@/lib/view";
+import { CLOSED_STATUSES, clock, usd } from "@/lib/view";
+import { plainText } from "@/lib/markdown";
 import { kindLabel, parseRequestSubmission } from "@/lib/request";
 import { changes, openSummary, parseTalk, presence, talkLimit, unanswered, type Step, type Summary, type TalkItem } from "@/lib/talk";
 import { useApp } from "@/components/app";
@@ -41,7 +42,6 @@ export function Conversation({ request }: { request: Request }) {
   const [text, setText] = useState("");
   const [agreeing, setAgreeing] = useState<number | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
-  const end = useRef<HTMLDivElement>(null);
 
   const remote = comments.state === "ready" ? parseTalk(comments.data) : [];
   // A reply shows the moment it is sent, until GitHub returns the same words.
@@ -51,7 +51,7 @@ export function Conversation({ request }: { request: Request }) {
   const items = [...remote, ...sending];
 
   const listening = conversationLive(transcript);
-  const now = presence({ items, transcript, listening });
+  const now = presence({ items, transcript, listening, closed: CLOSED_STATUSES.includes(request.status) });
   const summaries = items.flatMap((x) => (x.kind === "summary" ? [x.summary] : []));
   const latest = summaries.at(-1);
   // A summary someone has replied to is not offered again until the factory has answered the reply.
@@ -62,12 +62,26 @@ export function Conversation({ request }: { request: Request }) {
   const finished = [...remote].reverse().find((x) => (x.kind === "factory" && !x.writing && x.text !== "") || x.kind === "summary");
   const announcement = finished === undefined ? "" : finished.kind === "factory" ? `The factory: ${finished.text}` : finished.kind === "summary" ? `The factory proposes: ${finished.summary.build}` : "";
 
-  // Follow the writing only while the person is already at the bottom.
+  // Open at the latest message, and follow the writing until the person scrolls
+  // away. The page's bottom, not the last message, so the composer covers nothing.
+  const follow = useRef(true);
+  useEffect(() => {
+    const look = (): void => {
+      follow.current = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 120;
+    };
+    window.addEventListener("wheel", look, { passive: true });
+    window.addEventListener("touchmove", look, { passive: true });
+    window.addEventListener("scrollend", look, { passive: true });
+    return () => {
+      window.removeEventListener("wheel", look);
+      window.removeEventListener("touchmove", look);
+      window.removeEventListener("scrollend", look);
+    };
+  }, []);
   const tail = items.at(-1);
   const grown = tail === undefined ? "" : `${tail.id}:${tail.kind === "factory" ? `${tail.text.length}:${tail.steps.length}` : ""}`;
   useEffect(() => {
-    const near = window.innerHeight + window.scrollY >= document.body.scrollHeight - 220;
-    if (near) end.current?.scrollIntoView({ block: "end" });
+    if (grown !== "" && follow.current) window.scrollTo({ top: document.documentElement.scrollHeight });
   }, [grown]);
 
   if (request.pending === undefined && comments.state === "loading" && record.state === "loading") return <Loading what="the conversation" />;
@@ -173,7 +187,6 @@ export function Conversation({ request }: { request: Request }) {
             <span className="typing"><i /><i /><i /></span>
           </div>
         )}
-        <div ref={end} />
       </div>
       <p className="sr-only" role="status">{announcement}</p>
       <div className={ended ? "dock over" : "dock"}>
@@ -293,7 +306,7 @@ function Trail({ steps }: { steps: readonly Step[] }) {
       {steps.map((s, i) => (
         <li key={`${i}-${s.kind}`} className={s.kind}>
           <span className="node">{s.kind === "tool" ? <Glyph text={s.text} /> : null}</span>
-          <span>{s.kind === "tool" ? marked(s.text) : s.text}</span>
+          <span>{s.kind === "tool" ? marked(s.text) : plainText(s.text)}</span>
         </li>
       ))}
     </ol>

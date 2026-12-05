@@ -263,6 +263,7 @@ export interface StoredRoleReport {
   readonly role: string;
   readonly attempt: number;
   readonly media_prefix: string;
+  readonly stored_at?: string;
   readonly report: {
     readonly blocks?: readonly (
       | { readonly type: "file"; readonly file: string; readonly caption: string; readonly poster?: string }

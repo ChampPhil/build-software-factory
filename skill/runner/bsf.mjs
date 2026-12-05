@@ -26829,7 +26829,7 @@ var init_live = __esm({
     KEPT_LINES = 2e3;
     ROLE_NAMES = {
       triage: "Triage",
-      reproduce: "Reproducing",
+      reproduce: "Reproduce",
       talk: "Conversation",
       brainstorm: "Conversation",
       spec: "Spec",
@@ -30688,7 +30688,11 @@ function stepsForRecord(steps2) {
       ...prev.tokens !== void 0 && step.tokens !== void 0 ? { tokens: { in: prev.tokens.in + step.tokens.in, out: prev.tokens.out + step.tokens.out } } : {}
     });
   }
-  return [...by.values()];
+  const rank = (role) => {
+    const i = STEP_ORDER.indexOf(role);
+    return i < 0 ? STEP_ORDER.length : i;
+  };
+  return [...by.values()].sort((a, b) => (a.attempt ?? 0) - (b.attempt ?? 0) || rank(a.role) - rank(b.role));
 }
 async function activityFor(store, actionsRuns) {
   const out = [];
@@ -31266,7 +31270,7 @@ function parseBudgetKey(key) {
   const m = /^(\d+)-(\d+)-(.+)$/.exec(key);
   return m === null ? null : { run: m[1], attempt: Number(m[2]), role: m[3] };
 }
-var gateFailuresPath, handoffPath, MAX_TEXT2, MAX_REVISIONS, HOLD_LABEL, MAX_REVERIFY, TRIAGE_OUTCOMES, TRIAGE_STATUS, TRIAGE_LABEL, triageMarker, STALE_MS, reapDeadRuns, releasedPath, RECORD_ROLES, JOB_ROLE, OUTCOME, STATUS_OUTCOME, DROPPABLE, stepErrorPath, FACTORY_FAULTS, NOT_YOURS;
+var gateFailuresPath, handoffPath, MAX_TEXT2, MAX_REVISIONS, HOLD_LABEL, MAX_REVERIFY, TRIAGE_OUTCOMES, TRIAGE_STATUS, TRIAGE_LABEL, triageMarker, STALE_MS, reapDeadRuns, releasedPath, RECORD_ROLES, JOB_ROLE, STEP_ORDER, OUTCOME, STATUS_OUTCOME, DROPPABLE, stepErrorPath, FACTORY_FAULTS, NOT_YOURS;
 var init_run_lifecycle = __esm({
   "src/commands/run-lifecycle.ts"() {
     "use strict";
@@ -31304,6 +31308,7 @@ var init_run_lifecycle = __esm({
     releasedPath = (actionsRun) => `released/${actionsRun}.json`;
     RECORD_ROLES = /* @__PURE__ */ new Set(["triage", "spec", "builder", "verifier", "briefer", "gardener", "hardener", "scorer", "reproduce", "brainstorm", "talk", "setup", "other"]);
     JOB_ROLE = { build: "builder", "agent-verification": "verifier", score: "scorer", writer: "setup" };
+    STEP_ORDER = ["setup", "talk", "brainstorm", "triage", "reproduce", "spec", "builder", "gardener", "hardener", "verifier", "briefer", "scorer"];
     OUTCOME = {
       clear: "draft_pr",
       verify: "draft_pr",
