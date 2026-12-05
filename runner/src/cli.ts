@@ -62,6 +62,7 @@ import { startSandbox, loadManifest, loadManifestAt, trialSandbox, freezeManifes
 import { fetchWorkItem, writeSpec, fetchArtifact, storeMedia } from "./commands/role-io.js";
 import { gardenScan, gardenFile, hardenContext, reviewCollect, reviewWrite } from "./commands/role-steps.js";
 import { runTestsGate, manifestDropsTests } from "./commands/tests-gate.js";
+import { readCoverage } from "./lib/tools.js";
 import { mineCorrections, listSessions, clusterCorrections, candidatesFrom } from "./commands/mine.js";
 import { mineRepo } from "./commands/mine-repo.js";
 import { mineGithub, ghAt, filesInCommit, repoSlug } from "./commands/mine-github.js";
@@ -1179,6 +1180,26 @@ async function gatesCoverage(args: Args): Promise<number> {
     }
   }
   const testCmd = sandboxCommand("test", root);
+  // Tests judged by the repository's own check were not run here, so nothing
+  // has written the report this gate reads: it is made now.
+  const measure = sandboxCommandText("coverage");
+  if (measure !== null && readCoverage(root, report) === null) {
+    const { closedEnv } = await import("./commands/sandbox.js");
+    const env = closedEnv(process.env["GITHUB_WORKSPACE"] ?? root);
+    if (env !== null) {
+      const build = sandboxCommandText("build");
+      const ran = await runTestsGate({
+        gh: new GitHub({ repo: process.env["GITHUB_REPOSITORY"] ?? "" }),
+        commit: headSha(),
+        existingCheck: null,
+        command: build === null ? measure : `${build} && ${measure}`,
+        root,
+        env,
+      });
+      process.stdout.write(`${ran.summary}
+`);
+    }
+  }
   const result = await runCoverageGate({
     root,
     ...(pipeline === undefined ? {} : { pipeline }),

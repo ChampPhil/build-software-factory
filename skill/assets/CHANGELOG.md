@@ -11,6 +11,8 @@ sees in their upgrade pull request.
 Asking for a feature took five and a half minutes to get a first question, and
 every answer cost another fifteen. The conversation ran as a full agent job.
 
+- A repository whose own CI check judges the tests still gets a coverage report:
+  the coverage gate runs the coverage command when nothing has written one.
 - **`factory-talk` is a plain job outside the pipeline.** It starts as soon as
   the request is filed, reads the repository with read-only tools, and streams
   what it looks at and what it writes onto the issue. A reply is answered in

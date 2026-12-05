@@ -78731,6 +78731,7 @@ function write2(path5, content) {
 
 // src/cli.ts
 init_tests_gate();
+init_tools();
 init_mine();
 init_mine_repo();
 
@@ -80421,6 +80422,24 @@ async function gatesCoverage(args) {
     }
   }
   const testCmd = sandboxCommand("test", root);
+  const measure = sandboxCommandText("coverage");
+  if (measure !== null && readCoverage(root, report) === null) {
+    const { closedEnv: closedEnv2 } = await Promise.resolve().then(() => (init_sandbox(), sandbox_exports));
+    const env = closedEnv2(process.env["GITHUB_WORKSPACE"] ?? root);
+    if (env !== null) {
+      const build2 = sandboxCommandText("build");
+      const ran = await runTestsGate({
+        gh: new GitHub({ repo: process.env["GITHUB_REPOSITORY"] ?? "" }),
+        commit: headSha(),
+        existingCheck: null,
+        command: build2 === null ? measure : `${build2} && ${measure}`,
+        root,
+        env
+      });
+      process.stdout.write(`${ran.summary}
+`);
+    }
+  }
   const result = await runCoverageGate({
     root,
     ...pipeline === void 0 ? {} : { pipeline },
