@@ -316,6 +316,25 @@ export class GitHubClient {
   }
 
   /**
+   * The comments on an issue, asked for with the last answer's ETag. A 304
+   * costs no rate limit, which is what makes watching a conversation every two
+   * seconds affordable.
+   */
+  async issueCommentsSince(number: number, etag: string | null): Promise<{ readonly unchanged: true } | { readonly unchanged: false; readonly etag: string | null; readonly comments: readonly IssueComment[] }> {
+    const path = `repos/${this.auth.repo}/issues/${number}/comments?per_page=100`;
+    const res = await this.request(path, { cache: "no-store", ...(etag === null ? {} : { headers: { "if-none-match": etag } }) });
+    if (res.status === 304) return { unchanged: true };
+    if (!res.ok) throw new GitHubHttpError(res.status, path, await res.text(), "GET");
+    return { unchanged: false, etag: res.headers.get("etag"), comments: (await res.json()) as IssueComment[] };
+  }
+
+  /** Whether the signed-in person can write to the repository, which is who the factory acts for. */
+  async canWrite(): Promise<boolean> {
+    const r = await this.get<{ permissions?: { push?: boolean; admin?: boolean } }>(`repos/${this.auth.repo}`);
+    return r.permissions === undefined || r.permissions.push === true || r.permissions.admin === true;
+  }
+
+  /**
    * Fetches a single GitHub issue by number, returning `null` on 404.
    * Used when opening `/request/?issue=N` immediately after submission before the shared issues list refreshes.
    *

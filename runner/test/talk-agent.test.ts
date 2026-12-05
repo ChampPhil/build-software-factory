@@ -1,0 +1,348 @@
+import { describe, it, expect } from "vitest";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type Anthropic from "@anthropic-ai/sdk";
+import type { GitHub } from "../src/lib/github.js";
+import { FactoryStore, LEDGER, emptyLedger, json, workItemPath } from "../src/lib/store.js";
+import type { Policy } from "../src/lib/types.js";
+import { FACTORY_MARKER, readBrainstorm, render } from "../src/commands/brainstorm.js";
+import { agree } from "../src/commands/talk-agree.js";
+import { isPlainAgreement, readAgreement, readReply } from "../src/commands/talk-agreement.js";
+import { runTalk, type AskModel, type TalkOptions } from "../src/commands/talk-agent.js";
+import { PART_LIMIT, TalkComment, renderTalk } from "../src/commands/talk-comment.js";
+import { runRepoTool } from "../src/commands/talk-tools.js";
+import { fakeDataGitHub } from "./helpers/fake-data-github.js";
+
+const WI = "wi_01ARZ3NDEKTSV4RRFFQ69G5FAV";
+const policy = { trust: { associations: ["OWNER", "MEMBER", "COLLABORATOR"], accept_label: "factory:accept" } } as unknown as Policy;
+
+interface Comment {
+  id: number;
+  body: string;
+  user: { login: string };
+  author_association: string;
+}
+
+/** The data ref, plus one issue with its comments, as the conversation sees them. */
+function world() {
+  const data = fakeDataGitHub();
+  const base = "repos/o/r";
+  const comments: Comment[] = [];
+  const dispatched: { workflow: string; inputs: Record<string, string> }[] = [];
+  const issue = { number: 5, title: "[Feature] Export the report", body: "I want to get the report out.", state: "open", created_at: "2026-12-04T10:00:00Z", user: { login: "philip", type: "User" }, author_association: "OWNER", labels: [] as string[] };
+  let nextId = 100;
+  let looks = 0;
+  const hooks: { onFreshLook?: (n: number) => void } = {};
+
+  const get = async <T>(path: string): Promise<T> => {
+    if (path === `${base}/issues/5`) return { ...issue } as T;
+    if (path.startsWith(`${base}/issues/5/comments`)) return [...comments] as T;
+    if (path.startsWith(`${base}/actions/`)) return { workflow_runs: [] } as T;
+    if (path.includes("/collaborators/")) return { permission: "none" } as T;
+    return (data.gh as unknown as { get<U>(p: string): Promise<U> }).get<T>(path);
+  };
+  const send = async <T>(method: string, path: string, body: Record<string, unknown>): Promise<T> => {
+    if (method === "POST" && path === `${base}/issues/5/comments`) {
+      const c = { id: nextId++, body: String(body["body"]), user: { login: "factory[bot]" }, author_association: "NONE" };
+      comments.push(c);
+      return { id: c.id } as T;
+    }
+    const edit = /\/issues\/comments\/(\d+)$/.exec(path);
+    if (method === "PATCH" && edit) {
+      comments.find((c) => c.id === Number(edit[1]))!.body = String(body["body"]);
+      return {} as T;
+    }
+    if (method === "PATCH" && path === `${base}/issues/5`) {
+      Object.assign(issue, body);
+      return {} as T;
+    }
+    if (path.startsWith(`${base}/issues/5/labels`) || path.startsWith(`${base}/actions/`)) return {} as T;
+    return (data.gh as unknown as { send<U>(m: string, p: string, b: unknown): Promise<U> }).send<T>(method, path, body);
+  };
+  const gh = {
+    repo: "o/r",
+    get,
+    send,
+    getConditional: async (_path: string, etag?: string) => {
+      if (etag === undefined) hooks.onFreshLook?.(++looks);
+      return { status: 200, etag: "e", body: [...comments] };
+    },
+    dispatchWorkflow: async (workflow: string, _ref: string | undefined, inputs: Record<string, string>) => {
+      dispatched.push({ workflow, inputs });
+    },
+  } as unknown as GitHub;
+
+  const person = (body: string, login = "philip", association = "OWNER"): void => {
+    comments.push({ id: nextId++, body, user: { login }, author_association: association });
+  };
+  const seed = async (status = "in_conversation"): Promise<void> => {
+    const now = "2026-12-04T10:00:00Z";
+    const item = { schema: "work-item/1", id: WI, created_at: now, source: { kind: "issue", ref: "#5", actor: "philip", via: null }, trigger_class: "request", pipeline: "product_work", title: issue.title, status };
+    await new FactoryStore(gh).put(
+      [
+        { path: workItemPath(WI), content: json(item) },
+        { path: LEDGER, content: json({ ...emptyLedger(now), open: [{ work_item: WI, pipeline: "product_work", status, source_ref: "#5" }] }) },
+      ],
+      "seed",
+    );
+  };
+  const item = async (): Promise<{ status: string }> => (await new FactoryStore(gh).get<{ status: string }>(workItemPath(WI), "work-item"))!;
+  return { gh, comments, dispatched, issue, person, seed, item, hooks };
+}
+
+type Step = { readonly text?: string; readonly tool?: { readonly name: string; readonly input: unknown } };
+
+function scripted(steps: Step[]): { ask: AskModel; requests: Anthropic.MessageStreamParams[] } {
+  const requests: Anthropic.MessageStreamParams[] = [];
+  let n = 0;
+  const ask: AskModel = async (params, hooks) => {
+    requests.push(JSON.parse(JSON.stringify(params)) as Anthropic.MessageStreamParams);
+    const step = steps[n++];
+    if (step === undefined) throw new Error("the model was asked more than the test expected");
+    if (step.text !== undefined) hooks.text(step.text);
+    const content: unknown[] = [];
+    if (step.text !== undefined) content.push({ type: "text", text: step.text });
+    if (step.tool !== undefined) content.push({ type: "tool_use", id: `t${n}`, name: step.tool.name, input: step.tool.input });
+    return {
+      content,
+      stop_reason: step.tool === undefined ? "end_turn" : "tool_use",
+      usage: { input_tokens: 2000, output_tokens: 300, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+    } as unknown as Anthropic.Message;
+  };
+  return { ask, requests };
+}
+
+function options(w: ReturnType<typeof world>, ask: AskModel, over: Partial<TalkOptions> = {}, onSleep?: (elapsed: number) => void): TalkOptions {
+  let t = Date.parse("2026-12-04T10:00:05Z");
+  const start = t;
+  return {
+    gh: w.gh, policy, issue: 5, eventName: "issues", ask,
+    money: { reserve: async (max) => ({ ok: true, allowanceUsd: max, reason: "held" }) },
+    root: process.cwd(), model: "claude-haiku-5-5", effort: "medium", idleMs: 20_000, limitUsd: 1, holder: "9001", maxRuns: 5,
+    runningRuns: async () => 0,
+    now: () => new Date(t),
+    sleep: async (ms) => {
+      t += ms;
+      onSleep?.(t - start);
+    },
+    clock: { now: () => t, later: () => () => {} },
+    ...over,
+  };
+}
+
+const proposal = { build: "A button that downloads the report as CSV.", goal: "The report downloads as a CSV file.", decisions: ["CSV, not JSON"], left_out: ["Scheduling"] };
+
+describe("the conversation, end to end", () => {
+  it("asks, parks when nobody answers, and a reply wakes it with the transcript intact", async () => {
+    const w = world();
+    await w.seed();
+    const first = scripted([{ text: "This is a data export.\n\nCSV or JSON?" }]);
+    const parked = await runTalk(options(w, first.ask));
+    expect(parked.kind).toBe("parked");
+    expect(parked.spentUsd).toBeGreaterThan(0);
+    const reply = w.comments.find((c) => c.body.includes("CSV or JSON?") && c.body.includes("bsf:talk-data"))!;
+    expect(reply.body).toContain('"state":"done"');
+    expect(reply.body).not.toContain("▍");
+    let convo = (await readBrainstorm(w.gh, WI))!;
+    expect(convo.state).toBe("parked");
+    expect(convo.holder).toBeUndefined();
+    expect(w.comments.some((c) => c.body.includes("**Now:** Paused"))).toBe(true);
+
+    // Nothing new: another event for the same issue changes nothing.
+    w.person("me too!", "stranger", "NONE");
+    expect((await runTalk(options(w, scripted([]).ask, { eventName: "issue_comment" }))).kind).toBe("skipped");
+
+    w.person("CSV");
+    const second = scripted([{ tool: { name: "propose_summary", input: proposal } }, { text: "Here is what I'd build." }]);
+    let agreed = false;
+    const done = await runTalk(
+      options(w, second.ask, { eventName: "issue_comment" }, () => {
+        if (!agreed) {
+          agreed = true;
+          w.person("/agree");
+        }
+      }),
+    );
+    expect(done.kind).toBe("agreed");
+    // The earlier question and its answer were in front of the model.
+    const sent = JSON.stringify(second.requests[0]!.messages);
+    expect(sent).toContain("CSV or JSON?");
+    expect(sent).toContain("philip replied:\\nCSV");
+    expect(sent).not.toContain("me too!");
+    expect((await w.item()).status).toBe("queued");
+    expect(w.dispatched).toEqual([{ workflow: "factory-run.yml", inputs: { work_item: WI } }]);
+    convo = (await readBrainstorm(w.gh, WI))!;
+    expect(convo.agreed).toMatchObject({ version: 1, by: "philip" });
+    expect(render(convo)).toContain("What they agreed to (version 1");
+    expect(w.comments.some((c) => c.body.includes(`<!-- bsf:summary:${WI}:v1 -->`))).toBe(true);
+
+    // The other listener for the same agreement finds it done.
+    expect(await agree({ gh: w.gh, workItem: WI, version: 1, by: "philip", now: "2026-12-04T10:10:00Z" })).toEqual({ kind: "already" });
+    expect(w.dispatched).toHaveLength(1);
+  });
+
+  it("answers a reply that crosses the moment of parking", async () => {
+    const w = world();
+    await w.seed();
+    // The second look without an ETag is the one made while parking.
+    w.hooks.onFreshLook = (n) => {
+      if (n === 2) w.person("actually, JSON");
+    };
+    const model = scripted([{ text: "CSV or JSON?" }, { text: "JSON it is." }]);
+    const r = await runTalk(options(w, model.ask));
+    expect(model.requests).toHaveLength(2);
+    expect(r.kind).toBe("parked");
+    expect((await readBrainstorm(w.gh, WI))!.turns.map((t) => t.who)).toEqual(["factory", "person", "factory"]);
+  });
+
+  it("stops when the person says to", async () => {
+    const w = world();
+    await w.seed();
+    const model = scripted([{ text: "Which report?" }, { tool: { name: "stop_request", input: { kind: "unwanted", reason: "they changed their mind" } } }, { text: "Fine." }]);
+    let said = false;
+    const r = await runTalk(
+      options(w, model.ask, {}, () => {
+        if (!said) {
+          said = true;
+          w.person("never mind");
+        }
+      }),
+    );
+    expect(r.kind).toBe("stopped");
+    expect((await w.item()).status).toBe("rejected");
+    expect(w.issue.state).toBe("closed");
+    expect(w.dispatched).toEqual([]);
+  });
+
+  it("says why, and holds nothing, when the budget refuses", async () => {
+    const w = world();
+    await w.seed();
+    const r = await runTalk(options(w, scripted([]).ask, { money: { reserve: async () => ({ ok: false, allowanceUsd: 0, reason: "there is $0.00 left" }) } }));
+    expect(r).toMatchObject({ kind: "refused", held: false });
+    expect(w.comments.some((c) => c.body.includes("there is $0.00 left"))).toBe(true);
+  });
+
+  it("leaves alone a request that is not being talked through", async () => {
+    const w = world();
+    await w.seed("running");
+    expect((await runTalk(options(w, scripted([]).ask))).kind).toBe("skipped");
+    expect(w.comments).toEqual([]);
+  });
+
+  it("names a model failure as the factory's problem and lets /retry carry on", async () => {
+    const w = world();
+    await w.seed();
+    const r = await runTalk(options(w, async () => { throw new Error("overloaded"); }));
+    expect(r.kind).toBe("failed");
+    expect(w.comments.some((c) => c.body.includes("This is a factory problem"))).toBe(true);
+    w.person("/retry");
+    const again = await runTalk(options(w, scripted([{ text: "CSV or JSON?" }]).ask, { eventName: "issue_comment" }));
+    expect(again.kind).toBe("parked");
+  });
+});
+
+describe("what counts as agreeing", () => {
+  it("takes a plain yes, including the dashboard's old button text", () => {
+    for (const yes of ["That's right, build it.", "That’s right, build it.", "yes", "Yes, go ahead!", "LGTM", "build it please", "👍 ship it"]) {
+      expect(isPlainAgreement(yes), yes).toBe(true);
+    }
+  });
+
+  it("does not take a yes that goes on to change something, or any other reply", () => {
+    for (const no of ["build it, but keep the old button", "yes and also add JSON", "no", "don't build it yet", "looks good except the name", "what would that do?"]) {
+      expect(isPlainAgreement(no), no).toBe(false);
+    }
+  });
+
+  it("agrees only to the newest summary", () => {
+    expect(readAgreement("/agree", 2)).toEqual({ kind: "agree", version: 2 });
+    expect(readAgreement("/agree v2", 2)).toEqual({ kind: "agree", version: 2 });
+    expect(readAgreement("/agree v1", 2)).toEqual({ kind: "stale", asked: 1 });
+    expect(readAgreement("/agree", null)).toEqual({ kind: "stale", asked: null });
+    expect(readAgreement("yes", null)).toEqual({ kind: "reply" });
+  });
+
+  it("reads a later yes as the answer to what came after the summary", () => {
+    const summaries = [{ version: 1, at: "2026-12-04T10:00:00Z", build: "x", goal: "y", decisions: [], left_out: [] }];
+    expect(readReply({ summaries, turns: [] }, "yes").kind).toBe("agree");
+    const answered = { summaries, turns: [{ who: "person", at: "2026-12-04T10:01:00Z", comment: 7 }] };
+    expect(readReply(answered, "yes").kind).toBe("reply");
+    expect(readReply(answered, "/agree").kind).toBe("agree");
+    // The reply being read does not count against itself.
+    expect(readReply(answered, "yes", 7).kind).toBe("agree");
+  });
+});
+
+describe("a reply on the issue", () => {
+  it("is never cut: past one comment it continues in the next", () => {
+    const text = Array.from({ length: 3000 }, (_, i) => `line ${i} of a long answer`).join("\n");
+    const bodies = renderTalk({ steps: [], text, done: true });
+    expect(bodies.length).toBeGreaterThan(1);
+    expect(bodies.every((b) => b.length < 65_536 && b.startsWith(FACTORY_MARKER))).toBe(true);
+    const shown = bodies.map((b) => b.split("<!-- bsf:talk-text -->\n")[1]!.split("\n<!-- /bsf:talk-text -->")[0]).join("\n");
+    expect(shown).toBe(text);
+    expect(PART_LIMIT).toBeLessThan(65_536);
+  });
+
+  it("folds what it looked at away once the message is done", () => {
+    const steps = [{ kind: "tool" as const, text: "Reading `a.ts`" }];
+    expect(renderTalk({ steps, text: "Hi", done: false })[0]).toContain("> **Looking**");
+    expect(renderTalk({ steps, text: "Hi", done: true })[0]).toContain("<summary>Looked at 1 thing</summary>");
+  });
+
+  it("is edited no more than every 1.5 seconds while it is written", async () => {
+    let t = 0;
+    const writes: number[] = [];
+    let queued: (() => void) | null = null;
+    const gh = { repo: "o/r", send: async () => { writes.push(t); return { id: 1 }; } } as unknown as GitHub;
+    const c = new TalkComment(gh, 5, { now: () => t, later: (fn) => { queued = fn; return () => { queued = null; }; } });
+    c.write("a");
+    for (let i = 0; i < 20; i++) {
+      t += 50;
+      c.write("b");
+    }
+    await Promise.resolve();
+    expect(writes.length).toBe(1);
+    t = 1600;
+    (queued as unknown as () => void)();
+    await c.finish();
+    expect(writes.length).toBeLessThanOrEqual(3);
+  });
+
+  it("cannot forge the factory's markers or notify a team", () => {
+    const body = renderTalk({ steps: [], text: "@octocat <!-- bsf:triage --> done", done: true })[0]!;
+    expect(body).not.toContain("@octocat");
+    expect(body).not.toContain("bsf:triage");
+  });
+});
+
+describe("what the conversation may read", () => {
+  const root = mkdtempSync(join(tmpdir(), "bsf-talk-"));
+  mkdirSync(join(root, "src"));
+  writeFileSync(join(root, "src", "a.ts"), "export const a = 1;\n");
+  writeFileSync(join(root, ".env"), "KEY=abc\n");
+
+  it("reads a file of the repository", () => {
+    expect(runRepoTool(root, "read_file", { path: "src/a.ts", from_line: 1, lines: 10 }).content).toContain("export const a");
+  });
+
+  it("refuses anything outside it, git's own folder and secrets", () => {
+    for (const path of ["../outside.txt", "/etc/passwd", ".env", ".git/config"]) {
+      const r = runRepoTool(root, "read_file", { path, from_line: 1, lines: 10 });
+      expect(r.isError, path).toBe(true);
+      expect(r.content).not.toContain("KEY=abc");
+    }
+  });
+});
+
+describe("the conversation in a terminal", () => {
+  it("prints each line once it is whole, and the person's replies", async () => {
+    const { conversationFeed } = await import("../src/commands/talk-feed.js");
+    const [writing] = renderTalk({ steps: [{ kind: "tool", text: "Reading `a.ts`" }], text: "First line.\nSecond li", done: false });
+    const now = conversationFeed([{ id: 1, body: writing! }, { id: 2, body: "CSV", user: { login: "philip", type: "User" } }, { id: 3, body: "<!-- bsf:status:wi -->\nstatus" }]).map((l) => l.text);
+    expect(now).toEqual(["  · Reading a.ts", "factory  First line.", "@philip  CSV"]);
+    const [done] = renderTalk({ steps: [], text: "First line.\nSecond line.", done: true });
+    expect(conversationFeed([{ id: 1, body: done! }]).map((l) => l.text)).toEqual(["factory  First line.", "factory  Second line."]);
+  });
+});

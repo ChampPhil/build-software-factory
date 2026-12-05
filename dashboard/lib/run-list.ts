@@ -240,14 +240,14 @@ export function visibleRuns(input: {
         ...(item.last_error == null ? {} : { reason: item.last_error }),
         source: "ledger",
       });
-    } else if (item.status === "needs_info" && !shownWorkItems.has(item.work_item)) {
+    } else if ((item.status === "needs_info" || item.status === "in_conversation") && !shownWorkItems.has(item.work_item)) {
       shownWorkItems.add(item.work_item);
       rows.unshift({
         id: item.work_item,
         work_item: item.work_item,
         pipeline: item.pipeline,
-        outcome: "needs_info",
-        step: "brainstorm",
+        outcome: item.status,
+        step: "talk",
         started_at: item.created_at ?? "",
         duration_sec: null,
         cost: 0,

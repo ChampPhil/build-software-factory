@@ -78,20 +78,16 @@ describe("how intake reads a request", () => {
 });
 
 describe("the acknowledgement", () => {
+  it("leaves a request being talked through to the conversation", () => {
+    const d = decide(issue());
+    expect(acknowledgement({ ...d, workItem: { ...d.workItem!, status: "in_conversation" } }, "factory:accept")).toBeNull();
+  });
   it("says which kind of work it is and what it will check, and promises a question before code", () => {
     const a = acknowledgement(decide(issue()), "factory:accept");
     expect(a?.issue).toBe(5);
     expect(a?.body).toContain("change to the product");
     expect(a?.body).toContain("Users can download a CSV.");
     expect(a?.body).toContain("one question here before it writes any code");
-  });
-  it("tells Feature and Bug requests that the conversation is open rather than saying next it reads the request", () => {
-    const featAck = acknowledgement(decide(issue({ title: "[Feature] Match skeleton shapes" })), "factory:accept");
-    const bugAck = acknowledgement(decide(issue({ title: "[Bug] Crash on save" })), "factory:accept");
-    expect(featAck?.body).toContain("The conversation is open.");
-    expect(featAck?.body).not.toContain("Next it reads the request.");
-    expect(bugAck?.body).toContain("The conversation is open.");
-    expect(bugAck?.body).not.toContain("Next it reads the request.");
   });
   it("explains an untrusted author's wait and what unblocks it", () => {
     const a = acknowledgement(decide(issue({ actor_association: "NONE" })), "factory:accept");
@@ -100,11 +96,11 @@ describe("the acknowledgement", () => {
   it("says nothing for a request that did not come from an issue", () => {
     expect(acknowledgement(decide({ ...issue({ kind: "dashboard_dispatch" }), ref: null as unknown as string }), "factory:accept")).toBeNull();
   });
-  it("thanks a person for answering a question", () => {
+  it("adds no comment for an answer, which the status comment acknowledges", () => {
     const c = { ...ctx(), openItems: [{ work_item: "wi_a", status: "needs_info", pipeline: "product_work" as const, source_ref: "#5" }] };
     const d = runIntake([{ ...issue({ kind: "issue_comment", id: 2, body: "The settings page" }) }], c).decisions[0]!;
     expect(d.outcome).toBe("answers_open_item");
-    expect(acknowledgement(d, "factory:accept")?.body).toContain("answers the question");
+    expect(acknowledgement(d, "factory:accept")).toBeNull();
   });
 });
 

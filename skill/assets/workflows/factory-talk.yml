@@ -1,0 +1,89 @@
+# factory-talk — the conversation about a request, before anything is built.
+#
+# The person writes on their issue; the factory answers there, streaming what it
+# looks at and what it says, and nothing is built until they agree to its
+# summary. A plain job: it can read the repository and write on the issue, and
+# has no shell, browser or sandbox.
+#
+# One job holds a conversation at a time. It waits for replies itself and parks
+# when none come; the next reply starts a new job. Whether a job has anything to
+# do is read from the issue and the data ref, so a run that replaces a pending
+# one answers whatever that one would have.
+name: factory-talk
+
+on:
+  issues:
+    types: [opened, reopened, labeled]
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: The issue to talk on
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  talk:
+    # A bot's comment is never a person's, and a pull request's is not a request.
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.sender.type != 'Bot' && github.event.issue.pull_request == null && github.event.issue.state == 'open' && (github.event.action != 'labeled' || startsWith(github.event.label.name, 'factory:'))) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    concurrency:
+      group: factory-talk-${{ github.event.issue.number || inputs.issue }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # Recent history, for what changed lately.
+          fetch-depth: 200
+          persist-credentials: false
+      # The runner that judges a change must not come from the change. A pull
+      # request, a merge-group commit or an agent's workspace can all modify
+      # .factory/bin, so it is taken from the default branch and parked outside the
+      # workspace, which is the only directory the agent sandbox can write to.
+      - name: Fetch the factory runner from the default branch
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: .factory-trusted
+          sparse-checkout: |
+            .factory/bin
+            .factory/definition
+            .factory/sandbox
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Put the trusted runner on PATH
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/bsf"
+          cp -R .factory-trusted/.factory/bin/. "$RUNNER_TEMP/bsf/"
+          # The definition and the sandbox decide how a change is judged, so
+          # bsf reads them from this copy, never from the checkout.
+          mkdir -p "$RUNNER_TEMP/bsf-trusted/.factory"
+          for d in definition sandbox; do
+            if [ -d ".factory-trusted/.factory/$d" ]; then cp -R ".factory-trusted/.factory/$d" "$RUNNER_TEMP/bsf-trusted/.factory/"; fi
+          done
+          echo "BSF_TRUSTED_ROOT=$RUNNER_TEMP/bsf-trusted" >> "$GITHUB_ENV"
+          rm -rf .factory-trusted
+          echo "$RUNNER_TEMP/bsf" >> "$GITHUB_PATH"
+          chmod +x "$RUNNER_TEMP/bsf/"*
+          "$RUNNER_TEMP/bsf/bsf" --version
+      - name: Stop if the credentials this job needs are missing
+        env:
+          HAS_MODEL: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+          HAS_APP_ID: ${{ vars.FACTORY_APP_CLIENT_ID != '' }}
+          HAS_APP_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY != '' }}
+        run: bsf credentials check --need app,model
+      # No token step: a conversation can outlast a token's hour, so the command
+      # mints its own, scoped to this repository, and mints again as needed.
+      - name: Talk it through
+        env:
+          FACTORY_APP_CLIENT_ID: ${{ vars.FACTORY_APP_CLIENT_ID }}
+          FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ISSUE: ${{ github.event.issue.number || inputs.issue }}
+        run: bsf talk run --issue "$ISSUE"

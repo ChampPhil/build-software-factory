@@ -8,7 +8,6 @@ import { useBrainstorm, useIssue, useIssueComments, useRunFiles, useWorkItems } 
 import { canMove, MOVABLE } from "@/lib/routing";
 import { questionFrom } from "@/lib/questions";
 import { inferKindFromTitle, pipelineForKind } from "@/lib/request";
-import { sentence } from "@/lib/frame";
 import { reasonText, routingSentence } from "@/lib/reasons";
 import { workItemOfNeed } from "@/lib/truth";
 import {
@@ -127,10 +126,10 @@ function OneRequest() {
     hasTalk &&
     (r.status === "starting" ||
       r.status === "needs_info" ||
+      r.status === "in_conversation" ||
       (r.status === "running" && r.pr === null && (r.request_kind === "feature" || r.request_kind === "bug")));
   const fallback: Tab = prefersTalk ? "talk" : r.pr !== null ? "pr" : r.status === "running" || r.status === "escalated" ? "runs" : hasTalk ? "talk" : "activity";
   const tab: Tab = asked !== null && tabs.some((t) => t.id === asked) ? asked : fallback;
-  const named = convo.state === "ready" ? convo.data?.frame?.named : undefined;
 
   const baseHref =
     r.id.startsWith("issue-") && r.issue !== null
@@ -157,12 +156,6 @@ function OneRequest() {
         {spent > 0 && <span>{usd(spent)} spent</span>}
       </div>
       <h1 title={r.title}>{r.title}</h1>
-      {named !== undefined && named.trim() !== "" && named !== r.title && (
-        <p className="named">
-          <span>What it is</span>
-          {sentence(named)}
-        </p>
-      )}
     </header>
   );
 
@@ -208,6 +201,7 @@ function OneRequest() {
 
 function TalkLayout({ request, head, tabRow, spent, runs, going, pane }: { request: Request; head: ReactNode; tabRow: ReactNode; spent: number; runs: number; going: boolean; pane: ReactNode }) {
   const [drawer, setDrawer] = useState(false);
+  const built = request.status === "queued" || request.status === "running";
   return (
     <main className="wrap talking">
       <Link className="back" href="/requests/">All requests</Link>
@@ -219,8 +213,10 @@ function TalkLayout({ request, head, tabRow, spent, runs, going, pane }: { reque
         </button>
       </div>
       <div className="req-main">
-        <Callout request={request} />
+        {!built && <Callout request={request} />}
         {pane}
+        {/* Once agreed, the run follows the conversation it came out of, where the person already is. */}
+        {built && <Callout request={request} />}
       </div>
       {drawer && (
         <Dialog onClose={() => setDrawer(false)} size="drawer" label="Details">
@@ -476,9 +472,6 @@ function Details({ request: r, spent, runs, going }: { request: Request; spent: 
   const { client, act, ask, issues, repo, held, needs } = useApp();
   const need = needs.find((n) => workItemOfNeed(n) === r.id);
   const shownStatus = need?.kind === "stalled" ? "stalled" : need?.kind === "failed" ? "verify_failed" : r.status;
-  const convo = useBrainstorm(client, r.id.startsWith("issue-") ? null : r.id);
-  const frame = convo.state === "ready" ? convo.data?.frame : undefined;
-  const other = frame?.readings?.find((x) => !(frame.reading_taken ?? "").toLowerCase().includes(x.term.toLowerCase()));
   const doc = r.doc;
   const issue = r.issue === null || issues.state !== "ready" ? undefined : issues.data.find((i) => i.number === r.issue);
   const movable = canMove(r.status);
@@ -573,15 +566,6 @@ function Details({ request: r, spent, runs, going }: { request: Request; spent: 
         <dd>
           {spent === 0 && runs > 0 && !going ? "Not measured yet" : `${usd(spent)} over ${runs} ${runs === 1 ? "run" : "runs"}${going ? ", with a step still running" : ""}`}
         </dd>
-        {frame?.reading_taken !== undefined && (
-          <>
-            <dt>How it read the request</dt>
-            <dd>
-              {sentence(frame.reading_taken)}
-              {other !== undefined && <small>The other reading: {other.problem.charAt(0).toLowerCase() + other.problem.slice(1)}, which would mean {sentence(other.tells_it_apart)}</small>}
-            </dd>
-          </>
-        )}
         {doc?.goal !== undefined && (
           <>
             <dt>What it&rsquo;s for</dt>
@@ -654,7 +638,7 @@ function RunsPane({ request: r, runs, loading }: { request: Request; runs: reado
       {runs.length === 0 && going.length === 0 && (
         <p className="muted">
           No runs yet.{" "}
-          {r.status === "waiting_trust" ? "It starts once you let it." : r.status === "queued" ? "It starts when a slot frees up." : r.status === "needs_info" ? "It starts once the question is answered." : ""}
+          {r.status === "waiting_trust" ? "It starts once you let it." : r.status === "queued" ? "It starts when a slot frees up." : r.status === "needs_info" ? "It starts once the question is answered." : r.status === "in_conversation" ? "It starts once you agree to what will be built." : ""}
         </p>
       )}
     </>

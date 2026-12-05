@@ -40,16 +40,15 @@ export interface DoctorReport {
 /**
  * The roles a factory configures: a model, a role file, a rubric.
  *
- * The conversation is not one of them. It shares triage's model and writes
- * nothing for a rubric to judge, so a factory installed before it existed is
- * not called broken for having no entry. Its compiled workflow is still
- * checked — that check walks the workflows directory rather than this list.
+ * The conversation is not one of them: it is a plain job with a model setting
+ * of its own (`models.brainstorm`) and nothing for a rubric to judge.
  */
 const ROLES = ["triage", "spec", "builder", "verifier", "gardener", "hardener", "scorer"] as const;
 type RoleName = (typeof ROLES)[number];
 const CONTEXT = ["feature-map.md", "runbook.md", "fundamentals.md", "history.md"] as const;
 const TRIGGERS = [
   "factory-intake.yml",
+  "factory-talk.yml",
   "factory-run.yml",
   "factory-gates.yml",
   "factory-policy.yml",

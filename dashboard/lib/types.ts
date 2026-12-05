@@ -119,7 +119,7 @@ export interface LiveFile {
   readonly run: string;
   readonly work_item: string;
   readonly pipeline: Pipeline;
-  readonly step: "starting" | "triage" | "brainstorm" | "spec" | "builder" | "verifier" | "briefer" | "gardener" | "hardener" | "scorer" | "gate" | "merge";
+  readonly step: "starting" | "talk" | "triage" | "brainstorm" | "spec" | "builder" | "verifier" | "briefer" | "gardener" | "hardener" | "scorer" | "gate" | "merge";
   readonly gate?: "static" | "verification" | null;
   readonly attempt?: number;
   readonly of?: number;

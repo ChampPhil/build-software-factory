@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ago, dur, issueOf, needsFrom, pathFor, pipelineOfLabels, requestsFrom, sortRequests, summaryOf, titleOf, usd, day, countWord, runCount, runTotals } from "../lib/view";
+import { ago, dur, issueOf, needsFrom, pathFor, stationName, pipelineOfLabels, requestsFrom, sortRequests, summaryOf, titleOf, usd, day, countWord, runCount, runTotals } from "../lib/view";
 import { parsePatch } from "../lib/diff";
 import type { LedgerFile, WorkItemDoc } from "../lib/types";
 import type { IssueSummary, PullSummary } from "../lib/github";
@@ -199,10 +199,11 @@ describe("gh-aw issues are recognised by their body too", () => {
 });
 
 describe("pathFor and optimistic pending requests", () => {
-  it("includes brainstorm in product_work trails and skips pre-chat triage for chosen Feature", () => {
-    expect(pathFor("product_work", "feature")).toEqual(["brainstorm", "spec", "builder", "verifier", "gate"]);
-    expect(pathFor("product_work", "bug")).toEqual(["brainstorm", "triage", "spec", "builder", "verifier", "gate"]);
-    expect(pathFor("product_work")).toEqual(["triage", "brainstorm", "spec", "builder", "verifier", "gate"]);
+  it("starts product_work trails with the conversation, and reproduces only a bug", () => {
+    expect(pathFor("product_work", "feature")).toEqual(["talk", "spec", "builder", "verifier", "gate"]);
+    expect(pathFor("product_work", "bug")).toEqual(["talk", "triage", "spec", "builder", "verifier", "gate"]);
+    expect(pathFor("product_work")).toEqual(["talk", "spec", "builder", "verifier", "gate"]);
+    expect(stationName("triage", "bug")).toBe("Reproduce");
   });
 
   it("includes optimistic pending requests until ledger.open picks up their issue", () => {

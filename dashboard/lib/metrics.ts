@@ -241,6 +241,7 @@ function stationForStep(step: LiveFile["step"]): Station {
     case "starting":
       return "Queued";
     case "triage":
+    case "talk":
     case "brainstorm":
       return "Triage";
     case "spec": return "Spec";

@@ -84,9 +84,10 @@ much gets built while supercharging the quality of the code.
 
 These are the ways it works:
 
-- **Product work.** You tell a chief of staff what you want. It brainstorms
-  with you until the request is specific, then kicks off the cloud agents.
-  When they are done, you review the high-level verification artifacts.
+- **Product work.** You say what you want on an issue or the dashboard. The
+  factory talks it through with you there, live, and posts a summary of what
+  it will build; nothing is built until you agree. Then the cloud agents run,
+  and when they are done you review the high-level verification artifacts.
 - **Scheduled gardening.** Every couple of days the factory reviews the
   codebase for tech debt, antipatterns, and design choices that should not
   take root. If they have, it refactors them out. Bad code is like weeds:

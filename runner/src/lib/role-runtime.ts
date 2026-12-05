@@ -18,9 +18,8 @@ import { parse as parseYaml } from "yaml";
  * - A template whose prompt runs `bsf` stages the trusted runner there.
  * - Every `$VARIABLE` such a command expands is in `engine.env`, and in the
  *   compiled lock, so the agent's shell has it.
- * - A command that talks to GitHub goes through the conversation service:
- *   `engine.env` passes {@link TALK_SOCKET}, and a pre-agent step starts the
- *   service there (`bsf talk start`), which holds the token on the runner.
+ * - No command in the prompt talks to GitHub: the container has no token, so
+ *   what the agent needs from GitHub is fetched by a pre-agent step.
  * - No credential is passed into the container through `engine.env`, apart
  *   from the engine's own model key, which AWF keeps from the agent. AWF lets
  *   the first process that reads a token keep it and clears it for every
@@ -35,14 +34,8 @@ export const AGENT_BSF = "/tmp/gh-aw/agent/bsf/bin/bsf";
 /** The pre-agent line that stages the trusted runner at {@link AGENT_BSF}. */
 export const STAGE_LINE = 'cp -R "$RUNNER_TEMP/bsf/." /tmp/gh-aw/agent/bsf/bin/';
 
-/** `bsf` subcommands that call GitHub, and so need the conversation service inside the container. */
-const NETWORK_SUBCOMMANDS = new Set(["brainstorm"]);
-
-/** Where the conversation service listens, as the agent sees it. */
-export const TALK_SOCKET = "/tmp/gh-aw/agent/bsf/talk.sock";
-
-/** The step line that starts the conversation service at {@link TALK_SOCKET}. */
-export const TALK_START = `bsf talk start --socket ${TALK_SOCKET}`;
+/** `bsf` subcommands that call GitHub, which the agent's container cannot. */
+const NETWORK_SUBCOMMANDS = new Set(["brainstorm", "fetch-work-item", "talk"]);
 
 /** The one credential `engine.env` may carry: the engine's own key, which AWF excludes from the agent and proxies. */
 const ENGINE_OWN_CREDENTIALS = new Set(["ANTHROPIC_API_KEY"]);
@@ -70,7 +63,7 @@ export function credentialGaps(frontmatter: string): readonly string[] {
       gaps.push(
         `engine.env passes ${k} into the agent's container. AWF clears a token after its first read, so it never reaches ` +
           "the commands the agent runs, and a credential should not be in the agent's reach: hold it on the runner and serve " +
-          "the agent through a service, as `bsf talk` does",
+          "the agent as a file a pre-agent step writes",
       );
     }
   }
@@ -230,12 +223,7 @@ export function runtimeGaps(template: string, lock?: string): readonly string[] 
       else if (typeof agentStep === "string" && !new RegExp(`^\\s+${v}:`, "m").test(agentStep)) gaps.push(`$${v} is in engine.env but not in the compiled agent step; recompile`);
     }
     if (NETWORK_SUBCOMMANDS.has(c.subcommand)) {
-      if (!env.has("BSF_TALK_SOCKET")) {
-        gaps.push(`\`bsf ${c.subcommand}\` talks to GitHub from inside the container, and engine.env does not pass BSF_TALK_SOCKET (${TALK_SOCKET})`);
-      }
-      if (!frontmatter.includes(TALK_START)) {
-        gaps.push(`\`bsf ${c.subcommand}\` talks to GitHub from inside the container, and no pre-agent step starts the conversation service (${TALK_START})`);
-      }
+      gaps.push(`\`bsf ${c.subcommand}\` talks to GitHub, and the agent's container has no token; run it in a pre-agent step`);
     }
   }
   if (!frontmatter.includes(STAGE_LINE)) gaps.push(`the prompt runs bsf, and no pre-agent step stages it at ${AGENT_BSF} (${STAGE_LINE})`);

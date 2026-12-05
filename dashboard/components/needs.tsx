@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useState } from "react";
 import { conversationLive, useBrainstorm, useCheckRuns, useIssueComments, usePull, useVerifierReport } from "@/lib/data";
+import { openSummary, lastAsked, parseTalk, unanswered } from "@/lib/talk";
 import { questionFrom } from "@/lib/questions";
-import { isFrameTurn, plain, questionOf, sentence } from "@/lib/frame";
 import type { Need } from "@/lib/view";
 import { ago, dur, pipeName, statusLabel, stepName, summaryOf, usd } from "@/lib/view";
 import type { LiveFile } from "@/lib/types";
@@ -77,8 +77,10 @@ function QuestionCard({ id, issue, title, since }: { id: string; issue: number |
   const [text, setText] = useState("");
   const [sent, setSent] = useState(false);
   const b = convo.state === "ready" ? convo.data : null;
-  const lastTurn = b?.turns.filter((t) => t.who === "factory").at(-1)?.text ?? null;
-  const question = lastTurn ?? (comments.state === "ready" ? questionFrom(comments.data) : null);
+  const talk = comments.state === "ready" ? parseTalk(comments.data) : [];
+  const proposed = openSummary(talk);
+  const answering = unanswered(talk);
+  const question = answering ? null : (lastAsked(talk) ?? b?.turns.filter((t) => t.who === "factory").at(-1)?.text ?? null);
   const live = conversationLive(b);
 
   return (
@@ -91,13 +93,7 @@ function QuestionCard({ id, issue, title, since }: { id: string; issue: number |
       <h3>
         <Link href={requestHref(id, "talk")}>{title}</Link>
       </h3>
-      {b?.frame?.named !== undefined && b.frame.named.trim() !== "" && (
-        <p className="named">
-          <span>What it is</span>
-          {sentence(b.frame.named)}
-        </p>
-      )}
-      <Prose className="voice" text={question === null ? "The factory has a question about this request." : isFrameTurn(plain(question)) ? questionOf(plain(question)) : plain(question)} />
+      <Prose className="voice" text={question ?? (answering ? "The factory is answering your latest reply." : "The factory is reading this request.")} />
       {issue === null ? (
         <p className="muted">This came from somewhere without an issue, so there&rsquo;s nowhere to answer it. Send it again as a new request.</p>
       ) : sent ? (
@@ -106,6 +102,24 @@ function QuestionCard({ id, issue, title, since }: { id: string; issue: number |
           <Link href={requestHref(id, "talk")}>Carry on the conversation</Link>
         </p>
       ) : (
+        <>
+        {proposed !== null && (
+          <div className="acts">
+            <button
+              className="btn go"
+              type="button"
+              onClick={() => {
+                setSent(true);
+                void act(() => client.comment(issue, `/agree v${proposed.version}`), "Agreed. Starting the build.", `answered:${id}`).then((ok) => {
+                  if (!ok) setSent(false);
+                });
+              }}
+            >
+              Agree and build it
+            </button>
+            <Link className="btn" href={requestHref(id, "talk")}>See the whole summary</Link>
+          </div>
+        )}
         <form
           className="answer"
           onSubmit={(e) => {
@@ -140,6 +154,7 @@ function QuestionCard({ id, issue, title, since }: { id: string; issue: number |
             )}
           </span>
         </form>
+        </>
       )}
     </article>
   );

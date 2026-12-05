@@ -148,13 +148,6 @@ describe("the triage role always ends its run with a noop (fix 22)", () => {
   });
 });
 
-describe("a held brainstorm never keeps a runner open past ten minutes (fix 22)", () => {
-  it("the brainstorm role's timeout is ten minutes", () => {
-    const text = readFileSync(join(WF, "factory-role-brainstorm.md"), "utf8");
-    expect(/^timeout-minutes: 10$/m.test(text)).toBe(true);
-  });
-});
-
 describe("only the first attempt may open a pull request (fix 19)", () => {
   it("factory-run hands the builder the existing PR number, and the builder pushes to it", () => {
     const run = readFileSync(join(WF, "factory-run.yml"), "utf8");

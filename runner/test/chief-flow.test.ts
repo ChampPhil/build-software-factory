@@ -125,9 +125,12 @@ describe("the chief of staff, start to finish", () => {
       expect(d.goal).toBeTruthy();
       expect(d.success_check).toBeTruthy();
     }
-    expect(new Set(dispatched).size).toBe(3);
+    // Product work is talked through first; the other two start.
+    expect(byTitle("Add CSV export").status).toBe("in_conversation");
+    expect(new Set(dispatched).size).toBe(2);
     // The ledger carries the routed pipeline, which is what the run reads.
     const ledger = JSON.parse(files.get(LEDGER)!) as { open: { pipeline: string; status: string }[] };
+    expect(posted.filter((p) => p.path.endsWith("/issues/1/comments"))).toEqual([]);
     expect(ledger.open.map((o) => o.pipeline).sort()).toEqual(["gardening", "hardening", "product_work"]);
     expect(charged).toHaveLength(3);
     expect(charged.every((c) => c > 0 && c < 0.05)).toBe(true);
@@ -138,27 +141,21 @@ describe("the chief of staff, start to finish", () => {
     expect(ack).toContain("move it from the dashboard");
   });
 
-  it("asks one question about a vague request, runs nothing, and routes it once answered", async () => {
+  it("leaves what is vague about a change to the product for the conversation to ask", async () => {
     emptyFactory();
     const dispatched: string[] = [];
     await runEvent("issues", issue(4, "Make it better"), dispatched, "2026-11-22T10:00:00Z");
     expect(dispatched).toEqual([]);
-    expect(byTitle("Make it better")).toMatchObject({ status: "needs_info", routing: { pending: true } });
-    const q = posted.find((p) => p.path.endsWith("/issues/4/comments"))!.body;
-    expect(q).toContain("Better in what way, and where?");
-    expect(q).toContain("Nothing times out");
-    // The ordinary acknowledgement is not posted on top of the question.
-    expect(posted.filter((p) => p.path.endsWith("/issues/4/comments"))).toHaveLength(1);
-    expect(JSON.parse(files.get(LEDGER)!).open[0].status).toBe("needs_info");
+    expect(byTitle("Make it better").status).toBe("in_conversation");
+    expect(posted.filter((p) => p.path.endsWith("/issues/4/comments"))).toEqual([]);
+    expect(JSON.parse(files.get(LEDGER)!).open[0].status).toBe("in_conversation");
 
     const answer = { action: "created", issue: { number: 4, title: "Make it better", labels: [] }, comment: { id: 9, body: "The settings page loads slowly.", user: { login: "philip", type: "User" }, author_association: "OWNER", created_at: "2026-11-23T10:00:00Z" } };
+    const asked = prompts.length;
     await runEvent("issue_comment", answer, dispatched, "2026-11-23T10:00:00Z");
-    const after = byTitle("Make it better");
-    expect(after.status).toBe("queued");
-    expect(after.body as string).toContain("The settings page loads slowly.");
-    expect((after.routing as { pending?: boolean }).pending).toBeUndefined();
-    expect(prompts.at(-1)).toContain("Do not ask a question");
-    expect(dispatched).toHaveLength(1);
+    expect(byTitle("Make it better").status).toBe("in_conversation");
+    expect(prompts.length).toBe(asked);
+    expect(dispatched).toEqual([]);
   });
 
   it("an unreachable chief of staff never blocks the work: the table's route stands", async () => {
@@ -167,8 +164,8 @@ describe("the chief of staff, start to finish", () => {
     const dispatched: string[] = [];
     await runEvent("issues", issue(5, "Add CSV export"), dispatched, "2026-11-22T10:00:00Z");
     down = false;
-    expect(byTitle("Add CSV export")).toMatchObject({ pipeline: "product_work", routing: { by: "table" } });
-    expect(dispatched).toHaveLength(1);
+    expect(byTitle("Add CSV export")).toMatchObject({ pipeline: "product_work", status: "in_conversation", routing: { by: "table" } });
+    expect(dispatched).toEqual([]);
   });
 
   it("without a router, requests keep the table's route and are not touched", async () => {

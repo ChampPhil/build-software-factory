@@ -85,7 +85,7 @@ export interface WorkItemDraft {
   readonly body: string | null;
   readonly priority: "high" | "normal";
   readonly fingerprint: string;
-  readonly status: "queued" | "waiting_trust" | "needs_info";
+  readonly status: "queued" | "waiting_trust" | "needs_info" | "in_conversation";
   readonly runs: readonly string[];
   readonly pr: number | null;
   readonly parent: string | null;
@@ -124,8 +124,8 @@ export interface IntakeDecision {
     | "stops_open_item"
     /** A closed issue with nothing in progress, or whose change is already in review: nothing to do. */
     | "ignored_closed_issue"
-    // A comment on an item whose conversation is being held open. Recorded,
-    // and deliberately not dispatched: the held job answers it.
+    // A comment on a request still being talked through. The conversation's
+    // own job answers it; intake only listens for the agreement.
     | "conversation_in_progress"
     | "admits_open_item"
     /** The tidy label landed on a request still waiting to run: it moves to the tidy pipeline. */
@@ -191,16 +191,6 @@ export interface IntakeContext {
   readonly openItems: readonly LedgerOpenItem[];
   /** The body of each open work item, so a correction can be compared with what is already being done. */
   readonly openItemBodies?: Readonly<Record<string, string>>;
-  /**
-   * Work items with a conversation already being held open.
-   *
-   * A held job is blocked on `bsf brainstorm wait` and will pick the next
-   * comment up itself, within seconds. Requeuing the item as well would start
-   * a second conversation that asks the person the same question again — the
-   * one way this can go visibly wrong for them. Absent, nothing is held and
-   * intake behaves as it always did.
-   */
-  readonly liveConversations?: readonly string[];
   /** Items merged recently, for the follow-up rule. */
   readonly recentlyMerged?: readonly { readonly work_item: string; readonly fingerprint?: string; readonly pr?: number }[];
   /**
@@ -503,6 +493,14 @@ function decide(incoming: IncomingEvent, ctx: IntakeContext): IntakeDecision {
     // factory retries by itself, but a person can still say "again now", and
     // `/retry` used to be refused for exactly the state a failed verification
     // leaves an item in.
+    // A conversation that stopped is the conversation's to pick up again.
+    if (open.status === "in_conversation") {
+      return {
+        event, workItem: null, outcome: "conversation_in_progress", openItem: open.work_item,
+        reason: `${open.work_item} is being talked through, and the conversation carries on`,
+        duplicateShortlist: [],
+      };
+    }
     if (open.status !== "escalated" && open.status !== "needs_info" && open.status !== "in_review") {
       return {
         event, workItem: null, outcome: "retry_refused", openItem: open.work_item,
@@ -540,16 +538,10 @@ function decide(incoming: IncomingEvent, ctx: IntakeContext): IntakeDecision {
   if ((event.kind === "issue_comment" || event.kind === "issue_labeled" || event.kind === "issue_opened") && event.ref != null) {
     const open = ctx.openItems.find((o) => o.source_ref === event.ref);
     if (open !== undefined) {
-      // Somebody is already listening. The held job sees this comment on its
-      // next poll, a second or two from now, and answers it in the session
-      // that asked the question, so it knows what the earlier answers
-      // settled. Whatever the ledger says: an answer requeues the item, and
-      // the run it starts holds the conversation while the item still reads
-      // "queued" (#31 on the harness was restarted that way mid-conversation).
-      if (event.kind === "issue_comment" && trusted && (ctx.liveConversations ?? []).includes(open.work_item)) {
+      if (event.kind === "issue_comment" && open.status === "in_conversation" && trusted) {
         return {
           event, workItem: null, outcome: "conversation_in_progress", openItem: open.work_item,
-          reason: `a conversation is open on ${open.work_item} and will pick this up itself`,
+          reason: `${open.work_item} is being talked through; the conversation answers this`,
           duplicateShortlist: [],
         };
       }
@@ -560,7 +552,7 @@ function decide(incoming: IncomingEvent, ctx: IntakeContext): IntakeDecision {
           duplicateShortlist: [],
         };
       }
-      if (event.kind === "issue_labeled" && event.label_added === TIDY_LABEL && (open.status === "queued" || open.status === "needs_info")) {
+      if (event.kind === "issue_labeled" && event.label_added === TIDY_LABEL && (open.status === "queued" || open.status === "needs_info" || open.status === "in_conversation")) {
         return {
           event, workItem: null, outcome: "retidies_open_item", openItem: open.work_item,
           reason: `${TIDY_LABEL} moves ${open.work_item} to the tidy pipeline`,
@@ -790,6 +782,21 @@ function pushText(event: IncomingEvent): string {
  * the other names the origin; exported so every writer uses this mapping
  * rather than inventing a third.
  */
+/**
+ * Product work asked for on an issue is talked through before it is built:
+ * nothing runs until the person agrees to a summary (commands/talk-agent.ts).
+ * Work with nobody to talk to (a failed build on main, a correction, a
+ * schedule) and every other pipeline go straight to the queue.
+ */
+export function talkedThrough<T extends { readonly pipeline: string; readonly status: string; readonly source?: { readonly ref?: string | null; readonly kind?: string } }>(item: T): T {
+  // By how it arrived: a review comment also names a number, and it is a pull request.
+  const issue = /^#\d+$/.test(item.source?.ref ?? "") && ["issue", "issue_comment", "dashboard"].includes(item.source?.kind ?? "");
+  const talk = item.pipeline === "product_work" && issue;
+  if (talk && (item.status === "queued" || item.status === "needs_info")) return { ...item, status: "in_conversation" };
+  if (!talk && item.status === "in_conversation") return { ...item, status: "queued" };
+  return item;
+}
+
 export function sourceKind(kind: EventKind): string {
   switch (kind) {
     case "issue_opened":

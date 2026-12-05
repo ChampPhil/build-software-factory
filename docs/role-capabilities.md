@@ -13,7 +13,6 @@ does not declare, or declares anything it does not provide.
 
 | Role | Browser | App | Encoder | GitHub MCP |
 |---|---|---|---|---|
-| `factory-role-brainstorm` | · | · | · | · |
 | `factory-role-briefer` | · | · | · | · |
 | `factory-role-builder-host` | yes | yes | yes | · |
 | `factory-role-builder` | yes | yes | yes | · |

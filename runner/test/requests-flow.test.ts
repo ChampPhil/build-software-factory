@@ -61,7 +61,7 @@ function runEvent(eventName: string, payload: unknown, dispatched: string[], now
     get: async (path: string) =>
       path.includes("/actions/workflows/factory-run.yml/runs?status=queued")
         ? { workflow_runs: runsQueued.map((wi) => ({ display_title: `factory-run ${wi} (attempt 1)` })) }
-        : { permission: path.includes("/stranger/") ? "none" : "admin" },
+        : path.includes("/comments?") ? [] : { permission: path.includes("/stranger/") ? "none" : "admin" },
     send: async (_m: string, p: string, b: { body: string; labels?: string[] }) => { posted.push({ path: p, body: b?.body, ...(b?.labels === undefined ? {} : { labels: b.labels }) }); return {}; },
     dispatchWorkflow: async (_w: string, _r: unknown, inputs: Record<string, string>) => { dispatched.push(inputs["work_item"]!); },
     defaultBranch: async () => "main",
@@ -85,18 +85,17 @@ const opened = (body: string, login = "philip", assoc = "OWNER", labels: string[
 });
 
 describe("a request, start to finish", () => {
-  it("an issue becomes a queued item with its goal, a run starts, and the factory says it read it", async () => {
+  it("an issue becomes an item with its goal, to be talked through: nothing runs yet, and the conversation speaks for itself", async () => {
     emptyFactory();
     const dispatched: string[] = [];
     const r = await runEvent("issues", opened("### What do you want?\n\nExport\n\n### Goal\n\nUsers can download a CSV."), dispatched, "2026-11-22T10:00:00Z");
     expect(r.result.decisions[0]!.outcome).toBe("queued");
     const id = [...files.keys()].find((k) => k.startsWith("work-items/"))!;
-    expect(JSON.parse(files.get(id)!)).toMatchObject({ pipeline: "product_work", status: "queued", goal: "Users can download a CSV.", source: { ref: "#9" } });
-    expect(dispatched).toHaveLength(1);
-    expect(posted).toHaveLength(1);
-    expect(posted[0]!.path).toBe("repos/o/r/issues/9/comments");
-    expect(posted[0]!.body).toContain("Users can download a CSV.");
-    expect(r.acknowledged).toEqual([9]);
+    expect(JSON.parse(files.get(id)!)).toMatchObject({ pipeline: "product_work", status: "in_conversation", goal: "Users can download a CSV.", source: { ref: "#9" } });
+    // factory-talk starts on the same event; intake starts nothing.
+    expect(dispatched).toEqual([]);
+    expect(posted).toEqual([]);
+    expect(r.acknowledged).toEqual([]);
   });
 
   it("a request from the dashboard's workflow_dispatch becomes a queued item too, with nothing to comment on", async () => {
@@ -141,7 +140,7 @@ describe("a request, start to finish", () => {
     expect(JSON.parse(files.get(workItemPath("wi_Q"))!)).toMatchObject({ status: "queued" });
     expect(JSON.parse(files.get(workItemPath("wi_Q"))!).body).toContain("The settings page, please.");
     expect(dispatched).toEqual(["wi_Q"]);
-    expect(posted.at(-1)!.body).toContain("answers the question");
+    expect(posted.at(-1)!.body).toContain("Read @philip's answer");
   });
 });
 
@@ -182,40 +181,35 @@ describe("the label an issue gets while it waits (D53)", () => {
   });
 });
 
-describe("a reply while the conversation is held", () => {
-  it("stays in the conversation even when the holder's heartbeat is newer than the comment (#39 on the harness)", async () => {
+describe("a reply while a request is being talked through", () => {
+  const seed = () => {
     emptyFactory();
-    files.set(LEDGER, JSON.stringify({ schema: "ledger/1", updated_at: "t", open: [{ work_item: "wi_H", pipeline: "product_work", status: "running", source_ref: "#9", created_at: "2026-12-04T13:32:00Z" }], recent: [], merge_queue: [] }));
-    files.set(workItemPath("wi_H"), JSON.stringify({ schema: "work-item/1", id: "wi_H", pipeline: "product_work", status: "running", title: "t", body: "Mark paid", runs: [] }));
-    // The holder wrote its heartbeat after the comment was posted, and seconds ago.
-    const beat = new Date(Date.now() - 10_000).toISOString();
-    files.set("brainstorms/wi_H.json", JSON.stringify({ schema: "brainstorm/1", work_item: "wi_H", turns: [], understood: null, open: [], holder: "47345007808", heartbeat_at: beat }));
+    files.set(LEDGER, JSON.stringify({ schema: "ledger/1", updated_at: "t", open: [{ work_item: "wi_H", pipeline: "product_work", status: "in_conversation", source_ref: "#9", created_at: "2026-12-04T13:32:00Z" }], recent: [], merge_queue: [] }));
+    files.set(workItemPath("wi_H"), JSON.stringify({ schema: "work-item/1", id: "wi_H", pipeline: "product_work", status: "in_conversation", title: "t", body: "Totals", runs: [] }));
+  };
+  const reply = (id: number, body: string) => ({ action: "created", issue: { number: 9, title: "t", labels: [] }, comment: { id, body, user: { login: "philip", type: "User" }, author_association: "OWNER", created_at: "x" } });
+
+  it("is left to the conversation: no run, no comment", async () => {
+    seed();
     const dispatched: string[] = [];
     const posted0 = posted.length;
-    const reply = { action: "created", issue: { number: 9, title: "t", labels: [] }, comment: { id: 3, body: "Only for invoices still 'sent'.", user: { login: "philip", type: "User" }, author_association: "OWNER", created_at: "x" } };
-    // Intake reads the comment as of a minute before the heartbeat.
-    const r = await runEvent("issue_comment", reply, dispatched, new Date(Date.parse(beat) - 50_000).toISOString());
+    const r = await runEvent("issue_comment", reply(3, "Only for invoices still 'sent'."), dispatched, "2026-12-04T13:38:00Z");
     expect(r.result.decisions.at(-1)!.outcome).toBe("conversation_in_progress");
     expect(dispatched).toEqual([]);
     expect(posted.length).toBe(posted0);
   });
 
-  it("leaves a stop said in a going conversation to that conversation, so it is said once (harness #50)", async () => {
-    emptyFactory();
-    files.set(LEDGER, JSON.stringify({ schema: "ledger/1", updated_at: "t", open: [{ work_item: "wi_H", pipeline: "product_work", status: "running", source_ref: "#9", created_at: "2026-12-04T13:32:00Z" }], recent: [], merge_queue: [] }));
-    files.set(workItemPath("wi_H"), JSON.stringify({ schema: "work-item/1", id: "wi_H", pipeline: "product_work", status: "running", title: "t", body: "Totals", runs: [] }));
-    const beat = new Date(Date.now() - 10_000).toISOString();
-    files.set("brainstorms/wi_H.json", JSON.stringify({ schema: "brainstorm/1", work_item: "wi_H", turns: [], understood: null, open: [], holder: "47345007808", heartbeat_at: beat }));
+  it("leaves a stop said in it to the conversation, so it is said once (harness #50)", async () => {
+    seed();
     const posted0 = posted.length;
     let asked = 0;
     const router = { complete: async () => { asked++; return { text: '{"intent":"stop_done","follow_up":""}', tokensIn: 1, tokensOut: 1 }; }, model: "m", context: async () => ({ featureMap: "", history: "" }) };
-    const reply = { action: "created", issue: { number: 9, title: "t", labels: [] }, comment: { id: 4, body: "Already fixed on my side.", user: { login: "philip", type: "User" }, author_association: "OWNER", created_at: "x" } };
-    const r = await runEvent("issue_comment", reply, [], new Date(Date.parse(beat) - 50_000).toISOString(), false, router);
+    const r = await runEvent("issue_comment", reply(4, "Already fixed on my side."), [], "2026-12-04T13:38:00Z", false, router);
     expect(r.result.decisions.at(-1)!.outcome).toBe("conversation_in_progress");
     expect(asked).toBe(0);
     expect(r.stopped ?? []).toEqual([]);
     expect(posted.length).toBe(posted0);
-    expect(JSON.parse(files.get(workItemPath("wi_H"))!).status).toBe("running");
+    expect(JSON.parse(files.get(workItemPath("wi_H"))!).status).toBe("in_conversation");
   });
 });
 

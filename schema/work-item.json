@@ -113,7 +113,8 @@
         "duplicate",
         "rejected",
         "waiting_trust",
-        "needs_info"
+        "needs_info",
+        "in_conversation"
       ]
     },
     "triage_reason": {

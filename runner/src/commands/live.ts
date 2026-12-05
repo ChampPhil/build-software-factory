@@ -50,7 +50,8 @@ export const KEPT_LINES = 2000;
 const ROLE_NAMES: Readonly<Record<string, string>> = {
   triage: "Triage",
   reproduce: "Reproducing",
-  brainstorm: "Brainstorm",
+  talk: "Conversation",
+  brainstorm: "Conversation",
   spec: "Spec",
   builder: "Builder",
   verifier: "Verifier",
@@ -418,6 +419,8 @@ export interface WatchIO {
   /** The live record of the item's running run, or null when nothing runs. */
   readonly liveRecord: () => Promise<{ readonly step: string; readonly phase?: string | null; readonly progress?: { readonly check_id: number } } | null>;
   readonly check: (id: number) => Promise<{ readonly status: string; readonly conclusion: string | null; readonly output?: { readonly title?: string | null; readonly summary?: string | null } } | null>;
+  /** The conversation on the issue so far, line by line. */
+  readonly conversation?: () => Promise<readonly { readonly key: string; readonly text: string }[]>;
   /** Where the request stands while no step is running. */
   readonly standing: () => Promise<Standing>;
   readonly print: (line: string) => void;
@@ -441,6 +444,7 @@ export function standingOf(o: {
   if (o.status === "rejected" || o.status === "duplicate") return { line: o.status === "duplicate" ? "Closed as a duplicate." : "Closed without a change.", done: true };
   if (o.pull !== null && o.pull.state !== "open") return { line: `${pr} was closed.`, done: true };
   if (o.status === "in_review") return o.pull?.draft === false ? { line: `${pr} is ready for review.`, done: true } : { line: `${pr}: waiting for its checks.`, done: false };
+  if (o.status === "in_conversation") return { line: "Talking it through: reply on the issue or the dashboard.", done: false };
   if (o.status === "needs_info") return { line: "Waiting on you: answer on the issue or the dashboard.", done: false };
   if (o.status === "waiting_trust") return { line: "Waiting for a maintainer to let it start.", done: false };
   if (o.status === "escalated") return { line: "Stopped and waiting for a person. Fix what it asks for, then comment /retry.", done: false };
@@ -465,6 +469,11 @@ export async function watch(io: WatchIO, opts: { readonly once?: boolean; readon
     try {
       const rec = await io.liveRecord();
       if (rec === null) {
+        for (const l of (await io.conversation?.()) ?? []) {
+          if (seen.has(l.key)) continue;
+          seen.add(l.key);
+          io.print(l.text);
+        }
         const at = await io.standing();
         say(at.line);
         if (at.done) return 0;
@@ -488,7 +497,7 @@ export async function watch(io: WatchIO, opts: { readonly once?: boolean; readon
       io.print(`(could not read GitHub, trying again: ${e instanceof Error ? e.message : String(e)})`);
     }
     if (opts.once === true) return 0;
-    await io.sleep(opts.everyMs ?? 5_000);
+    await io.sleep(opts.everyMs ?? (lastHead.startsWith("== Talking") || lastHead.startsWith("Talking") ? 2_000 : 5_000));
   }
   return 0;
 }

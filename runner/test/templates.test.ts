@@ -40,7 +40,7 @@ const TEMPLATES = join(ROOT, "templates");
 const WORKFLOWS = join(TEMPLATES, "workflows");
 
 /** Every role with a workflow of its own. */
-const ROLES = ["triage", "brainstorm", "spec", "builder", "verifier", "briefer", "gardener", "hardener", "scorer"] as const;
+const ROLES = ["triage", "spec", "builder", "verifier", "briefer", "gardener", "hardener", "scorer"] as const;
 
 /**
  * The roles a factory configures: a model in factory.yaml, a role file, a
@@ -48,7 +48,7 @@ const ROLES = ["triage", "brainstorm", "spec", "builder", "verifier", "briefer",
  * writes nothing for a rubric to judge, so requiring an entry for it would
  * make every factory that predates it fail its own doctor.
  */
-const CONFIGURED_ROLES = ROLES.filter((r) => r !== "brainstorm");
+const CONFIGURED_ROLES = ROLES;
 
 describe("default factory.yaml", () => {
   const doc = parseYaml(readFileSync(join(TEMPLATES, "definition/factory.yaml"), "utf8")) as unknown;
@@ -409,7 +409,7 @@ describe("trigger workflows", () => {
       "factory-garden.yml", "factory-gates.yml", "factory-intake.yml", "factory-journeys.yml", "factory-merge.yml",
       "factory-policy.yml", "factory-recompile.yml", "factory-reverify.yml", "factory-review.yml", "factory-rollup.yml", "factory-run.yml",
       "factory-setup-boot.yml", "factory-setup-journeys.yml", "factory-setup-pr.yml", "factory-setup-recipe.yml",
-      "factory-setup-rules.yml", "factory-setup-trial.yml", "factory-setup.yml", "factory-sync.yml",
+      "factory-setup-rules.yml", "factory-setup-trial.yml", "factory-setup.yml", "factory-sync.yml", "factory-talk.yml",
     ];
     expect(readdirSync(WORKFLOWS).filter((f) => f.endsWith(".yml")).sort()).toEqual(expected);
   });

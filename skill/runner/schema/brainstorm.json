@@ -47,6 +47,32 @@
           "comment": {
             "type": "integer",
             "description": "The id of the GitHub comment this turn came from, so one comment is recorded once however many jobs see it."
+          },
+          "login": {
+            "type": "string"
+          },
+          "activity": {
+            "type": "array",
+            "description": "What the factory looked at and thought about while writing the turn.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "text"
+              ],
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "tool",
+                    "thought"
+                  ]
+                },
+                "text": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       }
@@ -84,7 +110,7 @@
     },
     "frame": {
       "type": "object",
-      "description": "The expert words for what is being asked, worked out early in the conversation and taught to the person. A request filed in vague words gets built in vague words, and the one thing that changes that is naming it \u2014 but the naming has to reach the person, not just the factory, or every later question lands on somebody who has no word for the thing being asked about and the answers are guesses. Posted as a turn, never as a gate: they engage with the vocabulary or they just answer the question at the end of it. Also read by the spec stage, which has the research egress the conversation does not and so is the only stage that can confirm any of it; everything here is the conversation's unverified claim.",
+      "description": "The expert words for what is being asked, worked out early in the conversation and taught to the person. A request filed in vague words gets built in vague words, and the one thing that changes that is naming it — but the naming has to reach the person, not just the factory, or every later question lands on somebody who has no word for the thing being asked about and the answers are guesses. Posted as a turn, never as a gate: they engage with the vocabulary or they just answer the question at the end of it. Also read by the spec stage, which has the research egress the conversation does not and so is the only stage that can confirm any of it; everything here is the conversation's unverified claim.",
       "additionalProperties": false,
       "properties": {
         "readings": {
@@ -126,7 +152,7 @@
         "terms": {
           "type": "array",
           "maxItems": 12,
-          "description": "The expert words, ranked by how much each would change what gets built \u2014 not alphabetically and not by how clever they sound. The top few are taught to the person; the rest are for the spec stage. Unverified: see this object's own description.",
+          "description": "The expert words, ranked by how much each would change what gets built — not alphabetically and not by how clever they sound. The top few are taught to the person; the rest are for the spec stage. Unverified: see this object's own description.",
           "items": {
             "type": "object",
             "additionalProperties": false,
@@ -201,6 +227,97 @@
           }
         }
       }
+    },
+    "issue": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "state": {
+      "enum": [
+        "writing",
+        "waiting",
+        "parking",
+        "parked",
+        "agreed",
+        "stopped"
+      ],
+      "description": "writing: the factory is answering. waiting: it waits for the person. parking, parked: no job holds it and the next reply starts one."
+    },
+    "summaries": {
+      "type": "array",
+      "description": "Every version of what the factory proposed to build, oldest first. Nothing is built until a person agrees to the newest one.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "version",
+          "at",
+          "build",
+          "goal",
+          "decisions",
+          "left_out"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "comment": {
+            "type": "integer"
+          },
+          "build": {
+            "type": "string"
+          },
+          "goal": {
+            "type": "string"
+          },
+          "decisions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "left_out": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "duplicate_of": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "agreed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "by",
+        "at"
+      ],
+      "properties": {
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "by": {
+          "type": "string"
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "spent_usd": {
+      "type": "number",
+      "minimum": 0
     }
   }
 }
