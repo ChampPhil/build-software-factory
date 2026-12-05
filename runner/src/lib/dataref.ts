@@ -71,6 +71,8 @@ interface Unchecked {
 }
 
 const unchecked: Unchecked[] = [];
+/** True while a dropped write is being made again: it is checked there and then. */
+let remaking = false;
 /** Paths a dropped write touched: later writes to them are made again too, in order. */
 const replaying = new Set<string>();
 let later = false;
@@ -378,10 +380,13 @@ export class DataRefStore implements Loader {
   /**
    * Write files, re-reading and reapplying once if another writer intervened.
    *
-   * verify: check the write is still on the ref after it lands, and make it
-   * again from a fresh read if it was dropped. GitHub lets a non-fast-forward
-   * update through now and then; for a write that must not be lost (a
-   * request recorded, the ledger) that is checked rather than trusted.
+   * Every write is checked after it lands, and made again from a fresh read
+   * if it was dropped: GitHub lets a non-fast-forward update through now and
+   * then, and an audit verdict, a step record or a report lost that way is
+   * simply gone. By default the check is made when the command ends
+   * (`checkWrites`), so nothing waits on it; `verify: true` makes it before
+   * this returns, for what the next line acts on (a request recorded, the
+   * ledger). Live progress, which the next write replaces, is not checked.
    */
   async commitWithRetry(
     build: () => Promise<readonly Change[]>,
@@ -400,8 +405,9 @@ export class DataRefStore implements Loader {
           }),
           message,
         );
-        if (opts.verify === true && this.verifyDelaysMs.length > 0) {
-          if (later) {
+        const passing = paths.length > 0 && paths.every((p) => p.startsWith("live/"));
+        if (opts.verify !== false && !(opts.verify === undefined && passing) && this.verifyDelaysMs.length > 0) {
+          if (later || (opts.verify === undefined && !remaking)) {
             unchecked.push({ store: this, sha, at: Date.now(), paths, redo: () => this.commitWithRetry(build, message, attempts, opts) });
           } else if (await this.lost(sha)) {
             process.stderr.write(`the write "${message}" was dropped from ${this.ref}; making it again\n`);
@@ -507,12 +513,13 @@ export class DataRefStore implements Loader {
 
   /** A write made again is checked before anything else goes on. */
   async checkedNow<T>(write: () => Promise<T>): Promise<T> {
-    const was = later;
+    const was = { later, remaking };
     later = false;
+    remaking = true;
     try {
       return await write();
     } finally {
-      later = was;
+      ({ later, remaking } = was);
     }
   }
 

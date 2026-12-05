@@ -12,10 +12,10 @@
  * Scenarios: l1 l2 l3 l4 l5 l6 l7 retry-at-teardown cost report
  * Every scenario writes its row into FILE.json and a table beside it (.md).
  */
-import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { api, dataFile, gh } from "./github.mjs";
 
 const argv = process.argv.slice(2);
 const scenario = argv[0];
@@ -35,30 +35,9 @@ const stamp = () => new Date().toISOString().slice(11, 19);
 const log = (...a) => console.log(stamp(), ...a);
 const secs = (from, to) => (from && to ? Math.round((Date.parse(to) - Date.parse(from)) / 100) / 10 : null);
 
-function gh(args, input) {
-  for (let attempt = 1; ; attempt += 1) {
-    try {
-      return execFileSync("gh", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, input, stdio: ["pipe", "pipe", "pipe"] });
-    } catch (e) {
-      const text = String(e.stderr ?? e.message);
-      // A dropped connection is this machine's, not the factory's: waited out for longer.
-      const offline = /error connecting to|connection (reset|refused)|timeout|EOF/i.test(text);
-      if (attempt >= (offline ? 12 : 4) || /HTTP 404|HTTP 422/.test(text)) throw new Error(text.trim());
-      execFileSync("node", ["-e", `setTimeout(()=>{}, ${Math.min(attempt * 2000, 15000)})`]);
-    }
-  }
-}
-const api = (path) => JSON.parse(gh(["api", path]));
 const post = (path, body) => JSON.parse(gh(["api", "-X", "POST", path, "--input", "-"], JSON.stringify(body)));
 /** A file on the factory's data ref, or null. */
-function data(path) {
-  try {
-    return JSON.parse(gh(["api", "-H", "Accept: application/vnd.github.raw+json", `repos/${REPO}/contents/${path}?ref=refs/factory/data`]));
-  } catch (e) {
-    if (/404/.test(e.message)) return null;
-    throw e;
-  }
-}
+const data = (path) => dataFile(REPO, path);
 
 const issue = (n) => api(`repos/${REPO}/issues/${n}`);
 const comments = (n) => api(`repos/${REPO}/issues/${n}/comments?per_page=100`);

@@ -89,6 +89,14 @@ every answer cost another fifteen. The conversation ran as a full agent job.
   back to the builder instead of waiting for a sandbox repair.
 - **The app under test stays up.** Edits made just after a start are applied
   rather than dropped, and an app that exited restarts on the next edit.
+- A check the sandbox cannot run is no longer judged a failure of the change:
+  the verdict is `could_not_verify`, which does not pass the gate and does not
+  send the builder back.
+- A write GitHub drops is made again for every record, not only requests and
+  the ledger: audit verdicts, step records, run records and reports.
+- A build that finds nothing to change says so on the issue and waits for you,
+  instead of building twice more and stopping. A stop is not announced after a
+  `/retry` has already restarted the work.
 - A verifier that never started is no longer reported as crashed.
 - A run that waited on its gates keeps its start time and its build's steps
   when it finishes, and a bug's reproduce step is counted once.

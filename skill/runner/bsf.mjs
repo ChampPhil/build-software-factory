@@ -17937,7 +17937,7 @@ function cacheOf(gh) {
   if (c === void 0) caches.set(gh, c = { trees: /* @__PURE__ */ new Map(), blobs: /* @__PURE__ */ new Map() });
   return c;
 }
-var DATA_REF, MEDIA_REF, RefMoved, unchecked, replaying, later, caches, DataRefStore;
+var DATA_REF, MEDIA_REF, RefMoved, unchecked, remaking, replaying, later, caches, DataRefStore;
 var init_dataref = __esm({
   "src/lib/dataref.ts"() {
     "use strict";
@@ -17952,6 +17952,7 @@ var init_dataref = __esm({
       ref;
     };
     unchecked = [];
+    remaking = false;
     replaying = /* @__PURE__ */ new Set();
     later = false;
     caches = /* @__PURE__ */ new WeakMap();
@@ -18161,10 +18162,13 @@ var init_dataref = __esm({
       /**
        * Write files, re-reading and reapplying once if another writer intervened.
        *
-       * verify: check the write is still on the ref after it lands, and make it
-       * again from a fresh read if it was dropped. GitHub lets a non-fast-forward
-       * update through now and then; for a write that must not be lost (a
-       * request recorded, the ledger) that is checked rather than trusted.
+       * Every write is checked after it lands, and made again from a fresh read
+       * if it was dropped: GitHub lets a non-fast-forward update through now and
+       * then, and an audit verdict, a step record or a report lost that way is
+       * simply gone. By default the check is made when the command ends
+       * (`checkWrites`), so nothing waits on it; `verify: true` makes it before
+       * this returns, for what the next line acts on (a request recorded, the
+       * ledger). Live progress, which the next write replaces, is not checked.
        */
       async commitWithRetry(build2, message, attempts = 4, opts = {}) {
         let lastError;
@@ -18178,8 +18182,9 @@ var init_dataref = __esm({
               }),
               message
             );
-            if (opts.verify === true && this.verifyDelaysMs.length > 0) {
-              if (later) {
+            const passing = paths.length > 0 && paths.every((p) => p.startsWith("live/"));
+            if (opts.verify !== false && !(opts.verify === void 0 && passing) && this.verifyDelaysMs.length > 0) {
+              if (later || opts.verify === void 0 && !remaking) {
                 unchecked.push({ store: this, sha, at: Date.now(), paths, redo: () => this.commitWithRetry(build2, message, attempts, opts) });
               } else if (await this.lost(sha)) {
                 process.stderr.write(`the write "${message}" was dropped from ${this.ref}; making it again
@@ -18266,12 +18271,13 @@ var init_dataref = __esm({
       verifyDelaysMs = process.env["VITEST"] === void 0 ? [5e3, 15e3] : [];
       /** A write made again is checked before anything else goes on. */
       async checkedNow(write3) {
-        const was = later;
+        const was = { later, remaking };
         later = false;
+        remaking = true;
         try {
           return await write3();
         } finally {
-          later = was;
+          ({ later, remaking } = was);
         }
       }
       /**
@@ -18454,7 +18460,7 @@ var init_store = __esm({
         const mine = changes.find((c) => c.path === LEDGER && c.content !== null);
         const base = mine === void 0 ? void 0 : this.data.baseOf(LEDGER);
         if (mine === void 0 || base === void 0 || base === null) {
-          const sha2 = opts.verify === true && mine === void 0 ? await this.data.commitWithRetry(async () => changes, message, 4, { verify: true }) : await this.data.commit(changes, message);
+          const sha2 = mine === void 0 ? await this.data.commitWithRetry(async () => changes, message, 8, opts) : await this.data.commit(changes, message);
           if (mine !== void 0) this.data.wrote(LEDGER, mine.content);
           return sha2;
         }
@@ -29164,7 +29170,7 @@ async function storeReport(opts) {
     }
   }
   const media = new FactoryStore(opts.gh, MEDIA_REF);
-  const commit = changes.length === 0 ? null : await media.data.commit(changes, `${opts.role} report for ${opts.workItem}`);
+  const commit = changes.length === 0 ? null : await media.data.commitWithRetry(async () => changes, `${opts.role} report for ${opts.workItem}`, 8);
   const stored = {
     role: opts.role,
     attempt: opts.attempt,
@@ -29525,7 +29531,7 @@ async function publishReport(opts) {
   if (item?.spec != null) {
     const media = new FactoryStore(opts.gh, MEDIA_REF);
     const path5 = `reports/${opts.workItem}/spec.md`;
-    const commit = await media.data.commit([{ path: path5, content: specMarkdown(item) }], `spec for ${opts.workItem}`);
+    const commit = await media.data.commitWithRetry(async () => [{ path: path5, content: specMarkdown(item) }], `spec for ${opts.workItem}`, 8);
     links.push({ label: "Full spec", url: `https://github.com/${opts.gh.repo}/blob/${commit}/${path5}` });
   }
   const pullFiles = await opts.gh.pullFiles(opts.pr).catch(() => []);
@@ -29650,7 +29656,7 @@ async function renderSetupReport(opts) {
     changes.push({ path: `${prefix2}/${rel2}`, content: readFileSync17(abs, "base64"), encoding: "base64" });
     if (TEXT_EXT.has(extname3(rel2).toLowerCase()) && !rel2.endsWith(".md")) inline[rel2] = readFileSync17(abs, "utf8").slice(0, INLINE_CAP);
   }
-  const commit = changes.length === 0 ? null : await new FactoryStore(opts.gh, MEDIA_REF).data.commit(changes, `setup report for run ${opts.runId}`);
+  const commit = changes.length === 0 ? null : await new FactoryStore(opts.gh, MEDIA_REF).data.commitWithRetry(async () => changes, `setup report for run ${opts.runId}`, 8);
   const short = existsSync17(file) ? checkBreakdownDir(opts.dir, null).map((d) => `the breakdowns fall short: ${d}`) : [];
   const stored = {
     role: "setup",
@@ -29853,6 +29859,7 @@ __export(run_lifecycle_exports, {
   itemsWithLiveRuns: () => itemsWithLiveRuns,
   measuredCost: () => measuredCost,
   normalizeTriageResult: () => normalizeTriageResult,
+  nothingFrom: () => nothingFrom,
   oldReleases: () => oldReleases,
   openedRunRecord: () => openedRunRecord,
   parseBudgetKey: () => parseBudgetKey,
@@ -29868,6 +29875,7 @@ __export(run_lifecycle_exports, {
   roundHeadline: () => roundHeadline,
   runRecord: () => runRecord,
   saidIncomplete: () => saidIncomplete,
+  saidNothing: () => saidNothing,
   setLivePhaseForItem: () => setLivePhaseForItem,
   setLiveStepForItem: () => setLiveStepForItem,
   startRun: () => startRun,
@@ -30077,7 +30085,8 @@ async function finishRun(opts) {
     const requeues = item.requeues ?? 0;
     const said2 = await saidIncomplete(store, live?.actions_run === void 0 ? "" : String(live.actions_run), ["brainstorm", "triage", "reproduce", "spec", "hardener", "builder"]);
     const ended = said2 === null ? `the run ended before the build (${opts.buildResult || "not run"})` : `the ${said2.step} agent could not finish: ${said2.detail}`;
-    report = !buildRan ? requeues < 2 ? { next: "requeued", reason: ended, pr, attempt: opts.attempt } : { next: "escalate", reason: said2 === null ? `the run ended before the build twice (${opts.buildResult || "not run"})` : `${ended} (twice)`, pr, attempt: opts.attempt } : opts.attempt >= opts.maxAttempts ? { next: "escalate", reason: said2 === null ? `the build made no PR (${opts.buildResult}) on attempt ${opts.attempt} of ${opts.maxAttempts}` : `${ended}, on attempt ${opts.attempt} of ${opts.maxAttempts}`, pr, attempt: opts.attempt } : { next: "retry", reason: said2 === null ? `the build made no PR (${opts.buildResult})` : ended, pr, attempt: opts.attempt + 1 };
+    const nothing = buildRan && said2 === null && opts.buildResult === "success" ? await saidNothing(store, actionsRun === void 0 ? "" : String(actionsRun)) : null;
+    report = nothing !== null ? issueNumber(item.source?.ref) === null ? { next: "escalate", reason: `the builder found nothing to change: ${nothing}`, pr, attempt: opts.attempt } : { next: "nothing_to_change", reason: nothing, pr, attempt: opts.attempt } : !buildRan ? requeues < 2 ? { next: "requeued", reason: ended, pr, attempt: opts.attempt } : { next: "escalate", reason: said2 === null ? `the run ended before the build twice (${opts.buildResult || "not run"})` : `${ended} (twice)`, pr, attempt: opts.attempt } : opts.attempt >= opts.maxAttempts ? { next: "escalate", reason: said2 === null ? `the build made no PR (${opts.buildResult}) on attempt ${opts.attempt} of ${opts.maxAttempts}` : `${ended}, on attempt ${opts.attempt} of ${opts.maxAttempts}`, pr, attempt: opts.attempt } : { next: "retry", reason: said2 === null ? `the build made no PR (${opts.buildResult})` : ended, pr, attempt: opts.attempt + 1 };
   } else {
     const opened = await ensureOpenedRun(store, item, opts.runId, pr, opts.now());
     if (item.pr !== pr) {
@@ -30240,7 +30249,7 @@ Why it could not judge: ${report.reason}.`
     }).catch(() => void 0);
     return report;
   }
-  const status = report.next === "clear" || report.next === "verify" || report.next === "timed_out" || report.next === "wait_sandbox" ? "in_review" : report.next === "retry" ? "running" : report.next === "requeued" ? "queued" : "escalated";
+  const status = report.next === "clear" || report.next === "verify" || report.next === "timed_out" || report.next === "wait_sandbox" ? "in_review" : report.next === "retry" ? "running" : report.next === "requeued" ? "queued" : report.next === "nothing_to_change" ? "needs_info" : "escalated";
   const now = opts.now();
   const ledger = await store.ledger(now);
   const unreminded = Object.fromEntries(Object.entries(item).filter(([k]) => k !== "nudged_at"));
@@ -30297,7 +30306,21 @@ Why it could not judge: ${report.reason}.`
     const label = report.next === "clear" ? "factory:cleared" : "factory:escalated";
     await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${pr}/labels`, { labels: [label] }).catch(() => void 0);
   }
-  if (report.next === "escalate") {
+  if (report.next === "nothing_to_change" && asked !== null) {
+    const words2 = report.reason.replace(/@/g, "@\u200B").replace(/\s*\n\s*/g, " ");
+    await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${asked}/comments`, {
+      body: `**There was nothing to change,** so there is no pull request. In the builder's words:
+
+> ${words2}
+
+Close this issue if you agree. If it missed something, reply here with what, and it looks again.`
+    }).catch(() => void 0);
+  }
+  const restarted = async () => {
+    const now2 = await store.get(workItemPath(item.id), "work-item").catch(() => null);
+    return now2 !== null && (now2.status !== "escalated" || (now2.runs ?? []).at(-1) !== (item.runs ?? []).at(-1));
+  };
+  if (report.next === "escalate" && !await restarted()) {
     const target = pr ?? issueNumber(item.source?.ref);
     if (target !== null) {
       const body = await escalationBody(opts.gh, item.id, report.reason, failures, pr).catch(
@@ -31052,6 +31075,8 @@ function withSpend(headline, steps2) {
 function roundHeadline(report) {
   const pr = report.pr === null ? "The pull request" : `PR #${report.pr}`;
   switch (report.next) {
+    case "nothing_to_change":
+      return "Nothing needed changing, so there is no pull request";
     case "clear":
       return `${pr} is ready for review`;
     case "retry":
@@ -31067,6 +31092,31 @@ function roundHeadline(report) {
     default:
       return `${pr} is waiting on its checks`;
   }
+}
+function nothingFrom(jsonl) {
+  const said2 = [];
+  for (const line of jsonl.split("\n")) {
+    if (line.trim() === "") continue;
+    let o;
+    try {
+      o = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const type = typeof o["type"] === "string" ? o["type"].replace(/-/g, "_") : "";
+    if (type === "noop") {
+      const message = typeof o["message"] === "string" ? o["message"].trim() : "";
+      if (message !== "") said2.push(message);
+    } else if (/^(create_pull_request|push_to_pull_request_branch|report_incomplete|report_missing_tool|missing_tool)$/.test(type)) {
+      return null;
+    }
+  }
+  return said2.length === 0 ? null : [...new Set(said2)].join("; ").slice(0, 900);
+}
+async function saidNothing(store, runId2) {
+  if (runId2.trim() === "") return null;
+  const r = await store.data.readJson(stepErrorPath(runId2, "builder")).catch(() => null);
+  return r?.kind === "nothing" && typeof r.detail === "string" && r.detail.trim() !== "" ? r.detail.trim() : null;
 }
 async function saidIncomplete(store, runId2, steps2) {
   if (runId2.trim() === "") return null;
@@ -31262,6 +31312,7 @@ var init_run_lifecycle = __esm({
       reverify: "draft_pr",
       retry: "failed",
       escalate: "escalated",
+      nothing_to_change: "no_action",
       no_pr: "failed"
     };
     STATUS_OUTCOME = {
@@ -78393,7 +78444,7 @@ async function storeMedia(gh, runDir, runId2, now) {
     bytes += size2;
   }
   if (changes.length === 0) return { files: [], bytes: 0, commit: null, skipped };
-  const commit = await media.data.commit(changes, `media: ${runId2} (${files2.length} file(s))`);
+  const commit = await media.data.commitWithRetry(async () => changes, `media: ${runId2} (${files2.length} file(s))`, 8);
   return { files: files2, bytes, commit, skipped };
 }
 function* walk2(dir) {
@@ -80839,7 +80890,7 @@ roles: ${roles.join(" -> ") || "(none)"}
   if (second === "record-incomplete") {
     const step = typeof args["step"] === "string" ? args["step"] : "";
     if (step === "") die("usage: bsf run record-incomplete --step ROLE [--from FILE]");
-    const { incompleteFrom: incompleteFrom2, recordStepRejection: recordStepRejection2 } = await Promise.resolve().then(() => (init_run_lifecycle(), run_lifecycle_exports));
+    const { incompleteFrom: incompleteFrom2, nothingFrom: nothingFrom2, recordStepRejection: recordStepRejection2 } = await Promise.resolve().then(() => (init_run_lifecycle(), run_lifecycle_exports));
     const candidates = [
       typeof args["from"] === "string" ? args["from"] : "",
       process.env["GH_AW_SAFE_OUTPUTS"] ?? "",
@@ -80848,8 +80899,18 @@ roles: ${roles.join(" -> ") || "(none)"}
     ].filter((f) => f !== "" && existsSync57(f));
     const said2 = candidates.map((f) => incompleteFrom2(readFileSync60(f, "utf8"))).find((x) => x !== null) ?? null;
     if (said2 === null) {
-      process.stdout.write(`the ${step} agent reported nothing it could not do
+      const nothing = step === "builder" ? candidates.map((f) => nothingFrom2(readFileSync60(f, "utf8"))).find((x) => x !== null) ?? null : null;
+      if (nothing === null) {
+        process.stdout.write(`the ${step} agent reported nothing it could not do
 `);
+        return 0;
+      }
+      process.stdout.write(`the ${step} agent found nothing to change: ${nothing}
+`);
+      await recordStepRejection2(new GitHub({ repo: requireRepo() }), process.env["GITHUB_RUN_ID"] ?? "", step, nothing, nowIso(), "nothing").catch(
+        (e) => process.stdout.write(`could not record it (${e instanceof Error ? e.message : String(e)})
+`)
+      );
       return 0;
     }
     process.stdout.write(`the ${step} agent could not finish: ${said2}
@@ -83714,8 +83775,9 @@ async function scoreCommand(args) {
 main(process.argv.slice(2)).then(async (code) => {
   await (await Promise.resolve().then(() => (init_dataref(), dataref_exports))).checkWrites();
   process.exit(code);
-}).catch((err) => {
+}).catch(async (err) => {
   process.stderr.write(`bsf: ${err.message ?? String(err)}
 `);
+  await (await Promise.resolve().then(() => (init_dataref(), dataref_exports))).checkWrites().catch(() => void 0);
   process.exit(2);
 });

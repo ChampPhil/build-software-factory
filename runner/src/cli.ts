@@ -1855,7 +1855,7 @@ async function runCommand(second: string | undefined, args: Args, third?: string
     // Never fails the job: a missing file means it reported nothing.
     const step = typeof args["step"] === "string" ? args["step"] : "";
     if (step === "") die("usage: bsf run record-incomplete --step ROLE [--from FILE]");
-    const { incompleteFrom, recordStepRejection } = await import("./commands/run-lifecycle.js");
+    const { incompleteFrom, nothingFrom, recordStepRejection } = await import("./commands/run-lifecycle.js");
     const candidates = [
       typeof args["from"] === "string" ? args["from"] : "",
       process.env["GH_AW_SAFE_OUTPUTS"] ?? "",
@@ -1864,7 +1864,16 @@ async function runCommand(second: string | undefined, args: Args, third?: string
     ].filter((f) => f !== "" && existsSync(f));
     const said = candidates.map((f) => incompleteFrom(readFileSync(f, "utf8"))).find((x) => x !== null) ?? null;
     if (said === null) {
-      process.stdout.write(`the ${step} agent reported nothing it could not do\n`);
+      // The builder's `noop` is its answer that there is nothing to change.
+      const nothing = step === "builder" ? (candidates.map((f) => nothingFrom(readFileSync(f, "utf8"))).find((x) => x !== null) ?? null) : null;
+      if (nothing === null) {
+        process.stdout.write(`the ${step} agent reported nothing it could not do\n`);
+        return 0;
+      }
+      process.stdout.write(`the ${step} agent found nothing to change: ${nothing}\n`);
+      await recordStepRejection(new GitHub({ repo: requireRepo() }), process.env["GITHUB_RUN_ID"] ?? "", step, nothing, nowIso(), "nothing").catch((e: unknown) =>
+        process.stdout.write(`could not record it (${e instanceof Error ? e.message : String(e)})\n`),
+      );
       return 0;
     }
     process.stdout.write(`the ${step} agent could not finish: ${said}\n`);
@@ -5059,7 +5068,9 @@ main(process.argv.slice(2))
     await (await import("./lib/dataref.js")).checkWrites();
     process.exit(code);
   })
-  .catch((err: unknown) => {
+  .catch(async (err: unknown) => {
     process.stderr.write(`bsf: ${(err as Error).message ?? String(err)}\n`);
+    // What was written before the failure is still owed its check.
+    await (await import("./lib/dataref.js")).checkWrites().catch(() => undefined);
     process.exit(2);
   });

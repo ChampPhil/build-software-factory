@@ -123,6 +123,36 @@ describe("a command someone is waiting on checks its writes afterwards", () => {
   });
 });
 
+describe("a write nobody asked to have checked", () => {
+  it("is checked when the command ends and made again if dropped, once", async () => {
+    const { checkWrites } = await import("../src/lib/dataref.js");
+    const { FactoryStore } = await import("../src/lib/store.js");
+    const { gh } = fakeDataGitHub();
+    const dropped = new Set<string>();
+    const realGet = gh.get.bind(gh);
+    gh.get = (async (url: string) => {
+      const cmp = /\/compare\/(\w+)\.\.\./.exec(url);
+      return cmp !== null ? { status: dropped.has(cmp[1]!) ? "diverged" : "ahead" } : realGet(url);
+    }) as typeof gh.get;
+    const store = new FactoryStore(gh);
+    store.data.verifyDelaysMs = [1];
+    let commits = 0;
+    const real = store.data.commit.bind(store.data);
+    store.data.commit = async (...a: Parameters<typeof real>) => { commits++; return real(...a); };
+    await store.put([{ path: "audit.json", content: "{}\n" }], "audit");
+    dropped.add((await store.data.head())!);
+    await store.data.commit([{ path: "other.txt", content: "x" }], "another writer");
+    commits = 0;
+    await checkWrites();
+    expect(commits).toBe(1);
+    await store.put([{ path: "live/run_x.txt", content: "now\n" }], "live progress");
+    dropped.add((await store.data.head())!);
+    commits = 0;
+    await checkWrites();
+    expect(commits).toBe(0);
+  });
+});
+
 describe("a write found missing while someone waits", () => {
   it("is made again at once, without sitting out the later check", async () => {
     const { checkWrites, checkWritesLater, redoDroppedNow } = await import("../src/lib/dataref.js");

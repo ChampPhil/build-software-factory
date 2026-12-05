@@ -350,7 +350,7 @@ export async function gateChecks(gh: GitHub, sha: string): Promise<readonly Gate
  * attempt: the attempt this report is about (for a retry, the next one).
  */
 export interface AfterGatesReport {
-  readonly next: AfterGates["next"] | "no_pr" | "timed_out" | "stood_down" | "wait_sandbox" | "requeued" | "awaiting_gates" | "reverify";
+  readonly next: AfterGates["next"] | "no_pr" | "timed_out" | "stood_down" | "wait_sandbox" | "requeued" | "awaiting_gates" | "reverify" | "nothing_to_change";
   readonly reason: string;
   readonly pr: number | null;
   readonly attempt: number;
@@ -486,7 +486,15 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
     // the brainstorm agent had said exactly what was missing.
     const said = await saidIncomplete(store, live?.actions_run === undefined ? "" : String(live.actions_run), ["brainstorm", "triage", "reproduce", "spec", "hardener", "builder"]);
     const ended = said === null ? `the run ended before the build (${opts.buildResult || "not run"})` : `the ${said.step} agent could not finish: ${said.detail}`;
-    report = !buildRan
+    // A builder that ran, made no pull request and said there is nothing to
+    // change has answered the request. Building it again asks the same
+    // question for more money; the person who asked decides.
+    const nothing = buildRan && said === null && opts.buildResult === "success" ? await saidNothing(store, actionsRun === undefined ? "" : String(actionsRun)) : null;
+    report = nothing !== null
+      ? issueNumber(item.source?.ref) === null
+        ? { next: "escalate", reason: `the builder found nothing to change: ${nothing}`, pr, attempt: opts.attempt }
+        : { next: "nothing_to_change", reason: nothing, pr, attempt: opts.attempt }
+      : !buildRan
       ? requeues < 2
         ? { next: "requeued", reason: ended, pr, attempt: opts.attempt }
         : { next: "escalate", reason: said === null ? `the run ended before the build twice (${opts.buildResult || "not run"})` : `${ended} (twice)`, pr, attempt: opts.attempt }
@@ -716,7 +724,9 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
         ? "running"
         : report.next === "requeued"
           ? "queued"
-          : "escalated";
+          : report.next === "nothing_to_change"
+            ? "needs_info"
+            : "escalated";
   const now = opts.now();
   const ledger = await store.ledger(now);
   // New news about the item, so the one reminder it may get starts over.
@@ -786,7 +796,21 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
     const label = report.next === "clear" ? "factory:cleared" : "factory:escalated";
     await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${pr}/labels`, { labels: [label] }).catch(() => undefined);
   }
-  if (report.next === "escalate") {
+  if (report.next === "nothing_to_change" && asked !== null) {
+    const words = report.reason.replace(/@/g, "@\u200b").replace(/\s*\n\s*/g, " ");
+    await opts.gh
+      .send("POST", `repos/${opts.gh.repo}/issues/${asked}/comments`, {
+        body: `**There was nothing to change,** so there is no pull request. In the builder's words:\n\n> ${words}\n\nClose this issue if you agree. If it missed something, reply here with what, and it looks again.`,
+      })
+      .catch(() => undefined);
+  }
+  // A reply or `/retry` can restart the item while this run is still ending;
+  // saying afterwards that the factory stopped would then be false.
+  const restarted = async (): Promise<boolean> => {
+    const now = await store.get<WorkItemDoc>(workItemPath(item.id), "work-item").catch(() => null);
+    return now !== null && (now.status !== "escalated" || (now.runs ?? []).at(-1) !== (item.runs ?? []).at(-1));
+  };
+  if (report.next === "escalate" && !(await restarted())) {
     const target = pr ?? issueNumber(item.source?.ref);
     if (target !== null) {
       const body = await escalationBody(opts.gh, item.id, report.reason, failures, pr).catch(
@@ -1513,6 +1537,7 @@ const OUTCOME: Record<string, string> = {
   reverify: "draft_pr",
   retry: "failed",
   escalate: "escalated",
+  nothing_to_change: "no_action",
   no_pr: "failed",
 };
 const STATUS_OUTCOME: Record<string, string> = {
@@ -2153,7 +2178,7 @@ export async function recordStepRejection(
  *   `report_incomplete` or `report_missing_tool`), for example because a
  *   command its prompt names is not in its container.
  */
-export type StepErrorKind = "rejected" | "incomplete";
+export type StepErrorKind = "rejected" | "incomplete" | "nothing";
 
 /**
  * Whether what stopped a step is the factory's own environment (GitHub, a
@@ -2188,6 +2213,8 @@ export function withSpend(headline: string, steps: readonly { readonly cost_usd:
 export function roundHeadline(report: AfterGatesReport): string {
   const pr = report.pr === null ? "The pull request" : `PR #${report.pr}`;
   switch (report.next) {
+    case "nothing_to_change":
+      return "Nothing needed changing, so there is no pull request";
     case "clear":
       return `${pr} is ready for review`;
     case "retry":
@@ -2203,6 +2230,40 @@ export function roundHeadline(report: AfterGatesReport): string {
     default:
       return `${pr} is waiting on its checks`;
   }
+}
+
+/**
+ * What an agent said when it ended with nothing to submit: its `noop` message,
+ * or null when it submitted a change or said it could not finish.
+ *
+ * @param jsonl - the agent's safe outputs, one JSON object per line
+ */
+export function nothingFrom(jsonl: string): string | null {
+  const said: string[] = [];
+  for (const line of jsonl.split("\n")) {
+    if (line.trim() === "") continue;
+    let o: Record<string, unknown>;
+    try {
+      o = JSON.parse(line) as Record<string, unknown>;
+    } catch {
+      continue;
+    }
+    const type = typeof o["type"] === "string" ? o["type"].replace(/-/g, "_") : "";
+    if (type === "noop") {
+      const message = typeof o["message"] === "string" ? o["message"].trim() : "";
+      if (message !== "") said.push(message);
+    } else if (/^(create_pull_request|push_to_pull_request_branch|report_incomplete|report_missing_tool|missing_tool)$/.test(type)) {
+      return null;
+    }
+  }
+  return said.length === 0 ? null : [...new Set(said)].join("; ").slice(0, 900);
+}
+
+/** The builder's word that there was nothing to change, kept from the run it said it in. */
+export async function saidNothing(store: FactoryStore, runId: string): Promise<string | null> {
+  if (runId.trim() === "") return null;
+  const r = await store.data.readJson<{ detail?: string; kind?: StepErrorKind }>(stepErrorPath(runId, "builder")).catch(() => null);
+  return r?.kind === "nothing" && typeof r.detail === "string" && r.detail.trim() !== "" ? r.detail.trim() : null;
 }
 
 /**

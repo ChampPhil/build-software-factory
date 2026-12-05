@@ -204,6 +204,18 @@ describe("finishRun", () => {
     expect(rec.cost_usd).toBe(0.014);
   });
 
+  it("a build that says there is nothing to change asks the person, and builds no further (#91)", async () => {
+    files.set(`live/${RUN}.json`, JSON.stringify({ run: RUN, work_item: WI, started_at: "2026-11-20T00:00:00Z", actions_run: 42 }));
+    files.set("step-errors/42-builder.json", JSON.stringify({ step: "builder", kind: "nothing", detail: "README.md has no such section." }));
+    const { gh, sent, dispatched } = fakeGh([[]]);
+    const r = await finishRun({ ...base, gh, attempt: 1, pr: null, buildResult: "success" });
+    expect(r.next).toBe("nothing_to_change");
+    expect(dispatched).toEqual([]);
+    expect(JSON.parse(files.get(`work-items/${WI}.json`)!).status).toBe("needs_info");
+    expect(JSON.parse(files.get(`runs/${RUN}.json`)!).outcome).toBe("no_action");
+    expect(JSON.stringify(sent)).toContain("There was nothing to change");
+  });
+
   it("waits for factory/gates, then clears: PR ready, labelled, item in review, live record gone", async () => {
     const { gh, sent } = fakeGh([
       [],

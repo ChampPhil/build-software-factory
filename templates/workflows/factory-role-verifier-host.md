@@ -607,7 +607,10 @@ any text. Write `/tmp/gh-aw/agent/bsf/media/report.json`
 ## The verdict
 
 `pass` only when every journey passed and the pull request has the side
-effect, a screenshot, and at least one diagram. Otherwise `fail`. For each
+effect, a screenshot, and at least one diagram. `fail` when something you ran
+showed the change wrong, or evidence you could have captured is missing.
+`could_not_verify` when nothing you ran failed but a check the change needs
+cannot be run here (see below). For each
 failed journey, say what you did, what you expected, what happened, and the
 file that shows it.
 
@@ -635,14 +638,19 @@ every run, pass or fail, by calling the `noop` safe output with your verdict
 as its one-line message. Do not call `report_incomplete` for a change you
 judged to be wrong**: that reports a
 crash, and the factory would run you again instead of sending the findings to
-the builder. Use `"verdict": "could_not_verify"` (and `report_incomplete`) only
-when you could not run your checks at all: the app would not start, the
-sandbox blocked what it needs. Nothing is known about the change then, and the
-factory will verify it again rather than ask the builder to change anything.
+the builder. Use `"verdict": "could_not_verify"` (and `report_incomplete`)
+when a check could not be run because of the sandbox: the app would not start,
+a tool, service or credential the check needs is not there, or the proxy
+blocked it. That holds for one check as much as for all of them, as long as
+nothing you did run failed. The change is not judged then: it is not passed,
+and the builder is not asked to change anything. List what you did run, and
+what you could not, in the summary. If something you ran did fail, the verdict
+is `fail`, and its findings hold only what failed, never what you could not
+run.
 
-Fail when those required files are missing, when a journey was skipped, when
-the only evidence is a public page, or when the change adds a markdown file
-the request did not name. A missing video does not fail.
+Fail when those required files are missing, when you skipped a journey you
+could have run, when the only evidence is a public page, or when the change
+adds a markdown file the request did not name. A missing video does not fail.
 
 Repair is not done while the factory's own gates are red. Fail and name the
 red gate, so the builder repairs the change until those gates are green. Do
