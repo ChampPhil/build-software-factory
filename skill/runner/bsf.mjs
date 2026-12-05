@@ -72734,6 +72734,19 @@ function sane(s) {
     left_out: s.left_out.map((d) => saneComment(d, 500)).filter((d) => d !== "")
   };
 }
+function restoreDropped(read, known) {
+  if (known === null || known === void 0) return read;
+  const key = (t) => `${t.who} ${t.comment ?? `${t.at} ${t.text}`}`;
+  const have = new Set(read.turns.map(key));
+  const missing = known.turns.filter((t) => !have.has(key(t)));
+  const lostSummaries = (known.summaries?.length ?? 0) > (read.summaries?.length ?? 0);
+  if (missing.length === 0 && !lostSummaries) return read;
+  return {
+    ...read,
+    turns: [...read.turns, ...missing].sort((x, y) => x.at.localeCompare(y.at)),
+    ...lostSummaries ? { summaries: known.summaries, ...known.understood === void 0 ? {} : { understood: known.understood } } : {}
+  };
+}
 function readProposal(input) {
   const build2 = typeof input["build"] === "string" ? input["build"].trim() : "";
   const goal = typeof input["goal"] === "string" ? input["goal"].trim() : "";
@@ -72865,10 +72878,11 @@ ${saneComment(text2)}`).catch(
       /* ------------------------------------------------------------- the record */
       async record(change, message) {
         if (this.entry === null) return;
+        const known = this.convo;
         this.convo = await updateBrainstorm(
           this.o.gh,
           this.entry.work_item,
-          (c) => change({ ...c, schema: "brainstorm/1", issue: this.o.issue }),
+          (c) => change({ ...restoreDropped(c, known), schema: "brainstorm/1", issue: this.o.issue }),
           `talk: ${this.entry.work_item} ${message}`,
           { verify: message !== "heartbeat" }
         );

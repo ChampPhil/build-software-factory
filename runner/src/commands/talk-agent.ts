@@ -222,10 +222,11 @@ class Conversation {
 
   private async record(change: (c: Brainstorm) => Brainstorm, message: string): Promise<void> {
     if (this.entry === null) return;
+    const known = this.convo;
     this.convo = await updateBrainstorm(
       this.o.gh,
       this.entry.work_item,
-      (c) => change({ ...c, schema: "brainstorm/1", issue: this.o.issue }),
+      (c) => change({ ...restoreDropped(c, known), schema: "brainstorm/1", issue: this.o.issue }),
       `talk: ${this.entry.work_item} ${message}`,
       { verify: message !== "heartbeat" },
     );
@@ -814,6 +815,26 @@ function sane(s: Summary): Summary {
     goal: saneComment(s.goal, 1000),
     decisions: s.decisions.map((d) => saneComment(d, 500)).filter((d) => d !== ""),
     left_out: s.left_out.map((d) => saneComment(d, 500)).filter((d) => d !== ""),
+  };
+}
+
+/**
+ * The record as read, with whatever this job already wrote put back. GitHub can
+ * drop a write that landed, and the check that makes it again comes later than
+ * a quick reply: read in between, the record has lost the first summary, and
+ * the next one was numbered v1 again.
+ */
+export function restoreDropped(read: Brainstorm, known: Brainstorm | null | undefined): Brainstorm {
+  if (known === null || known === undefined) return read;
+  const key = (t: BrainstormTurn): string => `${t.who} ${t.comment ?? `${t.at} ${t.text}`}`;
+  const have = new Set(read.turns.map(key));
+  const missing = known.turns.filter((t) => !have.has(key(t)));
+  const lostSummaries = (known.summaries?.length ?? 0) > (read.summaries?.length ?? 0);
+  if (missing.length === 0 && !lostSummaries) return read;
+  return {
+    ...read,
+    turns: [...read.turns, ...missing].sort((x, y) => x.at.localeCompare(y.at)),
+    ...(lostSummaries ? { summaries: known.summaries!, ...(known.understood === undefined ? {} : { understood: known.understood }) } : {}),
   };
 }
 

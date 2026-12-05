@@ -6,6 +6,8 @@ sees in their upgrade pull request.
 
 ## v0.8.0 (2026-12-05)
 
+- A conversation read while GitHub had dropped one of its writes keeps what was
+  already said: a changed summary is v2, not a second v1.
 - A busy factory no longer spends GitHub's hourly limit on itself: the data
   ref is read over git in Actions, a conflict scan no longer restarts a rebuild
   that is already queued (a run every 22 seconds), and a settle the limit
