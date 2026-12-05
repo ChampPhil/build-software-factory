@@ -30026,15 +30026,18 @@ async function finishRun(opts) {
   const pr = opts.pr !== null && opts.pr > 0 ? opts.pr : null;
   const live = await store.data.readJson(livePath(opts.runId)).catch(() => null);
   const handed = await store.data.readJson(handoffPath(opts.runId)).catch(() => null);
+  const startedAt = live?.started_at ?? handed?.started_at;
+  const actionsRun = live?.actions_run ?? handed?.actions_run;
   const raw = await stepsForRun(store, [
     opts.runId,
-    live?.actions_run === void 0 ? "" : String(live.actions_run),
+    actionsRun === void 0 ? "" : String(actionsRun),
     // The verifier is charged under the gates workflow's run, not this one.
     opts.gatesRun !== void 0 && opts.gatesRun !== opts.runId ? opts.gatesRun : ""
   ]);
   const carried = opts.steps ?? handed?.steps ?? [];
-  const steps2 = stepsForRecord([...raw, ...carried.filter((c) => !raw.some((r) => r.role === stepRole(c.role)))]);
-  const activity = await activityFor(store, [live?.actions_run ?? "", opts.gatesRun ?? ""]);
+  const recorded = (role) => raw.some((r) => r.role === role || role === "triage" && r.role === "reproduce");
+  const steps2 = stepsForRecord([...raw, ...carried.filter((c) => !recorded(stepRole(c.role)))]);
+  const activity = await activityFor(store, [actionsRun ?? "", opts.gatesRun ?? ""]);
   const record = (report2, checks, commit, status2) => ({
     path: runPath(opts.runId),
     content: json(
@@ -30042,7 +30045,7 @@ async function finishRun(opts) {
         runId: opts.runId,
         workItem: item.id,
         pipeline: item.pipeline,
-        startedAt: live?.started_at ?? opts.now(),
+        startedAt: startedAt ?? opts.now(),
         endedAt: opts.now(),
         attempt: opts.attempt,
         report: report2,
@@ -30139,7 +30142,7 @@ async function finishRun(opts) {
       report = { next: d.next, reason: d.reason, pr, attempt: "attempt" in d ? d.attempt : opts.attempt };
       if (d.next === "retry" || d.next === "escalate") {
         const untested = checks.some((c) => c.name === "factory/gate-coverage" && c.conclusion === "failure") && checks.some((c) => c.name === "factory/gate-tests" && c.conclusion === "success");
-        const stuck = gateVerdicts(checks).staticGate !== "failed" && !untested ? await reportsHolding(store, item.id, live?.started_at ?? opts.now()).catch(() => []) : [];
+        const stuck = gateVerdicts(checks).staticGate !== "failed" && !untested ? await reportsHolding(store, item.id, startedAt ?? opts.now()).catch(() => []) : [];
         const outcome2 = await verifierOutcome(store, item.id, head).catch(() => ({ verdict: null, findings: [], stored: null }));
         const kind = failureKind(agentOnlyFailure(checks), outcome2);
         const reverifies = item.reverifies ?? 0;
@@ -30196,7 +30199,7 @@ async function finishRun(opts) {
     }
   }
   if (report.next === "awaiting_gates" && pr !== null) {
-    const doc = { run: opts.runId, work_item: item.id, pr, attempt: opts.attempt, build_result: opts.buildResult, steps: steps2, parked_at: opts.now() };
+    const doc = { run: opts.runId, work_item: item.id, pr, attempt: opts.attempt, build_result: opts.buildResult, steps: steps2, parked_at: opts.now(), started_at: startedAt, actions_run: actionsRun };
     const now2 = opts.now();
     const ledger2 = await store.ledger(now2);
     const opened = await ensureOpenedRun(store, item, opts.runId, pr, now2);
@@ -37560,34 +37563,33 @@ async function holdStep(gh, req, limits, now) {
 async function chargeStep(gh, input) {
   const store = new FactoryStore(gh);
   const { key, now } = input;
-  let heldSince = null;
-  const r = await store.data.updateJson(
-    BUDGET_PATH,
-    (current) => {
-      const base = budgetOf(current);
-      heldSince = base?.inflight.find((f) => f.key === key)?.started_at ?? null;
-      const out = settle(base, input, now);
-      return { next: out.doc === base || base !== null && base.settled.includes(key) ? null : out.doc, result: out };
-    },
-    `budget: settle ${key}`
-  );
   const parsed = parseBudgetKey(key);
+  const billed = parsed === null || input.billedMinutes === void 0 ? null : await input.billedMinutes(parsed.run);
+  const r = await store.data.updateAll(async () => {
+    const base = budgetOf(await store.data.readJson(BUDGET_PATH));
+    const out = settle(base, input, now);
+    if (out.doc === base || base !== null && base.settled.includes(key)) return { changes: null, result: out };
+    const changes = [{ path: BUDGET_PATH, content: `${JSON.stringify(out.doc, null, 2)}
+` }];
+    if (parsed !== null && out.chargedUsd > 0) {
+      const heldSince = base?.inflight.find((f) => f.key === key)?.started_at;
+      const record = {
+        role: parsed.role,
+        run_id: parsed.run,
+        attempt: parsed.attempt,
+        at: now,
+        cost_usd: out.chargedUsd,
+        duration_sec: Math.max(0, Math.round((Date.parse(now) - Date.parse(heldSince ?? now)) / 1e3)),
+        ...billed === null ? {} : { billed_minutes: billed },
+        ...input.model === void 0 ? {} : { model: input.model },
+        ...input.tokens === void 0 ? {} : { tokens: input.tokens }
+      };
+      changes.push({ path: `steps/${parsed.run}/${parsed.role}-${parsed.attempt}.json`, content: `${JSON.stringify(record, null, 2)}
+` });
+    }
+    return { changes, result: out };
+  }, `budget: settle ${key}`);
   if (parsed !== null && r.chargedUsd > 0) {
-    const started = heldSince === null ? Date.parse(now) : Date.parse(heldSince);
-    const billed = input.billedMinutes === void 0 ? null : await input.billedMinutes(parsed.run);
-    const record = {
-      role: parsed.role,
-      run_id: parsed.run,
-      attempt: parsed.attempt,
-      at: now,
-      cost_usd: r.chargedUsd,
-      duration_sec: Math.max(0, Math.round((Date.parse(now) - started) / 1e3)),
-      ...billed === null ? {} : { billed_minutes: billed },
-      ...input.model === void 0 ? {} : { model: input.model },
-      ...input.tokens === void 0 ? {} : { tokens: input.tokens }
-    };
-    await store.put([{ path: `steps/${parsed.run}/${parsed.role}-${parsed.attempt}.json`, content: `${JSON.stringify(record, null, 2)}
-` }], `steps: ${key}`);
     await advanceLiveFromSteps(gh, parsed.run).catch(() => void 0);
     await advanceLiveForActionsRun(gh, parsed.run, parsed.role, r.chargedUsd).catch(() => void 0);
   }

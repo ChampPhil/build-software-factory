@@ -402,21 +402,20 @@ const scenarios = {
   /** Every step's cost agrees: the proxy's log, the step record, the run record and the activity. */
   async cost() {
     const since = opt("since");
+    if (!since) throw new Error("cost needs --since <ISO time>");
     const runs = workflowRuns("factory-run.yml", since).filter((r) => r.status === "completed" && r.conclusion !== "skipped");
-    const rows = [];
-    for (const r of runs) {
+
+    /** What the proxy metered in one Actions run, and the step records of it. */
+    const measured = new Map();
+    const measure = (id) => {
+      if (measured.has(id)) return measured.get(id);
       const dir = mkdtempSync(join(tmpdir(), "bsf-cost-"));
-      let names;
-      try {
-        names = api(`repos/${REPO}/actions/runs/${r.id}/artifacts?per_page=100`).artifacts.map((a) => a.name).filter((a) => /usage/i.test(a));
-      } catch {
-        names = [];
-      }
+      const names = api(`repos/${REPO}/actions/runs/${id}/artifacts?per_page=100`).artifacts.map((a) => a.name).filter((a) => /usage/i.test(a));
       let proxy = 0;
       let requests = 0;
       for (const name of names) {
         const into = join(dir, name);
-        gh(["run", "download", String(r.id), "-R", REPO, "-n", name, "-D", into]);
+        gh(["run", "download", String(id), "-R", REPO, "-n", name, "-D", into]);
         const walk = (d) => readdirSync(d).flatMap((f) => (statSync(join(d, f)).isDirectory() ? walk(join(d, f)) : [join(d, f)]));
         for (const f of walk(into).filter((p) => /token[-_]usage\.jsonl$/.test(p))) {
           for (const line of readFileSync(f, "utf8").split("\n").filter(Boolean)) {
@@ -430,34 +429,76 @@ const scenarios = {
       }
       let files = [];
       try {
-        files = api(`repos/${REPO}/contents/steps/${r.id}?ref=refs/factory/data`);
-      } catch {
+        files = api(`repos/${REPO}/contents/steps/${id}?ref=refs/factory/data`);
+      } catch (e) {
         // a run with no agent step
+        if (!/404/.test(e.message)) throw e;
       }
-      const steps = files.map((f) => ({ name: f.name, doc: data(f.path) }));
-      const stepUsd = steps.reduce((t, s) => t + (s.doc?.cost_usd ?? 0), 0);
-      const record = (data("index.json")?.runs ?? []).find((x) => x.actions_run === r.id);
-      const wi = /wi-[0-9a-z-]+/i.exec(r.display_title ?? "")?.[0];
+      const steps = files.map((f) => ({ key: `${id}-${/-(\d+)\.json$/.exec(f.name)[1]}-${f.name.replace(/-\d+\.json$/, "")}`, usd: data(f.path)?.cost_usd ?? 0 }));
+      const got = { proxy, requests, steps, stepUsd: steps.reduce((t, s) => t + s.usd, 0) };
+      measured.set(id, got);
+      return got;
+    };
+
+    const rows = [];
+    for (const r of runs) {
+      const wi = /wi_[0-9A-Z]+/i.exec(r.display_title ?? "")?.[0] ?? null;
       const item = wi ? data(`work-items/${wi}.json`) : null;
-      const runDocs = (item?.runs ?? []).map((id) => data(`runs/${id}.json`)).filter((d) => d && (d.actions_run === r.id || String(d.run_url ?? "").includes(String(r.id))));
-      const runUsd = runDocs.length ? runDocs.reduce((t, d) => t + (d.cost_usd ?? (d.steps ?? []).reduce((a, s) => a + (s.cost_usd ?? 0), 0)), 0) : null;
-      const live = [];
-      try {
-        for (const f of api(`repos/${REPO}/contents/activity/${r.id}?ref=refs/factory/data`)) live.push({ name: f.name, spent: data(f.path)?.spent_usd });
-      } catch {
-        // no agent step kept activity
-      }
-      rows.push({ run: r.id, url: r.html_url, work_item: wi ?? record?.work_item ?? null, requests, proxy_usd: +proxy.toFixed(6), steps_usd: +stepUsd.toFixed(6), run_usd: runUsd === null ? null : +runUsd.toFixed(6), activity: live });
-      log(`${r.id} proxy $${proxy.toFixed(4)} steps $${stepUsd.toFixed(4)} run ${runUsd === null ? "-" : `$${runUsd.toFixed(4)}`}`);
+      // A run record names the Actions runs it came from only in its activity
+      // paths, and its verifier and briefer run in the gates' Actions run. A
+      // run still waiting on its gates has none yet: it is the one that
+      // started while this Actions run was going.
+      const records = (item?.runs ?? []).map((id) => data(`runs/${id}.json`)).filter(Boolean);
+      const record =
+        records.find((d) => (d.activity ?? []).some((p) => p.startsWith(`activity/${r.id}/`))) ??
+        records.find((d) => !d.activity?.length && d.started_at >= r.created_at && d.started_at <= r.updated_at);
+      const linked = [...new Set([r.id, ...(record?.activity ?? []).map((p) => Number(p.split("/")[1]))])];
+      const parts = linked.map((id) => ({ id, ...measure(id) }));
+      const sum = (k) => parts.reduce((t, p) => t + p[k], 0);
+      rows.push({ run: r.id, url: r.html_url, work_item: wi, run_record: record?.id ?? null, actions_runs: linked, requests: sum("requests"), proxy_usd: +sum("proxy").toFixed(6), steps_usd: +sum("stepUsd").toFixed(6), run_usd: record ? +record.cost_usd.toFixed(6) : null });
+      const x = rows.at(-1);
+      log(`${r.id} proxy $${x.proxy_usd.toFixed(4)} steps $${x.steps_usd.toFixed(4)} run ${record ? `$${x.run_usd.toFixed(4)}` : "-"}`);
     }
-    const used = rows.filter((r) => r.requests > 0);
+
+    // What the budget was charged: how far its total moved at each settle.
+    const spentAt = (ref) => Object.values(JSON.parse(gh(["api", "-H", "Accept: application/vnd.github.raw+json", `repos/${REPO}/contents/budget.json?ref=${ref}`])).spent_usd).reduce((t, v) => t + v, 0);
+    const head = api(`repos/${REPO}/git/ref/factory/data`).object.sha;
+    const commits = [];
+    for (let page = 1; ; page += 1) {
+      const got = api(`repos/${REPO}/commits?sha=${head}&path=budget.json&since=${since.slice(0, 19)}Z&per_page=100&page=${page}`);
+      commits.push(...got);
+      if (got.length < 100) break;
+    }
+    const ids = new Set(measured.keys());
+    const steps = new Map([...measured.values()].flatMap((m) => m.steps.map((s) => [s.key, s.usd])));
+    const charges = new Map();
+    for (const c of commits) {
+      const key = /^budget: settle (\S+)$/.exec(c.commit.message.split("\n")[0])?.[1];
+      if (!key || !ids.has(Number(key.split("-")[0]))) continue;
+      charges.set(key, (charges.get(key) ?? 0) + spentAt(c.sha) - spentAt(c.parents[0].sha));
+    }
+    const budget = [...new Set([...steps.keys(), ...charges.keys()])].map((key) => ({ key, step_usd: steps.get(key) ?? null, charged_usd: charges.has(key) ? +charges.get(key).toFixed(6) : null }));
+
+    const same = (a, b) => a !== null && b !== null && Math.abs(a - b) <= 0.01;
+    const used = rows.filter((r) => r.requests > 0 || r.steps_usd > 0);
+    // A comparison with nothing to compare has not passed.
+    const all = (list, ok) => list.length > 0 && list.every(ok);
     save("L9", {
       checks: {
-        "step records equal the proxy's log to $0.01": used.length > 0 && used.every((r) => Math.abs(r.proxy_usd - r.steps_usd) <= 0.01),
-        "run records equal the step records to $0.01": used.every((r) => r.run_usd === null || Math.abs(r.run_usd - r.steps_usd) <= 0.01),
+        "step records equal the proxy's log to $0.01": all(used, (r) => r.requests > 0 && same(r.proxy_usd, r.steps_usd)),
+        "run records equal the step records to $0.01": all(used, (r) => same(r.run_usd, r.steps_usd)),
+        "budget charges equal the step records to $0.01": all(budget, (b) => same(b.charged_usd, b.step_usd)),
       },
-      measures: { runs: used.length, "proxy total ($)": used.reduce((t, r) => t + r.proxy_usd, 0).toFixed(4), "step total ($)": used.reduce((t, r) => t + r.steps_usd, 0).toFixed(4) },
+      measures: {
+        runs: used.length,
+        charges: budget.length,
+        "proxy total ($)": used.reduce((t, r) => t + r.proxy_usd, 0).toFixed(4),
+        "step total ($)": used.reduce((t, r) => t + r.steps_usd, 0).toFixed(4),
+        "charges that disagree": budget.filter((b) => !same(b.charged_usd, b.step_usd)).map((b) => `${b.key} charged ${b.charged_usd} step ${b.step_usd}`).join("; ") || "none",
+        "runs that disagree": used.filter((r) => !same(r.run_usd, r.steps_usd)).map((r) => `${r.run} record ${r.run_usd} steps ${r.steps_usd}`).join("; ") || "none",
+      },
       rows,
+      budget,
     });
   },
 

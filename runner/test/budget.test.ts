@@ -432,6 +432,25 @@ describe("updateJson", () => {
     expect(await fs0.data.read("reports/wi_R/notes.txt")).toBe("verified\n");
   });
 
+  it("a charge and its step record are one commit, so neither can land without the other", async () => {
+    const ref = fakeRef();
+    const { chargeStep } = await import("../src/commands/budget-store.js");
+    const held = okDoc(reserve(null, step({ key: "41-1-spec" }), LIMITS, NOW));
+    await new DataRefStore(ref.gh, "refs/factory/data").commit([{ path: "budget.json", content: JSON.stringify(held) }], "seed");
+    const messages: string[] = [];
+    const realSend = (ref.gh as unknown as { send: (m: string, u: string, b?: unknown) => Promise<unknown> }).send;
+    (ref.gh as unknown as { send: (m: string, u: string, b?: unknown) => Promise<unknown> }).send = async (m, u, b) => {
+      if (u.endsWith("/git/commits")) messages.push((b as { message: string }).message);
+      return realSend(m, u, b);
+    };
+    const charged = await chargeStep(ref.gh, { key: "41-1-spec", agentUsd: 0.5, detectionUsd: 0.01, now: NOW });
+    expect(charged.chargedUsd).toBeCloseTo(0.51, 4);
+    expect(messages.filter((m) => m.includes("41-1-spec"))).toEqual(["budget: settle 41-1-spec"]);
+    const after = new DataRefStore(ref.gh, "refs/factory/data");
+    expect(JSON.parse((await after.read("budget.json"))!).settled).toEqual(["41-1-spec"]);
+    expect(JSON.parse((await after.read("steps/41/spec-1.json"))!).cost_usd).toBeCloseTo(0.51, 4);
+  });
+
   it("re-reads and recomputes when another writer lands first, instead of writing a stale value", async () => {
     const { gh, moveHead } = fakeRef();
     const store = new DataRefStore(gh, "refs/factory/data");

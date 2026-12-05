@@ -90,12 +90,15 @@ every answer cost another fifteen. The conversation ran as a full agent job.
 - **The app under test stays up.** Edits made just after a start are applied
   rather than dropped, and an app that exited restarts on the next edit.
 - A verifier that never started is no longer reported as crashed.
+- A run that waited on its gates keeps its start time and its build's steps
+  when it finishes, and a bug's reproduce step is counted once.
 - **The factory uses fewer GitHub requests.** Rollup and budget verify read
   records a hundred to a request, a waiting conversation uses conditional
   requests, and a budget settle waits out a spent hour instead of being
   cancelled.
-- Every budget charge records its step, so the two records agree, and a data
-  ref that cannot be read is an error rather than an empty one.
+- Every budget charge records its step in the same commit, checked and made
+  again if GitHub drops it, so the two records agree. A data ref that cannot be
+  read is an error rather than an empty one.
 
 ### Upgrading
 

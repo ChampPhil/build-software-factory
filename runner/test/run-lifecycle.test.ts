@@ -189,6 +189,21 @@ describe("finishRun", () => {
     expect(JSON.parse(files.get(`runs/${RUN}.json`)!).gates.length).toBeGreaterThan(0);
   });
 
+  it("a parked run whose live record was reaped keeps its start time, and counts the reproduce step once", async () => {
+    files.set(`live/${RUN}.json`, JSON.stringify({ run: RUN, work_item: WI, started_at: "2026-11-20T00:00:00Z", actions_run: 42 }));
+    files.set("steps/42/reproduce-1.json", JSON.stringify({ role: "reproduce", run_id: "42", attempt: 1, at: "2026-11-20T00:05:00Z", cost_usd: 0.014, duration_sec: 300 }));
+    const triage = { role: "triage", model: "claude-haiku-5-5", exit: "ok" as const, duration_sec: 0, tokens: { in: 12, out: 3 }, cost_usd: 0.008, transcript: null };
+    await finishRun({ ...base, gh: fakeGh([[]]).gh, attempt: 1, pr: 5, waitMs: 0, steps: [triage] });
+    // The rollup, once the factory-run Actions run has completed.
+    files.delete(`live/${RUN}.json`);
+    const { gh } = fakeGh([[{ name: "factory/gate-static", status: "completed", conclusion: "success" }, { name: "factory/gates", status: "completed", conclusion: "success" }]]);
+    await finishRun({ ...base, gh, attempt: 1, pr: 5, waitMs: 0 });
+    const rec = JSON.parse(files.get(`runs/${RUN}.json`)!);
+    expect(rec.started_at).toBe("2026-11-20T00:00:00Z");
+    expect(rec.steps.map((s: { role: string }) => s.role)).toEqual(["reproduce"]);
+    expect(rec.cost_usd).toBe(0.014);
+  });
+
   it("waits for factory/gates, then clears: PR ready, labelled, item in review, live record gone", async () => {
     const { gh, sent } = fakeGh([
       [],

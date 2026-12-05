@@ -56,6 +56,9 @@ export interface Handoff {
   readonly steps: readonly StepReportDoc[];
   /** When the run parked here to wait for the gates; the sweep reads it to notice gates that never reported. */
   readonly parked_at?: string;
+  /** When the run started and its Actions run: its live record is reaped once that Actions run ends, often before the gates do. */
+  readonly started_at?: string | undefined;
+  readonly actions_run?: number | undefined;
 }
 
 /** The ledger's open list with one item's status, PR, and failure metadata updated. */
@@ -421,25 +424,30 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
   // A run that handed off to the gates' workflow comes back here once they
   // finish. Its item waits in review, not running.
   const handed = await store.data.readJson<Handoff>(handoffPath(opts.runId)).catch(() => null);
+  const startedAt = live?.started_at ?? handed?.started_at;
+  const actionsRun = live?.actions_run ?? handed?.actions_run;
   // The data ref is the one place a step's cost is recorded: `bsf budget
   // settle` writes steps/<run>/<role>-<attempt>.json in the same command that
   // charges the budget. The artifacts are evidence, and fill in only a role
   // the ref has no record of, so the two can no longer disagree.
   const raw = await stepsForRun(store, [
     opts.runId,
-    live?.actions_run === undefined ? "" : String(live.actions_run),
+    actionsRun === undefined ? "" : String(actionsRun),
     // The verifier is charged under the gates workflow's run, not this one.
     opts.gatesRun !== undefined && opts.gatesRun !== opts.runId ? opts.gatesRun : "",
   ]);
   const carried = opts.steps ?? handed?.steps ?? [];
-  const steps = stepsForRecord([...raw, ...carried.filter((c) => !raw.some((r) => r.role === stepRole(c.role)))]);
-  const activity = await activityFor(store, [live?.actions_run ?? "", opts.gatesRun ?? ""]);
+  // The reproduce step runs the triage workflow, so its report calls itself
+  // triage; where `reproduce` is on the ref, that report is the same step.
+  const recorded = (role: string): boolean => raw.some((r) => r.role === role || (role === "triage" && r.role === "reproduce"));
+  const steps = stepsForRecord([...raw, ...carried.filter((c) => !recorded(stepRole(c.role)))]);
+  const activity = await activityFor(store, [actionsRun ?? "", opts.gatesRun ?? ""]);
   const record = (report: AfterGatesReport, checks: readonly GateCheck[], commit: string | null, status: string) => ({
     path: runPath(opts.runId),
     content: json(
       runRecord({
         runId: opts.runId, workItem: item.id, pipeline: item.pipeline,
-        startedAt: live?.started_at ?? opts.now(), endedAt: opts.now(), attempt: opts.attempt,
+        startedAt: startedAt ?? opts.now(), endedAt: opts.now(), attempt: opts.attempt,
         report, itemStatus: status, steps, checks, commit, activity,
       }),
     ),
@@ -571,7 +579,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
         const untested = checks.some((c) => c.name === "factory/gate-coverage" && c.conclusion === "failure") && checks.some((c) => c.name === "factory/gate-tests" && c.conclusion === "success");
         const stuck =
           gateVerdicts(checks).staticGate !== "failed" && !untested
-            ? await reportsHolding(store, item.id, live?.started_at ?? opts.now()).catch(() => [])
+            ? await reportsHolding(store, item.id, startedAt ?? opts.now()).catch(() => [])
             : [];
         // What the verifier itself concluded about this commit, if it did.
         // `fail` sends its findings to the builder; no verdict at all means
@@ -644,7 +652,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
   }
 
   if (report.next === "awaiting_gates" && pr !== null) {
-    const doc: Handoff = { run: opts.runId, work_item: item.id, pr, attempt: opts.attempt, build_result: opts.buildResult, steps, parked_at: opts.now() };
+    const doc: Handoff = { run: opts.runId, work_item: item.id, pr, attempt: opts.attempt, build_result: opts.buildResult, steps, parked_at: opts.now(), started_at: startedAt, actions_run: actionsRun };
     const now = opts.now();
     const ledger = await store.ledger(now);
     const opened = await ensureOpenedRun(store, item, opts.runId, pr, now);
