@@ -223,8 +223,8 @@ const scenarios = {
   async l1() {
     const made = fileIssue(opt("title", "[Feature] Let me mark an invoice as disputed"), `### What do you want?\n\n${opt("body", "Sometimes a customer disputes an invoice. I want to mark that on the invoice so I stop chasing it.")}\n`, []);
     const n = made.number;
-    const first = await toSummary(n, made.created_at, ["Just a flag with a short reason, set from the invoice page. Go with your recommendation for the rest."]);
-    const again = reply(n, "Something's off: I also want the disputed flag to show on the invoices list, next to the status.");
+    const first = await toSummary(n, made.created_at, [opt("answer", "Just a flag with a short reason, set from the invoice page. Go with your recommendation for the rest.")]);
+    const again = reply(n, opt("change", "Something's off: I also want the disputed flag to show on the invoices list, next to the status."));
     const second = await answer(n, again.created_at);
     const v2 = second.summary ? second.summary.version : (await toSummary(n, second.done, [])).summary.version;
     const started = await agree(n);
