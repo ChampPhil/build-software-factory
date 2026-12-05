@@ -155,7 +155,7 @@ describe("the runner the skill ships is plain files, and the install packs it", 
     const win = process.platform === "win32";
     const r = spawnSync(join(into, ".factory/bin", win ? "bsf.cmd" : "bsf"), ["--version"], { encoding: "utf8", shell: win, env: { ...process.env, TMPDIR: cache } });
     expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout.trim()).toMatch(/^\d+\.\d+\.\d+/);
+    expect(r.stdout.trim()).toBe(readFileSync(join(runnerDir, "VERSION"), "utf8").trim().split(/\s+/)[0]);
     expect(existsSync(join(cache, `bsf-${(readFileSync(join(runnerDir, "VERSION"), "utf8").trim().split(/\s+/)[1])}`, "bsf.mjs"))).toBe(true);
   });
 

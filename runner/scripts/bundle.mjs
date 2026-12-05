@@ -91,6 +91,12 @@ cpSync(join(runner, "vendor", "gh-aw"), join(out, "vendor", "gh-aw"), { recursiv
 chmodSync(join(out, "bsf.mjs"), 0o755);
 
 const version = JSON.parse(readFileSync(join(runner, "package.json"), "utf8")).version;
+// `bsf --version` and the VERSION file are two statements of one release.
+const stated = /^const VERSION = "([^"]+)";/m.exec(readFileSync(join(runner, "src", "cli.ts"), "utf8"))?.[1];
+if (stated !== version) {
+  console.error(`runner/src/cli.ts says version ${stated} and runner/package.json says ${version}; make them the same`);
+  process.exit(1);
+}
 
 /**
  * The files the digest covers, as paths relative to `dir` with forward slashes.
