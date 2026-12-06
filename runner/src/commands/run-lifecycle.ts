@@ -647,7 +647,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
           };
           failures = gateFailures(checks, head, opts.attempt, opts.now());
         } else {
-          const previous = await store.data.readJson<{ pr?: number; attempt?: number; head_sha?: string; items?: { check: string; title: string | null }[]; verifier?: VerifierSection; history?: FailureHistoryEntry[] }>(gateFailuresPath(item.id)).catch(() => null);
+          const previous = await store.data.readJson<{ pr?: number; attempt?: number; head_sha?: string; items?: { check: string; title: string | null; summary?: string | null }[]; verifier?: VerifierSection; history?: FailureHistoryEntry[] }>(gateFailuresPath(item.id)).catch(() => null);
           const history: FailureHistoryEntry[] =
             previous === null || previous.head_sha === head
               ? []
@@ -656,7 +656,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
                   {
                     attempt: previous.attempt ?? Math.max(1, opts.attempt - 1),
                     head_sha: previous.head_sha ?? "",
-                    items: (previous.items ?? []).map((i) => ({ check: i.check, title: i.title })),
+                    items: (previous.items ?? []).map((i) => ({ check: i.check, title: i.title, ...(i.summary == null ? {} : { summary: i.summary }) })),
                     findings: (previous.verifier?.findings ?? []).map((f) => ({ check: f.check, ...(f.route === undefined ? {} : { route: f.route }), observed: f.observed })),
                   },
                 ].slice(-3);
@@ -1049,7 +1049,7 @@ export async function retryReviewedItem(opts: {
   const next = failedAttempt + 1 > opts.maxAttempts ? 2 : failedAttempt + 1;
   const at = opts.now();
   const ledger = await store.ledger(at);
-  const previous = await store.data.readJson<{ head_sha?: string; attempt?: number; items?: { check: string; title: string | null }[]; verifier?: VerifierSection; history?: FailureHistoryEntry[] }>(gateFailuresPath(item.id)).catch(() => null);
+  const previous = await store.data.readJson<{ head_sha?: string; attempt?: number; items?: { check: string; title: string | null; summary?: string | null }[]; verifier?: VerifierSection; history?: FailureHistoryEntry[] }>(gateFailuresPath(item.id)).catch(() => null);
   const history: FailureHistoryEntry[] =
     previous === null || previous.head_sha === head
       ? (previous?.history ?? [])
@@ -1058,7 +1058,7 @@ export async function retryReviewedItem(opts: {
           {
             attempt: previous.attempt ?? failedAttempt,
             head_sha: previous.head_sha ?? "",
-            items: (previous.items ?? []).map((i) => ({ check: i.check, title: i.title })),
+            items: (previous.items ?? []).map((i) => ({ check: i.check, title: i.title, ...(i.summary == null ? {} : { summary: i.summary }) })),
             findings: (previous.verifier?.findings ?? []).map((f) => ({ check: f.check, ...(f.route === undefined ? {} : { route: f.route }), observed: f.observed })),
           },
         ].slice(-3);
