@@ -267,11 +267,21 @@ describe("criterion: a draft PR's gates run once per commit", () => {
   it("re-runs nothing for a commit already checked", () => {
     const plan = planGates({
       commit: "c1", actor: "agent", labels: [],
-      alreadyChecked: { c1: ["static", "verification"] },
+      alreadyChecked: { c1: ["static", "verification"] }, agentVerified: true,
       isUpdateFromMain: false, mainTouchesFeatureFolders: false, verifyLabel: "factory:verify",
     });
     expect(plan).toMatchObject({ static: false, tests: false, coverage: false, agentVerification: false });
     expect(plan.reasons.join(" ")).toContain("already checked");
+  });
+
+  // A later event on the commit must not record green over a verification that never passed.
+  it("still verifies a commit whose tests passed but whose verifier has not", () => {
+    const plan = planGates({
+      commit: "c1", actor: "agent", labels: [],
+      alreadyChecked: { c1: ["static", "verification"] },
+      isUpdateFromMain: false, mainTouchesFeatureFolders: false, verifyLabel: "factory:verify",
+    });
+    expect(plan).toMatchObject({ static: false, tests: false, coverage: false, agentVerification: true });
   });
 
   it("runs only the gate that is missing", () => {

@@ -302,7 +302,7 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf fetch-gate-failures WORK_ITEM --out PATH
   bsf write-triage WORK_ITEM --from PATH
   bsf guardrails record [--out PATH]
-  bsf run status WORK_ITEM
+  bsf run status WORK_ITEM [--ran STEP]
   bsf run fail-step WORK_ITEM --step triage
   bsf run record-incomplete --step ROLE [--from FILE]
   bsf run announce WORK_ITEM
@@ -964,8 +964,22 @@ async function main(argv: readonly string[]): Promise<number> {
       } catch {
         /* unreadable: run everything rather than skip on a guess */
       }
+      // Verification is done only when an earlier run on this commit recorded
+      // the verifier's own pass; passed tests do not stand in for it.
+      let agentVerified = false;
+      try {
+        const { agentVerifiedOn } = await import("./commands/verdict.js");
+        const gh = new GitHub({ repo: requireRepo() });
+        const r = await gh.get<{ check_runs: import("./commands/verdict.js").GatesCheckRun[] }>(
+          `repos/${gh.repo}/commits/${commit}/check-runs?check_name=${encodeURIComponent(GATES_CHECK)}&filter=all&per_page=100`,
+        );
+        agentVerified = agentVerifiedOn(r.check_runs);
+      } catch {
+        /* unreadable: verify rather than skip on a guess */
+      }
       const plan = planGates({
         commit,
+        agentVerified,
         actor,
         labels,
         alreadyChecked: { [commit]: checked },
@@ -1251,24 +1265,29 @@ async function gatesRecord(args: Args): Promise<number> {
   let agent = result("agent");
   let agentNote: string | null = null;
   const workItem = typeof args["work-item"] === "string" ? args["work-item"] : "";
-  if (planned("plan-agent") && agent === "success" && workItem !== "") {
+  // A job that ended well proves nothing by itself: only the verdict does, so
+  // with no work item to hold one, or a verdict that cannot be read, the gate
+  // fails.
+  if (planned("plan-agent") && agent === "success") {
+    const { verifierOutcome, agentGate } = await import("./commands/verdict.js");
+    let outcome: import("./commands/verdict.js").VerifierOutcome = { verdict: null, findings: [], stored: null };
     try {
-      const { FactoryStore } = await import("./lib/store.js");
-      const { verifierOutcome, agentGate } = await import("./commands/verdict.js");
-      const gh = new GitHub({ repo: requireRepo() });
-      const outcome = await verifierOutcome(new FactoryStore(gh), workItem, commit);
-      const g = agentGate(agent, outcome);
-      agent = g.result;
-      agentNote = g.note;
-      // The findings go on the PR now, before anything that keeps the books,
-      // so a later crash cannot leave the PR red with no reason a person can see.
-      const pr = Number(args["pr"]);
-      if (Number.isInteger(pr) && pr > 0) {
-        const { postVerdict } = await import("./commands/verdict-comment.js");
-        process.stdout.write(`${await postVerdict(gh, pr, commit, outcome)}\n`);
+      if (workItem !== "") {
+        const { FactoryStore } = await import("./lib/store.js");
+        outcome = await verifierOutcome(new FactoryStore(new GitHub({ repo: requireRepo() })), workItem, commit);
       }
     } catch (e) {
-      process.stdout.write(`could not read the verifier's verdict (${e instanceof Error ? e.message : String(e)}); using how its job ended\n`);
+      process.stdout.write(`could not read the verifier's verdict (${e instanceof Error ? e.message : String(e)})\n`);
+    }
+    const g = agentGate(agent, outcome);
+    agent = g.result;
+    agentNote = g.note;
+    // The findings go on the PR now, before anything that keeps the books,
+    // so a later crash cannot leave the PR red with no reason a person can see.
+    const pr = Number(args["pr"]);
+    if (Number.isInteger(pr) && pr > 0) {
+      const { postVerdict } = await import("./commands/verdict-comment.js");
+      process.stdout.write(`${await postVerdict(new GitHub({ repo: requireRepo() }), pr, commit, outcome)}\n`);
     }
   }
   const verdict = summarizeGates({
@@ -1933,15 +1952,23 @@ async function runCommand(second: string | undefined, args: Args, third?: string
     await advanceLiveForItem(gh, third).catch(() => undefined);
     const status = await itemStatus(gh, third);
     process.stdout.write(`${third} is ${status}\n`);
+    // --ran STEP: the run goes past a step only if that step's agent ran.
+    const step = typeof args["ran"] === "string" ? args["ran"] : "";
+    let proven = true;
+    if (step !== "" && status === "running") {
+      const { requireAgent } = await import("./commands/run-lifecycle.js");
+      proven = await requireAgent({ gh, runId: process.env["GITHUB_RUN_ID"] ?? "", step, now: nowIso() });
+      if (!proven) process.stdout.write(`the ${step} agent did not run; the run goes no further\n`);
+    }
     setOutput("status", status);
-    setOutput("proceed", String(status === "running"));
+    setOutput("proceed", String(status === "running" && proven));
 
     // Keep live/<runId>.json pointing at the stage this run is entering next.
-    if (status === "running") {
+    if (status === "running" && proven) {
       const item = await new FactoryStore(gh)
         .get<{ request_kind?: string; triage_reason?: unknown }>(workItemPath(third), "work-item")
         .catch(() => null);
-      const nextStage = item?.request_kind === "bug" && typeof item.triage_reason !== "string" ? "triage" : "spec";
+      const nextStage = step === "spec" ? "builder" : item?.request_kind === "bug" && typeof item.triage_reason !== "string" ? "triage" : "spec";
       await setLiveStepForItem(gh, third, nextStage).catch(() => undefined);
     }
     return 0;
@@ -2088,7 +2115,7 @@ async function runCommand(second: string | undefined, args: Args, third?: string
 
   if (second === "after-gates" && third !== undefined && args["static"] === undefined) {
     // `bsf run after-gates WORK_ITEM --run-id R --attempt N [--pr N] [--build-result R] [--wait-min M]`
-    const { finishRun } = await import("./commands/run-lifecycle.js");
+    const { finishRun, provenBuildResult } = await import("./commands/run-lifecycle.js");
     const runIdArg = args["run-id"];
     if (typeof runIdArg !== "string" || runIdArg === "") die("usage: bsf run after-gates WORK_ITEM --run-id R ...");
     const cfg: FactoryConfig = await factoryConfig().catch((): FactoryConfig => ({}));
@@ -2118,7 +2145,12 @@ async function runCommand(second: string | undefined, args: Args, third?: string
       attempt: Number.isInteger(attempt) && attempt > 0 ? attempt : 1,
       maxAttempts: cfg.limits?.retry_cap ?? 3,
       pr: Number.isInteger(pr) && pr > 0 ? pr : null,
-      buildResult: typeof args["build-result"] === "string" ? args["build-result"] : "",
+      buildResult: await provenBuildResult({
+        gh: new GitHub({ repo: requireRepo() }),
+        runId: process.env["GITHUB_RUN_ID"] ?? "",
+        claimed: typeof args["build-result"] === "string" ? args["build-result"] : "",
+        now: nowIso(),
+      }),
       now: nowIso,
       waitMs: waitMin * 60_000,
       // Each poll is two API calls on an App installation every repo shares.

@@ -352,7 +352,12 @@ jobs:
 
   agent-verification:
     needs: [plan, verification]
-    if: needs.plan.outputs.judge != 'false' && needs.plan.outputs.agent_verification == 'true' && needs.plan.outputs.host_access != 'true'
+    # Verification skipped because its tests already passed on this commit does
+    # not skip the verifier, which may still owe the commit a verdict.
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      (needs.verification.result == 'success' || (needs.verification.result == 'skipped' && needs.plan.outputs.tests != 'true' && needs.plan.outputs.coverage != 'true')) &&
+      needs.plan.outputs.judge != 'false' && needs.plan.outputs.agent_verification == 'true' && needs.plan.outputs.host_access != 'true'
     # What the compiled role's own jobs request. A caller must grant at
     # least this, or GitHub refuses to start the run; derived from the lock
     # file and checked by a test, so a gh-aw upgrade cannot silently break it.
@@ -391,7 +396,12 @@ jobs:
 
   agent-verification-host:
     needs: [plan, verification]
-    if: needs.plan.outputs.judge != 'false' && needs.plan.outputs.agent_verification == 'true' && needs.plan.outputs.host_access == 'true'
+    # Verification skipped because its tests already passed on this commit does
+    # not skip the verifier, which may still owe the commit a verdict.
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      (needs.verification.result == 'success' || (needs.verification.result == 'skipped' && needs.plan.outputs.tests != 'true' && needs.plan.outputs.coverage != 'true')) &&
+      needs.plan.outputs.judge != 'false' && needs.plan.outputs.agent_verification == 'true' && needs.plan.outputs.host_access == 'true'
     # What the compiled role's own jobs request. A caller must grant at
     # least this, or GitHub refuses to start the run; derived from the lock
     # file and checked by a test, so a gh-aw upgrade cannot silently break it.
@@ -487,9 +497,9 @@ jobs:
           AGENT: ${{ needs.agent-verification.result != 'skipped' && needs.agent-verification.result || needs.agent-verification-host.result }}
           WORK_ITEM: ${{ needs.plan.outputs.work_item }}
           PR: ${{ github.event.pull_request.number }}
-        # --work-item lets the verdict the verifier stated in its report count,
-        # not only how its job ended. --pr posts a rejection's findings on the
-        # PR here, before any later step can crash and hide them.
+        # --work-item names where the verdict is: only a pass the verifier stated
+        # in its report passes the agent gate. --pr posts a rejection's findings on
+        # the PR here, before any later step can crash and hide them.
         run: >-
           bsf gates record --commit "$COMMIT" --work-item "$WORK_ITEM" --pr "$PR"
           --plan-static "$PLAN_STATIC" --plan-verification "$PLAN_VERIFICATION" --plan-agent "$PLAN_AGENT"

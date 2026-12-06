@@ -79,8 +79,17 @@ export async function rerunFailedGates(opts: {
     const latest = [...r.workflow_runs].sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
     if (latest !== undefined && latest.status === "completed") {
       if (latest.conclusion === "success") return `the gates on ${opts.sha.slice(0, 7)} already passed (run ${latest.id}); nothing to run again`;
-      await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/runs/${latest.id}/rerun-failed-jobs`, {});
-      return `ran the failed jobs of run ${latest.id} again for ${opts.sha.slice(0, 7)}`;
+      // The failed jobs hold the verifier only when its own job failed. When
+      // that job ended well without judging (its agent was refused), only the
+      // whole run starts it again; gates that passed are still not repeated.
+      const listed = await opts.gh
+        .get<{ jobs?: { name: string; conclusion: string | null }[] }>(`repos/${opts.gh.repo}/actions/runs/${latest.id}/jobs?per_page=100`)
+        .catch(() => ({ jobs: [] }));
+      const verifierFailed = (listed.jobs ?? []).some(
+        (j) => /^agent-verification(-host)?( \/ |$)/.test(j.name) && j.conclusion !== "success" && j.conclusion !== "skipped",
+      );
+      await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/runs/${latest.id}/${verifierFailed ? "rerun-failed-jobs" : "rerun"}`, {});
+      return `ran ${verifierFailed ? "the failed jobs of " : ""}run ${latest.id} again for ${opts.sha.slice(0, 7)}`;
     }
     if (waited >= opts.waitMs) throw new Error(`no finished factory-gates run for ${opts.sha.slice(0, 7)} within ${Math.round(opts.waitMs / 60_000)} minutes`);
     await sleep(opts.pollMs);
@@ -95,20 +104,25 @@ export interface AgentGate {
   readonly note: string | null;
 }
 
+/** The line `factory/gates` carries when the verifier's own verdict passed the commit. */
+export const AGENT_PASS_LINE = "agent: the verifier passed this commit";
+
 /**
  * Combine the verifier job's result with the verdict it stated.
  *
- * A job that ended well but whose report says `fail` is a failed gate: the
- * verifier did its work and rejected the change. A report that says
- * `could_not_verify` is also not a pass. A job that failed stays failed
- * whatever an old report says. No verdict leaves the job's own result alone,
- * which is how a repo still running the older verifier prompt behaves.
+ * Only a `pass` verdict for this commit is a pass. How the job ended is never
+ * proof on its own: gh-aw can refuse to start the agent (a budget or daily
+ * guardrail) and still end the called workflow as a success, with nothing
+ * judged. So a job that ended well with no verdict, like one that says
+ * `could_not_verify`, is a failed gate, and so is one that says `fail`. A job
+ * that failed stays failed whatever an old report says.
  *
  * @param job - the agent-verification job's result
  * @param outcome - what the verifier's report says about this commit
  */
 export function agentGate(job: AgentGate["result"], outcome: VerifierOutcome): AgentGate {
   if (job !== "success") return { result: job, note: null };
+  if (outcome.verdict === "pass") return { result: "success", note: AGENT_PASS_LINE };
   if (outcome.verdict === "fail") {
     const n = outcome.findings.length;
     return { result: "failure", note: `agent: the verifier judged this commit and rejected it${n === 0 ? "" : ` (${n} finding${n === 1 ? "" : "s"})`}` };
@@ -116,7 +130,36 @@ export function agentGate(job: AgentGate["result"], outcome: VerifierOutcome): A
   if (outcome.verdict === "could_not_verify") {
     return { result: "failure", note: "agent: the verifier could not run its checks, so nothing is known about this commit" };
   }
-  return { result: job, note: null };
+  return {
+    result: "failure",
+    note: "agent: could not verify: there is no verdict from the verifier for this commit. Its job ended without the agent judging it (refused to start, over budget, skipped or crashed)",
+  };
+}
+
+/** A `factory/gates` check run, as far as its account of the verifier goes. */
+export interface GatesCheckRun {
+  readonly id: number;
+  readonly name: string;
+  readonly output?: { readonly summary?: string | null } | null;
+}
+
+/**
+ * Whether an earlier `factory/gates` run on a commit already has the
+ * verifier's pass, so a later run need not verify it again.
+ *
+ * The newest run that planned the verifier decides. A run that planned none
+ * says nothing either way, and passed static and test checks say nothing at
+ * all: without this a second event on a commit skipped every gate and
+ * reported green over a verification that had failed or never happened.
+ *
+ * @param runs - the commit's check runs
+ */
+export function agentVerifiedOn(runs: readonly GatesCheckRun[]): boolean {
+  const newest = runs
+    .filter((r) => r.name === "factory/gates" && /^agent: planned/m.test(r.output?.summary ?? ""))
+    .sort((a, b) => b.id - a.id)[0];
+  const lines = (newest?.output?.summary ?? "").split("\n").map((l) => l.trim());
+  return lines.includes("agent: planned, success") && lines.includes(AGENT_PASS_LINE);
 }
 
 /**

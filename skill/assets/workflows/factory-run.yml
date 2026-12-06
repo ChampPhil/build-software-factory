@@ -317,6 +317,7 @@ jobs:
           app-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
           private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
           permission-contents: write
+          permission-actions: read
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
       - name: Read what triage decided
@@ -324,7 +325,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           WORK_ITEM: ${{ inputs.work_item }}
-        run: bsf run status "$WORK_ITEM"
+        run: bsf run status "$WORK_ITEM" --ran triage
 
 
   # A bug with a chosen kind talks to the requester first (without booting a
@@ -449,6 +450,7 @@ jobs:
           app-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
           private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
           permission-contents: write
+          permission-actions: read
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
       - name: Read what bug reproduction decided
@@ -456,7 +458,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           WORK_ITEM: ${{ inputs.work_item }}
-        run: bsf run status "$WORK_ITEM"
+        run: bsf run status "$WORK_ITEM" --ran reproduce
 
   # Hardening starts here instead of at triage: its intent comes from a found
   # weakness, not a request. Nothing called this role before, so the hardening
@@ -497,13 +499,61 @@ jobs:
     secrets:
       FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
 
+  # A hardener that opened no pull request hands on to the spec, but only if
+  # its agent ran: a refused one ends its caller job as a success too.
+  hardened:
+    needs: [plan, hardener, hardener-budget]
+    if: always() && needs.hardener.result == 'success' && needs.hardener.outputs.created_pr_number == ''
+    runs-on: ubuntu-latest
+    outputs:
+      proceed: ${{ steps.status.outputs.proceed }}
+    steps:
+      - name: Fetch the factory runner from the default branch
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: .factory-trusted
+          sparse-checkout: |
+            .factory/bin
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Put the trusted runner on PATH
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/bsf"
+          cp -R .factory-trusted/.factory/bin/. "$RUNNER_TEMP/bsf/"
+          rm -rf .factory-trusted
+          echo "$RUNNER_TEMP/bsf" >> "$GITHUB_PATH"
+      - name: Stop if the credentials this job needs are missing
+        env:
+          HAS_APP_ID: ${{ vars.FACTORY_APP_CLIENT_ID != '' }}
+          HAS_APP_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY != '' }}
+        run: bsf credentials check --need app
+      - name: Mint a token for reading the work item
+        id: token
+        uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
+        with:
+          app-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-actions: read
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+      - name: Was the hardener agent run
+        id: status
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          WORK_ITEM: ${{ inputs.work_item }}
+        run: bsf run status "$WORK_ITEM" --ran hardener
+
+
   spec:
-    needs: [plan, triage, triaged, reproduce, reproduced, hardener, triage-budget, reproduce-budget, hardener-budget]
+    needs: [plan, triage, triaged, reproduce, reproduced, hardener, hardened, triage-budget, reproduce-budget, hardener-budget]
     if: >-
       always() && needs.plan.outputs.proceed == 'true' && needs.plan.outputs.needs_spec == 'true' &&
       (needs.triage.result == 'skipped' || needs.triaged.outputs.proceed == 'true') &&
       (needs.reproduce.result == 'skipped' || needs.reproduced.outputs.proceed == 'true') &&
-      (needs.hardener.result == 'success' || needs.hardener.result == 'skipped') &&
+      (needs.hardener.result == 'skipped' || needs.hardened.outputs.proceed == 'true') &&
       needs.hardener.outputs.created_pr_number == ''
     # What the compiled role's own jobs request. A caller must grant at
     # least this, or GitHub refuses to start the run; derived from the lock
@@ -540,13 +590,61 @@ jobs:
     secrets:
       FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
 
+  # The build follows a spec only when the spec agent ran: a refused one ends
+  # its caller job as a success, with no spec written.
+  specced:
+    needs: [plan, spec, spec-budget]
+    if: always() && needs.spec.result == 'success'
+    runs-on: ubuntu-latest
+    outputs:
+      proceed: ${{ steps.status.outputs.proceed }}
+    steps:
+      - name: Fetch the factory runner from the default branch
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: .factory-trusted
+          sparse-checkout: |
+            .factory/bin
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Put the trusted runner on PATH
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/bsf"
+          cp -R .factory-trusted/.factory/bin/. "$RUNNER_TEMP/bsf/"
+          rm -rf .factory-trusted
+          echo "$RUNNER_TEMP/bsf" >> "$GITHUB_PATH"
+      - name: Stop if the credentials this job needs are missing
+        env:
+          HAS_APP_ID: ${{ vars.FACTORY_APP_CLIENT_ID != '' }}
+          HAS_APP_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY != '' }}
+        run: bsf credentials check --need app
+      - name: Mint a token for reading the work item
+        id: token
+        uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
+        with:
+          app-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-actions: read
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+      - name: Was the spec agent run
+        id: status
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          WORK_ITEM: ${{ inputs.work_item }}
+        run: bsf run status "$WORK_ITEM" --ran spec
+
+
   build:
-    needs: [plan, triage, triaged, reproduce, reproduced, spec, triage-budget, reproduce-budget, spec-budget]
+    needs: [plan, triage, triaged, reproduce, reproduced, spec, specced, triage-budget, reproduce-budget, spec-budget]
     if: >-
       always() && needs.plan.outputs.proceed == 'true' &&
       (needs.triage.result == 'skipped' || needs.triaged.outputs.proceed == 'true') &&
       (needs.reproduce.result == 'skipped' || needs.reproduced.outputs.proceed == 'true') &&
-      (needs.spec.result == 'success' || (needs.spec.result == 'skipped' && needs.plan.outputs.needs_spec != 'true')) &&
+      (needs.specced.outputs.proceed == 'true' || (needs.spec.result == 'skipped' && needs.plan.outputs.needs_spec != 'true')) &&
       needs.plan.outputs.host_access != 'true'
     # What the compiled role's own jobs request. A caller must grant at
     # least this, or GitHub refuses to start the run; derived from the lock
@@ -589,12 +687,12 @@ jobs:
       FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
 
   build-host:
-    needs: [plan, triage, triaged, reproduce, reproduced, spec, triage-budget, reproduce-budget, spec-budget]
+    needs: [plan, triage, triaged, reproduce, reproduced, spec, specced, triage-budget, reproduce-budget, spec-budget]
     if: >-
       always() && needs.plan.outputs.proceed == 'true' &&
       (needs.triage.result == 'skipped' || needs.triaged.outputs.proceed == 'true') &&
       (needs.reproduce.result == 'skipped' || needs.reproduced.outputs.proceed == 'true') &&
-      (needs.spec.result == 'success' || (needs.spec.result == 'skipped' && needs.plan.outputs.needs_spec != 'true')) &&
+      (needs.specced.outputs.proceed == 'true' || (needs.spec.result == 'skipped' && needs.plan.outputs.needs_spec != 'true')) &&
       needs.plan.outputs.host_access == 'true'
     # What the compiled role's own jobs request. A caller must grant at
     # least this, or GitHub refuses to start the run; derived from the lock
@@ -777,8 +875,10 @@ jobs:
       - reproduced
       - hardener
       - hardener-budget
+      - hardened
       - spec
       - spec-budget
+      - specced
       - build
       - build-budget
       - build-host

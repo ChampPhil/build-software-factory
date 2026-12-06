@@ -479,7 +479,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
     // fail the item: put it back in the queue, say so on the issue, and stop
     // asking after two tries (fix 3). A build that ran and made nothing keeps
     // the attempt cap below.
-    const buildRan = opts.buildResult !== "" && opts.buildResult !== "not run" && opts.buildResult !== "skipped";
+    const buildRan = !["", "not run", "skipped", "refused"].includes(opts.buildResult);
     const requeues = item.requeues ?? 0;
     // An agent that said why it could not go on is the reason, in its words.
     // "The run ended before the build (skipped)" told a person nothing when
@@ -555,8 +555,12 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
     };
     const deadline = Date.parse(opts.now()) + opts.waitMs;
     let head = (await opts.gh.pull(pr)).head.sha;
-    let checks = stray.length > 0 ? [] : await gateChecks(opts.gh, head);
-    for (; stray.length === 0; ) {
+    // A builder that never ran left this pull request as it was. Whatever its
+    // gates say is about the old change, not the one this run was to make.
+    const unbuilt = opts.buildResult === "refused";
+    const stopped = unbuilt || stray.length > 0;
+    let checks = stopped ? [] : await gateChecks(opts.gh, head);
+    for (; !stopped; ) {
       const agg = checks.find((c) => c.name === GATES_CHECK);
       if (agg !== undefined && agg.status === "completed") break;
       if (Date.parse(opts.now()) >= deadline) break;
@@ -567,7 +571,9 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
     finalChecks = checks;
     finalHead = head;
     const agg = checks.find((c) => c.name === GATES_CHECK);
-    if (stray.length > 0) {
+    if (unbuilt) {
+      report = { next: "escalate", reason: `the builder did not run, so the change this run was to make to PR #${pr} was not made: ${AGENT_NEVER_RAN}`, pr, attempt: opts.attempt };
+    } else if (stray.length > 0) {
       report = strayReport;
     } else if ((agg === undefined || agg.status !== "completed") && opts.waitMs <= 0) {
       // Hand off: the gates' own workflow finishes this run when they report,
@@ -701,7 +707,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
         .send("POST", `repos/${opts.gh.repo}/issues/${pr}/comments`, {
           body:
             `The verifier could not run its checks on this commit, so the change has not been judged. The factory tried to run it again but could not (${(e as Error).message.split("\n")[0] ?? "dispatch failed"}). ` +
-            "Re-run the failed jobs of the latest `factory-gates` run, or upgrade the factory so it can do this itself.",
+            "Re-run all jobs of the latest `factory-gates` run, or upgrade the factory so it can do this itself.",
         })
         .catch(() => undefined);
     });
@@ -1354,7 +1360,27 @@ async function buildResultOf(gh: GitHub, actionsRun: number): Promise<string> {
   const { jobs } = await gh.get<{ jobs?: { name: string; conclusion: string | null }[] }>(`repos/${gh.repo}/actions/runs/${actionsRun}/jobs?per_page=100`);
   const ran = (jobs ?? []).filter((j) => /^(build|build-host|hardener)( \/ |$)/.test(j.name) && j.conclusion !== "skipped");
   if (ran.length === 0) return "";
-  return ran.find((j) => j.conclusion === "failure" || j.conclusion === "cancelled")?.conclusion ?? "success";
+  const bad = ran.find((j) => j.conclusion === "failure" || j.conclusion === "cancelled")?.conclusion;
+  if (bad !== undefined && bad !== null) return bad;
+  return BUILD_JOBS.some((j) => agentRan(jobs ?? [], j)) ? "success" : "refused";
+}
+
+/**
+ * Whether a run's own finishing step ran and failed, as it does on a spent rate
+ * limit. Such a run did its work: finishing it late is what records it.
+ */
+async function finishingFailed(gh: GitHub, actionsRun: number): Promise<boolean> {
+  return (await runJobs(gh, actionsRun)).some((j) => j.name === "after-gates" && (j.conclusion === "failure" || j.conclusion === "timed_out"));
+}
+
+/** What after-gates would have been told of a run that opened no pull request: how its builder ended. */
+async function unopenedBuildResult(gh: GitHub, actionsRun: number): Promise<string> {
+  const jobs = await runJobs(gh, actionsRun);
+  const ran = jobs.filter((j) => /^(build|build-host)( \/ |$)/.test(j.name) && j.conclusion !== "skipped");
+  if (ran.length === 0) return "skipped";
+  const bad = ran.find((j) => j.conclusion === "failure" || j.conclusion === "cancelled")?.conclusion;
+  if (bad !== undefined && bad !== null) return bad;
+  return BUILD_JOBS.some((j) => agentRan(jobs, j)) ? "success" : "refused";
 }
 
 export interface FinishedLate {
@@ -1370,8 +1396,9 @@ export interface FinishedLate {
  * draft without its report and no run record written. Everything needed is
  * recorded: the live record names the run, its item and its Actions run, the
  * steps are on the data ref, and the pull request names the run that opened
- * it. A run with no pull request is left to the reaper, which queues it again,
- * except where the item already says what became of it.
+ * it. A run with no pull request is finished too when its finishing step is
+ * what failed; any other (cancelled, lost) is left to the reaper, which queues
+ * it again, except where the item already says what became of it.
  *
  * publish renders the pull request's report, as after-gates does first.
  */
@@ -1397,10 +1424,13 @@ export async function finishStalledRuns(opts: {
       if ((await actionsRunStatus(opts.gh, live.actions_run)) !== "completed") continue;
       const running = item.status === "running";
       const pr = running ? item.pr ?? (await pullOfActionsRun(opts.gh, live.actions_run)) : item.pr ?? null;
-      if (running && pr === null) continue;
+      if (running && pr === null && !(await finishingFailed(opts.gh, live.actions_run))) continue;
       // The run that opened a pull request built it. One working on a pull
       // request it was given may not have got that far.
-      const built = pr === null ? "" : running && item.pr !== null && item.pr !== undefined ? await buildResultOf(opts.gh, live.actions_run) : "success";
+      const built =
+        pr === null
+          ? running ? await unopenedBuildResult(opts.gh, live.actions_run) : ""
+          : running && item.pr !== null && item.pr !== undefined ? await buildResultOf(opts.gh, live.actions_run) : "success";
       if (running && pr !== null) {
         await opts.publish?.(item.id, pr).catch((e: unknown) => opts.log?.(`PR #${pr}: its report is not on it yet (${e instanceof Error ? e.message.split("\n")[0] : String(e)})`));
       }
@@ -1446,7 +1476,7 @@ export async function reapStaleRuns(gh: GitHub, now: string): Promise<ReapReport
   const changes: { path: string; content: string | null }[] = [];
   let ledger = await store.ledger(now);
   for (const p of paths) {
-    const live = await store.data.readJson<{ run: string; work_item: string; started_at: string; actions_run?: number }>(p);
+    const live = await store.data.readJson<LiveRecord>(p);
     if (live === null) continue;
     let dead: boolean;
     if (live.actions_run !== undefined) {
@@ -1465,8 +1495,28 @@ export async function reapStaleRuns(gh: GitHub, now: string): Promise<ReapReport
     if (requeue && live.actions_run !== undefined && Date.parse(now) - Date.parse(live.started_at) < STALE_MS) {
       const opened = item.pr ?? (await pullOfActionsRun(gh, live.actions_run).catch(() => "unknown" as const));
       if (opened !== null && opened !== undefined) continue;
+      // Nor is one whose finishing step failed: it is finished late too.
+      if (await finishingFailed(gh, live.actions_run).catch(() => false)) continue;
     }
     changes.push({ path: p, content: null });
+    // A run that is ended here is still a run: what its steps did and spent is
+    // recorded, or it vanishes from Runs.
+    if (item !== null && (await store.data.read(runPath(live.run))) === null && (await store.data.read(handoffPath(live.run))) === null) {
+      const actions = live.actions_run === undefined ? "" : String(live.actions_run);
+      const report: AfterGatesReport = { next: requeue ? "requeued" : "stood_down", reason: "the run ended without finishing", pr: item.pr ?? null, attempt: live.attempt ?? 1 };
+      changes.push({
+        path: runPath(live.run),
+        content: json(
+          runRecord({
+            runId: live.run, workItem: item.id, pipeline: item.pipeline,
+            startedAt: live.started_at, endedAt: now, attempt: live.attempt ?? 1,
+            report, itemStatus: item.status, checks: [], commit: null,
+            steps: stepsForRecord(await stepsForRun(store, [live.run, actions])),
+            activity: await activityFor(store, [actions]),
+          }),
+        ),
+      });
+    }
     if (requeue) {
       changes.push({ path: workItemPath(item.id), content: json({ ...item, status: "queued" }) });
       ledger = withStatus(ledger, item, "queued", item.pr ?? null, now);
@@ -2483,6 +2533,62 @@ export function agentFinishedCleanly(jobs: readonly JobSummary[], step: string):
   const agent = mine.find((j) => part(j) === "agent");
   if (agent?.conclusion !== "success") return false;
   return mine.every((j) => part(j) === "conclusion" || j.conclusion === "success" || j.conclusion === "skipped");
+}
+
+/**
+ * Whether the agent of a called role ran to a good end. The caller job's own
+ * result does not say: gh-aw can refuse to start the agent (a budget or daily
+ * guardrail) and still end the called workflow as a success.
+ *
+ * @param jobs - the workflow run's jobs
+ * @param caller - the id of the job that called the role
+ */
+export function agentRan(jobs: readonly JobSummary[], caller: string): boolean {
+  return jobs.some((j) => j.name.toLowerCase() === `${caller} / agent` && j.conclusion === "success");
+}
+
+/** The jobs of an Actions run. Thrown on failure: unread is not "it ran". */
+async function runJobs(gh: GitHub, runId: string | number): Promise<readonly JobSummary[]> {
+  return (await gh.get<{ jobs?: JobSummary[] }>(`repos/${gh.repo}/actions/runs/${runId}/jobs?per_page=100`)).jobs ?? [];
+}
+
+/**
+ * Require that a role's agent ran before the run goes past it. When it did
+ * not, says so on the data ref, so the step that ends the run gives that as
+ * the reason.
+ *
+ * @param opts.gh - repository client
+ * @param opts.runId - the Actions run the role was called in
+ * @param opts.step - the id of the job that called the role
+ * @param opts.now - clock
+ * @returns whether the agent ran
+ */
+export async function requireAgent(opts: { readonly gh: GitHub; readonly runId: string; readonly step: string; readonly now: string }): Promise<boolean> {
+  if (agentRan(await runJobs(opts.gh, opts.runId), opts.step)) return true;
+  await recordStepRejection(opts.gh, opts.runId, opts.step, AGENT_NEVER_RAN, opts.now, "incomplete");
+  return false;
+}
+
+const AGENT_NEVER_RAN = "its agent did not run (refused to start, over budget or skipped), although its job ended as a success";
+
+/** The jobs that build a change, any one of which may be the one that ran. */
+const BUILD_JOBS = ["build", "build-host", "hardener"] as const;
+
+/**
+ * What the build came to, once its agent is accounted for: a success in which
+ * no building agent ran is `refused`.
+ *
+ * @param opts.gh - repository client
+ * @param opts.runId - the Actions run the build was called in
+ * @param opts.claimed - the result of the job that called the builder
+ * @param opts.now - clock
+ */
+export async function provenBuildResult(opts: { readonly gh: GitHub; readonly runId: string; readonly claimed: string; readonly now: string }): Promise<string> {
+  if (opts.claimed !== "success") return opts.claimed;
+  const jobs = await runJobs(opts.gh, opts.runId);
+  if (BUILD_JOBS.some((j) => agentRan(jobs, j))) return "success";
+  await recordStepRejection(opts.gh, opts.runId, "builder", AGENT_NEVER_RAN, opts.now, "incomplete");
+  return "refused";
 }
 
 /**

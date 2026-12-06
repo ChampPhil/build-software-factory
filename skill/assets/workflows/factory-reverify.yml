@@ -8,8 +8,9 @@
 # The job that decides this (`decide`, in factory-gates) is part of the run it
 # would have to re-run, and GitHub refuses to re-run a run that is still going.
 # So `decide` dispatches this workflow, which waits for that run to finish and
-# then re-runs only its failed jobs: the verifier, and the recording and
-# deciding jobs after it. Passed gates are not run again.
+# then re-runs its failed jobs: the verifier, and the recording and deciding
+# jobs after it. When the verifier's own job ended well without judging (its
+# agent was refused), the whole run is run again. Passed gates are not.
 name: factory-reverify
 
 on:
