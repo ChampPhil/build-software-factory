@@ -1,5 +1,6 @@
 import { scopeOf, scopesOverlap, filesNamedIn } from "../lib/scope.js";
 import { setStatus } from "./live.js";
+import { BUDGET_REASON, BUDGET_REMEDY, budgetComment, budgetGateReason, budgetReason, type BudgetStop } from "../lib/budget-stop.js";
 import { closePullWithReason, notFound } from "../lib/github.js";
 import { runId as newRunId } from "../lib/ids.js";
 import { FactoryStore, LEDGER, json, livePath, runPath, workItemPath, type Ledger } from "../lib/store.js";
@@ -442,6 +443,10 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
   const recorded = (role: string): boolean => raw.some((r) => r.role === role || (role === "triage" && r.role === "reproduce"));
   const steps = stepsForRecord([...raw, ...carried.filter((c) => !recorded(stepRole(c.role)))]);
   const activity = await activityFor(store, [actionsRun ?? "", opts.gatesRun ?? ""]);
+  // A role of this run that the proxy stopped at its cap, as its own job
+  // recorded it. gh-aw ends such a job as a success, so nothing else says so.
+  const built = await budgetStopOf(store, actionsRun ?? "", BUDGET_ROLES);
+  let budget: string | null = built === null ? null : budgetReason(built.role, built.stop);
   const record = (report: AfterGatesReport, checks: readonly GateCheck[], commit: string | null, status: string) => ({
     path: runPath(opts.runId),
     content: json(
@@ -490,7 +495,9 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
     // change has answered the request. Building it again asks the same
     // question for more money; the person who asked decides.
     const nothing = buildRan && said === null && opts.buildResult === "success" ? await saidNothing(store, actionsRun === undefined ? "" : String(actionsRun)) : null;
-    report = nothing !== null
+    report = budget !== null
+      ? { next: "escalate", reason: budget, pr, attempt: opts.attempt }
+      : nothing !== null
       ? issueNumber(item.source?.ref) === null
         ? { next: "escalate", reason: `the builder found nothing to change: ${nothing}`, pr, attempt: opts.attempt }
         : { next: "nothing_to_change", reason: nothing, pr, attempt: opts.attempt }
@@ -558,7 +565,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
     // A builder that never ran left this pull request as it was. Whatever its
     // gates say is about the old change, not the one this run was to make.
     const unbuilt = opts.buildResult === "refused";
-    const stopped = unbuilt || stray.length > 0;
+    const stopped = unbuilt || stray.length > 0 || budget !== null;
     let checks = stopped ? [] : await gateChecks(opts.gh, head);
     for (; !stopped; ) {
       const agg = checks.find((c) => c.name === GATES_CHECK);
@@ -571,7 +578,11 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
     finalChecks = checks;
     finalHead = head;
     const agg = checks.find((c) => c.name === GATES_CHECK);
-    if (unbuilt) {
+    // The verifier's own stop is on the gates' check for the commit.
+    budget ??= budgetGateReason(agg?.summary);
+    if (budget !== null) {
+      report = { next: "escalate", reason: budget, pr, attempt: opts.attempt };
+    } else if (unbuilt) {
       report = { next: "escalate", reason: `the builder did not run, so the change this run was to make to PR #${pr} was not made: ${AGENT_NEVER_RAN}`, pr, attempt: opts.attempt };
     } else if (stray.length > 0) {
       report = strayReport;
@@ -738,6 +749,9 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
   // is recorded as finished: if GitHub refuses, the run is still unfinished
   // and is finished later, never recorded as cleared behind a draft.
   if (pr !== null && report.next === "clear") await opts.gh.markReady(pr);
+  // A step stopped part-way may have pushed to a pull request that was already
+  // out of draft: unfinished work goes back to draft, where merge cannot reach it.
+  if (pr !== null && budget !== null) await opts.gh.markDraft(pr);
   const now = opts.now();
   const ledger = await store.ledger(now);
   // New news about the item, so the one reminder it may get starts over.
@@ -823,7 +837,14 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
     const now = await store.get<WorkItemDoc>(workItemPath(item.id), "work-item").catch(() => null);
     return now !== null && (now.status !== "escalated" || (now.runs ?? []).at(-1) !== (item.runs ?? []).at(-1));
   };
-  if (report.next === "escalate" && !(await restarted())) {
+  if (budget !== null && !(await restarted())) {
+    const issue = issueNumber(item.source?.ref);
+    // The gates job already told the pull request of a verifier's stop.
+    for (const target of new Set([issue, built !== null || issue === null ? pr : null])) {
+      if (target === null) continue;
+      await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${target}/comments`, { body: budgetComment(budget, pr) }).catch(() => undefined);
+    }
+  } else if (report.next === "escalate" && !(await restarted())) {
     const target = pr ?? issueNumber(item.source?.ref);
     if (target !== null) {
       const body = await escalationBody(opts.gh, item.id, report.reason, failures, pr).catch(
@@ -888,6 +909,13 @@ export async function clearHeldChange(opts: {
   const open = ledger.open.find((o) => o.pr === opts.pr);
   if (open === undefined) return `#${opts.pr} is not a factory change in the ledger`;
   if (open.status !== "in_review" && open.status !== "escalated") return `${open.work_item} is ${open.status}, not held`;
+  // Gates that pass on half-done work do not finish it. A verifier's own stop
+  // is another matter: a later pass of the gates is the judgment it lacked.
+  const last = (await store.get<WorkItemDoc>(workItemPath(open.work_item), "work-item"))?.runs?.at(-1);
+  const summary = last === undefined ? "" : (await store.data.readJson<{ summary?: string }>(runPath(last)).catch(() => null))?.summary ?? "";
+  if (summary.toLowerCase().startsWith(BUDGET_REASON) && !summary.includes("the verifier step")) {
+    return `#${opts.pr} holds work that stopped on budget, so it is not cleared`;
+  }
   const pull = await opts.gh.pull(opts.pr);
   const checks = await gateChecks(opts.gh, pull.head.sha);
   const agg = checks.find((c) => c.name === GATES_CHECK);
@@ -1424,7 +1452,8 @@ export async function finishStalledRuns(opts: {
       if ((await actionsRunStatus(opts.gh, live.actions_run)) !== "completed") continue;
       const running = item.status === "running";
       const pr = running ? item.pr ?? (await pullOfActionsRun(opts.gh, live.actions_run)) : item.pr ?? null;
-      if (running && pr === null && !(await finishingFailed(opts.gh, live.actions_run))) continue;
+      // A run stopped on budget is finished here, not left to the reaper, which would queue it again.
+      if (running && pr === null && !(await finishingFailed(opts.gh, live.actions_run)) && (await budgetStopOf(store, live.actions_run, BUDGET_ROLES)) === null) continue;
       // The run that opened a pull request built it. One working on a pull
       // request it was given may not have got that far.
       const built =
@@ -2095,6 +2124,7 @@ export function runRecord(input: {
     ended_at: input.endedAt,
     duration_sec: Math.max(0, Math.round((Date.parse(input.endedAt) - Date.parse(input.startedAt)) / 1000)),
     outcome,
+    ...(input.report.reason.startsWith(BUDGET_REASON) ? { summary: `S${input.report.reason.slice(1)}.`.slice(0, 600) } : {}),
     pr: input.report.pr,
     steps,
     gates,
@@ -2377,8 +2407,42 @@ export async function recordStepRejection(
  * incomplete: the agent said itself that it could not do the job (gh-aw's
  *   `report_incomplete` or `report_missing_tool`), for example because a
  *   command its prompt names is not in its container.
+ * budget: the proxy stopped the agent at the step's cap, part-way.
  */
-export type StepErrorKind = "rejected" | "incomplete" | "nothing";
+export type StepErrorKind = "rejected" | "incomplete" | "nothing" | "budget";
+
+/** The roles of a factory run whose budget stop ends the run. */
+const BUDGET_ROLES = ["brainstorm", "triage", "reproduce", "spec", "hardener", "builder"] as const;
+
+/** Record that the proxy stopped a role at its cap, with what it spent. */
+export async function recordBudgetStop(gh: GitHub, runId: string, step: string, stop: BudgetStop, now: string): Promise<void> {
+  if (runId.trim() === "") return;
+  await new FactoryStore(gh).put(
+    [{ path: stepErrorPath(runId, step), content: `${JSON.stringify({ step, detail: budgetReason(step, stop), kind: "budget", ...stop, at: now }, null, 2)}\n` }],
+    `step-error: ${runId} ${step} stopped on budget`,
+  );
+}
+
+/** A re-run of a role that finishes forgets the stop an earlier attempt recorded under the same run. */
+export async function forgetBudgetStop(gh: GitHub, runId: string, step: string): Promise<void> {
+  const store = new FactoryStore(gh);
+  if ((await budgetStopOf(store, runId, [step])) === null) return;
+  await store.put([{ path: stepErrorPath(runId, step), content: null }], `step-error: ${runId} ${step} ran again within its budget`);
+}
+
+/** The first of a run's roles that stopped on budget. The reproduce step records as triage. */
+export async function budgetStopOf(
+  store: FactoryStore,
+  runId: string | number,
+  steps: readonly string[],
+): Promise<{ readonly role: string; readonly stop: BudgetStop } | null> {
+  if (String(runId).trim() === "") return null;
+  for (const step of new Set(steps.map((s) => (s === "reproduce" ? "triage" : s)))) {
+    const r = await store.data.readJson<{ kind?: StepErrorKind } & Partial<BudgetStop>>(stepErrorPath(String(runId), step)).catch(() => null);
+    if (r?.kind === "budget") return { role: step, stop: { spent_usd: r.spent_usd ?? null, cap_usd: r.cap_usd ?? null } };
+  }
+  return null;
+}
 
 /**
  * Whether what stopped a step is the factory's own environment (GitHub, a
@@ -2422,6 +2486,9 @@ export function roundHeadline(report: AfterGatesReport): string {
     case "requeued":
       return `Trying again in 5 minutes: ${report.reason}`;
     case "escalate":
+      if (report.reason.startsWith(BUDGET_REASON)) {
+        return `S${report.reason.slice(1)}. Not retried${report.pr === null ? "" : `; PR #${report.pr} is unfinished`}. ${BUDGET_REMEDY}`;
+      }
       return `Stopped: ${report.reason}${factoryFault(report.reason) ? `. ${NOT_YOURS}` : ""}`;
     case "reverify":
       return `Running the verifier again on ${pr}`;
@@ -2564,6 +2631,8 @@ async function runJobs(gh: GitHub, runId: string | number): Promise<readonly Job
  * @returns whether the agent ran
  */
 export async function requireAgent(opts: { readonly gh: GitHub; readonly runId: string; readonly step: string; readonly now: string }): Promise<boolean> {
+  // An agent stopped at its cap ran, and its job ended well, with the work half done.
+  if ((await budgetStopOf(new FactoryStore(opts.gh), opts.runId, [opts.step])) !== null) return false;
   if (agentRan(await runJobs(opts.gh, opts.runId), opts.step)) return true;
   await recordStepRejection(opts.gh, opts.runId, opts.step, AGENT_NEVER_RAN, opts.now, "incomplete");
   return false;
@@ -2644,10 +2713,11 @@ export async function failStep(opts: {
   // The reproduce step runs the triage role, which records under its own name.
   const recordedRejection =
     opts.runId.trim() === "" ? null : ((await read(opts.step)) ?? (opts.step === "reproduce" ? await read("triage") : null));
+  const capped = await budgetStopOf(store, opts.runId, [opts.step]);
   // An agent that said it could not finish did not finish, however cleanly
   // its job ended.
   const saidIncomplete = recordedRejection?.kind === "incomplete" && typeof recordedRejection.detail === "string";
-  if (!saidIncomplete && agentFinishedCleanly(jobs, opts.step)) {
+  if (capped === null && !saidIncomplete && agentFinishedCleanly(jobs, opts.step)) {
     return { recovered: true, action: "recovered", reason: `the ${opts.step} agent finished; only gh-aw's closing report failed` };
   }
   const item = await store.get<WorkItemDoc>(workItemPath(opts.workItem), "work-item");
@@ -2661,9 +2731,12 @@ export async function failStep(opts: {
         : null;
 
   const requeues = item.requeues ?? 0;
-  const escalate = requeues >= 2;
+  // Another try under the same cap stops the same way, so a person decides.
+  const escalate = capped !== null || requeues >= 2;
   const status: Status = escalate ? "escalated" : "queued";
-  const reason = saidIncomplete
+  const reason = capped !== null
+    ? budgetReason(opts.step, capped.stop)
+    : saidIncomplete
     ? `the ${opts.step} agent could not finish: ${recordedRejection?.detail ?? ""}`
     : rejectionDetail !== null
       ? `${opts.step} finished, but its output file was rejected (${rejectionDetail})`
@@ -2722,7 +2795,9 @@ export async function failStep(opts: {
   const issue = issueNumber(item.source?.ref);
   if (issue !== null) {
     const ours = factoryFault(reason) ? ` ${NOT_YOURS}` : "";
-    const commentBody = saidIncomplete
+    const commentBody = capped !== null
+      ? budgetComment(reason, item.pr ?? null)
+      : saidIncomplete
       ? escalate
         ? `The ${opts.step} agent could not finish, twice, and says why: ${recordedRejection?.detail ?? ""}.${ours} It has stopped and needs a person. Comment /retry once that is sorted.`
         : `The ${opts.step} agent could not finish, and says why: ${recordedRejection?.detail ?? ""}.${ours} Trying again in 5 minutes.`
@@ -2737,7 +2812,10 @@ export async function failStep(opts: {
       .send("POST", `repos/${opts.gh.repo}/issues/${issue}/comments`, { body: commentBody })
       .catch(() => undefined);
     if (!escalate) await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${issue}/labels`, { labels: ["factory:queued"] }).catch(() => undefined);
-    await setStatus(opts.gh, issue, item.id, escalate ? `Stopped: ${reason}${ours === "" ? "" : `.${ours}`}` : `Trying again in 5 minutes: ${reason}`, new Date(opts.now));
+    const headline = capped !== null
+      ? roundHeadline(failReport)
+      : escalate ? `Stopped: ${reason}${ours === "" ? "" : `.${ours}`}` : `Trying again in 5 minutes: ${reason}`;
+    await setStatus(opts.gh, issue, item.id, headline, new Date(opts.now));
   }
   return {
     recovered: false,

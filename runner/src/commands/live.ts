@@ -14,7 +14,7 @@
  * GitHub's content-write limits even with several agents at once.
  */
 import { awfCost } from "../lib/awf-cost.js";
-import { activityFrom, type Activity } from "../lib/stream-events.js";
+import { activityFrom, type Activity, BUDGET_DONE } from "../lib/stream-events.js";
 import { redact } from "./mine.js";
 import { rateLimited } from "../lib/github.js";
 
@@ -230,7 +230,7 @@ export function statusComment(s: LiveState, links: { readonly dashboard?: string
     .join(" · ");
   return [
     STATUS_MARK(s.workItem ?? ""),
-    `**Now:** ${roleName(s.role)}${s.finished === null ? "" : s.finished === "success" ? " (finished)" : " (stopped)"} · ${elapsed(s.startedAt, now)}${spend}`,
+    `**Now:** ${roleName(s.role)}${s.finished === null ? "" : s.finished === "success" ? " (finished)" : s.lines.some((l) => l.kind === "done" && l.text.startsWith(BUDGET_DONE)) ? " (stopped on budget)" : " (stopped)"} · ${elapsed(s.startedAt, now)}${spend}`,
     ...(last.length === 0 ? [] : ["", ...last]),
     ...(linkLine === "" ? [] : ["", linkLine]),
     "",

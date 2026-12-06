@@ -46,6 +46,7 @@
  *   - judgeBoot, bootDetail: what a boot log means.
  */
 
+import { BUDGET_REMEDY, budgetReason, readBudgetStop } from "../lib/budget-stop.js";
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -537,6 +538,13 @@ export async function finishStep(
   const request = input.trim() !== "" ? input : record.request;
   const focus: Focus = focusOf(step, request);
   const stateDir = world.git.openState();
+  // A writer the proxy stopped at its cap left its round half done, however
+  // complete it looks, and another writer would get the same cap.
+  const capped = readBudgetStop(join(from, "_agent-diag"));
+  if (capped !== null) {
+    return failStep(world, { step, code: "budget-stop", detail: `The writer ${budgetReason(step, capped)}.
+${BUDGET_REMEDY}.` }, null);
+  }
   const check = acceptRound(focus, from, stateDir, {
     root: world.root,
     // As in `planStep`: one new journey is added to the finished setup's list.

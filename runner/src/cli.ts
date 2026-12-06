@@ -1268,7 +1268,31 @@ async function gatesRecord(args: Args): Promise<number> {
   // A job that ended well proves nothing by itself: only the verdict does, so
   // with no work item to hold one, or a verdict that cannot be read, the gate
   // fails.
-  if (planned("plan-agent") && agent === "success") {
+  // A verifier the proxy stopped at its cap judged nothing, whatever it wrote
+  // and however its job ended.
+  let capped: import("./lib/budget-stop.js").BudgetStop | null = null;
+  const actionsRun = process.env["GITHUB_RUN_ID"] ?? "";
+  if (planned("plan-agent") && actionsRun !== "") {
+    try {
+      const { budgetStopOf } = await import("./commands/run-lifecycle.js");
+      const { FactoryStore } = await import("./lib/store.js");
+      capped = (await budgetStopOf(new FactoryStore(new GitHub({ repo: requireRepo() })), actionsRun, ["verifier"]))?.stop ?? null;
+    } catch (e) {
+      process.stdout.write(`could not read whether the verifier stopped on budget (${e instanceof Error ? e.message : String(e)})\n`);
+    }
+  }
+  if (capped !== null) {
+    const { budgetGateLine, budgetReason, budgetComment } = await import("./lib/budget-stop.js");
+    agent = "failure";
+    agentNote = budgetGateLine(capped);
+    const pr = Number(args["pr"]);
+    if (Number.isInteger(pr) && pr > 0) {
+      const gh = new GitHub({ repo: requireRepo() });
+      await gh
+        .send("POST", `repos/${gh.repo}/issues/${pr}/comments`, { body: budgetComment(budgetReason("verifier", capped), pr) })
+        .catch((e: unknown) => process.stdout.write(`could not comment on #${pr} (${e instanceof Error ? e.message : String(e)})\n`));
+    }
+  } else if (planned("plan-agent") && agent === "success") {
     const { verifierOutcome, agentGate } = await import("./commands/verdict.js");
     let outcome: import("./commands/verdict.js").VerifierOutcome = { verdict: null, findings: [], stored: null };
     try {
@@ -1903,7 +1927,24 @@ async function runCommand(second: string | undefined, args: Args, third?: string
     // Never fails the job: a missing file means it reported nothing.
     const step = typeof args["step"] === "string" ? args["step"] : "";
     if (step === "") die("usage: bsf run record-incomplete --step ROLE [--from FILE]");
-    const { incompleteFrom, nothingFrom, recordStepRejection } = await import("./commands/run-lifecycle.js");
+    const { incompleteFrom, nothingFrom, recordStepRejection, recordBudgetStop, forgetBudgetStop } = await import("./commands/run-lifecycle.js");
+    // A step the proxy stopped at its cap comes first: whatever the agent
+    // reported on the way out, it did not finish.
+    const { readBudgetStop, budgetReason, BUDGET_REMEDY } = await import("./lib/budget-stop.js");
+    const stop = readBudgetStop();
+    const runId = process.env["GITHUB_RUN_ID"] ?? "";
+    if (stop !== null) {
+      const why = budgetReason(step, stop);
+      process.stdout.write(`::warning::${why}\n`);
+      summary(`### Stopped on budget\n\n${why}. ${BUDGET_REMEDY}.\n`);
+      await recordBudgetStop(new GitHub({ repo: requireRepo() }), runId, step, stop, nowIso()).catch((e: unknown) =>
+        process.stdout.write(`could not record it (${e instanceof Error ? e.message : String(e)})\n`),
+      );
+      return 0;
+    }
+    if (Number(process.env["GITHUB_RUN_ATTEMPT"] ?? "1") > 1) {
+      await forgetBudgetStop(new GitHub({ repo: requireRepo() }), runId, step).catch(() => undefined);
+    }
     const candidates = [
       typeof args["from"] === "string" ? args["from"] : "",
       process.env["GH_AW_SAFE_OUTPUTS"] ?? "",
@@ -1958,7 +1999,7 @@ async function runCommand(second: string | undefined, args: Args, third?: string
     if (step !== "" && status === "running") {
       const { requireAgent } = await import("./commands/run-lifecycle.js");
       proven = await requireAgent({ gh, runId: process.env["GITHUB_RUN_ID"] ?? "", step, now: nowIso() });
-      if (!proven) process.stdout.write(`the ${step} agent did not run; the run goes no further\n`);
+      if (!proven) process.stdout.write(`the ${step} agent did not run or did not finish; the run goes no further\n`);
     }
     setOutput("status", status);
     setOutput("proceed", String(status === "running" && proven));
@@ -4530,9 +4571,18 @@ async function specGate(args: Args): Promise<Omit<SpecGateInput, "spec">> {
   };
 }
 
+/** Whether this job's agent stopped on budget, in which case what it half wrote is not applied. */
+async function stoppedOnBudget(role: string): Promise<boolean> {
+  const { readBudgetStop, budgetReason } = await import("./lib/budget-stop.js");
+  const stop = readBudgetStop();
+  if (stop !== null) process.stdout.write(`${budgetReason(role, stop)}; its output is not applied\n`);
+  return stop !== null;
+}
+
 async function writeSpecCommand(id: string | undefined, args: Args): Promise<number> {
   const from = args["from"];
   if (id === undefined || typeof from !== "string") die("usage: bsf write-spec ID --from PATH");
+  if (await stoppedOnBudget("spec")) return 0;
   const r = await writeSpec(new GitHub({ repo: requireRepo() }), id, from, nowIso(), await specGate(args));
   process.stdout.write(
     `spec stored on ${r.id}` +
@@ -4589,6 +4639,7 @@ async function specCheckCommand(args: Args): Promise<number> {
 async function writeTriageCommand(id: string | undefined, args: Args): Promise<number> {
   const from = args["from"];
   if (id === undefined || typeof from !== "string") die("usage: bsf write-triage WORK_ITEM --from PATH");
+  if (await stoppedOnBudget("triage")) return 0;
   const { writeTriage, triageProblems, recordStepRejection } = await import("./commands/run-lifecycle.js");
   const gh = new GitHub({ repo: requireRepo() });
   let result: unknown;
@@ -4658,6 +4709,12 @@ async function reportCommand(second: string | undefined, args: Args): Promise<nu
       const { checkBreakdownDir } = await import("./commands/breakdown.js");
       notes = checkBreakdownDir(dir, null).map((p) => `the breakdowns fall short: ${p}`);
     }
+    const { readBudgetStop, budgetReason, withdrawPass, BUDGET_REMEDY } = await import("./lib/budget-stop.js");
+    const stop = readBudgetStop();
+    if (stop !== null) {
+      if (role === "verifier" && withdrawPass(dir)) process.stdout.write("the verifier stopped on budget, so its pass is withdrawn\n");
+      notes = [`${budgetReason(role, stop)}. This report is unfinished. ${BUDGET_REMEDY}.`, ...notes];
+    }
     const r = await storeReport({
       gh, dir, role, workItem, attempt: Number.isInteger(attempt) && attempt > 0 ? attempt : 1, now: nowIso(),
       ...(typeof args["commit"] === "string" && args["commit"] !== "" ? { commit: args["commit"] } : {}),
@@ -4690,7 +4747,10 @@ async function reportCommand(second: string | undefined, args: Args): Promise<nu
     const { reportPath } = await import("./commands/pr-report.js");
     const { FactoryStore } = await import("./lib/store.js");
     const stored = await new FactoryStore(gh).data.readJson<{ attempt: number; degraded?: string[] }>(reportPath(workItem, "briefer"));
-    const r = briefShortfall(stored, attempt);
+    const { budgetStopOf } = await import("./commands/run-lifecycle.js");
+    // A briefer stopped at its cap is not asked again: the next try has the same one.
+    const capped = await budgetStopOf(new FactoryStore(gh), process.env["GITHUB_RUN_ID"] ?? "", ["briefer"]);
+    const r = capped === null ? briefShortfall(stored, attempt) : { short: false, feedback: "", why: "the briefer stopped on budget, so it is not asked again" };
     process.stdout.write(`${r.why}\n`);
     setOutput("short", String(r.short));
     setOutput("feedback", r.feedback);

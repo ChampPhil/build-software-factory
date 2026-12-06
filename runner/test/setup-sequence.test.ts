@@ -178,6 +178,26 @@ function writeRound(dir: string, files: Record<string, string>): void {
   }
 }
 
+describe("a setup writer stopped on budget", () => {
+  it("stops setup with the cap and the spend, whatever its round holds, and starts no other writer", { timeout: 60_000 }, async () => {
+    const { work, git: gitClient } = repo();
+    const { world, dispatches, store } = worldOf({ work, git: gitClient, trials: [] });
+    expect(await startStep(world, "")).toBe(0);
+    const started = dispatches.length;
+    const dir = join(work, "rounds", "capped");
+    writeRound(dir, {
+      "journeys.json": JSON.stringify({ schema: "journeys/1", journeys: [{ name: "See home" }] }),
+      "_agent-diag/agent-stdio.log": "[claude-harness] 2026-12-06T00:32:45.612Z attempt 1: AWF API proxy rejected the request with HTTP 403 max-AI-credits (2.40078/2) - trusted budget-abort evidence\n",
+    });
+    expect(await finishStep(world, "journeys", dir, "", "success")).toBe(2);
+    expect(dispatches).toHaveLength(started);
+    const failure = readRecord(store.get(SETUP_RECORD_PATH), "now").last_failure;
+    expect(failure?.code).toBe("budget-stop");
+    expect(failure?.detail).toContain("spent $0.024 and reached its cap of $0.02");
+    expect(failure?.detail).toContain("limits.max_step_usd");
+  });
+});
+
 describe("the whole setup sequence, with bad writer answers, no model and no GitHub", () => {
   it("retries a bad shape, a dropped journey, a pasted password and a missed boot, then opens the pull request", { timeout: 60_000 }, async () => {
     const { work, git: gitClient } = repo();

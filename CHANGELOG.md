@@ -6,6 +6,11 @@ sees in their upgrade pull request.
 
 ## v0.8.0 (2026-12-05)
 
+- A step the model proxy stopped at its cap (HTTP 403 max-AI-credits, which
+  read as "Failed to authenticate") now says it stopped on budget, with the cap,
+  the spend and what to change, on the status comment, the issue and the run
+  record. It is not retried; a partial change stays a draft on an escalated
+  item, and a stopped verifier never passes.
 - A planned agent verification passes only on the verifier's own `pass` for the
   commit: an agent refused, over budget, skipped or crashed fails the gate even
   when its job ended as a success, a later gates run on the commit verifies it
