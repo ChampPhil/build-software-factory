@@ -818,10 +818,12 @@ class Conversation {
 function sane(s: Summary): Summary {
   return {
     ...s,
-    build: saneComment(s.build, 8000),
-    goal: saneComment(s.goal, 1000),
-    decisions: s.decisions.map((d) => saneComment(d, 500)).filter((d) => d !== ""),
-    left_out: s.left_out.map((d) => saneComment(d, 500)).filter((d) => d !== ""),
+    // Nothing is cut for length: detail is placed, never dropped.
+    build: saneComment(s.build, Infinity),
+    goal: saneComment(s.goal, Infinity),
+    decisions: s.decisions.map((d) => saneComment(d, Infinity)).filter((d) => d !== ""),
+    left_out: s.left_out.map((d) => saneComment(d, Infinity)).filter((d) => d !== ""),
+    ...(s.details === undefined || s.details.trim() === "" ? {} : { details: saneComment(s.details, Infinity) }),
   };
 }
 
@@ -889,7 +891,8 @@ function readProposal(input: Readonly<Record<string, unknown>>): Omit<Summary, "
   const list = (v: unknown): string[] | null => (Array.isArray(v) && v.every((x) => typeof x === "string") ? v : null);
   const decisions = list(input["decisions"]);
   const leftOut = list(input["left_out"]);
-  return build === "" || goal === "" || decisions === null || leftOut === null ? null : { build, goal, decisions, left_out: leftOut };
+  const details = typeof input["details"] === "string" ? input["details"].trim() : "";
+  return build === "" || goal === "" || decisions === null || leftOut === null ? null : { build, goal, decisions, left_out: leftOut, ...(details === "" ? {} : { details }) };
 }
 
 export async function runTalk(o: TalkOptions): Promise<TalkReport> {

@@ -424,6 +424,7 @@
           "build",
           "comment",
           "decisions",
+          "details",
           "duplicate_of",
           "goal",
           "left_out",
@@ -465,6 +466,9 @@
         "type": "array"
       },
       "/properties/summaries/items/properties/left_out/items": {
+        "type": "string"
+      },
+      "/properties/summaries/items/properties/details": {
         "type": "string"
       },
       "/properties/summaries/items/properties/duplicate_of": {
@@ -1282,6 +1286,7 @@
           "cycle_time_p50_sec",
           "cycle_time_p90_sec",
           "escalated",
+          "hardening_breaker",
           "human_interactions_per_pr",
           "merged",
           "revert_rate",
@@ -1336,6 +1341,31 @@
       },
       "/properties/metrics/properties/revert_rate": {
         "ref": "_common.json#/$defs/ratio"
+      },
+      "/properties/metrics/properties/hardening_breaker": {
+        "type": "object",
+        "properties": [
+          "limit",
+          "streak",
+          "tripped"
+        ],
+        "required": [
+          "limit",
+          "streak",
+          "tripped"
+        ],
+        "additionalProperties": false
+      },
+      "/properties/metrics/properties/hardening_breaker/properties/tripped": {
+        "type": "boolean"
+      },
+      "/properties/metrics/properties/hardening_breaker/properties/streak": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "/properties/metrics/properties/hardening_breaker/properties/limit": {
+        "type": "integer",
+        "minimum": 1
       },
       "/properties/metrics/properties/by_pipeline": {
         "type": "object"
@@ -4091,10 +4121,13 @@
       "/": {
         "type": "object",
         "properties": [
+          "blocked",
           "body",
+          "build_anyway",
           "closed_at",
           "created_at",
           "fingerprint",
+          "found_in",
           "gate_reruns",
           "goal",
           "id",
@@ -4236,6 +4269,53 @@
         "type": "array"
       },
       "/properties/runs/items": {
+        "ref": "_common.json#/$defs/runId"
+      },
+      "/properties/blocked": {
+        "type": "object",
+        "properties": [
+          "action",
+          "kind",
+          "reason",
+          "ref",
+          "since"
+        ],
+        "required": [
+          "action",
+          "kind",
+          "reason",
+          "since"
+        ],
+        "additionalProperties": false
+      },
+      "/properties/blocked/properties/kind": {
+        "enum": [
+          "\"base_red\"",
+          "\"budget\"",
+          "\"other\"",
+          "\"person\"",
+          "\"settings\""
+        ]
+      },
+      "/properties/blocked/properties/reason": {
+        "type": "string"
+      },
+      "/properties/blocked/properties/action": {
+        "type": "string"
+      },
+      "/properties/blocked/properties/since": {
+        "type": "string"
+      },
+      "/properties/blocked/properties/ref": {
+        "type": "null|string"
+      },
+      "/properties/build_anyway": {
+        "type": "boolean"
+      },
+      "/properties/found_in": {
+        "type": "array"
+      },
+      "/properties/found_in/items": {
         "ref": "_common.json#/$defs/runId"
       },
       "/properties/pr": {

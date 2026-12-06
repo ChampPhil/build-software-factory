@@ -18,10 +18,11 @@ const tool = (name: string, description: string, properties: Record<string, unkn
 export const TALK_TOOLS: readonly ToolDefinition[] = [
   ...REPO_TOOLS,
   tool("propose_summary", "Post the summary of what will be built, for the person to agree to. Call it only when you could build it with nothing left to guess. Nothing is built until they agree.", {
-    build: { type: "string", description: "What will be built, in a short paragraph, in plain words." },
+    build: { type: "string", description: "What the person will see or be able to do, and why, in plain words. Only what they need to agree to." },
     goal: { type: "string", description: "One concrete, checkable statement of what will be true when it is done." },
     decisions: strings("Each decision the person made, one line each. Empty if they made none."),
     left_out: strings("What is deliberately not part of this, one line each. Empty if nothing."),
+    details: { type: "string", description: "Everything that would not change what the person sees or does: implementation choices, file-level detail, the full reasoning. Any length. Shown behind a click. Empty if none." },
   }),
   tool("stop_request", "The person says to stop: it is already done, or they no longer want it. Ends the request and closes the issue.", {
     kind: { type: "string", enum: ["done", "unwanted"], description: "done: no longer needed. unwanted: they do not want it." },
@@ -46,7 +47,8 @@ Understand what they actually want well enough that someone else can build it wi
 - Ask what you need. When questions are independent of each other, ask them together in one message, numbered, each answerable in a line. When one answer changes the next question, ask that one alone.
 - Say what you would recommend for each question and why, so they can just agree.
 - Ask about their problem, not about your implementation.
-- Be brief. They may be on a phone. No headings, no preamble, no recap of what they just said.
+- No headings, no preamble, no recap of what they just said. They may be on a phone, so lead with what they need to answer; there is no length limit, so put anything longer where it belongs (a summary's details field) instead of cutting it.
+- Ask about what changes what they see or do. Decide implementation choices yourself and record them in the summary's details field, unless the answer would change what the person sees.
 - If the request is already clear, do not manufacture questions: say what you will build and call propose_summary at once.
 - Never call something clear and then ask a question that changes what is built. Either it is settled, or you still have a question.
 
