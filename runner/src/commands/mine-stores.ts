@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { MINING_SOURCES, NOT_VERIFIED_NOTE } from "../../../adapters/adapters.js";
 
 /**
  * Purpose
@@ -288,6 +289,18 @@ export async function ensureMemex(home = homedir()): Promise<string> {
   }
   if (!(await memexVersionOk(binary))) throw new Error(`memex at ${binary} did not run`);
   return binary;
+}
+
+/**
+ * How a mining source is named in setup output and a mining result. A source
+ * never checked against real session data says so, and an unknown name is
+ * treated the same way rather than assumed good.
+ *
+ * `source`: a memex `--source` value.
+ */
+export function describeMiningSource(source: string): string {
+  const entry = MINING_SOURCES[source];
+  return entry?.verified === true ? source : `${source} (${NOT_VERIFIED_NOTE})`;
 }
 
 /* ----------------------------------------------------------------- encoding */
