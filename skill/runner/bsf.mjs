@@ -25786,6 +25786,10 @@ var init_policy_run = __esm({
 // src/commands/acknowledge.ts
 function issueOf(d) {
   const kind = d.event.kind;
+  if (kind === "retry_requested" && d.event.mangled_retry === true) {
+    const m2 = /^#(\d+)$/.exec(d.event.ref ?? "");
+    return m2 === null ? null : Number(m2[1]);
+  }
   if (kind !== "issue_opened" && kind !== "issue_labeled" && kind !== "issue_comment") return null;
   const m = /^#(\d+)$/.exec(d.event.ref ?? "");
   return m === null ? null : Number(m[1]);
@@ -25804,7 +25808,7 @@ function acknowledgement(d, acceptLabel) {
       if (d.workItem.goal !== void 0) lines.push(`The goal it will check against: ${d.workItem.goal}`);
       if (d.workItem.success_check !== void 0) lines.push(`How it will know: ${d.workItem.success_check}`);
       if (d.workItem.routing?.by === "chief_of_staff") lines.push("If that is the wrong kind of work, you can move it from the dashboard.");
-      lines.push("Next it reads the request. If something is unclear it will ask one question here before it writes any code, and you can answer by replying on this issue.");
+      lines.push("Next it reads the request. If something is unclear it will ask here what it needs before it writes any code (together, when the questions are independent), and you can answer by replying on this issue.");
       return { issue, body: lines.join("\n\n") };
     }
     case "waiting_trust":
@@ -25822,6 +25826,7 @@ function acknowledgement(d, acceptLabel) {
     case "retries_open_item":
       return { issue, body: "Trying this again." };
     case "retry_refused":
+      if (d.event.mangled_retry === true) return { issue, body: `From the factory: ${d.reason}.` };
       return { issue, body: `I couldn't retry this: ${d.reason}.` };
     default:
       return null;
@@ -28147,6 +28152,7 @@ var init_corrections = __esm({
 // src/commands/intake.ts
 var intake_exports = {};
 __export(intake_exports, {
+  MANGLED_RETRY_REASON: () => MANGLED_RETRY_REASON,
   chooseDispatches: () => chooseDispatches,
   detectRequestKind: () => detectRequestKind,
   fingerprint: () => fingerprint,
@@ -28295,6 +28301,9 @@ function decide(incoming, ctx) {
   }
   const accepted = (event.labels ?? []).includes(ctx.policy.trust.accept_label);
   if (event.kind === "retry_requested") {
+    if (event.mangled_retry === true) {
+      return { event, workItem: null, outcome: "retry_refused", reason: MANGLED_RETRY_REASON, duplicateShortlist: [] };
+    }
     if (!trusted) {
       return { event, workItem: null, outcome: "ignored_untrusted_retry", reason: `${event.actor} is not trusted to retry work`, duplicateShortlist: [] };
     }
@@ -28671,7 +28680,7 @@ function chooseDispatches(queued, opts) {
     reason: slots === 0 ? `no slots free (${opts.running}/${opts.maxRuns} running)` : `${slots} slot(s) free; dispatched ${dispatch.length}`
   };
 }
-var ROUTE, STOP;
+var MANGLED_RETRY_REASON, ROUTE, STOP;
 var init_intake = __esm({
   "src/commands/intake.ts"() {
     "use strict";
@@ -28679,6 +28688,7 @@ var init_intake = __esm({
     init_request_text();
     init_scope();
     init_corrections();
+    MANGLED_RETRY_REASON = "this looks like a `/retry` that your shell rewrote into a file path (Git Bash on Windows turns a leading `/retry` into `C:/Program Files/Git/retry`), so it was not run. Post it again quoted (`gh issue comment N --body '/retry'` with the slash inside the quotes), or start it with two slashes (`//retry`), or retry from the dashboard, or run `bsf retry N`, which never goes through the shell";
     ROUTE = {
       issue_opened: { pipeline: "product_work", cls: "request" },
       issue_labeled: { pipeline: "product_work", cls: "request" },
@@ -32017,6 +32027,8 @@ var stop_exports = {};
 __export(stop_exports, {
   STOP_CLOSED: () => STOP_CLOSED,
   STOP_DONE: () => STOP_DONE,
+  STOP_DROPPED: () => STOP_DROPPED,
+  STOP_DROPPED_CLOSING: () => STOP_DROPPED_CLOSING,
   STOP_UNWANTED: () => STOP_UNWANTED,
   cancelPendingRuns: () => cancelPendingRuns,
   intentPrompt: () => intentPrompt,
@@ -32082,14 +32094,14 @@ async function cancelPendingRuns(gh, workItem, skip = []) {
   }
   return cancelled;
 }
-async function sayStopped(gh, issue, why, reason) {
-  const say2 = why === "done" ? STOP_DONE : why === "unwanted" ? STOP_UNWANTED : STOP_CLOSED;
+async function sayStopped(gh, issue, why, reason, closeToo = false) {
+  const say2 = why === "done" ? STOP_DONE : why === "unwanted" ? STOP_UNWANTED : why === "dropped" ? closeToo ? STOP_DROPPED_CLOSING : STOP_DROPPED : STOP_CLOSED;
   const body = reason === void 0 || reason.trim() === "" ? say2 : `${say2}
 
 ${reason.trim()}`;
   const { postOnce: postOnce2 } = await Promise.resolve().then(() => (init_brainstorm(), brainstorm_exports));
   await postOnce2(gh, issue, body).catch(() => void 0);
-  if (why === "closed") return;
+  if (why === "closed" || why === "dropped" && !closeToo) return;
   await gh.send("PATCH", `repos/${gh.repo}/issues/${issue}`, { state: "closed", state_reason: why === "done" ? "completed" : "not_planned" }).catch(() => void 0);
 }
 async function stopRequest(opts) {
@@ -32107,7 +32119,7 @@ async function stopRequest(opts) {
   if (opts.issue !== null) await sayStopped(gh, opts.issue, opts.why);
   return { dropped: r.dropped.length > 0, cancelledRuns: cancelled, closedPrs: r.closedPrs };
 }
-var INTENTS, STOP_DONE, STOP_UNWANTED, STOP_CLOSED;
+var INTENTS, STOP_DONE, STOP_UNWANTED, STOP_DROPPED, STOP_DROPPED_CLOSING, STOP_CLOSED;
 var init_stop = __esm({
   "src/commands/stop.ts"() {
     "use strict";
@@ -32115,6 +32127,8 @@ var init_stop = __esm({
     INTENTS = ["continue", "stop_done", "stop_unwanted", "unclear"];
     STOP_DONE = "Alright, I'll stop here. Closing this as done.";
     STOP_UNWANTED = "Alright, I'll stop here. Closing this.";
+    STOP_DROPPED = "From the factory: an owner dropped the work on this request, so nothing more will be built for it. The issue is still open; close it if you are finished with it, or comment `/retry` to hand it back.";
+    STOP_DROPPED_CLOSING = "From the factory: an owner dropped the work on this request and asked for it to be closed. Closing this.";
     STOP_CLOSED = "Alright, I've stopped working on this.";
   }
 });
@@ -32225,6 +32239,7 @@ __export(intake_run_exports, {
   correctionChanges: () => correctionChanges,
   eventId: () => eventId,
   isGhAwReport: () => isGhAwReport,
+  mangledRetry: () => mangledRetry,
   missedIssues: () => missedIssues,
   normalizeEvent: () => normalizeEvent,
   prItemsFor: () => prItemsFor,
@@ -32285,10 +32300,12 @@ function normalizeEvent(eventName, payload, now, ci) {
     if (payload.action !== "created") return null;
     const onPr = payload.pull_request !== void 0 || payload.issue?.pull_request != null || eventName === "pull_request_review_comment";
     const closed = payload.issue?.state === "closed";
-    if (retryRequested(payload.comment.body)) {
+    const mangled = !retryRequested(payload.comment.body) && mangledRetry(payload.comment.body);
+    if (retryRequested(payload.comment.body) || mangled) {
       return {
         id,
         kind: "retry_requested",
+        ...mangled ? { mangled_retry: true } : {},
         at: payload.comment.created_at ?? now,
         actor: payload.comment.user?.login ?? "unknown",
         actor_association: assoc(payload.comment.author_association),
@@ -32437,7 +32454,12 @@ function candidateDecision(eventName, payload) {
   return { id, status: kind === "candidate_accept" ? "accepted" : "rejected", by: payload.sender?.login ?? "unknown" };
 }
 function retryRequested(body) {
-  return body != null && /^\s*\/retry(\s|$)/.test(body);
+  return body != null && /^\s*\/{1,2}retry(\s|$)/.test(body);
+}
+function mangledRetry(body) {
+  if (body == null) return false;
+  const first = body.trim().split(/\r?\n/, 1)[0] ?? "";
+  return first.length <= 200 && /^(?:[A-Za-z]:[\\/]|\/[a-z]\/)[^\r\n]*?[\\/]retry(?:\s|$)/.test(first);
 }
 function practiceText(body) {
   if (body == null) return null;
@@ -75304,6 +75326,9 @@ var init_brief = __esm({
   }
 });
 
+// src/cli.ts
+import { execFileSync as execFileSync14 } from "node:child_process";
+
 // src/commands/settings-run.ts
 init_settings();
 import { existsSync, readFileSync as readFileSync2, writeFileSync } from "node:fs";
@@ -77288,6 +77313,7 @@ import { existsSync as existsSync24, readFileSync as readFileSync26, readdirSync
 import { join as join28 } from "node:path";
 init_sandbox();
 var ROLES = ["triage", "spec", "builder", "verifier", "gardener", "hardener", "scorer"];
+var UPDATE_INSTALL = "run the update install: `node scripts/install-factory.mjs --into <checkout>` from the skill folder (it restores missing files and keeps yours; see references/re-running.md)";
 var CONTEXT = ["feature-map.md", "runbook.md", "fundamentals.md", "history.md"];
 var TRIGGERS = [
   "factory-intake.yml",
@@ -77396,7 +77422,7 @@ async function runDoctor(opts) {
   ]) {
     const path5 = join28(def, file);
     if (!existsSync24(path5)) {
-      add2("definition", "broken", `${file} is missing`, "restore it from the template, or re-run setup");
+      add2("definition", "broken", `${file} is missing`, UPDATE_INSTALL);
       continue;
     }
     const problem = yamlProblem(path5, schema);
@@ -77424,7 +77450,7 @@ async function runDoctor(opts) {
         `roles/${role}.yaml is missing, but factory.yaml gives ${role} a model, so that step cannot run`,
         // Not "drop it from factory.yaml": the schema requires a model for
         // every role, so removing one makes factory.yaml invalid instead.
-        "restore it from the template, or re-run setup"
+        UPDATE_INSTALL
       );
     }
   }
@@ -77432,7 +77458,7 @@ async function runDoctor(opts) {
   for (const file of CONTEXT) {
     const path5 = join28(def, "context", file);
     if (!existsSync24(path5)) {
-      add2("context", "degraded", `context/${file} is missing`, "re-run setup");
+      add2("context", "degraded", `context/${file} is missing`, UPDATE_INSTALL);
     } else if (readFileSync26(path5, "utf8").trim() === "") {
       add2("context", "degraded", `context/${file} is empty`, null);
     }
@@ -77440,7 +77466,7 @@ async function runDoctor(opts) {
   did("rubrics");
   for (const file of rubricsOf(config)) {
     if (!existsSync24(join28(def, "rubrics", file))) {
-      add2("rubrics", "degraded", `rubrics/${file} is missing, so that pipeline cannot be scored`, "re-run setup");
+      add2("rubrics", "degraded", `rubrics/${file} is missing, so that pipeline cannot be scored`, UPDATE_INSTALL);
     }
   }
   did("guardrails");
@@ -77466,17 +77492,17 @@ async function runDoctor(opts) {
   const wf = join28(opts.root, ".github/workflows");
   const roleWorkflows = wantedRoles;
   if (!existsSync24(wf)) {
-    add2("workflows", "broken", ".github/workflows is not there", "re-run setup");
+    add2("workflows", "broken", ".github/workflows is not there", UPDATE_INSTALL);
   } else {
     const present = new Set(readdirSync16(wf));
     for (const file of TRIGGERS) {
       if (!present.has(file)) {
-        add2("workflows", "broken", `${file} is missing, so that part of the factory never fires`, "re-run setup");
+        add2("workflows", "broken", `${file} is missing, so that part of the factory never fires`, UPDATE_INSTALL);
       }
     }
     for (const role of roleWorkflows) {
       if (!present.has(`factory-role-${role}.md`)) {
-        add2("workflows", "broken", `factory-role-${role}.md is missing`, "re-run setup");
+        add2("workflows", "broken", `factory-role-${role}.md is missing`, UPDATE_INSTALL);
       }
     }
     findings.push(...(await staleLockFiles(opts.root, ".github/workflows")).map(lockFinding));
@@ -80518,7 +80544,9 @@ var USAGE2 = `bsf ${VERSION3} \u2014 Build Software Factory runner
   bsf run announce WORK_ITEM
       Make sure a run that produced no PR still told the author why.
   bsf run closed --pr N --merged true|false
-  bsf run drop --items ID[,ID...] --why TEXT
+  bsf run drop --items ID[,ID...] --why TEXT [--close-issue]
+      Take work back. The request's issue stays open (the factory comments on
+      it, labelled as from the factory) unless --close-issue is given.
   bsf spec check --file PATH [--pipeline P]
   bsf sandbox report --from PATH [--work-item ID]
       Store the spec role's plan and acceptance checks on the work item.
@@ -80684,7 +80712,7 @@ var USAGE2 = `bsf ${VERSION3} \u2014 Build Software Factory runner
   bsf version
 
 Environment:
-  GITHUB_REPOSITORY   owner/name (set by Actions)
+  GITHUB_REPOSITORY   owner/name (set by Actions; from a checkout it is read from the origin remote)
   GH_TOKEN            the job's installation token
   FACTORY_APP_LOGINS  comma-separated App logins whose approvals never count
 `;
@@ -80713,10 +80741,20 @@ function parse2(argv) {
 }
 function requireRepo() {
   const repo = process.env["GITHUB_REPOSITORY"];
-  if (repo === void 0 || repo === "") {
-    die("GITHUB_REPOSITORY is not set. Outside Actions, set it to owner/name.");
+  if (repo !== void 0 && repo !== "") return repo;
+  const inferred = repoFromCheckout();
+  if (inferred === null) {
+    die("could not tell which repository: GITHUB_REPOSITORY is not set and this directory has no GitHub origin remote. Run it inside a checkout, or set GITHUB_REPOSITORY=owner/name.");
   }
-  return repo;
+  return inferred;
+}
+function repoFromCheckout() {
+  try {
+    const out = execFileSync14("git", ["remote", "get-url", "origin"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    return repoSlug(out);
+  } catch {
+    return null;
+  }
 }
 function appLogins() {
   const raw = process.env["FACTORY_APP_LOGINS"] ?? "";
@@ -81758,7 +81796,8 @@ roles: ${roles.join(" -> ") || "(none)"}
     for (const id of r.dropped) {
       cancelledRuns.push(...await cancelPendingRuns2(gh, id, [...cancelledRuns, ...Number.isFinite(self2) && self2 > 0 ? [self2] : []]));
       const issue = issues.get(id);
-      if (issue !== void 0) await sayStopped2(gh, issue, "unwanted", why === "no reason given" ? void 0 : `Why: ${why}`);
+      const closeIssue = args["close-issue"] === true || args["close-issue"] === "true";
+      if (issue !== void 0) await sayStopped2(gh, issue, "dropped", why === "no reason given" ? void 0 : `Why: ${why}`, closeIssue);
     }
     process.stdout.write(
       `dropped ${r.dropped.length}: ${r.dropped.join(", ") || "none"}
@@ -83158,8 +83197,8 @@ async function uninstallCommand(args) {
   const root = typeof args["root"] === "string" ? args["root"] : process.cwd();
   const gh = new GitHub({ repo: requireRepo() });
   const branch = typeof args["branch"] === "string" ? args["branch"] : await gh.defaultBranch();
-  const { execFileSync: execFileSync14 } = await import("node:child_process");
-  const tracked = execFileSync14("git", ["-C", root, "ls-files"], { encoding: "utf8" }).split("\n").filter((l) => l !== "");
+  const { execFileSync: execFileSync15 } = await import("node:child_process");
+  const tracked = execFileSync15("git", ["-C", root, "ls-files"], { encoding: "utf8" }).split("\n").filter((l) => l !== "");
   const agents = await Promise.resolve().then(() => (init_local_hook_agents(), local_hook_agents_exports));
   const hookEnv = agents.realEnv();
   const hooked = agents.installedAgents(hookEnv, root);

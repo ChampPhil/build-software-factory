@@ -175,7 +175,7 @@ export default function Briefing() {
             <section>
               <h2 className="part">How a request goes</h2>
               <ol className="how">
-                <li><b>It asks.</b> One question at a time, until it can say what it&rsquo;s about to build.</li>
+                <li><b>It asks.</b> What it needs, together when the questions are independent, until it can say what it&rsquo;s about to build.</li>
                 <li><b>It builds.</b> Usually 10 to 40 minutes on GitHub Actions, inside your budget.</li>
                 <li><b>It proves.</b> Drives your app in a sandbox and records what it sees.</li>
                 <li><b>You merge.</b> From here; you shouldn&rsquo;t need to open GitHub.</li>

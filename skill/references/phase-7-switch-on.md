@@ -161,3 +161,21 @@ Keep it to what they need to know:
   merging each one. Say that. Do not claim more.
 - **Say nothing about the dashboard you have not checked.** If it has not
   loaded, say that instead.
+
+### Tools the hand-off uses, and what to do without each
+
+Do not assume an operating system or a shell. Every command above and in the
+closing message has a way round it, so a missing tool never ends the hand-off.
+
+| Tool | Used for | If it is missing |
+| --- | --- | --- |
+| `node` (20 or later) | running `bsf` and the skill's scripts | `bsf` needs it, so install it first; nothing else here can stand in for it |
+| `git` | the checkout, branches, `bsf` finding the repository from `origin` | none: a checkout is required. Without `origin`, pass `--repo OWNER/NAME` |
+| `gh` | opening pull requests, reading the ledger | `bsf comment N --body TEXT` and `bsf retry N` post through the API with `GH_TOKEN`; a pull request can be opened in the browser from the branch's link |
+| `jq` | nothing the factory needs: no step requires it | read the JSON as it is, or filter it with `node -e "..."` or `python -c "..."`; never stop for it |
+| `curl` | checking the dashboard link loads | open the link in a browser, or `node -e "fetch(process.argv[1]).then(r=>console.log(r.status))" URL` |
+| A shell that keeps a leading `/` | posting `/retry` or `/agree` as a comment | Git Bash on Windows rewrites `/retry` into `C:/Program Files/Git/retry`. Quote it (`--body '/retry'`), write `//retry`, use `bsf retry N`, or use the dashboard |
+
+`bsf` commands that need the repository (`GITHUB_REPOSITORY` in Actions) read it
+from `git remote get-url origin` when it is not set, so they work from any
+checkout without exporting anything.
