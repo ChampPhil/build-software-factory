@@ -8,6 +8,7 @@ import { loadManifest } from "./sandbox.js";
 import { MEDIA_REF } from "../lib/dataref.js";
 import { FactoryStore, json, workItemPath } from "../lib/store.js";
 import { assertValid } from "../lib/schema.js";
+import { screenshotProblem } from "../lib/artifact-honesty.js";
 import { clock, mb, processRecordings, FILE_CAP_BYTES, VIDEO_EXT as RECORDING_EXT, type RecordedVideo } from "../lib/recordings.js";
 import { attributionMarkdown } from "../lib/brand.js";
 
@@ -339,6 +340,11 @@ export async function storeReport(opts: {
       // itself, which is the one thing here that has to fail.
       problems.push(`${opts.role} names ${rel}, which it did not write`);
       continue;
+    }
+    // A blank screenshot is a bad artifact, flagged as a problem with that file.
+    if (extname(rel).toLowerCase() === ".png") {
+      const blank = screenshotProblem(rel, abs);
+      if (blank !== null) problems.push(blank);
     }
     const size = statSync(abs).size;
     if (size > FILE_CAP_BYTES) {
