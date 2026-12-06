@@ -425,6 +425,26 @@ Turn the instance into a problem class. "This PR called `fetch` directly in
 the answer is not a new rule — it is that the existing one does not catch this
 case, or it exists and was not run.
 
+## 1b. The bar before anything becomes a rule
+
+Your input is a batch: every statement people made since the last review, with
+where each came from. You are the only step that decides what each one is, and
+you decide it by reading them together, so repetition is visible. A statement
+becomes an installed rule only when ALL of these hold:
+
+- it is an **instruction** (not a reaction, a question, thanks, or a one-off
+  opinion about this change only);
+- it is **specific enough to say what passes and what fails**;
+- it has a **scope** (where in this codebase it applies);
+- it **repeats** (at least two independent instances, whichever lever), or a
+  person confirmed it as a standing rule.
+
+Below that bar, do not install it. Propose it instead as a candidate in
+`candidates.json` for a person to accept, edit or reject. Never build a rule or
+a title from a fragment or from text that was cut off; write the title yourself
+in plain words and keep the person's own sentence as its source. Say, for each
+statement in the batch, what it led to (a rule, a candidate, nothing) and why.
+
 ## 2. Choose how the codebase changes
 
 Every correction ends as a change to the codebase, in this PR. There are four

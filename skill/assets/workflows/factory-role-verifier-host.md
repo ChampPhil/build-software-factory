@@ -622,8 +622,8 @@ any text. Write `/tmp/gh-aw/agent/bsf/media/report.json`
 }
 ```
 
-- `blocks` must include the side effect, a screenshot, and at least one
-  diagram, in the order that tells the story. A file path is inside
+- `blocks` hold the evidence each acceptance check calls for, in the order that
+  tells the story. Nothing is required: a change with nothing to watch says so. A file path is inside
   `/tmp/gh-aw/agent/bsf/media/`. Put the video of the journeys first when
   you recorded one; it is the proof a reviewer trusts most. A caption is optional
   (`{ "type": "file", "file": "recordings/verification.webm", "caption": "The journey, in order" }`).
@@ -635,9 +635,9 @@ any text. Write `/tmp/gh-aw/agent/bsf/media/report.json`
 
 ## The verdict
 
-`pass` only when every journey passed and the pull request has the side
-effect, a screenshot, and at least one diagram. `fail` when something you ran
+`pass` only when every journey passed. `fail` when something you ran
 showed the change wrong, or evidence you could have captured is missing.
+Say plainly what you could not observe; that is never a failure by itself.
 `could_not_verify` when nothing you ran failed but a check the change needs
 cannot be run here (see below). For each
 failed journey, say what you did, what you expected, what happened, and the

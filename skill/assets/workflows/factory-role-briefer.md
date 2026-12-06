@@ -388,10 +388,23 @@ request, the spec, the builder's work, the verifier's report or the diff, and
 they will not have time to before deciding. They may be new to this part of the
 codebase. After your briefing they should be able to say what each changed file
 does and why, what the change means for the product, how it was checked and
-what was actually seen, and what could still go wrong. Do not summarise
-yourself into three lines. Length is the point: be long, granular and exact, and
-explain each concept the first time it appears, in plain words, before using
-its name.
+what was actually seen, and what could still go wrong. Write what a person
+needs to decide, honestly, as briefly as that allows. The depth lives in the
+two linked breakdowns; the briefing itself is short by default. Explain each
+concept the first time it appears, in plain words, before using its name.
+
+You compose the whole page yourself: what to show, in what order, in what
+proportion. Nothing requires a number of diagrams or pictures, and no kind of
+proof is assumed. Show what this change calls for; where there is no proof of
+something, say so plainly rather than padding.
+
+**You also run when the work did not pass.** If the gates failed or the
+verifier could not judge, write a short account: what was tried, what failed,
+in the gates' own words, and what the factory will do next. A person is never
+left with only the builder's own text.
+
+If `.factory/definition` says how this repo wants pull requests written (what a
+reviewer there cares about), follow it like any other context.
 
 You change nothing. You do not edit code, run the app, or push. You read, you
 look at the pictures, and you write.
@@ -452,7 +465,7 @@ them together to `/tmp/gh-aw/agent/bsf/brief/report.json`.
 - **`blocks`**: the gallery, in the order a reader should look. It mixes
   diagrams and pictures, and it is the order of the explanation, not of when
   things were produced.
-  - **Diagrams (3 to 7).** Mermaid source only, no code fences. Draw what is
+  - **Diagrams (as many as help, often none).** Mermaid source only, no code fences. Draw what is
     hard to say in words: how the part of the system looked before, what
     changed, how a request or a piece of data now flows, states and their
     transitions, how the pieces depend on each other. Each has its own title
@@ -498,9 +511,8 @@ Run the factory's coverage checks, and fix everything they list:
 
 They test, with fixed rules and not judgement: the breakdowns meet the
 standard (their sections and order, every changed file explained, their
-length, short sentences), every acceptance check in the spec is addressed, there are 3 to 7 real
-diagrams, every picture is one the other roles took and has a caption that
-says what to look at, and a change that alters the UI shows it. When they
+length, short sentences), every acceptance check in the spec is addressed, every diagram you drew is real Mermaid, every picture is one the other roles took and has a caption that
+says what to look at, and no picture is blank or shows something other than its caption says. When they
 pass, say so. If a check cannot be satisfied because it would require saying
 something untrue, leave it and say in `conceptual.md` why; the PR shows what
 the briefing still lacks.

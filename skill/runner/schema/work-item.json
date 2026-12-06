@@ -123,6 +123,31 @@
     },
     "runs": {
       "type": "array",
+      "description": "Only the runs this item started. Where a finding came from is found_in.",
+      "items": {
+        "$ref": "_common.json#/$defs/runId"
+      }
+    },
+    "blocked": {
+      "type": "object",
+      "description": "Why the factory is holding this request: a reason, and the one action that clears it. One state, read by the run, the issue comment and every dashboard page. While it is set nothing dispatches the item, so no attempt starts while the block is unchanged.",
+      "additionalProperties": false,
+      "required": ["kind", "reason", "action", "since"],
+      "properties": {
+        "kind": { "enum": ["settings", "person", "base_red", "budget", "other"] },
+        "reason": { "type": "string", "description": "Plain words: what it is waiting for." },
+        "action": { "type": "string", "description": "The one thing that clears it, in plain words." },
+        "since": { "type": "string", "format": "date-time" },
+        "ref": { "type": ["string", "null"], "description": "Where to act: a dashboard path or an issue/PR reference." }
+      }
+    },
+    "build_anyway": {
+      "type": "boolean",
+      "description": "A person said to build although the base branch already fails its checks (/build-anyway). The result is marked as built on a failing base."
+    },
+    "found_in": {
+      "type": "array",
+      "description": "For an item filed by review: the runs its findings came from. Evidence, never this item's own runs, so closing this item's PR touches none of them.",
       "items": {
         "$ref": "_common.json#/$defs/runId"
       }

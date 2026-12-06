@@ -670,10 +670,16 @@ Before you finish, write into `/tmp/gh-aw/agent/bsf/report/`:
   }
   ```
 
-- `blocks` for this change must include a screenshot of the behavior you
-  clicked, a side effect of that click (a saved row, a caught message, a test
-  payment, or the response the action wrote), and at least one diagram of the
-  flow the change touches. Files go under `report/files/`.
+- `blocks` hold the evidence this change calls for, and nothing is required of
+  them. Ask who or what consumes the change and what they would see, and show
+  that: a page, a command and its output, a response, a file the program
+  reads, a test the change is covered by, a diagram when the flow is hard to
+  say in words. A docs edit, a refactor under tests or a config change may have
+  nothing to watch: then say so in `conceptual.md` instead of attaching
+  something that proves nothing. List what you did not observe. Look at each
+  picture the way the person who uses it would, at the size they will see it;
+  if you notice something hard to read or cut off, fix it before you finish.
+  Files go under `report/files/`.
 - **Record a video of the change working.** It is the proof a reviewer
   trusts most, and the dashboard plays it beside the diff. Record whenever
   there is anything to watch: a page you clicked through, a command and its
@@ -687,7 +693,11 @@ Before you finish, write into `/tmp/gh-aw/agent/bsf/report/`:
   playwright-cli video-stop
   ```
 
-  Run `video-stop` before you close the browser. Leave the video out only when
+  A recording runs on the wall clock, so thinking time and waits end up on it
+  as frozen frames. Start it when the journey starts, do nothing else while it
+  runs, and stop it when the journey ends; wait for the app to answer before
+  you start. A recording that is mostly one still frame is flagged as a bad
+  artifact. Run `video-stop` before you close the browser. Leave the video out only when
   there is truly nothing to watch, and say why in `conceptual.md`. No check
   fails a PR for lacking one; reviewers notice.
 - `focus`: the biggest changes a reviewer should be aware of — a new

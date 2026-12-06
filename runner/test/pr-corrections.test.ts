@@ -74,12 +74,12 @@ describe("what counts as a correction", () => {
 });
 
 describe("intake turns a correction on a factory PR into hardening, with no label", () => {
-  it("makes a hardening work item that links back to the words and the run", () => {
+  it("captures the words against the run and starts no work of its own", () => {
     const d = runIntake([ev()], ctx()).decisions[0]!;
     expect(d.outcome).toBe("correction_captured");
-    expect(d.workItem).toMatchObject({ pipeline: "hardening", trigger_class: "self", status: "queued", pr: null, parent: "wi_PRODUCT", source: { kind: "correction", ref: "#7" } });
-    expect(d.workItem!.body).toContain("https://github.com/o/r/pull/7#c1");
-    expect(d.workItem!.body).toContain("apiClient");
+    expect(d.workItem).toBeNull();
+    expect(d.correction!.url).toBe("https://github.com/o/r/pull/7#c1");
+    expect(d.correction!.text).toContain("apiClient");
     expect(d.correction).toMatchObject({ kind: "review_comment", by: "philip" });
     expect(d.correctedItem).toBe("wi_PRODUCT");
   });
@@ -91,7 +91,7 @@ describe("intake turns a correction on a factory PR into hardening, with no labe
     const push = runIntake([ev({ id: 1, kind: "human_push", body: "fix the total", files: ["lib/total.ts"], url: "https://github.com/o/r/compare/a...b" })], ctx()).decisions[0]!;
     expect(push.outcome).toBe("correction_captured");
     expect(push.correction?.kind).toBe("human_push");
-    expect(push.workItem!.body).toContain("lib/total.ts");
+    expect(push.correction!.text).toContain("lib/total.ts");
   });
 
   it("does not harden on hardening: a comment on a hardening PR reviews that PR", () => {
@@ -127,13 +127,8 @@ describe("intake turns a correction on a factory PR into hardening, with no labe
     expect(runIntake([ev({ kind: "human_push", pr: 99 })], ctx()).decisions[0]!.outcome).toBe("ignored_not_factory_pr");
   });
 
-  it("folds the same correction said twice into one work item", () => {
-    const first = runIntake([ev()], ctx()).decisions[0]!;
-    const open = [{ work_item: "wi_NEW", fingerprint: first.workItem!.fingerprint, status: "queued", pipeline: "hardening" as const }];
-    const second = runIntake([ev({ id: 2 })], ctx({ openItems: open })).decisions[0]!;
-    expect(second.workItem).toBeNull();
-    expect(second.outcome).toBe("context_for_open_item");
-    expect(second.openItem).toBe("wi_NEW");
+  it("captures the same correction said twice without opening anything", () => {
+    for (const id of [1, 2]) expect(runIntake([ev({ id })], ctx()).decisions[0]!.workItem).toBeNull();
   });
 
   it("keeps a comment a plain revision when intake could not look up the PR", () => {

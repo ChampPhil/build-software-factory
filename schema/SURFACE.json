@@ -665,6 +665,136 @@
         ]
       }
     },
+    "capture-profile.json": {
+      "/": {
+        "type": "object",
+        "properties": [
+          "schema",
+          "surfaces"
+        ],
+        "required": [
+          "schema",
+          "surfaces"
+        ],
+        "additionalProperties": false
+      },
+      "/properties/schema": {
+        "const": "\"capture-profile/1\""
+      },
+      "/properties/surfaces": {
+        "type": "array"
+      },
+      "/properties/surfaces/items": {
+        "type": "object",
+        "properties": [
+          "description",
+          "kind",
+          "name",
+          "paths",
+          "repo_tools",
+          "sizes",
+          "start"
+        ],
+        "required": [
+          "kind",
+          "name",
+          "paths",
+          "sizes",
+          "start"
+        ],
+        "additionalProperties": false
+      },
+      "/properties/surfaces/items/properties/kind": {
+        "enum": [
+          "\"api_only\"",
+          "\"desktop_window\"",
+          "\"generated_document\"",
+          "\"mobile_screen\"",
+          "\"none\"",
+          "\"other\"",
+          "\"terminal_session\"",
+          "\"web_page\""
+        ]
+      },
+      "/properties/surfaces/items/properties/name": {
+        "type": "string",
+        "minLength": 1
+      },
+      "/properties/surfaces/items/properties/paths": {
+        "type": "array"
+      },
+      "/properties/surfaces/items/properties/paths/items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "/properties/surfaces/items/properties/start": {
+        "type": "null|string"
+      },
+      "/properties/surfaces/items/properties/sizes": {
+        "type": "array|null"
+      },
+      "/properties/surfaces/items/properties/sizes/items": {
+        "type": "object",
+        "properties": [
+          "height",
+          "label",
+          "unit",
+          "width"
+        ],
+        "required": [
+          "height",
+          "label",
+          "unit",
+          "width"
+        ],
+        "additionalProperties": false
+      },
+      "/properties/surfaces/items/properties/sizes/items/properties/label": {
+        "type": "string"
+      },
+      "/properties/surfaces/items/properties/sizes/items/properties/width": {
+        "type": "number"
+      },
+      "/properties/surfaces/items/properties/sizes/items/properties/height": {
+        "type": "null|number"
+      },
+      "/properties/surfaces/items/properties/sizes/items/properties/unit": {
+        "enum": [
+          "\"columns\"",
+          "\"dp\"",
+          "\"px\""
+        ]
+      },
+      "/properties/surfaces/items/properties/description": {
+        "type": "string"
+      },
+      "/properties/surfaces/items/properties/repo_tools": {
+        "type": "array"
+      },
+      "/properties/surfaces/items/properties/repo_tools/items": {
+        "type": "string"
+      },
+      "/properties/surfaces/items/if": {
+        "properties": [
+          "kind"
+        ]
+      },
+      "/properties/surfaces/items/if/properties/kind": {
+        "const": "\"other\""
+      },
+      "/properties/surfaces/items/then": {
+        "properties": [
+          "description"
+        ],
+        "required": [
+          "description"
+        ]
+      },
+      "/properties/surfaces/items/then/properties/description": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
     "coverage.json": {
       "/": {
         "type": "object",
