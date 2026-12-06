@@ -34,6 +34,10 @@ export const ALWAYS: readonly string[] = [
   "CONVENTIONS.md",
   ".cursorrules",
   ".windsurfrules",
+  ".github/copilot-instructions.md",
+  "QWEN.md",
+  ".qwen/QWEN.local.md",
+  ".devin/global_rules.md",
 ];
 
 /**
@@ -51,7 +55,20 @@ export const ON_DEMAND: readonly string[] = [
 ];
 
 /** Directories of agent instructions, each file read on demand. */
-export const ON_DEMAND_DIRS: readonly string[] = [".claude/skills", ".cursor/rules", ".agents"];
+export const ON_DEMAND_DIRS: readonly string[] = [
+  ".claude/skills",
+  ".cursor/rules",
+  ".agents",
+  ".github/instructions",
+  ".clinerules",
+  ".cline/rules",
+  ".continue/rules",
+  ".devin/rules",
+  ".windsurf/rules",
+  ".kilo/rules",
+  ".kilocode/rules",
+  ".claude/rules",
+];
 
 /**
  * Never prose, whoever asks.

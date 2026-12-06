@@ -48,6 +48,8 @@ export interface HarnessAdapter {
     readonly store: string | null;
     /** Whether memex reports token counters for this engine. */
     readonly tokenUsage: "yes" | "credits_only" | "no";
+    /** Verified on real session data from this harness. See MINING_SOURCES. */
+    readonly verified: boolean;
   };
   /** The config that captures local sessions as they happen, if any. */
   readonly localHook: { readonly path: string; readonly kind: "hooks" | "none" };
@@ -84,7 +86,7 @@ export const ADAPTERS: Readonly<Record<HarnessId, HarnessAdapter>> = {
     engineId: "claude",
     engineDefinition: null,
     keySecret: "ANTHROPIC_API_KEY",
-    memex: { engineLabel: "Claude Code", source: "claude", store: null, tokenUsage: "yes" },
+    memex: { engineLabel: "Claude Code", source: "claude", store: null, tokenUsage: "yes", verified: true },
     localHook: { path: ".claude/settings.json", kind: "hooks" },
     status: {
       kind: "builtin",
@@ -102,7 +104,7 @@ export const ADAPTERS: Readonly<Record<HarnessId, HarnessAdapter>> = {
     engineId: "pi",
     engineDefinition: null,
     keySecret: "ANTHROPIC_API_KEY",
-    memex: { engineLabel: "Pi", source: "pi", store: null, tokenUsage: "yes" },
+    memex: { engineLabel: "Pi", source: "pi", store: null, tokenUsage: "yes", verified: true },
     localHook: { path: ".pi/config.json", kind: "none" },
     status: {
       kind: "builtin",
@@ -119,7 +121,7 @@ export const ADAPTERS: Readonly<Record<HarnessId, HarnessAdapter>> = {
     engineId: "cursor",
     engineDefinition: "cursor-cli.md",
     keySecret: "CURSOR_API_KEY",
-    memex: { engineLabel: "Cursor", source: "cursor", store: null, tokenUsage: "yes" },
+    memex: { engineLabel: "Cursor", source: "cursor", store: null, tokenUsage: "yes", verified: true },
     localHook: { path: ".cursor/rules", kind: "none" },
     status: {
       kind: "vendored",
@@ -142,6 +144,7 @@ export const ADAPTERS: Readonly<Record<HarnessId, HarnessAdapter>> = {
       source: "kilocode",
       store: "~/.local/share/kilo/kilo.db (or $XDG_DATA_HOME/kilo/kilo.db; KILO_DATA_DIR adds stores)",
       tokenUsage: "yes",
+      verified: true,
     },
     localHook: { path: ".kilo/kilo.jsonc", kind: "none" },
     status: {
@@ -166,7 +169,7 @@ export const ADAPTERS: Readonly<Record<HarnessId, HarnessAdapter>> = {
     // content — enough for a step report, not enough for correction mining.
     // memex says "a local state.db" without a path; Hermes's own docs and
     // ccusage both name it.
-    memex: { engineLabel: "Hermes", source: "hermes", store: "~/.hermes/state.db (or $HERMES_HOME/state.db)", tokenUsage: "yes" },
+    memex: { engineLabel: "Hermes", source: "hermes", store: "~/.hermes/state.db (or $HERMES_HOME/state.db)", tokenUsage: "yes", verified: true },
     localHook: { path: ".hermes/", kind: "none" },
     status: {
       kind: "definition",
@@ -234,6 +237,48 @@ export const GH_AW_ENGINES_NOT_YET_ADOPTED: readonly {
   { engineId: "mini-swe-agent", how: "shared definition", memexSource: null },
   { engineId: "deepseek-harness", how: "shared definition", memexSource: null },
 ];
+
+/**
+ * One memex `--source` the factory can mine, whether or not it is a harness the
+ * factory runs.
+ *
+ * `verified` means "verified on real session data". A source that is not
+ * verified is registered anyway and labelled, so a person is told the result
+ * has never been checked against a real session rather than trusting it.
+ * `store` is null where the on-disk path is not documented or not this
+ * project's to invent: memex's own discovery finds the sessions, and nothing
+ * here guesses a path.
+ */
+export interface MiningSource {
+  readonly source: string;
+  readonly store: string | null;
+  readonly verified: boolean;
+}
+
+/** memex's 18 `--source` values (its docs/search.md). Kiro is deliberately absent: `--source kiro` is not established. */
+const MEMEX_SOURCE_NAMES = [
+  "claude", "codex", "cursor", "opencode", "pi", "omp", "openclaw", "copilot", "grok",
+  "hermes", "jcode", "muse", "antigravity", "bob", "zcode", "kilocode", "kimi", "goose",
+] as const;
+
+/**
+ * Every memex source, through the one plug-in point: the five that are
+ * harnesses take their entry from ADAPTERS (so a name or store cannot drift);
+ * the rest rely on memex's own discovery and are marked unverified.
+ */
+export const MINING_SOURCES: Readonly<Record<string, MiningSource>> = Object.fromEntries(
+  MEMEX_SOURCE_NAMES.map((name): [string, MiningSource] => {
+    const adapter = (Object.values(ADAPTERS) as HarnessAdapter[]).find((a) => a.memex.source === name);
+    return [
+      name,
+      adapter !== undefined
+        ? { source: name, store: adapter.memex.store, verified: adapter.memex.verified }
+        : { source: name, store: null, verified: false },
+    ];
+  }),
+);
+
+export const NOT_VERIFIED_NOTE = "not verified on real data";
 
 /** One key covers four of the five; Cursor needs its own account (doc 07). */
 export function keysNeeded(ids: readonly HarnessId[]): readonly string[] {
