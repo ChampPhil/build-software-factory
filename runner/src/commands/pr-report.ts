@@ -381,9 +381,8 @@ export const VERIFICATION_DIR = ".factory/verification";
 /**
  * What the proof check reads besides the role reports.
  *
- * A product pull request is not cleared without a screenshot, a side-effect
- * proof, and a diagram. A gardening pull request needs before and after.
- * A video may be present; its absence is not a failure of this checklist.
+ * Nothing is required of a pull request's proof: a change that has nothing to
+ * watch says so. Only added markdown the request did not name is reported here.
  */
 export interface ProofFacts {
   /** The work item's pipeline. Only product work and gardening add the checklist. */
@@ -484,21 +483,8 @@ export function proofGaps(
   }
 
   const gaps: string[] = [];
-  if (facts.pipeline === "product_work") {
-    if (screenshots.size === 0) gaps.push("a product pull request needs a screenshot");
-    if (sides.size === 0) gaps.push("a product pull request needs a side-effect proof (a log, a response, or a trace)");
-    if (diagrams.size === 0) {
-      gaps.push("a product pull request needs a diagram (a mermaid block, or a diagram file under .factory/verification/)");
-    }
-  }
-  if (facts.pipeline === "gardening") {
-    const proofs = screenshots.size + sides.size + diagrams.size;
-    const before = placed.filter((p) => pathSegment(p, "before") && !pathSegment(p, "after"));
-    const after = placed.filter((p) => pathSegment(p, "after") && !pathSegment(p, "before"));
-    if (proofs < 2 && (before.length === 0 || after.length === 0)) {
-      gaps.push("a gardening pull request needs before and after: two proofs, or a before path and an after path");
-    }
-  }
+  // No proof is mandated (FEEDBACK_V3 14.1 item 2): a docs edit, a refactor under tests or a config change may have nothing to watch.
+  // What is checked is that proof which IS attached is honest, not how much of it there is.
   if (facts.addedMarkdown !== undefined) {
     const named = new Set((facts.namedPaths ?? []).map(normPath));
     const stray = [...facts.addedMarkdown]
