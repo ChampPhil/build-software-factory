@@ -4,13 +4,66 @@ Dates are the day the work landed on `main`. Each release lists the schema
 versions the runner reads and writes, because that changelog is what a user
 sees in their upgrade pull request.
 
-## v0.8.0 (2026-12-04)
+## v0.8.0 (2026-12-05)
+
+- A change that uses the clipboard, `crypto.subtle`, a service worker or a
+  `Secure` cookie can be verified: the agent's browser treats the app's address
+  on the runner, `http://host.docker.internal:8787` and no other, as a secure
+  context, in the full Chromium (the headless shell ignores the switch).
+  The agent's `playwright-cli` is told where its browser settings are
+  (`PLAYWRIGHT_MCP_CONFIG`) instead of finding them in its working folder, which a
+  verifier that changed folder never saw. Proven on a GitHub runner.
+- gh-aw no longer opens "[aw]" issues about the factory's runs (an incomplete
+  or failed run, a failed job, a missing tool, a detection warning): the
+  factory reports these on the request itself.
+- An agreement is heard while the conversation repairs a write GitHub dropped:
+  the repair no longer waits on each write in turn (a build started 59 seconds
+  after `/agree`), and no longer replays old changes over newer ones (the record
+  lost the corrected summary and the old one was agreed to). A finished
+  request's run record lists the agent gate beside the others with its real
+  result, and names its conversation's run, cost and activity; `bsf watch`
+  follows the pull request's checks and the verifier's feed (now put on the
+  pull request's commit), and ends "ready" only when they pass, otherwise
+  "checks failed: which". Schemas: `run/1` gains `conversation` and the gate
+  `agent`.
+- A step the model proxy stopped at its cap (HTTP 403 max-AI-credits, which
+  read as "Failed to authenticate") now says it stopped on budget, with the cap,
+  the spend and what to change, on the status comment, the issue and the run
+  record. It is not retried; a partial change stays a draft on an escalated
+  item, and a stopped verifier never passes.
+- A planned agent verification passes only on the verifier's own `pass` for the
+  commit: an agent refused, over budget, skipped or crashed fails the gate even
+  when its job ended as a success, a later gates run on the commit verifies it
+  again, and triage, reproduction, hardener, spec and builder are likewise
+  proven by their agent job. A run that opened no pull request and lost its
+  finishing step now gets its run record.
+- `bsf watch` reads the factory's records over git, says a spent request limit
+  once and waits it out instead of asking again every five seconds.
+- A conversation read while GitHub had dropped one of its writes keeps what was
+  already said: a changed summary is v2, not a second v1.
+- A busy factory no longer spends GitHub's hourly limit on itself: the data
+  ref is read over git in Actions, a conflict scan no longer restarts a rebuild
+  that is already queued (a run every 22 seconds), and a settle the limit
+  blocks keeps its hold for a rollup to charge from the step's measure, never
+  at the allowance for want of a request.
+- Much less of that limit is used: the merge queue asks a draft nothing and a
+  change whose gates have not passed only for its checks (71 requests a pass to
+  27 on a repository with 15 open PRs); gh-aw's daily AI-credits check, about 80
+  requests per role on a pull request, is off, and `bsf budget reserve` holds
+  the same 24-hour limit per role; `factory-run` no longer runs a second rollup.
+- A spent limit is harmless: a rollup waits for the reset and finishes any run
+  whose own finishing step failed (report published, PR ready, run recorded),
+  a failed request is never read as "setup has not finished" or "that run is
+  over", and a refused retry dispatch is made again.
+- Claude Code's footer link is no longer redacted out of pull request text.
 
 ### A request is talked through live, and nothing is built until you agree
 
 Asking for a feature took five and a half minutes to get a first question, and
 every answer cost another fifteen. The conversation ran as a full agent job.
 
+- A repository whose own CI check judges the tests still gets a coverage report:
+  the coverage gate runs the coverage command when nothing has written one.
 - **`factory-talk` is a plain job outside the pipeline.** It starts as soon as
   the request is filed, reads the repository with read-only tools, and streams
   what it looks at and what it writes onto the issue. A reply is answered in
@@ -75,6 +128,52 @@ every answer cost another fifteen. The conversation ran as a full agent job.
   require it, and `bsf doctor` reports the enforcement mode.
 - The host-access builder and verifier and the decision-only triage have their
   own names in GitHub, and CI compiles every template in gh-aw's strict mode.
+
+### Found on a real repository and fixed before release
+
+- **Replies are quick.** A waiting person is answered before the write is
+  checked, a first reply shows as read while intake is still recording it, and
+  `/agree` is one commit, so the build starts without waiting on intake.
+- **A write GitHub drops is made again.** An agreement is no longer answered
+  "That summary has been replaced" because a transcript write was lost.
+- **A like title is not a duplicate.** The conversation sees only work whose
+  issue is open, with what each one asks for.
+- **A coverage failure names the changed lines no test runs,** and sends them
+  back to the builder instead of waiting for a sandbox repair.
+- **The app under test stays up.** Edits made just after a start are applied
+  rather than dropped, and an app that exited restarts on the next edit.
+- A check the sandbox cannot run is no longer judged a failure of the change:
+  the verdict is `could_not_verify`, which does not pass the gate and does not
+  send the builder back.
+- A write GitHub drops is made again for every record, not only requests and
+  the ledger: audit verdicts, step records, run records and reports.
+- A build that finds nothing to change says so on the issue and waits for you,
+  instead of building twice more and stopping. A stop is not announced after a
+  `/retry` has already restarted the work.
+- A verifier that never started is no longer reported as crashed.
+- A run that waited on its gates keeps its start time and its build's steps
+  when it finishes, and a bug's reproduce step is counted once.
+- **A spent rate limit is called that.** The dashboard no longer reports GitHub's
+  rate-limit refusal as a missing permission; it says the limit is used up and
+  when it resets.
+- **A finished run reads in order.** Its steps are listed in the order they
+  worked, a bug's reproduce step is called that while it runs and after, and it
+  shows only the proof its own steps made. A phone shows each step's time,
+  tokens and cost, and every request tab.
+- **The conversation opens at its latest message** and follows the writing
+  above the composer. Nested lists keep their numbering, what the agent said is
+  shown without Markdown marks, gh-aw's signature line is left out, a closed
+  request says it was closed rather than turned down or paused, and spend under
+  a cent no longer reads as $0.00.
+- An update removes the `.factory/bootstrap-pr.md` an earlier release
+  committed.
+- **The factory uses fewer GitHub requests.** Rollup and budget verify read
+  records a hundred to a request, a waiting conversation uses conditional
+  requests, and a budget settle waits out a spent hour instead of being
+  cancelled.
+- Every budget charge records its step in the same commit, checked and made
+  again if GitHub drops it, so the two records agree. A data ref that cannot be
+  read is an error rather than an empty one.
 
 ### Upgrading
 

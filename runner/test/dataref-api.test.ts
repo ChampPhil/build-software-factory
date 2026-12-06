@@ -80,3 +80,181 @@ describe("the factory's data ref, against the Git Data API's real paths", () => 
     expect(after.open.map((o) => `${o.work_item.slice(-4)}:${o.status}`)).toEqual(["PVAK:in_review", "NV3W:queued"]);
   });
 });
+
+describe("a ref that cannot be read", () => {
+  it("is nothing only when it is not there, and an error otherwise", async () => {
+    const failing = (message: string) => new DataRefStore({ repo: "o/r", get: async () => { throw new Error(message); } } as never);
+    expect(await failing("gh: Not Found (HTTP 404)").read("a.json")).toBeNull();
+    await expect(failing("gh: You have exceeded a secondary rate limit (HTTP 403)").read("a.json")).rejects.toThrow(/rate limit/);
+  });
+});
+
+describe("a command someone is waiting on checks its writes afterwards", () => {
+  it("returns at once, and makes a dropped write and the ones after it again, in order", async () => {
+    const { checkWrites, checkWritesLater } = await import("../src/lib/dataref.js");
+    const { gh } = fakeDataGitHub();
+    const dropped = new Set<string>();
+    const realGet = gh.get.bind(gh);
+    gh.get = (async (url: string) => {
+      const cmp = /\/compare\/(\w+)\.\.\./.exec(url);
+      return cmp !== null ? { status: dropped.has(cmp[1]!) ? "diverged" : "ahead" } : realGet(url);
+    }) as typeof gh.get;
+    const store = new DataRefStore(gh);
+    store.verifyDelaysMs = [1];
+    const made: string[] = [];
+    const add = (v: string) =>
+      store.updateJson<{ v: string[] }, void>("t.json", (c) => {
+        made.push(v);
+        return { next: c?.v.includes(v) === true ? null : { v: [...(c?.v ?? []), v] }, result: undefined };
+      }, v);
+    checkWritesLater();
+    try {
+      await add("a");
+      dropped.add((await store.head())!);
+      await add("b");
+      expect(made).toEqual(["a", "b"]);
+      await checkWrites();
+      expect(made).toEqual(["a", "b", "a", "b"]);
+      await checkWrites();
+      expect(made).toHaveLength(4);
+    } finally {
+      checkWritesLater(false);
+    }
+  });
+});
+
+describe("a write nobody asked to have checked", () => {
+  it("is checked when the command ends and made again if dropped, once", async () => {
+    const { checkWrites } = await import("../src/lib/dataref.js");
+    const { FactoryStore } = await import("../src/lib/store.js");
+    const { gh } = fakeDataGitHub();
+    const dropped = new Set<string>();
+    const realGet = gh.get.bind(gh);
+    gh.get = (async (url: string) => {
+      const cmp = /\/compare\/(\w+)\.\.\./.exec(url);
+      return cmp !== null ? { status: dropped.has(cmp[1]!) ? "diverged" : "ahead" } : realGet(url);
+    }) as typeof gh.get;
+    const store = new FactoryStore(gh);
+    store.data.verifyDelaysMs = [1];
+    let commits = 0;
+    const real = store.data.commit.bind(store.data);
+    store.data.commit = async (...a: Parameters<typeof real>) => { commits++; return real(...a); };
+    await store.put([{ path: "audit.json", content: "{}\n" }], "audit");
+    dropped.add((await store.data.head())!);
+    await store.data.commit([{ path: "other.txt", content: "x" }], "another writer");
+    commits = 0;
+    await checkWrites();
+    expect(commits).toBe(1);
+    await store.put([{ path: "live/run_x.txt", content: "now\n" }], "live progress");
+    dropped.add((await store.data.head())!);
+    commits = 0;
+    await checkWrites();
+    expect(commits).toBe(0);
+  });
+});
+
+describe("a write found missing while someone waits", () => {
+  it("is made again at once, without sitting out the later check", async () => {
+    const { checkWrites, checkWritesLater, redoDroppedNow } = await import("../src/lib/dataref.js");
+    const { gh } = fakeDataGitHub();
+    const dropped = new Set<string>();
+    const realGet = gh.get.bind(gh);
+    gh.get = (async (url: string) => {
+      const cmp = /\/compare\/(\w+)\.\.\./.exec(url);
+      return cmp !== null ? { status: dropped.has(cmp[1]!) ? "diverged" : "ahead" } : realGet(url);
+    }) as typeof gh.get;
+    const store = new DataRefStore(gh);
+    // A check that would take a minute: nothing here may wait for it.
+    store.verifyDelaysMs = [60_000];
+    const made: string[] = [];
+    const add = (v: string) =>
+      store.updateJson<{ v: string[] }, void>("t.json", (c) => {
+        made.push(v);
+        return { next: c?.v.includes(v) === true ? null : { v: [...(c?.v ?? []), v] }, result: undefined };
+      }, v);
+    checkWritesLater();
+    try {
+      await add("a");
+      dropped.add((await store.head())!);
+      // Something else is written after it, over what the dropped write left.
+      await store.commit([{ path: "other.json", content: "1" }], "other");
+      await redoDroppedNow();
+      expect(made).toEqual(["a", "a"]);
+      dropped.clear();
+      store.verifyDelaysMs = [1];
+      await checkWrites();
+      expect(made).toEqual(["a", "a"]);
+    } finally {
+      checkWritesLater(false);
+    }
+  });
+});
+
+describe("reading many records", () => {
+  it("fetches them a hundred to a request, and reads none of them again", async () => {
+    const { gh, calls } = fakeDataGitHub();
+    const writer = new DataRefStore(gh);
+    await writer.commit(Array.from({ length: 150 }, (_, i) => ({ path: `steps/${i}.json`, content: String(i) })), "seed");
+    const held = new Map<string, string>();
+    const realGet = gh.get.bind(gh);
+    const realSend = gh.send.bind(gh);
+    // A second client, with nothing cached, as the next command would be.
+    const next = {
+      repo: gh.repo,
+      get: async (url: string) => realGet(url),
+      send: async (method: string, url: string, body: { query?: string }) => {
+        if (url !== "graphql") return realSend(method as "POST", url, body);
+        calls.push("POST graphql");
+        const shas = [...body.query!.matchAll(/(b\d+):object\(oid:"([^"]+)"\)/g)];
+        const repository: Record<string, unknown> = {};
+        for (const [, alias, sha] of shas) {
+          const blob = await realGet<{ content: string }>(`repos/${gh.repo}/git/blobs/${sha}`);
+          held.set(sha!, blob.content);
+          repository[alias!] = { text: Buffer.from(blob.content, "base64").toString("utf8"), isTruncated: false, isBinary: false };
+        }
+        return { data: { repository } };
+      },
+    } as unknown as typeof gh;
+    const store = new DataRefStore(next);
+    await store.preload(["steps/"]);
+    calls.length = 0;
+    for (let i = 0; i < 150; i++) expect(await new DataRefStore(next).read(`steps/${i}.json`)).toBe(String(i));
+    expect(calls.filter((c) => c.includes("/git/blobs/"))).toHaveLength(0);
+    expect(held.size).toBe(150);
+  });
+});
+
+describe("a dropped write found while a loop is waiting for a reply", () => {
+  it("is made again with the writes after it, without waiting to check any of them", async () => {
+    const { checkWrites, checkWritesLater } = await import("../src/lib/dataref.js");
+    const { gh } = fakeDataGitHub();
+    const dropped = new Set<string>();
+    const realGet = gh.get.bind(gh);
+    gh.get = (async (url: string) => {
+      const cmp = /\/compare\/(\w+)\.\.\./.exec(url);
+      return cmp !== null ? { status: dropped.has(cmp[1]!) ? "diverged" : "ahead" } : realGet(url);
+    }) as typeof gh.get;
+    const store = new DataRefStore(gh);
+    store.verifyDelaysMs = [400];
+    let n = 0;
+    const add = (v: string) => store.updateJson<{ v: string[] }, void>("t.json", (c) => ({ next: { v: [...(c?.v ?? []), `${v}${n++}`] }, result: undefined }), v);
+    checkWritesLater();
+    try {
+      await add("a");
+      dropped.add((await store.head())!);
+      await add("b");
+      await add("c");
+      await new Promise((r) => setTimeout(r, 450));
+      const from = Date.now();
+      await checkWrites({ dueOnly: true });
+      // Three writes made again; waiting to check each would take over a second.
+      expect(Date.now() - from).toBeLessThan(350);
+      expect(n).toBe(6);
+      dropped.clear();
+      await checkWrites();
+      expect(n).toBe(6);
+    } finally {
+      checkWritesLater(false);
+    }
+  });
+});

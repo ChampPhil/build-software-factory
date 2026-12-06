@@ -62,6 +62,7 @@ function toBase64(text: string): string {
 /** A status code is not something to show a person; say what to fix. */
 export function explainFailure(e: unknown): string {
   if (e instanceof GitHubHttpError) {
+    if (e.rate !== null) return e.human;
     if (e.status === 401) return "Your sign-in has expired. Sign in again.";
     if (e.status === 403 || e.status === 404) {
       return "Your token cannot make this change. It needs write access to the repository's contents and pull requests, and to its workflows when the cleanup time changes.";

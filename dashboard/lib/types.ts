@@ -156,6 +156,8 @@ export interface RunFile {
   readonly summary?: string;
   /** Paths on the data ref of what each step showed while it ran. */
   readonly activity?: readonly string[];
+  /** The conversation that led to this build. Its spend is in the named runs, not in this run's cost. */
+  readonly conversation?: { readonly runs: readonly string[]; readonly cost_usd: number; readonly duration_sec?: number };
 }
 
 /** Everything one step showed while it ran (`activity/<actions run>/…`, runner/src/commands/live.ts). */
@@ -186,7 +188,7 @@ export interface RunStep {
 }
 
 export interface RunGate {
-  readonly gate: "static" | "verification";
+  readonly gate: "static" | "verification" | "agent";
   readonly attempt: number;
   readonly commit?: string;
   readonly result: "pass" | "fail" | "skipped";
@@ -263,6 +265,7 @@ export interface StoredRoleReport {
   readonly role: string;
   readonly attempt: number;
   readonly media_prefix: string;
+  readonly stored_at?: string;
   readonly report: {
     readonly blocks?: readonly (
       | { readonly type: "file"; readonly file: string; readonly caption: string; readonly poster?: string }

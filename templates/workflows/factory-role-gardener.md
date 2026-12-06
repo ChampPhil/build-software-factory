@@ -54,6 +54,14 @@ github-app:
   client-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
   private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
 
+# gh-aw's own daily AI-credits check is off: on a pull request it re-read every
+# run of the day, about 80 requests of the App's hour per role, could not
+# account a caller with two roles, and so assumed the limit was passed
+# (gh-aw v1.3.1 check_daily_aic_workflow_guardrail.cjs; reference/cost-management
+# documents -1). `bsf budget reserve` holds the same 24-hour limit, per role,
+# from the factory's own record, set by GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS.
+max-daily-ai-credits: -1
+
 engine:
   id: claude
   model: ${{ inputs.model }}
@@ -109,8 +117,26 @@ tools:
   bash: [":*"]
 
 safe-outputs:
+  # gh-aw opens no repository issue about a run: the factory reports a failed or
+  # unfinished step on the request itself, from the agent's own outputs. Each
+  # signal still reaches the factory and still fails the run as before.
+  # gh-aw v1.3.1 reference/safe-outputs, "Failure Issue Reporting".
+  report-failure-as-issue: false
+  report-failed-jobs: false
+  report-incomplete:
+    create-issue: false
+  report-missing-tool:
+    create-issue: false
+  report-missing-data:
+    create-issue: false
+  noop:
+    report-as-issue: false
+  # An ordinary link in what the agent writes, such as Claude Code's footer.
+  # Only URL domains: secret redaction is separate and unchanged.
+  allowed-domains: [claude.com]
   upload-artifact:
   threat-detection:
+    report-as-issue: false
     enabled: true
     # The scan for injected or malicious output reads one diff and one
     # transcript: a small model does it, not the role's own.
@@ -182,6 +208,7 @@ pre-agent-steps:
       BUDGET_KEY: ${{ inputs.budget_key || format('{0}-{1}-gardener-{2}', github.run_id, github.run_attempt, inputs.attempt) }}
       PIPELINE: ${{ inputs.pipeline }}
       MODEL: ${{ inputs.model }}
+      BSF_MAX_DAILY_AI_CREDITS: ${{ vars.GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS || '5000' }}
     run: bsf budget reserve --key "$BUDGET_KEY" --pipeline "$PIPELINE" --role gardener --model "$MODEL" --detection-model claude-haiku-5-5 --detection-cap 50
   # What the agent is doing and what it has spent, published while it works:
   # the factory/live check run and the request's status comment. It runs on
@@ -247,7 +274,8 @@ post-steps:
       MODEL: ${{ inputs.model }}
       DETECTION_ARTIFACT: ${{ needs.activation.outputs.artifact_prefix }}detection
       PIPELINE: ${{ inputs.pipeline }}
-    run: bsf budget measure --key "$BUDGET_KEY" --pipeline "$PIPELINE" --model "$MODEL" --detection-artifact "$DETECTION_ARTIFACT" --out /tmp/gh-aw/bsf-budget/measure.json
+      AGENT_OUTCOME: ${{ steps.agentic_execution.outcome }}
+    run: bsf budget measure --key "$BUDGET_KEY" --pipeline "$PIPELINE" --model "$MODEL" --detection-artifact "$DETECTION_ARTIFACT" --agent-outcome "$AGENT_OUTCOME" --out /tmp/gh-aw/bsf-budget/measure.json
   - name: Upload the budget measure
     if: always()
     uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

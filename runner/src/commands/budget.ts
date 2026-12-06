@@ -54,6 +54,8 @@ export interface BudgetDoc {
    * older records, which means none.
    */
   readonly refused?: readonly string[];
+  /** What each role was charged in the last 24 hours, for its daily limit. */
+  readonly recent?: readonly { readonly role: string; readonly usd: number; readonly at: string }[];
   readonly updated_at: string;
 }
 
@@ -65,6 +67,8 @@ export interface BudgetLimits {
   readonly maxRuns?: number;
   /** An owner's own limit on any one step's allowance, in dollars. */
   readonly maxStepUsd?: number;
+  /** The most one role may be charged in 24 hours, in dollars; absent for no daily limit. */
+  readonly dailyRoleUsd?: number;
 }
 
 /** Below this an agent cannot do anything useful, so a smaller fair share is rounded up to it when the money is there. */
@@ -97,6 +101,25 @@ export function shareOf(pipeline: string): Share | null {
       return null;
   }
 }
+
+const DAY_MS = 24 * 3_600_000;
+/** gh-aw's default daily limit for one workflow, in AI credits ($50). */
+export const DEFAULT_DAILY_AI_CREDITS = 5000;
+
+/**
+ * The daily limit as gh-aw's `GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS` writes it
+ * (a number, or one with a K or M suffix; negative turns it off), in dollars.
+ * Anything unreadable is the default, never no limit.
+ */
+export function dailyRoleLimitUsd(setting: string | undefined): number | undefined {
+  const m = /^\s*(-?\d+(?:\.\d+)?)\s*([kKmM]?)\s*$/.exec(setting ?? "");
+  const n = m === null ? DEFAULT_DAILY_AI_CREDITS : Number(m[1]) * (m[2] === "" ? 1 : /k/i.test(m[2]!) ? 1_000 : 1_000_000);
+  if (n < 0) return undefined;
+  return (n === 0 ? DEFAULT_DAILY_AI_CREDITS : n) / 100;
+}
+
+const lastDay = (doc: BudgetDoc, now: string): NonNullable<BudgetDoc["recent"]> =>
+  (doc.recent ?? []).filter((r) => Date.parse(now) - Date.parse(r.at) < DAY_MS);
 
 const round4 = (n: number): number => Math.round(n * 10_000) / 10_000;
 const sum = (xs: readonly number[]): number => xs.reduce((a, b) => a + b, 0);
@@ -201,8 +224,23 @@ function reserveOrRefuse(current: BudgetDoc | null, req: ReserveRequest, limits:
   if (PRICES[req.model] === undefined) return { ok: false, doc, reason: `no list price for ${req.model}, so its spend cannot be capped; it does not start` };
   if (limits.monthlyUsd <= 0) return { ok: false, doc, reason: "the monthly budget is $0; no agent step runs" };
 
+  // A role's daily limit, from what was charged and is held. gh-aw's own check
+  // of it listed every run of the day and read its artifacts, on every start.
+  let dayLeft: number | undefined;
+  if (limits.dailyRoleUsd !== undefined) {
+    const spent = sum([
+      ...lastDay(doc, now).filter((r) => r.role === req.role).map((r) => r.usd),
+      ...doc.inflight.filter((f) => f.role === req.role).map(inflightUsd),
+    ]);
+    dayLeft = round4(limits.dailyRoleUsd - spent);
+    if (dayLeft <= req.detectionCapCredits / 100 + LEAST_ALLOWANCE_USD) {
+      return { ok: false, doc, reason: `the ${req.role} role has used $${spent.toFixed(2)} of its $${limits.dailyRoleUsd.toFixed(2)} limit for 24 hours` };
+    }
+  }
+
   const detection = round4(req.detectionCapCredits / 100);
-  const allowance = allowanceFor(doc, limits, req.pipeline, detection, req.maxUsd);
+  const capped = dayLeft === undefined ? req.maxUsd : Math.min(req.maxUsd ?? Number.POSITIVE_INFINITY, round4(dayLeft - detection));
+  const allowance = allowanceFor(doc, limits, req.pipeline, detection, capped);
   const left = availableUsd(doc, limits, req.pipeline);
   if (allowance <= 0) {
     return { ok: false, doc, reason: `there is $${left.usd.toFixed(2)} left for this ${req.role} step: ${left.because}` };
@@ -283,6 +321,7 @@ export function settle(current: BudgetDoc | null, input: SettleInput, now: strin
     doc: {
       ...doc,
       spent_usd: spent,
+      ...(held === undefined ? {} : { recent: [...lastDay(doc, now), { role: held.role, usd: charged, at: now }] }),
       inflight: doc.inflight.filter((f) => f.key !== input.key),
       settled: [...doc.settled, input.key].slice(-SETTLED_KEEP),
       updated_at: now,
@@ -459,6 +498,33 @@ export interface SpendCheck {
   readonly budget_usd: number;
   readonly steps_usd: number;
   readonly difference_usd: number;
+}
+
+/**
+ * The step record for money charged before 0.8.0 that has none: routing calls
+ * and holds settled by the sweep charged the budget and recorded no step. It
+ * is written once, by the month's correction, so the two records agree.
+ */
+export function unrecordedCharge(budget: BudgetDoc, steps: readonly { readonly at: string; readonly cost_usd: number }[], now: string): { readonly path: string; readonly record: Record<string, unknown> } | null {
+  const v = verifySpend(budget, steps);
+  const gap = round4(v.budget_usd - v.steps_usd);
+  if (gap <= 0.01) return null;
+  return {
+    path: `steps/unrecorded/${budget.month}.json`,
+    record: { role: "unrecorded", run_id: "0", attempt: 1, at: now, cost_usd: gap, duration_sec: 0, note: "charged before 0.8.0 without a step record" },
+  };
+}
+
+/** The work item filed when the two records of spend disagree. */
+export function spendMismatchItem(v: SpendCheck, id: string, fingerprint: string, now: string) {
+  return {
+    schema: "work-item/1" as const, id, created_at: now,
+    source: { kind: "review", ref: null, actor: "factory", via: null },
+    trigger_class: "self" as const, pipeline: "factory_health" as const,
+    title: "The factory's two records of spend disagree",
+    body: `budget.json says $${v.budget_usd.toFixed(4)} and steps/ says $${v.steps_usd.toFixed(4)}. They are written by the same command, so a write was lost.`,
+    priority: "high" as const, fingerprint, status: "queued" as const, runs: [], pr: null, parent: null, related: [], spec: null,
+  };
 }
 
 /**

@@ -95,8 +95,8 @@ export async function runRollupCommand(opts: RollupOptions): Promise<RollupRepor
   // This rollup may be the last job of the run that just ended an item: it must
   // not see its own run as still holding it.
   const self = Number(process.env["GITHUB_RUN_ID"] ?? "");
-  const activeItems = await itemsWithLiveRuns(opts.gh, opts.now, Number.isFinite(self) && self > 0 ? { selfRun: self } : {})
-    .catch(() => new Set<string>());
+  // Not knowing which runs are going fails the rollup: dispatching on a guess starts runs twice.
+  const activeItems = await itemsWithLiveRuns(opts.gh, opts.now, Number.isFinite(self) && self > 0 ? { selfRun: self } : {});
 
   const result = runRollup({
     now: opts.now,

@@ -155,12 +155,12 @@ const ABANDONED_MS = 6 * 3_600_000;
  * input.transcript: the factory's own record, or null before it has one.
  * input.listening: a job's heartbeat is fresh, so a reply is read within seconds.
  */
-export function presence(input: { readonly items: readonly TalkItem[]; readonly transcript: Transcript | null; readonly listening: boolean; readonly now?: Date }): Presence {
+export function presence(input: { readonly items: readonly TalkItem[]; readonly transcript: Transcript | null; readonly listening: boolean; readonly closed?: boolean; readonly now?: Date }): Presence {
   const { items, transcript: t, listening } = input;
   const now = (input.now ?? new Date()).getTime();
   const last = items.at(-1);
   if (t?.agreed !== undefined) return { tone: "done", text: `Agreed by ${t.agreed.by}. The build takes it from here.` };
-  if (t?.state === "stopped") return { tone: "done", text: "This conversation has ended." };
+  if (t?.state === "stopped" || input.closed === true) return { tone: "done", text: "This conversation has ended." };
   const writing = [...items].reverse().find((x) => x.kind === "factory");
   if (writing?.kind === "factory" && writing.writing && now - Date.parse(writing.at) < ABANDONED_MS) {
     const step = writing.steps.filter((s) => s.kind === "tool").at(-1);
@@ -186,8 +186,9 @@ export function changes(before: Summary, after: Summary): readonly string[] {
   return out;
 }
 
-/** The conversation's own limit, when the factory's settings name one. */
+/** The conversation's allowance: what the factory's settings name, or the runner's default of a dollar. Null before they are read. */
 export function talkLimit(settings: string | null): number | null {
-  const m = /^\s+brainstorm_usd:\s*([\d.]+)/m.exec(settings ?? "");
-  return m === null ? null : Number(m[1]);
+  if (settings === null) return null;
+  const m = /^\s+brainstorm_usd:\s*([\d.]+)/m.exec(settings);
+  return m === null ? 1 : Number(m[1]);
 }

@@ -1,4 +1,5 @@
 import type { GitHub } from "./github.js";
+import type { GitData } from "./gitdata.js";
 import type { Loader } from "./config.js";
 
 /**
@@ -9,9 +10,10 @@ import type { Loader } from "./config.js";
  * branch list, and a push to them starts no `push` workflow (doc 07). A team
  * CI that runs `on: push` would otherwise run on every factory write.
  *
- * Everything here goes through the Git Data API rather than `git push`,
- * because the workflows that write data have no checkout of the data ref and
- * a GitHub App token cannot push to a ref it has no checkout for.
+ * Writes go through the Git Data API rather than `git push`, because the
+ * workflows that write data have no checkout of the data ref and a GitHub App
+ * token cannot push to a ref it has no checkout for. In Actions the data ref
+ * is read over git (gitdata.ts), which the API's rate limit does not count.
  *
  * One commit per write, with the parent read at the start of the write: if
  * another writer moved the ref in between, the update is rejected and the
@@ -61,6 +63,94 @@ export class RefMoved extends Error {
   }
 }
 
+/** A write whose check is still to come: what it wrote, and how to make it again. */
+interface Unchecked {
+  readonly store: DataRefStore;
+  readonly sha: string;
+  readonly at: number;
+  readonly paths: readonly string[];
+  readonly redo: () => Promise<unknown>;
+}
+
+const unchecked: Unchecked[] = [];
+let later = false;
+/** A ref that keeps losing writes is not one to keep writing to. */
+const MAX_REMADE = 24;
+
+/**
+ * Checking that a write stayed on the ref takes 15 seconds. A command someone
+ * is waiting on answers first and checks after: each verified write returns as
+ * soon as it lands, and `checkWrites` confirms them all before the command ends.
+ */
+export function checkWritesLater(on = true): void {
+  later = on;
+}
+
+/**
+ * Make a dropped write again, and with it every write still unchecked that
+ * touched the same paths, in order. None of them is checked there and then:
+ * each joins the queue as a new write. Checking them one at a time, 15 seconds
+ * each, held a conversation's loop for over two minutes, and the person's
+ * agreement to the build sat unread all that while.
+ */
+async function makeAgain(first: Unchecked): Promise<number> {
+  const paths = new Set(first.paths);
+  const again = [first];
+  for (let i = 0; i < unchecked.length; ) {
+    const w = unchecked[i]!;
+    if (!w.paths.some((p) => paths.has(p))) {
+      i++;
+      continue;
+    }
+    for (const p of w.paths) paths.add(p);
+    again.push(...unchecked.splice(i, 1));
+  }
+  process.stderr.write(`a write to ${first.paths.join(", ")} was dropped from the ref; making it again\n`);
+  const was = later;
+  later = true;
+  try {
+    for (const w of again) await w.redo();
+  } finally {
+    later = was;
+  }
+  return again.length;
+}
+
+/** Make again whatever was dropped. `dueOnly` never waits. */
+export async function checkWrites(opts: { readonly dueOnly?: boolean } = {}): Promise<void> {
+  let remade = 0;
+  while (unchecked.length > 0) {
+    const w = unchecked[0]!;
+    if (opts.dueOnly === true && Date.now() < w.at + (w.store.verifyDelaysMs.at(-1) ?? 0)) return;
+    unchecked.shift();
+    if (!(await w.store.lost(w.sha, w.at))) continue;
+    if (remade >= MAX_REMADE) throw new Error(`writes to ${w.paths.join(", ")} keep being dropped from the ref`);
+    remade += await makeAgain(w);
+  }
+}
+
+/**
+ * What was just read says less than this command wrote: a write was dropped,
+ * and someone is waiting on it. Make again what is gone from the ref now,
+ * without sitting out any check; what is made again is checked later like any
+ * other write.
+ */
+export async function redoDroppedNow(): Promise<void> {
+  for (const w of [...unchecked]) {
+    if (!unchecked.includes(w) || !(await w.store.gone(w.sha))) continue;
+    unchecked.splice(unchecked.indexOf(w), 1);
+    await makeAgain(w);
+  }
+}
+
+const caches = new WeakMap<GitHub, { trees: Map<string, Promise<TreeResponse>>; blobs: Map<string, string> }>();
+
+function cacheOf(gh: GitHub): { trees: Map<string, Promise<TreeResponse>>; blobs: Map<string, string> } {
+  let c = caches.get(gh);
+  if (c === undefined) caches.set(gh, (c = { trees: new Map(), blobs: new Map() }));
+  return c;
+}
+
 export class DataRefStore implements Loader {
   constructor(
     private readonly gh: GitHub,
@@ -90,14 +180,34 @@ export class DataRefStore implements Loader {
     return this.pinned !== undefined ? this.pinned : this.fetchHead();
   }
 
-  /** Always asks GitHub: the compare-and-swap checks need the real head. */
+  /**
+   * Always asks GitHub: the compare-and-swap checks need the real head. Null
+   * only when there is no such ref: any other failure is thrown, because
+   * "nothing there" read from a refused request makes a command skip its work
+   * without a word.
+   */
   private async fetchHead(): Promise<string | null> {
+    const git = this.git();
+    if (git !== null) {
+      try {
+        return await git.head(this.ref);
+      } catch (e) {
+        this.gh.dropGitData((e as Error).message);
+      }
+    }
     try {
       const r = await this.gh.get<RefResponse>(`${this.base}/git/ref/${this.shortRef}`);
       return r.object.sha;
-    } catch {
-      return null;
+    } catch (e) {
+      const said = e instanceof Error ? e.message : String(e);
+      if (/\b404\b|Not Found|HTTP 409|Git Repository is empty/i.test(said)) return null;
+      throw e;
     }
+  }
+
+  /** The data ref over git, when this client reads it so. Media stays on the API: a fetch would carry every recording. */
+  private git(): GitData | null {
+    return this.ref === DATA_REF && typeof this.gh.gitData === "function" ? this.gh.gitData() : null;
   }
 
   private get base(): string {
@@ -159,23 +269,63 @@ export class DataRefStore implements Loader {
     if (entry?.sha === undefined || entry.sha === null) return null;
     const cached = this.blobs.get(entry.sha);
     if (cached !== undefined) return cached;
-    const blob = await this.gh.get<BlobResponse>(`${this.base}/git/blobs/${entry.sha}`);
-    const text = blob.encoding !== "base64" ? blob.content : Buffer.from(blob.content, "base64").toString("utf8");
+    const text = await this.blobText(entry.sha);
     this.blobs.set(entry.sha, text);
     return text;
   }
 
+  private async blobText(sha: string): Promise<string> {
+    const local = await this.git()?.blob(sha).catch(() => null);
+    if (typeof local === "string") return local;
+    const blob = await this.gh.get<BlobResponse>(`${this.base}/git/blobs/${sha}`);
+    return blob.encoding !== "base64" ? blob.content : Buffer.from(blob.content, "base64").toString("utf8");
+  }
+
   // Commits and blobs never change once written, so one command reads each
-  // at most once. Without this every read cost four API calls, and a rollup
-  // reading every run and work item ran an App installation out of its hourly
-  // limit. The ref's head is still read each time: other writers move it.
-  private readonly trees = new Map<string, Promise<TreeResponse>>();
-  private readonly blobs = new Map<string, string>();
+  // at most once, whichever store asked. Without this every read cost four API
+  // calls, and a rollup reading every run and work item ran an App
+  // installation out of its hourly limit. The ref's head is still read each
+  // time: other writers move it.
+  private get trees(): Map<string, Promise<TreeResponse>> {
+    return cacheOf(this.gh).trees;
+  }
+  private get blobs(): Map<string, string> {
+    return cacheOf(this.gh).blobs;
+  }
+
+  /**
+   * Read every file under these prefixes, a hundred to a request. A command
+   * that reads a month of records one request at a time spends hundreds of the
+   * installation's 5,000 an hour, and the factory then stands still until the
+   * hour turns. What cannot be read this way is read one by one, as before.
+   */
+  async preload(prefixes: readonly string[]): Promise<void> {
+    // Over git the files come with the fetch, and cost no request.
+    if (this.git() !== null) return;
+    const head = await this.head();
+    if (head === null) return;
+    const tree = await this.treeOf(head);
+    const want = tree.tree.flatMap((e) => (e.type === "blob" && e.sha !== null && !this.blobs.has(e.sha) && prefixes.some((p) => e.path.startsWith(p)) ? [e.sha] : []));
+    const [owner, name] = this.gh.repo.split("/");
+    for (let i = 0; i < want.length; i += 100) {
+      const slice = want.slice(i, i + 100);
+      const query = `query($owner:String!,$name:String!){repository(owner:$owner,name:$name){${slice.map((sha, k) => `b${k}:object(oid:"${sha}"){... on Blob{text isTruncated isBinary}}`).join(" ")}}}`;
+      type Blob = { text: string | null; isTruncated: boolean; isBinary: boolean | null } | null;
+      const r = await this.gh.send<{ data?: { repository?: Record<string, Blob> } }>("POST", "graphql", { query, variables: { owner, name } }).catch(() => null);
+      if (r === null) return;
+      slice.forEach((sha, k) => {
+        const b = r.data?.repository?.[`b${k}`];
+        if (typeof b?.text === "string" && !b.isTruncated && b.isBinary !== true) this.blobs.set(sha, b.text);
+      });
+    }
+  }
 
   private treeOf(commit: string): Promise<TreeResponse> {
     let t = this.trees.get(commit);
     if (t === undefined) {
       t = (async () => {
+        const local = await this.git()?.tree(commit).catch(() => null);
+        if (local) return local;
         const c = await this.gh.get<CommitResponse>(`${this.base}/git/commits/${commit}`);
         return this.gh.get<TreeResponse>(`${this.base}/git/trees/${c.tree.sha}?recursive=1`);
       })();
@@ -275,10 +425,13 @@ export class DataRefStore implements Loader {
   /**
    * Write files, re-reading and reapplying once if another writer intervened.
    *
-   * verify: check the write is still on the ref after it lands, and make it
-   * again from a fresh read if it was dropped. GitHub lets a non-fast-forward
-   * update through now and then; for a write that must not be lost (a
-   * request recorded, the ledger) that is checked rather than trusted.
+   * Every write is checked after it lands, and made again from a fresh read
+   * if it was dropped: GitHub lets a non-fast-forward update through now and
+   * then, and an audit verdict, a step record or a report lost that way is
+   * simply gone. By default the check is made when the command ends
+   * (`checkWrites`), so nothing waits on it; `verify: true` makes it before
+   * this returns, for what the next line acts on (a request recorded, the
+   * ledger). Live progress, which the next write replaces, is not checked.
    */
   async commitWithRetry(
     build: () => Promise<readonly Change[]>,
@@ -289,10 +442,22 @@ export class DataRefStore implements Loader {
     let lastError: unknown;
     for (let i = 0; i < attempts; i++) {
       try {
-        const sha = await this.commit(await build(), message);
-        if (opts.verify === true && this.verifyDelaysMs.length > 0 && (await this.lost(sha))) {
-          process.stderr.write(`the write "${message}" was dropped from ${this.ref}; making it again\n`);
-          throw new RefMoved(this.ref);
+        let paths: readonly string[] = [];
+        const sha = await this.commit(
+          await build().then((c) => {
+            paths = c.map((x) => x.path);
+            return c;
+          }),
+          message,
+        );
+        const passing = paths.length > 0 && paths.every((p) => p.startsWith("live/"));
+        if (opts.verify !== false && !(opts.verify === undefined && passing) && this.verifyDelaysMs.length > 0) {
+          if (later || opts.verify === undefined) {
+            unchecked.push({ store: this, sha, at: Date.now(), paths, redo: () => this.commitWithRetry(build, message, attempts, opts) });
+          } else if (await this.lost(sha)) {
+            process.stderr.write(`the write "${message}" was dropped from ${this.ref}; making it again\n`);
+            throw new RefMoved(this.ref);
+          }
         }
         return sha;
       } catch (err) {
@@ -334,8 +499,12 @@ export class DataRefStore implements Loader {
         // lands, and made again from a fresh read if it was lost. `step` is
         // idempotent for every caller (a key already settled or held is not
         // applied twice), so making it again is safe.
-        if (opts.verify !== false && this.verifyDelaysMs.length > 0 && (await this.lost(sha))) {
-          throw new RefMoved(this.ref);
+        if (opts.verify !== false && this.verifyDelaysMs.length > 0) {
+          if (later) {
+            unchecked.push({ store: this, sha, at: Date.now(), paths: [path], redo: () => this.updateJson(path, step, message, attempts, opts) });
+          } else if (await this.lost(sha)) {
+            throw new RefMoved(this.ref);
+          }
         }
         this.lastRead.set(path, `${JSON.stringify(next, null, 2)}\n`);
         return result;
@@ -348,28 +517,68 @@ export class DataRefStore implements Loader {
     throw lastError;
   }
 
+  /**
+   * Read several files on one commit, and write what follows from them as one
+   * commit on it, retrying from a fresh read if the ref moved. `step` reads
+   * through this store, and must be safe to apply again: a dropped write is
+   * made again the same way.
+   */
+  async updateAll<R>(
+    step: () => Promise<{ readonly changes: readonly Change[] | null; readonly result: R }>,
+    message: string,
+    attempts = 8,
+  ): Promise<R> {
+    let lastError: unknown;
+    for (let i = 0; i < attempts; i++) {
+      const head = await this.pin();
+      try {
+        const { changes, result } = await step();
+        if (changes === null) return result;
+        const sha = await this.commit(changes, message, head);
+        if (this.verifyDelaysMs.length > 0) {
+          const paths = changes.map((c) => c.path);
+          this.unpin();
+          if (later) unchecked.push({ store: this, sha, at: Date.now(), paths, redo: () => this.updateAll(step, message, attempts) });
+          else if (await this.lost(sha)) throw new RefMoved(this.ref);
+        }
+        return result;
+      } catch (err) {
+        if (!(err instanceof RefMoved)) throw err;
+        lastError = err;
+        await new Promise((r) => setTimeout(r, 100 * (i + 1) + Math.floor(Math.random() * 100)));
+      } finally {
+        this.unpin();
+      }
+    }
+    throw lastError;
+  }
+
   /** When a write is checked after it lands; none under the test runner unless a test sets them. */
   verifyDelaysMs: readonly number[] = process.env["VITEST"] === undefined ? [5_000, 15_000] : [];
 
   /**
-   * Whether a commit this store wrote has since been dropped from the ref:
+   * Whether a commit this store wrote at `since` has been dropped from the ref:
    * the head no longer contains it. A head that only looks older than the
    * commit is a stale read, not a loss.
    */
-  private async lost(sha: string): Promise<boolean> {
-    let waited = 0;
-    for (const at of this.verifyDelaysMs) {
-      await new Promise((r) => setTimeout(r, Math.max(0, at - waited)));
-      waited = at;
-      const head = await this.fetchHead();
-      if (head === null) return true;
-      if (head === sha) continue;
-      const cmp = await this.gh
-        .get<{ status: string }>(`${this.base}/compare/${sha}...${head}`)
-        .catch(() => null);
-      if (cmp?.status === "diverged") return true;
+  async lost(sha: string, since: number = Date.now()): Promise<boolean> {
+    for (const [i, at] of this.verifyDelaysMs.entries()) {
+      // Checks whose time has all passed are one look, not several.
+      const next = this.verifyDelaysMs[i + 1];
+      if (next !== undefined && since + next <= Date.now()) continue;
+      await new Promise((r) => setTimeout(r, Math.max(0, since + at - Date.now())));
+      if (await this.gone(sha)) return true;
     }
     return false;
+  }
+
+  /** Whether the ref, as it is now, no longer contains this commit. */
+  async gone(sha: string): Promise<boolean> {
+    const head = await this.fetchHead();
+    if (head === null) return true;
+    if (head === sha) return false;
+    const cmp = await this.gh.get<{ status: string }>(`${this.base}/compare/${sha}...${head}`).catch(() => null);
+    return cmp?.status === "diverged";
   }
 
   /**

@@ -325,7 +325,7 @@ describe("requirements are read from the installed workflows", () => {
     const r = referencedInWorkflows(root);
     expect(r.secrets).toEqual(["ANTHROPIC_API_KEY", "COPILOT_GITHUB_TOKEN", "FACTORY_APP_PRIVATE_KEY", "FACTORY_SANDBOX_ENV", "RECOMPILER_APP_PRIVATE_KEY"]);
     expect(r.vars).toEqual(["FACTORY_APP_CLIENT_ID", "RECOMPILER_APP_CLIENT_ID"]);
-    expect(r.optionalVars).toEqual([]);
+    expect(r.optionalVars).toEqual(["GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS"]);
   });
 
   it("follows an engine swap without a map of engines to key names", () => {

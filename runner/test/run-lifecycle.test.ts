@@ -11,6 +11,7 @@ vi.mock("../src/lib/store.js", async (orig) => {
       read: async (p: string) => files.get(p) ?? null,
       readJson: async (p: string) => (files.has(p) ? (JSON.parse(files.get(p)!) as unknown) : null),
       list: async (prefix: string) => [...files.keys()].filter((k) => k.startsWith(prefix)),
+      preload: async () => undefined,
     };
     async get<T>(p: string): Promise<T | null> {
       const t = files.get(p);
@@ -35,7 +36,7 @@ vi.mock("../src/lib/store.js", async (orig) => {
   return { ...real, FactoryStore };
 });
 
-const { startRun, finishRun, gateVerdicts, gateFailuresPath, reapStaleRuns, prClosed, dropItems, clearHeldChange, advanceLiveFromSteps, furthestLiveStep, stepsFromRef, stepsForRecord, measuredCost, openedRunRecord } = await import("../src/commands/run-lifecycle.js");
+const { startRun, finishRun, gateVerdicts, gateFailuresPath, reapStaleRuns, prClosed, dropItems, clearHeldChange, advanceLiveFromSteps, furthestLiveStep, stepsFromRef, stepsForRecord, measuredCost, openedRunRecord, finishStalledRuns } = await import("../src/commands/run-lifecycle.js");
 
 const WI = "wi_01M7XHGA7F5CNWC3BD3BSP0WYW";
 const RUN = "run_01M7XHGA7F5CNWC3BD3BSP0WYX";
@@ -189,6 +190,33 @@ describe("finishRun", () => {
     expect(JSON.parse(files.get(`runs/${RUN}.json`)!).gates.length).toBeGreaterThan(0);
   });
 
+  it("a parked run whose live record was reaped keeps its start time, and counts the reproduce step once", async () => {
+    files.set(`live/${RUN}.json`, JSON.stringify({ run: RUN, work_item: WI, started_at: "2026-11-20T00:00:00Z", actions_run: 42 }));
+    files.set("steps/42/reproduce-1.json", JSON.stringify({ role: "reproduce", run_id: "42", attempt: 1, at: "2026-11-20T00:05:00Z", cost_usd: 0.014, duration_sec: 300 }));
+    const triage = { role: "triage", model: "claude-haiku-5-5", exit: "ok" as const, duration_sec: 0, tokens: { in: 12, out: 3 }, cost_usd: 0.008, transcript: null };
+    await finishRun({ ...base, gh: fakeGh([[]]).gh, attempt: 1, pr: 5, waitMs: 0, steps: [triage] });
+    // The rollup, once the factory-run Actions run has completed.
+    files.delete(`live/${RUN}.json`);
+    const { gh } = fakeGh([[{ name: "factory/gate-static", status: "completed", conclusion: "success" }, { name: "factory/gates", status: "completed", conclusion: "success" }]]);
+    await finishRun({ ...base, gh, attempt: 1, pr: 5, waitMs: 0 });
+    const rec = JSON.parse(files.get(`runs/${RUN}.json`)!);
+    expect(rec.started_at).toBe("2026-11-20T00:00:00Z");
+    expect(rec.steps.map((s: { role: string }) => s.role)).toEqual(["reproduce"]);
+    expect(rec.cost_usd).toBe(0.014);
+  });
+
+  it("a build that says there is nothing to change asks the person, and builds no further (#91)", async () => {
+    files.set(`live/${RUN}.json`, JSON.stringify({ run: RUN, work_item: WI, started_at: "2026-11-20T00:00:00Z", actions_run: 42 }));
+    files.set("step-errors/42-builder.json", JSON.stringify({ step: "builder", kind: "nothing", detail: "README.md has no such section." }));
+    const { gh, sent, dispatched } = fakeGh([[]]);
+    const r = await finishRun({ ...base, gh, attempt: 1, pr: null, buildResult: "success" });
+    expect(r.next).toBe("nothing_to_change");
+    expect(dispatched).toEqual([]);
+    expect(JSON.parse(files.get(`work-items/${WI}.json`)!).status).toBe("needs_info");
+    expect(JSON.parse(files.get(`runs/${RUN}.json`)!).outcome).toBe("no_action");
+    expect(JSON.stringify(sent)).toContain("There was nothing to change");
+  });
+
   it("waits for factory/gates, then clears: PR ready, labelled, item in review, live record gone", async () => {
     const { gh, sent } = fakeGh([
       [],
@@ -272,6 +300,19 @@ describe("finishRun", () => {
     files.set("sandbox-reports/abc.json", JSON.stringify({ work_item: WI, reported_at: "2026-11-22T00:10:00.000Z", last_reported_at: "2026-11-22T00:10:00.000Z" }));
     const { gh, dispatched } = fakeGh([[
       { name: "factory/gate-static", status: "completed", conclusion: "failure" },
+      { name: "factory/gates", status: "completed", conclusion: "failure" },
+    ]]);
+    expect((await finishRun({ ...base, gh, attempt: 1, pr: 5 })).next).toBe("retry");
+    expect(dispatched).toHaveLength(1);
+  });
+
+  it("still retries lines no test runs, even with a sandbox report open", async () => {
+    files.set(`live/${RUN}.json`, JSON.stringify({ started_at: "2026-11-22T00:00:00.000Z" }));
+    files.set("sandbox-reports/abc.json", JSON.stringify({ work_item: WI, reported_at: "2026-11-22T00:10:00.000Z", last_reported_at: "2026-11-22T00:10:00.000Z" }));
+    const { gh, dispatched } = fakeGh([[
+      { name: "factory/gate-static", status: "completed", conclusion: "success" },
+      { name: "factory/gate-tests", status: "completed", conclusion: "success" },
+      { name: "factory/gate-coverage", status: "completed", conclusion: "failure" },
       { name: "factory/gates", status: "completed", conclusion: "failure" },
     ]]);
     expect((await finishRun({ ...base, gh, attempt: 1, pr: 5 })).next).toBe("retry");
@@ -580,6 +621,7 @@ describe("what a run record carries", () => {
   });
 
   it("keeps each attempt of a step on its own line", () => {
+    expect(stepsForRecord([step("verifier", 1), step("builder", 1), step("spec", 1), step("reproduce", 1)]).map((s) => s.role)).toEqual(["reproduce", "spec", "builder", "verifier"]);
     const out = stepsForRecord([step("build", 1, { attempt: 1 }), step("build", 2, { attempt: 2 })]);
     expect(out.map((s) => [s.attempt, s.cost_usd])).toEqual([[1, 1], [2, 2]]);
   });
@@ -703,5 +745,179 @@ describe("what holds an item (an answer must never be stranded)", () => {
   it("a dispatched run that has not started yet holds it, so it is not dispatched twice", async () => {
     const { itemsWithLiveRuns } = await import("../src/commands/run-lifecycle.js");
     expect([...(await itemsWithLiveRuns(actions([{ id: 78, status: "queued", display_title: `factory run ${WI}` }]), NOW))]).toEqual([WI]);
+  });
+});
+
+describe("a run whose finishing step met a spent rate limit", () => {
+  const body = "<!-- gh-aw-agentic-workflow: Builder, engine: claude, id: 42, workflow_id: factory-role-builder, run: u -->";
+  const passed = [{ name: "factory/gates", status: "completed", conclusion: "success" }];
+  const world = (checks: typeof passed) => {
+    const w = fakeGh([checks]);
+    const gh = w.gh as unknown as { get: (p: string) => Promise<unknown>; markReady: () => Promise<void> };
+    const inner = gh.get;
+    gh.get = async (path: string) => {
+      if (path.endsWith("/actions/runs/42")) return { status: "completed" };
+      if (path.includes("/actions/runs/42/jobs")) return { jobs: [{ name: "build / agent", conclusion: "success" }] };
+      if (path.includes("/pulls?state=open")) return [{ number: 5, body, user: { type: "Bot" }, head: { ref: "factory/feat/x", repo: { full_name: "o/r" } } }];
+      return inner(path);
+    };
+    return { ...w, raw: gh };
+  };
+  const later = (gh: never, published: number[]) =>
+    finishStalledRuns({ gh, now: () => "2026-11-20T02:00:00Z", maxAttempts: 3, publish: async (_w, pr) => void published.push(pr) });
+  beforeEach(() => {
+    files.set(`work-items/${WI}.json`, JSON.stringify({ ...item("running"), runs: [RUN] }));
+    files.set(`live/${RUN}.json`, JSON.stringify({ run: RUN, work_item: WI, started_at: "2026-11-20T00:00:00Z", attempt: 1, actions_run: 42 }));
+  });
+
+  it("is finished later: the report published, the PR ready, the run recorded", async () => {
+    const w = world(passed);
+    const published: number[] = [];
+    const done = await later(w.gh, published);
+    expect(done).toEqual([{ run: RUN, work_item: WI, next: "clear", pr: 5 }]);
+    expect(published).toEqual([5]);
+    expect(w.sent.some((s) => s.method === "READY")).toBe(true);
+    expect(JSON.parse(files.get(`work-items/${WI}.json`)!)).toMatchObject({ status: "in_review", pr: 5 });
+    expect(files.has(`runs/${RUN}.json`)).toBe(true);
+    expect(files.has(`live/${RUN}.json`)).toBe(false);
+    await expect(later(w.gh, published)).resolves.toEqual([]);
+  });
+
+  it("is handed to the gates when they have not reported", async () => {
+    const w = world([]);
+    await later(w.gh, []);
+    expect(files.has(`handoff/${RUN}.json`)).toBe(true);
+    expect(JSON.parse(files.get(`work-items/${WI}.json`)!).status).toBe("in_review");
+  });
+
+  it("stays unfinished while GitHub still refuses, and is never recorded as cleared behind a draft", async () => {
+    const w = world(passed);
+    const ready = w.raw.markReady;
+    w.raw.markReady = async () => {
+      throw new Error("gh: API rate limit exceeded");
+    };
+    await expect(later(w.gh, [])).resolves.toEqual([]);
+    expect(files.has(`live/${RUN}.json`)).toBe(true);
+    expect(JSON.parse(files.get(`work-items/${WI}.json`)!).status).toBe("running");
+    // The reaper does not throw it away and build it again meanwhile.
+    await expect(reapStaleRuns(w.gh, "2026-11-20T02:00:00Z")).resolves.toEqual({ reaped: [] });
+    w.raw.markReady = ready;
+    await expect(later(w.gh, [])).resolves.toHaveLength(1);
+  });
+
+  it("makes a retry's dispatch again when GitHub refused it", async () => {
+    const w = world([
+      { name: "factory/gate-static", status: "completed", conclusion: "failure" },
+      { name: "factory/gates", status: "completed", conclusion: "failure" },
+    ]);
+    const gh = w.raw as unknown as { dispatchWorkflow: (...a: unknown[]) => Promise<void> };
+    const dispatch = gh.dispatchWorkflow;
+    gh.dispatchWorkflow = async () => {
+      throw new Error("gh: API rate limit exceeded");
+    };
+    files.set(`live/${RUN}.json`, JSON.stringify({ schema: "live/1", run: RUN, work_item: WI, pipeline: "product_work", step: "gate", started_at: "2026-11-20T00:00:00Z", attempt: 1, actions_run: 42 }));
+    await expect(later(w.gh, [])).resolves.toEqual([]);
+    expect(files.has(`live/${RUN}.json`)).toBe(true);
+    gh.dispatchWorkflow = dispatch;
+    const much = await finishStalledRuns({ gh: w.gh, now: () => "2026-11-20T03:00:00Z", maxAttempts: 3 });
+    expect(much).toEqual([{ run: RUN, work_item: WI, next: "retry", pr: 5 }]);
+    expect(w.dispatched).toHaveLength(1);
+    expect(files.has(`live/${RUN}.json`)).toBe(false);
+  });
+});
+
+describe("a run that opened no pull request and never wrote its record", () => {
+  const world = (jobs: { name: string; conclusion: string }[]) => {
+    const w = fakeGh([[]]);
+    const gh = w.gh as unknown as { get: (p: string) => Promise<unknown> };
+    const inner = gh.get;
+    gh.get = async (path: string) => {
+      if (path.endsWith("/actions/runs/42")) return { status: "completed" };
+      if (path.includes("/actions/runs/42/jobs")) return { jobs };
+      if (path.includes("/pulls?state=open")) return [];
+      return inner(path);
+    };
+    return w;
+  };
+  beforeEach(() => {
+    files.set(`work-items/${WI}.json`, JSON.stringify({ ...item("running"), runs: [RUN] }));
+    files.set(`live/${RUN}.json`, JSON.stringify({ run: RUN, work_item: WI, started_at: "2026-11-20T00:00:00Z", attempt: 1, actions_run: 42 }));
+    files.set("steps/42/spec-1.json", JSON.stringify({ role: "spec", run_id: "42", attempt: 1, at: "2026-11-20T00:10:00Z", cost_usd: 0.22, duration_sec: 60 }));
+  });
+
+  it("is finished late when its finishing step is what failed", async () => {
+    const w = world([{ name: "spec / agent", conclusion: "failure" }, { name: "build", conclusion: "skipped" }, { name: "after-gates", conclusion: "failure" }]);
+    await expect(reapStaleRuns(w.gh, "2026-11-20T01:00:00Z")).resolves.toEqual({ reaped: [] });
+    const done = await finishStalledRuns({ gh: w.gh, now: () => "2026-11-20T01:00:00Z", maxAttempts: 3 });
+    expect(done).toEqual([{ run: RUN, work_item: WI, next: "requeued", pr: null }]);
+    expect(JSON.parse(files.get(`runs/${RUN}.json`)!)).toMatchObject({ cost_usd: 0.22 });
+    expect(files.has(`live/${RUN}.json`)).toBe(false);
+  });
+
+  it("is recorded by the reaper when the run was lost some other way", async () => {
+    const w = world([{ name: "spec / agent", conclusion: "cancelled" }, { name: "after-gates", conclusion: "cancelled" }]);
+    await expect(finishStalledRuns({ gh: w.gh, now: () => "2026-11-20T01:00:00Z", maxAttempts: 3 })).resolves.toEqual([]);
+    await reapStaleRuns(w.gh, "2026-11-20T01:00:00Z");
+    expect(JSON.parse(files.get(`runs/${RUN}.json`)!)).toMatchObject({ outcome: "failed", cost_usd: 0.22 });
+    expect(JSON.parse(files.get(`work-items/${WI}.json`)!).status).toBe("queued");
+  });
+});
+
+describe("the record of a finished request", () => {
+  const green = (name: string) => ({ name, status: "completed", conclusion: "success" });
+  /** The gates as GitHub holds them: the agent gate has no check of its own. */
+  function gated(summary: string, conclusion: string) {
+    const f = fakeGh([[]]);
+    const gh = f.gh as unknown as { get: (p: string) => Promise<unknown> };
+    const plain = gh.get;
+    gh.get = async (path: string) => {
+      if (!path.includes("/check-runs")) return plain(path);
+      return {
+        check_runs: [
+          ...["factory/gate-static", "factory/gate-tests", "factory/gate-coverage"].map((n) => ({ ...green(n), output: {} })),
+          { name: "factory/gates", status: "completed", conclusion, output: { summary } },
+        ],
+      };
+    };
+    return f.gh;
+  }
+  const record = () => JSON.parse(files.get(`runs/${RUN}.json`)!) as { gates: { gate: string; result: string; failures?: { rule: string; message: string }[] }[]; activity?: string[]; conversation?: unknown; cost_usd: number };
+
+  beforeEach(() => {
+    files.set(`work-items/${WI}.json`, JSON.stringify(item("running")));
+    files.set(`live/${RUN}.json`, "{}");
+  });
+
+  it("holds every planned gate with its real result: a verifier that could not verify is a failed agent gate", async () => {
+    files.set(
+      `reports/${WI}/verifier.json`,
+      JSON.stringify({ commit: "abc1234", report: { verdict: "could_not_verify", findings: [] } }),
+    );
+    await finishRun({ ...base, gh: gated("static: planned, success\nverification: planned, success\nagent: planned, failure \u2014 FAILED", "failure"), attempt: 1, pr: 5, waitMs: 0 });
+    expect(record().gates.map((g) => `${g.gate}:${g.result}`)).toEqual(["static:pass", "verification:pass", "agent:fail"]);
+    expect(record().gates[2]!.failures![0]!.message).toMatch(/could not|no verdict/);
+  });
+
+  it("lists no agent gate when none was planned, and a pass when the verifier passed", async () => {
+    await finishRun({ ...base, gh: gated("static: planned, success\nverification: planned, success\nagent: not planned, skipped", "success"), attempt: 1, pr: 5, waitMs: 0 });
+    expect(record().gates.map((g) => g.gate)).toEqual(["static", "verification"]);
+    files.set(`work-items/${WI}.json`, JSON.stringify(item("running")));
+    await finishRun({ ...base, gh: gated("static: planned, success\nverification: planned, success\nagent: planned, success", "success"), attempt: 1, pr: 5, waitMs: 0 });
+    expect(record().gates.map((g) => `${g.gate}:${g.result}`)).toEqual(["static:pass", "verification:pass", "agent:pass"]);
+  });
+
+  it("names the conversation's own run, what it cost and what it showed, without counting the spend twice", async () => {
+    const { runId } = await import("../src/lib/ids.js");
+    const talk = runId(Date.parse("2026-11-19T23:59:59Z"));
+    const other = runId(Date.parse("2026-11-20T00:10:00Z"));
+    const run = (id: string, wi: string) => JSON.stringify({ id, work_item: wi, cost_usd: 0.0027, duration_sec: 219, activity: [`activity/${id}/talk-1.json`], steps: [{ role: "talk" }] });
+    files.set(`runs/${talk}.json`, run(talk, WI));
+    files.set(`runs/${other}.json`, run(other, "wi_01M7XHGA7F5CNWC3BD3BSP0WYZ"));
+    files.set(`live/${RUN}.json`, JSON.stringify({ run: RUN, work_item: WI, started_at: "2026-11-20T00:30:00Z", actions_run: 42 }));
+    files.set("activity/42/builder-1.json", "{}");
+    await finishRun({ ...base, gh: gated("static: planned, success", "success"), attempt: 1, pr: 5, waitMs: 0 });
+    expect(record().conversation).toEqual({ runs: [talk], cost_usd: 0.0027, duration_sec: 219 });
+    expect(record().activity).toEqual([`activity/42/builder-1.json`, `activity/${talk}/talk-1.json`].sort());
+    expect(record().cost_usd).toBe(0);
   });
 });

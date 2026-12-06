@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { GitData } from "./gitdata.js";
 
 /**
  * Run a command with something on its stdin.
@@ -96,10 +97,16 @@ export interface GitHubOptions {
   /** Asked before each call, for a process that outlives one token's hour. */
   readonly tokenFrom?: () => Promise<string>;
   /**
-   * The longest one call waits for a spent rate limit to reset before it
-   * fails. Default fifteen minutes in Actions; none elsewhere.
+   * The most this client waits for a spent rate limit in any hour, all its
+   * calls together, before they fail. Default BSF_RATE_LIMIT_WAIT_SEC, else
+   * fifteen minutes in Actions and none elsewhere.
    */
   readonly rateLimitWaitMs?: number;
+  /**
+   * Where the data ref is read over git, which the rate limit does not count.
+   * Default this repository in Actions, and nowhere elsewhere.
+   */
+  readonly gitRemote?: string;
   /** For tests: how to wait. */
   readonly sleep?: (ms: number) => Promise<void>;
 }
@@ -109,6 +116,12 @@ export function rateLimited(text: string): "primary" | "secondary" | null {
   if (/secondary rate limit|abuse detection/i.test(text)) return "secondary";
   if (/API rate limit exceeded/i.test(text)) return "primary";
   return null;
+}
+
+/** Whether GitHub answered that the thing is not there, which is an answer; anything else is not. */
+export function notFound(e: unknown): boolean {
+  const said = e instanceof Error ? e.message : String(e);
+  return rateLimited(said) === null && /HTTP 404|\bNot Found\b|\b404\b/.test(said);
 }
 
 export class GitHubError extends Error {
@@ -178,12 +191,56 @@ export function parseConditional<T>(raw: string): ConditionalResponse<T> {
   };
 }
 
+/** Under this many requests left, a rollup would stop partway. */
+export const QUOTA_FLOOR = 400;
+
 export class GitHub {
+  /**
+   * Wait until the hour has room again, when it has next to none. Reading
+   * `rate_limit` does not count against it. Never fails: a limit that cannot
+   * be read is not waited for, and the work that follows says what is wrong.
+   */
+  async waitForQuota(floor: number = QUOTA_FLOOR): Promise<string> {
+    const sleep = this.opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+    try {
+      const { resources } = await this.get<{ resources: { core: { remaining: number; reset: number } } }>("rate_limit");
+      const { remaining, reset } = resources.core;
+      if (remaining >= floor) return `${remaining} requests left this hour`;
+      // The limit's window is an hour, so no honest reset is further off.
+      const ms = Math.min(Math.max(0, reset * 1000 - Date.now()) + 5_000, 3_660_000);
+      process.stdout.write(`${remaining} requests left; waiting ${Math.round(ms / 1000)}s for the reset\n`);
+      await sleep(ms);
+      return "the limit has reset";
+    } catch (e) {
+      return `the rate limit could not be read: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`;
+    }
+  }
+
   constructor(private readonly opts: GitHubOptions) {}
 
   /** The `owner/repo` this client acts on. */
   get repo(): string {
     return this.opts.repo;
+  }
+
+  /** Waits already spent on the rate limit, so many calls cannot each wait the whole allowance. */
+  private readonly waits: { at: number; ms: number }[] = [];
+  private mirror: GitData | null | undefined;
+
+  /** The data ref read over git, or null when this client reads it through the API. */
+  gitData(): GitData | null {
+    if (this.mirror !== undefined) return this.mirror;
+    const env = process.env;
+    const inActions = env["GITHUB_ACTIONS"] === "true" && env["VITEST"] === undefined && env["BSF_DATA_OVER_GIT"] !== "0";
+    const url = this.opts.gitRemote ?? (inActions ? `${env["GITHUB_SERVER_URL"] ?? "https://github.com"}/${this.opts.repo}.git` : undefined);
+    this.mirror = url === undefined ? null : new GitData({ url, token: async () => (await this.env())["GH_TOKEN"] ?? env["GITHUB_TOKEN"] });
+    return this.mirror;
+  }
+
+  /** Git could not be used: read through the API for the rest of this process. */
+  dropGitData(why: string): void {
+    this.mirror = null;
+    process.stderr.write(`reading the data ref over git failed, so it is read through the API: ${why}\n`);
   }
 
   /**
@@ -195,9 +252,11 @@ export class GitHub {
    * count against the limit.
    */
   private async exec(args: readonly string[], input: string, maxBuffer: number): Promise<{ stdout: string }> {
-    const budget = this.opts.rateLimitWaitMs ?? (process.env["GITHUB_ACTIONS"] === "true" ? 15 * 60_000 : 0);
+    const set = process.env["BSF_RATE_LIMIT_WAIT_SEC"] ?? "";
+    const budget =
+      this.opts.rateLimitWaitMs ??
+      (set !== "" && Number.isFinite(Number(set)) ? Number(set) * 1000 : process.env["GITHUB_ACTIONS"] === "true" ? 15 * 60_000 : 0);
     const sleep = this.opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
-    let waited = 0;
     for (let attempt = 0; ; attempt++) {
       try {
         const r = await execWithInput("gh", args, {
@@ -209,6 +268,8 @@ export class GitHub {
         return { stdout: String(r.stdout) };
       } catch (err) {
         const kind = rateLimited(errText(err));
+        const hourAgo = Date.now() - 3_600_000;
+        const waited = this.waits.reduce((n, w) => n + (w.at > hourAgo ? w.ms : 0), 0);
         if (kind === null || waited >= budget || attempt >= 5) throw err;
         let ms = 60_000 * (attempt + 1);
         if (kind === "primary") {
@@ -217,11 +278,14 @@ export class GitHub {
             .catch(() => Number.NaN);
           if (Number.isFinite(reset)) ms = Math.max(1_000, reset * 1000 - Date.now() + 2_000);
         }
+        // A reset further off than this client may wait: waiting part of it
+        // buys nothing, and holds the job open until its own timeout.
+        if (kind === "primary" && ms > budget - waited) throw err;
         ms = Math.min(ms, budget - waited);
         if (ms <= 0) throw err;
         process.stderr.write(`GitHub's ${kind} rate limit is spent; waiting ${Math.round(ms / 1000)}s before trying again\n`);
+        this.waits.push({ at: Date.now(), ms });
         await sleep(ms);
-        waited += ms;
       }
     }
   }
@@ -319,6 +383,16 @@ export class GitHub {
     });
   }
 
+  /** Put a pull request back into draft. REST has no endpoint for this either. */
+  async markDraft(number: number): Promise<void> {
+    const pr = await this.pull(number);
+    if (pr.draft || pr.node_id === undefined) return;
+    await this.send("POST", "graphql", {
+      query: "mutation($id: ID!) { convertPullRequestToDraft(input: { pullRequestId: $id }) { pullRequest { isDraft } } }",
+      variables: { id: pr.node_id },
+    });
+  }
+
   async pull(number: number): Promise<PullResponse> {
     return this.get<PullResponse>(`${this.base}/pulls/${number}`);
   }
@@ -396,12 +470,19 @@ export class GitHub {
 
   /**
    * Whether setup has finished: its PR, which adds the sandbox manifest, is
-   * on the default branch. A read that errors counts as not yet, so the
-   * worst case is one poll's delay, never a run that cannot start.
+   * on the default branch. No only when GitHub says the file is not there.
+   * Any other failure is thrown: read as "not yet", a spent rate limit told
+   * a factory long since set up that its work waits for the setup PR.
    */
   async setupFinished(): Promise<boolean> {
-    const branch = await this.defaultBranch().catch(() => "HEAD");
-    return (await this.fileAtRef(".factory/sandbox/manifest.json", branch)) !== null;
+    const branch = await this.defaultBranch();
+    try {
+      await this.get(`${this.base}/contents/.factory/sandbox/manifest.json?ref=${encodeURIComponent(branch)}`);
+      return true;
+    } catch (e) {
+      if (notFound(e)) return false;
+      throw e;
+    }
   }
 
   async defaultBranch(): Promise<string> {

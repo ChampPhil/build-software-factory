@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { GitHubClient, GitHubHttpError, decodeBase64 } from "../lib/github.js";
+import { explainFailure } from "../lib/apply-settings.js";
 
 /** A fetch stand-in, so the client is tested without the network. */
 /**
@@ -250,5 +251,38 @@ describe("the client's pull request and Actions additions", () => {
     await c.runWorkflowNow("factory-garden.yml");
     const bodies = calls.filter((x) => x.url.includes("dispatches")).map((x) => JSON.parse(bodyOf(x)) as unknown);
     expect(bodies).toEqual([{ ref: "main", inputs: { force: "true" } }, { ref: "main", inputs: {} }]);
+  });
+});
+
+describe("a rate limit", () => {
+  const reset = String(Math.floor(Date.now() / 1000) + 600);
+  const spent = { status: 403, body: { message: "API rate limit exceeded for user ID 1." }, headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": reset } };
+
+  it("is named, with when it resets, and not called a missing permission", async () => {
+    const c = new GitHubClient(auth, stubFetch({ "contents/x.json": spent }).fetch);
+    const e = await c.get("repos/owner/name/contents/x.json").catch((err: unknown) => err as GitHubHttpError);
+    const said = (e as GitHubHttpError).human;
+    expect(said).toMatch(/rate limit.*resets at .+, in (10|11) minutes/);
+    expect(said).not.toMatch(/not allowed|Add that permission/);
+    expect(explainFailure(e)).toBe(said);
+  });
+
+  it("is recognised as a secondary limit from retry-after", async () => {
+    const c = new GitHubClient(auth, stubFetch({ "issues": { status: 403, body: { message: "You have exceeded a secondary rate limit." }, headers: { "retry-after": "60" } } }).fetch);
+    await expect(c.createIssue("t", "b").catch((e: unknown) => Promise.reject(new Error((e as GitHubHttpError).human)))).rejects.toThrow(/rate limit.*in 1 minute\./);
+  });
+
+  it("does not report missing permissions at sign-in", async () => {
+    for (const routes of [{ "repos/owner/name": spent }, { "/contents": spent, "repos/owner/name": { body: {} } }]) {
+      const access = await new GitHubClient(auth, stubFetch(routes).fetch).checkAccess();
+      expect(access.ok).toBe(false);
+      expect(access.reason).toMatch(/rate limit/);
+    }
+  });
+
+  it("leaves a plain 403 naming the permission", async () => {
+    const c = new GitHubClient(auth, stubFetch({ "contents/x.json": { status: 403, body: { message: "Resource not accessible" }, headers: { "x-ratelimit-remaining": "4000" } } }).fetch);
+    const e = await c.get("repos/owner/name/contents/x.json").catch((err: unknown) => err as GitHubHttpError);
+    expect((e as GitHubHttpError).human).toMatch(/not allowed to do that/);
   });
 });

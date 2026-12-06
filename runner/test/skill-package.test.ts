@@ -155,7 +155,7 @@ describe("the runner the skill ships is plain files, and the install packs it", 
     const win = process.platform === "win32";
     const r = spawnSync(join(into, ".factory/bin", win ? "bsf.cmd" : "bsf"), ["--version"], { encoding: "utf8", shell: win, env: { ...process.env, TMPDIR: cache } });
     expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout.trim()).toMatch(/^\d+\.\d+\.\d+/);
+    expect(r.stdout.trim()).toBe(readFileSync(join(runnerDir, "VERSION"), "utf8").trim().split(/\s+/)[0]);
     expect(existsSync(join(cache, `bsf-${(readFileSync(join(runnerDir, "VERSION"), "utf8").trim().split(/\s+/)[1])}`, "bsf.mjs"))).toBe(true);
   });
 
@@ -279,6 +279,17 @@ describe("an upgrade changes only what the release changed", { timeout: 60_000 }
     const body = readFileSync(/wrote the upgrade PR body to (.+)$/m.exec(said)![1]!.trim(), "utf8");
     expect(body).toMatch(/Upgrade the factory from 0\.0\.1 to /);
     expect(body).toContain("untouched");
+  });
+
+  it("removes the setup body an older release committed, and leaves a file of the owner's", () => {
+    const { into } = older();
+    const body = join(into, ".factory/bootstrap-pr.md");
+    writeFileSync(body, "## Notes of our own");
+    run(into);
+    expect(existsSync(body)).toBe(true);
+    writeFileSync(body, "## The factory, installed but not running");
+    expect(run(into)).toMatch(/removed 1 file/);
+    expect(existsSync(body)).toBe(false);
   });
 
   it("is verified file by file against the release, and anything else is named", async () => {

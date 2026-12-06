@@ -1,6 +1,7 @@
 import { scopeOf, scopesOverlap, filesNamedIn } from "../lib/scope.js";
 import { setStatus } from "./live.js";
-import { closePullWithReason } from "../lib/github.js";
+import { BUDGET_REASON, BUDGET_REMEDY, budgetComment, budgetGateReason, budgetReason, type BudgetStop } from "../lib/budget-stop.js";
+import { closePullWithReason, notFound } from "../lib/github.js";
 import { runId as newRunId } from "../lib/ids.js";
 import { FactoryStore, LEDGER, json, livePath, runPath, workItemPath, type Ledger } from "../lib/store.js";
 import { appendTurn } from "./brainstorm.js";
@@ -8,7 +9,8 @@ import { reportsHolding } from "./sandbox-reports.js";
 import type { GitHub } from "../lib/github.js";
 import { afterGates, rolesInOrder, type AfterGates } from "./run-plan.js";
 import { GATE_CHECKS, GATES_CHECK } from "./gates-run.js";
-import { failureKind, verifierOutcome, type VerifierOutcome } from "./verdict.js";
+import { ulidTime } from "./intake-run.js";
+import { agentGate, failureKind, verifierOutcome, type VerifierOutcome } from "./verdict.js";
 
 /**
  * A work item's life through one factory-run: started, gated, then cleared,
@@ -56,6 +58,9 @@ export interface Handoff {
   readonly steps: readonly StepReportDoc[];
   /** When the run parked here to wait for the gates; the sweep reads it to notice gates that never reported. */
   readonly parked_at?: string;
+  /** When the run started and its Actions run: its live record is reaped once that Actions run ends, often before the gates do. */
+  readonly started_at?: string | undefined;
+  readonly actions_run?: number | undefined;
 }
 
 /** The ledger's open list with one item's status, PR, and failure metadata updated. */
@@ -347,7 +352,7 @@ export async function gateChecks(gh: GitHub, sha: string): Promise<readonly Gate
  * attempt: the attempt this report is about (for a retry, the next one).
  */
 export interface AfterGatesReport {
-  readonly next: AfterGates["next"] | "no_pr" | "timed_out" | "stood_down" | "wait_sandbox" | "requeued" | "awaiting_gates" | "reverify";
+  readonly next: AfterGates["next"] | "no_pr" | "timed_out" | "stood_down" | "wait_sandbox" | "requeued" | "awaiting_gates" | "reverify" | "nothing_to_change";
   readonly reason: string;
   readonly pr: number | null;
   readonly attempt: number;
@@ -421,26 +426,41 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
   // A run that handed off to the gates' workflow comes back here once they
   // finish. Its item waits in review, not running.
   const handed = await store.data.readJson<Handoff>(handoffPath(opts.runId)).catch(() => null);
+  const startedAt = live?.started_at ?? handed?.started_at;
+  const actionsRun = live?.actions_run ?? handed?.actions_run;
   // The data ref is the one place a step's cost is recorded: `bsf budget
   // settle` writes steps/<run>/<role>-<attempt>.json in the same command that
   // charges the budget. The artifacts are evidence, and fill in only a role
   // the ref has no record of, so the two can no longer disagree.
   const raw = await stepsForRun(store, [
     opts.runId,
-    live?.actions_run === undefined ? "" : String(live.actions_run),
+    actionsRun === undefined ? "" : String(actionsRun),
     // The verifier is charged under the gates workflow's run, not this one.
     opts.gatesRun !== undefined && opts.gatesRun !== opts.runId ? opts.gatesRun : "",
   ]);
   const carried = opts.steps ?? handed?.steps ?? [];
-  const steps = stepsForRecord([...raw, ...carried.filter((c) => !raw.some((r) => r.role === stepRole(c.role)))]);
-  const activity = await activityFor(store, [live?.actions_run ?? "", opts.gatesRun ?? ""]);
+  // The reproduce step runs the triage workflow, so its report calls itself
+  // triage; where `reproduce` is on the ref, that report is the same step.
+  const recorded = (role: string): boolean => raw.some((r) => r.role === role || (role === "triage" && r.role === "reproduce"));
+  const steps = stepsForRecord([...raw, ...carried.filter((c) => !recorded(stepRole(c.role)))]);
+  // Only to be shown: a record that cannot find it still ends the run.
+  const talked = await conversationOf(store, item).catch(() => null);
+  const activity = [...(talked?.activity ?? []), ...(await activityFor(store, [actionsRun ?? "", opts.gatesRun ?? ""]))].sort();
+  // What the verifier concluded, for a record whose agent gate failed.
+  let agentWhy: VerifierOutcome | null = null;
+  // A role of this run that the proxy stopped at its cap, as its own job
+  // recorded it. gh-aw ends such a job as a success, so nothing else says so.
+  const built = await budgetStopOf(store, actionsRun ?? "", BUDGET_ROLES);
+  let budget: string | null = built === null ? null : budgetReason(built.role, built.stop);
   const record = (report: AfterGatesReport, checks: readonly GateCheck[], commit: string | null, status: string) => ({
     path: runPath(opts.runId),
     content: json(
       runRecord({
         runId: opts.runId, workItem: item.id, pipeline: item.pipeline,
-        startedAt: live?.started_at ?? opts.now(), endedAt: opts.now(), attempt: opts.attempt,
+        startedAt: startedAt ?? opts.now(), endedAt: opts.now(), attempt: opts.attempt,
         report, itemStatus: status, steps, checks, commit, activity,
+        ...(talked === null ? {} : { conversation: talked.conversation }),
+        ...(agentWhy === null ? {} : { verifier: agentWhy }),
       }),
     ),
   });
@@ -471,14 +491,24 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
     // fail the item: put it back in the queue, say so on the issue, and stop
     // asking after two tries (fix 3). A build that ran and made nothing keeps
     // the attempt cap below.
-    const buildRan = opts.buildResult !== "" && opts.buildResult !== "not run" && opts.buildResult !== "skipped";
+    const buildRan = !["", "not run", "skipped", "refused"].includes(opts.buildResult);
     const requeues = item.requeues ?? 0;
     // An agent that said why it could not go on is the reason, in its words.
     // "The run ended before the build (skipped)" told a person nothing when
     // the brainstorm agent had said exactly what was missing.
     const said = await saidIncomplete(store, live?.actions_run === undefined ? "" : String(live.actions_run), ["brainstorm", "triage", "reproduce", "spec", "hardener", "builder"]);
     const ended = said === null ? `the run ended before the build (${opts.buildResult || "not run"})` : `the ${said.step} agent could not finish: ${said.detail}`;
-    report = !buildRan
+    // A builder that ran, made no pull request and said there is nothing to
+    // change has answered the request. Building it again asks the same
+    // question for more money; the person who asked decides.
+    const nothing = buildRan && said === null && opts.buildResult === "success" ? await saidNothing(store, actionsRun === undefined ? "" : String(actionsRun)) : null;
+    report = budget !== null
+      ? { next: "escalate", reason: budget, pr, attempt: opts.attempt }
+      : nothing !== null
+      ? issueNumber(item.source?.ref) === null
+        ? { next: "escalate", reason: `the builder found nothing to change: ${nothing}`, pr, attempt: opts.attempt }
+        : { next: "nothing_to_change", reason: nothing, pr, attempt: opts.attempt }
+      : !buildRan
       ? requeues < 2
         ? { next: "requeued", reason: ended, pr, attempt: opts.attempt }
         : { next: "escalate", reason: said === null ? `the run ended before the build twice (${opts.buildResult || "not run"})` : `${ended} (twice)`, pr, attempt: opts.attempt }
@@ -539,8 +569,12 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
     };
     const deadline = Date.parse(opts.now()) + opts.waitMs;
     let head = (await opts.gh.pull(pr)).head.sha;
-    let checks = stray.length > 0 ? [] : await gateChecks(opts.gh, head);
-    for (; stray.length === 0; ) {
+    // A builder that never ran left this pull request as it was. Whatever its
+    // gates say is about the old change, not the one this run was to make.
+    const unbuilt = opts.buildResult === "refused";
+    const stopped = unbuilt || stray.length > 0 || budget !== null;
+    let checks = stopped ? [] : await gateChecks(opts.gh, head);
+    for (; !stopped; ) {
       const agg = checks.find((c) => c.name === GATES_CHECK);
       if (agg !== undefined && agg.status === "completed") break;
       if (Date.parse(opts.now()) >= deadline) break;
@@ -551,7 +585,16 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
     finalChecks = checks;
     finalHead = head;
     const agg = checks.find((c) => c.name === GATES_CHECK);
-    if (stray.length > 0) {
+    if (plannedGates(agg?.summary).get("agent")?.passed === false) {
+      agentWhy = await verifierOutcome(store, item.id, head).catch((): VerifierOutcome => ({ verdict: null, findings: [], stored: null }));
+    }
+    // The verifier's own stop is on the gates' check for the commit.
+    budget ??= budgetGateReason(agg?.summary);
+    if (budget !== null) {
+      report = { next: "escalate", reason: budget, pr, attempt: opts.attempt };
+    } else if (unbuilt) {
+      report = { next: "escalate", reason: `the builder did not run, so the change this run was to make to PR #${pr} was not made: ${AGENT_NEVER_RAN}`, pr, attempt: opts.attempt };
+    } else if (stray.length > 0) {
       report = strayReport;
     } else if ((agg === undefined || agg.status !== "completed") && opts.waitMs <= 0) {
       // Hand off: the gates' own workflow finishes this run when they report,
@@ -566,9 +609,12 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
         // A verification the sandbox could not give is not the change's
         // failure. Rebuilding would spend the budget on the same verdict, so
         // the change waits for the repair and is verified again when it lands.
+        // Lines no test runs, in tests that ran and passed, are the change's
+        // own doing whatever else the sandbox could not give.
+        const untested = checks.some((c) => c.name === "factory/gate-coverage" && c.conclusion === "failure") && checks.some((c) => c.name === "factory/gate-tests" && c.conclusion === "success");
         const stuck =
-          gateVerdicts(checks).staticGate !== "failed"
-            ? await reportsHolding(store, item.id, live?.started_at ?? opts.now()).catch(() => [])
+          gateVerdicts(checks).staticGate !== "failed" && !untested
+            ? await reportsHolding(store, item.id, startedAt ?? opts.now()).catch(() => [])
             : [];
         // What the verifier itself concluded about this commit, if it did.
         // `fail` sends its findings to the builder; no verdict at all means
@@ -641,7 +687,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
   }
 
   if (report.next === "awaiting_gates" && pr !== null) {
-    const doc: Handoff = { run: opts.runId, work_item: item.id, pr, attempt: opts.attempt, build_result: opts.buildResult, steps, parked_at: opts.now() };
+    const doc: Handoff = { run: opts.runId, work_item: item.id, pr, attempt: opts.attempt, build_result: opts.buildResult, steps, parked_at: opts.now(), started_at: startedAt, actions_run: actionsRun };
     const now = opts.now();
     const ledger = await store.ledger(now);
     const opened = await ensureOpenedRun(store, item, opts.runId, pr, now);
@@ -665,10 +711,13 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
     const at = opts.now();
     const ledger = await store.ledger(at);
     const waiting: WorkItemDoc = { ...item, status: "in_review", pr, reverifies: (item.reverifies ?? 0) + 1, last_error: null };
+    // The run stays open, and its record already says how each gate came out.
+    const sofar = record(report, finalChecks, finalHead, "in_review");
     await store.put(
       [
         { path: workItemPath(item.id), content: json(waiting) },
         { path: LEDGER, content: json(withStatus(ledger, waiting, "in_review", pr, at)) },
+        { path: sofar.path, content: json({ ...(JSON.parse(sofar.content) as object), outcome: "draft_pr", escalated: false }) },
       ],
       `run ${opts.runId}: ${item.id} verifier did not run; verifying PR #${pr} again (${waiting.reverifies} of ${MAX_REVERIFY})`,
     );
@@ -682,7 +731,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
         .send("POST", `repos/${opts.gh.repo}/issues/${pr}/comments`, {
           body:
             `The verifier could not run its checks on this commit, so the change has not been judged. The factory tried to run it again but could not (${(e as Error).message.split("\n")[0] ?? "dispatch failed"}). ` +
-            "Re-run the failed jobs of the latest `factory-gates` run, or upgrade the factory so it can do this itself.",
+            "Re-run all jobs of the latest `factory-gates` run, or upgrade the factory so it can do this itself.",
         })
         .catch(() => undefined);
     });
@@ -705,7 +754,17 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
         ? "running"
         : report.next === "requeued"
           ? "queued"
-          : "escalated";
+          : report.next === "nothing_to_change"
+            ? "needs_info"
+            : "escalated";
+  // Merge reads only PRs that are out of draft, so clearing is what hands the
+  // PR to merge (or to a person, when its pipeline needs one). Before the run
+  // is recorded as finished: if GitHub refuses, the run is still unfinished
+  // and is finished later, never recorded as cleared behind a draft.
+  if (pr !== null && report.next === "clear") await opts.gh.markReady(pr);
+  // A step stopped part-way may have pushed to a pull request that was already
+  // out of draft: unfinished work goes back to draft, where merge cannot reach it.
+  if (pr !== null && budget !== null) await opts.gh.markDraft(pr);
   const now = opts.now();
   const ledger = await store.ledger(now);
   // New news about the item, so the one reminder it may get starts over.
@@ -726,7 +785,13 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
     [
       { path: workItemPath(item.id), content: json(next) },
       { path: LEDGER, content: json(withStatus(ledger, next, status, pr, now)) },
-      ...endLive(opts.runId, item.id, live?.actions_run, now),
+      // A retry's live record goes only once the next attempt is dispatched,
+      // so a dispatch GitHub refuses is made again (finishStalledRuns).
+      ...(report.next !== "retry"
+        ? endLive(opts.runId, item.id, live?.actions_run, now)
+        : (live as { schema?: string } | null)?.schema === "live/1"
+          ? [{ path: livePath(opts.runId), content: json({ ...live, finishing_at: now }) }]
+          : []),
       ...(handed === null ? [] : [{ path: handoffPath(opts.runId), content: null }]),
       record(report, finalChecks, finalHead, status),
       ...(failures === null ? [] : [{ path: gateFailuresPath(item.id), content: json(failures) }]),
@@ -743,6 +808,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
       attempt: String(report.attempt),
       pr_number: String(pr ?? 0),
     });
+    await store.put(endLive(opts.runId, item.id, live?.actions_run, opts.now()), `run ${opts.runId}: attempt ${report.attempt} dispatched`);
     // Say, where the reviewer is looking, that the factory is not waiting for
     // them: what was rejected, and that it is already fixing it.
     if (pr !== null) {
@@ -766,16 +832,32 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
       await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${issue}/labels`, { labels: ["factory:queued"] }).catch(() => undefined);
     }
   }
-  if (pr !== null && report.next === "clear") {
-    // Merge reads only PRs that are out of draft, so clearing is what hands
-    // the PR to merge (or to a person, when its pipeline needs one).
-    await opts.gh.markReady(pr);
-  }
   if (pr !== null && (report.next === "clear" || report.next === "escalate")) {
     const label = report.next === "clear" ? "factory:cleared" : "factory:escalated";
     await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${pr}/labels`, { labels: [label] }).catch(() => undefined);
   }
-  if (report.next === "escalate") {
+  if (report.next === "nothing_to_change" && asked !== null) {
+    const words = report.reason.replace(/@/g, "@\u200b").replace(/\s*\n\s*/g, " ");
+    await opts.gh
+      .send("POST", `repos/${opts.gh.repo}/issues/${asked}/comments`, {
+        body: `**There was nothing to change,** so there is no pull request. In the builder's words:\n\n> ${words}\n\nClose this issue if you agree. If it missed something, reply here with what, and it looks again.`,
+      })
+      .catch(() => undefined);
+  }
+  // A reply or `/retry` can restart the item while this run is still ending;
+  // saying afterwards that the factory stopped would then be false.
+  const restarted = async (): Promise<boolean> => {
+    const now = await store.get<WorkItemDoc>(workItemPath(item.id), "work-item").catch(() => null);
+    return now !== null && (now.status !== "escalated" || (now.runs ?? []).at(-1) !== (item.runs ?? []).at(-1));
+  };
+  if (budget !== null && !(await restarted())) {
+    const issue = issueNumber(item.source?.ref);
+    // The gates job already told the pull request of a verifier's stop.
+    for (const target of new Set([issue, built !== null || issue === null ? pr : null])) {
+      if (target === null) continue;
+      await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${target}/comments`, { body: budgetComment(budget, pr) }).catch(() => undefined);
+    }
+  } else if (report.next === "escalate" && !(await restarted())) {
     const target = pr ?? issueNumber(item.source?.ref);
     if (target !== null) {
       const body = await escalationBody(opts.gh, item.id, report.reason, failures, pr).catch(
@@ -840,6 +922,13 @@ export async function clearHeldChange(opts: {
   const open = ledger.open.find((o) => o.pr === opts.pr);
   if (open === undefined) return `#${opts.pr} is not a factory change in the ledger`;
   if (open.status !== "in_review" && open.status !== "escalated") return `${open.work_item} is ${open.status}, not held`;
+  // Gates that pass on half-done work do not finish it. A verifier's own stop
+  // is another matter: a later pass of the gates is the judgment it lacked.
+  const last = (await store.get<WorkItemDoc>(workItemPath(open.work_item), "work-item"))?.runs?.at(-1);
+  const summary = last === undefined ? "" : (await store.data.readJson<{ summary?: string }>(runPath(last)).catch(() => null))?.summary ?? "";
+  if (summary.toLowerCase().startsWith(BUDGET_REASON) && !summary.includes("the verifier step")) {
+    return `#${opts.pr} holds work that stopped on budget, so it is not cleared`;
+  }
   const pull = await opts.gh.pull(opts.pr);
   const checks = await gateChecks(opts.gh, pull.head.sha);
   const agg = checks.find((c) => c.name === GATES_CHECK);
@@ -1254,6 +1343,161 @@ export async function itemStatus(gh: GitHub, workItem: string): Promise<string> 
 
 /* ------------------------------------------------------------------ reaper */
 
+/**
+ * An Actions run's status. A run GitHub no longer has is over. Any other
+ * failure to ask is "unknown", never over: with the rate limit spent, every
+ * live run read as dead, and its item was queued to be built a second time.
+ */
+async function actionsRunStatus(gh: GitHub, run: number): Promise<string> {
+  // A rollup asks about the same live runs three times over; one answer
+  // serves it for the few seconds it takes.
+  const seen = runStatuses.get(gh) ?? new Map<number, { status: string; at: number }>();
+  runStatuses.set(gh, seen);
+  const was = seen.get(run);
+  if (was !== undefined && Date.now() - was.at < STATUS_FRESH_MS) return was.status;
+  let status: string;
+  try {
+    status = (await gh.get<{ status?: string }>(`repos/${gh.repo}/actions/runs/${run}`)).status ?? "unknown";
+  } catch (e) {
+    status = notFound(e) ? "completed" : "unknown";
+  }
+  if (status !== "unknown") seen.set(run, { status, at: Date.now() });
+  return status;
+}
+
+const STATUS_FRESH_MS = 20_000;
+const runStatuses = new WeakMap<GitHub, Map<number, { status: string; at: number }>>();
+
+interface LiveRecord {
+  readonly run: string;
+  readonly work_item: string;
+  readonly started_at: string;
+  readonly attempt?: number;
+  readonly actions_run?: number;
+  readonly finishing_at?: string;
+}
+
+/** How long a run being finished is left to the job finishing it. */
+const FINISHING_MS = 10 * 60_000;
+
+/**
+ * The pull request an Actions run opened: gh-aw writes the run's id into the
+ * body of the one it opens. Only the factory's own branches opened by a bot
+ * count, so nobody else's text can claim a run.
+ */
+export async function pullOfActionsRun(gh: GitHub, actionsRun: number): Promise<number | null> {
+  const open = await gh.get<{ number: number; body?: string | null; user?: { type?: string }; head?: { ref?: string; repo?: { full_name?: string } | null } }[]>(
+    `repos/${gh.repo}/pulls?state=open&per_page=100`,
+  );
+  const marker = new RegExp(`<!-- gh-aw-agentic-workflow:[^\\n]*?[ ,]id: ${actionsRun}[ ,]`);
+  const found = (Array.isArray(open) ? open : []).find(
+    (p) => p.user?.type === "Bot" && p.head?.repo?.full_name === gh.repo && (p.head.ref ?? "").startsWith("factory/") && marker.test(p.body ?? ""),
+  );
+  return found?.number ?? null;
+}
+
+/** What the build of an Actions run came to, as after-gates is told it. */
+async function buildResultOf(gh: GitHub, actionsRun: number): Promise<string> {
+  const { jobs } = await gh.get<{ jobs?: { name: string; conclusion: string | null }[] }>(`repos/${gh.repo}/actions/runs/${actionsRun}/jobs?per_page=100`);
+  const ran = (jobs ?? []).filter((j) => /^(build|build-host|hardener)( \/ |$)/.test(j.name) && j.conclusion !== "skipped");
+  if (ran.length === 0) return "";
+  const bad = ran.find((j) => j.conclusion === "failure" || j.conclusion === "cancelled")?.conclusion;
+  if (bad !== undefined && bad !== null) return bad;
+  return BUILD_JOBS.some((j) => agentRan(jobs ?? [], j)) ? "success" : "refused";
+}
+
+/**
+ * Whether a run's own finishing step ran and failed, as it does on a spent rate
+ * limit. Such a run did its work: finishing it late is what records it.
+ */
+async function finishingFailed(gh: GitHub, actionsRun: number): Promise<boolean> {
+  return (await runJobs(gh, actionsRun)).some((j) => j.name === "after-gates" && (j.conclusion === "failure" || j.conclusion === "timed_out"));
+}
+
+/** What after-gates would have been told of a run that opened no pull request: how its builder ended. */
+async function unopenedBuildResult(gh: GitHub, actionsRun: number): Promise<string> {
+  const jobs = await runJobs(gh, actionsRun);
+  const ran = jobs.filter((j) => /^(build|build-host)( \/ |$)/.test(j.name) && j.conclusion !== "skipped");
+  if (ran.length === 0) return "skipped";
+  const bad = ran.find((j) => j.conclusion === "failure" || j.conclusion === "cancelled")?.conclusion;
+  if (bad !== undefined && bad !== null) return bad;
+  return BUILD_JOBS.some((j) => agentRan(jobs, j)) ? "success" : "refused";
+}
+
+export interface FinishedLate {
+  readonly run: string;
+  readonly work_item: string;
+  readonly next: string;
+  readonly pr: number | null;
+}
+
+/**
+ * Finish the runs whose own finishing step never did: after-gates failed on a
+ * spent rate limit, and the item read "running" for good, its pull request a
+ * draft without its report and no run record written. Everything needed is
+ * recorded: the live record names the run, its item and its Actions run, the
+ * steps are on the data ref, and the pull request names the run that opened
+ * it. A run with no pull request is finished too when its finishing step is
+ * what failed; any other (cancelled, lost) is left to the reaper, which queues
+ * it again, except where the item already says what became of it.
+ *
+ * publish renders the pull request's report, as after-gates does first.
+ */
+export async function finishStalledRuns(opts: {
+  readonly gh: GitHub;
+  readonly now: () => string;
+  readonly maxAttempts: number;
+  readonly publish?: (workItem: string, pr: number) => Promise<unknown>;
+  readonly log?: (line: string) => void;
+}): Promise<readonly FinishedLate[]> {
+  const store = new FactoryStore(opts.gh);
+  const done: FinishedLate[] = [];
+  for (const p of (await store.data.list("live/")).filter((x) => x.endsWith(".json"))) {
+    try {
+      const live = await store.data.readJson<LiveRecord>(p);
+      if (live === null || live.actions_run === undefined) continue;
+      if (live.finishing_at !== undefined && Date.parse(opts.now()) - Date.parse(live.finishing_at) < FINISHING_MS) continue;
+      // Parked on the gates: factory-gates' decide job, or the sweep, finishes it.
+      if ((await store.data.read(handoffPath(live.run))) !== null) continue;
+      const item = await store.get<WorkItemDoc>(workItemPath(live.work_item), "work-item");
+      // A later run has had the item since: this record is only left over.
+      if (item === null || (item.runs ?? []).at(-1) !== live.run) continue;
+      if ((await actionsRunStatus(opts.gh, live.actions_run)) !== "completed") continue;
+      const running = item.status === "running";
+      const pr = running ? item.pr ?? (await pullOfActionsRun(opts.gh, live.actions_run)) : item.pr ?? null;
+      // A run stopped on budget is finished here, not left to the reaper, which would queue it again.
+      if (running && pr === null && !(await finishingFailed(opts.gh, live.actions_run)) && (await budgetStopOf(store, live.actions_run, BUDGET_ROLES)) === null) continue;
+      // The run that opened a pull request built it. One working on a pull
+      // request it was given may not have got that far.
+      const built =
+        pr === null
+          ? running ? await unopenedBuildResult(opts.gh, live.actions_run) : ""
+          : running && item.pr !== null && item.pr !== undefined ? await buildResultOf(opts.gh, live.actions_run) : "success";
+      if (running && pr !== null) {
+        await opts.publish?.(item.id, pr).catch((e: unknown) => opts.log?.(`PR #${pr}: its report is not on it yet (${e instanceof Error ? e.message.split("\n")[0] : String(e)})`));
+      }
+      const r = await finishRun({
+        gh: opts.gh,
+        workItem: item.id,
+        runId: live.run,
+        attempt: live.attempt ?? 1,
+        maxAttempts: opts.maxAttempts,
+        pr,
+        buildResult: built,
+        now: opts.now,
+        waitMs: 0,
+        pollMs: 60_000,
+      });
+      if (!running) await announceTerminalState(opts.gh, item.id);
+      done.push({ run: live.run, work_item: item.id, next: r.next, pr });
+    } catch (e) {
+      // The live record stays, so the next rollup tries again.
+      opts.log?.(`${p} could not be finished yet: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
+    }
+  }
+  return done;
+}
+
 /** A live record older than this with no Actions run to ask about is presumed dead. */
 const STALE_MS = 6 * 3_600_000;
 
@@ -1274,23 +1518,49 @@ export async function reapStaleRuns(gh: GitHub, now: string): Promise<ReapReport
   const changes: { path: string; content: string | null }[] = [];
   let ledger = await store.ledger(now);
   for (const p of paths) {
-    const live = await store.data.readJson<{ run: string; work_item: string; started_at: string; actions_run?: number }>(p);
+    const live = await store.data.readJson<LiveRecord>(p);
     if (live === null) continue;
     let dead: boolean;
     if (live.actions_run !== undefined) {
-      const run = await gh
-        .get<{ status?: string }>(`repos/${gh.repo}/actions/runs/${live.actions_run}`)
-        .catch(() => ({ status: "completed" }));
-      dead = run.status === "completed";
+      dead = (await actionsRunStatus(gh, live.actions_run)) === "completed";
     } else {
       dead = Date.parse(now) - Date.parse(live.started_at) > STALE_MS;
     }
     if (!dead) continue;
-    changes.push({ path: p, content: null });
     const item = await store.get<WorkItemDoc>(workItemPath(live.work_item), "work-item");
     // Requeue only if this run was the item's latest and left it running: a
     // later run, or a person, has had it since.
     const requeue = item !== null && item.status === "running" && (item.runs ?? []).at(-1) === live.run;
+    // A run with a pull request is not thrown away and built again: it is
+    // finished (finishStalledRuns), so its record is kept for that.
+    // After a day of failing to, it is queued again like any other.
+    if (requeue && live.actions_run !== undefined && Date.parse(now) - Date.parse(live.started_at) < STALE_MS) {
+      const opened = item.pr ?? (await pullOfActionsRun(gh, live.actions_run).catch(() => "unknown" as const));
+      if (opened !== null && opened !== undefined) continue;
+      // Nor is one whose finishing step failed: it is finished late too.
+      if (await finishingFailed(gh, live.actions_run).catch(() => false)) continue;
+    }
+    changes.push({ path: p, content: null });
+    // A run that is ended here is still a run: what its steps did and spent is
+    // recorded, or it vanishes from Runs.
+    if (item !== null && (await store.data.read(runPath(live.run))) === null && (await store.data.read(handoffPath(live.run))) === null) {
+      const actions = live.actions_run === undefined ? "" : String(live.actions_run);
+      const talked = await conversationOf(store, item).catch(() => null);
+      const report: AfterGatesReport = { next: requeue ? "requeued" : "stood_down", reason: "the run ended without finishing", pr: item.pr ?? null, attempt: live.attempt ?? 1 };
+      changes.push({
+        path: runPath(live.run),
+        content: json(
+          runRecord({
+            runId: live.run, workItem: item.id, pipeline: item.pipeline,
+            startedAt: live.started_at, endedAt: now, attempt: live.attempt ?? 1,
+            report, itemStatus: item.status, checks: [], commit: null,
+            steps: stepsForRecord(await stepsForRun(store, [live.run, actions])),
+            activity: [...(talked?.activity ?? []), ...(await activityFor(store, [actions]))].sort(),
+            ...(talked === null ? {} : { conversation: talked.conversation }),
+          }),
+        ),
+      });
+    }
     if (requeue) {
       changes.push({ path: workItemPath(item.id), content: json({ ...item, status: "queued" }) });
       ledger = withStatus(ledger, item, "queued", item.pr ?? null, now);
@@ -1366,10 +1636,7 @@ export async function itemsWithLiveRuns(
     if (live?.work_item === undefined) continue;
     if (live.actions_run !== undefined && live.actions_run === opts.selfRun) continue;
     if (live.actions_run !== undefined) {
-      const run = await gh
-        .get<{ status?: string }>(`repos/${gh.repo}/actions/runs/${live.actions_run}`)
-        .catch(() => ({ status: "completed" }));
-      if (run.status !== "completed") active.add(live.work_item);
+      if ((await actionsRunStatus(gh, live.actions_run)) !== "completed") active.add(live.work_item);
     } else if (live.started_at !== undefined && Date.parse(now) - Date.parse(live.started_at) <= STALE_MS) {
       active.add(live.work_item);
     }
@@ -1388,7 +1655,12 @@ export async function itemsWithLiveRuns(
       .get<{ workflow_runs?: { id?: number; display_title?: string; name?: string }[] }>(
         `repos/${gh.repo}/actions/workflows/factory-run.yml/runs?status=${status}&per_page=100`,
       )
-      .catch(() => ({ workflow_runs: [] }));
+      // No such workflow is no runs. A refused request is not: read as "no
+      // runs", it started a second run of an item that already had one.
+      .catch((e: unknown) => {
+        if (notFound(e)) return { workflow_runs: [] };
+        throw e;
+      });
     for (const r of runs.workflow_runs ?? []) {
       if (r.id !== undefined && (r.id === opts.selfRun || (status === "in_progress" && released.has(r.id)))) continue;
       const wi = workItemOfRunTitle(r.display_title ?? "");
@@ -1448,7 +1720,64 @@ export function stepsForRecord(steps: readonly StepReportDoc[]): StepReportDoc[]
         : {}),
     });
   }
-  return [...by.values()];
+  const rank = (role: string): number => {
+    const i = STEP_ORDER.indexOf(role);
+    return i < 0 ? STEP_ORDER.length : i;
+  };
+  return [...by.values()].sort((a, b) => (a.attempt ?? 0) - (b.attempt ?? 0) || rank(a.role) - rank(b.role));
+}
+
+/** The order roles work in, which is the order a run lists its steps. */
+const STEP_ORDER: readonly string[] = ["setup", "talk", "brainstorm", "triage", "reproduce", "spec", "builder", "gardener", "hardener", "verifier", "briefer", "scorer"];
+
+/** What the conversation about a request did and spent, as its own run records hold it. */
+export interface Conversation {
+  readonly runs: readonly string[];
+  readonly cost_usd: number;
+  readonly duration_sec: number;
+}
+
+/** How long before its work item a conversation's job may have started: it does not wait for intake. */
+const TALK_LEAD_MS = 30 * 60_000;
+
+/**
+ * The conversation that led to a request's build. Each conversation job writes
+ * its own run record, which the request's build record did not mention, so a
+ * finished request showed nothing of what was said or what saying it cost. The
+ * spend stays in those records, so no total counts it twice; the build's record
+ * names them, repeats their sum and links their activity.
+ *
+ * @param store - the factory's data store
+ * @param item - the work item, and when it was opened
+ */
+export async function conversationOf(
+  store: FactoryStore,
+  item: { readonly id: string; readonly [k: string]: unknown },
+): Promise<{ readonly conversation: Conversation; readonly activity: readonly string[] } | null> {
+  const created = item["created_at"];
+  const opened = typeof created === "string" ? Date.parse(created) : Number.NaN;
+  const since = Number.isNaN(opened) ? 0 : opened - TALK_LEAD_MS;
+  const paths = (await store.data.list("runs/").catch(() => [] as readonly string[])).filter((p) => {
+    const at = ulidTime(p.slice("runs/".length).replace(/\.json$/, ""));
+    return p.endsWith(".json") && at !== null && at >= since;
+  });
+  await store.data.preload(paths);
+  type Talk = { id: string; work_item: string; cost_usd?: number; duration_sec?: number; activity?: string[]; steps?: { role?: string }[] };
+  const mine: Talk[] = [];
+  for (const p of paths) {
+    const run = await store.data.readJson<Talk>(p).catch(() => null);
+    if (run?.work_item === item.id && run.steps?.length === 1 && run.steps[0]!.role === "talk") mine.push(run);
+  }
+  if (mine.length === 0) return null;
+  mine.sort((a, b) => a.id.localeCompare(b.id));
+  return {
+    conversation: {
+      runs: mine.map((r) => r.id),
+      cost_usd: Math.round(mine.reduce((n, r) => n + (r.cost_usd ?? 0), 0) * 10_000) / 10_000,
+      duration_sec: mine.reduce((n, r) => n + (r.duration_sec ?? 0), 0),
+    },
+    activity: mine.flatMap((r) => r.activity ?? []),
+  };
 }
 
 /** The activity every step of these Actions runs left, as paths on the data ref. */
@@ -1502,6 +1831,7 @@ const OUTCOME: Record<string, string> = {
   reverify: "draft_pr",
   retry: "failed",
   escalate: "escalated",
+  nothing_to_change: "no_action",
   no_pr: "failed",
 };
 const STATUS_OUTCOME: Record<string, string> = {
@@ -1816,6 +2146,10 @@ export function runRecord(input: {
   readonly commit: string | null;
   /** Paths of the activity each step left. */
   readonly activity?: readonly string[];
+  /** The conversation that led to this build; its spend is in its own records. */
+  readonly conversation?: Conversation;
+  /** What the verifier concluded about the commit, when its gate failed. */
+  readonly verifier?: VerifierOutcome;
 }): Record<string, unknown> {
   const outcome =
     input.report.next === "stood_down"
@@ -1836,17 +2170,36 @@ export function runRecord(input: {
     transcript: s.transcript,
     exit: s.exit,
   }));
+  // The agent gate has no check of its own: only the aggregate says whether it
+  // was planned and how it came out, and it is the aggregate's word, too, when
+  // a planned job failed before reporting a check.
+  const summary = input.checks.find((c) => c.name === GATES_CHECK)?.summary;
+  const planned = plannedGates(summary);
+  const entry = (name: "static" | "verification" | "agent", result: "pass" | "fail" | "skipped") => ({
+    gate: name,
+    attempt: input.attempt,
+    result,
+    ...(input.commit === null ? {} : { commit: input.commit }),
+  });
+  const judged = (name: "static" | "verification", checks: readonly string[]) => {
+    const said = planned.get(name);
+    if (said?.passed === false) return entry(name, said.ran ? "fail" : gate(checks));
+    const own = gate(checks);
+    return entry(name, own === "skipped" && said?.passed === true ? "pass" : own);
+  };
+  const agentEntry = () => {
+    const said = planned.get("agent");
+    if (said === undefined) return [];
+    if (said.passed) return [entry("agent", "pass")];
+    return [{ ...entry("agent", said.ran ? "fail" : "skipped"), failures: [agentFailure(summary, input.verifier)] }];
+  };
   const gates =
     input.checks.length === 0
       ? []
       : [
-          { gate: "static", attempt: input.attempt, result: gate(GATE_CHECKS.static), ...(input.commit === null ? {} : { commit: input.commit }) },
-          {
-            gate: "verification",
-            attempt: input.attempt,
-            result: gate(input.checks.map((c) => c.name).filter((n) => n.startsWith("factory/gate-") && !GATE_CHECKS.static.includes(n as never))),
-            ...(input.commit === null ? {} : { commit: input.commit }),
-          },
+          judged("static", GATE_CHECKS.static),
+          judged("verification", input.checks.map((c) => c.name).filter((n) => n.startsWith("factory/gate-") && !GATE_CHECKS.static.includes(n as never))),
+          ...agentEntry(),
         ];
   const cost = measuredCost(steps);
   return {
@@ -1859,13 +2212,36 @@ export function runRecord(input: {
     ended_at: input.endedAt,
     duration_sec: Math.max(0, Math.round((Date.parse(input.endedAt) - Date.parse(input.startedAt)) / 1000)),
     outcome,
+    ...(input.report.reason.startsWith(BUDGET_REASON) ? { summary: `S${input.report.reason.slice(1)}.`.slice(0, 600) } : {}),
     pr: input.report.pr,
     steps,
     gates,
     cost_usd: cost,
     escalated: outcome === "escalated",
     ...(input.activity === undefined || input.activity.length === 0 ? {} : { activity: [...input.activity] }),
+    ...(input.conversation === undefined ? {} : { conversation: { ...input.conversation, runs: [...input.conversation.runs] } }),
   };
+}
+
+/**
+ * The gates `factory/gates` says were planned, from its summary's lines
+ * (`summarizeGates`). `ran` is false for one that was skipped or never ran.
+ */
+export function plannedGates(summary: string | null | undefined): ReadonlyMap<string, { readonly passed: boolean; readonly ran: boolean }> {
+  const out = new Map<string, { passed: boolean; ran: boolean }>();
+  for (const line of (summary ?? "").split("\n")) {
+    const m = /^(static|verification|agent): planned, (success|failure|cancelled|skipped|did not run)\b/.exec(line.trim());
+    if (m !== null) out.set(m[1]!, { passed: m[2] === "success", ran: m[2] !== "skipped" && m[2] !== "did not run" });
+  }
+  return out;
+}
+
+/** Why the agent gate did not pass: what the aggregate wrote, or else what the verifier's report says. */
+function agentFailure(summary: string | null | undefined, verifier: VerifierOutcome | undefined): { rule: string; message: string } {
+  const outcome = verifier ?? { verdict: null, findings: [], stored: null };
+  const wrote = (summary ?? "").split("\n").map((l) => l.trim()).find((l) => l.startsWith("agent: ") && !/^agent: (not )?planned,/.test(l));
+  const said = wrote ?? (outcome.verdict === "pass" ? "agent: the verifier's job did not succeed" : agentGate("success", outcome).note ?? "agent: failed");
+  return { rule: outcome.verdict ?? "no_verdict", message: said.slice("agent: ".length) };
 }
 
 /* -------------------------------------------------------------- PR closed */
@@ -2141,8 +2517,42 @@ export async function recordStepRejection(
  * incomplete: the agent said itself that it could not do the job (gh-aw's
  *   `report_incomplete` or `report_missing_tool`), for example because a
  *   command its prompt names is not in its container.
+ * budget: the proxy stopped the agent at the step's cap, part-way.
  */
-export type StepErrorKind = "rejected" | "incomplete";
+export type StepErrorKind = "rejected" | "incomplete" | "nothing" | "budget";
+
+/** The roles of a factory run whose budget stop ends the run. */
+const BUDGET_ROLES = ["brainstorm", "triage", "reproduce", "spec", "hardener", "builder"] as const;
+
+/** Record that the proxy stopped a role at its cap, with what it spent. */
+export async function recordBudgetStop(gh: GitHub, runId: string, step: string, stop: BudgetStop, now: string): Promise<void> {
+  if (runId.trim() === "") return;
+  await new FactoryStore(gh).put(
+    [{ path: stepErrorPath(runId, step), content: `${JSON.stringify({ step, detail: budgetReason(step, stop), kind: "budget", ...stop, at: now }, null, 2)}\n` }],
+    `step-error: ${runId} ${step} stopped on budget`,
+  );
+}
+
+/** A re-run of a role that finishes forgets the stop an earlier attempt recorded under the same run. */
+export async function forgetBudgetStop(gh: GitHub, runId: string, step: string): Promise<void> {
+  const store = new FactoryStore(gh);
+  if ((await budgetStopOf(store, runId, [step])) === null) return;
+  await store.put([{ path: stepErrorPath(runId, step), content: null }], `step-error: ${runId} ${step} ran again within its budget`);
+}
+
+/** The first of a run's roles that stopped on budget. The reproduce step records as triage. */
+export async function budgetStopOf(
+  store: FactoryStore,
+  runId: string | number,
+  steps: readonly string[],
+): Promise<{ readonly role: string; readonly stop: BudgetStop } | null> {
+  if (String(runId).trim() === "") return null;
+  for (const step of new Set(steps.map((s) => (s === "reproduce" ? "triage" : s)))) {
+    const r = await store.data.readJson<{ kind?: StepErrorKind } & Partial<BudgetStop>>(stepErrorPath(String(runId), step)).catch(() => null);
+    if (r?.kind === "budget") return { role: step, stop: { spent_usd: r.spent_usd ?? null, cap_usd: r.cap_usd ?? null } };
+  }
+  return null;
+}
 
 /**
  * Whether what stopped a step is the factory's own environment (GitHub, a
@@ -2177,6 +2587,8 @@ export function withSpend(headline: string, steps: readonly { readonly cost_usd:
 export function roundHeadline(report: AfterGatesReport): string {
   const pr = report.pr === null ? "The pull request" : `PR #${report.pr}`;
   switch (report.next) {
+    case "nothing_to_change":
+      return "Nothing needed changing, so there is no pull request";
     case "clear":
       return `${pr} is ready for review`;
     case "retry":
@@ -2184,6 +2596,9 @@ export function roundHeadline(report: AfterGatesReport): string {
     case "requeued":
       return `Trying again in 5 minutes: ${report.reason}`;
     case "escalate":
+      if (report.reason.startsWith(BUDGET_REASON)) {
+        return `S${report.reason.slice(1)}. Not retried${report.pr === null ? "" : `; PR #${report.pr} is unfinished`}. ${BUDGET_REMEDY}`;
+      }
       return `Stopped: ${report.reason}${factoryFault(report.reason) ? `. ${NOT_YOURS}` : ""}`;
     case "reverify":
       return `Running the verifier again on ${pr}`;
@@ -2192,6 +2607,40 @@ export function roundHeadline(report: AfterGatesReport): string {
     default:
       return `${pr} is waiting on its checks`;
   }
+}
+
+/**
+ * What an agent said when it ended with nothing to submit: its `noop` message,
+ * or null when it submitted a change or said it could not finish.
+ *
+ * @param jsonl - the agent's safe outputs, one JSON object per line
+ */
+export function nothingFrom(jsonl: string): string | null {
+  const said: string[] = [];
+  for (const line of jsonl.split("\n")) {
+    if (line.trim() === "") continue;
+    let o: Record<string, unknown>;
+    try {
+      o = JSON.parse(line) as Record<string, unknown>;
+    } catch {
+      continue;
+    }
+    const type = typeof o["type"] === "string" ? o["type"].replace(/-/g, "_") : "";
+    if (type === "noop") {
+      const message = typeof o["message"] === "string" ? o["message"].trim() : "";
+      if (message !== "") said.push(message);
+    } else if (/^(create_pull_request|push_to_pull_request_branch|report_incomplete|report_missing_tool|missing_tool)$/.test(type)) {
+      return null;
+    }
+  }
+  return said.length === 0 ? null : [...new Set(said)].join("; ").slice(0, 900);
+}
+
+/** The builder's word that there was nothing to change, kept from the run it said it in. */
+export async function saidNothing(store: FactoryStore, runId: string): Promise<string | null> {
+  if (runId.trim() === "") return null;
+  const r = await store.data.readJson<{ detail?: string; kind?: StepErrorKind }>(stepErrorPath(runId, "builder")).catch(() => null);
+  return r?.kind === "nothing" && typeof r.detail === "string" && r.detail.trim() !== "" ? r.detail.trim() : null;
 }
 
 /**
@@ -2264,6 +2713,64 @@ export function agentFinishedCleanly(jobs: readonly JobSummary[], step: string):
 }
 
 /**
+ * Whether the agent of a called role ran to a good end. The caller job's own
+ * result does not say: gh-aw can refuse to start the agent (a budget or daily
+ * guardrail) and still end the called workflow as a success.
+ *
+ * @param jobs - the workflow run's jobs
+ * @param caller - the id of the job that called the role
+ */
+export function agentRan(jobs: readonly JobSummary[], caller: string): boolean {
+  return jobs.some((j) => j.name.toLowerCase() === `${caller} / agent` && j.conclusion === "success");
+}
+
+/** The jobs of an Actions run. Thrown on failure: unread is not "it ran". */
+async function runJobs(gh: GitHub, runId: string | number): Promise<readonly JobSummary[]> {
+  return (await gh.get<{ jobs?: JobSummary[] }>(`repos/${gh.repo}/actions/runs/${runId}/jobs?per_page=100`)).jobs ?? [];
+}
+
+/**
+ * Require that a role's agent ran before the run goes past it. When it did
+ * not, says so on the data ref, so the step that ends the run gives that as
+ * the reason.
+ *
+ * @param opts.gh - repository client
+ * @param opts.runId - the Actions run the role was called in
+ * @param opts.step - the id of the job that called the role
+ * @param opts.now - clock
+ * @returns whether the agent ran
+ */
+export async function requireAgent(opts: { readonly gh: GitHub; readonly runId: string; readonly step: string; readonly now: string }): Promise<boolean> {
+  // An agent stopped at its cap ran, and its job ended well, with the work half done.
+  if ((await budgetStopOf(new FactoryStore(opts.gh), opts.runId, [opts.step])) !== null) return false;
+  if (agentRan(await runJobs(opts.gh, opts.runId), opts.step)) return true;
+  await recordStepRejection(opts.gh, opts.runId, opts.step, AGENT_NEVER_RAN, opts.now, "incomplete");
+  return false;
+}
+
+const AGENT_NEVER_RAN = "its agent did not run (refused to start, over budget or skipped), although its job ended as a success";
+
+/** The jobs that build a change, any one of which may be the one that ran. */
+const BUILD_JOBS = ["build", "build-host", "hardener"] as const;
+
+/**
+ * What the build came to, once its agent is accounted for: a success in which
+ * no building agent ran is `refused`.
+ *
+ * @param opts.gh - repository client
+ * @param opts.runId - the Actions run the build was called in
+ * @param opts.claimed - the result of the job that called the builder
+ * @param opts.now - clock
+ */
+export async function provenBuildResult(opts: { readonly gh: GitHub; readonly runId: string; readonly claimed: string; readonly now: string }): Promise<string> {
+  if (opts.claimed !== "success") return opts.claimed;
+  const jobs = await runJobs(opts.gh, opts.runId);
+  if (BUILD_JOBS.some((j) => agentRan(jobs, j))) return "success";
+  await recordStepRejection(opts.gh, opts.runId, "builder", AGENT_NEVER_RAN, opts.now, "incomplete");
+  return "refused";
+}
+
+/**
  * Check whether the model step inside `<step> / agent` succeeded while a later
  * validation/recording post-step failed.
  *
@@ -2316,10 +2823,11 @@ export async function failStep(opts: {
   // The reproduce step runs the triage role, which records under its own name.
   const recordedRejection =
     opts.runId.trim() === "" ? null : ((await read(opts.step)) ?? (opts.step === "reproduce" ? await read("triage") : null));
+  const capped = await budgetStopOf(store, opts.runId, [opts.step]);
   // An agent that said it could not finish did not finish, however cleanly
   // its job ended.
   const saidIncomplete = recordedRejection?.kind === "incomplete" && typeof recordedRejection.detail === "string";
-  if (!saidIncomplete && agentFinishedCleanly(jobs, opts.step)) {
+  if (capped === null && !saidIncomplete && agentFinishedCleanly(jobs, opts.step)) {
     return { recovered: true, action: "recovered", reason: `the ${opts.step} agent finished; only gh-aw's closing report failed` };
   }
   const item = await store.get<WorkItemDoc>(workItemPath(opts.workItem), "work-item");
@@ -2333,9 +2841,12 @@ export async function failStep(opts: {
         : null;
 
   const requeues = item.requeues ?? 0;
-  const escalate = requeues >= 2;
+  // Another try under the same cap stops the same way, so a person decides.
+  const escalate = capped !== null || requeues >= 2;
   const status: Status = escalate ? "escalated" : "queued";
-  const reason = saidIncomplete
+  const reason = capped !== null
+    ? budgetReason(opts.step, capped.stop)
+    : saidIncomplete
     ? `the ${opts.step} agent could not finish: ${recordedRejection?.detail ?? ""}`
     : rejectionDetail !== null
       ? `${opts.step} finished, but its output file was rejected (${rejectionDetail})`
@@ -2394,7 +2905,9 @@ export async function failStep(opts: {
   const issue = issueNumber(item.source?.ref);
   if (issue !== null) {
     const ours = factoryFault(reason) ? ` ${NOT_YOURS}` : "";
-    const commentBody = saidIncomplete
+    const commentBody = capped !== null
+      ? budgetComment(reason, item.pr ?? null)
+      : saidIncomplete
       ? escalate
         ? `The ${opts.step} agent could not finish, twice, and says why: ${recordedRejection?.detail ?? ""}.${ours} It has stopped and needs a person. Comment /retry once that is sorted.`
         : `The ${opts.step} agent could not finish, and says why: ${recordedRejection?.detail ?? ""}.${ours} Trying again in 5 minutes.`
@@ -2409,7 +2922,10 @@ export async function failStep(opts: {
       .send("POST", `repos/${opts.gh.repo}/issues/${issue}/comments`, { body: commentBody })
       .catch(() => undefined);
     if (!escalate) await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${issue}/labels`, { labels: ["factory:queued"] }).catch(() => undefined);
-    await setStatus(opts.gh, issue, item.id, escalate ? `Stopped: ${reason}${ours === "" ? "" : `.${ours}`}` : `Trying again in 5 minutes: ${reason}`, new Date(opts.now));
+    const headline = capped !== null
+      ? roundHeadline(failReport)
+      : escalate ? `Stopped: ${reason}${ours === "" ? "" : `.${ours}`}` : `Trying again in 5 minutes: ${reason}`;
+    await setStatus(opts.gh, issue, item.id, headline, new Date(opts.now));
   }
   return {
     recovered: false,

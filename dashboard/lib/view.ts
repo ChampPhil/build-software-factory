@@ -154,9 +154,13 @@ export const STEP: Readonly<Record<string, string>> = {
   talk: "Conversation",
   triage: "Reading the request",
   brainstorm: "Talking it through",
+  reproduce: "Reproducing the bug",
   spec: "Writing the spec",
   builder: "Building",
   verifier: "Checking it in the sandbox",
+  briefer: "Writing the briefing",
+  setup: "Setting up",
+  other: "Other work",
   gardener: "Tidying",
   hardener: "Hardening",
   scorer: "Scoring",
@@ -203,7 +207,7 @@ export const stationName = (step: string, requestKind?: string | null): string =
   step === "triage" && requestKind === "bug" ? "Reproduce" : (STEP_SHORT[step] ?? step);
 export const STEP_SHORT: Readonly<Record<string, string>> = {
   starting: "Start", queued: "Queue",
-  talk: "Talk", triage: "Read", brainstorm: "Talk", spec: "Spec", builder: "Build", verifier: "Verify", gate: "Gate",
+  talk: "Talk", triage: "Read", reproduce: "Reproduce", briefer: "Brief", brainstorm: "Talk", spec: "Spec", builder: "Build", verifier: "Verify", gate: "Gate",
   gardener: "Tidy", hardener: "Harden", scorer: "Score", merge: "Merge",
 };
 /**
@@ -591,6 +595,8 @@ export function since(iso: string | null | undefined, now: Date = new Date()): s
 
 export function usd(n: number | null | undefined): string {
   if (n == null || !Number.isFinite(n)) return "$0.00";
+  // Money was spent: it must not read as nothing.
+  if (n > 0 && n < 0.005) return "under $0.01";
   return n >= 100 ? `$${Math.round(n).toLocaleString("en-US")}` : `$${n.toFixed(2)}`;
 }
 

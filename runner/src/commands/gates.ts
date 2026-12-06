@@ -258,6 +258,8 @@ export interface CoverageMeasurement {
   readonly diff_pct: number;
   readonly total_pct: number;
   readonly skips: number;
+  /** Changed lines no test runs, per file. */
+  readonly uncovered?: readonly string[];
 }
 
 export interface CoverageVerdict {
@@ -277,7 +279,8 @@ export function checkCoverage(current: Coverage, measured: CoverageMeasurement):
 
   if (measured.diff_pct < current.diff_min_pct) {
     failures.push(
-      `diff coverage ${measured.diff_pct}% is below the minimum ${current.diff_min_pct}%`,
+      `diff coverage ${measured.diff_pct}% is below the minimum ${current.diff_min_pct}%` +
+        (measured.uncovered === undefined || measured.uncovered.length === 0 ? "" : `. No test runs these changed lines: ${measured.uncovered.join("; ")}`),
     );
   }
   if (measured.total_pct < current.floor_pct) {
@@ -393,6 +396,8 @@ export interface GateRunRequest {
   readonly labels: readonly string[];
   /** Commits whose gate results are already recorded. */
   readonly alreadyChecked: Readonly<Record<string, readonly ("static" | "verification")[]>>;
+  /** The verifier's own pass is already recorded on this commit. Passed tests do not imply it. */
+  readonly agentVerified?: boolean;
   /** True when this commit only merges main into the branch (the queue's update). */
   readonly isUpdateFromMain: boolean;
   /** Whether main's incoming changes touch the PR's feature folders. */
@@ -419,9 +424,19 @@ export function planGates(req: GateRunRequest): GatePlan {
   const done = new Set(req.alreadyChecked[req.commit] ?? []);
   const reasons: string[] = [];
 
+  const unverified = req.agentVerified !== true;
+
   if (done.has("static") && done.has("verification")) {
-    reasons.push(`commit ${req.commit} was already checked; results are keyed by commit`);
-    return { static: false, tests: false, coverage: false, agentVerification: false, reasons };
+    const wanted =
+      req.actor === "human" ? req.labels.includes(req.verifyLabel)
+        : req.actor === "agent" && (!req.isUpdateFromMain || req.mainTouchesFeatureFolders);
+    const agentVerification = wanted && unverified;
+    reasons.push(
+      agentVerification
+        ? `commit ${req.commit} passed its static rules and tests, but the verifier has not passed it: agent verification runs`
+        : `commit ${req.commit} was already checked; results are keyed by commit`,
+    );
+    return { static: false, tests: false, coverage: false, agentVerification, reasons };
   }
 
   const runStatic = !done.has("static");
@@ -444,13 +459,13 @@ export function planGates(req: GateRunRequest): GatePlan {
       static: runStatic,
       tests: !verificationDone,
       coverage: !verificationDone,
-      agentVerification: labelled && !verificationDone,
+      agentVerification: labelled && unverified,
       reasons,
     };
   }
 
   if (req.isUpdateFromMain) {
-    const agentVerification = req.mainTouchesFeatureFolders && !verificationDone;
+    const agentVerification = req.mainTouchesFeatureFolders && unverified;
     reasons.push(
       agentVerification
         ? "queue update, and main's changes touch this PR's feature folders: agent verification re-runs"
@@ -463,7 +478,7 @@ export function planGates(req: GateRunRequest): GatePlan {
     static: runStatic,
     tests: !verificationDone,
     coverage: !verificationDone,
-    agentVerification: !verificationDone,
+    agentVerification: unverified,
     reasons,
   };
 }

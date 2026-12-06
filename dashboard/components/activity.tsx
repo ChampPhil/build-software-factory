@@ -5,7 +5,7 @@ import type { GitHubClient } from "@/lib/github";
 import type { ActivityDoc, RunFile } from "@/lib/types";
 import { useActivity } from "@/lib/data";
 import { bad } from "@/lib/live-progress";
-import { clockSince, glyph } from "@/components/live-feed";
+import { clockSince, glyph, lineText } from "@/components/live-feed";
 import { dur, stepName, usd } from "@/lib/view";
 import { Loading, Out, Problem } from "@/components/ui";
 
@@ -64,7 +64,7 @@ function StepActivity({ doc, repo }: { doc: ActivityDoc; repo: string | null }) 
           {lines.map((l, i) => (
             <li key={`${l.at}|${i}`} className={bad(l) ? `${l.kind} bad` : l.kind}>
               <span className="g" aria-hidden="true">{glyph(l)}</span>
-              <span className="txt">{l.text}</span>
+              <span className="txt">{lineText(l)}</span>
               <time dateTime={l.at} title={l.at}>+{clockSince(doc.started_at, Date.parse(l.at))}</time>
             </li>
           ))}

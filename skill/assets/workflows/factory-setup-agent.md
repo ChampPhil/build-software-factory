@@ -102,12 +102,25 @@ network:
 # agent produced before anything downstream acts on it: the trial and the
 # setup PR wait for this whole workflow, detection included, to succeed.
 safe-outputs:
+  # gh-aw opens no repository issue about a run: the factory reports a failed or
+  # unfinished step on the request itself, from the agent's own outputs. Each
+  # signal still reaches the factory and still fails the run as before.
+  # gh-aw v1.3.1 reference/safe-outputs, "Failure Issue Reporting".
+  report-failure-as-issue: false
+  report-failed-jobs: false
+  report-incomplete:
+    create-issue: false
+  report-missing-tool:
+    create-issue: false
+  report-missing-data:
+    create-issue: false
   # The writer ends every run with one noop (see the prompt). gh-aw would
   # also post each one as a comment on a shared "No-Op Runs" issue; the
   # finish job already says what the step saved, so that issue is only noise.
   noop:
     report-as-issue: false
   threat-detection:
+    report-as-issue: false
     enabled: true
     engine:
       id: claude
@@ -266,7 +279,8 @@ post-steps:
       MODEL: ${{ inputs.model }}
       DETECTION_ARTIFACT: ${{ needs.activation.outputs.artifact_prefix }}detection
       PIPELINE: ${{ contains(inputs.amend, 'one-journey') && 'sandbox_upkeep' || 'setup' }}
-    run: bsf budget measure --key "$BUDGET_KEY" --pipeline "$PIPELINE" --model "$MODEL" --detection-artifact "$DETECTION_ARTIFACT" --out /tmp/gh-aw/bsf-budget/measure.json
+      AGENT_OUTCOME: ${{ steps.agentic_execution.outcome }}
+    run: bsf budget measure --key "$BUDGET_KEY" --pipeline "$PIPELINE" --model "$MODEL" --detection-artifact "$DETECTION_ARTIFACT" --agent-outcome "$AGENT_OUTCOME" --out /tmp/gh-aw/bsf-budget/measure.json
   - name: Upload the budget measure
     if: always()
     uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

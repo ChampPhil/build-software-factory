@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
+import { assertValid } from "../src/lib/schema.js";
 import {
-  reserve, settle, sweepStale, used, shareLimitUsd, creditsToUsd, emptyBudget, canStart,
+  reserve, settle, sweepStale, used, shareLimitUsd, creditsToUsd, emptyBudget, canStart, spendMismatchItem, unrecordedCharge, verifySpend,
   type BudgetDoc, type BudgetLimits, type ReserveRequest,
 } from "../src/commands/budget.js";
 import { priceRequest } from "../src/lib/prices.js";
@@ -431,6 +432,25 @@ describe("updateJson", () => {
     expect(await fs0.data.read("reports/wi_R/notes.txt")).toBe("verified\n");
   });
 
+  it("a charge and its step record are one commit, so neither can land without the other", async () => {
+    const ref = fakeRef();
+    const { chargeStep } = await import("../src/commands/budget-store.js");
+    const held = okDoc(reserve(null, step({ key: "41-1-spec" }), LIMITS, NOW));
+    await new DataRefStore(ref.gh, "refs/factory/data").commit([{ path: "budget.json", content: JSON.stringify(held) }], "seed");
+    const messages: string[] = [];
+    const realSend = (ref.gh as unknown as { send: (m: string, u: string, b?: unknown) => Promise<unknown> }).send;
+    (ref.gh as unknown as { send: (m: string, u: string, b?: unknown) => Promise<unknown> }).send = async (m, u, b) => {
+      if (u.endsWith("/git/commits")) messages.push((b as { message: string }).message);
+      return realSend(m, u, b);
+    };
+    const charged = await chargeStep(ref.gh, { key: "41-1-spec", agentUsd: 0.5, detectionUsd: 0.01, now: NOW });
+    expect(charged.chargedUsd).toBeCloseTo(0.51, 4);
+    expect(messages.filter((m) => m.includes("41-1-spec"))).toEqual(["budget: settle 41-1-spec"]);
+    const after = new DataRefStore(ref.gh, "refs/factory/data");
+    expect(JSON.parse((await after.read("budget.json"))!).settled).toEqual(["41-1-spec"]);
+    expect(JSON.parse((await after.read("steps/41/spec-1.json"))!).cost_usd).toBeCloseTo(0.51, 4);
+  });
+
   it("re-reads and recomputes when another writer lands first, instead of writing a stale value", async () => {
     const { gh, moveHead } = fakeRef();
     const store = new DataRefStore(gh, "refs/factory/data");
@@ -531,5 +551,22 @@ describe("correcting this month to what was metered", () => {
       "2026-12-04T00:00:00Z",
     );
     expect(doc.spent_usd).toEqual({ product_work: 2, gardening: 0.8424 });
+  });
+});
+
+describe("when the two records of spend disagree", () => {
+  const budget = { ...emptyBudget("2026-12-04T00:00:00Z"), month: "2026-12", spent_usd: { product_work: 3, setup: 1 } };
+  const steps = [{ at: "2026-12-02T00:00:00Z", cost_usd: 2.5 }, { at: "2026-11-30T00:00:00Z", cost_usd: 9 }];
+
+  it("files an item the schema accepts", () => {
+    const item = spendMismatchItem(verifySpend(budget, steps), "wi_01M7ZGEAFGTTWNPPHGYVCCPVAK", `sha256:${"f".repeat(64)}`, "2026-12-04T00:00:00Z");
+    expect(() => assertValid("work-item", item)).not.toThrow();
+  });
+
+  it("records once what was charged without a step record, and then they agree", () => {
+    const missing = unrecordedCharge(budget, steps, "2026-12-04T00:00:00Z")!;
+    expect(missing.record["cost_usd"]).toBe(1.5);
+    expect(verifySpend(budget, [...steps, missing.record as { at: string; cost_usd: number }]).ok).toBe(true);
+    expect(unrecordedCharge(budget, [...steps, missing.record as { at: string; cost_usd: number }], "x")).toBeNull();
   });
 });

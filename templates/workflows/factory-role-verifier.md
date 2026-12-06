@@ -58,6 +58,14 @@ github-app:
   client-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
   private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
 
+# gh-aw's own daily AI-credits check is off: on a pull request it re-read every
+# run of the day, about 80 requests of the App's hour per role, could not
+# account a caller with two roles, and so assumed the limit was passed
+# (gh-aw v1.3.1 check_daily_aic_workflow_guardrail.cjs; reference/cost-management
+# documents -1). `bsf budget reserve` holds the same 24-hour limit, per role,
+# from the factory's own record, set by GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS.
+max-daily-ai-credits: -1
+
 engine:
   id: claude
   model: ${{ inputs.model }}
@@ -113,6 +121,23 @@ tools:
   playwright:
 
 safe-outputs:
+  # gh-aw opens no repository issue about a run: the factory reports a failed or
+  # unfinished step on the request itself, from the agent's own outputs. Each
+  # signal still reaches the factory and still fails the run as before.
+  # gh-aw v1.3.1 reference/safe-outputs, "Failure Issue Reporting".
+  report-failure-as-issue: false
+  report-failed-jobs: false
+  report-incomplete:
+    create-issue: false
+  report-missing-tool:
+    create-issue: false
+  report-missing-data:
+    create-issue: false
+  noop:
+    report-as-issue: false
+  # An ordinary link in what the agent writes, such as Claude Code's footer.
+  # Only URL domains: secret redaction is separate and unchanged.
+  allowed-domains: [claude.com]
   add-comment:
     # A role is dispatched, not triggered by an issue, so there is no
     # triggering item to default to: the agent names the issue or PR.
@@ -121,6 +146,7 @@ safe-outputs:
   # The verifier never pushes code. Its output is a verdict and evidence.
   upload-artifact:
   threat-detection:
+    report-as-issue: false
     enabled: true
     # The scan for injected or malicious output reads one diff and one
     # transcript: a small model does it, not the role's own.
@@ -262,6 +288,7 @@ pre-agent-steps:
       BUDGET_KEY: ${{ inputs.budget_key || format('{0}-{1}-verifier-{2}', github.run_id, github.run_attempt, inputs.attempt) }}
       PIPELINE: ${{ inputs.pipeline }}
       MODEL: ${{ inputs.model }}
+      BSF_MAX_DAILY_AI_CREDITS: ${{ vars.GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS || '5000' }}
     run: bsf budget reserve --key "$BUDGET_KEY" --pipeline "$PIPELINE" --role verifier --model "$MODEL" --detection-model claude-haiku-5-5 --detection-cap 50
   # What the agent is doing and what it has spent, published while it works:
   # the factory/live check run and the request's status comment. It runs on
@@ -358,7 +385,8 @@ post-steps:
       MODEL: ${{ inputs.model }}
       DETECTION_ARTIFACT: ${{ needs.activation.outputs.artifact_prefix }}detection
       PIPELINE: ${{ inputs.pipeline }}
-    run: bsf budget measure --key "$BUDGET_KEY" --pipeline "$PIPELINE" --model "$MODEL" --detection-artifact "$DETECTION_ARTIFACT" --out /tmp/gh-aw/bsf-budget/measure.json
+      AGENT_OUTCOME: ${{ steps.agentic_execution.outcome }}
+    run: bsf budget measure --key "$BUDGET_KEY" --pipeline "$PIPELINE" --model "$MODEL" --detection-artifact "$DETECTION_ARTIFACT" --agent-outcome "$AGENT_OUTCOME" --out /tmp/gh-aw/bsf-budget/measure.json
   - name: Upload the budget measure
     if: always()
     uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -489,8 +517,17 @@ with the services and stubs the app needs, and the steps above do not apply:
 do not start the app or source `.runtime.env` yourself.
 
 - its `url` is the app, already running. Open it with the browser tool; do
-  not start another. It serves from this workspace and **restarts by itself a
-  couple of seconds after you change a file**, so wait for it and reload;
+  not start another. It serves from this workspace and **rebuilds and restarts
+  by itself after you change a file** (not before a minute has passed since it
+  last started). While it builds it answers 502, often for a minute or two.
+  Finish your edits, then wait for it before you judge it:
+
+  ```bash
+  for i in $(seq 60); do curl -sf -o /dev/null "<url>/" && break; sleep 5; done
+  ```
+
+  If it still does not answer, run the manifest's `build` command to see why,
+  fix what it says, and wait again. Report the app as unavailable only after that;
 - its `session_file`, when set, signs you in as the sandbox's test user. Load
   it before opening any page behind sign-in:
 
@@ -586,7 +623,10 @@ any text. Write `/tmp/gh-aw/agent/bsf/media/report.json`
 ## The verdict
 
 `pass` only when every journey passed and the pull request has the side
-effect, a screenshot, and at least one diagram. Otherwise `fail`. For each
+effect, a screenshot, and at least one diagram. `fail` when something you ran
+showed the change wrong, or evidence you could have captured is missing.
+`could_not_verify` when nothing you ran failed but a check the change needs
+cannot be run here (see below). For each
 failed journey, say what you did, what you expected, what happened, and the
 file that shows it.
 
@@ -614,14 +654,19 @@ every run, pass or fail, by calling the `noop` safe output with your verdict
 as its one-line message. Do not call `report_incomplete` for a change you
 judged to be wrong**: that reports a
 crash, and the factory would run you again instead of sending the findings to
-the builder. Use `"verdict": "could_not_verify"` (and `report_incomplete`) only
-when you could not run your checks at all: the app would not start, the
-sandbox blocked what it needs. Nothing is known about the change then, and the
-factory will verify it again rather than ask the builder to change anything.
+the builder. Use `"verdict": "could_not_verify"` (and `report_incomplete`)
+when a check could not be run because of the sandbox: the app would not start,
+a tool, service or credential the check needs is not there, or the proxy
+blocked it. That holds for one check as much as for all of them, as long as
+nothing you did run failed. The change is not judged then: it is not passed,
+and the builder is not asked to change anything. List what you did run, and
+what you could not, in the summary. If something you ran did fail, the verdict
+is `fail`, and its findings hold only what failed, never what you could not
+run.
 
-Fail when those required files are missing, when a journey was skipped, when
-the only evidence is a public page, or when the change adds a markdown file
-the request did not name. A missing video does not fail.
+Fail when those required files are missing, when you skipped a journey you
+could have run, when the only evidence is a public page, or when the change
+adds a markdown file the request did not name. A missing video does not fail.
 
 Repair is not done while the factory's own gates are red. Fail and name the
 red gate, so the builder repairs the change until those gates are green. Do

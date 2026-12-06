@@ -6,6 +6,7 @@ import type { LiveFile } from "@/lib/types";
 import { bad, freshness, useLiveProgress, type LiveLine, type LiveProgress } from "@/lib/live-progress";
 import type { Loaded } from "@/lib/data";
 import { usd } from "@/lib/view";
+import { plainText } from "@/lib/markdown";
 
 /** Seconds since an instant, ticking on the client. */
 function useNow(everyMs = 1000): number {
@@ -25,6 +26,9 @@ export function clockSince(fromIso: string, now: number): string {
   return m === 0 ? `${s}s` : m < 60 ? `${m}m ${String(s % 60).padStart(2, "0")}s` : `${Math.floor(m / 60)}h ${m % 60}m`;
 }
 
+
+/** A line as it reads: what the agent said is Markdown, shown as its words. */
+export const lineText = (l: LiveLine): string => (l.kind === "say" || l.kind === "done" ? plainText(l.text) : l.text.replace(/`/g, ""));
 
 /** A glyph for what kind of thing a line is. Text, so it needs no icon set. */
 export function glyph(l: LiveLine): string {
@@ -94,7 +98,7 @@ export function LiveFeed({ client, live, compact = false, progress }: { client: 
           {lines.map((l) => (
             <li key={`${l.at}|${l.text}`} className={bad(l) ? `${l.kind} bad` : l.kind}>
               <span className="g" aria-hidden="true">{glyph(l)}</span>
-              <span className="txt">{l.text}</span>
+              <span className="txt">{lineText(l)}</span>
               <time dateTime={l.at}>{clockSince(l.at, now)} ago</time>
             </li>
           ))}

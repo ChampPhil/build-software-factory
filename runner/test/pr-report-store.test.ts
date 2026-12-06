@@ -10,7 +10,7 @@ vi.mock("../src/lib/store.js", async (orig) => {
   class FactoryStore {
     constructor(_gh: unknown, private readonly ref?: string) {}
     data = {
-      commit: async (changes: { path: string; content: string; encoding?: string }[]) => { media.push(...changes); return "mediasha"; },
+      commitWithRetry: async (build: () => Promise<{ path: string; content: string; encoding?: string }[]>) => { media.push(...(await build())); return "mediasha"; },
       readJson: async () => null,
     };
     async put(changes: { path: string; content: string }[]) { for (const c of changes) data.set(c.path, c.content); return "sha"; }

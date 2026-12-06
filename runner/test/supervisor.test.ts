@@ -33,6 +33,34 @@ describe("app supervisor (fix 1)", () => {
     expect(starts).toBe(1);
   }, 15000);
 
+  const starts = (out: string): number => (out.match(/\[bsf\] app started/g) ?? []).length;
+  const write = (dir: string, ms: number, text: string): void => void setTimeout(() => writeFileSync(join(dir, "main.js"), text), ms);
+
+  it("keeps an edit made while the app is starting, and applies it when the grace ends", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sup-"));
+    writeFileSync(join(dir, "main.js"), "0");
+    write(dir, 1000, "1");
+    const { out } = await run(`node -e "setInterval(()=>{},1000)"`, dir, 11000, { BSF_SUPERVISOR_GRACE_MS: "4000" });
+    expect(starts(out)).toBe(2);
+    expect(out).toMatch(/a file changed \(main\.js\)/);
+  }, 20000);
+
+  it("restarts an app that has exited on the next edit, without waiting out the grace", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sup-"));
+    writeFileSync(join(dir, "main.js"), "0");
+    write(dir, 2000, "1");
+    const { out } = await run(`node -e "process.exit(1)"`, dir, 7000, { BSF_SUPERVISOR_GRACE_MS: "600000" });
+    expect(starts(out)).toBe(2);
+  }, 20000);
+
+  it("does not restart for a file written again with the same content", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sup-"));
+    writeFileSync(join(dir, "main.js"), "0");
+    write(dir, 1000, "0");
+    const { out } = await run(`node -e "setInterval(()=>{},1000)"`, dir, 7000, { BSF_SUPERVISOR_GRACE_MS: "2000" });
+    expect(starts(out)).toBe(1);
+  }, 20000);
+
   it("exits 3 and names the file when a source file restarts it in a loop", async () => {
     const dir = mkdtempSync(join(tmpdir(), "sup-"));
     writeFileSync(join(dir, "main.js"), "0");

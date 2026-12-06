@@ -96,13 +96,14 @@ export class FactoryStore {
     const mine = changes.find((c) => c.path === LEDGER && c.content !== null);
     const base = mine === undefined ? undefined : this.data.baseOf(LEDGER);
     if (mine === undefined || base === undefined || base === null) {
-      // verify: a record other steps act on (a role's report) is checked
-      // after it lands, because GitHub now and then drops a write (harness
-      // #52: the verifier's report was stored, then gone, and the PR said the
-      // verifier had crashed).
+      // Another writer landing first is retried, and a write GitHub drops is
+      // made again. `verify: true` checks before returning, for a record the
+      // next step acts on (harness #52: the verifier's report was stored,
+      // then gone, and the PR said the verifier had crashed). A whole ledger
+      // that was never read here is written once, so it cannot overwrite one.
       const sha =
-        opts.verify === true && mine === undefined
-          ? await this.data.commitWithRetry(async () => changes, message, 4, { verify: true })
+        mine === undefined
+          ? await this.data.commitWithRetry(async () => changes, message, 8, opts)
           : await this.data.commit(changes, message);
       if (mine !== undefined) this.data.wrote(LEDGER, mine.content);
       return sha;

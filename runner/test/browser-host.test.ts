@@ -1,8 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { bridgeAddress, withRemoteBrowser, browserEndpoint, playwrightCoreCli, browserServe, BROWSER_PORT } from "../src/commands/browser-host.js";
+import { bridgeAddress, withRemoteBrowser, browserEndpoint, playwrightCoreCli, browserServe, BROWSER_PORT, APP_ORIGIN, withSecureOrigin, serverLaunchOptions, BROWSER_SERVER_SOURCE } from "../src/commands/browser-host.js";
 // @ts-expect-error -- a plain .mjs script with no type declarations
 import { hostVariant, BROWSER_PORT as VARIANT_PORT } from "../scripts/host-variants.mjs";
 
@@ -31,6 +31,10 @@ describe("the browser runs on the runner, outside the agent's firewall", () => {
     const r = await browserServe({ root, log: () => undefined });
     expect(r.served).toBe(false);
     expect(r.why).toMatch(/open_network is off/);
+    // That browser views the app on the runner too, so it needs the secure origin.
+    const cfg = JSON.parse(readFileSync(join(root, ".playwright", "cli.config.json"), "utf8")) as { browser: { remoteEndpoint?: string; launchOptions: { args: string[] } } };
+    expect(cfg.browser.remoteEndpoint).toBeUndefined();
+    expect(cfg.browser.launchOptions.args).toEqual([`--unsafely-treat-insecure-origin-as-secure=${APP_ORIGIN}`]);
   });
 
   it("is given its port and its step only in the host-access variants", () => {
@@ -40,11 +44,50 @@ describe("the browser runs on the runner, outside the agent's firewall", () => {
       const host = readFileSync(join(repo, `factory-role-${role}-host.md`), "utf8");
       const base = readFileSync(join(repo, `factory-role-${role}.md`), "utf8");
       expect(host).toContain("run: bsf browser serve");
+      // The agent may run playwright-cli from any folder; its browser settings must not depend on it.
+      expect(host).toContain("PLAYWRIGHT_MCP_CONFIG: ${{ github.workspace }}/.playwright/cli.config.json");
+      expect(base).not.toContain("PLAYWRIGHT_MCP_CONFIG");
       expect(host).toContain(`, ${BROWSER_PORT}]`);
       expect(base).not.toContain("bsf browser serve");
       expect(hostVariant(base, role)).toBe(host);
     }
-    expect(readFileSync(join(repo, "factory-setup-walkthrough.md"), "utf8")).toContain("run: bsf browser serve");
+    const walk = readFileSync(join(repo, "factory-setup-walkthrough.md"), "utf8");
+    expect(walk).toContain("run: bsf browser serve");
+    expect(walk).toContain("PLAYWRIGHT_MCP_CONFIG: ${{ github.workspace }}/.playwright/cli.config.json");
+  });
+});
+
+describe("the app's origin is a secure context for the agent's browser", () => {
+  const flag = "--unsafely-treat-insecure-origin-as-secure=";
+
+  // Verifier run 47591362161: navigator.clipboard did not exist at
+  // http://host.docker.internal:8787, so the change could not be verified.
+  it("starts the runner's browser with the app's origin, and only it, treated as secure", () => {
+    expect(APP_ORIGIN).toBe("http://host.docker.internal:8787");
+    // The headless shell ignores the switch; the full channel honours it.
+    expect(serverLaunchOptions(8794)).toEqual({ channel: "chromium", host: "0.0.0.0", port: 8794, wsPath: "/", args: [flag + APP_ORIGIN] });
+    expect(BROWSER_SERVER_SOURCE).toContain("launchServer");
+    // Never run-server --unsafe, which would let the agent pick what the runner executes.
+    expect(readFileSync(join(__dirname, "..", "src", "commands", "browser-host.ts"), "utf8")).not.toMatch(/"--unsafe"|"run-server"/);
+  });
+
+  it("tells a browser in the container the same, keeping the config's own switches and origins", () => {
+    const before = JSON.stringify({ browser: { launchOptions: { args: ["--disable-features=X", `${flag}http://other:1`] } }, outputDir: "o" });
+    const after = JSON.parse(withSecureOrigin(before)) as { browser: { launchOptions: { channel: string; args: string[] } }; outputDir: string };
+    expect(after.browser.launchOptions).toEqual({ channel: "chromium", args: ["--disable-features=X", `${flag}http://other:1,${APP_ORIGIN}`] });
+    expect(after.outputDir).toBe("o");
+    expect(withSecureOrigin(withSecureOrigin(before))).toBe(withSecureOrigin(before));
+    const chrome = JSON.parse(withSecureOrigin(JSON.stringify({ browser: { launchOptions: { channel: "chrome" } } }))) as { browser: { launchOptions: { channel: string } } };
+    expect(chrome.browser.launchOptions.channel).toBe("chrome");
+    const firefox = { browser: { browserName: "firefox" } };
+    expect(JSON.parse(withSecureOrigin(JSON.stringify(firefox)))).toEqual(firefox);
+  });
+
+  it("is done in every workflow whose agent may reach the app on the runner", () => {
+    const repo = join(__dirname, "..", "..", "templates", "workflows");
+    const reaching = readdirSync(repo).filter((f) => f.endsWith(".md") && readFileSync(join(repo, f), "utf8").includes("allow-host-ports:"));
+    expect(reaching.length).toBeGreaterThanOrEqual(3);
+    for (const f of reaching) expect(readFileSync(join(repo, f), "utf8"), f).toContain("run: bsf browser serve");
   });
 });
 

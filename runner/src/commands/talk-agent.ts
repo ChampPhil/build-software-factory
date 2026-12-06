@@ -13,6 +13,7 @@
  * come to the same thing.
  */
 import type Anthropic from "@anthropic-ai/sdk";
+import { checkWrites, redoDroppedNow } from "../lib/dataref.js";
 import { effectiveAssociation, type GitHub } from "../lib/github.js";
 import { priceRequest } from "../lib/prices.js";
 import { FactoryStore, workItemPath } from "../lib/store.js";
@@ -104,7 +105,7 @@ export interface TalkOptions {
 }
 
 const MAX_REQUESTS_PER_TURN = 30;
-const HEARTBEAT_EVERY_MS = 30_000;
+const HEARTBEAT_EVERY_MS = 60_000;
 /** One job hands over to the next before GitHub's six-hour limit cuts it off. */
 export const JOB_MS = 330 * 60_000;
 const STATE_EVERY_MS = 15_000;
@@ -135,6 +136,7 @@ class Conversation {
   private lastSeen = 0;
   private since: string;
   private etag: string | undefined;
+  private readonly seen = new Map<string, string>();
   private spentBefore = 0;
   private spent = 0;
   private allowance = 0;
@@ -145,6 +147,8 @@ class Conversation {
   private readonly trustCache = new Map<string, boolean>();
   private openWork: readonly OpenWorkLine[] = [];
   private begun = 0;
+  /** The message for a reply just heard, on the page before the reply is filed. */
+  private queued: TalkComment | undefined;
   private readonly log: (line: string) => void;
 
   constructor(
@@ -218,13 +222,20 @@ class Conversation {
 
   private async record(change: (c: Brainstorm) => Brainstorm, message: string): Promise<void> {
     if (this.entry === null) return;
+    const known = this.convo;
+    // A write GitHub dropped is made again later, over everything written
+    // since. Applying this change a second time would put the record back to
+    // what it was now (one such replay took the newest summary off it, and the
+    // old one was agreed to), so a replay only restores what this job knows.
+    let landed = false;
     this.convo = await updateBrainstorm(
       this.o.gh,
       this.entry.work_item,
-      (c) => change({ ...c, schema: "brainstorm/1", issue: this.o.issue }),
+      (c) => (landed ? remadeRecord(c, this.convo!, this.o.holder) : change({ ...restoreDropped(c, known), schema: "brainstorm/1", issue: this.o.issue })),
       `talk: ${this.entry.work_item} ${message}`,
       { verify: message !== "heartbeat" },
     );
+    landed = true;
   }
 
   private held_(c: Brainstorm, state: NonNullable<Brainstorm["state"]>): Brainstorm {
@@ -237,6 +248,7 @@ class Conversation {
       return {
         ...this.held_(c, state),
         ...extra,
+        ...(extra.summaries === undefined ? {} : { summaries: bothSummaries(c.summaries, extra.summaries) }),
         turns: [...c.turns, ...fresh],
         last_comment_id: Math.max(c.last_comment_id ?? 0, this.lastSeen),
         spent_usd: Math.round((this.spentBefore + this.spent) * 10_000) / 10_000,
@@ -298,11 +310,17 @@ class Conversation {
   private async otherWork(): Promise<readonly OpenWorkLine[]> {
     const store = new FactoryStore(this.o.gh);
     const ledger = await store.ledger(this.o.now().toISOString());
-    const others = ledger.open.filter((x) => x.source_ref !== `#${this.o.issue}`).slice(-15);
+    // Work whose issue a person has closed is on its way out, not open.
+    const issues = await this.o.gh.get<{ number: number }[]>(`repos/${this.o.gh.repo}/issues?state=open&per_page=100`).catch(() => null);
+    const open = issues === null ? null : new Set(issues.map((i) => `#${i.number}`));
+    const others = ledger.open
+      .filter((x) => x.source_ref !== `#${this.o.issue}`)
+      .filter((x) => open === null || !/^#\d+$/.test(x.source_ref ?? "") || open.has(x.source_ref!))
+      .slice(-15);
     const lines = await Promise.all(
       others.map(async (x) => {
-        const doc = await store.get<{ title?: string }>(workItemPath(x.work_item), "work-item").catch(() => null);
-        return { id: x.work_item, title: doc?.title ?? "(untitled)", ref: x.source_ref ?? "no issue" };
+        const doc = await store.get<{ title?: string; body?: string }>(workItemPath(x.work_item), "work-item").catch(() => null);
+        return { id: x.work_item, title: doc?.title ?? "(untitled)", ref: x.source_ref ?? "no issue", about: (doc?.body ?? "").trim() };
       }),
     );
     return lines;
@@ -338,6 +356,12 @@ class Conversation {
    */
   private async hear(replies: readonly IssueComment[]): Promise<{ readonly end: TalkReport | null; readonly answer: boolean }> {
     let answer = false;
+    const kinds = replies.map((c) => {
+      const body = (c.body ?? "").trim();
+      return /^\/retry\b/i.test(body) ? "retry" : readReply(this.convo, body, c.id).kind;
+    });
+    // They see it was read at once; filing it takes a few seconds.
+    if (!kinds.includes("agree") && kinds.some((k) => k !== "stale")) this.queued ??= this.newComment();
     for (const c of replies) {
       this.lastSeen = Math.max(this.lastSeen, c.id);
       const body = (c.body ?? "").trim();
@@ -348,9 +372,21 @@ class Conversation {
       }
       const reading = readReply(this.convo, body, c.id);
       if (reading.kind === "agree") {
-        await this.addTurns([{ at: this.o.now().toISOString(), who: "person", text: body, comment: c.id, login }], "waiting");
-        const running = await this.o.runningRuns().catch(() => 0);
-        const r = await agree({ gh: this.o.gh, workItem: this.entry!.work_item, version: reading.version, by: login, now: this.o.now().toISOString(), maxRuns: this.o.maxRuns, running });
+        // The build starts first; the reply is filed after.
+        const running = this.o.runningRuns().catch(() => 0);
+        const ask = () => agree({ gh: this.o.gh, workItem: this.entry!.work_item, version: reading.version, by: login, now: this.o.now().toISOString(), maxRuns: this.o.maxRuns, running });
+        let r = await ask();
+        // This job posted that summary, so a record that does not hold it has
+        // lost the write, and the person is waiting on the build.
+        if (r.kind === "stale" && this.convo?.summaries?.at(-1)?.version === reading.version) {
+          await redoDroppedNow();
+          r = await ask();
+        }
+        const said: BrainstormTurn = { at: this.o.now().toISOString(), who: "person", text: body, comment: c.id, login };
+        await this.record(
+          (cur) => (cur.turns.some((t) => t.comment === c.id && t.who === "person") ? cur : { ...cur, turns: [...cur.turns, said], last_comment_id: Math.max(cur.last_comment_id ?? 0, c.id) }),
+          "agreement heard",
+        );
         if (r.kind === "stale") {
           await this.say(`That summary has been replaced. The newest is v${r.latest ?? "?"}: reply /agree to start it, or tell me what's wrong.`);
           continue;
@@ -371,6 +407,27 @@ class Conversation {
       answer = true;
     }
     return { end: null, answer };
+  }
+
+  /**
+   * Intake can take a minute to record a new request. A reply posted meanwhile
+   * is shown as being read at once; it is answered when the record is there.
+   */
+  private async seenMeanwhile<T>(work: Promise<T>): Promise<T> {
+    let settled = false;
+    const done = work.finally(() => {
+      settled = true;
+    });
+    const quiet = done.catch(() => undefined);
+    while (!settled) {
+      await Promise.race([quiet, this.o.sleep(this.o.pollMs ?? 2000)]);
+      if (settled || this.queued !== undefined) continue;
+      const list = await this.comments(false).catch(() => null);
+      const replies = list === null ? [] : await this.fresh(list).catch(() => []);
+      const waiting = replies.some((c) => !["agree", "stale"].includes(readReply(this.convo, (c.body ?? "").trim(), c.id).kind));
+      if (waiting && !settled) this.queued = this.newComment();
+    }
+    return done;
   }
 
   /* ------------------------------------------------------------------ a turn */
@@ -416,16 +473,46 @@ class Conversation {
     return comment;
   }
 
-  private async turn(comment: TalkComment = this.newComment()): Promise<TalkReport | null> {
+  /**
+   * Say who is writing, in the record and on the status comment. For a new
+   * request this is also where intake's work item arrives. Returns why the
+   * conversation is not this job's, when it is not.
+   */
+  private async claim(pending: Promise<Entry | null> | null): Promise<{ readonly why: string; readonly say: string } | null> {
+    if (pending !== null) {
+      this.entry = await pending;
+      if (this.entry === null) return { why: "intake did not open a conversation for this issue", say: "I couldn't find this request in the factory's records. Reply /retry to start it." };
+      if (this.entry.status !== "in_conversation") return { why: `the request is ${this.entry.status}`, say: "This request is already being handled." };
+      this.convo = (await readBrainstorm(this.o.gh, this.entry.work_item)) ?? empty(this.entry.work_item);
+      if (heldLive(this.convo, this.o.now()) && this.convo.holder !== this.o.holder) return { why: "another job is holding this conversation", say: "This request is already being handled." };
+    }
+    await this.record((c) => this.held_(c, "writing"), "writing");
+    await this.status("Talking it through. Writing a reply.");
+    return null;
+  }
+
+  private take(): TalkComment {
+    const comment = this.queued ?? this.newComment();
+    this.queued = undefined;
+    return comment;
+  }
+
+  private async turn(comment: TalkComment = this.take(), pending: Promise<Entry | null> | null = null): Promise<TalkReport | null> {
     // A retry with nothing new said still needs the turn to be theirs.
     if (this.messages.at(-1)?.role === "assistant") this.messages.push({ role: "user", content: "(They asked you to carry on.)" });
     let proposal: Omit<Summary, "version" | "at" | "comment"> | null = null;
     let stop: { kind: "done" | "unwanted"; reason: string } | null = null;
     let note = "";
-    await this.record((c) => this.held_(c, "writing"), "writing");
-    await this.status("Talking it through. Writing a reply.");
+    // The model reads while the record is written: neither waits for the other.
+    let notOurs = false;
+    const claimed = this.claim(pending).then((left) => {
+      notOurs = left !== null;
+      return left;
+    });
+    claimed.catch(() => undefined);
 
     for (let n = 0; ; n++) {
+      if (notOurs) break;
       if (this.spent >= this.allowance) {
         note = `I've used this conversation's allowance ($${this.o.limitUsd.toFixed(2)}). An owner can raise \`limits.brainstorm_usd\` and reply /retry.`;
         break;
@@ -488,7 +575,13 @@ class Conversation {
 
     if (note !== "") comment.paragraph();
     if (note !== "") comment.write(note);
+    // The message is whole as soon as it is written; filing it can follow.
     await comment.finish(proposal === null ? (stop === null ? "I have nothing to add yet. Tell me more, or reply /retry." : "") : "Here is what I'd build.");
+    const left = pending === null ? await claimed : await this.seenMeanwhile(claimed);
+    if (left !== null) {
+      await (this.queued === undefined ? this.say(left.say) : this.take().finish(left.say));
+      return this.report("left", left.why);
+    }
     const at = this.o.now().toISOString();
     const steps = comment.steps.filter((s) => s.text !== "Reading the request");
     this.activity.push(...comment.steps.map((s) => ({ ...s, at })));
@@ -513,6 +606,7 @@ class Conversation {
     else if (Array.isArray(tail.content) && tail.content.some((b) => b.type === "tool_use")) tail.content = note === "" ? "(Waiting for their reply.)" : note;
 
     if (stop !== null) {
+      if (this.queued !== undefined) await this.take().finish("This request is being closed.");
       await this.release("stopped");
       await this.record((c) => ({ ...c, closed_at: at }), "closed");
       const by = [...(this.convo?.turns ?? [])].reverse().find((t) => t.who === "person")?.login ?? this.issue.user?.login ?? "someone";
@@ -549,6 +643,7 @@ class Conversation {
           if (h.answer) return null;
         }
       }
+      await checkWrites({ dueOnly: true }).catch((e: unknown) => this.log(`could not check earlier writes: ${e instanceof Error ? e.message : String(e)}`));
       const now = this.o.now().getTime();
       if (now - looked >= STATE_EVERY_MS) {
         looked = now;
@@ -569,8 +664,24 @@ class Conversation {
     return this.o.now().getTime() - this.begun >= JOB_MS;
   }
 
+  /**
+   * Whether the issue or the factory's records have changed since the last
+   * look. An unchanged answer costs none of the hour's requests, and a
+   * conversation looks several times a minute for as long as it waits.
+   */
+  private async moved(): Promise<boolean> {
+    let moved = false;
+    for (const path of [`repos/${this.o.gh.repo}/issues/${this.o.issue}`, `repos/${this.o.gh.repo}/git/ref/factory/data`]) {
+      const res = await this.o.gh.getConditional<unknown>(path, this.seen.get(path));
+      if (res.etag !== undefined) this.seen.set(path, res.etag);
+      if (res.status !== 304) moved = true;
+    }
+    return moved;
+  }
+
   /** The request ended some other way: closed, dropped, or agreed to elsewhere. */
   private async gone(): Promise<TalkReport | null> {
+    if (!(await this.moved().catch(() => true))) return null;
     const issue = await this.o.gh.get<Issue>(`repos/${this.o.gh.repo}/issues/${this.o.issue}`);
     const item = await new FactoryStore(this.o.gh).get<{ status: string }>(workItemPath(this.entry!.work_item), "work-item");
     if (issue.state === "open" && item?.status === "in_conversation") return null;
@@ -665,13 +776,15 @@ class Conversation {
 
     const remaining = Math.round((this.o.limitUsd - this.spentBefore) * 100) / 100;
     if (remaining < 0.01) {
-      await this.say(`This conversation has used its allowance ($${this.o.limitUsd.toFixed(2)}). An owner can raise \`limits.brainstorm_usd\`, then reply /retry.`);
+      await this.take().finish(`This conversation has used its allowance ($${this.o.limitUsd.toFixed(2)}). An owner can raise \`limits.brainstorm_usd\`, then reply /retry.`);
       await this.status("Stopped: the conversation's allowance is spent.");
       return this.report("refused", "the conversation's allowance is spent");
     }
+    // On the page before the money is held and the request is on record.
+    const first = this.take();
     const hold = await this.o.money.reserve(remaining);
     if (!hold.ok) {
-      await this.say(`I can't start: ${hold.reason}. The monthly budget is on the dashboard's Factory page; reply /retry after raising it.`);
+      await first.finish(`I can't start: ${hold.reason}. The monthly budget is on the dashboard's Factory page; reply /retry after raising it.`);
       await this.status(`Stopped: over budget. ${hold.reason}.`);
       return this.report("refused", hold.reason);
     }
@@ -679,21 +792,11 @@ class Conversation {
     this.allowance = hold.allowanceUsd;
 
     try {
-      let comment: TalkComment | undefined;
-      if (pending !== null) {
-        // The first look is on the page while intake finishes.
-        comment = this.newComment();
-        this.entry = await pending;
-        if (this.entry === null || this.entry.status !== "in_conversation") {
-          await comment.finish(this.entry === null ? "I couldn't find this request in the factory's records. Reply /retry to start it." : "This request is already being handled.");
-          return this.report("left", "intake did not open a conversation for this issue");
-        }
-        this.convo = (await readBrainstorm(this.o.gh, this.entry.work_item)) ?? empty(this.entry.work_item);
-        if (heldLive(this.convo, this.o.now()) && this.convo.holder !== this.o.holder) return this.report("left", "another job is holding this conversation");
-      }
+      let comment: TalkComment | undefined = first;
       for (;;) {
-        const ended = await this.turn(comment);
+        const ended = await this.turn(comment, pending);
         comment = undefined;
+        pending = null;
         if (ended !== null) return ended;
         if (this.spent >= this.allowance) {
           await this.release("parked");
@@ -720,6 +823,64 @@ function sane(s: Summary): Summary {
     decisions: s.decisions.map((d) => saneComment(d, 500)).filter((d) => d !== ""),
     left_out: s.left_out.map((d) => saneComment(d, 500)).filter((d) => d !== ""),
   };
+}
+
+/** Summaries of both, one per version, in order; nothing already recorded is removed. */
+function bothSummaries(a: Brainstorm["summaries"], b: Brainstorm["summaries"]): NonNullable<Brainstorm["summaries"]> {
+  const by = new Map([...(b ?? []), ...(a ?? [])].map((s) => [s.version, s]));
+  return [...by.values()].sort((x, y) => x.version - y.version);
+}
+
+/**
+ * The record as read, with whatever this job already wrote put back. GitHub can
+ * drop a write that landed, and the check that makes it again comes later than
+ * a quick reply: read in between, the record has lost the first summary, and
+ * the next one was numbered v1 again.
+ */
+export function restoreDropped(read: Brainstorm, known: Brainstorm | null | undefined): Brainstorm {
+  if (known === null || known === undefined) return read;
+  const key = (t: BrainstormTurn): string => `${t.who} ${t.comment ?? `${t.at} ${t.text}`}`;
+  const have = new Set(read.turns.map(key));
+  const missing = known.turns.filter((t) => !have.has(key(t)));
+  const lostSummaries = (known.summaries ?? []).some((s) => !(read.summaries ?? []).some((r) => r.version === s.version));
+  if (missing.length === 0 && !lostSummaries) return read;
+  const summaries = lostSummaries ? bothSummaries(read.summaries, known.summaries) : read.summaries;
+  const newer = (known.summaries?.at(-1)?.version ?? 0) > (read.summaries?.at(-1)?.version ?? 0);
+  return {
+    ...read,
+    turns: [...read.turns, ...missing].sort((x, y) => x.at.localeCompare(y.at)),
+    ...(summaries === undefined ? {} : { summaries }),
+    ...(lostSummaries && newer && known.understood !== undefined ? { understood: known.understood } : {}),
+  };
+}
+
+/**
+ * What a write made again puts on the record: what this job knows now, added to
+ * what is there. Nothing is taken off, an agreed or closed record keeps its
+ * state, and so does one another job holds. Null when nothing is missing.
+ */
+export function remadeRecord(read: Brainstorm, mine: Brainstorm, holder: string): Brainstorm | null {
+  let next: Brainstorm = restoreDropped(read, mine);
+  const settled = read.agreed !== undefined || read.closed_at !== undefined;
+  if (!settled && (read.holder === undefined || read.holder === holder)) {
+    const { holder: _h, heartbeat_at: _b, ...rest } = next;
+    next = {
+      ...rest,
+      ...(mine.state === undefined ? {} : { state: mine.state }),
+      ...(mine.holder === undefined ? {} : { holder: mine.holder }),
+      ...(mine.heartbeat_at === undefined ? {} : { heartbeat_at: mine.heartbeat_at }),
+      ...(mine.closed_at === undefined ? {} : { closed_at: mine.closed_at }),
+    };
+  }
+  const seen = Math.max(read.last_comment_id ?? 0, mine.last_comment_id ?? 0);
+  const spent = Math.max(read.spent_usd ?? 0, mine.spent_usd ?? 0);
+  next = {
+    ...next,
+    ...(seen === 0 ? {} : { last_comment_id: seen }),
+    ...(spent === 0 ? {} : { spent_usd: spent }),
+  };
+  const same = (x: Brainstorm): string => JSON.stringify(Object.entries(x).sort(([p], [q]) => p.localeCompare(q)));
+  return same(next) === same(read) ? null : next;
 }
 
 function readProposal(input: Readonly<Record<string, unknown>>): Omit<Summary, "version" | "at" | "comment"> | null {

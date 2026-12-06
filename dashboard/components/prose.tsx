@@ -139,9 +139,10 @@ function BlockView({ block }: { block: Block }): ReactNode {
         <li key={i} className={it.checked === null ? undefined : "task"}>
           {it.checked !== null && <input type="checkbox" checked={it.checked} readOnly disabled aria-label={it.checked ? "Done" : "Not done"} />}
           <Inlines parts={it.c} />
+          {it.sub?.map((b, j) => <BlockView key={j} block={b} />)}
         </li>
       ));
-      return block.ordered ? <ol>{items}</ol> : <ul>{items}</ul>;
+      return block.ordered ? <ol start={block.start}>{items}</ol> : <ul>{items}</ul>;
     }
     case "quote":
       return (

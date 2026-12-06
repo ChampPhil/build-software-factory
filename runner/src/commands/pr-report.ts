@@ -351,7 +351,7 @@ export async function storeReport(opts: {
     }
   }
   const media = new FactoryStore(opts.gh, MEDIA_REF);
-  const commit = changes.length === 0 ? null : await media.data.commit(changes, `${opts.role} report for ${opts.workItem}`);
+  const commit = changes.length === 0 ? null : await media.data.commitWithRetry(async () => changes, `${opts.role} report for ${opts.workItem}`, 8);
   const stored: StoredReport = {
     role: opts.role,
     attempt: opts.attempt,
@@ -939,7 +939,7 @@ export async function publishReport(opts: {
   if (item?.spec != null) {
     const media = new FactoryStore(opts.gh, MEDIA_REF);
     const path = `reports/${opts.workItem}/spec.md`;
-    const commit = await media.data.commit([{ path, content: specMarkdown(item) }], `spec for ${opts.workItem}`);
+    const commit = await media.data.commitWithRetry(async () => [{ path, content: specMarkdown(item) }], `spec for ${opts.workItem}`, 8);
     links.push({ label: "Full spec", url: `https://github.com/${opts.gh.repo}/blob/${commit}/${path}` });
   }
   const pullFiles = await opts.gh.pullFiles(opts.pr).catch(() => []);
@@ -1105,7 +1105,7 @@ export async function renderSetupReport(opts: {
     changes.push({ path: `${prefix}/${rel}`, content: readFileSync(abs, "base64"), encoding: "base64" });
     if (TEXT_EXT.has(extname(rel).toLowerCase()) && !rel.endsWith(".md")) inline[rel] = readFileSync(abs, "utf8").slice(0, INLINE_CAP);
   }
-  const commit = changes.length === 0 ? null : await new FactoryStore(opts.gh, MEDIA_REF).data.commit(changes, `setup report for run ${opts.runId}`);
+  const commit = changes.length === 0 ? null : await new FactoryStore(opts.gh, MEDIA_REF).data.commitWithRetry(async () => changes, `setup report for run ${opts.runId}`, 8);
   // The setup PR has no briefing, so its breakdowns are held to the same standard and what they lack is said.
   const short = existsSync(file) ? checkBreakdownDir(opts.dir, null).map((d) => `the breakdowns fall short: ${d}`) : [];
   const stored: StoredReport = {

@@ -46,35 +46,35 @@ export interface ChargeInput extends SettleInput {
 export async function chargeStep(gh: GitHub, input: ChargeInput): Promise<{ readonly chargedUsd: number; readonly reason: string }> {
   const store = new FactoryStore(gh);
   const { key, now } = input;
-  let heldSince: string | null = null;
-  const r = await store.data.updateJson<BudgetDoc, ReturnType<typeof settle>>(
-    BUDGET_PATH,
-    (current) => {
-      const base = budgetOf(current);
-      heldSince = base?.inflight.find((f) => f.key === key)?.started_at ?? null;
-      const out = settle(base, input, now);
-      return { next: out.doc === base || (base !== null && base.settled.includes(key)) ? null : out.doc, result: out };
-    },
-    `budget: settle ${key}`,
-  );
-  // The same call that charged the budget records the step, so the two cannot
-  // disagree about what a run cost.
   const parsed = parseBudgetKey(key);
+  const billed = parsed === null || input.billedMinutes === undefined ? null : await input.billedMinutes(parsed.run);
+  // The charge and the step record are one commit, checked after it lands and
+  // made again if GitHub drops it, so the two cannot disagree about what a run
+  // cost. As two writes the record was lost whenever another writer landed
+  // over it, and the budget then held money no step accounted for.
+  const r = await store.data.updateAll<ReturnType<typeof settle>>(async () => {
+    const base = budgetOf(await store.data.readJson<BudgetDoc>(BUDGET_PATH));
+    const out = settle(base, input, now);
+    if (out.doc === base || (base !== null && base.settled.includes(key))) return { changes: null, result: out };
+    const changes = [{ path: BUDGET_PATH, content: `${JSON.stringify(out.doc, null, 2)}\n` }];
+    if (parsed !== null && out.chargedUsd > 0) {
+      const heldSince = base?.inflight.find((f) => f.key === key)?.started_at;
+      const record: StepRecord = {
+        role: parsed.role,
+        run_id: parsed.run,
+        attempt: parsed.attempt,
+        at: now,
+        cost_usd: out.chargedUsd,
+        duration_sec: Math.max(0, Math.round((Date.parse(now) - Date.parse(heldSince ?? now)) / 1000)),
+        ...(billed === null ? {} : { billed_minutes: billed }),
+        ...(input.model === undefined ? {} : { model: input.model }),
+        ...(input.tokens === undefined ? {} : { tokens: input.tokens }),
+      };
+      changes.push({ path: `steps/${parsed.run}/${parsed.role}-${parsed.attempt}.json`, content: `${JSON.stringify(record, null, 2)}\n` });
+    }
+    return { changes, result: out };
+  }, `budget: settle ${key}`);
   if (parsed !== null && r.chargedUsd > 0) {
-    const started = heldSince === null ? Date.parse(now) : Date.parse(heldSince);
-    const billed = input.billedMinutes === undefined ? null : await input.billedMinutes(parsed.run);
-    const record: StepRecord = {
-      role: parsed.role,
-      run_id: parsed.run,
-      attempt: parsed.attempt,
-      at: now,
-      cost_usd: r.chargedUsd,
-      duration_sec: Math.max(0, Math.round((Date.parse(now) - started) / 1000)),
-      ...(billed === null ? {} : { billed_minutes: billed }),
-      ...(input.model === undefined ? {} : { model: input.model }),
-      ...(input.tokens === undefined ? {} : { tokens: input.tokens }),
-    };
-    await store.put([{ path: `steps/${parsed.run}/${parsed.role}-${parsed.attempt}.json`, content: `${JSON.stringify(record, null, 2)}\n` }], `steps: ${key}`);
     await advanceLiveFromSteps(gh, parsed.run).catch(() => undefined);
     await advanceLiveForActionsRun(gh, parsed.run, parsed.role, r.chargedUsd).catch(() => undefined);
   }

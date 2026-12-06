@@ -1,4 +1,4 @@
-import type { StoredRoleReport } from "./types";
+import type { RunFile, StoredRoleReport } from "./types";
 
 export type EvidenceKind = "video" | "image" | "text";
 
@@ -16,6 +16,16 @@ export interface EvidenceItem {
 
 const VIDEO = /\.(mp4|webm)$/i;
 const IMAGE = /\.(png|jpe?g|webp|gif|svg)$/i;
+
+/**
+ * Whether a report was made by this run. Reports are kept per request, so a
+ * later run's verifier would otherwise show on an earlier run that never had one.
+ */
+export function reportOfRun(run: Pick<RunFile, "steps" | "started_at" | "ended_at">, role: string, report: StoredRoleReport): boolean {
+  if (!run.steps.some((s) => s.role === role)) return false;
+  const at = Date.parse(report.stored_at ?? "");
+  return !Number.isFinite(at) || (at >= Date.parse(run.started_at) && at <= Date.parse(run.ended_at) + 60_000);
+}
 
 export const kindOf = (file: string): EvidenceKind =>
   VIDEO.test(file) ? "video" : IMAGE.test(file) ? "image" : "text";

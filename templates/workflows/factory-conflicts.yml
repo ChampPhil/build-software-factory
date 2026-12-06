@@ -38,6 +38,9 @@ concurrency:
 
 jobs:
   find:
+    # A cancelled run did no work, so nothing can have moved: mostly a run
+    # replaced while it waited for its turn.
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion != 'cancelled'
     runs-on: ubuntu-latest
     outputs:
       work_item: ${{ steps.scan.outputs.work_item }}

@@ -56,6 +56,13 @@ export function hostVariant(source, role) {
   fm = fm.replace("\nsandbox:\n  agent:\n", insert);
   if (fm.split(START).length !== 2) throw new Error(`${role}: expected one "bsf sandbox start --serve" step`);
   fm = fm.replace(START, START + BROWSER_STEP);
+  // playwright-cli reads its browser settings from the folder it is run in.
+  // An agent that changes folder (to keep its recordings together, say) would
+  // get the container's own browser, with the app's origin not secure. The
+  // variable names the checkout's file whatever the folder.
+  const engineEnv = /(\nengine:\n[\s\S]*?\n  env:\n)/;
+  if (!engineEnv.test(fm)) throw new Error(`${role}: no engine.env block`);
+  fm = fm.replace(engineEnv, "$1    PLAYWRIGHT_MCP_CONFIG: ${{ github.workspace }}/.playwright/cli.config.json\n");
   // gh-aw takes a workflow's name from its heading, which the two variants
   // share, so the variant states its own.
   if (/^name:/m.test(fm)) throw new Error(`${role}: the base role now sets a name; derive the variant's from it`);

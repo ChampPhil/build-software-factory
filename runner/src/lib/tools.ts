@@ -548,6 +548,43 @@ export function diffCoverage(
   return Math.round((covered / total) * 1000) / 10;
 }
 
+/**
+ * Which changed lines no test runs, one entry per file, most missed first.
+ * A percentage alone does not say what to test.
+ */
+export function uncoveredChanged(
+  coverage: CoverageNumbers,
+  changedFiles: readonly string[],
+  changedLines?: Readonly<Record<string, ReadonlySet<number>>>,
+): string[] {
+  const out: { missed: number; text: string }[] = [];
+  for (const file of changedFiles) {
+    const byLine = coverage.lines?.[file];
+    const changed = changedLines?.[file];
+    if (byLine !== undefined && changed !== undefined) {
+      const missed = [...changed].filter((n) => byLine[n] === 0).sort((a, b) => a - b);
+      if (missed.length > 0) out.push({ missed: missed.length, text: `${file} lines ${ranges(missed)}` });
+      continue;
+    }
+    const entry = coverage.by_file[file];
+    if (entry !== undefined && entry.covered < entry.total) out.push({ missed: entry.total - entry.covered, text: `${file} (${entry.total - entry.covered} of ${entry.total} lines)` });
+  }
+  const sorted = out.sort((a, b) => b.missed - a.missed).map((x) => x.text);
+  return sorted.length <= 12 ? sorted : [...sorted.slice(0, 12), `and ${sorted.length - 12} more files`];
+}
+
+/** 3, 4, 5, 9 as "3-5, 9". */
+function ranges(sorted: readonly number[]): string {
+  const out: [number, number][] = [];
+  for (const n of sorted) {
+    const last = out.at(-1);
+    if (last !== undefined && n === last[1] + 1) last[1] = n;
+    else out.push([n, n]);
+  }
+  const text = out.map(([a, b]) => (a === b ? `${a}` : `${a}-${b}`));
+  return text.length <= 20 ? text.join(", ") : `${text.slice(0, 20).join(", ")}, and more`;
+}
+
 /** Skipped tests, counted so the cap can be enforced. */
 export async function countSkips(root: string): Promise<number> {
   const patterns = [

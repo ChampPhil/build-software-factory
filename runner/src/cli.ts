@@ -2,7 +2,7 @@
 import { runSettings } from "./commands/settings-run.js";
 import * as settingsLib from "./lib/settings.js";
 import { dashboardLink } from "./lib/dashboard-link.js";
-import { GitHub } from "./lib/github.js";
+import { GitHub, rateLimited } from "./lib/github.js";
 import {
   DiskLoader, RefLoader, loadPolicy, loadBaselines, loadCoverage, changedFilesSince, changedLinesSince,
   POLICY_PATH, resolveRead,
@@ -53,7 +53,7 @@ import { planRun, afterGates } from "./commands/run-plan.js";
 import { buildStepReport, writeStepReport, changedFilesFromGit, type Harness } from "./commands/step-report.js";
 import { pausedPipelines, type BudgetState } from "./commands/rollup.js";
 import {
-  BUDGET_PATH, settle as settleBudget, rollMonth, used, creditsToUsd,
+  BUDGET_PATH, rollMonth, used, creditsToUsd,
   measuredTokens, detectionUsd, canStart, type BudgetDoc, type BudgetLimits, type BudgetMeasure,
 } from "./commands/budget.js";
 import { loadFactory, trustedRoot } from "./lib/config.js";
@@ -62,6 +62,7 @@ import { startSandbox, loadManifest, loadManifestAt, trialSandbox, freezeManifes
 import { fetchWorkItem, writeSpec, fetchArtifact, storeMedia } from "./commands/role-io.js";
 import { gardenScan, gardenFile, hardenContext, reviewCollect, reviewWrite } from "./commands/role-steps.js";
 import { runTestsGate, manifestDropsTests } from "./commands/tests-gate.js";
+import { readCoverage } from "./lib/tools.js";
 import { mineCorrections, listSessions, clusterCorrections, candidatesFrom } from "./commands/mine.js";
 import { mineRepo } from "./commands/mine-repo.js";
 import { mineGithub, ghAt, filesInCommit, repoSlug } from "./commands/mine-github.js";
@@ -82,7 +83,7 @@ import { fileURLToPath } from "node:url";
  * and can be tested without a model.
  */
 
-const VERSION = "0.7.0";
+const VERSION = "0.8.0";
 
 const USAGE = `bsf ${VERSION} — Build Software Factory runner
 
@@ -152,7 +153,7 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       request past it, for the agent and its threat detection), or refuse and
       exit 1 if spent + held + this would pass the budget or the share.
 
-  bsf budget measure --key K [--pipeline P] --model M --detection-artifact NAME --out PATH
+  bsf budget measure --key K [--pipeline P] --model M --detection-artifact NAME [--agent-outcome O] --out PATH
       After the agent: write what it spent (the larger of its session's cost
       and its tokens at list price) for the settle step.
 
@@ -166,6 +167,7 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       Spent, held and left this month.
 
   bsf merge-queue [--apply]
+  bsf quota wait
       Work the queue: update the head PR from main, or merge it.
 
   bsf garden [--max N] [--plan]
@@ -300,7 +302,7 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf fetch-gate-failures WORK_ITEM --out PATH
   bsf write-triage WORK_ITEM --from PATH
   bsf guardrails record [--out PATH]
-  bsf run status WORK_ITEM
+  bsf run status WORK_ITEM [--ran STEP]
   bsf run fail-step WORK_ITEM --step triage
   bsf run record-incomplete --step ROLE [--from FILE]
   bsf run announce WORK_ITEM
@@ -599,6 +601,12 @@ async function main(argv: readonly string[]): Promise<number> {
 
     case "merge-queue":
       return mergeCommand(args);
+
+    case "quota": {
+      if (second !== "wait") die("usage: bsf quota wait");
+      process.stdout.write(`${await new GitHub({ repo: requireRepo() }).waitForQuota()}\n`);
+      return 0;
+    }
 
     case "garden":
       return gardenCommand(args);
@@ -956,8 +964,22 @@ async function main(argv: readonly string[]): Promise<number> {
       } catch {
         /* unreadable: run everything rather than skip on a guess */
       }
+      // Verification is done only when an earlier run on this commit recorded
+      // the verifier's own pass; passed tests do not stand in for it.
+      let agentVerified = false;
+      try {
+        const { agentVerifiedOn } = await import("./commands/verdict.js");
+        const gh = new GitHub({ repo: requireRepo() });
+        const r = await gh.get<{ check_runs: import("./commands/verdict.js").GatesCheckRun[] }>(
+          `repos/${gh.repo}/commits/${commit}/check-runs?check_name=${encodeURIComponent(GATES_CHECK)}&filter=all&per_page=100`,
+        );
+        agentVerified = agentVerifiedOn(r.check_runs);
+      } catch {
+        /* unreadable: verify rather than skip on a guess */
+      }
       const plan = planGates({
         commit,
+        agentVerified,
         actor,
         labels,
         alreadyChecked: { [commit]: checked },
@@ -1179,6 +1201,26 @@ async function gatesCoverage(args: Args): Promise<number> {
     }
   }
   const testCmd = sandboxCommand("test", root);
+  // Tests judged by the repository's own check were not run here, so nothing
+  // has written the report this gate reads: it is made now.
+  const measure = sandboxCommandText("coverage");
+  if (measure !== null && readCoverage(root, report) === null) {
+    const { closedEnv } = await import("./commands/sandbox.js");
+    const env = closedEnv(process.env["GITHUB_WORKSPACE"] ?? root);
+    if (env !== null) {
+      const build = sandboxCommandText("build");
+      const ran = await runTestsGate({
+        gh: new GitHub({ repo: process.env["GITHUB_REPOSITORY"] ?? "" }),
+        commit: headSha(),
+        existingCheck: null,
+        command: build === null ? measure : `${build} && ${measure}`,
+        root,
+        env,
+      });
+      process.stdout.write(`${ran.summary}
+`);
+    }
+  }
   const result = await runCoverageGate({
     root,
     ...(pipeline === undefined ? {} : { pipeline }),
@@ -1223,24 +1265,53 @@ async function gatesRecord(args: Args): Promise<number> {
   let agent = result("agent");
   let agentNote: string | null = null;
   const workItem = typeof args["work-item"] === "string" ? args["work-item"] : "";
-  if (planned("plan-agent") && agent === "success" && workItem !== "") {
+  // A job that ended well proves nothing by itself: only the verdict does, so
+  // with no work item to hold one, or a verdict that cannot be read, the gate
+  // fails.
+  // A verifier the proxy stopped at its cap judged nothing, whatever it wrote
+  // and however its job ended.
+  let capped: import("./lib/budget-stop.js").BudgetStop | null = null;
+  const actionsRun = process.env["GITHUB_RUN_ID"] ?? "";
+  if (planned("plan-agent") && actionsRun !== "") {
     try {
+      const { budgetStopOf } = await import("./commands/run-lifecycle.js");
       const { FactoryStore } = await import("./lib/store.js");
-      const { verifierOutcome, agentGate } = await import("./commands/verdict.js");
+      capped = (await budgetStopOf(new FactoryStore(new GitHub({ repo: requireRepo() })), actionsRun, ["verifier"]))?.stop ?? null;
+    } catch (e) {
+      process.stdout.write(`could not read whether the verifier stopped on budget (${e instanceof Error ? e.message : String(e)})\n`);
+    }
+  }
+  if (capped !== null) {
+    const { budgetGateLine, budgetReason, budgetComment } = await import("./lib/budget-stop.js");
+    agent = "failure";
+    agentNote = budgetGateLine(capped);
+    const pr = Number(args["pr"]);
+    if (Number.isInteger(pr) && pr > 0) {
       const gh = new GitHub({ repo: requireRepo() });
-      const outcome = await verifierOutcome(new FactoryStore(gh), workItem, commit);
-      const g = agentGate(agent, outcome);
-      agent = g.result;
-      agentNote = g.note;
-      // The findings go on the PR now, before anything that keeps the books,
-      // so a later crash cannot leave the PR red with no reason a person can see.
-      const pr = Number(args["pr"]);
-      if (Number.isInteger(pr) && pr > 0) {
-        const { postVerdict } = await import("./commands/verdict-comment.js");
-        process.stdout.write(`${await postVerdict(gh, pr, commit, outcome)}\n`);
+      await gh
+        .send("POST", `repos/${gh.repo}/issues/${pr}/comments`, { body: budgetComment(budgetReason("verifier", capped), pr) })
+        .catch((e: unknown) => process.stdout.write(`could not comment on #${pr} (${e instanceof Error ? e.message : String(e)})\n`));
+    }
+  } else if (planned("plan-agent") && agent === "success") {
+    const { verifierOutcome, agentGate } = await import("./commands/verdict.js");
+    let outcome: import("./commands/verdict.js").VerifierOutcome = { verdict: null, findings: [], stored: null };
+    try {
+      if (workItem !== "") {
+        const { FactoryStore } = await import("./lib/store.js");
+        outcome = await verifierOutcome(new FactoryStore(new GitHub({ repo: requireRepo() })), workItem, commit);
       }
     } catch (e) {
-      process.stdout.write(`could not read the verifier's verdict (${e instanceof Error ? e.message : String(e)}); using how its job ended\n`);
+      process.stdout.write(`could not read the verifier's verdict (${e instanceof Error ? e.message : String(e)})\n`);
+    }
+    const g = agentGate(agent, outcome);
+    agent = g.result;
+    agentNote = g.note;
+    // The findings go on the PR now, before anything that keeps the books,
+    // so a later crash cannot leave the PR red with no reason a person can see.
+    const pr = Number(args["pr"]);
+    if (Number.isInteger(pr) && pr > 0) {
+      const { postVerdict } = await import("./commands/verdict-comment.js");
+      process.stdout.write(`${await postVerdict(new GitHub({ repo: requireRepo() }), pr, commit, outcome)}\n`);
     }
   }
   const verdict = summarizeGates({
@@ -1257,7 +1328,9 @@ async function gatesRecord(args: Args): Promise<number> {
     summary: lines.join("\n"),
   });
   if (verdict.conclusion === "success") await clearAfterGates(commit);
-  await rejudgeWaitingReport(Number(args["pr"]), workItem, commit, planned("plan-agent"));
+  // A verifier that never started, because a gate before it failed, has no
+  // report to be missing: that gate is the news.
+  await rejudgeWaitingReport(Number(args["pr"]), workItem, commit, planned("plan-agent"), result("agent") === "skipped" && verdict.conclusion !== "success");
   return verdict.conclusion === "success" ? 0 : 1;
 }
 
@@ -1267,7 +1340,7 @@ async function gatesRecord(args: Args): Promise<number> {
  * PR whose run had nothing more to do) would show "Waiting for the gates" for
  * good. Never fails the gates: the next publish tries again.
  */
-async function rejudgeWaitingReport(pr: number, workItem: string, commit: string, agentPlanned: boolean): Promise<void> {
+async function rejudgeWaitingReport(pr: number, workItem: string, commit: string, agentPlanned: boolean, agentSkipped: boolean): Promise<void> {
   if (!Number.isInteger(pr) || pr <= 0 || workItem === "") return;
   try {
     const gh = new GitHub({ repo: requireRepo() });
@@ -1276,7 +1349,7 @@ async function rejudgeWaitingReport(pr: number, workItem: string, commit: string
       `repos/${gh.repo}/commits/${commit}/check-runs?check_name=${encodeURIComponent(REPORT_CHECK)}&per_page=10`,
     );
     if (!runs.check_runs.some((c) => c.name === REPORT_CHECK && c.status !== "completed")) return;
-    const shown = await publishReport({ gh, workItem, pr, now: nowIso(), gates: { done: true, agentPlanned } });
+    const shown = await publishReport({ gh, workItem, pr, now: nowIso(), gates: { done: true, agentPlanned, ...(agentSkipped ? { agentSkipped: true } : {}) } });
     process.stdout.write(shown.problems.length === 0 ? `PR #${pr} shows its proof
 ` : `PR #${pr} is missing: ${shown.problems.join("; ")}
 `);
@@ -1524,8 +1597,6 @@ async function chiefOfStaff(cfg: FactoryConfig, gh: GitHub): Promise<{ router?: 
   if (key === undefined || key === "") return {};
   if (pausedPipelines(await budgetState(cfg, gh)).includes("product_work")) return {};
   const { anthropicComplete } = await import("./commands/chief-of-staff.js");
-  const { FactoryStore } = await import("./lib/store.js");
-  const store = new FactoryStore(gh);
   const model = (cfg.models)?.["chief_of_staff"] ?? "claude-haiku-5-5";
   const cap = (text: string | null, n: number): string => (text === null ? "" : text.slice(0, n));
   return {
@@ -1542,15 +1613,9 @@ async function chiefOfStaff(cfg: FactoryConfig, gh: GitHub): Promise<{ router?: 
         return { featureMap: cap(featureMap, 6000), history: h.length > 3000 ? h.slice(-3000) : h };
       },
       charge: async (usd, chargeKey) => {
-        await store.data.updateJson<BudgetDoc, null>(
-          BUDGET_PATH,
-          (current) => {
-            const base = current !== null && current.schema === "budget/2" ? current : null;
-            const r = settleBudget(base, { key: chargeKey, agentUsd: usd, detectionUsd: 0, pipeline: "product_work" }, nowIso());
-            return { next: r.doc, result: null };
-          },
-          `budget: routing ${chargeKey}`,
-        );
+        const { chargeStep } = await import("./commands/budget-store.js");
+        const key = `${process.env["GITHUB_RUN_ID"] ?? "0"}-${process.env["GITHUB_RUN_ATTEMPT"] ?? "1"}-${chargeKey}`;
+        await chargeStep(gh, { key, agentUsd: usd, detectionUsd: 0, pipeline: "product_work", model, now: nowIso() });
       },
     },
   };
@@ -1578,6 +1643,8 @@ async function ciWatch(
 }
 
 async function intakeCommand(args: Args): Promise<number> {
+  // The conversation and the next run wait on what this records.
+  (await import("./lib/dataref.js")).checkWritesLater();
   const cfg = await factoryConfig();
   const gh = new GitHub({ repo: requireRepo() });
   const eventName =
@@ -1608,7 +1675,8 @@ async function intakeCommand(args: Args): Promise<number> {
     maxRuns: cfg.limits?.concurrency?.max_runs ?? 5,
     runningRuns: await runningRuns(gh),
     pausedPipelines: pausedPipelines(await budgetState(cfg, gh)),
-    setupFinished: await gh.setupFinished(),
+    // Recording an event dispatches nothing, so it need not stop for this.
+    ...(args["record-only"] === true ? {} : { setupFinished: await gh.setupFinished() }),
     ...(args["plan"] === true ? { plan: true } : {}),
     ...(await chiefOfStaff(cfg, gh)),
     ...(await ciWatch(gh, cfg)),
@@ -1859,7 +1927,24 @@ async function runCommand(second: string | undefined, args: Args, third?: string
     // Never fails the job: a missing file means it reported nothing.
     const step = typeof args["step"] === "string" ? args["step"] : "";
     if (step === "") die("usage: bsf run record-incomplete --step ROLE [--from FILE]");
-    const { incompleteFrom, recordStepRejection } = await import("./commands/run-lifecycle.js");
+    const { incompleteFrom, nothingFrom, recordStepRejection, recordBudgetStop, forgetBudgetStop } = await import("./commands/run-lifecycle.js");
+    // A step the proxy stopped at its cap comes first: whatever the agent
+    // reported on the way out, it did not finish.
+    const { readBudgetStop, budgetReason, BUDGET_REMEDY } = await import("./lib/budget-stop.js");
+    const stop = readBudgetStop();
+    const runId = process.env["GITHUB_RUN_ID"] ?? "";
+    if (stop !== null) {
+      const why = budgetReason(step, stop);
+      process.stdout.write(`::warning::${why}\n`);
+      summary(`### Stopped on budget\n\n${why}. ${BUDGET_REMEDY}.\n`);
+      await recordBudgetStop(new GitHub({ repo: requireRepo() }), runId, step, stop, nowIso()).catch((e: unknown) =>
+        process.stdout.write(`could not record it (${e instanceof Error ? e.message : String(e)})\n`),
+      );
+      return 0;
+    }
+    if (Number(process.env["GITHUB_RUN_ATTEMPT"] ?? "1") > 1) {
+      await forgetBudgetStop(new GitHub({ repo: requireRepo() }), runId, step).catch(() => undefined);
+    }
     const candidates = [
       typeof args["from"] === "string" ? args["from"] : "",
       process.env["GH_AW_SAFE_OUTPUTS"] ?? "",
@@ -1868,7 +1953,16 @@ async function runCommand(second: string | undefined, args: Args, third?: string
     ].filter((f) => f !== "" && existsSync(f));
     const said = candidates.map((f) => incompleteFrom(readFileSync(f, "utf8"))).find((x) => x !== null) ?? null;
     if (said === null) {
-      process.stdout.write(`the ${step} agent reported nothing it could not do\n`);
+      // The builder's `noop` is its answer that there is nothing to change.
+      const nothing = step === "builder" ? (candidates.map((f) => nothingFrom(readFileSync(f, "utf8"))).find((x) => x !== null) ?? null) : null;
+      if (nothing === null) {
+        process.stdout.write(`the ${step} agent reported nothing it could not do\n`);
+        return 0;
+      }
+      process.stdout.write(`the ${step} agent found nothing to change: ${nothing}\n`);
+      await recordStepRejection(new GitHub({ repo: requireRepo() }), process.env["GITHUB_RUN_ID"] ?? "", step, nothing, nowIso(), "nothing").catch((e: unknown) =>
+        process.stdout.write(`could not record it (${e instanceof Error ? e.message : String(e)})\n`),
+      );
       return 0;
     }
     process.stdout.write(`the ${step} agent could not finish: ${said}\n`);
@@ -1899,15 +1993,23 @@ async function runCommand(second: string | undefined, args: Args, third?: string
     await advanceLiveForItem(gh, third).catch(() => undefined);
     const status = await itemStatus(gh, third);
     process.stdout.write(`${third} is ${status}\n`);
+    // --ran STEP: the run goes past a step only if that step's agent ran.
+    const step = typeof args["ran"] === "string" ? args["ran"] : "";
+    let proven = true;
+    if (step !== "" && status === "running") {
+      const { requireAgent } = await import("./commands/run-lifecycle.js");
+      proven = await requireAgent({ gh, runId: process.env["GITHUB_RUN_ID"] ?? "", step, now: nowIso() });
+      if (!proven) process.stdout.write(`the ${step} agent did not run or did not finish; the run goes no further\n`);
+    }
     setOutput("status", status);
-    setOutput("proceed", String(status === "running"));
+    setOutput("proceed", String(status === "running" && proven));
 
     // Keep live/<runId>.json pointing at the stage this run is entering next.
-    if (status === "running") {
+    if (status === "running" && proven) {
       const item = await new FactoryStore(gh)
         .get<{ request_kind?: string; triage_reason?: unknown }>(workItemPath(third), "work-item")
         .catch(() => null);
-      const nextStage = item?.request_kind === "bug" && typeof item.triage_reason !== "string" ? "triage" : "spec";
+      const nextStage = step === "spec" ? "builder" : item?.request_kind === "bug" && typeof item.triage_reason !== "string" ? "triage" : "spec";
       await setLiveStepForItem(gh, third, nextStage).catch(() => undefined);
     }
     return 0;
@@ -2054,7 +2156,7 @@ async function runCommand(second: string | undefined, args: Args, third?: string
 
   if (second === "after-gates" && third !== undefined && args["static"] === undefined) {
     // `bsf run after-gates WORK_ITEM --run-id R --attempt N [--pr N] [--build-result R] [--wait-min M]`
-    const { finishRun } = await import("./commands/run-lifecycle.js");
+    const { finishRun, provenBuildResult } = await import("./commands/run-lifecycle.js");
     const runIdArg = args["run-id"];
     if (typeof runIdArg !== "string" || runIdArg === "") die("usage: bsf run after-gates WORK_ITEM --run-id R ...");
     const cfg: FactoryConfig = await factoryConfig().catch((): FactoryConfig => ({}));
@@ -2084,7 +2186,12 @@ async function runCommand(second: string | undefined, args: Args, third?: string
       attempt: Number.isInteger(attempt) && attempt > 0 ? attempt : 1,
       maxAttempts: cfg.limits?.retry_cap ?? 3,
       pr: Number.isInteger(pr) && pr > 0 ? pr : null,
-      buildResult: typeof args["build-result"] === "string" ? args["build-result"] : "",
+      buildResult: await provenBuildResult({
+        gh: new GitHub({ repo: requireRepo() }),
+        runId: process.env["GITHUB_RUN_ID"] ?? "",
+        claimed: typeof args["build-result"] === "string" ? args["build-result"] : "",
+        now: nowIso(),
+      }),
       now: nowIso,
       waitMs: waitMin * 60_000,
       // Each poll is two API calls on an App installation every repo shares.
@@ -2118,11 +2225,36 @@ async function runCommand(second: string | undefined, args: Args, third?: string
   die("usage: bsf run plan|start|decide|after-gates");
 }
 
+/** Fetch the records a command is about to read all of, a hundred to a request. */
+async function preloadRecords(gh: GitHub, prefixes: readonly string[]): Promise<void> {
+  const { DataRefStore } = await import("./lib/dataref.js");
+  await new DataRefStore(gh).preload(prefixes);
+}
+
 async function rollupCommand(args: Args): Promise<number> {
   const cfg = await factoryConfig();
   const gh = new GitHub({ repo: requireRepo() });
   const now = nowIso();
-  if (args["plan"] !== true) await sweepStaleHolds(gh);
+  await preloadRecords(gh, ["steps/", "runs/", "work-items/", "brainstorms/", "reports/"]);
+  if (args["plan"] !== true) {
+    await sweepStaleHolds(gh);
+    // Runs whose own finishing step failed are finished here, from the records.
+    try {
+      const { finishStalledRuns } = await import("./commands/run-lifecycle.js");
+      const { publishReport } = await import("./commands/pr-report.js");
+      const late = await finishStalledRuns({
+        gh,
+        now: nowIso,
+        maxAttempts: cfg.limits?.retry_cap ?? 3,
+        publish: (workItem, pr) => publishReport({ gh, workItem, pr, now: nowIso() }),
+        log: (l) => process.stdout.write(`${l}\n`),
+      });
+      for (const f of late) process.stdout.write(`finished ${f.run} (${f.work_item}), which its own run did not: ${f.next}${f.pr === null ? "" : ` (PR #${f.pr})`}\n`);
+    } catch (e) {
+      process.stdout.write(`could not look for unfinished runs: ${e instanceof Error ? e.message : String(e)}\n`);
+    }
+    await runningRuns(gh);
+  }
   const { loadBaselines: lb, loadCoverage: lc } = await import("./lib/config.js");
   const loader = new DiskLoader(process.cwd());
   const baselines = await lb(loader);
@@ -2231,11 +2363,14 @@ async function budgetReserveCommand(args: Args): Promise<number> {
   }
   const gh = new GitHub({ repo: requireRepo() });
   const { holdStep } = await import("./commands/budget-store.js");
+  const { dailyRoleLimitUsd } = await import("./commands/budget.js");
+  // Set by the role workflows, which turn gh-aw's own daily check off.
+  const daily = process.env["BSF_MAX_DAILY_AI_CREDITS"] === undefined ? undefined : dailyRoleLimitUsd(process.env["BSF_MAX_DAILY_AI_CREDITS"]);
   const outcome = await holdStep(gh, {
     key, pipeline, role, model,
     detectionCapCredits: Number(str("detection-cap") ?? "0"),
     ...(maxUsd === undefined ? {} : { maxUsd }),
-  }, budgetLimits(cfg), nowIso());
+  }, { ...budgetLimits(cfg), ...(daily === undefined ? {} : { dailyRoleUsd: daily }) }, nowIso());
   process.stdout.write(`${outcome.ok ? "reserved" : "refused"}: ${outcome.reason}\n`);
   setOutput("allowed", String(outcome.ok));
   if (!outcome.ok) {
@@ -2266,13 +2401,16 @@ async function budgetMeasureCommand(args: Args): Promise<number> {
   }
   const { readAwfCost } = await import("./lib/awf-cost.js");
   const cost = readAwfCost(sessionDirs(args), model);
+  // An agent step that was skipped made no request: that is a measured zero,
+  // not a missing measure to charge at the whole allowance.
+  const neverRan = cost === null && str("agent-outcome") === "skipped";
   const tokens = measuredTokens(cost);
   const measure: BudgetMeasure = {
     schema: "budget-measure/1",
     key,
     model,
     ...(str("pipeline") === undefined ? {} : { pipeline: str("pipeline")! }),
-    agent_usd: cost?.usd ?? null,
+    agent_usd: neverRan ? 0 : cost?.usd ?? null,
     detection_artifact: str("detection-artifact") ?? "",
     // Tokens are written only when the session evidence held some, so the
     // step record can leave them out instead of showing a zero.
@@ -2313,21 +2451,36 @@ async function budgetSettleCommand(args: Args): Promise<number> {
       /* an unreadable measure is a missing one: the allowance is charged */
     }
   }
+  // The measure did not arrive (a failed download, say). Charging now would
+  // give up the measured cost for the allowance; the hold stays, and the
+  // rollup settles it from the run's own artifacts.
+  if (!release && measuredPath !== undefined && !existsSync(measuredPath) && agentUsd === null) {
+    process.stdout.write(`::warning::${key}: its measure did not arrive, so the hold stays; a rollup settles it from the artifact budget-${key}\n`);
+    return 0;
+  }
   let detUsd = creditsToUsd(str("detection-aic"));
   const detDir = str("detection-dir");
   if (detUsd === null && detDir !== undefined) detUsd = detectionUsd(detDir, str("detection-model") ?? "claude-haiku-5-5", (l) => process.stdout.write(`${l}\n`));
   const gh = new GitHub({ repo: requireRepo() });
   const { chargeStep } = await import("./commands/budget-store.js");
-  const r = await chargeStep(gh, {
-    key, agentUsd, detectionUsd: detUsd,
-    ...(pipeline === undefined ? {} : { pipeline }),
-    ...(release ? { release: true } : {}),
-    model: stepModel,
-    tokens: stepTokens,
-    now: nowIso(),
-    billedMinutes: (run) => billedMinutes(gh, run),
-  });
-  process.stdout.write(`${key}: ${r.reason}\n`);
+  try {
+    const r = await chargeStep(gh, {
+      key, agentUsd, detectionUsd: detUsd,
+      ...(pipeline === undefined ? {} : { pipeline }),
+      ...(release ? { release: true } : {}),
+      model: stepModel,
+      tokens: stepTokens,
+      now: nowIso(),
+      billedMinutes: (run) => billedMinutes(gh, run),
+    });
+    process.stdout.write(`${key}: ${r.reason}\n`);
+  } catch (e) {
+    // A spent hour is not a broken pipeline: the hold stays, the measure is in
+    // the run's artifacts, and a rollup charges it when it can write. A step
+    // that did not run leaves no measure, so its release has to land here.
+    if (release || rateLimited(e instanceof Error ? e.message : String(e)) === null) throw e;
+    process.stdout.write(`::warning::${key}: GitHub's rate limit is spent, so the hold stays; a rollup settles it from the artifact budget-${key}\n`);
+  }
   return 0;
 }
 
@@ -2338,17 +2491,14 @@ async function budgetSettleCommand(args: Args): Promise<number> {
  */
 async function rederiveMonth(gh: GitHub, store: import("./lib/store.js").FactoryStore): Promise<void> {
   const { corrections, correctedBudget, meteredFrom, rederivedPath } = await import("./commands/budget-rederive.js");
+  const { unrecordedCharge } = await import("./commands/budget.js");
   const { githubSweepDeps } = await import("./commands/budget-sweep.js");
   const { RefMoved } = await import("./lib/dataref.js");
   const month = nowIso().slice(0, 7);
   if ((await store.data.read(rederivedPath(month))) !== null) return;
   const raw = await store.data.readJson<BudgetDoc>(BUDGET_PATH);
   if (raw === null || raw.schema !== "budget/2" || raw.month !== month) return;
-  const steps: import("./commands/budget-rederive.js").StepOnRef[] = [];
-  for (const path of (await store.data.list("steps/")).filter((n) => n.endsWith(".json"))) {
-    const d = await store.data.readJson<Omit<import("./commands/budget-rederive.js").StepOnRef, "path">>(path).catch(() => null);
-    if (d !== null && typeof d.cost_usd === "number" && typeof d.at === "string") steps.push({ ...d, path });
-  }
+  const steps = await stepRecords<Omit<import("./commands/budget-rederive.js").StepOnRef, "path">>(store);
   const deps = githubSweepDeps(gh, (l) => void process.stdout.write(`${l}\n`));
   const found = await corrections(steps, month, async (run) => {
     const list = await gh
@@ -2381,7 +2531,10 @@ async function rederiveMonth(gh: GitHub, store: import("./lib/store.js").Factory
         if (step !== null) changes.push({ path: c.path, content: `${JSON.stringify({ ...step, cost_usd: c.to }, null, 2)}\n` });
       }
       const doc = correctedBudget(current, found.changes, (k) => pipelines.get(k) ?? null, nowIso());
-      const marker = { month, at: nowIso(), corrected: found.changes, kept_as_charged: found.unmatched };
+      const to = new Map(found.changes.map((c) => [c.path, c.to]));
+      const missing = unrecordedCharge(doc, steps.map((s) => ({ at: s.at, cost_usd: to.get(s.path) ?? s.cost_usd })), nowIso());
+      if (missing !== null) changes.push({ path: missing.path, content: `${JSON.stringify(missing.record, null, 2)}\n` });
+      const marker = { month, at: nowIso(), corrected: found.changes, kept_as_charged: found.unmatched, unrecorded_usd: missing?.record["cost_usd"] ?? 0 };
       await store.data.commit(
         [...changes, { path: BUDGET_PATH, content: `${JSON.stringify(doc, null, 2)}\n` }, { path: rederivedPath(month), content: `${JSON.stringify(marker, null, 2)}\n` }],
         `budget: ${month} corrected to what was metered`,
@@ -2398,26 +2551,36 @@ async function rederiveMonth(gh: GitHub, store: import("./lib/store.js").Factory
   }
 }
 
+/** Every step record that says what it cost and when. */
+async function stepRecords<T extends { readonly at: string; readonly cost_usd: number }>(store: import("./lib/store.js").FactoryStore): Promise<(T & { readonly path: string })[]> {
+  const out: (T & { path: string })[] = [];
+  for (const path of (await store.data.list("steps/")).filter((n) => n.endsWith(".json"))) {
+    const d = await store.data.readJson<T>(path).catch(() => null);
+    if (d !== null && typeof d.cost_usd === "number" && typeof d.at === "string") out.push({ ...d, path });
+  }
+  return out;
+}
+
 /**
  * `bsf budget verify`: budget.json and steps/ must agree to the cent. When
  * they do not, say so, file a factory_health item once, and exit 1.
  */
 async function budgetVerifyCommand(): Promise<number> {
   const gh = new GitHub({ repo: requireRepo() });
+  await preloadRecords(gh, ["steps/"]);
   const { FactoryStore, LEDGER, json, workItemPath } = await import("./lib/store.js");
   const store = new FactoryStore(gh);
   // Once a month at most, and only ever from the proxy's own records. A
   // failure here leaves the month as it was, to be tried again next time.
   await rederiveMonth(gh, store).catch((e: unknown) => process.stdout.write(`could not correct this month's charges (${e instanceof Error ? e.message : String(e)})\n`));
+  // The budget and the steps are read from one commit, so a step settling
+  // meanwhile cannot make them disagree.
+  await store.data.pin();
   const raw = await store.data.readJson<BudgetDoc>(BUDGET_PATH);
   const doc = raw !== null && raw.schema === "budget/2" ? raw : null;
-  const names = (await store.data.list("steps/")).filter((n) => n.endsWith(".json"));
-  const steps: { at: string; cost_usd: number }[] = [];
-  for (const n of names) {
-    const d = await store.data.readJson<{ at?: string; cost_usd?: number }>(n).catch(() => null);
-    if (d !== null && typeof d.cost_usd === "number" && typeof d.at === "string") steps.push({ at: d.at, cost_usd: d.cost_usd });
-  }
-  const { verifySpend } = await import("./commands/budget.js");
+  const steps = await stepRecords<{ at: string; cost_usd: number }>(store);
+  store.data.unpin();
+  const { verifySpend, spendMismatchItem } = await import("./commands/budget.js");
   const v = verifySpend(doc, steps);
   process.stdout.write(`budget.json $${v.budget_usd.toFixed(4)}, steps/ $${v.steps_usd.toFixed(4)}: ${v.ok ? "they agree" : `they differ by $${v.difference_usd.toFixed(4)}`}\n`);
   if (v.ok) return 0;
@@ -2428,14 +2591,7 @@ async function budgetVerifyCommand(): Promise<number> {
   const fp = fingerprint({ title: "factory_health", body: "spend_mismatch" });
   if (!ledger.open.some((o: { fingerprint?: string; status: string }) => o.fingerprint === fp && o.status === "queued")) {
     const id = workItemId(Date.parse(now));
-    const item = {
-      schema: "work-item/1" as const, id, created_at: now,
-      source: { kind: "review_routed", ref: null, actor: "factory", via: null },
-      trigger_class: "self" as const, pipeline: "factory_health" as const,
-      title: "The factory's two records of spend disagree",
-      body: `budget.json says $${v.budget_usd.toFixed(4)} and steps/ says $${v.steps_usd.toFixed(4)}. They are written by the same command, so a write was lost.`,
-      priority: "high" as const, fingerprint: fp, status: "queued" as const, runs: [], pr: null, parent: null, related: [], spec: null,
-    };
+    const item = spendMismatchItem(v, id, fp, now);
     await store.put(
       [
         { path: workItemPath(id), content: json(item) },
@@ -2459,6 +2615,7 @@ async function budgetMinutesCommand(): Promise<number> {
   const store = new FactoryStore(gh);
   const month = nowIso().slice(0, 7);
   let used = 0;
+  await store.data.pin();
   for (const n of (await store.data.list("steps/")).filter((x) => x.endsWith(".json"))) {
     const d = await store.data.readJson<{ at?: string; billed_minutes?: number }>(n).catch(() => null);
     if (d !== null && typeof d.at === "string" && d.at.startsWith(month) && typeof d.billed_minutes === "number") used += d.billed_minutes;
@@ -2530,20 +2687,11 @@ async function sweepStaleHolds(gh: GitHub): Promise<void> {
   const log = (l: string): void => void process.stdout.write(`${l}\n`);
   const verdicts = await staleHolds(raw, now, STALE_HOLD_SEC, githubSweepDeps(gh, log));
   if (verdicts.length === 0) return;
-  await store.data.updateJson<BudgetDoc, null>(
-    BUDGET_PATH,
-    (current) => {
-      if (current === null || current.schema !== "budget/2") return { next: null, result: null };
-      let doc = current;
-      for (const v of verdicts) {
-        if (!doc.inflight.some((f) => f.key === v.key)) continue;
-        doc = settleBudget(doc, { key: v.key, agentUsd: v.agentUsd, detectionUsd: v.detectionUsd, ...(v.pipeline === undefined ? {} : { pipeline: v.pipeline }) }, now).doc;
-      }
-      return { next: doc === current ? null : doc, result: null };
-    },
-    `budget: settle ${verdicts.length} hold(s) whose step ended`,
-  );
-  for (const v of verdicts) log(`budget: settled ${v.key}: ${v.why}`);
+  const { chargeStep } = await import("./commands/budget-store.js");
+  for (const v of verdicts) {
+    await chargeStep(gh, { key: v.key, agentUsd: v.agentUsd, detectionUsd: v.detectionUsd, ...(v.pipeline === undefined ? {} : { pipeline: v.pipeline }), model: v.model, tokens: v.tokens, now });
+    log(`budget: settled ${v.key}: ${v.why}`);
+  }
 }
 
 async function budgetCommand(args: Args): Promise<number> {
@@ -2655,6 +2803,7 @@ async function conflictsCommand(args: Args, second?: string, third?: string): Pr
   const report = await runConflictsCommand({
     gh,
     now: nowIso(),
+    ...(process.env["GITHUB_SHA"] ? { main: process.env["GITHUB_SHA"] } : {}),
     ...(args["no-dispatch"] === true ? { dispatch: false } : {}),
     ...(checksToken === undefined || checksToken === "" ? {} : { checks: new GitHub({ repo: requireRepo(), token: checksToken }) }),
   });
@@ -2902,6 +3051,8 @@ async function talkCommand(second: string | undefined, args: Args): Promise<numb
   if (apiKey === "") die("ANTHROPIC_API_KEY is not set, so the conversation cannot be held");
   const cfg = await factoryConfig();
   const { talkRun } = await import("./commands/talk-run.js");
+  // Someone is waiting for the answer: writes are checked while it is written.
+  (await import("./lib/dataref.js")).checkWritesLater();
   const server = process.env["GITHUB_SERVER_URL"] ?? "https://github.com";
   const actionsRun = Number(process.env["GITHUB_RUN_ID"] ?? "") || Date.now();
   const repo = requireRepo();
@@ -2996,7 +3147,7 @@ async function liveCommand(second: string | undefined, args: Args): Promise<numb
     const role = String(args["role"]);
     const workItem = typeof args["work-item"] === "string" && args["work-item"] !== "" ? args["work-item"] : null;
     const pr = typeof args["pr"] === "string" && /^\d+$/.test(args["pr"]) ? Number(args["pr"]) : null;
-    let sha = process.env["GITHUB_SHA"] ?? "";
+    let sha = live.liveCommit(process.env, (p) => read(p, "utf8"));
     if (pr !== null) sha = (await (await gh()).get<{ head: { sha: string } }>(`repos/${repo}/pulls/${pr}`).catch(() => null))?.head.sha ?? sha;
     // The reporter starts before the work item is fetched, so the issue is
     // looked up when it is first needed.
@@ -3198,9 +3349,43 @@ async function watchCommand(target: string | undefined, args: Args): Promise<num
   // From a person's checkout there is no GITHUB_REPOSITORY: the origin says which repo.
   const repo = resolveRepo(typeof args["repo"] === "string" ? args["repo"] : undefined);
   if (repo === null) die("could not tell which repository: pass --repo owner/name");
-  const gh = new GitHub({ repo });
+  // The records come over git, which GitHub's request limit does not count: a
+  // watch left open for hours would otherwise spend the person's own limit.
+  const gh = new GitHub({ repo, ...(process.env["BSF_DATA_OVER_GIT"] === "0" ? {} : { gitRemote: `https://github.com/${repo}.git` }) });
   const store = new FactoryStore(gh);
   type Rec = { step: string; phase?: string | null; progress?: { check_id: number }; actions_run?: number; work_item?: string };
+  const { handoffPath } = await import("./commands/run-lifecycle.js");
+  type Check = import("./commands/live.js").PullCheck;
+  // Asked with the last answer's ETag: an unchanged one costs none of the person's requests.
+  const answers = new Map<string, { etag?: string | undefined; body: unknown }>();
+  const cached = async <T>(path: string): Promise<T> => {
+    const last = answers.get(path);
+    const r = await gh.getConditional<T>(path, last?.etag);
+    if (r.status === 304 && last !== undefined) return last.body as T;
+    if (r.status !== 200 || r.body === undefined) throw new Error(`GitHub answered ${r.status} for ${path}`);
+    answers.set(path, { etag: r.etag, body: r.body });
+    return r.body;
+  };
+  // Where the request is, and the pull request it waits on.
+  const where = async () => {
+    const ledger = await store.ledger(new Date().toISOString());
+    const entry = ledger.open.find((o) => o.work_item === found) ?? [...ledger.recent].reverse().find((r) => r.work_item === found);
+    const pr = entry?.pr ?? null;
+    const status = entry?.status ?? "queued";
+    const pull = pr === null ? null : await cached<{ draft: boolean; state: string; merged: boolean; head: { sha: string } }>(`repos/${gh.repo}/pulls/${pr}`);
+    return { status, pr, pull };
+  };
+  const checksOn = async (sha: string): Promise<Check[]> => {
+    const all: Check[] = [];
+    for (let page = 1; page <= 5; page++) {
+      const r = await cached<{ total_count: number; check_runs: Check[] }>(`repos/${gh.repo}/commits/${sha}/check-runs?per_page=100&page=${page}`);
+      all.push(...r.check_runs);
+      if (r.check_runs.length === 0 || all.length >= r.total_count) break;
+    }
+    return all;
+  };
+  const waitsOnChecks = (at: Awaited<ReturnType<typeof where>>): boolean => at.pull?.state === "open" && (at.status === "in_review" || at.status === "escalated");
+  const latestRun = async (): Promise<string | undefined> => (await store.get<{ runs?: string[] }>(workItemPath(found), "work-item").catch(() => null))?.runs?.at(-1);
   const findItem = async (): Promise<string | null> => {
     if (target.startsWith("wi_")) return target;
     const n = Number(target.replace(/^#/, ""));
@@ -3231,10 +3416,15 @@ async function watchCommand(target: string | undefined, args: Args): Promise<num
   return watch(
     {
       liveRecord: async () => {
-        const doc = await store.get<{ runs?: string[] }>(workItemPath(found), "work-item").catch(() => null);
-        const run = doc?.runs?.at(-1);
-        if (run === undefined) return null;
+        const run = await latestRun();
+        // A run parked on the gates has finished its own steps: what is
+        // happening now is on the pull request's checks.
+        if (run === undefined || (await store.data.read(handoffPath(run))) !== null) return null;
         return store.get<Rec>(livePath(run), "live").catch(() => null);
+      },
+      pullChecks: async () => {
+        const at = await where();
+        return waitsOnChecks(at) ? checksOn(at.pull!.head.sha) : [];
       },
       check: (id) => gh.get(`repos/${gh.repo}/check-runs/${id}`),
       conversation: async () => {
@@ -3245,11 +3435,11 @@ async function watchCommand(target: string | undefined, args: Args): Promise<num
         return conversationFeed(await gh.get<import("./commands/talk-feed.js").FeedComment[]>(`repos/${gh.repo}/issues/${n}/comments?per_page=100`));
       },
       standing: async () => {
-        const ledger = await store.ledger(new Date().toISOString());
-        const entry = ledger.open.find((o) => o.work_item === found) ?? [...ledger.recent].reverse().find((r) => r.work_item === found);
-        const pr = entry?.pr ?? null;
-        const pull = pr === null ? null : await gh.get<{ draft: boolean; state: string; merged: boolean }>(`repos/${gh.repo}/pulls/${pr}`).catch(() => null);
-        return standingOf({ status: entry?.status ?? "queued", pr, pull });
+        const at = await where();
+        if (!waitsOnChecks(at)) return standingOf(at);
+        const run = await latestRun();
+        const parked = run !== undefined && (await store.data.read(handoffPath(run))) !== null;
+        return standingOf({ ...at, parked, checks: await checksOn(at.pull!.head.sha) });
       },
       print: (l) => void process.stdout.write(`${l}\n`),
       sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
@@ -4418,9 +4608,18 @@ async function specGate(args: Args): Promise<Omit<SpecGateInput, "spec">> {
   };
 }
 
+/** Whether this job's agent stopped on budget, in which case what it half wrote is not applied. */
+async function stoppedOnBudget(role: string): Promise<boolean> {
+  const { readBudgetStop, budgetReason } = await import("./lib/budget-stop.js");
+  const stop = readBudgetStop();
+  if (stop !== null) process.stdout.write(`${budgetReason(role, stop)}; its output is not applied\n`);
+  return stop !== null;
+}
+
 async function writeSpecCommand(id: string | undefined, args: Args): Promise<number> {
   const from = args["from"];
   if (id === undefined || typeof from !== "string") die("usage: bsf write-spec ID --from PATH");
+  if (await stoppedOnBudget("spec")) return 0;
   const r = await writeSpec(new GitHub({ repo: requireRepo() }), id, from, nowIso(), await specGate(args));
   process.stdout.write(
     `spec stored on ${r.id}` +
@@ -4477,6 +4676,7 @@ async function specCheckCommand(args: Args): Promise<number> {
 async function writeTriageCommand(id: string | undefined, args: Args): Promise<number> {
   const from = args["from"];
   if (id === undefined || typeof from !== "string") die("usage: bsf write-triage WORK_ITEM --from PATH");
+  if (await stoppedOnBudget("triage")) return 0;
   const { writeTriage, triageProblems, recordStepRejection } = await import("./commands/run-lifecycle.js");
   const gh = new GitHub({ repo: requireRepo() });
   let result: unknown;
@@ -4546,6 +4746,12 @@ async function reportCommand(second: string | undefined, args: Args): Promise<nu
       const { checkBreakdownDir } = await import("./commands/breakdown.js");
       notes = checkBreakdownDir(dir, null).map((p) => `the breakdowns fall short: ${p}`);
     }
+    const { readBudgetStop, budgetReason, withdrawPass, BUDGET_REMEDY } = await import("./lib/budget-stop.js");
+    const stop = readBudgetStop();
+    if (stop !== null) {
+      if (role === "verifier" && withdrawPass(dir)) process.stdout.write("the verifier stopped on budget, so its pass is withdrawn\n");
+      notes = [`${budgetReason(role, stop)}. This report is unfinished. ${BUDGET_REMEDY}.`, ...notes];
+    }
     const r = await storeReport({
       gh, dir, role, workItem, attempt: Number.isInteger(attempt) && attempt > 0 ? attempt : 1, now: nowIso(),
       ...(typeof args["commit"] === "string" && args["commit"] !== "" ? { commit: args["commit"] } : {}),
@@ -4578,7 +4784,10 @@ async function reportCommand(second: string | undefined, args: Args): Promise<nu
     const { reportPath } = await import("./commands/pr-report.js");
     const { FactoryStore } = await import("./lib/store.js");
     const stored = await new FactoryStore(gh).data.readJson<{ attempt: number; degraded?: string[] }>(reportPath(workItem, "briefer"));
-    const r = briefShortfall(stored, attempt);
+    const { budgetStopOf } = await import("./commands/run-lifecycle.js");
+    // A briefer stopped at its cap is not asked again: the next try has the same one.
+    const capped = await budgetStopOf(new FactoryStore(gh), process.env["GITHUB_RUN_ID"] ?? "", ["briefer"]);
+    const r = capped === null ? briefShortfall(stored, attempt) : { short: false, feedback: "", why: "the briefer stopped on budget, so it is not asked again" };
     process.stdout.write(`${r.why}\n`);
     setOutput("short", String(r.short));
     setOutput("feedback", r.feedback);
@@ -4797,7 +5006,8 @@ async function gatesTests(args: Args): Promise<number> {
     // pull request that lets setup write the manifest. After that, a missing
     // manifest is a real failure: a change would merge with no tests run.
     const { missingManifestTests } = await import("./commands/tests-gate.js");
-    const setupDone = await gh.setupFinished().catch(() => false);
+    // Unknown counts as finished: a gate that cannot tell does not pass for want of a sandbox.
+    const setupDone = await gh.setupFinished().catch(() => true);
     const verdict = missingManifestTests(setupDone);
     process.stdout.write(`${verdict.summary}\n`);
     await maybeReportCheck(args, verdict.conclusion, verdict.title, verdict.summary, "factory/gate-tests");
@@ -5055,8 +5265,13 @@ async function scoreCommand(args: Args): Promise<number> {
 }
 
 main(process.argv.slice(2))
-  .then((code) => process.exit(code))
-  .catch((err: unknown) => {
+  .then(async (code) => {
+    await (await import("./lib/dataref.js")).checkWrites();
+    process.exit(code);
+  })
+  .catch(async (err: unknown) => {
     process.stderr.write(`bsf: ${(err as Error).message ?? String(err)}\n`);
+    // What was written before the failure is still owed its check.
+    await (await import("./lib/dataref.js")).checkWrites().catch(() => undefined);
     process.exit(2);
   });

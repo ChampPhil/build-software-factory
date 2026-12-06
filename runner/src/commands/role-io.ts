@@ -338,7 +338,7 @@ export async function storeMedia(
   }
 
   if (changes.length === 0) return { files: [], bytes: 0, commit: null, skipped };
-  const commit = await media.data.commit(changes, `media: ${runId} (${files.length} file(s))`);
+  const commit = await media.data.commitWithRetry(async () => changes, `media: ${runId} (${files.length} file(s))`, 8);
   return { files, bytes, commit, skipped };
 }
 
