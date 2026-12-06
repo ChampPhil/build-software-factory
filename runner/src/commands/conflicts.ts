@@ -203,7 +203,7 @@ export async function requestRebuild(gh: GitHub, workItem: string, pr: number, r
   // an earlier one replaces that PR must find it gone and stand down, not
   // rebuild the replacement too.
   const { dispatchRun } = await import("./dispatch-run.js");
-  await dispatchRun({ gh, workItem, ...(ref === undefined ? {} : { ref }), allow: ["in_review", "escalated"], liveOk: true, inputs: { reason: "conflict", pr_number: String(pr) } });
+  await dispatchRun({ gh, workItem, ...(ref === undefined ? {} : { ref }), allow: ["in_review", "escalated"], liveOk: true, claim: false, inputs: { reason: "conflict", pr_number: String(pr) } });
 }
 
 const CONFLICT_CHECK = "factory/conflicts";

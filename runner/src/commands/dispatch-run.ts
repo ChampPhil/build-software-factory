@@ -41,6 +41,8 @@ export interface DispatchRunInput {
   /** Statuses the item may be in. A rebuild or a revision starts from an item that is in review. */
   readonly allow?: readonly string[];
   readonly now?: string;
+  /** False for a caller that already dedupes by something the claim cannot see (the conflict scan: one rebuild per main). Status and live-run checks still apply. */
+  readonly claim?: boolean;
   /** The settings resume clears a block first, then sends. */
   readonly ignoreBlocked?: boolean;
   /** The caller is itself the live run (a retry or a revision), so its own live record is not a reason to wait. */
@@ -77,6 +79,10 @@ export async function dispatchRun(o: DispatchRunInput): Promise<DispatchRunResul
   if (o.liveOk !== true && (await itemsWithLiveRuns(o.gh, now)).has(o.workItem)) return { sent: false, why: `${o.workItem} already has a run going` };
 
   const key = claimKey(o.workItem, o.inputs);
+  if (o.claim === false) {
+    await o.gh.dispatchWorkflow(o.workflow ?? "factory-run.yml", o.ref, { work_item: o.workItem, ...(o.inputs ?? {}) });
+    return { sent: true };
+  }
   const at = Date.parse(now);
   const claimed = await store.data.updateJson<Claims, boolean>(
     CLAIMS_PATH,
