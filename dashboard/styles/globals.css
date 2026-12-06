@@ -498,10 +498,17 @@ details.file summary .fname { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .cov p { color: var(--ink-2); }
 
 /* Spend */
-.money-hero { padding: 2.5rem 0 2rem; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 4rem; align-items: start; }
+.money-hero { padding: 2.5rem 0 2rem; display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 2.5rem; align-items: start; }
 .big { font-size: clamp(3.5rem, 8vw, 6.5rem); font-weight: 760; letter-spacing: -0.05em; line-height: .9; }
 .big small { display: block; font-size: 1.3rem; letter-spacing: -0.01em; color: var(--ink-3); font-weight: 550; margin-top: .9rem; }
-.money-hero p { color: var(--ink-2); font-size: 1.15rem; margin: 1rem 0 0; max-width: 34ch; }
+.money-hero p { color: var(--ink-2); font-size: 1.15rem; margin: 1rem 0 0; max-width: 60ch; }
+.money-hero .hero-line { font-size: 1.2rem; }
+.money-hero .pace { font-size: 1rem; margin-top: .6rem; }
+.money-hero .how { margin-top: .75rem; color: var(--ink-3); }
+.money-hero .how summary { cursor: pointer; font-size: .95rem; }
+.money-hero .how p { font-size: 1rem; margin-top: .5rem; }
+.money-hero .hero-stats .big { font-size: clamp(2rem, 4vw, 3.25rem); }
+.money-hero .hero-stats .big small { font-size: 1.05rem; margin-top: .5rem; }
 .budget { margin-top: 1.25rem; max-width: 34rem; }
 .budget .rail-bar { height: 14px; border-radius: 7px; }
 .budget .legend { display: flex; justify-content: space-between; color: var(--ink-3); font-size: .9rem; margin-top: .5rem; }

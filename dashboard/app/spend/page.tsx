@@ -3,7 +3,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { useBudget, useRecentStepRecords, useRunFiles, useWorkItems } from "@/lib/data";
-import { headlineSpend, medianRequestToPr, minutesFromSteps, oneTimeSetupUsd, sharesFromBudget, spendAsideFromSetup, spendFromBudget, spendFromSteps, spentByShare } from "@/lib/spend";
+import { budgetRunsOutDay, cycleStats, headlineSpend, runFigures, minutesFromSteps, oneTimeSetupUsd, sharesFromBudget, spendAsideFromSetup, spendFromBudget, spendFromSteps, spentByShare } from "@/lib/spend";
 import { projectToMonthEnd, shareUse } from "@/lib/metrics";
 import { readSettings } from "@/lib/settings";
 import { day, dur, outcomeName, pct, pipeName, plural, titleOf, usd } from "@/lib/view";
@@ -58,19 +58,26 @@ export default function Spend() {
       });
   const spent = choice?.amount ?? 0;
   const billedMinutes = steps.state === "ready" ? minutesFromSteps(steps.data, month) : 0;
-  const cycle = runs.state === "ready" ? medianRequestToPr(runs.data) : (m.cycle_time_p50_sec ?? null);
+  // The typical time and the slowest-one-in-ten come from the same runs, in one place.
+  const stats = runs.state === "ready" ? cycleStats(runs.data) : null;
+  const cycle = runs.state === "ready" ? (stats?.medianSec ?? null) : (m.cycle_time_p50_sec ?? null);
+  const slowest = runs.state === "ready" ? (stats?.p90Sec ?? null) : (m.cycle_time_p90_sec ?? null);
+  const figures = runs.state === "ready" ? runFigures(runs.data) : null;
   const now = new Date();
   const dayOfMonth = now.getUTCDate();
   const daysInMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).getUTCDate();
   const setupUsd = oneTimeSetupUsd(budgetDoc?.spent_usd);
   const sinceSetup = choice === null ? 0 : spendAsideFromSetup(spent, setupUsd);
-  const projected = choice === null ? null : projectToMonthEnd(setupUsd > 0 ? sinceSetup : spent, now);
+  const paceBasis = setupUsd > 0 ? sinceSetup : spent;
+  const projected = choice === null ? null : projectToMonthEnd(paceBasis, now);
   const read = settings.state === "ready" && settings.data !== null ? readSettings(settings.data) : null;
   const num = (k: string): number => (typeof read?.[k] === "number" ? read[k] : 0);
   // The index may not carry a budget; the setting on the Factory page always does.
   const indexBudget = m.budget_usd ?? 0;
   const monthly = typeof read?.["monthly_budget"] === "number" ? read["monthly_budget"] : indexBudget;
   const budget = indexBudget > 0 ? indexBudget : monthly;
+  const overBudget = projected !== null && projected.known && budget > 0 && projected.value > budget;
+  const runsOutDay = overBudget && choice !== null ? budgetRunsOutDay(paceBasis, spent, budget, dayOfMonth, daysInMonth) : null;
   const pipelineOfRun: Record<string, Pipeline> = {};
   if (runs.state === "ready") for (const r of runs.data) pipelineOfRun[r.id] = r.pipeline;
   const budgetShares = budgetFile.state === "ready" ? sharesFromBudget(budgetDoc?.spent_usd) : undefined;
@@ -88,17 +95,9 @@ export default function Spend() {
             {choice === null ? <Loading what="what was spent" /> : usd(spent)}
             <small>{budget > 0 ? `of your ${usd(budget)} monthly budget` : "spent this month"}</small>
           </div>
-          <p>
-            Spent on models this month.
-            {setupUsd > 0 && (
-              <>
-                {" "}
-                <b>{usd(setupUsd)}</b> of that was one-time setup. It paid for building the private copy of the app. It will not repeat, and it does not come out of product work, gardening, or reviews. <b>{usd(sinceSetup)}</b> is the factory working since then.
-              </>
-            )}
-            {projected !== null && projected.known && <> At this pace the month ends near <b>{usd(projected.value)}</b>.</>}
-            {setupUsd > 0 && projected !== null && projected.known && <> The pace uses the work since setup, not the setup charge.</>}
-            {" "}The budget is a hard stop: runs end before they would pass it.
+          <p className="hero-line">
+            {setupUsd > 0 ? `${usd(sinceSetup)} since setup, ${usd(setupUsd)} setup` : "Spent on models this month"}
+            {budget > 0 ? `, hard stop at ${usd(budget)}` : ""}
           </p>
           {choice !== null && budget > 0 && (
             <div className="budget">
@@ -110,11 +109,39 @@ export default function Spend() {
               </div>
             </div>
           )}
+          {projected !== null && projected.known && (
+            <p className="pace">
+              {overBudget ? (
+                <>At this pace the budget runs out{runsOutDay !== null ? <> around day <b>{runsOutDay}</b></> : null}, and runs stop until next month.</>
+              ) : (
+                <>At this pace the month ends near <b>{usd(projected.value)}</b>.</>
+              )}
+            </p>
+          )}
+          {figures !== null && figures.failed > 0 && figures.lostToFailedUsd > 0 && (
+            <p className="pace">
+              <b>{usd(figures.lostToFailedUsd)}</b> went on {plural(figures.failed, "failed attempt")}.
+            </p>
+          )}
+          <details className="how">
+            <summary>How this is counted</summary>
+            <p>
+              Spent on models this month, including steps still running.
+              {setupUsd > 0 && (
+                <>
+                  {" "}
+                  <b>{usd(setupUsd)}</b> of that was one-time setup. It paid for building the private copy of the app. It will not repeat, and it does not come out of product work, gardening, or reviews. <b>{usd(sinceSetup)}</b> is the factory working since then.
+                </>
+              )}
+              {setupUsd > 0 && projected !== null && projected.known && <> The pace uses the work since setup, not the setup charge.</>}
+              {" "}The budget is a hard stop: runs end before they would pass it.
+            </p>
+          </details>
           <p className="muted small">
             <Link href="/factory/#settings">Change the budget</Link>
           </p>
         </div>
-        <div>
+        <div className="hero-stats">
           <div className="big">
             {m.automation_rate === undefined || merged === 0 ? "None yet" : merged < MIN_MERGES_FOR_RATE ? `${clean ?? 0} of ${merged}` : pct(m.automation_rate)}
             <small>{merged > 0 && merged < MIN_MERGES_FOR_RATE ? "merged with no edits from a person, so far" : "merged with no edits from a person"}</small>
@@ -212,10 +239,10 @@ export default function Spend() {
                   <dd>{Math.round(billedMinutes).toLocaleString("en-US")}</dd>
                 </>
               )}
-              {m.cycle_time_p90_sec !== undefined && (
+              {slowest !== null && (
                 <>
                   <dt>Slowest one in ten</dt>
-                  <dd>over {dur(m.cycle_time_p90_sec)}</dd>
+                  <dd>over {dur(slowest)}</dd>
                 </>
               )}
               <dt>Runs</dt>
