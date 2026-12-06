@@ -338,3 +338,13 @@ export function resolveMemexSource(
       `so the factory refuses the harness rather than mis-reporting its spend.`,
   };
 }
+
+/**
+ * How a mining source is named in setup output and a mining result. A source
+ * never checked against real session data says so, and an unknown name is
+ * treated the same way rather than assumed good.
+ */
+export function describeMiningSource(source: string): string {
+  const entry = (MINING_SOURCES as Record<string, { verified?: boolean } | undefined>)[source];
+  return entry?.verified === true ? source : `${source} (${NOT_VERIFIED_NOTE})`;
+}

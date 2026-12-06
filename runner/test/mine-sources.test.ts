@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MINING_SOURCES, NOT_VERIFIED_NOTE } from "../../adapters/adapters.js";
-import { describeMiningSource } from "../src/commands/mine-stores.js";
+import { describeMiningSource } from "../../adapters/adapters.js";
 
 const ALL = [
   "claude", "codex", "cursor", "opencode", "pi", "omp", "openclaw", "copilot", "grok",

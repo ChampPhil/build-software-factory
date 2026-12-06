@@ -43,6 +43,7 @@ import type { Complete } from "./chief-of-staff.js";
 import {
   candidatesFrom, clusterCorrections, type Correction, type MineReport,
 } from "./mine.js";
+import { noInstructionReason } from "./corrections.js";
 import type { BugFinding, GithubMining, ReviewFinding } from "./mine-github.js";
 import type { FixFinding, RepoMining } from "./mine-repo.js";
 
@@ -134,9 +135,13 @@ export function splitFindings(opts: {
   readonly repo: RepoMining;
   readonly github: GithubMining;
 }): { readonly clear: readonly Correction[]; readonly pending: readonly AmbiguousItem[] } {
+  // Text with no instruction in it (a notification, a quoted log) is dropped here,
+  // before it can be sent to a model or start a run.
+  const instructive = (text: string): boolean => noInstructionReason(text) === null;
+  const session = opts.session.filter((c) => instructive(c.text));
   const clear: Correction[] = [
     ...opts.repo.asCorrections.filter((c) => c.source !== "prose_rule"),
-    ...opts.session.filter((c) => c.confidence >= STRONG_CONFIDENCE),
+    ...session.filter((c) => c.confidence >= STRONG_CONFIDENCE),
   ];
   const pending: AmbiguousItem[] = [
     ...opts.repo.prose.map((p, i) => ({
@@ -146,7 +151,7 @@ export function splitFindings(opts: {
       at: null,
       session: `${p.file}:${p.line}`,
     })),
-    ...opts.session.filter((c) => c.confidence < STRONG_CONFIDENCE).map((c) => ({
+    ...session.filter((c) => c.confidence < STRONG_CONFIDENCE).map((c) => ({
       id: `chat:${c.session}:${c.text.slice(0, 24)}`,
       source: "agent_chat" as const,
       text: c.text,
@@ -160,7 +165,7 @@ export function splitFindings(opts: {
       at: f.at,
       session: f.commit.slice(0, 8),
     })),
-    ...(opts.github.reviews ?? []).map((r: ReviewFinding) => ({
+    ...(opts.github.reviews ?? []).filter((r) => instructive(r.text)).map((r: ReviewFinding) => ({
       id: r.id,
       source: "review" as const,
       text: r.text,
