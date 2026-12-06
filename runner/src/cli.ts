@@ -3147,7 +3147,7 @@ async function liveCommand(second: string | undefined, args: Args): Promise<numb
     const role = String(args["role"]);
     const workItem = typeof args["work-item"] === "string" && args["work-item"] !== "" ? args["work-item"] : null;
     const pr = typeof args["pr"] === "string" && /^\d+$/.test(args["pr"]) ? Number(args["pr"]) : null;
-    let sha = process.env["GITHUB_SHA"] ?? "";
+    let sha = live.liveCommit(process.env, (p) => read(p, "utf8"));
     if (pr !== null) sha = (await (await gh()).get<{ head: { sha: string } }>(`repos/${repo}/pulls/${pr}`).catch(() => null))?.head.sha ?? sha;
     // The reporter starts before the work item is fetched, so the issue is
     // looked up when it is first needed.
@@ -3354,6 +3354,38 @@ async function watchCommand(target: string | undefined, args: Args): Promise<num
   const gh = new GitHub({ repo, ...(process.env["BSF_DATA_OVER_GIT"] === "0" ? {} : { gitRemote: `https://github.com/${repo}.git` }) });
   const store = new FactoryStore(gh);
   type Rec = { step: string; phase?: string | null; progress?: { check_id: number }; actions_run?: number; work_item?: string };
+  const { handoffPath } = await import("./commands/run-lifecycle.js");
+  type Check = import("./commands/live.js").PullCheck;
+  // Asked with the last answer's ETag: an unchanged one costs none of the person's requests.
+  const answers = new Map<string, { etag?: string | undefined; body: unknown }>();
+  const cached = async <T>(path: string): Promise<T> => {
+    const last = answers.get(path);
+    const r = await gh.getConditional<T>(path, last?.etag);
+    if (r.status === 304 && last !== undefined) return last.body as T;
+    if (r.status !== 200 || r.body === undefined) throw new Error(`GitHub answered ${r.status} for ${path}`);
+    answers.set(path, { etag: r.etag, body: r.body });
+    return r.body;
+  };
+  // Where the request is, and the pull request it waits on.
+  const where = async () => {
+    const ledger = await store.ledger(new Date().toISOString());
+    const entry = ledger.open.find((o) => o.work_item === found) ?? [...ledger.recent].reverse().find((r) => r.work_item === found);
+    const pr = entry?.pr ?? null;
+    const status = entry?.status ?? "queued";
+    const pull = pr === null ? null : await cached<{ draft: boolean; state: string; merged: boolean; head: { sha: string } }>(`repos/${gh.repo}/pulls/${pr}`);
+    return { status, pr, pull };
+  };
+  const checksOn = async (sha: string): Promise<Check[]> => {
+    const all: Check[] = [];
+    for (let page = 1; page <= 5; page++) {
+      const r = await cached<{ total_count: number; check_runs: Check[] }>(`repos/${gh.repo}/commits/${sha}/check-runs?per_page=100&page=${page}`);
+      all.push(...r.check_runs);
+      if (r.check_runs.length === 0 || all.length >= r.total_count) break;
+    }
+    return all;
+  };
+  const waitsOnChecks = (at: Awaited<ReturnType<typeof where>>): boolean => at.pull?.state === "open" && (at.status === "in_review" || at.status === "escalated");
+  const latestRun = async (): Promise<string | undefined> => (await store.get<{ runs?: string[] }>(workItemPath(found), "work-item").catch(() => null))?.runs?.at(-1);
   const findItem = async (): Promise<string | null> => {
     if (target.startsWith("wi_")) return target;
     const n = Number(target.replace(/^#/, ""));
@@ -3384,10 +3416,15 @@ async function watchCommand(target: string | undefined, args: Args): Promise<num
   return watch(
     {
       liveRecord: async () => {
-        const doc = await store.get<{ runs?: string[] }>(workItemPath(found), "work-item").catch(() => null);
-        const run = doc?.runs?.at(-1);
-        if (run === undefined) return null;
+        const run = await latestRun();
+        // A run parked on the gates has finished its own steps: what is
+        // happening now is on the pull request's checks.
+        if (run === undefined || (await store.data.read(handoffPath(run))) !== null) return null;
         return store.get<Rec>(livePath(run), "live").catch(() => null);
+      },
+      pullChecks: async () => {
+        const at = await where();
+        return waitsOnChecks(at) ? checksOn(at.pull!.head.sha) : [];
       },
       check: (id) => gh.get(`repos/${gh.repo}/check-runs/${id}`),
       conversation: async () => {
@@ -3398,11 +3435,11 @@ async function watchCommand(target: string | undefined, args: Args): Promise<num
         return conversationFeed(await gh.get<import("./commands/talk-feed.js").FeedComment[]>(`repos/${gh.repo}/issues/${n}/comments?per_page=100`));
       },
       standing: async () => {
-        const ledger = await store.ledger(new Date().toISOString());
-        const entry = ledger.open.find((o) => o.work_item === found) ?? [...ledger.recent].reverse().find((r) => r.work_item === found);
-        const pr = entry?.pr ?? null;
-        const pull = pr === null ? null : await gh.get<{ draft: boolean; state: string; merged: boolean }>(`repos/${gh.repo}/pulls/${pr}`).catch(() => null);
-        return standingOf({ status: entry?.status ?? "queued", pr, pull });
+        const at = await where();
+        if (!waitsOnChecks(at)) return standingOf(at);
+        const run = await latestRun();
+        const parked = run !== undefined && (await store.data.read(handoffPath(run))) !== null;
+        return standingOf({ ...at, parked, checks: await checksOn(at.pull!.head.sha) });
       },
       print: (l) => void process.stdout.write(`${l}\n`),
       sleep: (ms) => new Promise((r) => setTimeout(r, ms)),

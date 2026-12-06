@@ -365,7 +365,7 @@ export function timeline(run: RunFile): readonly TimelineRow[] {
   }
   for (const g of run.gates) {
     rows.push({
-      label: g.gate === "static" ? "Gate 1 · static" : "Gate 2 · verification",
+      label: g.gate === "static" ? "Gate 1 · static" : g.gate === "agent" ? "Gate 2 · agent verification" : "Gate 2 · verification",
       kind: "gate",
       result: g.result,
       attempt: g.attempt,

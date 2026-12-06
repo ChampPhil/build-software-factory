@@ -53,7 +53,7 @@ export function StepsAndGates({ run }: { run: RunFile }) {
             <div className={`gate ${g.result}`} key={i}>
               {g.result === "pass" ? <Check /> : g.result === "fail" ? <Cross /> : <Pending />}
               <span>
-                <b>{g.gate === "static" ? "Static gate" : "Verification gate"}</b>, try {g.attempt}
+                <b>{g.gate === "static" ? "Static gate" : g.gate === "agent" ? "Agent verification" : "Verification gate"}</b>, try {g.attempt}
                 {g.commit !== undefined && (
                   <>
                     , commit <code>{g.commit.slice(0, 7)}</code>
@@ -85,6 +85,25 @@ export function StepsAndGates({ run }: { run: RunFile }) {
   );
 }
 
+/** What talking the request through cost, on the run that built it. */
+export function ConversationSpend({ run }: { run: RunFile }) {
+  const c = run.conversation;
+  if (c === undefined) return null;
+  return (
+    <p className="muted small">
+      The conversation before this run cost {usd(c.cost_usd)}
+      {c.duration_sec === undefined ? "" : ` over ${dur(c.duration_sec)}`}, recorded as{" "}
+      {c.runs.map((id, i) => (
+        <span key={id}>
+          {i > 0 ? ", " : ""}
+          <Link href={`/runs/?id=${encodeURIComponent(id)}`}>{c.runs.length === 1 ? "its own run" : `run ${i + 1}`}</Link>
+        </span>
+      ))}
+      . It is not part of this run&apos;s total.
+    </p>
+  );
+}
+
 /** One run, folded, inside a request. */
 export function RunCard({ run, open }: { run: RunFile; open: boolean }) {
   const { client } = useApp();
@@ -103,6 +122,7 @@ export function RunCard({ run, open }: { run: RunFile; open: boolean }) {
         </span>
       </summary>
       <StepsAndGates run={run} />
+      <ConversationSpend run={run} />
       {run.summary !== undefined && <p className="small">{run.summary}</p>}
       {shown && (run.activity?.length ?? 0) > 0 && <RunActivity client={client} run={run} />}
       {gap !== null && <p className="muted small">The steps add up to {usd(run.cost_usd - gap)}; the run recorded {usd(run.cost_usd)}, which is the figure used everywhere.</p>}

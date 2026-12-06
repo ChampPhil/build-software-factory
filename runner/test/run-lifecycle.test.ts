@@ -11,6 +11,7 @@ vi.mock("../src/lib/store.js", async (orig) => {
       read: async (p: string) => files.get(p) ?? null,
       readJson: async (p: string) => (files.has(p) ? (JSON.parse(files.get(p)!) as unknown) : null),
       list: async (prefix: string) => [...files.keys()].filter((k) => k.startsWith(prefix)),
+      preload: async () => undefined,
     };
     async get<T>(p: string): Promise<T | null> {
       const t = files.get(p);
@@ -859,5 +860,64 @@ describe("a run that opened no pull request and never wrote its record", () => {
     await reapStaleRuns(w.gh, "2026-11-20T01:00:00Z");
     expect(JSON.parse(files.get(`runs/${RUN}.json`)!)).toMatchObject({ outcome: "failed", cost_usd: 0.22 });
     expect(JSON.parse(files.get(`work-items/${WI}.json`)!).status).toBe("queued");
+  });
+});
+
+describe("the record of a finished request", () => {
+  const green = (name: string) => ({ name, status: "completed", conclusion: "success" });
+  /** The gates as GitHub holds them: the agent gate has no check of its own. */
+  function gated(summary: string, conclusion: string) {
+    const f = fakeGh([[]]);
+    const gh = f.gh as unknown as { get: (p: string) => Promise<unknown> };
+    const plain = gh.get;
+    gh.get = async (path: string) => {
+      if (!path.includes("/check-runs")) return plain(path);
+      return {
+        check_runs: [
+          ...["factory/gate-static", "factory/gate-tests", "factory/gate-coverage"].map((n) => ({ ...green(n), output: {} })),
+          { name: "factory/gates", status: "completed", conclusion, output: { summary } },
+        ],
+      };
+    };
+    return f.gh;
+  }
+  const record = () => JSON.parse(files.get(`runs/${RUN}.json`)!) as { gates: { gate: string; result: string; failures?: { rule: string; message: string }[] }[]; activity?: string[]; conversation?: unknown; cost_usd: number };
+
+  beforeEach(() => {
+    files.set(`work-items/${WI}.json`, JSON.stringify(item("running")));
+    files.set(`live/${RUN}.json`, "{}");
+  });
+
+  it("holds every planned gate with its real result: a verifier that could not verify is a failed agent gate", async () => {
+    files.set(
+      `reports/${WI}/verifier.json`,
+      JSON.stringify({ commit: "abc1234", report: { verdict: "could_not_verify", findings: [] } }),
+    );
+    await finishRun({ ...base, gh: gated("static: planned, success\nverification: planned, success\nagent: planned, failure \u2014 FAILED", "failure"), attempt: 1, pr: 5, waitMs: 0 });
+    expect(record().gates.map((g) => `${g.gate}:${g.result}`)).toEqual(["static:pass", "verification:pass", "agent:fail"]);
+    expect(record().gates[2]!.failures![0]!.message).toMatch(/could not|no verdict/);
+  });
+
+  it("lists no agent gate when none was planned, and a pass when the verifier passed", async () => {
+    await finishRun({ ...base, gh: gated("static: planned, success\nverification: planned, success\nagent: not planned, skipped", "success"), attempt: 1, pr: 5, waitMs: 0 });
+    expect(record().gates.map((g) => g.gate)).toEqual(["static", "verification"]);
+    files.set(`work-items/${WI}.json`, JSON.stringify(item("running")));
+    await finishRun({ ...base, gh: gated("static: planned, success\nverification: planned, success\nagent: planned, success", "success"), attempt: 1, pr: 5, waitMs: 0 });
+    expect(record().gates.map((g) => `${g.gate}:${g.result}`)).toEqual(["static:pass", "verification:pass", "agent:pass"]);
+  });
+
+  it("names the conversation's own run, what it cost and what it showed, without counting the spend twice", async () => {
+    const { runId } = await import("../src/lib/ids.js");
+    const talk = runId(Date.parse("2026-11-19T23:59:59Z"));
+    const other = runId(Date.parse("2026-11-20T00:10:00Z"));
+    const run = (id: string, wi: string) => JSON.stringify({ id, work_item: wi, cost_usd: 0.0027, duration_sec: 219, activity: [`activity/${id}/talk-1.json`], steps: [{ role: "talk" }] });
+    files.set(`runs/${talk}.json`, run(talk, WI));
+    files.set(`runs/${other}.json`, run(other, "wi_01M7XHGA7F5CNWC3BD3BSP0WYZ"));
+    files.set(`live/${RUN}.json`, JSON.stringify({ run: RUN, work_item: WI, started_at: "2026-11-20T00:30:00Z", actions_run: 42 }));
+    files.set("activity/42/builder-1.json", "{}");
+    await finishRun({ ...base, gh: gated("static: planned, success", "success"), attempt: 1, pr: 5, waitMs: 0 });
+    expect(record().conversation).toEqual({ runs: [talk], cost_usd: 0.0027, duration_sec: 219 });
+    expect(record().activity).toEqual([`activity/42/builder-1.json`, `activity/${talk}/talk-1.json`].sort());
+    expect(record().cost_usd).toBe(0);
   });
 });

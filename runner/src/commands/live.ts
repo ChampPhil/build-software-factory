@@ -415,6 +415,24 @@ export function stepSummary(s: LiveState, now: Date): string {
   ].join("\n");
 }
 
+/**
+ * The commit a step's live check goes on. In a workflow a pull request started,
+ * `GITHUB_SHA` is the test merge commit, so the verifier's feed was on a commit
+ * no one looks at: it belongs on the pull request's head.
+ */
+export function liveCommit(env: Readonly<Record<string, string | undefined>>, readFile: (path: string) => string): string {
+  const path = env["GITHUB_EVENT_PATH"];
+  if (path !== undefined) {
+    try {
+      const head = (JSON.parse(readFile(path)) as { pull_request?: { head?: { sha?: string } } }).pull_request?.head?.sha;
+      if (typeof head === "string" && head !== "") return head;
+    } catch {
+      /* no event to read */
+    }
+  }
+  return env["GITHUB_SHA"] ?? "";
+}
+
 /** What `bsf watch` needs to read. */
 export interface WatchIO {
   /** The live record of the item's running run, or null when nothing runs. */
@@ -424,6 +442,8 @@ export interface WatchIO {
   readonly conversation?: () => Promise<readonly { readonly key: string; readonly text: string }[]>;
   /** Where the request stands while no step is running. */
   readonly standing: () => Promise<Standing>;
+  /** The check runs on the open pull request's head, once it waits on them. */
+  readonly pullChecks?: () => Promise<readonly PullCheck[]>;
   readonly print: (line: string) => void;
   readonly sleep: (ms: number) => Promise<void>;
 }
@@ -434,17 +454,84 @@ export interface Standing {
   readonly done: boolean;
 }
 
-/** Where a request stands, from its ledger entry and its pull request. */
+/** A check run on a pull request's head, as `bsf watch` reads it. */
+export interface PullCheck {
+  readonly id: number;
+  readonly name: string;
+  readonly status: string;
+  readonly conclusion: string | null;
+  readonly output?: { readonly title?: string | null; readonly summary?: string | null } | null;
+}
+
+/** The newest run of each name: a check run again replaces what it said before. */
+function newest(checks: readonly PullCheck[]): PullCheck[] {
+  const by = new Map<string, PullCheck>();
+  for (const c of [...checks].sort((a, b) => a.id - b.id)) by.set(c.name, c);
+  return [...by.values()];
+}
+
+const FAILED = new Set(["failure", "timed_out", "action_required", "startup_failure"]);
+
+/**
+ * What a pull request's checks add up to. `passed` needs `factory/gates` to
+ * have reported and nothing to be running; the live feeds are not verdicts.
+ */
+export function checksOutcome(checks: readonly PullCheck[]): { readonly state: "passed" | "pending" | "failed"; readonly failed: readonly string[]; readonly running: boolean } {
+  const judged = newest(checks).filter((c) => !c.name.startsWith(LIVE_CHECK_PREFIX));
+  const bad = judged.filter((c) => c.status === "completed" && (FAILED.has(c.conclusion ?? "") || (c.name.startsWith("factory/") && c.conclusion === "cancelled")));
+  const ours = bad.filter((c) => c.name.startsWith("factory/"));
+  // A workflow's own jobs fail along with the gate they ran: the gates name it.
+  const named = (ours.length > 0 ? ours : bad).map((c) => {
+    const gates = c.name === "factory/gates" ? [...(c.output?.summary ?? "").matchAll(/^(\w+): planned, .* FAILED$/gm)].map((m) => (m[1] === "agent" ? "agent verification" : m[1]!)) : [];
+    return gates.length === 0 ? c.name : `${c.name} (${gates.join(", ")})`;
+  });
+  const running = judged.some((c) => c.status !== "completed");
+  const reported = judged.some((c) => c.name === "factory/gates" && c.status === "completed");
+  return { state: bad.length > 0 ? "failed" : running || !reported ? "pending" : "passed", failed: named.sort(), running };
+}
+
+/** What the pull request's checks have shown so far: the verifier's feed, and each factory verdict. */
+function checkLines(checks: readonly PullCheck[]): { readonly lines: readonly { readonly key: string; readonly text: string }[]; readonly head: string | null } {
+  const lines: { key: string; text: string }[] = [];
+  let head: string | null = null;
+  for (const c of newest(checks)) {
+    if (c.name.startsWith(LIVE_CHECK_PREFIX)) {
+      for (const l of parseLiveSummary(c.output?.summary)?.lines ?? []) lines.push({ key: `${l.at}|${l.text}`, text: `${l.at.slice(11, 19)}  ${l.text}` });
+      if (c.status !== "completed") head = c.output?.title ?? c.name;
+    } else if (c.name.startsWith("factory/") && c.status === "completed") {
+      const result = c.conclusion === "success" ? "passed" : c.conclusion === "failure" ? "failed" : (c.conclusion ?? "done").replace(/_/g, " ");
+      const title = c.output?.title ?? "";
+      const detail = c.name === "factory/gates" ? (c.output?.summary ?? "").split("\n").filter((l) => l.trim() !== "").map((l) => `\n    ${l.trim()}`).join("") : "";
+      lines.push({ key: `check:${c.id}:${c.conclusion}:${title}`, text: `  ${c.name}: ${result}${title === "" ? "" : `. ${title}`}${detail}` });
+    }
+  }
+  return { lines, head };
+}
+
+/** Where a request stands, from its ledger entry, its pull request and its checks. */
 export function standingOf(o: {
   readonly status: string;
   readonly pr: number | null;
   readonly pull: { readonly draft: boolean; readonly state: string; readonly merged: boolean } | null;
+  /** The checks on the pull request's head. Without them nothing is called ready. */
+  readonly checks?: readonly PullCheck[];
+  /** A run still waits on the gates, and decides what happens after them. */
+  readonly parked?: boolean;
 }): Standing {
   const pr = o.pr === null ? "" : `PR #${o.pr}`;
   if (o.pull?.merged === true || o.status === "merged") return { line: pr === "" ? "Merged." : `${pr} merged.`, done: true };
   if (o.status === "rejected" || o.status === "duplicate") return { line: o.status === "duplicate" ? "Closed as a duplicate." : "Closed without a change.", done: true };
   if (o.pull !== null && o.pull.state !== "open") return { line: `${pr} was closed.`, done: true };
-  if (o.status === "in_review") return o.pull?.draft === false ? { line: `${pr} is ready for review.`, done: true } : { line: `${pr}: waiting for its checks.`, done: false };
+  if (o.pr !== null && (o.status === "in_review" || o.status === "escalated")) {
+    const c = checksOutcome(o.checks ?? []);
+    // Final only once nothing is running and no run is left to act on it.
+    if (c.state === "failed") return { line: `${pr}: checks failed: ${c.failed.join(", ")}`, done: !c.running && o.parked !== true };
+    if (o.status === "in_review") {
+      if (c.state === "passed" && o.pull?.draft === false) return { line: `${pr} is ready for review.`, done: true };
+      return { line: c.state === "passed" ? `${pr}: its checks passed; it is still a draft.` : `${pr}: waiting for its checks.`, done: false };
+    }
+  }
+  if (o.status === "in_review") return { line: "Waiting for review.", done: false };
   if (o.status === "in_conversation") return { line: "Talking it through: reply on the issue or the dashboard.", done: false };
   if (o.status === "needs_info") return { line: "Waiting on you: answer on the issue or the dashboard.", done: false };
   if (o.status === "waiting_trust") return { line: "Waiting for a maintainer to let it start.", done: false };
@@ -463,23 +550,37 @@ export async function watch(io: WatchIO, opts: { readonly once?: boolean; readon
   let lastHead = "";
   let failures = 0;
   let lastError = "";
+  let lastPrinted = "";
+  const print = (line: string): void => {
+    io.print(line);
+    lastPrinted = line;
+  };
+  const fresh = (lines: readonly { readonly key: string; readonly text: string }[]): void => {
+    for (const l of lines) {
+      if (seen.has(l.key)) continue;
+      seen.add(l.key);
+      print(l.text);
+    }
+  };
   const say = (head: string): void => {
     if (head === lastHead) return;
-    io.print(`== ${head}`);
+    print(`== ${head}`);
     lastHead = head;
   };
   for (let tick = 0; tick < (opts.maxTicks ?? Number.POSITIVE_INFINITY); tick++) {
     try {
       const rec = await io.liveRecord();
       if (rec === null) {
-        for (const l of (await io.conversation?.()) ?? []) {
-          if (seen.has(l.key)) continue;
-          seen.add(l.key);
-          io.print(l.text);
-        }
+        fresh((await io.conversation?.()) ?? []);
+        // Read before the standing, so the last word is never older than the lines above it.
+        const gates = checkLines((await io.pullChecks?.()) ?? []);
+        fresh(gates.lines);
         const at = await io.standing();
-        say(at.line);
-        if (at.done) return 0;
+        say(!at.done && gates.head !== null ? gates.head : at.line);
+        if (at.done) {
+          if (lastPrinted !== `== ${at.line}`) print(`== ${at.line}`);
+          return 0;
+        }
       } else {
         let head = `${roleName(rec.step)}${rec.phase === undefined || rec.phase === null ? "" : ` (${rec.phase})`}`;
         if (rec.progress !== undefined) {

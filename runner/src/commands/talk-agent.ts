@@ -223,13 +223,19 @@ class Conversation {
   private async record(change: (c: Brainstorm) => Brainstorm, message: string): Promise<void> {
     if (this.entry === null) return;
     const known = this.convo;
+    // A write GitHub dropped is made again later, over everything written
+    // since. Applying this change a second time would put the record back to
+    // what it was now (one such replay took the newest summary off it, and the
+    // old one was agreed to), so a replay only restores what this job knows.
+    let landed = false;
     this.convo = await updateBrainstorm(
       this.o.gh,
       this.entry.work_item,
-      (c) => change({ ...restoreDropped(c, known), schema: "brainstorm/1", issue: this.o.issue }),
+      (c) => (landed ? remadeRecord(c, this.convo!, this.o.holder) : change({ ...restoreDropped(c, known), schema: "brainstorm/1", issue: this.o.issue })),
       `talk: ${this.entry.work_item} ${message}`,
       { verify: message !== "heartbeat" },
     );
+    landed = true;
   }
 
   private held_(c: Brainstorm, state: NonNullable<Brainstorm["state"]>): Brainstorm {
@@ -242,6 +248,7 @@ class Conversation {
       return {
         ...this.held_(c, state),
         ...extra,
+        ...(extra.summaries === undefined ? {} : { summaries: bothSummaries(c.summaries, extra.summaries) }),
         turns: [...c.turns, ...fresh],
         last_comment_id: Math.max(c.last_comment_id ?? 0, this.lastSeen),
         spent_usd: Math.round((this.spentBefore + this.spent) * 10_000) / 10_000,
@@ -818,6 +825,12 @@ function sane(s: Summary): Summary {
   };
 }
 
+/** Summaries of both, one per version, in order; nothing already recorded is removed. */
+function bothSummaries(a: Brainstorm["summaries"], b: Brainstorm["summaries"]): NonNullable<Brainstorm["summaries"]> {
+  const by = new Map([...(b ?? []), ...(a ?? [])].map((s) => [s.version, s]));
+  return [...by.values()].sort((x, y) => x.version - y.version);
+}
+
 /**
  * The record as read, with whatever this job already wrote put back. GitHub can
  * drop a write that landed, and the check that makes it again comes later than
@@ -829,13 +842,45 @@ export function restoreDropped(read: Brainstorm, known: Brainstorm | null | unde
   const key = (t: BrainstormTurn): string => `${t.who} ${t.comment ?? `${t.at} ${t.text}`}`;
   const have = new Set(read.turns.map(key));
   const missing = known.turns.filter((t) => !have.has(key(t)));
-  const lostSummaries = (known.summaries?.length ?? 0) > (read.summaries?.length ?? 0);
+  const lostSummaries = (known.summaries ?? []).some((s) => !(read.summaries ?? []).some((r) => r.version === s.version));
   if (missing.length === 0 && !lostSummaries) return read;
+  const summaries = lostSummaries ? bothSummaries(read.summaries, known.summaries) : read.summaries;
+  const newer = (known.summaries?.at(-1)?.version ?? 0) > (read.summaries?.at(-1)?.version ?? 0);
   return {
     ...read,
     turns: [...read.turns, ...missing].sort((x, y) => x.at.localeCompare(y.at)),
-    ...(lostSummaries ? { summaries: known.summaries!, ...(known.understood === undefined ? {} : { understood: known.understood }) } : {}),
+    ...(summaries === undefined ? {} : { summaries }),
+    ...(lostSummaries && newer && known.understood !== undefined ? { understood: known.understood } : {}),
   };
+}
+
+/**
+ * What a write made again puts on the record: what this job knows now, added to
+ * what is there. Nothing is taken off, an agreed or closed record keeps its
+ * state, and so does one another job holds. Null when nothing is missing.
+ */
+export function remadeRecord(read: Brainstorm, mine: Brainstorm, holder: string): Brainstorm | null {
+  let next: Brainstorm = restoreDropped(read, mine);
+  const settled = read.agreed !== undefined || read.closed_at !== undefined;
+  if (!settled && (read.holder === undefined || read.holder === holder)) {
+    const { holder: _h, heartbeat_at: _b, ...rest } = next;
+    next = {
+      ...rest,
+      ...(mine.state === undefined ? {} : { state: mine.state }),
+      ...(mine.holder === undefined ? {} : { holder: mine.holder }),
+      ...(mine.heartbeat_at === undefined ? {} : { heartbeat_at: mine.heartbeat_at }),
+      ...(mine.closed_at === undefined ? {} : { closed_at: mine.closed_at }),
+    };
+  }
+  const seen = Math.max(read.last_comment_id ?? 0, mine.last_comment_id ?? 0);
+  const spent = Math.max(read.spent_usd ?? 0, mine.spent_usd ?? 0);
+  next = {
+    ...next,
+    ...(seen === 0 ? {} : { last_comment_id: seen }),
+    ...(spent === 0 ? {} : { spent_usd: spent }),
+  };
+  const same = (x: Brainstorm): string => JSON.stringify(Object.entries(x).sort(([p], [q]) => p.localeCompare(q)));
+  return same(next) === same(read) ? null : next;
 }
 
 function readProposal(input: Readonly<Record<string, unknown>>): Omit<Summary, "version" | "at" | "comment"> | null {
