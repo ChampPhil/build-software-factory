@@ -377,7 +377,7 @@ export function candidateDecision(
 
 /** Whether a comment is `/retry` (optionally followed by a reason). */
 export function retryRequested(body: string | null | undefined): boolean {
-  return body != null && /^\s*\/retry(\s|$)/.test(body);
+  return body != null && /^\s*\/(retry|build-anyway)(\s|$)/.test(body);
 }
 
 /**
@@ -688,6 +688,11 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
       }).catch(() => undefined);
     }
     let next: Record<string, unknown> = { ...doc, status: "queued", body };
+    if (d.outcome === "retries_open_item") {
+      // A person asking again clears the block; `/build-anyway` also says to build on a failing base.
+      delete next["blocked"];
+      if (/^\s*\/build-anyway(\s|$)/.test(d.event.body ?? "")) next = { ...next, build_anyway: true };
+    }
     if (d.outcome === "retidies_open_item") {
       next = { ...next, pipeline: "gardening", request_kind: "tidy", routing: { by: "person", reason: "label", at: opts.now } };
       changes.push({ path: workItemPath(d.openItem), content: json(next) });

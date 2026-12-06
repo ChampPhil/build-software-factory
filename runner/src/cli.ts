@@ -1801,6 +1801,34 @@ async function runCommand(second: string | undefined, args: Args, third?: string
       }
     }
     setOutput("budget_wait", String(budgetWait));
+    // The base already failing is not the change's fault, and building on it
+    // fails every attempt the same way. Say so before any model is paid.
+    let baseRed = false;
+    if (!plan.escalate && !budgetWait && plan.attempt === 1 && roles.includes("builder") && typeof workItemId === "string" && args["reason"] !== "conflict") {
+      const { FactoryStore, workItemPath } = await import("./lib/store.js");
+      const gh = new GitHub({ repo: requireRepo() });
+      const current = await new FactoryStore(gh).get<{ build_anyway?: boolean }>(workItemPath(workItemId), "work-item").catch(() => null);
+      if (current !== null && current.build_anyway !== true) {
+        const { readBase, baseRedWords } = await import("./commands/base-check.js");
+        const base = await readBase(gh);
+        if (base.state === "red") {
+          baseRed = true;
+          const words = baseRedWords(base.failing);
+          const { setBlocked } = await import("./commands/blocked.js");
+          await setBlocked(gh, workItemId, { kind: "base_red", ...words, ref: base.failing[0]?.url ?? null }, nowIso()).catch(() => false);
+          process.stdout.write(`base is red: ${words.reason}
+`);
+          summary(`### Held: the base is failing
+
+${words.reason}. ${words.action}.
+`);
+        } else if (base.state === "none") {
+          process.stdout.write("no baseline checks are reported on the base branch, so the base is not judged
+");
+        }
+      }
+    }
+    setOutput("base_red", String(baseRed));
 
     process.stdout.write(`${plan.reason}\nroles: ${roles.join(" -> ") || "(none)"}\n`);
     setOutput("pipeline", pipeline);
@@ -1818,7 +1846,7 @@ async function runCommand(second: string | undefined, args: Args, third?: string
     setOutput("needs_hardener", String(roles.includes("hardener")));
     setOutput("needs_spec", String(roles.includes("spec")));
     setOutput("protected_files_policy", protectedFilesPolicy);
-    setOutput("proceed", String(!plan.escalate && !budgetWait));
+    setOutput("proceed", String(!plan.escalate && !budgetWait && !baseRed));
     setOutput("escalate", String(plan.escalate));
     setOutput("attempt", String(plan.attempt));
     {

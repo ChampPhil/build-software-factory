@@ -141,6 +141,10 @@
         "ref": { "type": ["string", "null"], "description": "Where to act: a dashboard path or an issue/PR reference." }
       }
     },
+    "build_anyway": {
+      "type": "boolean",
+      "description": "A person said to build although the base branch already fails its checks (/build-anyway). The result is marked as built on a failing base."
+    },
     "found_in": {
       "type": "array",
       "description": "For an item filed by review: the runs its findings came from. Evidence, never this item's own runs, so closing this item's PR touches none of them.",
