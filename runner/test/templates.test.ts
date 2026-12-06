@@ -944,3 +944,33 @@ describe("the rollup that catches what a run leaves queued", () => {
     expect(y).not.toMatch(/if:.*workflow_run\.conclusion/);
   });
 });
+
+describe("gh-aw files no repository issue about a factory run", () => {
+  const roles = readdirSync(WORKFLOWS).filter((f) => /^factory-(role|setup)-.*\.md$/.test(f));
+
+  // Verifier run 47591362161 opened "[aw] Verifier (host access): reported
+  // incomplete result" for a result the request already showed.
+  it("turns every issue gh-aw would open off, in every role, and keeps the signal", () => {
+    expect(roles.length).toBeGreaterThanOrEqual(13);
+    for (const f of roles) {
+      const text = readFileSync(join(WORKFLOWS, f), "utf8").replace(/\r\n/g, "\n");
+      const front = parseYaml(text.slice(4, text.indexOf("\n---\n", 4))) as { "safe-outputs": Record<string, unknown> };
+      expect(front["safe-outputs"], f).toMatchObject({
+        "report-failure-as-issue": false,
+        "report-failed-jobs": false,
+        "report-incomplete": { "create-issue": false },
+        "report-missing-tool": { "create-issue": false },
+        "report-missing-data": { "create-issue": false },
+        noop: { "report-as-issue": false },
+        "threat-detection": { "report-as-issue": false },
+      });
+      const lock = readFileSync(join(TEMPLATES, "compiled", f.replace(/\.md$/, ".lock.yml")), "utf8");
+      const flags = [...lock.matchAll(/GH_AW_\w*(?:REPORT_AS_ISSUE|CREATE_ISSUE): "?(\w+)/g)].map((m) => m[1]);
+      expect(flags.length, f).toBeGreaterThanOrEqual(5);
+      expect(new Set(flags), f).toEqual(new Set(["false"]));
+      expect(lock, f).not.toMatch(/create_report_incomplete_issue|handle_detection_runs\.cjs|report_failed_jobs\.cjs/);
+      // The agent can still say it could not finish, which the factory reads.
+      expect(lock, f).toContain("report_incomplete_handler.cjs");
+    }
+  });
+});

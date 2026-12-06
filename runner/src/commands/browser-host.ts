@@ -1,8 +1,9 @@
 import { spawn, execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { sandboxSettings } from "../lib/settings.js";
+import { HOST_APP_PORT } from "./sandbox.js";
 
 /**
  * `bsf browser serve`: run the browser on the runner, outside the agent's firewall.
@@ -30,15 +31,81 @@ import { sandboxSettings } from "../lib/settings.js";
  * factory.yaml `sandbox.open_network: false`, which keeps the browser in the
  * container behind the manifest's egress list.
  *
- * Never fatal: when anything here fails the config is left alone and the
- * agent's browser runs where it always did.
+ * THE APP'S ORIGIN IS A SECURE CONTEXT
+ *
+ * `http://host.docker.internal` is not one, so the browser hid
+ * `navigator.clipboard`, `crypto.subtle`, service workers and `Secure`
+ * cookies from the app, and a change that used one could never be verified.
+ * Both browsers are told to treat that one origin, and no other, as secure
+ * (Chromium's `--unsafely-treat-insecure-origin-as-secure`). Chromium's
+ * headless shell ignores the switch, so both run the full `chromium` channel.
+ *
+ * The browser on the runner gets the switch from the runner itself
+ * (`launchServer`). `run-server` drops a client's launch arguments unless
+ * started with `--unsafe` (playwright-core, playwrightServer.ts
+ * `filterLaunchOptions`), which would let the agent choose the executable the
+ * runner starts.
+ *
+ * Never fatal: when the server fails, the agent's browser runs in its own
+ * container, with the same origin treated as secure there.
  */
 
 /** The port the browser server listens on. The host-access roles let the agent reach it. */
 export const BROWSER_PORT = 8794;
 
+/** The origin the agent's browser views the app at, when the app runs on the runner. */
+export const APP_ORIGIN = `http://host.docker.internal:${HOST_APP_PORT}`;
+
+const SECURE_FLAG = "--unsafely-treat-insecure-origin-as-secure=";
+
+/** The browser channel that honours the secure-origin switch: the full browser, not the headless shell. */
+export const BROWSER_CHANNEL = "chromium";
+
 /** The endpoint the agent's CLI connects to. */
 export const browserEndpoint = (port: number): string => `ws://host.docker.internal:${port}/?browser=chromium`;
+
+/** The config file's text as an object; empty when there is none or it is not one. */
+function parseConfig(current: string | null): Record<string, unknown> {
+  let cfg: Record<string, unknown> = {};
+  try {
+    const parsed = current === null ? {} : (JSON.parse(current) as unknown);
+    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) cfg = parsed as Record<string, unknown>;
+  } catch {
+    cfg = {};
+  }
+  return cfg;
+}
+
+const objectAt = (from: Record<string, unknown>, key: string): Record<string, unknown> => {
+  const v = from[key];
+  return typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+};
+
+/**
+ * The CLI config for a browser in the agent's container: the app's origin is
+ * treated as secure, keeping everything a repo or an earlier step put there.
+ * Chromium keeps only the last of a repeated switch, so origins the config
+ * already names are carried in the same one. A config for another browser is
+ * left as it is.
+ *
+ * @param current - the config file's text, or null when there is none
+ */
+export function withSecureOrigin(current: string | null): string {
+  const cfg = parseConfig(current);
+  const browser = objectAt(cfg, "browser");
+  const name = browser["browserName"];
+  if (name !== undefined && name !== "chromium") return `${JSON.stringify(cfg, null, 2)}\n`;
+  const launch = objectAt(browser, "launchOptions");
+  const args = Array.isArray(launch["args"]) ? (launch["args"] as unknown[]).filter((a): a is string => typeof a === "string") : [];
+  const named = args.filter((a) => a.startsWith(SECURE_FLAG)).flatMap((a) => a.slice(SECURE_FLAG.length).split(","));
+  const origins = [...new Set([...named, APP_ORIGIN].filter(Boolean))];
+  const launchOptions = {
+    ...launch,
+    channel: launch["channel"] ?? BROWSER_CHANNEL,
+    args: [...args.filter((a) => !a.startsWith(SECURE_FLAG)), SECURE_FLAG + origins.join(",")],
+  };
+  return `${JSON.stringify({ ...cfg, browser: { ...browser, launchOptions } }, null, 2)}\n`;
+}
 
 /**
  * The CLI config with the remote browser set, keeping everything a repo or an
@@ -48,16 +115,47 @@ export const browserEndpoint = (port: number): string => `ws://host.docker.inter
  * @param port - the browser server's port
  */
 export function withRemoteBrowser(current: string | null, port: number): string {
-  let cfg: Record<string, unknown> = {};
-  try {
-    const parsed = current === null ? {} : (JSON.parse(current) as unknown);
-    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) cfg = parsed as Record<string, unknown>;
-  } catch {
-    cfg = {};
-  }
-  const browser = typeof cfg["browser"] === "object" && cfg["browser"] !== null ? (cfg["browser"] as Record<string, unknown>) : {};
-  return `${JSON.stringify({ ...cfg, browser: { ...browser, remoteEndpoint: browserEndpoint(port) } }, null, 2)}\n`;
+  const cfg = parseConfig(current);
+  return `${JSON.stringify({ ...cfg, browser: { ...objectAt(cfg, "browser"), remoteEndpoint: browserEndpoint(port) } }, null, 2)}\n`;
 }
+
+/**
+ * The browser server's launch options. Only the factory's own: nothing from
+ * the checkout, which is the change under judgement, reaches a process on the
+ * runner.
+ *
+ * @param port - the port to listen on
+ */
+export function serverLaunchOptions(port: number): {
+  readonly channel: string;
+  readonly host: string;
+  readonly port: number;
+  readonly wsPath: string;
+  readonly args: readonly string[];
+} {
+  return { channel: BROWSER_CHANNEL, host: "0.0.0.0", port, wsPath: "/", args: [SECURE_FLAG + APP_ORIGIN] };
+}
+
+/**
+ * The server program, passed to `node --input-type=module -e`. Arguments:
+ * playwright-core's `index.js`, then the launch options as JSON. One browser
+ * serves every session, each with its own contexts; one that dies is started
+ * again, a few times.
+ */
+export const BROWSER_SERVER_SOURCE = String.raw`import { createRequire } from "node:module";
+const [core, options] = process.argv.slice(1);
+const { chromium } = createRequire(core)(core);
+let restarts = 0;
+const fail = (e) => { console.error(e); process.exit(1); };
+const serve = async () => {
+  const server = await chromium.launchServer(JSON.parse(options));
+  server.on("close", () => {
+    if (++restarts > 5) process.exit(1);
+    serve().catch(fail);
+  });
+};
+serve().catch(fail);
+`;
 
 /**
  * The docker bridge's IPv4 address on the runner, from `ip -4 -o addr show docker0`;
@@ -101,6 +199,29 @@ async function listening(port: number, ms: number): Promise<boolean> {
   return false;
 }
 
+/** Rewrite the checkout's `.playwright/cli.config.json`, never as part of a commit of a file it created. */
+function writeCliConfig(root: string, change: (current: string | null) => string): void {
+  const dir = join(root, ".playwright");
+  const file = join(dir, "cli.config.json");
+  mkdirSync(dir, { recursive: true });
+  const had = existsSync(file);
+  writeFileSync(file, change(had ? readFileSync(file, "utf8") : null));
+  // The builder commits what it changed; a runner-only setting is not one of
+  // them. The checkout's own exclude list is never part of a pull request.
+  if (!had) {
+    try {
+      const exclude = join(root, ".git", "info", "exclude");
+      const text = existsSync(exclude) ? readFileSync(exclude, "utf8") : "";
+      if (!text.split(/\r?\n/).includes("/.playwright/cli.config.json")) {
+        mkdirSync(join(root, ".git", "info"), { recursive: true });
+        writeFileSync(exclude, `${text}${text === "" || text.endsWith("\n") ? "" : "\n"}/.playwright/cli.config.json\n`);
+      }
+    } catch {
+      // Not a git checkout: nothing commits from it.
+    }
+  }
+}
+
 export async function browserServe(opts: {
   readonly root: string;
   readonly port?: number;
@@ -118,6 +239,13 @@ export async function browserServe(opts: {
     log(why);
     return { served, why };
   };
+  // First, whatever happens next: a browser left in the agent's container
+  // needs the app's origin treated as secure too.
+  try {
+    writeCliConfig(opts.root, withSecureOrigin);
+  } catch (e) {
+    log(`could not write the browser's settings (${(e as Error).message}); a browser in the container will not treat ${APP_ORIGIN} as secure`);
+  }
   if (!sandboxSettings(yaml).openNetwork) return done(false, "sandbox.open_network is off: the browser stays in the agent's container, behind the sandbox's egress list");
 
   let globalRoot: string;
@@ -154,7 +282,8 @@ export async function browserServe(opts: {
   }
 
   const out = openSync(join(temp, "bsf-browser-server.log"), "a");
-  const child = spawn(process.execPath, [cli, "run-server", "--port", String(port), "--host", "0.0.0.0"], {
+  const core = join(dirname(cli), "index.js");
+  const child = spawn(process.execPath, ["--input-type=module", "-e", BROWSER_SERVER_SOURCE, core, JSON.stringify(serverLaunchOptions(port))], {
     env,
     detached: true,
     stdio: ["ignore", out, out],
@@ -164,24 +293,6 @@ export async function browserServe(opts: {
     return done(false, `the browser server did not start on port ${port} (see ${join(temp, "bsf-browser-server.log")}); the browser stays in the agent's container`);
   }
 
-  const dir = join(opts.root, ".playwright");
-  const file = join(dir, "cli.config.json");
-  mkdirSync(dir, { recursive: true });
-  const had = existsSync(file);
-  writeFileSync(file, withRemoteBrowser(had ? readFileSync(file, "utf8") : null, port));
-  // The builder commits what it changed; a runner-only setting is not one of
-  // them. The checkout's own exclude list is never part of a pull request.
-  if (!had) {
-    try {
-      const exclude = join(opts.root, ".git", "info", "exclude");
-      const text = existsSync(exclude) ? readFileSync(exclude, "utf8") : "";
-      if (!text.split(/\r?\n/).includes("/.playwright/cli.config.json")) {
-        mkdirSync(join(opts.root, ".git", "info"), { recursive: true });
-        writeFileSync(exclude, `${text}${text === "" || text.endsWith("\n") ? "" : "\n"}/.playwright/cli.config.json\n`);
-      }
-    } catch {
-      // Not a git checkout: nothing commits from it.
-    }
-  }
+  writeCliConfig(opts.root, (current) => withRemoteBrowser(current, port));
   return done(true, `the browser runs on the runner with an open network; the agent's playwright-cli connects to ${browserEndpoint(port)}`);
 }

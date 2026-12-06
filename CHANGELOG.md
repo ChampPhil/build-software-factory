@@ -6,6 +6,13 @@ sees in their upgrade pull request.
 
 ## v0.8.0 (2026-12-05)
 
+- A change that uses the clipboard, `crypto.subtle`, a service worker or a
+  `Secure` cookie can be verified: the agent's browser treats the app's address
+  on the runner, `http://host.docker.internal:8787` and no other, as a secure
+  context, in the full Chromium (the headless shell ignores the switch).
+- gh-aw no longer opens "[aw]" issues about the factory's runs (an incomplete
+  or failed run, a failed job, a missing tool, a detection warning): the
+  factory reports these on the request itself.
 - A step the model proxy stopped at its cap (HTTP 403 max-AI-credits, which
   read as "Failed to authenticate") now says it stopped on budget, with the cap,
   the spend and what to change, on the status comment, the issue and the run
