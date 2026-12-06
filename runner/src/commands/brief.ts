@@ -60,7 +60,7 @@ const VIDEO = new Set([".mp4", ".webm", ".mov"]);
 const DIAGRAM_KINDS = /^(flowchart|graph|sequenceDiagram|classDiagram|stateDiagram(-v2)?|erDiagram|journey|gantt|pie|mindmap|timeline|gitGraph|C4Context|C4Container|quadrantChart|requirementDiagram|sankey-beta|xychart-beta|block-beta)\b/;
 /** Files that change with every build and say nothing about the change. */
 /** The fewest and most diagrams a briefing carries. */
-export const DIAGRAMS_MIN = 3;
+export const DIAGRAMS_MIN = 0;
 export const DIAGRAMS_MAX = 7;
 
 /** The significant words of a sentence, for the rough "was this addressed" test. */
@@ -114,7 +114,6 @@ export function briefProblems(report: PrReport, read: (rel: string) => string | 
   const known = new Map(facts.evidence.map((e) => [e.ref, e]));
   const files = report.blocks.filter((b): b is Extract<Block, { type: "file" }> => b.type === "file");
   const shown = files.filter((f) => IMAGE.has(extname(f.file).toLowerCase()) || VIDEO.has(extname(f.file).toLowerCase()));
-  if (facts.ui && shown.length === 0) out.push("this change alters what a person sees, and the gallery has no screenshot or recording of it");
   if (shown.length === 0 && facts.evidence.some((e) => e.kind !== "text")) out.push("the verifier and builder took pictures, and none is in the gallery; pick the ones a reader needs, in the order they should look at them");
   for (const f of files) {
     if (f.file.startsWith("@") && !known.has(f.file)) out.push(`the gallery uses ${f.file}, which is not one of the pictures the other roles took (see evidence/index.json)`);

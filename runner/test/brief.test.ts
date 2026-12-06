@@ -89,10 +89,10 @@ describe("the rules a briefing is held to", () => {
     expect(text).toContain("Exported CSV contains the selected columns only");
   });
 
-  it("wants three to seven real diagrams", () => {
+  it("asks for no number of diagrams, only that a drawn one is real, and that there are not absurdly many", () => {
     const { report, files } = good();
     const few = { ...report, blocks: [...report.blocks.filter((b) => b.type !== "diagram"), diagram("Only one")] };
-    expect(briefProblems(few, reader(files), facts).join("\n")).toContain("1 diagram(s)");
+    expect(briefProblems(few, reader(files), facts).join("\n")).not.toContain("diagram(s)");
     const prose = { ...report, blocks: [...report.blocks, { type: "diagram" as const, title: "Not a diagram", mermaid: "this is a sentence\nabout things\nand more" }] };
     expect(briefProblems(prose, reader(files), facts).join("\n")).toContain("not valid Mermaid");
     const many = { ...report, blocks: [...report.blocks, ...[1, 2, 3, 4, 5].map((i) => diagram(`Extra ${i}`))] };
@@ -106,7 +106,7 @@ describe("the rules a briefing is held to", () => {
     expect(text).toContain("@verifier/made-up.png, which is not one of the pictures");
     expect(text).toContain("too short");
     const none = { ...report, blocks: report.blocks.filter((b) => b.type === "diagram") };
-    expect(briefProblems(none, reader(files), facts).join("\n")).toContain("no screenshot or recording");
+    expect(briefProblems(none, reader(files), facts).join("\n")).not.toContain("no screenshot or recording");
   });
 });
 
