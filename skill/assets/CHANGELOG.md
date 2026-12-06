@@ -10,6 +10,9 @@ sees in their upgrade pull request.
   `Secure` cookie can be verified: the agent's browser treats the app's address
   on the runner, `http://host.docker.internal:8787` and no other, as a secure
   context, in the full Chromium (the headless shell ignores the switch).
+  The agent's `playwright-cli` is told where its browser settings are
+  (`PLAYWRIGHT_MCP_CONFIG`) instead of finding them in its working folder, which a
+  verifier that changed folder never saw. Proven on a GitHub runner.
 - gh-aw no longer opens "[aw]" issues about the factory's runs (an incomplete
   or failed run, a failed job, a missing tool, a detection warning): the
   factory reports these on the request itself.
