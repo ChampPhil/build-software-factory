@@ -71,6 +71,7 @@ engine:
   id: claude
   model: ${{ inputs.model }}
   env:
+    PLAYWRIGHT_MCP_CONFIG: ${{ github.workspace }}/.playwright/cli.config.json
     # Fails closed: without a reserved allowance the agent gets one credit.
     GH_AW_MAX_AI_CREDITS: ${{ env.BSF_ALLOWANCE_CREDITS || '1' }}
     ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}

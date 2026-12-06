@@ -44,11 +44,16 @@ describe("the browser runs on the runner, outside the agent's firewall", () => {
       const host = readFileSync(join(repo, `factory-role-${role}-host.md`), "utf8");
       const base = readFileSync(join(repo, `factory-role-${role}.md`), "utf8");
       expect(host).toContain("run: bsf browser serve");
+      // The agent may run playwright-cli from any folder; its browser settings must not depend on it.
+      expect(host).toContain("PLAYWRIGHT_MCP_CONFIG: ${{ github.workspace }}/.playwright/cli.config.json");
+      expect(base).not.toContain("PLAYWRIGHT_MCP_CONFIG");
       expect(host).toContain(`, ${BROWSER_PORT}]`);
       expect(base).not.toContain("bsf browser serve");
       expect(hostVariant(base, role)).toBe(host);
     }
-    expect(readFileSync(join(repo, "factory-setup-walkthrough.md"), "utf8")).toContain("run: bsf browser serve");
+    const walk = readFileSync(join(repo, "factory-setup-walkthrough.md"), "utf8");
+    expect(walk).toContain("run: bsf browser serve");
+    expect(walk).toContain("PLAYWRIGHT_MCP_CONFIG: ${{ github.workspace }}/.playwright/cli.config.json");
   });
 });
 

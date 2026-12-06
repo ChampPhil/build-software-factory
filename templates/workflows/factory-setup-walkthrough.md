@@ -39,6 +39,8 @@ engine:
   id: claude
   model: ${{ inputs.model }}
   env:
+    # playwright-cli reads this file whichever folder the agent runs it from.
+    PLAYWRIGHT_MCP_CONFIG: ${{ github.workspace }}/.playwright/cli.config.json
     ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
     # Bounds on any one request, keeping token cost predictable.
     CLAUDE_CODE_DISABLE_1M_CONTEXT: "1"
