@@ -41,6 +41,8 @@ export interface DispatchRunInput {
   /** Statuses the item may be in. A rebuild or a revision starts from an item that is in review. */
   readonly allow?: readonly string[];
   readonly now?: string;
+  /** The settings resume clears a block first, then sends. */
+  readonly ignoreBlocked?: boolean;
   /** The caller is itself the live run (a retry or a revision), so its own live record is not a reason to wait. */
   readonly liveOk?: boolean;
   /** Test seam: how many times to read an item that is not there yet. */
@@ -62,13 +64,14 @@ export async function dispatchRun(o: DispatchRunInput): Promise<DispatchRunResul
   const now = o.now ?? new Date().toISOString();
   const allow = o.allow ?? ["queued"];
 
-  let item: { status: string } | null = null;
+  let item: { status: string; blocked?: unknown } | null = null;
   const tries = o.readAttempts ?? 4;
   for (let i = 0; i < tries && item === null; i++) {
-    item = await store.get<{ status: string }>(`work-items/${o.workItem}.json`, "work-item");
+    item = await store.get<{ status: string; blocked?: unknown }>(`work-items/${o.workItem}.json`, "work-item");
     if (item === null && i < tries - 1) await new Promise((r) => setTimeout(r, 750));
   }
   if (item === null) return { sent: false, why: `${o.workItem} is not on the data ref` };
+  if (item.blocked !== undefined && o.ignoreBlocked !== true) return { sent: false, why: `${o.workItem} is blocked, so no run is sent until that is cleared` };
   if (!allow.includes(item.status)) return { sent: false, why: `${o.workItem} is ${item.status}, so no run is sent for it` };
 
   if (o.liveOk !== true && (await itemsWithLiveRuns(o.gh, now)).has(o.workItem)) return { sent: false, why: `${o.workItem} already has a run going` };

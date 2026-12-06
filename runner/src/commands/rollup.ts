@@ -42,6 +42,7 @@ export interface WorkItemSummary {
   readonly pr?: number | null;
   readonly fixes?: readonly string[];
   readonly source_ref?: string | null;
+  readonly blocked?: { readonly kind: string; readonly reason: string; readonly action: string; readonly since: string };
 }
 
 export interface RollupInput {
@@ -194,7 +195,7 @@ export function runRollup(input: RollupInput): RollupResult {
   // Dispatch queued items when slots are free. This is the backstop that keeps
   // a cancelled run from stalling the queue.
   const queued: QueuedItem[] = openItems
-    .filter((i) => i.status === "queued" && input.activeItems?.has(i.id) !== true)
+    .filter((i) => i.status === "queued" && i.blocked === undefined && input.activeItems?.has(i.id) !== true)
     .map((i) => ({ work_item: i.id, pipeline: i.pipeline, priority: i.priority, created_at: i.created_at }));
 
   const breaker = hardeningBreaker(input.runs);

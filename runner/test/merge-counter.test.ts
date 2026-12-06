@@ -41,3 +41,12 @@ describe("the hardening circuit breaker (FEEDBACK_V3 8.3)", () => {
     expect(r.dispatch).toEqual([]);
   });
 });
+
+describe("a blocked request is not dispatched by the rollup", () => {
+  it("leaves a queued item with a block alone", () => {
+    const base = { id: "wi_x", pipeline: "product_work", status: "queued", priority: "normal", created_at: "2026-12-01T00:00:00Z" };
+    const held = runRollup({ ...input([]), workItems: [{ ...base, blocked: { kind: "settings", reason: "r", action: "a", since: "2026-12-06T06:00:00Z" } } as never] });
+    expect(held.dispatch).toEqual([]);
+    expect(runRollup({ ...input([]), workItems: [base as never] }).dispatch).toEqual(["wi_x"]);
+  });
+});

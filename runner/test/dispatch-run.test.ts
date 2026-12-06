@@ -86,4 +86,12 @@ describe("the one dispatcher (FEEDBACK_V3 16.2)", () => {
     const sent: string[] = [];
     expect((await dispatchRun({ gh: gh(sent), workItem: WI, now })).sent).toBe(true);
   });
+
+  it("a blocked item is never sent, so a held request is not started again every minute", async () => {
+    files.set(`work-items/${WI}.json`, JSON.stringify({ schema: "work-item/1", id: WI, status: "queued", blocked: { kind: "settings", reason: "3 settings are waiting", action: "decide them", since: "2026-12-06T06:00:00Z" } }));
+    const sent: string[] = [];
+    const r = await dispatchRun({ gh: gh(sent), workItem: WI, now: "2026-12-06T06:04:08Z", readAttempts: 1 });
+    expect(r.sent).toBe(false);
+    expect((await dispatchRun({ gh: gh(sent), workItem: WI, now: "2026-12-06T06:04:08Z", readAttempts: 1, ignoreBlocked: true })).sent).toBe(true);
+  });
 });
