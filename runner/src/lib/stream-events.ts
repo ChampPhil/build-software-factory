@@ -9,6 +9,11 @@
  * API proxy's metering is exact (see `awf-cost.ts`).
  */
 
+import { budgetRefusal, dollars } from "./budget-stop.js";
+
+/** How the last line of a step stopped at its cap begins. */
+export const BUDGET_DONE = "Stopped on budget";
+
 export type ActivityKind = "tool" | "say" | "result" | "error" | "done" | "phase";
 
 export interface Activity {
@@ -115,14 +120,20 @@ export function activityFrom(text: string): readonly Activity[] {
   for (const line of text.split("\n")) {
     const t = line.trim();
     if (!t.startsWith("{")) continue;
-    let ev: { type?: string; subtype?: string; is_error?: boolean; message?: { content?: unknown } };
+    let ev: { type?: string; subtype?: string; is_error?: boolean; result?: unknown; message?: { content?: unknown } };
     try {
       ev = JSON.parse(t) as typeof ev;
     } catch {
       continue;
     }
     if (ev.type === "result") {
-      out.push({ kind: "done", text: ev.subtype === "success" && ev.is_error !== true ? "Finished" : "Stopped without finishing" });
+      const capped = ev.is_error === true && typeof ev.result === "string" ? budgetRefusal(ev.result) : null;
+      out.push({
+        kind: "done",
+        text: capped !== null
+          ? `${BUDGET_DONE}: it reached its cap of ${dollars(capped.cap_usd)} (spent ${dollars(capped.spent_usd)})`
+          : ev.subtype === "success" && ev.is_error !== true ? "Finished" : "Stopped without finishing",
+      });
       continue;
     }
     const content = ev.message?.content;
@@ -131,6 +142,8 @@ export function activityFrom(text: string): readonly Activity[] {
       if (ev.type === "assistant" && c["type"] === "tool_use" && typeof c["name"] === "string") {
         out.push({ kind: "tool", tool: c["name"], text: describeTool(c["name"], (c["input"] ?? {}) as Record<string, unknown>) });
       } else if (ev.type === "assistant" && c["type"] === "text" && typeof c["text"] === "string" && c["text"].trim() !== "") {
+        // The proxy's refusal at the cap reads as a failed sign-in; the result line says what it was.
+        if (budgetRefusal(c["text"]) !== null) continue;
         const first = c["text"].trim().split(/(?<=[.!?])\s|\n/)[0] ?? "";
         out.push({ kind: "say", text: clip(first) });
       } else if (ev.type === "user" && c["type"] === "tool_result") {

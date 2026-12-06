@@ -383,6 +383,16 @@ export class GitHub {
     });
   }
 
+  /** Put a pull request back into draft. REST has no endpoint for this either. */
+  async markDraft(number: number): Promise<void> {
+    const pr = await this.pull(number);
+    if (pr.draft || pr.node_id === undefined) return;
+    await this.send("POST", "graphql", {
+      query: "mutation($id: ID!) { convertPullRequestToDraft(input: { pullRequestId: $id }) { pullRequest { isDraft } } }",
+      variables: { id: pr.node_id },
+    });
+  }
+
   async pull(number: number): Promise<PullResponse> {
     return this.get<PullResponse>(`${this.base}/pulls/${number}`);
   }
