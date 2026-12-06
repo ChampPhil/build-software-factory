@@ -2293,7 +2293,10 @@ export async function prClosed(opts: {
     // `runs` once also listed the runs a finding came from (see review.ts), so a
     // run another item started is never this PR's to close.
     if (typeof run.work_item === "string" && run.work_item !== id) continue;
-    changes.push({ path: runPath(runId), content: json({ ...run, outcome: opts.merged ? "merged" : "rejected" }) });
+    const measured = opts.merged && (run as { human_interactions?: unknown }).human_interactions === undefined
+      ? await (await import("./interactions.js")).fetchInteractions({ gh: opts.gh, pr: opts.pr, prAuthor: (run as { actor?: string }).actor ?? "", appLogins: [] })
+      : null;
+    changes.push({ path: runPath(runId), content: json({ ...run, outcome: opts.merged ? "merged" : "rejected", ...(measured === null ? {} : { human_interactions: measured }) }) });
     runsUpdated.push(runId);
   }
 

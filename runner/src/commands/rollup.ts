@@ -25,7 +25,7 @@ export interface RunSummary {
   /** Set when a factory PR was reverted within 14 days. */
   readonly reverted?: boolean;
   /** Counted when the PR merged; absent means not measured. */
-  readonly human_interactions?: { readonly total: number };
+  readonly human_interactions?: { readonly total: number; readonly human_commits?: number; readonly change_requests?: number };
   readonly work_item?: string;
   readonly actions_minutes?: number;
 }
@@ -101,13 +101,24 @@ export function runRollup(input: RollupInput): RollupResult {
   const inWindow = input.runs.filter((r) => withinWindow(r.ended_at, input.now, input.windowDays));
 
   const merged = inWindow.filter((r) => r.outcome === "merged");
-  const agentMerged = merged.filter((r) => r.actor_kind === "agent");
-  const noHumanChanges = agentMerged.filter((r) => r.needed_no_human_changes === true);
+  // Every merge of a factory PR counts, in every pipeline, by anyone or by
+  // auto-merge. Nothing ever wrote actor_kind "agent", so the count was zero.
+  const agentMerged = merged.filter((r) => r.actor_kind !== "human");
+  // Measured at the merge from the PR itself: no commit by a person and no
+  // change request. A merge nobody measured is not counted either way.
+  const editedByPerson = (r: RunSummary): boolean | null =>
+    r.needed_no_human_changes !== undefined
+      ? !r.needed_no_human_changes
+      : r.human_interactions?.human_commits === undefined || r.human_interactions.change_requests === undefined
+        ? null
+        : r.human_interactions.human_commits > 0 || r.human_interactions.change_requests > 0;
+  const measuredMerges = agentMerged.filter((r) => editedByPerson(r) !== null);
+  const noHumanChanges = measuredMerges.filter((r) => editedByPerson(r) === false);
   const reverted = agentMerged.filter((r) => r.reverted === true);
 
   // Automation rate = merged factory PRs that needed no human code changes
   // over all merged PRs (doc 09).
-  const automation_rate = merged.length === 0 ? 0 : round3(noHumanChanges.length / merged.length);
+  const automation_rate = measuredMerges.length === 0 ? 0 : round3(noHumanChanges.length / measuredMerges.length);
   // Revert rate = factory PRs reverted within 14 days over factory PRs merged.
   const revert_rate = agentMerged.length === 0 ? 0 : round3(reverted.length / agentMerged.length);
 
