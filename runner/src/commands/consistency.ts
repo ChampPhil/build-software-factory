@@ -2,6 +2,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { scriptHazards, describeHazard } from "../lib/script_hazards.js";
 import { outcome, notApplicable, allFindings, type CheckOutcome } from "../lib/applicability.js";
+import { ecosystemScripts, ecosystemLocks, RECOGNISED, type EcoCtx } from "./consistency_ecosystems.js";
 
 /**
  * Cross-artifact consistency — the twelfth analysis kind (doc 01).
@@ -181,19 +182,32 @@ export function checkConsistencyOutcomes(input: ConsistencyInput): readonly Chec
     }
   }
 
-  if (!hasPkg) out.push(notApplicable("documented_script_missing", "it compares a README with npm scripts, and there is no package.json"));
-  else if (readme === undefined) out.push(notApplicable("documented_script_missing", "there is no README to read commands from"));
+  const eco = ecoCtx(input, exists);
+  const scriptSources = ecosystemScripts(eco);
+  const locks = ecosystemLocks(eco);
+  const noEcosystem = `no recognised ecosystem: looked for ${RECOGNISED}`;
+  const whyNot = (list: readonly { why?: string }[]): string => list.map((s) => s.why).filter((w) => w !== undefined).join("; ");
+
+  const judgeable = scriptSources.filter((s) => s.judgeMissing);
+  if (!hasPkg && judgeable.length === 0) {
+    out.push(notApplicable("documented_script_missing", scriptSources.length === 0 ? noEcosystem : whyNot(scriptSources)));
+  } else if (readme === undefined) out.push(notApplicable("documented_script_missing", "there is no README to read commands from"));
   else out.push(outcome("documented_script_missing", of("documented_script_missing")));
 
-  if (!hasPkg) out.push(notApplicable("dependency_unlocked", "it compares package.json with package-lock.json, and there is no package.json"));
-  else if (!exists("package-lock.json")) {
-    out.push(notApplicable("dependency_unlocked", "it reads package-lock.json; this repo's lockfile, if any, is another format"));
+  const lockable = locks.filter((l) => l.lockfile !== null);
+  const npmLocked = hasPkg && exists("package-lock.json");
+  if (!npmLocked && lockable.length === 0) {
+    if (hasPkg) out.push(notApplicable("dependency_unlocked", "it reads package-lock.json, yarn.lock, pnpm-lock.yaml or bun.lock; this repo has none of them"));
+    else if (locks.length === 0) out.push(notApplicable("dependency_unlocked", noEcosystem));
+    else out.push(notApplicable("dependency_unlocked", `${locks.map((l) => l.manifest).join(", ")} found, with no lockfile to compare it against`));
   } else out.push(outcome("dependency_unlocked", of("dependency_unlocked")));
 
   const runbook = ["context/runbook.md", "context/RUNBOOK.md"].find(exists);
+  const hazardSources = scriptSources.filter((s) => s.scripts !== null);
   if (runbook === undefined) out.push(notApplicable("runbook_command_touches_state", "there is no factory runbook here to check"));
-  else if (!hasPkg) out.push(notApplicable("runbook_command_touches_state", "it reads npm script chains, and there is no package.json"));
-  else out.push(outcome("runbook_command_touches_state", of("runbook_command_touches_state")));
+  else if (!hasPkg && hazardSources.length === 0) {
+    out.push(notApplicable("runbook_command_touches_state", scriptSources.length === 0 ? noEcosystem : whyNot(scriptSources)));
+  } else out.push(outcome("runbook_command_touches_state", of("runbook_command_touches_state")));
 
   return out;
 }
@@ -356,7 +370,70 @@ function findConsistency(input: ConsistencyInput): readonly ConsistencyFinding[]
     }
   }
 
+  /* -------------------------------------- other ecosystems, same three checks */
+
+  const eco = ecoCtx(input, exists);
+  const sources = ecosystemScripts(eco);
+
+  if (readme !== undefined) {
+    const readmeText = safe(() => read(readme));
+    for (const src of sources) {
+      if (!src.judgeMissing || src.scripts === null || readmeText === null) continue;
+      for (const name of src.documented(readmeText)) {
+        if (name in src.scripts || src.exempt(name)) continue;
+        findings.push({
+          check: "documented_script_missing",
+          between: [readme, src.manifest],
+          detail: `${readme} says to run \`${src.display(name)}\`, which ${src.manifest} does not define`,
+        });
+      }
+    }
+  }
+
+  for (const lock of ecosystemLocks(eco)) {
+    if (lock.lockfile === null) continue;
+    for (const name of lock.unlocked) {
+      findings.push({
+        check: "dependency_unlocked",
+        between: [lock.manifest, lock.lockfile],
+        detail:
+          `${lock.manifest} declares ${name}, which ${lock.lockfile} does not carry, so an install ` +
+          `resolves it fresh rather than reproducing what was reviewed`,
+      });
+    }
+  }
+
+  const runbookText = runbook === undefined ? null : safe(() => read(runbook));
+  if (runbook !== undefined && runbookText !== null) {
+    for (const src of sources) {
+      if (src.scripts === null) continue;
+      for (const h of scriptHazards(src.scripts)) {
+        if (!src.invokes(h.script).test(runbookText)) continue;
+        const classified = new RegExp(
+          `${escapeRe(h.command.split(/\s+/)[0] ?? h.command)}[\\s\\S]{0,400}?` +
+            `(touches|mutates|persistent state|do not run|destructive|migrat)`,
+          "i",
+        ).test(runbookText);
+        if (classified) continue;
+        findings.push({
+          check: "runbook_command_touches_state",
+          between: [runbook, src.manifest],
+          detail:
+            `${runbook} tells the factory to run \`${src.display(h.script)}\`, and ${src.manifest} shows that ` +
+            `${describeHazard(h)}. The factory runs this on every verification, unattended, including ` +
+            `on pull requests that generated the change being applied. Either give the factory a ` +
+            `command without the side effect, or point it at a throwaway target and say so here.`,
+        });
+      }
+    }
+  }
+
   return findings;
+}
+
+function ecoCtx(input: ConsistencyInput, exists: (p: string) => boolean): EcoCtx {
+  const read = input.read ?? ((p: string) => readFileSync(join(input.root, p), "utf8"));
+  return { read: (p) => safe(() => read(p)), exists, files: input.files };
 }
 
 /** Escape a string for use inside a RegExp. */
