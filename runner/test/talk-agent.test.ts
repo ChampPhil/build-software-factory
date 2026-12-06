@@ -182,6 +182,66 @@ describe("the conversation, end to end", () => {
     expect(w.dispatched).toHaveLength(1);
   });
 
+  it("never takes a newer summary off the record when a dropped write is made again", async () => {
+    const { checkWritesLater, redoDroppedNow } = await import("../src/lib/dataref.js");
+    const w = world();
+    await w.seed();
+    const model = scripted([
+      { tool: { name: "propose_summary", input: proposal } },
+      { text: "Here is what I'd build." },
+      { tool: { name: "propose_summary", input: { ...proposal, build: "A button called Download." } } },
+      { text: "Corrected." },
+    ]);
+    const realGet = w.gh.get.bind(w.gh);
+    let drop = false;
+    w.gh.get = (async (url: string) => {
+      if (!url.includes("/compare/")) return realGet(url);
+      const status = drop ? "diverged" : "ahead";
+      drop = false;
+      return { status };
+    }) as typeof w.gh.get;
+    // Writes are checked as they are in a workflow: after the command has answered.
+    const vitest = process.env["VITEST"];
+    delete process.env["VITEST"];
+    checkWritesLater();
+    try {
+      let corrected = false;
+      await runTalk(
+        options(w, model.ask, {}, () => {
+          if (!corrected) {
+            corrected = true;
+            w.person("Call the button Download.");
+          }
+        }),
+      );
+      const before = (await readBrainstorm(w.gh, WI))!;
+      expect(before.summaries?.map((s) => s.version)).toEqual([1, 2]);
+      // What the record said after every write of the replay, as another reader (intake) would see it.
+      const seen: string[] = [];
+      const realSend = w.gh.send.bind(w.gh);
+      w.gh.send = (async (method: "POST" | "PATCH", path: string, body: unknown) => {
+        const r = await realSend(method, path, body);
+        if (method === "PATCH" && path.includes("/git/refs/")) {
+          const now = (await readBrainstorm(w.gh, WI))!;
+          seen.push(`${now.state}:${now.summaries?.map((s) => s.version).join(",")}`);
+        }
+        return r;
+      }) as typeof w.gh.send;
+      drop = true;
+      await redoDroppedNow();
+      expect(seen.filter((s) => s !== "parked:1,2")).toEqual([]);
+      const after = (await readBrainstorm(w.gh, WI))!;
+      expect(after.summaries?.at(-1)?.build).toBe("A button called Download.");
+      expect(after.turns).toEqual(before.turns);
+    } finally {
+      process.env["VITEST"] = vitest;
+      checkWritesLater(false);
+      const { checkWrites } = await import("../src/lib/dataref.js");
+      drop = false;
+      await checkWrites().catch(() => undefined);
+    }
+  }, 60_000);
+
   it("shows a reply was read while intake is still recording the request", async () => {
     const w = world();
     const model = scripted([{ text: "CSV or JSON?" }, { text: "CSV it is." }]);

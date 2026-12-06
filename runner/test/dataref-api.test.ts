@@ -223,3 +223,38 @@ describe("reading many records", () => {
     expect(held.size).toBe(150);
   });
 });
+
+describe("a dropped write found while a loop is waiting for a reply", () => {
+  it("is made again with the writes after it, without waiting to check any of them", async () => {
+    const { checkWrites, checkWritesLater } = await import("../src/lib/dataref.js");
+    const { gh } = fakeDataGitHub();
+    const dropped = new Set<string>();
+    const realGet = gh.get.bind(gh);
+    gh.get = (async (url: string) => {
+      const cmp = /\/compare\/(\w+)\.\.\./.exec(url);
+      return cmp !== null ? { status: dropped.has(cmp[1]!) ? "diverged" : "ahead" } : realGet(url);
+    }) as typeof gh.get;
+    const store = new DataRefStore(gh);
+    store.verifyDelaysMs = [400];
+    let n = 0;
+    const add = (v: string) => store.updateJson<{ v: string[] }, void>("t.json", (c) => ({ next: { v: [...(c?.v ?? []), `${v}${n++}`] }, result: undefined }), v);
+    checkWritesLater();
+    try {
+      await add("a");
+      dropped.add((await store.head())!);
+      await add("b");
+      await add("c");
+      await new Promise((r) => setTimeout(r, 450));
+      const from = Date.now();
+      await checkWrites({ dueOnly: true });
+      // Three writes made again; waiting to check each would take over a second.
+      expect(Date.now() - from).toBeLessThan(350);
+      expect(n).toBe(6);
+      dropped.clear();
+      await checkWrites();
+      expect(n).toBe(6);
+    } finally {
+      checkWritesLater(false);
+    }
+  });
+});

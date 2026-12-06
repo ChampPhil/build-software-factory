@@ -9,7 +9,8 @@ import { reportsHolding } from "./sandbox-reports.js";
 import type { GitHub } from "../lib/github.js";
 import { afterGates, rolesInOrder, type AfterGates } from "./run-plan.js";
 import { GATE_CHECKS, GATES_CHECK } from "./gates-run.js";
-import { failureKind, verifierOutcome, type VerifierOutcome } from "./verdict.js";
+import { ulidTime } from "./intake-run.js";
+import { agentGate, failureKind, verifierOutcome, type VerifierOutcome } from "./verdict.js";
 
 /**
  * A work item's life through one factory-run: started, gated, then cleared,
@@ -442,7 +443,11 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
   // triage; where `reproduce` is on the ref, that report is the same step.
   const recorded = (role: string): boolean => raw.some((r) => r.role === role || (role === "triage" && r.role === "reproduce"));
   const steps = stepsForRecord([...raw, ...carried.filter((c) => !recorded(stepRole(c.role)))]);
-  const activity = await activityFor(store, [actionsRun ?? "", opts.gatesRun ?? ""]);
+  // Only to be shown: a record that cannot find it still ends the run.
+  const talked = await conversationOf(store, item).catch(() => null);
+  const activity = [...(talked?.activity ?? []), ...(await activityFor(store, [actionsRun ?? "", opts.gatesRun ?? ""]))].sort();
+  // What the verifier concluded, for a record whose agent gate failed.
+  let agentWhy: VerifierOutcome | null = null;
   // A role of this run that the proxy stopped at its cap, as its own job
   // recorded it. gh-aw ends such a job as a success, so nothing else says so.
   const built = await budgetStopOf(store, actionsRun ?? "", BUDGET_ROLES);
@@ -454,6 +459,8 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
         runId: opts.runId, workItem: item.id, pipeline: item.pipeline,
         startedAt: startedAt ?? opts.now(), endedAt: opts.now(), attempt: opts.attempt,
         report, itemStatus: status, steps, checks, commit, activity,
+        ...(talked === null ? {} : { conversation: talked.conversation }),
+        ...(agentWhy === null ? {} : { verifier: agentWhy }),
       }),
     ),
   });
@@ -578,6 +585,9 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
     finalChecks = checks;
     finalHead = head;
     const agg = checks.find((c) => c.name === GATES_CHECK);
+    if (plannedGates(agg?.summary).get("agent")?.passed === false) {
+      agentWhy = await verifierOutcome(store, item.id, head).catch((): VerifierOutcome => ({ verdict: null, findings: [], stored: null }));
+    }
     // The verifier's own stop is on the gates' check for the commit.
     budget ??= budgetGateReason(agg?.summary);
     if (budget !== null) {
@@ -701,10 +711,13 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
     const at = opts.now();
     const ledger = await store.ledger(at);
     const waiting: WorkItemDoc = { ...item, status: "in_review", pr, reverifies: (item.reverifies ?? 0) + 1, last_error: null };
+    // The run stays open, and its record already says how each gate came out.
+    const sofar = record(report, finalChecks, finalHead, "in_review");
     await store.put(
       [
         { path: workItemPath(item.id), content: json(waiting) },
         { path: LEDGER, content: json(withStatus(ledger, waiting, "in_review", pr, at)) },
+        { path: sofar.path, content: json({ ...(JSON.parse(sofar.content) as object), outcome: "draft_pr", escalated: false }) },
       ],
       `run ${opts.runId}: ${item.id} verifier did not run; verifying PR #${pr} again (${waiting.reverifies} of ${MAX_REVERIFY})`,
     );
@@ -1532,6 +1545,7 @@ export async function reapStaleRuns(gh: GitHub, now: string): Promise<ReapReport
     // recorded, or it vanishes from Runs.
     if (item !== null && (await store.data.read(runPath(live.run))) === null && (await store.data.read(handoffPath(live.run))) === null) {
       const actions = live.actions_run === undefined ? "" : String(live.actions_run);
+      const talked = await conversationOf(store, item).catch(() => null);
       const report: AfterGatesReport = { next: requeue ? "requeued" : "stood_down", reason: "the run ended without finishing", pr: item.pr ?? null, attempt: live.attempt ?? 1 };
       changes.push({
         path: runPath(live.run),
@@ -1541,7 +1555,8 @@ export async function reapStaleRuns(gh: GitHub, now: string): Promise<ReapReport
             startedAt: live.started_at, endedAt: now, attempt: live.attempt ?? 1,
             report, itemStatus: item.status, checks: [], commit: null,
             steps: stepsForRecord(await stepsForRun(store, [live.run, actions])),
-            activity: await activityFor(store, [actions]),
+            activity: [...(talked?.activity ?? []), ...(await activityFor(store, [actions]))].sort(),
+            ...(talked === null ? {} : { conversation: talked.conversation }),
           }),
         ),
       });
@@ -1714,6 +1729,56 @@ export function stepsForRecord(steps: readonly StepReportDoc[]): StepReportDoc[]
 
 /** The order roles work in, which is the order a run lists its steps. */
 const STEP_ORDER: readonly string[] = ["setup", "talk", "brainstorm", "triage", "reproduce", "spec", "builder", "gardener", "hardener", "verifier", "briefer", "scorer"];
+
+/** What the conversation about a request did and spent, as its own run records hold it. */
+export interface Conversation {
+  readonly runs: readonly string[];
+  readonly cost_usd: number;
+  readonly duration_sec: number;
+}
+
+/** How long before its work item a conversation's job may have started: it does not wait for intake. */
+const TALK_LEAD_MS = 30 * 60_000;
+
+/**
+ * The conversation that led to a request's build. Each conversation job writes
+ * its own run record, which the request's build record did not mention, so a
+ * finished request showed nothing of what was said or what saying it cost. The
+ * spend stays in those records, so no total counts it twice; the build's record
+ * names them, repeats their sum and links their activity.
+ *
+ * @param store - the factory's data store
+ * @param item - the work item, and when it was opened
+ */
+export async function conversationOf(
+  store: FactoryStore,
+  item: { readonly id: string; readonly [k: string]: unknown },
+): Promise<{ readonly conversation: Conversation; readonly activity: readonly string[] } | null> {
+  const created = item["created_at"];
+  const opened = typeof created === "string" ? Date.parse(created) : Number.NaN;
+  const since = Number.isNaN(opened) ? 0 : opened - TALK_LEAD_MS;
+  const paths = (await store.data.list("runs/").catch(() => [] as readonly string[])).filter((p) => {
+    const at = ulidTime(p.slice("runs/".length).replace(/\.json$/, ""));
+    return p.endsWith(".json") && at !== null && at >= since;
+  });
+  await store.data.preload(paths);
+  type Talk = { id: string; work_item: string; cost_usd?: number; duration_sec?: number; activity?: string[]; steps?: { role?: string }[] };
+  const mine: Talk[] = [];
+  for (const p of paths) {
+    const run = await store.data.readJson<Talk>(p).catch(() => null);
+    if (run?.work_item === item.id && run.steps?.length === 1 && run.steps[0]!.role === "talk") mine.push(run);
+  }
+  if (mine.length === 0) return null;
+  mine.sort((a, b) => a.id.localeCompare(b.id));
+  return {
+    conversation: {
+      runs: mine.map((r) => r.id),
+      cost_usd: Math.round(mine.reduce((n, r) => n + (r.cost_usd ?? 0), 0) * 10_000) / 10_000,
+      duration_sec: mine.reduce((n, r) => n + (r.duration_sec ?? 0), 0),
+    },
+    activity: mine.flatMap((r) => r.activity ?? []),
+  };
+}
 
 /** The activity every step of these Actions runs left, as paths on the data ref. */
 export async function activityFor(store: FactoryStore, actionsRuns: readonly (string | number)[]): Promise<string[]> {
@@ -2081,6 +2146,10 @@ export function runRecord(input: {
   readonly commit: string | null;
   /** Paths of the activity each step left. */
   readonly activity?: readonly string[];
+  /** The conversation that led to this build; its spend is in its own records. */
+  readonly conversation?: Conversation;
+  /** What the verifier concluded about the commit, when its gate failed. */
+  readonly verifier?: VerifierOutcome;
 }): Record<string, unknown> {
   const outcome =
     input.report.next === "stood_down"
@@ -2101,17 +2170,36 @@ export function runRecord(input: {
     transcript: s.transcript,
     exit: s.exit,
   }));
+  // The agent gate has no check of its own: only the aggregate says whether it
+  // was planned and how it came out, and it is the aggregate's word, too, when
+  // a planned job failed before reporting a check.
+  const summary = input.checks.find((c) => c.name === GATES_CHECK)?.summary;
+  const planned = plannedGates(summary);
+  const entry = (name: "static" | "verification" | "agent", result: "pass" | "fail" | "skipped") => ({
+    gate: name,
+    attempt: input.attempt,
+    result,
+    ...(input.commit === null ? {} : { commit: input.commit }),
+  });
+  const judged = (name: "static" | "verification", checks: readonly string[]) => {
+    const said = planned.get(name);
+    if (said?.passed === false) return entry(name, said.ran ? "fail" : gate(checks));
+    const own = gate(checks);
+    return entry(name, own === "skipped" && said?.passed === true ? "pass" : own);
+  };
+  const agentEntry = () => {
+    const said = planned.get("agent");
+    if (said === undefined) return [];
+    if (said.passed) return [entry("agent", "pass")];
+    return [{ ...entry("agent", said.ran ? "fail" : "skipped"), failures: [agentFailure(summary, input.verifier)] }];
+  };
   const gates =
     input.checks.length === 0
       ? []
       : [
-          { gate: "static", attempt: input.attempt, result: gate(GATE_CHECKS.static), ...(input.commit === null ? {} : { commit: input.commit }) },
-          {
-            gate: "verification",
-            attempt: input.attempt,
-            result: gate(input.checks.map((c) => c.name).filter((n) => n.startsWith("factory/gate-") && !GATE_CHECKS.static.includes(n as never))),
-            ...(input.commit === null ? {} : { commit: input.commit }),
-          },
+          judged("static", GATE_CHECKS.static),
+          judged("verification", input.checks.map((c) => c.name).filter((n) => n.startsWith("factory/gate-") && !GATE_CHECKS.static.includes(n as never))),
+          ...agentEntry(),
         ];
   const cost = measuredCost(steps);
   return {
@@ -2131,7 +2219,29 @@ export function runRecord(input: {
     cost_usd: cost,
     escalated: outcome === "escalated",
     ...(input.activity === undefined || input.activity.length === 0 ? {} : { activity: [...input.activity] }),
+    ...(input.conversation === undefined ? {} : { conversation: { ...input.conversation, runs: [...input.conversation.runs] } }),
   };
+}
+
+/**
+ * The gates `factory/gates` says were planned, from its summary's lines
+ * (`summarizeGates`). `ran` is false for one that was skipped or never ran.
+ */
+export function plannedGates(summary: string | null | undefined): ReadonlyMap<string, { readonly passed: boolean; readonly ran: boolean }> {
+  const out = new Map<string, { passed: boolean; ran: boolean }>();
+  for (const line of (summary ?? "").split("\n")) {
+    const m = /^(static|verification|agent): planned, (success|failure|cancelled|skipped|did not run)\b/.exec(line.trim());
+    if (m !== null) out.set(m[1]!, { passed: m[2] === "success", ran: m[2] !== "skipped" && m[2] !== "did not run" });
+  }
+  return out;
+}
+
+/** Why the agent gate did not pass: what the aggregate wrote, or else what the verifier's report says. */
+function agentFailure(summary: string | null | undefined, verifier: VerifierOutcome | undefined): { rule: string; message: string } {
+  const outcome = verifier ?? { verdict: null, findings: [], stored: null };
+  const wrote = (summary ?? "").split("\n").map((l) => l.trim()).find((l) => l.startsWith("agent: ") && !/^agent: (not )?planned,/.test(l));
+  const said = wrote ?? (outcome.verdict === "pass" ? "agent: the verifier's job did not succeed" : agentGate("success", outcome).note ?? "agent: failed");
+  return { rule: outcome.verdict ?? "no_verdict", message: said.slice("agent: ".length) };
 }
 
 /* -------------------------------------------------------------- PR closed */

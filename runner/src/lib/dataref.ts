@@ -73,11 +73,9 @@ interface Unchecked {
 }
 
 const unchecked: Unchecked[] = [];
-/** True while a dropped write is being made again: it is checked there and then. */
-let remaking = false;
-/** Paths a dropped write touched: later writes to them are made again too, in order. */
-const replaying = new Set<string>();
 let later = false;
+/** A ref that keeps losing writes is not one to keep writing to. */
+const MAX_REMADE = 24;
 
 /**
  * Checking that a write stayed on the ref takes 15 seconds. A command someone
@@ -88,19 +86,47 @@ export function checkWritesLater(on = true): void {
   later = on;
 }
 
-/** Make again, in order, whatever was dropped. `dueOnly` never waits. */
+/**
+ * Make a dropped write again, and with it every write still unchecked that
+ * touched the same paths, in order. None of them is checked there and then:
+ * each joins the queue as a new write. Checking them one at a time, 15 seconds
+ * each, held a conversation's loop for over two minutes, and the person's
+ * agreement to the build sat unread all that while.
+ */
+async function makeAgain(first: Unchecked): Promise<number> {
+  const paths = new Set(first.paths);
+  const again = [first];
+  for (let i = 0; i < unchecked.length; ) {
+    const w = unchecked[i]!;
+    if (!w.paths.some((p) => paths.has(p))) {
+      i++;
+      continue;
+    }
+    for (const p of w.paths) paths.add(p);
+    again.push(...unchecked.splice(i, 1));
+  }
+  process.stderr.write(`a write to ${first.paths.join(", ")} was dropped from the ref; making it again\n`);
+  const was = later;
+  later = true;
+  try {
+    for (const w of again) await w.redo();
+  } finally {
+    later = was;
+  }
+  return again.length;
+}
+
+/** Make again whatever was dropped. `dueOnly` never waits. */
 export async function checkWrites(opts: { readonly dueOnly?: boolean } = {}): Promise<void> {
+  let remade = 0;
   while (unchecked.length > 0) {
     const w = unchecked[0]!;
     if (opts.dueOnly === true && Date.now() < w.at + (w.store.verifyDelaysMs.at(-1) ?? 0)) return;
     unchecked.shift();
-    const dropped = await w.store.lost(w.sha, w.at);
-    if (!dropped && !w.paths.some((p) => replaying.has(p))) continue;
-    if (dropped) process.stderr.write(`a write to ${w.paths.join(", ")} was dropped from the ref; making it again\n`);
-    for (const p of w.paths) replaying.add(p);
-    await w.store.checkedNow(w.redo);
+    if (!(await w.store.lost(w.sha, w.at))) continue;
+    if (remade >= MAX_REMADE) throw new Error(`writes to ${w.paths.join(", ")} keep being dropped from the ref`);
+    remade += await makeAgain(w);
   }
-  replaying.clear();
 }
 
 /**
@@ -110,16 +136,10 @@ export async function checkWrites(opts: { readonly dueOnly?: boolean } = {}): Pr
  * other write.
  */
 export async function redoDroppedNow(): Promise<void> {
-  const again = new Set<string>();
-  for (const w of unchecked.splice(0)) {
-    const dropped = await w.store.gone(w.sha);
-    if (!dropped && !w.paths.some((p) => again.has(p))) {
-      unchecked.push(w);
-      continue;
-    }
-    if (dropped) process.stderr.write(`a write to ${w.paths.join(", ")} was dropped from the ref; making it again\n`);
-    for (const p of w.paths) again.add(p);
-    await w.redo();
+  for (const w of [...unchecked]) {
+    if (!unchecked.includes(w) || !(await w.store.gone(w.sha))) continue;
+    unchecked.splice(unchecked.indexOf(w), 1);
+    await makeAgain(w);
   }
 }
 
@@ -432,7 +452,7 @@ export class DataRefStore implements Loader {
         );
         const passing = paths.length > 0 && paths.every((p) => p.startsWith("live/"));
         if (opts.verify !== false && !(opts.verify === undefined && passing) && this.verifyDelaysMs.length > 0) {
-          if (later || (opts.verify === undefined && !remaking)) {
+          if (later || opts.verify === undefined) {
             unchecked.push({ store: this, sha, at: Date.now(), paths, redo: () => this.commitWithRetry(build, message, attempts, opts) });
           } else if (await this.lost(sha)) {
             process.stderr.write(`the write "${message}" was dropped from ${this.ref}; making it again\n`);
@@ -535,18 +555,6 @@ export class DataRefStore implements Loader {
 
   /** When a write is checked after it lands; none under the test runner unless a test sets them. */
   verifyDelaysMs: readonly number[] = process.env["VITEST"] === undefined ? [5_000, 15_000] : [];
-
-  /** A write made again is checked before anything else goes on. */
-  async checkedNow<T>(write: () => Promise<T>): Promise<T> {
-    const was = { later, remaking };
-    later = false;
-    remaking = true;
-    try {
-      return await write();
-    } finally {
-      ({ later, remaking } = was);
-    }
-  }
 
   /**
    * Whether a commit this store wrote at `since` has been dropped from the ref:
