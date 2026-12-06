@@ -824,3 +824,40 @@ describe("a run whose finishing step met a spent rate limit", () => {
     expect(files.has(`live/${RUN}.json`)).toBe(false);
   });
 });
+
+describe("a run that opened no pull request and never wrote its record", () => {
+  const world = (jobs: { name: string; conclusion: string }[]) => {
+    const w = fakeGh([[]]);
+    const gh = w.gh as unknown as { get: (p: string) => Promise<unknown> };
+    const inner = gh.get;
+    gh.get = async (path: string) => {
+      if (path.endsWith("/actions/runs/42")) return { status: "completed" };
+      if (path.includes("/actions/runs/42/jobs")) return { jobs };
+      if (path.includes("/pulls?state=open")) return [];
+      return inner(path);
+    };
+    return w;
+  };
+  beforeEach(() => {
+    files.set(`work-items/${WI}.json`, JSON.stringify({ ...item("running"), runs: [RUN] }));
+    files.set(`live/${RUN}.json`, JSON.stringify({ run: RUN, work_item: WI, started_at: "2026-11-20T00:00:00Z", attempt: 1, actions_run: 42 }));
+    files.set("steps/42/spec-1.json", JSON.stringify({ role: "spec", run_id: "42", attempt: 1, at: "2026-11-20T00:10:00Z", cost_usd: 0.22, duration_sec: 60 }));
+  });
+
+  it("is finished late when its finishing step is what failed", async () => {
+    const w = world([{ name: "spec / agent", conclusion: "failure" }, { name: "build", conclusion: "skipped" }, { name: "after-gates", conclusion: "failure" }]);
+    await expect(reapStaleRuns(w.gh, "2026-11-20T01:00:00Z")).resolves.toEqual({ reaped: [] });
+    const done = await finishStalledRuns({ gh: w.gh, now: () => "2026-11-20T01:00:00Z", maxAttempts: 3 });
+    expect(done).toEqual([{ run: RUN, work_item: WI, next: "requeued", pr: null }]);
+    expect(JSON.parse(files.get(`runs/${RUN}.json`)!)).toMatchObject({ cost_usd: 0.22 });
+    expect(files.has(`live/${RUN}.json`)).toBe(false);
+  });
+
+  it("is recorded by the reaper when the run was lost some other way", async () => {
+    const w = world([{ name: "spec / agent", conclusion: "cancelled" }, { name: "after-gates", conclusion: "cancelled" }]);
+    await expect(finishStalledRuns({ gh: w.gh, now: () => "2026-11-20T01:00:00Z", maxAttempts: 3 })).resolves.toEqual([]);
+    await reapStaleRuns(w.gh, "2026-11-20T01:00:00Z");
+    expect(JSON.parse(files.get(`runs/${RUN}.json`)!)).toMatchObject({ outcome: "failed", cost_usd: 0.22 });
+    expect(JSON.parse(files.get(`work-items/${WI}.json`)!).status).toBe("queued");
+  });
+});

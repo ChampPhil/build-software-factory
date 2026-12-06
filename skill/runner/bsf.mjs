@@ -16965,9 +16965,14 @@ function queuedPullNumber(headRef) {
 function planGates(req) {
   const done = new Set(req.alreadyChecked[req.commit] ?? []);
   const reasons = [];
+  const unverified = req.agentVerified !== true;
   if (done.has("static") && done.has("verification")) {
-    reasons.push(`commit ${req.commit} was already checked; results are keyed by commit`);
-    return { static: false, tests: false, coverage: false, agentVerification: false, reasons };
+    const wanted = req.actor === "human" ? req.labels.includes(req.verifyLabel) : req.actor === "agent" && (!req.isUpdateFromMain || req.mainTouchesFeatureFolders);
+    const agentVerification = wanted && unverified;
+    reasons.push(
+      agentVerification ? `commit ${req.commit} passed its static rules and tests, but the verifier has not passed it: agent verification runs` : `commit ${req.commit} was already checked; results are keyed by commit`
+    );
+    return { static: false, tests: false, coverage: false, agentVerification, reasons };
   }
   const runStatic = !done.has("static");
   const verificationDone = done.has("verification");
@@ -16983,12 +16988,12 @@ function planGates(req) {
       static: runStatic,
       tests: !verificationDone,
       coverage: !verificationDone,
-      agentVerification: labelled && !verificationDone,
+      agentVerification: labelled && unverified,
       reasons
     };
   }
   if (req.isUpdateFromMain) {
-    const agentVerification = req.mainTouchesFeatureFolders && !verificationDone;
+    const agentVerification = req.mainTouchesFeatureFolders && unverified;
     reasons.push(
       agentVerification ? "queue update, and main's changes touch this PR's feature folders: agent verification re-runs" : "queue update: static rules and tests re-run, agent verification does not"
     );
@@ -16998,7 +17003,7 @@ function planGates(req) {
     static: runStatic,
     tests: !verificationDone,
     coverage: !verificationDone,
-    agentVerification: !verificationDone,
+    agentVerification: unverified,
     reasons
   };
 }
@@ -29956,7 +29961,9 @@ var init_pr_report = __esm({
 // src/commands/verdict.ts
 var verdict_exports = {};
 __export(verdict_exports, {
+  AGENT_PASS_LINE: () => AGENT_PASS_LINE,
   agentGate: () => agentGate,
+  agentVerifiedOn: () => agentVerifiedOn,
   failureKind: () => failureKind,
   rerunFailedGates: () => rerunFailedGates,
   verifierOutcome: () => verifierOutcome
@@ -29982,8 +29989,12 @@ async function rerunFailedGates(opts) {
     const latest = [...r.workflow_runs].sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
     if (latest !== void 0 && latest.status === "completed") {
       if (latest.conclusion === "success") return `the gates on ${opts.sha.slice(0, 7)} already passed (run ${latest.id}); nothing to run again`;
-      await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/runs/${latest.id}/rerun-failed-jobs`, {});
-      return `ran the failed jobs of run ${latest.id} again for ${opts.sha.slice(0, 7)}`;
+      const listed = await opts.gh.get(`repos/${opts.gh.repo}/actions/runs/${latest.id}/jobs?per_page=100`).catch(() => ({ jobs: [] }));
+      const verifierFailed = (listed.jobs ?? []).some(
+        (j) => /^agent-verification(-host)?( \/ |$)/.test(j.name) && j.conclusion !== "success" && j.conclusion !== "skipped"
+      );
+      await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/runs/${latest.id}/${verifierFailed ? "rerun-failed-jobs" : "rerun"}`, {});
+      return `ran ${verifierFailed ? "the failed jobs of " : ""}run ${latest.id} again for ${opts.sha.slice(0, 7)}`;
     }
     if (waited >= opts.waitMs) throw new Error(`no finished factory-gates run for ${opts.sha.slice(0, 7)} within ${Math.round(opts.waitMs / 6e4)} minutes`);
     await sleep2(opts.pollMs);
@@ -29992,6 +30003,7 @@ async function rerunFailedGates(opts) {
 }
 function agentGate(job, outcome2) {
   if (job !== "success") return { result: job, note: null };
+  if (outcome2.verdict === "pass") return { result: "success", note: AGENT_PASS_LINE };
   if (outcome2.verdict === "fail") {
     const n = outcome2.findings.length;
     return { result: "failure", note: `agent: the verifier judged this commit and rejected it${n === 0 ? "" : ` (${n} finding${n === 1 ? "" : "s"})`}` };
@@ -29999,16 +30011,26 @@ function agentGate(job, outcome2) {
   if (outcome2.verdict === "could_not_verify") {
     return { result: "failure", note: "agent: the verifier could not run its checks, so nothing is known about this commit" };
   }
-  return { result: job, note: null };
+  return {
+    result: "failure",
+    note: "agent: could not verify: there is no verdict from the verifier for this commit. Its job ended without the agent judging it (refused to start, over budget, skipped or crashed)"
+  };
+}
+function agentVerifiedOn(runs) {
+  const newest = runs.filter((r) => r.name === "factory/gates" && /^agent: planned/m.test(r.output?.summary ?? "")).sort((a, b) => b.id - a.id)[0];
+  const lines = (newest?.output?.summary ?? "").split("\n").map((l) => l.trim());
+  return lines.includes("agent: planned, success") && lines.includes(AGENT_PASS_LINE);
 }
 function failureKind(onlyAgentFailed, outcome2) {
   if (!onlyAgentFailed) return "change_rejected";
   return outcome2.verdict === "fail" ? "change_rejected" : "infrastructure";
 }
+var AGENT_PASS_LINE;
 var init_verdict = __esm({
   "src/commands/verdict.ts"() {
     "use strict";
     init_pr_report();
+    AGENT_PASS_LINE = "agent: the verifier passed this commit";
   }
 });
 
@@ -30025,6 +30047,7 @@ __export(run_lifecycle_exports, {
   advanceLiveFromSteps: () => advanceLiveFromSteps,
   agentFinishedCleanly: () => agentFinishedCleanly,
   agentOnlyFailure: () => agentOnlyFailure,
+  agentRan: () => agentRan,
   announceTerminalState: () => announceTerminalState,
   announceTriage: () => announceTriage,
   clearHeldChange: () => clearHeldChange,
@@ -30051,12 +30074,14 @@ __export(run_lifecycle_exports, {
   openedRunRecord: () => openedRunRecord,
   parseBudgetKey: () => parseBudgetKey,
   prClosed: () => prClosed,
+  provenBuildResult: () => provenBuildResult,
   pullOfActionsRun: () => pullOfActionsRun,
   reapDeadRuns: () => reapDeadRuns,
   reapStaleRuns: () => reapStaleRuns,
   recordLiveProgress: () => recordLiveProgress,
   recordStepRejection: () => recordStepRejection,
   releasedPath: () => releasedPath,
+  requireAgent: () => requireAgent,
   retryComment: () => retryComment,
   retryReviewedItem: () => retryReviewedItem,
   rolesFromStepPaths: () => rolesFromStepPaths,
@@ -30269,7 +30294,7 @@ async function finishRun(opts) {
   let finalChecks = [];
   let finalHead = null;
   if (pr === null) {
-    const buildRan = opts.buildResult !== "" && opts.buildResult !== "not run" && opts.buildResult !== "skipped";
+    const buildRan = !["", "not run", "skipped", "refused"].includes(opts.buildResult);
     const requeues = item.requeues ?? 0;
     const said2 = await saidIncomplete(store, live?.actions_run === void 0 ? "" : String(live.actions_run), ["brainstorm", "triage", "reproduce", "spec", "hardener", "builder"]);
     const ended = said2 === null ? `the run ended before the build (${opts.buildResult || "not run"})` : `the ${said2.step} agent could not finish: ${said2.detail}`;
@@ -30316,8 +30341,10 @@ async function finishRun(opts) {
     };
     const deadline = Date.parse(opts.now()) + opts.waitMs;
     let head = (await opts.gh.pull(pr)).head.sha;
-    let checks = stray.length > 0 ? [] : await gateChecks(opts.gh, head);
-    for (; stray.length === 0; ) {
+    const unbuilt = opts.buildResult === "refused";
+    const stopped = unbuilt || stray.length > 0;
+    let checks = stopped ? [] : await gateChecks(opts.gh, head);
+    for (; !stopped; ) {
       const agg2 = checks.find((c) => c.name === GATES_CHECK);
       if (agg2 !== void 0 && agg2.status === "completed") break;
       if (Date.parse(opts.now()) >= deadline) break;
@@ -30328,7 +30355,9 @@ async function finishRun(opts) {
     finalChecks = checks;
     finalHead = head;
     const agg = checks.find((c) => c.name === GATES_CHECK);
-    if (stray.length > 0) {
+    if (unbuilt) {
+      report = { next: "escalate", reason: `the builder did not run, so the change this run was to make to PR #${pr} was not made: ${AGENT_NEVER_RAN}`, pr, attempt: opts.attempt };
+    } else if (stray.length > 0) {
       report = strayReport;
     } else if ((agg === void 0 || agg.status !== "completed") && opts.waitMs <= 0) {
       report = { next: "awaiting_gates", reason: `${GATES_CHECK} has not reported on ${head.slice(0, 7)} yet`, pr, attempt: opts.attempt };
@@ -30427,7 +30456,7 @@ async function finishRun(opts) {
     const head = finalHead ?? (await opts.gh.pull(pr)).head.sha;
     await opts.gh.dispatchWorkflow("factory-reverify.yml", void 0, { pr_number: String(pr), head_sha: head }).catch(async (e) => {
       await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${pr}/comments`, {
-        body: `The verifier could not run its checks on this commit, so the change has not been judged. The factory tried to run it again but could not (${e.message.split("\n")[0] ?? "dispatch failed"}). Re-run the failed jobs of the latest \`factory-gates\` run, or upgrade the factory so it can do this itself.`
+        body: `The verifier could not run its checks on this commit, so the change has not been judged. The factory tried to run it again but could not (${e.message.split("\n")[0] ?? "dispatch failed"}). Re-run all jobs of the latest \`factory-gates\` run, or upgrade the factory so it can do this itself.`
       }).catch(() => void 0);
     });
     await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${pr}/comments`, {
@@ -30803,7 +30832,20 @@ async function buildResultOf(gh, actionsRun) {
   const { jobs } = await gh.get(`repos/${gh.repo}/actions/runs/${actionsRun}/jobs?per_page=100`);
   const ran = (jobs ?? []).filter((j) => /^(build|build-host|hardener)( \/ |$)/.test(j.name) && j.conclusion !== "skipped");
   if (ran.length === 0) return "";
-  return ran.find((j) => j.conclusion === "failure" || j.conclusion === "cancelled")?.conclusion ?? "success";
+  const bad = ran.find((j) => j.conclusion === "failure" || j.conclusion === "cancelled")?.conclusion;
+  if (bad !== void 0 && bad !== null) return bad;
+  return BUILD_JOBS.some((j) => agentRan(jobs ?? [], j)) ? "success" : "refused";
+}
+async function finishingFailed(gh, actionsRun) {
+  return (await runJobs(gh, actionsRun)).some((j) => j.name === "after-gates" && (j.conclusion === "failure" || j.conclusion === "timed_out"));
+}
+async function unopenedBuildResult(gh, actionsRun) {
+  const jobs = await runJobs(gh, actionsRun);
+  const ran = jobs.filter((j) => /^(build|build-host)( \/ |$)/.test(j.name) && j.conclusion !== "skipped");
+  if (ran.length === 0) return "skipped";
+  const bad = ran.find((j) => j.conclusion === "failure" || j.conclusion === "cancelled")?.conclusion;
+  if (bad !== void 0 && bad !== null) return bad;
+  return BUILD_JOBS.some((j) => agentRan(jobs, j)) ? "success" : "refused";
 }
 async function finishStalledRuns(opts) {
   const store = new FactoryStore(opts.gh);
@@ -30819,8 +30861,8 @@ async function finishStalledRuns(opts) {
       if (await actionsRunStatus(opts.gh, live.actions_run) !== "completed") continue;
       const running = item.status === "running";
       const pr = running ? item.pr ?? await pullOfActionsRun(opts.gh, live.actions_run) : item.pr ?? null;
-      if (running && pr === null) continue;
-      const built = pr === null ? "" : running && item.pr !== null && item.pr !== void 0 ? await buildResultOf(opts.gh, live.actions_run) : "success";
+      if (running && pr === null && !await finishingFailed(opts.gh, live.actions_run)) continue;
+      const built = pr === null ? running ? await unopenedBuildResult(opts.gh, live.actions_run) : "" : running && item.pr !== null && item.pr !== void 0 ? await buildResultOf(opts.gh, live.actions_run) : "success";
       if (running && pr !== null) {
         await opts.publish?.(item.id, pr).catch((e) => opts.log?.(`PR #${pr}: its report is not on it yet (${e instanceof Error ? e.message.split("\n")[0] : String(e)})`));
       }
@@ -30865,8 +30907,32 @@ async function reapStaleRuns(gh, now) {
     if (requeue && live.actions_run !== void 0 && Date.parse(now) - Date.parse(live.started_at) < STALE_MS) {
       const opened = item.pr ?? await pullOfActionsRun(gh, live.actions_run).catch(() => "unknown");
       if (opened !== null && opened !== void 0) continue;
+      if (await finishingFailed(gh, live.actions_run).catch(() => false)) continue;
     }
     changes.push({ path: p, content: null });
+    if (item !== null && await store.data.read(runPath(live.run)) === null && await store.data.read(handoffPath(live.run)) === null) {
+      const actions = live.actions_run === void 0 ? "" : String(live.actions_run);
+      const report = { next: requeue ? "requeued" : "stood_down", reason: "the run ended without finishing", pr: item.pr ?? null, attempt: live.attempt ?? 1 };
+      changes.push({
+        path: runPath(live.run),
+        content: json(
+          runRecord({
+            runId: live.run,
+            workItem: item.id,
+            pipeline: item.pipeline,
+            startedAt: live.started_at,
+            endedAt: now,
+            attempt: live.attempt ?? 1,
+            report,
+            itemStatus: item.status,
+            checks: [],
+            commit: null,
+            steps: stepsForRecord(await stepsForRun(store, [live.run, actions])),
+            activity: await activityFor(store, [actions])
+          })
+        )
+      });
+    }
     if (requeue) {
       changes.push({ path: workItemPath(item.id), content: json({ ...item, status: "queued" }) });
       ledger = withStatus(ledger, item, "queued", item.pr ?? null, now);
@@ -31420,6 +31486,24 @@ function agentFinishedCleanly(jobs, step) {
   if (agent?.conclusion !== "success") return false;
   return mine.every((j) => part(j) === "conclusion" || j.conclusion === "success" || j.conclusion === "skipped");
 }
+function agentRan(jobs, caller) {
+  return jobs.some((j) => j.name.toLowerCase() === `${caller} / agent` && j.conclusion === "success");
+}
+async function runJobs(gh, runId2) {
+  return (await gh.get(`repos/${gh.repo}/actions/runs/${runId2}/jobs?per_page=100`)).jobs ?? [];
+}
+async function requireAgent(opts) {
+  if (agentRan(await runJobs(opts.gh, opts.runId), opts.step)) return true;
+  await recordStepRejection(opts.gh, opts.runId, opts.step, AGENT_NEVER_RAN, opts.now, "incomplete");
+  return false;
+}
+async function provenBuildResult(opts) {
+  if (opts.claimed !== "success") return opts.claimed;
+  const jobs = await runJobs(opts.gh, opts.runId);
+  if (BUILD_JOBS.some((j) => agentRan(jobs, j))) return "success";
+  await recordStepRejection(opts.gh, opts.runId, "builder", AGENT_NEVER_RAN, opts.now, "incomplete");
+  return "refused";
+}
 function postStepRejectedOutput(jobs, step) {
   const mine = jobs.filter((j) => j.name.toLowerCase().startsWith(`${step} / `) || j.name.toLowerCase().startsWith(`${step}/`));
   const agent = mine.find((j) => j.name.split("/").pop().trim().toLowerCase() === "agent");
@@ -31533,7 +31617,7 @@ function parseBudgetKey(key) {
   const m = /^(\d+)-(\d+)-(.+)$/.exec(key);
   return m === null ? null : { run: m[1], attempt: Number(m[2]), role: m[3] };
 }
-var gateFailuresPath, handoffPath, MAX_TEXT2, MAX_REVISIONS, HOLD_LABEL, MAX_REVERIFY, TRIAGE_OUTCOMES, TRIAGE_STATUS, TRIAGE_LABEL, triageMarker, STATUS_FRESH_MS, runStatuses, FINISHING_MS, STALE_MS, reapDeadRuns, releasedPath, RECORD_ROLES, JOB_ROLE, STEP_ORDER, OUTCOME, STATUS_OUTCOME, DROPPABLE, stepErrorPath, FACTORY_FAULTS, NOT_YOURS;
+var gateFailuresPath, handoffPath, MAX_TEXT2, MAX_REVISIONS, HOLD_LABEL, MAX_REVERIFY, TRIAGE_OUTCOMES, TRIAGE_STATUS, TRIAGE_LABEL, triageMarker, STATUS_FRESH_MS, runStatuses, FINISHING_MS, STALE_MS, reapDeadRuns, releasedPath, RECORD_ROLES, JOB_ROLE, STEP_ORDER, OUTCOME, STATUS_OUTCOME, DROPPABLE, stepErrorPath, FACTORY_FAULTS, NOT_YOURS, AGENT_NEVER_RAN, BUILD_JOBS;
 var init_run_lifecycle = __esm({
   "src/commands/run-lifecycle.ts"() {
     "use strict";
@@ -31603,6 +31687,8 @@ var init_run_lifecycle = __esm({
       /command not found|not installed (in|on) (this|the) (runner|container|sandbox)|\b[A-Z_]{4,} (is|are) unset\b|it was missing /
     ];
     NOT_YOURS = "This is a factory problem, not something you need to answer.";
+    AGENT_NEVER_RAN = "its agent did not run (refused to start, over budget or skipped), although its job ended as a success";
+    BUILD_JOBS = ["build", "build-host", "hardener"];
   }
 });
 
@@ -80006,7 +80092,7 @@ var USAGE2 = `bsf ${VERSION3} \u2014 Build Software Factory runner
   bsf fetch-gate-failures WORK_ITEM --out PATH
   bsf write-triage WORK_ITEM --from PATH
   bsf guardrails record [--out PATH]
-  bsf run status WORK_ITEM
+  bsf run status WORK_ITEM [--ran STEP]
   bsf run fail-step WORK_ITEM --step triage
   bsf run record-incomplete --step ROLE [--from FILE]
   bsf run announce WORK_ITEM
@@ -80593,8 +80679,19 @@ async function main(argv) {
         checked = checkedFromCheckRuns(await new GitHub({ repo: requireRepo() }).checkRunsFor(commit));
       } catch {
       }
+      let agentVerified = false;
+      try {
+        const { agentVerifiedOn: agentVerifiedOn2 } = await Promise.resolve().then(() => (init_verdict(), verdict_exports));
+        const gh = new GitHub({ repo: requireRepo() });
+        const r = await gh.get(
+          `repos/${gh.repo}/commits/${commit}/check-runs?check_name=${encodeURIComponent(GATES_CHECK)}&filter=all&per_page=100`
+        );
+        agentVerified = agentVerifiedOn2(r.check_runs);
+      } catch {
+      }
       const plan = planGates({
         commit,
+        agentVerified,
         actor,
         labels,
         alreadyChecked: { [commit]: checked },
@@ -80808,23 +80905,25 @@ async function gatesRecord(args) {
   let agent = result("agent");
   let agentNote = null;
   const workItem = typeof args["work-item"] === "string" ? args["work-item"] : "";
-  if (planned("plan-agent") && agent === "success" && workItem !== "") {
+  if (planned("plan-agent") && agent === "success") {
+    const { verifierOutcome: verifierOutcome2, agentGate: agentGate2 } = await Promise.resolve().then(() => (init_verdict(), verdict_exports));
+    let outcome2 = { verdict: null, findings: [], stored: null };
     try {
-      const { FactoryStore: FactoryStore4 } = await Promise.resolve().then(() => (init_store(), store_exports));
-      const { verifierOutcome: verifierOutcome2, agentGate: agentGate2 } = await Promise.resolve().then(() => (init_verdict(), verdict_exports));
-      const gh = new GitHub({ repo: requireRepo() });
-      const outcome2 = await verifierOutcome2(new FactoryStore4(gh), workItem, commit);
-      const g = agentGate2(agent, outcome2);
-      agent = g.result;
-      agentNote = g.note;
-      const pr = Number(args["pr"]);
-      if (Number.isInteger(pr) && pr > 0) {
-        const { postVerdict: postVerdict2 } = await Promise.resolve().then(() => (init_verdict_comment(), verdict_comment_exports));
-        process.stdout.write(`${await postVerdict2(gh, pr, commit, outcome2)}
-`);
+      if (workItem !== "") {
+        const { FactoryStore: FactoryStore4 } = await Promise.resolve().then(() => (init_store(), store_exports));
+        outcome2 = await verifierOutcome2(new FactoryStore4(new GitHub({ repo: requireRepo() })), workItem, commit);
       }
     } catch (e) {
-      process.stdout.write(`could not read the verifier's verdict (${e instanceof Error ? e.message : String(e)}); using how its job ended
+      process.stdout.write(`could not read the verifier's verdict (${e instanceof Error ? e.message : String(e)})
+`);
+    }
+    const g = agentGate2(agent, outcome2);
+    agent = g.result;
+    agentNote = g.note;
+    const pr = Number(args["pr"]);
+    if (Number.isInteger(pr) && pr > 0) {
+      const { postVerdict: postVerdict2 } = await Promise.resolve().then(() => (init_verdict_comment(), verdict_comment_exports));
+      process.stdout.write(`${await postVerdict2(new GitHub({ repo: requireRepo() }), pr, commit, outcome2)}
 `);
     }
   }
@@ -81301,11 +81400,19 @@ roles: ${roles.join(" -> ") || "(none)"}
     const status = await itemStatus2(gh, third);
     process.stdout.write(`${third} is ${status}
 `);
+    const step = typeof args["ran"] === "string" ? args["ran"] : "";
+    let proven = true;
+    if (step !== "" && status === "running") {
+      const { requireAgent: requireAgent2 } = await Promise.resolve().then(() => (init_run_lifecycle(), run_lifecycle_exports));
+      proven = await requireAgent2({ gh, runId: process.env["GITHUB_RUN_ID"] ?? "", step, now: nowIso() });
+      if (!proven) process.stdout.write(`the ${step} agent did not run; the run goes no further
+`);
+    }
     setOutput("status", status);
-    setOutput("proceed", String(status === "running"));
-    if (status === "running") {
+    setOutput("proceed", String(status === "running" && proven));
+    if (status === "running" && proven) {
       const item = await new FactoryStore4(gh).get(workItemPath2(third), "work-item").catch(() => null);
-      const nextStage = item?.request_kind === "bug" && typeof item.triage_reason !== "string" ? "triage" : "spec";
+      const nextStage = step === "spec" ? "builder" : item?.request_kind === "bug" && typeof item.triage_reason !== "string" ? "triage" : "spec";
       await setLiveStepForItem2(gh, third, nextStage).catch(() => void 0);
     }
     return 0;
@@ -81436,7 +81543,7 @@ ${r.kind === "retried" ? `Started attempt ${String(r.attempt)}: ` : r.kind === "
     return 0;
   }
   if (second === "after-gates" && third !== void 0 && args["static"] === void 0) {
-    const { finishRun: finishRun2 } = await Promise.resolve().then(() => (init_run_lifecycle(), run_lifecycle_exports));
+    const { finishRun: finishRun2, provenBuildResult: provenBuildResult2 } = await Promise.resolve().then(() => (init_run_lifecycle(), run_lifecycle_exports));
     const runIdArg = args["run-id"];
     if (typeof runIdArg !== "string" || runIdArg === "") die("usage: bsf run after-gates WORK_ITEM --run-id R ...");
     const cfg = await factoryConfig().catch(() => ({}));
@@ -81464,7 +81571,12 @@ ${r.kind === "retried" ? `Started attempt ${String(r.attempt)}: ` : r.kind === "
       attempt: Number.isInteger(attempt) && attempt > 0 ? attempt : 1,
       maxAttempts: cfg.limits?.retry_cap ?? 3,
       pr: Number.isInteger(pr) && pr > 0 ? pr : null,
-      buildResult: typeof args["build-result"] === "string" ? args["build-result"] : "",
+      buildResult: await provenBuildResult2({
+        gh: new GitHub({ repo: requireRepo() }),
+        runId: process.env["GITHUB_RUN_ID"] ?? "",
+        claimed: typeof args["build-result"] === "string" ? args["build-result"] : "",
+        now: nowIso()
+      }),
       now: nowIso,
       waitMs: waitMin * 6e4,
       // Each poll is two API calls on an App installation every repo shares.

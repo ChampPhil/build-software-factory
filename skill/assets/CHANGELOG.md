@@ -6,6 +6,12 @@ sees in their upgrade pull request.
 
 ## v0.8.0 (2026-12-05)
 
+- A planned agent verification passes only on the verifier's own `pass` for the
+  commit: an agent refused, over budget, skipped or crashed fails the gate even
+  when its job ended as a success, a later gates run on the commit verifies it
+  again, and triage, reproduction, hardener, spec and builder are likewise
+  proven by their agent job. A run that opened no pull request and lost its
+  finishing step now gets its run record.
 - `bsf watch` reads the factory's records over git, says a spent request limit
   once and waits it out instead of asking again every five seconds.
 - A conversation read while GitHub had dropped one of its writes keeps what was

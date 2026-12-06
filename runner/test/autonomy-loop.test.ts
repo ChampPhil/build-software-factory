@@ -45,8 +45,9 @@ vi.mock("../src/lib/store.js", async (orig) => {
   return { ...real, FactoryStore };
 });
 
-const { finishRun, retryReviewedItem, retryComment, agentOnlyFailure, stepsFromRef } = await import("../src/commands/run-lifecycle.js");
-const { agentGate, failureKind, verifierOutcome, rerunFailedGates } = await import("../src/commands/verdict.js");
+const { finishRun, retryReviewedItem, retryComment, agentOnlyFailure, stepsFromRef, requireAgent, provenBuildResult } = await import("../src/commands/run-lifecycle.js");
+const { agentGate, agentVerifiedOn, failureKind, verifierOutcome, rerunFailedGates } = await import("../src/commands/verdict.js");
+const { summarizeGates } = await import("../src/commands/gates-run.js");
 
 const WI = "wi_01M8QD92ZM795J8VMCTRKH4ZJJ";
 const RUN = "run_01M8QD92ZM795J8VMCTRKH4ZJK";
@@ -156,6 +157,27 @@ describe("factory-gates: decide runs when the gates failed", () => {
     expect(decide.if).not.toContain("'skipped'");
   });
 
+  it("verifies a commit whose tests already passed, without running them again", () => {
+    for (const id of ["agent-verification", "agent-verification-host"]) {
+      const job = (parseYaml(text) as { jobs: Record<string, { if: string }> }).jobs[id]!;
+      expect(job.if).toContain("needs.verification.result == 'skipped' && needs.plan.outputs.tests != 'true'");
+      expect(job.if).toContain("!cancelled()");
+    }
+  });
+
+  it("goes past a role in factory-run only when its agent ran", () => {
+    const run = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../templates/workflows/factory-run.yml"), "utf8");
+    const jobs = (parseYaml(run) as { jobs: Record<string, { if: string; steps?: { run?: string }[] }> }).jobs;
+    for (const [id, role] of [["triaged", "triage"], ["reproduced", "reproduce"], ["hardened", "hardener"], ["specced", "spec"]] as const) {
+      expect(jobs[id]!.steps!.some((s) => s.run === `bsf run status "$WORK_ITEM" --ran ${role}`)).toBe(true);
+    }
+    expect(jobs["spec"]!.if).toContain("needs.hardened.outputs.proceed == 'true'");
+    for (const id of ["build", "build-host"]) {
+      expect(jobs[id]!.if).toContain("needs.specced.outputs.proceed == 'true'");
+      expect(jobs[id]!.if).not.toContain("needs.spec.result == 'success'");
+    }
+  });
+
   it("records the verdict the verifier stated, not only how its job ended", () => {
     expect(text).toContain('--work-item "$WORK_ITEM"');
   });
@@ -174,13 +196,63 @@ describe("agentGate", () => {
     expect(agentGate("success", outcome("could_not_verify")).result).toBe("failure");
   });
 
-  it("leaves a passing or silent verifier alone, so a repo on the older prompt behaves as before", () => {
-    expect(agentGate("success", outcome("pass"))).toEqual({ result: "success", note: null });
-    expect(agentGate("success", outcome(null))).toEqual({ result: "success", note: null });
+  it("passes only on the verifier's own pass", () => {
+    expect(agentGate("success", outcome("pass"))).toEqual({ result: "success", note: "agent: the verifier passed this commit" });
+  });
+
+  // The agent job refused by a budget guardrail left the caller job a success.
+  it("fails a job that ended well with no verdict: the agent was refused, skipped or crashed", () => {
+    const g = agentGate("success", outcome(null));
+    expect(g.result).toBe("failure");
+    expect(g.note).toContain("could not verify");
+    expect(summarizeGates({ planned: { static: true, verification: true, agent: true }, results: { static: "success", verification: "success", agent: g.result } }).conclusion).toBe("failure");
   });
 
   it("never turns a failed job into a pass", () => {
     expect(agentGate("failure", outcome("pass")).result).toBe("failure");
+  });
+});
+
+describe("agentVerifiedOn", () => {
+  const gates = (id: number, ...lines: string[]) => ({ id, name: "factory/gates", output: { summary: lines.join("\n") } });
+  const passed = ["agent: planned, success", "agent: the verifier passed this commit"];
+
+  it("is true only when the newest run that planned the verifier has its pass", () => {
+    expect(agentVerifiedOn([gates(1, ...passed)])).toBe(true);
+    expect(agentVerifiedOn([gates(1, ...passed), gates(2, "agent: not planned, skipped")])).toBe(true);
+    expect(agentVerifiedOn([gates(1, ...passed), gates(2, "agent: planned, failure \u2014 FAILED")])).toBe(false);
+  });
+
+  it("is false with passed tests, no verifier run, or a success recorded without a verdict", () => {
+    expect(agentVerifiedOn([{ id: 1, name: "factory/gate-tests", output: { summary: "ok" } }])).toBe(false);
+    expect(agentVerifiedOn([gates(1, "agent: not planned, skipped")])).toBe(false);
+    expect(agentVerifiedOn([gates(1, "agent: planned, success")])).toBe(false);
+  });
+});
+
+describe("a role whose agent was refused", () => {
+  const jobs = (...j: [string, string][]) => ({ repo: "o/r", get: async () => ({ jobs: j.map(([name, conclusion]) => ({ name, conclusion })) }) }) as never;
+
+  it("is not proven by its caller job", async () => {
+    expect(await requireAgent({ gh: jobs(["spec / activation", "success"], ["spec / agent", "skipped"]), runId: "7", step: "spec", now: "2026-12-01T00:00:00Z" })).toBe(false);
+    expect(JSON.parse(files.get("step-errors/7-spec.json")!)).toMatchObject({ kind: "incomplete" });
+    expect(await requireAgent({ gh: jobs(["spec / agent", "success"]), runId: "8", step: "spec", now: "2026-12-01T00:00:00Z" })).toBe(true);
+  });
+
+  it("makes a successful build a refused one", async () => {
+    const at = "2026-12-01T00:00:00Z";
+    expect(await provenBuildResult({ gh: jobs(["build / agent", "skipped"]), runId: "7", claimed: "success", now: at })).toBe("refused");
+    expect(await provenBuildResult({ gh: jobs(["build-host / agent", "success"]), runId: "7", claimed: "success", now: at })).toBe("success");
+    expect(await provenBuildResult({ gh: jobs(), runId: "7", claimed: "failure", now: at })).toBe("failure");
+  });
+
+  it("does not clear a green pull request the builder never revised", async () => {
+    files.set(`work-items/${WI}.json`, JSON.stringify(item("running")));
+    const { gh, sent } = fakeGh(gatesPassed);
+    const r = await finishRun({ ...base, gh, attempt: 2, pr: 5, buildResult: "refused" });
+    expect(r.next).toBe("escalate");
+    expect(r.reason).toContain("did not run");
+    expect(sent.some((s) => s.method === "READY")).toBe(false);
   });
 });
 
@@ -425,7 +497,10 @@ describe("retryComment", () => {
 });
 
 describe("rerunFailedGates", () => {
-  const run = (status: string, conclusion: string | null, id = 77) => ({ workflow_runs: [{ id, status, conclusion, created_at: "2026-12-01T00:00:00Z" }] });
+  const run = (status: string, conclusion: string | null, id = 77) => ({
+    workflow_runs: [{ id, status, conclusion, created_at: "2026-12-01T00:00:00Z" }],
+    jobs: [{ name: "agent-verification-host / agent", conclusion: "failure" }],
+  });
 
   it("re-runs only the failed jobs of a finished run", async () => {
     const sent: string[] = [];
@@ -442,11 +517,22 @@ describe("rerunFailedGates", () => {
     let i = 0;
     const sent: string[] = [];
     await rerunFailedGates({
-      gh: { repo: "o/r", get: (async () => seen[Math.min(i++, 2)]) as never, send: (async (_m: string, p: string) => void sent.push(p)) as never },
+      gh: { repo: "o/r", get: (async (p: string) => (p.includes("/jobs") ? seen[2] : seen[Math.min(i++, 2)])) as never, send: (async (_m: string, p: string) => void sent.push(p)) as never },
       sha: HEAD, waitMs: 100, pollMs: 1, sleep: async () => undefined,
     });
     expect(i).toBe(3);
     expect(sent).toHaveLength(1);
+  });
+
+  // "Failed jobs" would leave out a verifier whose job ended well without judging.
+  it("runs the whole run again when the verifier's own job did not fail", async () => {
+    const sent: string[] = [];
+    const refused = { ...run("completed", "failure"), jobs: [{ name: "agent-verification-host / activation", conclusion: "success" }, { name: "agent-verification-host / agent", conclusion: "skipped" }, { name: "record", conclusion: "failure" }] };
+    await rerunFailedGates({
+      gh: { repo: "o/r", get: (async () => refused) as never, send: (async (_m: string, p: string) => void sent.push(p)) as never },
+      sha: HEAD, waitMs: 10, pollMs: 1, sleep: async () => undefined,
+    });
+    expect(sent).toEqual(["repos/o/r/actions/runs/77/rerun"]);
   });
 
   it("leaves a run that passed alone", async () => {
