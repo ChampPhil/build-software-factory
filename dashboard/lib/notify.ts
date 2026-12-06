@@ -126,6 +126,7 @@ export function needSignal(n: Need): { readonly id: string; readonly title: stri
     case "escalated":
       return { id: `${n.kind}:${n.item.work_item}`, title: n.pull?.title ?? n.item.work_item };
     case "stalled":
+    case "blocked":
       return { id: `${n.kind}:${n.item.work_item}`, title: n.item.work_item };
     case "outside":
     case "ask":

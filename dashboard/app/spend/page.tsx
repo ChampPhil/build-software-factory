@@ -9,7 +9,7 @@ import { readSettings } from "@/lib/settings";
 import { day, dur, outcomeName, pct, pipeName, plural, titleOf, usd } from "@/lib/view";
 import type { DailyPoint, Pipeline } from "@/lib/types";
 import { useApp } from "@/components/app";
-import { Bar, Loading, Problem } from "@/components/ui";
+import { Bar, BreakerNote, Loading, Problem } from "@/components/ui";
 import { useTitle } from "@/components/title";
 import { EmptyFactoryNote } from "@/components/empty-factory";
 
@@ -179,6 +179,7 @@ export default function Spend() {
         <aside className="rail">
           <section>
             <h2 className="part">By kind of work</h2>
+            <BreakerNote breaker={m.hardening_breaker} />
             {kindTotal > 0 && Math.abs(kindTotal - spent) > 0.005 && (
               <p className="muted small">
                 {usd(kindTotal)} of the {usd(spent)} is attributed to a kind of work{setupUsd > 0 ? "; the rest is one-time setup" : ""}.

@@ -278,6 +278,7 @@ export default function Briefing() {
               <div className="needs" aria-label="Waiting on you">
                 {audit !== null && <AuditAlarm run={audit} />}
                 {auditCare !== null && <AuditCare file={auditCare} />}
+                {needs.some((n) => n.kind === "blocked") && <span id="blocked" />}
                 {needs.map((n, i) => (
                   <NeedCard key={`${n.kind}-${i}`} need={n} title={title} cost={cost} issues={issueList} />
                 ))}

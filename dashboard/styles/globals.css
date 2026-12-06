@@ -1072,6 +1072,15 @@ h2.part { display: flex; align-items: baseline; gap: .6rem; margin: 2.25rem 0 .9
 .prose details > summary { cursor: pointer; font-weight: 600; }
 .prose details[open] > summary { margin-bottom: .5em; }
 .prose .prose-media { display: block; max-width: 100%; height: auto; margin: .4em 0; border-radius: 8px; }
+.prose-figure { display: block; margin: .6em 0; }
+.prose-figure .caption { display: block; margin: .3rem 0 0; font-size: .92rem; }
+.media-missing { display: flex; align-items: center; gap: .8rem; flex-wrap: wrap; padding: .7rem .9rem; border-radius: 10px; background: var(--wash, rgba(127,127,127,.1)); color: var(--ink-2); font-size: .95rem; margin: .4em 0; }
+.block-img a { display: block; cursor: zoom-in; }
+.blocked-flag { display: inline-flex; align-items: center; padding: .25rem .7rem; border-radius: 999px; background: var(--you); color: var(--you-ink); font-size: .85rem; font-weight: 650; text-decoration: none; white-space: nowrap; }
+.blocked-flag:hover { text-decoration: underline; }
+.item .more { margin: .5rem 0 0; }
+.item .more > summary { cursor: pointer; color: var(--ink-3); font-size: .95rem; }
+.item .steps { margin: .6rem 0 0; padding-left: 1.2rem; max-width: var(--measure); }
 .prose blockquote { padding-left: 1rem; border-left: 3px solid var(--rule); color: var(--ink-2); }
 .prose hr { border: 0; border-top: 1px solid var(--rule); margin: 1em 0; }
 .prose a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: 2px; }

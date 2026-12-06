@@ -1,4 +1,4 @@
-import type { LedgerFile, LedgerOpenItem, LiveFile, Pipeline, RequestKindName, WorkItemDoc, CandidatesFile, RunFile } from "./types";
+import type { LedgerFile, LedgerOpenItem, LiveFile, Pipeline, RequestKindName, WorkItemDoc, CandidatesFile, RunFile, Blocked } from "./types";
 import type { IssueSummary, PullSummary } from "./github";
 import { inferKindFromTitle, type PendingRequest } from "./request";
 import { plainText } from "./markdown";
@@ -287,6 +287,8 @@ export interface Request {
   readonly requeues?: number;
   readonly last_error?: string | null;
   readonly pending?: PendingRequest;
+  /** Set while the factory holds the request (see `lib/blocked.ts`). */
+  readonly blocked?: Blocked;
 }
 
 /** The title a person would recognise: the work item's own, else the issue's, else the id. */
@@ -365,6 +367,7 @@ export function requestsFrom(
       open: true,
       doc,
       ...(rq === undefined ? {} : { requeues: rq }),
+      ...((o.blocked ?? doc?.blocked) === undefined ? {} : { blocked: (o.blocked ?? doc?.blocked)! }),
       ...(o.last_error !== undefined || doc?.last_error !== undefined ? { last_error: o.last_error ?? doc?.last_error ?? null } : {}),
     });
   }
@@ -464,6 +467,8 @@ export type Need =
   | { readonly kind: "trust"; readonly item: LedgerOpenItem; readonly issue: number | null }
   | { readonly kind: "outside"; readonly issue: IssueSummary }
   | { readonly kind: "ask"; readonly issue: IssueSummary }
+  /** A request the factory holds: a reason, and the one action that clears it. */
+  | { readonly kind: "blocked"; readonly item: LedgerOpenItem; readonly blocked: Blocked }
   | { readonly kind: "candidate"; readonly candidate: CandidatesFile["candidates"][number] };
 
 /**
@@ -487,11 +492,17 @@ export function needsFrom(input: {
   readonly candidates: readonly CandidatesFile["candidates"][number][];
   readonly live?: { readonly active: readonly LiveFile[]; readonly stalled: readonly LiveFile[] };
   readonly verdicts?: Readonly<Record<string, readonly string[]>>;
+  /** Blocks read from work item files, by id, for a ledger that does not carry them. */
+  readonly blocks?: Readonly<Record<string, Blocked>>;
   readonly now?: Date;
 }): readonly Need[] {
   const open = input.ledger?.open ?? [];
   const byPr = new Map(open.flatMap((o) => (o.pr == null ? [] : [[o.pr, o] as const])));
   const out: Need[] = [];
+  for (const item of open) {
+    const blocked = item.blocked ?? input.blocks?.[item.work_item];
+    if (blocked !== undefined) out.push({ kind: "blocked", item, blocked });
+  }
   for (const item of open.filter((o) => o.status === "needs_info" || o.status === "in_conversation")) {
     out.push({ kind: "question", item, issue: issueOf(item.source_ref) });
   }

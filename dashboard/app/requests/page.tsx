@@ -98,7 +98,7 @@ export default function Requests() {
                   </small>
                 </span>
                 <span role="cell">
-                  <Badge status={r.status} />
+                  <Badge status={r.status} blocked={r.blocked} />
                 </span>
                 <span role="cell">{pipeName(r.pipeline)}</span>
                 <span role="cell">{r.doc === null ? "" : r.doc.source.actor === "factory" ? (SOURCE[r.doc.source.kind] ?? r.doc.source.kind) : r.doc.source.actor}</span>
