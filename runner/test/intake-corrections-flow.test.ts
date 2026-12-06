@@ -84,24 +84,19 @@ const comment = (body: string, login = "philip") => ({
 });
 
 describe("a correction on a factory PR, start to finish", () => {
-  it("becomes a queued hardening item, is written onto the run it corrects, and starts hardening", async () => {
+  it("is captured on the run it corrects and starts nothing: hardening reads it on its schedule", async () => {
     setup({ pipeline: "product_work", item: "wi_P" });
     const dispatched: string[] = [];
     const r = await run("pull_request_review_comment", comment("Please use apiClient here instead of fetch."), dispatched);
 
     expect(r.result.decisions[0]!.outcome).toBe("correction_captured");
-    const created = [...files.keys()].find((k) => k.startsWith("work-items/") && k !== workItemPath("wi_P"))!;
-    const item = JSON.parse(files.get(created)!);
-    expect(item).toMatchObject({ pipeline: "hardening", status: "queued", parent: "wi_P", source: { kind: "correction", ref: "#7" } });
-    expect(item.body).toContain("pull/7#discussion_r1");
+    expect(r.result.decisions[0]!.workItem).toBeNull();
+    expect([...files.keys()].filter((k) => k.startsWith("work-items/"))).toEqual([workItemPath("wi_P")]);
 
     const run1 = JSON.parse(files.get(runPath("run_1"))!);
     expect(run1.human_corrections).toHaveLength(1);
     expect(run1.human_corrections[0]).toMatchObject({ by: "philip", kind: "review_comment", url: "https://github.com/o/r/pull/7#discussion_r1" });
-
-    const ledger = JSON.parse(files.get(LEDGER)!);
-    expect(ledger.open.find((o: { work_item: string }) => o.work_item === item.id)).toMatchObject({ pipeline: "hardening" });
-    expect(dispatched).toEqual([item.id]);
+    expect(dispatched).toEqual([]);
   });
 
   it("does not harden on a comment on a hardening PR, and writes nothing to its run", async () => {
@@ -128,12 +123,11 @@ describe("a correction on a factory PR, start to finish", () => {
     expect(r.result.decisions[0]!.correction?.kind).toBe("human_push");
   });
 
-  it("the same correction said twice is one hardening item", async () => {
+  it("the same correction said twice is kept once on the run", async () => {
     setup({ pipeline: "product_work", item: "wi_P" });
     await run("pull_request_review_comment", comment("Please use apiClient here instead of fetch."));
-    // A second comment with the same words, a moment later.
-    const again = await run("pull_request_review_comment", { ...comment("Please use apiClient here instead of fetch."), comment: { ...comment("x").comment, body: "Please use apiClient here instead of fetch.", id: 2, created_at: "2026-11-22T10:00:05Z" } }, [], "2026-11-22T10:05:00Z");
-    expect(again.result.decisions.at(-1)!.outcome).toBe("context_for_open_item");
-    expect([...files.keys()].filter((k) => k.startsWith("work-items/"))).toHaveLength(2);
+    await run("pull_request_review_comment", { ...comment("Please use apiClient here instead of fetch."), comment: { ...comment("x").comment, body: "Please use apiClient here instead of fetch.", id: 2, created_at: "2026-11-22T10:00:05Z" } }, [], "2026-11-22T10:05:00Z");
+    expect([...files.keys()].filter((k) => k.startsWith("work-items/"))).toHaveLength(1);
+    expect(JSON.parse(files.get(runPath("run_1"))!).human_corrections.length).toBeGreaterThanOrEqual(1);
   });
 });

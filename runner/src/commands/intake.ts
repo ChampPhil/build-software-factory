@@ -753,30 +753,15 @@ function decideCorrection(event: IncomingEvent, ctx: IntakeContext, trusted: boo
     }
   }
 
-  const item: WorkItemDraft = {
-    schema: "work-item/1",
-    id: ctx.newId(event),
-    created_at: event.at,
-    source: { kind: "correction", ref: `#${pr}`, actor: event.actor, via: null },
-    trigger_class: "self",
-    pipeline: "hardening",
-    title,
-    body,
-    priority: "normal",
-    fingerprint: fp,
-    status: "queued",
-    runs: [],
-    // Not the corrected PR: this item's own PR, once it opens one, is what
-    // a later comment is judged against. The PR it answers is in `source.ref`.
-    pr: null,
-    parent: target.work_item,
-    related: [target.work_item],
-    spec: null,
-  };
+  // Captured, not acted on (FEEDBACK_V3 cause 2): what a person says is kept on
+  // the run it was said about, and hardening reads everything captured since its
+  // last run, on a schedule, where it can see repetition. No comment starts a
+  // paid run by itself.
+  void title; void body;
   return {
-    event, workItem: item, outcome: "correction_captured", correction: record, correctedItem: target.work_item,
-    reason: `${event.actor}'s ${kind.replace(/_/g, " ")} on #${pr} corrects ${target.work_item}, so it goes to hardening`,
-    duplicateShortlist: shortlistDuplicates(fp, ctx),
+    event, workItem: null, outcome: "correction_captured", correction: record, correctedItem: target.work_item,
+    reason: `${event.actor}'s ${kind.replace(/_/g, " ")} on #${pr} is kept for the next scheduled hardening review`,
+    duplicateShortlist: [],
   };
 }
 

@@ -112,7 +112,7 @@ export interface RollupResult {
   readonly dispatchReason: string;
 }
 
-const OPEN_STATUSES = new Set(["queued", "running", "in_review", "queued_to_merge", "escalated", "waiting_trust", "needs_info", "in_conversation"]);
+export const OPEN_STATUSES = new Set(["queued", "running", "in_review", "queued_to_merge", "escalated", "waiting_trust", "needs_info", "in_conversation"]);
 
 function withinWindow(at: string, now: string, days: number): boolean {
   const t = Date.parse(at);
