@@ -1,0 +1,107 @@
+# Elixir rule pack.
+#
+# Rules are Credo checks, which is what Elixir projects already run;
+# `mix format` is the formatter.
+#
+# UNVERIFIED HERE. Elixir is not installed in the environment this pack was
+# written in, so no rule's examples have been run. The check names and their
+# behaviour come from Credo's own check documentation. Phase 3 runs every
+# rule's two examples before installing it, and rejects any rule whose bad
+# example does not fire, which is where this is checked for real.
+schema: rulepack/1
+language: elixir
+extensions: [".ex", ".exs"]
+verification: documented_not_run
+
+tools:
+  - id: credo
+    kind: linter
+    detect: [".credo.exs"]
+    config_file: .credo.exs
+    install: "# add {:credo, \"~> 1.7\", only: [:dev, :test], runtime: false} to mix.exs"
+    check: mix credo --strict --format json
+    fix: null
+    native_baseline: null
+
+  - id: mix-format
+    kind: formatter
+    detect: [".formatter.exs"]
+    config_file: .formatter.exs
+    install: "# mix format ships with Elixir"
+    check: mix format --check-formatted
+    fix: mix format
+    native_baseline: null
+
+rules:
+  - id: no-unsafe-to-atom
+    concern: >-
+      Atoms are never garbage collected and the table is capped, so turning
+      outside input into atoms lets whoever sends it crash the VM.
+      `String.to_existing_atom` only accepts atoms that already exist.
+    tool: credo
+    config: { check: "Credo.Check.Warning.UnsafeToAtom" }
+    critical_logic: true
+    bad: |
+      defmodule Role do
+        def parse(input), do: String.to_atom(input)
+      end
+    good: |
+      defmodule Role do
+        def parse(input), do: String.to_existing_atom(input)
+      end
+
+  - id: no-io-inspect
+    concern: >-
+      `IO.inspect` is a debugging call, and left in it prints values,
+      possibly sensitive ones, to the standard output of production.
+    tool: credo
+    config: { check: "Credo.Check.Warning.IoInspect" }
+    bad: |
+      defmodule Debug do
+        def total(items) do
+          IO.inspect(Enum.sum(items))
+        end
+      end
+    good: |
+      defmodule Debug do
+        def total(items) do
+          Enum.sum(items)
+        end
+      end
+
+  - id: no-iex-pry
+    concern: >-
+      `IEx.pry` halts the process waiting for a person at a console, so a
+      forgotten one blocks a production request forever.
+    tool: credo
+    config: { check: "Credo.Check.Warning.IExPry" }
+    bad: |
+      defmodule Debug do
+        def run(x) do
+          require IEx
+          IEx.pry()
+          x
+        end
+      end
+    good: |
+      defmodule Debug do
+        def run(x) do
+          x
+        end
+      end
+
+  - id: no-operation-on-same-values
+    concern: >-
+      An operation whose two sides are the same expression, such as `x - x`
+      or `x == x`, has a result fixed by the operator and is almost always a
+      typo for a different variable.
+    tool: credo
+    config: { check: "Credo.Check.Warning.OperationOnSameValues" }
+    bad: |
+      defmodule Delta do
+        def change(a, _b), do: a - a
+      end
+    good: |
+      defmodule Delta do
+        def change(a, b), do: a - b
+      end

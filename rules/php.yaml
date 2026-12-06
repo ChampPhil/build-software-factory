@@ -1,0 +1,141 @@
+# PHP rule pack.
+#
+# Rules are PHP-CS-Fixer fixer names and Semgrep patterns. PHPStan is the
+# linter a PHP repo already runs.
+#
+# UNVERIFIED HERE. PHP is not installed in the environment this pack was
+# written in, so no rule's examples have been run. The rule names and their
+# behaviour come from the tools' own documentation (PHP-CS-Fixer's rule list,
+# Semgrep's PHP support). Phase 3 runs every rule's two examples before
+# installing it, and rejects any rule whose bad example does not fire, which
+# is where this is checked for real.
+schema: rulepack/1
+language: php
+extensions: [".php"]
+verification: documented_not_run
+
+tools:
+  - id: phpstan
+    kind: linter
+    detect: ["phpstan.neon", "phpstan.neon.dist"]
+    config_file: phpstan.neon
+    install: composer require --dev phpstan/phpstan
+    check: vendor/bin/phpstan analyse --error-format=json --no-progress
+    fix: null
+    # PHPStan writes its own baseline; the factory reads it rather than
+    # duplicating it.
+    native_baseline: phpstan-baseline.neon
+
+  - id: php-cs-fixer
+    kind: formatter
+    detect: [".php-cs-fixer.php", ".php-cs-fixer.dist.php"]
+    config_file: .php-cs-fixer.dist.php
+    install: composer require --dev friendsofphp/php-cs-fixer
+    check: vendor/bin/php-cs-fixer fix --dry-run --diff --format=json
+    fix: vendor/bin/php-cs-fixer fix
+    native_baseline: null
+
+  - id: semgrep
+    kind: dataflow
+    detect: [".semgrep.yml", ".semgrep/"]
+    config_file: .semgrep.yml
+    install: pip install semgrep
+    check: semgrep --config .semgrep.yml --json
+    fix: null
+    native_baseline: null
+
+rules:
+  - id: compare-with-strict-equality
+    concern: >-
+      PHP's loose `==` converts its operands before comparing, so two
+      different strings that both look like numbers compare equal, and a
+      check written to reject a value lets it through.
+    tool: php-cs-fixer
+    config: { rule: strict_comparison }
+    autofixable: true
+    bad: |
+      <?php
+      if ($token == $expected) {
+          grant_access();
+      }
+    good: |
+      <?php
+      if ($token === $expected) {
+          grant_access();
+      }
+
+  - id: declare-strict-types
+    concern: >-
+      Without `declare(strict_types=1)` PHP quietly coerces a string into an
+      int parameter, so a wrong argument becomes a wrong result instead of a
+      type error at the call.
+    tool: php-cs-fixer
+    config: { rule: declare_strict_types }
+    autofixable: true
+    bad: |
+      <?php
+      function add(int $a, int $b): int { return $a + $b; }
+    good: |
+      <?php
+
+      declare(strict_types=1);
+
+      function add(int $a, int $b): int { return $a + $b; }
+
+  - id: no-eval
+    concern: >-
+      `eval` runs a string as PHP, so any value that reaches it, now or after
+      a later change, becomes code the server executes.
+    tool: semgrep
+    config:
+      semgrep:
+        id: no-eval
+        languages: [php]
+        severity: ERROR
+        message: >-
+          `eval` runs a string as PHP, so any value that reaches it, now or
+          after a later change, becomes code the server executes.
+        pattern: eval(...)
+    severity: error
+    critical_logic: true
+    bad: |
+      <?php
+      function calc($expr) {
+          return eval("return " . $expr . ";");
+      }
+    good: |
+      <?php
+      function calc($a, $b) {
+          return $a + $b;
+      }
+
+  - id: request-data-reaches-unserialize
+    concern: >-
+      `unserialize` on a request value lets whoever sends it choose which
+      objects are built, and their magic methods run, which is the route to
+      remote code execution. `json_decode` builds only plain data.
+    tool: semgrep
+    config:
+      semgrep:
+        id: request-data-reaches-unserialize
+        languages: [php]
+        severity: ERROR
+        message: >-
+          `unserialize` on a request value lets whoever sends it choose which
+          objects are built, and their magic methods run. Use `json_decode`.
+        mode: taint
+        pattern-sources:
+          - pattern: $_GET[...]
+          - pattern: $_POST[...]
+          - pattern: $_COOKIE[...]
+          - pattern: $_REQUEST[...]
+        pattern-sinks:
+          - pattern: unserialize(...)
+    severity: error
+    critical_logic: true
+    bad: |
+      <?php
+      $prefs = unserialize($_COOKIE['prefs']);
+    good: |
+      <?php
+      $prefs = json_decode($_COOKIE['prefs'], true);

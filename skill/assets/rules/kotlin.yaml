@@ -1,0 +1,131 @@
+# Kotlin rule pack.
+#
+# Rules are detekt rule names, because detekt is what Kotlin projects already
+# run; ktlint is the formatter.
+#
+# UNVERIFIED HERE. Neither detekt nor a Kotlin toolchain is installed in the
+# environment this pack was written in, so no rule's examples have been run.
+# The rule names and their behaviour come from detekt's own rule
+# documentation. Phase 3 runs every rule's two examples before installing it,
+# and rejects any rule whose bad example does not fire, which is where this is
+# checked for real.
+schema: rulepack/1
+language: kotlin
+extensions: [".kt", ".kts"]
+verification: documented_not_run
+
+tools:
+  - id: detekt
+    kind: linter
+    detect: ["detekt.yml", "config/detekt/detekt.yml", "detekt-baseline.xml"]
+    config_file: config/detekt/detekt.yml
+    install: "# add the io.gitlab.arturbosch.detekt Gradle plugin"
+    check: ./gradlew detekt
+    fix: null
+    native_baseline: detekt-baseline.xml
+
+  - id: ktlint
+    kind: formatter
+    detect: [".editorconfig"]
+    config_file: .editorconfig
+    install: "# add the org.jlleitschuh.gradle.ktlint Gradle plugin"
+    check: ./gradlew ktlintCheck
+    fix: ./gradlew ktlintFormat
+    native_baseline: null
+
+rules:
+  - id: no-empty-catch-block
+    concern: >-
+      An empty catch block swallows the failure it was written to handle, so
+      the program carries on as if the call had worked.
+    tool: detekt
+    config: { ruleset: empty-blocks, rule: EmptyCatchBlock }
+    bad: |
+      fun read(path: String): String {
+          try {
+              return java.io.File(path).readText()
+          } catch (e: java.io.IOException) {
+          }
+          return ""
+      }
+    good: |
+      fun read(path: String): String {
+          try {
+              return java.io.File(path).readText()
+          } catch (e: java.io.IOException) {
+              throw IllegalStateException("cannot read $path", e)
+          }
+      }
+
+  - id: no-generic-exception-caught
+    concern: >-
+      Catching Exception or Throwable also catches the bugs and the
+      cancellation signals the handler was not written for, and hides them
+      behind the one error it was.
+    tool: detekt
+    config: { ruleset: exceptions, rule: TooGenericExceptionCaught }
+    bad: |
+      fun parse(s: String): Int? {
+          return try {
+              s.toInt()
+          } catch (e: Exception) {
+              null
+          }
+      }
+    good: |
+      fun parse(s: String): Int? {
+          return try {
+              s.toInt()
+          } catch (e: NumberFormatException) {
+              null
+          }
+      }
+
+  - id: no-global-scope-coroutines
+    concern: >-
+      A coroutine launched in GlobalScope belongs to no job, so nothing
+      cancels it when its caller is gone and a failure in it has no owner.
+    tool: detekt
+    config: { ruleset: coroutines, rule: GlobalCoroutineUsage }
+    bad: |
+      import kotlinx.coroutines.GlobalScope
+      import kotlinx.coroutines.launch
+
+      fun refresh() {
+          GlobalScope.launch { println("refreshing") }
+      }
+    good: |
+      import kotlinx.coroutines.CoroutineScope
+      import kotlinx.coroutines.launch
+
+      fun refresh(scope: CoroutineScope) {
+          scope.launch { println("refreshing") }
+      }
+
+  - id: no-print-stack-trace
+    concern: >-
+      `printStackTrace` writes to standard error outside the logger, so the
+      failure is missing from the logs an operator reads and carries no
+      context.
+    tool: detekt
+    config: { ruleset: exceptions, rule: PrintStackTrace }
+    bad: |
+      fun run(task: () -> Unit) {
+          try {
+              task()
+          } catch (e: IllegalStateException) {
+              e.printStackTrace()
+          }
+      }
+    good: |
+      import java.util.logging.Logger
+
+      private val log = Logger.getLogger("run")
+
+      fun run(task: () -> Unit) {
+          try {
+              task()
+          } catch (e: IllegalStateException) {
+              log.severe("task failed: $e")
+          }
+      }

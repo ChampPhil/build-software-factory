@@ -2712,13 +2712,22 @@
       "/properties/language": {
         "type": "string",
         "enum": [
+          "\"c\"",
+          "\"cpp\"",
           "\"csharp\"",
+          "\"dart\"",
+          "\"elixir\"",
           "\"go\"",
           "\"java\"",
           "\"javascript\"",
+          "\"kotlin\"",
+          "\"php\"",
           "\"python\"",
           "\"ruby\"",
           "\"rust\"",
+          "\"scala\"",
+          "\"shell\"",
+          "\"swift\"",
           "\"typescript\""
         ]
       },

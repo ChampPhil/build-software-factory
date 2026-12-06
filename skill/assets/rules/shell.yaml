@@ -1,0 +1,97 @@
+# Shell rule pack.
+#
+# Rules are ShellCheck codes, which is what shell projects already run; shfmt
+# is the formatter.
+#
+# UNVERIFIED HERE. ShellCheck is not installed in the environment this pack
+# was written in, so no rule's examples have been run. The codes and their
+# behaviour come from ShellCheck's wiki, one page per SC code. Phase 3 runs
+# every rule's two examples before installing it, and rejects any rule whose
+# bad example does not fire, which is where this is checked for real.
+schema: rulepack/1
+language: shell
+extensions: [".sh", ".bash"]
+verification: documented_not_run
+
+tools:
+  - id: shellcheck
+    kind: linter
+    detect: [".shellcheckrc"]
+    config_file: .shellcheckrc
+    install: apt-get install shellcheck
+    check: shellcheck --format=json
+    fix: null
+    native_baseline: null
+
+  - id: shfmt
+    kind: formatter
+    detect: [".editorconfig"]
+    config_file: .editorconfig
+    install: "# shfmt: https://github.com/mvdan/sh"
+    check: shfmt -d .
+    fix: shfmt -w .
+    native_baseline: null
+
+rules:
+  - id: quote-variable-expansions
+    concern: >-
+      An unquoted expansion is split on whitespace and expanded as a glob, so
+      a file name with a space becomes two arguments, and one with a star
+      becomes every file in the directory.
+    tool: shellcheck
+    config: { code: SC2086 }
+    critical_logic: true
+    bad: |
+      #!/bin/bash
+      file="$1"
+      rm $file
+    good: |
+      #!/bin/bash
+      file="$1"
+      rm "$file"
+
+  - id: check-cd-succeeded
+    concern: >-
+      When `cd` fails the script carries on in the wrong directory, and the
+      relative paths after it, including a `rm`, act on whatever is there.
+    tool: shellcheck
+    config: { code: SC2164 }
+    critical_logic: true
+    bad: |
+      #!/bin/bash
+      cd "$1"
+      ls ./build
+    good: |
+      #!/bin/bash
+      cd "$1" || exit 1
+      ls ./build
+
+  - id: guard-rm-of-a-variable-path
+    concern: >-
+      `rm -rf "$dir/"*` with an empty `$dir` expands to `/*`. The `${dir:?}`
+      form stops the script when the variable is empty instead.
+    tool: shellcheck
+    config: { code: SC2115 }
+    critical_logic: true
+    bad: |
+      #!/bin/bash
+      dir="$1"
+      rm -rf "$dir/"*
+    good: |
+      #!/bin/bash
+      dir="$1"
+      rm -rf "${dir:?}/"*
+
+  - id: declare-and-assign-separately
+    concern: >-
+      `export VAR=$(cmd)` returns the status of `export`, not of `cmd`, so a
+      failing command is not noticed even under `set -e`.
+    tool: shellcheck
+    config: { code: SC2155 }
+    bad: |
+      #!/bin/bash
+      export here=$(pwd)
+    good: |
+      #!/bin/bash
+      here=$(pwd)
+      export here

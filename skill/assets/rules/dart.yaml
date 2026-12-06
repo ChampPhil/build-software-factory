@@ -1,0 +1,125 @@
+# Dart rule pack.
+#
+# Rules are lint names from the Dart analyzer, which ships with the SDK;
+# `dart format` is the formatter.
+#
+# UNVERIFIED HERE. The Dart SDK is not installed in the environment this pack
+# was written in, so no rule's examples have been run. The lint names and
+# their behaviour come from dart.dev's linter rule list. Phase 3 runs every
+# rule's two examples before installing it, and rejects any rule whose bad
+# example does not fire, which is where this is checked for real.
+schema: rulepack/1
+language: dart
+extensions: [".dart"]
+verification: documented_not_run
+
+tools:
+  - id: dart-analyze
+    kind: linter
+    detect: ["analysis_options.yaml"]
+    config_file: analysis_options.yaml
+    install: "# dart analyze ships with the Dart SDK"
+    check: dart analyze --fatal-infos
+    fix: dart fix --apply
+    native_baseline: null
+
+  - id: dart-format
+    kind: formatter
+    detect: ["analysis_options.yaml", "pubspec.yaml"]
+    config_file: analysis_options.yaml
+    install: "# dart format ships with the Dart SDK"
+    check: dart format --output=none --set-exit-if-changed .
+    fix: dart format .
+    native_baseline: null
+
+rules:
+  - id: no-print-in-production
+    concern: >-
+      `print` writes to standard output with no level and no destination, so
+      a production app leaks diagnostics that a logger would have filtered.
+    tool: dart-analyze
+    config: { lint: avoid_print }
+    bad: |
+      void greet(String name) {
+        print('hello $name');
+      }
+    good: |
+      import 'dart:developer' as developer;
+
+      void greet(String name) {
+        developer.log('hello $name');
+      }
+
+  - id: await-or-mark-futures
+    concern: >-
+      A Future that is neither awaited nor marked as deliberately detached
+      drops its error, so a failure in it vanishes.
+    tool: dart-analyze
+    config: { lint: unawaited_futures }
+    bad: |
+      Future<void> save() async {}
+
+      Future<void> run() async {
+        save();
+      }
+    good: |
+      Future<void> save() async {}
+
+      Future<void> run() async {
+        await save();
+      }
+
+  - id: cancel-subscriptions
+    concern: >-
+      A StreamSubscription that is never cancelled keeps its stream, and
+      everything the listener closes over, alive for the life of the app.
+    tool: dart-analyze
+    config: { lint: cancel_subscriptions }
+    bad: |
+      import 'dart:async';
+
+      class Watcher {
+        late StreamSubscription<int> _sub;
+
+        void start(Stream<int> events) {
+          _sub = events.listen((_) {});
+        }
+      }
+    good: |
+      import 'dart:async';
+
+      class Watcher {
+        late StreamSubscription<int> _sub;
+
+        void start(Stream<int> events) {
+          _sub = events.listen((_) {});
+        }
+
+        void stop() {
+          _sub.cancel();
+        }
+      }
+
+  - id: catch-with-an-on-clause
+    concern: >-
+      A bare `catch` also catches the Errors that mean the program is wrong,
+      such as a failed assertion, and treats them like the exception it
+      expected.
+    tool: dart-analyze
+    config: { lint: avoid_catches_without_on_clauses }
+    bad: |
+      int parse(String s) {
+        try {
+          return int.parse(s);
+        } catch (e) {
+          return 0;
+        }
+      }
+    good: |
+      int parse(String s) {
+        try {
+          return int.parse(s);
+        } on FormatException {
+          return 0;
+        }
+      }
