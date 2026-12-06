@@ -42,6 +42,36 @@ const REQUESTS: readonly RegExp[] = [
 /** Below this a chat turn is thinking aloud; in a PR the bar is lower because the reader is a reviewer. */
 const REVIEW_THRESHOLD = 0.25;
 
+/** Text a harness or a program wrote: wrapped notifications, status lines, stack traces, timestamped logs. */
+const MACHINE_START =
+  /^\s*<(?:task-notification|system-reminder|system_reminder|local-command-[a-z]+|command-(?:name|message)|attached_files|open_and_recently_viewed_files)\b/i;
+const MACHINE_LINE =
+  /^\s*(?:at\s+\S+\s*\(|\d{4}-\d\d-\d\d[T ]\d\d:\d\d|\[\d\d:\d\d|\[(?:info|warn|error|debug)\]|(?:error|warning|fatal)[:\s]|npm (?:err|warn)|[$>]\s|\w+Error:|Traceback|>>>|={3,}|-{3,}\s*$|\s*\^+\s*$)/i;
+const STATUS_TEXT = /\b(?:completed|exited|finished) \(exit code \d+\)|\bBackground command\b|\bBash command\b.*\b(?:completed|failed)\b/i;
+
+/**
+ * Cheap check, before any model is paid for: is there an instruction in this
+ * text at all? A notification, a quoted log, a block of pasted code or a
+ * comment quoted from somebody else is not a person telling the factory
+ * anything. Returns the reason when there is none, or null when the text might
+ * be an instruction (the judging steps decide the rest).
+ */
+export function noInstructionReason(text: string): string | null {
+  const t = text.trim();
+  if (t === "") return "empty";
+  if (MACHINE_START.test(t)) return "a notification, not an instruction";
+  const lines = t.split(/\r?\n/).filter((l) => l.trim() !== "");
+  if (lines.length >= 2 && lines.every((l) => /^\s*>/.test(l))) return "a quoted comment, not an instruction";
+  if (lines.length >= 3) {
+    const machine = lines.filter((l) => MACHINE_LINE.test(l)).length;
+    if (machine / lines.length >= 0.6) return "a pasted log, not an instruction";
+  }
+  if (STATUS_TEXT.test(t) && !/\b(?:please|should|must|don'?t|do not|never|always|instead|stop|use|change|fix)\b/i.test(t)) {
+    return "a status message, not an instruction";
+  }
+  return null;
+}
+
 export function isApprovalOnly(text: string): boolean {
   const t = text.trim();
   if (t === "") return true;
@@ -59,6 +89,10 @@ export function classifyCorrection(text: string, kind: CorrectionKind): Classifi
     return { correction: true, confidence: 1, why: "a person changed the branch the agent wrote" };
   }
   if (isApprovalOnly(text)) return { correction: false, confidence: 0, why: "an approval or an acknowledgement" };
+  if (kind !== "change_request") {
+    const none = noInstructionReason(text);
+    if (none !== null) return { correction: false, confidence: 0, why: none };
+  }
 
   if (kind === "change_request") {
     // A reviewer who blocks a merge is saying something is wrong, whatever words they use.

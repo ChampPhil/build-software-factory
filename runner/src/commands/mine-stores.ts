@@ -3,6 +3,13 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import {
+  defaultAdapter,
+  pullText,
+  unwrapUserQuery,
+  type HarnessAdapter,
+  type Turn,
+} from "./adapters/index.js";
 
 /**
  * Purpose
@@ -218,29 +225,22 @@ export function openingFromTranscript(file: string): string {
 /**
  * The person's own messages in a transcript, in order.
  *
- * Assistant lines, tool results, and empty lines are left out. A `<user_query>`
- * block is unwrapped so the timestamp preamble is not what gets scored.
+ * Only turns the adapter labels as the person and is not unsure about are
+ * returned. Harness-injected text, tool results, other agents' text and
+ * `unknown` turns are left out. A `<user_query>` block is unwrapped.
  *
  * `file`: a session jsonl path.
  * `maxBytes`: stop reading after this many bytes. Omit it to read the file.
+ * `adapter`: the harness reader. Omit it to sniff the shape.
  */
-export function userTurnsFromTranscript(file: string, maxBytes?: number): readonly string[] {
-  let raw: string;
-  try {
-    if (maxBytes === undefined) raw = readFileSync(file, "utf8");
-    else raw = readFileSync(file).subarray(0, maxBytes).toString("utf8");
-  } catch {
-    return [];
-  }
-  // A capped read can split the last line. Drop that fragment.
-  const lines = raw.split("\n");
-  if (maxBytes !== undefined && !raw.endsWith("\n")) lines.pop();
-  const turns: string[] = [];
-  for (const line of lines) {
-    const text = userTextFromLine(line);
-    if (text !== null) turns.push(text);
-  }
-  return turns;
+export function userTurnsFromTranscript(
+  file: string,
+  maxBytes?: number,
+  adapter: HarnessAdapter = defaultAdapter,
+): readonly string[] {
+  return turnsFromTranscript(file, adapter, maxBytes)
+    .filter(isMinable)
+    .map((t) => t.text);
 }
 
 /**
@@ -403,7 +403,7 @@ function claudeSessions(projectDir: string): readonly LocatedSession[] {
 
 /* --------------------------------------------------------------- transcripts */
 
-function userTextFromLine(line: string): string | null {
+function turnFromLine(line: string, adapter: HarnessAdapter): Turn | null {
   const trimmed = line.trim();
   if (!trimmed.startsWith("{")) return null;
   let value: unknown;
@@ -414,50 +414,46 @@ function userTextFromLine(line: string): string | null {
   }
   if (typeof value !== "object" || value === null) return null;
   const rec = value as Record<string, unknown>;
-  if (!isUserRecord(rec)) return null;
-  const text = pullText(rec);
-  if (text === null) return null;
-  const visible = visibleUserText(text);
-  return visible === "" ? null : visible;
+  const said = adapter.attribute(rec);
+  if (said === null) return null;
+  const text = (said.text ?? pullText(rec) ?? "").trim();
+  if (text === "" && said.author === "person") return null;
+  return { text, author: said.author, confidence: said.confidence };
 }
 
-function isUserRecord(rec: Record<string, unknown>): boolean {
-  if (rec["role"] === "assistant") return false;
-  const message = asRecord(rec["message"]);
-  if (message?.["role"] === "assistant") return false;
-  if (rec["role"] === "user" || message?.["role"] === "user" || rec["type"] === "user") {
-    const content = message?.["content"];
-    if (Array.isArray(content) && content.length > 0 && content.every(isToolResult)) return false;
-    return true;
+/**
+ * Every message in a transcript, labelled with who wrote it.
+ *
+ * `file`: a session jsonl path.
+ * `adapter`: the harness reader. Omit it to sniff the shape.
+ * `maxBytes`: stop reading after this many bytes. Omit it to read the file.
+ */
+export function turnsFromTranscript(
+  file: string,
+  adapter: HarnessAdapter = defaultAdapter,
+  maxBytes?: number,
+): readonly Turn[] {
+  let raw: string;
+  try {
+    if (maxBytes === undefined) raw = readFileSync(file, "utf8");
+    else raw = readFileSync(file).subarray(0, maxBytes).toString("utf8");
+  } catch {
+    return [];
   }
-  return false;
-}
-
-function isToolResult(value: unknown): boolean {
-  const rec = asRecord(value);
-  return rec?.["type"] === "tool_result";
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : null;
-}
-
-function pullText(rec: Record<string, unknown>): string | null {
-  const message = asRecord(rec["message"]);
-  const content = message?.["content"] ?? rec["content"] ?? rec["text"];
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return null;
-  const parts: string[] = [];
-  for (const part of content) {
-    if (typeof part === "string") {
-      parts.push(part);
-      continue;
-    }
-    const item = asRecord(part);
-    if (item === null || item["type"] === "tool_result") continue;
-    if (typeof item["text"] === "string") parts.push(item["text"]);
+  // A capped read can split the last line. Drop that fragment.
+  const lines = raw.split(/\r?\n/);
+  if (maxBytes !== undefined && !/\n$/.test(raw)) lines.pop();
+  const turns: Turn[] = [];
+  for (const line of lines) {
+    const turn = turnFromLine(line, adapter);
+    if (turn !== null) turns.push(turn);
   }
-  return parts.length === 0 ? null : parts.join("\n");
+  return turns;
+}
+
+/** Whether mining may use this turn: written by the person, and the adapter is not unsure. */
+export function isMinable(turn: Turn): boolean {
+  return turn.author === "person" && turn.confidence !== "unknown" && turn.text !== "";
 }
 
 /**
@@ -466,9 +462,7 @@ function pullText(rec: Record<string, unknown>): string | null {
  * `raw`: one user message as the transcript stored it.
  */
 export function visibleUserText(raw: string): string {
-  const query = /<user_query>\s*([\s\S]*?)\s*<\/user_query>/.exec(raw);
-  const body = query?.[1] ?? raw;
-  return body.replace(/<timestamp>[\s\S]*?<\/timestamp>\s*/g, "").trim();
+  return unwrapUserQuery(raw);
 }
 
 /* -------------------------------------------------------------------- memex */
