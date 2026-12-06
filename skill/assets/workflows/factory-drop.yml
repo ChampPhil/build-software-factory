@@ -1,7 +1,8 @@
 # factory-drop — an owner takes work back from the factory.
 #
 # Each work item named becomes rejected: its run is cancelled and its PR, if
-# it has one, is closed with the reason. Only someone with write access can
+# it has one, is closed with the reason. The request's issue stays open unless
+# close_issue is set: dropping the work is not closing the request. Only someone with write access can
 # start a workflow_dispatch, so only they can drop work.
 name: factory-drop
 
@@ -16,6 +17,11 @@ on:
         description: Why, posted on each PR that is closed
         required: true
         type: string
+      close_issue:
+        description: Also close the request's issue. Off by default, so dropping the work leaves the issue open
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -83,4 +89,10 @@ jobs:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           ITEMS: ${{ inputs.work_items }}
           WHY: ${{ inputs.why }}
-        run: bsf run drop --items "$ITEMS" --why "$WHY"
+          CLOSE_ISSUE: ${{ inputs.close_issue }}
+        run: |
+          if [ "$CLOSE_ISSUE" = "true" ]; then
+            bsf run drop --items "$ITEMS" --why "$WHY" --close-issue
+          else
+            bsf run drop --items "$ITEMS" --why "$WHY"
+          fi

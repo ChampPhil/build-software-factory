@@ -449,7 +449,7 @@ function DropButton({ id }: { id: string }) {
       className="btn quiet"
       type="button"
       onClick={() => void (async () => {
-        const why = await ask({ title: "Drop this request?", body: "The factory stops working on it and closes its pull request with your reason.", placeholder: "Why", confirm: "Drop it", danger: true });
+        const why = await ask({ title: "Drop this request?", body: "The factory stops working on it and closes its pull request with your reason. The request's issue stays open.", placeholder: "Why", confirm: "Drop it", danger: true });
         if (why !== null) await act(() => client.dropRequests([id], why), "Dropped. Its pull request closes in a minute.", `dropped:${id}`);
       })()}
     >

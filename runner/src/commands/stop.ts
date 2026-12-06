@@ -8,6 +8,11 @@
  * to start for it, says "Alright, I'll stop here." on the issue, and closes the
  * issue as completed (it is done) or not planned (they no longer want it).
  *
+ * An owner's drop (`bsf run drop`, the dashboard) is different: it leaves the
+ * request's issue open unless `--close-issue` is given, and the comment says
+ * it is from the factory. Dropping the work and closing the request are two
+ * decisions.
+ *
  * Reading a reply for intent uses the router's small model. When that call
  * fails the reply is taken as "continue", which is what it did before: an
  * outage must never close someone's request.
@@ -94,13 +99,13 @@ export async function cancelPendingRuns(gh: GitHub, workItem: string, skip: read
  * Say so on the issue, and close it unless the person closed it themselves:
  * as completed when the work was already done, as not planned otherwise.
  */
-export async function sayStopped(gh: GitHub, issue: number, why: "done" | "unwanted" | "closed", reason?: string): Promise<void> {
-  const say = why === "done" ? STOP_DONE : why === "unwanted" ? STOP_UNWANTED : STOP_CLOSED;
+export async function sayStopped(gh: GitHub, issue: number, why: "done" | "unwanted" | "closed" | "dropped", reason?: string, closeToo = false): Promise<void> {
+  const say = why === "done" ? STOP_DONE : why === "unwanted" ? STOP_UNWANTED : why === "dropped" ? (closeToo ? STOP_DROPPED_CLOSING : STOP_DROPPED) : STOP_CLOSED;
   const body = reason === undefined || reason.trim() === "" ? say : `${say}\n\n${reason.trim()}`;
   // Once, even when two stoppers race (intake and the conversation, or a retry).
   const { postOnce } = await import("./brainstorm.js");
   await postOnce(gh, issue, body).catch(() => undefined);
-  if (why === "closed") return;
+  if (why === "closed" || (why === "dropped" && !closeToo)) return;
   await gh
     .send("PATCH", `repos/${gh.repo}/issues/${issue}`, { state: "closed", state_reason: why === "done" ? "completed" : "not_planned" })
     .catch(() => undefined);
@@ -108,6 +113,13 @@ export async function sayStopped(gh: GitHub, issue: number, why: "done" | "unwan
 
 export const STOP_DONE = "Alright, I'll stop here. Closing this as done.";
 export const STOP_UNWANTED = "Alright, I'll stop here. Closing this.";
+/**
+ * An owner dropped the work from the dashboard or `bsf run drop`. The comment
+ * posts under the factory's token, so it says whose it is, and the issue stays
+ * open: dropping the work is not the same as closing the request.
+ */
+export const STOP_DROPPED = "From the factory: an owner dropped the work on this request, so nothing more will be built for it. The issue is still open; close it if you are finished with it, or comment `/retry` to hand it back.";
+export const STOP_DROPPED_CLOSING = "From the factory: an owner dropped the work on this request and asked for it to be closed. Closing this.";
 export const STOP_CLOSED = "Alright, I've stopped working on this.";
 
 export interface StopReport {

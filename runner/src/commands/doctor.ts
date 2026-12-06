@@ -49,6 +49,14 @@ export interface DoctorReport {
  */
 const ROLES = ["triage", "spec", "builder", "verifier", "gardener", "hardener", "scorer"] as const;
 type RoleName = (typeof ROLES)[number];
+/**
+ * The fix for a missing file the factory itself ships: the update install
+ * writes back exactly the files that are missing and keeps the user's own.
+ * It is not "re-run setup", which starts the whole thing again.
+ */
+const UPDATE_INSTALL =
+  "run the update install: `node scripts/install-factory.mjs --into <checkout>` from the skill folder (it restores missing files and keeps yours; see references/re-running.md)";
+
 const CONTEXT = ["feature-map.md", "runbook.md", "fundamentals.md", "history.md"] as const;
 const TRIGGERS = [
   "factory-intake.yml",
@@ -227,7 +235,7 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
   ] as const) {
     const path = join(def, file);
     if (!existsSync(path)) {
-      add("definition", "broken", `${file} is missing`, "restore it from the template, or re-run setup");
+      add("definition", "broken", `${file} is missing`, UPDATE_INSTALL);
       continue;
     }
     const problem = yamlProblem(path, schema);
@@ -260,7 +268,7 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
         `roles/${role}.yaml is missing, but factory.yaml gives ${role} a model, so that step cannot run`,
         // Not "drop it from factory.yaml": the schema requires a model for
         // every role, so removing one makes factory.yaml invalid instead.
-        "restore it from the template, or re-run setup",
+        UPDATE_INSTALL,
       );
     }
   }
@@ -269,7 +277,7 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
   for (const file of CONTEXT) {
     const path = join(def, "context", file);
     if (!existsSync(path)) {
-      add("context", "degraded", `context/${file} is missing`, "re-run setup");
+      add("context", "degraded", `context/${file} is missing`, UPDATE_INSTALL);
     } else if (readFileSync(path, "utf8").trim() === "") {
       // An empty context file is worse than a missing one: the roles load it
       // and get nothing, and nothing says why their work is poor.
@@ -280,7 +288,7 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
   did("rubrics");
   for (const file of rubricsOf(config)) {
     if (!existsSync(join(def, "rubrics", file))) {
-      add("rubrics", "degraded", `rubrics/${file} is missing, so that pipeline cannot be scored`, "re-run setup");
+      add("rubrics", "degraded", `rubrics/${file} is missing, so that pipeline cannot be scored`, UPDATE_INSTALL);
     }
   }
 
@@ -312,17 +320,17 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
   const wf = join(opts.root, ".github/workflows");
   const roleWorkflows = wantedRoles;
   if (!existsSync(wf)) {
-    add("workflows", "broken", ".github/workflows is not there", "re-run setup");
+    add("workflows", "broken", ".github/workflows is not there", UPDATE_INSTALL);
   } else {
     const present = new Set(readdirSync(wf));
     for (const file of TRIGGERS) {
       if (!present.has(file)) {
-        add("workflows", "broken", `${file} is missing, so that part of the factory never fires`, "re-run setup");
+        add("workflows", "broken", `${file} is missing, so that part of the factory never fires`, UPDATE_INSTALL);
       }
     }
     for (const role of roleWorkflows) {
       if (!present.has(`factory-role-${role}.md`)) {
-        add("workflows", "broken", `factory-role-${role}.md is missing`, "re-run setup");
+        add("workflows", "broken", `factory-role-${role}.md is missing`, UPDATE_INSTALL);
       }
     }
     findings.push(...(await staleLockFiles(opts.root, ".github/workflows")).map(lockFinding));

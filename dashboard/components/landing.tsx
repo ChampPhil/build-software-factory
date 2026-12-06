@@ -107,7 +107,7 @@ export function Landing({ onSignIn, onDemo }: { onSignIn: () => void; onDemo: ()
           <div className="wrap lp-three">
             <div>
               <h3>It asks before it builds</h3>
-              <p>One question at a time, until it can say back what you meant, in the words a specialist would use for it.</p>
+              <p>What it needs, together when the questions are independent, until it can say back what you meant, in the words a specialist would use for it.</p>
             </div>
             <div>
               <h3>It costs what you allow</h3>

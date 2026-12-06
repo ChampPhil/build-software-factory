@@ -50,6 +50,8 @@ export interface IncomingEvent {
   readonly touched_area?: string;
   /** The work item a `/retry` names, when it names one (a dispatch has no issue to find it by). */
   readonly target_item?: string;
+  /** A `/retry` the poster's shell rewrote into a path (`C:/Program Files/Git/retry`): replied to, never acted on. */
+  readonly mangled_retry?: boolean;
   /** For a label event: the label just added, and who added it. */
   readonly label_added?: string;
   readonly labeled_by?: string;
@@ -203,6 +205,12 @@ export interface IntakeContext {
   /** Injected so ids are deterministic in tests. */
   readonly newId: (event: IncomingEvent) => string;
 }
+
+/** What to tell someone whose `/retry` was rewritten into a path by their shell. */
+export const MANGLED_RETRY_REASON =
+  "this looks like a `/retry` that your shell rewrote into a file path (Git Bash on Windows turns a leading `/retry` into `C:/Program Files/Git/retry`), so it was not run. " +
+  "Post it again quoted (`gh issue comment N --body '/retry'` with the slash inside the quotes), or start it with two slashes (`//retry`), " +
+  "or retry from the dashboard, or run `bsf retry N`, which never goes through the shell";
 
 /** Trigger -> pipeline (doc 06). Routing never looks at where the work came from. */
 const ROUTE: Readonly<Record<EventKind, { pipeline: Pipeline; cls: TriggerClass; priority?: "high" }>> = {
@@ -467,6 +475,10 @@ function decide(incoming: IncomingEvent, ctx: IntakeContext): IntakeDecision {
   // person can, and only an item that stopped: escalated, or waiting on a
   // question. It never creates an item.
   if (event.kind === "retry_requested") {
+    if (event.mangled_retry === true) {
+      // The comment was meant as `/retry` but never reached us as one. Say so.
+      return { event, workItem: null, outcome: "retry_refused", reason: MANGLED_RETRY_REASON, duplicateShortlist: [] };
+    }
     if (!trusted) {
       return { event, workItem: null, outcome: "ignored_untrusted_retry", reason: `${event.actor} is not trusted to retry work`, duplicateShortlist: [] };
     }

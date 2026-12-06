@@ -201,10 +201,12 @@ export function normalizeEvent(
     // Nothing on a closed issue or PR starts work, apart from an explicit
     // /retry, which names what it hands back.
     const closed = payload.issue?.state === "closed";
-    if (retryRequested(payload.comment.body)) {
+    const mangled = !retryRequested(payload.comment.body) && mangledRetry(payload.comment.body);
+    if (retryRequested(payload.comment.body) || mangled) {
       return {
         id,
         kind: "retry_requested",
+        ...(mangled ? { mangled_retry: true } : {}),
         at: payload.comment.created_at ?? now,
         actor: payload.comment.user?.login ?? "unknown",
         actor_association: assoc(payload.comment.author_association),
@@ -376,7 +378,18 @@ export function candidateDecision(
 
 /** Whether a comment is `/retry` (optionally followed by a reason). */
 export function retryRequested(body: string | null | undefined): boolean {
-  return body != null && /^\s*\/retry(\s|$)/.test(body);
+  return body != null && /^\s*\/{1,2}retry(\s|$)/.test(body);
+}
+
+/**
+ * A comment whose shell turned `/retry` into a path: a Windows drive path (or
+ * its MSYS form) ending in `retry`, as in `C:/Program Files/Git/retry`.
+ * `//retry` is also accepted as a way to write the command past such a shell.
+ */
+export function mangledRetry(body: string | null | undefined): boolean {
+  if (body == null) return false;
+  const first = body.trim().split(/\r?\n/, 1)[0] ?? "";
+  return first.length <= 200 && /^(?:[A-Za-z]:[\\/]|\/[a-z]\/)[^\r\n]*?[\\/]retry(?:\s|$)/.test(first);
 }
 
 /**

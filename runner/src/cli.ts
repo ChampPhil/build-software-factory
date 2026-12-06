@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { execFileSync } from "node:child_process";
 import { runSettings } from "./commands/settings-run.js";
 import * as settingsLib from "./lib/settings.js";
 import { dashboardLink } from "./lib/dashboard-link.js";
@@ -308,7 +309,9 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf run announce WORK_ITEM
       Make sure a run that produced no PR still told the author why.
   bsf run closed --pr N --merged true|false
-  bsf run drop --items ID[,ID...] --why TEXT
+  bsf run drop --items ID[,ID...] --why TEXT [--close-issue]
+      Take work back. The request's issue stays open (the factory comments on
+      it, labelled as from the factory) unless --close-issue is given.
   bsf spec check --file PATH [--pipeline P]
   bsf sandbox report --from PATH [--work-item ID]
       Store the spec role's plan and acceptance checks on the work item.
@@ -474,7 +477,7 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf version
 
 Environment:
-  GITHUB_REPOSITORY   owner/name (set by Actions)
+  GITHUB_REPOSITORY   owner/name (set by Actions; from a checkout it is read from the origin remote)
   GH_TOKEN            the job's installation token
   FACTORY_APP_LOGINS  comma-separated App logins whose approvals never count
 `;
@@ -507,10 +510,23 @@ function parse(argv: readonly string[]): { readonly command: string[]; readonly 
 
 function requireRepo(): string {
   const repo = process.env["GITHUB_REPOSITORY"];
-  if (repo === undefined || repo === "") {
-    die("GITHUB_REPOSITORY is not set. Outside Actions, set it to owner/name.");
+  if (repo !== undefined && repo !== "") return repo;
+  // Outside Actions there is no GITHUB_REPOSITORY, but the checkout's origin says which repository.
+  const inferred = repoFromCheckout();
+  if (inferred === null) {
+    die("could not tell which repository: GITHUB_REPOSITORY is not set and this directory has no GitHub origin remote. Run it inside a checkout, or set GITHUB_REPOSITORY=owner/name.");
   }
-  return repo;
+  return inferred;
+}
+
+/** owner/name from the origin remote of the current directory's checkout, or null. */
+function repoFromCheckout(): string | null {
+  try {
+    const out = execFileSync("git", ["remote", "get-url", "origin"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    return repoSlug(out);
+  } catch {
+    return null;
+  }
 }
 
 function appLogins(): readonly string[] {
@@ -1862,7 +1878,7 @@ async function runCommand(second: string | undefined, args: Args, third?: string
   }
 
   if (second === "drop") {
-    // `bsf run drop --items ID[,ID...] --why TEXT`: an owner takes work back.
+    // `bsf run drop --items ID[,ID...] --why TEXT [--close-issue]`: an owner takes work back.
     const items = typeof args["items"] === "string" ? args["items"].split(/[\s,]+/).filter((x) => x !== "") : [];
     const why = typeof args["why"] === "string" && args["why"].trim() !== "" ? args["why"].trim() : "no reason given";
     if (items.length === 0) die("usage: bsf run drop --items ID[,ID...] --why TEXT");
@@ -1885,7 +1901,9 @@ async function runCommand(second: string | undefined, args: Args, third?: string
     for (const id of r.dropped) {
       cancelledRuns.push(...(await cancelPendingRuns(gh, id, [...cancelledRuns, ...(Number.isFinite(self) && self > 0 ? [self] : [])])));
       const issue = issues.get(id);
-      if (issue !== undefined) await sayStopped(gh, issue, "unwanted", why === "no reason given" ? undefined : `Why: ${why}`);
+      // Dropping the work is not closing the request: the issue stays open unless asked.
+      const closeIssue = args["close-issue"] === true || args["close-issue"] === "true";
+      if (issue !== undefined) await sayStopped(gh, issue, "dropped", why === "no reason given" ? undefined : `Why: ${why}`, closeIssue);
     }
     process.stdout.write(
       `dropped ${r.dropped.length}: ${r.dropped.join(", ") || "none"}\n` +
