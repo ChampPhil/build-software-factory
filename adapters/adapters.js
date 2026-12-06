@@ -21,6 +21,7 @@ exports.readyHarnesses = readyHarnesses;
 exports.blockedHarnesses = blockedHarnesses;
 exports.keysNeeded = keysNeeded;
 exports.resolveMemexSource = resolveMemexSource;
+exports.describeMiningSource = describeMiningSource;
 exports.ADAPTERS = {
     "claude-code": {
         id: "claude-code",
@@ -224,4 +225,13 @@ function resolveMemexSource(id, sources) {
             `Without one, this harness's steps would report no tokens and a cost of zero, ` +
             `so the factory refuses the harness rather than mis-reporting its spend.`,
     };
+}
+/**
+ * How a mining source is named in setup output and a mining result. A source
+ * never checked against real session data says so, and an unknown name is
+ * treated the same way rather than assumed good.
+ */
+function describeMiningSource(source) {
+    const entry = exports.MINING_SOURCES[source];
+    return entry?.verified === true ? source : `${source} (${exports.NOT_VERIFIED_NOTE})`;
 }

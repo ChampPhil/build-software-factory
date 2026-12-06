@@ -159,3 +159,9 @@ export type MemexResolution = {
  * carries no tokens, and a cost of zero that the budget then believes.
  */
 export declare function resolveMemexSource(id: HarnessId, sources: readonly MemexSource[]): MemexResolution;
+/**
+ * How a mining source is named in setup output and a mining result. A source
+ * never checked against real session data says so, and an unknown name is
+ * treated the same way rather than assumed good.
+ */
+export declare function describeMiningSource(source: string): string;
