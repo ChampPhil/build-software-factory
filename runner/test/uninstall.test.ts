@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { withSecureOrigin } from "../src/commands/browser-host.js";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -541,6 +542,8 @@ describe("what setup and gh-aw leave outside the factory's own folders", () => {
       browser: { browserName: "chromium", launchOptions: { args: ["--unsafely-treat-insecure-origin-as-secure=http://host.docker.internal:8787"] } },
     });
     expect(stripFactoryPlaywrightConfig(secure)).toEqual({ text: null, removed: true });
+    // What `bsf browser serve` writes: the channel goes with the switch.
+    expect(stripFactoryPlaywrightConfig(withSecureOrigin(null))).toEqual({ text: null, removed: true });
   });
 
   it("keeps what the repository put in that config itself", () => {

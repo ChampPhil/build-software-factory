@@ -478,6 +478,8 @@ export function stripFactoryPlaywrightConfig(text: string): { readonly text: str
       const origins = a.slice(secure.length).split(",").filter(Boolean);
       if (origins.length > 0 && origins.every((o) => /^https?:\/\/host\.docker\.internal(:\d+)?\/?$/.test(o))) {
         removed = true;
+        // The channel the factory sets beside it, the browser that honours it.
+        if (launch["channel"] === "chromium") delete launch["channel"];
         continue;
       }
     }
