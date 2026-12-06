@@ -1,5 +1,5 @@
 {
-  "frozen_at": "2026-12-05",
+  "frozen_at": "2026-12-06",
   "schema_major": 1,
   "note": "The shape of every schema at the frozen major. `bsf schema-surface --check` compares the live schemas against this and fails on a breaking change. Regenerate with `bsf schema-surface --freeze` only alongside an additive change, or alongside a major bump that ships a migration in `bsf migrate`.",
   "surface": {
@@ -2869,6 +2869,7 @@
           "activity",
           "actor",
           "artifacts",
+          "conversation",
           "cost_usd",
           "duration_sec",
           "ended_at",
@@ -3072,6 +3073,7 @@
       "/properties/gates/items/properties/gate": {
         "type": "string",
         "enum": [
+          "\"agent\"",
           "\"static\"",
           "\"verification\""
         ]
@@ -3133,6 +3135,33 @@
       },
       "/properties/gates/items/properties/coverage/properties/total_pct": {
         "ref": "_common.json#/$defs/pct"
+      },
+      "/properties/conversation": {
+        "type": "object",
+        "properties": [
+          "cost_usd",
+          "duration_sec",
+          "runs"
+        ],
+        "required": [
+          "cost_usd",
+          "runs"
+        ],
+        "additionalProperties": false
+      },
+      "/properties/conversation/properties/runs": {
+        "type": "array"
+      },
+      "/properties/conversation/properties/runs/items": {
+        "ref": "_common.json#/$defs/runId"
+      },
+      "/properties/conversation/properties/cost_usd": {
+        "type": "number",
+        "minimum": 0
+      },
+      "/properties/conversation/properties/duration_sec": {
+        "type": "integer",
+        "minimum": 0
       },
       "/properties/artifacts": {
         "type": "object",

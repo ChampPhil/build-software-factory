@@ -6,6 +6,23 @@ sees in their upgrade pull request.
 
 ## v0.8.0 (2026-12-05)
 
+- A change that uses the clipboard, `crypto.subtle`, a service worker or a
+  `Secure` cookie can be verified: the agent's browser treats the app's address
+  on the runner, `http://host.docker.internal:8787` and no other, as a secure
+  context, in the full Chromium (the headless shell ignores the switch).
+- gh-aw no longer opens "[aw]" issues about the factory's runs (an incomplete
+  or failed run, a failed job, a missing tool, a detection warning): the
+  factory reports these on the request itself.
+- An agreement is heard while the conversation repairs a write GitHub dropped:
+  the repair no longer waits on each write in turn (a build started 59 seconds
+  after `/agree`), and no longer replays old changes over newer ones (the record
+  lost the corrected summary and the old one was agreed to). A finished
+  request's run record lists the agent gate beside the others with its real
+  result, and names its conversation's run, cost and activity; `bsf watch`
+  follows the pull request's checks and the verifier's feed (now put on the
+  pull request's commit), and ends "ready" only when they pass, otherwise
+  "checks failed: which". Schemas: `run/1` gains `conversation` and the gate
+  `agent`.
 - A step the model proxy stopped at its cap (HTTP 403 max-AI-credits, which
   read as "Failed to authenticate") now says it stopped on budget, with the cap,
   the spend and what to change, on the status comment, the issue and the run

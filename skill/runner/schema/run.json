@@ -176,7 +176,8 @@
             "type": "string",
             "enum": [
               "static",
-              "verification"
+              "verification",
+              "agent"
             ]
           },
           "attempt": {
@@ -231,6 +232,31 @@
               }
             }
           }
+        }
+      }
+    },
+    "conversation": {
+      "type": "object",
+      "description": "The conversation that led to this build. Its spend is in the named runs' own records and not in this run's cost_usd.",
+      "required": [
+        "runs",
+        "cost_usd"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "runs": {
+          "type": "array",
+          "items": {
+            "$ref": "_common.json#/$defs/runId"
+          }
+        },
+        "cost_usd": {
+          "type": "number",
+          "minimum": 0
+        },
+        "duration_sec": {
+          "type": "integer",
+          "minimum": 0
         }
       }
     },
