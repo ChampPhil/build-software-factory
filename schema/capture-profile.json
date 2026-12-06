@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://build-software-factory.dev/schema/capture-profile.json",
+  "title": "Capture profile",
+  "description": "The surfaces a repo has (what a person using it meets), found by setup from the repo itself and confirmed by the owner. Written to .factory/definition/capture-profile.json. An empty list means the repo has no visible surface. It limits no tool and gates nothing.",
+  "type": "object",
+  "required": ["schema", "surfaces"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "capture-profile/1" },
+    "surfaces": {
+      "type": "array",
+      "description": "One entry per surface; a monorepo has several.",
+      "items": {
+        "type": "object",
+        "required": ["kind", "name", "paths", "start", "sizes"],
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": ["web_page", "mobile_screen", "desktop_window", "terminal_session", "generated_document", "api_only", "none", "other"]
+          },
+          "name": { "type": "string", "minLength": 1 },
+          "paths": {
+            "type": "array",
+            "description": "Globs of the files that make up this surface.",
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "start": {
+            "type": ["string", "null"],
+            "description": "How the surface starts, best effort from the repo's run scripts."
+          },
+          "sizes": {
+            "description": "From the repo's own breakpoints, device targets or terminal width. Null when the repo does not say; never a default.",
+            "type": ["array", "null"],
+            "items": {
+              "type": "object",
+              "required": ["label", "width", "height", "unit"],
+              "additionalProperties": false,
+              "properties": {
+                "label": { "type": "string" },
+                "width": { "type": "number", "exclusiveMinimum": 0 },
+                "height": { "type": ["number", "null"], "exclusiveMinimum": 0 },
+                "unit": { "enum": ["px", "dp", "columns"] }
+              }
+            }
+          },
+          "description": { "type": "string", "description": "One sentence; required for kind other." },
+          "repo_tools": {
+            "type": "array",
+            "description": "Accessibility or visual tools the repo already runs.",
+            "items": { "type": "string" }
+          }
+        },
+        "if": { "properties": { "kind": { "const": "other" } } },
+        "then": { "required": ["description"], "properties": { "description": { "type": "string", "minLength": 1 } } }
+      }
+    }
+  }
+}

@@ -9,6 +9,13 @@ import {
 
 /** Every doc-09 example, as a valid fixture per schema. */
 const valid: Record<SchemaName, unknown> = {
+  "capture-profile": {
+    schema: "capture-profile/1",
+    surfaces: [
+      { kind: "web_page", name: "web", paths: ["client/**"], start: "npm run dev", sizes: [{ label: "breakpoint 768", width: 768, height: null, unit: "px" }] },
+      { kind: "terminal_session", name: "cli", paths: ["cmd/**"], start: null, sizes: null },
+    ],
+  },
   "brainstorm": {
     schema: "brainstorm/1",
     work_item: "wi_01M838E95ZX1Z6BP5CH4JQN799",
