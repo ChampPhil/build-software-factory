@@ -350,6 +350,24 @@ function extensionFor(language: string): string {
       return ".cs";
     case "rust":
       return ".rs";
+    case "php":
+      return ".php";
+    case "kotlin":
+      return ".kt";
+    case "swift":
+      return ".swift";
+    case "c":
+      return ".c";
+    case "cpp":
+      return ".cpp";
+    case "scala":
+      return ".scala";
+    case "elixir":
+      return ".ex";
+    case "dart":
+      return ".dart";
+    case "shell":
+      return ".sh";
     default:
       return ".txt";
   }

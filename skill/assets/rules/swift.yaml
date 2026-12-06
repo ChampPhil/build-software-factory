@@ -1,0 +1,105 @@
+# Swift rule pack.
+#
+# Rules are SwiftLint rule identifiers; SwiftFormat is the formatter.
+#
+# UNVERIFIED HERE. SwiftLint is not installed in the environment this pack was
+# written in, so no rule's examples have been run. The rule identifiers and
+# their behaviour come from SwiftLint's own rule directory. Phase 3 runs every
+# rule's two examples before installing it, and rejects any rule whose bad
+# example does not fire, which is where this is checked for real.
+schema: rulepack/1
+language: swift
+extensions: [".swift"]
+verification: documented_not_run
+
+tools:
+  - id: swiftlint
+    kind: linter
+    detect: [".swiftlint.yml", ".swiftlint.yaml"]
+    config_file: .swiftlint.yml
+    install: brew install swiftlint
+    check: swiftlint lint --reporter json
+    fix: swiftlint --fix
+    # SwiftLint's own baseline, written by `swiftlint lint --write-baseline`.
+    native_baseline: .swiftlint.baseline.json
+
+  - id: swiftformat
+    kind: formatter
+    detect: [".swiftformat"]
+    config_file: .swiftformat
+    install: brew install swiftformat
+    check: swiftformat --lint .
+    fix: swiftformat .
+    native_baseline: null
+
+rules:
+  - id: no-force-cast
+    concern: >-
+      `as!` crashes the process when the value is not the type it was
+      assumed to be, turning a data mismatch into a runtime trap.
+    tool: swiftlint
+    config: { rule: force_cast }
+    bad: |
+      func name(of value: Any) -> String {
+          return value as! String
+      }
+    good: |
+      func name(of value: Any) -> String? {
+          return value as? String
+      }
+
+  - id: no-force-try
+    concern: >-
+      `try!` crashes the process when the call throws, so an error the type
+      system made the caller handle is handled by terminating.
+    tool: swiftlint
+    config: { rule: force_try }
+    bad: |
+      import Foundation
+
+      func load(_ url: URL) -> Data {
+          return try! Data(contentsOf: url)
+      }
+    good: |
+      import Foundation
+
+      func load(_ url: URL) throws -> Data {
+          return try Data(contentsOf: url)
+      }
+
+  - id: delegates-are-weak
+    concern: >-
+      A strong delegate reference makes the delegate and its owner hold each
+      other, so neither is ever freed.
+    tool: swiftlint
+    config: { rule: weak_delegate }
+    bad: |
+      protocol ThingDelegate: AnyObject {}
+
+      class Thing {
+          var delegate: ThingDelegate?
+      }
+    good: |
+      protocol ThingDelegate: AnyObject {}
+
+      class Thing {
+          weak var delegate: ThingDelegate?
+      }
+
+  - id: no-unused-optional-binding
+    concern: >-
+      `if let _ = x` binds a value it never reads, which is a nil check
+      written in a form that hides that it is one.
+    tool: swiftlint
+    config: { rule: unused_optional_binding }
+    bad: |
+      func has(_ value: Int?) -> Bool {
+          if let _ = value {
+              return true
+          }
+          return false
+      }
+    good: |
+      func has(_ value: Int?) -> Bool {
+          return value != nil
+      }
