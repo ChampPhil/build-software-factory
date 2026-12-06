@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useAppOrNull } from "@/components/app";
 import { parseMarkdown, repoMediaPath, type Block, type Inline } from "@/lib/markdown";
+import { kindWord, shortLabel, unavailableWords } from "@/lib/evidence";
 
 /**
  * Draws Markdown text as ordinary page elements, with no HTML pass-through and no dependency.
@@ -16,13 +17,16 @@ import { parseMarkdown, repoMediaPath, type Block, type Inline } from "@/lib/mar
  * An image from factory text. One stored in this repository (a `blob/<ref>/<path>`
  * address, which a private repo serves only to a signed-in person) loads through
  * the same sign-in as the rest of the dashboard; a video there plays. An image
- * from anywhere else is shown as a link, because the page's security policy
- * does not load other hosts.
+ * from anywhere else, or one that cannot load, is a short labelled placeholder
+ * ("Screenshot: waitlist at 390px, could not load" and Retry), never a link
+ * whose text is the whole caption: the page's security policy does not load other hosts.
  */
 function Picture({ src, alt }: { src: string; alt: string }): ReactNode {
   const app = useAppOrNull();
   const own = app === null ? null : repoMediaPath(src, app.client.repo);
   const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [tries, setTries] = useState(0);
   const ownPath = own?.path ?? null;
   const ownRef = own?.ref ?? null;
   useEffect(() => {
@@ -31,28 +35,64 @@ function Picture({ src, alt }: { src: string; alt: string }): ReactNode {
     let made: string | null = null;
     app.client.mediaFile(ownPath, ownRef).then(
       (blob) => {
-        if (!alive || blob === null) return;
+        if (!alive) return;
+        if (blob === null) {
+          setFailed(true);
+          return;
+        }
         made = URL.createObjectURL(blob);
         setUrl(made);
       },
-      () => undefined,
+      () => {
+        if (alive) setFailed(true);
+      },
     );
     return () => {
       alive = false;
       if (made !== null) URL.revokeObjectURL(made);
     };
-  }, [app, ownPath, ownRef]);
+  }, [app, ownPath, ownRef, tries]);
+  // Never a link whose text is the whole caption: a short labelled stand-in, with the caption (if it says more) below the picture.
+  const file = own?.path ?? src.split(/[?#]/)[0] ?? src;
+  const label = shortLabel(alt);
   if (own === null || url === null) {
+    const words = own === null ? `${kindWord(file)}: ${label}` : failed ? unavailableWords(file, alt) : `${kindWord(file)}: ${label}, loading`;
     return (
-      <a href={src} target="_blank" rel="noopener noreferrer" className="prose-img-link">
-        {alt === "" ? "Image" : alt}
-      </a>
+      <span className="media-missing" role="group" aria-label={words}>
+        <span>{words}</span>
+        {own === null ? (
+          <a href={src} target="_blank" rel="noopener noreferrer" className="prose-img-link">
+            Open
+          </a>
+        ) : failed ? (
+          <button
+            className="btn small"
+            type="button"
+            onClick={() => {
+              setFailed(false);
+              setTries((n) => n + 1);
+            }}
+          >
+            Retry
+          </button>
+        ) : null}
+      </span>
     );
   }
-  return /\.(mp4|webm|mov)$/i.test(own.path) ? (
+  const media = /\.(mp4|webm|mov)$/i.test(own.path) ? (
     <video className="prose-media" src={url} controls playsInline preload="metadata" />
   ) : (
-    <img className="prose-media" src={url} alt={alt} />
+    <a href={url} target="_blank" rel="noopener noreferrer" title="Open at full size">
+      <img className="prose-media" src={url} alt={label} />
+    </a>
+  );
+  return alt.trim().length > label.length + 2 ? (
+    <span className="prose-figure">
+      {media}
+      <span className="caption">{alt}</span>
+    </span>
+  ) : (
+    media
   );
 }
 

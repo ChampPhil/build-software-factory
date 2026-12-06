@@ -144,6 +144,7 @@ export function workItemOfNeed(n: Need): string | null {
     case "stalled":
     case "escalated":
     case "trust":
+    case "blocked":
       return n.item.work_item;
     case "review":
       return n.item?.work_item ?? null;

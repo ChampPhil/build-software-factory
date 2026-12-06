@@ -41,6 +41,8 @@ export interface IndexFile {
     readonly actions_minutes?: number;
     readonly actions_minutes_limit?: number | null;
     readonly by_pipeline?: Readonly<Record<string, PipelineMetrics>>;
+    /** Hardening stops after `limit` finished runs in a row with no merged change; `streak` is how many there are now. */
+    readonly hardening_breaker?: HardeningBreaker;
   };
   readonly daily?: readonly DailyPoint[];
   readonly recent_runs?: readonly string[];
@@ -57,6 +59,21 @@ export interface IndexFile {
     readonly sandbox_profile?: string;
     readonly enforcement?: "branch_protection" | "audit";
   };
+}
+
+export interface HardeningBreaker {
+  readonly tripped: boolean;
+  readonly streak: number;
+  readonly limit: number;
+}
+
+/** Why the factory is holding a request, and the one action that clears it (schema/work-item.json `blocked`). */
+export interface Blocked {
+  readonly kind: "settings" | "person" | "base_red" | "budget" | "other";
+  readonly reason: string;
+  readonly action: string;
+  readonly since: string;
+  readonly ref?: string | null;
 }
 
 export interface PipelineMetrics {
@@ -98,6 +115,8 @@ export interface LedgerOpenItem {
   readonly fixes?: readonly string[];
   readonly requeues?: number;
   readonly last_error?: string | null;
+  /** Set while the factory holds the item; the work item file carries it too. */
+  readonly blocked?: Blocked;
 }
 
 export interface LedgerRecentItem {
@@ -299,6 +318,10 @@ export interface WorkItemDoc {
   readonly last_error?: string | null;
   readonly triage_reason?: string | null;
   readonly routing?: RoutingDoc;
+  readonly blocked?: Blocked;
+  readonly build_anyway?: boolean;
+  /** Evidence runs the item's findings came from; never its own runs. */
+  readonly found_in?: readonly string[];
 }
 
 /** Who chose a request's pipeline, and why. */

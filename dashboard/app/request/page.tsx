@@ -149,7 +149,7 @@ function OneRequest() {
   const head = (
     <header className="req-head">
       <div className="where">
-        <Badge status={shownStatus} />
+        <Badge status={shownStatus} blocked={r.blocked} />
         <span>{r.issue === null ? "no issue" : `#${r.issue}`}</span>
         <span>{pipeName(r.pipeline)}</span>
         {r.pr !== null && <span>PR #{r.pr}</span>}
@@ -482,7 +482,7 @@ function Details({ request: r, spent, runs, going }: { request: Request; spent: 
       <dl>
         <dt>State</dt>
         <dd>
-          <Badge status={shownStatus} />
+          <Badge status={shownStatus} blocked={r.blocked} />
         </dd>
         <dt>Kind of work</dt>
         <dd>
