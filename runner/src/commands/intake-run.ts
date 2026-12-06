@@ -1,3 +1,4 @@
+import { dispatchRun } from "./dispatch-run.js";
 import { acknowledgement } from "./acknowledge.js";
 import { setStatus } from "./live.js";
 import { applyControl, controlDispatch, focusComment, routeRequest, type Router, type RoutableDoc } from "./routing-run.js";
@@ -837,10 +838,8 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
   const dispatched: string[] = [];
   if (opts.plan !== true) {
     for (const id of decision.dispatch) {
-      await opts.gh.dispatchWorkflow(opts.runWorkflow ?? "factory-run.yml", opts.ref, {
-        work_item: id,
-      });
-      dispatched.push(id);
+      const sent = await dispatchRun({ gh: opts.gh, workItem: id, ...(opts.runWorkflow === undefined ? {} : { workflow: opts.runWorkflow }), ...(opts.ref === undefined ? {} : { ref: opts.ref }), now: opts.now });
+      if (sent.sent) dispatched.push(id);
     }
   }
 

@@ -1,3 +1,4 @@
+import { dispatchRun } from "./dispatch-run.js";
 import { knownScopesOverlap, scopeOf, filesNamedIn } from "../lib/scope.js";
 import type { GitHub } from "../lib/github.js";
 import { FactoryStore, LEDGER, json, workItemPath, reviewPath } from "../lib/store.js";
@@ -413,7 +414,9 @@ export async function runReviewRoute(
       priority: p.occurrences >= 3 ? ("high" as const) : ("normal" as const),
       fingerprint: fingerprint({ title: p.tag, body: p.area }),
       status: "queued" as const,
-      runs: [...p.runs],
+      // Where the finding came from. `runs` is only what this item starts.
+      found_in: [...p.runs],
+      runs: [],
       pr: null,
       parent: null,
       related: [],
@@ -508,8 +511,8 @@ export async function runReviewRoute(
   const dispatched: string[] = [];
   if (opts.plan !== true) {
     for (const f of filed) {
-      await opts.gh.dispatchWorkflow("factory-run.yml", opts.ref, { work_item: f.work_item });
-      dispatched.push(f.work_item);
+      const sent = await dispatchRun({ gh: opts.gh, workItem: f.work_item, ...(opts.ref === undefined ? {} : { ref: opts.ref }) });
+      if (sent.sent) dispatched.push(f.work_item);
     }
   }
 

@@ -1,3 +1,4 @@
+import { dispatchRun } from "./dispatch-run.js";
 import type { GitHub } from "../lib/github.js";
 import { FactoryStore, BUDGET, INDEX, LEDGER, json } from "../lib/store.js";
 import { sweepReports } from "./sandbox-reports.js";
@@ -170,10 +171,8 @@ export async function runRollupCommand(opts: RollupOptions): Promise<RollupRepor
   const dispatched: string[] = [];
   if (opts.plan !== true) {
     for (const id of result.dispatch) {
-      await opts.gh.dispatchWorkflow(opts.runWorkflow ?? "factory-run.yml", opts.ref, {
-        work_item: id,
-      });
-      dispatched.push(id);
+      const sent = await dispatchRun({ gh: opts.gh, workItem: id, ...(opts.runWorkflow === undefined ? {} : { workflow: opts.runWorkflow }), ...(opts.ref === undefined ? {} : { ref: opts.ref }), now: opts.now });
+      if (sent.sent) dispatched.push(id);
     }
   }
 

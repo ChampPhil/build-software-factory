@@ -36,8 +36,12 @@ vi.mock("../src/lib/store.js", async (orig) => {
         if (/^reviews\//.test(p)) return reviewDocs[p] ?? { at: iso(0) };
         return null;
       },
+      updateJson: async (_p: string, step: (c: unknown) => { next: unknown; result: unknown }) => step(null).result,
     };
-    get = async () => null;
+    get = async (p: string) => {
+      const w = written.filter((c) => c.path === p).pop();
+      return w?.content == null ? null : JSON.parse(w.content);
+    };
     ledger = async (now: string) => real.emptyLedger(now);
     put = async (changes: { path: string; content: string | null }[]) => {
       for (const c of changes) {
@@ -59,7 +63,7 @@ beforeEach(() => {
 });
 
 const gh = (dispatched: string[] = []) =>
-  ({ repo: "o/r", dispatchWorkflow: async (_w: string, _r: unknown, inputs: { work_item: string }) => void dispatched.push(inputs.work_item) }) as never;
+  ({ repo: "o/r", get: async () => ({ workflow_runs: [] }), dispatchWorkflow: async (_w: string, _r: unknown, inputs: { work_item: string }) => void dispatched.push(inputs.work_item) }) as never;
 
 describe("runReviewDue", () => {
   it("does not count /practice runs, and does not start the first review's clock from one", async () => {

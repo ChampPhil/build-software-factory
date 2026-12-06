@@ -12,6 +12,11 @@ vi.mock("../src/lib/store.js", async (orig) => {
       readJson: async (p: string) => (files.has(p) ? (JSON.parse(files.get(p)!) as unknown) : null),
       list: async (prefix: string) => [...files.keys()].filter((k) => k.startsWith(prefix)),
       preload: async () => undefined,
+      updateJson: async (p: string, step: (c: unknown) => { next: unknown; result: unknown }) => {
+        const r = step(files.has(p) ? JSON.parse(files.get(p)!) : null);
+        if (r.next !== null) files.set(p, JSON.stringify(r.next));
+        return r.result;
+      },
     };
     async get<T>(p: string): Promise<T | null> {
       const t = files.get(p);
@@ -419,6 +424,20 @@ describe("prClosed", () => {
     expect(wi.status).toBe("rejected");
     expect(wi.closed_at).toBe("2026-11-21T00:00:00Z");
     expect(JSON.parse(files.get(`runs/${RUN}.json`)!).outcome).toBe("rejected");
+  });
+
+  it("never touches a run another item started, even when its own list names it (FEEDBACK_V3 16.1)", async () => {
+    // Review-routed items listed the runs a finding came from in `runs`, so
+    // merging the hardening PR marked the product request's open PR as merged.
+    const OTHER = "run_01M7XHGA7F5CNWC3BD3BSP0WYZ";
+    const gh = await cleared();
+    const own = JSON.parse(files.get(`work-items/${WI}.json`)!);
+    files.set(`work-items/${WI}.json`, JSON.stringify({ ...own, runs: [OTHER, RUN] }));
+    files.set(`runs/${OTHER}.json`, JSON.stringify({ id: OTHER, work_item: "wi_01M7XHGA7F5CNWC3BD3BSP0WYY", outcome: "draft_pr", pr: 6 }));
+    files.set(`runs/${RUN}.json`, JSON.stringify({ ...JSON.parse(files.get(`runs/${RUN}.json`)!), work_item: WI, outcome: "draft_pr" }));
+    const r = await prClosed({ gh, pr: 5, merged: true, now: "2026-11-21T00:00:00Z" });
+    expect(r.runsUpdated).toEqual([RUN]);
+    expect(JSON.parse(files.get(`runs/${OTHER}.json`)!).outcome).toBe("draft_pr");
   });
 
   it("does nothing for a PR no work item owns", async () => {

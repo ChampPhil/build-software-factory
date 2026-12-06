@@ -1,3 +1,4 @@
+import { dispatchRun } from "./dispatch-run.js";
 import type { Change } from "../lib/dataref.js";
 import type { GitHub } from "../lib/github.js";
 import { FactoryStore, LEDGER, json, workItemPath, type Ledger } from "../lib/store.js";
@@ -68,8 +69,8 @@ export async function agree(o: AgreeOptions): Promise<AgreeResult> {
   let dispatched = false;
   if (free) {
     // A dispatch that fails leaves the item queued, where the rollup finds it.
-    dispatched = await gh.dispatchWorkflow(o.runWorkflow ?? "factory-run.yml", o.ref, { work_item: o.workItem }).then(
-      () => true,
+    dispatched = await dispatchRun({ gh, workItem: o.workItem, ...(o.runWorkflow === undefined ? {} : { workflow: o.runWorkflow }), ...(o.ref === undefined ? {} : { ref: o.ref }), now: o.now }).then(
+      (r) => r.sent,
       () => false,
     );
   }

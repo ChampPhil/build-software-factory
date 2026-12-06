@@ -706,7 +706,9 @@ async function main(argv: readonly string[]): Promise<number> {
       const { FactoryStore } = await import("./lib/store.js");
       const t = dispatchTarget(await new FactoryStore(gh).ledger(nowIso()), n);
       if ("why" in t) die(t.why);
-      await gh.dispatchWorkflow("factory-run.yml", undefined, { work_item: t.workItem });
+      const { dispatchRun } = await import("./commands/dispatch-run.js");
+      const sent = await dispatchRun({ gh, workItem: t.workItem });
+      if (!sent.sent) die(sent.why);
       process.stdout.write(`started ${t.workItem}; follow it with: bsf watch ${n}\n`);
       return 0;
     }

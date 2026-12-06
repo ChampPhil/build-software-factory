@@ -16,6 +16,11 @@ vi.mock("../src/lib/store.js", async (orig) => {
       read: async (p: string) => files.get(p) ?? null,
       readJson: async (p: string) => (files.has(p) ? (JSON.parse(files.get(p)!) as unknown) : null),
       list: async (prefix = "") => [...files.keys()].filter((k) => k.startsWith(prefix)),
+      updateJson: async (p: string, step: (c: unknown) => { next: unknown; result: unknown }) => {
+        const r = step(files.has(p) ? JSON.parse(files.get(p)!) : null);
+        if (r.next !== null) files.set(p, JSON.stringify(r.next));
+        return r.result;
+      },
       commitWithRetry: async (build: () => Promise<{ path: string; content: string }[]>, msg: string) => {
         for (const c of await build()) files.set(c.path, c.content);
         commits.push(msg);

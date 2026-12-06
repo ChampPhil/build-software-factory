@@ -803,11 +803,8 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
   if (asked !== null) await setStatus(opts.gh, asked, item.id, withSpend(roundHeadline(report), steps), new Date(now));
 
   if (report.next === "retry") {
-    await opts.gh.dispatchWorkflow("factory-run.yml", undefined, {
-      work_item: item.id,
-      attempt: String(report.attempt),
-      pr_number: String(pr ?? 0),
-    });
+    const { dispatchRun } = await import("./dispatch-run.js");
+    await dispatchRun({ gh: opts.gh, workItem: item.id, allow: ["running"], liveOk: true, inputs: { attempt: String(report.attempt), pr_number: String(pr ?? 0) } });
     await store.put(endLive(opts.runId, item.id, live?.actions_run, opts.now()), `run ${opts.runId}: attempt ${report.attempt} dispatched`);
     // Say, where the reviewer is looking, that the factory is not waiting for
     // them: what was rejected, and that it is already fixing it.
@@ -1097,7 +1094,8 @@ export async function retryReviewedItem(opts: {
     ],
     asked === undefined ? `${item.id}: retried as attempt ${next} after a person asked` : `${item.id}: revised as attempt ${next} on @${asked.by}'s request`,
   );
-  await opts.gh.dispatchWorkflow("factory-run.yml", undefined, { work_item: item.id, attempt: String(next), pr_number: String(pr) });
+  const { dispatchRun } = await import("./dispatch-run.js");
+  await dispatchRun({ gh: opts.gh, workItem: item.id, allow: ["running"], liveOk: true, inputs: { attempt: String(next), pr_number: String(pr) } });
   await opts.gh
     .send("POST", `repos/${opts.gh.repo}/issues/${pr}/comments`, {
       body:
@@ -2290,8 +2288,11 @@ export async function prClosed(opts: {
 
   const runsUpdated: string[] = [];
   for (const runId of item.runs ?? []) {
-    const run = await store.get<{ outcome?: string; pr?: number | null }>(runPath(runId), "run");
+    const run = await store.get<{ outcome?: string; pr?: number | null; work_item?: string }>(runPath(runId), "run");
     if (run === null || run.outcome !== "draft_pr") continue;
+    // `runs` once also listed the runs a finding came from (see review.ts), so a
+    // run another item started is never this PR's to close.
+    if (typeof run.work_item === "string" && run.work_item !== id) continue;
     changes.push({ path: runPath(runId), content: json({ ...run, outcome: opts.merged ? "merged" : "rejected" }) });
     runsUpdated.push(runId);
   }

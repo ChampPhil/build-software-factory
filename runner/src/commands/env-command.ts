@@ -293,6 +293,19 @@ async function resumeCommand(root: string): Promise<number> {
       return { next: { ...wait, queue: left }, result: true };
     }, "Clear the settings queue");
     for (const job of queue) {
+      // A queued entry can outlive its item (one sat here for days after the
+      // request was turned down), so a run goes through the one dispatcher,
+      // which starts only an item that is still queued.
+      const item = job.workflow === "factory-run.yml" ? job.inputs["work_item"] : undefined;
+      if (item !== undefined) {
+        const { dispatchRun } = await import("./dispatch-run.js");
+        const { work_item: _w, ...rest } = job.inputs;
+        const sent = await dispatchRun({ gh: remote.gh, workItem: item, inputs: rest });
+        process.stdout.write(sent.sent ? `started ${job.workflow}
+` : `dropped ${item}: ${sent.why}
+`);
+        continue;
+      }
       await remote.gh.dispatchWorkflow(job.workflow, undefined, job.inputs);
       process.stdout.write(`started ${job.workflow}\n`);
     }
