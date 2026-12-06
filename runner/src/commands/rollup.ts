@@ -71,6 +71,35 @@ export interface Metrics {
   readonly cycle_time_p90_sec: number;
   readonly human_interactions_per_pr: number | null;
   readonly by_pipeline: Readonly<Record<string, { runs: number; merged: number; spend_usd: number; revert_rate: number }>>;
+  /** Hardening stops after this many finished runs in a row with no merged change. */
+  readonly hardening_breaker?: HardeningBreaker;
+}
+
+export interface HardeningBreaker {
+  readonly tripped: boolean;
+  /** Finished hardening runs in a row, newest first, with nothing merged. */
+  readonly streak: number;
+  readonly limit: number;
+}
+
+/** Ten hardening runs bought no merged change in the data this default comes from, so five in a row is enough to stop. */
+export const HARDENING_BREAKER_LIMIT = 5;
+
+/**
+ * The circuit breaker (FEEDBACK_V3 8.3): after `limit` finished hardening runs
+ * in a row without a merged PR, stop starting more and say so. A merge, from
+ * any of the runs counted, resets it. Running runs are not yet an outcome.
+ */
+export function hardeningBreaker(runs: readonly RunSummary[], limit = HARDENING_BREAKER_LIMIT): HardeningBreaker {
+  const done = runs
+    .filter((r) => r.pipeline === "hardening" && r.outcome !== "running")
+    .sort((a, b) => Date.parse(b.ended_at) - Date.parse(a.ended_at));
+  let streak = 0;
+  for (const r of done) {
+    if (r.outcome === "merged") break;
+    streak += 1;
+  }
+  return { tripped: streak >= limit, streak, limit };
 }
 
 export interface RollupResult {
@@ -168,10 +197,11 @@ export function runRollup(input: RollupInput): RollupResult {
     .filter((i) => i.status === "queued" && input.activeItems?.has(i.id) !== true)
     .map((i) => ({ work_item: i.id, pipeline: i.pipeline, priority: i.priority, created_at: i.created_at }));
 
+  const breaker = hardeningBreaker(input.runs);
   const dispatch = chooseDispatches(queued, {
     maxRuns: input.maxRuns,
     running: input.runningRuns,
-    pausedPipelines: input.pausedPipelines,
+    pausedPipelines: breaker.tripped && !input.pausedPipelines.includes("hardening") ? [...input.pausedPipelines, "hardening"] : input.pausedPipelines,
     ...(input.setupFinished === undefined ? {} : { setupFinished: input.setupFinished }),
   });
 
@@ -188,6 +218,7 @@ export function runRollup(input: RollupInput): RollupResult {
       cycle_time_p50_sec: percentile(cycleTimes, 50),
       cycle_time_p90_sec: percentile(cycleTimes, 90),
       by_pipeline: byPipeline,
+      hardening_breaker: breaker,
     },
     openItems,
     recentItems,
