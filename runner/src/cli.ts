@@ -1823,8 +1823,7 @@ async function runCommand(second: string | undefined, args: Args, third?: string
 ${words.reason}. ${words.action}.
 `);
         } else if (base.state === "none") {
-          process.stdout.write("no baseline checks are reported on the base branch, so the base is not judged
-");
+          process.stdout.write("no baseline checks are reported on the base branch, so the base is not judged\n");
         }
       }
     }
