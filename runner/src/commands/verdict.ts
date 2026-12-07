@@ -38,6 +38,30 @@ export interface VerifierOutcome {
   readonly needs?: readonly string[];
 }
 
+/**
+ * The promises a work item is held to.
+ *
+ * Its own, when it has them: agreed in the conversation, or written by the
+ * spec where there was none. A conflict rebuild makes no new promises: it is
+ * held to the ones of the request whose PR it rebuilds, so the old promises
+ * must still hold after the rebase.
+ *
+ * @param store - the factory's data store
+ * @param item - the work item
+ */
+export async function promisesOf(
+  store: FactoryStore,
+  item: { readonly id: string; readonly pipeline?: string; readonly pr?: number | null; readonly promises?: readonly string[] },
+): Promise<readonly string[]> {
+  if ((item.promises ?? []).length > 0) return item.promises ?? [];
+  if (item.pipeline !== "conflict" || typeof item.pr !== "number") return [];
+  const ledger = await store.ledger(new Date().toISOString()).catch(() => null);
+  const original = [...(ledger?.open ?? []), ...(ledger?.recent ?? [])].find((o) => o.pr === item.pr && o.work_item !== item.id)?.work_item;
+  if (original === undefined) return [];
+  const doc = await store.data.readJson<{ promises?: readonly string[] }>(workItemPath(original)).catch(() => null);
+  return doc?.promises ?? [];
+}
+
 /** A report's "I didn't do this" counts for this commit, or when the role did not say which commit it worked on. */
 const forCommit = (r: StoredReport | null, commit: string): boolean => r !== null && (r.commit === undefined || r.commit === commit);
 
@@ -83,13 +107,13 @@ export async function verifierOutcome(store: FactoryStore, workItem: string, com
   if (stored === null || stored.commit === undefined || stored.commit !== commit) {
     return { verdict: null, findings: [], stored: null };
   }
-  const item = await store.data.readJson<{ promises?: readonly string[] }>(workItemPath(workItem)).catch(() => null);
+  const item = await store.data.readJson<{ id: string; pipeline?: string; pr?: number | null; promises?: readonly string[] }>(workItemPath(workItem)).catch(() => null);
   const others: StoredReport[] = [];
   for (const role of ["builder", "hardener"]) {
     const r = await store.data.readJson<StoredReport>(reportPath(workItem, role)).catch(() => null);
     if (r !== null && forCommit(r, commit)) others.push(r);
   }
-  const { decision: _d, ...outcome } = judged(stored, item?.promises ?? [], others);
+  const { decision: _d, ...outcome } = judged(stored, item === null ? [] : await promisesOf(store, { ...item, id: workItem }), others);
   return outcome;
 }
 

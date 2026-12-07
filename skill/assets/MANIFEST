@@ -1,6 +1,6 @@
-d15e8440d12eb0cc2f6545c200dd1bc182e3f937d38c2b483f4179c6e6a79ce2  .factory/bin/VERSION
-0b90d41cbb153d70cd055917335c22dbd3ede3ae197d99c0074cee4318e45d31  .factory/bin/bsf
-62ff8cd269fcfb0440a75025eacaf74b5d25ad26ecade8603f79c536cc328fe2  .factory/bin/bsf.cmd
+92f803408b574aba7048dd0512a08d5c989e338c9b3556939836e5e06164ce1e  .factory/bin/VERSION
+f43a75d25ee7ef14adc6ae4669783a7a266abb254a3504683c91d1f402e28091  .factory/bin/bsf
+94a6a10710d17fec584da2e79e4850cc1518caad8b8f7efef6dfe3c2e27102e8  .factory/bin/bsf.cmd
 ce21f779cbcb91338956f804ad23db2f8b80243f5e461c41d56fc3250b977c6e  .factory/definition/context/feature-map.md
 db331e1630b169ef7d8d400cc6aa13a5510faf6b95cb3b2136f6c3f04b7322c4  .factory/definition/context/fundamentals.md
 9ee9a40822965762d1e232bc5f005bbb794c4942d4da00d3128f59716b11b227  .factory/definition/context/history.md
@@ -72,8 +72,8 @@ b435d672ce70cd556c070fe3c3c76d93d6163a714360b8caae84ec1bc3023598  .github/workfl
 d778925b484a9aa9a4e96de3a20342e34f17deb3b5ae504b30dfd3c99ba97e75  .github/workflows/factory-role-hardener.md
 e1588d52b7863f9d169f18396e7698c5cc4d52a43139caa14ee21d2c38218512  .github/workflows/factory-role-scorer.lock.yml
 d61f3da36cfe1f0bc9265abf45f53f50ca98be231205321e9b285eab13918299  .github/workflows/factory-role-scorer.md
-7f3163ca83fb3913ef7a262d65def1a447f76834251653870529c7f1a5d13fe2  .github/workflows/factory-role-spec.lock.yml
-960440b06981284b5cd8edbd7f6022e50be0743b643db1a0f46416b39cec4fde  .github/workflows/factory-role-spec.md
+d8e56e5632bdbf26fb1e1d69798602d495c25247491180e6a4540b81d443f7b4  .github/workflows/factory-role-spec.lock.yml
+eafd7a287be3aa927cddf693b93ea8d6d6b9d71504afb1e23cb51f99c44204db  .github/workflows/factory-role-spec.md
 854ef52496bd414640d7e2830044c0aeafa27d73d84d926e3fa9365e47aa7731  .github/workflows/factory-role-triage-light.lock.yml
 90205c2dad108fc58340002d216f8b4473ad919c76ca01c07ea5c97c9c7fca7d  .github/workflows/factory-role-triage-light.md
 3e6984be647316ca533698c94bcb7f8dfb4e7c293373dd1893e5fe8607420e45  .github/workflows/factory-role-triage.lock.yml

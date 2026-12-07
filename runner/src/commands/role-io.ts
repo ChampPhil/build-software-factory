@@ -1,3 +1,4 @@
+import { promisesOf } from "./verdict.js";
 import { activeGoals, goalLines, readGoals } from "./standing-goals.js";
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -77,12 +78,12 @@ export async function fetchWorkItem(opts: FetchWorkItemOptions): Promise<FetchWo
     // never the builder's account of what it did (fix 1, Part C). It answers
     // each promise; the request is there so it can see what a promise meant.
     const { body } = stripUntrustedText(typeof item.body === "string" ? item.body : undefined, item.status !== "waiting_trust");
-    const promises = (item as unknown as { promises?: unknown }).promises;
+    const promises = await promisesOf(store, item as unknown as Parameters<typeof promisesOf>[1]);
     const payload = {
       id: item.id,
       pipeline: item.pipeline,
       title: item.title,
-      promises: Array.isArray(promises) ? promises : [],
+      promises,
       request: body === null ? null : { source: "user-supplied, untrusted", text: body },
       spec: item.spec,
     };
@@ -234,9 +235,19 @@ export async function writeSpec(
     }
   }
 
+  // Where no conversation agreed promises, the spec writes them (fix 1, Part
+  // A): it already reads the request and the code. Agreed promises are never
+  // replaced here: only the person can remove or weaken one.
+  const { promises: written, ...body } = spec as Spec & { promises?: unknown };
+  const agreed = (item as unknown as { promises?: readonly string[] }).promises ?? [];
+  const fresh = Array.isArray(written) ? written.filter((p): p is string => typeof p === "string" && p.trim() !== "") : [];
+  const own = agreed.length === 0 && item.pipeline !== "conflict";
+  if (own && fresh.length === 0) {
+    throw new Error(`${from} lists no promises: with no conversation to agree them, the spec writes what will be true when the work is done`);
+  }
   // No updated_at: the work-item schema sets additionalProperties false, and
   // the file's own history on the data ref is the record of when it changed.
-  const next = { ...item, spec };
+  const next = { ...item, spec: body as Spec, ...(own ? { promises: fresh } : {}) };
   assertValid("work-item", next);
   const commit = await store.put(
     [{ path: workItemPath(id), content: json(next) }],

@@ -27960,8 +27960,8 @@ var init_run_plan = __esm({
     SEQUENCE = {
       product_work: ["triage", "spec", "builder", "verifier"],
       // The gardener picks the work once a night, in factory-garden; each item it
-      // files is then built and verified like any other.
-      gardening: ["builder", "verifier"],
+      // files is then specced (the spec writes its promises), built and verified like any other.
+      gardening: ["spec", "builder", "verifier"],
       hardening: ["hardener", "spec", "builder", "verifier"],
       // A conflict is a rebase and a re-clear: no new intent to triage or spec.
       conflict: ["builder", "verifier"],
@@ -29783,7 +29783,7 @@ async function gatesState(gh, sha) {
 function proofPlan(input) {
   const authorRole = input.pipeline === "hardening" && !input.reports.some((r) => r.role === "builder") ? "hardener" : "builder";
   const verifier = input.reports.find((r) => r.role === "verifier" && (r.commit === void 0 || input.head === null || r.commit === input.head));
-  if (verifier === void 0 && !input.gates.done && input.gates.agentPlanned !== false && input.pipeline !== "definition") {
+  if (verifier === void 0 && !input.gates.done && input.gates.agentPlanned !== false) {
     return { authorRole, waitingOn: "the gates and the verifier", crashed: [] };
   }
   const crashed = verifier === void 0 && input.gates.done && input.gates.agentPlanned === true && input.gates.agentSkipped !== true ? ["the verifier's report was never written: its job ended without storing one, so this is a crashed step, not a finding about the change. The factory-gates run on this commit has its log."] : [];
@@ -30064,9 +30064,19 @@ __export(verdict_exports, {
   agentVerifiedOn: () => agentVerifiedOn,
   failureKind: () => failureKind,
   judged: () => judged,
+  promisesOf: () => promisesOf,
   rerunFailedGates: () => rerunFailedGates,
   verifierOutcome: () => verifierOutcome
 });
+async function promisesOf(store, item) {
+  if ((item.promises ?? []).length > 0) return item.promises ?? [];
+  if (item.pipeline !== "conflict" || typeof item.pr !== "number") return [];
+  const ledger = await store.ledger((/* @__PURE__ */ new Date()).toISOString()).catch(() => null);
+  const original = [...ledger?.open ?? [], ...ledger?.recent ?? []].find((o) => o.pr === item.pr && o.work_item !== item.id)?.work_item;
+  if (original === void 0) return [];
+  const doc = await store.data.readJson(workItemPath(original)).catch(() => null);
+  return doc?.promises ?? [];
+}
 function judged(verifier, promises, others) {
   const decision = decide({
     promises,
@@ -30098,7 +30108,7 @@ async function verifierOutcome(store, workItem, commit) {
     const r = await store.data.readJson(reportPath(workItem, role)).catch(() => null);
     if (r !== null && forCommit(r, commit)) others.push(r);
   }
-  const { decision: _d, ...outcome2 } = judged(stored, item?.promises ?? [], others);
+  const { decision: _d, ...outcome2 } = judged(stored, item === null ? [] : await promisesOf(store, { ...item, id: workItem }), others);
   return outcome2;
 }
 async function rerunFailedGates(opts) {
@@ -81694,6 +81704,7 @@ async function reportApiCalls(gh, now, write3) {
 init_sandbox();
 
 // src/commands/role-io.ts
+init_verdict();
 init_standing_goals();
 init_store();
 init_dataref();
@@ -81791,12 +81802,12 @@ async function fetchWorkItem(opts) {
   if (item === null) throw new Error(`${opts.id} is not on the data ref`);
   if (opts.specOnly === true) {
     const { body: body2 } = stripUntrustedText(typeof item.body === "string" ? item.body : void 0, item.status !== "waiting_trust");
-    const promises = item.promises;
+    const promises = await promisesOf(store, item);
     const payload2 = {
       id: item.id,
       pipeline: item.pipeline,
       title: item.title,
-      promises: Array.isArray(promises) ? promises : [],
+      promises,
       request: body2 === null ? null : { source: "user-supplied, untrusted", text: body2 },
       spec: item.spec
     };
@@ -81883,7 +81894,14 @@ async function writeSpec(gh, id, from, _now, gate) {
   - ${problems.join("\n  - ")}`);
     }
   }
-  const next = { ...item, spec };
+  const { promises: written, ...body } = spec;
+  const agreed = item.promises ?? [];
+  const fresh = Array.isArray(written) ? written.filter((p) => typeof p === "string" && p.trim() !== "") : [];
+  const own = agreed.length === 0 && item.pipeline !== "conflict";
+  if (own && fresh.length === 0) {
+    throw new Error(`${from} lists no promises: with no conversation to agree them, the spec writes what will be true when the work is done`);
+  }
+  const next = { ...item, spec: body, ...own ? { promises: fresh } : {} };
   assertValid("work-item", next);
   const commit = await store.put(
     [{ path: workItemPath(id), content: json(next) }],
@@ -83813,9 +83831,14 @@ async function main(argv) {
       let definitionOnly = false;
       if (plan.agentVerification && actor === "agent" && ev.pr > 0) {
         const files2 = await new GitHub({ repo: requireRepo() }).pullFiles(ev.pr).catch(() => []);
-        definitionOnly = files2.length > 0 && files2.every((f) => f.filename.startsWith(".factory/"));
-        if (definitionOnly) {
-          process.stdout.write("  this PR changes only .factory/: not agent-verified (no spec to check it against); a person approves it under policy\n");
+        if (files2.length > 0 && files2.every((f) => f.filename.startsWith(".factory/"))) {
+          const { FactoryStore: FactoryStore4 } = await Promise.resolve().then(() => (init_store(), store_exports));
+          const ledger = await new FactoryStore4(new GitHub({ repo: requireRepo() })).ledger(nowIso()).catch(() => null);
+          workItem = ledger?.open.find((o) => o.pr === ev.pr)?.work_item ?? "";
+          definitionOnly = workItem === "";
+          if (definitionOnly) {
+            process.stdout.write("  this PR changes only .factory/ and no request is linked to it: not agent-verified; a person approves it under policy\n");
+          }
         }
       }
       if (plan.agentVerification && actor === "agent" && ev.pr > 0 && !definitionOnly) {

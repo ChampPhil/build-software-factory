@@ -1034,16 +1034,24 @@ async function main(argv: readonly string[]): Promise<number> {
       // The run links its PR to the item as soon as the build opens it; wait
       // a little for that link rather than verify against nothing.
       let workItem = "";
-      // A factory PR that touches only .factory/ — setup, a sandbox amendment,
-      // a definition change — has no work item and no spec: there is nothing
-      // for the verifier to check it against, and policy already requires a
-      // person to approve it. It is not agent-verified, and says why.
+      // A factory PR that touches only .factory/ and has no request linked to
+      // it (setup, a sandbox amendment) has nothing for the verifier to check
+      // against, and policy already requires a person to approve it. A
+      // definition change from a /practice comment has a request: the verifier
+      // checks the change does what the comment asked (fix 1), and a person
+      // still merges it.
       let definitionOnly = false;
       if (plan.agentVerification && actor === "agent" && ev.pr > 0) {
         const files = await new GitHub({ repo: requireRepo() }).pullFiles(ev.pr).catch(() => []);
-        definitionOnly = files.length > 0 && files.every((f) => f.filename.startsWith(".factory/"));
-        if (definitionOnly) {
-          process.stdout.write("  this PR changes only .factory/: not agent-verified (no spec to check it against); a person approves it under policy\n");
+        if (files.length > 0 && files.every((f) => f.filename.startsWith(".factory/"))) {
+          // One look, no waiting: setup's PR has no request, and waiting for one would only slow it.
+          const { FactoryStore } = await import("./lib/store.js");
+          const ledger = await new FactoryStore(new GitHub({ repo: requireRepo() })).ledger(nowIso()).catch(() => null);
+          workItem = ledger?.open.find((o) => o.pr === ev.pr)?.work_item ?? "";
+          definitionOnly = workItem === "";
+          if (definitionOnly) {
+            process.stdout.write("  this PR changes only .factory/ and no request is linked to it: not agent-verified; a person approves it under policy\n");
+          }
         }
       }
       if (plan.agentVerification && actor === "agent" && ev.pr > 0 && !definitionOnly) {

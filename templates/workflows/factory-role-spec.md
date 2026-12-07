@@ -516,6 +516,23 @@ and run it again until it passes.
 These seven fields are the whole spec. The work item's schema allows no
 others, so a note that does not fit one of them goes in `plan`.
 
+## The promises
+
+When the work item has no `promises` (nobody agreed them in a conversation:
+gardening, hardening, and older requests), you write them, as `"promises"` in
+`spec.json`: a list of plain sentences, each something that will be true when
+the work is done, that the verifier can check by itself. They go at the top of
+the pull request.
+
+Before you write them, search the code for every place the thing happens. A
+promise about "sign-ups" covers every way an account gets created, not only
+the one the request names. Read what you need: the request, the correction
+for hardening, the tidy job for gardening.
+
+When the work item already has `promises`, leave them as they are. You may not
+drop or weaken one. If one cannot be kept, stop and say so in your plan's
+first paragraph: only the person who asked can change it.
+
 ## How to size it
 
 The smallest change that satisfies the request. If the request implies a

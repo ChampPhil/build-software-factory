@@ -140,6 +140,17 @@ describe("fetchWorkItem", () => {
     expect(readFileSync(path, "utf8")).toContain("downloads a CSV");
   });
 
+  it("holds a conflict rebuild to the promises of the request whose PR it rebuilds (fix 1)", async () => {
+    const { gh } = fakeStore({
+      [`work-items/${ID}.json`]: item({ pipeline: "conflict", pr: 5 }),
+      "work-items/wi_01KAFC0S0041MD83K2M2YZG6RA.json": item({ id: "wi_01KAFC0S0041MD83K2M2YZG6RA", pr: 5, promises: ["Choosing Export downloads every invoice as a CSV"] }),
+      "ledger.json": { schema: "ledger/1", updated_at: "2026-11-19T00:00:00Z", open: [{ work_item: "wi_01KAFC0S0041MD83K2M2YZG6RA", pipeline: "product_work", status: "in_review", pr: 5 }], recent: [], merge_queue: [] },
+    });
+    const path = out();
+    await fetchWorkItem({ gh, id: ID, out: path, specOnly: true });
+    expect((JSON.parse(readFileSync(path, "utf8")) as { promises: string[] }).promises).toEqual(["Choosing Export downloads every invoice as a CSV"]);
+  });
+
   it("withholds an untrusted author's request from the verifier", async () => {
     const { gh } = fakeStore({ [`work-items/${ID}.json`]: item({ status: "waiting_trust" }) });
     const path = out();
@@ -189,10 +200,24 @@ describe("writeSpec", () => {
         plan: "add a CSV route",
         acceptance_checks: ["downloads a CSV"],
         tests_changed: ["lib/invoices.test.ts"],
+        promises: ["Choosing Export downloads every invoice as a CSV"],
       }),
       "2026-11-19T01:00:00Z",
     );
     expect(r.declaredTestEdits).toEqual(["lib/invoices.test.ts"]);
+  });
+
+  it("refuses a spec with no promises when nobody agreed any (fix 1)", async () => {
+    const { gh } = fakeStore({ [`work-items/${ID}.json`]: item({ pipeline: "gardening" }) });
+    await expect(writeSpec(gh, ID, specFile({ plan: "tidy", acceptance_checks: ["the page looks the same"] }), "t")).rejects.toThrow(/no promises/);
+  });
+
+  it("keeps the agreed promises: the spec cannot drop or weaken one (fix 1)", async () => {
+    const { gh, written } = fakeStore({ [`work-items/${ID}.json`]: item({ promises: ["A full cap puts every new sign-up on the waitlist"] }) });
+    await writeSpec(gh, ID, specFile({ plan: "cap sign-ups", acceptance_checks: ["sign up with the cap full"], promises: ["Only the claim route checks the cap"] }), "t");
+    const stored = JSON.parse(written[`work-items/${ID}.json`]!) as { promises: string[]; spec: Record<string, unknown> };
+    expect(stored.promises).toEqual(["A full cap puts every new sign-up on the waitlist"]);
+    expect(stored.spec["promises"]).toBeUndefined();
   });
 
   it("refuses a spec with no acceptance checks", async () => {

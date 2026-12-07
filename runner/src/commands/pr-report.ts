@@ -913,7 +913,7 @@ export function proofPlan(input: {
   const verifier = input.reports.find((r) => r.role === "verifier" && (r.commit === undefined || input.head === null || r.commit === input.head));
   // Which pipelines verify in the app is the gates' plan, not this module's:
   // until factory/gates reports, a verifier may still be running.
-  if (verifier === undefined && !input.gates.done && input.gates.agentPlanned !== false && input.pipeline !== "definition") {
+  if (verifier === undefined && !input.gates.done && input.gates.agentPlanned !== false) {
     return { authorRole, waitingOn: "the gates and the verifier", crashed: [] };
   }
   const crashed =
