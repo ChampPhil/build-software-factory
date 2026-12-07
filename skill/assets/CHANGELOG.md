@@ -4,7 +4,7 @@ Dates are the day the work landed on `main`. Each release lists the schema
 versions the runner reads and writes, because that changelog is what a user
 sees in their upgrade pull request.
 
-## v0.9.0 (unreleased)
+## v0.9.0
 
 - **No proof is required on a pull request.** The unconditional screenshot,
   side-effect proof and diagram on every product pull request, and the
