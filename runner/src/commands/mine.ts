@@ -11,6 +11,7 @@ import {
   type LocatedSession,
 } from "./mine-stores.js";
 import { adapterFor } from "./adapters/index.js";
+import { readSaid, saidPath, type SaidLine } from "./local-hook.js";
 
 const exec = promisify(execFile);
 
@@ -265,6 +266,14 @@ export interface MineOptions {
   readonly historyRoots?: HistoryRoots;
   /** Injected in tests. Production installs the pinned memex and runs that. */
   readonly runMemex?: (args: readonly string[]) => Promise<string>;
+  /**
+   * The repository the messages were saved for, `OWNER/NAME`. When set, what the
+   * correction hook saved for it (the person's own typing, nothing else) is
+   * read first.
+   */
+  readonly repo?: string;
+  /** Where the saved messages are. Tests pass a file. Omit it for this computer's own. */
+  readonly saidFile?: string;
 }
 
 export interface MineReport {
@@ -304,8 +313,18 @@ export async function memexAvailable(run = defaultRunMemex): Promise<boolean> {
 
 export async function mineCorrections(opts: MineOptions): Promise<MineReport> {
   const look = locateSessions(opts.repoPath, opts.historyRoots);
-  const sessions = look.sessions.filter((s) => sourceWanted(s.source, opts.sources));
-  if (sessions.length === 0) {
+  const wanted = look.sessions.filter((s) => sourceWanted(s.source, opts.sources));
+  // What the hook saved at the moment each message was sent. Nothing in it
+  // needs telling apart: it holds only what the person typed.
+  const saved: readonly SaidLine[] =
+    opts.saidFile !== undefined
+      ? readSaid(opts.saidFile)
+      : opts.repo !== undefined && opts.repo !== ""
+        ? readSaid(saidPath(opts.repo, opts.historyRoots?.home))
+        : [];
+  const savedNote = saved.length === 0 ? "" : ` ${saved.length} message(s) saved by the correction hook were read too.`;
+
+  if (wanted.length === 0 && saved.length === 0) {
     return {
       available: true,
       corrections: [],
@@ -315,46 +334,61 @@ export async function mineCorrections(opts: MineOptions): Promise<MineReport> {
   }
 
   // A test injects the runner and can simulate a missing binary. Production
-  // installs the pinned build instead of stopping.
+  // installs the pinned build instead of stopping. Without memex the old
+  // sessions are skipped, and what the hook saved is still read.
+  let sessions = wanted;
+  let skipped = "";
   const run = opts.runMemex;
-  if (run !== undefined && !(await memexAvailable(run))) {
-    return {
-      available: false,
-      corrections: [],
-      searched: 0,
-      note:
-        "memex is not installed, so past sessions were not read. Guardrails start from the " +
-        "rule packs alone; install memex and re-run setup's guardrail phase to add the rest.",
-    };
-  }
-
-  let reader = run;
-  if (reader === undefined) {
-    try {
-      reader = defaultRunMemex;
-      if (!(await memexAvailable(reader))) {
-        return {
-          available: false,
-          corrections: [],
-          searched: 0,
-          note: `${sessions.length} session file(s) are on disk, and memex could not be installed to read them.`,
-        };
+  const reader = run ?? defaultRunMemex;
+  if (wanted.length > 0) {
+    if (run !== undefined) {
+      if (!(await memexAvailable(run))) {
+        sessions = [];
+        skipped =
+          "memex is not installed, so past sessions were not read. Guardrails start from the " +
+          "rule packs alone; install memex and re-run setup's guardrail phase to add the rest.";
       }
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      return {
-        available: false,
-        corrections: [],
-        searched: 0,
-        note: `${sessions.length} session file(s) are on disk, and memex could not be installed (${message}).`,
-      };
+    } else {
+      try {
+        if (!(await memexAvailable(reader))) {
+          sessions = [];
+          skipped = `${wanted.length} session file(s) are on disk, and memex could not be installed to read them.`;
+        }
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        sessions = [];
+        skipped = `${wanted.length} session file(s) are on disk, and memex could not be installed (${message}).`;
+      }
     }
+  }
+  if (sessions.length === 0 && saved.length === 0) {
+    return { available: false, corrections: [], searched: 0, note: skipped };
   }
 
   const threshold = opts.threshold ?? CORRECTION_THRESHOLD;
   const excluded = new Set(opts.excludeSessions ?? []);
   const seen = new Map<string, Correction>();
   let searched = 0;
+  // Words already taken from the saved file, so the same message found again in
+  // a session file is counted once.
+  const heard = new Set<string>();
+
+  saved.forEach((line, index) => {
+    const { confidence, signals } = scoreCorrection(line.text);
+    if (confidence < threshold) return;
+    const clean = redact(line.text).trim();
+    if (clean === "") return;
+    heard.add(clean);
+    const key = `said:${line.session}:${index}:${clean.slice(0, 40)}`;
+    seen.set(key, {
+      text: clean,
+      source: line.agent === "" ? "hook" : line.agent,
+      session: line.session,
+      at: line.at === "" ? null : line.at,
+      confidence: Math.round(confidence * 100) / 100,
+      signals,
+    });
+  });
 
   for (const session of sessions) {
     if (excluded.has(session.session)) continue;
@@ -372,7 +406,7 @@ export async function mineCorrections(opts: MineOptions): Promise<MineReport> {
       const { confidence, signals } = scoreCorrection(text);
       if (confidence < threshold) return;
       const clean = redact(text).trim();
-      if (clean === "") return;
+      if (clean === "" || heard.has(clean)) return;
       const key = `${session.session}:${index}:${clean.slice(0, 40)}`;
       const existing = seen.get(key);
       if (existing !== undefined && existing.confidence >= confidence) return;
@@ -393,10 +427,12 @@ export async function mineCorrections(opts: MineOptions): Promise<MineReport> {
     corrections,
     searched,
     note:
-      corrections.length === 0
+      (corrections.length === 0
         ? `No corrections in ${searched} Claude Code or Cursor session(s) for this checkout.`
         : `${corrections.length} correction(s) found across ${searched} session(s). Each is the user's ` +
-          "own words, redacted of anything secret-shaped, and each is a rule they already wanted.",
+          "own words, redacted of anything secret-shaped, and each is a rule they already wanted.") +
+      savedNote +
+      (skipped === "" ? "" : ` ${skipped}`),
   };
 }
 

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { classifyCorrection, recordOf, workItemBody, workItemTitle, type CorrectionRecord } from "./corrections.js";
@@ -16,7 +16,8 @@ import { classifyCorrection, recordOf, workItemBody, workItemTitle, type Correct
  * Three things make this safe to leave on. It never writes to the session: a
  * hook's output can be fed back to the agent, so this prints nothing and
  * always succeeds. It sends only what it judged a correction, redacted and cut
- * short. And installing it is a deliberate act that refuses a public repository
+ * short. Every message is also kept in a private file on the person's own
+ * computer, which is what mining reads; that file never leaves it. And installing it is a deliberate act that refuses a public repository
  * unless the person says they know the text will be visible there.
  */
 
@@ -66,6 +67,84 @@ export function captureLocal(input: HookInput | null, who: string, now: string):
     body: workItemBody(record, {}),
     key: createHash("sha256").update(record.text).digest("hex").slice(0, 16),
   };
+}
+
+/* --------------------------------------------------------- what they said */
+
+/**
+ * One message the person sent, saved the moment they sent it.
+ *
+ * This is the one place the factory is certain whose words it holds: the hook
+ * is handed exactly what was typed and nothing the tool added. Mining reads
+ * this file first, so it never has to guess who wrote a line in a saved chat.
+ *
+ * The file stays on the person's own computer, outside every repository. It is
+ * never sent anywhere and its text is never printed or logged.
+ */
+export interface SaidLine {
+  readonly at: string;
+  /** Which coding tool it was typed into. */
+  readonly agent: string;
+  readonly session: string;
+  /** The folder the session was in, as the tool reported it. */
+  readonly folder: string;
+  /** Exactly what was typed. */
+  readonly text: string;
+}
+
+/** Stop adding to the file past this size, so it cannot fill a disk. */
+const SAID_CAP_BYTES = 20 * 1024 * 1024;
+
+/** The file for one repository. Names the repository in the file name so each repo has its own. */
+export const saidPath = (repo: string, home = homedir()): string =>
+  join(home, ".cache", "bsf", "said", `${repo.replace(/[^A-Za-z0-9._-]+/g, "_")}.jsonl`);
+
+/** Add one message. Never throws: a hook must not break a session. Only the owner can read the file. */
+export function recordSaid(path: string, line: SaidLine): void {
+  try {
+    if (line.text.trim() === "") return;
+    if (existsSync(path) && statSync(path).size > SAID_CAP_BYTES) return;
+    mkdirSync(dirname(path), { recursive: true });
+    appendFileSync(path, `${JSON.stringify(line)}\n`, { mode: 0o600 });
+  } catch {
+    // Silent by design.
+  }
+}
+
+/** Every message saved for one repository, oldest first. A missing or damaged file gives none. */
+export function readSaid(path: string): readonly SaidLine[] {
+  let raw: string;
+  try {
+    raw = readFileSync(path, "utf8");
+  } catch {
+    return [];
+  }
+  const out: SaidLine[] = [];
+  for (const row of raw.split(/\r?\n/)) {
+    if (row.trim() === "") continue;
+    try {
+      const v = JSON.parse(row) as Partial<SaidLine>;
+      if (typeof v.text === "string" && v.text.trim() !== "") {
+        out.push({
+          at: typeof v.at === "string" ? v.at : "",
+          agent: typeof v.agent === "string" ? v.agent : "",
+          session: typeof v.session === "string" ? v.session : "",
+          folder: typeof v.folder === "string" ? v.folder : "",
+          text: v.text,
+        });
+      }
+    } catch {
+      // A torn last line is skipped.
+    }
+  }
+  return out;
+}
+
+/** Delete what was saved for one repository. True when there was a file. */
+export function forgetSaid(path: string): boolean {
+  if (!existsSync(path)) return false;
+  rmSync(path, { force: true });
+  return true;
 }
 
 /* ------------------------------------------------------------------ memory */

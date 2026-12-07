@@ -225,8 +225,7 @@ export function openingFromTranscript(file: string): string {
 /**
  * The person's own messages in a transcript, in order.
  *
- * Only turns the adapter labels as the person and is not unsure about are
- * returned. Harness-injected text, tool results, other agents' text and
+ * Only turns the harness itself marked as the person's are returned. Harness-injected text, tool results, other agents' text and
  * `unknown` turns are left out. A `<user_query>` block is unwrapped.
  *
  * `file`: a session jsonl path.
@@ -451,9 +450,9 @@ export function turnsFromTranscript(
   return turns;
 }
 
-/** Whether mining may use this turn: written by the person, and the adapter is not unsure. */
+/** Whether mining may use this turn: the harness itself marked it as the person's own words. */
 export function isMinable(turn: Turn): boolean {
-  return turn.author === "person" && turn.confidence !== "unknown" && turn.text !== "";
+  return turn.author === "person" && turn.confidence === "marked" && turn.text !== "";
 }
 
 /**

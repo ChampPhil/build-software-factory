@@ -5,7 +5,7 @@ import { pullText, roleOf, stripBlocks, type Attribution, type HarnessAdapter } 
  * context it adds (attached files, rules, reminders) sits outside that wrapper.
  * So a wrapper means the person, marked. A user message with no wrapper but
  * with Cursor's context tags is unknown and is skipped. A bare message with no
- * tags at all is taken as the person, inferred.
+ * wrapper and no tags is unknown too: only the wrapper proves it is the person.
  */
 const CURSOR_CONTEXT_TAGS: readonly string[] = [
   "attached_files",
@@ -39,6 +39,8 @@ export const cursorAdapter: HarnessAdapter = {
         ? { author: "harness", confidence: "inferred" }
         : { author: "person", confidence: "unknown", text: rest };
     }
-    return { author: "person", confidence: "inferred", text: unwrapUserQuery(text) };
+    // No wrapper and no known context tag: Cursor did not say this is the
+    // person's, so it is not used.
+    return { author: "person", confidence: "unknown", text: unwrapUserQuery(text) };
   },
 };

@@ -31,7 +31,8 @@ Every agent and human action that reaches the repo is recorded, from three sourc
 
 - **Human corrections** are extracted from all three: review comments on factory PRs, pushes by humans onto factory branches, and pushback in local sessions.
 - Each correction starts hardening immediately (no threshold, no label), is recorded on the corrected run as `human_corrections`, and is linked from the guardrail or change it produces.
-- Local capture is a Claude Code `UserPromptSubmit` hook, installed on request with `bsf local-hook --install` into the developer's own `.claude/settings.local.json` (not shared). It refuses public repos unless `--allow-public`, redacts secrets, and sends only prompts that read as corrections.
+- Local capture is a hook on each coding agent's "message sent" event (Claude Code, Cursor, Pi, Kilo Code, Hermes Agent, OpenAI Codex, Gemini CLI), installed on request with `bsf local-hook --install` into the developer's own settings (not shared). It refuses public repos unless `--allow-public`, redacts secrets, and sends only prompts that read as corrections.
+- The same hook also saves every message exactly as typed to a private file on the developer's own computer (`~/.cache/bsf/said/`, one per repository). That file is never committed or sent anywhere, and `bsf local-hook --forget --repo OWNER/NAME` deletes it. Mining reads it first, so the factory never has to guess who wrote a line. Old session files are still read, strictly: a message counts as the person's only when the agent itself marked it so, and anything unrecognised is dropped.
 - Local human IDE activity outside agent sessions is not captured; the PR is the human trace.
 - **Session transcripts never land on a public branch.** On a public repo without the private data repo, local sessions aren't captured; corrections still come from review comments and pushes on factory PRs.
 
