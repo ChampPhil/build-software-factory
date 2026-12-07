@@ -11,6 +11,7 @@ import { minimatch } from "minimatch";
  */
 
 export interface SpecLike {
+  readonly plan?: unknown;
   readonly ui_change?: unknown;
   readonly files?: readonly string[];
   readonly research?: readonly { readonly claim?: unknown; readonly source?: unknown }[];
@@ -107,8 +108,33 @@ export function specProblems(input: SpecGateInput): readonly string[] {
   for (const f of input.spec.files ?? []) {
     const excluded = (input.pipelineExclusions ?? []).some((e) => f.startsWith(e));
     if (!excluded && input.protectedPaths.some((p) => minimatch(f, p, { dot: true }))) {
-      problems.push(`the plan changes ${f}, a protected path this pipeline may not touch`);
+      problems.push(
+        `the plan changes ${f}, a protected path this pipeline may not touch. If the repository's own rules require this file, leave it out of files and open the plan with a CONFLICT: paragraph naming it`,
+      );
     }
   }
+  problems.push(...conflictNoteProblems(input.spec.plan));
   return problems;
+}
+
+/**
+ * The repository's own rules can require a file the factory may not write. The
+ * spec says so in a first paragraph that starts "CONFLICT:" naming the file,
+ * so the person and the builder see it before anything else. Whether a
+ * conflict exists takes judgement; where one is written, and whether it names
+ * anything, does not.
+ */
+export const CONFLICT_MARK = /^\s*CONFLICT:/;
+
+export function conflictNoteProblems(plan: unknown): readonly string[] {
+  if (typeof plan !== "string") return [];
+  if (!/(^|\n)[^\S\n]*CONFLICT:/i.test(plan)) return [];
+  if (!CONFLICT_MARK.test(plan)) {
+    return ["the plan raises a CONFLICT: below its first paragraph, which makes it a footnote: move it to the start of the plan, before anything else"];
+  }
+  const first = (plan.split(/\n\s*\n/, 1)[0] ?? "").replace(CONFLICT_MARK, "");
+  if (!/[\w.-]+\/[\w./-]+|\b[\w-]+\.(?:md|mdc|ya?ml|json|txt|mdx|rst)\b|(^|\s)\.[a-z][\w-]*/i.test(first)) {
+    return ["the CONFLICT: paragraph does not name the file the repository's rules require, so the person cannot act on it"];
+  }
+  return [];
 }

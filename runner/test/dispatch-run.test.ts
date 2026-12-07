@@ -50,6 +50,32 @@ describe("the one dispatcher (FEEDBACK_V3 16.2)", () => {
     expect(sent).toEqual([]);
   });
 
+  it("a requeued item that has an open PR continues on it instead of opening another (F5)", async () => {
+    files.set(`work-items/${WI}.json`, JSON.stringify({ schema: "work-item/1", id: WI, status: "queued", pr: 9 }));
+    const sent: string[] = [];
+    const g = {
+      repo: "o/r",
+      get: async () => ({ workflow_runs: [] }),
+      pull: async () => ({ number: 9, state: "open", draft: true, head: { ref: "factory/x-1", sha: "s", repo: null }, mergeable_state: "clean" }),
+      dispatchWorkflow: async (_w: string, _r: unknown, i: Record<string, string>) => void sent.push(JSON.stringify(i)),
+    } as never;
+    await dispatchRun({ gh: g, workItem: WI, now: "2026-12-06T06:04:08Z" });
+    expect(JSON.parse(sent[0]!)).toMatchObject({ pr_number: "9" });
+  });
+
+  it("an item whose earlier PR is closed gets no pr_number, so a new PR is opened (F5)", async () => {
+    files.set(`work-items/${WI}.json`, JSON.stringify({ schema: "work-item/1", id: WI, status: "queued", pr: 9 }));
+    const sent: string[] = [];
+    const g = {
+      repo: "o/r",
+      get: async () => ({ workflow_runs: [] }),
+      pull: async () => ({ number: 9, state: "closed", draft: true, head: { ref: "factory/x-1", sha: "s", repo: null } }),
+      dispatchWorkflow: async (_w: string, _r: unknown, i: Record<string, string>) => void sent.push(JSON.stringify(i)),
+    } as never;
+    await dispatchRun({ gh: g, workItem: WI, now: "2026-12-06T06:04:08Z" });
+    expect(JSON.parse(sent[0]!)).not.toHaveProperty("pr_number");
+  });
+
   it("two callers racing for one item send one run", async () => {
     item("queued");
     const sent: string[] = [];

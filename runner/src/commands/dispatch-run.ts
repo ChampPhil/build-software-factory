@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { GitHub } from "../lib/github.js";
 import { FactoryStore } from "../lib/store.js";
 import { itemsWithLiveRuns } from "./run-lifecycle.js";
+import { attemptPrNumber } from "../lib/attempt-branch.js";
 
 /**
  * The one way a factory run is started.
@@ -66,10 +67,10 @@ export async function dispatchRun(o: DispatchRunInput): Promise<DispatchRunResul
   const now = o.now ?? new Date().toISOString();
   const allow = o.allow ?? ["queued"];
 
-  let item: { status: string; blocked?: unknown } | null = null;
+  let item: { status: string; blocked?: unknown; pr?: number | null } | null = null;
   const tries = o.readAttempts ?? 4;
   for (let i = 0; i < tries && item === null; i++) {
-    item = await store.get<{ status: string; blocked?: unknown }>(`work-items/${o.workItem}.json`, "work-item");
+    item = await store.get<{ status: string; blocked?: unknown; pr?: number | null }>(`work-items/${o.workItem}.json`, "work-item");
     if (item === null && i < tries - 1) await new Promise((r) => setTimeout(r, 750));
   }
   if (item === null) return { sent: false, why: `${o.workItem} is not on the data ref` };
@@ -78,9 +79,18 @@ export async function dispatchRun(o: DispatchRunInput): Promise<DispatchRunResul
 
   if (o.liveOk !== true && (await itemsWithLiveRuns(o.gh, now)).has(o.workItem)) return { sent: false, why: `${o.workItem} already has a run going` };
 
-  const key = claimKey(o.workItem, o.inputs);
+  // F5: an item that already has a PR (requeued after a run died, or sent back
+  // to the queue) continues on it instead of opening another. A conflict
+  // rebuild names its PR itself and opens a new one on purpose.
+  let inputs = o.inputs;
+  if (inputs?.pr_number === undefined && inputs?.reason !== "conflict" && typeof item.pr === "number" && item.pr > 0) {
+    const { pr } = await attemptPrNumber(o.gh, { id: o.workItem, pr: item.pr }).catch(() => ({ pr: 0 }));
+    if (pr > 0) inputs = { ...(inputs ?? {}), pr_number: String(pr) };
+  }
+
+  const key = claimKey(o.workItem, inputs);
   if (o.claim === false) {
-    await o.gh.dispatchWorkflow(o.workflow ?? "factory-run.yml", o.ref, { work_item: o.workItem, ...(o.inputs ?? {}) });
+    await o.gh.dispatchWorkflow(o.workflow ?? "factory-run.yml", o.ref, { work_item: o.workItem, ...(inputs ?? {}) });
     return { sent: true };
   }
   const at = Date.parse(now);
@@ -99,7 +109,7 @@ export async function dispatchRun(o: DispatchRunInput): Promise<DispatchRunResul
   if (!claimed) return { sent: false, why: `a run for ${o.workItem} was just sent` };
 
   try {
-    await o.gh.dispatchWorkflow(o.workflow ?? "factory-run.yml", o.ref, { work_item: o.workItem, ...(o.inputs ?? {}) });
+    await o.gh.dispatchWorkflow(o.workflow ?? "factory-run.yml", o.ref, { work_item: o.workItem, ...(inputs ?? {}) });
   } catch (e) {
     // Nothing was sent, so nothing is claimed: the next caller may try.
     await store.data
