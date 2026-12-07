@@ -1,5 +1,5 @@
 {
-  "frozen_at": "2026-12-06",
+  "frozen_at": "2026-12-07",
   "schema_major": 1,
   "note": "The shape of every schema at the frozen major. `bsf schema-surface --check` compares the live schemas against this and fails on a breaking change. Regenerate with `bsf schema-surface --freeze` only alongside an additive change, or alongside a major bump that ships a migration in `bsf migrate`.",
   "surface": {
@@ -23,6 +23,73 @@
       "/$defs/candidateId": {
         "type": "string",
         "pattern": "^cand_[0-9A-HJKMNP-TV-Z]{26}$"
+      },
+      "/$defs/phaseName": {
+        "type": "string",
+        "enum": [
+          "\"blocked\"",
+          "\"done\"",
+          "\"handing_over\"",
+          "\"paused\"",
+          "\"starting_up\"",
+          "\"waiting_for_runner\"",
+          "\"waiting_on_checks\"",
+          "\"waiting_on_person\"",
+          "\"working\""
+        ]
+      },
+      "/$defs/phaseNow": {
+        "type": "object",
+        "properties": [
+          "name",
+          "next",
+          "since",
+          "until"
+        ],
+        "required": [
+          "name",
+          "since"
+        ],
+        "additionalProperties": false
+      },
+      "/$defs/phaseNow/properties/name": {
+        "ref": "#/$defs/phaseName"
+      },
+      "/$defs/phaseNow/properties/since": {
+        "ref": "#/$defs/timestamp"
+      },
+      "/$defs/phaseNow/properties/until": {
+        "ref": "#/$defs/timestamp"
+      },
+      "/$defs/phaseNow/properties/next": {
+        "type": "string",
+        "maxLength": 120
+      },
+      "/$defs/phaseEntry": {
+        "type": "object",
+        "properties": [
+          "at",
+          "ended_at",
+          "name"
+        ],
+        "required": [
+          "at",
+          "ended_at",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "/$defs/phaseEntry/properties/name": {
+        "ref": "#/$defs/phaseName"
+      },
+      "/$defs/phaseEntry/properties/at": {
+        "ref": "#/$defs/timestamp"
+      },
+      "/$defs/phaseEntry/properties/ended_at/oneOf/0": {
+        "ref": "#/$defs/timestamp"
+      },
+      "/$defs/phaseEntry/properties/ended_at/oneOf/1": {
+        "type": "null"
       },
       "/$defs/timestamp": {
         "type": "string"
@@ -1850,10 +1917,12 @@
           "actions_run",
           "attempt",
           "cost_usd_so_far",
+          "detail",
           "finishing_at",
           "gate",
           "of",
           "phase",
+          "phases",
           "pipeline",
           "progress",
           "run",
@@ -1930,9 +1999,19 @@
       "/properties/cost_usd_so_far": {
         "ref": "_common.json#/$defs/usd"
       },
-      "/properties/phase": {
+      "/properties/detail": {
         "type": "null|string",
         "maxLength": 80
+      },
+      "/properties/phase": {
+        "ref": "_common.json#/$defs/phaseNow"
+      },
+      "/properties/phases": {
+        "type": "array",
+        "maxItems": 200
+      },
+      "/properties/phases/items": {
+        "ref": "_common.json#/$defs/phaseEntry"
       },
       "/properties/updated_at": {
         "ref": "_common.json#/$defs/timestamp"
@@ -3048,6 +3127,7 @@
           "human_interactions",
           "id",
           "outcome",
+          "phases",
           "pipeline",
           "pr",
           "schema",
@@ -3409,6 +3489,13 @@
       },
       "/properties/escalated": {
         "type": "boolean"
+      },
+      "/properties/phases": {
+        "type": "array",
+        "maxItems": 200
+      },
+      "/properties/phases/items": {
+        "ref": "_common.json#/$defs/phaseEntry"
       },
       "/properties/human_interactions": {
         "type": "object",

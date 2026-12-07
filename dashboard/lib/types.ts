@@ -176,6 +176,8 @@ export interface LiveFile {
   readonly cost_usd_so_far?: number;
   /** The phase of the run (an object), or older records' free text inside the step. */
   readonly phase?: LivePhase | string | null;
+  /** The sandbox sub-step (install, build, seed) inside a step; was `phase` before 0.9. */
+  readonly detail?: string | null;
   /** Last sign of life from the runner. */
   readonly heartbeat_at?: string;
   readonly updated_at?: string;

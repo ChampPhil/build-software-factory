@@ -61,7 +61,7 @@ export function LiveFeed({ client, live, compact = false, progress }: { client: 
   const loaded = progress ?? own;
   const now = useNow();
   const p = loaded.state === "ready" ? loaded.data : null;
-  const phase = typeof live.phase === "string" ? live.phase : null;
+  const phase = typeof live.detail === "string" && live.detail !== "" ? live.detail : typeof live.phase === "string" ? live.phase : null;
   if (p === null) {
     if (phase === null) return null;
     return (

@@ -27296,7 +27296,7 @@ async function watch(io, opts = {}) {
           return 0;
         }
       } else {
-        let head = `${roleName(rec.step)}${rec.phase === void 0 || rec.phase === null ? "" : ` (${rec.phase})`}`;
+        let head = `${roleName(rec.step)}${rec.detail === void 0 || rec.detail === null ? "" : ` (${rec.detail})`}`;
         if (rec.progress !== void 0) {
           const c = await io.check(rec.progress.check_id).catch(() => null);
           const p = parseLiveSummary(c?.output?.summary);
@@ -27461,6 +27461,115 @@ var init_live = __esm({
       }
     };
     FAILED = /* @__PURE__ */ new Set(["failure", "timed_out", "action_required", "startup_failure"]);
+  }
+});
+
+// src/commands/phase.ts
+var phase_exports = {};
+__export(phase_exports, {
+  PHASES: () => PHASES,
+  appendPhase: () => appendPhase,
+  closePhases: () => closePhases,
+  finalPhases: () => finalPhases,
+  isPhaseName: () => isPhaseName,
+  isStale: () => isStale,
+  phaseAfter: () => phaseAfter,
+  phasesAtFinish: () => phasesAtFinish,
+  setPhase: () => setPhase,
+  withPhase: () => withPhase
+});
+function appendPhase(list, name, at) {
+  const prior = list ?? [];
+  const open2 = prior.at(-1);
+  if (open2 !== void 0 && open2.ended_at === null && open2.name === name) return [...prior];
+  const closed = prior.map((p, i) => i === prior.length - 1 && p.ended_at === null ? { ...p, ended_at: at } : p);
+  return [...closed, { name, at, ended_at: null }].slice(-MAX_PHASES);
+}
+function closePhases(list, at) {
+  return (list ?? []).map((p) => p.ended_at === null ? { ...p, ended_at: at } : p);
+}
+function finalPhases(list, steps2, endedAt, open2 = false) {
+  let out = [...list ?? []];
+  for (const s of steps2) out = appendPhase(out, s.name, s.at);
+  return open2 ? out : closePhases(out, endedAt);
+}
+function withPhase(live, name, at, extras = {}) {
+  const now = live.phase;
+  if (now !== null && now !== void 0 && typeof now === "object" && now.name === name && now.until === extras.until && now.next === extras.next) return null;
+  const phase = { name, since: at, ...extras.until === void 0 ? {} : { until: extras.until }, ...extras.next === void 0 ? {} : { next: extras.next } };
+  return { ...live, phase, phases: appendPhase(live.phases, name, at) };
+}
+function phaseAfter(next) {
+  switch (next) {
+    case "verify":
+    case "awaiting_gates":
+    case "reverify":
+    case "timed_out":
+      return "waiting_on_checks";
+    case "escalate":
+      return "waiting_on_person";
+    case "wait_sandbox":
+      return "blocked";
+    default:
+      return "done";
+  }
+}
+function phasesAtFinish(list, next, handedAt, endedAt) {
+  return finalPhases(list, [{ name: "handing_over", at: handedAt }, { name: phaseAfter(next), at: endedAt }], endedAt, true);
+}
+function isStale(heartbeatAt, now, seconds) {
+  if (heartbeatAt === null || heartbeatAt === void 0) return true;
+  const beat = Date.parse(heartbeatAt);
+  const at = now instanceof Date ? now.getTime() : typeof now === "number" ? now : Date.parse(now);
+  if (!Number.isFinite(beat) || !Number.isFinite(at)) return true;
+  return at - beat > seconds * 1e3;
+}
+async function setPhase(gh, runId2, name, opts = {}) {
+  const at = opts.at ?? (/* @__PURE__ */ new Date()).toISOString();
+  const extras = { ...opts.until === void 0 ? {} : { until: opts.until }, ...opts.next === void 0 ? {} : { next: opts.next } };
+  const data = new FactoryStore(gh).data;
+  const liveChanged = await data.updateJson(
+    livePath(runId2),
+    (live) => {
+      if (live === null) return { next: null, result: false };
+      const next = withPhase(live, name, at, extras);
+      return next === null ? { next: null, result: false } : { next: { ...next, updated_at: at }, result: true };
+    },
+    `run ${runId2}: phase ${name}`
+  );
+  const ranRecord = await data.read(runPath(runId2)).catch(() => null);
+  if (ranRecord === null) return liveChanged;
+  const recChanged = await data.updateJson(
+    runPath(runId2),
+    (run5) => {
+      if (run5 === null) return { next: null, result: false };
+      const list = run5["phases"];
+      const appended = appendPhase(list, name, at);
+      if (list !== void 0 && JSON.stringify(list) === JSON.stringify(appended)) return { next: null, result: false };
+      return { next: { ...run5, phases: appended }, result: true };
+    },
+    `run ${runId2}: phase ${name}`
+  );
+  return liveChanged || recChanged;
+}
+var PHASES, isPhaseName, MAX_PHASES;
+var init_phase = __esm({
+  "src/commands/phase.ts"() {
+    "use strict";
+    init_store();
+    PHASES = [
+      "waiting_for_runner",
+      "starting_up",
+      "working",
+      "handing_over",
+      "waiting_on_checks",
+      "waiting_on_person",
+      "paused",
+      "blocked",
+      "done"
+    ];
+    isPhaseName = (s) => PHASES.includes(s);
+    MAX_PHASES = 200;
   }
 });
 
@@ -29982,7 +30091,9 @@ async function startRun(opts) {
     step: opts.firstStep,
     attempt: opts.attempt,
     started_at: opts.now,
-    ...opts.actionsRun === void 0 ? {} : { actions_run: opts.actionsRun }
+    ...opts.actionsRun === void 0 ? {} : { actions_run: opts.actionsRun },
+    phase: { name: "starting_up", since: opts.now },
+    phases: [{ name: "starting_up", at: opts.now, ended_at: null }]
   };
   await store.put(
     [
@@ -30084,6 +30195,8 @@ async function finishRun(opts) {
   if (found === null) throw new Error(`${opts.workItem} is not on the data ref`);
   let item = found;
   const pr = opts.pr !== null && opts.pr > 0 ? opts.pr : null;
+  const handedAt = opts.now();
+  await setPhase(opts.gh, opts.runId, "handing_over", { at: handedAt }).catch(() => false);
   const live = await store.data.readJson(livePath(opts.runId)).catch(() => null);
   const handed = await store.data.readJson(handoffPath(opts.runId)).catch(() => null);
   const startedAt = live?.started_at ?? handed?.started_at;
@@ -30118,6 +30231,7 @@ async function finishRun(opts) {
         checks,
         commit,
         activity,
+        phases: phasesAtFinish(live?.phases, report2.next, handedAt, opts.now()),
         ...talked === null ? {} : { conversation: talked.conversation },
         ...agentWhy === null ? {} : { verifier: agentWhy }
       })
@@ -30289,6 +30403,7 @@ async function finishRun(opts) {
       ],
       `run ${opts.runId}: ${item.id} waits for the gates on PR #${pr}`
     );
+    await setPhase(opts.gh, opts.runId, "waiting_on_checks", { at: now2, next: "the gates' verdict" }).catch(() => false);
     return report;
   }
   if (report.next === "reverify" && pr !== null) {
@@ -30304,6 +30419,7 @@ async function finishRun(opts) {
       ],
       `run ${opts.runId}: ${item.id} verifier did not run; verifying PR #${pr} again (${waiting.reverifies} of ${MAX_REVERIFY})`
     );
+    await setPhase(opts.gh, opts.runId, "waiting_on_checks", { at, next: "the verifier, run again" }).catch(() => false);
     const asker = issueNumber(item.source?.ref);
     if (asker !== null) await setStatus(opts.gh, asker, item.id, withSpend(roundHeadline(report), steps2), new Date(at));
     const head = finalHead ?? (await opts.gh.pull(pr)).head.sha;
@@ -30791,6 +30907,7 @@ async function reapStaleRuns(gh, now) {
             itemStatus: item.status,
             checks: [],
             commit: null,
+            phases: phasesAtFinish(live.phases, report.next, now, now),
             steps: stepsForRecord(await stepsForRun(store, [live.run, actions])),
             activity: [...talked?.activity ?? [], ...await activityFor(store, [actions])].sort(),
             ...talked === null ? {} : { conversation: talked.conversation }
@@ -30952,7 +31069,8 @@ function openedRunRecord(input) {
     steps: steps2,
     gates: [],
     cost_usd: measuredCost(steps2),
-    escalated: false
+    escalated: false,
+    ...input.phases === void 0 || input.phases.length === 0 ? {} : { phases: [...input.phases] }
   };
 }
 async function ensureOpenedRun(store, item, runId2, pr, now) {
@@ -30964,7 +31082,7 @@ async function ensureOpenedRun(store, item, runId2, pr, now) {
   const raw = await stepsForRun(store, ids);
   const steps2 = stepsForRecord(raw);
   const cost = measuredCost(steps2, live?.cost_usd_so_far ?? 0);
-  const record = openedRunRecord({ runId: runId2, workItem: item.id, pipeline: item.pipeline, pr, startedAt, endedAt: now, steps: steps2 });
+  const record = openedRunRecord({ runId: runId2, workItem: item.id, pipeline: item.pipeline, pr, startedAt, endedAt: now, steps: steps2, ...live?.phases === void 0 ? {} : { phases: live.phases } });
   if (cost > record["cost_usd"]) record["cost_usd"] = cost;
   return { path: path5, content: json(record) };
 }
@@ -31025,8 +31143,9 @@ async function setLiveStepForItem(gh, workItem, step) {
   if (latestRun === void 0) return;
   const live = await store.get(livePath(latestRun), "live").catch(() => null);
   if (live === null || live.step === step) return;
+  const at = (/* @__PURE__ */ new Date()).toISOString();
   await store.put(
-    [{ path: livePath(latestRun), content: json({ ...live, step }) }],
+    [{ path: livePath(latestRun), content: json({ ...withPhase({ ...live, step }, "working", at) ?? { ...live, step }, updated_at: at }) }],
     `run ${latestRun}: live step ${step}`
   );
 }
@@ -31038,7 +31157,7 @@ async function recordLiveProgress(gh, workItem, progress, now = () => (/* @__PUR
   const live = await store.get(livePath(latestRun), "live").catch(() => null);
   if (live === null) return;
   await store.put(
-    [{ path: livePath(latestRun), content: json({ ...live, progress, phase: null, updated_at: now() }) }],
+    [{ path: livePath(latestRun), content: json({ ...withPhase({ ...live, progress, detail: null }, "working", now()) ?? { ...live, progress, detail: null }, updated_at: now() }) }],
     `run ${latestRun}: live progress for ${progress.role}`
   );
 }
@@ -31048,8 +31167,8 @@ async function setLivePhaseForItem(gh, workItem, phase, now = () => (/* @__PURE_
   const latestRun = item?.runs?.at(-1);
   if (latestRun === void 0) return;
   const live = await store.get(livePath(latestRun), "live").catch(() => null);
-  if (live === null || live["phase"] === phase) return;
-  await store.put([{ path: livePath(latestRun), content: json({ ...live, phase, updated_at: now() }) }], `run ${latestRun}: phase ${phase ?? "none"}`);
+  if (live === null || live["detail"] === phase) return;
+  await store.put([{ path: livePath(latestRun), content: json({ ...live, detail: phase, updated_at: now() }) }], `run ${latestRun}: phase ${phase ?? "none"}`);
 }
 async function advanceLiveForActionsRun(gh, actionsRunId, completedRole, chargedUsd) {
   const numeric2 = Number(actionsRunId);
@@ -31070,8 +31189,10 @@ async function advanceLiveForActionsRun(gh, actionsRunId, completedRole, charged
     const mapped = nextStep[completedRole];
     const step = mapped !== void 0 ? furthestLiveStep(live.pipeline, live.step, [mapped]) : live.step;
     const cost_usd_so_far = Math.round(((live.cost_usd_so_far ?? 0) + Math.max(0, chargedUsd)) * 1e4) / 1e4;
+    const at = (/* @__PURE__ */ new Date()).toISOString();
+    const handed = { ...live, step, cost_usd_so_far, updated_at: at };
     await store.put(
-      [{ path: livePath(live.run), content: json({ ...live, step, cost_usd_so_far }) }],
+      [{ path: livePath(live.run), content: json(withPhase(handed, "handing_over", at) ?? handed) }],
       `run ${live.run}: settled ${completedRole}`
     );
     return;
@@ -31136,6 +31257,7 @@ function runRecord(input) {
     gates,
     cost_usd: cost,
     escalated: outcome2 === "escalated",
+    ...input.phases === void 0 || input.phases.length === 0 ? {} : { phases: [...input.phases] },
     ...input.activity === void 0 || input.activity.length === 0 ? {} : { activity: [...input.activity] },
     ...input.conversation === void 0 ? {} : { conversation: { ...input.conversation, runs: [...input.conversation.runs] } }
   };
@@ -31509,6 +31631,7 @@ async function failStep(opts) {
             steps: recordedSteps,
             checks: [],
             commit: null,
+            phases: phasesAtFinish(live?.phases, failReport.next, opts.now, opts.now),
             activity: await activityFor(store, [live?.actions_run ?? ""])
           })
         )
@@ -31574,6 +31697,7 @@ var init_run_lifecycle = __esm({
     "use strict";
     init_scope();
     init_live();
+    init_phase();
     init_budget_stop();
     init_github();
     init_ids();
@@ -31647,6 +31771,68 @@ var init_run_lifecycle = __esm({
   }
 });
 
+// src/lib/attempt-branch.ts
+function chooseAttemptBranch(i) {
+  const pr = i.existingPr;
+  if (pr === null) return { action: "open-new", reason: `${i.item.id} has no earlier pull request, so this attempt opens the first one` };
+  if (pr.merged) return { action: "open-new", supersedes: pr.number, reason: `#${pr.number} was merged, so there is nothing to push to` };
+  if (pr.state !== "open") return { action: "open-new", supersedes: pr.number, reason: `#${pr.number} is closed, so it cannot take this attempt; a new PR is opened` };
+  if (!pr.headRef.startsWith(FACTORY_BRANCH_PREFIX)) {
+    return { action: "open-new", supersedes: pr.number, reason: `#${pr.number} is on ${pr.headRef}, which is not a factory branch, so the factory does not push to it` };
+  }
+  if (!i.branches.includes(pr.headRef)) {
+    return { action: "open-new", supersedes: pr.number, reason: `the branch ${pr.headRef} of #${pr.number} no longer exists, so it cannot take a push` };
+  }
+  const rebase = pr.mergeableState === "dirty" || pr.mergeableState === "behind";
+  return {
+    action: "push",
+    pr: pr.number,
+    branch: pr.headRef,
+    rebase,
+    reason: rebase ? `#${pr.number} is ${pr.mergeableState === "dirty" ? "in conflict with" : "behind"} the base: this attempt rebases ${pr.headRef} onto it and pushes to the same PR` : `#${pr.number} is open, so this attempt pushes to ${pr.headRef} instead of opening another PR`
+  };
+}
+function existingPrFrom(p) {
+  return {
+    number: p.number,
+    state: p.state === "closed" ? "closed" : "open",
+    merged: p.merged === true || typeof p.merged_at === "string" && p.merged_at !== "",
+    headRef: p.head.ref ?? "",
+    ...p.mergeable_state === void 0 ? {} : { mergeableState: p.mergeable_state }
+  };
+}
+async function attemptPrNumber(gh, item) {
+  const n = typeof item.pr === "number" && item.pr > 0 ? item.pr : null;
+  if (n === null) {
+    const choice2 = chooseAttemptBranch({ item, existingPr: null, branches: [] });
+    return { pr: 0, choice: choice2 };
+  }
+  let existing = null;
+  try {
+    existing = existingPrFrom(await gh.pull(n));
+  } catch {
+    existing = null;
+  }
+  let branches = [];
+  if (existing !== null && existing.state === "open" && existing.headRef !== "") {
+    const ref = existing.headRef;
+    const found = await gh.get(`repos/${gh.repo}/branches/${ref.split("/").map(encodeURIComponent).join("/")}`).then(
+      () => true,
+      () => false
+    );
+    branches = found ? [ref] : [];
+  }
+  const choice = chooseAttemptBranch({ item, existingPr: existing, branches });
+  return { pr: choice.action === "push" ? choice.pr : 0, choice };
+}
+var FACTORY_BRANCH_PREFIX;
+var init_attempt_branch = __esm({
+  "src/lib/attempt-branch.ts"() {
+    "use strict";
+    FACTORY_BRANCH_PREFIX = "factory/";
+  }
+});
+
 // src/commands/dispatch-run.ts
 var dispatch_run_exports = {};
 __export(dispatch_run_exports, {
@@ -31676,9 +31862,14 @@ async function dispatchRun(o) {
   if (item.blocked !== void 0 && o.ignoreBlocked !== true) return { sent: false, why: `${o.workItem} is blocked, so no run is sent until that is cleared` };
   if (!allow.includes(item.status)) return { sent: false, why: `${o.workItem} is ${item.status}, so no run is sent for it` };
   if (o.liveOk !== true && (await itemsWithLiveRuns(o.gh, now)).has(o.workItem)) return { sent: false, why: `${o.workItem} already has a run going` };
-  const key = claimKey(o.workItem, o.inputs);
+  let inputs = o.inputs;
+  if (inputs?.pr_number === void 0 && inputs?.reason !== "conflict" && typeof item.pr === "number" && item.pr > 0) {
+    const { pr } = await attemptPrNumber(o.gh, { id: o.workItem, pr: item.pr }).catch(() => ({ pr: 0 }));
+    if (pr > 0) inputs = { ...inputs ?? {}, pr_number: String(pr) };
+  }
+  const key = claimKey(o.workItem, inputs);
   if (o.claim === false) {
-    await o.gh.dispatchWorkflow(o.workflow ?? "factory-run.yml", o.ref, { work_item: o.workItem, ...o.inputs ?? {} });
+    await o.gh.dispatchWorkflow(o.workflow ?? "factory-run.yml", o.ref, { work_item: o.workItem, ...inputs ?? {} });
     return { sent: true };
   }
   const at = Date.parse(now);
@@ -31696,7 +31887,7 @@ async function dispatchRun(o) {
   );
   if (!claimed) return { sent: false, why: `a run for ${o.workItem} was just sent` };
   try {
-    await o.gh.dispatchWorkflow(o.workflow ?? "factory-run.yml", o.ref, { work_item: o.workItem, ...o.inputs ?? {} });
+    await o.gh.dispatchWorkflow(o.workflow ?? "factory-run.yml", o.ref, { work_item: o.workItem, ...inputs ?? {} });
   } catch (e) {
     await store.data.updateJson(CLAIMS_PATH, (c) => {
       const { [key]: _gone, ...rest } = c?.claims ?? {};
@@ -31712,6 +31903,7 @@ var init_dispatch_run = __esm({
     "use strict";
     init_store();
     init_run_lifecycle();
+    init_attempt_branch();
     CLAIMS_PATH = "dispatch-claims.json";
     CLAIM_MS = 12e4;
     KEEP_MS = 10 * 6e4;
@@ -33109,6 +33301,7 @@ __export(intake_run_exports, {
   commentIdOf: () => commentIdOf,
   correctionChanges: () => correctionChanges,
   eventId: () => eventId,
+  guardrailRemoval: () => guardrailRemoval,
   isGhAwReport: () => isGhAwReport,
   mangledRetry: () => mangledRetry,
   missedIssues: () => missedIssues,
@@ -33324,6 +33517,12 @@ function candidateDecision(eventName, payload) {
   if (kind !== "candidate_accept" && kind !== "candidate_reject" || id === "") return null;
   return { id, status: kind === "candidate_accept" ? "accepted" : "rejected", by: payload.sender?.login ?? "unknown" };
 }
+function guardrailRemoval(eventName, payload) {
+  if (eventName !== "workflow_dispatch") return null;
+  const id = (payload.inputs?.["title"] ?? "").trim();
+  if (payload.inputs?.["kind"] !== "guardrail_remove" || id === "") return null;
+  return { id, by: payload.sender?.login ?? "unknown", why: (payload.inputs?.["body"] ?? "").trim() };
+}
 function retryRequested(body) {
   return body != null && /^\s*\/{1,2}(retry|build-anyway)(\s|$)/.test(body);
 }
@@ -33377,6 +33576,19 @@ async function intakeImpl(opts) {
       };
     }
   }
+  const removal = guardrailRemoval(opts.eventName, payload);
+  if (removal !== null) {
+    fromCandidate = {
+      id: eventId(payload, opts.now),
+      kind: "practice_declared",
+      at: opts.now,
+      actor: removal.by,
+      actor_association: "COLLABORATOR",
+      title: `Remove guardrail ${removal.id}`.slice(0, 120),
+      body: [`${removal.by} pressed Remove on guardrail ${removal.id} on the Guardrails page.`, removal.why === "" ? "" : `Why: ${removal.why}`, "", "Take this rule out of .factory/guardrails/ and say in the PR which file changed. If other rules or the policy depend on it, say so instead of removing it."].filter((l, i) => i !== 1 || l !== "").join("\n"),
+      ref: `guardrail:${removal.id}`
+    };
+  }
   const control = controlDispatch(opts.eventName, payload);
   if (control !== null) await applyControl(store, control, opts.now);
   let focused = false;
@@ -33395,7 +33607,7 @@ The factory weighs it when it routes new requests. Remove it from the dashboard'
       }
     }
   }
-  const normalized = picked !== null ? fromCandidate : control !== null || focused ? null : normalizeEvent(opts.eventName, payload, opts.now, opts.ci);
+  const normalized = picked !== null || removal !== null ? fromCandidate : control !== null || focused ? null : normalizeEvent(opts.eventName, payload, opts.now, opts.ci);
   const raw = normalized?.kind === "human_push" ? await enrichPush(opts.gh, normalized, payload) : normalized;
   const incoming = raw === null ? null : {
     ...raw,
@@ -33528,8 +33740,17 @@ The factory weighs it when it routes new requests. Remove it from the dashboard'
     }
   }
   const requeued = /* @__PURE__ */ new Map();
+  const resuming = /* @__PURE__ */ new Set();
   for (const d of decisions) {
-    if (d.outcome !== "answers_open_item" && d.outcome !== "admits_open_item" && d.outcome !== "retries_open_item" && d.outcome !== "retidies_open_item" || d.openItem === void 0) continue;
+    if (d.outcome !== "context_for_open_item" || d.openItem === void 0 || d.event.kind !== "issue_comment") continue;
+    if (stopping.has(d.openItem) || (d.event.body ?? "").trim() === "") continue;
+    if (!isTrustedActor(opts.policy, d.event.actor, d.event.actor_association, { isBot: d.event.actor_is_bot === true })) continue;
+    const held2 = await store.get(workItemPath(d.openItem), "work-item");
+    if (held2?.status === "queued" && held2.blocked?.kind === "person") resuming.add(d);
+  }
+  for (const d of decisions) {
+    const resumes = resuming.has(d);
+    if (!resumes && d.outcome !== "answers_open_item" && d.outcome !== "admits_open_item" && d.outcome !== "retries_open_item" && d.outcome !== "retidies_open_item" || d.openItem === void 0) continue;
     if (stopping.has(d.openItem) || askingBack.has(d.openItem)) continue;
     const earlier2 = changes.findIndex((c) => c.path === workItemPath(d.openItem));
     const doc = earlier2 >= 0 ? JSON.parse(changes[earlier2].content) : await store.get(workItemPath(d.openItem), "work-item");
@@ -33545,11 +33766,12 @@ The factory weighs it when it routes new requests. Remove it from the dashboard'
       }
       continue;
     }
-    const body = d.outcome === "answers_open_item" && (d.event.body ?? "").trim() !== "" ? `${doc.body}
+    const answering = d.outcome === "answers_open_item" || resumes;
+    const body = answering && (d.event.body ?? "").trim() !== "" ? `${doc.body}
 
 Answer from @${d.event.actor}:
 ${d.event.body ?? ""}` : doc.body;
-    if (d.outcome === "answers_open_item" && (d.event.body ?? "").trim() !== "") {
+    if (answering && (d.event.body ?? "").trim() !== "") {
       await appendTurn(opts.gh, d.openItem, {
         at: opts.now,
         who: "person",
@@ -33558,6 +33780,12 @@ ${d.event.body ?? ""}` : doc.body;
       }).catch(() => void 0);
     }
     let next = { ...doc, status: "queued", body };
+    if (resumes) {
+      delete next["blocked"];
+      changes.push({ path: workItemPath(d.openItem), content: json(next) });
+      requeued.set(d.openItem, { status: "queued", pipeline: String(next["pipeline"] ?? doc["pipeline"]) });
+      continue;
+    }
     if (d.outcome === "retries_open_item") {
       delete next["blocked"];
       if (/^\s*\/build-anyway(\s|$)/.test(d.event.body ?? "")) next = { ...next, build_anyway: true };
@@ -39761,6 +39989,55 @@ var init_product_intent = __esm({
   "src/lib/product-intent.ts"() {
     "use strict";
     INTENT_HEADING = "## Product intent (from you)";
+  }
+});
+
+// src/commands/migrate-found-in.ts
+var migrate_found_in_exports = {};
+__export(migrate_found_in_exports, {
+  migrateFoundIn: () => migrateFoundIn,
+  migrateFoundInRef: () => migrateFoundInRef
+});
+function migrateFoundIn(item, workItemOfRun) {
+  const own = [];
+  const foreign = [];
+  for (const r of item.runs ?? []) {
+    const owner = workItemOfRun(r);
+    (owner !== null && owner !== void 0 && owner !== item.id ? foreign : own).push(r);
+  }
+  if (foreign.length === 0) return null;
+  const found = [.../* @__PURE__ */ new Set([...item.found_in ?? [], ...foreign])];
+  return { ...item, runs: own, found_in: found };
+}
+async function migrateFoundInRef(gh, now) {
+  const store = new FactoryStore(gh);
+  const paths = (await store.data.list("work-items/")).filter((p) => p.endsWith(".json"));
+  const owners = /* @__PURE__ */ new Map();
+  const ownerOf = async (runId2) => {
+    if (!owners.has(runId2)) {
+      const run5 = await store.data.readJson(runPath(runId2)).catch(() => null);
+      owners.set(runId2, typeof run5?.work_item === "string" ? run5.work_item : null);
+    }
+    return owners.get(runId2) ?? null;
+  };
+  const changes = [];
+  const migrated = [];
+  for (const p of paths) {
+    const item = await store.data.readJson(p).catch(() => null);
+    if (item === null || (item.runs ?? []).length === 0) continue;
+    for (const r of item.runs ?? []) await ownerOf(r);
+    const next = migrateFoundIn(item, (r) => owners.get(r));
+    if (next === null) continue;
+    changes.push({ path: workItemPath(item.id), content: json(next) });
+    migrated.push({ work_item: item.id, moved: (item.runs ?? []).filter((r) => !(next.runs ?? []).includes(r)) });
+  }
+  if (changes.length > 0) await store.put(changes, `migrate: ${migrated.length} work item(s) keep only their own runs in runs, the rest in found_in (${now})`);
+  return { items: paths.length, migrated };
+}
+var init_migrate_found_in = __esm({
+  "src/commands/migrate-found-in.ts"() {
+    "use strict";
+    init_store();
   }
 });
 
@@ -81060,10 +81337,26 @@ function specProblems(input) {
   for (const f of input.spec.files ?? []) {
     const excluded = (input.pipelineExclusions ?? []).some((e) => f.startsWith(e));
     if (!excluded && input.protectedPaths.some((p) => minimatch(f, p, { dot: true }))) {
-      problems.push(`the plan changes ${f}, a protected path this pipeline may not touch`);
+      problems.push(
+        `the plan changes ${f}, a protected path this pipeline may not touch. If the repository's own rules require this file, leave it out of files and open the plan with a CONFLICT: paragraph naming it`
+      );
     }
   }
+  problems.push(...conflictNoteProblems(input.spec.plan));
   return problems;
+}
+var CONFLICT_MARK = /^\s*CONFLICT:/;
+function conflictNoteProblems(plan) {
+  if (typeof plan !== "string") return [];
+  if (!/(^|\n)[^\S\n]*CONFLICT:/i.test(plan)) return [];
+  if (!CONFLICT_MARK.test(plan)) {
+    return ["the plan raises a CONFLICT: below its first paragraph, which makes it a footnote: move it to the start of the plan, before anything else"];
+  }
+  const first = (plan.split(/\n\s*\n/, 1)[0] ?? "").replace(CONFLICT_MARK, "");
+  if (!/[\w.-]+\/[\w./-]+|\b[\w-]+\.(?:md|mdc|ya?ml|json|txt|mdx|rst)\b|(^|\s)\.[a-z][\w-]*/i.test(first)) {
+    return ["the CONFLICT: paragraph does not name the file the repository's rules require, so the person cannot act on it"];
+  }
+  return [];
 }
 
 // src/commands/role-io.ts
@@ -82905,6 +83198,13 @@ async function main(argv) {
     case "local-hook":
       return localHookCommand(args);
     case "migrate":
+      if (second === "found-in") {
+        const { migrateFoundInRef: migrateFoundInRef2 } = await Promise.resolve().then(() => (init_migrate_found_in(), migrate_found_in_exports));
+        const r = await migrateFoundInRef2(new GitHub({ repo: requireRepo() }), (/* @__PURE__ */ new Date()).toISOString());
+        process.stdout.write(r.migrated.length === 0 ? `nothing to move in ${r.items} work item(s)
+` : r.migrated.map((m) => `${m.work_item}: ${m.moved.length} run(s) moved to found_in`).join("\n") + "\n");
+        return 0;
+      }
       return migrateCommand(command.slice(1), args);
     case "step-report":
       return stepReportCommand(args);
@@ -83903,6 +84203,25 @@ ${r.kind === "retried" ? `Started attempt ${String(r.attempt)}: ` : r.kind === "
 ` : `${third} is ${r.status}; run ${r.runId}
 `);
     setOutput("run_id", r.runId);
+    return 0;
+  }
+  if (second === "phase") {
+    const { PHASES: PHASES2, isPhaseName: isPhaseName2, setPhase: setPhase2 } = await Promise.resolve().then(() => (init_phase(), phase_exports));
+    if (third === void 0 || !isPhaseName2(third)) die(`usage: bsf run phase NAME --run RUN_ID | --work-item WI_ID [--until TIME] [--next WORDS]; NAME is one of ${PHASES2.join(", ")}`);
+    const gh = new GitHub({ repo: requireRepo() });
+    let runId2 = typeof args["run"] === "string" ? args["run"] : "";
+    if (runId2 === "" && typeof args["work-item"] === "string") {
+      const { FactoryStore: FactoryStore4, workItemPath: workItemPath2 } = await Promise.resolve().then(() => (init_store(), store_exports));
+      runId2 = (await new FactoryStore4(gh).get(workItemPath2(args["work-item"]), "work-item"))?.runs?.at(-1) ?? "";
+    }
+    if (runId2 === "") die("bsf run phase needs --run RUN_ID, or --work-item WI_ID that has a run");
+    const changed = await setPhase2(gh, runId2, third, {
+      ...typeof args["until"] === "string" ? { until: args["until"] } : {},
+      ...typeof args["next"] === "string" ? { next: args["next"] } : {}
+    });
+    process.stdout.write(changed ? `${runId2} is ${third}
+` : `${runId2} already ${third}, or has no live record
+`);
     return 0;
   }
   if (second === "decide") {
