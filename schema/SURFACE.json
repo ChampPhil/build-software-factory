@@ -495,13 +495,13 @@
           "duplicate_of",
           "goal",
           "left_out",
+          "promises",
           "version"
         ],
         "required": [
           "at",
           "build",
           "decisions",
-          "goal",
           "left_out",
           "version"
         ],
@@ -518,6 +518,12 @@
         "type": "integer"
       },
       "/properties/summaries/items/properties/build": {
+        "type": "string"
+      },
+      "/properties/summaries/items/properties/promises": {
+        "type": "array"
+      },
+      "/properties/summaries/items/properties/promises/items": {
         "type": "string"
       },
       "/properties/summaries/items/properties/goal": {
