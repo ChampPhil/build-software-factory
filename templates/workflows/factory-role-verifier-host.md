@@ -102,7 +102,7 @@ sandbox:
     # ports the agent may reach there. Chosen only when the frozen manifest
     # needs the runner; it is weaker isolation, and setup says so.
     runtime: docker-sudo-iptables
-    allow-host-ports: [8787, 8788, 8789, 8790, 8791, 8792, 8793, 8794]
+    allow-host-ports: [8787, 8788, 8789, 8790, 8791, 8792, 8793, 8794, 8795]
     id: awf
     # gh-aw takes no expression here: runtime is a literal, so the posture is
     # a compile-time decision. Setup rewrites docker to docker-sudo-iptables
@@ -571,7 +571,15 @@ do not start the app or source `.runtime.env` yourself.
   `.factory/sandbox/.agent.env` is the environment rewritten to use them —
   source that file when you run tests or scripts yourself. The running app on
   the host holds any `test_mode` secrets and any intercepted local stubs, and
-  both the app and Playwright have outbound egress for dev APIs and CDN assets.
+  both the app and Playwright have outbound egress for dev APIs and CDN assets;
+- to see another setting of the app (a limit set low, a flag turned on), run
+  `bsf sandbox restart --set NAME=value` (repeat `--set` for more). It starts
+  the app again with those settings and waits for it to answer; run it with no
+  `--set` to put the app back as it was. Check each path you need that way.
+  It refuses a name that is one of the sandbox's secrets. Treat every value as
+  private: do not write a value into a comment, a file or the evidence. Say in
+  the evidence which names you set and what the app did ("checked with the cap
+  set to its lowest, one workspace already claimed"), not the values.
 2. **Check the app actually rendered, before you check anything else.** Open
    it, then prove to yourself it is alive: the page's own root element or
    canvas exists, and the console has no failed loads for the app's own files
