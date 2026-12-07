@@ -608,6 +608,7 @@
           "occurrences",
           "problem_class",
           "proposed_fix",
+          "rule",
           "sources",
           "status",
           "target",
@@ -631,6 +632,10 @@
         "minLength": 1
       },
       "/properties/candidates/items/properties/title": {
+        "type": "string",
+        "minLength": 1
+      },
+      "/properties/candidates/items/properties/rule": {
         "type": "string",
         "minLength": 1
       },

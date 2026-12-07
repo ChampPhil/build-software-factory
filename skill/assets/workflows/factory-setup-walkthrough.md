@@ -67,7 +67,7 @@ sandbox:
     # The app is served on the runner. The agent is inside AWF, so these
     # ports are the only route to that process and its backing services.
     runtime: docker-sudo-iptables
-    allow-host-ports: [8787, 8788, 8789, 8790, 8791, 8792, 8793, 8794]
+    allow-host-ports: [8787, 8788, 8789, 8790, 8791, 8792, 8793, 8794, 8795]
     mounts:
       - ${{ github.workspace }}:/workspace:rw
 
