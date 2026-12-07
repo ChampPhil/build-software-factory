@@ -357,9 +357,8 @@ export async function storeReport(opts: {
   const complete = opts.complete ?? null;
   const rewriter = modelRewriter(complete);
   const fitted = await fitReport(opts.role === "verifier" ? withVerdictCaptions(parsed) : parsed, rewriter);
-  // Never cut: what could not be made to fit goes back to the writer, whole, with the exact numbers.
-  if (fitted.unresolved.length > 0) throw new Error(fitted.unresolved.join(" "));
-  const trimmed = [...fitted.rewritten];
+  // Never cut, and a message's length never fails a step: what could not be made to fit is kept whole and noted.
+  const trimmed = [...fitted.rewritten, ...fitted.unresolved];
   // The summary is the first thing a person reads, so it is judged for them. The
   // roles whose summary the PR shows are the ones asked; a verifier's summary is not the PR's.
   let judged = fitted.report;
@@ -372,7 +371,7 @@ export async function storeReport(opts: {
   // ever holds the small copy and a runaway session cannot fill it.
   const recorded = processRecordings(opts.dir);
   const report = attachRecordings(judged, recorded.items);
-  assertValid("pr-report", report);
+  assertValid("pr-report", withoutLengthLimits(report));
 
   // Dated, because the monthly media squash decides expiry from the date in the
   // path, and recordings are the files most worth expiring.
@@ -1078,14 +1077,36 @@ async function upsertContinued(gh: GitHub, pr: number, text: string | null): Pro
  * the app running in the frozen sandbox put first, because that is the proof
  * a person most needs. Stored on the media ref under the setup run.
  */
-/** Fields the schema caps, and the cap. Text past it is cut, not refused. */
+/** Fields the schema caps, and the cap. Used only to check a report's shape: text past a cap is never cut from what is stored. */
 const TEXT_CAPS: readonly { readonly path: readonly string[]; readonly max: number }[] = [
   { path: ["summary", "*"], max: 200 },
   { path: ["blocks", "*", "caption"], max: 300 },
   { path: ["blocks", "*", "title"], max: 200 },
   { path: ["focus", "*", "title"], max: 120 },
   { path: ["focus", "*", "detail"], max: 1000 },
+  { path: ["findings", "*", "check"], max: 300 },
+  { path: ["findings", "*", "route"], max: 300 },
+  { path: ["findings", "*", "expected"], max: 1500 },
+  { path: ["findings", "*", "observed"], max: 1500 },
 ];
+const COUNT_CAPS: readonly { readonly key: string; readonly max: number }[] = [
+  { key: "summary", max: 3 },
+  { key: "focus", max: 6 },
+  { key: "findings", max: 20 },
+];
+
+/**
+ * A copy of a report with its lengths and counts brought within the schema, for
+ * checking the report's shape only. What is stored is the report itself, whole:
+ * a message's length never fails a step and never cuts a word.
+ */
+export function withoutLengthLimits<T>(report: T): T {
+  const copy = structuredClone(report) as Record<string, unknown>;
+  const sink: string[] = [];
+  for (const c of TEXT_CAPS) clampAt(copy, c.path, c.max, "", sink);
+  for (const c of COUNT_CAPS) if (Array.isArray(copy[c.key])) copy[c.key] = (copy[c.key] as unknown[]).slice(0, c.max);
+  return copy as T;
+}
 
 function clampAt(node: unknown, path: readonly string[], max: number, label: string, out: string[]): void {
   if (path.length === 0 || node === null || typeof node !== "object") return;
@@ -1132,8 +1153,8 @@ export function readReportFile(file: string): { report: PrReport | null; over: s
   // so a line a few words over never makes the whole report unusable. The report
   // itself is returned whole: `fitReport` writes the long text again.
   const over: string[] = [];
-  const probe = structuredClone(raw);
-  for (const c of TEXT_CAPS) clampAt(probe, c.path, c.max, "", over);
+  const probe = withoutLengthLimits(raw);
+  for (const c of TEXT_CAPS) clampAt(structuredClone(raw), c.path, c.max, "", over);
   try {
     assertValid("pr-report", probe);
   } catch (e) {
@@ -1164,8 +1185,7 @@ export async function renderSetupReport(opts: {
     const complete = opts.complete ?? null;
     const rewriter = modelRewriter(complete);
     const fitted = parsed.report === null ? null : await fitReport(parsed.report, rewriter);
-    if (parsed.report === null || fitted === null || fitted.unresolved.length > 0) {
-      if (fitted !== null) parsed.why = fitted.unresolved.join(" ");
+    if (parsed.report === null || fitted === null) {
       // The agent's write-up is prose around a sandbox that has already been
       // measured. A write-up that will not parse must not stop the sandbox
       // from landing: say so, and describe the sandbox mechanically.
@@ -1173,7 +1193,7 @@ export async function renderSetupReport(opts: {
       report = mechanical;
     } else {
       // Text written again to fit is not missing proof, so it is a note, not a problem.
-      notes.push(...fitted.rewritten);
+      notes.push(...fitted.rewritten, ...fitted.unresolved);
       const read = await readableLines(complete, rewriter, "the summary at the top of a pull request, written for the person who asked for the change", "The summary", fitted.report.summary);
       if (read.note !== null) notes.push(read.note);
       report = { ...fitted.report, summary: [...read.lines] };

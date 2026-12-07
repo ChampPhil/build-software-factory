@@ -57,10 +57,20 @@ describe("storing a role's report", () => {
     return dir;
   };
 
-  it("never cuts a summary line: with no model it goes back to the writer, whole, with the numbers", async () => {
-    await expect(storeReport({ gh: { repo: "o/r" } as never, dir: tooLong(), role: "builder", workItem: "wi_X", attempt: 1, now: "2026-11-21T00:00:00Z" })).rejects.toThrow(
-      /Summary line 1 is 230 characters. The limit is 200/,
-    );
+  it("never cuts a summary line and never fails the step: with no model it is stored whole, with a note", async () => {
+    const r = await storeReport({ gh: { repo: "o/r" } as never, dir: tooLong(), role: "builder", workItem: "wi_X", attempt: 1, now: "2026-11-21T00:00:00Z" });
+    expect(r!.report.summary).toEqual(["x".repeat(230)]);
+    expect(r!.problems).toEqual([]);
+    expect(r!.degraded).toContain("Summary line 1 is 230 characters, over the 200 the PR shows in its first view. It is kept whole.");
+  });
+
+  it("keeps every focus item and finding past the counts, and says so", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "bsf-report-"));
+    const focus = Array.from({ length: 8 }, (_, i) => ({ title: `T${i}`, detail: "d" }));
+    writeFileSync(join(dir, "report.json"), JSON.stringify({ schema: "pr-report/1", summary: ["a"], blocks: [], focus }));
+    const r = await storeReport({ gh: { repo: "o/r" } as never, dir, role: "builder", workItem: "wi_X", attempt: 1, now: "2026-11-21T00:00:00Z" });
+    expect(r!.report.focus).toHaveLength(8);
+    expect((r!.degraded ?? []).join(" ")).toMatch(/has 8 lines, over the 6/);
   });
 
   it("writes a long line again, judges the summary for the reader, and says both on the report", async () => {
