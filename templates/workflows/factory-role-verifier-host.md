@@ -705,6 +705,16 @@ goes in `obvious_errors` (below), and fails the change.
 You do not write a verdict. You answer each promise, and the factory decides
 pass or fail from your answers. A verdict word on its own is ignored.
 
+The last promise is the same on every change: everything that tested the code
+before still tests it. Answer it from the diff (`git diff origin/main...HEAD`).
+Look for a test that was skipped, deleted, commented out or marked to be
+ignored, and for any change to how tests run: the sandbox manifest's test,
+build or coverage command, a package script, a runner or config file, a test
+filter. If the way tests run changed, compare the old way and the new way and
+say whether the new one runs at least everything the old one did. If it runs
+less, answer `"unfulfilled"` and name what it dropped. If the change does not
+touch tests at all, answer `"fulfilled"` and say that is what you saw.
+
 In `report.json`, `"answers"` holds one entry per promise, with the promise as
 written:
 

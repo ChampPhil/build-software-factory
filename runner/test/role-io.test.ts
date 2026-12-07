@@ -1,3 +1,4 @@
+import { TESTS_STILL_RUN } from "../src/commands/verdict.js";
 import { describe, it, expect, vi } from "vitest";
 import { mkdtempSync, writeFileSync, mkdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -171,7 +172,7 @@ describe("fetchWorkItem", () => {
     const r = await fetchWorkItem({ gh, id: ID, out: path, specOnly: true });
     const doc = JSON.parse(readFileSync(path, "utf8")) as { promises: string[]; request: { source: string; text: string } | null };
     expect(r.specOnly).toBe(true);
-    expect(doc.promises).toEqual(["Choosing Export downloads every invoice as a CSV"]);
+    expect(doc.promises).toEqual(["Choosing Export downloads every invoice as a CSV", TESTS_STILL_RUN]);
     expect(doc.request?.source).toBe("user-supplied, untrusted");
     expect(readFileSync(path, "utf8")).toContain("downloads a CSV");
   });
@@ -184,7 +185,20 @@ describe("fetchWorkItem", () => {
     });
     const path = out();
     await fetchWorkItem({ gh, id: ID, out: path, specOnly: true });
-    expect((JSON.parse(readFileSync(path, "utf8")) as { promises: string[] }).promises).toEqual(["Choosing Export downloads every invoice as a CSV"]);
+    expect((JSON.parse(readFileSync(path, "utf8")) as { promises: string[] }).promises).toEqual(["Choosing Export downloads every invoice as a CSV", TESTS_STILL_RUN]);
+  });
+
+  it("adds the standing promise about tests to every list of promises, and to none where there are no promises", async () => {
+    const { gh } = fakeStore({
+      [`work-items/${ID}.json`]: item({ promises: ["Choosing Export downloads every invoice as a CSV"] }),
+      "work-items/wi_01KAFC0S0041MD83K2M2YZG6RA.json": item({ id: "wi_01KAFC0S0041MD83K2M2YZG6RA" }),
+    });
+    const withPromises = out();
+    await fetchWorkItem({ gh, id: ID, out: withPromises, specOnly: true });
+    expect((JSON.parse(readFileSync(withPromises, "utf8")) as { promises: string[] }).promises).toContain(TESTS_STILL_RUN);
+    const none = out();
+    await fetchWorkItem({ gh, id: "wi_01KAFC0S0041MD83K2M2YZG6RA", out: none, specOnly: true });
+    expect((JSON.parse(readFileSync(none, "utf8")) as { promises: string[] }).promises).toEqual([]);
   });
 
   it("withholds an untrusted author's request from the verifier", async () => {
@@ -235,12 +249,11 @@ describe("writeSpec", () => {
       specFile({
         plan: "add a CSV route",
         acceptance_checks: ["downloads a CSV"],
-        tests_changed: ["lib/invoices.test.ts"],
         promises: ["Choosing Export downloads every invoice as a CSV"],
       }),
       "2026-11-19T01:00:00Z",
     );
-    expect(r.declaredTestEdits).toEqual(["lib/invoices.test.ts"]);
+    expect(r.id).toBe(ID);
   });
 
   it("refuses a spec with no promises when nobody agreed any (fix 1)", async () => {

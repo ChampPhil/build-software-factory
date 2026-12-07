@@ -17,7 +17,6 @@ export type PolicyFailureKind =
   | "protected_path"
   | "definition_without_approval"
   | "path_not_allowed_for_pipeline"
-  | "undeclared_test_edit"
   | "guardrail_change_not_allowed"
   | "runner_upgrade_scope"
   | "fork_agent_work"
@@ -337,26 +336,6 @@ export function runPolicy(ctx: PolicyContext): PolicyResult {
         kind: "path_not_allowed_for_pipeline",
         files: codeHits,
         message: `The ${pr.pipeline} pipeline may not change code: ${codeHits.join(", ")}`,
-      });
-    }
-  }
-
-  // Declared test edits. New test files are always allowed; modifying or
-  // deleting an existing one must be listed in the spec's tests_changed.
-  if (policy.tests.declared_edits === "required" && pr.pipeline !== undefined) {
-    const norm = (f: string): string => f.replace(/^\.\//, "");
-    const declared = new Set((pr.declared_test_edits ?? []).map(norm));
-    const added = new Set((pr.added_files ?? []).map(norm));
-    const existingTestEdits = filesMatching(pr.changed_files, policy.paths.tests).filter(
-      (f) => !added.has(norm(f)) && !declared.has(norm(f)),
-    );
-    if (existingTestEdits.length > 0) {
-      failures.push({
-        kind: "undeclared_test_edit",
-        files: existingTestEdits,
-        message:
-          `These existing test files are not listed in the spec's tests_changed: ${existingTestEdits.join(", ")}. ` +
-          `New test files are always allowed; editing or deleting an existing one must be declared.`,
       });
     }
   }

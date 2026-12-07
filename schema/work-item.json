@@ -226,7 +226,7 @@
               "items": {
                 "type": "string"
               },
-              "description": "Existing test files this build may modify or delete. The policy check fails any other test edit."
+              "description": "Older specs listed the existing test files a build would change. Nothing reads it now: a test edit is ordinary code."
             },
             "research": {
               "description": "What the spec found and where, one entry per finding its decisions rest on. A source starts with a reference \u2014 a repo path or path:line, an http(s) URL, or \"ran: <command>\" for an experiment the spec ran \u2014 optionally followed by a note.",

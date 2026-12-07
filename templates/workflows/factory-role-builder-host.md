@@ -633,9 +633,10 @@ do not start the app or source `.runtime.env` yourself.
 4. You may change the app database, and the dev integrations, to arrange the
    case. Those are the test modes, dev instances and stand-ins the sandbox
    manifest names. Do not use production credentials.
-5. Add tests for new or changed behavior. You may modify or delete an existing
-   test **only if the spec's `tests_changed` lists it**. An undeclared edit
-   fails the policy check. New test files are always fine.
+5. Add tests for new or changed behavior. Edit an existing test only when the
+   change really needs it. A test edit is ordinary code: it shows in your diff,
+   and the verifier holds it to "the existing tests still run". Skipping or
+   deleting a test to get green is a failed promise.
 6. Keep the change minimal. An unrequested refactor, a new dependency, or a
    new markdown file the request did not name fails review.
 

@@ -87,14 +87,6 @@ describe("gatherPullFacts", () => {
     expect(facts.changed_files).toContain(".github/workflows/renamed.yml");
   });
 
-  it("records which files are new, so a new test needs no declaration", async () => {
-    const gh = stubGitHub({
-      files: [file("a.test.ts", "added"), file("b.test.ts", "modified")],
-    });
-    const facts = await gatherPullFacts(gh, 42);
-    expect(facts.added_files).toEqual(["a.test.ts"]);
-  });
-
   it("marks a Bot reviewer as an App, whose approval never counts", async () => {
     const gh = stubGitHub({
       reviews: [{
@@ -187,10 +179,10 @@ describe("the check-run summary", () => {
   it("names each failure and lists its files", () => {
     const text = summarize({
       conclusion: "failure",
-      failures: [{ kind: "undeclared_test_edit", files: [".github/workflows/x.yml"], message: "nope" }],
+      failures: [{ kind: "path_not_allowed_for_pipeline", files: [".github/workflows/x.yml"], message: "nope" }],
       notes: [],
     });
-    expect(text).toContain("undeclared_test_edit");
+    expect(text).toContain("path_not_allowed_for_pipeline");
     expect(text).toContain(".github/workflows/x.yml");
   });
 
