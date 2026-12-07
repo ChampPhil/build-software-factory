@@ -105,7 +105,7 @@ export default function Guardrails() {
 
           <section>
             <h2 className="sect">
-              Installed <span className="muted">{plural(installedCount + rules.length, "guardrail")}</span>
+              Installed <span className="muted">{plural(installedCount, "guardrail")}{rules.length > 0 ? `, and ${plural(rules.length, "check")} with old cases to clear` : ""}</span>
             </h2>
             {installedCount + rules.length === 0 && (
               <EmptyState title="Nothing is installed yet.">Setup installs the first guardrails from the repository&rsquo;s history.</EmptyState>
@@ -321,9 +321,9 @@ function Review({ review, onAsk }: { review: ReviewFile; onAsk: (title: string) 
                 {p.pr !== undefined ? `, merged in #${p.pr}` : ", queued"}.
               </li>
             ))}
-            {(review.unrouted ?? []).map((u, i) => (
+            {sameLeftForYou(review.unrouted ?? []).map(({ u, n }, i) => (
               <li key={`u${i}`}>
-                <b>Left for you:</b> {u.reason} {u.detail ?? ""}{" "}
+                <b>Left for you{n > 1 ? ` (${n} times)` : ""}:</b> {u.reason} {u.detail ?? ""}{" "}
                 <button className="link" type="button" onClick={() => onAsk(u.reason.replace(/\.$/, ""))}>
                   Make it a request
                 </button>
@@ -334,4 +334,16 @@ function Review({ review, onAsk }: { review: ReviewFile; onAsk: (title: string) 
       )}
     </>
   );
+}
+
+/** The same reason and detail listed once, with how many times it came up. */
+function sameLeftForYou<T extends { reason: string; detail?: string | undefined }>(all: readonly T[]): readonly { u: T; n: number }[] {
+  const seen = new Map<string, { u: T; n: number }>();
+  for (const u of all) {
+    const key = `${u.reason} ${u.detail ?? ""}`;
+    const at = seen.get(key);
+    if (at === undefined) seen.set(key, { u, n: 1 });
+    else at.n += 1;
+  }
+  return [...seen.values()];
 }

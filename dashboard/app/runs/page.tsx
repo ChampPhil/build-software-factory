@@ -32,7 +32,7 @@ function Runs() {
 
 const FILTERS: readonly { id: string; label: string; fits: (o: string) => boolean }[] = [
   { id: "all", label: "All", fits: () => true },
-  { id: "running", label: "Running", fits: (o) => o === "running" || o === "queued" || o === "needs_info" || o === "in_conversation" },
+  { id: "running", label: "In progress", fits: (o) => o === "running" || o === "queued" || o === "needs_info" || o === "in_conversation" },
   { id: "draft_pr", label: "Opened a PR", fits: (o) => o === "draft_pr" },
   { id: "merged", label: "Merged", fits: (o) => o === "merged" },
   { id: "escalated", label: "Handed to you", fits: (o) => o === "escalated" },
@@ -101,6 +101,9 @@ function AllRuns() {
               ))}
             </div>
           </div>
+          {index.data !== null && (index.data.metrics.runs ?? 0) > rows.filter((r) => r.source === "file").length && (
+            <p className="muted small">Showing the latest {rows.filter((r) => r.source === "file").length} finished runs of the {index.data.metrics.runs} in the last {index.data.metrics.window_days} days.</p>
+          )}
           {filter === "other" && <p className="muted small">Duplicates, requests turned down at triage, and gardening runs that found nothing worth changing.</p>}
           <div className="table runs-t" role="table" aria-label="Runs">
             <div className="tr th" role="row">
@@ -134,7 +137,7 @@ function AllRuns() {
                   </span>
                   <span role="cell">{pipeName(r.pipeline)}</span>
                   <span role="cell">{ago(r.started_at)}</span>
-                  <span role="cell" className="nw">{r.outcome === "stalled" ? "Stopped" : unmeasured(r) ? "Not measured" : r.duration_sec === null ? `${since(r.started_at) || "just now"} so far` : dur(r.duration_sec)}</span>
+                  <span role="cell" className="nw">{r.outcome === "stalled" ? "Stopped" : unmeasured(r) ? "Not measured" : r.duration_sec === null ? (r.outcome === "running" ? `${since(r.started_at) || "just now"} so far` : "Not running") : dur(r.duration_sec)}</span>
                   <span role="cell" className="r nw">{unmeasured(r) ? "Not measured" : usd(r.cost)}</span>
                 </Link>
               );

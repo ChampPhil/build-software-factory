@@ -152,8 +152,8 @@ export default function Spend() {
         </div>
         <dl className="hero-stats">
           <div>
-            <dt>{merged > 0 && merged < MIN_MERGES_FOR_RATE ? "Merged with no edits, so far" : "Merged with no edits"}</dt>
-            <dd>{m.automation_rate === undefined || merged === 0 ? "None yet" : merged < MIN_MERGES_FOR_RATE ? `${clean ?? 0} of ${merged}` : pct(m.automation_rate)}</dd>
+            <dt>{merged > 0 && m.automation_rate !== undefined && merged < MIN_MERGES_FOR_RATE ? "Merged with no edits, so far" : "Merged with no edits"}</dt>
+            <dd>{merged === 0 ? "None yet" : m.automation_rate === undefined ? "Not measured yet" : merged < MIN_MERGES_FOR_RATE ? `${clean ?? 0} of ${merged}` : pct(m.automation_rate)}</dd>
           </div>
           <div>
             <dt>Merged, last {m.window_days} days</dt>
@@ -161,7 +161,7 @@ export default function Spend() {
           </div>
           <div>
             <dt>Spent per merge</dt>
-            <dd>{merged > 0 && choice !== null ? usd(spent / merged) : "None yet"}</dd>
+            <dd title="Everything the factory spent on runs in these days, including failed attempts, divided by the changes that merged">{merged > 0 && (m.spend_usd ?? 0) > 0 ? usd((m.spend_usd ?? 0) / merged) : "None yet"}</dd>
           </div>
         </dl>
       </section>
@@ -207,7 +207,7 @@ export default function Spend() {
             )}
             {kindTotal > 0 && Math.abs(kindTotal - spent) > 0.005 && (
               <p className="muted small">
-                {usd(kindTotal)} of the {usd(spent)} is attributed to a kind of work{setupUsd > 0 ? "; the rest is one-time setup" : ""}.
+                {usd(kindTotal)} of the {usd(spent)} is tied to a run in the last {m.window_days} days. The rest is {unattributed(spent, kindTotal, setupUsd)}.
               </p>
             )}
             {Object.entries(m.by_pipeline ?? {}).map(([k, v]) => (
@@ -303,6 +303,16 @@ export default function Spend() {
       </div>
     </Page>
   );
+}
+
+/** What the money not tied to a run was: setup when setup explains it, and anything no recorded run in the window accounts for. */
+function unattributed(spent: number, tied: number, setup: number): string {
+  const gap = Math.max(0, spent - tied);
+  if (setup > 0 && Math.abs(gap - setup) <= 0.01) return "one-time setup";
+  const other = Math.max(0, gap - setup);
+  if (other <= 0.005) return "one-time setup";
+  const what = "from earlier in the month, or from steps that stopped before their run was recorded";
+  return setup > 0 ? `${usd(setup)} of one-time setup and ${usd(other)} ${what}` : `${usd(other)} ${what}`;
 }
 
 /**

@@ -34313,13 +34313,18 @@ function percentile(sorted, p) {
 }
 function runRollup(input) {
   const inWindow = input.runs.filter((r) => withinWindow(r.ended_at, input.now, input.windowDays));
-  const merged = inWindow.filter((r) => r.outcome === "merged");
+  const itemStatus2 = new Map(input.workItems.map((i) => [i.id, i.status]));
+  const merged = inWindow.filter((r) => {
+    if (r.outcome !== "merged") return false;
+    const st = r.work_item === void 0 ? void 0 : itemStatus2.get(r.work_item);
+    return st === void 0 || st === "merged";
+  });
   const agentMerged = merged.filter((r) => r.actor_kind !== "human");
   const editedByPerson = (r) => r.needed_no_human_changes !== void 0 ? !r.needed_no_human_changes : r.human_interactions?.human_commits === void 0 || r.human_interactions.change_requests === void 0 ? null : r.human_interactions.human_commits > 0 || r.human_interactions.change_requests > 0;
   const measuredMerges = agentMerged.filter((r) => editedByPerson(r) !== null);
   const noHumanChanges = measuredMerges.filter((r) => editedByPerson(r) === false);
   const reverted = agentMerged.filter((r) => r.reverted === true);
-  const automation_rate = measuredMerges.length === 0 ? 0 : round3(noHumanChanges.length / measuredMerges.length);
+  const automation_rate = measuredMerges.length === 0 ? void 0 : round3(noHumanChanges.length / measuredMerges.length);
   const revert_rate = agentMerged.length === 0 ? 0 : round3(reverted.length / agentMerged.length);
   const byPipeline = {};
   for (const r of inWindow) {
@@ -34362,7 +34367,7 @@ function runRollup(input) {
       runs: inWindow.length,
       merged: merged.length,
       escalated: inWindow.filter((r) => r.escalated).length,
-      automation_rate,
+      ...automation_rate === void 0 ? {} : { automation_rate },
       human_interactions_per_pr,
       revert_rate,
       spend_usd: round2(inWindow.reduce((a, r) => a + r.cost_usd, 0)),

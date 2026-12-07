@@ -65,7 +65,8 @@ export interface Metrics {
   readonly runs: number;
   readonly merged: number;
   readonly escalated: number;
-  readonly automation_rate: number;
+  /** Absent when no merge in the window was measured: nothing was measured, which is not "every merge needed edits". */
+  readonly automation_rate?: number;
   readonly revert_rate: number;
   readonly spend_usd: number;
   readonly cycle_time_p50_sec: number;
@@ -130,7 +131,14 @@ function percentile(sorted: readonly number[], p: number): number {
 export function runRollup(input: RollupInput): RollupResult {
   const inWindow = input.runs.filter((r) => withinWindow(r.ended_at, input.now, input.windowDays));
 
-  const merged = inWindow.filter((r) => r.outcome === "merged");
+  // A run recorded as merged counts only while its work item is merged too. A run an older runner
+  // closed by mistake (another item's PR merging) would otherwise be a merge nobody made.
+  const itemStatus = new Map(input.workItems.map((i) => [i.id, i.status] as const));
+  const merged = inWindow.filter((r) => {
+    if (r.outcome !== "merged") return false;
+    const st = r.work_item === undefined ? undefined : itemStatus.get(r.work_item);
+    return st === undefined || st === "merged";
+  });
   // Every merge of a factory PR counts, in every pipeline, by anyone or by
   // auto-merge. Nothing ever wrote actor_kind "agent", so the count was zero.
   const agentMerged = merged.filter((r) => r.actor_kind !== "human");
@@ -148,7 +156,7 @@ export function runRollup(input: RollupInput): RollupResult {
 
   // Automation rate = merged factory PRs that needed no human code changes
   // over all merged PRs (doc 09).
-  const automation_rate = measuredMerges.length === 0 ? 0 : round3(noHumanChanges.length / measuredMerges.length);
+  const automation_rate = measuredMerges.length === 0 ? undefined : round3(noHumanChanges.length / measuredMerges.length);
   // Revert rate = factory PRs reverted within 14 days over factory PRs merged.
   const revert_rate = agentMerged.length === 0 ? 0 : round3(reverted.length / agentMerged.length);
 
@@ -212,7 +220,7 @@ export function runRollup(input: RollupInput): RollupResult {
       runs: inWindow.length,
       merged: merged.length,
       escalated: inWindow.filter((r) => r.escalated).length,
-      automation_rate,
+      ...(automation_rate === undefined ? {} : { automation_rate }),
       human_interactions_per_pr,
       revert_rate,
       spend_usd: round2(inWindow.reduce((a, r) => a + r.cost_usd, 0)),
