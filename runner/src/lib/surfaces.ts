@@ -372,7 +372,10 @@ export function discoverSurfaces(root: string): Surface[] {
       })();
       const imp = (name: string): string[] => goFiles.filter((f) => ctx.read(f, 50_000).includes(`"${name}`));
       const tui = ["charmbracelet/bubbletea", "rivo/tview", "gdamore/tcell", "jroimartin/gocui", "charmbracelet/bubbles"].some((m) => mod.includes(m));
-      const cli = ["spf13/cobra", "urfave/cli", "alecthomas/kong", "spf13/pflag", "jessevdk/go-flags", "peterbourgon/ff"].some((m) => mod.includes(m));
+      // A command-line program using only the standard library: a main package
+      // that reads its arguments or the `flag` package and does not serve HTTP.
+      const stdCli = mains.some((f) => /os\.Args|"flag"/.test(ctx.read(f, 50_000))) && imp("net/http").length === 0;
+      const cli = stdCli || ["spf13/cobra", "urfave/cli", "alecthomas/kong", "spf13/pflag", "jessevdk/go-flags", "peterbourgon/ff"].some((m) => mod.includes(m));
       if (cli || tui) {
         const cmdFiles = goFiles.filter((f) => /(^|\/)cmd\//.test(f));
         surface("terminal_session", nameFor(dir), dir, cmdFiles.length > 0 ? [join2(dir, "cmd") + "/**"] : [globOf(dir)], goStart, mine);

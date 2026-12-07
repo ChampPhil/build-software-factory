@@ -138,3 +138,20 @@ describe("capture profile schema and guidance", () => {
     expect(guidanceForProfile([])).toBe(SURFACE_GUIDANCE.none);
   });
 });
+
+describe("a Go command-line program that uses only the standard library", () => {
+  it("is a terminal session, not no surface", () => {
+    const root = repo({
+      "go.mod": "module example.com/tally\n\ngo 1.22\n",
+      "cmd/tally/main.go": 'package main\n\nimport (\n\t"flag"\n\t"os"\n)\n\nfunc main() { fs := flag.NewFlagSet("tally", flag.ContinueOnError); _ = fs.Parse(os.Args[1:]) }\n',
+      "internal/tally/tally.go": "package tally\n",
+    });
+    const s = discoverSurfaces(root);
+    expect(s).toHaveLength(1);
+    expect(s[0]).toMatchObject({ kind: "terminal_session", start: "go run ./cmd/tally" });
+  });
+  it("a program that serves HTTP is not taken for one", () => {
+    const root = repo({ "go.mod": "module example.com/s\n", "main.go": 'package main\n\nimport (\n\t"flag"\n\t"net/http"\n)\n\nfunc main() { flag.Parse(); _ = http.ListenAndServe(":80", nil) }\n' });
+    expect(discoverSurfaces(root).map((x) => x.kind)).not.toContain("terminal_session");
+  });
+});
