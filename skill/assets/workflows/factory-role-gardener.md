@@ -346,6 +346,7 @@ Read these before anything else, and keep to them:
   down for agents, and where they are. Read the files it lists first: they are the
   owners' own statement of how work here is done, they are kept current, and
   everything below supplements them rather than replacing them.
+- `bsf picture show` (run `/tmp/gh-aw/agent/bsf/bin/bsf picture show`) — the factory's picture of this repo, read from the code and refreshed every few days: what exists and where, the surfaces, fundamentals, practices, history and journeys. It says its own date; anything newer is not in it, so check the code. The files below are the owners' corrections to it and win where they differ
 - `.factory/definition/context/practices.md` — practices the owners stated to
   the factory, for what has no home in the codebase
 - `.factory/definition/policy.yaml` — what this pipeline may change, and what is protected

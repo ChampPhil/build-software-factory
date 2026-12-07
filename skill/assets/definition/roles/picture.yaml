@@ -1,0 +1,17 @@
+# Picture role. The pipelines are fixed; this prompt is part of the factory
+# definition, so changing it needs a trusted human's approval.
+#
+# The model is NOT here: it comes from factory.yaml.
+schema: role/1
+id: picture
+purpose: >-
+  Read the code, build the factory's picture of the repo, and prove each start command.
+reads_context: [feature-map, fundamentals, practices, history, policy]
+tools: [read, shell]
+prompt: |
+  See .github/workflows/factory-role-picture.md, which holds this role's prompt
+  and is what gh-aw compiles. This file records the role's shape for the
+  dashboard and for the policy check; the prompt lives with the workflow so
+  the two cannot drift apart.
+outputs: [picture]
+sees_builder_transcript: false

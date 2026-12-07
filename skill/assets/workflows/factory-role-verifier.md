@@ -500,6 +500,7 @@ failed on that promise and do not spend the rest of your budget on the others.
   down for agents, and where they are. Read the files it lists first: they are the
   owners' own statement of how work here is done, they are kept current, and
   everything below supplements them rather than replacing them.
+- `bsf picture show` (run `/tmp/gh-aw/agent/bsf/bin/bsf picture show`) — the factory's picture of this repo, read from the code and refreshed every few days: what exists and where, the surfaces, fundamentals, practices, history and journeys. It says its own date; anything newer is not in it, so check the code. The files below are the owners' corrections to it and win where they differ
 - `.factory/definition/context/runbook.md` — `## Run`, `## Verify`, `## Seed data`
 - `.factory/sandbox/manifest.json` — the `run` command, `app_url`, and
   `capabilities`: what this sandbox can and cannot exercise
@@ -669,12 +670,12 @@ from the check it belongs to. Run it right after you take the artifact:
 
 ### Look at each capture the way its user would
 
-Read `.factory/definition/capture-profile.json` if it exists (it may be absent
-or have no surfaces). It lists the repo's surfaces and the sizes its own users
-meet them at. When a surface lists `repo_tools` (an accessibility or visual
-tool the repo already runs), run them and report what they find. For written
-guidance on what a surface is and what is worth looking at when it changes, run
-`/tmp/gh-aw/agent/bsf/bin/bsf surfaces discover --guidance`. It is reading
+Run `/tmp/gh-aw/agent/bsf/bin/bsf picture show --guidance`. It lists the repo's
+surfaces (each with the code that shows it exists), the sizes its own users
+meet them at, and written guidance on what is worth looking at when a surface
+changes, and it says how old that picture is: anything newer is not in it, so
+read the code. When a surface lists `repo_tools` (an accessibility or visual
+tool the repo already runs), run them and report what they find. It is reading
 only: no tool is limited, nothing is required of you, and nothing here blocks a
 pull request.
 

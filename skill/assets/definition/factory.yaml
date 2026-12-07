@@ -30,6 +30,9 @@ models:
   gardener: claude-sonnet-5-5
   hardener: claude-sonnet-5-5
   scorer: claude-haiku-5-5
+  # Reads the code and builds the picture of the repo, then proves each start
+  # command. Reading code well is the work, so it is not the cheapest model.
+  picture: claude-sonnet-5-5
 
 # Product work, gardening, hardening, definition changes, and conflict
 # rebuilds start with auto-merge off. Setup pull requests are not these pipelines.
@@ -49,6 +52,13 @@ pipelines:
   # A rebuild after main moved under an open pull request. Off: a person merges it.
   conflict_fix:
     auto_merge: false
+
+# The picture of the repo (surfaces, feature map, fundamentals, practices,
+# history, journeys) is built by an agent that reads the code. It is rebuilt
+# when it is this old, or earlier after a big change such as a new top-level
+# folder. It lives in the factory's data, so a rebuild needs no pull request.
+context:
+  refresh_days: 4
 
 # The review grades recent runs and files what it finds as hardening work. The
 # first one runs once 3 days have passed since the first run, however few runs
