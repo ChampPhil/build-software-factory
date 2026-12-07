@@ -28,10 +28,12 @@ sees in their upgrade pull request.
   run, and files at most one hardening item. It files nothing when nothing is
   new, when hardening already has an open item, or when its circuit breaker has
   tripped (after a set number of finished runs in a row with no merged change).
-- **Mining reads only the person's own words**, with a per-harness adapter for
-  each of memex's 18 session sources (the ones not yet checked against real
-  data are labelled as such), and an instruction check before any model is
-  used.
+- **Mining reads only the person's own words**, with an instruction check
+  before any model is used. Two tools have a reader of their own, and only
+  those two were checked against real data: Claude Code and Cursor. Past
+  sessions of any other tool are not read at all. (An earlier version of this
+  entry said there was a reader for each of memex's 18 session sources. That
+  was not true.)
 - **Setup learns what a repo's surfaces are** instead of assuming a web page.
   `bsf surfaces discover` lists them (web page, server-rendered page, mobile
   screen, desktop window, terminal session, generated document, API only, or

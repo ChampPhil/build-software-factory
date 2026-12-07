@@ -187,6 +187,8 @@ computer, so it is only asked when it can apply:
 > removed, to this repository as a work item. The factory then turns it into
 > a check so agents stop making that mistake. Nothing else from your
 > sessions leaves this computer, and it never runs on a public repository.
+> To spot corrections, it keeps a copy of what you type in a private file on
+> this computer only; `bsf local-hook --forget` deletes it.
 > You can see everything it sent with `bsf local-hook --sent`, and turn it
 > off at any time. Turn it on (recommended), or leave it off?
 
