@@ -301,6 +301,41 @@ if (isUpdate && existsSync(oldBody) && readFileSync(oldBody, "utf8").startsWith(
   if (!dryRun) rmSync(oldBody);
 }
 
+/**
+ * The repository's default branch, read from git and never guessed: the
+ * factory's push workflows run on that branch alone, whatever it is called.
+ * origin/HEAD when the clone recorded it, else what the remote says.
+ */
+function defaultBranchOf(root) {
+  const tryGit = (...a) => {
+    try { return execFileSync("git", a, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return ""; }
+  };
+  const local = tryGit("symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD").replace(/^origin\//, "");
+  if (local !== "") return local;
+  if (tryGit("remote", "get-url", "origin") === "") {
+    // Not on a host yet, so no default exists: use the branch git itself
+    // gives a new repository, which is what it started on.
+    return tryGit("config", "init.defaultBranch") || "master";
+  }
+  const remote = /^ref: refs\/heads\/(\S+)\s+HEAD$/m.exec(tryGit("ls-remote", "--symref", "origin", "HEAD"));
+  return remote?.[1] ?? null;
+}
+const BRANCH_MARK = "__DEFAULT_BRANCH__";
+let defaultBranch;
+/** A shipped file with the default branch filled in. Stops plainly when the branch cannot be read. */
+function withBranch(data) {
+  const text = data.toString("utf8");
+  if (!text.includes(BRANCH_MARK)) return data;
+  if (defaultBranch === undefined) defaultBranch = defaultBranchOf(into);
+  if (defaultBranch === null) {
+    console.error(
+      "could not tell which branch is this repository's default: origin/HEAD is not set and the remote did not say. " +
+        "The factory's workflows run on that branch only. Run: git remote set-head origin --auto, then install again.",
+    );
+    process.exit(1);
+  }
+  return Buffer.from(text.replaceAll(BRANCH_MARK, defaultBranch));
+}
 const written = [];
 const kept = [];
 let same = 0;
@@ -322,14 +357,17 @@ for (const [src, dest] of PLAN) {
       continue;
     }
     // Only a real difference is written, so an upgrade's diff is what changed.
-    if (unchanged(target, readFileSync(file))) {
+    const raw = readFileSync(file);
+    const data = withBranch(raw);
+    if (unchanged(target, data)) {
       same++;
       continue;
     }
     written.push(relative(into, target));
     if (dryRun) continue;
     mkdirSync(dirname(target), { recursive: true });
-    cpSync(file, target);
+    if (data === raw) cpSync(file, target);
+    else writeFileSync(target, data);
   }
 }
 // The runner goes in last of the copies, and always: it is the factory's own and
@@ -393,7 +431,7 @@ if (pin === null) {
 } else if (!dryRun) {
   const [, repo, sha, version] = pin;
   const tmpl = readFileSync(join(assets, "runner-pin/factory-runner-pin.yml"), "utf8");
-  put(PIN_WORKFLOW, Buffer.from(tmpl.replaceAll("__RUNNER_REPO__", repo).replaceAll("__RUNNER_SHA__", sha).replaceAll("__RUNNER_VERSION__", version)));
+  put(PIN_WORKFLOW, withBranch(Buffer.from(tmpl.replaceAll("__RUNNER_REPO__", repo).replaceAll("__RUNNER_SHA__", sha).replaceAll("__RUNNER_VERSION__", version))));
   console.log(`pinned the runner at ${repo}@${sha.slice(0, 12)} (${version}) in ${relative(into, pinWorkflow)}`);
   console.log(addDependabotEntry(join(into, ".github/dependabot.yml"), repo));
 }

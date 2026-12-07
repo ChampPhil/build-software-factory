@@ -6,7 +6,7 @@ name: factory-sync
 
 on:
   push:
-    branches: [main, master]
+    branches: [__DEFAULT_BRANCH__]
     paths:
       - '.factory/definition/**'
       - '.github/workflows/factory-*'

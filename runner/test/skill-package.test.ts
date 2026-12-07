@@ -205,10 +205,19 @@ describe("the skill works with nothing of this repository beside it", () => {
       "templates/workflows": ".github/workflows",
       "templates/compiled": ".github/workflows",
     };
+    // The push workflows are filled in with the repository's own default
+    // branch; with no remote yet, that is the branch the install started on.
     for (const [from, to] of Object.entries(dest)) {
       for (const f of listFiles(join(root, from))) {
         const got = join(into, to, f);
         expect(existsSync(got), `${to}/${f} was not installed`).toBe(true);
+        const want = readFileSync(join(root, from, f), "utf8");
+        const have = readFileSync(got, "utf8");
+        if (want.includes("__DEFAULT_BRANCH__")) {
+          expect(have, `${to}/${f} still names no branch`).not.toContain("__DEFAULT_BRANCH__");
+          expect(have.replace(/branches: \[[^\]]+\]/g, "branches: [__DEFAULT_BRANCH__]"), `${to}/${f} differs from ${from}/${f}`).toBe(want);
+          continue;
+        }
         expect(readFileSync(got).equals(readFileSync(join(root, from, f))), `${to}/${f} differs from ${from}/${f}`).toBe(true);
       }
     }

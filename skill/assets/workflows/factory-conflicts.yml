@@ -13,7 +13,7 @@ name: factory-conflicts
 
 on:
   push:
-    branches: [main, master]
+    branches: [__DEFAULT_BRANCH__]
   # One rebuild goes out per scan, and the queue normally drains on the push a
   # landing rebuild makes. A rebuild that fails or escalates makes no push, so
   # the queue would wait for one that never comes; a run finishing is when the

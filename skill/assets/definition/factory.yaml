@@ -16,6 +16,9 @@ brainstorm:
 models:
   # Routes each request a person makes and writes its goal. One small call, no tools.
   chief_of_staff: claude-haiku-5-5
+  # The one small call that judges and rewrites the text a person reads
+  # (failure explanations, plans, reports). No tools.
+  judge: claude-haiku-5-5
   # Talks each request through with the person who asked, searches the code
   # for every place the request touches, and writes the promises it is built to.
   brainstorm: claude-opus-5-5
@@ -81,6 +84,24 @@ limits:
   step_time_budget_sec: 4500
   concurrency:
     max_runs: 5
+  # What a person feels, each with its default. The same names, defaults and
+  # meanings are in the schema; delete a line to get its default back.
+  # After this many failed hardening runs in a row the factory stops them
+  # too: it is request_attempts, above.
+  revisions: 3                    # change requests acted on before a person is asked
+  reverifies: 2                   # verifier re-runs when it could not run its checks
+  sandbox_repair_attempts: 2      # tries to repair the sandbox for one problem
+  min_step_allowance_usd: 0.5     # the least a step is given when there is money
+  least_step_allowance_usd: 0.05  # under this much left, nothing starts
+  files_per_tidy_pr: 20           # the most files one tidy-up pull request touches
+  conflict_retry_minutes: 60      # wait before a conflict rebuild is tried again
+  progress_publish_seconds: 30    # how often a step's progress line is updated
+  progress_heartbeat_seconds: 120 # how often a step says it is still alive
+  progress_comment_seconds: 120   # how often the progress comment is updated
+  amendment_give_up_minutes: 180  # a sandbox repair not landed by now has ended
+  amendment_ended_minutes: 30     # a repair none is running or open for has ended
+  mining_correction_threshold: 0.4  # how clearly a message must be a correction
+  mining_strong_confidence: 0.7   # at this, a correction skips the model's check
 
 budget:
   # The most the factory spends on models in a month. Every agent step is given

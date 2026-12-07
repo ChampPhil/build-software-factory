@@ -85,7 +85,12 @@
                   "type": "string"
                 },
                 "quote": {
-                  "type": "string"
+                  "type": "string",
+                  "description": "Legacy. A person's own words are never written here any more: they stay on their machine. `bsf strip-guardrail-quotes` removes the ones an older version stored."
+                },
+                "origin": {
+                  "type": "string",
+                  "description": "Where the rule came from, in neutral words and with no quote (for example: from a local chat on Dec 1)."
                 },
                 "pr": {
                   "type": "integer"

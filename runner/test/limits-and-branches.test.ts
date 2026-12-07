@@ -144,3 +144,16 @@ describe("strict mode and the firewall program", () => {
     }
   });
 });
+
+describe("the installed workflows name no branch of their own", () => {
+  it("leave the push filter for the installer to fill with the repository's default branch", () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const dirs = [join(here, "../../templates/workflows"), join(here, "../../templates/runner-pin")];
+    for (const dir of dirs) {
+      for (const f of readdirSync(dir).filter((n) => /\.ya?ml$/.test(n))) {
+        const text = readFileSync(join(dir, f), "utf8");
+        expect(text, f).not.toMatch(/branches:\s*\[[^\]]*\b(main|master)\b/);
+      }
+    }
+  });
+});
