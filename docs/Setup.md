@@ -31,8 +31,8 @@ This copies the skill folder to the user's machine and links it into their agent
 The skill checks these before starting and tells the user exactly what's missing.
 
 1. **A git repo hosted on GitHub**, with the user's `gh` CLI signed in and admin rights on the repo.
-2. **Claude Code** running the skill. The factory's agents also run on Claude Code: it is the one harness whose spend gh-aw's credit cap is proven to stop ([Architecture](Architecture.md), Agent CLI adapters).
-3. **A supported language** among TypeScript, JavaScript, Python, Go, Java, Rust, C# and Ruby. Repos mixing several are fine.
+2. **Any agent harness** can run the skill (the setup agent is the local agent the user tells to set up the factory). The factory's own agents are different: the cloud agents and the conversation agent run on Claude Code and Anthropic only, so every repo needs an `ANTHROPIC_API_KEY` secret. It is the one harness whose spend gh-aw's credit cap is proven to stop ([Architecture](Architecture.md), Agent CLI adapters). The skill says this plainly on its first screen.
+3. **A supported language** among TypeScript, JavaScript, Python, Go, Java, Rust, C#, Ruby, PHP, Kotlin, Swift, C, C++, Scala, Elixir, Dart and shell. Repos mixing several are fine.
 4. **A clean working tree on main.** If there are uncommitted changes, the skill stops and asks the user to commit or stash them.
 5. Nothing else on their machine: phase 2 builds and checks the sandbox on GitHub's runners, so no Docker and no language toolchain.
 

@@ -4,6 +4,92 @@ Dates are the day the work landed on `main`. Each release lists the schema
 versions the runner reads and writes, because that changelog is what a user
 sees in their upgrade pull request.
 
+## v0.9.0 (unreleased)
+
+- **No proof is required on a pull request.** The unconditional screenshot,
+  side-effect proof and diagram on every product pull request, and the
+  before-and-after on gardening, are gone. A change with nothing to watch says
+  so. What stays is honesty about what is attached: a recording that is mostly
+  one frozen frame, a blank screenshot, and proof taken against the wrong
+  commit are reported as problems with that file. The builder and verifier
+  prompts say the same.
+- **A red base branch is caught before any model is paid.** The factory reads
+  the checks already reported on the base branch's head and holds the request
+  if they are failing, instead of building, failing and retrying. `/build-anyway`
+  overrides it.
+- **A held request says why, and is not started again.** A request now has a
+  blocked state: a reason and the one action that clears it, shown on the
+  issue, the run and the dashboard. While it is set nothing dispatches it
+  (before, a held run ended green and was started again about once a minute).
+- **Corrections are captured on the run and reviewed on a schedule.** What a
+  person says (review comments, change requests, a push onto a factory branch)
+  is recorded on the run. Nothing a person says starts a paid run by itself:
+  hardening runs about once a day, reads everything captured since its last
+  run, and files at most one hardening item. It files nothing when nothing is
+  new, when hardening already has an open item, or when its circuit breaker has
+  tripped (after a set number of finished runs in a row with no merged change).
+- **Mining reads only the person's own words**, with a per-harness adapter for
+  each of memex's 18 session sources (the ones not yet checked against real
+  data are labelled as such), and an instruction check before any model is
+  used.
+- **Setup learns what a repo's surfaces are** instead of assuming a web page.
+  `bsf surfaces discover` lists them (web page, server-rendered page, mobile
+  screen, desktop window, terminal session, generated document, API only, or
+  other), the owner confirms or edits the list, and it is saved as
+  `.factory/definition/capture-profile.json`. Each kind maps to written guidance
+  for the agents; it gates nothing. UI detection no longer treats only
+  JavaScript frameworks as a UI.
+- **More languages and runners.** Rule packs for PHP, Kotlin, Swift, C, C++,
+  Scala, Elixir, Dart and shell join the eight that existed, and preflight
+  names all seventeen. The tests gate recognises a cut-down suite for pytest,
+  jest, vitest, go, cargo, rspec, maven, gradle, dotnet, phpunit, mocha,
+  minitest and mix test. The consistency checks (documented script missing,
+  dependency not locked, runbook command changes state) read each ecosystem's
+  own scripts and lockfile (Python, Rust, Go, Ruby, PHP, Elixir, Gradle and
+  Maven, .NET, Make, just, and the yarn, pnpm and bun lockfiles), so they no
+  longer need a `package.json`.
+- **More context files are read**, for the other agent tools' conventions
+  (for example `.github/copilot-instructions.md`).
+- **Setup's first screen says which agents run where**: the cloud agents and
+  the conversation agent run on Claude Code and Anthropic only (every repo
+  needs `ANTHROPIC_API_KEY`), while the agent that sets the factory up can be
+  any harness.
+- **One dispatcher for every run.** A request's `runs` lists only the runs it
+  started; where a finding came from is `found_in`. A conflict dispatch keeps
+  its own dedupe.
+- **Dropping work leaves the owner's issue open** unless `--close-issue` is
+  given, and the comment says it is from the factory. A `/retry` that the shell
+  rewrote into a path is answered, not ignored.
+- **Counts and spend.** "Merged" counts every merge, and "no edits" is measured
+  at the merge from the pull request. The spend page's share bars use the
+  runner's own mapping, with the cycle figures together and a compact summary.
+  A gate's history keeps each failure's detail.
+- **Doctor and installer.** `bsf doctor` names the update install (not a
+  full re-run of setup) for a missing shipped file. The installer creates
+  `factory/install` or `factory/update` from the default branch unless
+  `--no-branch` is given. `bsf` infers the repo from `origin`.
+- **Dashboard**: the blocked state, the hardening breaker note, and artifacts
+  (images, recordings) shown at a readable size.
+
+### Upgrading
+
+1. `npx skills update -g`, then run the installer on a branch of your
+   repository and open the pull request with the body it writes
+   (`references/re-running.md`, update mode).
+2. `factory/gates` should read "Upgrade: every file matches v0.9.0". Approve
+   and merge.
+3. Role workflows and their compiled locks change (briefer, builder, verifier,
+   hardener, and the host variants); the update pull request carries them.
+4. Hardening is now a scheduled job and keeps its state in the data ref
+   (`schedule/hardening.json`); dispatch keeps `dispatch-claims.json` there.
+   Nothing to set up.
+5. To get the surface profile on an existing factory, run
+   `bsf surfaces discover --write` and review `.factory/definition/capture-profile.json`.
+
+Schemas (additive): new `capture-profile.json`; `work-item.json` gains
+`blocked`; `index.json` gains the `hardening_breaker` metric; `rulepack.json`
+accepts the new languages.
+
 ## v0.8.0 (2026-12-05)
 
 - A change that uses the clipboard, `crypto.subtle`, a service worker or a

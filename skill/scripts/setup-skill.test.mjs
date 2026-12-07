@@ -24,6 +24,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { readdirSync } from "node:fs";
+import { LANGUAGES, SUPPORTED_LANGUAGES_TEXT } from "./languages.mjs";
 import { APP_NAME_MAX, appName, repoShortLabel, waitForInstall } from "./create-app.mjs";
 import { JOB_LINES, nextLine, pickRun, SPEAK_EVERY_MS, stoppedIssueForThisRun } from "./progress.mjs";
 import { pollGapError, waitFor } from "./wait-for.mjs";
@@ -191,4 +193,16 @@ test("progress prints what the agent is doing from its live check, once per chan
   const next = liveFeedLine([check("Walkthrough: browser: navigate, $0.30 of $2.00, 4m 2s")], a.last);
   assert.match(next.line ?? "", /browser: navigate/);
   assert.equal(liveFeedLine([check("Walkthrough: done", "completed"), { name: "ci", status: "in_progress" }], null).line, null);
+});
+
+test("preflight names a language for every rule pack, and nothing else", () => {
+  const packs = readdirSync(new URL("../../rules/", import.meta.url))
+    .filter((f) => f.endsWith(".yaml"))
+    .map((f) => f.replace(/\.yaml$/, ""))
+    .sort();
+  const keys = Object.keys(LANGUAGES).map((k) => (k === "cpp" ? "cpp" : k)).sort();
+  assert.deepEqual(keys, packs);
+  for (const label of ["JavaScript", "TypeScript", "Python", "Go", "Rust", "Ruby", "Java", "C#", "PHP", "Kotlin", "Swift", "C", "C++", "Scala", "Elixir", "Dart", "shell"]) {
+    assert.ok(SUPPORTED_LANGUAGES_TEXT.split(", ").includes(label), label);
+  }
 });

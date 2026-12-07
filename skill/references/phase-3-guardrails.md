@@ -86,6 +86,19 @@ check. A bad example fails. A good example passes. Mined corrections are not
 installed here: they are a later pass, after setup (see the top of this
 page), and stay candidates until then.
 
+**The promotion bar.** A mined correction becomes an installed guardrail in
+that later pass only when it clears all four tests: it is an **instruction**
+(it tells an agent what to do or not do, not a remark or a question), it is
+**specific** (a checker or a reader could tell a pass from a fail), it is
+**scoped** (it says where it applies, a path, a language or a kind of change),
+and it **repeats** (the same correction turns up at least twice) **or the
+person confirmed it** when asked. Anything below the bar stays a candidate.
+
+**Existing guardrails below the bar** are never deleted silently. When setup
+finds installed guardrails that would not clear it today, list them for the
+person once, in one message, each with the words that put it there, and let
+them keep or remove each. Do not remove one on your own.
+
 Candidates flagged `critical_logic` — money, permissions, concurrency — get
 a property check generated from that code and run as a gate. That property
 check is the formal bar. Do not claim a mathematical proof of the whole

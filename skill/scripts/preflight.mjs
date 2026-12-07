@@ -12,17 +12,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-
-const LANGUAGES = {
-  typescript: { files: ["tsconfig.json"], ext: [".ts", ".tsx", ".mts", ".cts"] },
-  javascript: { files: ["package.json"], ext: [".js", ".jsx", ".mjs", ".cjs"] },
-  python: { files: ["pyproject.toml", "setup.py", "requirements.txt", "Pipfile"], ext: [".py"] },
-  go: { files: ["go.mod"], ext: [".go"] },
-  java: { files: ["pom.xml", "build.gradle", "build.gradle.kts"], ext: [".java"] },
-  rust: { files: ["Cargo.toml"], ext: [".rs"] },
-  csharp: { files: [], ext: [".cs"] },
-  ruby: { files: ["Gemfile"], ext: [".rb"] },
-};
+import { LANGUAGES, SUPPORTED_LANGUAGES_TEXT } from "./languages.mjs";
 
 function parseArgs(argv) {
   const args = { json: false, skipDocker: false };
@@ -339,7 +329,7 @@ function checkLanguage() {
       "language",
       false,
       "no supported language detected",
-      "supported: TypeScript, JavaScript, Python, Go, Java, Rust, C#, Ruby",
+      `supported: ${SUPPORTED_LANGUAGES_TEXT}`,
     );
     return [];
   }

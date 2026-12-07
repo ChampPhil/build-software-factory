@@ -53,6 +53,27 @@ deleted on merge so it is not unrequested markdown), and the first
 - **Two patterns for one concern.** Two ways of calling the API is nuance an
   agent will get wrong. Copy-pasted code is worth finding too.
 
+## Discover the repo's surfaces
+
+Do not assume this repo has a web page. Run `bsf surfaces discover --guidance`
+and read what it found. It reads the manifests, entry points and run scripts
+and lists each surface with its kind (web page, server-rendered page, mobile
+screen, desktop window, terminal session, generated document, API only, or
+other), how it starts, and the sizes the repo's own users use. A monorepo gets
+one entry per surface. A repo with nothing visible gets an empty list, and
+that is a fine answer.
+
+Show the person the list in plain words and let them confirm it or change it:
+rename a surface, drop one, fix a size, add one. `other` takes one sentence
+from them. Then write it with `bsf surfaces discover --write`, which saves
+`.factory/definition/capture-profile.json` (edit the file for what they
+changed). Re-running setup refreshes it.
+
+Tell them what it is for, once: each kind maps to written guidance the agents
+read (what that kind of surface is, what a person using it sees, what is worth
+looking at when it changes). It sets no requirement, gates nothing, and limits
+no tool.
+
 ## Mine past corrections
 
 The point is to catch every correction already made and turn the recurring ones
