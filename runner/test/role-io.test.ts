@@ -96,6 +96,42 @@ describe("fetchWorkItem", () => {
     expect(doc["title"]).toBe("Export invoices as CSV");
   });
 
+  it("gives every role what earlier attempts at the same request found (fix 7)", async () => {
+    const { gh } = fakeStore({
+      [`work-items/${ID}.json`]: item({ source: { kind: "issue", ref: "#7", actor: "a", via: null } }),
+      "request-history/_7.json": {
+        schema: "request-history/1",
+        request: "_7",
+        entries: [
+          { at: "t1", work_item: "wi_other", kind: "attempt_failed", attempt: 1, head_sha: "s1", findings: [{ check: "p1", observed: "the cap was skipped" }] },
+          { at: "t2", work_item: "wi_other", kind: "pr_closed", pr: 3, note: "closed by dana, who wrote: still wrong" },
+        ],
+      },
+    });
+    const path = out();
+    await fetchWorkItem({ gh, id: ID, out: path });
+    const doc = JSON.parse(readFileSync(path, "utf8")) as { request_history?: { earlier: { what: string; failed_on?: string; note?: string }[] } };
+    expect(doc.request_history?.earlier.map((e) => e.what)).toEqual(["attempt_failed", "pr_closed"]);
+    expect(doc.request_history?.earlier[0]?.failed_on).toContain("the cap was skipped");
+    expect(doc.request_history?.earlier[1]?.note).toContain("still wrong");
+  });
+
+  it("tells the verifier which promises failed before, to check first (fix 7)", async () => {
+    const { gh } = fakeStore({
+      [`work-items/${ID}.json`]: item({ source: { kind: "issue", ref: "#7", actor: "a", via: null } }),
+      "request-history/_7.json": {
+        schema: "request-history/1",
+        request: "_7",
+        entries: [{ at: "t1", work_item: "wi_other", kind: "attempt_failed", attempt: 1, head_sha: "s1", findings: [{ check: "p1", observed: "the cap was skipped" }] }],
+      },
+    });
+    const path = out();
+    await fetchWorkItem({ gh, id: ID, out: path, specOnly: true });
+    const doc = JSON.parse(readFileSync(path, "utf8")) as { check_first?: { check: string }[]; request_history?: unknown };
+    expect(doc.check_first?.map((f) => f.check)).toEqual(["p1"]);
+    expect(doc.request_history).toBeUndefined();
+  });
+
   it("withholds the body of an item whose author is not trusted", async () => {
     // waiting_trust is the status intake gives an item from an untrusted
     // author. Its text must never reach a prompt — and the enforcement has to

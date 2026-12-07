@@ -417,6 +417,13 @@ to decide. Do this:
 A blocked requirement mentioned only at the end of the plan, or only in the
 comment, is a footnote and does not count.
 
+## Earlier attempts
+
+If the work item has `request_history`, earlier attempts at this same request
+already failed, possibly under another work item. It says what they found and
+why earlier pull requests were closed. Read it before you write the spec, and do not
+repeat an approach it shows did not work.
+
 ## Standing goals
 
 If the work item has `standing_goals`, a person has asked the factory to focus

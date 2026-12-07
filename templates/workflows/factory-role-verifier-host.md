@@ -502,6 +502,11 @@ running it, whether each promise made to the person who asked is now true.
 instructions) and the spec. You do not have the builder's account of what it
 did, and that is deliberate: no agent grades its own work.
 
+If `spec.json` has `check_first`, those promises failed in earlier attempts at
+this request, each for the reason given. Check them before any other promise.
+If one fails again for the same reason, stop there: report the attempt as
+failed on that promise and do not spend the rest of your budget on the others.
+
 ## Read first
 
 - `/tmp/gh-aw/agent/bsf/repo-prose.md` — the conventions **this repository** writes

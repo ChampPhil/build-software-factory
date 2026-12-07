@@ -1,4 +1,5 @@
 import { daysWindow, spentIn } from "@bsf/shared";
+import { DEFAULT_REQUEST_ATTEMPTS } from "./request-history.js";
 import type { Pipeline } from "../lib/types.js";
 import { chooseDispatches, type QueuedItem } from "./intake.js";
 
@@ -74,7 +75,7 @@ export interface Metrics {
   readonly cycle_time_p90_sec: number;
   readonly human_interactions_per_pr: number | null;
   readonly by_pipeline: Readonly<Record<string, { runs: number; merged: number; spend_usd: number; revert_rate: number }>>;
-  /** Hardening stops after this many finished runs in a row with no merged change. */
+  /** Hardening stops after this many finished runs in a row with no merged change: the same limit every request has (`limits.request_attempts`). */
   readonly hardening_breaker?: HardeningBreaker;
 }
 
@@ -85,15 +86,12 @@ export interface HardeningBreaker {
   readonly limit: number;
 }
 
-/** Ten hardening runs bought no merged change in the data this default comes from, so five in a row is enough to stop. */
-export const HARDENING_BREAKER_LIMIT = 5;
-
 /**
- * The circuit breaker (FEEDBACK_V3 8.3): after `limit` finished hardening runs
+ * The circuit breaker (FEEDBACK_V3 8.3), on the factory's one stop rule: after `limit` finished hardening runs
  * in a row without a merged PR, stop starting more and say so. A merge, from
  * any of the runs counted, resets it. Running runs are not yet an outcome.
  */
-export function hardeningBreaker(runs: readonly RunSummary[], limit = HARDENING_BREAKER_LIMIT): HardeningBreaker {
+export function hardeningBreaker(runs: readonly RunSummary[], limit = DEFAULT_REQUEST_ATTEMPTS): HardeningBreaker {
   const done = runs
     .filter((r) => r.pipeline === "hardening" && r.outcome !== "running")
     .sort((a, b) => Date.parse(b.ended_at) - Date.parse(a.ended_at));

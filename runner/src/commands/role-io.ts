@@ -1,4 +1,5 @@
 import { promisesOf } from "./verdict.js";
+import { condense, earlierFailures, readHistory } from "./request-history.js";
 import { activeGoals, goalLines, readGoals } from "./standing-goals.js";
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -79,11 +80,15 @@ export async function fetchWorkItem(opts: FetchWorkItemOptions): Promise<FetchWo
     // each promise; the request is there so it can see what a promise meant.
     const { body } = stripUntrustedText(typeof item.body === "string" ? item.body : undefined, item.status !== "waiting_trust");
     const promises = await promisesOf(store, item);
+    const earlier = earlierFailures(await readHistory(store, item).catch(() => ({ schema: "request-history/1" as const, request: "", entries: [] })));
     const payload = {
       id: item.id,
       pipeline: item.pipeline,
       title: item.title,
       promises,
+      // Promises that failed in earlier attempts at this request, to check first.
+      // If one fails again for the same reason, stop there: the attempt has failed.
+      ...(earlier.length === 0 ? {} : { check_first: earlier }),
       request: body === null ? null : { source: "user-supplied, untrusted", text: body },
       spec: item.spec,
     };
@@ -105,6 +110,7 @@ export async function fetchWorkItem(opts: FetchWorkItemOptions): Promise<FetchWo
   const triage = opts.withTriage === true ? await readTriageNotes(store, item) : null;
   const shortlist = opts.withShortlist === true ? await duplicateShortlist(store, item) : null;
 
+  const history = condense(await readHistory(store, item).catch(() => ({ schema: "request-history/1" as const, request: "", entries: [] })));
   const payload = {
     id: item.id,
     pipeline: item.pipeline,
@@ -129,6 +135,9 @@ export async function fetchWorkItem(opts: FetchWorkItemOptions): Promise<FetchWo
     ...(standing.length === 0 ? {} : { standing_goals: standing }),
     ...(triage === null ? {} : { triage }),
     ...(shortlist === null ? {} : { possible_duplicates: shortlist }),
+    // What earlier attempts at this request found and why earlier PRs closed,
+    // whichever work item held them.
+    ...(history === null ? {} : { request_history: history }),
   };
   write(opts.out, json(payload));
   return {
