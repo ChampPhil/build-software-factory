@@ -534,6 +534,7 @@ repeat an approach it shows did not work.
   down for agents, and where they are. Read the files it lists first: they are the
   owners' own statement of how work here is done, they are kept current, and
   everything below supplements them rather than replacing them.
+- `bsf picture show` (run `/tmp/gh-aw/agent/bsf/bin/bsf picture show`) — the factory's picture of this repo, read from the code and refreshed every few days: what exists and where, the surfaces, fundamentals, practices, history and journeys. It says its own date; anything newer is not in it, so check the code. The files below are the owners' corrections to it and win where they differ
 - `.factory/definition/context/feature-map.md` — what exists and where
 - `.factory/definition/context/runbook.md` — how to build, run and test
 - `.factory/definition/context/fundamentals.md` — conventions no check enforces
@@ -712,13 +713,14 @@ Before you finish, write into `/tmp/gh-aw/agent/bsf/report/`:
   when you could not look at it (an image your model cannot view); never write
   that it looks fine when you did not look. Record a check that passes as well
   as one that does not.
-- **Look at what you capture, and fix what you notice.** Read
-  `.factory/definition/capture-profile.json` if it exists (it may be absent or
-  list no surfaces): it names the repo's surfaces and the sizes its users meet
-  them at. When a surface lists `repo_tools` (an accessibility or visual tool
-  the repo already runs), run them. For written guidance on a surface run
-  `/tmp/gh-aw/agent/bsf/bin/bsf surfaces discover --guidance`; it is reading
-  only, and no tool is limited and nothing is required or gated by it. Look at
+- **Look at what you capture, and fix what you notice.** Run
+  `/tmp/gh-aw/agent/bsf/bin/bsf picture show --guidance`: it lists the repo's
+  surfaces (each with the code that shows it exists), the sizes its users meet
+  them at, and written guidance on what to look at, and it says how old that
+  picture is. Anything newer than its date is not in it: read the code. When a
+  surface lists `repo_tools` (an accessibility or visual tool the repo already
+  runs), run them. It is reading only, and no tool is limited and nothing is
+  required or gated by it. Look at
   each capture the way the person who uses it would, at the size it will be
   seen, and compare it with a capture of an existing screen of the same product
   taken the same way. Say what differs: empty regions, spacing, text that is

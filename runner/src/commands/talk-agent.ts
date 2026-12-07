@@ -16,6 +16,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { effectiveAssociation, type GitHub } from "../lib/github.js";
 import { priceRequest } from "../lib/prices.js";
 import { FactoryStore, workItemPath } from "../lib/store.js";
+import { diskRepo, loadContext, type LoadedContext } from "../lib/picture.js";
 import type { Association, Policy } from "../lib/types.js";
 import {
   FACTORY_MARKER,
@@ -154,9 +155,10 @@ class Conversation {
   constructor(
     private readonly o: TalkOptions,
     private readonly issue: Issue,
+    context?: LoadedContext,
   ) {
     this.log = o.log ?? (() => {});
-    this.system = systemPrompt(o.root, o.gh.repo);
+    this.system = systemPrompt(o.root, o.gh.repo, context);
     this.since = issue.created_at ?? new Date(0).toISOString();
   }
 
@@ -965,5 +967,7 @@ export async function runTalk(o: TalkOptions): Promise<TalkReport> {
   const skipped = (why: string): TalkReport => ({ workItem: null, kind: "skipped", why, spentUsd: 0, tokens: { in: 0, out: 0, cached: 0 }, activity: [], held: false, last: null });
   if (issue.pull_request !== undefined) return skipped("a pull request is not a request");
   if (issue.state !== "open") return skipped("the issue is closed");
-  return new Conversation(o, issue).run();
+  // One loader for every pipeline: the agent's picture with the owners' corrections on top.
+  const context = await loadContext({ data: (p) => new FactoryStore(o.gh).data.read(p), repo: diskRepo(o.root) }, o.now().toISOString()).catch(() => undefined);
+  return new Conversation(o, issue, context).run();
 }

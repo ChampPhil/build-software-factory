@@ -16,6 +16,12 @@ const valid: Record<SchemaName, unknown> = {
       { kind: "terminal_session", name: "cli", paths: ["cmd/**"], start: null, sizes: null },
     ],
   },
+  picture: {
+    schema: "picture/1",
+    built_at: "2026-12-07T08:00:00Z",
+    commit: "abc1234",
+    surfaces: [],
+  },
   "evidence-manifest": {
     schema: "evidence-manifest/1",
     artifacts: [

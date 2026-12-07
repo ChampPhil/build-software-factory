@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://build-software-factory.dev/schema/picture.json",
+  "title": "The picture of the repo",
+  "description": "What the factory knows about the repo's shape: its surfaces, and which context notes were built beside them. An agent builds it by reading the code and proves each start command. It is stored on the factory's data ref at context/picture.json (the notes are context/<part>.md). It is an observation, not a setting: a person's corrections live in the definition as overrides.",
+  "type": "object",
+  "required": ["schema", "built_at", "commit", "surfaces"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "picture/1" },
+    "built_at": { "type": "string", "format": "date-time" },
+    "commit": { "type": "string", "minLength": 1, "description": "The commit of the code this was built from." },
+    "top_dirs": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "The repo's top-level folders when it was built. The next refresh compares them to spot a big change."
+    },
+    "parts": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Which context/<part>.md notes were written."
+    },
+    "surfaces": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["kind", "name", "paths", "start", "sizes", "evidence", "proof"],
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": ["web_page", "mobile_screen", "desktop_window", "terminal_session", "generated_document", "api_only", "none", "other"]
+          },
+          "name": { "type": "string", "minLength": 1 },
+          "paths": {
+            "type": "array",
+            "description": "Globs of the files that make up this surface. Only the paths the evidence names; never a catch-all.",
+            "minItems": 1,
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "start": { "type": ["string", "null"] },
+          "sizes": {
+            "type": ["array", "null"],
+            "items": {
+              "type": "object",
+              "required": ["label", "width", "height", "unit"],
+              "additionalProperties": false,
+              "properties": {
+                "label": { "type": "string" },
+                "width": { "type": "number", "exclusiveMinimum": 0 },
+                "height": { "type": ["number", "null"], "exclusiveMinimum": 0 },
+                "unit": { "enum": ["px", "dp", "columns"] }
+              }
+            }
+          },
+          "description": { "type": "string" },
+          "repo_tools": { "type": "array", "items": { "type": "string" } },
+          "evidence": {
+            "type": "string",
+            "minLength": 1,
+            "description": "What in the code shows this surface exists, naming the files."
+          },
+          "proof": {
+            "type": "object",
+            "required": ["started", "command"],
+            "additionalProperties": false,
+            "properties": {
+              "started": { "const": true, "description": "The command was run in the sandbox and the surface answered." },
+              "command": { "type": "string", "minLength": 1 },
+              "note": { "type": "string" }
+            }
+          }
+        },
+        "if": { "properties": { "kind": { "const": "other" } } },
+        "then": { "required": ["description"], "properties": { "description": { "type": "string", "minLength": 1 } } }
+      }
+    },
+    "unproven": {
+      "type": "array",
+      "description": "Surfaces the agent found but could not start. Reported, not kept.",
+      "items": {
+        "type": "object",
+        "required": ["name", "why"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string" },
+          "evidence": { "type": "string" },
+          "why": { "type": "string" }
+        }
+      }
+    },
+    "not_mapped": {
+      "type": "array",
+      "description": "What the agent could not map, and why.",
+      "items": {
+        "type": "object",
+        "required": ["what", "why"],
+        "additionalProperties": false,
+        "properties": {
+          "what": { "type": "string" },
+          "why": { "type": "string" }
+        }
+      }
+    }
+  }
+}
