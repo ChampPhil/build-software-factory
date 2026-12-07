@@ -41,7 +41,7 @@ function fixtureHome(opts: {
 }
 
 function userLine(text: string): string {
-  return JSON.stringify({ type: "user", message: { role: "user", content: text } });
+  return JSON.stringify({ type: "user", userType: "external", message: { role: "user", content: text } });
 }
 
 function assistantLine(text: string): string {
@@ -536,5 +536,55 @@ describe("whether a correction is about the repo or about the factory", async ()
     const { signals, target } = correctionTarget("the hardener keeps writing rules nobody runs");
     expect(target).toBe("factory");
     expect(signals.length).toBeGreaterThan(0);
+  });
+});
+
+describe("mineCorrections reads what the hook saved", () => {
+  const said = (text: string, session = "s1") =>
+    JSON.stringify({ at: "2026-12-01T10:00:00Z", agent: "claude-code", session, folder: "/work/r", text });
+
+  function savedFile(lines: readonly string[]): string {
+    const dir = mkdtempSync(join(tmpdir(), "bsf-said-"));
+    const file = join(dir, "o_r.jsonl");
+    writeFileSync(file, lines.join("\n") + "\n");
+    return file;
+  }
+
+  it("mines a saved message with no session file and no memex", async () => {
+    const home = fixtureHome({ repoName: "demo_app", lines: [] });
+    const run = async (): Promise<string> => {
+      throw new Error("ENOENT");
+    };
+    const r = await mineCorrections({
+      ...home,
+      repoPath: home.repo,
+      runMemex: run,
+      saidFile: savedFile([said("no, don't mock the database"), said("add a spinner to the button")]),
+    });
+    expect(r.corrections.map((c) => c.text)).toEqual(["no, don't mock the database"]);
+    expect(r.corrections[0]?.source).toBe("claude-code");
+    expect(r.note).toContain("saved by the correction hook");
+  });
+
+  it("counts a message once when it is both saved and in a session file", async () => {
+    const home = fixtureHome({ repoName: "demo_app", lines: [userLine("no, don't do that")] });
+    const r = await mineCorrections({
+      ...home,
+      repoPath: home.repo,
+      runMemex: memexOk,
+      saidFile: savedFile([said("no, don't do that")]),
+    });
+    expect(r.corrections).toHaveLength(1);
+  });
+
+  it("redacts a secret in a saved message", async () => {
+    const home = fixtureHome({ repoName: "demo_app", lines: [] });
+    const r = await mineCorrections({
+      ...home,
+      repoPath: home.repo,
+      runMemex: memexOk,
+      saidFile: savedFile([said("no, don't do that, the key is sk-ant-api03-abcdefghijklmnopqrstuvwxyz")]),
+    });
+    expect(r.corrections[0]?.text).not.toContain("sk-ant");
   });
 });

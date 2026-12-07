@@ -13,7 +13,9 @@
  * Confidence: `marked` means the harness itself flagged it (a field or wrapper
  *   the harness writes on purpose); `inferred` means no flag, and the adapter
  *   judged from shape or a backstop tag list; `unknown` means the adapter
- *   cannot tell. Mining skips `unknown`.
+ *   cannot tell. Mining uses a message as the person's only when it is
+ *   `person` and `marked`. A record the adapter does not recognise must come
+ *   back as `unknown` or `null`, never as the person.
  *
  * What this file does not do
  * --------------------------

@@ -246,10 +246,13 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf local-hook [--agent NAME] [--repo OWNER/NAME] [--repo-path PATH]
       The correction hook for a local agent session. Reads the message from
       stdin as the agent gives it, and when it is a correction hands it to
-      the factory, which turns it into hardening work. Prints nothing (Cursor
-      alone gets {"continue":true}), never fails and never waits for the
-      network, because a hook's output can reach the agent and the agent waits
-      for its hook. NAME is claude-code, cursor, pi, kilo-code or hermes-agent.
+      the factory, which turns it into hardening work. Every message is also
+      saved, exactly as typed, to a private file on this computer (never sent
+      anywhere); mining reads that file. Prints nothing (Cursor gets
+      {"continue":true}, Gemini CLI gets {}), never fails and never waits for
+      the network, because a hook's output can reach the agent and the agent
+      waits for its hook. NAME is claude-code, cursor, pi, kilo-code,
+      hermes-agent, codex or gemini-cli.
   bsf local-hook --detect [--repo-path PATH]
       Which of those agents are on this computer: one line each, the NAME, a\n      tab, then how to say it aloud.
   bsf local-hook --install [--agent NAME] [--repo OWNER/NAME] [--repo-path PATH] [--allow-public]
@@ -259,6 +262,9 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       settings (yours alone, not the team's), and only for this folder. A
       public repository is refused unless --allow-public, because what you
       correct is then visible there.
+  bsf local-hook --forget --repo OWNER/NAME
+      Delete the private copy of your messages this computer saved for that
+      repository.
   bsf local-hook --sent
       What this machine has sent, with when and to which repository. Kept in
       your own cache, never anywhere else.
@@ -4531,7 +4537,9 @@ async function localHookCommand(args: Args): Promise<number> {
     for (const t of targets) process.stdout.write(`${agents.installAgent(t, { env, repo, repoPath, at }).note}\n`);
     process.stdout.write(
       `From now on a message to ${targets.length === 1 ? "that agent" : "those agents"} that corrects it is sent to ${repo} as a hardening request, ` +
-        `redacted and cut short. See what was sent with: bsf local-hook --sent. Remove it any time with: bsf local-hook --uninstall\n`,
+        `redacted and cut short. Every message you send is also kept in a private file on this computer, which the factory reads when it looks for corrections. ` +
+        `It is never sent anywhere. Delete it with: bsf local-hook --forget --repo ${repo}. See what was sent with: bsf local-hook --sent. ` +
+        `Remove the hook any time with: bsf local-hook --uninstall\n`,
     );
     return 0;
   }
@@ -4539,6 +4547,17 @@ async function localHookCommand(args: Args): Promise<number> {
   // What this machine has sent. The hook reads what someone types at an agent
   // and turns it into a work item in a repository, so this is how they answer
   // "what left my machine" without going and reading that repository.
+  // Delete the private copy of what was typed, for one repository.
+  if (args["forget"] === true) {
+    if (repo === undefined || repo === "") die("usage: bsf local-hook --forget --repo OWNER/NAME");
+    process.stdout.write(
+      lh.forgetSaid(lh.saidPath(repo))
+        ? `deleted what this computer saved of your messages for ${repo}\n`
+        : `nothing was saved on this computer for ${repo}\n`,
+    );
+    return 0;
+  }
+
   if (args["sent"] === true) {
     process.stdout.write(`${lh.renderSent(lh.readSent())}\n`);
     return 0;
@@ -4574,6 +4593,8 @@ async function localHookCommand(args: Args): Promise<number> {
   // alone needs a reply, and gets it first so nothing below can delay it.
   const agent = typeof named === "string" && agents.isHookAgent(named) ? named : "claude-code";
   if (agent === "cursor") process.stdout.write('{"continue":true}');
+  // Gemini CLI reads a hook's stdout as JSON, so it gets an empty object.
+  if (agent === "gemini-cli") process.stdout.write("{}");
   try {
     if (repo === undefined || repo === "") return 0;
     const run = agents.runHook({
@@ -4584,6 +4605,9 @@ async function localHookCommand(args: Args): Promise<number> {
       who: process.env["USER"] ?? process.env["USERNAME"] ?? "local",
       now: nowIso(),
     });
+    // Every message goes to a private file on this computer, which mining reads.
+    // It is never sent anywhere. What follows sends only a judged correction.
+    if (run.said !== undefined) lh.recordSaid(lh.saidPath(repo), run.said);
     const c = run.capture;
     if (!c.send || c.key === undefined || c.title === undefined || c.body === undefined) return 0;
     if (lh.alreadySent(c.key)) return 0;
@@ -4646,6 +4670,7 @@ async function contributeCorrectionsCommand(args: Args): Promise<number> {
 
   const report = await mineCorrections({
     repoPath,
+    ...(typeof args["repo"] === "string" ? { repo: args["repo"] } : {}),
     ...(exclude === undefined ? {} : { excludeSessions: exclude }),
   });
   process.stdout.write(`${report.note}\n`);
@@ -5363,8 +5388,12 @@ async function mineCommand(args: Args): Promise<number> {
       ? args["exclude"].split(",").map((s) => s.trim()).filter((s) => s !== "")
       : undefined;
 
+  const remote = await gitRemote(repoPath);
+  const slug = process.env["GITHUB_REPOSITORY"] ?? (remote === "" ? null : repoSlug(remote));
+
   const report = await mineCorrections({
     repoPath,
+    ...(typeof args["repo"] === "string" ? { repo: args["repo"] } : slug === null ? {} : { repo: slug }),
     ...(sources === undefined ? {} : { sources }),
     ...(exclude === undefined ? {} : { excludeSessions: exclude }),
   });
@@ -5380,8 +5409,6 @@ async function mineCommand(args: Args): Promise<number> {
       `${fromRepo.prose.length} written rule(s)\n`,
   );
 
-  const remote = await gitRemote(repoPath);
-  const slug = process.env["GITHUB_REPOSITORY"] ?? (remote === "" ? null : repoSlug(remote));
   const fromGithubReal = await mineGithub({
     repo: slug,
     gh: ghAt(repoPath),
