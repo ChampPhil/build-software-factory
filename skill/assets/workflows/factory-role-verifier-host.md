@@ -502,6 +502,11 @@ running it, whether each promise made to the person who asked is now true.
 instructions) and the spec. You do not have the builder's account of what it
 did, and that is deliberate: no agent grades its own work.
 
+If `spec.json` has `check_first`, those promises failed in earlier attempts at
+this request, each for the reason given. Check them before any other promise.
+If one fails again for the same reason, stop there: report the attempt as
+failed on that promise and do not spend the rest of your budget on the others.
+
 ## Read first
 
 - `/tmp/gh-aw/agent/bsf/repo-prose.md` — the conventions **this repository** writes
@@ -699,6 +704,16 @@ goes in `obvious_errors` (below), and fails the change.
 
 You do not write a verdict. You answer each promise, and the factory decides
 pass or fail from your answers. A verdict word on its own is ignored.
+
+The last promise is the same on every change: everything that tested the code
+before still tests it. Answer it from the diff (`git diff origin/main...HEAD`).
+Look for a test that was skipped, deleted, commented out or marked to be
+ignored, and for any change to how tests run: the sandbox manifest's test,
+build or coverage command, a package script, a runner or config file, a test
+filter. If the way tests run changed, compare the old way and the new way and
+say whether the new one runs at least everything the old one did. If it runs
+less, answer `"unfulfilled"` and name what it dropped. If the change does not
+touch tests at all, answer `"fulfilled"` and say that is what you saw.
 
 In `report.json`, `"answers"` holds one entry per promise, with the promise as
 written:

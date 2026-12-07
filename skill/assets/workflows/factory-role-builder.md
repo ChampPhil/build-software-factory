@@ -523,6 +523,11 @@ You are the builder for `${{ github.repository }}`.
 Implement the spec in `/tmp/gh-aw/agent/bsf/work-item.json` with the **smallest
 correct change**, plus tests for new behavior.
 
+If the work item has `request_history`, earlier attempts at this same request
+already failed, possibly under another work item. It says what they found and
+why earlier pull requests were closed. Read it before you start, and do not
+repeat an approach it shows did not work.
+
 ## Read first
 
 - `/tmp/gh-aw/agent/bsf/repo-prose.md` — the conventions **this repository** writes
@@ -614,9 +619,10 @@ do not start the app or source `.runtime.env` yourself.
 4. You may change the app database, and the dev integrations, to arrange the
    case. Those are the test modes, dev instances and stand-ins the sandbox
    manifest names. Do not use production credentials.
-5. Add tests for new or changed behavior. You may modify or delete an existing
-   test **only if the spec's `tests_changed` lists it**. An undeclared edit
-   fails the policy check. New test files are always fine.
+5. Add tests for new or changed behavior. Edit an existing test only when the
+   change really needs it. A test edit is ordinary code: it shows in your diff,
+   and the verifier holds it to "the existing tests still run". Skipping or
+   deleting a test to get green is a failed promise.
 6. Keep the change minimal. An unrequested refactor, a new dependency, or a
    new markdown file the request did not name fails review.
 

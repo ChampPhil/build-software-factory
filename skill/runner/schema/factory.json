@@ -165,6 +165,11 @@
           "type": "integer",
           "minimum": 1
         },
+        "request_attempts": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Failed attempts at one request, in any work item and any pipeline, with no merge, before the factory stops and asks a person. Default 3."
+        },
         "max_step_usd": {
           "type": "number",
           "exclusiveMinimum": 0,

@@ -417,6 +417,13 @@ to decide. Do this:
 A blocked requirement mentioned only at the end of the plan, or only in the
 comment, is a footnote and does not count.
 
+## Earlier attempts
+
+If the work item has `request_history`, earlier attempts at this same request
+already failed, possibly under another work item. It says what they found and
+why earlier pull requests were closed. Read it before you write the spec, and do not
+repeat an approach it shows did not work.
+
 ## Standing goals
 
 If the work item has `standing_goals`, a person has asked the factory to focus
@@ -496,9 +503,6 @@ would otherwise have to decide. Then write the plan.
   are unsure, say `true`: a recording nobody needed costs a few seconds, a
   missing one blocks the PR.
 - **`tests_added`** — tests for the new behavior.
-- **`tests_changed`** — **every existing test file the build will modify or
-  delete.** This list is load-bearing: the policy check fails the PR for editing
-  an existing test that is not here. New test files need no declaration.
 - **`research`** — what you found and where. One entry per finding the plan
   depends on. A `source` starts with one of three references, optionally
   followed by a note:
