@@ -28976,7 +28976,7 @@ function processRecordings(dir, opts = {}) {
     if (info.seconds !== null) {
       const frozen = detectFrozen(abs, info.seconds);
       const why = frozen === null ? null : frozenProblem(rel2, frozen);
-      if (why !== null) problems.push(why);
+      if (why !== null) degraded.push(why);
     }
     mkdirSync6(outDir, { recursive: true });
     const mp4 = join21(outDir, `${slug}${STORED}.mp4`);
@@ -29352,7 +29352,7 @@ async function storeReport(opts) {
     }
     if (extname4(rel2).toLowerCase() === ".png") {
       const blank = screenshotProblem(rel2, abs);
-      if (blank !== null) problems.push(blank);
+      if (blank !== null) degraded.push(blank);
     }
     const size2 = statSync7(abs).size;
     if (size2 > FILE_CAP_BYTES) {
@@ -30889,6 +30889,7 @@ async function announceTerminalState(gh, workItem) {
   if (typeof item.pr === "number") return `${workItem} is PR #${item.pr}; nothing to say here`;
   const outcome2 = { needs_info: "needs_info", rejected: "out_of_scope", duplicate: "duplicate" }[item.status];
   if (outcome2 === void 0) return `${workItem} is ${item.status}; nothing to say here`;
+  if (outcome2 === "needs_info" && item.triage_reason === void 0) return `${workItem} is waiting on a reply to what the run already said; nothing to add`;
   const reason = item.triage_reason ?? "Triage stopped here and did not record why.";
   const said2 = await announceTriage(gh, item.id, item.source?.ref, {
     outcome: outcome2,
@@ -32890,6 +32891,15 @@ function decide(incoming, ctx) {
       };
     }
   }
+  if (event.kind === "issue_comment" && event.ref != null && ctx.settledRefs?.has(event.ref) === true) {
+    return {
+      event,
+      workItem: null,
+      outcome: "context_for_open_item",
+      reason: `${event.ref} already has an answer; a comment there is not a new request. /retry asks again`,
+      duplicateShortlist: []
+    };
+  }
   const fp = fingerprint({ title: event.title, body: event.body, area: event.touched_area });
   const shortlist = shortlistDuplicates(fp, ctx);
   const { body } = stripUntrustedText(event.body, trusted || accepted);
@@ -33779,7 +33789,16 @@ The factory weighs it when it routes new requests. Remove it from the dashboard'
       if (doc?.body !== void 0) openItemBodies[o.work_item] = doc.body;
     }
   }
+  const settledRefs = /* @__PURE__ */ new Set();
+  if (queued.some((e) => e.id > cursor && e.kind === "issue_comment" && e.ref != null)) {
+    for (const r of ledger.recent) {
+      const doc = await store.get(workItemPath(r.work_item), "work-item").catch(() => null);
+      const ref = doc?.source?.ref;
+      if (typeof ref === "string" && ref !== "" && !openItems.some((o) => o.source_ref === ref)) settledRefs.add(ref);
+    }
+  }
   const result = runIntake(queued, {
+    settledRefs,
     prItems,
     openItemBodies,
     policy: opts.policy,
@@ -82748,7 +82767,7 @@ function toYaml(doc) {
 import { readFileSync as readFileSync63, appendFileSync as appendFileSync8, writeFileSync as writeFileSync35, mkdirSync as mkdirSync36, existsSync as existsSync58, readdirSync as readdirSync28, statSync as statSync19, rmSync as rmSync12 } from "node:fs";
 import { dirname as dirname27, join as join66 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-var VERSION3 = "0.9.0-rc.2";
+var VERSION3 = "0.9.0-rc.3";
 var USAGE2 = `bsf ${VERSION3} \u2014 Build Software Factory runner
 
   bsf policy --pr N [--report-check NAME]
