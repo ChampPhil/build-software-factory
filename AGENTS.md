@@ -29,6 +29,10 @@ In practice:
 - Say what happened, why it matters, and the one thing the person can do next.
 - If something failed, say the real cause, not a nearby one.
 
+## How to improve the factory
+
+**Fix the root cause, not the instance.** Do not glue a patch over the one case that was reported: a rule that names that exact failure, a special case for that repo or that feature, a check that would only have caught that one bug. Ask why the failure was possible at all, and change that. A fix is good when the same kind of failure can no longer happen in a case nobody has reported yet. If you can only describe your change by the failure it patches, you have not found the cause.
+
 ## How to work with the person
 
 **If you can research something and you are unsure about it, research it.** Read the code, run the command, open the page, check the history. Do not tell the person "I haven't checked that" when checking was possible. Say what you found, and how you found it. Only say you could not check something when you really could not (for example, you have no access), and then say what stopped you.
