@@ -542,6 +542,10 @@ export interface PullResponse {
   readonly mergeable?: boolean | null;
   readonly updated_at?: string;
   readonly auto_merge?: unknown;
+  /** "open" or "closed". */
+  readonly state?: string;
+  readonly merged?: boolean;
+  readonly merged_at?: string | null;
 }
 
 export interface PullFile {

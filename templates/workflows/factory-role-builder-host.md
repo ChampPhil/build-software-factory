@@ -759,6 +759,23 @@ new, so any extra line costs the person another review. Then check it as you
 would any change: on the running sandbox, signed in as the test user, clicking
 the behavior before you finish.
 
+## One branch and one pull request for the work item
+
+A later attempt, or a run that picks up an item that already has a pull request,
+continues on that pull request. It does not open another.
+
+- If your workspace is already on a `factory/` branch, this work item has a pull
+  request. Commit on that branch and submit with `push_to_pull_request_branch`.
+  Do not call `create_pull_request`: a second pull request for the same item
+  splits the review and leaves the first one stale.
+- Only when the workspace is on the default branch, so there is no pull request
+  to continue, submit with `create_pull_request`.
+- Before you submit, bring the branch up to date: `git fetch origin` and
+  `git rebase origin/<default branch>`. If main changed the same lines, keep
+  what main has and re-express your change on top of it. A rebase you cannot
+  finish is reported with `report_incomplete`; never open a second pull request
+  to get around it.
+
 ## The factory's own checks
 
 Repair the change until the factory's own gates are green. The factory does
