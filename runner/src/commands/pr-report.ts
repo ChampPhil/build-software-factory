@@ -1,7 +1,7 @@
 import { matchesAny } from "../lib/ui-paths.js";
 import { checkBreakdownDir } from "./breakdown.js";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { extname, join, normalize } from "node:path";
+import { extname, join, normalize, sep } from "node:path";
 import type { GitHub } from "../lib/github.js";
 import { filesNamedIn } from "../lib/scope.js";
 import { loadManifest } from "./sandbox.js";
@@ -11,6 +11,7 @@ import { assertValid } from "../lib/schema.js";
 import { screenshotProblem } from "../lib/artifact-honesty.js";
 import { clock, mb, processRecordings, FILE_CAP_BYTES, VIDEO_EXT as RECORDING_EXT, type RecordedVideo } from "../lib/recordings.js";
 import { attributionMarkdown } from "../lib/brand.js";
+import { MANIFEST_PATH, noteFor, parseManifest, resolveRef, type EvidenceManifest } from "../lib/evidence-manifest.js";
 
 /**
  * PR reports: what a person sees on every factory PR, setup PR and escalation.
@@ -127,6 +128,8 @@ export interface StoredReport {
   readonly media_prefix: string;
   /** Text proof (a log, an API response), kept so the PR can show it inline. */
   readonly inline: Readonly<Record<string, string>>;
+  /** What the role recorded about each artifact it kept (`bsf evidence add`); absent when it wrote none. */
+  readonly manifest?: EvidenceManifest;
   /** What each stored recording is, so the PR can say how long it runs and how big it is. */
   readonly videos?: readonly { readonly file: string; readonly seconds: number | null; readonly bytes: number }[];
   /** The report claims something that is not there. These fail the PR check. */
@@ -152,10 +155,13 @@ const IMAGE_EXT = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"]);
 const VIDEO_EXT = RECORDING_EXT;
 
 export const reportPath = (workItem: string, role: string): string => `reports/${workItem}/${role}.json`;
+/** The evidence manifest of a work item, merged across roles, on the data ref. */
+export const workItemManifestPath = (workItem: string): string => `reports/${workItem}/manifest.json`;
+export type StoredWorkItemManifest = EvidenceManifest & { readonly media_prefix?: string };
 
 function inside(dir: string, rel: string): string | null {
   const p = normalize(join(dir, rel));
-  return p.startsWith(normalize(dir) + "/") ? p : null;
+  return p.startsWith(normalize(dir) + sep) ? p : null;
 }
 
 /** Every file a report points at, in order, without repeats. */
@@ -333,7 +339,20 @@ export async function storeReport(opts: {
   // successfully fixed.
   const problems: string[] = [...recorded.problems];
   const degraded: string[] = [...trimmed, ...recorded.degraded, ...(opts.notes ?? [])];
-  for (const rel of filesOf(report)) {
+  // The role's own account of what it kept. Its files are stored too, so the proof view can list them all.
+  const manifestFile = join(opts.dir, MANIFEST_PATH);
+  let manifest: EvidenceManifest | undefined;
+  if (existsSync(manifestFile)) {
+    const parsed = parseManifest(readFileSync(manifestFile, "utf8"));
+    if (parsed.ok) manifest = parsed.manifest;
+    else degraded.push(`${opts.role}'s evidence manifest was not stored: ${parsed.errors.slice(0, 3).join("; ")}`);
+  }
+  const reported = new Set(filesOf(report));
+  const extra = (manifest?.artifacts ?? []).map((a) => a.file).filter((f) => {
+    const p = inside(opts.dir, f);
+    return !reported.has(f) && p !== null && existsSync(p);
+  });
+  for (const rel of [...reported, ...new Set(extra)]) {
     const abs = inside(opts.dir, rel);
     if (abs === null || !existsSync(abs)) {
       // A role naming a file it never wrote is the report being wrong about
@@ -366,16 +385,25 @@ export async function storeReport(opts: {
     media_commit: commit,
     media_prefix: prefix,
     inline,
+    ...(manifest === undefined ? {} : { manifest }),
     ...(recorded.items.length === 0 ? {} : { videos: recorded.items.map((v) => ({ file: v.file, seconds: v.seconds, bytes: v.bytes })) }),
     problems,
     ...(degraded.length === 0 ? {} : { degraded }),
     stored_at: opts.now,
   };
-  await new FactoryStore(opts.gh).put(
-    [{ path: reportPath(opts.workItem, opts.role), content: json(stored) }],
-    `${opts.role} report for ${opts.workItem}`,
-    { verify: true },
-  );
+  const factory = new FactoryStore(opts.gh);
+  const changesToPut = [{ path: reportPath(opts.workItem, opts.role), content: json(stored) }];
+  // One manifest per work item for the dashboard: this role's artifacts replace its earlier ones.
+  const prior = await factory.data.readJson<StoredWorkItemManifest>(workItemManifestPath(opts.workItem));
+  if (manifest !== undefined || prior !== null) {
+    const kept = (prior?.artifacts ?? []).filter((a) => a.role !== opts.role);
+    const artifacts = [...kept, ...(manifest?.artifacts ?? [])];
+    const roles = new Set(artifacts.map((a) => a.role));
+    // A top-level prefix is right only when one role's media holds every file; otherwise each role's own stored prefix applies.
+    const doc: StoredWorkItemManifest = { schema: "evidence-manifest/1", ...(roles.size === 1 && roles.has(opts.role as "verifier" | "builder") ? { media_prefix: prefix } : {}), artifacts };
+    changesToPut.push({ path: workItemManifestPath(opts.workItem), content: json(doc) });
+  }
+  await factory.put(changesToPut, `${opts.role} report for ${opts.workItem}`, { verify: true });
   return stored;
 }
 
@@ -614,7 +642,11 @@ export function renderBlock(repo: string, stored: StoredReport, b: Block, all: r
     const from = m === null ? undefined : all.find((r) => r.role === m[1]);
     if (m === null || from === undefined) return `*${b.caption}* (${b.file} is not available)`;
     const poster = b.poster === undefined ? {} : { poster: b.poster.replace(/^@[a-z-]+\//, "") };
-    return renderBlock(repo, from, { type: "file", file: m[2]!, caption: b.caption, ...poster }, all);
+    // The ref names an artifact by its manifest id; the author's own line goes beside the briefer's caption.
+    const artifact = from.manifest === undefined ? null : resolveRef(from.manifest, b.file);
+    const notes = artifact === null ? [] : noteFor(artifact, b.caption);
+    const rendered = renderBlock(repo, from, { type: "file", file: artifact?.file ?? m[2]!, caption: b.caption, ...poster }, all);
+    return notes.length === 0 ? rendered : `${rendered}\n<sub>${notes.join(" · ")}</sub>`;
   }
   if (b.type === "diagram") return `**${b.title}**\n\n${fence(b.mermaid, "mermaid")}`;
   const ext = extname(b.file).toLowerCase();

@@ -422,8 +422,13 @@ Everything is in `/tmp/gh-aw/agent/bsf/brief-context/`:
 - `verifier-report.json` — what the independent verifier checked, its verdict,
   and every picture and probe it took
 - `evidence/` — those pictures and probes as files you can open and look at, and
-  `evidence/index.json`, which lists each as a ref like `@verifier/home.png`
-  with the caption its author gave it and whether you can open it
+  `evidence/index.json`, which lists each as a ref like `@verifier/home-390`
+  with the caption its author gave it and whether you can open it; and
+  `evidence/manifest.json`, the structured record each role wrote with
+  `bsf evidence add`: for every artifact its `id`, the acceptance check it
+  addresses, what its author observed (`holds`, `does_not_hold`,
+  `informational`, `not_viewed`), the route or command, the size, the commit,
+  and one factual line by its author
 - `facts.json` — the facts the coverage checks use
 - `feedback.md`, **only on a retry** — an earlier briefing of this change fell
   short, and this is the check's list of what it lacked. When it is there,
@@ -471,8 +476,15 @@ them together to `/tmp/gh-aw/agent/bsf/brief/report.json`.
     transitions, how the pieces depend on each other. Each has its own title
     saying what it shows. Use real names from the code, not placeholders.
     Keep each readable (about 4 to 15 nodes); split a big one.
-  - **Pictures and recordings.** Choose from `evidence/index.json` by ref, for
-    example `@verifier/home.png`. Look at each file first and describe what is
+  - **Pictures and recordings.** Cite an artifact in `evidence/manifest.json`
+    by its id, as `@role/id`, for example `@verifier/home-390`. `brief-check`
+    rejects an id that does not exist. Older refs that name the file
+    (`@verifier/home.png`) still work. The renderer prints the author's own
+    factual line next to your caption, and flags your caption when the author
+    recorded `does_not_hold` and you wrote that it holds, so write what the
+    artifact shows, not what you wish it showed. An artifact recorded
+    `not_viewed` has not been looked at by anyone: look at it yourself before
+    you use it, or leave it out. Look at each file first and describe what is
     actually in it. Pick the pictures that prove or explain something, drop the
     duplicates and the ones that show nothing. A caption is two or three
     sentences: what the picture shows, why it is here, and what to notice. A

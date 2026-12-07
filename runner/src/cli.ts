@@ -373,6 +373,9 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf recompile-prepare
       Apply the frozen sandbox's research hosts to the spec role's network, ready for gh aw compile.
   bsf surfaces discover [--write] [--guidance]   (list the repo's surfaces; --write records .factory/definition/capture-profile.json)
+  bsf evidence add --role R --kind K --file REL --observed O --line "..." [--check T] [--route R] [--viewport WxH]
+      Record one artifact you kept (screenshot, recording, capture, query_result, log, report) in your
+      evidence manifest: what check it addresses, whether it holds, and one factual line.
   bsf practice add TEXT
       Declare a practice every agent follows from now on. Opens a PR adding it to
       practices.md, and a rule where one can enforce it. Same as commenting
@@ -768,6 +771,8 @@ async function main(argv: readonly string[]): Promise<number> {
       return (await import("./commands/setup-command.js")).setupCommand(second, args, command.slice(2));
     case "surfaces":
       return (await import("./commands/surfaces-command.js")).surfacesCommand(second, args);
+    case "evidence":
+      return (await import("./commands/evidence-command.js")).evidenceCommand(second, args);
     case "practice":
       return practiceCommand(second, command.slice(2));
     case "recompile-prepare":
