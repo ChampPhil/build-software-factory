@@ -391,6 +391,12 @@
           }
         }
       }
+    },
+    "promises": {
+      "description": "What will be true when the work is done, as agreed in the conversation or written by the promise writer. The verifier answers each one; only the person can remove or weaken one.",
+      "type": "array",
+      "maxItems": 40,
+      "items": { "type": "string", "minLength": 1, "maxLength": 1000 }
     }
   }
 }

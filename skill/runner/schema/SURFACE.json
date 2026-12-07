@@ -2508,11 +2508,14 @@
       "/": {
         "type": "object",
         "properties": [
+          "answers",
           "blocks",
           "conceptual",
           "documents",
           "findings",
           "focus",
+          "not_done",
+          "obvious_errors",
           "schema",
           "summary",
           "technical",
@@ -2684,6 +2687,116 @@
       "/properties/findings/items/properties/evidence/items": {
         "type": "string",
         "pattern": "^(?!/)(?!.*\\.\\.)[^\\s]+$"
+      },
+      "/properties/answers": {
+        "type": "array",
+        "maxItems": 40
+      },
+      "/properties/answers/items": {
+        "type": "object",
+        "properties": [
+          "answer",
+          "evidence",
+          "files",
+          "promise",
+          "reason"
+        ],
+        "required": [
+          "answer",
+          "promise"
+        ],
+        "additionalProperties": false
+      },
+      "/properties/answers/items/properties/promise": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1000
+      },
+      "/properties/answers/items/properties/answer": {
+        "enum": [
+          "\"could_not_check\"",
+          "\"fulfilled\"",
+          "\"unfulfilled\""
+        ]
+      },
+      "/properties/answers/items/properties/evidence": {
+        "type": "string",
+        "maxLength": 1500
+      },
+      "/properties/answers/items/properties/reason": {
+        "type": "string",
+        "maxLength": 1500
+      },
+      "/properties/answers/items/properties/files": {
+        "type": "array"
+      },
+      "/properties/answers/items/properties/files/items": {
+        "type": "string",
+        "pattern": "^(?!/)(?!.*\\.\\.)[^\\s]+$"
+      },
+      "/properties/obvious_errors": {
+        "type": "array",
+        "maxItems": 20
+      },
+      "/properties/obvious_errors/items": {
+        "type": "object",
+        "properties": [
+          "files",
+          "what",
+          "where"
+        ],
+        "required": [
+          "what"
+        ],
+        "additionalProperties": false
+      },
+      "/properties/obvious_errors/items/properties/what": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1500
+      },
+      "/properties/obvious_errors/items/properties/where": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "/properties/obvious_errors/items/properties/files": {
+        "type": "array"
+      },
+      "/properties/obvious_errors/items/properties/files/items": {
+        "type": "string",
+        "pattern": "^(?!/)(?!.*\\.\\.)[^\\s]+$"
+      },
+      "/properties/not_done": {
+        "type": "array",
+        "maxItems": 20
+      },
+      "/properties/not_done/items": {
+        "type": "object",
+        "properties": [
+          "need",
+          "next",
+          "what"
+        ],
+        "required": [
+          "next",
+          "what"
+        ],
+        "additionalProperties": false
+      },
+      "/properties/not_done/items/properties/what": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1000
+      },
+      "/properties/not_done/items/properties/next": {
+        "enum": [
+          "\"needs_person\"",
+          "\"retry\""
+        ]
+      },
+      "/properties/not_done/items/properties/need": {
+        "type": "string",
+        "maxLength": 500
       },
       "/properties/technical": {
         "type": "string",
@@ -4465,6 +4578,7 @@
           "pr",
           "previous_prs",
           "priority",
+          "promises",
           "related",
           "request_kind",
           "requeues",
@@ -4867,6 +4981,15 @@
       },
       "/properties/routing/properties/overrides/items/properties/to": {
         "type": "string"
+      },
+      "/properties/promises": {
+        "type": "array",
+        "maxItems": 40
+      },
+      "/properties/promises/items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1000
       }
     }
   }

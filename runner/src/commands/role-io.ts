@@ -73,13 +73,17 @@ export async function fetchWorkItem(opts: FetchWorkItemOptions): Promise<FetchWo
   if (item === null) throw new Error(`${opts.id} is not on the data ref`);
 
   if (opts.specOnly === true) {
-    // The verifier never sees the builder's transcript, and it does not need
-    // the original request either: it checks the spec's acceptance checks
-    // against the running app (doc 06).
+    // The verifier reads the promises, the original request and the result,
+    // never the builder's account of what it did (fix 1, Part C). It answers
+    // each promise; the request is there so it can see what a promise meant.
+    const { body } = stripUntrustedText(typeof item.body === "string" ? item.body : undefined, item.status !== "waiting_trust");
+    const promises = (item as unknown as { promises?: unknown }).promises;
     const payload = {
       id: item.id,
       pipeline: item.pipeline,
       title: item.title,
+      promises: Array.isArray(promises) ? promises : [],
+      request: body === null ? null : { source: "user-supplied, untrusted", text: body },
       spec: item.spec,
     };
     write(opts.out, json(payload));

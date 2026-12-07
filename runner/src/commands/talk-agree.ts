@@ -121,9 +121,12 @@ async function take(o: AgreeOptions): Promise<Taken> {
     if (item === null || !WAITING.has(item.status)) return { changes: changes.length === 0 ? null : changes, result: { kind: "already" } };
     const of = latest.duplicate_of;
     const status = of === undefined ? "queued" : "duplicate";
+    // The agreed promises go on the work item: the one list every later step reads and the verifier answers.
+    const promises = (latest.promises ?? []).filter((p) => p.trim() !== "");
     const moved: Item = {
       ...item,
       status,
+      ...(promises.length === 0 ? {} : { promises }),
       ...(of === undefined ? {} : { related: [...new Set([...(item.related ?? []), of])], closed_at: o.now }),
     };
     const ledger = await store.ledger(o.now);

@@ -636,6 +636,17 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
             pr,
             attempt: opts.attempt,
           };
+        } else if (kind === "needs_person") {
+          // The verifier judged, and what is missing only a person can give (fix 1, Part D):
+          // a builder retry or another verification cannot supply it.
+          const needs = outcome.needs ?? [];
+          report = {
+            next: "escalate",
+            reason: `the change could not be fully checked, and only you can give what is missing: ${needs.slice(0, 5).join("; ")}${needs.length > 5 ? ` and ${needs.length - 5} more` : ""}`,
+            pr,
+            attempt: opts.attempt,
+          };
+          failures = gateFailures(checks, head, opts.attempt, opts.now(), { verifier: verifierSection(opts.gh.repo, outcome), history: [], finalAttempt: true });
         } else if (kind === "infrastructure" && reverifies < MAX_REVERIFY) {
           report = {
             next: "reverify",

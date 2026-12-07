@@ -118,6 +118,15 @@ function storeVerifierReport(over: { commit?: string; verdict?: string } = {}): 
         schema: "pr-report/1",
         summary: ["Three routes fail."],
         verdict: over.verdict ?? "fail",
+        // Code decides from the answers; the verdict word above is ignored (fix 1, Part D).
+        answers: [
+          {
+            promise: "Loading state shows a skeleton header",
+            answer: "unfulfilled",
+            reason: "The three header placeholders measure 0 px wide",
+            files: ["analytics-header-probe.json"],
+          },
+        ],
         findings: [
           {
             check: "Loading state shows a skeleton header",

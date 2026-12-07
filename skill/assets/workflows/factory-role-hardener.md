@@ -578,6 +578,16 @@ you give. Before you finish, write into `/tmp/gh-aw/agent/bsf/report/`:
 
   Fix everything the check lists. What still falls short is shown on the PR.
 
+## If you did not do part of it
+
+When any part of what was asked is not done, say so in `report.json` under
+`"not_done"`, one entry each: `what` you did not do, in the words of the
+person who asked, and `next`: `"retry"` when another try could do it, or
+`"needs_person"` with `need`, the one thing only a person can give (a decision,
+a value, an access). A filled entry means the work is not done, and the
+factory will not call it ready. Never leave a known gap only as a sentence in
+the summary or the breakdowns.
+
 ## Do not
 
 - Do not weaken anything. You may add or tighten guardrails; removing a rule,

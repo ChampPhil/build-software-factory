@@ -7847,8 +7847,8 @@ function rateLimited(text2) {
   return null;
 }
 function notFound(e) {
-  const said2 = e instanceof Error ? e.message : String(e);
-  return rateLimited(said2) === null && /HTTP 404|\bNot Found\b|\b404\b/.test(said2);
+  const said3 = e instanceof Error ? e.message : String(e);
+  return rateLimited(said3) === null && /HTTP 404|\bNot Found\b|\b404\b/.test(said3);
 }
 function parseConditional(raw) {
   const text2 = raw.replace(/\r\n/g, "\n");
@@ -18152,8 +18152,8 @@ var init_dataref = __esm({
           const r = await this.gh.get(`${this.base}/git/ref/${this.shortRef}`);
           return r.object.sha;
         } catch (e) {
-          const said2 = e instanceof Error ? e.message : String(e);
-          if (/\b404\b|Not Found|HTTP 409|Git Repository is empty/i.test(said2)) return null;
+          const said3 = e instanceof Error ? e.message : String(e);
+          if (/\b404\b|Not Found|HTTP 409|Git Repository is empty/i.test(said3)) return null;
           throw e;
         }
       }
@@ -26484,11 +26484,11 @@ function turnFromLine(line, adapter) {
   }
   if (typeof value !== "object" || value === null) return null;
   const rec = value;
-  const said2 = adapter.attribute(rec);
-  if (said2 === null) return null;
-  const text2 = (said2.text ?? pullText(rec) ?? "").trim();
-  if (text2 === "" && said2.author === "person") return null;
-  return { text: text2, author: said2.author, confidence: said2.confidence };
+  const said3 = adapter.attribute(rec);
+  if (said3 === null) return null;
+  const text2 = (said3.text ?? pullText(rec) ?? "").trim();
+  if (text2 === "" && said3.author === "person") return null;
+  return { text: text2, author: said3.author, confidence: said3.confidence };
 }
 function turnsFromTranscript(file, adapter = defaultAdapter, maxBytes) {
   let raw;
@@ -27128,15 +27128,15 @@ function newest(checks) {
   return [...by.values()];
 }
 function checksOutcome(checks) {
-  const judged = newest(checks).filter((c) => !c.name.startsWith(LIVE_CHECK_PREFIX));
-  const bad = judged.filter((c) => c.status === "completed" && (FAILED.has(c.conclusion ?? "") || c.name.startsWith("factory/") && c.conclusion === "cancelled"));
+  const judged2 = newest(checks).filter((c) => !c.name.startsWith(LIVE_CHECK_PREFIX));
+  const bad = judged2.filter((c) => c.status === "completed" && (FAILED.has(c.conclusion ?? "") || c.name.startsWith("factory/") && c.conclusion === "cancelled"));
   const ours = bad.filter((c) => c.name.startsWith("factory/"));
   const named = (ours.length > 0 ? ours : bad).map((c) => {
     const gates = c.name === "factory/gates" ? [...(c.output?.summary ?? "").matchAll(/^(\w+): planned, .* FAILED$/gm)].map((m) => m[1] === "agent" ? "agent verification" : m[1]) : [];
     return gates.length === 0 ? c.name : `${c.name} (${gates.join(", ")})`;
   });
-  const running = judged.some((c) => c.status !== "completed");
-  const reported = judged.some((c) => c.name === "factory/gates" && c.status === "completed");
+  const running = judged2.some((c) => c.status !== "completed");
+  const reported = judged2.some((c) => c.name === "factory/gates" && c.status === "completed");
   return { state: bad.length > 0 ? "failed" : running || !reported ? "pending" : "passed", failed: named.sort(), running };
 }
 function checkLines(checks) {
@@ -27231,10 +27231,10 @@ async function watch(io, opts = {}) {
       lastError = "";
     } catch (e) {
       failures++;
-      const said2 = e instanceof Error ? e.message : String(e);
-      const spent = rateLimited(said2) !== null;
-      const line = spent ? "(your GitHub request limit is spent; checking again every few minutes until it resets)" : `(could not read GitHub, trying again: ${said2})`;
-      const key = spent ? line : said2.replace(/request ID \S+|timestamp [^.]+/g, "");
+      const said3 = e instanceof Error ? e.message : String(e);
+      const spent = rateLimited(said3) !== null;
+      const line = spent ? "(your GitHub request limit is spent; checking again every few minutes until it resets)" : `(could not read GitHub, trying again: ${said3})`;
+      const key = spent ? line : said3.replace(/request ID \S+|timestamp [^.]+/g, "");
       if (key !== lastError) io.print(line);
       lastError = key;
       if (spent) failures = Math.max(failures, 7);
@@ -27611,6 +27611,76 @@ var init_spend = __esm({
   }
 });
 
+// ../shared/dist/promises.js
+function decide(o) {
+  const answers = o.answers ?? [];
+  const failed = [];
+  const needs = [];
+  const weak = new Map((o.weak ?? []).map((w) => [w.file, w.why]));
+  const norm2 = (s) => s.trim().replace(/\s+/g, " ").toLowerCase();
+  const promises = o.promises.length > 0 ? o.promises : answers.map((a) => a.promise);
+  if (promises.length === 0)
+    needs.push("the verifier answered no promise, so nothing about the change was checked");
+  promises.forEach((p, i) => {
+    const a = answers.find((x) => norm2(x.promise) === norm2(p)) ?? (answers.length === promises.length ? answers[i] : void 0);
+    if (a === void 0) {
+      needs.push(`"${p}": the verifier gave no answer for it`);
+      return;
+    }
+    if (a.answer === "unfulfilled") {
+      failed.push({ what: p, why: said(a.reason) ? a.reason : "the verifier found it not done", ...a.files === void 0 ? {} : { files: a.files } });
+      return;
+    }
+    if (a.answer === "could_not_check") {
+      needs.push(`"${p}": ${said(a.reason) ? a.reason : "the verifier could not check it and did not say what was missing"}`);
+      return;
+    }
+    if (!said(a.evidence)) {
+      needs.push(`"${p}": marked done with no evidence of what was done and seen`);
+      return;
+    }
+    const shown = a.files ?? [];
+    const empty2 = shown.filter((f) => weak.has(f));
+    if (shown.length > 0 && empty2.length === shown.length) {
+      failed.push({ what: p, why: `its only proof shows nothing: ${empty2.map((f) => weak.get(f)).join("; ")}`, files: empty2 });
+    }
+  });
+  for (const e of o.obviousErrors ?? [])
+    failed.push({ what: e.where === void 0 ? "An obvious error" : `An obvious error on ${e.where}`, why: e.what, ...e.files === void 0 ? {} : { files: e.files } });
+  for (const n of o.notDone ?? []) {
+    if (n.notDone.next === "retry")
+      failed.push({ what: `The ${n.role} said it did not do this`, why: n.notDone.what });
+    else
+      needs.push(`the ${n.role} did not do "${n.notDone.what}" and needs ${said(n.notDone.need) ? n.notDone.need : "a person to say how"}`);
+  }
+  const verdict = failed.length > 0 ? "fail" : needs.length > 0 ? "could_not_verify" : "pass";
+  return { verdict, failed, needs };
+}
+function promiseChecklist(reports) {
+  const one = (s) => s.replace(/\s+/g, " ").trim();
+  const lines = [];
+  for (const a of reports.find((r) => r.role === "verifier")?.report?.answers ?? []) {
+    if (a.answer === "fulfilled")
+      lines.push(`- [x] ${one(a.promise)}${said(a.evidence) ? ` \u2014 ${one(a.evidence)}` : ""}`);
+    else if (a.answer === "unfulfilled")
+      lines.push(`- [ ] ${one(a.promise)} \u2014 **Not done:** ${said(a.reason) ? one(a.reason) : "the verifier found it not done"}`);
+    else
+      lines.push(`- [ ] ${one(a.promise)} \u2014 **Not checked:** ${said(a.reason) ? one(a.reason) : "nothing was said about why"}`);
+  }
+  for (const r of reports) {
+    for (const n of r.report?.not_done ?? [])
+      lines.push(`- [ ] **The ${r.role} did not do this:** ${one(n.what)}${n.next === "needs_person" && said(n.need) ? ` It needs ${one(n.need)}.` : ""}`);
+  }
+  return lines;
+}
+var said;
+var init_promises = __esm({
+  "../shared/dist/promises.js"() {
+    "use strict";
+    said = (s) => typeof s === "string" && s.trim() !== "";
+  }
+});
+
 // ../shared/dist/index.js
 var init_dist = __esm({
   "../shared/dist/index.js"() {
@@ -27618,6 +27688,7 @@ var init_dist = __esm({
     init_summary();
     init_report();
     init_spend();
+    init_promises();
   }
 });
 
@@ -28907,9 +28978,10 @@ function encodeStill(src, out, seconds) {
 function processRecordings(dir, opts = {}) {
   const lim = { ...RECORDING_LIMITS, ...opts.limits };
   const sources = findRecordings(dir);
-  if (sources.length === 0) return { items: [], problems: [], degraded: [] };
+  if (sources.length === 0) return { items: [], problems: [], degraded: [], weak: [] };
   const problems = [];
   const degraded = [];
+  const weak = [];
   const items = [];
   const canEncode = hasTool("ffmpeg") && hasTool("ffprobe");
   if (!canEncode) {
@@ -28955,7 +29027,10 @@ function processRecordings(dir, opts = {}) {
     if (info.seconds !== null) {
       const frozen = detectFrozen(abs, info.seconds);
       const why = frozen === null ? null : frozenProblem(rel2, frozen);
-      if (why !== null) degraded.push(why);
+      if (why !== null) {
+        degraded.push(why);
+        weak.push({ file: rel2, why });
+      }
     }
     mkdirSync6(outDir, { recursive: true });
     const mp4 = join21(outDir, `${slug}${STORED}.mp4`);
@@ -28988,7 +29063,7 @@ function processRecordings(dir, opts = {}) {
       bytes
     });
   }
-  return { items, problems, degraded };
+  return { items, problems, degraded, weak };
 }
 function clock(seconds) {
   const s = Math.round(seconds);
@@ -29343,6 +29418,7 @@ async function storeReport(opts) {
   const inline = {};
   const problems = [...recorded.problems];
   const degraded = [...trimmed, ...recorded.degraded, ...opts.notes ?? []];
+  const weak = [...recorded.weak];
   const manifestFile = join23(opts.dir, MANIFEST_PATH2);
   let manifest;
   if (existsSync17(manifestFile)) {
@@ -29367,7 +29443,10 @@ async function storeReport(opts) {
     }
     if (extname4(rel2).toLowerCase() === ".png") {
       const blank = screenshotProblem(rel2, abs);
-      if (blank !== null) degraded.push(blank);
+      if (blank !== null) {
+        degraded.push(blank);
+        weak.push({ file: rel2, why: blank });
+      }
     }
     const size2 = statSync7(abs).size;
     if (size2 > FILE_CAP_BYTES) {
@@ -29393,6 +29472,7 @@ async function storeReport(opts) {
     ...recorded.items.length === 0 ? {} : { videos: recorded.items.map((v) => ({ file: v.file, seconds: v.seconds, bytes: v.bytes })) },
     problems,
     ...degraded.length === 0 ? {} : { degraded },
+    ...weak.length === 0 ? {} : { weak },
     stored_at: opts.now
   };
   const factory = new FactoryStore(opts.gh);
@@ -29559,6 +29639,8 @@ function renderReport(input) {
     head.push("### Why this stopped", "", ...input.lead.map((l) => `> ${l}`), "");
   }
   head.push("### Summary", "", ...summary2.map((l) => `> ${l}  `), "");
+  const promised = promiseChecklist(input.reports);
+  if (promised.length > 0) head.push("### What was promised", "", ...promised, "");
   const proof = [];
   for (const r of briefer === void 0 ? input.reports : [briefer]) {
     if (r.report.blocks.length === 0) continue;
@@ -29981,19 +30063,43 @@ __export(verdict_exports, {
   agentGate: () => agentGate,
   agentVerifiedOn: () => agentVerifiedOn,
   failureKind: () => failureKind,
+  judged: () => judged,
   rerunFailedGates: () => rerunFailedGates,
   verifierOutcome: () => verifierOutcome
 });
+function judged(verifier, promises, others) {
+  const decision = decide({
+    promises,
+    answers: verifier.report.answers,
+    obviousErrors: verifier.report.obvious_errors,
+    notDone: [verifier, ...others].flatMap((r) => (r.report.not_done ?? []).map((notDone) => ({ role: r.role, notDone }))),
+    weak: [verifier, ...others].flatMap((r) => r.weak ?? [])
+  });
+  const written = new Map((verifier.report.findings ?? []).map((f) => [f.check.trim().toLowerCase(), f]));
+  const fromDecision = decision.failed.map((f) => written.get(f.what.trim().toLowerCase()) ?? { check: f.what, expected: f.what, observed: f.why, ...f.files === void 0 ? {} : { evidence: f.files } });
+  const named = new Set(fromDecision.map((f) => f.check));
+  const extra = decision.failed.length === 0 ? [] : (verifier.report.findings ?? []).filter((f) => !named.has(f.check));
+  return {
+    verdict: decision.verdict,
+    findings: decision.verdict === "fail" ? [...fromDecision, ...extra] : [],
+    stored: verifier,
+    needs: decision.needs,
+    decision
+  };
+}
 async function verifierOutcome(store, workItem, commit) {
   const stored = await store.data.readJson(reportPath(workItem, "verifier")).catch(() => null);
   if (stored === null || stored.commit === void 0 || stored.commit !== commit) {
     return { verdict: null, findings: [], stored: null };
   }
-  return {
-    verdict: stored.report.verdict ?? null,
-    findings: stored.report.findings ?? [],
-    stored
-  };
+  const item = await store.data.readJson(workItemPath(workItem)).catch(() => null);
+  const others = [];
+  for (const role of ["builder", "hardener"]) {
+    const r = await store.data.readJson(reportPath(workItem, role)).catch(() => null);
+    if (r !== null && forCommit(r, commit)) others.push(r);
+  }
+  const { decision: _d, ...outcome2 } = judged(stored, item?.promises ?? [], others);
+  return outcome2;
 }
 async function rerunFailedGates(opts) {
   const sleep2 = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
@@ -30039,13 +30145,17 @@ function agentVerifiedOn(runs) {
 }
 function failureKind(onlyAgentFailed, outcome2) {
   if (!onlyAgentFailed) return "change_rejected";
-  return outcome2.verdict === "fail" ? "change_rejected" : "infrastructure";
+  if (outcome2.verdict === "fail") return "change_rejected";
+  return (outcome2.needs ?? []).length > 0 ? "needs_person" : "infrastructure";
 }
-var AGENT_PASS_LINE;
+var forCommit, AGENT_PASS_LINE;
 var init_verdict = __esm({
   "src/commands/verdict.ts"() {
     "use strict";
+    init_dist();
+    init_store();
     init_pr_report();
+    forCommit = (r, commit) => r !== null && (r.commit === void 0 || r.commit === commit);
     AGENT_PASS_LINE = "agent: the verifier passed this commit";
   }
 });
@@ -30390,10 +30500,10 @@ async function finishRun(opts) {
   if (pr === null) {
     const buildRan = !["", "not run", "skipped", "refused"].includes(opts.buildResult);
     const requeues = item.requeues ?? 0;
-    const said2 = await saidIncomplete(store, live?.actions_run === void 0 ? "" : String(live.actions_run), ["brainstorm", "triage", "reproduce", "spec", "hardener", "builder"]);
-    const ended = said2 === null ? `the run ended before the build (${opts.buildResult || "not run"})` : `the ${said2.step} agent could not finish: ${said2.detail}`;
-    const nothing = buildRan && said2 === null && opts.buildResult === "success" ? await saidNothing(store, actionsRun === void 0 ? "" : String(actionsRun)) : null;
-    report = budget !== null ? { next: "escalate", reason: budget, pr, attempt: opts.attempt } : nothing !== null ? issueNumber(item.source?.ref) === null ? { next: "escalate", reason: `the builder found nothing to change: ${nothing}`, pr, attempt: opts.attempt } : { next: "nothing_to_change", reason: nothing, pr, attempt: opts.attempt } : !buildRan ? requeues < 2 ? { next: "requeued", reason: ended, pr, attempt: opts.attempt } : { next: "escalate", reason: said2 === null ? `the run ended before the build twice (${opts.buildResult || "not run"})` : `${ended} (twice)`, pr, attempt: opts.attempt } : opts.attempt >= opts.maxAttempts ? { next: "escalate", reason: said2 === null ? `the build made no PR (${opts.buildResult}) on attempt ${opts.attempt} of ${opts.maxAttempts}` : `${ended}, on attempt ${opts.attempt} of ${opts.maxAttempts}`, pr, attempt: opts.attempt } : { next: "retry", reason: said2 === null ? `the build made no PR (${opts.buildResult})` : ended, pr, attempt: opts.attempt + 1 };
+    const said3 = await saidIncomplete(store, live?.actions_run === void 0 ? "" : String(live.actions_run), ["brainstorm", "triage", "reproduce", "spec", "hardener", "builder"]);
+    const ended = said3 === null ? `the run ended before the build (${opts.buildResult || "not run"})` : `the ${said3.step} agent could not finish: ${said3.detail}`;
+    const nothing = buildRan && said3 === null && opts.buildResult === "success" ? await saidNothing(store, actionsRun === void 0 ? "" : String(actionsRun)) : null;
+    report = budget !== null ? { next: "escalate", reason: budget, pr, attempt: opts.attempt } : nothing !== null ? issueNumber(item.source?.ref) === null ? { next: "escalate", reason: `the builder found nothing to change: ${nothing}`, pr, attempt: opts.attempt } : { next: "nothing_to_change", reason: nothing, pr, attempt: opts.attempt } : !buildRan ? requeues < 2 ? { next: "requeued", reason: ended, pr, attempt: opts.attempt } : { next: "escalate", reason: said3 === null ? `the run ended before the build twice (${opts.buildResult || "not run"})` : `${ended} (twice)`, pr, attempt: opts.attempt } : opts.attempt >= opts.maxAttempts ? { next: "escalate", reason: said3 === null ? `the build made no PR (${opts.buildResult}) on attempt ${opts.attempt} of ${opts.maxAttempts}` : `${ended}, on attempt ${opts.attempt} of ${opts.maxAttempts}`, pr, attempt: opts.attempt } : { next: "retry", reason: said3 === null ? `the build made no PR (${opts.buildResult})` : ended, pr, attempt: opts.attempt + 1 };
   } else {
     const opened = await ensureOpenedRun(store, item, opts.runId, pr, opts.now());
     if (item.pr !== pr) {
@@ -30479,6 +30589,15 @@ async function finishRun(opts) {
             pr,
             attempt: opts.attempt
           };
+        } else if (kind === "needs_person") {
+          const needs = outcome2.needs ?? [];
+          report = {
+            next: "escalate",
+            reason: `the change could not be fully checked, and only you can give what is missing: ${needs.slice(0, 5).join("; ")}${needs.length > 5 ? ` and ${needs.length - 5} more` : ""}`,
+            pr,
+            attempt: opts.attempt
+          };
+          failures = gateFailures(checks, head, opts.attempt, opts.now(), { verifier: verifierSection(opts.gh.repo, outcome2), history: [], finalAttempt: true });
         } else if (kind === "infrastructure" && reverifies < MAX_REVERIFY) {
           report = {
             next: "reverify",
@@ -30907,12 +31026,12 @@ async function announceTerminalState(gh, workItem) {
   if (outcome2 === void 0) return `${workItem} is ${item.status}; nothing to say here`;
   if (outcome2 === "needs_info" && item.triage_reason === void 0) return `${workItem} is waiting on a reply to what the run already said; nothing to add`;
   const reason = item.triage_reason ?? "Triage stopped here and did not record why.";
-  const said2 = await announceTriage(gh, item.id, item.source?.ref, {
+  const said3 = await announceTriage(gh, item.id, item.source?.ref, {
     outcome: outcome2,
     reason,
     ...outcome2 === "needs_info" ? { question: reason } : {}
   });
-  return said2 ? `told ${item.source?.ref ?? "the dashboard"} that ${workItem} is ${item.status}` : `${workItem}: already said`;
+  return said3 ? `told ${item.source?.ref ?? "the dashboard"} that ${workItem} is ${item.status}` : `${workItem}: already said`;
 }
 async function itemStatus(gh, workItem) {
   const item = await new FactoryStore(gh).get(workItemPath(workItem), "work-item");
@@ -31359,21 +31478,21 @@ function runRecord(input) {
     result,
     ...input.commit === null ? {} : { commit: input.commit }
   });
-  const judged = (name, checks) => {
-    const said2 = planned.get(name);
-    if (said2?.passed === false) return entry(name, said2.ran ? "fail" : gate(checks));
+  const judged2 = (name, checks) => {
+    const said3 = planned.get(name);
+    if (said3?.passed === false) return entry(name, said3.ran ? "fail" : gate(checks));
     const own = gate(checks);
-    return entry(name, own === "skipped" && said2?.passed === true ? "pass" : own);
+    return entry(name, own === "skipped" && said3?.passed === true ? "pass" : own);
   };
   const agentEntry = () => {
-    const said2 = planned.get("agent");
-    if (said2 === void 0) return [];
-    if (said2.passed) return [entry("agent", "pass")];
-    return [{ ...entry("agent", said2.ran ? "fail" : "skipped"), failures: [agentFailure(summary2, input.verifier)] }];
+    const said3 = planned.get("agent");
+    if (said3 === void 0) return [];
+    if (said3.passed) return [entry("agent", "pass")];
+    return [{ ...entry("agent", said3.ran ? "fail" : "skipped"), failures: [agentFailure(summary2, input.verifier)] }];
   };
   const gates = input.checks.length === 0 ? [] : [
-    judged("static", GATE_CHECKS.static),
-    judged("verification", input.checks.map((c) => c.name).filter((n) => n.startsWith("factory/gate-") && !GATE_CHECKS.static.includes(n))),
+    judged2("static", GATE_CHECKS.static),
+    judged2("verification", input.checks.map((c) => c.name).filter((n) => n.startsWith("factory/gate-") && !GATE_CHECKS.static.includes(n))),
     ...agentEntry()
   ];
   const cost = measuredCost(steps2);
@@ -31409,8 +31528,8 @@ function plannedGates(summary2) {
 function agentFailure(summary2, verifier) {
   const outcome2 = verifier ?? { verdict: null, findings: [], stored: null };
   const wrote = (summary2 ?? "").split("\n").map((l) => l.trim()).find((l) => l.startsWith("agent: ") && !/^agent: (not )?planned,/.test(l));
-  const said2 = wrote ?? (outcome2.verdict === "pass" ? "agent: the verifier's job did not succeed" : agentGate("success", outcome2).note ?? "agent: failed");
-  return { rule: outcome2.verdict ?? "no_verdict", message: said2.slice("agent: ".length) };
+  const said3 = wrote ?? (outcome2.verdict === "pass" ? "agent: the verifier's job did not succeed" : agentGate("success", outcome2).note ?? "agent: failed");
+  return { rule: outcome2.verdict ?? "no_verdict", message: said3.slice("agent: ".length) };
 }
 async function prClosed(opts) {
   const store = new FactoryStore(opts.gh);
@@ -31633,7 +31752,7 @@ function roundHeadline(report) {
   }
 }
 function nothingFrom(jsonl) {
-  const said2 = [];
+  const said3 = [];
   for (const line of jsonl.split("\n")) {
     if (line.trim() === "") continue;
     let o;
@@ -31645,12 +31764,12 @@ function nothingFrom(jsonl) {
     const type = typeof o["type"] === "string" ? o["type"].replace(/-/g, "_") : "";
     if (type === "noop") {
       const message = typeof o["message"] === "string" ? o["message"].trim() : "";
-      if (message !== "") said2.push(message);
+      if (message !== "") said3.push(message);
     } else if (/^(create_pull_request|push_to_pull_request_branch|report_incomplete|report_missing_tool|missing_tool)$/.test(type)) {
       return null;
     }
   }
-  return said2.length === 0 ? null : [...new Set(said2)].join("; ").slice(0, 900);
+  return said3.length === 0 ? null : [...new Set(said3)].join("; ").slice(0, 900);
 }
 async function saidNothing(store, runId2) {
   if (runId2.trim() === "") return null;
@@ -31666,7 +31785,7 @@ async function saidIncomplete(store, runId2, steps2) {
   return null;
 }
 function incompleteFrom(jsonl) {
-  const said2 = [];
+  const said3 = [];
   for (const line of jsonl.split("\n")) {
     if (line.trim() === "") continue;
     let o;
@@ -31677,13 +31796,13 @@ function incompleteFrom(jsonl) {
     }
     const type = typeof o["type"] === "string" ? o["type"] : "";
     const reason = typeof o["reason"] === "string" ? o["reason"].trim() : "";
-    if (type === "report_incomplete" && reason !== "") said2.push(reason);
+    if (type === "report_incomplete" && reason !== "") said3.push(reason);
     else if (type === "report_missing_tool" || type === "missing_tool") {
       const tool3 = typeof o["tool"] === "string" && o["tool"] !== "" ? o["tool"] : "a tool";
-      said2.push(`it was missing ${tool3}${reason === "" ? "" : `: ${reason}`}`);
+      said3.push(`it was missing ${tool3}${reason === "" ? "" : `: ${reason}`}`);
     }
   }
-  return said2.length === 0 ? null : [...new Set(said2)].join("; ").slice(0, 900);
+  return said3.length === 0 ? null : [...new Set(said3)].join("; ").slice(0, 900);
 }
 function agentFinishedCleanly(jobs, step) {
   const mine = jobs.filter((j) => j.name.toLowerCase().startsWith(`${step} / `) || j.name.toLowerCase().startsWith(`${step}/`));
@@ -32671,7 +32790,7 @@ function runIntake(events, ctx) {
   let cursor = ctx.cursor;
   const made = [];
   for (const event of pending) {
-    const d = decide(event, made.length === 0 ? ctx : { ...ctx, openItems: [...ctx.openItems, ...made] });
+    const d = decide2(event, made.length === 0 ? ctx : { ...ctx, openItems: [...ctx.openItems, ...made] });
     decisions.push(d);
     if (d.workItem !== null) {
       made.push({
@@ -32726,7 +32845,7 @@ function detectRequestKind(incoming, hardenLabel) {
   }
   return void 0;
 }
-function decide(incoming, ctx) {
+function decide2(incoming, ctx) {
   const hardenLabel = ctx.policy.trust.harden_label ?? "factory:harden";
   const requestKind = detectRequestKind(incoming, hardenLabel);
   const event = incoming.kind === "issue_labeled" && incoming.label_added === hardenLabel ? { ...incoming, kind: "correction", actor: incoming.labeled_by ?? incoming.actor, actor_association: labelerAssociation(incoming), actor_is_bot: false } : (
@@ -32804,7 +32923,7 @@ function decide(incoming, ctx) {
       const issue = event.retry_issue;
       if (issue !== void 0 && issue.state !== "closed" && event.pr === void 0) {
         const { retry_issue: _, ...rest } = event;
-        const fresh = decide({ ...rest, kind: "issue_opened", title: issue.title, body: issue.body, labels: issue.labels }, ctx);
+        const fresh = decide2({ ...rest, kind: "issue_opened", title: issue.title, body: issue.body, labels: issue.labels }, ctx);
         return { ...fresh, event, ...fresh.outcome === "queued" ? { reason: `${event.actor} asked to retry ${event.ref}, which had no open work item: it starts again` } : {}, restarted: true };
       }
       const why = issue?.state === "closed" ? "its issue is closed: reopen it to start again" : "no open work item names it";
@@ -34004,14 +34123,14 @@ Reply here and the factory picks the request up again. Nothing times out, so tak
       } catch {
       }
     }
-    const said2 = /* @__PURE__ */ new Set();
+    const said3 = /* @__PURE__ */ new Set();
     for (const d of decisions) {
       if (d.openItem !== void 0 && (stopping.has(d.openItem) || askingBack.has(d.openItem))) continue;
       const ack = acknowledgement(d, opts.policy.trust.accept_label);
       if (ack === null) continue;
       const once2 = `${d.openItem ?? d.workItem?.id ?? ""}|${d.outcome}|${ack.issue}`;
-      if (d.openItem !== void 0 && said2.has(once2)) continue;
-      said2.add(once2);
+      if (d.openItem !== void 0 && said3.has(once2)) continue;
+      said3.add(once2);
       try {
         await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${ack.issue}/comments`, { body: ack.body });
         acknowledged.push(ack.issue);
@@ -39113,9 +39232,9 @@ function validateWalkthroughReport(raw, artifactDir, evidence = {}) {
   for (const key of fatal) {
     errors.push(`the app failed a request the page needs (from the request log): ${key}`);
   }
-  const said2 = new Set(accounted.map((a) => a.what));
+  const said3 = new Set(accounted.map((a) => a.what));
   for (const key of toAccount) {
-    if (!said2.has(key)) errors.push(`not accounted for: ${key} \u2014 add {"what": ${JSON.stringify(key)}, "seen_by_person": "..."} to accounted`);
+    if (!said3.has(key)) errors.push(`not accounted for: ${key} \u2014 add {"what": ${JSON.stringify(key)}, "seen_by_person": "..."} to accounted`);
   }
   const declared = (evidence.notExercised ?? []).map((n) => n.trim().toLowerCase()).filter((n) => n !== "");
   const gaps = (report.fidelity_audit?.defeatist_gaps ?? []).filter((g) => !declared.some((d) => g.toLowerCase().includes(d)));
@@ -40831,9 +40950,9 @@ async function corrections(steps2, month, meteredRuns) {
 function correctedBudget(doc, changes, pipelineOf, now) {
   const spent = { ...doc.spent_usd };
   for (const c of changes) {
-    const said2 = pipelineOf(c.key);
+    const said3 = pipelineOf(c.key);
     const largest = Object.entries(spent).sort((a, b) => b[1] - a[1])[0]?.[0];
-    const pipeline = said2 !== null && spent[said2] !== void 0 ? said2 : largest;
+    const pipeline = said3 !== null && spent[said3] !== void 0 ? said3 : largest;
     if (pipeline === void 0 || parseBudgetKey(c.key) === null) continue;
     spent[pipeline] = Math.max(0, Math.round((spent[pipeline] + c.to - c.from) * 1e4) / 1e4);
   }
@@ -74884,9 +75003,11 @@ async function take(o) {
     if (item === null || !WAITING.has(item.status)) return { changes: changes.length === 0 ? null : changes, result: { kind: "already" } };
     const of = latest.duplicate_of;
     const status = of === void 0 ? "queued" : "duplicate";
+    const promises = (latest.promises ?? []).filter((p) => p.trim() !== "");
     const moved = {
       ...item,
       status,
+      ...promises.length === 0 ? {} : { promises },
       ...of === void 0 ? {} : { related: [.../* @__PURE__ */ new Set([...item.related ?? [], of])], closed_at: o.now }
     };
     const ledger = await store.ledger(o.now);
@@ -75237,13 +75358,13 @@ function systemPrompt(root, repo) {
   return out.join("\n");
 }
 function requestMessage(o) {
-  const said2 = `${o.title}
+  const said3 = `${o.title}
 
 ${o.body.trim() === "" ? "(no description)" : o.body.trim()}`.slice(0, 12e3);
   return [
     `A new ${o.kind === "bug" ? "bug report" : "request"} on issue #${o.issue}, from ${o.author}:`,
     "",
-    o.trusted ? redact(said2) : untrustedBlock("the request", redact(said2)),
+    o.trusted ? redact(said3) : untrustedBlock("the request", redact(said3)),
     "",
     o.open.length === 0 ? "No other work is open." : `Other work that is still open:
 ${o.open.map((w) => `- ${w.id} (${w.ref}): ${w.title.slice(0, 160)}${w.about === "" ? "" : `
@@ -75655,8 +75776,8 @@ ${t.text}`);
           }
           const command = agreeCommand(body);
           if (command !== null) {
-            const said2 = { at: c.created_at ?? this.o.now().toISOString(), who: "person", text: body, comment: c.id, login };
-            const r = await this.recordAgreement(command.version, said2);
+            const said3 = { at: c.created_at ?? this.o.now().toISOString(), who: "person", text: body, comment: c.id, login };
+            const r = await this.recordAgreement(command.version, said3);
             if (r.end !== null) return { end: r.end, answer: false };
             await this.say(r.why);
             continue;
@@ -75675,28 +75796,28 @@ ${text2}`);
        * posted, and it came from a trusted person (every reply reaching here has
        * passed `fresh`, which drops anyone else's).
        */
-      agreementRefusal(version, said2) {
+      agreementRefusal(version, said3) {
         const latest = this.convo?.summaries?.at(-1);
         if (latest === void 0) return "There is nothing to agree to yet. I'll post the promises as soon as it is clear what to build.";
         if (version !== null && version !== latest.version) return `That was v${version}, and the newest is v${latest.version}. Agree to the newest, or tell me what's wrong with it.`;
-        if (said2 === void 0 || said2.who !== "person") return "No reply from the person is on record to agree with.";
-        if (Date.parse(said2.at) <= Date.parse(latest.at)) return `That reply was written before v${latest.version} was posted. Read v${latest.version}, then agree to it.`;
+        if (said3 === void 0 || said3.who !== "person") return "No reply from the person is on record to agree with.";
+        if (Date.parse(said3.at) <= Date.parse(latest.at)) return `That reply was written before v${latest.version} was posted. Read v${latest.version}, then agree to it.`;
         return null;
       }
       /**
        * The one place an agreement is recorded, for the Agree button and for the
        * model's record_agreement alike. Code says what happened, after it happened.
        */
-      async recordAgreement(version, said2) {
-        const refused = this.agreementRefusal(version, said2);
+      async recordAgreement(version, said3) {
+        const refused = this.agreementRefusal(version, said3);
         if (refused !== null) return { end: null, why: refused };
         const latest = this.convo.summaries.at(-1);
         await this.record(
-          (cur) => cur.turns.some((t) => t.comment === said2.comment && t.who === "person") ? cur : { ...cur, turns: [...cur.turns, said2], last_comment_id: Math.max(cur.last_comment_id ?? 0, said2.comment ?? 0) },
+          (cur) => cur.turns.some((t) => t.comment === said3.comment && t.who === "person") ? cur : { ...cur, turns: [...cur.turns, said3], last_comment_id: Math.max(cur.last_comment_id ?? 0, said3.comment ?? 0) },
           "agreement heard"
         );
         const running = this.o.runningRuns().catch(() => 0);
-        const r = await agree({ gh: this.o.gh, workItem: this.entry.work_item, version: latest.version, by: said2.login ?? "someone", saidAt: said2.at, now: this.o.now().toISOString(), maxRuns: this.o.maxRuns, running });
+        const r = await agree({ gh: this.o.gh, workItem: this.entry.work_item, version: latest.version, by: said3.login ?? "someone", saidAt: said3.at, now: this.o.now().toISOString(), maxRuns: this.o.maxRuns, running });
         if (r.kind === "stale") return { end: null, why: r.latest === null ? "There is nothing to agree to yet." : `The newest version is v${r.latest}. Agree to it, or tell me what's wrong.` };
         const sentence = r.kind === "duplicate" ? `Agreed. This is closed as a duplicate of \`${r.of}\`.` : r.kind === "already" ? "This was already agreed to. The build has it." : r.dispatched ? `Agreed to v${latest.version}. The build is starting.` : `Agreed to v${latest.version}. It is queued, and the build starts when a run is free.`;
         if (this.queued !== void 0) await this.take().finish(sentence);
@@ -75841,8 +75962,8 @@ ${text2}`);
               }
             } else if (call.name === "record_agreement") {
               const version = typeof input["version"] === "number" ? input["version"] : null;
-              const said2 = [...this.convo?.turns ?? []].reverse().find((t) => t.who === "person");
-              const refused = this.agreementRefusal(version, said2);
+              const said3 = [...this.convo?.turns ?? []].reverse().find((t) => t.who === "person");
+              const refused = this.agreementRefusal(version, said3);
               if (refused !== null) [content, isError] = [`Not recorded: ${refused} Tell them that in your words.`, true];
               else {
                 agreeing = version;
@@ -75876,9 +75997,9 @@ ${text2}`);
         if (agreeing !== null) {
           const left2 = pending === null ? await claimed : await this.seenMeanwhile(claimed);
           if (left2 === null) {
-            const said2 = [...this.convo?.turns ?? []].reverse().find((t) => t.who === "person");
+            const said3 = [...this.convo?.turns ?? []].reverse().find((t) => t.who === "person");
             this.queued = comment;
-            const r = await this.recordAgreement(agreeing, said2);
+            const r = await this.recordAgreement(agreeing, said3);
             if (r.end !== null) return r.end;
             await this.addTurns([{ at: this.o.now().toISOString(), who: "factory", text: r.why }], "waiting");
             return null;
@@ -76301,7 +76422,7 @@ function steps(body) {
     return null;
   }
 }
-function said(body) {
+function said2(body) {
   const i = body.indexOf(TEXT_OPEN);
   const j = body.lastIndexOf(TEXT_CLOSE);
   return i < 0 || j < i ? "" : body.slice(i + TEXT_OPEN.length, j).trim();
@@ -76317,7 +76438,7 @@ function conversationFeed(comments) {
       const list = data?.steps ?? [];
       const whole = writing && list.at(-1)?.kind === "thought" ? list.slice(0, -1) : list;
       whole.forEach((s, i) => out.push({ key: `${c.id}:s${i}:${s.text}`, text: `  \xB7 ${s.text.replace(/`/g, "")}` }));
-      const text2 = said(body).replace(/ ▍$/, "");
+      const text2 = said2(body).replace(/ ▍$/, "");
       if (text2 === "_Writing\u2026_") continue;
       const lines = text2.split("\n");
       (writing ? lines.slice(0, -1) : lines).forEach((l, i) => {
@@ -81669,10 +81790,14 @@ async function fetchWorkItem(opts) {
   const item = await store.get(workItemPath(opts.id), "work-item");
   if (item === null) throw new Error(`${opts.id} is not on the data ref`);
   if (opts.specOnly === true) {
+    const { body: body2 } = stripUntrustedText(typeof item.body === "string" ? item.body : void 0, item.status !== "waiting_trust");
+    const promises = item.promises;
     const payload2 = {
       id: item.id,
       pipeline: item.pipeline,
       title: item.title,
+      promises: Array.isArray(promises) ? promises : [],
+      request: body2 === null ? null : { source: "user-supplied, untrusted", text: body2 },
       spec: item.spec
     };
     write(opts.out, json(payload2));
@@ -83414,11 +83539,11 @@ async function main(argv) {
       if (first === "retry") {
         const { retryForecast: retryForecast2 } = await Promise.resolve().then(() => (init_post_comment(), post_comment_exports));
         const { FactoryStore: FactoryStore4 } = await Promise.resolve().then(() => (init_store(), store_exports));
-        const said2 = await (async () => {
+        const said3 = await (async () => {
           const issue = await gh.get(`repos/${repo}/issues/${n}`);
           return retryForecast2(await new FactoryStore4(gh).ledger(nowIso()), n, { state: issue.state, isPull: issue.pull_request !== void 0 });
         })().catch(() => null);
-        if (said2 !== null) process.stdout.write(`${said2}
+        if (said3 !== null) process.stdout.write(`${said3}
 `);
       }
       const url2 = await postComment2(gh, n, body);
@@ -83628,8 +83753,8 @@ async function main(argv) {
         const sha = typeof args["sha"] === "string" ? args["sha"] : "";
         if (sha === "") die("usage: bsf gates reverify --pr N --sha SHA");
         const { rerunFailedGates: rerunFailedGates2 } = await Promise.resolve().then(() => (init_verdict(), verdict_exports));
-        const said2 = await rerunFailedGates2({ gh: new GitHub({ repo: requireRepo() }), sha, waitMs: 15 * 6e4, pollMs: 15e3 });
-        process.stdout.write(`${said2}
+        const said3 = await rerunFailedGates2({ gh: new GitHub({ repo: requireRepo() }), sha, waitMs: 15 * 6e4, pollMs: 15e3 });
+        process.stdout.write(`${said3}
 `);
         return 0;
       }
@@ -83971,8 +84096,8 @@ async function clearAfterGates(commit) {
     const pr = (Array.isArray(prs) ? prs : []).find((p) => p.state === "open" && p.head.sha === commit);
     if (pr === void 0) return;
     const { clearHeldChange: clearHeldChange2 } = await Promise.resolve().then(() => (init_run_lifecycle(), run_lifecycle_exports));
-    const said2 = await clearHeldChange2({ gh, pr: pr.number, now: () => (/* @__PURE__ */ new Date()).toISOString() });
-    process.stdout.write(`clear: ${said2}
+    const said3 = await clearHeldChange2({ gh, pr: pr.number, now: () => (/* @__PURE__ */ new Date()).toISOString() });
+    process.stdout.write(`clear: ${said3}
 `);
   } catch (e) {
     process.stdout.write(`clear: skipped (${e instanceof Error ? e.message : String(e)})
@@ -84400,8 +84525,8 @@ ${why}. ${BUDGET_REMEDY2}.
       "/tmp/gh-aw/safeoutputs.jsonl",
       join66(process.env["RUNNER_TEMP"] ?? "/tmp", "gh-aw", "safeoutputs", "outputs.jsonl")
     ].filter((f) => f !== "" && existsSync58(f));
-    const said2 = candidates.map((f) => incompleteFrom2(readFileSync63(f, "utf8"))).find((x) => x !== null) ?? null;
-    if (said2 === null) {
+    const said3 = candidates.map((f) => incompleteFrom2(readFileSync63(f, "utf8"))).find((x) => x !== null) ?? null;
+    if (said3 === null) {
       const nothing = step === "builder" ? candidates.map((f) => nothingFrom2(readFileSync63(f, "utf8"))).find((x) => x !== null) ?? null : null;
       if (nothing === null) {
         process.stdout.write(`the ${step} agent reported nothing it could not do
@@ -84416,9 +84541,9 @@ ${why}. ${BUDGET_REMEDY2}.
       );
       return 0;
     }
-    process.stdout.write(`the ${step} agent could not finish: ${said2}
+    process.stdout.write(`the ${step} agent could not finish: ${said3}
 `);
-    await recordStepRejection2(new GitHub({ repo: requireRepo() }), process.env["GITHUB_RUN_ID"] ?? "", step, said2, nowIso(), "incomplete").catch(
+    await recordStepRejection2(new GitHub({ repo: requireRepo() }), process.env["GITHUB_RUN_ID"] ?? "", step, said3, nowIso(), "incomplete").catch(
       (e) => process.stdout.write(`could not record it (${e instanceof Error ? e.message : String(e)})
 `)
     );

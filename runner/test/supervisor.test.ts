@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,7 +14,13 @@ function run(cmd: string, dir: string, ms: number, env: Record<string, string> =
     let out = "";
     p.stdout.on("data", (d) => (out += d));
     p.stderr.on("data", (d) => (out += d));
-    const t = setTimeout(() => p.kill("SIGTERM"), ms);
+    // Windows has no signal that reaches the app the supervisor started, so the
+    // whole tree is ended there; otherwise every run left its app running.
+    const stop = (): void => {
+      if (process.platform === "win32" && p.pid !== undefined) spawnSync("taskkill", ["/pid", String(p.pid), "/T", "/F"]);
+      else p.kill("SIGTERM");
+    };
+    const t = setTimeout(stop, ms);
     p.on("exit", (code) => {
       clearTimeout(t);
       resolve({ code, out });

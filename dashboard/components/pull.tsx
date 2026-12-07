@@ -11,7 +11,7 @@ import { shownBefore } from "@/components/evidence";
 import { Proof } from "@/components/proof";
 import { mediaNames, repeatsProof } from "@/lib/evidence";
 import { Prose } from "@/components/prose";
-import { reportSummary } from "@bsf/shared";
+import { promiseChecklist, reportSummary } from "@bsf/shared";
 import { Check, Cross, Loading, Out, Pending, Problem, Spin, autoGrow } from "@/components/ui";
 
 type Method = "squash" | "merge" | "rebase";
@@ -45,6 +45,8 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
   // The PR's lead lines from the record the PR text was drawn from; a PR the factory did not write has only its text.
   const stored = proof.state === "ready" ? reportSummary(proof.data.map((q) => ({ role: q.role, report: q.report?.report ?? null }))) : [];
   const summary = stored.length > 0 ? stored : summaryOf(p.body);
+  // The same checklist the PR prints under its summary, from the same records.
+  const promised = proof.state === "ready" ? promiseChecklist(proof.data.map((q) => ({ role: q.role, report: q.report?.report ?? null }))) : [];
   // The proof drawn once at the top; the description's own pictures and every comment repeating them are folded below.
   const seenProof = new Set<string>([...(proof.state === "ready" ? shownBefore(proof.data.map((q) => q.report)) : []), ...mediaNames(p.body)]);
   const open = p.state === "open";
@@ -78,6 +80,12 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
             <li key={i}>{s}</li>
           ))}
         </ul>
+      )}
+      {promised.length > 0 && (
+        <section className="pr-promised" aria-label="What was promised">
+          <h3>What was promised</h3>
+          <Prose text={promised.join("\n")} breaks={false} />
+        </section>
       )}
       {p.merged && (
         <div className="merged-note">

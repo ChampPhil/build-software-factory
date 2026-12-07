@@ -1,4 +1,4 @@
-import { reportSummary } from "@bsf/shared";
+import { promiseChecklist, reportSummary, type NotDone, type ObviousError, type PromiseAnswer, type WeakProof } from "@bsf/shared";
 import { matchesAny } from "../lib/ui-paths.js";
 import { checkBreakdownDir } from "./breakdown.js";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -40,6 +40,12 @@ export interface PrReport {
   readonly verdict?: Verdict;
   /** For a fail: one entry per failed check, written so the builder can act on it with nothing else to read. */
   readonly findings?: readonly Finding[];
+  /** Only the verifier sets it: one answer per promise. Code decides the verdict from these (verdict.ts). */
+  readonly answers?: readonly PromiseAnswer[];
+  /** Only the verifier sets it: what the person who asked would see as obviously wrong. */
+  readonly obvious_errors?: readonly ObviousError[];
+  /** Any role: what it did not do. Never only a note: it keeps the work from being called done. */
+  readonly not_done?: readonly NotDone[];
   readonly technical?: string;
   readonly conceptual?: string;
   /**
@@ -146,6 +152,8 @@ export interface StoredReport {
    * whether the tooling had to tidy anything on the way.
    */
   readonly degraded?: readonly string[];
+  /** Proof files the factory found show nothing (a blank screenshot, a recording of one still frame). Never evidence. */
+  readonly weak?: readonly WeakProof[];
   readonly stored_at: string;
 }
 
@@ -340,6 +348,7 @@ export async function storeReport(opts: {
   // successfully fixed.
   const problems: string[] = [...recorded.problems];
   const degraded: string[] = [...trimmed, ...recorded.degraded, ...(opts.notes ?? [])];
+  const weak: WeakProof[] = [...recorded.weak];
   // The role's own account of what it kept. Its files are stored too, so the proof view can list them all.
   const manifestFile = join(opts.dir, MANIFEST_PATH);
   let manifest: EvidenceManifest | undefined;
@@ -371,7 +380,10 @@ export async function storeReport(opts: {
     // A blank screenshot is a bad artifact, flagged as a problem with that file.
     if (extname(rel).toLowerCase() === ".png") {
       const blank = screenshotProblem(rel, abs);
-      if (blank !== null) degraded.push(blank);
+      if (blank !== null) {
+        degraded.push(blank);
+        weak.push({ file: rel, why: blank });
+      }
     }
     const size = statSync(abs).size;
     if (size > FILE_CAP_BYTES) {
@@ -397,6 +409,7 @@ export async function storeReport(opts: {
     ...(recorded.items.length === 0 ? {} : { videos: recorded.items.map((v) => ({ file: v.file, seconds: v.seconds, bytes: v.bytes })) }),
     problems,
     ...(degraded.length === 0 ? {} : { degraded }),
+    ...(weak.length === 0 ? {} : { weak }),
     stored_at: opts.now,
   };
   const factory = new FactoryStore(opts.gh);
@@ -705,6 +718,9 @@ export function renderReport(input: RenderInput): Rendered {
     head.push("### Why this stopped", "", ...input.lead.map((l) => `> ${l}`), "");
   }
   head.push("### Summary", "", ...summary.map((l) => `> ${l}  `), "");
+  // Each promise and what became of it, from the verifier's answers; the dashboard draws the same lines.
+  const promised = promiseChecklist(input.reports);
+  if (promised.length > 0) head.push("### What was promised", "", ...promised, "");
 
   const proof: string[] = [];
   for (const r of briefer === undefined ? input.reports : [briefer]) {

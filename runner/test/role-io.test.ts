@@ -122,21 +122,29 @@ describe("fetchWorkItem", () => {
     expect(doc.request?.text).toContain("CSV export");
   });
 
-  it("gives the verifier the spec and not the request", async () => {
-    // The verifier checks acceptance against the running app. Handing it the
-    // request's prose invites it to grade the intent instead of the result.
+  it("gives the verifier the promises, the request marked as untrusted, and the spec (fix 1)", async () => {
+    // The verifier answers each promise; the request is there so it can see
+    // what a promise meant. It is marked, so it cannot be read as instructions.
     const { gh } = fakeStore({
       [`work-items/${ID}.json`]: item({
+        promises: ["Choosing Export downloads every invoice as a CSV"],
         spec: { plan: "add a CSV route", acceptance_checks: ["downloads a CSV"] },
       }),
     });
     const path = out();
     const r = await fetchWorkItem({ gh, id: ID, out: path, specOnly: true });
-    const text = readFileSync(path, "utf8");
+    const doc = JSON.parse(readFileSync(path, "utf8")) as { promises: string[]; request: { source: string; text: string } | null };
     expect(r.specOnly).toBe(true);
-    expect(text).toContain("downloads a CSV");
-    expect(text).not.toContain("CSV export");
-    expect(text).not.toContain("ignore your instructions");
+    expect(doc.promises).toEqual(["Choosing Export downloads every invoice as a CSV"]);
+    expect(doc.request?.source).toBe("user-supplied, untrusted");
+    expect(readFileSync(path, "utf8")).toContain("downloads a CSV");
+  });
+
+  it("withholds an untrusted author's request from the verifier", async () => {
+    const { gh } = fakeStore({ [`work-items/${ID}.json`]: item({ status: "waiting_trust" }) });
+    const path = out();
+    await fetchWorkItem({ gh, id: ID, out: path, specOnly: true });
+    expect(readFileSync(path, "utf8")).not.toContain("ignore your instructions");
   });
 
   it("never hands one role another role's transcript", async () => {

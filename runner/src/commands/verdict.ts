@@ -1,4 +1,6 @@
+import { decide, type Decision } from "@bsf/shared";
 import type { FactoryStore } from "../lib/store.js";
+import { workItemPath } from "../lib/store.js";
 import { reportPath, type Finding, type StoredReport, type Verdict } from "./pr-report.js";
 
 /**
@@ -14,6 +16,11 @@ import { reportPath, type Finding, type StoredReport, type Verdict } from "./pr-
  * A verdict only counts for the commit it was given on. A report left over
  * from an earlier attempt describes code that no longer exists, so it is
  * never applied to a newer head.
+ *
+ * The verifier does not decide the verdict. It answers each promise and names
+ * any obvious error; `decide` (in @bsf/shared) turns those answers, and any
+ * step's "I didn't do this", into pass, fail or could-not-verify. A verdict
+ * word the verifier writes on its own is ignored.
  */
 
 /**
@@ -27,6 +34,41 @@ export interface VerifierOutcome {
   readonly verdict: Verdict | null;
   readonly findings: readonly Finding[];
   readonly stored: StoredReport | null;
+  /** What only a person can give: promises that could not be checked, steps that need a person. */
+  readonly needs?: readonly string[];
+}
+
+/** A report's "I didn't do this" counts for this commit, or when the role did not say which commit it worked on. */
+const forCommit = (r: StoredReport | null, commit: string): boolean => r !== null && (r.commit === undefined || r.commit === commit);
+
+/**
+ * The verdict, findings and needs for a commit, from the reports and the agreed promises.
+ *
+ * @param verifier - the verifier's stored report for this commit
+ * @param promises - the work item's promises (empty for an item from before 1.0)
+ * @param others - other roles' stored reports, for their "I didn't do this"
+ */
+export function judged(verifier: StoredReport, promises: readonly string[], others: readonly StoredReport[]): VerifierOutcome & { readonly decision: Decision } {
+  const decision = decide({
+    promises,
+    answers: verifier.report.answers,
+    obviousErrors: verifier.report.obvious_errors,
+    notDone: [verifier, ...others].flatMap((r) => (r.report.not_done ?? []).map((notDone) => ({ role: r.role, notDone }))),
+    weak: [verifier, ...others].flatMap((r) => r.weak ?? []),
+  });
+  // What the builder reads on its next try: every failure, in the words that name it.
+  // A finding the verifier wrote for the same check carries the route and the measurement, so it is kept in its place.
+  const written = new Map((verifier.report.findings ?? []).map((f) => [f.check.trim().toLowerCase(), f]));
+  const fromDecision: Finding[] = decision.failed.map((f) => written.get(f.what.trim().toLowerCase()) ?? { check: f.what, expected: f.what, observed: f.why, ...(f.files === undefined ? {} : { evidence: f.files }) });
+  const named = new Set(fromDecision.map((f) => f.check));
+  const extra = decision.failed.length === 0 ? [] : (verifier.report.findings ?? []).filter((f) => !named.has(f.check));
+  return {
+    verdict: decision.verdict,
+    findings: decision.verdict === "fail" ? [...fromDecision, ...extra] : [],
+    stored: verifier,
+    needs: decision.needs,
+    decision,
+  };
 }
 
 /**
@@ -41,11 +83,14 @@ export async function verifierOutcome(store: FactoryStore, workItem: string, com
   if (stored === null || stored.commit === undefined || stored.commit !== commit) {
     return { verdict: null, findings: [], stored: null };
   }
-  return {
-    verdict: stored.report.verdict ?? null,
-    findings: stored.report.findings ?? [],
-    stored,
-  };
+  const item = await store.data.readJson<{ promises?: readonly string[] }>(workItemPath(workItem)).catch(() => null);
+  const others: StoredReport[] = [];
+  for (const role of ["builder", "hardener"]) {
+    const r = await store.data.readJson<StoredReport>(reportPath(workItem, role)).catch(() => null);
+    if (r !== null && forCommit(r, commit)) others.push(r);
+  }
+  const { decision: _d, ...outcome } = judged(stored, item?.promises ?? [], others);
+  return outcome;
 }
 
 /**
@@ -170,7 +215,7 @@ export function agentVerifiedOn(runs: readonly GatesCheckRun[]): boolean {
  * `infrastructure`: the check itself could not run. The change was not
  * judged, so it must not use up an attempt, and a builder cannot fix it.
  */
-export type FailureKind = "change_rejected" | "infrastructure";
+export type FailureKind = "change_rejected" | "infrastructure" | "needs_person";
 
 /**
  * Decide which kind of failure a failed gate was.
@@ -184,5 +229,7 @@ export type FailureKind = "change_rejected" | "infrastructure";
  */
 export function failureKind(onlyAgentFailed: boolean, outcome: VerifierOutcome): FailureKind {
   if (!onlyAgentFailed) return "change_rejected";
-  return outcome.verdict === "fail" ? "change_rejected" : "infrastructure";
+  if (outcome.verdict === "fail") return "change_rejected";
+  // The verifier judged and named what only a person can give: running it again cannot help.
+  return (outcome.needs ?? []).length > 0 ? "needs_person" : "infrastructure";
 }
