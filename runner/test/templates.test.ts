@@ -40,7 +40,7 @@ const TEMPLATES = join(ROOT, "templates");
 const WORKFLOWS = join(TEMPLATES, "workflows");
 
 /** Every role with a workflow of its own. */
-const ROLES = ["triage", "spec", "builder", "verifier", "briefer", "gardener", "hardener", "scorer"] as const;
+const ROLES = ["triage", "spec", "builder", "verifier", "briefer", "gardener", "hardener", "scorer", "picture"] as const;
 
 /**
  * The roles a factory configures: a model in factory.yaml, a role file, a

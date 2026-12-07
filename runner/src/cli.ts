@@ -372,7 +372,11 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
 
   bsf recompile-prepare
       Apply the frozen sandbox's research hosts to the spec role's network, ready for gh aw compile.
-  bsf surfaces discover [--write] [--guidance]   (list the repo's surfaces; --write records .factory/definition/capture-profile.json)
+  bsf surfaces discover [--guidance]   (hints from library names and manifests, for the picture agent; not the picture)
+  bsf picture due [--force true]   (is a rebuild of the picture of the repo due?)
+  bsf picture collect --out DIR [--since COMMIT]   (what the picture agent reads)
+  bsf picture write --dir DIR   (check the agent's draft and store the picture on the data ref)
+  bsf picture show [--part NAME] [--guidance]   (the picture every pipeline reads, with its date)
   bsf evidence add --role R --kind K --file REL --observed O --line "..." [--check T] [--route R] [--viewport WxH]
       Record one artifact you kept (screenshot, recording, capture, query_result, log, report) in your
       evidence manifest: what check it addresses, whether it holds, and one factual line.
@@ -771,6 +775,15 @@ async function main(argv: readonly string[]): Promise<number> {
       return (await import("./commands/setup-command.js")).setupCommand(second, args, command.slice(2));
     case "surfaces":
       return (await import("./commands/surfaces-command.js")).surfacesCommand(second, args);
+    case "picture": {
+      const cfg = await factoryConfig();
+      return (await import("./commands/picture-command.js")).pictureCommand(second, args, {
+        gh: new GitHub({ repo: requireRepo() }),
+        refreshDays: cfg.context?.refresh_days ?? 4,
+        now: nowIso(),
+        setOutput,
+      });
+    }
     case "evidence":
       return (await import("./commands/evidence-command.js")).evidenceCommand(second, args);
     case "practice":
@@ -1446,6 +1459,7 @@ interface FactoryConfig {
   data?: { media_retention_months?: number };
   limits?: { retry_cap?: number; request_attempts?: number; max_step_usd?: number; step_time_budget_sec?: number; concurrency?: { max_runs?: number } };
   review?: { every_days?: number; run_early_at_runs?: number; skip_below_runs?: number };
+  context?: { refresh_days?: number };
   pipelines?: Record<string, { auto_merge?: boolean; max_prs_per_run?: number }>;
   enforcement?: { merge_queue?: "auto" | "native" | "fallback" };
   triggers?: Record<string, boolean>;
@@ -1658,12 +1672,23 @@ async function chiefOfStaff(cfg: FactoryConfig, gh: GitHub): Promise<{ router?: 
       complete: anthropicComplete(key, model),
       model,
       context: async () => {
+        // The same loader every pipeline reads: the agent's picture, with the owners' corrections on top.
         const ref = await gh.defaultBranch();
-        const [featureMap, history] = await Promise.all([
-          gh.fileAtRef(".factory/definition/context/feature-map.md", ref).catch(() => null),
-          gh.fileAtRef(".factory/definition/context/history.md", ref).catch(() => null),
-        ]);
-        const h = history ?? "";
+        const { loadContext } = await import("./lib/picture.js");
+        const { FactoryStore } = await import("./lib/store.js");
+        const store = new FactoryStore(gh);
+        const ctx = await loadContext({
+          data: (p) => store.data.read(p),
+          repo: () => null,
+        }, nowIso());
+        const owners = async (name: string): Promise<string | null> => gh.fileAtRef(`.factory/definition/context/${name}.md`, ref).catch(() => null);
+        const note = async (name: string): Promise<string> => {
+          const person = await owners(name);
+          const a = ctx.notes[name] ?? "";
+          return a === "" ? (person ?? "") : person === null || person.trim() === "" ? a : `${a}\n\n${person}`;
+        };
+        const [featureMap, history] = await Promise.all([note("feature-map"), note("history")]);
+        const h = history;
         return { featureMap: cap(featureMap, 6000), history: h.length > 3000 ? h.slice(-3000) : h };
       },
       charge: async (usd, chargeKey) => {
@@ -4214,6 +4239,7 @@ async function modelsCommand(): Promise<number> {
   // A factory set up before the briefer existed names no model for it; the
   // spec's, which is the one chosen for writing, stands in until it does.
   setOutput("model_briefer", models["briefer"] ?? models["spec"] ?? "");
+  setOutput("model_picture", models["picture"] ?? models["builder"] ?? "");
   setOutput("garden_max_prs", String(cfg.pipelines?.["gardening"]?.max_prs_per_run ?? 5));
   for (const r of roles) process.stdout.write(`${r}: ${models[r] ?? ""}\n`);
   return 0;

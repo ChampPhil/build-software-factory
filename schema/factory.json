@@ -60,6 +60,10 @@
           "description": "Writes the briefing a person reads before the diff. Optional: a factory that names none uses the spec's model.",
           "type": "string"
         },
+        "picture": {
+          "description": "Reads the code and builds the picture of the repo. Optional: a factory that names none uses the builder's model.",
+          "type": "string"
+        },
         "chief_of_staff": {
           "type": "string"
         },
@@ -131,6 +135,18 @@
               "type": "boolean"
             }
           }
+        }
+      }
+    },
+    "context": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The picture of the repo (its surfaces, feature map, fundamentals, practices, history, journeys), which an agent rebuilds from the code.",
+      "properties": {
+        "refresh_days": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Rebuild the picture when it is this many days old. Default 4."
         }
       }
     },
