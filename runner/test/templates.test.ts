@@ -472,6 +472,13 @@ describe("trigger workflows", () => {
   it("intake queues pending runs rather than cancelling them, so no request is lost", () => {
     const text = readFileSync(join(WORKFLOWS, "factory-intake.yml"), "utf8");
     expect(text).toContain("cancel-in-progress: false");
+    // GitHub keeps one pending run per group unless the group queues.
+    expect(text).toContain("queue: max");
+  });
+
+  it("intake is one job: a second job only added a machine start to every event", () => {
+    const doc = load("factory-intake.yml") as { jobs: Record<string, unknown> };
+    expect(Object.keys(doc.jobs)).toEqual(["intake"]);
   });
 });
 

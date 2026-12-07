@@ -31,6 +31,7 @@ import {
   type IssueComment,
 } from "./brainstorm.js";
 import { detectRequestKind, type IncomingEvent } from "./intake.js";
+import { mangledRetry, retryRequested } from "./intake-run.js";
 import { setStatus } from "./live.js";
 import { redact } from "./mine.js";
 import { isTrustedActor } from "./policy.js";
@@ -325,6 +326,16 @@ class Conversation {
   }
 
   /* ----------------------------------------------------------------- replies */
+
+  /** Whether the newest comment is a trusted person's /retry: a request starting again. */
+  private async restartAsked(): Promise<boolean> {
+    const list = (await this.comments(false).catch(() => null)) ?? [];
+    const newest = [...list].sort((a, b) => b.id - a.id).find((c) => !wroteByFactory(c));
+    if (newest === undefined) return false;
+    const body = newest.body ?? "";
+    if (!retryRequested(body) && !mangledRetry(body)) return false;
+    return this.trusted(newest.user?.login ?? "", newest.author_association ?? "NONE", false);
+  }
 
   private async comments(etag: boolean): Promise<IssueComment[] | null> {
     const path = `repos/${this.o.gh.repo}/issues/${this.o.issue}/comments?per_page=100&since=${encodeURIComponent(this.since)}`;
@@ -715,7 +726,13 @@ class Conversation {
     const found = await this.findEntry();
     const kind = this.kind();
     if (found === null) {
-      if (this.o.eventName === "issue_comment") return this.report("skipped", "no request is open for this issue");
+      // A comment that starts the request again (/retry, after a closed PR or a
+      // dropped request) is answered at once, like a new issue: intake opens
+      // the request alongside, and this job learns it on the way. Waiting for
+      // intake to start this job again made the person wait 84 s (#120).
+      if (this.o.eventName === "issue_comment" && !((kind === "feature" || kind === "bug") && (await this.restartAsked()))) {
+        return this.report("skipped", "no request is open for this issue");
+      }
       if (kind === "tidy" || kind === "harden") return this.report("skipped", `a ${kind} request is not talked through`);
       const author = this.issue.user?.login ?? "";
       if (!(await this.trusted(author, this.issue.author_association ?? "NONE", this.issue.user?.type === "Bot"))) {

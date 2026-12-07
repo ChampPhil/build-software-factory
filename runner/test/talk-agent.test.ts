@@ -182,6 +182,35 @@ describe("the conversation, end to end", () => {
     expect(w.dispatched).toHaveLength(1);
   });
 
+  it("answers a /retry on an issue with no open request at once, before intake has recorded it", async () => {
+    // #120: a /retry after a closed PR waited 84 s for intake to start the
+    // conversation again. The reply now comes first; the request is learnt on the way.
+    const w = world();
+    w.person("/retry");
+    const model = scripted([{ text: "Starting again. CSV or JSON?" }]);
+    let firstReplyAt: number | null = null;
+    let seeded = false;
+    const r = await runTalk(
+      options(w, model.ask, { eventName: "issue_comment", itemWaitMs: 600_000 }, (elapsed) => {
+        if (firstReplyAt === null && w.comments.some((c) => c.body.includes("bsf:talk-data"))) firstReplyAt = elapsed;
+        if (elapsed >= 30_000 && !seeded) {
+          seeded = true;
+          void w.seed();
+        }
+      }),
+    );
+    expect(r.kind).not.toBe("skipped");
+    expect(firstReplyAt).not.toBeNull();
+    expect(firstReplyAt!).toBeLessThan(30_000);
+  });
+
+  it("still leaves an ordinary comment on an issue with no open request to intake", async () => {
+    const w = world();
+    w.person("any update?");
+    const r = await runTalk(options(w, scripted([]).ask, { eventName: "issue_comment" }));
+    expect(r.kind).toBe("skipped");
+  });
+
   it("shows a reply was read while intake is still recording the request", async () => {
     const w = world();
     const model = scripted([{ text: "CSV or JSON?" }, { text: "CSV it is." }]);
