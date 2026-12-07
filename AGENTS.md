@@ -28,3 +28,7 @@ In practice:
 - One idea per sentence. No jargon, no internal names, no long links in the text.
 - Say what happened, why it matters, and the one thing the person can do next.
 - If something failed, say the real cause, not a nearby one.
+
+## How to work with the person
+
+**If you can research something and you are unsure about it, research it.** Read the code, run the command, open the page, check the history. Do not tell the person "I haven't checked that" when checking was possible. Say what you found, and how you found it. Only say you could not check something when you really could not (for example, you have no access), and then say what stopped you.
