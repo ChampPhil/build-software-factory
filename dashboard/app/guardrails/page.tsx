@@ -7,7 +7,8 @@ import { reviewDueNow, reviewInputFrom } from "@/lib/review-due";
 import { quoteOf, sourceLink, whereOf } from "@/lib/corrections";
 import { day, pct, plural } from "@/lib/view";
 import { plainText } from "@/lib/markdown";
-import { groupInstalled, ruleName } from "@/lib/rules";
+import { groupInstalled } from "@/lib/rules";
+import { belowPromotionBar, enforcedOutright, guardrailTitle, needsReview, sourceSentence } from "@/lib/guardrails";
 import type { ReviewFile } from "@/lib/types";
 import { useApp } from "@/components/app";
 import { Bar, EmptyState, Loading, Out, Problem } from "@/components/ui";
@@ -41,6 +42,10 @@ export default function Guardrails() {
   // Installed candidates are the factory's rules, so they sit with the installed list; only the rest were "decided earlier".
   const decided = all.filter((c) => c.status !== "pending" && c.status !== "installed");
   const groups = groupInstalled(all);
+  const toReview = groups
+    .flatMap((g) => g.items)
+    .filter((c) => !held(`candidate-decided:${c.id}`) && needsReview(c))
+    .map((c) => ({ c, why: belowPromotionBar(c) }));
   const installedCount = groups.reduce((n, g) => n + g.items.length, 0);
   const rules = Object.entries(baselines?.rules ?? {}).sort((a, b) => Number(a[1].retired === true) - Number(b[1].retired === true) || b[1].count - a[1].count);
   const reviews = improvement.state === "ready" ? improvement.data.reviews : [];
@@ -64,18 +69,13 @@ export default function Guardrails() {
             ) : (
               pending.filter((c) => !held(`candidate-decided:${c.id}`)).map((c) => (
                 <article className="cand" key={c.id}>
-                  <h3>{ruleName(c.problem_class)}</h3>
+                  <h3>{guardrailTitle(c)}</h3>
                   <p>
                     Seen {plural(c.occurrences, "time")}
                     {c.first_seen !== undefined && c.last_seen !== undefined ? `, between ${day(c.first_seen)} and ${day(c.last_seen)}` : ""}.
                     {c.critical_logic === true ? " It touches critical logic, so a slip here costs more." : ""}
                   </p>
-                  {c.sources.slice(0, 2).map((s, i) => (
-                    <p className="voice small" key={i}>
-                      {s.quote !== undefined ? <>&ldquo;{plainText(s.quote)}&rdquo;</> : s.kind.replace(/_/g, " ")}
-                      {s.pr !== undefined && <span className="muted small"> on #{s.pr}</span>}
-                    </p>
-                  ))}
+                  {sourceSentence(c) !== null && <p className="voice small">&ldquo;{sourceSentence(c)}&rdquo;</p>}
                   <p className="muted small">Adding it starts a hardening run that writes {FIX[c.proposed_fix] ?? "a guardrail"}, with an example it must catch.</p>
                   <div className="acts">
                     <button className="btn go" type="button" onClick={() => void act(() => client.decideCandidate(c.id, "accept"), "Accepted. Hardening starts shortly.", `candidate-decided:${c.id}`)}>
@@ -94,7 +94,7 @@ export default function Guardrails() {
                 <ul className="plain-list">
                   {decided.map((c) => (
                     <li key={c.id} className="guard-row">
-                      <span className="guard-name">{ruleName(c.problem_class)}</span>
+                      <span className="guard-name">{guardrailTitle(c)}</span>
                       <span className={c.status === "accepted" ? "badge busy" : "badge"}>{c.status === "accepted" ? "Accepted, being written" : "Turned down"}</span>
                     </li>
                   ))}
@@ -117,15 +117,36 @@ export default function Guardrails() {
                 </h3>
                 <p className="muted small">{g.kind.note}</p>
                 <ul className="guard-list">
-                  {g.items.map((c) => (
+                  {g.items.filter((c) => !held(`candidate-decided:${c.id}`)).map((c) => (
                     <li key={c.id} className="guard-row">
-                      <span className="guard-name">{ruleName(c.problem_class)}</span>
+                      <span className="guard-name">{guardrailTitle(c)}</span>
                       <span className="badge done">Installed</span>
+                      <span className={enforcedOutright(c) ? "badge done" : "badge"}>{enforcedOutright(c) ? "Enforced outright" : "Guidance, not enforced"}</span>
+                      {sourceSentence(c) !== null && <span className="guard-source muted small">From: &ldquo;{sourceSentence(c)}&rdquo;</span>}
+                      <button className="btn small" type="button" onClick={() => void act(() => client.decideCandidate(c.id, "reject"), "Removal requested. It goes through the factory's intake like any decision here.", `candidate-decided:${c.id}`)}>
+                        Remove
+                      </button>
                     </li>
                   ))}
                 </ul>
               </div>
             ))}
+            {toReview.length > 0 && (
+              <div className="guard-group review-list">
+                <h3 className="sub">
+                  To review <span className="muted">{toReview.length}</span>
+                </h3>
+                <p className="muted small">These were installed without clearing the bar a new rule has to: an instruction, specific, scoped, and repeated or confirmed. Nothing is removed for you. Keep the ones that are right and remove the rest.</p>
+                <ul className="guard-list">
+                  {toReview.map(({ c, why }) => (
+                    <li key={c.id} className="guard-row">
+                      <span className="guard-name">{guardrailTitle(c)}</span>
+                      <span className="muted small">Missing: {why.map((w) => (w === "repeated" ? "repeated or confirmed" : w)).join(", ")}.</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {rules.length > 0 && (
               <>
                 <h3 className="sub">Checks with old cases to clear</h3>
@@ -200,7 +221,7 @@ export default function Guardrails() {
                   const quote = quoteOf(i.body);
                   return (
                     <li key={i.id}>
-                      <p className="voice small">{quote === "" ? i.title : <>&ldquo;{quote}&rdquo;</>}</p>
+                      <p className="voice small">{quote === "" ? `A correction by ${i.source.actor}` : <>&ldquo;{plainText(quote, 240)}&rdquo;</>}</p>
                       <p className="muted small">
                         {i.source.actor} {whereOf(i)}. {i.status.replace(/_/g, " ")}.{" "}
                         <Link href={`/request/?id=${encodeURIComponent(i.id)}`}>The hardening request</Link>
@@ -234,7 +255,7 @@ export default function Guardrails() {
           <section>
             <h2 className="part">How strict it is</h2>
             <p className="muted">
-              {plural(installedCount + rules.length, "guardrail")}, {plural(rules.filter(([, r]) => r.retired === true || r.count === 0).length + installedCount, "enforced outright", "enforced outright")}, {plural(rules.reduce((n, [, r]) => n + (r.retired === true ? 0 : r.count), 0), "old case")} left to clear.
+              {plural(installedCount + rules.length, "guardrail")}, {plural(rules.filter(([, r]) => r.retired === true || r.count === 0).length + groups.flatMap((g) => g.items).filter(enforcedOutright).length, "enforced outright", "enforced outright")}, {plural(rules.reduce((n, [, r]) => n + (r.retired === true ? 0 : r.count), 0), "old case")} left to clear.
             </p>
           </section>
           {latest !== undefined && (

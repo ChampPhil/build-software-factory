@@ -5,13 +5,14 @@ import { useState } from "react";
 import { useWorkItems } from "@/lib/data";
 import { PIPE, REQUEST_FILTERS, ago, pipeName, requestIds, requestsFrom, sortRequests, SOURCE, type RequestFilter } from "@/lib/view";
 import { useApp } from "@/components/app";
+import { PhaseLine } from "@/components/run-view";
 import { Badge, Loading, Problem, Skel } from "@/components/ui";
 import { useTitle } from "@/components/title";
 import { EmptyFactoryNote } from "@/components/empty-factory";
 
 /** Everything the factory has been asked to do, whatever it came in as. */
 export default function Requests() {
-  const { client, ledger, issues, installed, compose, pendingRequests, signals, ready } = useApp();
+  const { client, ledger, issues, installed, compose, pendingRequests, signals, ready, live } = useApp();
   useTitle("Requests");
   const L = ledger.state === "ready" ? ledger.data : null;
   const docs = useWorkItems(client, requestIds(L, 60));
@@ -99,6 +100,10 @@ export default function Requests() {
                 </span>
                 <span role="cell">
                   <Badge status={r.status} blocked={r.blocked} />
+                  {(() => {
+                    const g = live.state === "ready" ? live.data.find((l) => l.work_item === r.id) : undefined;
+                    return g === undefined ? null : <PhaseLine live={g} requestKind={r.request_kind} />;
+                  })()}
                 </span>
                 <span role="cell">{pipeName(r.pipeline)}</span>
                 <span role="cell">{r.doc === null ? "" : r.doc.source.actor === "factory" ? (SOURCE[r.doc.source.kind] ?? r.doc.source.kind) : r.doc.source.actor}</span>

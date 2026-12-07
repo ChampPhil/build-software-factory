@@ -26,7 +26,7 @@ describe("the live feed", () => {
     expect(parseLivePayload(null)).toBeNull();
   });
 
-  it("says fresh, quiet after three minutes, and may-have-stalled after ten", () => {
+  it("says fresh, quiet after two minutes, and may-have-stalled after ten", () => {
     const at = Date.parse("2026-12-04T10:00:00Z");
     expect(freshness("2026-12-04T10:00:00Z", at + 60_000)).toBe("fresh");
     expect(freshness("2026-12-04T10:00:00Z", at + 4 * 60_000)).toBe("quiet");
