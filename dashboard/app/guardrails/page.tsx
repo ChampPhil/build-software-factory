@@ -123,7 +123,7 @@ export default function Guardrails() {
                       <span className="badge done">Installed</span>
                       <span className={enforcedOutright(c) ? "badge done" : "badge"}>{enforcedOutright(c) ? "Enforced outright" : "Guidance, not enforced"}</span>
                       {sourceSentence(c) !== null && <span className="guard-source muted small">From: &ldquo;{sourceSentence(c)}&rdquo;</span>}
-                      <button className="btn small" type="button" onClick={() => void act(() => client.decideCandidate(c.id, "reject"), "Removal requested. It goes through the factory's intake like any decision here.", `candidate-decided:${c.id}`)}>
+                      <button className="btn small" type="button" onClick={() => void act(() => client.removeGuardrail(c.id), "Removal requested. The factory opens a change for you to review.", `candidate-decided:${c.id}`)}>
                         Remove
                       </button>
                     </li>

@@ -254,6 +254,11 @@ export class GitHubClient {
     });
   }
 
+  /** Ask the factory to take an installed guardrail out. It becomes a reviewed definition change, not an instant delete. */
+  async removeGuardrail(id: string): Promise<void> {
+    await this.dispatchWorkflow("factory-intake.yml", await this.defaultBranch(), { kind: "guardrail_remove", title: id });
+  }
+
   /** Send one dashboard decision to the factory's intake (the browser cannot write the data ref). */
   async dispatchIntake(kind: string, title: string, body?: string): Promise<void> {
     await this.dispatchWorkflow("factory-intake.yml", await this.defaultBranch(), {

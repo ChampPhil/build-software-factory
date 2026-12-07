@@ -377,6 +377,19 @@ export function candidateDecision(
   return { id, status: kind === "candidate_accept" ? "accepted" : "rejected", by: payload.sender?.login ?? "unknown" };
 }
 
+/**
+ * `kind=guardrail_remove` on a dispatch, with the guardrail's id as the title: a
+ * person pressing Remove on the Guardrails page. Rules live in the repo and
+ * change only by reviewed PRs, so this becomes a definition request to take
+ * that rule out, and the change is reviewed like any other.
+ */
+export function guardrailRemoval(eventName: string, payload: Payload): { readonly id: string; readonly by: string; readonly why: string } | null {
+  if (eventName !== "workflow_dispatch") return null;
+  const id = (payload.inputs?.["title"] ?? "").trim();
+  if (payload.inputs?.["kind"] !== "guardrail_remove" || id === "") return null;
+  return { id, by: payload.sender?.login ?? "unknown", why: (payload.inputs?.["body"] ?? "").trim() };
+}
+
 /** Whether a comment is `/retry` (optionally followed by a reason). */
 export function retryRequested(body: string | null | undefined): boolean {
   return body != null && /^\s*\/{1,2}(retry|build-anyway)(\s|$)/.test(body);
@@ -449,6 +462,15 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
       };
     }
   }
+  const removal = guardrailRemoval(opts.eventName, payload);
+  if (removal !== null) {
+    fromCandidate = {
+      id: eventId(payload, opts.now), kind: "practice_declared", at: opts.now, actor: removal.by, actor_association: "COLLABORATOR",
+      title: `Remove guardrail ${removal.id}`.slice(0, 120),
+      body: [`${removal.by} pressed Remove on guardrail ${removal.id} on the Guardrails page.`, removal.why === "" ? "" : `Why: ${removal.why}`, "", "Take this rule out of .factory/guardrails/ and say in the PR which file changed. If other rules or the policy depend on it, say so instead of removing it."].filter((l, i) => i !== 1 || l !== "").join("\n"),
+      ref: `guardrail:${removal.id}`,
+    };
+  }
   // The dashboard's direct controls: a standing goal added or removed, a route changed.
   const control = controlDispatch(opts.eventName, payload);
   if (control !== null) await applyControl(store, control, opts.now);
@@ -470,7 +492,7 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
       }
     }
   }
-  const normalized = picked !== null ? fromCandidate : control !== null || focused ? null : normalizeEvent(opts.eventName, payload, opts.now, opts.ci);
+  const normalized = picked !== null || removal !== null ? fromCandidate : control !== null || focused ? null : normalizeEvent(opts.eventName, payload, opts.now, opts.ci);
   const raw = normalized?.kind === "human_push" ? await enrichPush(opts.gh, normalized, payload) : normalized;
   const incoming =
     raw === null

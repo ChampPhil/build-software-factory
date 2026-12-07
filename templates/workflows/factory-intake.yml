@@ -47,7 +47,7 @@ on:
         required: false
         type: string
       kind:
-        description: What kind of request this is; the dashboard (candidate, standing_goal_add, standing_goal_remove, route_override) and a local session's correction hook set it
+        description: What kind of request this is; the dashboard (candidate, guardrail_remove, standing_goal_add, standing_goal_remove, route_override) and a local session's correction hook set it
         required: false
         type: string
 
