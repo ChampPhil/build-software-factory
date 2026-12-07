@@ -19,7 +19,15 @@ describe("merged counts every merge, and 'no edits' is measured at the merge (FE
   it("does not read an unmeasured merge as a clean one", () => {
     const r = runRollup(input([run("a", {})]));
     expect(r.metrics.merged).toBe(1);
-    expect(r.metrics.automation_rate).toBe(0);
+    expect(r.metrics.automation_rate).toBeUndefined();
+  });
+  it("does not count a run marked merged while its work item is still in review (a run an older runner closed by mistake)", () => {
+    const item = (id: string, status: string) => ({ id, pipeline: "product_work", status, priority: "normal", created_at: "2026-12-01T00:00:00Z" }) as never;
+    const r = runRollup({
+      ...input([run("a", { work_item: "wi_a" }), run("b", { work_item: "wi_b" })]),
+      workItems: [item("wi_a", "in_review"), item("wi_b", "merged")],
+    });
+    expect(r.metrics.merged).toBe(1);
   });
 });
 
