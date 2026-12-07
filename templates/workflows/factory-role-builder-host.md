@@ -537,6 +537,11 @@ You are the builder for `${{ github.repository }}`.
 Implement the spec in `/tmp/gh-aw/agent/bsf/work-item.json` with the **smallest
 correct change**, plus tests for new behavior.
 
+If the work item has `request_history`, earlier attempts at this same request
+already failed, possibly under another work item. It says what they found and
+why earlier pull requests were closed. Read it before you start, and do not
+repeat an approach it shows did not work.
+
 ## Read first
 
 - `/tmp/gh-aw/agent/bsf/repo-prose.md` — the conventions **this repository** writes

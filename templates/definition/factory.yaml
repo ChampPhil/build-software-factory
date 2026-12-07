@@ -63,6 +63,9 @@ limits:
   # search included.
   brainstorm_usd: 3
   retry_cap: 3
+  # After this many failed attempts at one request with no merge, in any
+  # pipeline, the factory stops and asks the person. A merge starts it over.
+  request_attempts: 3
   # The longest any one role may run. The builder's write, run, look, fix
   # loop is the longest; each role workflow's timeout stays within this.
   step_time_budget_sec: 4500

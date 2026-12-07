@@ -35,6 +35,7 @@ review:
   skip_below_runs: 5
 limits:
   retry_cap: 3                    # attempts per gate per work item
+  request_attempts: 3             # failed attempts at one request, any pipeline, before a person decides
   step_time_budget_sec: 2700
   concurrency: { max_runs: 5 }
 budget:

@@ -1444,7 +1444,7 @@ interface FactoryConfig {
     product_work_hard_stop_pct?: number;
   };
   data?: { media_retention_months?: number };
-  limits?: { retry_cap?: number; max_step_usd?: number; step_time_budget_sec?: number; concurrency?: { max_runs?: number } };
+  limits?: { retry_cap?: number; request_attempts?: number; max_step_usd?: number; step_time_budget_sec?: number; concurrency?: { max_runs?: number } };
   review?: { every_days?: number; run_early_at_runs?: number; skip_below_runs?: number };
   pipelines?: Record<string, { auto_merge?: boolean; max_prs_per_run?: number }>;
   enforcement?: { merge_queue?: "auto" | "native" | "fallback" };
@@ -2200,6 +2200,7 @@ ${words.reason}. ${words.action}.
           runId: waiting.run,
           attempt: waiting.attempt,
           maxAttempts: cfg.limits?.retry_cap ?? 3,
+          requestAttempts: cfg.limits?.request_attempts ?? 3,
           pr: waiting.pr,
           buildResult: waiting.build_result,
           now: nowIso,
@@ -2273,6 +2274,7 @@ ${words.reason}. ${words.action}.
       runId: runIdArg,
       attempt: Number.isInteger(attempt) && attempt > 0 ? attempt : 1,
       maxAttempts: cfg.limits?.retry_cap ?? 3,
+      requestAttempts: cfg.limits?.request_attempts ?? 3,
       pr: Number.isInteger(pr) && pr > 0 ? pr : null,
       buildResult: await provenBuildResult({
         gh: new GitHub({ repo: requireRepo() }),
@@ -2334,6 +2336,7 @@ async function rollupCommand(args: Args): Promise<number> {
         gh,
         now: nowIso,
         maxAttempts: cfg.limits?.retry_cap ?? 3,
+        requestAttempts: cfg.limits?.request_attempts ?? 3,
         publish: (workItem, pr) => publishReport({ gh, workItem, pr, now: nowIso() }),
         log: (l) => process.stdout.write(`${l}\n`),
       });
@@ -2392,7 +2395,7 @@ async function rollupCommand(args: Args): Promise<number> {
   if (args["plan"] !== true) {
     try {
       const { sweep } = await import("./commands/sweep.js");
-      const swept = await sweep({ gh, now: nowIso(), maxAttempts: cfg.limits?.retry_cap ?? 3, force: args["sweep"] === true });
+      const swept = await sweep({ gh, now: nowIso(), maxAttempts: cfg.limits?.retry_cap ?? 3, requestAttempts: cfg.limits?.request_attempts ?? 3, force: args["sweep"] === true });
       for (const a of swept.actions) process.stdout.write(`sweep: ${a}\n`);
     } catch (e) {
       process.stdout.write(`sweep could not run: ${e instanceof Error ? e.message : String(e)}\n`);
