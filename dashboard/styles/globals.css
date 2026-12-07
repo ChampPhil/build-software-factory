@@ -1272,3 +1272,9 @@ h2.part { display: flex; align-items: baseline; gap: .6rem; margin: 2.25rem 0 .9
 .money-hero .hero-stats dt { font-size: .85rem; color: var(--ink-3); }
 .money-hero .hero-stats dd { margin: 0; font-size: 1.6rem; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .hardening-bought { margin: .75rem 0; }
+
+/* Proof view: each artifact at readable size, badge above, factual line below. */
+.proof-group { margin-bottom: 1rem; }
+.proof-group > summary { cursor: pointer; font-weight: 600; margin-bottom: .75rem; }
+.proof-art { display: grid; gap: .5rem; }
+.proof-meta { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }

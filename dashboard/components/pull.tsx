@@ -7,7 +7,8 @@ import { groupChecks } from "@/lib/checks";
 import { clock, summaryOf, ago } from "@/lib/view";
 import { parsePatch } from "@/lib/diff";
 import { useApp } from "@/components/app";
-import { Evidence, shownBefore } from "@/components/evidence";
+import { shownBefore } from "@/components/evidence";
+import { Proof } from "@/components/proof";
 import { mediaNames, repeatsProof } from "@/lib/evidence";
 import { Prose } from "@/components/prose";
 import { Check, Cross, Loading, Out, Pending, Problem, Spin, autoGrow } from "@/components/ui";
@@ -82,7 +83,7 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
       )}
       {!open && !p.merged && <div className="callout">Closed without merging. <Out href={p.html_url}>Reopen it on GitHub</Out></div>}
 
-      {proof.state === "ready" && proof.data.map((p, i) => <Evidence key={p.role} client={client} report={p.report} skip={shownBefore(proof.data.slice(0, i).map((q) => q.report))} />)}
+      <Proof client={client} workItem={workItem} reports={proof.state === "ready" ? proof.data : []} head={p.head.sha} body={p.body} />
 
       <div className="two">
         <section>

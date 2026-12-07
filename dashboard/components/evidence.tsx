@@ -125,7 +125,7 @@ export function Film({ client, item }: { client: GitHubClient; item: EvidenceIte
   );
 }
 
-function Still({ client, item }: { client: GitHubClient; item: EvidenceItem }) {
+export function Still({ client, item }: { client: GitHubClient; item: EvidenceItem }) {
   const img = useMedia(client, item.path);
   // Shown once, at the column's width; a click opens the file itself at full size. The caption sits below as a caption, and the alt text is a few words.
   return (
