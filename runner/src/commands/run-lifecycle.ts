@@ -19,6 +19,7 @@ import { ulidTime } from "./intake-run.js";
 import { clearRepoBlockOnStart, coversRepo, explainFailure, gatherEvidence, kindOfWho, setRepoBlock, type Explanation, type FailureEvidence } from "./explain-failure.js";
 import type { Complete } from "./chief-of-staff.js";
 import { agentGate, failureKind, verifierOutcome, type VerifierOutcome } from "./verdict.js";
+import { LIMITS, limit } from "../lib/limits.js";
 
 /**
  * A work item's life through one factory-run: started, gated, then cleared,
@@ -417,13 +418,13 @@ export function agentOnlyFailure(checks: readonly GateCheck[]): boolean {
 }
 
 /** How many times the factory revises a change on a reviewer's request before a person takes it over. */
-export const MAX_REVISIONS = 3;
+export const MAX_REVISIONS = LIMITS.revisions.default;
 
 /** The label a person puts on a PR to stop the factory acting on it by itself. */
 export const HOLD_LABEL = "factory:hold";
 
 /** How many times the verifier may be run again, with no builder attempt used, before a person is told. */
-export const MAX_REVERIFY = 2;
+export const MAX_REVERIFY = LIMITS.reverifies.default;
 
 export interface FinishRunOptions {
   readonly gh: GitHub;
@@ -688,19 +689,19 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
             attempt: opts.attempt,
           };
           failures = gateFailures(checks, head, opts.attempt, opts.now(), { verifier: verifierSection(opts.gh.repo, outcome), history: [], finalAttempt: true });
-        } else if (kind === "infrastructure" && reverifies < MAX_REVERIFY) {
+        } else if (kind === "infrastructure" && reverifies < limit("reverifies")) {
           report = {
             next: "reverify",
             reason:
               `the verifier could not run its checks on ${head.slice(0, 7)}, so the change was not judged. ` +
-              `Running the verifier again (${reverifies + 1} of ${MAX_REVERIFY}); no attempt is used`,
+              `Running the verifier again (${reverifies + 1} of ${limit("reverifies")}); no attempt is used`,
             pr,
             attempt: opts.attempt,
           };
         } else if (kind === "infrastructure") {
           report = {
             next: "escalate",
-            reason: `the verifier could not run its checks on ${head.slice(0, 7)} after ${MAX_REVERIFY + 1} tries, so the change has never been judged; this is the factory's problem, not the change's`,
+            reason: `the verifier could not run its checks on ${head.slice(0, 7)} after ${limit("reverifies") + 1} tries, so the change has never been judged; this is the factory's problem, not the change's`,
             pr,
             attempt: opts.attempt,
           };
@@ -784,7 +785,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
         { path: LEDGER, content: json(withStatus(ledger, waiting, "in_review", pr, at)) },
         { path: sofar.path, content: json({ ...(JSON.parse(sofar.content) as object), outcome: "draft_pr", escalated: false }) },
       ],
-      `run ${opts.runId}: ${item.id} verifier did not run; verifying PR #${pr} again (${waiting.reverifies} of ${MAX_REVERIFY})`,
+      `run ${opts.runId}: ${item.id} verifier did not run; verifying PR #${pr} again (${waiting.reverifies} of ${limit("reverifies")})`,
     );
     await setPhase(opts.gh, opts.runId, "waiting_on_checks", { at, next: "the verifier, run again" }).catch(() => false);
     const asker = issueNumber(item.source?.ref);
@@ -804,7 +805,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
     await opts.gh
       .send("POST", `repos/${opts.gh.repo}/issues/${pr}/comments`, {
         body:
-          `**The verifier could not run its checks on this commit**, so nothing is known about the change yet. It is being run again (${waiting.reverifies} of ${MAX_REVERIFY}); no attempt has been used.\n\n` +
+          `**The verifier could not run its checks on this commit**, so nothing is known about the change yet. It is being run again (${waiting.reverifies} of ${limit("reverifies")}); no attempt has been used.\n\n` +
           `Why it could not judge: ${report.reason}.`,
       })
       .catch(() => undefined);
@@ -1064,7 +1065,7 @@ export async function retryReviewedItem(opts: {
   readonly now: () => string;
   /**
    * A trusted reviewer's change request to act on. With it the change is
-   * revised whatever state its gates are in, up to MAX_REVISIONS times.
+   * revised whatever state its gates are in, up to the revisions limit times.
    */
   readonly feedback?: { readonly by: string; readonly text: string; readonly url?: string };
 }): Promise<RetryReviewedReport> {
@@ -1087,8 +1088,8 @@ export async function retryReviewedItem(opts: {
   if (asked === undefined && agg !== undefined && (agg.conclusion === "success" || agg.conclusion === "neutral" || agg.conclusion === "skipped")) {
     return { kind: "nothing", reason: say.retryWaitingToMerge() };
   }
-  if (asked !== undefined && (item.revisions ?? 0) >= MAX_REVISIONS) {
-    return { kind: "nothing", reason: say.retryRevisedEnough(MAX_REVISIONS) };
+  if (asked !== undefined && (item.revisions ?? 0) >= limit("revisions")) {
+    return { kind: "nothing", reason: say.retryRevisedEnough(limit("revisions")) };
   }
   if ((await opts.gh.pull(pr)).labels.some((l) => l.name === HOLD_LABEL)) {
     return { kind: "nothing", reason: say.retryHeldByLabel(HOLD_LABEL) };
@@ -1164,7 +1165,7 @@ export async function retryReviewedItem(opts: {
       body:
         asked === undefined
           ? retryComment({ next: "retry", reason: "a person asked for a retry", pr, attempt: next }, opts.maxAttempts, failures as { verifier?: VerifierSection; items?: { check: string; title: string | null }[] })
-          : `**Revising this change** because @${asked.by} asked for changes: a builder is making them on this PR now (revision ${(item.revisions ?? 0) + 1} of ${MAX_REVISIONS}), and the checks run again when it pushes.`,
+          : `**Revising this change** because @${asked.by} asked for changes: a builder is making them on this PR now (revision ${(item.revisions ?? 0) + 1} of ${limit("revisions")}), and the checks run again when it pushes.`,
     })
     .catch(() => undefined);
   return {

@@ -45,6 +45,7 @@ import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DataRefStore } from "../lib/dataref.js";
 import { GitHub } from "../lib/github.js";
+import { knownDefaultBranch } from "../lib/default-branch.js";
 
 /** The branch every setup step saves to. */
 export const STATE_BRANCH = "factory/setup-state";
@@ -281,10 +282,14 @@ export function githubWorld(root: string): SetupWorld | null {
   const server = process.env["GITHUB_SERVER_URL"] ?? "https://github.com";
   const runId = process.env["GITHUB_RUN_ID"];
   const cli = process.argv[1] ?? "";
+  const defaultBranch = knownDefaultBranch(root);
+  if (defaultBranch === null) {
+    throw new Error("The repository's default branch is not known here. The setup workflow passes it in DEFAULT_BRANCH; run setup from the workflow, or fetch origin so its HEAD is set.");
+  }
   return {
     root,
     temp: process.env["RUNNER_TEMP"] ?? join(root, ".factory-tmp"),
-    defaultBranch: process.env["DEFAULT_BRANCH"] ?? process.env["GITHUB_REF_NAME"] ?? "main",
+    defaultBranch: defaultBranch,
     runUrl: runId === undefined ? null : `${server}/${repo}/actions/runs/${runId}`,
     git: new Git(root, remote),
     now: () => new Date().toISOString(),

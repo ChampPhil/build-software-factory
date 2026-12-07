@@ -55,9 +55,11 @@ import { buildStepReport, writeStepReport, changedFilesFromGit, type Harness } f
 import { pausedPipelines, type BudgetState } from "./commands/rollup.js";
 import {
   BUDGET_PATH, rollMonth, used, creditsToUsd,
-  measuredTokens, detectionUsd, canStart, type BudgetDoc, type BudgetLimits, type BudgetMeasure,
+  measuredTokens, detectionUsd, DETECTION, canStart, type BudgetDoc, type BudgetLimits, type BudgetMeasure,
 } from "./commands/budget.js";
 import { loadFactory, trustedRoot } from "./lib/config.js";
+import { limit } from "./lib/limits.js";
+import { modelFor } from "./lib/models.js";
 import { reportApiCalls } from "./lib/apicalls.js";
 import { startSandbox, loadManifest, loadManifestAt, trialSandbox, freezeManifest, needsHost, servesOnHost, serveOnHost, closedEnv, trialMet } from "./commands/sandbox.js";
 import { fetchWorkItem, writeSpec, fetchArtifact, storeMedia } from "./commands/role-io.js";
@@ -339,7 +341,11 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
 
   bsf retitle-guardrails [--file PATH]
       Once: give each installed guardrail the rule in plain words, taken from
-      the text of what was installed. The person's own words stay as its source.
+      the text of what was installed.
+
+  bsf strip-guardrail-quotes [--file PATH]
+      Once, on upgrade: take the words a person typed out of the guardrail list.
+      Each keeps the rule and a note of where it came from, such as "from a local chat on Dec 1".
 
   bsf mine-corrections --list [--repo-path PATH]
       List the sessions that would be read — date, harness, opening line — and
@@ -412,6 +418,8 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       Bring up the frozen sandbox: its services, its closed environment, its install.
   bsf sandbox restart [--set KEY=VALUE]... [--local]
       Start the app again with extra settings, for one check. Values are never printed or recorded.
+  bsf sandbox run test|build|coverage|check NAME
+      Run one of the sandbox's own commands on the runner, where the network is open, and print what it printed with secrets replaced. It never runs a command you type.
   bsf sandbox walkthrough-check --file PATH --dir DIR [--requests PATH] [--firewall PATH] [--draft] [--template]
       Judge the Stage 2 walkthrough from what was recorded: the app's responses
       and the firewall's refusals, checked against the report. --draft runs the
@@ -772,7 +780,7 @@ async function main(argv: readonly string[]): Promise<number> {
     case "dashboard-link":
       return dashboardLinkCommand(args);
     case "sandbox":
-      return sandboxCommandCli(second, args, command[2]);
+      return sandboxCommandCli(second, args, command[2], command[3]);
     case "env":
       return (await import("./commands/env-command.js")).envCommand(second, args);
     case "credentials":
@@ -851,6 +859,22 @@ async function main(argv: readonly string[]): Promise<number> {
       assertValid("candidates", done.file);
       if (done.changed.length > 0) writeFileSync(file, `${JSON.stringify(done.file, null, 2)}\n`);
       process.stdout.write(done.changed.length === 0 ? "every installed guardrail already has its rule\n" : `gave ${done.changed.length} guardrail(s) a rule in plain words\n`);
+      return 0;
+    }
+
+    case "strip-guardrail-quotes": {
+      // Once, on upgrade: take the words a person typed out of the committed candidates file.
+      const file = typeof args["file"] === "string" ? args["file"] : ".factory/guardrails/candidates.json";
+      if (!existsSync(file)) {
+        process.stdout.write("there is no candidates file here, so there is nothing to clean\n");
+        return 0;
+      }
+      const { stripQuotes } = await import("./lib/candidate-rules.js");
+      const { assertValid } = await import("./lib/schema.js");
+      const done = stripQuotes(JSON.parse(readFileSync(file, "utf8")) as import("./lib/types.js").CandidatesFile);
+      assertValid("candidates", done.file);
+      if (done.removed > 0) writeFileSync(file, `${JSON.stringify(done.file, null, 2)}\n`);
+      process.stdout.write(done.removed === 0 ? "no one's words are stored in the guardrail list\n" : `took ${done.removed} quoted message(s) out of the guardrail list; the rules stay\n`);
       return 0;
     }
 
@@ -1571,7 +1595,7 @@ async function factoryConfig(): Promise<FactoryConfig> {
  */
 async function cheapComplete(): Promise<import("./commands/chief-of-staff.js").Complete | null> {
   const key = process.env["ANTHROPIC_API_KEY"] ?? "";
-  return key === "" ? null : (await import("./commands/chief-of-staff.js")).anthropicComplete(key, "claude-haiku-5-5");
+  return key === "" ? null : (await import("./commands/chief-of-staff.js")).anthropicComplete(key, modelFor(await factoryConfig(), "judge"));
 }
 
 function nowIso(): string {
@@ -1693,7 +1717,7 @@ async function chiefOfStaff(cfg: FactoryConfig, gh: GitHub): Promise<{ router?: 
   if (key === undefined || key === "") return {};
   if (pausedPipelines(await budgetState(cfg, gh)).includes("product_work")) return {};
   const { anthropicComplete } = await import("./commands/chief-of-staff.js");
-  const model = (cfg.models)?.["chief_of_staff"] ?? "claude-haiku-5-5";
+  const model = modelFor(cfg, "chief_of_staff");
   const cap = (text: string | null, n: number): string => (text === null ? "" : text.slice(0, n));
   return {
     router: {
@@ -1864,7 +1888,7 @@ async function runCommand(second: string | undefined, args: Args, third?: string
     const plan = planRun({
       pipeline: pipeline as Parameters<typeof planRun>[0]["pipeline"],
       attempt: Number.isInteger(attempt) && attempt > 0 ? attempt : 1,
-      maxAttempts: cfg.limits?.retry_cap ?? 3,
+      maxAttempts: cfg.limits?.retry_cap ?? limit("retry_cap"),
       ...(args["revision"] === true ? { revision: true } : {}),
     });
 
@@ -1874,7 +1898,7 @@ async function runCommand(second: string | undefined, args: Args, third?: string
     // no plan at all, which is what happened on attempts 2 and 3 on ts-webapp.
     let roles = plan.roles;
     if (!hasSpec && plan.attempt > 1 && !plan.escalate) {
-      const first = planRun({ pipeline: pipeline as Parameters<typeof planRun>[0]["pipeline"], attempt: 1, maxAttempts: cfg.limits?.retry_cap ?? 3 });
+      const first = planRun({ pipeline: pipeline as Parameters<typeof planRun>[0]["pipeline"], attempt: 1, maxAttempts: cfg.limits?.retry_cap ?? limit("retry_cap") });
       if (first.roles.includes("spec")) roles = first.roles;
     }
 
@@ -2180,7 +2204,7 @@ ${words.reason}. ${words.action}.
       return 0;
     }
     const cfg: FactoryConfig = await factoryConfig().catch((): FactoryConfig => ({}));
-    const r = await retryReviewedItem({ gh, workItem: third, maxAttempts: cfg.limits?.retry_cap ?? 3, now: nowIso });
+    const r = await retryReviewedItem({ gh, workItem: third, maxAttempts: cfg.limits?.retry_cap ?? limit("retry_cap"), now: nowIso });
     process.stdout.write(`${r.kind}: ${r.reason}\n`);
     summary(`### Retry of ${third}\n\n${r.kind === "retried" ? `Started attempt ${String(r.attempt)}: ` : r.kind === "reverified" ? "Verifying again: " : "Nothing to retry: "}${r.reason}.\n`);
     // Whatever it concluded, this run has nothing more to do: it was a retry
@@ -2267,8 +2291,8 @@ ${words.reason}. ${words.action}.
           workItem: waiting.work_item,
           runId: waiting.run,
           attempt: waiting.attempt,
-          maxAttempts: cfg.limits?.retry_cap ?? 3,
-          requestAttempts: cfg.limits?.request_attempts ?? 3,
+          maxAttempts: cfg.limits?.retry_cap ?? limit("retry_cap"),
+          requestAttempts: cfg.limits?.request_attempts ?? limit("request_attempts"),
           pr: waiting.pr,
           buildResult: waiting.build_result,
           now: nowIso,
@@ -2341,8 +2365,8 @@ ${words.reason}. ${words.action}.
       steps,
       runId: runIdArg,
       attempt: Number.isInteger(attempt) && attempt > 0 ? attempt : 1,
-      maxAttempts: cfg.limits?.retry_cap ?? 3,
-      requestAttempts: cfg.limits?.request_attempts ?? 3,
+      maxAttempts: cfg.limits?.retry_cap ?? limit("retry_cap"),
+      requestAttempts: cfg.limits?.request_attempts ?? limit("request_attempts"),
       pr: Number.isInteger(pr) && pr > 0 ? pr : null,
       buildResult: await provenBuildResult({
         gh: new GitHub({ repo: requireRepo() }),
@@ -2403,8 +2427,8 @@ async function rollupCommand(args: Args): Promise<number> {
       const late = await finishStalledRuns({
         gh,
         now: nowIso,
-        maxAttempts: cfg.limits?.retry_cap ?? 3,
-        requestAttempts: cfg.limits?.request_attempts ?? 3,
+        maxAttempts: cfg.limits?.retry_cap ?? limit("retry_cap"),
+        requestAttempts: cfg.limits?.request_attempts ?? limit("request_attempts"),
         publish: (workItem, pr) => publishReport({ gh, workItem, pr, now: nowIso() }),
         log: (l) => process.stdout.write(`${l}\n`),
       });
@@ -2463,7 +2487,7 @@ async function rollupCommand(args: Args): Promise<number> {
   if (args["plan"] !== true) {
     try {
       const { sweep } = await import("./commands/sweep.js");
-      const swept = await sweep({ gh, now: nowIso(), maxAttempts: cfg.limits?.retry_cap ?? 3, requestAttempts: cfg.limits?.request_attempts ?? 3, force: args["sweep"] === true });
+      const swept = await sweep({ gh, now: nowIso(), maxAttempts: cfg.limits?.retry_cap ?? limit("retry_cap"), requestAttempts: cfg.limits?.request_attempts ?? limit("request_attempts"), force: args["sweep"] === true });
       for (const a of swept.actions) process.stdout.write(`sweep: ${a}\n`);
     } catch (e) {
       process.stdout.write(`sweep could not run: ${e instanceof Error ? e.message : String(e)}\n`);
@@ -2619,7 +2643,7 @@ async function budgetSettleCommand(args: Args): Promise<number> {
   }
   let detUsd = creditsToUsd(str("detection-aic"));
   const detDir = str("detection-dir");
-  if (detUsd === null && detDir !== undefined) detUsd = detectionUsd(detDir, str("detection-model") ?? "claude-haiku-5-5", (l) => process.stdout.write(`${l}\n`));
+  if (detUsd === null && detDir !== undefined) detUsd = detectionUsd(detDir, str("detection-model") ?? DETECTION.model, (l) => process.stdout.write(`${l}\n`));
   const gh = new GitHub({ repo: requireRepo() });
   const { chargeStep } = await import("./commands/budget-store.js");
   try {
@@ -3874,7 +3898,7 @@ async function scratchCommand(args: Args): Promise<number> {
   return 0;
 }
 
-async function sandboxCommandCli(second: string | undefined, args: Args, third?: string): Promise<number> {
+async function sandboxCommandCli(second: string | undefined, args: Args, third?: string, fourth?: string): Promise<number> {
   if (second === "scratch") return scratchCommand(args);
   if (second === "start") {
     // --if-present: the gates run on every PR, including those opened before
@@ -3936,7 +3960,9 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
       // environment in memory on the runner, never where the agent can read it.
       if (served.url !== null) {
         const { spawnControl } = await import("./commands/sandbox-settings.js");
-        spawnControl({ workspace, infoFile, env: r.resolvedEnv });
+        const { readPortsRecord } = await import("./lib/ports.js");
+        const chosen = readPortsRecord(readFileSync(infoFile, "utf8"));
+        spawnControl({ workspace, infoFile, env: r.resolvedEnv, ...(chosen === null ? {} : { port: chosen.control }) });
       }
       // An app the manifest says to run that never answered is a failure of
       // this step, not a quiet note for the agent to trip over: the role
@@ -3988,15 +4014,30 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
     if (loaded.kind !== "ok") die("no usable sandbox here");
     const { readFileSync: readSync } = await import("node:fs");
     const env = JSON.parse(readSync(0, "utf8")) as Record<string, string>;
-    const { controlHandler, serveControl, CONTROL_PORT } = await import("./commands/sandbox-settings.js");
+    const { controlHandler, runHandler, serveControl, CONTROL_PORT } = await import("./commands/sandbox-settings.js");
     const workspace = typeof args["workspace"] === "string" ? args["workspace"] : process.cwd();
     const infoFile = typeof args["info-file"] === "string" ? args["info-file"] : "/tmp/gh-aw/agent/bsf/app.json";
     const blob = process.env["FACTORY_SANDBOX_ENV"];
     serveControl(
       typeof args["port"] === "string" ? Number(args["port"]) : CONTROL_PORT,
       controlHandler({ manifest: loaded.manifest, workspace, env, infoFile, ...(blob === undefined ? {} : { secretBlob: blob }) }),
+      runHandler({ manifest: loaded.manifest, workspace, env, ...(blob === undefined ? {} : { secretBlob: blob }) }),
     );
     return await new Promise<number>(() => undefined);
+  }
+  if (second === "run") {
+    // `bsf sandbox run test|build|coverage|check NAME`: one of the manifest's own
+    // commands, run on the runner beside the app (open network), with secrets redacted.
+    const wanted = third;
+    const check = fourth;
+    if (wanted !== "test" && wanted !== "build" && wanted !== "coverage" && wanted !== "check") die("usage: bsf sandbox run test|build|coverage|check NAME");
+    if (wanted === "check" && check === undefined) die("usage: bsf sandbox run check NAME");
+    const { askRun } = await import("./commands/sandbox-run.js");
+    const { controlUrl } = await import("./commands/sandbox-settings.js");
+    const report = await askRun(controlUrl(), wanted === "check" ? { name: "check", check: check as string } : { name: wanted });
+    if (report.output !== "") process.stdout.write(report.output.endsWith("\n") ? report.output : `${report.output}\n`);
+    (report.ok ? process.stdout : process.stderr).write(`${report.message}\n`);
+    return report.ok ? 0 : (report.exitCode ?? 1) || 1;
   }
   if (second === "walkthrough-check") {
     const { walkthroughCheckCommand } = await import("./commands/sandbox-cli.js");
@@ -5399,6 +5440,16 @@ async function mineCommand(args: Args): Promise<number> {
       ? args["out"]
       : (explicitMerge ?? ".factory/guardrails/candidates.json");
   const mergeInto = explicitMerge ?? (!force && existsSync(out) ? out : undefined);
+  // What an older version stored of a person's words comes out before anything is merged into it.
+  if (mergeInto !== undefined && existsSync(mergeInto)) {
+    const { stripQuotes } = await import("./lib/candidate-rules.js");
+    const cleaned = stripQuotes(JSON.parse(readFileSync(mergeInto, "utf8")) as import("./lib/types.js").CandidatesFile);
+    if (cleaned.removed > 0) {
+      writeFileSync(mergeInto, `${JSON.stringify(cleaned.file, null, 2)}\n`);
+      process.stdout.write(`took ${cleaned.removed} quoted message(s) out of ${mergeInto}\n`);
+    }
+  }
+  process.stdout.write(`${await visibilityNote(slug)}\n`);
   const classes = typeof args["classes"] === "string" ? args["classes"] : undefined;
   const done = await assembleMine({
     session: report,
@@ -5423,6 +5474,22 @@ async function mineCommand(args: Args): Promise<number> {
   for (const line of done.lines) process.stdout.write(`${line}\n`);
   setOutput("mined", done.code === 0 ? "done" : "pending");
   return done.code;
+}
+
+/**
+ * A plain line on who can read what mining writes. The repo only ever gets
+ * the rule and where it came from, never what a person typed, so this is true
+ * for a public repo and a private one. It says which one this is.
+ */
+async function visibilityNote(slug: string | null): Promise<string> {
+  const never = "What you typed to your own agents stays on this computer. The repo only gets the rule and where it came from.";
+  if (slug === null) return `Could not tell whether this repository is public. ${never}`;
+  try {
+    const info = await new GitHub({ repo: slug }).get<{ private?: boolean }>(`repos/${slug}`);
+    return info.private === true ? `This repository is private. ${never}` : `This repository is public, so anyone can read what mining writes into it. ${never} Nothing quoted is stored.`;
+  } catch {
+    return `Could not tell whether this repository is public. ${never}`;
+  }
 }
 
 async function gitRemote(root: string): Promise<string> {
@@ -5482,7 +5549,7 @@ async function scoreCommand(args: Args): Promise<number> {
   const rubrics = loadRubrics(".factory/definition/rubrics");
   if (rubrics.length === 0) die("the factory has no rubrics installed");
 
-  const grader = process.env["FACTORY_GRADER_PROVIDER"] ?? "anthropic:messages:claude-haiku-5-5";
+  const grader = process.env["FACTORY_GRADER_PROVIDER"] ?? `anthropic:messages:${modelFor(await factoryConfig(), "scorer")}`;
   const repeat = typeof args["repeat"] === "string" ? Number(args["repeat"]) : 2;
   const report = await runScorers({
     rubrics,

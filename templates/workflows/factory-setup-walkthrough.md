@@ -55,7 +55,7 @@ permissions:
 # script, so this baseline is only the two hosts the Playwright tool always
 # fetches. Hosts this repo's app calls are the manifest's egress array,
 # merged into the firewall config when the agent starts.
-strict: false
+strict: true
 network:
   allowed:
     - cdn.playwright.dev
@@ -154,74 +154,6 @@ pre-agent-steps:
       FACTORY_APP_CLIENT_ID: ${{ vars.FACTORY_APP_CLIENT_ID }}
       FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
     run: bsf live start --role walkthrough --cap-credits 200
-  - name: Let the firewall reach the hosts this repo's manifest lists
-    shell: bash
-    env:
-      FACTORY_EGRESS_MANIFEST: .factory/sandbox/manifest.json
-    run: |
-      node --input-type=module << 'EOF'
-      import { appendFileSync, chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
-      import { spawnSync } from "node:child_process";
-
-      /**
-       * Hosts from a sandbox manifest that the firewall will accept.
-       *
-       * A match-all domain is rejected when the agent starts, so `*` and
-       * `*.*` are dropped. What remains is merged into the compiled allow
-       * list. The template itself never names a vendor.
-       *
-       * manifestPath: path to `.factory/sandbox/manifest.json`. Missing or
-       * unreadable files yield an empty list.
-       */
-      function egressHosts(manifestPath) {
-        if (!existsSync(manifestPath)) return [];
-        const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
-        const listed = Array.isArray(manifest.egress) ? manifest.egress : [];
-        return listed.filter((host) => typeof host === "string" && host !== "*" && host !== "*.*" && /^(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host));
-      }
-
-      const hosts = egressHosts(process.env.FACTORY_EGRESS_MANIFEST ?? "").join(",");
-      if (process.env.GITHUB_ENV) appendFileSync(process.env.GITHUB_ENV, `FACTORY_EGRESS_HOSTS=${hosts}\n`);
-      const awf = "/usr/local/bin/awf";
-      const real = "/usr/local/bin/awf.real";
-      if (!existsSync(awf)) {
-        console.log("AWF is not installed yet; the compiled allow list stands");
-        process.exit(0);
-      }
-      const wrapper = `#!/bin/bash
-      set -euo pipefail
-      config=""
-      prev=""
-      for arg in "$@"; do
-        if [ "$prev" = "--config" ]; then config="$arg"; fi
-        prev="$arg"
-      done
-      if [ -n "\${FACTORY_EGRESS_HOSTS:-}" ] && [ -n "$config" ] && [ -f "$config" ]; then
-        FACTORY_EGRESS_CONFIG="$config" node --input-type=module -e '
-          import { readFileSync, writeFileSync } from "node:fs";
-          const path = process.env.FACTORY_EGRESS_CONFIG;
-          const extra = (process.env.FACTORY_EGRESS_HOSTS || "").split(",").map((s) => s.trim()).filter(Boolean);
-          const cfg = JSON.parse(readFileSync(path, "utf8"));
-          cfg.network = cfg.network || {};
-          const have = new Set(cfg.network.allowDomains || []);
-          for (const host of extra) have.add(host);
-          cfg.network.allowDomains = [...have];
-          writeFileSync(path, JSON.stringify(cfg));
-        '
-      fi
-      exec /usr/local/bin/awf.real "$@"
-      `;
-      writeFileSync("/tmp/awf-wrap", wrapper.split("\n").map((line) => line.trimStart()).join("\n"));
-      chmodSync("/tmp/awf-wrap", 0o755);
-      if (!existsSync(real)) {
-        const moved = spawnSync("sudo", ["mv", awf, real], { stdio: "inherit" });
-        if (moved.status !== 0) process.exit(moved.status ?? 1);
-      }
-      const copied = spawnSync("sudo", ["cp", "/tmp/awf-wrap", awf], { stdio: "inherit" });
-      if (copied.status !== 0) process.exit(copied.status ?? 1);
-      const marked = spawnSync("sudo", ["chmod", "+x", awf], { stdio: "inherit" });
-      if (marked.status !== 0) process.exit(marked.status ?? 1);
-      EOF
   - name: Prepare walkthrough artifact directories
     shell: bash
     # Through the environment, never pasted into the script: it is text a run wrote.
@@ -339,7 +271,7 @@ finish line.
 ## 1. Read the running sandbox details and journey list
 
 1. Read `/tmp/gh-aw/agent/bsf/app.json`.
-   - `url` is the running app forwarded from the runner (`http://host.docker.internal:8787/...`). Do **not** start a second copy of the app or edit repo files.
+   - `url` is the running app forwarded from the runner (an address on `host.docker.internal`, with the port the sandbox chose). Do **not** start a second copy of the app or edit repo files.
    - `session_file`, when non-null, holds the Playwright storage state minted by the manifest's `sign_in` command (typically `/tmp/gh-aw/agent/bsf/session.json`).
    - If `session_file` is null and `sign_in_problem` is non-null, record that exact failure in your report if any journey requires sign-in.
 2. Read `.factory/definition/context/feature-map.md` (if present) and `.factory/sandbox/manifest.json` (`app_url`, `capabilities`, `dependencies`, `sign_in`) to determine every user journey on the finish line.

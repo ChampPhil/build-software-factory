@@ -34,6 +34,40 @@ export function ruleFromText(text: string | null | undefined): string | null {
   return /[.!?]$/.test(t) ? t : `${t}.`;
 }
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "from a local chat on Dec 1": where a rule came from, with nothing quoted. */
+export function originFromTime(at: string | null | undefined): string {
+  const day = at === undefined || at === null ? null : new Date(at);
+  const when = day === null || Number.isNaN(day.getTime()) ? "" : ` on ${MONTHS[day.getUTCMonth()]} ${day.getUTCDate()}`;
+  return `from a local chat${when}`;
+}
+
+/**
+ * Take every person's quoted words out of a candidates file, once.
+ *
+ * Older versions kept the exact words a person typed to a local agent in
+ * `sources[].quote`. The file is committed, so anyone who can read the repo
+ * could read them. A source that had a quote gets a neutral pointer to where
+ * it came from instead. Running it again changes nothing.
+ *
+ * @returns the new file and how many quotes were removed
+ */
+export function stripQuotes(file: CandidatesFile): { readonly file: CandidatesFile; readonly removed: number } {
+  let removed = 0;
+  const candidates = file.candidates.map((c) => {
+    if (!c.sources.some((s) => s.quote !== undefined)) return c;
+    const sources = c.sources.map((s) => {
+      if (s.quote === undefined) return s;
+      removed += 1;
+      const { quote: _quote, ...rest } = s;
+      return rest.origin === undefined && s.kind === "agent_chat" ? { ...rest, origin: originFromTime(s.at) } : rest;
+    });
+    return { ...c, sources };
+  });
+  return { file: { ...file, candidates }, removed };
+}
+
 /** Whether a candidate has been installed and still has no rule of its own. */
 const needsRule = (c: Candidate): boolean => c.rule === undefined && c.installed_as !== undefined && c.installed_as !== null && ruleFromText(c.installed_as) !== null;
 

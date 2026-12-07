@@ -1,6 +1,7 @@
 import type { GitHub, PullResponse } from "../lib/github.js";
 import { FactoryStore, json } from "../lib/store.js";
 import { itemsWithLiveRuns } from "./run-lifecycle.js";
+import { LIMITS, limit } from "../lib/limits.js";
 
 /**
  * `bsf conflicts scan` — runs on every push to main (doc 07).
@@ -125,18 +126,18 @@ export async function runConflictsCommand(opts: ConflictsOptions): Promise<Confl
 /** Rebuilds the scan started, by PR: the main they were started on, and when. */
 const TRIED = "conflicts/tried.json";
 /** On an unchanged main, a rebuild that did not replace its PR waits this long before the scan starts it again. */
-export const RETRY_AFTER_MS = 60 * 60 * 1000;
+export const RETRY_AFTER_MS = LIMITS.conflict_retry_minutes.default * 60_000;
 
 type Tried = Record<string, { readonly main: string; readonly at: string }>;
 
 /** What the scan tried lately; older entries are dropped on the next write. */
 async function readTried(store: FactoryStore, now: string): Promise<Tried> {
   const all = (await store.data.readJson<Tried>(TRIED)) ?? {};
-  return Object.fromEntries(Object.entries(all).filter(([, t]) => Date.parse(now) - Date.parse(t.at) < RETRY_AFTER_MS));
+  return Object.fromEntries(Object.entries(all).filter(([, t]) => Date.parse(now) - Date.parse(t.at) < limit("conflict_retry_minutes") * 60_000));
 }
 
 function triedOn(t: Tried[string] | undefined, main: string, now: string): boolean {
-  return t !== undefined && t.main === main && Date.parse(now) - Date.parse(t.at) < RETRY_AFTER_MS;
+  return t !== undefined && t.main === main && Date.parse(now) - Date.parse(t.at) < limit("conflict_retry_minutes") * 60_000;
 }
 
 export interface Conflicting {

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { awfCost } from "../lib/awf-cost.js";
 import { PRICES, priceRequest } from "../lib/prices.js";
 import type { AwfCost } from "../lib/awf-cost.js";
+import { LIMITS, limit } from "../lib/limits.js";
 
 /**
  * The monthly budget, as a hard limit (doc 07, §Budget).
@@ -72,9 +73,9 @@ export interface BudgetLimits {
 }
 
 /** Below this an agent cannot do anything useful, so a smaller fair share is rounded up to it when the money is there. */
-export const MIN_ALLOWANCE_USD = 0.5;
+export const MIN_ALLOWANCE_USD = LIMITS.min_step_allowance_usd.default;
 /** Under this much, nothing starts: it would not pay for one request. */
-export const LEAST_ALLOWANCE_USD = 0.05;
+export const LEAST_ALLOWANCE_USD = LIMITS.least_step_allowance_usd.default;
 
 export const emptyBudget = (now: string): BudgetDoc => ({
   schema: "budget/2",
@@ -183,9 +184,9 @@ export function availableUsd(doc: BudgetDoc, limits: BudgetLimits, pipeline: str
 /** The agent allowance a step gets from what is available, in whole cents (AI credits). */
 export function allowanceFor(doc: BudgetDoc, limits: BudgetLimits, pipeline: string, detectionUsdCap: number, maxUsd?: number): number {
   const free = availableUsd(doc, limits, pipeline).usd - detectionUsdCap;
-  if (free < LEAST_ALLOWANCE_USD) return 0;
+  if (free < limit("least_step_allowance_usd")) return 0;
   const slots = Math.max(1, (limits.maxRuns ?? 5) - doc.inflight.length);
-  let a = Math.min(free, Math.max(free / slots, MIN_ALLOWANCE_USD));
+  let a = Math.min(free, Math.max(free / slots, limit("min_step_allowance_usd")));
   for (const cap of [limits.maxStepUsd, maxUsd]) if (cap !== undefined && cap > 0) a = Math.min(a, cap);
   return Math.floor(a * 100 + 1e-6) / 100;
 }
@@ -233,7 +234,7 @@ function reserveOrRefuse(current: BudgetDoc | null, req: ReserveRequest, limits:
       ...doc.inflight.filter((f) => f.role === req.role).map(inflightUsd),
     ]);
     dayLeft = round4(limits.dailyRoleUsd - spent);
-    if (dayLeft <= req.detectionCapCredits / 100 + LEAST_ALLOWANCE_USD) {
+    if (dayLeft <= req.detectionCapCredits / 100 + limit("least_step_allowance_usd")) {
       return { ok: false, doc, reason: `the ${req.role} role has used $${spent.toFixed(2)} of its $${limits.dailyRoleUsd.toFixed(2)} limit for 24 hours` };
     }
   }

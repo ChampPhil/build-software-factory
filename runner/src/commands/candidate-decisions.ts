@@ -28,7 +28,7 @@ export interface CandidateLike {
   readonly id: string;
   readonly problem_class: string;
   readonly occurrences?: number;
-  readonly sources?: readonly { readonly quote?: string }[];
+  readonly sources?: readonly { readonly quote?: string; readonly origin?: string }[];
   readonly proposed_fix?: string;
   readonly status?: string;
 }
@@ -51,13 +51,13 @@ export async function readDecisions(store: FactoryStore): Promise<DecisionsFile>
 
 /** The work item text an accepted candidate becomes: the problem class and the words it was mined from. */
 export function candidateRequest(c: CandidateLike): { title: string; body: string } {
-  const quotes = (c.sources ?? []).map((s) => s.quote).filter((q): q is string => q !== undefined && q !== "").slice(0, 5);
+  const quotes = (c.sources ?? []).map((s) => s.origin ?? s.quote).filter((q): q is string => q !== undefined && q !== "").slice(0, 5);
   return {
     title: `Candidate: ${c.problem_class}`.slice(0, 120),
     body: [
       `A person accepted this guardrail candidate on the dashboard: ${c.problem_class}.`,
       `It was seen ${c.occurrences ?? 1} time(s).`,
-      ...(quotes.length === 0 ? [] : ["", "What people said:", ...quotes.map((q) => `> ${q}`)]),
+      ...(quotes.length === 0 ? [] : ["", "Where it came from:", ...quotes.map((q) => `> ${q}`)]),
       `Candidate: ${c.id}`,
     ].join("\n"),
   };

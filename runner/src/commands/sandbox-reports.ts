@@ -1,6 +1,7 @@
 import type { GitHub } from "../lib/github.js";
 import { FactoryStore, json, type Ledger } from "../lib/store.js";
 import { inadequacyKey, type InadequacyReport } from "./sandbox.js";
+import { LIMITS, limit } from "../lib/limits.js";
 
 /**
  * Sandbox reports: a role found the sandbox could not exercise what its change
@@ -30,11 +31,11 @@ import { inadequacyKey, type InadequacyReport } from "./sandbox.js";
  */
 
 export const REPORTS = "sandbox-reports/";
-export const MAX_ATTEMPTS = 2;
+export const MAX_ATTEMPTS = LIMITS.sandbox_repair_attempts.default;
 /** An amendment that has not landed this long after it was started has ended without landing. */
-const AMENDMENT_GIVE_UP_MS = 3 * 60 * 60 * 1000;
+const amendmentGiveUpMs = (): number => limit("amendment_give_up_minutes") * 60_000;
 /** Once no amendment is running or open, this long after dispatch it has ended. */
-const AMENDMENT_ENDED_MS = 30 * 60 * 1000;
+const amendmentEndedMs = (): number => limit("amendment_ended_minutes") * 60_000;
 
 export interface StoredReport extends InadequacyReport {
   readonly work_item?: string;
@@ -98,10 +99,10 @@ export function reportState(
       if (last <= d.landed_at) return { state: "done" };
     } else {
       const age = Date.parse(now) - Date.parse(d.dispatched_at);
-      if (age < (amendmentRunning ? AMENDMENT_GIVE_UP_MS : AMENDMENT_ENDED_MS)) return { state: "in_amendment" };
+      if (age < (amendmentRunning ? amendmentGiveUpMs() : amendmentEndedMs())) return { state: "in_amendment" };
     }
     // Reported again after its repair landed, or the repair never landed.
-    if ((d.attempts ?? 1) >= MAX_ATTEMPTS) {
+    if ((d.attempts ?? 1) >= limit("sandbox_repair_attempts")) {
       return { state: "escalate", why: `${d.attempts ?? 1} amendment(s) did not give the sandbox what this needs` };
     }
     return { state: "ready", why: "its last amendment did not fix it" };
@@ -144,7 +145,7 @@ export function escalationIssue(items: readonly (StoredReport & { key: string })
   return {
     title: items.length === 1 ? `The sandbox cannot repair itself: ${items[0]?.needs.slice(0, 80) ?? ""}` : `The sandbox cannot repair itself (${items.length} needs)`,
     body:
-      `The factory tried ${MAX_ATTEMPTS} amendments of its sandbox for what is below, and the roles still cannot ` +
+      `The factory tried ${limit("sandbox_repair_attempts")} amendments of its sandbox for what is below, and the roles still cannot ` +
       `exercise it. It will not try again on its own.\n\n${needs}\n\n` +
       "Each amendment's run and PR are in the factory-setup workflow's history. What usually helps: a test mode or " +
       "test credential for the provider (named in `FACTORY_SANDBOX_ENV`), or a way to sign in that the app offers in " +
@@ -230,7 +231,7 @@ export async function sweepReports(opts: {
   const escalated = busy ? 0 : escalate.length;
   const why = [
     ready.length > 0 ? `started factory-setup to amend the sandbox for ${ready.length} report(s)` : "",
-    escalated > 0 ? `put ${escalated} report(s) to a person${issue === undefined ? "" : ` in #${issue}`} after ${MAX_ATTEMPTS} amendments` : "",
+    escalated > 0 ? `put ${escalated} report(s) to a person${issue === undefined ? "" : ` in #${issue}`} after ${limit("sandbox_repair_attempts")} amendments` : "",
     busy ? "an amendment is already under way; the reports wait for the next one" : "",
     !room.ok ? `the reports wait for budget: ${room.reason}` : "",
     ready.length === 0 && !busy && waiting > 0 ? `${waiting} report(s) wait for their change to merge` : "",

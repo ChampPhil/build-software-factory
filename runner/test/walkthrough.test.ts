@@ -271,22 +271,22 @@ describe("Stage 2 always-host serveOnHost + session.json path on a synthetic app
       log: () => {},
     });
 
-    expect(served.url).toBe(`http://host.docker.internal:${HOST_APP_PORT}/`);
-
-    const info = JSON.parse(readFileSync(infoFile, "utf8")) as { url: string; session_file: string | null };
-    expect(info.url).toBe(`http://host.docker.internal:${HOST_APP_PORT}/`);
+    const info = JSON.parse(readFileSync(infoFile, "utf8")) as { url: string; session_file: string | null; ports: { app: number } };
+    expect(info.ports.app).toBeGreaterThanOrEqual(HOST_APP_PORT);
+    expect(served.url).toBe(`http://host.docker.internal:${info.ports.app}/`);
+    expect(info.url).toBe(served.url);
     expect(info.session_file).toBeTruthy();
     expect(existsSync(info.session_file!)).toBe(true);
 
     // Unauthenticated /dashboard redirects; authenticated with minted cookie returns 200 + Dashboard HTML
-    const unauth = await fetch(`http://127.0.0.1:${HOST_APP_PORT}/dashboard`, { redirect: "manual" });
+    const unauth = await fetch(`http://127.0.0.1:${info.ports.app}/dashboard`, { redirect: "manual" });
     expect(unauth.status).toBe(302);
 
     const state = JSON.parse(readFileSync(info.session_file!, "utf8")) as {
       cookies: { name: string; value: string }[];
     };
     const cookieHeader = state.cookies.map((c) => `${c.name}=${c.value}`).join("; ");
-    const authed = await fetch(`http://127.0.0.1:${HOST_APP_PORT}/dashboard`, { headers: { Cookie: cookieHeader } });
+    const authed = await fetch(`http://127.0.0.1:${info.ports.app}/dashboard`, { headers: { Cookie: cookieHeader } });
     expect(authed.status).toBe(200);
     expect(await authed.text()).toContain("Seeded welcome item");
   }, 60_000);
@@ -298,7 +298,7 @@ describe("Stage 2 workflow contracts (factory-setup-boot.yml + factory-setup-wal
     const fmRaw = /^---\r?\n([\s\S]*?)\r?\n---/.exec(md)?.[1] ?? "";
     const fm = parseYaml(fmRaw) as Record<string, unknown>;
 
-    expect(fm["strict"]).toBe(false);
+    expect(fm["strict"]).toBe(true);
     const net = fm["network"] as { allowed?: string[]; "allowed-input"?: boolean };
     expect(net.allowed).not.toContain("*");
     expect(net["allowed-input"]).toBeUndefined();
@@ -309,7 +309,7 @@ describe("Stage 2 workflow contracts (factory-setup-boot.yml + factory-setup-wal
     expect(sandbox?.agent?.runtime).toBe("docker-sudo-iptables");
     expect(sandbox?.agent?.["allow-host-ports"]).toContain(HOST_APP_PORT);
     expect(md).not.toContain('- "*"');
-    expect(md).toContain("FACTORY_EGRESS_HOSTS");
+    expect(md).not.toContain("FACTORY_EGRESS_HOSTS");
 
     expect(md).toContain("bsf sandbox start --serve --always-host");
     expect(md).toContain("bsf sandbox walkthrough-check");

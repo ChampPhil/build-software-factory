@@ -2,6 +2,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { assertValid } from "./schema.js";
+import { useLimits } from "./limits.js";
 import type { Policy, Baselines, Coverage } from "./types.js";
 
 /**
@@ -87,7 +88,10 @@ export async function loadPolicy(loader: Loader): Promise<Policy> {
 export async function loadFactory(loader: Loader): Promise<unknown> {
   const text = await loader.read(FACTORY_PATH);
   if (text === null) throw new Error(`${FACTORY_PATH} is missing`);
-  return assertValid("factory", parseYaml(text));
+  const doc = assertValid<{ limits?: unknown }>("factory", parseYaml(text));
+  // Every reader in this process sees the limits the person chose.
+  useLimits(doc.limits);
+  return doc;
 }
 
 /** Absent baselines mean a clean repo, not a broken one. */

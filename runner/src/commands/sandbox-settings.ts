@@ -4,6 +4,8 @@ import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
+import { readPortsRecord } from "../lib/ports.js";
+import { runManifestCommand, type RunReport } from "./sandbox-run.js";
 import { launchApp, hostAppCommand, parseDotenv, stopApp, type SandboxManifest } from "./sandbox.js";
 
 /**
@@ -170,14 +172,42 @@ export function controlHandler(ctx: {
   };
 }
 
-/** Listen for restart requests until the process ends. */
-export function serveControl(port: number, handle: ReturnType<typeof controlHandler>): ReturnType<typeof createServer> {
+/**
+ * The runner's side of `bsf sandbox run`: one command at a time, named in the
+ * manifest, never one the agent sends.
+ */
+export function runHandler(ctx: {
+  readonly manifest: SandboxManifest;
+  readonly workspace: string;
+  readonly env: Record<string, string>;
+  readonly secretBlob?: string;
+  readonly run?: typeof runManifestCommand;
+}): (body: unknown) => Promise<{ readonly status: number; readonly body: RunReport }> {
+  let busy = false;
+  return async (body) => {
+    if (busy) return { status: 409, body: { ok: false, exitCode: null, message: "another command is running on the runner; wait for it to finish", output: "" } };
+    busy = true;
+    try {
+      const report = await (ctx.run ?? runManifestCommand)({
+        manifest: ctx.manifest, workspace: ctx.workspace, env: ctx.env, request: body,
+        ...(ctx.secretBlob === undefined ? {} : { secretBlob: ctx.secretBlob }),
+      });
+      return { status: report.exitCode === null && !report.ok ? (report.message.startsWith("nothing was run") ? 400 : 502) : 200, body: report };
+    } finally {
+      busy = false;
+    }
+  };
+}
+
+/** Listen for restart and run requests until the process ends. */
+export function serveControl(port: number, handle: ReturnType<typeof controlHandler>, run?: ReturnType<typeof runHandler>): ReturnType<typeof createServer> {
   const server = createServer((req, res) => {
-    const send = (status: number, body: RestartReport) => {
+    const send = (status: number, body: RestartReport | RunReport) => {
       res.writeHead(status, { "content-type": "application/json" });
       res.end(JSON.stringify(body));
     };
-    if (req.method !== "POST" || req.url !== "/restart") return send(404, { ok: false, message: "only POST /restart is served", names: [] });
+    const isRun = req.url === "/run" && run !== undefined;
+    if (req.method !== "POST" || (req.url !== "/restart" && !isRun)) return send(404, { ok: false, message: "only POST /restart and POST /run are served", names: [] });
     const chunks: Buffer[] = [];
     let size = 0;
     req.on("data", (c: Buffer) => {
@@ -191,6 +221,10 @@ export function serveControl(port: number, handle: ReturnType<typeof controlHand
         body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
       } catch {
         return send(400, { ok: false, message: "the request is not JSON", names: [] });
+      }
+      if (isRun) {
+        run(body).then((r) => send(r.status, r.body), () => send(500, { ok: false, exitCode: null, message: "the command could not be run on the runner", output: "" }));
+        return;
       }
       handle(body).then((r) => send(r.status, r.body), () => send(500, { ok: false, message: "the restart failed on the runner", names: [] }));
     });
@@ -221,8 +255,22 @@ export function spawnControl(opts: {
   child.unref();
 }
 
-/** Where the agent's command finds the control server. */
-export const controlUrl = (): string => process.env["BSF_CONTROL_URL"] ?? `http://host.docker.internal:${CONTROL_PORT}`;
+/**
+ * Where the agent's command finds the control server: the address in its
+ * environment file, or the port the sandbox's info file records. The default
+ * is only for a sandbox that wrote neither.
+ */
+export const controlUrl = (infoFile = "/tmp/gh-aw/agent/bsf/app.json"): string => {
+  const given = process.env["BSF_CONTROL_URL"];
+  if (given !== undefined && given !== "") return given;
+  try {
+    const chosen = readPortsRecord(readFileSync(infoFile, "utf8"));
+    if (chosen !== null) return `http://host.docker.internal:${chosen.control}`;
+  } catch {
+    // no info file: the default below
+  }
+  return `http://host.docker.internal:${CONTROL_PORT}`;
+};
 
 /** Send a restart request to the control server. Returns its report, or a plain reason it could not be asked. */
 export function askControl(url: string, set: readonly string[], timeoutMs = 600_000): Promise<RestartReport> {

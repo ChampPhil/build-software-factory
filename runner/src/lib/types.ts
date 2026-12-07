@@ -160,7 +160,10 @@ export interface CandidateSource {
   readonly kind: CandidateSourceKind;
   readonly harness?: Harness;
   readonly session?: string;
+  /** Legacy. Never written now; see `origin`. */
   readonly quote?: string;
+  /** Where the rule came from, in neutral words: never the person's own text. */
+  readonly origin?: string;
   readonly pr?: number;
   readonly commit?: string;
   readonly issue?: number;

@@ -9,6 +9,7 @@ import type { Baselines } from "../lib/types.js";
 import { fingerprint, sourceKind } from "./intake.js";
 import { workItemId } from "../lib/ids.js";
 import { byFileOf } from "./gates.js";
+import { LIMITS, limit } from "../lib/limits.js";
 
 const exec = promisify(execFile);
 
@@ -62,14 +63,14 @@ export function baselinedDrift(baselines: Baselines): readonly DriftItem[] {
       occurrences: e.count,
       // Capped at the per-PR file limit, so the item as filed is already
       // small enough to be one reviewable PR (doc 06: at most 20 files).
-      files: e.files.slice(0, MAX_FILES_PER_PR),
+      files: e.files.slice(0, limit("files_per_tidy_pr")),
       detail:
         `${e.count} baselined violation(s) of ${rule} across ${e.files.length} file(s)` +
-        (e.files.length > MAX_FILES_PER_PR ? `; this PR takes the first ${MAX_FILES_PER_PR}` : ""),
+        (e.files.length > limit("files_per_tidy_pr") ? `; this PR takes the first ${limit("files_per_tidy_pr")}` : ""),
     }));
 }
 
-export const MAX_FILES_PER_PR = 20;
+export const MAX_FILES_PER_PR = LIMITS.files_per_tidy_pr.default;
 const TEST_PATTERN = /(^|\/)(tests?|spec|__tests__)\//i;
 const TEST_FILE = /\.(test|spec)\.[tj]sx?$|_test\.py$|^test_.*\.py$/i;
 
@@ -124,7 +125,7 @@ export async function untestedRecent(
       kind: "untested_recent_behaviour" as const,
       problem_class: `untested behaviour in ${dir}`,
       occurrences: files.length,
-      files: [...new Set(files)].slice(0, MAX_FILES_PER_PR),
+      files: [...new Set(files)].slice(0, limit("files_per_tidy_pr")),
       detail: `${new Set(files).size} file(s) changed in the last ${days} days with no test in the same commit`,
     }));
 }

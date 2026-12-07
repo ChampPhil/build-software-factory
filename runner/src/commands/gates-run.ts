@@ -27,6 +27,7 @@ import {
   runSarifCheck,
 } from "../lib/tools.js";
 import type { SandboxManifest, StaticCheck } from "./sandbox.js";
+import { comparisonRefs } from "../lib/default-branch.js";
 
 /**
  * Gate 1 (static) and Gate 2 (coverage), wired to the repo's own tools.
@@ -216,12 +217,7 @@ function prefixToolResult(root: string, subRoot: string, result: ToolRunResult):
  * @returns Suppression counts at base, or current counts when `root` is not a git repo.
  */
 function baseEslintSuppressions(root: string, baseRef?: string): Readonly<Record<string, number>> {
-  const candidates = [
-    ...(baseRef ? [baseRef] : []),
-    ...(process.env["GITHUB_BASE_REF"] ? [`origin/${process.env["GITHUB_BASE_REF"]}`] : []),
-    "origin/main",
-    "origin/master",
-  ];
+  const candidates = comparisonRefs(root, baseRef);
   try {
     execFileSync("git", ["rev-parse", "--git-dir"], { cwd: root, stdio: "ignore" });
   } catch {

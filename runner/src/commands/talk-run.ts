@@ -4,6 +4,7 @@ import type { GitHub } from "../lib/github.js";
 import { anthropicComplete } from "./chief-of-staff.js";
 import { runId as newRunId } from "../lib/ids.js";
 import { PRICES } from "../lib/prices.js";
+import { modelFor, modelForAny } from "../lib/models.js";
 import { FactoryStore, json, runPath } from "../lib/store.js";
 import type { Policy } from "../lib/types.js";
 import type { BudgetLimits } from "./budget.js";
@@ -25,11 +26,11 @@ export interface TalkSettings {
   readonly limits?: { readonly brainstorm_usd?: number; readonly concurrency?: { readonly max_runs?: number } } | undefined;
 }
 
-export const TALK_DEFAULTS = { model: "claude-opus-5-5", effort: "medium", idleMinutes: 20, limitUsd: TALK_LIMIT_USD, maxRuns: 5 } as const;
+export const TALK_DEFAULTS = { effort: "medium", idleMinutes: 20, limitUsd: TALK_LIMIT_USD, maxRuns: 5 } as const;
 const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 
 export function talkSettings(cfg: TalkSettings): { model: string; effort: (typeof EFFORTS)[number]; idleMs: number; limitUsd: number; maxRuns: number } {
-  const model = cfg.models?.["brainstorm"] || cfg.models?.["triage"] || TALK_DEFAULTS.model;
+  const model = modelForAny(cfg, ["brainstorm", "triage"]);
   const effort = EFFORTS.find((e) => e === cfg.brainstorm?.effort) ?? TALK_DEFAULTS.effort;
   return {
     model,
@@ -99,7 +100,7 @@ export async function talkRun(o: TalkRunOptions): Promise<TalkReport> {
     clock: realClock,
     log: o.log,
     // Cents a plan: the one cheap call that asks whether the person would understand it.
-    judge: o.apiKey === undefined || o.apiKey === "" ? null : anthropicComplete(o.apiKey, "claude-haiku-5-5"),
+    judge: o.apiKey === undefined || o.apiKey === "" ? null : anthropicComplete(o.apiKey, modelFor(o.settings, "judge")),
   });
   await finish(o, s.model, key, startedAt, report);
   return report;
