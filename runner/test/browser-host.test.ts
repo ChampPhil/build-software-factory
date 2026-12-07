@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bridgeAddress, withRemoteBrowser, browserEndpoint, playwrightCoreCli, browserServe, BROWSER_PORT, APP_ORIGIN, withSecureOrigin, serverLaunchOptions, BROWSER_SERVER_SOURCE } from "../src/commands/browser-host.js";
 // @ts-expect-error -- a plain .mjs script with no type declarations
-import { hostVariant, BROWSER_PORT as VARIANT_PORT } from "../scripts/host-variants.mjs";
+import { hostVariant, BROWSER_PORT as VARIANT_PORT, CONTROL_PORT } from "../scripts/host-variants.mjs";
 
 describe("the browser runs on the runner, outside the agent's firewall", () => {
   it("points the agent's CLI at the runner's browser and keeps what was configured", () => {
@@ -47,7 +47,7 @@ describe("the browser runs on the runner, outside the agent's firewall", () => {
       // The agent may run playwright-cli from any folder; its browser settings must not depend on it.
       expect(host).toContain("PLAYWRIGHT_MCP_CONFIG: ${{ github.workspace }}/.playwright/cli.config.json");
       expect(base).not.toContain("PLAYWRIGHT_MCP_CONFIG");
-      expect(host).toContain(`, ${BROWSER_PORT}]`);
+      expect(host).toContain(`, ${BROWSER_PORT}, ${CONTROL_PORT}]`);
       expect(base).not.toContain("bsf browser serve");
       expect(hostVariant(base, role)).toBe(host);
     }
