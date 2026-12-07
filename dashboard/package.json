@@ -17,7 +17,8 @@
     "react-dom": "^19.0.0",
     "tweetnacl": "^1.0.3",
     "tweetnacl-sealedbox-js": "^1.2.0",
-    "yaml": "^2.9.1"
+    "yaml": "^2.9.1",
+    "@bsf/shared": "1.0.0"
   },
   "devDependencies": {
     "@types/node": "^22.10.1",

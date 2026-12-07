@@ -118,7 +118,7 @@ describe("a write that another writer overtook", () => {
     gh.send = (async (method: string, path: string, body: { query?: string }) => {
       if (path === "graphql" && body.query?.includes("updateRefs(")) throw new Error("gh: Something went wrong while executing your query.");
       return realSend(method as "POST", path, body);
-    }) as typeof gh.send;
+    });
     await expect(store.commit([{ path: "a.json", content: "2" }], "update")).rejects.not.toMatchObject({ name: "RefMoved" });
     gh.send = realSend;
     expect(await new DataRefStore(gh).read("a.json")).toBe("1");

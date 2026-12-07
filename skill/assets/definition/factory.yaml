@@ -16,12 +16,14 @@ brainstorm:
 models:
   # Routes each request a person makes and writes its goal. One small call, no tools.
   chief_of_staff: claude-haiku-5-5
-  # Talks each request through with the person who asked, before anything is built.
-  brainstorm: claude-haiku-5-5
+  # Talks each request through with the person who asked, searches the code
+  # for every place the request touches, and writes the promises it is built to.
+  brainstorm: claude-opus-5-5
   triage: claude-haiku-5-5
   spec: claude-opus-5-5
   builder: claude-sonnet-5-5
-  verifier: claude-haiku-5-5
+  # Checks every promise on the running app. A judge as strong as the builder.
+  verifier: claude-sonnet-5-5
   # Writes the briefing a person reads before the diff. Long, exact prose is
   # the work, so it is a writing model, not the cheapest one.
   briefer: claude-sonnet-5-5
@@ -57,8 +59,9 @@ review:
   skip_below_runs: 5
 
 limits:
-  # The most one request's conversation may spend on its model.
-  brainstorm_usd: 1
+  # The most one request's conversation may spend on its model, its code
+  # search included.
+  brainstorm_usd: 3
   retry_cap: 3
   # The longest any one role may run. The builder's write, run, look, fix
   # loop is the longest; each role workflow's timeout stays within this.

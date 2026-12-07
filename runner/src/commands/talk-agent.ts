@@ -37,7 +37,7 @@ import { redact } from "./mine.js";
 import { isTrustedActor } from "./policy.js";
 import { stopRequest } from "./stop.js";
 import { agree } from "./talk-agree.js";
-import { readReply, summaryComment, summaryText, type Summary } from "./talk-agreement.js";
+import { agreeCommand, summaryComment, summaryText, type Summary } from "./talk-agreement.js";
 import { TalkComment, realClock, type CommentClock, type TalkStep } from "./talk-comment.js";
 import { TALK_TOOLS, requestMessage, systemPrompt, type OpenWorkLine } from "./talk-prompt.js";
 import { describeTool, runRepoTool } from "./talk-tools.js";
@@ -365,12 +365,10 @@ class Conversation {
    */
   private async hear(replies: readonly IssueComment[]): Promise<{ readonly end: TalkReport | null; readonly answer: boolean }> {
     let answer = false;
-    const kinds = replies.map((c) => {
-      const body = (c.body ?? "").trim();
-      return /^\/retry\b/i.test(body) ? "retry" : readReply(this.convo, body, c.id).kind;
-    });
-    // They see it was read at once; filing it takes a few seconds.
-    if (!kinds.includes("agree") && kinds.some((k) => k !== "stale")) this.queued ??= this.newComment();
+    // The Agree button's exact `/agree` is recorded without a model call. Every
+    // other reply, a plain "yes" or a mangled command included, is read by the
+    // model, which calls record_agreement; both go through the same checks.
+    if (replies.some((c) => agreeCommand(c.body ?? "") === null)) this.queued ??= this.newComment();
     for (const c of replies) {
       this.lastSeen = Math.max(this.lastSeen, c.id);
       const body = (c.body ?? "").trim();
@@ -379,37 +377,70 @@ class Conversation {
         answer = true;
         continue;
       }
-      const reading = readReply(this.convo, body, c.id);
-      if (reading.kind === "agree") {
-        // The build starts first; the reply is filed after.
-        const running = this.o.runningRuns().catch(() => 0);
-        const ask = () => agree({ gh: this.o.gh, workItem: this.entry!.work_item, version: reading.version, by: login, now: this.o.now().toISOString(), maxRuns: this.o.maxRuns, running });
-        const r = await ask();
-        const said: BrainstormTurn = { at: this.o.now().toISOString(), who: "person", text: body, comment: c.id, login };
-        await this.record(
-          (cur) => (cur.turns.some((t) => t.comment === c.id && t.who === "person") ? cur : { ...cur, turns: [...cur.turns, said], last_comment_id: Math.max(cur.last_comment_id ?? 0, c.id) }),
-          "agreement heard",
-        );
-        if (r.kind === "stale") {
-          await this.say(`That summary has been replaced. The newest is v${r.latest ?? "?"}: reply /agree to start it, or tell me what's wrong.`);
-          continue;
-        }
-        return { end: this.report(r.kind === "duplicate" ? "duplicate" : "agreed", `agreed to v${reading.version}`), answer: false };
-      }
-      if (reading.kind === "stale") {
-        await this.say(
-          this.convo?.summaries?.length
-            ? `There is a newer summary than that one (v${this.convo.summaries.at(-1)!.version}). Reply /agree to start it, or tell me what's wrong.`
-            : "There is no summary to agree to yet. I'll post one as soon as it is clear what to build.",
-        );
+      const command = agreeCommand(body);
+      if (command !== null) {
+        const said: BrainstormTurn = { at: c.created_at ?? this.o.now().toISOString(), who: "person", text: body, comment: c.id, login };
+        const r = await this.recordAgreement(command.version, said);
+        if (r.end !== null) return { end: r.end, answer: false };
+        await this.say(r.why);
         continue;
       }
       const text = redact(body);
-      await this.addTurns([{ at: this.o.now().toISOString(), who: "person", text, comment: c.id, login }], "writing");
+      await this.addTurns([{ at: c.created_at ?? this.o.now().toISOString(), who: "person", text, comment: c.id, login }], "writing");
       this.push("user", `${login} replied:\n${text}`);
       answer = true;
     }
     return { end: null, answer };
+  }
+
+  /**
+   * Why an agreement cannot be recorded, or null when it can. The three hard
+   * facts: it is the newest version, the reply came after that version was
+   * posted, and it came from a trusted person (every reply reaching here has
+   * passed `fresh`, which drops anyone else's).
+   */
+  private agreementRefusal(version: number | null, said: BrainstormTurn | undefined): string | null {
+    const latest = this.convo?.summaries?.at(-1);
+    if (latest === undefined) return "There is nothing to agree to yet. I'll post the promises as soon as it is clear what to build.";
+    if (version !== null && version !== latest.version) return `That was v${version}, and the newest is v${latest.version}. Agree to the newest, or tell me what's wrong with it.`;
+    if (said === undefined || said.who !== "person") return "No reply from the person is on record to agree with.";
+    if (Date.parse(said.at) <= Date.parse(latest.at)) return `That reply was written before v${latest.version} was posted. Read v${latest.version}, then agree to it.`;
+    return null;
+  }
+
+  /**
+   * The one place an agreement is recorded, for the Agree button and for the
+   * model's record_agreement alike. Code says what happened, after it happened.
+   */
+  private async recordAgreement(version: number | null, said: BrainstormTurn): Promise<{ readonly end: TalkReport | null; readonly why: string }> {
+    const refused = this.agreementRefusal(version, said);
+    if (refused !== null) return { end: null, why: refused };
+    const latest = this.convo!.summaries!.at(-1)!;
+    await this.record(
+      (cur) => (cur.turns.some((t) => t.comment === said.comment && t.who === "person") ? cur : { ...cur, turns: [...cur.turns, said], last_comment_id: Math.max(cur.last_comment_id ?? 0, said.comment ?? 0) }),
+      "agreement heard",
+    );
+    const running = this.o.runningRuns().catch(() => 0);
+    const r = await agree({ gh: this.o.gh, workItem: this.entry!.work_item, version: latest.version, by: said.login ?? "someone", saidAt: said.at, now: this.o.now().toISOString(), maxRuns: this.o.maxRuns, running });
+    if (r.kind === "stale") return { end: null, why: r.latest === null ? "There is nothing to agree to yet." : `The newest version is v${r.latest}. Agree to it, or tell me what's wrong.` };
+    const sentence =
+      r.kind === "duplicate"
+        ? `Agreed. This is closed as a duplicate of \`${r.of}\`.`
+        : r.kind === "already"
+          ? "This was already agreed to. The build has it."
+          : r.dispatched
+            ? `Agreed to v${latest.version}. The build is starting.`
+            : `Agreed to v${latest.version}. It is queued, and the build starts when a run is free.`;
+    if (this.queued !== undefined) await this.take().finish(sentence);
+    else await this.say(sentence);
+    return { end: this.report(r.kind === "duplicate" ? "duplicate" : "agreed", `agreed to v${latest.version}`), why: sentence };
+  }
+
+  /** What is true now, given to the model on every turn so it never states otherwise. */
+  private stateLine(): string {
+    const latest = this.convo?.summaries?.at(-1);
+    if (latest === undefined) return "[State: no promises have been posted yet. Nothing is agreed.]";
+    return `[State: promises v${latest.version} were posted at ${latest.at}. Not agreed yet. Only record_agreement can record an agreement; never say anything is agreed, started or built.]`;
   }
 
   /**
@@ -427,7 +458,7 @@ class Conversation {
       if (settled || this.queued !== undefined) continue;
       const list = await this.comments(false).catch(() => null);
       const replies = list === null ? [] : await this.fresh(list).catch(() => []);
-      const waiting = replies.some((c) => !["agree", "stale"].includes(readReply(this.convo, (c.body ?? "").trim(), c.id).kind));
+      const waiting = replies.some((c) => agreeCommand(c.body ?? "") === null);
       if (waiting && !settled) this.queued = this.newComment();
     }
     return done;
@@ -503,7 +534,9 @@ class Conversation {
   private async turn(comment: TalkComment = this.take(), pending: Promise<Entry | null> | null = null): Promise<TalkReport | null> {
     // A retry with nothing new said still needs the turn to be theirs.
     if (this.messages.at(-1)?.role === "assistant") this.messages.push({ role: "user", content: "(They asked you to carry on.)" });
+    this.push("user", this.stateLine());
     let proposal: Omit<Summary, "version" | "at" | "comment"> | null = null;
+    let agreeing: number | null = null;
     let stop: { kind: "done" | "unwanted"; reason: string } | null = null;
     let note = "";
     // The model reads while the record is written: neither waits for the other.
@@ -544,12 +577,21 @@ class Conversation {
         const input = (typeof call.input === "object" && call.input !== null ? call.input : {}) as Record<string, unknown>;
         let content: string;
         let isError = false;
-        if (call.name === "propose_summary") {
+        if (call.name === "propose_promises") {
           const read = readProposal(input);
-          if (read === null) [content, isError] = ["build and goal must be sentences, decisions and left_out lists of strings", true];
+          if (read === null) [content, isError] = ["build must be a sentence, promises a non-empty list of sentences, decisions and left_out lists of strings", true];
           else {
             proposal = read;
             content = "Posted below your message for them to agree to. Add at most one sentence.";
+          }
+        } else if (call.name === "record_agreement") {
+          const version = typeof input["version"] === "number" ? input["version"] : null;
+          const said = [...(this.convo?.turns ?? [])].reverse().find((t) => t.who === "person");
+          const refused = this.agreementRefusal(version, said);
+          if (refused !== null) [content, isError] = [`Not recorded: ${refused} Tell them that in your words.`, true];
+          else {
+            agreeing = version;
+            content = "Recorded. The factory tells them the build has started. Write nothing more.";
           }
         } else if (call.name === "stop_request") {
           const kind = input["kind"] === "done" ? "done" : input["kind"] === "unwanted" ? "unwanted" : null;
@@ -563,7 +605,7 @@ class Conversation {
           const other = this.openWork.find((w) => w.id === of);
           if (other === undefined) [content, isError] = ["that is not one of the open work items listed", true];
           else {
-            proposal = { build: `This asks for the same thing as ${other.ref} ("${other.title}"). ${typeof input["why"] === "string" ? input["why"] : ""}`.trim(), goal: "It is handled by the other request.", decisions: [], left_out: [], duplicate_of: of };
+            proposal = { build: `This asks for the same thing as ${other.ref} ("${other.title}"). ${typeof input["why"] === "string" ? input["why"] : ""}`.trim(), promises: [], decisions: [], left_out: [], duplicate_of: of };
             content = "Posted below your message for them to confirm.";
           }
         } else {
@@ -574,12 +616,25 @@ class Conversation {
         results.push({ type: "tool_result", tool_use_id: call.id, content, ...(isError ? { is_error: true } : {}) });
       }
       this.messages.push({ role: "user", content: results });
+      if (agreeing !== null) break;
+    }
+
+    if (agreeing !== null) {
+      const left = pending === null ? await claimed : await this.seenMeanwhile(claimed);
+      if (left === null) {
+        const said = [...(this.convo?.turns ?? [])].reverse().find((t) => t.who === "person")!;
+        this.queued = comment;
+        const r = await this.recordAgreement(agreeing, said);
+        if (r.end !== null) return r.end;
+        await this.addTurns([{ at: this.o.now().toISOString(), who: "factory", text: r.why }], "waiting");
+        return null;
+      }
     }
 
     if (note !== "") comment.paragraph();
     if (note !== "") comment.write(note);
     // The message is whole as soon as it is written; filing it can follow.
-    await comment.finish(proposal === null ? (stop === null ? "I have nothing to add yet. Tell me more, or reply /retry." : "") : "Here is what I'd build.");
+    await comment.finish(proposal === null ? (stop === null ? "I have nothing to add yet. Tell me more, or reply /retry." : "") : "Here is what I'd build, as promises.");
     const left = pending === null ? await claimed : await this.seenMeanwhile(claimed);
     if (left !== null) {
       await (this.queued === undefined ? this.say(left.say) : this.take().finish(left.say));
@@ -828,7 +883,7 @@ function sane(s: Summary): Summary {
     ...s,
     // Nothing is cut for length: detail is placed, never dropped.
     build: saneComment(s.build, Infinity),
-    goal: saneComment(s.goal, Infinity),
+    promises: s.promises.map((d) => saneComment(d, Infinity)).filter((d) => d !== ""),
     decisions: s.decisions.map((d) => saneComment(d, Infinity)).filter((d) => d !== ""),
     left_out: s.left_out.map((d) => saneComment(d, Infinity)).filter((d) => d !== ""),
     ...(s.details === undefined || s.details.trim() === "" ? {} : { details: saneComment(s.details, Infinity) }),
@@ -895,12 +950,14 @@ export function remadeRecord(read: Brainstorm, mine: Brainstorm, holder: string)
 
 function readProposal(input: Readonly<Record<string, unknown>>): Omit<Summary, "version" | "at" | "comment"> | null {
   const build = typeof input["build"] === "string" ? input["build"].trim() : "";
-  const goal = typeof input["goal"] === "string" ? input["goal"].trim() : "";
-  const list = (v: unknown): string[] | null => (Array.isArray(v) && v.every((x) => typeof x === "string") ? v : null);
+  const list = (v: unknown): string[] | null => (Array.isArray(v) && v.every((x) => typeof x === "string") ? v.map((x) => x.trim()).filter((x) => x !== "") : null);
+  const promises = list(input["promises"]);
   const decisions = list(input["decisions"]);
   const leftOut = list(input["left_out"]);
   const details = typeof input["details"] === "string" ? input["details"].trim() : "";
-  return build === "" || goal === "" || decisions === null || leftOut === null ? null : { build, goal, decisions, left_out: leftOut, ...(details === "" ? {} : { details }) };
+  return build === "" || promises === null || promises.length === 0 || decisions === null || leftOut === null
+    ? null
+    : { build, promises, decisions, left_out: leftOut, ...(details === "" ? {} : { details }) };
 }
 
 export async function runTalk(o: TalkOptions): Promise<TalkReport> {

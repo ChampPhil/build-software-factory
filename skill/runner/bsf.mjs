@@ -18082,61 +18082,15 @@ __export(dataref_exports, {
   DATA_REF: () => DATA_REF,
   DataRefStore: () => DataRefStore,
   MEDIA_REF: () => MEDIA_REF,
-  RefMoved: () => RefMoved,
-  checkWrites: () => checkWrites,
-  checkWritesLater: () => checkWritesLater,
-  redoDroppedNow: () => redoDroppedNow
+  NO_COMMIT: () => NO_COMMIT,
+  RefMoved: () => RefMoved
 });
-function checkWritesLater(on = true) {
-  later = on;
-}
-async function makeAgain(first) {
-  const paths = new Set(first.paths);
-  const again = [first];
-  for (let i = 0; i < unchecked.length; ) {
-    const w = unchecked[i];
-    if (!w.paths.some((p) => paths.has(p))) {
-      i++;
-      continue;
-    }
-    for (const p of w.paths) paths.add(p);
-    again.push(...unchecked.splice(i, 1));
-  }
-  process.stderr.write(`a write to ${first.paths.join(", ")} was dropped from the ref; making it again
-`);
-  const was = later;
-  later = true;
-  try {
-    for (const w of again) await w.redo();
-  } finally {
-    later = was;
-  }
-  return again.length;
-}
-async function checkWrites(opts = {}) {
-  let remade = 0;
-  while (unchecked.length > 0) {
-    const w = unchecked[0];
-    if (opts.dueOnly === true && Date.now() < w.at + (w.store.verifyDelaysMs.at(-1) ?? 0)) return;
-    unchecked.shift();
-    if (!await w.store.lost(w.sha, w.at)) continue;
-    if (remade >= MAX_REMADE) throw new Error(`writes to ${w.paths.join(", ")} keep being dropped from the ref`);
-    remade += await makeAgain(w);
-  }
-}
-async function redoDroppedNow() {
-  for (const w of [...unchecked]) {
-    if (!unchecked.includes(w) || !await w.store.gone(w.sha)) continue;
-    unchecked.splice(unchecked.indexOf(w), 1);
-    await makeAgain(w);
-  }
-}
 function cacheOf(gh) {
   let c = caches.get(gh);
   if (c === void 0) caches.set(gh, c = { trees: /* @__PURE__ */ new Map(), blobs: /* @__PURE__ */ new Map() });
   return c;
 }
-var DATA_REF, MEDIA_REF, RefMoved, unchecked, later, MAX_REMADE, caches, DataRefStore;
+var DATA_REF, MEDIA_REF, RefMoved, NO_COMMIT, repoIds, caches, DataRefStore;
 var init_dataref = __esm({
   "src/lib/dataref.ts"() {
     "use strict";
@@ -18150,9 +18104,8 @@ var init_dataref = __esm({
       }
       ref;
     };
-    unchecked = [];
-    later = false;
-    MAX_REMADE = 24;
+    NO_COMMIT = "0".repeat(40);
+    repoIds = /* @__PURE__ */ new WeakMap();
     caches = /* @__PURE__ */ new WeakMap();
     DataRefStore = class {
       constructor(gh, ref = DATA_REF) {
@@ -18351,71 +18304,70 @@ var init_dataref = __esm({
           tree: tree.sha,
           parents: parent === null ? [] : [parent]
         });
-        if (parent === null) {
-          try {
-            await this.gh.send("POST", `${this.base}/git/refs`, {
-              ref: this.ref,
-              sha: commit.sha
-            });
-          } catch (err) {
-            if (await this.fetchHead() !== null) throw new RefMoved(this.ref);
-            throw err;
-          }
-          if (this.pinned !== void 0) this.pinned = commit.sha;
-          return commit.sha;
-        }
-        try {
-          await this.gh.send("PATCH", `${this.base}/git/refs/${this.shortRef}`, {
-            sha: commit.sha,
-            force: false
-          });
-        } catch (err) {
-          const current = await this.fetchHead();
-          if (current !== parent) throw new RefMoved(this.ref);
-          throw err;
-        }
+        await this.moveRef(parent, commit.sha);
         if (this.pinned !== void 0) this.pinned = commit.sha;
         return commit.sha;
       }
       /**
-       * Write files, re-reading and reapplying once if another writer intervened.
+       * Point the ref at `to`, but only if it still points at `from` (null: only
+       * if it does not exist yet). GitHub checks that and moves the ref in one
+       * step (`updateRefs`, `beforeOid`), so a writer that was overtaken is
+       * refused instead of replacing the newer write.
        *
-       * Every write is checked after it lands, and made again from a fresh read
-       * if it was dropped: GitHub lets a non-fast-forward update through now and
-       * then, and an audit verdict, a step record or a report lost that way is
-       * simply gone. By default the check is made when the command ends
-       * (`checkWrites`), so nothing waits on it; `verify: true` makes it before
-       * this returns, for what the next line acts on (a request recorded, the
-       * ledger). Live progress, which the next write replaces, is not checked.
+       * GitHub answers a stale `beforeOid` with a generic error that has no type
+       * ("Something went wrong while executing your query"), so the error's words
+       * decide nothing: after any failure the ref is read again. If it no longer
+       * points at `from`, another writer got there first and the caller retries on
+       * the new head (RefMoved). Otherwise the failure is real and is thrown.
        */
-      async commitWithRetry(build2, message, attempts = 4, opts = {}) {
+      async moveRef(from, to, force = false) {
+        const update = { name: this.ref, afterOid: to, beforeOid: from ?? NO_COMMIT, ...force ? { force: true } : {} };
+        try {
+          const r = await this.gh.send("POST", "graphql", {
+            query: "mutation($repo: ID!, $updates: [RefUpdate!]!) { updateRefs(input: { repositoryId: $repo, refUpdates: $updates }) { clientMutationId } }",
+            variables: { repo: await this.repoId(), updates: [update] }
+          });
+          if (r.errors !== void 0 && r.errors.length > 0) throw new Error(r.errors.map((e) => e.message ?? "").join("; "));
+        } catch (err) {
+          const current = await this.fetchHead();
+          if (current !== from) throw new RefMoved(this.ref);
+          throw err;
+        }
+      }
+      /** This repository's GraphQL node id, which `updateRefs` needs. */
+      repoId() {
+        let id = repoIds.get(this.gh);
+        if (id === void 0) {
+          const [owner, name] = this.gh.repo.split("/");
+          id = this.gh.send("POST", "graphql", {
+            query: "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { id } }",
+            variables: { owner, name }
+          }).then((r) => {
+            const got = r.data?.repository?.id;
+            if (typeof got !== "string") throw new Error(`could not read the repository id of ${this.gh.repo}`);
+            return got;
+          });
+          id.catch(() => repoIds.delete(this.gh));
+          repoIds.set(this.gh, id);
+        }
+        return id;
+      }
+      /**
+       * Write files, re-reading and reapplying if another writer got there first.
+       * A write that returns has landed: the ref moved only if it still pointed
+       * at the commit the write was built on.
+       */
+      async commitWithRetry(build2, message, attempts = 4) {
         let lastError;
         for (let i = 0; i < attempts; i++) {
           try {
-            let paths = [];
-            const sha = await this.commit(
-              await build2().then((c) => {
-                paths = c.map((x) => x.path);
-                return c;
-              }),
-              message
-            );
-            const passing = paths.length > 0 && paths.every((p) => p.startsWith("live/"));
-            if (opts.verify !== false && !(opts.verify === void 0 && passing) && this.verifyDelaysMs.length > 0) {
-              if (later || opts.verify === void 0) {
-                unchecked.push({ store: this, sha, at: Date.now(), paths, redo: () => this.commitWithRetry(build2, message, attempts, opts) });
-              } else if (await this.lost(sha)) {
-                process.stderr.write(`the write "${message}" was dropped from ${this.ref}; making it again
-`);
-                throw new RefMoved(this.ref);
-              }
-            }
-            return sha;
+            const parent = await this.fetchHead();
+            return await this.commit(await build2(), message, parent);
           } catch (err) {
             if (!(err instanceof RefMoved)) throw err;
             lastError = err;
             if (this.pinned !== void 0) this.pinned = await this.fetchHead();
-            await new Promise((r) => setTimeout(r, 150 * (i + 1)));
+            await new Promise((r) => setTimeout(r, 150 * (i + 1) + Math.floor(Math.random() * 100)));
           }
         }
         throw lastError;
@@ -18426,7 +18378,7 @@ var init_dataref = __esm({
        * The budget depends on this: two runs reading the same remaining dollar
        * must not both be told yes.
        */
-      async updateJson(path5, step, message, attempts = 8, opts = {}) {
+      async updateJson(path5, step, message, attempts = 8) {
         let lastError;
         for (let i = 0; i < attempts; i++) {
           const head = await this.fetchHead();
@@ -18434,15 +18386,8 @@ var init_dataref = __esm({
           const { next, result } = step(text2 === null ? null : JSON.parse(text2));
           if (next === null) return result;
           try {
-            const sha = await this.commit([{ path: path5, content: `${JSON.stringify(next, null, 2)}
+            await this.commit([{ path: path5, content: `${JSON.stringify(next, null, 2)}
 ` }], message, head);
-            if (opts.verify !== false && this.verifyDelaysMs.length > 0) {
-              if (later) {
-                unchecked.push({ store: this, sha, at: Date.now(), paths: [path5], redo: () => this.updateJson(path5, step, message, attempts, opts) });
-              } else if (await this.lost(sha)) {
-                throw new RefMoved(this.ref);
-              }
-            }
             this.lastRead.set(path5, `${JSON.stringify(next, null, 2)}
 `);
             return result;
@@ -18457,8 +18402,7 @@ var init_dataref = __esm({
       /**
        * Read several files on one commit, and write what follows from them as one
        * commit on it, retrying from a fresh read if the ref moved. `step` reads
-       * through this store, and must be safe to apply again: a dropped write is
-       * made again the same way.
+       * through this store, and must be safe to apply again.
        */
       async updateAll(step, message, attempts = 8) {
         let lastError;
@@ -18467,13 +18411,7 @@ var init_dataref = __esm({
           try {
             const { changes, result } = await step();
             if (changes === null) return result;
-            const sha = await this.commit(changes, message, head);
-            if (this.verifyDelaysMs.length > 0) {
-              const paths = changes.map((c) => c.path);
-              this.unpin();
-              if (later) unchecked.push({ store: this, sha, at: Date.now(), paths, redo: () => this.updateAll(step, message, attempts) });
-              else if (await this.lost(sha)) throw new RefMoved(this.ref);
-            }
+            await this.commit(changes, message, head);
             return result;
           } catch (err) {
             if (!(err instanceof RefMoved)) throw err;
@@ -18485,30 +18423,6 @@ var init_dataref = __esm({
         }
         throw lastError;
       }
-      /** When a write is checked after it lands; none under the test runner unless a test sets them. */
-      verifyDelaysMs = process.env["VITEST"] === void 0 ? [5e3, 15e3] : [];
-      /**
-       * Whether a commit this store wrote at `since` has been dropped from the ref:
-       * the head no longer contains it. A head that only looks older than the
-       * commit is a stale read, not a loss.
-       */
-      async lost(sha, since2 = Date.now()) {
-        for (const [i, at] of this.verifyDelaysMs.entries()) {
-          const next = this.verifyDelaysMs[i + 1];
-          if (next !== void 0 && since2 + next <= Date.now()) continue;
-          await new Promise((r) => setTimeout(r, Math.max(0, since2 + at - Date.now())));
-          if (await this.gone(sha)) return true;
-        }
-        return false;
-      }
-      /** Whether the ref, as it is now, no longer contains this commit. */
-      async gone(sha) {
-        const head = await this.fetchHead();
-        if (head === null) return true;
-        if (head === sha) return false;
-        const cmp = await this.gh.get(`${this.base}/compare/${sha}...${head}`).catch(() => null);
-        return cmp?.status === "diverged";
-      }
       /**
        * Replace the ref with a single parentless commit holding exactly the paths
        * given, reusing their existing blobs. This is how the media ref is bounded
@@ -18517,7 +18431,8 @@ var init_dataref = __esm({
        * the history, and with it everything not listed.
        *
        * Force is correct and necessary here: the new commit is deliberately not a
-       * descendant of the old head. It is only ever used on the media ref.
+       * descendant of the old head. It is only ever used on the media ref. If the
+       * ref moved meanwhile, this throws RefMoved and the caller can run it again.
        */
       async replaceWith(keep, message) {
         const head = await this.fetchHead();
@@ -18537,10 +18452,7 @@ var init_dataref = __esm({
           tree: newTree.sha,
           parents: []
         });
-        await this.gh.send("PATCH", `${this.base}/git/refs/${this.shortRef}`, {
-          sha: commit.sha,
-          force: true
-        });
+        await this.moveRef(head, commit.sha, true);
         return commit.sha;
       }
       /** Read and parse a JSON file, or null when it is absent. */
@@ -18657,7 +18569,7 @@ var init_store = __esm({
        * against what it read, are applied to the ledger as it is now, retried
        * until the ref has not moved underneath.
        */
-      async put(changes, message, opts = {}) {
+      async put(changes, message) {
         for (const c of changes) {
           if (c.content === null || !c.path.endsWith(".json")) continue;
           const schema = schemaFor(c.path);
@@ -18667,7 +18579,7 @@ var init_store = __esm({
         const mine = changes.find((c) => c.path === LEDGER && c.content !== null);
         const base = mine === void 0 ? void 0 : this.data.baseOf(LEDGER);
         if (mine === void 0 || base === void 0 || base === null) {
-          const sha2 = mine === void 0 ? await this.data.commitWithRetry(async () => changes, message, 8, opts) : await this.data.commit(changes, message);
+          const sha2 = mine === void 0 ? await this.data.commitWithRetry(async () => changes, message, 8) : await this.data.commit(changes, message);
           if (mine !== void 0) this.data.wrote(LEDGER, mine.content);
           return sha2;
         }
@@ -18676,7 +18588,7 @@ var init_store = __esm({
           const current = await this.data.read(LEDGER);
           written = current === null || current === base ? mine.content : json(mergeLedgers(JSON.parse(base), JSON.parse(mine.content), JSON.parse(current)));
           return changes.map((c) => c.path === LEDGER ? { ...c, content: written } : c);
-        }, message, 4, { verify: true });
+        }, message, 4);
         this.data.wrote(LEDGER, written);
         return sha;
       }
@@ -27594,65 +27506,66 @@ var init_untrusted = __esm({
   }
 });
 
-// src/commands/talk-agreement.ts
-function isPlainAgreement(text2) {
-  const t = text2.trim().replace(/[‘’]/g, "'").replace(/^[^a-z0-9/]+/i, "").replace(/[^a-z0-9.!']+$/i, "").replace(/\s+/g, " ");
-  return t.length > 0 && t.length <= 80 && PLAIN.test(t);
-}
-function readAgreement(body, latest) {
-  const first = body.trim().split("\n")[0] ?? "";
-  const command = /^\/agree(?:\s+v?(\d+))?\s*$/i.exec(first.trim());
-  if (command !== null) {
-    const asked = command[1] === void 0 ? null : Number(command[1]);
-    if (latest === null || asked !== null && asked !== latest) return { kind: "stale", asked };
-    return { kind: "agree", version: latest };
-  }
-  if (latest !== null && isPlainAgreement(body)) return { kind: "agree", version: latest };
-  return { kind: "reply" };
-}
-function readReply(convo, body, comment) {
-  const latest = convo?.summaries?.at(-1);
-  const read = readAgreement(body, latest?.version ?? null);
-  if (read.kind !== "agree" || body.trim().startsWith("/")) return read;
-  const answered = convo.turns.some((t) => t.who === "person" && Date.parse(t.at) > Date.parse(latest.at) && (comment === void 0 || t.comment !== comment));
-  return answered ? { kind: "reply" } : read;
-}
+// ../shared/dist/summary.js
 function summaryComment(workItem, s, marker) {
   const { comment: _, ...data } = s;
-  const lines = s.duplicate_of !== void 0 ? [`### This looks like work already open (v${s.version})`, "", s.build, "", `Reply **/agree** to close this as a duplicate of \`${s.duplicate_of}\`, or tell me why it is different.`] : [
+  const lines = s.duplicate_of !== void 0 ? [`### This looks like work already open (v${s.version})`, "", s.build, "", `Reply to close this as a duplicate of \`${s.duplicate_of}\`, or tell me why it is different.`] : [
     `### Here's what I'll build (v${s.version})`,
     "",
     s.build,
     "",
-    `**The goal it will be checked against:** ${s.goal}`,
-    ...s.decisions.length === 0 ? [] : ["", "**Your decisions**", ...s.decisions.map((d) => `- \u2705 ${d}`)],
+    "**When it's done, all of this will be true.** Each one is checked on the running app before anything is called ready.",
+    ...s.promises.map((p) => `- [ ] ${p}`),
+    ...s.decisions.length === 0 ? [] : ["", "**Your decisions**", ...s.decisions.map((d) => `- ${d}`)],
     ...s.left_out.length === 0 ? [] : ["", "**Left out**", ...s.left_out.map((d) => `- ${d}`)],
-    ...s.details === void 0 || s.details.trim() === "" ? [] : s.details.length > 4e4 ? ["", "The details are long, so they are on the dashboard, in full."] : ["", "<details><summary>Details (implementation choices; they do not change what you see)</summary>", "", s.details, "", "</details>"],
+    ...s.details === void 0 || s.details.trim() === "" ? [] : s.details.length > DETAILS_ON_GITHUB ? ["", "The details are long, so they are on the dashboard, in full."] : ["", "<details><summary>Show details</summary>", "", s.details, "", "</details>"],
     "",
-    "Reply **/agree** to start, or tell me what's wrong."
+    "Reply to agree in your own words, or tell me what's wrong."
   ];
-  return [marker, SUMMARY_MARK(workItem, s.version), `${DATA_OPEN}${embed(data)}${CLOSE}`, ...lines].join("\n");
+  return [marker, SUMMARY_MARK(workItem, s.version), `${SUMMARY_DATA_OPEN}${embed(data)}${CLOSE}`, ...lines].join("\n");
 }
 function summaryText(s) {
   return [
     s.build,
-    `Goal: ${s.goal}`,
+    "Promises (each must be true when it is done):",
+    ...s.promises.map((p, i) => `${i + 1}. ${p}`),
     ...s.decisions.length === 0 ? [] : [`Decided: ${s.decisions.join("; ")}`],
     ...s.left_out.length === 0 ? [] : [`Left out: ${s.left_out.join("; ")}`],
     ...s.details === void 0 || s.details.trim() === "" ? [] : [`Details: ${s.details}`]
   ].join("\n");
 }
-var YES, PLAIN, SUMMARY_MARK_START, SUMMARY_MARK, DATA_OPEN, CLOSE, embed;
+function agreeCommand(body) {
+  const first = (body.trim().split("\n")[0] ?? "").trim();
+  const m = /^\/agree(?:\s+v?(\d+))?\s*$/i.exec(first);
+  return m === null ? null : { version: m[1] === void 0 ? null : Number(m[1]) };
+}
+var SUMMARY_MARK_START, SUMMARY_DATA_OPEN, SUMMARY_MARK, CLOSE, embed, DETAILS_ON_GITHUB, TALK_LIMIT_USD;
+var init_summary = __esm({
+  "../shared/dist/summary.js"() {
+    "use strict";
+    SUMMARY_MARK_START = "<!-- bsf:summary:";
+    SUMMARY_DATA_OPEN = "<!-- bsf:summary-data ";
+    SUMMARY_MARK = (workItem, version) => `${SUMMARY_MARK_START}${workItem}:v${version} -->`;
+    CLOSE = " -->";
+    embed = (v) => JSON.stringify(v).replace(/--/g, "\\u002d\\u002d");
+    DETAILS_ON_GITHUB = 4e4;
+    TALK_LIMIT_USD = 3;
+  }
+});
+
+// ../shared/dist/index.js
+var init_dist = __esm({
+  "../shared/dist/index.js"() {
+    "use strict";
+    init_summary();
+  }
+});
+
+// src/commands/talk-agreement.ts
 var init_talk_agreement = __esm({
   "src/commands/talk-agreement.ts"() {
     "use strict";
-    YES = "(?:build it|go ahead|ship it|do it|lgtm|agree|agreed|approved|looks good(?: to me)?|sounds good|that'?s (?:right|it|correct)|yes|yep|yeah|perfect|correct|please do)";
-    PLAIN = new RegExp(`^${YES}(?:[\\s,.!;:-]+(?:${YES}|please|thanks|thank you|exactly))*[\\s.!]*$`, "i");
-    SUMMARY_MARK_START = "<!-- bsf:summary:";
-    SUMMARY_MARK = (workItem, version) => `${SUMMARY_MARK_START}${workItem}:v${version} -->`;
-    DATA_OPEN = "<!-- bsf:summary-data ";
-    CLOSE = " -->";
-    embed = (v) => JSON.stringify(v).replace(/--/g, "\\u002d\\u002d");
+    init_dist();
   }
 });
 
@@ -27687,7 +27600,7 @@ function heldLive(b, now) {
 async function readBrainstorm(gh, workItem) {
   return new FactoryStore(gh).get(brainstormPath(workItem), "brainstorm");
 }
-async function updateBrainstorm(gh, workItem, change, message, opts = {}) {
+async function updateBrainstorm(gh, workItem, change, message) {
   const store = new FactoryStore(gh);
   return store.data.updateJson(
     brainstormPath(workItem),
@@ -27699,8 +27612,7 @@ async function updateBrainstorm(gh, workItem, change, message, opts = {}) {
       return { next, result: next };
     },
     message,
-    8,
-    { verify: opts.verify ?? true }
+    8
   );
 }
 async function appendTurn(gh, workItem, turn, understood, open2, extra) {
@@ -29390,7 +29302,7 @@ async function storeReport(opts) {
     const doc = { schema: "evidence-manifest/1", ...roles.size === 1 && roles.has(opts.role) ? { media_prefix: prefix2 } : {}, artifacts };
     changesToPut.push({ path: workItemManifestPath(opts.workItem), content: json(doc) });
   }
-  await factory.put(changesToPut, `${opts.role} report for ${opts.workItem}`, { verify: true });
+  await factory.put(changesToPut, `${opts.role} report for ${opts.workItem}`);
   return stored;
 }
 function listVerification(root) {
@@ -33324,103 +33236,6 @@ var init_stop = __esm({
   }
 });
 
-// src/commands/talk-agree.ts
-var talk_agree_exports = {};
-__export(talk_agree_exports, {
-  agree: () => agree
-});
-async function agree(o) {
-  const { gh } = o;
-  const taken = await take(o);
-  if (taken.kind !== "taken") return taken;
-  const { moved, latest } = taken;
-  const issue = Number(/^#(\d+)$/.exec(moved.source?.ref ?? "")?.[1] ?? 0);
-  const duplicateOf = latest.duplicate_of;
-  if (duplicateOf !== void 0) {
-    if (issue > 0) {
-      await setStatus(gh, issue, o.workItem, `Done: closed as a duplicate of \`${duplicateOf}\`.`, new Date(o.now));
-      await gh.send("PATCH", `repos/${gh.repo}/issues/${issue}`, { state: "closed", state_reason: "not_planned" }).catch(() => void 0);
-    }
-    return { kind: "duplicate", of: duplicateOf };
-  }
-  const free = o.maxRuns === void 0 || (await o.running ?? 0) < o.maxRuns;
-  let dispatched = false;
-  if (free) {
-    dispatched = await dispatchRun({ gh, workItem: o.workItem, ...o.runWorkflow === void 0 ? {} : { workflow: o.runWorkflow }, ...o.ref === void 0 ? {} : { ref: o.ref }, now: o.now }).then(
-      (r) => r.sent,
-      () => false
-    );
-  }
-  if (issue > 0) {
-    await setStatus(
-      gh,
-      issue,
-      o.workItem,
-      dispatched ? `Agreed (v${o.version}, by ${o.by}). Starting the build.` : `Agreed (v${o.version}, by ${o.by}). Queued; the build starts when a run is free.`,
-      new Date(o.now)
-    );
-    await gh.send("DELETE", `repos/${gh.repo}/issues/${issue}/labels/${encodeURIComponent("factory:needs-info")}`).catch(() => void 0);
-  }
-  return { kind: "agreed", dispatched };
-}
-async function take(o) {
-  const store = new FactoryStore(o.gh);
-  return store.data.updateAll(async () => {
-    const convo = await store.get(brainstormPath(o.workItem), "brainstorm");
-    const latest = convo?.summaries?.at(-1);
-    if (convo === null || latest === void 0) return { changes: null, result: { kind: "stale", latest: null } };
-    const changes = [];
-    if (convo.agreed === void 0) {
-      if (latest.version !== o.version) return { changes: null, result: { kind: "stale", latest: latest.version } };
-      const { holder: _h, heartbeat_at: _b, ...rest } = convo;
-      const agreed = {
-        ...rest,
-        agreed: { version: o.version, by: o.by, at: o.now },
-        state: "agreed",
-        understood: summaryText(latest),
-        open: [],
-        closed_at: o.now
-      };
-      assertValid("brainstorm", agreed);
-      changes.push({ path: brainstormPath(o.workItem), content: json(agreed) });
-    }
-    const item = await store.get(workItemPath(o.workItem), "work-item");
-    if (item === null || !WAITING.has(item.status)) return { changes: changes.length === 0 ? null : changes, result: { kind: "already" } };
-    const of = latest.duplicate_of;
-    const status = of === void 0 ? "queued" : "duplicate";
-    const moved = {
-      ...item,
-      status,
-      ...of === void 0 ? {} : { related: [.../* @__PURE__ */ new Set([...item.related ?? [], of])], closed_at: o.now }
-    };
-    const ledger = await store.ledger(o.now);
-    const open2 = ledger.open.map((x) => x.work_item === o.workItem ? { ...x, status } : x);
-    const next = status === "queued" ? { ...ledger, updated_at: o.now, open: open2 } : {
-      ...ledger,
-      updated_at: o.now,
-      open: open2.filter((x) => x.work_item !== o.workItem),
-      recent: [...ledger.recent.filter((r) => r.work_item !== o.workItem), { work_item: o.workItem, status }]
-    };
-    assertValid("work-item", moved);
-    assertValid("ledger", next);
-    changes.push({ path: workItemPath(o.workItem), content: json(moved) }, { path: LEDGER, content: json(next) });
-    return { changes, result: { kind: "taken", moved, latest } };
-  }, `talk: ${o.workItem} agreed to v${o.version}`);
-}
-var WAITING;
-var init_talk_agree = __esm({
-  "src/commands/talk-agree.ts"() {
-    "use strict";
-    init_dispatch_run();
-    init_store();
-    init_schema();
-    init_brainstorm();
-    init_live();
-    init_talk_agreement();
-    WAITING = /* @__PURE__ */ new Set(["in_conversation", "needs_info"]);
-  }
-});
-
 // src/commands/intake-run.ts
 var intake_run_exports = {};
 __export(intake_run_exports, {
@@ -33758,8 +33573,7 @@ The factory weighs it when it routes new requests. Remove it from the dashboard'
 ` }];
       },
       `intake: record ${incoming.kind}`,
-      4,
-      { verify: true }
+      4
     );
   }
   if (opts.recordOnly === true) {
@@ -34058,29 +33872,6 @@ ${d.event.body ?? ""}` : doc.body;
     }
   }
   if (opts.plan !== true) {
-    for (const d of decisions) {
-      if (d.outcome !== "conversation_in_progress" || d.openItem === void 0 || d.event.kind !== "issue_comment") continue;
-      const convo = await readBrainstorm(opts.gh, d.openItem).catch(() => null);
-      const read = readReply(convo, d.event.body ?? "", commentIdOf(d.event.url) ?? void 0);
-      if (read.kind !== "agree") continue;
-      const { agree: agree2 } = await Promise.resolve().then(() => (init_talk_agree(), talk_agree_exports));
-      const r = await agree2({
-        gh: opts.gh,
-        workItem: d.openItem,
-        version: read.version,
-        by: d.event.actor,
-        now: opts.now,
-        maxRuns: opts.maxRuns,
-        running: opts.runningRuns + dispatched.length,
-        ...opts.runWorkflow === void 0 ? {} : { runWorkflow: opts.runWorkflow },
-        ...opts.ref === void 0 ? {} : { ref: opts.ref }
-      }).catch((e) => {
-        process.stderr.write(`could not record the agreement on ${d.openItem}: ${e instanceof Error ? e.message : String(e)}
-`);
-        return null;
-      });
-      if (r?.kind === "agreed" && r.dispatched) dispatched.push(d.openItem);
-    }
     const talk = /* @__PURE__ */ new Set();
     for (const d of decisions) {
       const admitted = d.outcome === "admits_open_item" && requeued.get(d.openItem ?? "")?.status === "in_conversation";
@@ -34280,7 +34071,6 @@ var init_intake_run = __esm({
     init_github();
     init_store();
     init_brainstorm();
-    init_talk_agreement();
     init_candidate_decisions();
     init_intake();
     init_ids();
@@ -34573,7 +34363,7 @@ async function runConflictsCommand(opts) {
       const main2 = opts.main ?? "";
       current = ordered.find((c) => ["in_review", "escalated"].includes(status.get(c.work_item) ?? "") && !triedOn(tried[String(c.pr)], main2, opts.now));
       if (current !== void 0) {
-        await store.put([{ path: TRIED, content: json({ ...tried, [String(current.pr)]: { main: main2, at: opts.now } }) }], `conflicts: rebuild #${current.pr}`, { verify: false });
+        await store.put([{ path: TRIED, content: json({ ...tried, [String(current.pr)]: { main: main2, at: opts.now } }) }], `conflicts: rebuild #${current.pr}`);
         await requestRebuild(opts.gh, current.work_item, current.pr, opts.ref);
         dispatched.push(current.work_item);
       }
@@ -40732,25 +40522,25 @@ async function sweepAwIssues(opts) {
     const body = issue.body ?? "";
     const runId2 = /actions\/runs\/(\d+)/.exec(body)?.[1];
     const pullNumber = /\/pull\/(\d+)/.exec(body)?.[1];
-    let later2 = false;
+    let later = false;
     if (runId2 !== void 0) {
       const run5 = await gh.get(`repos/${gh.repo}/actions/runs/${runId2}`).catch(() => null);
       if (run5 !== null && run5.head_branch !== null) {
         const ok = await gh.get(
           `repos/${gh.repo}/actions/workflows/${run5.workflow_id}/runs?branch=${encodeURIComponent(run5.head_branch)}&status=success&per_page=1`
         ).catch(() => ({ workflow_runs: [] }));
-        later2 = ok.workflow_runs.some((r) => Date.parse(r.created_at) > Date.parse(issue.created_at));
+        later = ok.workflow_runs.some((r) => Date.parse(r.created_at) > Date.parse(issue.created_at));
       }
     }
     let pullClosed = false;
     if (pullNumber !== void 0) {
       pullClosed = await gh.get(`repos/${gh.repo}/pulls/${pullNumber}`).then((p) => p.state !== "open", () => false);
     }
-    const action = awIssueAction({ title: issue.title, answeredByLaterSuccess: later2, pullClosed });
+    const action = awIssueAction({ title: issue.title, answeredByLaterSuccess: later, pullClosed });
     if (action === "close") {
-      await say(gh, issue.number, later2 ? "A later run of this workflow on the same branch passed, so the failure was transient or has been fixed. Closed by the factory." : "The pull request this was about is closed. Closed by the factory.");
+      await say(gh, issue.number, later ? "A later run of this workflow on the same branch passed, so the failure was transient or has been fixed. Closed by the factory." : "The pull request this was about is closed. Closed by the factory.");
       await gh.send("PATCH", `repos/${gh.repo}/issues/${issue.number}`, { state: "closed", state_reason: "completed" }).catch(() => void 0);
-      done.push(`#${issue.number}: closed, ${later2 ? "a later run passed" : "its PR is closed"}`);
+      done.push(`#${issue.number}: closed, ${later ? "a later run passed" : "its PR is closed"}`);
     } else if (action === "recompile" && !await hasMarker(gh, issue.number, "bsf:recompile-requested")) {
       const sent = await gh.dispatchWorkflow("factory-recompile.yml", void 0, {}).then(() => true, () => false);
       await say(gh, issue.number, `<!-- bsf:recompile-requested -->
@@ -42799,7 +42589,7 @@ var init_trace_api = __esm({
 });
 
 // ../node_modules/@opentelemetry/api/dist/index.mjs
-var init_dist = __esm({
+var init_dist2 = __esm({
   "../node_modules/@opentelemetry/api/dist/index.mjs"() {
     init_span_kind();
     init_status();
@@ -43762,7 +43552,7 @@ function errorType(error) {
 var INSTRUMENTATION_SCOPE, ATTR_ERROR_TYPE, ATTR_GEN_AI_CONVERSATION_ID, ATTR_GEN_AI_PROVIDER_NAME, ATTR_HTTP_REQUEST_METHOD, ATTR_HTTP_REQUEST_RESEND_COUNT, ATTR_HTTP_RESPONSE_STATUS_CODE, ATTR_HTTP_ROUTE, ATTR_SERVER_ADDRESS, ATTR_SERVER_PORT, ATTR_URL_FULL, ATTR_URL_PATH, ATTR_URL_QUERY, ATTR_URL_SCHEME, ATTR_ANTHROPIC_SESSION_THREAD_ID, DEFAULT_MAX_CONTENT_BYTES, SPAN_ATTRIBUTES, CONTENT_QUERY_PARAMS, RESPONSE_HEADER_ATTRIBUTES;
 var init_tracing = __esm({
   "node_modules/@anthropic-ai/sdk/internal/tracing.mjs"() {
-    init_dist();
+    init_dist2();
     init_error();
     init_streaming();
     init_errors();
@@ -44837,7 +44627,7 @@ function traceHeaderNames() {
 }
 var init_trace_headers = __esm({
   "node_modules/@anthropic-ai/sdk/internal/trace-headers.mjs"() {
-    init_dist();
+    init_dist2();
     init_log();
   }
 });
@@ -45005,7 +44795,7 @@ function without(data, path5) {
 var FINAL_FROM_MESSAGE_DELTA, TOTALS_IN_MESSAGE_DELTA;
 var init_streaming2 = __esm({
   "node_modules/@anthropic-ai/sdk/lib/internal/tracing/streaming.mjs"() {
-    init_dist();
+    init_dist2();
     init_error();
     init_streaming();
     init_tracing();
@@ -45073,7 +44863,7 @@ async function withEnvironmentWorkSpan(client, span, signal, handle) {
 }
 var init_environments = __esm({
   "node_modules/@anthropic-ai/sdk/lib/internal/tracing/environments.mjs"() {
-    init_dist();
+    init_dist2();
     init_tracing();
     init_attributes();
   }
@@ -45207,7 +44997,7 @@ async function withToolUseSpan(client, tool3, toolUse, options, run5) {
 }
 var init_tools2 = __esm({
   "node_modules/@anthropic-ai/sdk/lib/internal/tracing/tools.mjs"() {
-    init_dist();
+    init_dist2();
     init_stainless_helper_header();
     init_tracing();
     init_log();
@@ -48380,7 +48170,7 @@ var _WorkPoller_instances, _WorkPoller_runnerClient, _WorkPoller_consumed, _Work
 var init_poller = __esm({
   "node_modules/@anthropic-ai/sdk/lib/environments/poller.mjs"() {
     init_tslib();
-    init_dist();
+    init_dist2();
     init_error();
     init_log();
     init_sleep();
@@ -48798,7 +48588,7 @@ var _SessionToolRunner_instances, _SessionToolRunner_consumed, _SessionToolRunne
 var init_SessionToolRunner = __esm({
   "node_modules/@anthropic-ai/sdk/lib/tools/SessionToolRunner.mjs"() {
     init_tslib();
-    init_dist();
+    init_dist2();
     init_error();
     init_errors();
     init_log();
@@ -66383,7 +66173,7 @@ var _BetaToolRunner_instances, _BetaToolRunner_consumed, _BetaToolRunner_mutated
 var init_BetaToolRunner = __esm({
   "node_modules/@anthropic-ai/sdk/lib/tools/BetaToolRunner.mjs"() {
     init_tslib();
-    init_dist();
+    init_dist2();
     init_BetaRunnableTool();
     init_family();
     init_run();
@@ -73881,7 +73671,7 @@ var init_client = __esm({
     init_request_options();
     init_tracing();
     init_query();
-    init_dist();
+    init_dist2();
     init_version();
     init_error_classes();
     init_error();
@@ -74927,6 +74717,100 @@ var init_sdk = __esm({
   }
 });
 
+// src/commands/talk-agree.ts
+async function agree(o) {
+  const { gh } = o;
+  const taken = await take(o);
+  if (taken.kind !== "taken") return taken;
+  const { moved, latest } = taken;
+  const issue = Number(/^#(\d+)$/.exec(moved.source?.ref ?? "")?.[1] ?? 0);
+  const duplicateOf = latest.duplicate_of;
+  if (duplicateOf !== void 0) {
+    if (issue > 0) {
+      await setStatus(gh, issue, o.workItem, `Done: closed as a duplicate of \`${duplicateOf}\`.`, new Date(o.now));
+      await gh.send("PATCH", `repos/${gh.repo}/issues/${issue}`, { state: "closed", state_reason: "not_planned" }).catch(() => void 0);
+    }
+    return { kind: "duplicate", of: duplicateOf };
+  }
+  const free = o.maxRuns === void 0 || (await o.running ?? 0) < o.maxRuns;
+  let dispatched = false;
+  if (free) {
+    dispatched = await dispatchRun({ gh, workItem: o.workItem, ...o.runWorkflow === void 0 ? {} : { workflow: o.runWorkflow }, ...o.ref === void 0 ? {} : { ref: o.ref }, now: o.now }).then(
+      (r) => r.sent,
+      () => false
+    );
+  }
+  if (issue > 0) {
+    await setStatus(
+      gh,
+      issue,
+      o.workItem,
+      dispatched ? `Agreed (v${o.version}, by ${o.by}). Starting the build.` : `Agreed (v${o.version}, by ${o.by}). Queued; the build starts when a run is free.`,
+      new Date(o.now)
+    );
+    await gh.send("DELETE", `repos/${gh.repo}/issues/${issue}/labels/${encodeURIComponent("factory:needs-info")}`).catch(() => void 0);
+  }
+  return { kind: "agreed", dispatched };
+}
+async function take(o) {
+  const store = new FactoryStore(o.gh);
+  return store.data.updateAll(async () => {
+    const convo = await store.get(brainstormPath(o.workItem), "brainstorm");
+    const latest = convo?.summaries?.at(-1);
+    if (convo === null || latest === void 0) return { changes: null, result: { kind: "stale", latest: null } };
+    const changes = [];
+    if (convo.agreed === void 0) {
+      if (latest.version !== o.version) return { changes: null, result: { kind: "stale", latest: latest.version } };
+      if (o.saidAt !== void 0 && Date.parse(o.saidAt) <= Date.parse(latest.at)) return { changes: null, result: { kind: "stale", latest: latest.version } };
+      const { holder: _h, heartbeat_at: _b, ...rest } = convo;
+      const agreed = {
+        ...rest,
+        agreed: { version: o.version, by: o.by, at: o.now },
+        state: "agreed",
+        understood: summaryText(latest),
+        open: [],
+        closed_at: o.now
+      };
+      assertValid("brainstorm", agreed);
+      changes.push({ path: brainstormPath(o.workItem), content: json(agreed) });
+    }
+    const item = await store.get(workItemPath(o.workItem), "work-item");
+    if (item === null || !WAITING.has(item.status)) return { changes: changes.length === 0 ? null : changes, result: { kind: "already" } };
+    const of = latest.duplicate_of;
+    const status = of === void 0 ? "queued" : "duplicate";
+    const moved = {
+      ...item,
+      status,
+      ...of === void 0 ? {} : { related: [.../* @__PURE__ */ new Set([...item.related ?? [], of])], closed_at: o.now }
+    };
+    const ledger = await store.ledger(o.now);
+    const open2 = ledger.open.map((x) => x.work_item === o.workItem ? { ...x, status } : x);
+    const next = status === "queued" ? { ...ledger, updated_at: o.now, open: open2 } : {
+      ...ledger,
+      updated_at: o.now,
+      open: open2.filter((x) => x.work_item !== o.workItem),
+      recent: [...ledger.recent.filter((r) => r.work_item !== o.workItem), { work_item: o.workItem, status }]
+    };
+    assertValid("work-item", moved);
+    assertValid("ledger", next);
+    changes.push({ path: workItemPath(o.workItem), content: json(moved) }, { path: LEDGER, content: json(next) });
+    return { changes, result: { kind: "taken", moved, latest } };
+  }, `talk: ${o.workItem} agreed to v${o.version}`);
+}
+var WAITING;
+var init_talk_agree = __esm({
+  "src/commands/talk-agree.ts"() {
+    "use strict";
+    init_dispatch_run();
+    init_store();
+    init_schema();
+    init_brainstorm();
+    init_live();
+    init_talk_agreement();
+    WAITING = /* @__PURE__ */ new Set(["in_conversation", "needs_info"]);
+  }
+});
+
 // src/commands/talk-comment.ts
 function parts(text2, limit2 = PART_LIMIT) {
   const out = [];
@@ -74947,7 +74831,7 @@ function looked(steps2) {
 function renderTalk(m) {
   const steps2 = m.steps.slice(-KEPT_STEPS).map((s) => ({ kind: s.kind, text: saneComment(oneLine2(s.text, STEP_TEXT)) }));
   const [first = "", ...more] = parts(saneComment(m.text, 1e6));
-  const head = [FACTORY_MARKER, `${DATA_OPEN2}${embed2({ v: 1, state: m.done ? "done" : "writing", steps: steps2 })} -->`];
+  const head = [FACTORY_MARKER, `${DATA_OPEN}${embed2({ v: 1, state: m.done ? "done" : "writing", steps: steps2 })} -->`];
   if (steps2.length > 0) {
     head.push(
       ...m.done ? ["<details>", `<summary>${looked(steps2)}</summary>`, "", ...steps2.map((s) => `- ${stepLine(s)}`), "", "</details>", ""] : ["> **Looking**", ...steps2.slice(-6).map((s) => `> - ${stepLine(s)}`), ""]
@@ -74960,7 +74844,7 @@ function renderTalk(m) {
   }
   return bodies;
 }
-var EDIT_EVERY_MS, PART_LIMIT, KEPT_STEPS, STEP_TEXT, DATA_OPEN2, MORE_MARK, TEXT_OPEN, TEXT_CLOSE, embed2, oneLine2, stepLine, realClock, TalkComment;
+var EDIT_EVERY_MS, PART_LIMIT, KEPT_STEPS, STEP_TEXT, DATA_OPEN, MORE_MARK, TEXT_OPEN, TEXT_CLOSE, embed2, oneLine2, stepLine, realClock, TalkComment;
 var init_talk_comment = __esm({
   "src/commands/talk-comment.ts"() {
     "use strict";
@@ -74969,7 +74853,7 @@ var init_talk_comment = __esm({
     PART_LIMIT = 55e3;
     KEPT_STEPS = 120;
     STEP_TEXT = 280;
-    DATA_OPEN2 = "<!-- bsf:talk-data ";
+    DATA_OPEN = "<!-- bsf:talk-data ";
     MORE_MARK = "<!-- bsf:talk-more -->";
     TEXT_OPEN = "<!-- bsf:talk-text -->";
     TEXT_CLOSE = "<!-- /bsf:talk-text -->";
@@ -75278,12 +75162,15 @@ var init_talk_prompt = __esm({
     });
     TALK_TOOLS = [
       ...REPO_TOOLS2,
-      tool2("propose_summary", "Post the summary of what will be built, for the person to agree to. Call it only when you could build it with nothing left to guess. Nothing is built until they agree.", {
-        build: { type: "string", description: "What the person will see or be able to do, and why, in plain words. Only what they need to agree to." },
-        goal: { type: "string", description: "One concrete, checkable statement of what will be true when it is done." },
+      tool2("propose_promises", "Post what will be built as a list of promises, for the person to agree to. Call it only when you could build it with nothing left to guess, and only after you searched the code for every place each named thing happens. Nothing is built until they agree.", {
+        build: { type: "string", description: "What the person will see or be able to do, and why, in a few plain lines. Only what they need to agree to." },
+        promises: strings("Each thing that must be true when the work is done, one plain sentence each, checkable on the running app. Cover every way the thing can happen that your search found, each by what a person does, not by file name. The work passes only when every promise holds."),
         decisions: strings("Each decision the person made, one line each. Empty if they made none."),
         left_out: strings("What is deliberately not part of this, one line each. Empty if nothing."),
         details: { type: "string", description: "Everything that would not change what the person sees or does: implementation choices, file-level detail, the full reasoning. Any length. Shown behind a click. Empty if none." }
+      }),
+      tool2("record_agreement", "The person agreed to the newest promises, in any words. Code checks that it is the newest version and that their reply came after it was posted, then starts the build and tells them. Call it alone, with no text before or after.", {
+        version: { type: "integer", description: "The version they agreed to: the newest one, as the state line shows." }
       }),
       tool2("stop_request", "The person says to stop: it is already done, or they no longer want it. Ends the request and closes the issue.", {
         kind: { type: "string", enum: ["done", "unwanted"], description: "done: no longer needed. unwanted: they do not want it." },
@@ -75298,7 +75185,11 @@ var init_talk_prompt = __esm({
 
 # What you are for
 
-Understand what they actually want well enough that someone else can build it without guessing, then propose it as a summary they agree to. You do not write code, a spec or a plan.
+Understand what they actually want well enough that someone else can build it without guessing, then propose it as a list of promises they agree to. Each promise is one thing that must be true when the work is done. A strong checker tests every promise on the running app, and the work passes only when all of them hold. You do not write code, a spec or a plan.
+
+# Find every place it happens
+
+Before you propose promises, search the code for every place each thing they named happens. A rule like "only N people may join" must hold on every path that lets someone join: the page, the API, a sign-up route, an import, a job. Name each path you found in the promises by what a person does there. A promise list that misses a path lets the build miss it too. Use search and read_file; read as much as you need, within your allowance.
 
 # How to talk
 
@@ -75309,13 +75200,15 @@ Understand what they actually want well enough that someone else can build it wi
 - Ask about their problem, not about your implementation.
 - No headings, no preamble, no recap of what they just said. They may be on a phone, so lead with what they need to answer; there is no length limit, so put anything longer where it belongs (a summary's details field) instead of cutting it.
 - Ask about what changes what they see or do. Decide implementation choices yourself and record them in the summary's details field, unless the answer would change what the person sees.
-- If the request is already clear, do not manufacture questions: say what you will build and call propose_summary at once.
+- If the request is already clear, do not manufacture questions: search the code, say what you will build and call propose_promises.
 - Never call something clear and then ask a question that changes what is built. Either it is settled, or you still have a question.
 
 # Ending
 
-- When nothing is left to guess, call propose_summary. After it, add at most one sentence; the summary itself is shown to them.
-- Anything other than agreement is a correction: take it in, ask what it raises if anything, and propose a new summary.
+- When nothing is left to guess, call propose_promises. After it, add at most one sentence; the promises themselves are shown to them.
+- When they agree to the newest promises, in any words, call record_agreement and write nothing. If their yes also changes something, it is a correction, not agreement.
+- Anything other than agreement is a correction: take it in, ask what it raises if anything, and propose new promises.
+- Each of their messages starts with a [State: ...] line. It is what is true. Never say something was agreed, started, posted or built unless the state or a tool's result says so.
 - If they say it is already done or they no longer want it, call stop_request. When you cannot tell, ask.
 - Call mark_duplicate only when what other open work asks for, as described below, already covers all of theirs. A like title is not enough: if theirs asks for anything more or different, carry on with theirs and mention the other work. If they say it is not the same, drop that and carry on. Work already merged is not a duplicate: a request about it is a follow-up.
 - If it asks for something this repository is plainly not for, say so and ask whether they want it anyway.
@@ -75341,7 +75234,7 @@ function sane(s) {
     ...s,
     // Nothing is cut for length: detail is placed, never dropped.
     build: saneComment(s.build, Infinity),
-    goal: saneComment(s.goal, Infinity),
+    promises: s.promises.map((d) => saneComment(d, Infinity)).filter((d) => d !== ""),
     decisions: s.decisions.map((d) => saneComment(d, Infinity)).filter((d) => d !== ""),
     left_out: s.left_out.map((d) => saneComment(d, Infinity)).filter((d) => d !== ""),
     ...s.details === void 0 || s.details.trim() === "" ? {} : { details: saneComment(s.details, Infinity) }
@@ -75392,12 +75285,12 @@ function remadeRecord(read, mine, holder) {
 }
 function readProposal(input) {
   const build2 = typeof input["build"] === "string" ? input["build"].trim() : "";
-  const goal = typeof input["goal"] === "string" ? input["goal"].trim() : "";
-  const list = (v) => Array.isArray(v) && v.every((x) => typeof x === "string") ? v : null;
+  const list = (v) => Array.isArray(v) && v.every((x) => typeof x === "string") ? v.map((x) => x.trim()).filter((x) => x !== "") : null;
+  const promises = list(input["promises"]);
   const decisions = list(input["decisions"]);
   const leftOut = list(input["left_out"]);
   const details = typeof input["details"] === "string" ? input["details"].trim() : "";
-  return build2 === "" || goal === "" || decisions === null || leftOut === null ? null : { build: build2, goal, decisions, left_out: leftOut, ...details === "" ? {} : { details } };
+  return build2 === "" || promises === null || promises.length === 0 || decisions === null || leftOut === null ? null : { build: build2, promises, decisions, left_out: leftOut, ...details === "" ? {} : { details } };
 }
 async function runTalk(o) {
   const issue = await o.gh.get(`repos/${o.gh.repo}/issues/${o.issue}`);
@@ -75410,12 +75303,12 @@ var askAnthropic, MAX_REQUESTS_PER_TURN, HEARTBEAT_EVERY_MS, JOB_MS, STATE_EVERY
 var init_talk_agent = __esm({
   "src/commands/talk-agent.ts"() {
     "use strict";
-    init_dataref();
     init_github();
     init_prices();
     init_store();
     init_brainstorm();
     init_intake();
+    init_intake_run();
     init_live();
     init_mine();
     init_policy();
@@ -75528,8 +75421,7 @@ ${saneComment(text2)}`).catch(
           this.o.gh,
           this.entry.work_item,
           (c) => landed ? remadeRecord(c, this.convo, this.o.holder) : change({ ...restoreDropped(c, known), schema: "brainstorm/1", issue: this.o.issue }),
-          `talk: ${this.entry.work_item} ${message}`,
-          { verify: message !== "heartbeat" }
+          `talk: ${this.entry.work_item} ${message}`
         );
         landed = true;
       }
@@ -75612,6 +75504,15 @@ ${t.text}`);
         return lines;
       }
       /* ----------------------------------------------------------------- replies */
+      /** Whether the newest comment is a trusted person's /retry: a request starting again. */
+      async restartAsked() {
+        const list = await this.comments(false).catch(() => null) ?? [];
+        const newest2 = [...list].sort((a, b) => b.id - a.id).find((c) => !wroteByFactory(c));
+        if (newest2 === void 0) return false;
+        const body = newest2.body ?? "";
+        if (!retryRequested(body) && !mangledRetry(body)) return false;
+        return this.trusted(newest2.user?.login ?? "", newest2.author_association ?? "NONE", false);
+      }
       async comments(etag) {
         const path5 = `repos/${this.o.gh.repo}/issues/${this.o.issue}/comments?per_page=100&since=${encodeURIComponent(this.since)}`;
         const res = await this.o.gh.getConditional(path5, etag ? this.etag : void 0);
@@ -75637,11 +75538,7 @@ ${t.text}`);
        */
       async hear(replies) {
         let answer = false;
-        const kinds = replies.map((c) => {
-          const body = (c.body ?? "").trim();
-          return /^\/retry\b/i.test(body) ? "retry" : readReply(this.convo, body, c.id).kind;
-        });
-        if (!kinds.includes("agree") && kinds.some((k) => k !== "stale")) this.queued ??= this.newComment();
+        if (replies.some((c) => agreeCommand(c.body ?? "") === null)) this.queued ??= this.newComment();
         for (const c of replies) {
           this.lastSeen = Math.max(this.lastSeen, c.id);
           const body = (c.body ?? "").trim();
@@ -75650,39 +75547,61 @@ ${t.text}`);
             answer = true;
             continue;
           }
-          const reading = readReply(this.convo, body, c.id);
-          if (reading.kind === "agree") {
-            const running = this.o.runningRuns().catch(() => 0);
-            const ask = () => agree({ gh: this.o.gh, workItem: this.entry.work_item, version: reading.version, by: login, now: this.o.now().toISOString(), maxRuns: this.o.maxRuns, running });
-            let r = await ask();
-            if (r.kind === "stale" && this.convo?.summaries?.at(-1)?.version === reading.version) {
-              await redoDroppedNow();
-              r = await ask();
-            }
-            const said2 = { at: this.o.now().toISOString(), who: "person", text: body, comment: c.id, login };
-            await this.record(
-              (cur) => cur.turns.some((t) => t.comment === c.id && t.who === "person") ? cur : { ...cur, turns: [...cur.turns, said2], last_comment_id: Math.max(cur.last_comment_id ?? 0, c.id) },
-              "agreement heard"
-            );
-            if (r.kind === "stale") {
-              await this.say(`That summary has been replaced. The newest is v${r.latest ?? "?"}: reply /agree to start it, or tell me what's wrong.`);
-              continue;
-            }
-            return { end: this.report(r.kind === "duplicate" ? "duplicate" : "agreed", `agreed to v${reading.version}`), answer: false };
-          }
-          if (reading.kind === "stale") {
-            await this.say(
-              this.convo?.summaries?.length ? `There is a newer summary than that one (v${this.convo.summaries.at(-1).version}). Reply /agree to start it, or tell me what's wrong.` : "There is no summary to agree to yet. I'll post one as soon as it is clear what to build."
-            );
+          const command = agreeCommand(body);
+          if (command !== null) {
+            const said2 = { at: c.created_at ?? this.o.now().toISOString(), who: "person", text: body, comment: c.id, login };
+            const r = await this.recordAgreement(command.version, said2);
+            if (r.end !== null) return { end: r.end, answer: false };
+            await this.say(r.why);
             continue;
           }
           const text2 = redact(body);
-          await this.addTurns([{ at: this.o.now().toISOString(), who: "person", text: text2, comment: c.id, login }], "writing");
+          await this.addTurns([{ at: c.created_at ?? this.o.now().toISOString(), who: "person", text: text2, comment: c.id, login }], "writing");
           this.push("user", `${login} replied:
 ${text2}`);
           answer = true;
         }
         return { end: null, answer };
+      }
+      /**
+       * Why an agreement cannot be recorded, or null when it can. The three hard
+       * facts: it is the newest version, the reply came after that version was
+       * posted, and it came from a trusted person (every reply reaching here has
+       * passed `fresh`, which drops anyone else's).
+       */
+      agreementRefusal(version, said2) {
+        const latest = this.convo?.summaries?.at(-1);
+        if (latest === void 0) return "There is nothing to agree to yet. I'll post the promises as soon as it is clear what to build.";
+        if (version !== null && version !== latest.version) return `That was v${version}, and the newest is v${latest.version}. Agree to the newest, or tell me what's wrong with it.`;
+        if (said2 === void 0 || said2.who !== "person") return "No reply from the person is on record to agree with.";
+        if (Date.parse(said2.at) <= Date.parse(latest.at)) return `That reply was written before v${latest.version} was posted. Read v${latest.version}, then agree to it.`;
+        return null;
+      }
+      /**
+       * The one place an agreement is recorded, for the Agree button and for the
+       * model's record_agreement alike. Code says what happened, after it happened.
+       */
+      async recordAgreement(version, said2) {
+        const refused = this.agreementRefusal(version, said2);
+        if (refused !== null) return { end: null, why: refused };
+        const latest = this.convo.summaries.at(-1);
+        await this.record(
+          (cur) => cur.turns.some((t) => t.comment === said2.comment && t.who === "person") ? cur : { ...cur, turns: [...cur.turns, said2], last_comment_id: Math.max(cur.last_comment_id ?? 0, said2.comment ?? 0) },
+          "agreement heard"
+        );
+        const running = this.o.runningRuns().catch(() => 0);
+        const r = await agree({ gh: this.o.gh, workItem: this.entry.work_item, version: latest.version, by: said2.login ?? "someone", saidAt: said2.at, now: this.o.now().toISOString(), maxRuns: this.o.maxRuns, running });
+        if (r.kind === "stale") return { end: null, why: r.latest === null ? "There is nothing to agree to yet." : `The newest version is v${r.latest}. Agree to it, or tell me what's wrong.` };
+        const sentence = r.kind === "duplicate" ? `Agreed. This is closed as a duplicate of \`${r.of}\`.` : r.kind === "already" ? "This was already agreed to. The build has it." : r.dispatched ? `Agreed to v${latest.version}. The build is starting.` : `Agreed to v${latest.version}. It is queued, and the build starts when a run is free.`;
+        if (this.queued !== void 0) await this.take().finish(sentence);
+        else await this.say(sentence);
+        return { end: this.report(r.kind === "duplicate" ? "duplicate" : "agreed", `agreed to v${latest.version}`), why: sentence };
+      }
+      /** What is true now, given to the model on every turn so it never states otherwise. */
+      stateLine() {
+        const latest = this.convo?.summaries?.at(-1);
+        if (latest === void 0) return "[State: no promises have been posted yet. Nothing is agreed.]";
+        return `[State: promises v${latest.version} were posted at ${latest.at}. Not agreed yet. Only record_agreement can record an agreement; never say anything is agreed, started or built.]`;
       }
       /**
        * Intake can take a minute to record a new request. A reply posted meanwhile
@@ -75699,7 +75618,7 @@ ${text2}`);
           if (settled || this.queued !== void 0) continue;
           const list = await this.comments(false).catch(() => null);
           const replies = list === null ? [] : await this.fresh(list).catch(() => []);
-          const waiting = replies.some((c) => !["agree", "stale"].includes(readReply(this.convo, (c.body ?? "").trim(), c.id).kind));
+          const waiting = replies.some((c) => agreeCommand(c.body ?? "") === null);
           if (waiting && !settled) this.queued = this.newComment();
         }
         return done;
@@ -75767,7 +75686,9 @@ ${text2}`);
       }
       async turn(comment = this.take(), pending = null) {
         if (this.messages.at(-1)?.role === "assistant") this.messages.push({ role: "user", content: "(They asked you to carry on.)" });
+        this.push("user", this.stateLine());
         let proposal = null;
+        let agreeing = null;
         let stop2 = null;
         let note = "";
         let notOurs = false;
@@ -75805,12 +75726,21 @@ ${text2}`);
             const input = typeof call.input === "object" && call.input !== null ? call.input : {};
             let content;
             let isError = false;
-            if (call.name === "propose_summary") {
+            if (call.name === "propose_promises") {
               const read = readProposal(input);
-              if (read === null) [content, isError] = ["build and goal must be sentences, decisions and left_out lists of strings", true];
+              if (read === null) [content, isError] = ["build must be a sentence, promises a non-empty list of sentences, decisions and left_out lists of strings", true];
               else {
                 proposal = read;
                 content = "Posted below your message for them to agree to. Add at most one sentence.";
+              }
+            } else if (call.name === "record_agreement") {
+              const version = typeof input["version"] === "number" ? input["version"] : null;
+              const said2 = [...this.convo?.turns ?? []].reverse().find((t) => t.who === "person");
+              const refused = this.agreementRefusal(version, said2);
+              if (refused !== null) [content, isError] = [`Not recorded: ${refused} Tell them that in your words.`, true];
+              else {
+                agreeing = version;
+                content = "Recorded. The factory tells them the build has started. Write nothing more.";
               }
             } else if (call.name === "stop_request") {
               const kind = input["kind"] === "done" ? "done" : input["kind"] === "unwanted" ? "unwanted" : null;
@@ -75824,7 +75754,7 @@ ${text2}`);
               const other = this.openWork.find((w) => w.id === of);
               if (other === void 0) [content, isError] = ["that is not one of the open work items listed", true];
               else {
-                proposal = { build: `This asks for the same thing as ${other.ref} ("${other.title}"). ${typeof input["why"] === "string" ? input["why"] : ""}`.trim(), goal: "It is handled by the other request.", decisions: [], left_out: [], duplicate_of: of };
+                proposal = { build: `This asks for the same thing as ${other.ref} ("${other.title}"). ${typeof input["why"] === "string" ? input["why"] : ""}`.trim(), promises: [], decisions: [], left_out: [], duplicate_of: of };
                 content = "Posted below your message for them to confirm.";
               }
             } else {
@@ -75835,10 +75765,22 @@ ${text2}`);
             results.push({ type: "tool_result", tool_use_id: call.id, content, ...isError ? { is_error: true } : {} });
           }
           this.messages.push({ role: "user", content: results });
+          if (agreeing !== null) break;
+        }
+        if (agreeing !== null) {
+          const left2 = pending === null ? await claimed : await this.seenMeanwhile(claimed);
+          if (left2 === null) {
+            const said2 = [...this.convo?.turns ?? []].reverse().find((t) => t.who === "person");
+            this.queued = comment;
+            const r = await this.recordAgreement(agreeing, said2);
+            if (r.end !== null) return r.end;
+            await this.addTurns([{ at: this.o.now().toISOString(), who: "factory", text: r.why }], "waiting");
+            return null;
+          }
         }
         if (note !== "") comment.paragraph();
         if (note !== "") comment.write(note);
-        await comment.finish(proposal === null ? stop2 === null ? "I have nothing to add yet. Tell me more, or reply /retry." : "" : "Here is what I'd build.");
+        await comment.finish(proposal === null ? stop2 === null ? "I have nothing to add yet. Tell me more, or reply /retry." : "" : "Here is what I'd build, as promises.");
         const left = pending === null ? await claimed : await this.seenMeanwhile(claimed);
         if (left !== null) {
           await (this.queued === void 0 ? this.say(left.say) : this.take().finish(left.say));
@@ -75896,7 +75838,6 @@ ${summaryText(summary2)}`, comment: posted.id });
               if (h.answer) return null;
             }
           }
-          await checkWrites({ dueOnly: true }).catch((e) => this.log(`could not check earlier writes: ${e instanceof Error ? e.message : String(e)}`));
           const now = this.o.now().getTime();
           if (now - looked2 >= STATE_EVERY_MS) {
             looked2 = now;
@@ -75971,7 +75912,9 @@ ${summaryText(summary2)}`, comment: posted.id });
         const found = await this.findEntry();
         const kind = this.kind();
         if (found === null) {
-          if (this.o.eventName === "issue_comment") return this.report("skipped", "no request is open for this issue");
+          if (this.o.eventName === "issue_comment" && !((kind === "feature" || kind === "bug") && await this.restartAsked())) {
+            return this.report("skipped", "no request is open for this issue");
+          }
           if (kind === "tidy" || kind === "harden") return this.report("skipped", `a ${kind} request is not talked through`);
           const author = this.issue.user?.login ?? "";
           if (!await this.trusted(author, this.issue.author_association ?? "NONE", this.issue.user?.type === "Bot")) {
@@ -76109,7 +76052,6 @@ async function finish(o, model, key, startedAt, report) {
   const endedAt = (/* @__PURE__ */ new Date()).toISOString();
   const tokens = { in: report.tokens.in, out: report.tokens.out, ...report.tokens.cached > 0 ? { cached: report.tokens.cached } : {} };
   if (report.held) {
-    await checkWrites(Date.parse(endedAt) - Date.parse(startedAt) < 2e4 ? {} : { dueOnly: true });
     const r = await chargeStep(o.gh, { key, agentUsd: report.spentUsd, detectionUsd: 0, pipeline: "product_work", model, tokens, now: endedAt });
     o.log(`${key}: ${r.reason}`);
   }
@@ -76163,8 +76105,8 @@ var TALK_DEFAULTS, EFFORTS, OUTCOME2;
 var init_talk_run = __esm({
   "src/commands/talk-run.ts"() {
     "use strict";
+    init_dist();
     init_sdk();
-    init_dataref();
     init_ids();
     init_prices();
     init_store();
@@ -76173,7 +76115,7 @@ var init_talk_run = __esm({
     init_run_lifecycle();
     init_talk_agent();
     init_talk_comment();
-    TALK_DEFAULTS = { model: "claude-haiku-5-5", effort: "medium", idleMinutes: 20, limitUsd: 1, maxRuns: 5 };
+    TALK_DEFAULTS = { model: "claude-opus-5-5", effort: "medium", idleMinutes: 20, limitUsd: TALK_LIMIT_USD, maxRuns: 5 };
     EFFORTS = ["low", "medium", "high", "xhigh", "max"];
     OUTCOME2 = {
       agreed: "talked",
@@ -76244,11 +76186,11 @@ __export(talk_feed_exports, {
   conversationFeed: () => conversationFeed
 });
 function steps(body) {
-  const i = body.indexOf(DATA_OPEN2);
+  const i = body.indexOf(DATA_OPEN);
   if (i < 0) return null;
   const end = body.indexOf(" -->", i);
   try {
-    return JSON.parse(body.slice(i + DATA_OPEN2.length, end));
+    return JSON.parse(body.slice(i + DATA_OPEN.length, end));
   } catch {
     return null;
   }
@@ -82111,14 +82053,14 @@ async function findAppliedReviews(opts) {
     }
     const found = [];
     for (const note of notes) {
-      const later2 = commits.filter((commit) => {
+      const later = commits.filter((commit) => {
         const date = commit.commit?.committer?.date;
         return typeof commit.sha === "string" && typeof date === "string" && date > (note.created_at ?? "");
       });
-      if (later2.length === 0) continue;
+      if (later.length === 0) continue;
       let sawFiles = false;
       let hit = false;
-      for (const commit of later2) {
+      for (const commit of later) {
         const files2 = await Promise.resolve(filesInCommit2(commit.sha ?? ""));
         if (files2.length > 0) sawFiles = true;
         if (files2.includes(note.path ?? "")) hit = true;
@@ -84083,7 +84025,6 @@ async function ciWatch(gh, cfg) {
   }
 }
 async function intakeCommand(args) {
-  (await Promise.resolve().then(() => (init_dataref(), dataref_exports))).checkWritesLater();
   const cfg = await factoryConfig();
   const gh = new GitHub({ repo: requireRepo() });
   const eventName = typeof args["event-name"] === "string" ? args["event-name"] : process.env["GITHUB_EVENT_NAME"] ?? "";
@@ -85350,7 +85291,6 @@ async function talkCommand(second, args) {
   if (apiKey === "") die("ANTHROPIC_API_KEY is not set, so the conversation cannot be held");
   const cfg = await factoryConfig();
   const { talkRun: talkRun2 } = await Promise.resolve().then(() => (init_talk_run(), talk_run_exports));
-  (await Promise.resolve().then(() => (init_dataref(), dataref_exports))).checkWritesLater();
   const server = process.env["GITHUB_SERVER_URL"] ?? "https://github.com";
   const actionsRun = Number(process.env["GITHUB_RUN_ID"] ?? "") || Date.now();
   const repo = requireRepo();
@@ -87344,12 +87284,10 @@ async function scoreCommand(args) {
   );
   return 0;
 }
-main(process.argv.slice(2)).then(async (code) => {
-  await (await Promise.resolve().then(() => (init_dataref(), dataref_exports))).checkWrites();
+main(process.argv.slice(2)).then((code) => {
   process.exit(code);
-}).catch(async (err) => {
+}).catch((err) => {
   process.stderr.write(`bsf: ${err.message ?? String(err)}
 `);
-  await (await Promise.resolve().then(() => (init_dataref(), dataref_exports))).checkWrites().catch(() => void 0);
   process.exit(2);
 });

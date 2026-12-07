@@ -97,7 +97,9 @@ jobs:
           bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash) latest /tmp
           cd /tmp/scratch
           # Lint only what the templates authored; the lock files are gh-aw's.
-          /tmp/actionlint -color $(ls .github/workflows/factory-*.yml | grep -v '\.lock\.yml$')
+          # actionlint v1.7.12 (March 2026) predates GitHub's `concurrency.queue`
+          # (May 2026), which factory-intake uses so no pending run is dropped.
+          /tmp/actionlint -color -ignore 'unexpected key "queue" for "concurrency" section' $(ls .github/workflows/factory-*.yml | grep -v '\.lock\.yml$')
 
       # The compiled roles ship with the skill. Setup copies them into a
       # user's repo, so for the default engine and sandbox posture the user

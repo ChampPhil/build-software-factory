@@ -1,3 +1,4 @@
+import { TALK_LIMIT_USD } from "@bsf/shared";
 import Anthropic from "@anthropic-ai/sdk";
 import type { GitHub } from "../lib/github.js";
 import { runId as newRunId } from "../lib/ids.js";
@@ -23,7 +24,7 @@ export interface TalkSettings {
   readonly limits?: { readonly brainstorm_usd?: number; readonly concurrency?: { readonly max_runs?: number } } | undefined;
 }
 
-export const TALK_DEFAULTS = { model: "claude-haiku-5-5", effort: "medium", idleMinutes: 20, limitUsd: 1, maxRuns: 5 } as const;
+export const TALK_DEFAULTS = { model: "claude-opus-5-5", effort: "medium", idleMinutes: 20, limitUsd: TALK_LIMIT_USD, maxRuns: 5 } as const;
 const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 
 export function talkSettings(cfg: TalkSettings): { model: string; effort: (typeof EFFORTS)[number]; idleMs: number; limitUsd: number; maxRuns: number } {

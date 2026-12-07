@@ -8,8 +8,7 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { effectiveAssociation, type GitHub } from "../lib/github.js";
 import { FactoryStore, CURSOR, INCOMING, LEDGER, json, workItemPath, runPath } from "../lib/store.js";
-import { appendTurn, readBrainstorm } from "./brainstorm.js";
-import { readReply } from "./talk-agreement.js";
+import { appendTurn } from "./brainstorm.js";
 import type { CorrectionRecord } from "./corrections.js";
 import { decideCandidate, candidateRequest } from "./candidate-decisions.js";
 import type { Change } from "../lib/dataref.js";
@@ -916,27 +915,10 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
     }
   }
 
-  // Agreement to a summary is heard here as well as by the conversation: the
-  // build must start even if no conversation job is listening.
+  // Agreement is heard only by the conversation job, which every comment on
+  // the issue starts (factory-talk.yml): one decider, so intake and the
+  // conversation can never disagree about whether a reply agreed.
   if (opts.plan !== true) {
-    for (const d of decisions) {
-      if (d.outcome !== "conversation_in_progress" || d.openItem === undefined || d.event.kind !== "issue_comment") continue;
-      const convo = await readBrainstorm(opts.gh, d.openItem).catch(() => null);
-      const read = readReply(convo, d.event.body ?? "", commentIdOf(d.event.url) ?? undefined);
-      if (read.kind !== "agree") continue;
-      const { agree } = await import("./talk-agree.js");
-      const r = await agree({
-        gh: opts.gh, workItem: d.openItem, version: read.version, by: d.event.actor, now: opts.now,
-        maxRuns: opts.maxRuns, running: opts.runningRuns + dispatched.length,
-        ...(opts.runWorkflow === undefined ? {} : { runWorkflow: opts.runWorkflow }),
-        ...(opts.ref === undefined ? {} : { ref: opts.ref }),
-      }).catch((e: unknown) => {
-        process.stderr.write(`could not record the agreement on ${d.openItem}: ${e instanceof Error ? e.message : String(e)}\n`);
-        return null;
-      });
-      if (r?.kind === "agreed" && r.dispatched) dispatched.push(d.openItem);
-    }
-
     // The conversation job starts on a new issue by itself. A request that
     // reached its conversation another way (admitted, retried) is started here.
     const talk = new Set<string>();

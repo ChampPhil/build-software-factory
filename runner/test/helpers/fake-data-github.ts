@@ -83,7 +83,7 @@ export function fakeDataGitHub(repo = "o/r") {
       const query = String(body["query"]);
       const vars = body["variables"] as Record<string, unknown>;
       if (/repository\(owner: \$owner, name: \$name\) \{ id \}/.test(query)) {
-        return { data: { repository: { id: `R_${vars["owner"]}_${vars["name"]}` } } } as T;
+        return { data: { repository: { id: `R_${String(vars["owner"])}_${String(vars["name"])}` } } } as T;
       }
       if (query.includes("updateRefs(")) {
         if (vars["repo"] !== `R_${repo.replace("/", "_")}`) throw new Error("gh: Could not resolve to a node (HTTP 200)");

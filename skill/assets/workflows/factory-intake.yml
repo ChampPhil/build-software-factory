@@ -1,15 +1,13 @@
 # factory-intake — every trigger becomes one standard work item.
 #
-# Two jobs, because GitHub keeps one pending run per concurrency group and
-# cancels the older ones: three issues opened together once started three
-# runs and two were dropped before they wrote anything down.
-#
-#   record   a group of its own per run, so no run is ever cancelled for
-#            another's sake. It writes the event to the data ref and marks the
-#            issue queued. Nothing is decided here.
-#   process  one at a time, queueing. Takes in every event not yet handled
-#            (by cursor), so an event is picked up even if the run that
-#            started it was itself dropped while waiting.
+# One job, one at a time, in one concurrency group that queues. GitHub used
+# to keep only one pending run per group and cancel the rest, so intake was
+# two jobs: one per run to write the event down, then one in the group to
+# process it. Since May 2026 `queue: max` keeps up to 100 pending runs in
+# order (cancel-in-progress must be false), so nothing is dropped and the
+# second machine start, checkout and token, about 30 s on every event, is gone.
+# The job still takes in every event not yet handled (by cursor), so an event
+# is picked up even if its own run never got to run.
 name: factory-intake
 
 on:
@@ -57,87 +55,17 @@ permissions:
   pull-requests: read
 
 jobs:
-  record:
+  intake:
     # A fork's PR gets no secrets, so the run would only fail; intake ignores
-    # fork events anyway.
-    # The factory's own comments and labels fire this workflow too; a bot's
-    # event is never a request, so it ends here without costing a run (fix 5).
+    # fork events anyway. The factory's own comments and labels fire this
+    # workflow too; a bot's event is never a request, so it ends here.
     if: ${{ (github.event_name == 'workflow_run' || github.event_name == 'workflow_dispatch' || github.event.sender.type != 'Bot') && (github.event.pull_request == null || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'workflow_run' || github.event.workflow_run.head_branch == github.event.repository.default_branch) }}
-    runs-on: ubuntu-latest
-    concurrency:
-      group: factory-intake-record-${{ github.run_id }}
-      cancel-in-progress: false
-    outputs:
-      at: ${{ steps.record.outputs.at }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      # The runner that judges a change must not come from the change. A pull
-      # request, a merge-group commit or an agent's workspace can all modify
-      # .factory/bin, so it is taken from the default branch and parked outside the
-      # workspace, which is the only directory the agent sandbox can write to.
-      - name: Fetch the factory runner from the default branch
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ github.event.repository.default_branch }}
-          path: .factory-trusted
-          sparse-checkout: |
-            .factory/bin
-            .factory/definition
-            .factory/sandbox
-          sparse-checkout-cone-mode: false
-          persist-credentials: false
-      - name: Put the trusted runner on PATH
-        shell: bash
-        run: |
-          mkdir -p "$RUNNER_TEMP/bsf"
-          cp -R .factory-trusted/.factory/bin/. "$RUNNER_TEMP/bsf/"
-          # The definition and the sandbox decide how a change is judged, so
-          # bsf reads them from this copy, never from the checkout.
-          mkdir -p "$RUNNER_TEMP/bsf-trusted/.factory"
-          for d in definition sandbox; do
-            if [ -d ".factory-trusted/.factory/$d" ]; then cp -R ".factory-trusted/.factory/$d" "$RUNNER_TEMP/bsf-trusted/.factory/"; fi
-          done
-          echo "BSF_TRUSTED_ROOT=$RUNNER_TEMP/bsf-trusted" >> "$GITHUB_ENV"
-          rm -rf .factory-trusted
-          echo "$RUNNER_TEMP/bsf" >> "$GITHUB_PATH"
-          chmod +x "$RUNNER_TEMP/bsf/"*
-          "$RUNNER_TEMP/bsf/bsf" --version
-      - name: Stop if the credentials this job needs are missing
-        env:
-          HAS_MODEL: ${{ secrets.ANTHROPIC_API_KEY != '' }}
-          HAS_APP_ID: ${{ vars.FACTORY_APP_CLIENT_ID != '' }}
-          HAS_APP_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY != '' }}
-        run: bsf credentials check --need app,model
-      - name: Mint a repo-scoped token for intake
-        id: token
-        uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
-        with:
-          app-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
-          private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
-          permission-contents: write
-          permission-issues: write
-          permission-pull-requests: read
-          permission-actions: write
-          # Scoped to this repository: an App token otherwise reaches every repo
-          # the installation covers.
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
-      - name: Write the event down
-        id: record
-        env:
-          GH_TOKEN: ${{ steps.token.outputs.token }}
-          EVENT_NAME: ${{ github.event_name }}
-        run: bsf intake --record-only
-
-  process:
-    needs: record
-    # Runs even if recording failed: processing records the event itself.
-    if: ${{ always() && (github.event_name == 'workflow_run' || github.event_name == 'workflow_dispatch' || github.event.sender.type != 'Bot') && (github.event.pull_request == null || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'workflow_run' || github.event.workflow_run.head_branch == github.event.repository.default_branch) }}
     runs-on: ubuntu-latest
     concurrency:
       # Never cancel: a cancelled intake would be the one way to lose a request.
       group: factory-intake
       cancel-in-progress: false
+      queue: max
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       # The runner that judges a change must not come from the change. A pull
@@ -202,4 +130,4 @@ jobs:
           # The chief of staff: one small model call, no tools, per new request.
           # Without the key every request keeps the fixed table's route.
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-        run: bsf intake --at "${{ needs.record.outputs.at }}"
+        run: bsf intake

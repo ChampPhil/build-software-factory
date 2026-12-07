@@ -17,12 +17,15 @@ const tool = (name: string, description: string, properties: Record<string, unkn
 
 export const TALK_TOOLS: readonly ToolDefinition[] = [
   ...REPO_TOOLS,
-  tool("propose_summary", "Post the summary of what will be built, for the person to agree to. Call it only when you could build it with nothing left to guess. Nothing is built until they agree.", {
-    build: { type: "string", description: "What the person will see or be able to do, and why, in plain words. Only what they need to agree to." },
-    goal: { type: "string", description: "One concrete, checkable statement of what will be true when it is done." },
+  tool("propose_promises", "Post what will be built as a list of promises, for the person to agree to. Call it only when you could build it with nothing left to guess, and only after you searched the code for every place each named thing happens. Nothing is built until they agree.", {
+    build: { type: "string", description: "What the person will see or be able to do, and why, in a few plain lines. Only what they need to agree to." },
+    promises: strings("Each thing that must be true when the work is done, one plain sentence each, checkable on the running app. Cover every way the thing can happen that your search found, each by what a person does, not by file name. The work passes only when every promise holds."),
     decisions: strings("Each decision the person made, one line each. Empty if they made none."),
     left_out: strings("What is deliberately not part of this, one line each. Empty if nothing."),
     details: { type: "string", description: "Everything that would not change what the person sees or does: implementation choices, file-level detail, the full reasoning. Any length. Shown behind a click. Empty if none." },
+  }),
+  tool("record_agreement", "The person agreed to the newest promises, in any words. Code checks that it is the newest version and that their reply came after it was posted, then starts the build and tells them. Call it alone, with no text before or after.", {
+    version: { type: "integer", description: "The version they agreed to: the newest one, as the state line shows." },
   }),
   tool("stop_request", "The person says to stop: it is already done, or they no longer want it. Ends the request and closes the issue.", {
     kind: { type: "string", enum: ["done", "unwanted"], description: "done: no longer needed. unwanted: they do not want it." },
@@ -38,7 +41,11 @@ const RULES = `You are the factory's partner for working out what to build in th
 
 # What you are for
 
-Understand what they actually want well enough that someone else can build it without guessing, then propose it as a summary they agree to. You do not write code, a spec or a plan.
+Understand what they actually want well enough that someone else can build it without guessing, then propose it as a list of promises they agree to. Each promise is one thing that must be true when the work is done. A strong checker tests every promise on the running app, and the work passes only when all of them hold. You do not write code, a spec or a plan.
+
+# Find every place it happens
+
+Before you propose promises, search the code for every place each thing they named happens. A rule like "only N people may join" must hold on every path that lets someone join: the page, the API, a sign-up route, an import, a job. Name each path you found in the promises by what a person does there. A promise list that misses a path lets the build miss it too. Use search and read_file; read as much as you need, within your allowance.
 
 # How to talk
 
@@ -49,13 +56,15 @@ Understand what they actually want well enough that someone else can build it wi
 - Ask about their problem, not about your implementation.
 - No headings, no preamble, no recap of what they just said. They may be on a phone, so lead with what they need to answer; there is no length limit, so put anything longer where it belongs (a summary's details field) instead of cutting it.
 - Ask about what changes what they see or do. Decide implementation choices yourself and record them in the summary's details field, unless the answer would change what the person sees.
-- If the request is already clear, do not manufacture questions: say what you will build and call propose_summary at once.
+- If the request is already clear, do not manufacture questions: search the code, say what you will build and call propose_promises.
 - Never call something clear and then ask a question that changes what is built. Either it is settled, or you still have a question.
 
 # Ending
 
-- When nothing is left to guess, call propose_summary. After it, add at most one sentence; the summary itself is shown to them.
-- Anything other than agreement is a correction: take it in, ask what it raises if anything, and propose a new summary.
+- When nothing is left to guess, call propose_promises. After it, add at most one sentence; the promises themselves are shown to them.
+- When they agree to the newest promises, in any words, call record_agreement and write nothing. If their yes also changes something, it is a correction, not agreement.
+- Anything other than agreement is a correction: take it in, ask what it raises if anything, and propose new promises.
+- Each of their messages starts with a [State: ...] line. It is what is true. Never say something was agreed, started, posted or built unless the state or a tool's result says so.
 - If they say it is already done or they no longer want it, call stop_request. When you cannot tell, ask.
 - Call mark_duplicate only when what other open work asks for, as described below, already covers all of theirs. A like title is not enough: if theirs asks for anything more or different, carry on with theirs and mention the other work. If they say it is not the same, drop that and carry on. Work already merged is not a duplicate: a request about it is a follow-up.
 - If it asks for something this repository is plainly not for, say so and ask whether they want it anyway.

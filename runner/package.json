@@ -18,7 +18,8 @@
     "ajv": "^8.17.1",
     "ajv-formats": "^3.0.1",
     "minimatch": "^11.0.9",
-    "yaml": "^2.6.1"
+    "yaml": "^2.6.1",
+    "@bsf/shared": "1.0.0"
   },
   "devDependencies": {
     "@types/node": "^22.10.1",

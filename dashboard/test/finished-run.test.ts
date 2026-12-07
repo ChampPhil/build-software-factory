@@ -1,3 +1,4 @@
+import { TALK_LIMIT_USD } from "@bsf/shared";
 import { describe, it, expect } from "vitest";
 import { parseMarkdown, plainText } from "../lib/markdown";
 import { reportOfRun } from "../lib/evidence";
@@ -34,7 +35,7 @@ describe("a finished run", () => {
     for (const role of ["reproduce", "briefer", "verifier", "spec"]) expect(stepName(role)).not.toBe(role);
     expect(usd(0.0033)).toBe("under $0.01");
     expect(usd(0)).toBe("$0.00");
-    expect(talkLimit("limits:\n  retry_cap: 3\n")).toBe(1);
+    expect(talkLimit("limits:\n  retry_cap: 3\n")).toBe(TALK_LIMIT_USD);
   });
 
   it("does not offer to wake a closed request's conversation", () => {

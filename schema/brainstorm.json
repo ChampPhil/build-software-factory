@@ -253,7 +253,6 @@
           "version",
           "at",
           "build",
-          "goal",
           "decisions",
           "left_out"
         ],
@@ -272,8 +271,16 @@
           "build": {
             "type": "string"
           },
+          "promises": {
+            "type": "array",
+            "description": "Each thing that must be true when the work is done, one plain sentence each. The verifier answers every one, and the work passes only when all hold.",
+            "items": {
+              "type": "string"
+            }
+          },
           "goal": {
-            "type": "string"
+            "type": "string",
+            "description": "Before 1.0.0: one sentence the work was checked against. Promises replace it."
           },
           "decisions": {
             "type": "array",
