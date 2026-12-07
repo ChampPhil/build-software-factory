@@ -99,7 +99,13 @@ export async function runRollupCommand(opts: RollupOptions): Promise<RollupRepor
   // Not knowing which runs are going fails the rollup: dispatching on a guess starts runs twice.
   const activeItems = await itemsWithLiveRuns(opts.gh, opts.now, Number.isFinite(self) && self > 0 ? { selfRun: self } : {});
 
+  // This job is running, so GitHub is starting jobs: a refusal seen by another run is over.
+  const { clearRepoBlockOnStart, readRepoBlock } = await import("./explain-failure.js");
+  if (Number.isFinite(self) && self > 0) await clearRepoBlockOnStart(opts.gh, String(self)).catch(() => false);
+  const repoBlocked = (await readRepoBlock(opts.gh)) !== null;
+
   const result = runRollup({
+    repoBlocked,
     now: opts.now,
     runs,
     workItems,

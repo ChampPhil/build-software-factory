@@ -135,6 +135,7 @@
       "required": ["kind", "reason", "action", "since"],
       "properties": {
         "kind": { "enum": ["settings", "person", "base_red", "budget", "other"] },
+        "who": { "enum": ["factory", "builder", "you", "account", "wait"], "description": "Who can clear it: the factory (a retry), the builder (the code), you (an answer, setting or secret), the account owner (billing, plan), or nobody yet (an outage or rate limit: wait)." },
         "reason": { "type": "string", "description": "Plain words: what it is waiting for." },
         "action": { "type": "string", "description": "The one thing that clears it, in plain words." },
         "since": { "type": "string", "format": "date-time" },

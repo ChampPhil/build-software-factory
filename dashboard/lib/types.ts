@@ -71,9 +71,21 @@ export interface HardeningBreaker {
 /** Why the factory is holding a request, and the one action that clears it (schema/work-item.json `blocked`). */
 export interface Blocked {
   readonly kind: "settings" | "person" | "base_red" | "budget" | "other";
+  /** Who can clear it. Absent on a block written before the failure explainer. */
+  readonly who?: "factory" | "builder" | "you" | "account" | "wait";
   readonly reason: string;
   readonly action: string;
   readonly since: string;
+  readonly ref?: string | null;
+}
+
+/** A cause that stops every request in the repo (`blocks/repo.json` on the data ref). */
+export interface RepoBlock {
+  readonly reason: string;
+  readonly action: string;
+  readonly who: "factory" | "builder" | "you" | "account" | "wait";
+  readonly since: string;
+  readonly run: string;
   readonly ref?: string | null;
 }
 

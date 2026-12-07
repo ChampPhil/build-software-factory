@@ -4718,7 +4718,8 @@
           "kind",
           "reason",
           "ref",
-          "since"
+          "since",
+          "who"
         ],
         "required": [
           "action",
@@ -4735,6 +4736,15 @@
           "\"other\"",
           "\"person\"",
           "\"settings\""
+        ]
+      },
+      "/properties/blocked/properties/who": {
+        "enum": [
+          "\"account\"",
+          "\"builder\"",
+          "\"factory\"",
+          "\"wait\"",
+          "\"you\""
         ]
       },
       "/properties/blocked/properties/reason": {

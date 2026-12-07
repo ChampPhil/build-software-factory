@@ -11,6 +11,8 @@ import type { GitHub } from "../lib/github.js";
 import { afterGates, rolesInOrder, type AfterGates } from "./run-plan.js";
 import { GATE_CHECKS, GATES_CHECK } from "./gates-run.js";
 import { ulidTime } from "./intake-run.js";
+import { clearRepoBlockOnStart, coversRepo, explainFailure, gatherEvidence, kindOfWho, setRepoBlock, type Explanation, type FailureEvidence } from "./explain-failure.js";
+import type { Complete } from "./chief-of-staff.js";
 import { agentGate, failureKind, verifierOutcome, type VerifierOutcome } from "./verdict.js";
 
 /**
@@ -134,7 +136,9 @@ export async function startRun(opts: {
   }
   const status: Status = opts.escalate ? "escalated" : "running";
   const ledger = await store.ledger(opts.now);
-  const next: WorkItemDoc = { ...item, status, runs: [...(item.runs ?? []), id], last_error: null };
+  // A hold that only time clears ends when the factory starts the item again.
+  const { blocked: held, ...unheld } = item as WorkItemDoc & { blocked?: { who?: string } };
+  const next: WorkItemDoc = { ...(held?.who === "wait" ? unheld : item), status, runs: [...(item.runs ?? []), id], last_error: null };
   const live = {
     schema: "live/1",
     run: id,
@@ -156,6 +160,8 @@ export async function startRun(opts: {
     ],
     `run ${id}: ${item.id} ${status} (attempt ${opts.attempt})`,
   );
+  // A job started, so GitHub is starting jobs: a repo-wide refusal from an earlier run is over.
+  await clearRepoBlockOnStart(opts.gh, String(opts.actionsRun ?? "")).catch(() => undefined);
   // The issue stops saying "queued" once a run has it (fix 3).
   const issue = issueNumber(item.source?.ref);
   if (issue !== null && !opts.escalate && opts.attempt === 1) {
@@ -2516,8 +2522,12 @@ export async function strayHardeningFiles(gh: GitHub, pr: number, item: { readon
 /* ------------------------------------------------------ a step that failed */
 
 export interface JobSummary {
+  readonly id?: number;
   readonly name: string;
   readonly conclusion: string | null;
+  readonly runner_id?: number | null;
+  readonly runner_name?: string | null;
+  readonly check_run_url?: string | null;
   readonly steps?: readonly { readonly name: string; readonly conclusion: string | null }[];
 }
 
@@ -2849,6 +2859,8 @@ export async function failStep(opts: {
   readonly runId: string;
   readonly now: string;
   readonly jobs?: readonly JobSummary[];
+  /** One cheap model call that explains a failure; without it the facts alone are used. */
+  readonly complete?: Complete | null;
 }): Promise<FailStepReport> {
   const jobs =
     opts.jobs ??
@@ -2880,11 +2892,23 @@ export async function failStep(opts: {
         ? `its output file failed validation`
         : null;
 
+  // A failure nobody has explained yet goes to the one explainer (fix 3). A
+  // budget stop, an agent's own words and a validator's finding already say why.
+  const evidence: FailureEvidence | null =
+    capped === null && !saidIncomplete && rejectionDetail === null
+      ? await gatherEvidence({ gh: opts.gh, step: opts.step, jobs, recorded: null })
+      : null;
+  const explained: Explanation | null = evidence === null ? null : await explainFailure(evidence, opts.complete ?? null);
+  // Only a person, the account owner or time can clear these. Trying again changes nothing.
+  const holds = explained !== null && (explained.who === "you" || explained.who === "account" || explained.who === "wait");
+
   const requeues = item.requeues ?? 0;
   // Another try under the same cap stops the same way, so a person decides.
-  const escalate = capped !== null || requeues >= 2;
+  const escalate = !holds && (capped !== null || requeues >= 2);
   const status: Status = escalate ? "escalated" : "queued";
-  const reason = capped !== null
+  const reason = explained !== null
+    ? explained.cause
+    : capped !== null
     ? budgetReason(opts.step, capped.stop)
     : saidIncomplete
     ? `the ${opts.step} agent could not finish: ${recordedRejection?.detail ?? ""}`
@@ -2894,8 +2918,20 @@ export async function failStep(opts: {
   const updatedItem: WorkItemDoc = {
     ...item,
     status,
-    requeues: escalate ? requeues : requeues + 1,
+    requeues: escalate || holds ? requeues : requeues + 1,
     last_error: reason.slice(0, 500),
+    ...(holds && explained !== null
+      ? {
+          blocked: {
+            kind: kindOfWho(explained.who),
+            who: explained.who,
+            reason: explained.cause.replace(/[.\s]+$/, ""),
+            action: explained.action.replace(/[.\s]+$/, ""),
+            since: opts.now,
+            ref: null,
+          },
+        }
+      : {}),
   };
   const ledger = await store.ledger(opts.now);
 
@@ -2941,12 +2977,18 @@ export async function failStep(opts: {
         ]),
   ];
 
-  await store.put(changes, `${item.id}: ${opts.step} failed, ${escalate ? "escalated" : "queued again"}`);
+  await store.put(changes, `${item.id}: ${opts.step} failed, ${holds ? `held (${explained?.who})` : escalate ? "escalated" : "queued again"}`);
+  // A refusal to start jobs stops every request in the repo, not only this one (fix 3, part E).
+  if (holds && explained !== null && evidence !== null && coversRepo(evidence, explained)) {
+    await setRepoBlock(opts.gh, { reason: explained.cause.replace(/[.\s]+$/, ""), action: explained.action.replace(/[.\s]+$/, ""), who: explained.who, run: opts.runId, ref: null }, opts.now).catch(() => undefined);
+  }
 
   const issue = issueNumber(item.source?.ref);
   if (issue !== null) {
     const ours = factoryFault(reason) ? ` ${NOT_YOURS}` : "";
-    const commentBody = capped !== null
+    const commentBody = holds && explained !== null
+      ? `${explained.cause.replace(/[.\s]+$/, "")}. ${explained.who === "wait" ? "Nothing to do: the factory waits and tries again by itself." : `To continue: ${explained.action.replace(/[.\s]+$/, "")}.`}`
+      : capped !== null
       ? budgetComment(reason, item.pr ?? null)
       : saidIncomplete
       ? escalate
@@ -2962,8 +3004,10 @@ export async function failStep(opts: {
     await opts.gh
       .send("POST", `repos/${opts.gh.repo}/issues/${issue}/comments`, { body: commentBody })
       .catch(() => undefined);
-    if (!escalate) await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${issue}/labels`, { labels: ["factory:queued"] }).catch(() => undefined);
-    const headline = capped !== null
+    if (!escalate && !holds) await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${issue}/labels`, { labels: ["factory:queued"] }).catch(() => undefined);
+    const headline = holds
+      ? `Waiting: ${reason.replace(/[.\s]+$/, "")}`
+      : capped !== null
       ? roundHeadline(failReport)
       : escalate ? `Stopped: ${reason}${ours === "" ? "" : `.${ours}`}` : `Trying again in 5 minutes: ${reason}`;
     await setStatus(opts.gh, issue, item.id, headline, new Date(opts.now));

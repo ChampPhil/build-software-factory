@@ -1,4 +1,5 @@
 import type { IssueComment } from "./questions";
+import type { Dispatched } from "./dispatch-watch";
 import { PERMISSIONS, missingPermissionMessage, permissionForRequest, type PermissionNeed } from "./permissions";
 /**
  * The dashboard's GitHub client, running in the browser with the user's own
@@ -450,16 +451,16 @@ export class GitHubClient {
    * stops working on them. Only someone who can start a workflow can do this,
    * which is the same set of people who can start work.
    */
-  async dropRequests(workItems: readonly string[], why: string): Promise<void> {
-    await this.dispatchWorkflow("factory-drop.yml", await this.defaultBranch(), {
+  async dropRequests(workItems: readonly string[], why: string): Promise<Dispatched> {
+    return this.dispatchWorkflow("factory-drop.yml", await this.defaultBranch(), {
       work_items: workItems.join(","),
       why,
-    });
+    }, `Drop ${workItems.length === 1 ? `request ${workItems[0]}` : `${workItems.length} requests`}`);
   }
 
   /** Start a request again from its first gate attempt, for one that was handed back. */
-  async retryRequest(workItem: string): Promise<void> {
-    await this.dispatchWorkflow("factory-run.yml", await this.defaultBranch(), { work_item: workItem });
+  async retryRequest(workItem: string): Promise<Dispatched> {
+    return this.dispatchWorkflow("factory-run.yml", await this.defaultBranch(), { work_item: workItem }, `Start request ${workItem} again`);
   }
 
   /** The newest run of one workflow, for rows the shared recent-runs list does not cover. Cached for a minute. */
@@ -480,8 +481,8 @@ export class GitHubClient {
    * recently), so it alone is sent `force`. Every other workflow here has no
    * due check to skip: they do their work or find nothing to do.
    */
-  async runWorkflowNow(file: string): Promise<void> {
-    await this.dispatchWorkflow(file, await this.defaultBranch(), file === "factory-review.yml" ? { force: "true" } : {});
+  async runWorkflowNow(file: string): Promise<Dispatched> {
+    return this.dispatchWorkflow(file, await this.defaultBranch(), file === "factory-review.yml" ? { force: "true" } : {}, `Run ${file}`);
   }
 
   /** One pull request in full: its body carries the factory's summary, and its state says whether it can merge. */
@@ -588,11 +589,14 @@ export class GitHubClient {
     });
   }
 
-  async dispatchWorkflow(workflow: string, ref: string, inputs: Record<string, string> = {}): Promise<void> {
+  async dispatchWorkflow(workflow: string, ref: string, inputs: Record<string, string> = {}, what: string = workflow): Promise<Dispatched> {
+    const sentAt = Date.now();
     await this.send("POST", `repos/${this.auth.repo}/actions/workflows/${workflow}/dispatches`, {
       ref,
       inputs,
     });
+    // GitHub answers with nothing, so the click is remembered by its time for `watchDispatch`.
+    return { workflow, sentAt, what };
   }
 
   /**
