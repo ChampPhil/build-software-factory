@@ -1,5 +1,6 @@
 import { scopeOf, scopesOverlap, filesNamedIn } from "../lib/scope.js";
 import { setStatus } from "./live.js";
+import { setPhase, withPhase, phasesAtFinish, type PhaseEntry } from "./phase.js";
 import { BUDGET_REASON, BUDGET_REMEDY, budgetComment, budgetGateReason, budgetReason, type BudgetStop } from "../lib/budget-stop.js";
 import { closePullWithReason, notFound } from "../lib/github.js";
 import { runId as newRunId } from "../lib/ids.js";
@@ -143,6 +144,8 @@ export async function startRun(opts: {
     attempt: opts.attempt,
     started_at: opts.now,
     ...(opts.actionsRun === undefined ? {} : { actions_run: opts.actionsRun }),
+    phase: { name: "starting_up", since: opts.now },
+    phases: [{ name: "starting_up", at: opts.now, ended_at: null }],
   };
 
   await store.put(
@@ -422,7 +425,10 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
   let item: WorkItemDoc = found;
   const pr = opts.pr !== null && opts.pr > 0 ? opts.pr : null;
 
-  const live = await store.data.readJson<{ started_at?: string; actions_run?: number; cost_usd_so_far?: number }>(livePath(opts.runId)).catch(() => null);
+  // Finishing is the hand-over: settling cost, writing the record, starting the next step.
+  const handedAt = opts.now();
+  await setPhase(opts.gh, opts.runId, "handing_over", { at: handedAt }).catch(() => false);
+  const live = await store.data.readJson<{ started_at?: string; actions_run?: number; cost_usd_so_far?: number; phases?: PhaseEntry[] }>(livePath(opts.runId)).catch(() => null);
   // A run that handed off to the gates' workflow comes back here once they
   // finish. Its item waits in review, not running.
   const handed = await store.data.readJson<Handoff>(handoffPath(opts.runId)).catch(() => null);
@@ -459,6 +465,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
         runId: opts.runId, workItem: item.id, pipeline: item.pipeline,
         startedAt: startedAt ?? opts.now(), endedAt: opts.now(), attempt: opts.attempt,
         report, itemStatus: status, steps, checks, commit, activity,
+        phases: phasesAtFinish(live?.phases, report.next, handedAt, opts.now()),
         ...(talked === null ? {} : { conversation: talked.conversation }),
         ...(agentWhy === null ? {} : { verifier: agentWhy }),
       }),
@@ -700,6 +707,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
       ],
       `run ${opts.runId}: ${item.id} waits for the gates on PR #${pr}`,
     );
+    await setPhase(opts.gh, opts.runId, "waiting_on_checks", { at: now, next: "the gates' verdict" }).catch(() => false);
     return report;
   }
 
@@ -721,6 +729,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
       ],
       `run ${opts.runId}: ${item.id} verifier did not run; verifying PR #${pr} again (${waiting.reverifies} of ${MAX_REVERIFY})`,
     );
+    await setPhase(opts.gh, opts.runId, "waiting_on_checks", { at, next: "the verifier, run again" }).catch(() => false);
     const asker = issueNumber(item.source?.ref);
     if (asker !== null) await setStatus(opts.gh, asker, item.id, withSpend(roundHeadline(report), steps), new Date(at));
     const head = finalHead ?? (await opts.gh.pull(pr)).head.sha;
@@ -1373,6 +1382,7 @@ interface LiveRecord {
   readonly attempt?: number;
   readonly actions_run?: number;
   readonly finishing_at?: string;
+  readonly phases?: PhaseEntry[];
 }
 
 /** How long a run being finished is left to the job finishing it. */
@@ -1552,6 +1562,7 @@ export async function reapStaleRuns(gh: GitHub, now: string): Promise<ReapReport
             runId: live.run, workItem: item.id, pipeline: item.pipeline,
             startedAt: live.started_at, endedAt: now, attempt: live.attempt ?? 1,
             report, itemStatus: item.status, checks: [], commit: null,
+            phases: phasesAtFinish(live.phases, report.next, now, now),
             steps: stepsForRecord(await stepsForRun(store, [live.run, actions])),
             activity: [...(talked?.activity ?? []), ...(await activityFor(store, [actions]))].sort(),
             ...(talked === null ? {} : { conversation: talked.conversation }),
@@ -1862,6 +1873,8 @@ export function openedRunRecord(input: {
   readonly startedAt: string;
   readonly endedAt: string;
   readonly steps: readonly StepReportDoc[];
+  /** The phases so far (`phase.ts`); the open one stays open. */
+  readonly phases?: readonly PhaseEntry[];
 }): Record<string, unknown> {
   const started = Date.parse(input.startedAt);
   const ended = Date.parse(input.endedAt);
@@ -1891,6 +1904,7 @@ export function openedRunRecord(input: {
     gates: [],
     cost_usd: measuredCost(steps),
     escalated: false,
+    ...(input.phases === undefined || input.phases.length === 0 ? {} : { phases: [...input.phases] }),
   };
 }
 
@@ -1915,7 +1929,7 @@ async function ensureOpenedRun(
   const path = runPath(runId);
   if ((await store.data.read(path)) !== null) return null;
   const live = await store.data
-    .readJson<{ started_at?: string; actions_run?: number; cost_usd_so_far?: number }>(livePath(runId))
+    .readJson<{ started_at?: string; actions_run?: number; cost_usd_so_far?: number; phases?: PhaseEntry[] }>(livePath(runId))
     .catch(() => null);
   const startedAt = live?.started_at ?? now;
   const ids = [runId, live?.actions_run === undefined ? "" : String(live.actions_run)];
@@ -1925,7 +1939,7 @@ async function ensureOpenedRun(
   // The step list carries the cost. A live total that is higher (a step whose
   // role the schema cannot name) is kept by adding nothing extra to the list
   // and lifting the record's own figure after it is built.
-  const record = openedRunRecord({ runId, workItem: item.id, pipeline: item.pipeline, pr, startedAt, endedAt: now, steps });
+  const record = openedRunRecord({ runId, workItem: item.id, pipeline: item.pipeline, pr, startedAt, endedAt: now, steps, ...(live?.phases === undefined ? {} : { phases: live.phases }) });
   if (cost > (record["cost_usd"] as number)) record["cost_usd"] = cost;
   return { path, content: json(record) };
 }
@@ -2038,8 +2052,10 @@ export async function setLiveStepForItem(gh: GitHub, workItem: string, step: str
   if (latestRun === undefined) return;
   const live = await store.get<{ step: string; [k: string]: unknown }>(livePath(latestRun), "live").catch(() => null);
   if (live === null || live.step === step) return;
+  // A step starting is the run working again, after whatever hand-off came before.
+  const at = new Date().toISOString();
   await store.put(
-    [{ path: livePath(latestRun), content: json({ ...live, step }) }],
+    [{ path: livePath(latestRun), content: json({ ...(withPhase({ ...live, step }, "working", at) ?? { ...live, step }), updated_at: at }) }],
     `run ${latestRun}: live step ${step}`,
   );
 }
@@ -2062,7 +2078,7 @@ export async function recordLiveProgress(
   const live = await store.get<Record<string, unknown>>(livePath(latestRun), "live").catch(() => null);
   if (live === null) return;
   await store.put(
-    [{ path: livePath(latestRun), content: json({ ...live, progress, phase: null, updated_at: now() }) }],
+    [{ path: livePath(latestRun), content: json({ ...(withPhase({ ...live, progress, detail: null }, "working", now()) ?? { ...live, progress, detail: null }), updated_at: now() }) }],
     `run ${latestRun}: live progress for ${progress.role}`,
   );
 }
@@ -2077,8 +2093,8 @@ export async function setLivePhaseForItem(gh: GitHub, workItem: string, phase: s
   const latestRun = item?.runs?.at(-1);
   if (latestRun === undefined) return;
   const live = await store.get<Record<string, unknown>>(livePath(latestRun), "live").catch(() => null);
-  if (live === null || live["phase"] === phase) return;
-  await store.put([{ path: livePath(latestRun), content: json({ ...live, phase, updated_at: now() }) }], `run ${latestRun}: phase ${phase ?? "none"}`);
+  if (live === null || live["detail"] === phase) return;
+  await store.put([{ path: livePath(latestRun), content: json({ ...live, detail: phase, updated_at: now() }) }], `run ${latestRun}: phase ${phase ?? "none"}`);
 }
 
 /**
@@ -2116,8 +2132,11 @@ export async function advanceLiveForActionsRun(
     const mapped = nextStep[completedRole];
     const step = mapped !== undefined ? furthestLiveStep(live.pipeline, live.step, [mapped]) : live.step;
     const cost_usd_so_far = Math.round(((live.cost_usd_so_far ?? 0) + Math.max(0, chargedUsd)) * 10_000) / 10_000;
+    // The role is settled: this is the hand-over to whatever starts next.
+    const at = new Date().toISOString();
+    const handed = { ...live, step, cost_usd_so_far, updated_at: at };
     await store.put(
-      [{ path: livePath(live.run), content: json({ ...live, step, cost_usd_so_far }) }],
+      [{ path: livePath(live.run), content: json(withPhase(handed, "handing_over", at) ?? handed) }],
       `run ${live.run}: settled ${completedRole}`,
     );
     return;
@@ -2148,6 +2167,8 @@ export function runRecord(input: {
   readonly conversation?: Conversation;
   /** What the verifier concluded about the commit, when its gate failed. */
   readonly verifier?: VerifierOutcome;
+  /** The phases the run went through (`phase.ts`). */
+  readonly phases?: readonly PhaseEntry[];
 }): Record<string, unknown> {
   const outcome =
     input.report.next === "stood_down"
@@ -2216,6 +2237,7 @@ export function runRecord(input: {
     gates,
     cost_usd: cost,
     escalated: outcome === "escalated",
+    ...(input.phases === undefined || input.phases.length === 0 ? {} : { phases: [...input.phases] }),
     ...(input.activity === undefined || input.activity.length === 0 ? {} : { activity: [...input.activity] }),
     ...(input.conversation === undefined ? {} : { conversation: { ...input.conversation, runs: [...input.conversation.runs] } }),
   };
@@ -2869,7 +2891,7 @@ export async function failStep(opts: {
   const live =
     latestRunId === undefined
       ? null
-      : await store.data.readJson<{ started_at?: string; actions_run?: number }>(livePath(latestRunId)).catch(() => null);
+      : await store.data.readJson<{ started_at?: string; actions_run?: number; phases?: PhaseEntry[] }>(livePath(latestRunId)).catch(() => null);
   const recordedSteps = opts.runId.trim() === "" ? [] : await stepsFromRef(store, opts.runId);
   const failReport: AfterGatesReport = escalate
     ? { next: "escalate", reason, pr: item.pr ?? null, attempt: 1 }
@@ -2897,6 +2919,7 @@ export async function failStep(opts: {
                 steps: recordedSteps,
                 checks: [],
                 commit: null,
+                phases: phasesAtFinish(live?.phases, failReport.next, opts.now, opts.now),
                 activity: await activityFor(store, [live?.actions_run ?? ""]),
               }),
             ),

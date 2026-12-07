@@ -331,6 +331,12 @@
     "escalated": {
       "type": "boolean"
     },
+    "phases": {
+      "type": "array",
+      "maxItems": 200,
+      "description": "Every phase the run went through, with when it began and ended (null while it is the current one). How a slow run is diagnosed from its own data.",
+      "items": { "$ref": "_common.json#/$defs/phaseEntry" }
+    },
     "human_interactions": {
       "type": "object",
       "description": "How much steering this run's PR needed from a person, counted when the PR merged. An approving review is the gate working as designed and is not counted; a comment, a change request, or a human commit on the branch are. Absent means not measured, which the rollup does not read as zero.",

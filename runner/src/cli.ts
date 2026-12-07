@@ -802,6 +802,13 @@ async function main(argv: readonly string[]): Promise<number> {
       return localHookCommand(args);
 
     case "migrate":
+      if (second === "found-in") {
+        // Once per data ref: runs another item started move out of `runs`. Safe to run again.
+        const { migrateFoundInRef } = await import("./commands/migrate-found-in.js");
+        const r = await migrateFoundInRef(new GitHub({ repo: requireRepo() }), new Date().toISOString());
+        process.stdout.write(r.migrated.length === 0 ? `nothing to move in ${r.items} work item(s)\n` : r.migrated.map((m) => `${m.work_item}: ${m.moved.length} run(s) moved to found_in`).join("\n") + "\n");
+        return 0;
+      }
       return migrateCommand(command.slice(1), args);
 
     case "step-report":
@@ -2121,6 +2128,26 @@ ${words.reason}. ${words.action}.
     });
     process.stdout.write(r.runId === "" ? `${r.reason}\n` : `${third} is ${r.status}; run ${r.runId}\n`);
     setOutput("run_id", r.runId);
+    return 0;
+  }
+
+  if (second === "phase") {
+    // `bsf run phase NAME --run ID | --work-item WI [--until T] [--next WORDS]`:
+    // a workflow names the moment the run is in (waiting_on_person, paused, ...).
+    const { PHASES, isPhaseName, setPhase } = await import("./commands/phase.js");
+    if (third === undefined || !isPhaseName(third)) die(`usage: bsf run phase NAME --run RUN_ID | --work-item WI_ID [--until TIME] [--next WORDS]; NAME is one of ${PHASES.join(", ")}`);
+    const gh = new GitHub({ repo: requireRepo() });
+    let runId = typeof args["run"] === "string" ? args["run"] : "";
+    if (runId === "" && typeof args["work-item"] === "string") {
+      const { FactoryStore, workItemPath } = await import("./lib/store.js");
+      runId = (await new FactoryStore(gh).get<{ runs?: string[] }>(workItemPath(args["work-item"]), "work-item"))?.runs?.at(-1) ?? "";
+    }
+    if (runId === "") die("bsf run phase needs --run RUN_ID, or --work-item WI_ID that has a run");
+    const changed = await setPhase(gh, runId, third, {
+      ...(typeof args["until"] === "string" ? { until: args["until"] } : {}),
+      ...(typeof args["next"] === "string" ? { next: args["next"] } : {}),
+    });
+    process.stdout.write(changed ? `${runId} is ${third}\n` : `${runId} already ${third}, or has no live record\n`);
     return 0;
   }
 

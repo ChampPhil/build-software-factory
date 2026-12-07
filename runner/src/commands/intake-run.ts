@@ -680,8 +680,21 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
 
   // Answers and admissions put an existing item back in the queue.
   const requeued = new Map<string, { status: string; pipeline: string; priority?: string }>();
+  // A trusted person's comment on a request the factory is holding for them (a
+  // `person` block) is the answer: it clears the block and the run goes again
+  // with the comment in front of it. Other kinds of hold (a setting, a red base,
+  // a budget) wait for what clears them, not for a comment.
+  const resuming = new Set<unknown>();
   for (const d of decisions) {
-    if ((d.outcome !== "answers_open_item" && d.outcome !== "admits_open_item" && d.outcome !== "retries_open_item" && d.outcome !== "retidies_open_item") || d.openItem === undefined) continue;
+    if (d.outcome !== "context_for_open_item" || d.openItem === undefined || d.event.kind !== "issue_comment") continue;
+    if (stopping.has(d.openItem) || (d.event.body ?? "").trim() === "") continue;
+    if (!isTrustedActor(opts.policy, d.event.actor, d.event.actor_association, { isBot: d.event.actor_is_bot === true })) continue;
+    const held = await store.get<{ status?: string; blocked?: { kind?: string } }>(workItemPath(d.openItem), "work-item");
+    if (held?.status === "queued" && held.blocked?.kind === "person") resuming.add(d);
+  }
+  for (const d of decisions) {
+    const resumes = resuming.has(d);
+    if ((!resumes && d.outcome !== "answers_open_item" && d.outcome !== "admits_open_item" && d.outcome !== "retries_open_item" && d.outcome !== "retidies_open_item") || d.openItem === undefined) continue;
     if (stopping.has(d.openItem) || askingBack.has(d.openItem)) continue;
     // Two replies to one item in the same batch build on each other: the
     // second starts from the first's result, not from the stored copy, or the
@@ -706,15 +719,16 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
       }
       continue;
     }
+    const answering = d.outcome === "answers_open_item" || resumes;
     const body =
-      d.outcome === "answers_open_item" && (d.event.body ?? "").trim() !== ""
+      answering && (d.event.body ?? "").trim() !== ""
         ? `${doc.body}\n\nAnswer from @${d.event.actor}:\n${d.event.body ?? ""}`
         : doc.body;
     // Their answer joins the conversation, so the next run of triage builds on
     // it instead of starting again from the issue text. Without this the item
     // comes back with no memory of what was already settled, and the second
     // question reads as though nobody was listening to the first answer.
-    if (d.outcome === "answers_open_item" && (d.event.body ?? "").trim() !== "") {
+    if (answering && (d.event.body ?? "").trim() !== "") {
       await appendTurn(opts.gh, d.openItem, {
         at: opts.now,
         who: "person",
@@ -723,6 +737,13 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
       }).catch(() => undefined);
     }
     let next: Record<string, unknown> = { ...doc, status: "queued", body };
+    if (resumes) {
+      // Answered: the hold is over, and the item goes straight back to its run.
+      delete next["blocked"];
+      changes.push({ path: workItemPath(d.openItem), content: json(next) });
+      requeued.set(d.openItem, { status: "queued", pipeline: String(next["pipeline"] ?? doc["pipeline"]) });
+      continue;
+    }
     if (d.outcome === "retries_open_item") {
       // A person asking again clears the block; `/build-anyway` also says to build on a failing base.
       delete next["blocked"];
