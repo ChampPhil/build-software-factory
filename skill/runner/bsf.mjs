@@ -28168,7 +28168,8 @@ function discoverSurfaces(root) {
       })();
       const imp = (name) => goFiles.filter((f) => ctx.read(f, 5e4).includes(`"${name}`));
       const tui = ["charmbracelet/bubbletea", "rivo/tview", "gdamore/tcell", "jroimartin/gocui", "charmbracelet/bubbles"].some((m) => mod.includes(m));
-      const cli = ["spf13/cobra", "urfave/cli", "alecthomas/kong", "spf13/pflag", "jessevdk/go-flags", "peterbourgon/ff"].some((m) => mod.includes(m));
+      const stdCli = mains.some((f) => /os\.Args|"flag"/.test(ctx.read(f, 5e4))) && imp("net/http").length === 0;
+      const cli = stdCli || ["spf13/cobra", "urfave/cli", "alecthomas/kong", "spf13/pflag", "jessevdk/go-flags", "peterbourgon/ff"].some((m) => mod.includes(m));
       if (cli || tui) {
         const cmdFiles = goFiles.filter((f) => /(^|\/)cmd\//.test(f));
         surface("terminal_session", nameFor(dir), dir, cmdFiles.length > 0 ? [join22(dir, "cmd") + "/**"] : [globOf(dir)], goStart, mine);
@@ -82747,7 +82748,7 @@ function toYaml(doc) {
 import { readFileSync as readFileSync63, appendFileSync as appendFileSync8, writeFileSync as writeFileSync35, mkdirSync as mkdirSync36, existsSync as existsSync58, readdirSync as readdirSync28, statSync as statSync19, rmSync as rmSync12 } from "node:fs";
 import { dirname as dirname27, join as join66 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-var VERSION3 = "0.9.0-rc.1";
+var VERSION3 = "0.9.0-rc.2";
 var USAGE2 = `bsf ${VERSION3} \u2014 Build Software Factory runner
 
   bsf policy --pr N [--report-check NAME]
