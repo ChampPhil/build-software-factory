@@ -521,3 +521,13 @@ describe("what is talked through before it is built", () => {
     expect(talkedThrough(item({ status: "waiting_trust" })).status).toBe("waiting_trust");
   });
 });
+
+describe("a comment on an issue whose request already ended", () => {
+  it("is context, not a new request", () => {
+    const ev = { id: 5, kind: "issue_comment" as const, at: "2026-12-07T06:00:00Z", actor: "philip", actor_association: "OWNER", body: "Never mind, I no longer want this.", ref: "#169", title: "x" };
+    const r = runIntake([ev] as never, { ...ctx(), settledRefs: new Set(["#169"]) });
+    expect(r.decisions[0]!.workItem).toBeNull();
+    const fresh = runIntake([ev] as never, ctx());
+    expect(fresh.decisions[0]!.workItem).not.toBeNull();
+  });
+});

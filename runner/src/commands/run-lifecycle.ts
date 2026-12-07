@@ -1332,6 +1332,9 @@ export async function announceTerminalState(gh: GitHub, workItem: string): Promi
     item.status as "needs_info" | "rejected" | "duplicate"
   ];
   if (outcome === undefined) return `${workItem} is ${item.status}; nothing to say here`;
+  // needs_info without a triage reason did not come from triage: the run ended
+  // with nothing to change, and finishRun already said so on the issue.
+  if (outcome === "needs_info" && item.triage_reason === undefined) return `${workItem} is waiting on a reply to what the run already said; nothing to add`;
   const reason = item.triage_reason ?? "Triage stopped here and did not record why.";
   const said = await announceTriage(gh, item.id, item.source?.ref, {
     outcome,

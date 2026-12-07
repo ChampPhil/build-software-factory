@@ -568,7 +568,20 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
     }
   }
 
+  // An issue whose request already ended (turned down, a duplicate, nothing to
+  // change, merged) keeps its answer: a later comment on it is not a new request.
+  // Only looked up when a comment arrives, since it reads recent items.
+  const settledRefs = new Set<string>();
+  if (queued.some((e) => e.id > cursor && e.kind === "issue_comment" && e.ref != null)) {
+    for (const r of ledger.recent) {
+      const doc = await store.get<{ source?: { ref?: string | null }; status?: string }>(workItemPath(r.work_item), "work-item").catch(() => null);
+      const ref = doc?.source?.ref;
+      if (typeof ref === "string" && ref !== "" && !openItems.some((o) => o.source_ref === ref)) settledRefs.add(ref);
+    }
+  }
+
   const result = runIntake(queued, {
+    settledRefs,
     prItems,
     openItemBodies,
     policy: opts.policy,

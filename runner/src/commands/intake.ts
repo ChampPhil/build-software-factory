@@ -191,6 +191,8 @@ export interface IntakeContext {
   /** Highest event id already processed. Events at or below it are skipped. */
   readonly cursor: number;
   readonly openItems: readonly LedgerOpenItem[];
+  /** Issues whose request already ended; a comment there starts nothing (use /retry). */
+  readonly settledRefs?: ReadonlySet<string>;
   /** The body of each open work item, so a correction can be compared with what is already being done. */
   readonly openItemBodies?: Readonly<Record<string, string>>;
   /** Items merged recently, for the follow-up rule. */
@@ -584,6 +586,14 @@ function decide(incoming: IncomingEvent, ctx: IntakeContext): IntakeDecision {
         duplicateShortlist: [],
       };
     }
+  }
+
+  if (event.kind === "issue_comment" && event.ref != null && ctx.settledRefs?.has(event.ref) === true) {
+    return {
+      event, workItem: null, outcome: "context_for_open_item",
+      reason: `${event.ref} already has an answer; a comment there is not a new request. /retry asks again`,
+      duplicateShortlist: [],
+    };
   }
 
   const fp = fingerprint({ title: event.title, body: event.body, area: event.touched_area });

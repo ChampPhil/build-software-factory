@@ -363,7 +363,7 @@ export async function storeReport(opts: {
     // A blank screenshot is a bad artifact, flagged as a problem with that file.
     if (extname(rel).toLowerCase() === ".png") {
       const blank = screenshotProblem(rel, abs);
-      if (blank !== null) problems.push(blank);
+      if (blank !== null) degraded.push(blank);
     }
     const size = statSync(abs).size;
     if (size > FILE_CAP_BYTES) {

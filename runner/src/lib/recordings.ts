@@ -301,7 +301,7 @@ export function processRecordings(dir: string, opts: ProcessOptions = {}): Proce
     if (info.seconds !== null) {
       const frozen = detectFrozen(abs, info.seconds);
       const why = frozen === null ? null : frozenProblem(rel, frozen);
-      if (why !== null) problems.push(why);
+      if (why !== null) degraded.push(why);
     }
 
     mkdirSync(outDir, { recursive: true });
