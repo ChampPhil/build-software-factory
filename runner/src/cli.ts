@@ -337,6 +337,10 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf review-write --scores PATH [--plan]
       Group the scorer's failures into problems and file each one.
 
+  bsf retitle-guardrails [--file PATH]
+      Once: give each installed guardrail the rule in plain words, taken from
+      the text of what was installed. The person's own words stay as its source.
+
   bsf mine-corrections --list [--repo-path PATH]
       List the sessions that would be read — date, harness, opening line — and
       read none of them. Phase 1 shows this to the user first, because these
@@ -406,6 +410,8 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf sandbox dry-run   (start the sandbox and serve the app, as the checker will)
   bsf sandbox start [--serve] [--always-host] [--info-file PATH]
       Bring up the frozen sandbox: its services, its closed environment, its install.
+  bsf sandbox restart [--set KEY=VALUE]... [--local]
+      Start the app again with extra settings, for one check. Values are never printed or recorded.
   bsf sandbox walkthrough-check --file PATH --dir DIR [--requests PATH] [--firewall PATH] [--draft] [--template]
       Judge the Stage 2 walkthrough from what was recorded: the app's responses
       and the firewall's refusals, checked against the report. --draft runs the
@@ -834,6 +840,19 @@ async function main(argv: readonly string[]): Promise<number> {
 
     case "mine-corrections":
       return mineCommand(args);
+
+    case "retitle-guardrails": {
+      // Once: give each installed guardrail the rule in plain words, from the text of what was installed.
+      const file = typeof args["file"] === "string" ? args["file"] : ".factory/guardrails/candidates.json";
+      if (!existsSync(file)) die(`${file} does not exist`);
+      const { retitleCandidates } = await import("./lib/candidate-rules.js");
+      const { assertValid } = await import("./lib/schema.js");
+      const done = retitleCandidates(JSON.parse(readFileSync(file, "utf8")) as import("./lib/types.js").CandidatesFile);
+      assertValid("candidates", done.file);
+      if (done.changed.length > 0) writeFileSync(file, `${JSON.stringify(done.file, null, 2)}\n`);
+      process.stdout.write(done.changed.length === 0 ? "every installed guardrail already has its rule\n" : `gave ${done.changed.length} guardrail(s) a rule in plain words\n`);
+      return 0;
+    }
 
     case "assess":
       if (second === "write") return assessWriteCommand(args);
@@ -3912,6 +3931,13 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
         log: (l) => process.stdout.write(`${l}\n`),
       });
       setOutput("app_url", served.url ?? "");
+      // Beside the app, a way for the agent to start it again with other
+      // settings (`bsf sandbox restart --set`). It keeps the sandbox's
+      // environment in memory on the runner, never where the agent can read it.
+      if (served.url !== null) {
+        const { spawnControl } = await import("./commands/sandbox-settings.js");
+        spawnControl({ workspace, infoFile, env: r.resolvedEnv });
+      }
       // An app the manifest says to run that never answered is a failure of
       // this step, not a quiet note for the agent to trip over: the role
       // cannot verify anything without it (fix 1).
@@ -3921,6 +3947,56 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
       }
     }
     return 0;
+  }
+  if (second === "restart") {
+    // `bsf sandbox restart [--set KEY=VALUE]... [--local]`: start the app again
+    // with extra settings for one check. Values are never printed.
+    const set: string[] = [];
+    const argv = process.argv;
+    for (let i = 0; i < argv.length - 1; i += 1) if (argv[i] === "--set") set.push(argv[i + 1] as string);
+    const { askControl, controlUrl, checkSettings, restartApp } = await import("./commands/sandbox-settings.js");
+    let report: { ok: boolean; message: string };
+    if (args["local"] === true) {
+      const loaded = loadManifest(process.cwd());
+      if (loaded.kind !== "ok") {
+        process.stderr.write("there is no usable sandbox here, so there is no app to start again\n");
+        return 1;
+      }
+      const blob = process.env["FACTORY_SANDBOX_ENV"];
+      const checked = checkSettings(loaded.manifest, set, blob);
+      if (!checked.ok) {
+        process.stderr.write(`not restarted: ${checked.problems.join("; ")}\n`);
+        return 1;
+      }
+      const { sandboxEnv } = await import("./commands/sandbox.js");
+      report = await restartApp({
+        manifest: loaded.manifest,
+        workspace: process.env["GITHUB_WORKSPACE"] ?? process.cwd(),
+        env: sandboxEnv(loaded.manifest, blob).env,
+        settings: checked.settings,
+        ...(blob === undefined ? {} : { secretBlob: blob }),
+      });
+    } else {
+      report = await askControl(controlUrl(), set);
+    }
+    (report.ok ? process.stdout : process.stderr).write(`${report.message}\n`);
+    return report.ok ? 0 : 1;
+  }
+  if (second === "control") {
+    // The runner's side of `restart`: started beside the app by `start --serve`.
+    const loaded = loadManifest(process.cwd());
+    if (loaded.kind !== "ok") die("no usable sandbox here");
+    const { readFileSync: readSync } = await import("node:fs");
+    const env = JSON.parse(readSync(0, "utf8")) as Record<string, string>;
+    const { controlHandler, serveControl, CONTROL_PORT } = await import("./commands/sandbox-settings.js");
+    const workspace = typeof args["workspace"] === "string" ? args["workspace"] : process.cwd();
+    const infoFile = typeof args["info-file"] === "string" ? args["info-file"] : "/tmp/gh-aw/agent/bsf/app.json";
+    const blob = process.env["FACTORY_SANDBOX_ENV"];
+    serveControl(
+      typeof args["port"] === "string" ? Number(args["port"]) : CONTROL_PORT,
+      controlHandler({ manifest: loaded.manifest, workspace, env, infoFile, ...(blob === undefined ? {} : { secretBlob: blob }) }),
+    );
+    return await new Promise<number>(() => undefined);
   }
   if (second === "walkthrough-check") {
     const { walkthroughCheckCommand } = await import("./commands/sandbox-cli.js");

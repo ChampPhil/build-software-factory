@@ -33,7 +33,8 @@
  */
 
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
+import { readLabels, unlabelled, withLabels, writeLabels } from "./mine-labels.js";
 import { assertValid } from "../lib/schema.js";
 import { untrustedBlock } from "../lib/untrusted.js";
 import { MAX_ATTEMPTS, fillShape, readJsonAnswer, shapeProblems, type Shape } from "../lib/structured.js";
@@ -428,6 +429,8 @@ export async function assembleMine(opts: {
   readonly counts: SearchedCounts;
   readonly notes: readonly string[];
   readonly classesPath?: string;
+  /** Where labels are kept with their findings; beside the candidates by default. */
+  readonly labelsPath?: string;
   readonly complete?: Complete | null;
   readonly out: string;
   readonly reportPath: string;
@@ -438,8 +441,14 @@ export async function assembleMine(opts: {
 }): Promise<{ readonly code: number; readonly lines: readonly string[] }> {
   const lines: string[] = [...opts.notes];
   let admitted: readonly Correction[] = [];
-  let classified = opts.pending.length === 0;
-  let pending = opts.pending;
+  // A finding that already has a label, on any machine, is never asked about again.
+  const labelsPath = opts.labelsPath ?? join(dirname(opts.out), "labels.json");
+  const kept = readLabels(labelsPath);
+  const asked = unlabelled(opts.pending, kept);
+  if (asked.length < opts.pending.length) lines.push(`${opts.pending.length - asked.length} finding(s) were labelled before and are not asked about again`);
+  let classified = asked.length === 0;
+  let pending = asked;
+  let labelled: readonly ClassLabel[] = [];
 
   if (!classified && opts.classesPath !== undefined) {
     if (!existsSync(opts.classesPath)) {
@@ -447,13 +456,14 @@ export async function assembleMine(opts: {
       writeReport(opts.reportPath, opts.counts, false, pending, lines.join(" "));
       return { code: 1, lines };
     }
-    const parsed = labelsFrom(readFileSync(opts.classesPath, "utf8"), pending);
+    const parsed = labelsFrom(readFileSync(opts.classesPath, "utf8"), asked);
     if (parsed.problems.length > 0 || parsed.missing.length > 0) {
       lines.push(`${parsed.missing.length} finding(s) still have no valid label. Correct the classes file and tell the person; this command does not invent a label.`);
       for (const p of parsed.problems) lines.push(`- ${p}`);
-      pending = opts.pending.filter((p) => parsed.missing.includes(p.id));
+      pending = asked.filter((p) => parsed.missing.includes(p.id));
     } else {
-      admitted = admitLabels(opts.pending, parsed.labels);
+      admitted = admitLabels(asked, parsed.labels);
+      labelled = parsed.labels;
       classified = true;
       pending = [];
     }
@@ -465,12 +475,16 @@ export async function assembleMine(opts: {
       lines.push("Tell the person, or pass --classes with a corrected file.");
     } else {
       admitted = admitLabels(pending, result.labels);
+      labelled = result.labels;
       classified = true;
       pending = [];
     }
   } else if (!classified) {
-    lines.push(`${pending.length} finding(s) still need a label. Write .factory/guardrails/classes.json and re-run with --classes. A fix subject is not a rule until a label says so.`);
+    lines.push(`${pending.length} finding(s) still need a label. Label them (a model key does it, or pass --classes with a label file); each label is then kept in ${labelsPath} with its finding, so none is asked about twice. A fix subject is not a rule until a label says so.`);
   }
+
+  // Only a whole batch is kept: a rule left out of a partly valid file would be lost for good.
+  if (labelled.length > 0) writeLabels(labelsPath, withLabels(kept, asked, labelled, opts.now));
 
   const summary = miningSummary(opts.counts);
   lines.push(summary);

@@ -289,10 +289,12 @@ export interface CandidatesFile {
   readonly candidates: readonly {
     readonly id: string;
     readonly problem_class: string;
+    readonly rule?: string;
+    readonly installed_as?: string | null;
     readonly occurrences: number;
     readonly first_seen?: string;
     readonly last_seen?: string;
-    readonly sources: readonly { readonly kind: string; readonly quote?: string; readonly pr?: number; readonly commit?: string }[];
+    readonly sources: readonly { readonly kind: string; readonly quote?: string; readonly pr?: number; readonly commit?: string; readonly at?: string }[];
     readonly proposed_fix: "api_change" | "static_rule" | "verification" | "context";
     readonly status: "pending" | "accepted" | "rejected" | "installed";
     readonly critical_logic?: boolean;

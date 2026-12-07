@@ -59,12 +59,45 @@ export function sourceSentence(c: Pick<Candidate, "sources">): string | null {
  * A title in plain words. The candidate's own `problem_class` is session text and is used only when
  * it is already a whole, short sentence; anything else becomes "<kind> from N corrections".
  */
-export function guardrailTitle(c: Pick<Candidate, "problem_class" | "proposed_fix" | "occurrences">): string {
+export function guardrailTitle(c: Pick<Candidate, "problem_class" | "proposed_fix" | "occurrences"> & { readonly rule?: string | undefined }): string {
+  // The rule in plain words, when the record has one, always leads: the person's own words are its source, not its name.
+  const rule = clean(c.rule);
+  if (rule !== "") return rule.charAt(0).toUpperCase() + rule.slice(1) + (/[.!?]$/.test(rule) ? "" : ".");
   const t = clean(c.problem_class);
   if (t.length <= 110 && wholeSentence(t)) return t.charAt(0).toUpperCase() + t.slice(1) + (/[.!?]$/.test(t) ? "" : ".");
   const kind = GUARD_KINDS.find((k) => k.id === guardKindOf(c))?.label ?? "Guardrail";
   const n = Math.max(1, c.occurrences);
   return `${kind.replace(/s$/, "")} from ${n === 1 ? "one remark" : `${n} remarks`}`;
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "Dec 1" from a timestamp; null when there is none or it is not a date. */
+function shortDate(at: string | undefined): string | null {
+  if (at === undefined) return null;
+  const d = new Date(at);
+  return Number.isNaN(d.getTime()) ? null : `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`;
+}
+
+/**
+ * Where a guardrail came from, in the plain words shown under the rule: "from your chat on Dec 1",
+ * "from a review comment on pull request 52", "from a change that was undone". Null when the record says nothing.
+ */
+export function sourceCaption(c: Pick<Candidate, "sources" | "first_seen">): string | null {
+  const s = c.sources[0];
+  if (s === undefined) return null;
+  const on = shortDate(s.at ?? c.first_seen);
+  const when = on === null ? "" : ` on ${on}`;
+  switch (s.kind) {
+    case "agent_chat": return `from your chat${when}`;
+    case "review_comment": case "pr_comment": return s.pr === undefined ? `from a review comment${when}` : `from a review comment on pull request ${s.pr}`;
+    case "revert": return `from a change that was undone${when}`;
+    case "fix_commit": return `from a quick fix${when}`;
+    case "bug": return `from a bug report${when}`;
+    case "prose_rule": return "from a rule written in the repository";
+    case "user_declared": return "from a rule you wrote down";
+    default: return null;
+  }
 }
 
 /** Whether the factory refuses a change that breaks it outright (a lint or runtime check, or code that cannot express the mistake). A written practice is guidance, not a gate. */

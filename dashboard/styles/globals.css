@@ -251,6 +251,9 @@ h3.sub { font-size: 1.05rem; margin: 1.5rem 0 .5rem; }
 .tries i { width: 14px; height: 4px; border-radius: 2px; background: var(--rule); }
 .tries i.used { background: var(--ink-3); }
 .tries i.now { background: var(--ink); }
+/* Long text wraps everywhere, set once: a title with no spaces in it must stay inside its column. Grid and flex items do not shrink below their content unless told to, and a word does not break unless told to. */
+body { overflow-wrap: anywhere; }
+:where(ul, ol, li, article, section, .cand, .guard-row > *, .mini-list a) { min-width: 0; overflow-wrap: anywhere; }
 .mini-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .7rem; }
 .mini-list a { font-weight: 600; text-decoration: none; display: block; line-height: 1.3; }
 .mini-list a:hover { text-decoration: underline; }

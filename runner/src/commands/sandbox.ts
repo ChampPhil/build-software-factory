@@ -1729,36 +1729,8 @@ export async function serveOnHost(opts: {
       }
     }
     const out = openSync(join(logDir, "app.log"), "a");
-    /**
-     * Start the supervisor and wait for the app to answer.
-     *
-     * first: the command for the first start, or null for build then run.
-     */
-    const launch = async (first: string | null): Promise<{ status: number | null; lastProbe: HttpProbeResult | null; supervisorExit: number | null; pid: number | undefined }> => {
-      const sup = spawn(process.execPath, ["--input-type=module", "-e", SUPERVISOR_SOURCE, command, opts.workspace, ...(first === null ? [] : [first]), SUPERVISOR_MARK], {
-        cwd: opts.workspace, env: { ...shellBase(), ...opts.env }, detached: true, stdio: ["ignore", out, out],
-      });
-      let supervisorExit: number | null = null;
-      sup.on("exit", (code) => {
-        supervisorExit = code ?? 1;
-      });
-      sup.unref();
-      // Room for a build: a Next.js production build takes a minute or two. An
-      // app with no build step, or whose build is already done, answers soon or is not going to.
-      const deadline = Date.now() + (build === null || first !== null ? 120_000 : 480_000);
-      let status: number | null = null;
-      let lastProbe: HttpProbeResult | null = null;
-      while (Date.now() < deadline) {
-        lastProbe = await httpProbe(appUrl);
-        status = lastProbe.status;
-        // Any status, including 500, means a process accepted the connection.
-        if (status !== null) break;
-        // The supervisor gave up (a restart loop): waiting longer changes nothing.
-        if (supervisorExit !== null) break;
-        await new Promise((r) => setTimeout(r, 2000));
-      }
-      return { status, lastProbe, supervisorExit, pid: sup.pid };
-    };
+    const launch = (first: string | null) =>
+      launchApp({ command, workspace: opts.workspace, first, env: opts.env, out, appUrl, patient: build !== null && first === null });
     let launched = await launch(firstOnly);
     if (launched.status === null && restoredBuild) {
       // A restored build the app cannot serve: build for real once and try again.
@@ -1846,6 +1818,54 @@ export async function serveOnHost(opts: {
     )}\n`,
   );
   return { url, services: forwards, appExpected: m.commands.run !== null && m.app_url != null, failure };
+}
+
+/**
+ * Start the app's supervisor and wait for the app to answer.
+ *
+ * command: build then run. first: the command for the first start, or null
+ * for build then run. env: added over the shell base, so settings given here
+ * reach the app and every restart the supervisor makes on a file change.
+ * patient: allow time for a build before the first answer.
+ */
+export async function launchApp(p: {
+  readonly command: string;
+  readonly workspace: string;
+  readonly first: string | null;
+  readonly env: Readonly<Record<string, string>>;
+  readonly out: number;
+  readonly appUrl: string;
+  readonly patient: boolean;
+}): Promise<{ status: number | null; lastProbe: HttpProbeResult | null; supervisorExit: number | null; pid: number | undefined }> {
+  const sup = spawn(process.execPath, ["--input-type=module", "-e", SUPERVISOR_SOURCE, p.command, p.workspace, ...(p.first === null ? [] : [p.first]), SUPERVISOR_MARK], {
+    cwd: p.workspace, env: { ...shellBase(), ...p.env }, detached: true, stdio: ["ignore", p.out, p.out],
+  });
+  let supervisorExit: number | null = null;
+  sup.on("exit", (code) => {
+    supervisorExit = code ?? 1;
+  });
+  sup.unref();
+  // Room for a build: a Next.js production build takes a minute or two. An
+  // app with no build step, or whose build is already done, answers soon or is not going to.
+  const deadline = Date.now() + (p.patient ? 480_000 : 120_000);
+  let status: number | null = null;
+  let lastProbe: HttpProbeResult | null = null;
+  while (Date.now() < deadline) {
+    lastProbe = await httpProbe(p.appUrl);
+    status = lastProbe.status;
+    // Any status, including 500, means a process accepted the connection.
+    if (status !== null) break;
+    // The supervisor gave up (a restart loop): waiting longer changes nothing.
+    if (supervisorExit !== null) break;
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+  return { status, lastProbe, supervisorExit, pid: sup.pid };
+}
+
+/** Stops only the app's supervisor (and with it the app); the forwards stay. */
+export function stopApp(): void {
+  spawnSync("pkill", ["-TERM", "-f", `${SUPERVISOR_MARK}$`]);
+  spawnSync("sleep", ["0.5"]);
 }
 
 /** The last `lines` lines of a file, or "" when it cannot be read. */

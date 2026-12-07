@@ -39,6 +39,11 @@
             "minLength": 1,
             "description": "A short name for this practice, stored beside the source quote in sources. The quote is what was said; the title is the few words a person scans."
           },
+          "rule": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The rule in plain words, as a person would write it down (for example: Use plain English in anything a person reads). The person's own words stay in sources and are shown below it as where the rule came from."
+          },
           "occurrences": {
             "type": "integer",
             "minimum": 1
