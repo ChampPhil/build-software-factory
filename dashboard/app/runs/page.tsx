@@ -11,7 +11,7 @@ import type { RunFile } from "@/lib/types";
 import { useApp } from "@/components/app";
 import { Evidence, hasEvidence } from "@/components/evidence";
 import { reportOfRun } from "@/lib/evidence";
-import { LiveRun, StepsAndGates, WorkflowState } from "@/components/run-view";
+import { LiveRun, PhaseTimes, StepsAndGates, WorkflowState } from "@/components/run-view";
 import { RunActivity } from "@/components/activity";
 import { Loading, OutcomeBadge, Out, Problem, Skel } from "@/components/ui";
 import { useTitle } from "@/components/title";
@@ -258,6 +258,7 @@ function OneRun({ id }: { id: string }) {
               {r.summary !== undefined && <p className="rest">{r.summary}</p>}
               <h2 className="sect">Steps and gates</h2>
               <StepsAndGates run={r} />
+              <PhaseTimes run={r} />
               <h2 className="sect">What each step did</h2>
               <RunActivity client={client} run={r} />
               {proof.state === "ready" &&

@@ -113,6 +113,50 @@ export function runFigures(runs: readonly Pick<RunFile, "outcome" | "cost_usd">[
   };
 }
 
+/** The failed attempts, costliest first: the runs money was lost on, for the pace's "main reason" and its links. */
+export function failedAttempts<R extends Pick<RunFile, "id" | "outcome" | "cost_usd">>(runs: readonly R[], limit = 3): { readonly top: readonly R[]; readonly count: number; readonly lostUsd: number } {
+  const failed = runs.filter((r) => FAILED.has(r.outcome) && (r.cost_usd ?? 0) > 0).sort((a, b) => b.cost_usd - a.cost_usd);
+  return { top: failed.slice(0, limit), count: failed.length, lostUsd: cents(failed.reduce((n, r) => n + r.cost_usd, 0)) };
+}
+
+/**
+ * What each hardening run bought, next to what it cost: a merged change, a pull request opened, or
+ * nothing ("no change merged"), so a person can see what the money produced.
+ */
+export function hardeningOutcomes(runs: readonly Pick<RunFile, "id" | "work_item" | "pipeline" | "outcome" | "cost_usd" | "pr">[]): readonly { readonly id: string; readonly workItem: string; readonly costUsd: number; readonly outcome: string }[] {
+  return runs
+    .filter((r) => r.pipeline === "hardening")
+    .map((r) => ({
+      id: r.id,
+      workItem: r.work_item,
+      costUsd: r.cost_usd ?? 0,
+      outcome:
+        r.outcome === "merged"
+          ? r.pr != null ? `merged in #${r.pr}` : "merged"
+          : r.outcome === "draft_pr"
+            ? r.pr != null ? `opened #${r.pr}, not merged` : "opened a pull request, not merged"
+            : r.outcome === "escalated"
+              ? "handed to you, no change merged"
+              : FAILED.has(r.outcome)
+                ? "failed, no change merged"
+                : r.outcome === "no_action"
+                  ? "found nothing to change"
+                  : "no change merged",
+    }));
+}
+
+/**
+ * The sentence under the budget bar. Over budget it says when the budget runs out and what happens
+ * then; under budget it says where the month ends.
+ *
+ * overBudget: the projection passes the budget. runsOutDay: day of the month it runs out, or null if unknown.
+ * projected: the projected month-end spend, already formatted as money.
+ */
+export function paceSentence(overBudget: boolean, runsOutDay: number | null, projected: string): string {
+  if (!overBudget) return `At this pace the month ends near ${projected}.`;
+  return `At this pace the budget runs out${runsOutDay !== null ? ` around day ${runsOutDay}` : ""}, and runs stop until the next month.`;
+}
+
 /**
  * The day of the month the budget runs out at the current pace, or null when
  * it will not run out this month (or the pace is not known).

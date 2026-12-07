@@ -1260,3 +1260,15 @@ h2.part { display: flex; align-items: baseline; gap: .6rem; margin: 2.25rem 0 .9
   .tabs { grid-auto-columns: auto; }
   .tabs a { padding: .7rem .3rem; font-size: .92rem; }
 }
+.phase-now { margin: .35rem 0 .6rem; font-size: .98rem; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.phase-now.quiet, .phase-line.quiet { color: var(--you); }
+.phase-line { display: block; font-size: .82rem; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.phase-times { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; margin: .4rem 0 1rem; }
+.phase-times div { display: grid; }
+.phase-times dt { font-size: .82rem; color: var(--ink-3); }
+.phase-times dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.money-hero .hero-stats { display: flex; flex-wrap: wrap; gap: 1rem 2rem; margin: 0; align-self: center; }
+.money-hero .hero-stats div { display: grid; gap: .15rem; }
+.money-hero .hero-stats dt { font-size: .85rem; color: var(--ink-3); }
+.money-hero .hero-stats dd { margin: 0; font-size: 1.6rem; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.hardening-bought { margin: .75rem 0; }
