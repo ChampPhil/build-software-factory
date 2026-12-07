@@ -14,7 +14,8 @@ import { GitHubClient } from "@/lib/github";
 import { useClient, useFactorySettings, useGuardrails, useIndex, useIssues, useLedger, useLive, usePulls, useVerdicts, useWorkItems, type Loaded } from "@/lib/data";
 import { settleLive, signalsFrom } from "@/lib/truth";
 import { needSignal, useAttentionSignals } from "@/lib/notify";
-import type { LiveFile } from "@/lib/types";
+import type { Blocked, LiveFile } from "@/lib/types";
+import { blockedIndicator } from "@/lib/blocked";
 import { runAction, sweep, type Held, type HeldData } from "@/lib/optimistic";
 import { issueOf, needsFrom, requestsFrom, requestIds, statusName } from "@/lib/view";
 import type { FirstRequest, PendingRequest } from "@/lib/request";
@@ -433,7 +434,13 @@ function SignedIn({
   const verdictIds = (ledgerData?.open ?? []).filter((o) => o.status === "in_review" && o.pr != null && draftNumbers.has(o.pr)).map((o) => o.work_item);
   const verdicts = useVerdicts(client, verdictIds);
 
+  // A ledger written before the block was recorded does not carry it, so the work item files are read for it.
+  const openIds = (ledgerData?.open ?? []).map((o) => o.work_item).slice(0, 40);
+  const openDocs = useWorkItems(client, openIds);
+  const blocks: Record<string, Blocked> = {};
+  if (openDocs.state === "ready") for (const [id, d] of Object.entries(openDocs.data)) if (d.blocked !== undefined) blocks[id] = d.blocked;
   const needsList = needsFrom({
+    blocks,
     ledger: ledgerData,
     pulls: pulls.state === "ready" ? pulls.data : [],
     issues: issues.state === "ready" ? issues.data : [],
@@ -472,7 +479,7 @@ function SignedIn({
       <a className="skip" href="#content">
         Skip to the page
       </a>
-      <TopBar repo={session.repo} repos={session.repos ?? [session.repo]} needs={needs} demo={demo} repoNote={switching} onPalette={() => setPalette(true)} onCompose={() => setComposing(null)} onSignOut={onSignOut} onUseRepo={onSwitch} />
+      <TopBar repo={session.repo} repos={session.repos ?? [session.repo]} needs={needs} blocked={needsShown.filter((n) => n.kind === "blocked").length} demo={demo} repoNote={switching} onPalette={() => setPalette(true)} onCompose={() => setComposing(null)} onSignOut={onSignOut} onUseRepo={onSwitch} />
       {(demo || linkRepo !== null) && (
         <div className="notes">
           {demo && (
@@ -537,11 +544,13 @@ function BuildStamp() {
 }
 
 function TopBar({
-  repo, repos, needs, demo, repoNote, onPalette, onCompose, onSignOut, onUseRepo,
+  repo, repos, needs, blocked, demo, repoNote, onPalette, onCompose, onSignOut, onUseRepo,
 }: {
   repo: string;
   repos: readonly string[];
   needs: number;
+  /** How many requests the factory is holding. */
+  blocked: number;
   demo: boolean;
   repoNote: string | null;
   onPalette: () => void;
@@ -616,6 +625,11 @@ function TopBar({
           ))}
         </nav>
         <span className="gap" />
+        {blockedIndicator(blocked) !== null && (
+          <Link className="blocked-flag" href="/#blocked" title="Open the Briefing, where each block says what clears it">
+            {blockedIndicator(blocked)}
+          </Link>
+        )}
         <button className="btn search" type="button" onClick={onPalette}>
           <SearchIcon />
           <span className="lbl">Search or do anything</span>

@@ -380,6 +380,43 @@ A plan that contradicts a practice, needs a protected path, or asks the verifier
 to check something the sandbox cannot exercise will be rejected before any code
 is written. Find that out now, not after the builder has spent an attempt.
 
+## The repository's own contribution rules
+
+Before you plan, find what this repository requires of a change, **wherever it
+says so**. `repo-prose.md` lists the files it found: `AGENTS.md`, `CLAUDE.md`,
+`GEMINI.md`, `CONTRIBUTING.md`, `.cursor/rules`, `.cursorrules`,
+`.github/copilot-instructions.md`, `.clinerules`. Read them. If the pull
+request template, a `docs/` page, or a link in the README points to a wiki page
+or a handbook that holds the rules (a wiki is its own git repository,
+`<repo>.wiki.git`; read it if you can), read that too. If the repository states
+no rules anywhere, say so in one line of `plan` and follow what the code and
+its history show instead.
+
+Make a list of what those rules require of this change: files that must be
+added or updated (a changelog entry, a review or design record, a docs page, a
+test of a certain kind), commands that must pass, a format for the PR.
+
+**Conflicts with the factory's limits are raised now, not in a footnote.**
+Compare that list with what this pipeline may not do: the protected paths in
+`policy.yaml`, the no-edit rules above, files the pipeline may not create. When
+a rule requires a file the factory may not write (a required review file under
+a protected path, for example), the plan cannot satisfy both, and the person has
+to decide. Do this:
+
+- Begin `plan` with a paragraph that starts `CONFLICT:`. It names the file the
+  repository's rules require, the rule that requires it (file and heading), and
+  the factory limit that blocks it, then says what the plan does instead (leave
+  that file out and list it for the person to add, or ask for the policy to be
+  changed). It is the first paragraph, because the builder and the person
+  reading the plan comment must see it before anything else.
+- Keep the blocked file out of `files`. A protected path in `files` fails the
+  spec check below; the conflict note is how it is raised, not a way around it.
+- Post the conflict at the top of your comment on the source issue, so the
+  person can answer before the build starts.
+
+A blocked requirement mentioned only at the end of the plan, or only in the
+comment, is a footnote and does not count.
+
 ## Standing goals
 
 If the work item has `standing_goals`, a person has asked the factory to focus
@@ -441,7 +478,8 @@ would otherwise have to decide. Then write the plan.
 ## The plan
 
 - **`plan`** — what changes, in two or three sentences. Behavior before, behavior
-  after.
+  after. When the repository's rules and the factory's limits conflict, the
+  first paragraph is the `CONFLICT:` note described above.
 - **`files`** and **`feature_folders`** — exactly what the builder may touch. If
   you are not sure a file is needed, leave it out; the builder cannot add to
   this list, so an honest short list is better than a hopeful long one.

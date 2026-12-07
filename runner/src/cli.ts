@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { execFileSync } from "node:child_process";
 import { runSettings } from "./commands/settings-run.js";
 import * as settingsLib from "./lib/settings.js";
 import { dashboardLink } from "./lib/dashboard-link.js";
@@ -83,7 +84,7 @@ import { fileURLToPath } from "node:url";
  * and can be tested without a model.
  */
 
-const VERSION = "0.8.0";
+const VERSION = "0.9.0";
 
 const USAGE = `bsf ${VERSION} — Build Software Factory runner
 
@@ -308,7 +309,9 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf run announce WORK_ITEM
       Make sure a run that produced no PR still told the author why.
   bsf run closed --pr N --merged true|false
-  bsf run drop --items ID[,ID...] --why TEXT
+  bsf run drop --items ID[,ID...] --why TEXT [--close-issue]
+      Take work back. The request's issue stays open (the factory comments on
+      it, labelled as from the factory) unless --close-issue is given.
   bsf spec check --file PATH [--pipeline P]
   bsf sandbox report --from PATH [--work-item ID]
       Store the spec role's plan and acceptance checks on the work item.
@@ -369,6 +372,10 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
 
   bsf recompile-prepare
       Apply the frozen sandbox's research hosts to the spec role's network, ready for gh aw compile.
+  bsf surfaces discover [--write] [--guidance]   (list the repo's surfaces; --write records .factory/definition/capture-profile.json)
+  bsf evidence add --role R --kind K --file REL --observed O --line "..." [--check T] [--route R] [--viewport WxH]
+      Record one artifact you kept (screenshot, recording, capture, query_result, log, report) in your
+      evidence manifest: what check it addresses, whether it holds, and one factual line.
   bsf practice add TEXT
       Declare a practice every agent follows from now on. Opens a PR adding it to
       practices.md, and a rule where one can enforce it. Same as commenting
@@ -474,7 +481,7 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf version
 
 Environment:
-  GITHUB_REPOSITORY   owner/name (set by Actions)
+  GITHUB_REPOSITORY   owner/name (set by Actions; from a checkout it is read from the origin remote)
   GH_TOKEN            the job's installation token
   FACTORY_APP_LOGINS  comma-separated App logins whose approvals never count
 `;
@@ -507,10 +514,23 @@ function parse(argv: readonly string[]): { readonly command: string[]; readonly 
 
 function requireRepo(): string {
   const repo = process.env["GITHUB_REPOSITORY"];
-  if (repo === undefined || repo === "") {
-    die("GITHUB_REPOSITORY is not set. Outside Actions, set it to owner/name.");
+  if (repo !== undefined && repo !== "") return repo;
+  // Outside Actions there is no GITHUB_REPOSITORY, but the checkout's origin says which repository.
+  const inferred = repoFromCheckout();
+  if (inferred === null) {
+    die("could not tell which repository: GITHUB_REPOSITORY is not set and this directory has no GitHub origin remote. Run it inside a checkout, or set GITHUB_REPOSITORY=owner/name.");
   }
-  return repo;
+  return inferred;
+}
+
+/** owner/name from the origin remote of the current directory's checkout, or null. */
+function repoFromCheckout(): string | null {
+  try {
+    const out = execFileSync("git", ["remote", "get-url", "origin"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    return repoSlug(out);
+  } catch {
+    return null;
+  }
 }
 
 function appLogins(): readonly string[] {
@@ -706,7 +726,9 @@ async function main(argv: readonly string[]): Promise<number> {
       const { FactoryStore } = await import("./lib/store.js");
       const t = dispatchTarget(await new FactoryStore(gh).ledger(nowIso()), n);
       if ("why" in t) die(t.why);
-      await gh.dispatchWorkflow("factory-run.yml", undefined, { work_item: t.workItem });
+      const { dispatchRun } = await import("./commands/dispatch-run.js");
+      const sent = await dispatchRun({ gh, workItem: t.workItem });
+      if (!sent.sent) die(sent.why);
       process.stdout.write(`started ${t.workItem}; follow it with: bsf watch ${n}\n`);
       return 0;
     }
@@ -747,6 +769,10 @@ async function main(argv: readonly string[]): Promise<number> {
       return (await import("./commands/credentials.js")).credentialsCommand(second, args);
     case "setup":
       return (await import("./commands/setup-command.js")).setupCommand(second, args, command.slice(2));
+    case "surfaces":
+      return (await import("./commands/surfaces-command.js")).surfacesCommand(second, args);
+    case "evidence":
+      return (await import("./commands/evidence-command.js")).evidenceCommand(second, args);
     case "practice":
       return practiceCommand(second, command.slice(2));
     case "recompile-prepare":
@@ -781,6 +807,13 @@ async function main(argv: readonly string[]): Promise<number> {
       return localHookCommand(args);
 
     case "migrate":
+      if (second === "found-in") {
+        // Once per data ref: runs another item started move out of `runs`. Safe to run again.
+        const { migrateFoundInRef } = await import("./commands/migrate-found-in.js");
+        const r = await migrateFoundInRef(new GitHub({ repo: requireRepo() }), new Date().toISOString());
+        process.stdout.write(r.migrated.length === 0 ? `nothing to move in ${r.items} work item(s)\n` : r.migrated.map((m) => `${m.work_item}: ${m.moved.length} run(s) moved to found_in`).join("\n") + "\n");
+        return 0;
+      }
       return migrateCommand(command.slice(1), args);
 
     case "step-report":
@@ -1799,6 +1832,33 @@ async function runCommand(second: string | undefined, args: Args, third?: string
       }
     }
     setOutput("budget_wait", String(budgetWait));
+    // The base already failing is not the change's fault, and building on it
+    // fails every attempt the same way. Say so before any model is paid.
+    let baseRed = false;
+    if (!plan.escalate && !budgetWait && plan.attempt === 1 && roles.includes("builder") && typeof workItemId === "string" && args["reason"] !== "conflict") {
+      const { FactoryStore, workItemPath } = await import("./lib/store.js");
+      const gh = new GitHub({ repo: requireRepo() });
+      const current = await new FactoryStore(gh).get<{ build_anyway?: boolean }>(workItemPath(workItemId), "work-item").catch(() => null);
+      if (current !== null && current.build_anyway !== true) {
+        const { readBase, baseRedWords } = await import("./commands/base-check.js");
+        const base = await readBase(gh);
+        if (base.state === "red") {
+          baseRed = true;
+          const words = baseRedWords(base.failing);
+          const { setBlocked } = await import("./commands/blocked.js");
+          await setBlocked(gh, workItemId, { kind: "base_red", ...words, ref: base.failing[0]?.url ?? null }, nowIso()).catch(() => false);
+          process.stdout.write(`base is red: ${words.reason}
+`);
+          summary(`### Held: the base is failing
+
+${words.reason}. ${words.action}.
+`);
+        } else if (base.state === "none") {
+          process.stdout.write("no baseline checks are reported on the base branch, so the base is not judged\n");
+        }
+      }
+    }
+    setOutput("base_red", String(baseRed));
 
     process.stdout.write(`${plan.reason}\nroles: ${roles.join(" -> ") || "(none)"}\n`);
     setOutput("pipeline", pipeline);
@@ -1816,7 +1876,7 @@ async function runCommand(second: string | undefined, args: Args, third?: string
     setOutput("needs_hardener", String(roles.includes("hardener")));
     setOutput("needs_spec", String(roles.includes("spec")));
     setOutput("protected_files_policy", protectedFilesPolicy);
-    setOutput("proceed", String(!plan.escalate && !budgetWait));
+    setOutput("proceed", String(!plan.escalate && !budgetWait && !baseRed));
     setOutput("escalate", String(plan.escalate));
     setOutput("attempt", String(plan.attempt));
     {
@@ -1862,7 +1922,7 @@ async function runCommand(second: string | undefined, args: Args, third?: string
   }
 
   if (second === "drop") {
-    // `bsf run drop --items ID[,ID...] --why TEXT`: an owner takes work back.
+    // `bsf run drop --items ID[,ID...] --why TEXT [--close-issue]`: an owner takes work back.
     const items = typeof args["items"] === "string" ? args["items"].split(/[\s,]+/).filter((x) => x !== "") : [];
     const why = typeof args["why"] === "string" && args["why"].trim() !== "" ? args["why"].trim() : "no reason given";
     if (items.length === 0) die("usage: bsf run drop --items ID[,ID...] --why TEXT");
@@ -1885,7 +1945,9 @@ async function runCommand(second: string | undefined, args: Args, third?: string
     for (const id of r.dropped) {
       cancelledRuns.push(...(await cancelPendingRuns(gh, id, [...cancelledRuns, ...(Number.isFinite(self) && self > 0 ? [self] : [])])));
       const issue = issues.get(id);
-      if (issue !== undefined) await sayStopped(gh, issue, "unwanted", why === "no reason given" ? undefined : `Why: ${why}`);
+      // Dropping the work is not closing the request: the issue stays open unless asked.
+      const closeIssue = args["close-issue"] === true || args["close-issue"] === "true";
+      if (issue !== undefined) await sayStopped(gh, issue, "dropped", why === "no reason given" ? undefined : `Why: ${why}`, closeIssue);
     }
     process.stdout.write(
       `dropped ${r.dropped.length}: ${r.dropped.join(", ") || "none"}\n` +
@@ -2071,6 +2133,26 @@ async function runCommand(second: string | undefined, args: Args, third?: string
     });
     process.stdout.write(r.runId === "" ? `${r.reason}\n` : `${third} is ${r.status}; run ${r.runId}\n`);
     setOutput("run_id", r.runId);
+    return 0;
+  }
+
+  if (second === "phase") {
+    // `bsf run phase NAME --run ID | --work-item WI [--until T] [--next WORDS]`:
+    // a workflow names the moment the run is in (waiting_on_person, paused, ...).
+    const { PHASES, isPhaseName, setPhase } = await import("./commands/phase.js");
+    if (third === undefined || !isPhaseName(third)) die(`usage: bsf run phase NAME --run RUN_ID | --work-item WI_ID [--until TIME] [--next WORDS]; NAME is one of ${PHASES.join(", ")}`);
+    const gh = new GitHub({ repo: requireRepo() });
+    let runId = typeof args["run"] === "string" ? args["run"] : "";
+    if (runId === "" && typeof args["work-item"] === "string") {
+      const { FactoryStore, workItemPath } = await import("./lib/store.js");
+      runId = (await new FactoryStore(gh).get<{ runs?: string[] }>(workItemPath(args["work-item"]), "work-item"))?.runs?.at(-1) ?? "";
+    }
+    if (runId === "") die("bsf run phase needs --run RUN_ID, or --work-item WI_ID that has a run");
+    const changed = await setPhase(gh, runId, third, {
+      ...(typeof args["until"] === "string" ? { until: args["until"] } : {}),
+      ...(typeof args["next"] === "string" ? { next: args["next"] } : {}),
+    });
+    process.stdout.write(changed ? `${runId} is ${third}\n` : `${runId} already ${third}, or has no live record\n`);
     return 0;
   }
 

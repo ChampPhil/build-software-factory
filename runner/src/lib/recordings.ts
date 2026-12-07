@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, renameSync, statSync } from "node:fs";
 import { basename, dirname, extname, join, relative } from "node:path";
+import { detectFrozen, frozenProblem } from "./artifact-honesty.js";
 
 /**
  * Screen recordings for a PR: finding what a role recorded, and making it fit.
@@ -293,6 +294,14 @@ export function processRecordings(dir: string, opts: ProcessOptions = {}): Proce
     if (info === null) {
       degraded.push(`${rel} could not be read as a video`);
       continue;
+    }
+
+    // Honesty before shrinking: a recording that is one still frame is a bad
+    // artifact however small it encodes. Judged on the original, with its real length.
+    if (info.seconds !== null) {
+      const frozen = detectFrozen(abs, info.seconds);
+      const why = frozen === null ? null : frozenProblem(rel, frozen);
+      if (why !== null) degraded.push(why);
     }
 
     mkdirSync(outDir, { recursive: true });

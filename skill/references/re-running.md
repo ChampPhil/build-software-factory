@@ -22,6 +22,10 @@ Work through these in order. It is the whole of an update.
    mode it reports.
 2. **Read the requests to change the factory** (further down) and fold them in.
 3. **Install on a branch.** `node scripts/install-factory.mjs --into <checkout>`.
+   On the default branch it creates `factory/update` itself and writes there
+   (`factory/install` for a first install); pass `--no-branch` to write to the
+   branch you are on. This is also the fix `bsf doctor` names for a missing
+   file the factory ships.
    It writes only files that differ, and prints where it wrote the pull
    request's body, outside the repository. Open the pull request with that file:
 

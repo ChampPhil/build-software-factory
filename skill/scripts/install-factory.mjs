@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Copies the factory's files into a repository checkout.
 //
-//   node skill/scripts/install-factory.mjs --into PATH [--force] [--dry-run]
+//   node skill/scripts/install-factory.mjs --into PATH [--force] [--dry-run] [--no-branch]
 //
 // Mechanical on purpose. Everything this copies is the factory's own
 // machinery — the runner, the role and pipeline workflows, the definition
@@ -35,7 +35,12 @@ function arg(name) {
 if (process.argv.includes("--help") || process.argv.includes("-h")) {
   console.log(`Copy the factory's own files into a repository checkout.
 
-  node skill/scripts/install-factory.mjs --into PATH [--force] [--dry-run]
+  node skill/scripts/install-factory.mjs --into PATH [--force] [--dry-run] [--no-branch]
+
+On the repository's default branch, the install first creates and switches to
+its own branch (factory/install, or factory/update when a factory is already
+there), so nothing is ever written to the default branch. --no-branch writes to
+the branch you are on. It uses plain git and works with any host.
 
 The factory runs its agents on Claude Code only: it is the one harness whose
 spend gh-aw's per-step cap is proven to stop, and the budget is built on that
@@ -51,8 +56,9 @@ sandbox — is written afterwards by the setup agent, by reading the repo.`);
 const into = arg("into");
 const force = process.argv.includes("--force");
 const dryRun = process.argv.includes("--dry-run");
+const noBranch = process.argv.includes("--no-branch");
 if (into === undefined) {
-  console.error("usage: install-factory.mjs --into PATH [--force] [--dry-run]");
+  console.error("usage: install-factory.mjs --into PATH [--force] [--dry-run] [--no-branch]");
   process.exit(2);
 }
 if (!existsSync(join(into, ".git"))) {
@@ -62,7 +68,39 @@ if (!existsSync(join(into, ".git"))) {
 // An upgrade: the factory is here already. Read before anything is written.
 const isUpdate = existsSync(join(into, ".factory/definition/factory.yaml"));
 const versionFile = join(into, ".factory/bin/VERSION");
+if (!noBranch) {
+  try {
+    const b = branchStep(into, isUpdate, { dryRun });
+    if (b.note !== null) console.log(b.note);
+  } catch (e) {
+    console.error(`could not leave the default branch (${e instanceof Error ? e.message : String(e)}). Make a branch yourself and run this again, or pass --no-branch.`);
+    process.exit(1);
+  }
+}
 const had = existsSync(versionFile) ? readFileSync(versionFile, "utf8").trim().split(/\s+/)[0] : undefined;
+
+/**
+ * Never write the factory's files onto the default branch. When the checkout
+ * is on it, create `factory/install` (or `factory/update`) and switch there;
+ * on any other branch, stay. Plain git, so any host works.
+ */
+function branchStep(root, update, opts = {}) {
+  const git = (...a) => execFileSync("git", a, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  const tryGit = (...a) => {
+    try { return git(...a); } catch { return ""; }
+  };
+  const current = tryGit("symbolic-ref", "--short", "-q", "HEAD");
+  if (current === "") return { branch: null, created: false, note: "HEAD is detached, so the files are written where it is" };
+  const fromOrigin = tryGit("symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD").replace(/^origin\//, "");
+  const names = new Set([fromOrigin, tryGit("config", "init.defaultBranch"), "main", "master"].filter((n) => n !== ""));
+  if (!names.has(current)) return { branch: current, created: false, note: null };
+  if (opts.dryRun) return { branch: current, created: false, note: `would create a branch: ${current} is the default branch` };
+  const base = update ? "factory/update" : "factory/install";
+  let name = base;
+  for (let n = 2; tryGit("rev-parse", "--verify", "-q", `refs/heads/${name}`) !== "" ; n++) name = `${base}-${n}`;
+  git("checkout", "-q", "-b", name);
+  return { branch: name, created: true, note: `${current} is the default branch, so the install wrote to a new branch, ${name}` };
+}
 
 /** The same file whatever the checkout did to its line endings. */
 const sameText = (a, b) => a.equals(b) || a.toString("latin1").replace(/\r\n/g, "\n") === b.toString("latin1").replace(/\r\n/g, "\n");

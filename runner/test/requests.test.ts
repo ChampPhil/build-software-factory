@@ -87,7 +87,7 @@ describe("the acknowledgement", () => {
     expect(a?.issue).toBe(5);
     expect(a?.body).toContain("change to the product");
     expect(a?.body).toContain("Users can download a CSV.");
-    expect(a?.body).toContain("one question here before it writes any code");
+    expect(a?.body).toContain("what it needs before it writes any code");
   });
   it("explains an untrusted author's wait and what unblocks it", () => {
     const a = acknowledgement(decide(issue({ actor_association: "NONE" })), "factory:accept");

@@ -180,6 +180,33 @@ what changed:
   PowerShell, and parse `gh pr view --json` output through a tolerant parser
   because it can end with a `hint:` paragraph.
 
+## Data-ref files and workflows added in v0.9
+
+- `dispatch-claims.json` (`dispatch-claims/1`, `runner/src/commands/dispatch-run.ts`):
+  the claims that stop two dispatches from starting the same run. Every run
+  now goes through the one dispatcher.
+- `schedule/hardening.json` (`hardening-schedule/1`,
+  `runner/src/commands/schedule-hardening.ts`): when scheduled hardening last
+  ran, and what it had already read.
+
+## How corrections flow
+
+A correction is captured on the run, where it happens (a review comment, a
+change request, a push onto a factory branch, or a local session), and judged
+by the one rule in `corrections.ts`. Nothing a person says starts a paid run.
+The scheduled hardening reviews everything captured since its last pass, in
+one batch, and decides what is a correction, a practice, a repeat or noise.
+Mined corrections stay candidates until they clear the promotion bar in
+`skill/references/phase-3-guardrails.md`.
+
+## After changing any workflow template
+
+Run, in this order, and commit what they change: `node runner/scripts/host-variants.mjs`
+(regenerates the `*-host.md` variants), then the role-lock recompile
+(`scripts/compile-roles.mjs`), then `npm run bundle:skill` (refreshes
+`skill/assets`), then `node runner/dist/cli.js schema-surface --freeze` if a
+schema changed (`npm run schema-check` verifies it).
+
 ## Changing a schema
 
 `schema/SURFACE.json` holds the shape of every schema at the frozen major, and

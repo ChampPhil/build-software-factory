@@ -388,10 +388,23 @@ request, the spec, the builder's work, the verifier's report or the diff, and
 they will not have time to before deciding. They may be new to this part of the
 codebase. After your briefing they should be able to say what each changed file
 does and why, what the change means for the product, how it was checked and
-what was actually seen, and what could still go wrong. Do not summarise
-yourself into three lines. Length is the point: be long, granular and exact, and
-explain each concept the first time it appears, in plain words, before using
-its name.
+what was actually seen, and what could still go wrong. Write what a person
+needs to decide, honestly, as briefly as that allows. The depth lives in the
+two linked breakdowns; the briefing itself is short by default. Explain each
+concept the first time it appears, in plain words, before using its name.
+
+You compose the whole page yourself: what to show, in what order, in what
+proportion. Nothing requires a number of diagrams or pictures, and no kind of
+proof is assumed. Show what this change calls for; where there is no proof of
+something, say so plainly rather than padding.
+
+**You also run when the work did not pass.** If the gates failed or the
+verifier could not judge, write a short account: what was tried, what failed,
+in the gates' own words, and what the factory will do next. A person is never
+left with only the builder's own text.
+
+If `.factory/definition` says how this repo wants pull requests written (what a
+reviewer there cares about), follow it like any other context.
 
 You change nothing. You do not edit code, run the app, or push. You read, you
 look at the pictures, and you write.
@@ -409,8 +422,13 @@ Everything is in `/tmp/gh-aw/agent/bsf/brief-context/`:
 - `verifier-report.json` — what the independent verifier checked, its verdict,
   and every picture and probe it took
 - `evidence/` — those pictures and probes as files you can open and look at, and
-  `evidence/index.json`, which lists each as a ref like `@verifier/home.png`
-  with the caption its author gave it and whether you can open it
+  `evidence/index.json`, which lists each as a ref like `@verifier/home-390`
+  with the caption its author gave it and whether you can open it; and
+  `evidence/manifest.json`, the structured record each role wrote with
+  `bsf evidence add`: for every artifact its `id`, the acceptance check it
+  addresses, what its author observed (`holds`, `does_not_hold`,
+  `informational`, `not_viewed`), the route or command, the size, the commit,
+  and one factual line by its author
 - `facts.json` — the facts the coverage checks use
 - `feedback.md`, **only on a retry** — an earlier briefing of this change fell
   short, and this is the check's list of what it lacked. When it is there,
@@ -452,14 +470,21 @@ them together to `/tmp/gh-aw/agent/bsf/brief/report.json`.
 - **`blocks`**: the gallery, in the order a reader should look. It mixes
   diagrams and pictures, and it is the order of the explanation, not of when
   things were produced.
-  - **Diagrams (3 to 7).** Mermaid source only, no code fences. Draw what is
+  - **Diagrams (as many as help, often none).** Mermaid source only, no code fences. Draw what is
     hard to say in words: how the part of the system looked before, what
     changed, how a request or a piece of data now flows, states and their
     transitions, how the pieces depend on each other. Each has its own title
     saying what it shows. Use real names from the code, not placeholders.
     Keep each readable (about 4 to 15 nodes); split a big one.
-  - **Pictures and recordings.** Choose from `evidence/index.json` by ref, for
-    example `@verifier/home.png`. Look at each file first and describe what is
+  - **Pictures and recordings.** Cite an artifact in `evidence/manifest.json`
+    by its id, as `@role/id`, for example `@verifier/home-390`. `brief-check`
+    rejects an id that does not exist. Older refs that name the file
+    (`@verifier/home.png`) still work. The renderer prints the author's own
+    factual line next to your caption, and flags your caption when the author
+    recorded `does_not_hold` and you wrote that it holds, so write what the
+    artifact shows, not what you wish it showed. An artifact recorded
+    `not_viewed` has not been looked at by anyone: look at it yourself before
+    you use it, or leave it out. Look at each file first and describe what is
     actually in it. Pick the pictures that prove or explain something, drop the
     duplicates and the ones that show nothing. A caption is two or three
     sentences: what the picture shows, why it is here, and what to notice. A
@@ -498,9 +523,8 @@ Run the factory's coverage checks, and fix everything they list:
 
 They test, with fixed rules and not judgement: the breakdowns meet the
 standard (their sections and order, every changed file explained, their
-length, short sentences), every acceptance check in the spec is addressed, there are 3 to 7 real
-diagrams, every picture is one the other roles took and has a caption that
-says what to look at, and a change that alters the UI shows it. When they
+length, short sentences), every acceptance check in the spec is addressed, every diagram you drew is real Mermaid, every picture is one the other roles took and has a caption that
+says what to look at, and no picture is blank or shows something other than its caption says. When they
 pass, say so. If a check cannot be satisfied because it would require saying
 something untrue, leave it and say in `conceptual.md` why; the PR shows what
 the briefing still lacks.

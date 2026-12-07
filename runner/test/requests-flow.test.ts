@@ -12,6 +12,11 @@ vi.mock("../src/lib/store.js", async (orig) => {
   class FactoryStore {
     constructor(_gh: unknown, _ref?: string) {}
     data = {
+      updateJson: async (p: string, step: (c: unknown) => { next: unknown; result: unknown }) => {
+        const r = step(files.has(p) ? JSON.parse(files.get(p)!) : null);
+        if (r.next !== null) files.set(p, JSON.stringify(r.next));
+        return r.result;
+      },
       pin: async () => null,
       read: async (p: string) => files.get(p) ?? null,
       readJson: async (p: string) => (files.has(p) ? (JSON.parse(files.get(p)!) as unknown) : null),
@@ -141,6 +146,48 @@ describe("a request, start to finish", () => {
     expect(JSON.parse(files.get(workItemPath("wi_Q"))!).body).toContain("The settings page, please.");
     expect(dispatched).toEqual(["wi_Q"]);
     expect(posted.at(-1)!.body).toContain("Read @philip's answer");
+  });
+});
+
+describe("a comment on a request the factory is holding for a person", () => {
+  const held = (kind: string) => {
+    emptyFactory();
+    files.set(LEDGER, JSON.stringify({ schema: "ledger/1", updated_at: "t", open: [{ work_item: "wi_B", pipeline: "product_work", status: "queued", source_ref: "#9", created_at: "2026-11-01T00:00:00Z" }], recent: [], merge_queue: [] }));
+    files.set(workItemPath("wi_B"), JSON.stringify({ schema: "work-item/1", id: "wi_B", pipeline: "product_work", status: "queued", title: "t", body: "Export", runs: [], blocked: { kind, reason: "it needs a decision", action: "say which", since: "2026-11-01T00:00:00Z" } }));
+  };
+  const comment = (login: string, assoc: string, body = "Use the settings page.") => ({
+    action: "created",
+    issue: { number: 9, title: "t", labels: [] },
+    comment: { id: 5, body, user: { login, type: "User" }, author_association: assoc, created_at: "2026-12-21T00:00:00Z" },
+  });
+
+  it("clears a person block, adds the comment to the request and starts the run again", async () => {
+    held("person");
+    const dispatched: string[] = [];
+    await runEvent("issue_comment", comment("philip", "OWNER"), dispatched, "2026-12-21T00:00:00Z");
+    const doc = JSON.parse(files.get(workItemPath("wi_B"))!);
+    expect(doc.blocked).toBeUndefined();
+    expect(doc.status).toBe("queued");
+    expect(doc.body).toContain("Use the settings page.");
+    expect(dispatched).toEqual(["wi_B"]);
+  });
+
+  it("leaves the hold alone for a comment from someone who is not trusted", async () => {
+    held("person");
+    const dispatched: string[] = [];
+    await runEvent("issue_comment", comment("stranger", "NONE"), dispatched, "2026-12-21T00:00:00Z");
+    expect(JSON.parse(files.get(workItemPath("wi_B"))!).blocked).toMatchObject({ kind: "person" });
+    expect(dispatched).toEqual([]);
+  });
+
+  it("does not let a comment clear a hold a comment cannot fix (a setting, a red base, a budget)", async () => {
+    for (const kind of ["settings", "base_red", "budget"]) {
+      held(kind);
+      const dispatched: string[] = [];
+      await runEvent("issue_comment", comment("philip", "OWNER"), dispatched, "2026-12-21T00:00:00Z");
+      expect(JSON.parse(files.get(workItemPath("wi_B"))!).blocked).toMatchObject({ kind });
+      expect(dispatched).toEqual([]);
+    }
   });
 });
 

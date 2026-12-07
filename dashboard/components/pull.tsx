@@ -7,7 +7,9 @@ import { groupChecks } from "@/lib/checks";
 import { clock, summaryOf, ago } from "@/lib/view";
 import { parsePatch } from "@/lib/diff";
 import { useApp } from "@/components/app";
-import { Evidence } from "@/components/evidence";
+import { shownBefore } from "@/components/evidence";
+import { Proof } from "@/components/proof";
+import { mediaNames, repeatsProof } from "@/lib/evidence";
 import { Prose } from "@/components/prose";
 import { Check, Cross, Loading, Out, Pending, Problem, Spin, autoGrow } from "@/components/ui";
 
@@ -40,6 +42,8 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
   if (p === null) return <p className="muted">Pull request #{number} isn&rsquo;t on GitHub any more. It may have been deleted with its branch.</p>;
 
   const summary = summaryOf(p.body);
+  // The proof drawn once at the top; the description's own pictures and every comment repeating them are folded below.
+  const seenProof = new Set<string>([...(proof.state === "ready" ? shownBefore(proof.data.map((q) => q.report)) : []), ...mediaNames(p.body)]);
   const open = p.state === "open";
   const grouped = groupChecks(checks.state === "ready" ? checks.data : []);
   const { failing, running, waitingOnYou } = grouped;
@@ -79,7 +83,7 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
       )}
       {!open && !p.merged && <div className="callout">Closed without merging. <Out href={p.html_url}>Reopen it on GitHub</Out></div>}
 
-      {proof.state === "ready" && proof.data.map((p) => <Evidence key={p.role} client={client} report={p.report} />)}
+      <Proof client={client} workItem={workItem} reports={proof.state === "ready" ? proof.data : []} head={p.head.sha} body={p.body} />
 
       <div className="two">
         <section>
@@ -158,6 +162,23 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
         {comments.state === "ready" &&
           comments.data.map((c) => {
             const bot = c.user?.type === "Bot" || /\[bot\]$/.test(c.user?.login ?? "");
+            // Proof the page already shows (above, in the description or in an earlier comment) is folded, not drawn again.
+            const folded = repeatsProof(c.body, seenProof);
+            for (const n of mediaNames(c.body)) seenProof.add(n);
+            if (folded) {
+              return (
+                <div className={bot ? "turn f" : "turn p"} key={c.id}>
+                  <div className="who">
+                    <span>{bot ? "The factory" : (c.user?.login ?? "someone")}</span>
+                    <span>{clock(c.created_at)}</span>
+                  </div>
+                  <details className="more">
+                    <summary>Repeats the proof shown above</summary>
+                    <Prose className="text" text={c.body} />
+                  </details>
+                </div>
+              );
+            }
             return (
               <div className={bot ? "turn f" : "turn p"} key={c.id}>
                 <div className="who">

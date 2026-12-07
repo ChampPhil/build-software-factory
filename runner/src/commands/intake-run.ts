@@ -1,3 +1,4 @@
+import { dispatchRun } from "./dispatch-run.js";
 import { acknowledgement } from "./acknowledge.js";
 import { setStatus } from "./live.js";
 import { applyControl, controlDispatch, focusComment, routeRequest, type Router, type RoutableDoc } from "./routing-run.js";
@@ -201,10 +202,12 @@ export function normalizeEvent(
     // Nothing on a closed issue or PR starts work, apart from an explicit
     // /retry, which names what it hands back.
     const closed = payload.issue?.state === "closed";
-    if (retryRequested(payload.comment.body)) {
+    const mangled = !retryRequested(payload.comment.body) && mangledRetry(payload.comment.body);
+    if (retryRequested(payload.comment.body) || mangled) {
       return {
         id,
         kind: "retry_requested",
+        ...(mangled ? { mangled_retry: true } : {}),
         at: payload.comment.created_at ?? now,
         actor: payload.comment.user?.login ?? "unknown",
         actor_association: assoc(payload.comment.author_association),
@@ -374,9 +377,33 @@ export function candidateDecision(
   return { id, status: kind === "candidate_accept" ? "accepted" : "rejected", by: payload.sender?.login ?? "unknown" };
 }
 
+/**
+ * `kind=guardrail_remove` on a dispatch, with the guardrail's id as the title: a
+ * person pressing Remove on the Guardrails page. Rules live in the repo and
+ * change only by reviewed PRs, so this becomes a definition request to take
+ * that rule out, and the change is reviewed like any other.
+ */
+export function guardrailRemoval(eventName: string, payload: Payload): { readonly id: string; readonly by: string; readonly why: string } | null {
+  if (eventName !== "workflow_dispatch") return null;
+  const id = (payload.inputs?.["title"] ?? "").trim();
+  if (payload.inputs?.["kind"] !== "guardrail_remove" || id === "") return null;
+  return { id, by: payload.sender?.login ?? "unknown", why: (payload.inputs?.["body"] ?? "").trim() };
+}
+
 /** Whether a comment is `/retry` (optionally followed by a reason). */
 export function retryRequested(body: string | null | undefined): boolean {
-  return body != null && /^\s*\/retry(\s|$)/.test(body);
+  return body != null && /^\s*\/{1,2}(retry|build-anyway)(\s|$)/.test(body);
+}
+
+/**
+ * A comment whose shell turned `/retry` into a path: a Windows drive path (or
+ * its MSYS form) ending in `retry`, as in `C:/Program Files/Git/retry`.
+ * `//retry` is also accepted as a way to write the command past such a shell.
+ */
+export function mangledRetry(body: string | null | undefined): boolean {
+  if (body == null) return false;
+  const first = body.trim().split(/\r?\n/, 1)[0] ?? "";
+  return first.length <= 200 && /^(?:[A-Za-z]:[\\/]|\/[a-z]\/)[^\r\n]*?[\\/]retry(?:\s|$)/.test(first);
 }
 
 /**
@@ -435,6 +462,15 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
       };
     }
   }
+  const removal = guardrailRemoval(opts.eventName, payload);
+  if (removal !== null) {
+    fromCandidate = {
+      id: eventId(payload, opts.now), kind: "practice_declared", at: opts.now, actor: removal.by, actor_association: "COLLABORATOR",
+      title: `Remove guardrail ${removal.id}`.slice(0, 120),
+      body: [`${removal.by} pressed Remove on guardrail ${removal.id} on the Guardrails page.`, removal.why === "" ? "" : `Why: ${removal.why}`, "", "Take this rule out of .factory/guardrails/ and say in the PR which file changed. If other rules or the policy depend on it, say so instead of removing it."].filter((l, i) => i !== 1 || l !== "").join("\n"),
+      ref: `guardrail:${removal.id}`,
+    };
+  }
   // The dashboard's direct controls: a standing goal added or removed, a route changed.
   const control = controlDispatch(opts.eventName, payload);
   if (control !== null) await applyControl(store, control, opts.now);
@@ -456,7 +492,7 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
       }
     }
   }
-  const normalized = picked !== null ? fromCandidate : control !== null || focused ? null : normalizeEvent(opts.eventName, payload, opts.now, opts.ci);
+  const normalized = picked !== null || removal !== null ? fromCandidate : control !== null || focused ? null : normalizeEvent(opts.eventName, payload, opts.now, opts.ci);
   const raw = normalized?.kind === "human_push" ? await enrichPush(opts.gh, normalized, payload) : normalized;
   const incoming =
     raw === null
@@ -532,7 +568,20 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
     }
   }
 
+  // An issue whose request already ended (turned down, a duplicate, nothing to
+  // change, merged) keeps its answer: a later comment on it is not a new request.
+  // Only looked up when a comment arrives, since it reads recent items.
+  const settledRefs = new Set<string>();
+  if (queued.some((e) => e.id > cursor && e.kind === "issue_comment" && e.ref != null)) {
+    for (const r of ledger.recent) {
+      const doc = await store.get<{ source?: { ref?: string | null }; status?: string }>(workItemPath(r.work_item), "work-item").catch(() => null);
+      const ref = doc?.source?.ref;
+      if (typeof ref === "string" && ref !== "" && !openItems.some((o) => o.source_ref === ref)) settledRefs.add(ref);
+    }
+  }
+
   const result = runIntake(queued, {
+    settledRefs,
     prItems,
     openItemBodies,
     policy: opts.policy,
@@ -644,8 +693,21 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
 
   // Answers and admissions put an existing item back in the queue.
   const requeued = new Map<string, { status: string; pipeline: string; priority?: string }>();
+  // A trusted person's comment on a request the factory is holding for them (a
+  // `person` block) is the answer: it clears the block and the run goes again
+  // with the comment in front of it. Other kinds of hold (a setting, a red base,
+  // a budget) wait for what clears them, not for a comment.
+  const resuming = new Set<unknown>();
   for (const d of decisions) {
-    if ((d.outcome !== "answers_open_item" && d.outcome !== "admits_open_item" && d.outcome !== "retries_open_item" && d.outcome !== "retidies_open_item") || d.openItem === undefined) continue;
+    if (d.outcome !== "context_for_open_item" || d.openItem === undefined || d.event.kind !== "issue_comment") continue;
+    if (stopping.has(d.openItem) || (d.event.body ?? "").trim() === "") continue;
+    if (!isTrustedActor(opts.policy, d.event.actor, d.event.actor_association, { isBot: d.event.actor_is_bot === true })) continue;
+    const held = await store.get<{ status?: string; blocked?: { kind?: string } }>(workItemPath(d.openItem), "work-item");
+    if (held?.status === "queued" && held.blocked?.kind === "person") resuming.add(d);
+  }
+  for (const d of decisions) {
+    const resumes = resuming.has(d);
+    if ((!resumes && d.outcome !== "answers_open_item" && d.outcome !== "admits_open_item" && d.outcome !== "retries_open_item" && d.outcome !== "retidies_open_item") || d.openItem === undefined) continue;
     if (stopping.has(d.openItem) || askingBack.has(d.openItem)) continue;
     // Two replies to one item in the same batch build on each other: the
     // second starts from the first's result, not from the stored copy, or the
@@ -670,15 +732,16 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
       }
       continue;
     }
+    const answering = d.outcome === "answers_open_item" || resumes;
     const body =
-      d.outcome === "answers_open_item" && (d.event.body ?? "").trim() !== ""
+      answering && (d.event.body ?? "").trim() !== ""
         ? `${doc.body}\n\nAnswer from @${d.event.actor}:\n${d.event.body ?? ""}`
         : doc.body;
     // Their answer joins the conversation, so the next run of triage builds on
     // it instead of starting again from the issue text. Without this the item
     // comes back with no memory of what was already settled, and the second
     // question reads as though nobody was listening to the first answer.
-    if (d.outcome === "answers_open_item" && (d.event.body ?? "").trim() !== "") {
+    if (answering && (d.event.body ?? "").trim() !== "") {
       await appendTurn(opts.gh, d.openItem, {
         at: opts.now,
         who: "person",
@@ -687,6 +750,18 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
       }).catch(() => undefined);
     }
     let next: Record<string, unknown> = { ...doc, status: "queued", body };
+    if (resumes) {
+      // Answered: the hold is over, and the item goes straight back to its run.
+      delete next["blocked"];
+      changes.push({ path: workItemPath(d.openItem), content: json(next) });
+      requeued.set(d.openItem, { status: "queued", pipeline: String(next["pipeline"] ?? doc["pipeline"]) });
+      continue;
+    }
+    if (d.outcome === "retries_open_item") {
+      // A person asking again clears the block; `/build-anyway` also says to build on a failing base.
+      delete next["blocked"];
+      if (/^\s*\/build-anyway(\s|$)/.test(d.event.body ?? "")) next = { ...next, build_anyway: true };
+    }
     if (d.outcome === "retidies_open_item") {
       next = { ...next, pipeline: "gardening", request_kind: "tidy", routing: { by: "person", reason: "label", at: opts.now } };
       changes.push({ path: workItemPath(d.openItem), content: json(next) });
@@ -837,10 +912,8 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
   const dispatched: string[] = [];
   if (opts.plan !== true) {
     for (const id of decision.dispatch) {
-      await opts.gh.dispatchWorkflow(opts.runWorkflow ?? "factory-run.yml", opts.ref, {
-        work_item: id,
-      });
-      dispatched.push(id);
+      const sent = await dispatchRun({ gh: opts.gh, workItem: id, ...(opts.runWorkflow === undefined ? {} : { workflow: opts.runWorkflow }), ...(opts.ref === undefined ? {} : { ref: opts.ref }), now: opts.now });
+      if (sent.sent) dispatched.push(id);
     }
   }
 

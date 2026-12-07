@@ -183,6 +183,19 @@ async function scanCommand(root: string, args: Record<string, string | boolean>)
   }
   const wait = buildWait(scan, decisions, secretKeys(args), extra === null ? [] : [extra], sandboxNames(root, secretKeys(args)));
   await saveWait(wait, wait.waiting > 0 ? extra : null);
+  // Held: say so on the item, once, so nothing starts it again until a person decides.
+  const heldItem = extra?.workflow === "factory-run.yml" ? extra.inputs["work_item"] : undefined;
+  const remoteGh = storeOrNull()?.gh;
+  if (heldItem !== undefined && remoteGh !== undefined && wait.waiting > 0) {
+    const { setBlocked } = await import("./blocked.js");
+    const names = wait.names.filter((r) => r.decision === "missing" || r.decision === "replace").map((r) => r.name);
+    await setBlocked(remoteGh, heldItem, {
+      kind: "settings",
+      reason: `${wait.waiting} setting${wait.waiting === 1 ? " is" : "s are"} waiting for a decision (${names.slice(0, 6).join(", ")}${names.length > 6 ? ", …" : ""})`,
+      action: "Decide each setting on the dashboard's Settings page",
+      ref: "/settings",
+    }, new Date().toISOString()).catch(() => false);
+  }
   const gate = args["gate"] === true;
   if (wait.waiting === 0) {
     process.stdout.write("every setting has a decision\n");
@@ -293,6 +306,20 @@ async function resumeCommand(root: string): Promise<number> {
       return { next: { ...wait, queue: left }, result: true };
     }, "Clear the settings queue");
     for (const job of queue) {
+      // A queued entry can outlive its item (one sat here for days after the
+      // request was turned down), so a run goes through the one dispatcher,
+      // which starts only an item that is still queued.
+      const item = job.workflow === "factory-run.yml" ? job.inputs["work_item"] : undefined;
+      if (item !== undefined) {
+        const { dispatchRun } = await import("./dispatch-run.js");
+        await (await import("./blocked.js")).setBlocked(remote.gh, item, null, new Date().toISOString()).catch(() => false);
+        const { work_item: _w, ...rest } = job.inputs;
+        const sent = await dispatchRun({ gh: remote.gh, workItem: item, inputs: rest });
+        process.stdout.write(sent.sent ? `started ${job.workflow}
+` : `dropped ${item}: ${sent.why}
+`);
+        continue;
+      }
       await remote.gh.dispatchWorkflow(job.workflow, undefined, job.inputs);
       process.stdout.write(`started ${job.workflow}\n`);
     }

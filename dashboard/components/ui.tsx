@@ -3,6 +3,8 @@
 import type { ReactNode } from "react";
 import { useEffect, useRef } from "react";
 import { outcomeName, outcomeTone, statusName, toneOf } from "@/lib/view";
+import { blockWords, breakerWords, heldRunWords } from "@/lib/blocked";
+import type { Blocked, HardeningBreaker } from "@/lib/types";
 
 /**
  * The small shared pieces. Every look is a class in globals.css; nothing here
@@ -88,7 +90,9 @@ export function Out({ href, children }: { href: string; children: ReactNode }) {
   );
 }
 
-export function Badge({ status }: { status: string }) {
+/** `blocked`: when the request is held, the badge says so in the shared words instead of "Queued" or "Running". */
+export function Badge({ status, blocked }: { status: string; blocked?: Blocked | undefined }) {
+  if (blocked !== undefined) return <span className="badge you">{blockWords(blocked).status}</span>;
   return <span className={`badge ${toneOf(status)}`}>{statusName(status)}</span>;
 }
 
@@ -96,7 +100,9 @@ export function Badge({ status }: { status: string }) {
  * A run that opened a pull request is "Opened PR #N", whatever the run's own
  * outcome says: the work exists and is waiting, which is not a failure.
  */
-export function OutcomeBadge({ outcome, pr }: { outcome: string; pr?: number | null | undefined }) {
+export function OutcomeBadge({ outcome, pr, blocked }: { outcome: string; pr?: number | null | undefined; blocked?: Blocked | undefined }) {
+  const held = heldRunWords(outcome, blocked);
+  if (held !== null) return <span className="badge you">{held}</span>;
   if (pr != null && (outcome === "failed" || outcome === "draft_pr")) {
     return <span className="badge">Opened PR #{pr}</span>;
   }
@@ -109,6 +115,17 @@ export function OutcomeBadge({ outcome, pr }: { outcome: string; pr?: number | n
     );
   }
   return <span className={`badge ${outcomeTone(outcome)}`}>{outcomeName(outcome)}</span>;
+}
+
+/** The hardening breaker's sentence, shown on Spend and Factory when it has tripped; nothing otherwise. */
+export function BreakerNote({ breaker }: { breaker: HardeningBreaker | undefined }) {
+  const words = breakerWords(breaker);
+  if (words === null) return null;
+  return (
+    <p className="warn" role="status">
+      {words}
+    </p>
+  );
 }
 
 /** "Attempt 2 of 3" as a counter running out. */

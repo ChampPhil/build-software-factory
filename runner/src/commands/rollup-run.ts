@@ -1,10 +1,11 @@
+import { dispatchRun } from "./dispatch-run.js";
 import type { GitHub } from "../lib/github.js";
 import { FactoryStore, BUDGET, INDEX, LEDGER, json } from "../lib/store.js";
 import { sweepReports } from "./sandbox-reports.js";
 import type { Change } from "../lib/dataref.js";
 import { MEDIA_REF } from "../lib/dataref.js";
 import {
-  runRollup, pausedPipelines, indexSpend, budgetMonthSpend,
+  runRollup, pausedPipelines, OPEN_STATUSES, indexSpend, budgetMonthSpend,
   type RunSummary, type WorkItemSummary, type Metrics, type BudgetState,
 } from "./rollup.js";
 import type { Pipeline } from "../lib/types.js";
@@ -170,10 +171,25 @@ export async function runRollupCommand(opts: RollupOptions): Promise<RollupRepor
   const dispatched: string[] = [];
   if (opts.plan !== true) {
     for (const id of result.dispatch) {
-      await opts.gh.dispatchWorkflow(opts.runWorkflow ?? "factory-run.yml", opts.ref, {
-        work_item: id,
+      const sent = await dispatchRun({ gh: opts.gh, workItem: id, ...(opts.runWorkflow === undefined ? {} : { workflow: opts.runWorkflow }), ...(opts.ref === undefined ? {} : { ref: opts.ref }), now: opts.now });
+      if (sent.sent) dispatched.push(id);
+    }
+  }
+
+  // Hardening runs on a schedule over everything captured since its last run.
+  if (opts.plan !== true) {
+    try {
+      const { scheduleHardening } = await import("./schedule-hardening.js");
+      const filed = await scheduleHardening({
+        gh: opts.gh, now: opts.now, runs: runs,
+        openHardening: workItems.some((w) => w.pipeline === "hardening" && OPEN_STATUSES.has(w.status)),
       });
-      dispatched.push(id);
+      if (filed.filed !== null) {
+        const sent = await dispatchRun({ gh: opts.gh, workItem: filed.filed, ...(opts.runWorkflow === undefined ? {} : { workflow: opts.runWorkflow }), ...(opts.ref === undefined ? {} : { ref: opts.ref }), now: opts.now });
+        if (sent.sent) dispatched.push(filed.filed);
+      }
+    } catch {
+      /* a scheduled review is never worth failing a rollup for */
     }
   }
 

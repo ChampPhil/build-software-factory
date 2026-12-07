@@ -7,6 +7,7 @@ vi.mock("../src/lib/store.js", async (orig) => {
   const real = await orig<typeof import("../src/lib/store.js")>();
   class FakeStore {
     data = { list: async () => [], readJson: async () => null };
+    get = async () => null;
     ledger = async (now: string) => real.emptyLedger(now);
     put = async (changes: { path: string; content: string | null }[]) => {
       // The real store validates every file it writes against its schema.

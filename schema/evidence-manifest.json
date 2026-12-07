@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://build-software-factory.dev/schema/evidence-manifest.json",
+  "title": "Evidence manifest",
+  "description": "What a role kept as evidence, one entry per artifact, written by the role that took it with `bsf evidence add`. Stored at evidence/manifest.json beside the role's report. An artifact says which acceptance check or journey it addresses, what it observed, and one factual line by its author; the briefer cites artifacts by id, so it cannot cite one that does not exist. It requires no artifact and gates nothing.",
+  "type": "object",
+  "required": ["schema", "artifacts"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "evidence-manifest/1" },
+    "media_prefix": { "type": "string", "description": "Where the artifact files are on the media ref, when one prefix holds them all; otherwise each role's stored report prefix applies." },
+    "artifacts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "kind", "file", "commit", "check", "observed", "route", "viewport", "line", "role"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "minLength": 1, "description": "Unique within the role's manifest. A briefer cites it as @<role>/<id>." },
+          "kind": { "enum": ["screenshot", "recording", "capture", "query_result", "log", "report"] },
+          "file": { "type": "string", "minLength": 1, "description": "Path relative to the role's media directory." },
+          "commit": { "type": "string", "description": "The code commit the artifact was taken against; empty when not known." },
+          "check": { "type": ["string", "null"], "description": "The acceptance check text or journey name this addresses; null when it addresses none." },
+          "observed": {
+            "enum": ["holds", "does_not_hold", "informational", "not_viewed"],
+            "description": "What the author saw. not_viewed when the author could not look at it (an image the model cannot view); never 'looks fine'."
+          },
+          "route": { "type": ["string", "null"], "description": "The route or command; null when there is none." },
+          "viewport": { "type": ["string", "null"], "description": "For a screenshot or recording, the size it was taken at, such as 390x844; null otherwise." },
+          "line": { "type": "string", "description": "One factual sentence by the author about what the artifact shows." },
+          "role": { "enum": ["verifier", "builder"] },
+          "poster": { "type": "string", "description": "A preview image for a recording, relative to the same media directory." }
+        }
+      }
+    }
+  }
+}

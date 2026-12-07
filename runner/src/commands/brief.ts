@@ -3,6 +3,7 @@ import { dirname, extname, join, normalize } from "node:path";
 import type { GitHub } from "../lib/github.js";
 import { FactoryStore, workItemPath } from "../lib/store.js";
 import { reportPath, specMarkdown, type Block, type PrReport, type StoredReport } from "./pr-report.js";
+import { fromIndex, mergeManifests, resolveRef, type EvidenceManifest } from "../lib/evidence-manifest.js";
 import { breakdownProblems, words } from "./breakdown.js";
 export { CONCEPTUAL_FLOOR, technicalFloor } from "./breakdown.js";
 
@@ -50,6 +51,8 @@ export interface BriefFacts {
   readonly acceptance: readonly string[];
   /** The evidence refs the briefer may use. */
   readonly evidence: readonly EvidenceEntry[];
+  /** What the roles recorded about each artifact; a briefer cites an artifact by its id, as `@role/id`. */
+  readonly manifest?: EvidenceManifest;
   /** The change alters what a person sees in a browser. */
   readonly ui: boolean;
 }
@@ -60,7 +63,7 @@ const VIDEO = new Set([".mp4", ".webm", ".mov"]);
 const DIAGRAM_KINDS = /^(flowchart|graph|sequenceDiagram|classDiagram|stateDiagram(-v2)?|erDiagram|journey|gantt|pie|mindmap|timeline|gitGraph|C4Context|C4Container|quadrantChart|requirementDiagram|sankey-beta|xychart-beta|block-beta)\b/;
 /** Files that change with every build and say nothing about the change. */
 /** The fewest and most diagrams a briefing carries. */
-export const DIAGRAMS_MIN = 3;
+export const DIAGRAMS_MIN = 0;
 export const DIAGRAMS_MAX = 7;
 
 /** The significant words of a sentence, for the rough "was this addressed" test. */
@@ -114,10 +117,11 @@ export function briefProblems(report: PrReport, read: (rel: string) => string | 
   const known = new Map(facts.evidence.map((e) => [e.ref, e]));
   const files = report.blocks.filter((b): b is Extract<Block, { type: "file" }> => b.type === "file");
   const shown = files.filter((f) => IMAGE.has(extname(f.file).toLowerCase()) || VIDEO.has(extname(f.file).toLowerCase()));
-  if (facts.ui && shown.length === 0) out.push("this change alters what a person sees, and the gallery has no screenshot or recording of it");
   if (shown.length === 0 && facts.evidence.some((e) => e.kind !== "text")) out.push("the verifier and builder took pictures, and none is in the gallery; pick the ones a reader needs, in the order they should look at them");
   for (const f of files) {
-    if (f.file.startsWith("@") && !known.has(f.file)) out.push(`the gallery uses ${f.file}, which is not one of the pictures the other roles took (see evidence/index.json)`);
+    if (f.file.startsWith("@") && !known.has(f.file) && (facts.manifest === undefined || resolveRef(facts.manifest, f.file) === null)) {
+      out.push(`the gallery uses ${f.file}, which is not one of the pictures the other roles took (see evidence/manifest.json: cite an artifact by its id, as @role/id)`);
+    }
     if (f.caption.trim().length < 40) out.push(`the caption for ${f.file} is too short to tell a reader what to look at: say what the picture shows and what to notice in it`);
   }
   const seen = new Set<string>();
@@ -215,12 +219,24 @@ export async function writeBriefContext(opts: {
   if (item !== null) writeFileSync(join(out, "spec.md"), `${specMarkdown(item)}\n\n---\n\nThe request, as written:\n\n${item.body ?? "(none)"}\n`);
 
   const entries: EvidenceEntry[] = [];
+  const roleManifests: EvidenceManifest[] = [];
   for (const role of ["builder", "verifier"]) {
     const stored = await store.data.readJson<StoredReport>(reportPath(opts.workItem, role));
     if (stored === null) continue;
     writeFileSync(join(out, `${role}-report.json`), `${JSON.stringify({ ...stored.report, role, attempt: stored.attempt }, null, 2)}\n`);
+    const items: { readonly ref: string; readonly file: string; readonly poster?: string; readonly caption: string }[] = [];
     for (const b of stored.report.blocks) {
       if (b.type !== "file") continue;
+      const hit = stored.manifest === undefined ? null : resolveRef(stored.manifest, b.file);
+      items.push({ ref: `@${role}/${hit?.id ?? b.file}`, file: b.file, ...(b.poster === undefined ? {} : { poster: b.poster }), caption: b.caption });
+    }
+    // Artifacts the role kept that its report does not show are citable too.
+    for (const a of stored.manifest?.artifacts ?? []) {
+      if (items.some((i) => i.file === a.file)) continue;
+      items.push({ ref: `@${role}/${a.id}`, file: a.file, caption: a.line });
+    }
+    const before = entries.length;
+    for (const b of items) {
       const ext = extname(b.file).toLowerCase();
       const kind = IMAGE.has(ext) ? "image" : VIDEO.has(ext) ? "video" : "text";
       // A recording is shown by its preview; the video itself is not something the briefer can look at.
@@ -243,15 +259,20 @@ export async function writeBriefContext(opts: {
           }
         }
       }
-      entries.push({ ref: `@${role}/${b.file}`, role, caption: b.caption, path, kind });
+      entries.push({ ref: b.ref, role, caption: b.caption, path, kind });
     }
+    // The role's own manifest where it wrote one; otherwise one derived from what it showed.
+    roleManifests.push(stored.manifest ?? fromIndex(entries.slice(before), stored.commit === undefined ? {} : { commit: { [role]: stored.commit } }));
   }
   writeFileSync(join(out, "evidence", "index.json"), `${JSON.stringify(entries, null, 2)}\n`);
+  const manifest = mergeManifests(roleManifests);
+  writeFileSync(join(out, "evidence", "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
 
   const facts: BriefFacts = {
     changed: pulls.map((f) => f.filename),
     acceptance: item?.spec?.acceptance_checks ?? [],
     evidence: entries,
+    manifest,
     ui: opts.uiChange ?? item?.spec?.ui_change === true,
   };
   writeFileSync(join(out, "facts.json"), `${JSON.stringify(facts, null, 2)}\n`);

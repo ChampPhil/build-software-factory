@@ -113,6 +113,14 @@ function factory(items: { id: string; pr: number; status: string }[]) {
   const files = new Map<string, string>([
     ["ledger.json", JSON.stringify({ schema: "ledger/1", updated_at: "2026-12-05T18:00:00Z", recent: [], merge_queue: [], open: items.map((i) => ({ work_item: i.id, pipeline: "product_work", status: i.status, pr: i.pr })) })],
   ]);
+  // The item's own record, which the one dispatcher reads before it sends a run.
+  for (const i of items) {
+    files.set(`work-items/${i.id}.json`, JSON.stringify({
+      schema: "work-item/1", id: i.id, created_at: "2026-12-05T17:00:00Z", source: { kind: "issue", ref: "#9", actor: "someone" },
+      trigger_class: "request", pipeline: "product_work", title: "t", body: "", priority: "normal",
+      fingerprint: `sha256:${"a".repeat(64)}`, status: i.status, runs: [], pr: i.pr,
+    }));
+  }
   const blobs = new Map<string, string>();
   let version = 0;
   let pending: { path: string; sha: string }[] = [];

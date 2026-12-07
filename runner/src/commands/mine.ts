@@ -10,6 +10,7 @@ import {
   type HistoryRoots,
   type LocatedSession,
 } from "./mine-stores.js";
+import { adapterFor } from "./adapters/index.js";
 
 const exec = promisify(execFile);
 
@@ -366,7 +367,7 @@ export async function mineCorrections(opts: MineOptions): Promise<MineReport> {
     } catch {
       // The file is still read below.
     }
-    const turns = userTurnsFromTranscript(session.file);
+    const turns = userTurnsFromTranscript(session.file, undefined, adapterFor(session.source));
     turns.forEach((text, index) => {
       const { confidence, signals } = scoreCorrection(text);
       if (confidence < threshold) return;

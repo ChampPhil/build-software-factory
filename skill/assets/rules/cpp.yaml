@@ -1,0 +1,112 @@
+# C++ rule pack.
+#
+# Rules are clang-tidy check names; clang-format is the formatter.
+#
+# UNVERIFIED HERE. clang-tidy is not installed in the environment this pack
+# was written in, so no rule's examples have been run. The check names and
+# their behaviour come from clang-tidy's own check list. Phase 3 runs every
+# rule's two examples before installing it, and rejects any rule whose bad
+# example does not fire, which is where this is checked for real.
+schema: rulepack/1
+language: cpp
+extensions: [".cpp", ".cc", ".cxx", ".hpp", ".hh", ".hxx"]
+verification: documented_not_run
+
+tools:
+  - id: clang-tidy
+    kind: linter
+    detect: [".clang-tidy"]
+    config_file: .clang-tidy
+    install: "# clang-tidy ships with LLVM"
+    check: clang-tidy -p build --quiet
+    fix: clang-tidy -p build --fix
+    native_baseline: null
+
+  - id: clang-format
+    kind: formatter
+    detect: [".clang-format"]
+    config_file: .clang-format
+    install: "# clang-format ships with LLVM"
+    check: clang-format --dry-run --Werror
+    fix: clang-format -i
+    native_baseline: null
+
+rules:
+  - id: no-use-after-move
+    concern: >-
+      A moved-from object is left valid but unspecified, so reading it after
+      `std::move` gives a value nobody chose.
+    tool: clang-tidy
+    config: { check: "bugprone-use-after-move" }
+    bad: |
+      #include <string>
+      #include <utility>
+
+      std::size_t f() {
+          std::string a = "x";
+          std::string b = std::move(a);
+          return a.size() + b.size();
+      }
+    good: |
+      #include <string>
+      #include <utility>
+
+      std::size_t f() {
+          std::string a = "x";
+          std::string b = std::move(a);
+          return b.size();
+      }
+
+  - id: no-malloc-in-cpp
+    concern: >-
+      `malloc` returns raw memory with no constructor run and no owner, so
+      objects are used uninitialised and freeing them is left to every path.
+      This is C++ Core Guidelines R.10.
+    tool: clang-tidy
+    config: { check: "cppcoreguidelines-no-malloc" }
+    bad: |
+      #include <cstdlib>
+
+      int *make() {
+          return static_cast<int *>(std::malloc(sizeof(int) * 4));
+      }
+    good: |
+      #include <vector>
+
+      std::vector<int> make() {
+          return std::vector<int>(4);
+      }
+
+  - id: use-nullptr
+    concern: >-
+      `NULL` and `0` are integers, so an overload set can pick the integer
+      version where a pointer was meant. `nullptr` has a pointer type.
+    tool: clang-tidy
+    config: { check: "modernize-use-nullptr" }
+    autofixable: true
+    bad: |
+      int *find() {
+          int *p = 0;
+          return p;
+      }
+    good: |
+      int *find() {
+          int *p = nullptr;
+          return p;
+      }
+
+  - id: no-c-style-cast
+    concern: >-
+      A C-style cast silently picks whichever of static, reinterpret or const
+      cast compiles, so it can strip `const` or reinterpret memory without the
+      reader seeing it. This is C++ Core Guidelines Type.4.
+    tool: clang-tidy
+    config: { check: "cppcoreguidelines-pro-type-cstyle-cast" }
+    bad: |
+      int to_int(double d) {
+          return (int)d;
+      }
+    good: |
+      int to_int(double d) {
+          return static_cast<int>(d);
+      }

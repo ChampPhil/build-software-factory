@@ -87,7 +87,7 @@ describe("the proof a product or gardening pull request must show", () => {
     expect(rendered.problems.filter((p) => p.startsWith("a product pull request"))).toEqual([]);
   });
 
-  it("does not clear product work that only has a video", () => {
+  it("does not demand more than a video from product work", () => {
     const video = stored("builder", {
       schema: "pr-report/1",
       summary: ["Shown."],
@@ -97,9 +97,8 @@ describe("the proof a product or gardening pull request must show", () => {
       conceptual: "c.md",
     });
     const rendered = renderReport({ repo: "o/r", kind: "change", reports: [video], proof: facts() });
-    expect(rendered.problems).toContain("a product pull request needs a screenshot");
-    expect(rendered.problems).toContain("a product pull request needs a side-effect proof (a log, a response, or a trace)");
-    expect(rendered.problems).toContain("a product pull request needs a diagram (a mermaid block, or a diagram file under .factory/verification/)");
+    // No proof is mandated (FEEDBACK_V3 14.1): a video alone is allowed.
+    expect(rendered.problems.filter((p) => p.startsWith("a product pull request"))).toEqual([]);
     expect(rendered.problems.join(" ")).not.toContain("there is no proof");
   });
 
@@ -130,23 +129,19 @@ describe("the proof a product or gardening pull request must show", () => {
     expect(gaps).toEqual([]);
   });
 
-  it("requires before and after for gardening, and a video does not count", () => {
+  it("does not require before and after for gardening (no proof is mandated)", () => {
     const one = stored("builder", {
       schema: "pr-report/1",
       summary: ["Tidied."],
       blocks: [{ type: "file", file: "after.png", caption: "After" }],
     });
-    expect(proofGaps([one], facts({ pipeline: "gardening" }))).toEqual([
-      "a gardening pull request needs before and after: two proofs, or a before path and an after path",
-    ]);
+    expect(proofGaps([one], facts({ pipeline: "gardening" }))).toEqual([]);
     const video = stored("verifier", {
       schema: "pr-report/1",
       summary: ["Tidied."],
       blocks: [{ type: "file", file: "before.mp4", caption: "Before" }],
     });
-    expect(proofGaps([one, video], facts({ pipeline: "gardening" }))).toEqual([
-      "a gardening pull request needs before and after: two proofs, or a before path and an after path",
-    ]);
+    expect(proofGaps([one, video], facts({ pipeline: "gardening" }))).toEqual([]);
     expect(proofGaps([one], facts({
       pipeline: "gardening",
       verificationFiles: [".factory/verification/before/notes.md", ".factory/verification/after/notes.md"],

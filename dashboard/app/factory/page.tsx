@@ -8,7 +8,7 @@ import { ago, day, workflowName } from "@/lib/view";
 import { useApp } from "@/components/app";
 import { AskFactory, Goals, NotifySetting, SettingsForm } from "@/components/settings";
 import { WorkflowState } from "@/components/run-view";
-import { Check, Cross, Loading, Out, Skel } from "@/components/ui";
+import { BreakerNote, Check, Cross, Loading, Out, Skel } from "@/components/ui";
 import { useTitle } from "@/components/title";
 import { EmptyFactoryNote } from "@/components/empty-factory";
 
@@ -144,6 +144,7 @@ export default function Factory() {
         </nav>
         <div className="fac-main">
           {index.state === "ready" && data === null && <EmptyFactoryNote installed={installed} />}
+          <BreakerNote breaker={data?.metrics.hardening_breaker} />
 
           <section id="settings">
             <h2 className="sect">Settings</h2>

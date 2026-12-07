@@ -41,6 +41,8 @@ export interface IndexFile {
     readonly actions_minutes?: number;
     readonly actions_minutes_limit?: number | null;
     readonly by_pipeline?: Readonly<Record<string, PipelineMetrics>>;
+    /** Hardening stops after `limit` finished runs in a row with no merged change; `streak` is how many there are now. */
+    readonly hardening_breaker?: HardeningBreaker;
   };
   readonly daily?: readonly DailyPoint[];
   readonly recent_runs?: readonly string[];
@@ -57,6 +59,21 @@ export interface IndexFile {
     readonly sandbox_profile?: string;
     readonly enforcement?: "branch_protection" | "audit";
   };
+}
+
+export interface HardeningBreaker {
+  readonly tripped: boolean;
+  readonly streak: number;
+  readonly limit: number;
+}
+
+/** Why the factory is holding a request, and the one action that clears it (schema/work-item.json `blocked`). */
+export interface Blocked {
+  readonly kind: "settings" | "person" | "base_red" | "budget" | "other";
+  readonly reason: string;
+  readonly action: string;
+  readonly since: string;
+  readonly ref?: string | null;
 }
 
 export interface PipelineMetrics {
@@ -98,6 +115,8 @@ export interface LedgerOpenItem {
   readonly fixes?: readonly string[];
   readonly requeues?: number;
   readonly last_error?: string | null;
+  /** Set while the factory holds the item; the work item file carries it too. */
+  readonly blocked?: Blocked;
 }
 
 export interface LedgerRecentItem {
@@ -114,6 +133,36 @@ export interface MergeQueueItem {
   readonly work_item?: string;
 }
 
+/** The named moments of a run, in the order they usually come. The run's writer sets one at every hand-off. */
+export type PhaseName =
+  | "waiting_for_runner"
+  | "starting_up"
+  | "working"
+  | "handing_over"
+  | "waiting_on_checks"
+  | "waiting_on_person"
+  | "paused"
+  | "blocked"
+  | "done";
+
+/** The phase a live run is in now (`live/<run>.json`). */
+export interface LivePhase {
+  readonly name: PhaseName;
+  /** When the run entered it. Elapsed time is measured from here. */
+  readonly since: string;
+  /** For `paused`: when the pause ends. */
+  readonly until?: string;
+  /** The station that follows, when the writer knows it. */
+  readonly next?: string;
+}
+
+/** One phase a finished run went through (`RunFile.phases`). `ended_at` is null for the last one if the run ended in it. */
+export interface RunPhase {
+  readonly name: PhaseName;
+  readonly at: string;
+  readonly ended_at: string | null;
+}
+
 export interface LiveFile {
   readonly schema: string;
   readonly run: string;
@@ -125,8 +174,12 @@ export interface LiveFile {
   readonly of?: number;
   readonly started_at: string;
   readonly cost_usd_so_far?: number;
-  /** The phase inside the step: the sandbox's install, a gate's check. */
-  readonly phase?: string | null;
+  /** The phase of the run (an object), or older records' free text inside the step. */
+  readonly phase?: LivePhase | string | null;
+  /** The sandbox sub-step (install, build, seed) inside a step; was `phase` before 0.9. */
+  readonly detail?: string | null;
+  /** Last sign of life from the runner. */
+  readonly heartbeat_at?: string;
   readonly updated_at?: string;
   /** The Actions run carrying it. */
   readonly actions_run?: number;
@@ -154,6 +207,8 @@ export interface RunFile {
   readonly cost_usd: number;
   readonly escalated?: boolean;
   readonly summary?: string;
+  /** Time spent in each named phase, in order. */
+  readonly phases?: readonly RunPhase[];
   /** Paths on the data ref of what each step showed while it ran. */
   readonly activity?: readonly string[];
   /** The conversation that led to this build. Its spend is in the named runs, not in this run's cost. */
@@ -299,6 +354,10 @@ export interface WorkItemDoc {
   readonly last_error?: string | null;
   readonly triage_reason?: string | null;
   readonly routing?: RoutingDoc;
+  readonly blocked?: Blocked;
+  readonly build_anyway?: boolean;
+  /** Evidence runs the item's findings came from; never its own runs. */
+  readonly found_in?: readonly string[];
 }
 
 /** Who chose a request's pipeline, and why. */

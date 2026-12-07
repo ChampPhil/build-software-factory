@@ -44,12 +44,14 @@ export const SCHEMA_DIR = findSchemaDir(here);
 export type SchemaName =
   | "factory" | "policy" | "role" | "work-item" | "ledger" | "run" | "index"
   | "live" | "baselines" | "coverage" | "candidates" | "rubric" | "review"
-  | "step-report" | "rulepack" | "sandbox" | "pr-report" | "install-record" | "brainstorm";
+  | "step-report" | "rulepack" | "sandbox" | "pr-report" | "install-record" | "brainstorm"
+  | "capture-profile" | "evidence-manifest";
 
 export const SCHEMA_NAMES: readonly SchemaName[] = [
   "factory", "policy", "role", "work-item", "ledger", "run", "index", "live",
   "baselines", "coverage", "candidates", "rubric", "review",
   "step-report", "rulepack", "sandbox", "pr-report", "install-record", "brainstorm",
+  "capture-profile", "evidence-manifest",
 ] as const;
 
 /** `schema: <name>/<major>` declared by each file. */

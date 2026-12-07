@@ -1,3 +1,4 @@
+import { dispatchRun } from "./dispatch-run.js";
 import { scopeOf, scopesOverlap, type GardenScope } from "../lib/scope.js";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -270,8 +271,8 @@ export async function runGardenCommand(opts: GardenOptions): Promise<GardenRepor
   const dispatched: string[] = [];
   if (opts.plan !== true) {
     for (const id of filed.slice(0, Math.max(0, slots))) {
-      await opts.gh.dispatchWorkflow("factory-run.yml", opts.ref, { work_item: id });
-      dispatched.push(id);
+      const sent = await dispatchRun({ gh: opts.gh, workItem: id, ...(opts.ref === undefined ? {} : { ref: opts.ref }) });
+      if (sent.sent) dispatched.push(id);
     }
   }
 

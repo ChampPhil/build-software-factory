@@ -112,6 +112,14 @@ These are the ways it works:
   where you watch what the factory is doing, what it spent, and what needs
   you, and where you change its settings. It is free.
 
+Between the bullets and the last line, say this plainly, in your own words
+and in one short paragraph: the factory's cloud agents and its conversation
+agent run on Claude Code and Anthropic only, so every repo needs an
+`ANTHROPIC_API_KEY` secret (it is the one engine whose spend the budget can
+both measure and stop). You, the local agent they told to set this up, can be
+any harness: setup, correction mining, context files and the local hook work
+with whichever one they use.
+
 The last line of that message is exactly:
 
 Would you like to set up your autonomous software factory?

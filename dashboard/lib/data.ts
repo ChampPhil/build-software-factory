@@ -310,6 +310,17 @@ export function useProofReports(client: GitHubClient | null, workItem: string | 
 }
 
 /**
+ * The evidence manifest the verifier and builder wrote for a request (`reports/<id>/manifest.json`), or null when none was written.
+ *
+ * client: the signed-in GitHub client, or null before sign-in.
+ * workItem: the request's id, or null when it has none.
+ */
+export function useProofManifest(client: GitHubClient | null, workItem: string | null): Loaded<unknown> {
+  const load = client === null || workItem === null ? null : () => client.fileFromRef<unknown>(`reports/${workItem}/manifest.json`).catch(() => null);
+  return usePolled(load, 60_000, [client?.repo, workItem]);
+}
+
+/**
  * The failing verifier lines for a set of requests, keyed by work item id.
  *
  * Reads `reports/<id>/verifier.json` for each id and keeps only the lines the verifier marked FAIL

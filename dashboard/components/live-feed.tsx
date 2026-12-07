@@ -6,10 +6,11 @@ import type { LiveFile } from "@/lib/types";
 import { bad, freshness, useLiveProgress, type LiveLine, type LiveProgress } from "@/lib/live-progress";
 import type { Loaded } from "@/lib/data";
 import { usd } from "@/lib/view";
+import { heartbeatState } from "@/lib/phase";
 import { plainText } from "@/lib/markdown";
 
 /** Seconds since an instant, ticking on the client. */
-function useNow(everyMs = 1000): number {
+export function useNow(everyMs = 1000): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), everyMs);
@@ -60,7 +61,7 @@ export function LiveFeed({ client, live, compact = false, progress }: { client: 
   const loaded = progress ?? own;
   const now = useNow();
   const p = loaded.state === "ready" ? loaded.data : null;
-  const phase = live.phase ?? null;
+  const phase = typeof live.detail === "string" && live.detail !== "" ? live.detail : typeof live.phase === "string" ? live.phase : null;
   if (p === null) {
     if (phase === null) return null;
     return (
@@ -82,7 +83,7 @@ export function LiveFeed({ client, live, compact = false, progress }: { client: 
     <div className={`live-feed ${fresh}`} aria-live="polite">
       <div className="feed-head">
         <span className="pulse" aria-hidden="true" />
-        <span className="now">{p.finished === null ? "Live" : p.finished === "success" ? "Finished" : "Stopped"}</span>
+        <span className="now">{p.finished === null ? (fresh === "fresh" ? "Live" : heartbeatState(p.heartbeatAt, now).text) : p.finished === "success" ? "Finished" : "Stopped"}</span>
         <span className="clock">{clockSince(p.startedAt, now)}</span>
         <span className={`fresh ${fresh}`}>
           {fresh === "fresh" ? `updated ${ago < 5 ? "just now" : `${ago}s ago`}` : fresh === "quiet" ? `quiet for ${clockSince(p.heartbeatAt, now)}` : `no word for ${clockSince(p.heartbeatAt, now)}: it may have stalled`}

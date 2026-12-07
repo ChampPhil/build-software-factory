@@ -17,6 +17,8 @@ export interface Summary {
   readonly goal: string;
   readonly decisions: readonly string[];
   readonly left_out: readonly string[];
+  /** Everything that would not change what the person sees or does: implementation choices, file-level detail. Any length, shown behind a click. */
+  readonly details?: string;
   /** Set when what is proposed is closing this as a duplicate of other open work. */
   readonly duplicate_of?: string;
 }
@@ -95,6 +97,11 @@ export function summaryComment(workItem: string, s: Summary, marker: string): st
           `**The goal it will be checked against:** ${s.goal}`,
           ...(s.decisions.length === 0 ? [] : ["", "**Your decisions**", ...s.decisions.map((d) => `- ✅ ${d}`)]),
           ...(s.left_out.length === 0 ? [] : ["", "**Left out**", ...s.left_out.map((d) => `- ${d}`)]),
+          ...(s.details === undefined || s.details.trim() === ""
+            ? []
+            : s.details.length > 40_000
+              ? ["", "The details are long, so they are on the dashboard, in full."]
+              : ["", "<details><summary>Details (implementation choices; they do not change what you see)</summary>", "", s.details, "", "</details>"]),
           "",
           "Reply **/agree** to start, or tell me what's wrong.",
         ];
@@ -108,5 +115,6 @@ export function summaryText(s: Summary): string {
     `Goal: ${s.goal}`,
     ...(s.decisions.length === 0 ? [] : [`Decided: ${s.decisions.join("; ")}`]),
     ...(s.left_out.length === 0 ? [] : [`Left out: ${s.left_out.join("; ")}`]),
+    ...(s.details === undefined || s.details.trim() === "" ? [] : [`Details: ${s.details}`]),
   ].join("\n");
 }

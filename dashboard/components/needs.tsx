@@ -7,7 +7,9 @@ import { openSummary, lastAsked, parseTalk, unanswered } from "@/lib/talk";
 import { questionFrom } from "@/lib/questions";
 import type { Need } from "@/lib/view";
 import { ago, dur, pipeName, statusLabel, stepName, summaryOf, usd } from "@/lib/view";
-import type { LiveFile } from "@/lib/types";
+import type { Blocked, LiveFile } from "@/lib/types";
+import { blockWords } from "@/lib/blocked";
+import { splitShort } from "@/lib/short";
 import { plainText } from "@/lib/markdown";
 import { ruleName } from "@/lib/rules";
 import { Prose } from "@/components/prose";
@@ -60,7 +62,76 @@ export function NeedCard({ need, title, cost, issues }: { need: Need; title: Tit
       );
     case "candidate":
       return <CandidateCard c={need.candidate} />;
+    case "blocked":
+      return <BlockedCard id={need.item.work_item} title={title(need.item.work_item, need.item.work_item)} blocked={need.blocked} issue={issueFrom(need.item.source_ref)} />;
   }
+}
+
+/**
+ * A body that opens with one or two lines. The rest of it is one click away, whole.
+ *
+ * text: the full Markdown.
+ * className: the class the opening lines are set in.
+ */
+export function Short({ text, className }: { text: string; className?: string }) {
+  const { head, rest } = splitShort(text);
+  return (
+    <>
+      <Prose {...(className === undefined ? {} : { className })} text={head} />
+      {rest !== "" && (
+        <details className="more">
+          <summary>Show the rest</summary>
+          <Prose text={rest} />
+        </details>
+      )}
+    </>
+  );
+}
+
+/**
+ * A request the factory is holding: what it waits for, in one line, and the one thing that clears it.
+ *
+ * The wording comes from `blockWords`, the same words the requests list, the request page, the runs and the top bar use.
+ *
+ * id: the work item id.
+ * title: the request's title.
+ * blocked: the block on the item.
+ * issue: the issue it came from, or null.
+ */
+export function BlockedCard({ id, title, blocked, issue }: { id: string; title: string; blocked: Blocked; issue: number | null }) {
+  const w = blockWords(blocked);
+  return (
+    <article className="item ask" id={`blocked-${id}`}>
+      <div className="where">
+        <span className="tag you">{w.tag}</span>
+        {issue !== null && <span>#{issue}</span>}
+        <span>since {ago(blocked.since)}</span>
+      </div>
+      <h3>
+        <Link href={requestHref(id)}>{title}</Link>
+      </h3>
+      <p className="voice small">{w.status}</p>
+      {w.steps.length > 0 ? (
+        <ol className="steps">
+          {w.steps.map((s, i) => (
+            <li key={i}>{s}</li>
+          ))}
+        </ol>
+      ) : (
+        <p className="muted">{w.action}.</p>
+      )}
+      <div className="acts">
+        {w.button !== null && w.href !== null && (
+          <Link className="btn go" href={w.href}>
+            {w.button}
+          </Link>
+        )}
+        <Link className="btn quiet" href={requestHref(id)}>
+          Open the request
+        </Link>
+      </div>
+    </article>
+  );
 }
 
 const cap = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1);
@@ -93,7 +164,7 @@ function QuestionCard({ id, issue, title, since }: { id: string; issue: number |
       <h3>
         <Link href={requestHref(id, "talk")}>{title}</Link>
       </h3>
-      <Prose className="voice" text={question ?? (answering ? "The factory is answering your latest reply." : "The factory is reading this request.")} />
+      <Short className="voice" text={question ?? (answering ? "The factory is answering your latest reply." : "The factory is reading this request.")} />
       {issue === null ? (
         <p className="muted">This came from somewhere without an issue, so there&rsquo;s nowhere to answer it. Send it again as a new request.</p>
       ) : sent ? (
@@ -192,8 +263,8 @@ function ReviewCard({ number, workItem, title, sha, opened, cost }: { number: nu
       <div className="body">
         {summary.length > 0 ? (
           <ul className="summary">
-            {summary.map((s, i) => (
-              <li key={i}>{s}</li>
+            {summary.slice(0, 2).map((s, i) => (
+              <li key={i}>{splitShort(s, 200).head}</li>
             ))}
           </ul>
         ) : (
@@ -255,7 +326,7 @@ function PracticeCard({ number, title, opened }: { number: number; title: string
         <span>{ago(opened)}</span>
       </div>
       <h3>{cap(title.replace(/^Practice:\s*/i, ""))}</h3>
-      {summary.length > 0 ? <p className="voice small">{summary.join(" ")}</p> : <p className="muted small">A standing instruction someone declared with /practice. Every agent follows it once it is merged.</p>}
+      {summary.length > 0 ? <Short className="voice small" text={summary.join(" ")} /> :<p className="muted small">A standing instruction someone declared with /practice. Every agent follows it once it is merged.</p>}
       <div className="acts">
         <button className="btn" type="button" onClick={() => void act(() => client.mergePull(number, "squash"), "Adopted. Every agent follows it from the next run.", `pr-gone:${number}`)}>
           Adopt it
@@ -303,13 +374,24 @@ function FailedCard({ id, number, title, failures, opened, cost }: { id: string;
       </h3>
       <p className="voice small">The factory built this and stopped. The sandbox check found {failures.length === 1 ? "a problem" : `${failures.length} problems`}, and nothing is working on it now.</p>
       <ul className="verdict" aria-label="What failed">
-        {failures.slice(0, 4).map((f, i) => (
+        {failures.slice(0, 2).map((f, i) => (
           <li key={i}>
-            <Cross /> <span>{f}</span>
+            <Cross /> <span>{splitShort(f, 160).head}</span>
           </li>
         ))}
-        {failures.length > 4 && <li className="muted">{failures.length - 4} more on the pull request.</li>}
       </ul>
+      {(failures.length > 2 || failures.some((f) => splitShort(f, 160).rest !== "")) && (
+        <details className="more">
+          <summary>Show every failure</summary>
+          <ul className="verdict">
+            {failures.map((f, i) => (
+              <li key={i}>
+                <Cross /> <span>{f}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       <div className="acts">
         <button className="btn go" type="button" onClick={() => void act(() => client.retryRequest(id), "Asked the factory to try again.", `retry:${id}`)}>
           Ask the factory to try again
@@ -371,7 +453,7 @@ function StalledCard({ id, title, live, since, cost }: { id: string; title: stri
           className="btn quiet"
           type="button"
           onClick={() => void (async () => {
-            const why = await ask({ title: "Drop this request?", body: "The factory stops working on it and closes its pull request with your reason.", placeholder: "Why", confirm: "Drop it", danger: true });
+            const why = await ask({ title: "Drop this request?", body: "The factory stops working on it and closes its pull request with your reason. The request's issue stays open.", placeholder: "Why", confirm: "Drop it", danger: true });
             if (why !== null) await act(() => client.dropRequests([id], why), "Dropped. Its pull request closes in a minute.", `dropped:${id}`);
           })()}
         >
@@ -406,7 +488,7 @@ function EscalatedCard({ id, title, target, issue, cost, since }: { id: string; 
       <h3>
         <Link href={requestHref(id)}>{title}</Link>
       </h3>
-      <Prose className="voice small" text={said ?? "It used its attempts without passing the gates, and stopped rather than guess."} />
+      <Short className="voice small" text={said ?? "It used its attempts without passing the gates, and stopped rather than guess."} />
       <div className="acts">
         <Link className="btn" href={requestHref(id, "runs")}>
           Read what it tried
@@ -427,7 +509,7 @@ function EscalatedCard({ id, title, target, issue, cost, since }: { id: string; 
           className="btn quiet"
           type="button"
           onClick={() => void (async () => {
-            const why = await ask({ title: "Drop this request?", body: "The factory stops working on it and closes its pull request with your reason.", placeholder: "Why", confirm: "Drop it", danger: true });
+            const why = await ask({ title: "Drop this request?", body: "The factory stops working on it and closes its pull request with your reason. The request's issue stays open.", placeholder: "Why", confirm: "Drop it", danger: true });
             if (why !== null) await act(() => client.dropRequests([id], why), "Dropped. Its pull request closes in a minute.", `dropped:${id}`);
           })()}
         >
@@ -493,7 +575,7 @@ function CandidateCard({ c }: { c: Extract<Need, { kind: "candidate" }>["candida
       <h3>
         <Link href="/guardrails/">{ruleName(c.problem_class)}</Link>
       </h3>
-      {c.sources[0]?.quote !== undefined && <p className="voice small">&ldquo;{plainText(c.sources[0].quote)}&rdquo;</p>}
+      {c.sources[0]?.quote !== undefined && <Short className="voice small" text={`“${plainText(c.sources[0].quote)}”`} />}
       <p className="muted small">Adding it starts a hardening run that writes {fix}, with an example it must catch.</p>
       <div className="acts">
         <button className="btn" type="button" onClick={() => void act(() => client.decideCandidate(c.id, "accept"), "Accepted. Hardening starts shortly.", `candidate-decided:${c.id}`)}>

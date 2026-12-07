@@ -23,6 +23,10 @@ const PIPELINE: Record<string, string> = {
 /** The issue number a decision's event came from, or null when it was not an issue. */
 function issueOf(d: IntakeDecision): number | null {
   const kind = d.event.kind;
+  if (kind === "retry_requested" && d.event.mangled_retry === true) {
+    const m = /^#(\d+)$/.exec(d.event.ref ?? "");
+    return m === null ? null : Number(m[1]);
+  }
   if (kind !== "issue_opened" && kind !== "issue_labeled" && kind !== "issue_comment") return null;
   const m = /^#(\d+)$/.exec(d.event.ref ?? "");
   return m === null ? null : Number(m[1]);
@@ -47,7 +51,7 @@ export function acknowledgement(d: IntakeDecision, acceptLabel: string): Acknowl
       if (d.workItem.goal !== undefined) lines.push(`The goal it will check against: ${d.workItem.goal}`);
       if (d.workItem.success_check !== undefined) lines.push(`How it will know: ${d.workItem.success_check}`);
       if (d.workItem.routing?.by === "chief_of_staff") lines.push("If that is the wrong kind of work, you can move it from the dashboard.");
-      lines.push("Next it reads the request. If something is unclear it will ask one question here before it writes any code, and you can answer by replying on this issue.");
+      lines.push("Next it reads the request. If something is unclear it will ask here what it needs before it writes any code (together, when the questions are independent), and you can answer by replying on this issue.");
       return { issue, body: lines.join("\n\n") };
     }
     case "waiting_trust":
@@ -71,6 +75,7 @@ export function acknowledgement(d: IntakeDecision, acceptLabel: string): Acknowl
     case "retries_open_item":
       return { issue, body: "Trying this again." };
     case "retry_refused":
+      if (d.event.mangled_retry === true) return { issue, body: `From the factory: ${d.reason}.` };
       return { issue, body: `I couldn't retry this: ${d.reason}.` };
     default:
       return null;

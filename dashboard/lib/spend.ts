@@ -54,16 +54,123 @@ export function shareFraction(spentUsd: number, monthlyUsd: number, sharePercent
   return allowance <= 0 ? 0 : spentUsd / allowance;
 }
 
-/** Median seconds from start to end over the runs that opened a pull request. */
-export function medianRequestToPr(runs: readonly Pick<RunFile, "started_at" | "ended_at" | "pr">[]): number | null {
-  const secs = runs
+/**
+ * The request-to-PR times of the runs that opened a pull request, in seconds, sorted.
+ * Both the typical time and the slowest-one-in-ten come from this one list.
+ */
+function prSeconds(runs: readonly Pick<RunFile, "started_at" | "ended_at" | "pr">[]): number[] {
+  return runs
     .filter((r) => r.pr !== null && r.pr !== undefined)
     .map((r) => (Date.parse(r.ended_at) - Date.parse(r.started_at)) / 1000)
     .filter((n) => Number.isFinite(n) && n >= 0)
     .sort((a, b) => a - b);
+}
+
+/** Linear-interpolated percentile (0..1) of a sorted list; the median is 0.5. */
+function percentile(sorted: readonly number[], q: number): number {
+  const at = (sorted.length - 1) * q;
+  const lo = Math.floor(at);
+  const hi = Math.ceil(at);
+  return sorted[lo]! + (sorted[hi]! - sorted[lo]!) * (at - lo);
+}
+
+/**
+ * The typical request-to-PR time and the 90th percentile, computed together from
+ * the same runs, so the 90th is never below the median. Null when no run opened a PR.
+ */
+export function cycleStats(runs: readonly Pick<RunFile, "started_at" | "ended_at" | "pr">[]): { readonly medianSec: number; readonly p90Sec: number; readonly runs: number } | null {
+  const secs = prSeconds(runs);
   if (secs.length === 0) return null;
-  const mid = Math.floor(secs.length / 2);
-  return secs.length % 2 === 1 ? secs[mid]! : (secs[mid - 1]! + secs[mid]!) / 2;
+  const medianSec = percentile(secs, 0.5);
+  return { medianSec, p90Sec: Math.max(medianSec, percentile(secs, 0.9)), runs: secs.length };
+}
+
+/** Median seconds from start to end over the runs that opened a pull request. */
+export function medianRequestToPr(runs: readonly Pick<RunFile, "started_at" | "ended_at" | "pr">[]): number | null {
+  return cycleStats(runs)?.medianSec ?? null;
+}
+
+const FAILED = new Set(["failed", "cancelled", "stalled"]);
+
+/**
+ * Figures about a set of run files, computed once so every page that shows
+ * the same thing (Spend, Runs, Requests) reads the same number.
+ */
+export function runFigures(runs: readonly Pick<RunFile, "outcome" | "cost_usd">[]): {
+  readonly count: number;
+  readonly merged: number;
+  readonly failed: number;
+  readonly costUsd: number;
+  readonly lostToFailedUsd: number;
+} {
+  const failed = runs.filter((r) => FAILED.has(r.outcome));
+  return {
+    count: runs.length,
+    merged: runs.filter((r) => r.outcome === "merged").length,
+    failed: failed.length,
+    costUsd: cents(runs.reduce((n, r) => n + (r.cost_usd ?? 0), 0)),
+    lostToFailedUsd: cents(failed.reduce((n, r) => n + (r.cost_usd ?? 0), 0)),
+  };
+}
+
+/** The failed attempts, costliest first: the runs money was lost on, for the pace's "main reason" and its links. */
+export function failedAttempts<R extends Pick<RunFile, "id" | "outcome" | "cost_usd">>(runs: readonly R[], limit = 3): { readonly top: readonly R[]; readonly count: number; readonly lostUsd: number } {
+  const failed = runs.filter((r) => FAILED.has(r.outcome) && (r.cost_usd ?? 0) > 0).sort((a, b) => b.cost_usd - a.cost_usd);
+  return { top: failed.slice(0, limit), count: failed.length, lostUsd: cents(failed.reduce((n, r) => n + r.cost_usd, 0)) };
+}
+
+/**
+ * What each hardening run bought, next to what it cost: a merged change, a pull request opened, or
+ * nothing ("no change merged"), so a person can see what the money produced.
+ */
+export function hardeningOutcomes(runs: readonly Pick<RunFile, "id" | "work_item" | "pipeline" | "outcome" | "cost_usd" | "pr">[]): readonly { readonly id: string; readonly workItem: string; readonly costUsd: number; readonly outcome: string }[] {
+  return runs
+    .filter((r) => r.pipeline === "hardening")
+    .map((r) => ({
+      id: r.id,
+      workItem: r.work_item,
+      costUsd: r.cost_usd ?? 0,
+      outcome:
+        r.outcome === "merged"
+          ? r.pr != null ? `merged in #${r.pr}` : "merged"
+          : r.outcome === "draft_pr"
+            ? r.pr != null ? `opened #${r.pr}, not merged` : "opened a pull request, not merged"
+            : r.outcome === "escalated"
+              ? "handed to you, no change merged"
+              : FAILED.has(r.outcome)
+                ? "failed, no change merged"
+                : r.outcome === "no_action"
+                  ? "found nothing to change"
+                  : "no change merged",
+    }));
+}
+
+/**
+ * The sentence under the budget bar. Over budget it says when the budget runs out and what happens
+ * then; under budget it says where the month ends.
+ *
+ * overBudget: the projection passes the budget. runsOutDay: day of the month it runs out, or null if unknown.
+ * projected: the projected month-end spend, already formatted as money.
+ */
+export function paceSentence(overBudget: boolean, runsOutDay: number | null, projected: string): string {
+  if (!overBudget) return `At this pace the month ends near ${projected}.`;
+  return `At this pace the budget runs out${runsOutDay !== null ? ` around day ${runsOutDay}` : ""}, and runs stop until the next month.`;
+}
+
+/**
+ * The day of the month the budget runs out at the current pace, or null when
+ * it will not run out this month (or the pace is not known).
+ *
+ * basis: spend the pace is measured from (excluding one-time setup).
+ * spent: everything charged so far.
+ */
+export function budgetRunsOutDay(basis: number, spent: number, budget: number, dayOfMonth: number, daysInMonth: number): number | null {
+  if (budget <= 0 || dayOfMonth < 1) return null;
+  if (spent >= budget) return dayOfMonth;
+  const perDay = basis / dayOfMonth;
+  if (perDay <= 0) return null;
+  const day = Math.ceil(dayOfMonth + (budget - spent) / perDay);
+  return day > daysInMonth ? null : day;
 }
 
 /** The outcome a person sees: "Opened PR #N" when the run opened one, never "Failed". */
@@ -95,7 +202,34 @@ export function spentByShare(
   return out;
 }
 
-const SHARE_KEYS = ["product_work", "gardening", "review_and_benchmarks"] as const;
+/**
+ * Which share a `budget.json` spend key counts against. This is the runner's
+ * `shareOf` (runner/src/commands/budget.ts); a test asserts the two agree.
+ * Setup and any other key count only against the total.
+ */
+export function shareOfKey(key: string): ShareUse["share"] | null {
+  switch (key) {
+    case "product_work":
+    case "conflict":
+      return "product_work";
+    case "gardening":
+    case "hardening":
+      return "gardening";
+    case "review":
+    case "definition":
+    case "review_and_benchmarks":
+      return "review_and_benchmarks";
+    default:
+      return null;
+  }
+}
+
+/** Keys in `spent_usd` that carry money but are in no share bar and are not the named one-time setup. */
+export function uncountedBudgetKeys(spent: Readonly<Record<string, unknown>> | null | undefined): string[] {
+  return Object.entries(spent ?? {})
+    .filter(([k, v]) => typeof v === "number" && Number.isFinite(v) && v > 0 && shareOfKey(k) === null && k !== "setup")
+    .map(([k]) => k);
+}
 
 /**
  * The one-time setup charge, in dollars rounded to cents.
@@ -170,13 +304,15 @@ export function sharesFromBudget(
   if (spent == null) return undefined;
   const out: Record<ShareUse["share"], number> = { product_work: 0, gardening: 0, review_and_benchmarks: 0 };
   let any = false;
-  for (const key of SHARE_KEYS) {
-    const value = spent[key];
-    if (typeof value !== "number" || !Number.isFinite(value)) continue;
-    out[key] = cents(value);
+  for (const [key, value] of Object.entries(spent)) {
+    const share = shareOfKey(key);
+    if (share === null || typeof value !== "number" || !Number.isFinite(value)) continue;
+    out[share] += value;
     any = true;
   }
-  return any ? out : undefined;
+  if (!any) return undefined;
+  for (const k of Object.keys(out) as ShareUse["share"][]) out[k] = cents(out[k]);
+  return out;
 }
 
 /** Where the Spend page's big number came from. */

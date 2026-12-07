@@ -97,6 +97,17 @@
         "revert_rate": {
           "$ref": "_common.json#/$defs/ratio"
         },
+        "hardening_breaker": {
+          "type": "object",
+          "description": "Hardening stops after `limit` finished runs in a row with no merged change; `streak` is how many there are now.",
+          "additionalProperties": false,
+          "required": ["tripped", "streak", "limit"],
+          "properties": {
+            "tripped": { "type": "boolean" },
+            "streak": { "type": "integer", "minimum": 0 },
+            "limit": { "type": "integer", "minimum": 1 }
+          }
+        },
         "by_pipeline": {
           "type": "object",
           "additionalProperties": {

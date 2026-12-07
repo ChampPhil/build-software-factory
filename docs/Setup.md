@@ -31,8 +31,8 @@ This copies the skill folder to the user's machine and links it into their agent
 The skill checks these before starting and tells the user exactly what's missing.
 
 1. **A git repo hosted on GitHub**, with the user's `gh` CLI signed in and admin rights on the repo.
-2. **Claude Code** running the skill. The factory's agents also run on Claude Code: it is the one harness whose spend gh-aw's credit cap is proven to stop ([Architecture](Architecture.md), Agent CLI adapters).
-3. **A supported language** among TypeScript, JavaScript, Python, Go, Java, Rust, C# and Ruby. Repos mixing several are fine.
+2. **Any agent harness** can run the skill (the setup agent is the local agent the user tells to set up the factory). The factory's own agents are different: the cloud agents and the conversation agent run on Claude Code and Anthropic only, so every repo needs an `ANTHROPIC_API_KEY` secret. It is the one harness whose spend gh-aw's credit cap is proven to stop ([Architecture](Architecture.md), Agent CLI adapters). The skill says this plainly on its first screen.
+3. **A supported language** among TypeScript, JavaScript, Python, Go, Java, Rust, C#, Ruby, PHP, Kotlin, Swift, C, C++, Scala, Elixir, Dart and shell. Repos mixing several are fine.
 4. **A clean working tree on main.** If there are uncommitted changes, the skill stops and asks the user to commit or stash them.
 5. Nothing else on their machine: phase 2 builds and checks the sandbox on GitHub's runners, so no Docker and no language toolchain.
 
@@ -163,7 +163,7 @@ The factory goes live when the user merges the setup PR.
 3. **The user merges it.** On merge, `factory-sync` adds the factory's required checks where the plan allows it, keeping every existing protection rule, and `factory-garden` picks up the seeded cleanup work that night.
 4. **First request:** setup saves one small, safe, visible suggestion drawn from the repo to `.factory/first-request.json` (title, details, goal), which the dashboard offers on an empty factory, and creates the `factory:accept`, `factory:harden` and `factory:tidy` labels so the issue forms (installed under `.github/ISSUE_TEMPLATE/`) never lose one.
 5. **Smoke test:** the skill opens that request (or a small one such as "Add a factory badge to the README") as an issue, waits for the factory's comment that it has read it and for a draft PR, and shows the user the dashboard link.
-5. **Hand-off message:** what's running, where to watch it (the dashboard), how to request work (issues, Slack, Linear), that all auto-merge toggles start off, how to change how it runs (the dashboard's Factory page, or the Ask the factory box; never a file), and the enforcement level for their plan.
+5. **Hand-off message:** what's running, where to watch it (the dashboard), how to request work (issues, Slack, Linear), that all auto-merge toggles start off, how to change how it runs (the dashboard's Factory page, or the Ask the factory box; never a file), and the enforcement level for their plan. The tools the hand-off uses (`node`, `git`, `gh`, `jq`, `curl`, a shell that keeps a leading `/`) each have a fallback, listed in the skill's `phase-7-switch-on.md`, so no operating system or shell is assumed.
 
 **Later changes.** The skill never asks a user to edit a definition file. In update mode it first lists open issues labelled `factory:ask`, and makes each change itself: a setting with `bsf settings --set id=value`, opened as a pull request labelled `factory:settings`; anything else as a pull request a trusted person approves. It closes the issue with the link.
 

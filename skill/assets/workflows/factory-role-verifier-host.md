@@ -198,6 +198,15 @@ pre-agent-steps:
       echo "$RUNNER_TEMP/bsf" >> "$GITHUB_PATH"
       chmod +x "$RUNNER_TEMP/bsf/"*
       "$RUNNER_TEMP/bsf/bsf" --version
+  # The agent's container sees /tmp/gh-aw, not $RUNNER_TEMP or the runner's
+  # PATH, so the trusted runner is copied to the one path every prompt uses.
+  - name: Give the agent the trusted runner
+    shell: bash
+    run: |
+      mkdir -p /tmp/gh-aw/agent/bsf/bin
+      cp -R "$RUNNER_TEMP/bsf/." /tmp/gh-aw/agent/bsf/bin/
+      chmod +x /tmp/gh-aw/agent/bsf/bin/*
+      /tmp/gh-aw/agent/bsf/bin/bsf --version
   - name: Let the firewall reach the hosts this repo's manifest lists
     shell: bash
     env:
@@ -622,8 +631,8 @@ any text. Write `/tmp/gh-aw/agent/bsf/media/report.json`
 }
 ```
 
-- `blocks` must include the side effect, a screenshot, and at least one
-  diagram, in the order that tells the story. A file path is inside
+- `blocks` hold the evidence each acceptance check calls for, in the order that
+  tells the story. Nothing is required: a change with nothing to watch says so. A file path is inside
   `/tmp/gh-aw/agent/bsf/media/`. Put the video of the journeys first when
   you recorded one; it is the proof a reviewer trusts most. A caption is optional
   (`{ "type": "file", "file": "recordings/verification.webm", "caption": "The journey, in order" }`).
@@ -633,11 +642,58 @@ any text. Write `/tmp/gh-aw/agent/bsf/media/report.json`
 - Every acceptance check's caption starts with `FAIL:` or `PASS:` and then the check. A pass is `PASS: choosing Sent shows only sent invoices`. A fail is `FAIL: the loading screen never matches the page`. The dashboard builds its red and green lines from those prefixes.
 - A failed check gets its evidence here too, captioned with `FAIL:` and what went wrong.
 
-## The verdict
+## Record each artifact you keep
 
-`pass` only when every journey passed and the pull request has the side
-effect, a screenshot, and at least one diagram. `fail` when something you ran
+Every screenshot, recording, capture, query result or log you keep is recorded
+with one command, so the briefer can cite it by id and the reviewer can open it
+from the check it belongs to. Run it right after you take the artifact:
+
+```bash
+/tmp/gh-aw/agent/bsf/bin/bsf evidence add --role verifier --kind screenshot \
+  --file check1-filtered.png --check "choosing Sent shows only sent invoices" \
+  --observed holds --route "/invoices?status=sent" --viewport 390x844 \
+  --line "The table lists three rows, all with status Sent."
+```
+
+- `--kind` is `screenshot`, `recording`, `capture` (a command and its output),
+  `query_result`, `log` or `report`. `--file` is relative to
+  `/tmp/gh-aw/agent/bsf/media/`; add `--poster` for a recording's still.
+- `--check` is the acceptance check or journey the artifact addresses. Leave it
+  out when it addresses none.
+- `--observed` is what you saw: `holds`, `does_not_hold`, `informational`, or
+  `not_viewed`. Use `not_viewed` when you could not look at the artifact (an
+  image your model cannot view, a recording you only know the length of). Never
+  write that it looks fine when you did not look.
+- `--line` is one factual sentence in your own words: what the artifact shows,
+  with the measurement or text that shows it.
+- **A passing check gets its evidence recorded too**, not only a failing one.
+  Every check you report as `PASS` has at least one artifact whose `--check`
+  names it, or you say in its caption that nothing could be observed.
+
+### Look at each capture the way its user would
+
+Read `.factory/definition/capture-profile.json` if it exists (it may be absent
+or have no surfaces). It lists the repo's surfaces and the sizes its own users
+meet them at. When a surface lists `repo_tools` (an accessibility or visual
+tool the repo already runs), run them and report what they find. For written
+guidance on what a surface is and what is worth looking at when it changes, run
+`/tmp/gh-aw/agent/bsf/bin/bsf surfaces discover --guidance`. It is reading
+only: no tool is limited, nothing is required of you, and nothing here blocks a
+pull request.
+
+Look at each capture the way the person who uses it would, at the size it will
+be seen. Compare it with a capture of an existing screen (or command, or
+output) of the same product taken the same way, and say what differs: empty
+regions, spacing, text that is hard to read, anything cut off. Say it in plain
+words in the `--line`, with the capture next to it. A capture that shows
+something a person would not see (a scrollbar gutter, a loading flash) is also
+worth saying. Report these as ordinary findings for the builder: fix it, or
+explain why it stays. They do not fail the check by themselves, because looking
+is fallible; a repeated or severe one is your call, like any finding.
+
+ every journey passed. `fail` when something you ran
 showed the change wrong, or evidence you could have captured is missing.
+Say plainly what you could not observe; that is never a failure by itself.
 `could_not_verify` when nothing you ran failed but a check the change needs
 cannot be run here (see below). For each
 failed journey, say what you did, what you expected, what happened, and the

@@ -498,10 +498,17 @@ details.file summary .fname { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .cov p { color: var(--ink-2); }
 
 /* Spend */
-.money-hero { padding: 2.5rem 0 2rem; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 4rem; align-items: start; }
+.money-hero { padding: 2.5rem 0 2rem; display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 2.5rem; align-items: start; }
 .big { font-size: clamp(3.5rem, 8vw, 6.5rem); font-weight: 760; letter-spacing: -0.05em; line-height: .9; }
 .big small { display: block; font-size: 1.3rem; letter-spacing: -0.01em; color: var(--ink-3); font-weight: 550; margin-top: .9rem; }
-.money-hero p { color: var(--ink-2); font-size: 1.15rem; margin: 1rem 0 0; max-width: 34ch; }
+.money-hero p { color: var(--ink-2); font-size: 1.15rem; margin: 1rem 0 0; max-width: 60ch; }
+.money-hero .hero-line { font-size: 1.2rem; }
+.money-hero .pace { font-size: 1rem; margin-top: .6rem; }
+.money-hero .how { margin-top: .75rem; color: var(--ink-3); }
+.money-hero .how summary { cursor: pointer; font-size: .95rem; }
+.money-hero .how p { font-size: 1rem; margin-top: .5rem; }
+.money-hero .hero-stats .big { font-size: clamp(2rem, 4vw, 3.25rem); }
+.money-hero .hero-stats .big small { font-size: 1.05rem; margin-top: .5rem; }
 .budget { margin-top: 1.25rem; max-width: 34rem; }
 .budget .rail-bar { height: 14px; border-radius: 7px; }
 .budget .legend { display: flex; justify-content: space-between; color: var(--ink-3); font-size: .9rem; margin-top: .5rem; }
@@ -1065,6 +1072,15 @@ h2.part { display: flex; align-items: baseline; gap: .6rem; margin: 2.25rem 0 .9
 .prose details > summary { cursor: pointer; font-weight: 600; }
 .prose details[open] > summary { margin-bottom: .5em; }
 .prose .prose-media { display: block; max-width: 100%; height: auto; margin: .4em 0; border-radius: 8px; }
+.prose-figure { display: block; margin: .6em 0; }
+.prose-figure .caption { display: block; margin: .3rem 0 0; font-size: .92rem; }
+.media-missing { display: flex; align-items: center; gap: .8rem; flex-wrap: wrap; padding: .7rem .9rem; border-radius: 10px; background: var(--wash, rgba(127,127,127,.1)); color: var(--ink-2); font-size: .95rem; margin: .4em 0; }
+.block-img a { display: block; cursor: zoom-in; }
+.blocked-flag { display: inline-flex; align-items: center; padding: .25rem .7rem; border-radius: 999px; background: var(--you); color: var(--you-ink); font-size: .85rem; font-weight: 650; text-decoration: none; white-space: nowrap; }
+.blocked-flag:hover { text-decoration: underline; }
+.item .more { margin: .5rem 0 0; }
+.item .more > summary { cursor: pointer; color: var(--ink-3); font-size: .95rem; }
+.item .steps { margin: .6rem 0 0; padding-left: 1.2rem; max-width: var(--measure); }
 .prose blockquote { padding-left: 1rem; border-left: 3px solid var(--rule); color: var(--ink-2); }
 .prose hr { border: 0; border-top: 1px solid var(--rule); margin: 1em 0; }
 .prose a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: 2px; }
@@ -1244,3 +1260,21 @@ h2.part { display: flex; align-items: baseline; gap: .6rem; margin: 2.25rem 0 .9
   .tabs { grid-auto-columns: auto; }
   .tabs a { padding: .7rem .3rem; font-size: .92rem; }
 }
+.phase-now { margin: .35rem 0 .6rem; font-size: .98rem; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.phase-now.quiet, .phase-line.quiet { color: var(--you); }
+.phase-line { display: block; font-size: .82rem; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.phase-times { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; margin: .4rem 0 1rem; }
+.phase-times div { display: grid; }
+.phase-times dt { font-size: .82rem; color: var(--ink-3); }
+.phase-times dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.money-hero .hero-stats { display: flex; flex-wrap: wrap; gap: 1rem 2rem; margin: 0; align-self: center; }
+.money-hero .hero-stats div { display: grid; gap: .15rem; }
+.money-hero .hero-stats dt { font-size: .85rem; color: var(--ink-3); }
+.money-hero .hero-stats dd { margin: 0; font-size: 1.6rem; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.hardening-bought { margin: .75rem 0; }
+
+/* Proof view: each artifact at readable size, badge above, factual line below. */
+.proof-group { margin-bottom: 1rem; }
+.proof-group > summary { cursor: pointer; font-weight: 600; margin-bottom: .75rem; }
+.proof-art { display: grid; gap: .5rem; }
+.proof-meta { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }

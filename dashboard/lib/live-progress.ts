@@ -12,6 +12,7 @@
 import { usePolled, type Loaded } from "./data";
 import type { GitHubClient } from "./github";
 import type { LiveFile } from "./types";
+import { LIVE_HEARTBEAT_SEC } from "./phase";
 
 export interface LiveLine {
   readonly at: string;
@@ -85,10 +86,10 @@ export function spentSoFar(settledUsd: number | null | undefined, progress: Live
   return progress?.finished === null ? settled + step : Math.max(settled, step);
 }
 
-/** How fresh the feed is: quiet after 3 minutes, possibly stalled after 10. */
+/** How fresh the feed is: quiet once the heartbeat is older than `LIVE_HEARTBEAT_SEC`, possibly stalled after 10 minutes. */
 export function freshness(heartbeatAt: string, now: number): "fresh" | "quiet" | "stalled" {
   const age = now - Date.parse(heartbeatAt);
-  if (!Number.isFinite(age) || age < 3 * 60_000) return "fresh";
+  if (!Number.isFinite(age) || age <= LIVE_HEARTBEAT_SEC * 1000) return "fresh";
   return age < 10 * 60_000 ? "quiet" : "stalled";
 }
 

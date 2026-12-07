@@ -11,7 +11,7 @@ import type { RunFile } from "@/lib/types";
 import { useApp } from "@/components/app";
 import { Evidence, hasEvidence } from "@/components/evidence";
 import { reportOfRun } from "@/lib/evidence";
-import { LiveRun, StepsAndGates, WorkflowState } from "@/components/run-view";
+import { LiveRun, PhaseTimes, StepsAndGates, WorkflowState } from "@/components/run-view";
 import { RunActivity } from "@/components/activity";
 import { Loading, OutcomeBadge, Out, Problem, Skel } from "@/components/ui";
 import { useTitle } from "@/components/title";
@@ -130,7 +130,7 @@ function AllRuns() {
                     </small>
                   </span>
                   <span role="cell">
-                    <OutcomeBadge outcome={r.outcome} pr={r.pr} />
+                    <OutcomeBadge outcome={r.outcome} pr={r.pr} blocked={docs.state === "ready" ? docs.data[r.work_item]?.blocked : undefined} />
                   </span>
                   <span role="cell">{pipeName(r.pipeline)}</span>
                   <span role="cell">{ago(r.started_at)}</span>
@@ -244,7 +244,7 @@ function OneRun({ id }: { id: string }) {
       <Link className="back" href="/runs/">All runs</Link>
       <header className="req-head">
         <div className="where">
-          <OutcomeBadge outcome={r?.outcome ?? (stoppedLive !== undefined ? "stalled" : "running")} pr={r?.pr} />
+          <OutcomeBadge outcome={r?.outcome ?? (stoppedLive !== undefined ? "stalled" : "running")} pr={r?.pr} blocked={doc?.blocked} />
           <span>{pipeName(r?.pipeline ?? going?.pipeline)}</span>
           <span>{id}</span>
         </div>
@@ -258,6 +258,7 @@ function OneRun({ id }: { id: string }) {
               {r.summary !== undefined && <p className="rest">{r.summary}</p>}
               <h2 className="sect">Steps and gates</h2>
               <StepsAndGates run={r} />
+              <PhaseTimes run={r} />
               <h2 className="sect">What each step did</h2>
               <RunActivity client={client} run={r} />
               {proof.state === "ready" &&

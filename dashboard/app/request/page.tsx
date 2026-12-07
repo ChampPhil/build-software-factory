@@ -149,7 +149,7 @@ function OneRequest() {
   const head = (
     <header className="req-head">
       <div className="where">
-        <Badge status={shownStatus} />
+        <Badge status={shownStatus} blocked={r.blocked} />
         <span>{r.issue === null ? "no issue" : `#${r.issue}`}</span>
         <span>{pipeName(r.pipeline)}</span>
         {r.pr !== null && <span>PR #{r.pr}</span>}
@@ -449,7 +449,7 @@ function DropButton({ id }: { id: string }) {
       className="btn quiet"
       type="button"
       onClick={() => void (async () => {
-        const why = await ask({ title: "Drop this request?", body: "The factory stops working on it and closes its pull request with your reason.", placeholder: "Why", confirm: "Drop it", danger: true });
+        const why = await ask({ title: "Drop this request?", body: "The factory stops working on it and closes its pull request with your reason. The request's issue stays open.", placeholder: "Why", confirm: "Drop it", danger: true });
         if (why !== null) await act(() => client.dropRequests([id], why), "Dropped. Its pull request closes in a minute.", `dropped:${id}`);
       })()}
     >
@@ -482,7 +482,7 @@ function Details({ request: r, spent, runs, going }: { request: Request; spent: 
       <dl>
         <dt>State</dt>
         <dd>
-          <Badge status={shownStatus} />
+          <Badge status={shownStatus} blocked={r.blocked} />
         </dd>
         <dt>Kind of work</dt>
         <dd>

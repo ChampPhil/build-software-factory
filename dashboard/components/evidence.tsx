@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { GitHubClient } from "@/lib/github";
-import { evidenceOf, type EvidenceItem } from "@/lib/evidence";
+import { evidenceOf, shortLabel, unavailableWords, type EvidenceItem } from "@/lib/evidence";
 import type { StoredRoleReport } from "@/lib/types";
 import { Check, Cross, PlayIcon } from "@/components/ui";
 
@@ -15,8 +15,14 @@ import { Check, Cross, PlayIcon } from "@/components/ui";
 const size = (b: number | null): string => (b === null ? "" : b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 const clock = (s: number | null): string => (s === null ? "" : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`);
 
-function useMedia(client: GitHubClient, path: string | null): { url: string | null; error: string | null } {
+/** A file from the media ref as an object URL. `retry` loads it again after a failure. */
+function useMedia(client: GitHubClient, path: string | null): { url: string | null; error: string | null; retry: () => void } {
   const [state, setState] = useState<{ url: string | null; error: string | null }>({ url: null, error: null });
+  const [tries, setTries] = useState(0);
+  const retry = (): void => {
+    setState({ url: null, error: null });
+    setTries((n) => n + 1);
+  };
   useEffect(() => {
     if (path === null) return;
     let alive = true;
@@ -39,8 +45,24 @@ function useMedia(client: GitHubClient, path: string | null): { url: string | nu
       alive = false;
       if (made !== null) URL.revokeObjectURL(made);
     };
-  }, [client, path]);
-  return state;
+  }, [client, path, tries]);
+  return { ...state, retry };
+}
+
+/**
+ * What stands in for a capture that cannot load: a short label and a Retry, never the caption as a link.
+ *
+ * words: "Screenshot: waitlist at 390px, could not load".
+ */
+export function Unavailable({ words, onRetry }: { words: string; onRetry: () => void }) {
+  return (
+    <div className="media-missing" role="group" aria-label={words}>
+      <span>{words}</span>
+      <button className="btn small" type="button" onClick={onRetry}>
+        Retry
+      </button>
+    </div>
+  );
 }
 
 /**
@@ -68,6 +90,14 @@ export function Film({ client, item }: { client: GitHubClient; item: EvidenceIte
   const clip = useMedia(client, open ? item.path : null);
   const poster = useMedia(client, item.posterPath);
   const length = clock(item.seconds);
+  if (open && clip.error !== null) {
+    return (
+      <figure className="film-fig">
+        <Unavailable words={unavailableWords(item.file, item.caption)} onRetry={clip.retry} />
+        <Caption text={item.caption} />
+      </figure>
+    );
+  }
   return (
     <figure className="film-fig">
       <div className={open ? "film playing" : "film"}>
@@ -95,19 +125,32 @@ export function Film({ client, item }: { client: GitHubClient; item: EvidenceIte
   );
 }
 
-function Still({ client, item }: { client: GitHubClient; item: EvidenceItem }) {
+export function Still({ client, item }: { client: GitHubClient; item: EvidenceItem }) {
   const img = useMedia(client, item.path);
+  // Shown once, at the column's width; a click opens the file itself at full size. The caption sits below as a caption, and the alt text is a few words.
   return (
     <figure className="still">
-      <div className="block-img">{img.url !== null ? <img src={img.url} alt={item.caption} /> : <p className="muted small">{img.error ?? "Loading…"}</p>}</div>
+      {img.error !== null ? (
+        <Unavailable words={unavailableWords(item.file, item.caption)} onRetry={img.retry} />
+      ) : (
+        <div className="block-img">
+          {img.url !== null ? (
+            <a href={img.url} target="_blank" rel="noopener noreferrer" title="Open at full size">
+              <img src={img.url} alt={shortLabel(item.caption)} />
+            </a>
+          ) : (
+            <p className="muted small">Loading {shortLabel(item.caption).toLowerCase()}…</p>
+          )}
+        </div>
+      )}
       <Caption text={item.caption} />
     </figure>
   );
 }
 
 /** Everything a report kept, or nothing at all when it kept nothing. */
-export function Evidence({ client, report, max }: { client: GitHubClient; report: StoredRoleReport | null; max?: number }) {
-  const items = evidenceOf(report).filter((i) => i.kind !== "text").slice(0, max ?? 99);
+export function Evidence({ client, report, max, skip }: { client: GitHubClient; report: StoredRoleReport | null; max?: number; skip?: ReadonlySet<string> }) {
+  const items = evidenceOf(report).filter((i) => i.kind !== "text" && skip?.has(i.file.toLowerCase()) !== true).slice(0, max ?? 99);
   if (items.length === 0) return null;
   return (
     <div className="evidence">
@@ -116,4 +159,9 @@ export function Evidence({ client, report, max }: { client: GitHubClient; report
   );
 }
 
-export const hasEvidence = (report: StoredRoleReport | null): boolean => evidenceOf(report).some((i) => i.kind !== "text");
+/** The file names the given reports already show, lower-cased, so a later report leaves them out. */
+export function shownBefore(reports: readonly (StoredRoleReport | null)[]): ReadonlySet<string> {
+  return new Set(reports.flatMap((r) => evidenceOf(r).filter((i) => i.kind !== "text").map((i) => i.file.toLowerCase())));
+}
+
+export const hasEvidence =(report: StoredRoleReport | null): boolean => evidenceOf(report).some((i) => i.kind !== "text");

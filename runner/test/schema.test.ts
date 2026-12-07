@@ -9,6 +9,19 @@ import {
 
 /** Every doc-09 example, as a valid fixture per schema. */
 const valid: Record<SchemaName, unknown> = {
+  "capture-profile": {
+    schema: "capture-profile/1",
+    surfaces: [
+      { kind: "web_page", name: "web", paths: ["client/**"], start: "npm run dev", sizes: [{ label: "breakpoint 768", width: 768, height: null, unit: "px" }] },
+      { kind: "terminal_session", name: "cli", paths: ["cmd/**"], start: null, sizes: null },
+    ],
+  },
+  "evidence-manifest": {
+    schema: "evidence-manifest/1",
+    artifacts: [
+      { id: "home-390", kind: "screenshot", file: "home-390.png", commit: "abc1234", check: "The page fits a phone", observed: "holds", route: "/", viewport: "390x844", line: "The home page at 390 wide shows the form with no horizontal scroll.", role: "verifier" },
+    ],
+  },
   "brainstorm": {
     schema: "brainstorm/1",
     work_item: "wi_01M838E95ZX1Z6BP5CH4JQN799",

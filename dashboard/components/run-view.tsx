@@ -8,7 +8,9 @@ import type { WorkflowRunSummary } from "@/lib/github";
 import { costMismatch, recordedModel, recordedTokens } from "@/lib/metrics";
 import { clock, dur, pathFor, pipeName, since, stepName, usd, outcomeName, stationName } from "@/lib/view";
 import { Check, Cross, OutcomeBadge, Pending, Spin, Tries } from "@/components/ui";
-import { LiveFeed } from "@/components/live-feed";
+import { LiveFeed, useNow } from "@/components/live-feed";
+import { heartbeatState, nowWording, phaseTimes } from "@/lib/phase";
+import { elapsedText } from "@/lib/phase";
 import { spentSoFar, useLiveProgress } from "@/lib/live-progress";
 import { useApp } from "@/components/app";
 
@@ -135,6 +137,44 @@ export function RunCard({ run, open }: { run: RunFile; open: boolean }) {
   );
 }
 
+/**
+ * What the run is doing right now, between stations: "Spec done. Waiting for a runner to start Build, 1m 10s".
+ * When the last heartbeat is older than `LIVE_HEARTBEAT_SEC` it says how long the run has been quiet
+ * instead, in the warning colour, never as live.
+ */
+export function PhaseNow({ live, requestKind }: { live: LiveFile; requestKind?: string | null | undefined }) {
+  const now = useNow();
+  const text = nowWording(live, now, requestKind);
+  const beat = heartbeatState(live.heartbeat_at ?? live.updated_at, now);
+  if (text === null && beat.live) return null;
+  return (
+    <p className={beat.live ? "phase-now" : "phase-now quiet"} aria-live="polite">
+      {text}
+      {text !== null && !beat.live ? ". " : ""}
+      {beat.live ? "" : `${beat.text.charAt(0).toUpperCase()}${beat.text.slice(1)}`}
+    </p>
+  );
+}
+
+/** How long a finished run spent in each phase. Nothing when the run recorded none. */
+export function PhaseTimes({ run }: { run: RunFile }) {
+  const rows = phaseTimes(run.phases);
+  if (rows.length === 0) return null;
+  return (
+    <>
+      <h2 className="sect">Where the time went</h2>
+      <dl className="phase-times">
+        {rows.map((r, i) => (
+          <div key={i}>
+            <dt>{r.label}</dt>
+            <dd>{elapsedText(r.ms)}</dd>
+          </div>
+        ))}
+      </dl>
+    </>
+  );
+}
+
 /** A run that is going now: where it is, how long, what it has spent. */
 export function LiveRun({ live, title, requestKind }: { live: LiveFile; title?: string | undefined; requestKind?: string | null | undefined }) {
   const { client } = useApp();
@@ -150,7 +190,7 @@ export function LiveRun({ live, title, requestKind }: { live: LiveFile; title?: 
         <Spin />
         {stepName(live.step)}
         {/* The agent is done and the step is settling up: say so, not "Building." beside "Finished". */}
-        {finishing ? <span className="muted">: done, wrapping up</span> : live.phase != null && live.phase !== "" ? <span className="muted">: {live.phase}</span> : null}
+        {finishing ? <span className="muted">: done, wrapping up</span> : (typeof live.detail === "string" && live.detail !== "") || (typeof live.phase === "string" && live.phase !== "") ? <span className="muted">: {typeof live.detail === "string" && live.detail !== "" ? live.detail : (live.phase as string)}</span> : null}
         {(live.attempt ?? 1) > 1 ? `, try ${live.attempt} of ${live.of ?? 3}` : ""}.
         <Tries attempt={live.attempt ?? 1} of={live.of ?? 3} />
       </p>
@@ -161,6 +201,7 @@ export function LiveRun({ live, title, requestKind }: { live: LiveFile; title?: 
           </i>
         ))}
       </span>
+      <PhaseNow live={live} requestKind={requestKind} />
       <div className="live-figs">
         <div>
           <span className="fig">{since(live.started_at) || "just now"}</span>
@@ -191,6 +232,15 @@ export function LiveRun({ live, title, requestKind }: { live: LiveFile; title?: 
   );
 }
 
+/** The phase as one muted line, for rows that cannot afford a paragraph. Nothing when there is no phase and the run is reporting. */
+export function PhaseLine({ live, requestKind }: { live: LiveFile; requestKind?: string | null | undefined }) {
+  const now = useNow(5000);
+  const text = nowWording(live, now, requestKind);
+  const beat = heartbeatState(live.heartbeat_at ?? live.updated_at, now);
+  if (text === null && beat.live) return null;
+  return <span className={beat.live ? "phase-line" : "phase-line quiet"}>{beat.live ? text : (text === null ? beat.text : `${text}. ${beat.text}`)}</span>;
+}
+
 /** A line in the rail for a run going now. */
 export function RunLine({ live, title, href, requestKind }: { live: LiveFile; title: string; href: string; requestKind?: string | null | undefined }) {
   const path = pathFor(live.pipeline, requestKind);
@@ -209,6 +259,7 @@ export function RunLine({ live, title, href, requestKind }: { live: LiveFile; ti
           </i>
         ))}
       </span>
+      <PhaseLine live={live} requestKind={requestKind} />
       <span className="m">
         {since(live.started_at) || "just now"}, {usd(live.cost_usd_so_far)}
       </span>
@@ -267,6 +318,7 @@ export function WorkItemCard({
           );
         })}
       </ol>
+      <PhaseNow live={live} requestKind={requestKind} />
       <LiveFeed client={client} live={live} compact progress={progress} />
       <div className="wi-foot">
         <dl className="wi-figs">

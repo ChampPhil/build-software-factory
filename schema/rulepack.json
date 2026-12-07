@@ -25,7 +25,16 @@
         "java",
         "rust",
         "csharp",
-        "ruby"
+        "ruby",
+        "php",
+        "kotlin",
+        "swift",
+        "c",
+        "cpp",
+        "scala",
+        "elixir",
+        "dart",
+        "shell"
       ]
     },
     "verification": {

@@ -287,6 +287,9 @@
               "type": "string"
             }
           },
+          "details": {
+            "type": "string"
+          },
           "duplicate_of": {
             "type": "string"
           }

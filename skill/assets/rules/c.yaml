@@ -1,0 +1,124 @@
+# C rule pack.
+#
+# Rules are clang-tidy check names; clang-format is the formatter.
+#
+# UNVERIFIED HERE. clang-tidy is not installed in the environment this pack
+# was written in, so no rule's examples have been run. The check names and
+# their behaviour come from clang-tidy's own check list. Phase 3 runs every
+# rule's two examples before installing it, and rejects any rule whose bad
+# example does not fire, which is where this is checked for real.
+schema: rulepack/1
+language: c
+extensions: [".c", ".h"]
+verification: documented_not_run
+
+tools:
+  - id: clang-tidy
+    kind: linter
+    detect: [".clang-tidy"]
+    config_file: .clang-tidy
+    install: "# clang-tidy ships with LLVM"
+    check: clang-tidy -p build --quiet
+    fix: clang-tidy -p build --fix
+    native_baseline: null
+
+  - id: clang-format
+    kind: formatter
+    detect: [".clang-format"]
+    config_file: .clang-format
+    install: "# clang-format ships with LLVM"
+    check: clang-format --dry-run --Werror
+    fix: clang-format -i
+    native_baseline: null
+
+rules:
+  - id: no-gets
+    concern: >-
+      `gets` reads a line with no limit on its length, so any input longer
+      than the buffer overwrites the memory after it. It was removed from the
+      language in C11.
+    tool: clang-tidy
+    config: { check: "clang-analyzer-security.insecureAPI.gets" }
+    critical_logic: true
+    bad: |
+      #include <stdio.h>
+
+      void read_name(void) {
+          char name[16];
+          gets(name);
+      }
+    good: |
+      #include <stdio.h>
+
+      void read_name(void) {
+          char name[16];
+          fgets(name, sizeof name, stdin);
+      }
+
+  - id: no-unbounded-strcpy
+    concern: >-
+      `strcpy` copies until the source ends, whatever the size of the
+      destination, so a long source overflows the buffer.
+    tool: clang-tidy
+    config: { check: "clang-analyzer-security.insecureAPI.strcpy" }
+    critical_logic: true
+    bad: |
+      #include <string.h>
+
+      void copy(const char *src) {
+          char dst[8];
+          strcpy(dst, src);
+      }
+    good: |
+      #include <string.h>
+
+      void copy(const char *src) {
+          char dst[8];
+          strncpy(dst, src, sizeof dst - 1);
+          dst[sizeof dst - 1] = '\0';
+      }
+
+  - id: check-return-of-io-calls
+    concern: >-
+      Ignoring the return value of a call that reports failure through it,
+      such as `fclose` or `fputs`, means a failed write is treated as a
+      successful one. This is CERT rule ERR33-C.
+    tool: clang-tidy
+    config: { check: "cert-err33-c" }
+    bad: |
+      #include <stdio.h>
+
+      void save(FILE *f, const char *s) {
+          fputs(s, f);
+          fclose(f);
+      }
+    good: |
+      #include <stdio.h>
+
+      int save(FILE *f, const char *s) {
+          if (fputs(s, f) == EOF) {
+              fclose(f);
+              return -1;
+          }
+          return fclose(f);
+      }
+
+  - id: parenthesise-macro-arguments
+    concern: >-
+      A macro argument used without parentheses is textually substituted, so
+      an argument containing an operator changes the meaning of the whole
+      expression.
+    tool: clang-tidy
+    config: { check: "bugprone-macro-parentheses" }
+    bad: |
+      #define DOUBLE(x) x * 2
+
+      int twice(int a, int b) {
+          return DOUBLE(a + b);
+      }
+    good: |
+      #define DOUBLE(x) ((x) * 2)
+
+      int twice(int a, int b) {
+          return DOUBLE(a + b);
+      }

@@ -50,6 +50,8 @@ export interface IncomingEvent {
   readonly touched_area?: string;
   /** The work item a `/retry` names, when it names one (a dispatch has no issue to find it by). */
   readonly target_item?: string;
+  /** A `/retry` the poster's shell rewrote into a path (`C:/Program Files/Git/retry`): replied to, never acted on. */
+  readonly mangled_retry?: boolean;
   /** For a label event: the label just added, and who added it. */
   readonly label_added?: string;
   readonly labeled_by?: string;
@@ -189,6 +191,8 @@ export interface IntakeContext {
   /** Highest event id already processed. Events at or below it are skipped. */
   readonly cursor: number;
   readonly openItems: readonly LedgerOpenItem[];
+  /** Issues whose request already ended; a comment there starts nothing (use /retry). */
+  readonly settledRefs?: ReadonlySet<string>;
   /** The body of each open work item, so a correction can be compared with what is already being done. */
   readonly openItemBodies?: Readonly<Record<string, string>>;
   /** Items merged recently, for the follow-up rule. */
@@ -203,6 +207,12 @@ export interface IntakeContext {
   /** Injected so ids are deterministic in tests. */
   readonly newId: (event: IncomingEvent) => string;
 }
+
+/** What to tell someone whose `/retry` was rewritten into a path by their shell. */
+export const MANGLED_RETRY_REASON =
+  "this looks like a `/retry` that your shell rewrote into a file path (Git Bash on Windows turns a leading `/retry` into `C:/Program Files/Git/retry`), so it was not run. " +
+  "Post it again quoted (`gh issue comment N --body '/retry'` with the slash inside the quotes), or start it with two slashes (`//retry`), " +
+  "or retry from the dashboard, or run `bsf retry N`, which never goes through the shell";
 
 /** Trigger -> pipeline (doc 06). Routing never looks at where the work came from. */
 const ROUTE: Readonly<Record<EventKind, { pipeline: Pipeline; cls: TriggerClass; priority?: "high" }>> = {
@@ -467,6 +477,10 @@ function decide(incoming: IncomingEvent, ctx: IntakeContext): IntakeDecision {
   // person can, and only an item that stopped: escalated, or waiting on a
   // question. It never creates an item.
   if (event.kind === "retry_requested") {
+    if (event.mangled_retry === true) {
+      // The comment was meant as `/retry` but never reached us as one. Say so.
+      return { event, workItem: null, outcome: "retry_refused", reason: MANGLED_RETRY_REASON, duplicateShortlist: [] };
+    }
     if (!trusted) {
       return { event, workItem: null, outcome: "ignored_untrusted_retry", reason: `${event.actor} is not trusted to retry work`, duplicateShortlist: [] };
     }
@@ -572,6 +586,14 @@ function decide(incoming: IncomingEvent, ctx: IntakeContext): IntakeDecision {
         duplicateShortlist: [],
       };
     }
+  }
+
+  if (event.kind === "issue_comment" && event.ref != null && ctx.settledRefs?.has(event.ref) === true) {
+    return {
+      event, workItem: null, outcome: "context_for_open_item",
+      reason: `${event.ref} already has an answer; a comment there is not a new request. /retry asks again`,
+      duplicateShortlist: [],
+    };
   }
 
   const fp = fingerprint({ title: event.title, body: event.body, area: event.touched_area });
@@ -741,30 +763,15 @@ function decideCorrection(event: IncomingEvent, ctx: IntakeContext, trusted: boo
     }
   }
 
-  const item: WorkItemDraft = {
-    schema: "work-item/1",
-    id: ctx.newId(event),
-    created_at: event.at,
-    source: { kind: "correction", ref: `#${pr}`, actor: event.actor, via: null },
-    trigger_class: "self",
-    pipeline: "hardening",
-    title,
-    body,
-    priority: "normal",
-    fingerprint: fp,
-    status: "queued",
-    runs: [],
-    // Not the corrected PR: this item's own PR, once it opens one, is what
-    // a later comment is judged against. The PR it answers is in `source.ref`.
-    pr: null,
-    parent: target.work_item,
-    related: [target.work_item],
-    spec: null,
-  };
+  // Captured, not acted on (FEEDBACK_V3 cause 2): what a person says is kept on
+  // the run it was said about, and hardening reads everything captured since its
+  // last run, on a schedule, where it can see repetition. No comment starts a
+  // paid run by itself.
+  void title; void body;
   return {
-    event, workItem: item, outcome: "correction_captured", correction: record, correctedItem: target.work_item,
-    reason: `${event.actor}'s ${kind.replace(/_/g, " ")} on #${pr} corrects ${target.work_item}, so it goes to hardening`,
-    duplicateShortlist: shortlistDuplicates(fp, ctx),
+    event, workItem: null, outcome: "correction_captured", correction: record, correctedItem: target.work_item,
+    reason: `${event.actor}'s ${kind.replace(/_/g, " ")} on #${pr} is kept for the next scheduled hardening review`,
+    duplicateShortlist: [],
   };
 }
 

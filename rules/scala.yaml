@@ -1,0 +1,107 @@
+# Scala rule pack.
+#
+# Rules are Scalafix rules, which is what Scala projects already run; scalafmt
+# is the formatter.
+#
+# UNVERIFIED HERE. Scalafix is not installed in the environment this pack was
+# written in, so no rule's examples have been run. The rule names and their
+# behaviour come from Scalafix's own documentation (DisableSyntax,
+# RemoveUnused). Phase 3 runs every rule's two examples before installing it,
+# and rejects any rule whose bad example does not fire, which is where this is
+# checked for real.
+schema: rulepack/1
+language: scala
+extensions: [".scala", ".sc"]
+verification: documented_not_run
+
+tools:
+  - id: scalafix
+    kind: linter
+    detect: [".scalafix.conf"]
+    config_file: .scalafix.conf
+    install: "# add the sbt-scalafix plugin"
+    check: sbt "scalafixAll --check"
+    fix: sbt scalafixAll
+    native_baseline: null
+
+  - id: scalafmt
+    kind: formatter
+    detect: [".scalafmt.conf"]
+    config_file: .scalafmt.conf
+    install: "# add the sbt-scalafmt plugin"
+    check: sbt scalafmtCheckAll
+    fix: sbt scalafmtAll
+    native_baseline: null
+
+rules:
+  - id: no-null
+    concern: >-
+      `null` is outside the type system, so a value that may be absent
+      carries no sign of it until it throws. `Option` makes the absence part
+      of the type.
+    tool: scalafix
+    config: { rule: DisableSyntax, option: noNulls }
+    bad: |
+      object Users {
+        def find(id: Int): String = if (id == 1) "ada" else null
+      }
+    good: |
+      object Users {
+        def find(id: Int): Option[String] = if (id == 1) Some("ada") else None
+      }
+
+  - id: no-var
+    concern: >-
+      A `var` can be reassigned from anywhere that sees it, so reading code
+      means tracking every write. A `val` is fixed where it is declared.
+    tool: scalafix
+    config: { rule: DisableSyntax, option: noVars }
+    bad: |
+      object Counter {
+        def sum(xs: List[Int]): Int = {
+          var total = 0
+          xs.foreach(x => total += x)
+          total
+        }
+      }
+    good: |
+      object Counter {
+        def sum(xs: List[Int]): Int = xs.foldLeft(0)(_ + _)
+      }
+
+  - id: no-return
+    concern: >-
+      `return` inside a closure is implemented by throwing an exception, so
+      it can be caught by an unrelated handler, and it hides the value the
+      expression already has.
+    tool: scalafix
+    config: { rule: DisableSyntax, option: noReturns }
+    bad: |
+      object Finder {
+        def first(xs: List[Int]): Int = {
+          xs.foreach(x => if (x > 0) return x)
+          0
+        }
+      }
+    good: |
+      object Finder {
+        def first(xs: List[Int]): Int = xs.find(_ > 0).getOrElse(0)
+      }
+
+  - id: no-unused-imports
+    concern: >-
+      An import nothing uses is a dependency the file claims and does not
+      have, and it makes the next reader search for where it is used.
+    tool: scalafix
+    config: { rule: RemoveUnused, option: imports }
+    autofixable: true
+    bad: |
+      import scala.collection.mutable.ListBuffer
+
+      object A {
+        val x = 1
+      }
+    good: |
+      object A {
+        val x = 1
+      }

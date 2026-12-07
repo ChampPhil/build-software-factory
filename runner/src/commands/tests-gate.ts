@@ -73,11 +73,15 @@ export function testCommandDropsTests(
   if (/--deselect(?:\s|=|$)/.test(blob)) {
     return "the sandbox test command deselects tests (`--deselect`), so a green run would not be the suite";
   }
-  if (/\bpytest\b/.test(blob) && /(?:^|\s)-k(?:\s|=|$)/m.test(blob)) {
-    return "the sandbox test command selects a pytest subset (`-k`), so a green run would not be the suite";
+  const subset = subsetSelected(command);
+  if (subset !== null) {
+    return `the sandbox test command selects a ${subset.runner} subset (${subset.what}), so a green run would not be the suite`;
   }
-  if (addopts !== "" && /(?:^|\s)-k(?:\s|=|$)/.test(addopts)) {
-    return "PYTEST_ADDOPTS selects a pytest subset (`-k`), so a green run would not be the suite";
+  if (addopts !== "") {
+    const fromEnv = subsetSelected(`pytest ${addopts}`);
+    if (fromEnv !== null) {
+      return `PYTEST_ADDOPTS selects a ${fromEnv.runner} subset (${fromEnv.what}), so a green run would not be the suite`;
+    }
   }
   if (/\bPYTEST_ADDOPTS\b=.*(?:--deselect|(?:^|\s)-k(?:\s|=))/.test(command)) {
     return "PYTEST_ADDOPTS in the test command deselects tests, so a green run would not be the suite";
@@ -85,6 +89,156 @@ export function testCommandDropsTests(
   const ignored = ignoredTestDirs(blob);
   if (ignored.length > 0) {
     return `the sandbox test command ignores test paths (${ignored.join(", ")}), so a green run would not be the suite`;
+  }
+  return null;
+}
+
+/**
+ * How one runner is told to run only part of the suite.
+ *
+ * `detect` finds the runner in one shell segment; selectors are looked for only
+ * in the text after it, so `python -m coverage run -m pytest` is not read as a
+ * `-m` marker selection. A flag ending in `=` (`-Dtest=`, `N=`) needs a value.
+ */
+interface SubsetSelector {
+  readonly runner: string;
+  readonly detect: RegExp;
+  readonly flags: readonly string[];
+  /** A bare argument that names a path, pattern or `file:line` to run. */
+  readonly positional?: {
+    readonly label: string;
+    /** Subcommand words that are not a filter (`vitest run`). */
+    readonly skip?: readonly string[];
+    /** Flags whose next argument is their value, not a filter. */
+    readonly valueFlags: readonly string[];
+    /** When set, only arguments matching this count as a filter. */
+    readonly accept?: RegExp;
+  };
+}
+
+const JS_VALUE_FLAGS = [
+  "-c", "--config", "--reporter", "--reporters", "--maxWorkers", "-w", "--shard", "--rootDir",
+  "--roots", "--projects", "--project", "--root", "-r", "--outputFile", "--testEnvironment",
+  "--environment", "--testTimeout", "--pool", "--coverageDirectory", "--coverageReporters",
+  "--coverageProvider", "--coverage.provider", "--setupFiles", "--env", "--logHeapUsage",
+];
+
+/**
+ * The runners the sandbox safeguard knows, one row each. Every flag was checked
+ * against that runner's own documentation (FeedbackV3Implementation.md 16.7).
+ * Not here on purpose: the JUnit Console Launcher and rake `TEST=`, which were
+ * not verified.
+ */
+const SUBSET_SELECTORS: readonly SubsetSelector[] = [
+  {
+    runner: "pytest",
+    detect: /\b(?:pytest|py\.test)\b/,
+    // `--ignore` and `--ignore-glob` are judged by `ignoredTestDirs`, which
+    // only counts a path that is a test path (ignoring node_modules is fine).
+    flags: ["-k", "-m", "--deselect"],
+  },
+  {
+    runner: "jest",
+    detect: /\bjest\b/,
+    flags: ["-t", "--testNamePattern", "--testPathPatterns", "--onlyChanged", "-o"],
+    positional: { label: "path filter", valueFlags: JS_VALUE_FLAGS },
+  },
+  {
+    runner: "vitest",
+    detect: /\bvitest\b/,
+    flags: ["-t", "--testNamePattern", "--changed"],
+    positional: { label: "filter", skip: ["run", "watch", "dev"], valueFlags: JS_VALUE_FLAGS },
+  },
+  { runner: "go test", detect: /\bgo\s+test\b/, flags: ["-run", "--run", "-skip", "--skip", "-short", "--short"] },
+  {
+    runner: "cargo test",
+    detect: /\bcargo\s+(?:\+\S+\s+)?test\b/,
+    flags: ["--skip", "--exact"],
+    positional: {
+      label: "name filter",
+      valueFlags: [
+        "-p", "--package", "--exclude", "--features", "-F", "--target", "--manifest-path", "--test",
+        "--bin", "--example", "--bench", "-j", "--jobs", "--profile", "--target-dir", "--color",
+        "--message-format", "--config", "-Z", "--test-threads", "--format", "--logfile",
+        "--report-time", "--shuffle-seed", "--ensure-time",
+      ],
+    },
+  },
+  { runner: "rspec", detect: /\brspec\b/, flags: ["-e", "--example", "--tag", "--only-failures"] },
+  {
+    runner: "maven",
+    detect: /(?:^|[\s/])mvnw?(?:\.cmd)?(?=\s|$)/,
+    flags: ["-Dtest=", "-Dgroups=", "-DexcludedGroups="],
+  },
+  { runner: "gradle", detect: /(?:^|[\s/])gradlew?(?:\.bat)?(?=\s|$)/, flags: ["--tests"] },
+  { runner: "dotnet test", detect: /\bdotnet\s+test\b/, flags: ["--filter"] },
+  { runner: "phpunit", detect: /\bphpunit\b/, flags: ["--filter", "--group", "--exclude-group"] },
+  { runner: "mocha", detect: /\bmocha\b/, flags: ["--grep", "-g", "--fgrep", "-f", "--invert", "-i"] },
+  {
+    runner: "minitest",
+    detect: /\b(?:rails|rake)\s+test\b|\bruby\b(?=.*_test\.rb)/,
+    flags: ["-n", "--name", "-e", "--exclude", "N=", "X="],
+  },
+  {
+    runner: "mix test",
+    detect: /\bmix\s+test\b/,
+    flags: ["--only", "--exclude"],
+    positional: { label: "file:line", valueFlags: ["--seed", "--max-failures", "--timeout", "--formatter"], accept: /:\d+$/ },
+  },
+];
+
+function escapeRe(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** The first selector flag in `tail`, or null. */
+function selectorFlagIn(tail: string, flags: readonly string[]): string | null {
+  for (const flag of flags) {
+    const re = flag.endsWith("=")
+      ? new RegExp(`(?:^|\\s)${escapeRe(flag)}\\S`)
+      : new RegExp(`(?:^|\\s)${escapeRe(flag)}(?:\\s|=|$)`);
+    if (re.test(tail)) return flag;
+  }
+  return null;
+}
+
+/** The first bare argument in `tail` that selects what to run, or null. */
+function positionalIn(tail: string, p: NonNullable<SubsetSelector["positional"]>): string | null {
+  const tokens = tail.split(/\s+/).filter((t) => t !== "");
+  for (let i = 0; i < tokens.length; i++) {
+    const token = (tokens[i] ?? "").replace(/^['"]|['"]$/g, "");
+    if (token === "" || /[<>]/.test(token)) continue;
+    if (token.startsWith("-")) {
+      if (!token.includes("=") && p.valueFlags.includes(token)) i++;
+      continue;
+    }
+    if (p.skip?.includes(token)) continue;
+    if (p.accept !== undefined && !p.accept.test(token)) continue;
+    return token;
+  }
+  return null;
+}
+
+/**
+ * Whether a test command runs only part of the suite, per the selector table.
+ *
+ * @param command - the manifest test or coverage command, possibly several
+ *   shell segments joined with `&&`, `;` or `|`
+ * @returns the runner and what selected the subset, or null for a full suite
+ */
+export function subsetSelected(command: string): { runner: string; what: string } | null {
+  for (const segment of command.split(/&&|\|\||[;|\n]/)) {
+    for (const sel of SUBSET_SELECTORS) {
+      const m = sel.detect.exec(segment);
+      if (m === null) continue;
+      const tail = segment.slice(m.index + m[0].length);
+      const flag = selectorFlagIn(tail, sel.flags);
+      if (flag !== null) return { runner: sel.runner, what: `\`${flag.replace(/=$/, "")}\`` };
+      if (sel.positional !== undefined) {
+        const arg = positionalIn(tail, sel.positional);
+        if (arg !== null) return { runner: sel.runner, what: `${sel.positional.label} \`${arg}\`` };
+      }
+    }
   }
   return null;
 }

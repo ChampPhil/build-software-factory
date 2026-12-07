@@ -25,7 +25,7 @@ export interface RunSummary {
   /** Set when a factory PR was reverted within 14 days. */
   readonly reverted?: boolean;
   /** Counted when the PR merged; absent means not measured. */
-  readonly human_interactions?: { readonly total: number };
+  readonly human_interactions?: { readonly total: number; readonly human_commits?: number; readonly change_requests?: number };
   readonly work_item?: string;
   readonly actions_minutes?: number;
 }
@@ -42,6 +42,7 @@ export interface WorkItemSummary {
   readonly pr?: number | null;
   readonly fixes?: readonly string[];
   readonly source_ref?: string | null;
+  readonly blocked?: { readonly kind: string; readonly reason: string; readonly action: string; readonly since: string };
 }
 
 export interface RollupInput {
@@ -71,6 +72,35 @@ export interface Metrics {
   readonly cycle_time_p90_sec: number;
   readonly human_interactions_per_pr: number | null;
   readonly by_pipeline: Readonly<Record<string, { runs: number; merged: number; spend_usd: number; revert_rate: number }>>;
+  /** Hardening stops after this many finished runs in a row with no merged change. */
+  readonly hardening_breaker?: HardeningBreaker;
+}
+
+export interface HardeningBreaker {
+  readonly tripped: boolean;
+  /** Finished hardening runs in a row, newest first, with nothing merged. */
+  readonly streak: number;
+  readonly limit: number;
+}
+
+/** Ten hardening runs bought no merged change in the data this default comes from, so five in a row is enough to stop. */
+export const HARDENING_BREAKER_LIMIT = 5;
+
+/**
+ * The circuit breaker (FEEDBACK_V3 8.3): after `limit` finished hardening runs
+ * in a row without a merged PR, stop starting more and say so. A merge, from
+ * any of the runs counted, resets it. Running runs are not yet an outcome.
+ */
+export function hardeningBreaker(runs: readonly RunSummary[], limit = HARDENING_BREAKER_LIMIT): HardeningBreaker {
+  const done = runs
+    .filter((r) => r.pipeline === "hardening" && r.outcome !== "running")
+    .sort((a, b) => Date.parse(b.ended_at) - Date.parse(a.ended_at));
+  let streak = 0;
+  for (const r of done) {
+    if (r.outcome === "merged") break;
+    streak += 1;
+  }
+  return { tripped: streak >= limit, streak, limit };
 }
 
 export interface RollupResult {
@@ -82,7 +112,7 @@ export interface RollupResult {
   readonly dispatchReason: string;
 }
 
-const OPEN_STATUSES = new Set(["queued", "running", "in_review", "queued_to_merge", "escalated", "waiting_trust", "needs_info", "in_conversation"]);
+export const OPEN_STATUSES = new Set(["queued", "running", "in_review", "queued_to_merge", "escalated", "waiting_trust", "needs_info", "in_conversation"]);
 
 function withinWindow(at: string, now: string, days: number): boolean {
   const t = Date.parse(at);
@@ -101,13 +131,24 @@ export function runRollup(input: RollupInput): RollupResult {
   const inWindow = input.runs.filter((r) => withinWindow(r.ended_at, input.now, input.windowDays));
 
   const merged = inWindow.filter((r) => r.outcome === "merged");
-  const agentMerged = merged.filter((r) => r.actor_kind === "agent");
-  const noHumanChanges = agentMerged.filter((r) => r.needed_no_human_changes === true);
+  // Every merge of a factory PR counts, in every pipeline, by anyone or by
+  // auto-merge. Nothing ever wrote actor_kind "agent", so the count was zero.
+  const agentMerged = merged.filter((r) => r.actor_kind !== "human");
+  // Measured at the merge from the PR itself: no commit by a person and no
+  // change request. A merge nobody measured is not counted either way.
+  const editedByPerson = (r: RunSummary): boolean | null =>
+    r.needed_no_human_changes !== undefined
+      ? !r.needed_no_human_changes
+      : r.human_interactions?.human_commits === undefined || r.human_interactions.change_requests === undefined
+        ? null
+        : r.human_interactions.human_commits > 0 || r.human_interactions.change_requests > 0;
+  const measuredMerges = agentMerged.filter((r) => editedByPerson(r) !== null);
+  const noHumanChanges = measuredMerges.filter((r) => editedByPerson(r) === false);
   const reverted = agentMerged.filter((r) => r.reverted === true);
 
   // Automation rate = merged factory PRs that needed no human code changes
   // over all merged PRs (doc 09).
-  const automation_rate = merged.length === 0 ? 0 : round3(noHumanChanges.length / merged.length);
+  const automation_rate = measuredMerges.length === 0 ? 0 : round3(noHumanChanges.length / measuredMerges.length);
   // Revert rate = factory PRs reverted within 14 days over factory PRs merged.
   const revert_rate = agentMerged.length === 0 ? 0 : round3(reverted.length / agentMerged.length);
 
@@ -154,13 +195,14 @@ export function runRollup(input: RollupInput): RollupResult {
   // Dispatch queued items when slots are free. This is the backstop that keeps
   // a cancelled run from stalling the queue.
   const queued: QueuedItem[] = openItems
-    .filter((i) => i.status === "queued" && input.activeItems?.has(i.id) !== true)
+    .filter((i) => i.status === "queued" && i.blocked === undefined && input.activeItems?.has(i.id) !== true)
     .map((i) => ({ work_item: i.id, pipeline: i.pipeline, priority: i.priority, created_at: i.created_at }));
 
+  const breaker = hardeningBreaker(input.runs);
   const dispatch = chooseDispatches(queued, {
     maxRuns: input.maxRuns,
     running: input.runningRuns,
-    pausedPipelines: input.pausedPipelines,
+    pausedPipelines: breaker.tripped && !input.pausedPipelines.includes("hardening") ? [...input.pausedPipelines, "hardening"] : input.pausedPipelines,
     ...(input.setupFinished === undefined ? {} : { setupFinished: input.setupFinished }),
   });
 
@@ -177,6 +219,7 @@ export function runRollup(input: RollupInput): RollupResult {
       cycle_time_p50_sec: percentile(cycleTimes, 50),
       cycle_time_p90_sec: percentile(cycleTimes, 90),
       by_pipeline: byPipeline,
+      hardening_breaker: breaker,
     },
     openItems,
     recentItems,

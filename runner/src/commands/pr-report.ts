@@ -1,15 +1,17 @@
 import { matchesAny } from "../lib/ui-paths.js";
 import { checkBreakdownDir } from "./breakdown.js";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { extname, join, normalize } from "node:path";
+import { extname, join, normalize, sep } from "node:path";
 import type { GitHub } from "../lib/github.js";
 import { filesNamedIn } from "../lib/scope.js";
 import { loadManifest } from "./sandbox.js";
 import { MEDIA_REF } from "../lib/dataref.js";
 import { FactoryStore, json, workItemPath } from "../lib/store.js";
 import { assertValid } from "../lib/schema.js";
+import { screenshotProblem } from "../lib/artifact-honesty.js";
 import { clock, mb, processRecordings, FILE_CAP_BYTES, VIDEO_EXT as RECORDING_EXT, type RecordedVideo } from "../lib/recordings.js";
 import { attributionMarkdown } from "../lib/brand.js";
+import { MANIFEST_PATH, noteFor, parseManifest, resolveRef, type EvidenceManifest } from "../lib/evidence-manifest.js";
 
 /**
  * PR reports: what a person sees on every factory PR, setup PR and escalation.
@@ -126,6 +128,8 @@ export interface StoredReport {
   readonly media_prefix: string;
   /** Text proof (a log, an API response), kept so the PR can show it inline. */
   readonly inline: Readonly<Record<string, string>>;
+  /** What the role recorded about each artifact it kept (`bsf evidence add`); absent when it wrote none. */
+  readonly manifest?: EvidenceManifest;
   /** What each stored recording is, so the PR can say how long it runs and how big it is. */
   readonly videos?: readonly { readonly file: string; readonly seconds: number | null; readonly bytes: number }[];
   /** The report claims something that is not there. These fail the PR check. */
@@ -151,10 +155,13 @@ const IMAGE_EXT = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"]);
 const VIDEO_EXT = RECORDING_EXT;
 
 export const reportPath = (workItem: string, role: string): string => `reports/${workItem}/${role}.json`;
+/** The evidence manifest of a work item, merged across roles, on the data ref. */
+export const workItemManifestPath = (workItem: string): string => `reports/${workItem}/manifest.json`;
+export type StoredWorkItemManifest = EvidenceManifest & { readonly media_prefix?: string };
 
 function inside(dir: string, rel: string): string | null {
   const p = normalize(join(dir, rel));
-  return p.startsWith(normalize(dir) + "/") ? p : null;
+  return p.startsWith(normalize(dir) + sep) ? p : null;
 }
 
 /** Every file a report points at, in order, without repeats. */
@@ -332,13 +339,31 @@ export async function storeReport(opts: {
   // successfully fixed.
   const problems: string[] = [...recorded.problems];
   const degraded: string[] = [...trimmed, ...recorded.degraded, ...(opts.notes ?? [])];
-  for (const rel of filesOf(report)) {
+  // The role's own account of what it kept. Its files are stored too, so the proof view can list them all.
+  const manifestFile = join(opts.dir, MANIFEST_PATH);
+  let manifest: EvidenceManifest | undefined;
+  if (existsSync(manifestFile)) {
+    const parsed = parseManifest(readFileSync(manifestFile, "utf8"));
+    if (parsed.ok) manifest = parsed.manifest;
+    else degraded.push(`${opts.role}'s evidence manifest was not stored: ${parsed.errors.slice(0, 3).join("; ")}`);
+  }
+  const reported = new Set(filesOf(report));
+  const extra = (manifest?.artifacts ?? []).map((a) => a.file).filter((f) => {
+    const p = inside(opts.dir, f);
+    return !reported.has(f) && p !== null && existsSync(p);
+  });
+  for (const rel of [...reported, ...new Set(extra)]) {
     const abs = inside(opts.dir, rel);
     if (abs === null || !existsSync(abs)) {
       // A role naming a file it never wrote is the report being wrong about
       // itself, which is the one thing here that has to fail.
       problems.push(`${opts.role} names ${rel}, which it did not write`);
       continue;
+    }
+    // A blank screenshot is a bad artifact, flagged as a problem with that file.
+    if (extname(rel).toLowerCase() === ".png") {
+      const blank = screenshotProblem(rel, abs);
+      if (blank !== null) degraded.push(blank);
     }
     const size = statSync(abs).size;
     if (size > FILE_CAP_BYTES) {
@@ -360,16 +385,25 @@ export async function storeReport(opts: {
     media_commit: commit,
     media_prefix: prefix,
     inline,
+    ...(manifest === undefined ? {} : { manifest }),
     ...(recorded.items.length === 0 ? {} : { videos: recorded.items.map((v) => ({ file: v.file, seconds: v.seconds, bytes: v.bytes })) }),
     problems,
     ...(degraded.length === 0 ? {} : { degraded }),
     stored_at: opts.now,
   };
-  await new FactoryStore(opts.gh).put(
-    [{ path: reportPath(opts.workItem, opts.role), content: json(stored) }],
-    `${opts.role} report for ${opts.workItem}`,
-    { verify: true },
-  );
+  const factory = new FactoryStore(opts.gh);
+  const changesToPut = [{ path: reportPath(opts.workItem, opts.role), content: json(stored) }];
+  // One manifest per work item for the dashboard: this role's artifacts replace its earlier ones.
+  const prior = await factory.data.readJson<StoredWorkItemManifest>(workItemManifestPath(opts.workItem));
+  if (manifest !== undefined || prior !== null) {
+    const kept = (prior?.artifacts ?? []).filter((a) => a.role !== opts.role);
+    const artifacts = [...kept, ...(manifest?.artifacts ?? [])];
+    const roles = new Set(artifacts.map((a) => a.role));
+    // A top-level prefix is right only when one role's media holds every file; otherwise each role's own stored prefix applies.
+    const doc: StoredWorkItemManifest = { schema: "evidence-manifest/1", ...(roles.size === 1 && roles.has(opts.role as "verifier" | "builder") ? { media_prefix: prefix } : {}), artifacts };
+    changesToPut.push({ path: workItemManifestPath(opts.workItem), content: json(doc) });
+  }
+  await factory.put(changesToPut, `${opts.role} report for ${opts.workItem}`, { verify: true });
   return stored;
 }
 
@@ -381,9 +415,8 @@ export const VERIFICATION_DIR = ".factory/verification";
 /**
  * What the proof check reads besides the role reports.
  *
- * A product pull request is not cleared without a screenshot, a side-effect
- * proof, and a diagram. A gardening pull request needs before and after.
- * A video may be present; its absence is not a failure of this checklist.
+ * Nothing is required of a pull request's proof: a change that has nothing to
+ * watch says so. Only added markdown the request did not name is reported here.
  */
 export interface ProofFacts {
   /** The work item's pipeline. Only product work and gardening add the checklist. */
@@ -484,21 +517,8 @@ export function proofGaps(
   }
 
   const gaps: string[] = [];
-  if (facts.pipeline === "product_work") {
-    if (screenshots.size === 0) gaps.push("a product pull request needs a screenshot");
-    if (sides.size === 0) gaps.push("a product pull request needs a side-effect proof (a log, a response, or a trace)");
-    if (diagrams.size === 0) {
-      gaps.push("a product pull request needs a diagram (a mermaid block, or a diagram file under .factory/verification/)");
-    }
-  }
-  if (facts.pipeline === "gardening") {
-    const proofs = screenshots.size + sides.size + diagrams.size;
-    const before = placed.filter((p) => pathSegment(p, "before") && !pathSegment(p, "after"));
-    const after = placed.filter((p) => pathSegment(p, "after") && !pathSegment(p, "before"));
-    if (proofs < 2 && (before.length === 0 || after.length === 0)) {
-      gaps.push("a gardening pull request needs before and after: two proofs, or a before path and an after path");
-    }
-  }
+  // No proof is mandated (FEEDBACK_V3 14.1 item 2): a docs edit, a refactor under tests or a config change may have nothing to watch.
+  // What is checked is that proof which IS attached is honest, not how much of it there is.
   if (facts.addedMarkdown !== undefined) {
     const named = new Set((facts.namedPaths ?? []).map(normPath));
     const stray = [...facts.addedMarkdown]
@@ -539,11 +559,6 @@ function verificationKind(path: string): "screenshot" | "side" | "diagram" | "vi
   if (/^(?:side-effect|effect|response|trace)\./i.test(base) || ext === ".log") return "side";
   if (TEXT_EXT.has(ext) && ext !== ".md") return "side";
   return null;
-}
-
-/** `word` as its own path segment, so "before" does not match "beforehand". */
-function pathSegment(path: string, word: "before" | "after"): boolean {
-  return new RegExp(`(?:^|[\\\\/._-])${word}(?:[\\\\/._-]|$)`, "i").test(path);
 }
 
 function normPath(path: string): string {
@@ -622,7 +637,11 @@ export function renderBlock(repo: string, stored: StoredReport, b: Block, all: r
     const from = m === null ? undefined : all.find((r) => r.role === m[1]);
     if (m === null || from === undefined) return `*${b.caption}* (${b.file} is not available)`;
     const poster = b.poster === undefined ? {} : { poster: b.poster.replace(/^@[a-z-]+\//, "") };
-    return renderBlock(repo, from, { type: "file", file: m[2]!, caption: b.caption, ...poster }, all);
+    // The ref names an artifact by its manifest id; the author's own line goes beside the briefer's caption.
+    const artifact = from.manifest === undefined ? null : resolveRef(from.manifest, b.file);
+    const notes = artifact === null ? [] : noteFor(artifact, b.caption);
+    const rendered = renderBlock(repo, from, { type: "file", file: artifact?.file ?? m[2]!, caption: b.caption, ...poster }, all);
+    return notes.length === 0 ? rendered : `${rendered}\n<sub>${notes.join(" · ")}</sub>`;
   }
   if (b.type === "diagram") return `**${b.title}**\n\n${fence(b.mermaid, "mermaid")}`;
   const ext = extname(b.file).toLowerCase();

@@ -50,5 +50,68 @@ export function evidenceOf(report: StoredRoleReport | null): readonly EvidenceIt
     });
   }
   const rank = { video: 0, image: 1, text: 2 } as const;
-  return items.map((x, i) => ({ x, i })).sort((a, b) => rank[a.x.kind] - rank[b.x.kind] || a.i - b.i).map((e) => e.x);
+  return dedupeEvidence(items.map((x, i) => ({ x, i })).sort((a, b) => rank[a.x.kind] - rank[b.x.kind] || a.i - b.i).map((e) => e.x));
+}
+
+/**
+ * A few words for what a capture shows: its alt text and the label of a placeholder. The whole caption sits
+ * below the picture, so this is never the caption itself. "FAIL:" and "PASS:" verdicts are left to the caption.
+ *
+ * caption: the caption or alt text as written.
+ * words: the most words to keep.
+ */
+export function shortLabel(caption: string, words = 6): string {
+  const clean = caption.replace(/^\s*(?:FAIL(?:ED)?|PASS(?:ED)?)\b\s*[:\-–—]?\s*/i, "").replace(/[`*_#>[\]()]/g, "").replace(/\s+/g, " ").trim();
+  const first = clean.split(/(?<=[.!?])\s/)[0] ?? clean;
+  const w = first.replace(/[.!?]+$/, "").split(" ").filter((x) => x !== "");
+  if (w.length === 0) return "capture";
+  return w.length <= words ? w.join(" ") : `${w.slice(0, words).join(" ")}…`;
+}
+
+/** "Screenshot", "Video" or "Image", by the file's extension, for a placeholder's first word. */
+export const kindWord = (file: string): string => (VIDEO.test(file) ? "Video" : /\.(png|jpe?g|webp)$/i.test(file) ? "Screenshot" : "Image");
+
+/** The placeholder text for a capture that cannot load: "Screenshot: waitlist at 390px, could not load". */
+export const unavailableWords = (file: string, caption: string): string => `${kindWord(file)}: ${shortLabel(caption)}, could not load`;
+
+/** Each file once, in order: the same capture listed twice in a report is shown once. */
+export function dedupeEvidence(items: readonly EvidenceItem[]): readonly EvidenceItem[] {
+  const seen = new Set<string>();
+  return items.filter((i) => (seen.has(i.path) ? false : (seen.add(i.path), true)));
+}
+
+const nameOf = (url: string): string => {
+  const last = url.split(/[?#]/)[0]!.split("/").pop() ?? "";
+  try {
+    return decodeURIComponent(last).toLowerCase();
+  } catch {
+    return last.toLowerCase();
+  }
+};
+
+/** The file names of every image or video a Markdown text points at, lower-cased, so the same proof matches wherever it was uploaded. */
+export function mediaNames(markdown: string | null | undefined): readonly string[] {
+  const out: string[] = [];
+  const media = (n: string): boolean => VIDEO.test(n) || IMAGE.test(n) || /\.mov$/i.test(n);
+  for (const m of (markdown ?? "").matchAll(/!?\[[^\]]*\]\(\s*<?([^)\s>]+)/g)) {
+    const n = nameOf(m[1] ?? "");
+    if (media(n)) out.push(n);
+  }
+  for (const m of (markdown ?? "").matchAll(/<(?:img|video|source)\b[^>]*\bsrc="([^"]+)"/gi)) {
+    const n = nameOf(m[1] ?? "");
+    if (n !== "") out.push(n);
+  }
+  return out;
+}
+
+/**
+ * Whether a comment only repeats proof already on the page: it points at media, and every file it points at
+ * was already shown (by the structured proof, the description or an earlier comment).
+ *
+ * body: the comment's Markdown.
+ * seen: the file names already shown.
+ */
+export function repeatsProof(body: string | null | undefined, seen: ReadonlySet<string>): boolean {
+  const names = mediaNames(body);
+  return names.length > 0 && names.every((n) => seen.has(n));
 }
