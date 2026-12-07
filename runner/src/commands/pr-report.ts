@@ -1,3 +1,4 @@
+import { reportSummary } from "@bsf/shared";
 import { matchesAny } from "../lib/ui-paths.js";
 import { checkBreakdownDir } from "./breakdown.js";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -11,7 +12,7 @@ import { assertValid } from "../lib/schema.js";
 import { screenshotProblem } from "../lib/artifact-honesty.js";
 import { clock, mb, processRecordings, FILE_CAP_BYTES, VIDEO_EXT as RECORDING_EXT, type RecordedVideo } from "../lib/recordings.js";
 import { attributionMarkdown } from "../lib/brand.js";
-import { MANIFEST_PATH, noteFor, parseManifest, resolveRef, type EvidenceManifest } from "../lib/evidence-manifest.js";
+import { MANIFEST_PATH, everyProof, noteFor, parseManifest, resolveRef, type EvidenceManifest } from "../lib/evidence-manifest.js";
 
 /**
  * PR reports: what a person sees on every factory PR, setup PR and escalation.
@@ -346,6 +347,13 @@ export async function storeReport(opts: {
     const parsed = parseManifest(readFileSync(manifestFile, "utf8"));
     if (parsed.ok) manifest = parsed.manifest;
     else degraded.push(`${opts.role}'s evidence manifest was not stored: ${parsed.errors.slice(0, 3).join("; ")}`);
+  }
+  // A proving role's record lists every file its report shows, the recordings
+  // attached above included. Item 20: the PR showed #130's video and the Proof
+  // view, which read only what the agent added, did not.
+  if (opts.role === "verifier" || opts.role === "builder") {
+    const shown = report.blocks.filter((b): b is Extract<Block, { type: "file" }> => b.type === "file");
+    manifest = everyProof(manifest, shown, opts.role, opts.commit ?? "");
   }
   const reported = new Set(filesOf(report));
   const extra = (manifest?.artifacts ?? []).map((a) => a.file).filter((f) => {
@@ -686,7 +694,8 @@ export function renderReport(input: RenderInput): Rendered {
   // With a briefing, the reader gets the briefer's account; what the builder
   // and the verifier produced is kept, as an appendix, not as the PR.
   const briefer = input.reports.find((r) => r.role === "briefer");
-  const written = briefer !== undefined && briefer.report.summary.length > 0 ? briefer.report.summary : builder?.report.summary ?? [];
+  // The same choice the dashboard's PR page makes, from the same records.
+  const written = reportSummary(input.reports);
   // The Summary is the first thing a reviewer reads: never empty. If both the
   // builder's and the fallback are empty, the report fails and the PR stays a draft.
   const summary = written.length > 0 ? written : [...(input.fallbackSummary ?? [])];

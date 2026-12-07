@@ -322,6 +322,8 @@ export interface StoredRoleReport {
   readonly media_prefix: string;
   readonly stored_at?: string;
   readonly report: {
+    /** The lines a person reads first; written by the builder, hardener or briefer. */
+    readonly summary?: readonly string[];
     readonly blocks?: readonly (
       | { readonly type: "file"; readonly file: string; readonly caption: string; readonly poster?: string }
       | { readonly type: string }

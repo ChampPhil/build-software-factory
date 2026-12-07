@@ -286,7 +286,7 @@ export function useVerifierReport(client: GitHubClient | null, workItem: string 
 }
 
 /** The roles whose stored reports carry proof media, in the order a reviewer reads them. */
-export const PROOF_ROLES = ["verifier", "builder", "hardener"] as const;
+export const PROOF_ROLES = ["verifier", "builder", "hardener", "briefer"] as const;
 
 /**
  * Every stored report with proof for a request: the verifier's, then the

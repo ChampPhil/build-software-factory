@@ -1,16 +1,27 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type ComponentProps, type ReactNode } from "react";
+import ReactMarkdown, { type Components } from "react-markdown";
+import rehypeRaw from "rehype-raw";
+import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
+import remarkBreaks from "remark-breaks";
+import remarkGfm from "remark-gfm";
 import { useAppOrNull } from "@/components/app";
-import { parseMarkdown, repoMediaPath, type Block, type Inline } from "@/lib/markdown";
+import { Diagram } from "@/components/diagram";
+import { readable, repoMediaPath } from "@/lib/markdown";
 import { kindWord, shortLabel, unavailableWords } from "@/lib/evidence";
 
 /**
- * Draws Markdown text as ordinary page elements, with no HTML pass-through and no dependency.
+ * Draws Markdown text as ordinary page elements, the way GitHub reads it.
  *
- * It exists because the factory writes its messages, and GitHub stores pull request descriptions and
- * comments, as Markdown. Dropping that string into a `<div>` shows `##`, `**` and backticks to a
- * person. Every element here carries a class from `globals.css` (`.prose …`) and no inline style.
+ * The factory writes its messages, and GitHub stores pull request descriptions and comments, as
+ * Markdown. This reads them with a full CommonMark parser plus GitHub's tables, task lists and
+ * strikethrough (react-markdown, remark-gfm), so the dashboard shows what GitHub shows.
+ *
+ * Text comes from agents and strangers, so HTML in it is passed through only after GitHub's own
+ * sanitizing rules (rehype-sanitize's default schema): `<details>`, `<sub>` and `<kbd>` work, and a
+ * `<script>`, an event handler or a `javascript:` link is removed. Mermaid code blocks are drawn as
+ * diagrams. Every element carries a class from `globals.css` (`.prose …`) and no inline style.
  */
 
 /**
@@ -96,166 +107,51 @@ function Picture({ src, alt }: { src: string; alt: string }): ReactNode {
   );
 }
 
-/**
- * One run of inline pieces as React nodes. Links open in a new tab with `rel="noopener noreferrer"`.
- *
- * parts: the pieces from `parseInline`.
- */
-function Inlines({ parts }: { parts: readonly Inline[] }): ReactNode {
-  return parts.map((p, i) => {
-    switch (p.t) {
-      case "text":
-        return p.v;
-      case "br":
-        return <br key={i} />;
-      case "code":
-        return <code key={i}>{p.v}</code>;
-      case "strong":
-        return (
-          <strong key={i}>
-            <Inlines parts={p.c} />
-          </strong>
-        );
-      case "em":
-        return (
-          <em key={i}>
-            <Inlines parts={p.c} />
-          </em>
-        );
-      case "link":
-        return (
-          <a key={i} href={p.href} target="_blank" rel="noopener noreferrer">
-            <Inlines parts={p.c} />
-          </a>
-        );
-      case "img":
-        return <Picture key={i} src={p.src} alt={p.alt} />;
-      case "sub":
-        return (
-          <sub key={i}>
-            <Inlines parts={p.c} />
-          </sub>
-        );
-      case "sup":
-        return (
-          <sup key={i}>
-            <Inlines parts={p.c} />
-          </sup>
-        );
-      case "kbd":
-        return (
-          <kbd key={i}>
-            <Inlines parts={p.c} />
-          </kbd>
-        );
-    }
-  });
-}
+/** Links leave the dashboard in a new tab; a message's headings never outrank the page's own. */
+const COMPONENTS: Components = {
+  a: ({ node: _n, ...p }) => <a {...p} target="_blank" rel="noopener noreferrer" />,
+  img: ({ src, alt }) => (typeof src === "string" && src !== "" ? <Picture src={src} alt={alt ?? ""} /> : null),
+  h1: ({ node: _n, ...p }) => <h3 {...p} />,
+  h2: ({ node: _n, ...p }) => <h3 {...p} />,
+  h3: ({ node: _n, ...p }) => <h4 {...p} />,
+  h4: ({ node: _n, ...p }) => <h4 {...p} />,
+  h5: ({ node: _n, ...p }) => <h4 {...p} />,
+  h6: ({ node: _n, ...p }) => <h4 {...p} />,
+  table: ({ node: _n, ...p }) => (
+    <div className="prose-table">
+      <table {...p} />
+    </div>
+  ),
+  input: ({ node: _n, checked, ...p }: ComponentProps<"input"> & { node?: unknown }) => (
+    <input {...p} checked={checked === true} readOnly disabled aria-label={checked === true ? "Done" : "Not done"} />
+  ),
+  code: ({ node: _n, className, children, ...p }) => {
+    // A code block's children are its text.
+    const text = typeof children === "string" ? children : Array.isArray(children) ? children.filter((c): c is string => typeof c === "string").join("") : "";
+    if (/(^|\s)language-mermaid(\s|$)/.test(className ?? "")) return <Diagram source={text.replace(/\n$/, "")} />;
+    return (
+      <code className={className} {...p}>
+        {children}
+      </code>
+    );
+  },
+};
 
 /**
- * One block as a React element.
- *
- * block: the block from `parseMarkdown`.
- */
-function BlockView({ block }: { block: Block }): ReactNode {
-  switch (block.t) {
-    case "p":
-      return (
-        <p>
-          <Inlines parts={block.c} />
-        </p>
-      );
-    case "h": {
-      // A message is never the page, so its headings start small and never become an h1 or h2.
-      const Tag = block.level <= 2 ? "h3" : "h4";
-      return (
-        <Tag>
-          <Inlines parts={block.c} />
-        </Tag>
-      );
-    }
-    case "list": {
-      const items = block.items.map((it, i) => (
-        <li key={i} className={it.checked === null ? undefined : "task"}>
-          {it.checked !== null && <input type="checkbox" checked={it.checked} readOnly disabled aria-label={it.checked ? "Done" : "Not done"} />}
-          <Inlines parts={it.c} />
-          {it.sub?.map((b, j) => <BlockView key={j} block={b} />)}
-        </li>
-      ));
-      return block.ordered ? <ol start={block.start}>{items}</ol> : <ul>{items}</ul>;
-    }
-    case "quote":
-      return (
-        <blockquote>
-          {block.blocks.map((b, i) => (
-            <BlockView key={i} block={b} />
-          ))}
-        </blockquote>
-      );
-    case "code":
-      return (
-        <pre>
-          <code>{block.v}</code>
-        </pre>
-      );
-    case "table":
-      return (
-        <div className="prose-table">
-          <table>
-            <thead>
-              <tr>
-                {block.head.map((c, i) => (
-                  <th key={i}>
-                    <Inlines parts={c} />
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {block.rows.map((r, i) => (
-                <tr key={i}>
-                  {r.map((c, j) => (
-                    <td key={j}>
-                      <Inlines parts={c} />
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      );
-    case "details":
-      return (
-        <details>
-          <summary>
-            <Inlines parts={block.summary} />
-          </summary>
-          {block.blocks.map((b, i) => (
-            <BlockView key={i} block={b} />
-          ))}
-        </details>
-      );
-    case "hr":
-      return <hr />;
-  }
-}
-
-/**
- * Markdown text as a column of paragraphs, lists, quotes and code.
+ * Markdown text as a column of paragraphs, lists, quotes, tables, code and diagrams.
  *
  * text: the Markdown, or null for nothing.
- * breaks: keep a single newline as a line break. True for chat messages, false for a pull request description.
+ * breaks: keep a single newline as a line break, as GitHub does in comments. False for a pull request description.
  * className: extra classes on the wrapper, for example `serif` to set it in the factory's typeface.
  */
 export function Prose({ text, breaks = true, className }: { text: string | null | undefined; breaks?: boolean; className?: string }) {
-  const blocks = parseMarkdown(text, { breaks });
-  if (blocks.length === 0) return null;
+  const md = readable(text);
+  if (md === "") return null;
   return (
     <div className={className === undefined ? "prose" : `prose ${className}`}>
-      {blocks.map((b, i) => (
-        <BlockView key={i} block={b} />
-      ))}
+      <ReactMarkdown remarkPlugins={breaks ? [remarkGfm, remarkBreaks] : [remarkGfm]} rehypePlugins={[rehypeRaw, [rehypeSanitize, defaultSchema]]} components={COMPONENTS}>
+        {md}
+      </ReactMarkdown>
     </div>
   );
 }

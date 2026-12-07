@@ -27553,11 +27553,28 @@ var init_summary = __esm({
   }
 });
 
+// ../shared/dist/report.js
+function reportSummary(reports) {
+  const briefer = reports.find((r) => r.role === "briefer")?.report?.summary ?? [];
+  if (briefer.length > 0)
+    return briefer;
+  const author = reports.find((r) => AUTHOR_ROLES.includes(r.role)) ?? reports[0];
+  return author?.report?.summary ?? [];
+}
+var AUTHOR_ROLES;
+var init_report = __esm({
+  "../shared/dist/report.js"() {
+    "use strict";
+    AUTHOR_ROLES = ["builder", "hardener", "setup"];
+  }
+});
+
 // ../shared/dist/index.js
 var init_dist = __esm({
   "../shared/dist/index.js"() {
     "use strict";
     init_summary();
+    init_report();
   }
 });
 
@@ -28997,6 +29014,38 @@ import { extname as extname3 } from "node:path";
 function emptyManifest() {
   return { schema: "evidence-manifest/1", artifacts: [] };
 }
+function artifactKindOf(file) {
+  const ext2 = extname3(file).toLowerCase();
+  if ([".mp4", ".webm", ".mov", ".gif"].includes(ext2)) return "recording";
+  if ([".png", ".jpg", ".jpeg", ".webp", ".svg"].includes(ext2)) return "screenshot";
+  if ([".log", ".txt"].includes(ext2)) return "log";
+  if ([".json", ".xml", ".csv", ".html"].includes(ext2)) return "query_result";
+  return "capture";
+}
+function everyProof(manifest, shown, role, commit) {
+  const base = manifest ?? emptyManifest();
+  const listed = new Set(base.artifacts.map((a) => a.file));
+  const added = [];
+  for (const b of shown) {
+    if (b.file.startsWith("@") || listed.has(b.file)) continue;
+    listed.add(b.file);
+    const verdict = /^\s*(FAIL(?:ED)?|PASS(?:ED)?)\b/i.exec(b.caption)?.[1];
+    added.push({
+      id: `@${role}/${b.file}`,
+      kind: artifactKindOf(b.file),
+      file: b.file,
+      commit,
+      check: null,
+      observed: verdict === void 0 ? "informational" : /^fail/i.test(verdict) ? "does_not_hold" : "holds",
+      route: null,
+      viewport: null,
+      line: b.caption,
+      role,
+      ...b.poster === void 0 ? {} : { poster: b.poster }
+    });
+  }
+  return { ...base, artifacts: [...added, ...base.artifacts] };
+}
 function parseManifest(text2) {
   let doc;
   try {
@@ -29251,6 +29300,10 @@ async function storeReport(opts) {
     if (parsed2.ok) manifest = parsed2.manifest;
     else degraded.push(`${opts.role}'s evidence manifest was not stored: ${parsed2.errors.slice(0, 3).join("; ")}`);
   }
+  if (opts.role === "verifier" || opts.role === "builder") {
+    const shown = report.blocks.filter((b) => b.type === "file");
+    manifest = everyProof(manifest, shown, opts.role, opts.commit ?? "");
+  }
   const reported = new Set(filesOf(report));
   const extra = (manifest?.artifacts ?? []).map((a) => a.file).filter((f) => {
     const p = inside(opts.dir, f);
@@ -29448,7 +29501,7 @@ function renderReport(input) {
     degraded.push(...r.degraded ?? []);
   }
   const briefer = input.reports.find((r) => r.role === "briefer");
-  const written = briefer !== void 0 && briefer.report.summary.length > 0 ? briefer.report.summary : builder?.report.summary ?? [];
+  const written = reportSummary(input.reports);
   const summary2 = written.length > 0 ? written : [...input.fallbackSummary ?? []];
   if (summary2.length === 0) problems.push("no summary: the builder wrote none and nothing else could stand in for it");
   const head = [MARKER, ""];
@@ -29820,6 +29873,7 @@ var PROOF_EXCUSES, REPORT_FILE, INLINE_CAP, TEXT_EXT, IMAGE_EXT, VIDEO_EXT2, rep
 var init_pr_report = __esm({
   "src/commands/pr-report.ts"() {
     "use strict";
+    init_dist();
     init_ui_paths();
     init_breakdown();
     init_scope();

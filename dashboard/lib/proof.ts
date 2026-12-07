@@ -118,7 +118,8 @@ export function artifactsFromReports(reports: Reports): readonly ProofArtifact[]
   const seen = new Set<string>();
   for (const r of reports) {
     for (const e of evidenceOf(r.report)) {
-      if (seen.has(e.path)) continue;
+      // A briefing names other roles' files (`@verifier/home.png`); those are listed under the role that took them.
+      if (seen.has(e.path) || e.file.startsWith("@")) continue;
       seen.add(e.path);
       out.push({
         id: `@${r.role}/${e.file}`,
