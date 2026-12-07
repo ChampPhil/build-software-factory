@@ -397,6 +397,15 @@ describe("a failed verification (the PR #72 case)", () => {
         verifier: { verdict: "fail", findings: [{ check: "Loading state shows a skeleton header", route: "/analytics", expected: "e", observed: "0 px wide" }] },
       }),
     );
+    // The earlier attempt as the request's own history holds it (fix 7): every attempt reads that, not only the last failure file.
+    files.set(
+      "request-history/_9.json",
+      JSON.stringify({
+        schema: "request-history/1",
+        request: "_9",
+        entries: [{ at: "2026-12-01T00:00:00Z", work_item: WI, kind: "attempt_failed", attempt: 1, pr: 5, head_sha: "previouscommit", gates: [], findings: [{ check: "Loading state shows a skeleton header", route: "/analytics", observed: "0 px wide" }] }],
+      }),
+    );
     storeVerifierReport();
     const { gh } = fakeGh(gatesFailed);
     const r = await finishRun({ ...base, gh, attempt: 2, pr: 5 });
