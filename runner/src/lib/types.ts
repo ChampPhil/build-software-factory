@@ -176,6 +176,11 @@ export interface Candidate {
    * The quote stays in `sources`; this is the few words a person scans.
    */
   readonly title?: string;
+  /**
+   * The rule in plain words. This is what a person reads first; their own
+   * words stay in `sources` and are shown below it as where it came from.
+   */
+  readonly rule?: string;
   readonly occurrences: number;
   readonly first_seen?: string;
   readonly last_seen?: string;

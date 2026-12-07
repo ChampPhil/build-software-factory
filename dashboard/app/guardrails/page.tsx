@@ -8,7 +8,10 @@ import { quoteOf, sourceLink, whereOf } from "@/lib/corrections";
 import { day, pct, plural } from "@/lib/view";
 import { plainText } from "@/lib/markdown";
 import { groupInstalled } from "@/lib/rules";
-import { belowPromotionBar, enforcedOutright, guardrailTitle, needsReview, sourceSentence } from "@/lib/guardrails";
+import { belowPromotionBar, enforcedOutright, guardrailTitle, needsReview, sourceCaption, sourceSentence } from "@/lib/guardrails";
+
+/** A caption starts a line, so its first letter is a capital. */
+const cap = (s: string | null): string => (s === null ? "" : s.charAt(0).toUpperCase() + s.slice(1));
 import type { ReviewFile } from "@/lib/types";
 import { useApp } from "@/components/app";
 import { Bar, EmptyState, Loading, Out, Problem } from "@/components/ui";
@@ -75,7 +78,7 @@ export default function Guardrails() {
                     {c.first_seen !== undefined && c.last_seen !== undefined ? `, between ${day(c.first_seen)} and ${day(c.last_seen)}` : ""}.
                     {c.critical_logic === true ? " It touches critical logic, so a slip here costs more." : ""}
                   </p>
-                  {sourceSentence(c) !== null && <p className="voice small">&ldquo;{sourceSentence(c)}&rdquo;</p>}
+                  {sourceSentence(c) !== null && <p className="voice small">{sourceCaption(c) !== null ? `${cap(sourceCaption(c))}: ` : ""}&ldquo;{sourceSentence(c)}&rdquo;</p>}
                   <p className="muted small">Adding it starts a hardening run that writes {FIX[c.proposed_fix] ?? "a guardrail"}, with an example it must catch.</p>
                   <div className="acts">
                     <button className="btn go" type="button" onClick={() => void act(() => client.decideCandidate(c.id, "accept"), "Accepted. Hardening starts shortly.", `candidate-decided:${c.id}`)}>
@@ -122,7 +125,12 @@ export default function Guardrails() {
                       <span className="guard-name">{guardrailTitle(c)}</span>
                       <span className="badge done">Installed</span>
                       <span className={enforcedOutright(c) ? "badge done" : "badge"}>{enforcedOutright(c) ? "Enforced outright" : "Guidance, not enforced"}</span>
-                      {sourceSentence(c) !== null && <span className="guard-source muted small">From: &ldquo;{sourceSentence(c)}&rdquo;</span>}
+                      {(sourceSentence(c) !== null || sourceCaption(c) !== null) && (
+                        <span className="guard-source muted small">
+                          {cap(sourceCaption(c) ?? "from")}
+                          {sourceSentence(c) !== null && <>: &ldquo;{sourceSentence(c)}&rdquo;</>}
+                        </span>
+                      )}
                       <button className="btn small" type="button" onClick={() => void act(() => client.removeGuardrail(c.id), "Removal requested. The factory opens a change for you to review.", `candidate-decided:${c.id}`)}>
                         Remove
                       </button>

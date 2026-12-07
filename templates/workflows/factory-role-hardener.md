@@ -441,8 +441,10 @@ becomes an installed rule only when ALL of these hold:
 
 Below that bar, do not install it. Propose it instead as a candidate in
 `candidates.json` for a person to accept, edit or reject. Never build a rule or
-a title from a fragment or from text that was cut off; write the title yourself
-in plain words and keep the person's own sentence as its source. Say, for each
+a title from a fragment or from text that was cut off; write the rule yourself
+in plain words and put it in the candidate's `rule` field, and keep the
+person's own sentence only in its `sources`, where the page shows it below the
+rule as where it came from. Never copy their words into `rule` or `title`. Say, for each
 statement in the batch, what it led to (a rule, a candidate, nothing) and why.
 
 ## 2. Choose how the codebase changes

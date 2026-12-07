@@ -1,9 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { belowPromotionBar, enforcedOutright, guardrailTitle, needsReview, sourceSentence } from "../lib/guardrails";
+import { belowPromotionBar, enforcedOutright, guardrailTitle, needsReview, sourceCaption, sourceSentence } from "../lib/guardrails";
 import { failedAttempts, hardeningOutcomes, paceSentence } from "../lib/spend";
 
 type C = Parameters<typeof belowPromotionBar>[0] & { proposed_fix: "context" | "static_rule" | "verification" | "api_change" };
 const cand = (over: Partial<C> = {}): C => ({ problem_class: "Always use apiClient instead of fetch in src/api.", sources: [{ kind: "review_comment", quote: "Please always use apiClient instead of fetch in src/api/." }], occurrences: 3, proposed_fix: "static_rule", ...over });
+
+describe("the rule leads, the person's words are its source", () => {
+  it("shows the rule, not the quote, when the record has one", () => {
+    const c = cand({ problem_class: "this is jargon", sources: [{ kind: "agent_chat", quote: "this is jargon", at: "2026-12-01T09:00:00Z" }] });
+    expect(guardrailTitle({ ...c, rule: "Plain English in anything a person reads" })).toBe("Plain English in anything a person reads.");
+    expect(guardrailTitle({ ...c, rule: "  " })).not.toBe("");
+    expect(sourceCaption(c)).toBe("from your chat on Dec 1");
+  });
+  it("says where other kinds of rule came from, and nothing when it cannot", () => {
+    expect(sourceCaption({ sources: [{ kind: "review_comment", pr: 52 }] })).toBe("from a review comment on pull request 52");
+    expect(sourceCaption({ sources: [{ kind: "revert" }], first_seen: "2026-11-30T00:00:00Z" })).toBe("from a change that was undone on Nov 30");
+    expect(sourceCaption({ sources: [{ kind: "prose_rule" }] })).toBe("from a rule written in the repository");
+    expect(sourceCaption({ sources: [] })).toBeNull();
+    expect(sourceCaption({ sources: [{ kind: "mystery" }] })).toBeNull();
+  });
+});
 
 describe("guardrail rows", () => {
   it("never shows a cut-off fragment as a title", () => {

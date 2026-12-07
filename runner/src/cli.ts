@@ -337,6 +337,10 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf review-write --scores PATH [--plan]
       Group the scorer's failures into problems and file each one.
 
+  bsf retitle-guardrails [--file PATH]
+      Once: give each installed guardrail the rule in plain words, taken from
+      the text of what was installed. The person's own words stay as its source.
+
   bsf mine-corrections --list [--repo-path PATH]
       List the sessions that would be read — date, harness, opening line — and
       read none of them. Phase 1 shows this to the user first, because these
@@ -823,6 +827,19 @@ async function main(argv: readonly string[]): Promise<number> {
 
     case "mine-corrections":
       return mineCommand(args);
+
+    case "retitle-guardrails": {
+      // Once: give each installed guardrail the rule in plain words, from the text of what was installed.
+      const file = typeof args["file"] === "string" ? args["file"] : ".factory/guardrails/candidates.json";
+      if (!existsSync(file)) die(`${file} does not exist`);
+      const { retitleCandidates } = await import("./lib/candidate-rules.js");
+      const { assertValid } = await import("./lib/schema.js");
+      const done = retitleCandidates(JSON.parse(readFileSync(file, "utf8")) as import("./lib/types.js").CandidatesFile);
+      assertValid("candidates", done.file);
+      if (done.changed.length > 0) writeFileSync(file, `${JSON.stringify(done.file, null, 2)}\n`);
+      process.stdout.write(done.changed.length === 0 ? "every installed guardrail already has its rule\n" : `gave ${done.changed.length} guardrail(s) a rule in plain words\n`);
+      return 0;
+    }
 
     case "assess":
       if (second === "write") return assessWriteCommand(args);
