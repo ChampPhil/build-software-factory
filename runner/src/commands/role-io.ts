@@ -78,7 +78,7 @@ export async function fetchWorkItem(opts: FetchWorkItemOptions): Promise<FetchWo
     // never the builder's account of what it did (fix 1, Part C). It answers
     // each promise; the request is there so it can see what a promise meant.
     const { body } = stripUntrustedText(typeof item.body === "string" ? item.body : undefined, item.status !== "waiting_trust");
-    const promises = await promisesOf(store, item as unknown as Parameters<typeof promisesOf>[1]);
+    const promises = await promisesOf(store, item);
     const payload = {
       id: item.id,
       pipeline: item.pipeline,
@@ -247,7 +247,7 @@ export async function writeSpec(
   }
   // No updated_at: the work-item schema sets additionalProperties false, and
   // the file's own history on the data ref is the record of when it changed.
-  const next = { ...item, spec: body as Spec, ...(own ? { promises: fresh } : {}) };
+  const next = { ...item, spec: body, ...(own ? { promises: fresh } : {}) };
   assertValid("work-item", next);
   const commit = await store.put(
     [{ path: workItemPath(id), content: json(next) }],
