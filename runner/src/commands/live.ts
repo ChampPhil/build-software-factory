@@ -436,7 +436,7 @@ export function liveCommit(env: Readonly<Record<string, string | undefined>>, re
 /** What `bsf watch` needs to read. */
 export interface WatchIO {
   /** The live record of the item's running run, or null when nothing runs. */
-  readonly liveRecord: () => Promise<{ readonly step: string; readonly phase?: string | null; readonly progress?: { readonly check_id: number } } | null>;
+  readonly liveRecord: () => Promise<{ readonly step: string; readonly detail?: string | null; readonly progress?: { readonly check_id: number } } | null>;
   readonly check: (id: number) => Promise<{ readonly status: string; readonly conclusion: string | null; readonly output?: { readonly title?: string | null; readonly summary?: string | null } } | null>;
   /** The conversation on the issue so far, line by line. */
   readonly conversation?: () => Promise<readonly { readonly key: string; readonly text: string }[]>;
@@ -582,7 +582,7 @@ export async function watch(io: WatchIO, opts: { readonly once?: boolean; readon
           return 0;
         }
       } else {
-        let head = `${roleName(rec.step)}${rec.phase === undefined || rec.phase === null ? "" : ` (${rec.phase})`}`;
+        let head = `${roleName(rec.step)}${rec.detail === undefined || rec.detail === null ? "" : ` (${rec.detail})`}`;
         if (rec.progress !== undefined) {
           const c = await io.check(rec.progress.check_id).catch(() => null);
           const p = parseLiveSummary(c?.output?.summary);
