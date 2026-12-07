@@ -25,3 +25,8 @@ export const LANGUAGES = {
 export const SUPPORTED_LANGUAGES_TEXT = Object.values(LANGUAGES)
   .map((l) => l.label)
   .join(", ");
+
+// Run directly, it only says what it is; preflight.mjs is what uses the table.
+if (process.argv[1] && process.argv[1].endsWith("languages.mjs") && process.argv.includes("--help")) {
+  console.log("languages.mjs: the languages preflight recognises, one for every rule pack in rules/. It is a table for preflight.mjs to import and has no options of its own.");
+}

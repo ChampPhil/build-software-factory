@@ -80,7 +80,7 @@ export function Proof({ client, workItem, reports, head, body }: { client: GitHu
         </details>
       ))}
       {rest.length > 0 && (
-        <details className="proof-group past">
+        <details className="proof-group past" open={groups.length === 0}>
           <summary>
             All evidence <span className="muted">{rest.length} more</span>
           </summary>
