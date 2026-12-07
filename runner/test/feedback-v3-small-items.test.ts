@@ -42,7 +42,7 @@ describe("D: a /retry the shell rewrote into a path is answered, never ignored",
       action: "created",
       issue: { number: 7, state: "open", title: "t", body: "b" },
       comment: { body: "C:/Program Files/Git/retry", user: { login: "philip" }, author_association: "OWNER", created_at: "2026-12-06T10:00:00Z" },
-    } as never, "2026-12-06T10:00:00Z") as IncomingEvent;
+    }, "2026-12-06T10:00:00Z") as IncomingEvent;
     expect(ev.kind).toBe("retry_requested");
     expect(ev.mangled_retry).toBe(true);
     const d = runIntake([ev], ctx()).decisions[0]!;

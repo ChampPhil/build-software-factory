@@ -275,7 +275,7 @@ export function discoverSurfaces(root: string): Surface[] {
       }
       if (has("ink", "blessed", "blessed-contrib", "terminal-kit", "neo-blessed", "@oclif/core", "oclif") || (j.bin !== undefined && !uiHere)) {
         mark();
-        const bin = typeof j.bin === "string" ? j.bin : j.bin && typeof j.bin === "object" ? Object.values(j.bin as object)[0] : null;
+        const bin = typeof j.bin === "string" ? j.bin : j.bin && typeof j.bin === "object" ? (Object.values(j.bin as Record<string, unknown>)[0]) : null;
         const files = mine.filter((f) => /\.(m?[jt]sx?)$/.test(f));
         surface("terminal_session", name, dir, [globOf(dir)], typeof bin === "string" ? cd(dir, `node ${bin}`) : script("start", "dev"), files, extra);
       }

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -18,7 +18,7 @@ vi.mock("../src/lib/store.js", async (orig) => {
     constructor(_gh: unknown, private readonly ref?: string) {}
     data = {
       commitWithRetry: async (build: () => Promise<{ path: string }[]>) => { media.push(...(await build())); return "mediasha"; },
-      readJson: async (p: string) => (data.has(p) ? JSON.parse(data.get(p)!) : null),
+      readJson: async (p: string): Promise<unknown> => (data.has(p) ? (JSON.parse(data.get(p)!) as unknown) : null),
     };
     async put(changes: { path: string; content: string }[]) { for (const c of changes) data.set(c.path, c.content); return "sha"; }
   }

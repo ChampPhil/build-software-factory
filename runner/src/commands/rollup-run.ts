@@ -181,7 +181,7 @@ export async function runRollupCommand(opts: RollupOptions): Promise<RollupRepor
     try {
       const { scheduleHardening } = await import("./schedule-hardening.js");
       const filed = await scheduleHardening({
-        gh: opts.gh, now: opts.now, runs: runs as never,
+        gh: opts.gh, now: opts.now, runs: runs,
         openHardening: workItems.some((w) => w.pipeline === "hardening" && OPEN_STATUSES.has(w.status)),
       });
       if (filed.filed !== null) {

@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import {
   ARTIFACT_KINDS, MANIFEST_PATH, OBSERVED, addArtifact, emptyManifest, parseManifest,
-  type ArtifactKind, type EvidenceManifest, type EvidenceRole, type Observed,
+  type ArtifactKind, type EvidenceManifest, type Observed,
 } from "../lib/evidence-manifest.js";
 
 export const DEFAULT_MEDIA_DIR = "/tmp/gh-aw/agent/bsf/media";
@@ -57,7 +57,7 @@ export function addToManifestFile(dir: string, a: Record<string, unknown>): { ok
   const id = str(a["id"]) ?? file;
   manifest = addArtifact(manifest, {
     id, kind: kind as ArtifactKind, file, commit: str(a["commit"]) ?? headCommit(), check: str(a["check"]) ?? null,
-    observed: observed as Observed, route: str(a["route"]) ?? null, viewport: str(a["viewport"]) ?? null, line, role: role as EvidenceRole,
+    observed: observed as Observed, route: str(a["route"]) ?? null, viewport: str(a["viewport"]) ?? null, line, role: role,
     ...(str(a["poster"]) === undefined ? {} : { poster: str(a["poster"])! }),
   });
   const checked = parseManifest(JSON.stringify(manifest));

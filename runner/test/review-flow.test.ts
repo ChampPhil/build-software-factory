@@ -40,7 +40,7 @@ vi.mock("../src/lib/store.js", async (orig) => {
     };
     get = async (p: string) => {
       const w = written.filter((c) => c.path === p).pop();
-      return w?.content == null ? null : JSON.parse(w.content);
+      return w?.content == null ? null : (JSON.parse(w.content) as unknown);
     };
     ledger = async (now: string) => real.emptyLedger(now);
     put = async (changes: { path: string; content: string | null }[]) => {

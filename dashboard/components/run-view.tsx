@@ -190,7 +190,7 @@ export function LiveRun({ live, title, requestKind }: { live: LiveFile; title?: 
         <Spin />
         {stepName(live.step)}
         {/* The agent is done and the step is settling up: say so, not "Building." beside "Finished". */}
-        {finishing ? <span className="muted">: done, wrapping up</span> : (typeof live.detail === "string" && live.detail !== "") || (typeof live.phase === "string" && live.phase !== "") ? <span className="muted">: {typeof live.detail === "string" && live.detail !== "" ? live.detail : String(live.phase)}</span> : null}
+        {finishing ? <span className="muted">: done, wrapping up</span> : (typeof live.detail === "string" && live.detail !== "") || (typeof live.phase === "string" && live.phase !== "") ? <span className="muted">: {typeof live.detail === "string" && live.detail !== "" ? live.detail : (live.phase as string)}</span> : null}
         {(live.attempt ?? 1) > 1 ? `, try ${live.attempt} of ${live.of ?? 3}` : ""}.
         <Tries attempt={live.attempt ?? 1} of={live.of ?? 3} />
       </p>

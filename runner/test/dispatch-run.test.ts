@@ -6,7 +6,7 @@ vi.mock("../src/lib/store.js", async (orig) => {
   class FactoryStore {
     data = {
       list: async (p: string) => [...files.keys()].filter((k) => k.startsWith(p)),
-      readJson: async (p: string) => (files.has(p) ? JSON.parse(files.get(p)!) : null),
+      readJson: async (p: string): Promise<unknown> => (files.has(p) ? (JSON.parse(files.get(p)!) as unknown) : null),
       updateJson: async (p: string, step: (c: unknown) => { next: unknown; result: unknown }) => {
         const r = step(files.has(p) ? JSON.parse(files.get(p)!) : null);
         if (r.next !== null) files.set(p, JSON.stringify(r.next));

@@ -268,7 +268,7 @@ const MEMEX_SOURCE_NAMES = [
  */
 export const MINING_SOURCES: Readonly<Record<string, MiningSource>> = Object.fromEntries(
   MEMEX_SOURCE_NAMES.map((name): [string, MiningSource] => {
-    const adapter = (Object.values(ADAPTERS) as HarnessAdapter[]).find((a) => a.memex.source === name);
+    const adapter = Object.values<HarnessAdapter>(ADAPTERS).find((a) => a.memex.source === name);
     return [
       name,
       adapter !== undefined

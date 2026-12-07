@@ -561,11 +561,6 @@ function verificationKind(path: string): "screenshot" | "side" | "diagram" | "vi
   return null;
 }
 
-/** `word` as its own path segment, so "before" does not match "beforehand". */
-function pathSegment(path: string, word: "before" | "after"): boolean {
-  return new RegExp(`(?:^|[\\\\/._-])${word}(?:[\\\\/._-]|$)`, "i").test(path);
-}
-
 function normPath(path: string): string {
   return path.replace(/\\/g, "/").replace(/^\.\//, "");
 }
