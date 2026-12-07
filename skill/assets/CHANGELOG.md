@@ -71,6 +71,36 @@ sees in their upgrade pull request.
 - **Dashboard**: the blocked state, the hardening breaker note, and artifacts
   (images, recordings) shown at a readable size.
 
+- **Every moment has a name.** A run records the phase it is in (waiting for a
+  runner, starting up, working, handing over, waiting on checks, waiting on a
+  person, paused, blocked, done) with when it started, and the dashboard says
+  "Spec done. Waiting for a runner to start Build, 1m 10s", or "no update for
+  N min" when the heartbeat goes quiet. `bsf run phase` sets it. The sandbox
+  sub-step that used to be `live.phase` is now `live.detail`.
+- **A reply to a request waiting on a person resumes it.** A trusted comment
+  clears the hold and requeues the request with the comment as context.
+- **Later attempts reuse the pull request.** A request that already has an open
+  factory PR is retried on that branch (rebased when needed) instead of opening
+  a new PR for every attempt.
+- **The spec reads the repo's own contribution rules** and raises a conflict
+  with the factory's limits at the top of its plan, before the build.
+- **Evidence is recorded, not just attached.** The verifier and builder record
+  each artifact with `bsf evidence add` (what it addresses, what it showed,
+  whether anyone looked at it). The briefer cites artifacts by id, the PR prints
+  the author's own line beside the briefer's caption, and the dashboard's Proof
+  view groups them by acceptance check.
+- **Guardrails show their source and can be removed.** Each shows the
+  sentence it came from and whether it is enforced outright. Remove opens a
+  reviewed change; nothing is deleted silently. Rules below the promotion
+  bar (an instruction, specific, scoped, repeated or confirmed) are listed
+  once for review.
+- **The spend page explains the pace** (when the budget runs out, what failed
+  attempts cost) and shows what hardening bought.
+- **The briefing is as short as the decision allows.** No diagram quota and no
+  required proof; it also writes a short account when the gates fail.
+- `bsf migrate found-in` moves evidence runs off existing requests' `runs`
+  into `found_in` (run once per factory; safe to repeat).
+
 ### Upgrading
 
 1. `npx skills update -g`, then run the installer on a branch of your
@@ -83,11 +113,12 @@ sees in their upgrade pull request.
 4. Hardening is now a scheduled job and keeps its state in the data ref
    (`schedule/hardening.json`); dispatch keeps `dispatch-claims.json` there.
    Nothing to set up.
-5. To get the surface profile on an existing factory, run
+5. Once, run `bsf migrate found-in` so old requests keep only their own runs.
+6. To get the surface profile on an existing factory, run
    `bsf surfaces discover --write` and review `.factory/definition/capture-profile.json`.
 
 Schemas (additive): new `capture-profile.json`; `work-item.json` gains
-`blocked`; `index.json` gains the `hardening_breaker` metric; `rulepack.json`
+`blocked` and `found_in`; new `evidence-manifest.json`; `live.json` and `run.json` gain phases; `index.json` gains the `hardening_breaker` metric; `rulepack.json`
 accepts the new languages.
 
 ## v0.8.0 (2026-12-05)
