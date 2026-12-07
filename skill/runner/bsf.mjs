@@ -27062,9 +27062,13 @@ function statusComment(s, links, now) {
   const last = [...s.lines].reverse().slice(0, 3).map((l) => `> ${l.text}`);
   const spend = s.spentUsd === null ? "" : ` \xB7 ${usd(s.spentUsd)} so far`;
   const linkLine = [links.dashboard === void 0 ? null : `[Dashboard](${links.dashboard})`, links.run === void 0 ? null : `[Run](${links.run})`].filter((x) => x !== null).join(" \xB7 ");
+  const stopped = s.finished === "neutral" ? s.lines.some((l) => l.kind === "done" && l.text.startsWith(BUDGET_DONE)) ? " (stopped on budget)" : " (stopped)" : "";
+  const wrapping = stopped === "" && (s.agentDone === true || s.finished === "success") ? ", saving its work and handing on" : "";
+  const plan = s.plan === null || s.plan === void 0 || !s.plan.includes(s.role) ? null : `Steps: ${s.plan.map((r) => r === s.role ? `**${roleName(r)}**` : roleName(r)).join(" \u2192 ")}`;
   return [
     STATUS_MARK(s.workItem ?? ""),
-    `**Now:** ${roleName(s.role)}${s.finished === null ? "" : s.finished === "success" ? " (finished)" : s.lines.some((l) => l.kind === "done" && l.text.startsWith(BUDGET_DONE)) ? " (stopped on budget)" : " (stopped)"} \xB7 ${elapsed(s.startedAt, now)}${spend}`,
+    `**Now:** ${roleName(s.role)}${stopped}${wrapping} \xB7 ${elapsed(s.startedAt, now)}${spend}`,
+    ...plan === null ? [] : [plan],
     ...last.length === 0 ? [] : ["", ...last],
     ...linkLine === "" ? [] : ["", linkLine],
     "",
@@ -27271,7 +27275,9 @@ var init_live = __esm({
       hardener: "Hardener",
       scorer: "Scorer",
       setup: "Setup",
-      walkthrough: "Walkthrough"
+      walkthrough: "Walkthrough",
+      gate: "Checks",
+      merge: "Merge"
     };
     activityDir = (actionsRun) => `activity/${actionsRun}/`;
     usd = (n) => `$${n.toFixed(2)}`;
@@ -27284,6 +27290,7 @@ var init_live = __esm({
         this.state = { role: init.role, workItem: init.workItem, startedAt: now, lines: [], spentUsd: null, capUsd: init.capUsd, attempt: init.attempt, finished: null, heartbeatAt: now };
         this.clean = redactor(init.redactValues ?? []);
         this.links = init.links ?? {};
+        this.planOf = init.plan ?? (() => null);
       }
       io;
       state;
@@ -27295,6 +27302,7 @@ var init_live = __esm({
       lastComment = null;
       dirty = true;
       clean;
+      planOf;
       links;
       get current() {
         return this.state;
@@ -27323,15 +27331,20 @@ var init_live = __esm({
         const spent = awfCost(this.io.readUsage())?.usd ?? null;
         let changed = fresh.length > 0;
         let finished = this.state.finished;
+        let agentDone = this.state.agentDone === true;
         const done = fresh.find((l) => l.kind === "done");
-        if (done !== void 0 && finished === null) finished = done.text === "Finished" ? "success" : "neutral";
+        if (done !== void 0 && finished === null) {
+          if (done.text === "Finished") agentDone = true;
+          else finished = "neutral";
+        }
         if (spent !== null && spent !== this.state.spentUsd) changed = true;
         if (changed) {
           this.state = {
             ...this.state,
             lines: [...this.state.lines, ...fresh].slice(-KEPT_LINES),
             spentUsd: spent ?? this.state.spentUsd,
-            finished
+            finished,
+            agentDone
           };
           this.dirty = true;
         }
@@ -27356,6 +27369,15 @@ var init_live = __esm({
       }
       async comment(force) {
         if (this.io.upsertComment === void 0 || this.state.workItem === null) return;
+        if (this.state.plan === void 0 || this.state.plan === null) {
+          let plan = null;
+          try {
+            plan = this.planOf();
+          } catch {
+            plan = null;
+          }
+          this.state = { ...this.state, plan };
+        }
         const now = this.io.now();
         if (!force && this.lastComment !== null && now.getTime() - this.lastComment < COMMENT_EVERY_MS) return;
         this.commentId = await this.io.upsertComment(this.commentId, statusComment(this.state, this.links, now));
@@ -27364,7 +27386,7 @@ var init_live = __esm({
       /** The last read, the final line and the conclusion. */
       async finish(outcome2) {
         this.read();
-        const finished = outcome2 ?? this.state.finished ?? "neutral";
+        const finished = outcome2 ?? this.state.finished ?? (this.state.agentDone === true ? "success" : "neutral");
         const now = this.io.now();
         this.state = { ...this.state, finished, heartbeatAt: now.toISOString() };
         if (this.checkId === null) this.checkId = await this.io.createCheck(liveTitle(this.state, now), liveSummary(this.state, now));
@@ -27763,6 +27785,13 @@ var init_brainstorm = __esm({
 });
 
 // src/commands/run-plan.ts
+var run_plan_exports = {};
+__export(run_plan_exports, {
+  ROLE_SEQUENCE: () => SEQUENCE,
+  afterGates: () => afterGates,
+  planRun: () => planRun,
+  rolesInOrder: () => rolesInOrder
+});
 function rolesInOrder(pipeline) {
   if (pipeline === "product_work") {
     return ["triage", "spec", "builder", "verifier", "gate", "merge"];
@@ -85454,6 +85483,15 @@ async function liveCommand(second, args) {
     const capCredits = typeof args["cap-credits"] === "string" ? Number(args["cap-credits"]) : NaN;
     const server = process.env["GITHUB_SERVER_URL"] ?? "https://github.com";
     const runId2 = process.env["GITHUB_RUN_ID"];
+    const { rolesInOrder: rolesInOrder2 } = await Promise.resolve().then(() => (init_run_plan(), run_plan_exports));
+    const planNow = () => {
+      try {
+        const doc = JSON.parse(read("/tmp/gh-aw/agent/bsf/work-item.json", "utf8"));
+        return typeof doc.pipeline === "string" ? rolesInOrder2(doc.pipeline) : null;
+      } catch {
+        return null;
+      }
+    };
     const reporter = new live.LiveReporter(
       {
         readLog: (offset) => {
@@ -85517,6 +85555,7 @@ async function liveCommand(second, args) {
         capUsd: Number.isFinite(capCredits) ? capCredits / 100 : null,
         attempt: typeof args["attempt"] === "string" ? Math.max(1, Number(args["attempt"]) || 1) : 1,
         redactValues,
+        plan: planNow,
         links: {
           ...runId2 === void 0 ? {} : { run: `${server}/${repo}/actions/runs/${runId2}` },
           ...process.env["BSF_DASHBOARD_URL"] === void 0 || workItem === null ? {} : { dashboard: `${process.env["BSF_DASHBOARD_URL"]}/request?id=${workItem}` }

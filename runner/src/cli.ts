@@ -3253,6 +3253,16 @@ async function liveCommand(second: string | undefined, args: Args): Promise<numb
     const capCredits = typeof args["cap-credits"] === "string" ? Number(args["cap-credits"]) : NaN;
     const server = process.env["GITHUB_SERVER_URL"] ?? "https://github.com";
     const runId = process.env["GITHUB_RUN_ID"];
+    // The steps the status line lists come from the plan that runs this pipeline.
+    const { rolesInOrder } = await import("./commands/run-plan.js");
+    const planNow = (): readonly string[] | null => {
+      try {
+        const doc = JSON.parse(read("/tmp/gh-aw/agent/bsf/work-item.json", "utf8")) as { pipeline?: unknown };
+        return typeof doc.pipeline === "string" ? rolesInOrder(doc.pipeline) : null;
+      } catch {
+        return null;
+      }
+    };
     const reporter = new live.LiveReporter(
       {
         readLog: (offset) => {
@@ -3322,6 +3332,7 @@ async function liveCommand(second: string | undefined, args: Args): Promise<numb
         capUsd: Number.isFinite(capCredits) ? capCredits / 100 : null,
         attempt: typeof args["attempt"] === "string" ? Math.max(1, Number(args["attempt"]) || 1) : 1,
         redactValues,
+        plan: planNow,
         links: {
           ...(runId === undefined ? {} : { run: `${server}/${repo}/actions/runs/${runId}` }),
           ...(process.env["BSF_DASHBOARD_URL"] === undefined || workItem === null ? {} : { dashboard: `${process.env["BSF_DASHBOARD_URL"]}/request?id=${workItem}` }),

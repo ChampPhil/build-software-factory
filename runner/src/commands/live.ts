@@ -62,6 +62,8 @@ const ROLE_NAMES: Readonly<Record<string, string>> = {
   scorer: "Scorer",
   setup: "Setup",
   walkthrough: "Walkthrough",
+  gate: "Checks",
+  merge: "Merge",
 };
 
 export interface LiveLine extends Activity {
@@ -79,6 +81,14 @@ export interface LiveState {
   readonly attempt: number;
   readonly finished: "success" | "neutral" | null;
   readonly heartbeatAt: string;
+  /**
+   * The agent said it is done. Its job is not: it still saves the work and
+   * hands on, so the step is never called finished from this alone (#120 read
+   * "Builder (finished)" for 34 minutes while its job ran).
+   */
+  readonly agentDone?: boolean;
+  /** The pipeline's steps in order, from the plan that runs it; null when not known. */
+  readonly plan?: readonly string[] | null;
 }
 
 /**
@@ -228,9 +238,14 @@ export function statusComment(s: LiveState, links: { readonly dashboard?: string
   const linkLine = [links.dashboard === undefined ? null : `[Dashboard](${links.dashboard})`, links.run === undefined ? null : `[Run](${links.run})`]
     .filter((x): x is string => x !== null)
     .join(" · ");
+  const stopped = s.finished === "neutral" ? (s.lines.some((l) => l.kind === "done" && l.text.startsWith(BUDGET_DONE)) ? " (stopped on budget)" : " (stopped)") : "";
+  // This reporter watches the agent. Its job goes on after the agent is done, so the step is never "finished" here.
+  const wrapping = stopped === "" && (s.agentDone === true || s.finished === "success") ? ", saving its work and handing on" : "";
+  const plan = s.plan === null || s.plan === undefined || !s.plan.includes(s.role) ? null : `Steps: ${s.plan.map((r) => (r === s.role ? `**${roleName(r)}**` : roleName(r))).join(" → ")}`;
   return [
     STATUS_MARK(s.workItem ?? ""),
-    `**Now:** ${roleName(s.role)}${s.finished === null ? "" : s.finished === "success" ? " (finished)" : s.lines.some((l) => l.kind === "done" && l.text.startsWith(BUDGET_DONE)) ? " (stopped on budget)" : " (stopped)"} · ${elapsed(s.startedAt, now)}${spend}`,
+    `**Now:** ${roleName(s.role)}${stopped}${wrapping} · ${elapsed(s.startedAt, now)}${spend}`,
+    ...(plan === null ? [] : [plan]),
     ...(last.length === 0 ? [] : ["", ...last]),
     ...(linkLine === "" ? [] : ["", linkLine]),
     "",
@@ -308,13 +323,16 @@ export class LiveReporter {
 
   constructor(
     private readonly io: LiveIO,
-    init: { readonly role: string; readonly workItem: string | null; readonly capUsd: number | null; readonly attempt: number; readonly redactValues?: readonly string[]; readonly links?: { readonly dashboard?: string; readonly run?: string } },
+    init: { readonly role: string; readonly workItem: string | null; readonly capUsd: number | null; readonly attempt: number; readonly redactValues?: readonly string[]; readonly links?: { readonly dashboard?: string; readonly run?: string }; readonly plan?: () => readonly string[] | null },
   ) {
     const now = io.now().toISOString();
     this.state = { role: init.role, workItem: init.workItem, startedAt: now, lines: [], spentUsd: null, capUsd: init.capUsd, attempt: init.attempt, finished: null, heartbeatAt: now };
     this.clean = redactor(init.redactValues ?? []);
     this.links = init.links ?? {};
+    this.planOf = init.plan ?? (() => null);
   }
+
+  private readonly planOf: () => readonly string[] | null;
 
   private readonly links: { readonly dashboard?: string; readonly run?: string };
 
@@ -348,8 +366,13 @@ export class LiveReporter {
     const spent = awfCost(this.io.readUsage())?.usd ?? null;
     let changed = fresh.length > 0;
     let finished = this.state.finished;
+    let agentDone = this.state.agentDone === true;
     const done = fresh.find((l) => l.kind === "done");
-    if (done !== undefined && finished === null) finished = done.text === "Finished" ? "success" : "neutral";
+    // The agent finishing is recorded as that; only a stop is a conclusion of its own.
+    if (done !== undefined && finished === null) {
+      if (done.text === "Finished") agentDone = true;
+      else finished = "neutral";
+    }
     if (spent !== null && spent !== this.state.spentUsd) changed = true;
     if (changed) {
       this.state = {
@@ -357,6 +380,7 @@ export class LiveReporter {
         lines: [...this.state.lines, ...fresh].slice(-KEPT_LINES),
         spentUsd: spent ?? this.state.spentUsd,
         finished,
+        agentDone,
       };
       this.dirty = true;
     }
@@ -383,6 +407,15 @@ export class LiveReporter {
 
   private async comment(force: boolean): Promise<void> {
     if (this.io.upsertComment === undefined || this.state.workItem === null) return;
+    if (this.state.plan === undefined || this.state.plan === null) {
+      let plan: readonly string[] | null = null;
+      try {
+        plan = this.planOf();
+      } catch {
+        plan = null;
+      }
+      this.state = { ...this.state, plan };
+    }
     const now = this.io.now();
     if (!force && this.lastComment !== null && now.getTime() - this.lastComment < COMMENT_EVERY_MS) return;
     this.commentId = await this.io.upsertComment(this.commentId, statusComment(this.state, this.links, now));
@@ -392,7 +425,7 @@ export class LiveReporter {
   /** The last read, the final line and the conclusion. */
   async finish(outcome?: "success" | "neutral"): Promise<LiveState> {
     this.read();
-    const finished = outcome ?? this.state.finished ?? "neutral";
+    const finished = outcome ?? this.state.finished ?? (this.state.agentDone === true ? "success" : "neutral");
     const now = this.io.now();
     this.state = { ...this.state, finished, heartbeatAt: now.toISOString() };
     if (this.checkId === null) this.checkId = await this.io.createCheck(liveTitle(this.state, now), liveSummary(this.state, now));
