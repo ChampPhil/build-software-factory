@@ -16,6 +16,12 @@ const valid: Record<SchemaName, unknown> = {
       { kind: "terminal_session", name: "cli", paths: ["cmd/**"], start: null, sizes: null },
     ],
   },
+  "evidence-manifest": {
+    schema: "evidence-manifest/1",
+    artifacts: [
+      { id: "home-390", kind: "screenshot", file: "home-390.png", commit: "abc1234", check: "The page fits a phone", observed: "holds", route: "/", viewport: "390x844", line: "The home page at 390 wide shows the form with no horizontal scroll.", role: "verifier" },
+    ],
+  },
   "brainstorm": {
     schema: "brainstorm/1",
     work_item: "wi_01M838E95ZX1Z6BP5CH4JQN799",

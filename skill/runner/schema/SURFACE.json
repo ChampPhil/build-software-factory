@@ -920,6 +920,109 @@
         "minimum": 0
       }
     },
+    "evidence-manifest.json": {
+      "/": {
+        "type": "object",
+        "properties": [
+          "artifacts",
+          "media_prefix",
+          "schema"
+        ],
+        "required": [
+          "artifacts",
+          "schema"
+        ],
+        "additionalProperties": false
+      },
+      "/properties/schema": {
+        "const": "\"evidence-manifest/1\""
+      },
+      "/properties/media_prefix": {
+        "type": "string"
+      },
+      "/properties/artifacts": {
+        "type": "array"
+      },
+      "/properties/artifacts/items": {
+        "type": "object",
+        "properties": [
+          "check",
+          "commit",
+          "file",
+          "id",
+          "kind",
+          "line",
+          "observed",
+          "poster",
+          "role",
+          "route",
+          "viewport"
+        ],
+        "required": [
+          "check",
+          "commit",
+          "file",
+          "id",
+          "kind",
+          "line",
+          "observed",
+          "role",
+          "route",
+          "viewport"
+        ],
+        "additionalProperties": false
+      },
+      "/properties/artifacts/items/properties/id": {
+        "type": "string",
+        "minLength": 1
+      },
+      "/properties/artifacts/items/properties/kind": {
+        "enum": [
+          "\"capture\"",
+          "\"log\"",
+          "\"query_result\"",
+          "\"recording\"",
+          "\"report\"",
+          "\"screenshot\""
+        ]
+      },
+      "/properties/artifacts/items/properties/file": {
+        "type": "string",
+        "minLength": 1
+      },
+      "/properties/artifacts/items/properties/commit": {
+        "type": "string"
+      },
+      "/properties/artifacts/items/properties/check": {
+        "type": "null|string"
+      },
+      "/properties/artifacts/items/properties/observed": {
+        "enum": [
+          "\"does_not_hold\"",
+          "\"holds\"",
+          "\"informational\"",
+          "\"not_viewed\""
+        ]
+      },
+      "/properties/artifacts/items/properties/route": {
+        "type": "null|string"
+      },
+      "/properties/artifacts/items/properties/viewport": {
+        "type": "null|string"
+      },
+      "/properties/artifacts/items/properties/line": {
+        "type": "string"
+      },
+      "/properties/artifacts/items/properties/role": {
+        "enum": [
+          "\"builder\"",
+          "\"verifier\""
+        ]
+      },
+      "/properties/artifacts/items/properties/poster": {
+        "type": "string"
+      }
+    },
     "factory.json": {
       "/": {
         "type": "object",

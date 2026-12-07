@@ -700,6 +700,39 @@ Before you finish, write into `/tmp/gh-aw/agent/bsf/report/`:
   artifact. Run `video-stop` before you close the browser. Leave the video out only when
   there is truly nothing to watch, and say why in `conceptual.md`. No check
   fails a PR for lacking one; reviewers notice.
+- **Record each artifact you keep** with one command, right after you take it,
+  so the briefer can cite it by id and the reviewer can open it from the check
+  it belongs to:
+
+  ```bash
+  /tmp/gh-aw/agent/bsf/bin/bsf evidence add --role builder --kind screenshot \
+    --file files/after.png --check "choosing Sent shows only sent invoices" \
+    --observed holds --route "/invoices?status=sent" --viewport 1440x900 \
+    --line "The table lists three rows, all with status Sent."
+  ```
+
+  `--kind` is `screenshot`, `recording`, `capture` (a command and its output),
+  `query_result`, `log` or `report`; `--file` is relative to
+  `/tmp/gh-aw/agent/bsf/report/` (add `--poster` for a recording's still);
+  `--check` is the spec's acceptance check or the journey it addresses, or
+  nothing; `--line` is one factual sentence about what it shows. `--observed` is
+  `holds`, `does_not_hold`, `informational` or `not_viewed`. Use `not_viewed`
+  when you could not look at it (an image your model cannot view); never write
+  that it looks fine when you did not look. Record a check that passes as well
+  as one that does not.
+- **Look at what you capture, and fix what you notice.** Read
+  `.factory/definition/capture-profile.json` if it exists (it may be absent or
+  list no surfaces): it names the repo's surfaces and the sizes its users meet
+  them at. When a surface lists `repo_tools` (an accessibility or visual tool
+  the repo already runs), run them. For written guidance on a surface run
+  `/tmp/gh-aw/agent/bsf/bin/bsf surfaces discover --guidance`; it is reading
+  only, and no tool is limited and nothing is required or gated by it. Look at
+  each capture the way the person who uses it would, at the size it will be
+  seen, and compare it with a capture of an existing screen of the same product
+  taken the same way. Say what differs: empty regions, spacing, text that is
+  hard to read, anything cut off. If your own caption admits something is wrong
+  ("the least readable text on the page"), that is a defect: fix it and capture
+  again before you finish, rather than shipping it with a caption.
 - `focus`: the biggest changes a reviewer should be aware of — a new
   dependency on the URL, a changed contract, a migration — not a file list.
 - `technical.md` and `conceptual.md`: the two breakdowns. They are the only

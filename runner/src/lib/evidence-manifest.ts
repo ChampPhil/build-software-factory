@@ -1,0 +1,166 @@
+/**
+ * The evidence manifest: what a role kept as evidence, and what each artifact
+ * showed, in a shape the briefer, the renderer and the dashboard all read.
+ *
+ * A role writes it with `bsf evidence add`, one command per artifact. Roles
+ * that write none (or runs from before it existed) get one derived from the
+ * old `evidence/index.json`, so a ref like `@verifier/home.png` keeps
+ * working. Nothing here requires an artifact or gates anything: a change with
+ * nothing to watch has an empty manifest.
+ */
+import { extname } from "node:path";
+import { validate } from "./schema.js";
+
+export type ArtifactKind = "screenshot" | "recording" | "capture" | "query_result" | "log" | "report";
+export type Observed = "holds" | "does_not_hold" | "informational" | "not_viewed";
+export type EvidenceRole = "verifier" | "builder";
+
+export interface EvidenceArtifact {
+  readonly id: string;
+  readonly kind: ArtifactKind;
+  readonly file: string;
+  readonly commit: string;
+  readonly check: string | null;
+  readonly observed: Observed;
+  readonly route: string | null;
+  readonly viewport: string | null;
+  readonly line: string;
+  readonly role: EvidenceRole;
+  /** A preview image for a recording, relative to the same media directory. */
+  readonly poster?: string;
+}
+
+export interface EvidenceManifest {
+  readonly schema: "evidence-manifest/1";
+  /** Where the files are on the media ref, when one prefix holds them all (else each role's stored prefix applies). */
+  readonly media_prefix?: string;
+  readonly artifacts: readonly EvidenceArtifact[];
+}
+
+export const ARTIFACT_KINDS: readonly ArtifactKind[] = ["screenshot", "recording", "capture", "query_result", "log", "report"];
+export const OBSERVED: readonly Observed[] = ["holds", "does_not_hold", "informational", "not_viewed"];
+/** Where a role's manifest lives, relative to its media directory. */
+export const MANIFEST_PATH = "evidence/manifest.json";
+
+export function emptyManifest(): EvidenceManifest {
+  return { schema: "evidence-manifest/1", artifacts: [] };
+}
+
+export type ParseResult = { readonly ok: true; readonly manifest: EvidenceManifest } | { readonly ok: false; readonly errors: readonly string[] };
+
+/** Parse and validate a manifest's text: the schema, then ids unique per role. */
+export function parseManifest(text: string): ParseResult {
+  let doc: unknown;
+  try {
+    doc = JSON.parse(text);
+  } catch (e) {
+    return { ok: false, errors: [`the manifest is not valid JSON: ${e instanceof Error ? e.message : String(e)}`] };
+  }
+  return checkManifest(doc);
+}
+
+/** Validate an already-parsed manifest. */
+export function checkManifest(doc: unknown): ParseResult {
+  const r = validate("evidence-manifest", doc);
+  if (!r.ok) return { ok: false, errors: r.errors.map((e) => `${e.path} ${e.message}`) };
+  const manifest = doc as EvidenceManifest;
+  const seen = new Set<string>();
+  const errors: string[] = [];
+  for (const a of manifest.artifacts) {
+    const key = `${a.role}/${a.id}`;
+    if (seen.has(key)) errors.push(`two artifacts have the id ${a.id} for the ${a.role}`);
+    seen.add(key);
+  }
+  return errors.length > 0 ? { ok: false, errors } : { ok: true, manifest };
+}
+
+/**
+ * Add an artifact. An artifact with the same role and id replaces the earlier
+ * one, so recording the same file again after a retake updates its entry.
+ */
+export function addArtifact(manifest: EvidenceManifest, artifact: EvidenceArtifact): EvidenceManifest {
+  const rest = manifest.artifacts.filter((a) => !(a.role === artifact.role && a.id === artifact.id));
+  return { schema: "evidence-manifest/1", artifacts: [...rest, artifact] };
+}
+
+/** Combine manifests (one per role) into one; a later duplicate role and id wins. */
+export function mergeManifests(list: readonly EvidenceManifest[]): EvidenceManifest {
+  return list.reduce<EvidenceManifest>((acc, m) => m.artifacts.reduce(addArtifact, acc), emptyManifest());
+}
+
+/** The shape `evidence/index.json` has today, one entry per picture or probe a role stored. */
+export interface IndexEntry {
+  readonly ref: string;
+  readonly role: string;
+  readonly caption: string;
+  readonly path?: string | null;
+  readonly kind: "image" | "video" | "text";
+}
+
+const TEXT_KIND = new Map<string, ArtifactKind>([[".json", "query_result"], [".log", "log"], [".txt", "capture"], [".md", "report"]]);
+
+/**
+ * Derive a manifest from the old evidence index, for roles that wrote none.
+ * The id is the file the ref names, so `@verifier/home.png` resolves. Nothing
+ * is known about what the artifact showed, so it is `informational`, and its
+ * caption stands as its line.
+ *
+ * @param index - the parsed `evidence/index.json`
+ * @param opts.commit - the commit each role judged, by role name
+ */
+export function fromIndex(index: readonly IndexEntry[], opts: { readonly commit?: Readonly<Record<string, string>> } = {}): EvidenceManifest {
+  let m = emptyManifest();
+  for (const e of index) {
+    const ref = /^@([a-z-]+)\/(.+)$/.exec(e.ref);
+    const role: EvidenceRole = (ref?.[1] ?? e.role) === "builder" ? "builder" : "verifier";
+    const file = ref?.[2] ?? e.ref;
+    const kind: ArtifactKind = e.kind === "image" ? "screenshot" : e.kind === "video" ? "recording" : (TEXT_KIND.get(extname(file).toLowerCase()) ?? "capture");
+    m = addArtifact(m, {
+      id: file, kind, file, commit: opts.commit?.[role] ?? "", check: null, observed: "informational",
+      route: null, viewport: null, line: e.caption, role,
+    });
+  }
+  return m;
+}
+
+/**
+ * Find the artifact a reference names. A reference is `@role/id` (the form a
+ * briefer's gallery block uses; the file name also matches, which is what an
+ * index-derived id is) or a bare id.
+ *
+ * @returns the artifact, or null when none matches
+ */
+export function resolveRef(manifest: EvidenceManifest, ref: string): EvidenceArtifact | null {
+  const m = /^@([a-z-]+)\/(.+)$/.exec(ref);
+  const role = m?.[1];
+  const rest = m?.[2] ?? ref;
+  const hits = manifest.artifacts.filter((a) => (role === undefined || a.role === role) && (a.id === rest || a.file === rest));
+  return hits.find((a) => a.id === rest) ?? hits[0] ?? null;
+}
+
+const POSITIVE = /\b(works?|working|holds?|passes|passed|passing|correct(ly)?|as expected|looks? (fine|good|right)|succe(ss|eds|eded)|fixed|resolved|confirms?|proves?)\b/i;
+const NEGATING = /\b(fail(s|ed|ing|ure)?|does ?n[o']t|do ?n[o']t|did ?n[o']t|not (hold|work|pass|fixed|shown)|broken|bug|wrong|missing|still|cut off|clipped|empty)\b/i;
+
+/**
+ * Whether a briefer's caption claims success for an artifact its author
+ * recorded as not holding. A rough test on purpose: it flags a caption to a
+ * reader; it never blocks.
+ */
+export function captionContradicts(artifact: EvidenceArtifact, caption: string): boolean {
+  if (artifact.observed !== "does_not_hold") return false;
+  return POSITIVE.test(caption) && !NEGATING.test(caption);
+}
+
+/** What to print under a briefer's caption: the author's own line, and any flag. */
+export function noteFor(artifact: EvidenceArtifact, caption: string): string[] {
+  const out: string[] = [];
+  const who = artifact.role === "verifier" ? "Verifier" : "Builder";
+  if (artifact.line.trim() !== "" && artifact.line.trim() !== caption.trim()) out.push(`${who}'s note: ${artifact.line.trim()}`);
+  if (artifact.observed === "does_not_hold") {
+    out.push(captionContradicts(artifact, caption)
+      ? `Check this: the ${who.toLowerCase()} recorded that this does not hold, and the caption above says otherwise.`
+      : `The ${who.toLowerCase()} recorded that this does not hold.`);
+  }
+  if (artifact.observed === "not_viewed") out.push(`The ${who.toLowerCase()} did not view this, so nobody has looked at it.`);
+  return out;
+}
