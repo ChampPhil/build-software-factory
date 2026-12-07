@@ -30,7 +30,7 @@ The factory runs three fixed pipelines; each ends in a draft PR that has passed 
    - A product request started without a conversation is read by triage instead: *proceed*, *needs info*, *out of scope* or *duplicate*.
 2. **Spec** (spec role)
    - Takes the agreed summary as the request: its goal, each decision as a requirement, and what it leaves out.
-   - Writes the plan into the work item: files and feature folders to change, behavior before and after, acceptance checks, tests to add, and existing tests that will change (`tests_changed`).
+   - Writes the plan into the work item: files and feature folders to change, behavior before and after, acceptance checks, and tests to add.
    - The spec is posted as a comment on the source issue so the requester can see what will be built. No human approval step.
 3. **Build** (builder role, factory-clear loop) — implements the spec plus tests.
 4. **Verify** (verifier role, inside Gate 2) — checks every acceptance check from the spec and records evidence.

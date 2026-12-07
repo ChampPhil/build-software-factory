@@ -14,7 +14,7 @@ function facts(over: Partial<PullRequestFacts> = {}, head = applySettings(templa
   const diff = diffSettings(template, head);
   return {
     number: 7, head_sha: "abc", base_ref: "main", author: "philip", author_association: "OWNER",
-    from_fork: false, labels: [SETTINGS_LABEL], changed_files: [FACTORY_YAML], added_files: [], reviews: [], draft: false,
+    from_fork: false, labels: [SETTINGS_LABEL], changed_files: [FACTORY_YAML], reviews: [], draft: false,
     settings_edit: { ...diff, author_association: "OWNER", author_is_bot: false, author_has_write: true, workflow_ok: true },
     ...over,
   };

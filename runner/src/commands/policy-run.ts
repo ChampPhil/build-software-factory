@@ -50,7 +50,6 @@ export function pipelineFromLabels(labels: readonly string[]): Pipeline | undefi
 export async function gatherPullFacts(
   gh: GitHub,
   prNumber: number,
-  declaredTestEdits: readonly string[] = [],
   trusted: readonly string[] = ["OWNER", "MEMBER", "COLLABORATOR"],
 ): Promise<PullRequestFacts> {
   const [pr, files, reviews] = await Promise.all([
@@ -79,11 +78,9 @@ export async function gatherPullFacts(
     from_fork: fromFork,
     labels,
     changed_files: changedPaths(files),
-    added_files: files.filter((f) => f.status === "added").map((f) => f.filename),
     reviews: await trustedReviews(gh, reviews, trusted, { pr: pr.number, headSha: pr.head.sha, base: pr.base.ref }),
     draft: pr.draft,
     body: pr.body ?? null,
-    declared_test_edits: declaredTestEdits,
   };
 
   const pipeline = (await pipelineFromLedger(gh, pr.number)) ?? pipelineFromLabels(labels);
@@ -316,7 +313,7 @@ export function toReview(r: ReviewResponse): PullRequestFacts["reviews"][number]
 export async function runPolicyCommand(opts: PolicyRunOptions): Promise<PolicyResult> {
   // policy.yaml comes from the default branch, whatever the PR says.
   const policy = await loadPolicy(opts.loader);
-  const pr = await gatherPullFacts(opts.gh, opts.pr, [], policy.trust.associations);
+  const pr = await gatherPullFacts(opts.gh, opts.pr, policy.trust.associations);
 
   const settings = sandboxSettings(await opts.gh.fileAtRef(FACTORY_YAML, await opts.gh.defaultBranch()).catch(() => null));
   const amendment = await amendmentBlockers(opts.gh, opts.pr, settings.amendmentsAutoMerge ? (policy.sandbox_repairs ?? "automatic") : "reviewed", settings);

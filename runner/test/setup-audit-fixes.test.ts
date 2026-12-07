@@ -93,7 +93,6 @@ function soloSetupPolicyCtx(
     draft: false,
     labels: [],
     changed_files: [".factory/definition/factory.yaml", ".github/workflows/factory-gates.yml"],
-    added_files: [".factory/definition/factory.yaml"],
     reviews: [],
     ...(opts.omitSoloSetup
       ? {}

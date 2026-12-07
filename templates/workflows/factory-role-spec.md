@@ -496,9 +496,6 @@ would otherwise have to decide. Then write the plan.
   are unsure, say `true`: a recording nobody needed costs a few seconds, a
   missing one blocks the PR.
 - **`tests_added`** — tests for the new behavior.
-- **`tests_changed`** — **every existing test file the build will modify or
-  delete.** This list is load-bearing: the policy check fails the PR for editing
-  an existing test that is not here. New test files need no declaration.
 - **`research`** — what you found and where. One entry per finding the plan
   depends on. A `source` starts with one of three references, optionally
   followed by a note:

@@ -189,22 +189,19 @@ export interface Spec {
   files?: string[];
   feature_folders?: string[];
   tests_added?: string[];
-  tests_changed?: string[];
   research?: { claim: string; source: string }[];
 }
 
 export interface WriteSpecReport {
   readonly id: string;
-  readonly declaredTestEdits: readonly string[];
   readonly commit: string;
 }
 
 /**
  * Store the spec role's output on the work item.
  *
- * `tests_changed` is the field that matters: the policy check fails any edit
- * to an existing test that is not listed here, so this is where a build
- * declares, before it starts, which tests it intends to change.
+ * Test edits need no declaring: they are ordinary code, and the verifier holds
+ * them to "the existing tests still run" like any other change.
  */
 export async function writeSpec(
   gh: GitHub,
@@ -253,7 +250,7 @@ export async function writeSpec(
     [{ path: workItemPath(id), content: json(next) }],
     `spec: ${id}`,
   );
-  return { id, declaredTestEdits: spec.tests_changed ?? [], commit };
+  return { id, commit };
 }
 
 /* ---------------------------------------------------------------- artifacts */

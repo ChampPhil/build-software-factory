@@ -31,6 +31,7 @@ export interface Policy {
     readonly coverage?: readonly string[];
   };
   readonly pipelines: Readonly<Record<string, { readonly may_change: readonly ChangeKind[]; readonly requires?: "trusted_human_approval" }>>;
+  /** Kept so older settings files still load. Test edits are ordinary code: nothing reads this. */
   readonly tests: { readonly declared_edits: "required" | "off" };
   readonly runner_upgrades?: {
     readonly author?: string;
@@ -105,16 +106,12 @@ export interface PullRequestFacts {
   readonly from_fork: boolean;
   readonly labels: readonly string[];
   readonly changed_files: readonly string[];
-  /** Files this PR adds. New test files are always allowed; editing an existing one must be declared. */
-  readonly added_files?: readonly string[];
   readonly reviews: readonly Review[];
   readonly draft: boolean;
   /** The PR's description, for the evidence a prose practice has to carry. */
   readonly body?: string | null;
   /** Set for factory PRs; absent on human PRs. */
   readonly pipeline?: Pipeline;
-  /** The work item's spec, for the declared-test-edit check. */
-  readonly declared_test_edits?: readonly string[];
   /**
    * Set when a PR labelled `factory:settings` changes the factory's settings
    * file: what moved, judged against the list of settings a person may change.

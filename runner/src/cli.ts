@@ -62,7 +62,7 @@ import { reportApiCalls } from "./lib/apicalls.js";
 import { startSandbox, loadManifest, loadManifestAt, trialSandbox, freezeManifest, needsHost, servesOnHost, serveOnHost, closedEnv, trialMet } from "./commands/sandbox.js";
 import { fetchWorkItem, writeSpec, fetchArtifact, storeMedia } from "./commands/role-io.js";
 import { gardenScan, gardenFile, hardenContext, reviewCollect, reviewWrite } from "./commands/role-steps.js";
-import { runTestsGate, manifestDropsTests } from "./commands/tests-gate.js";
+import { runTestsGate, bothWays, testChain, pickWays, type TestsGateResult } from "./commands/tests-gate.js";
 import { readCoverage } from "./lib/tools.js";
 import { mineCorrections, listSessions, clusterCorrections, candidatesFrom } from "./commands/mine.js";
 import { mineRepo } from "./commands/mine-repo.js";
@@ -1221,7 +1221,7 @@ async function gatesStatic(args: Args): Promise<number> {
 async function gatesCoverage(args: Args): Promise<number> {
   const root = process.cwd();
   const base = baseRef(args);
-  const loaded = loadManifest(root);
+  const loaded = loadManifest(judgeRoot());
   const report = loaded.kind === "ok" ? loaded.manifest.coverage_report : undefined;
   // The PR's pipeline, from the ledger: gardening and hardening are held to
   // the coverage floor but not to diff coverage (fix 20).
@@ -1241,7 +1241,7 @@ async function gatesCoverage(args: Args): Promise<number> {
       pipeline = undefined;
     }
   }
-  const testCmd = sandboxCommand("test", root);
+  const testCmd = sandboxCommand("test");
   // Tests judged by the repository's own check were not run here, so nothing
   // has written the report this gate reads: it is made now.
   const measure = sandboxCommandText("coverage");
@@ -1487,12 +1487,25 @@ type SandboxCommand =
   | { readonly kind: "command"; readonly command: string };
 
 /**
- * The checkers declared in this checkout's sandbox manifest (the pull request
- * head), with the closed environment the sandbox start wrote, so they run
- * like the tests do. Secret values still come only from FACTORY_SANDBOX_ENV.
+ * Where the commands that judge a pull request are read from: the default
+ * branch's copy of the sandbox folder when a workflow fetched one, else the
+ * checkout (outside Actions, the checkout is the only copy). The work being
+ * judged never supplies its own judge. The closed environment the sandbox
+ * start wrote still comes from the checkout: it holds the app's settings, not
+ * the command.
  */
-async function declaredChecks(): Promise<{ checks: readonly import("./commands/sandbox.js").StaticCheck[]; env?: Record<string, string> }> {
-  const loaded = loadManifest(process.cwd());
+function judgeRoot(): string {
+  return trustedRoot() ?? process.cwd();
+}
+
+/**
+ * The checkers declared in the judging copy of the sandbox manifest (the
+ * default branch's, see judgeRoot), with the closed environment the sandbox
+ * start wrote, so they run like the tests do. Secret values still come only
+ * from FACTORY_SANDBOX_ENV.
+ */
+async function declaredChecks(root: string = judgeRoot()): Promise<{ checks: readonly import("./commands/sandbox.js").StaticCheck[]; env?: Record<string, string> }> {
+  const loaded = loadManifest(root);
   const checks = loaded.kind === "ok" ? loaded.manifest.static_checks ?? [] : [];
   if (checks.length === 0) return { checks };
   const { closedEnv } = await import("./commands/sandbox.js");
@@ -1500,7 +1513,7 @@ async function declaredChecks(): Promise<{ checks: readonly import("./commands/s
   return env === null ? { checks } : { checks, env };
 }
 
-function sandboxCommand(name: "test" | "build" | "coverage", root = process.cwd()): SandboxCommand {
+function sandboxCommand(name: "test" | "build" | "coverage", root: string = judgeRoot()): SandboxCommand {
   const loaded = loadManifest(root);
   if (loaded.kind === "missing") return { kind: "no_manifest" };
   if (loaded.kind === "invalid") return { kind: "invalid", errors: loaded.errors };
@@ -1509,8 +1522,8 @@ function sandboxCommand(name: "test" | "build" | "coverage", root = process.cwd(
 }
 
 /** Just the command, for callers that treat "none" and "unknown" alike. */
-function sandboxCommandText(name: "test" | "build" | "coverage"): string | null {
-  const c = sandboxCommand(name);
+function sandboxCommandText(name: "test" | "build" | "coverage", root: string = judgeRoot()): string | null {
+  const c = sandboxCommand(name, root);
   return c.kind === "command" ? c.command : null;
 }
 
@@ -4718,11 +4731,7 @@ async function writeSpecCommand(id: string | undefined, args: Args): Promise<num
   if (id === undefined || typeof from !== "string") die("usage: bsf write-spec ID --from PATH");
   if (await stoppedOnBudget("spec")) return 0;
   const r = await writeSpec(new GitHub({ repo: requireRepo() }), id, from, nowIso(), await specGate(args));
-  process.stdout.write(
-    `spec stored on ${r.id}` +
-      `${r.declaredTestEdits.length > 0 ? `; declares ${r.declaredTestEdits.length} test edit(s)` : ""}\n`,
-  );
-  setOutput("declared_test_edits", r.declaredTestEdits.join(","));
+  process.stdout.write(`spec stored on ${r.id}\n`);
   return 0;
 }
 
@@ -5084,8 +5093,26 @@ async function reviewWriteCommand(args: Args): Promise<number> {
 async function gatesTests(args: Args): Promise<number> {
   const cfg = await factoryConfig();
   const gh = new GitHub({ repo: requireRepo() });
-  const test = sandboxCommand("test");
   const existingCheck = cfg.existing_ci?.test_check ?? null;
+
+  // The default branch's command grades the pull request. A pull request that
+  // changes how tests run is judged both ways: this old way first, then its
+  // own new way (below). With no usable old way (a repair exists for that),
+  // the new way is all there is, and that is recorded in the summary.
+  const checkout = process.cwd();
+  const waysIn = (root: string) => ({
+    test: sandboxCommand("test", root),
+    cmds: { test: sandboxCommandText("test", root), build: sandboxCommandText("build", root), coverage: sandboxCommandText("coverage", root) },
+  });
+  const oldWay = waysIn(judgeRoot());
+  const newWay = judgeRoot() === checkout ? oldWay : waysIn(checkout);
+  const { onlyNewWay, alsoNewWay } = pickWays(
+    { usable: oldWay.test.kind === "command" || oldWay.test.kind === "none", cmds: oldWay.cmds },
+    { runs: newWay.test.kind === "command", cmds: newWay.cmds },
+    judgeRoot() !== checkout,
+  );
+  const way = onlyNewWay ? newWay : oldWay;
+  const test = way.test;
 
   // Not knowing how to test a repo is not the same as the repo having no
   // tests. Reported neutral, it read as "nothing to run" on a repo with a
@@ -5127,45 +5154,11 @@ async function gatesTests(args: Args): Promise<number> {
     }
     if (closed !== null) env = closed;
   }
-  // A command that deselects tests can still exit 0, and the coverage command
-  // replaces the test command when it is set. Either one is a failed sandbox,
-  // including when an existing CI check would have been read as a pass.
-  const dropped = manifestDropsTests(
-    {
-      test: test.kind === "command" ? test.command : null,
-      coverage: sandboxCommandText("coverage"),
-    },
-    env,
-  );
-  if (dropped !== null) {
-    process.stdout.write(`${dropped}\n`);
-    await maybeReportCheck(args, "failure", "Tests were deselected", dropped, "factory/gate-tests");
-    setOutput("tests_source", "deselected");
-    return 1;
-  }
-  const result = await runTestsGate({
-    gh,
-    commit: headSha(),
-    existingCheck,
-    // The build first, where the manifest has one: a test command is written
-    // to follow it (dotnet test --no-build, a compiled test binary), and the
-    // sandbox start runs only the install.
-    command:
-      test.kind === "command"
-        ? (() => {
-            // The coverage command is the tests run so they also write the
-            // report the coverage gate reads: one run, not two.
-            const run = sandboxCommandText("coverage") ?? test.command;
-            const build = sandboxCommandText("build");
-            return build === null ? run : `${build} && ${run}`;
-          })()
-        : null,
-    root: process.cwd(),
-    ...(env === undefined ? {} : { env }),
-    // The sandbox was left down because the repo's own check judges this
-    // commit. If that check never reports, the gate runs the tests itself,
-    // and only then is the sandbox worth starting.
-    ...(env === undefined && test.kind === "command" && existingCheck !== null
+  // The sandbox was left down because the repo's own check judges this
+  // commit. If that check never reports, the gate runs the tests itself,
+  // and only then is the sandbox worth starting.
+  const prepare =
+    env === undefined && test.kind === "command" && existingCheck !== null
       ? {
           prepare: async () => {
             const { startSandbox, closedEnv } = await import("./commands/sandbox.js");
@@ -5178,8 +5171,40 @@ async function gatesTests(args: Args): Promise<number> {
             return closedEnv(workspace) ?? undefined;
           },
         }
-      : {}),
+      : {};
+  // The build first, where the manifest has one: a test command is written to
+  // follow it (dotnet test --no-build, a compiled test binary), and the sandbox
+  // start runs only the install. The coverage command is the tests run so they
+  // also write the report the coverage gate reads: one run, not two.
+  const oldResult = await runTestsGate({
+    gh,
+    commit: headSha(),
+    existingCheck,
+    command: test.kind === "command" ? testChain(way.cmds) : null,
+    root: process.cwd(),
+    ...(env === undefined ? {} : { env }),
+    ...prepare,
   });
+  let result: TestsGateResult = oldResult;
+  if (onlyNewWay) {
+    result = {
+      ...oldResult,
+      summary: `The default branch has no usable way to run the tests, so this pull request's own way was used. That is recorded, not failed. ${oldResult.summary}`,
+    };
+  } else if (alsoNewWay) {
+    // Judged both ways: the default branch's command above, this pull
+    // request's own command now, so what the change does to the run shows.
+    const newResult = await runTestsGate({
+      gh,
+      commit: headSha(),
+      existingCheck: null,
+      command: testChain(newWay.cmds),
+      root: process.cwd(),
+      ...(env === undefined ? {} : { env }),
+      ...prepare,
+    });
+    result = bothWays(oldResult, newResult);
+  }
   process.stdout.write(`${result.summary}\n`);
   await maybeReportCheck(
     args,

@@ -53,6 +53,24 @@ export async function promisesOf(
   store: FactoryStore,
   item: { readonly id: string; readonly pipeline?: string; readonly pr?: number | null; readonly promises?: readonly string[] },
 ): Promise<readonly string[]> {
+  const own = await ownPromises(store, item);
+  return own.length === 0 ? own : [...own, TESTS_STILL_RUN];
+}
+
+/**
+ * A promise every piece of work is held to, whatever it was asked to do.
+ *
+ * Test edits are ordinary code, and so is a change to how tests run: neither
+ * is recognised by a rule. The verifier reads the diff and answers this one,
+ * and code decides pass or fail from its answer like any other promise.
+ */
+export const TESTS_STILL_RUN =
+  "Everything that tested the code before still tests it: no test was skipped, deleted or switched off to get a green result, and if the way tests run was changed, the new way runs at least everything the old way did";
+
+async function ownPromises(
+  store: FactoryStore,
+  item: { readonly id: string; readonly pipeline?: string; readonly pr?: number | null; readonly promises?: readonly string[] },
+): Promise<readonly string[]> {
   if ((item.promises ?? []).length > 0) return item.promises ?? [];
   if (item.pipeline !== "conflict" || typeof item.pr !== "number") return [];
   const ledger = await store.ledger(new Date().toISOString()).catch(() => null);
