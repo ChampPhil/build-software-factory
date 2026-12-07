@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, existsSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { GitHub } from "../lib/github.js";
-import { detectionUsd, type BudgetDoc, type BudgetMeasure } from "./budget.js";
+import { detectionUsd, DETECTION, type BudgetDoc, type BudgetMeasure } from "./budget.js";
 
 /**
  * Holds whose step has ended but never settled: settled from what the step
@@ -123,7 +123,7 @@ async function measureOf(key: string, run: number, deps: SweepDeps): Promise<Fou
   if (m.key !== key) return null;
   if ((m.detection_artifact ?? "") === "") return { m, detUsd: null, complete: true };
   const det = await deps.artifact(run, m.detection_artifact);
-  return { m, detUsd: det === null ? null : detectionUsd(det, "claude-haiku-5-5", deps.log), complete: det !== null };
+  return { m, detUsd: det === null ? null : detectionUsd(det, DETECTION.model, deps.log), complete: det !== null };
 }
 
 /** The real lookups, through the gh CLI. */

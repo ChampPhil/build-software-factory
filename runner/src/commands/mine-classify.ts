@@ -45,11 +45,12 @@ import {
   candidatesFrom, clusterCorrections, type Correction, type MineReport,
 } from "./mine.js";
 import { noInstructionReason } from "./corrections.js";
+import { LIMITS, limit } from "../lib/limits.js";
 import type { BugFinding, GithubMining, ReviewFinding } from "./mine-github.js";
 import type { FixFinding, RepoMining } from "./mine-repo.js";
 
 /** A chat turn at or above this already reads as a correction. It skips the model. */
-export const STRONG_CONFIDENCE = 0.7;
+export const STRONG_CONFIDENCE = LIMITS.mining_strong_confidence.default;
 
 export interface SearchedCounts {
   readonly session_searches: number;
@@ -142,7 +143,7 @@ export function splitFindings(opts: {
   const session = opts.session.filter((c) => instructive(c.text));
   const clear: Correction[] = [
     ...opts.repo.asCorrections.filter((c) => c.source !== "prose_rule"),
-    ...session.filter((c) => c.confidence >= STRONG_CONFIDENCE),
+    ...session.filter((c) => c.confidence >= limit("mining_strong_confidence")),
   ];
   const pending: AmbiguousItem[] = [
     ...opts.repo.prose.map((p, i) => ({
@@ -152,7 +153,7 @@ export function splitFindings(opts: {
       at: null,
       session: `${p.file}:${p.line}`,
     })),
-    ...session.filter((c) => c.confidence < STRONG_CONFIDENCE).map((c) => ({
+    ...session.filter((c) => c.confidence < limit("mining_strong_confidence")).map((c) => ({
       id: `chat:${c.session}:${c.text.slice(0, 24)}`,
       source: "agent_chat" as const,
       text: c.text,

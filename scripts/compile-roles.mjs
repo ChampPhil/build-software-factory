@@ -61,7 +61,7 @@ try {
   run("git", ["config", "user.name", "ci"], scratch);
   run("git", ["add", "-A"], scratch);
   run("git", ["commit", "-qm", "scratch"], scratch);
-  run("gh", ["aw", "compile", "--approve"], scratch);
+  run("gh", ["aw", "compile", "--strict", "--approve"], scratch);
 
   const out = join(repo, "templates", "compiled");
   let stale = 0;

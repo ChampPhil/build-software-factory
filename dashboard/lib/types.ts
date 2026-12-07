@@ -294,7 +294,7 @@ export interface CandidatesFile {
     readonly occurrences: number;
     readonly first_seen?: string;
     readonly last_seen?: string;
-    readonly sources: readonly { readonly kind: string; readonly quote?: string; readonly pr?: number; readonly commit?: string; readonly at?: string }[];
+    readonly sources: readonly { readonly kind: string; readonly quote?: string; readonly origin?: string; readonly pr?: number; readonly commit?: string; readonly at?: string }[];
     readonly proposed_fix: "api_change" | "static_rule" | "verification" | "context";
     readonly status: "pending" | "accepted" | "rejected" | "installed";
     readonly critical_logic?: boolean;

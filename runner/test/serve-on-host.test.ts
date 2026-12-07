@@ -29,10 +29,13 @@ describe("a sandbox that needs the runner", () => {
       manifest: { ...base, commands: { ...base.commands, run }, app_url: `http://127.0.0.1:${port}/` },
       workspace: dir, env: { WHO: "the sandbox", BSF_SUPERVISOR_GRACE_MS: "0" }, infoFile: info, log: () => {},
     });
-    expect(r.url).toBe(`http://host.docker.internal:${HOST_APP_PORT}/`);
-    expect(JSON.parse(readFileSync(info, "utf8")).url).toBe(r.url);
+    // The port is the first free one in the pool, and the info file says which.
+    const chosen = JSON.parse(readFileSync(info, "utf8")) as { url: string; ports: { app: number } };
+    expect(chosen.ports.app).toBeGreaterThanOrEqual(HOST_APP_PORT);
+    expect(r.url).toBe(`http://host.docker.internal:${chosen.ports.app}/`);
+    expect(chosen.url).toBe(r.url);
     await new Promise((res) => setTimeout(res, 500));
-    const body = await (await fetch(`http://127.0.0.1:${HOST_APP_PORT}/`)).text();
+    const body = await (await fetch(`http://127.0.0.1:${chosen.ports.app}/`)).text();
     expect(body).toBe("hello from the sandbox");
 
     // The agent edits the workspace; the app on the runner picks it up.
@@ -42,7 +45,7 @@ describe("a sandbox that needs the runner", () => {
     let after = "";
     for (let i = 0; i < 20 && !after.includes("restarted"); i++) {
       await new Promise((res) => setTimeout(res, 500));
-      after = await fetch(`http://127.0.0.1:${HOST_APP_PORT}/`).then((r) => r.text(), () => "");
+      after = await fetch(`http://127.0.0.1:${chosen.ports.app}/`).then((r) => r.text(), () => "");
     }
     expect(after).toBe("hello from the sandbox, restarted");
   }, 90_000);

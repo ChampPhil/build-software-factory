@@ -1,6 +1,8 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { candidateId } from "../lib/ids.js";
+import { LIMITS, limit } from "../lib/limits.js";
+import { originFromTime } from "../lib/candidate-rules.js";
 import type { Harness, Candidate, CandidateSource, CandidateSourceKind } from "../lib/types.js";
 import {
   ensureMemex,
@@ -92,7 +94,7 @@ const SIGNALS: readonly { readonly name: string; readonly re: RegExp; readonly w
 ];
 
 /** Below this, a turn is somebody thinking aloud rather than correcting. */
-export const CORRECTION_THRESHOLD = 0.4;
+export const CORRECTION_THRESHOLD = LIMITS.mining_correction_threshold.default;
 
 export function scoreCorrection(text: string): { confidence: number; signals: readonly string[] } {
   const signals: string[] = [];
@@ -365,7 +367,7 @@ export async function mineCorrections(opts: MineOptions): Promise<MineReport> {
     return { available: false, corrections: [], searched: 0, note: skipped };
   }
 
-  const threshold = opts.threshold ?? CORRECTION_THRESHOLD;
+  const threshold = opts.threshold ?? limit("mining_correction_threshold");
   const excluded = new Set(opts.excludeSessions ?? []);
   const seen = new Map<string, Correction>();
   let searched = 0;
@@ -666,8 +668,8 @@ export function candidatesFrom(
           kind: sourceKind(c.source),
           ...(harness === undefined ? {} : { harness }),
           session: c.session,
-          // Already redacted when the correction was kept, not here.
-          quote: c.text.slice(0, 500),
+          // The person's words stay on their machine. The repo gets where the rule came from, never the text.
+          origin: originFromTime(c.at),
           ...(c.at === null ? {} : { at: c.at }),
         };
       }),

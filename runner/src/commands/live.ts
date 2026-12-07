@@ -17,6 +17,7 @@ import { awfCost } from "../lib/awf-cost.js";
 import { activityFrom, type Activity, BUDGET_DONE } from "../lib/stream-events.js";
 import { redact } from "./mine.js";
 import { rateLimited } from "../lib/github.js";
+import { limit, LIMITS } from "../lib/limits.js";
 
 export const LIVE_CHECK_PREFIX = "factory/live: ";
 export const STATUS_MARK = (workItem: string): string => `<!-- bsf:status:${workItem} -->`;
@@ -40,9 +41,9 @@ export function withProgressLine(body: string, line: string | null): string {
   const marker = /^<!-- bsf:pr-report v1 -->\n/;
   return marker.test(rest) ? rest.replace(marker, (m) => `${m}${block}`) : `${block}\n${rest}`;
 }
-export const PUBLISH_EVERY_MS = 30_000;
-export const HEARTBEAT_MS = 120_000;
-export const COMMENT_EVERY_MS = 120_000;
+export const PUBLISH_EVERY_MS = LIMITS.progress_publish_seconds.default * 1000;
+export const HEARTBEAT_MS = LIMITS.progress_heartbeat_seconds.default * 1000;
+export const COMMENT_EVERY_MS = LIMITS.progress_comment_seconds.default * 1000;
 /** How many lines a check shows. */
 export const FEED_LINES = 12;
 /** How many lines a step keeps, and so how many its record shows once it has ended. */
@@ -290,8 +291,8 @@ export async function setStatus(
 export function shouldPublish(o: { readonly changed: boolean; readonly lastAt: number | null; readonly now: number; readonly every?: number; readonly heartbeat?: number }): boolean {
   if (o.lastAt === null) return true;
   const since = o.now - o.lastAt;
-  if (o.changed && since >= (o.every ?? PUBLISH_EVERY_MS)) return true;
-  return since >= (o.heartbeat ?? HEARTBEAT_MS);
+  if (o.changed && since >= (o.every ?? limit("progress_publish_seconds") * 1000)) return true;
+  return since >= (o.heartbeat ?? limit("progress_heartbeat_seconds") * 1000);
 }
 
 /** What the reporter needs from the outside: files and GitHub. */
@@ -417,7 +418,7 @@ export class LiveReporter {
       this.state = { ...this.state, plan };
     }
     const now = this.io.now();
-    if (!force && this.lastComment !== null && now.getTime() - this.lastComment < COMMENT_EVERY_MS) return;
+    if (!force && this.lastComment !== null && now.getTime() - this.lastComment < limit("progress_comment_seconds") * 1000) return;
     this.commentId = await this.io.upsertComment(this.commentId, statusComment(this.state, this.links, now));
     this.lastComment = now.getTime();
   }

@@ -102,7 +102,7 @@ permissions:
 # baseline is only the two hosts the Playwright tool always fetches. Hosts
 # this repo's app calls are the manifest's egress array, merged into the
 # firewall config when the agent starts. The template never names a vendor.
-strict: false
+strict: true
 network:
   allowed:
     - cdn.playwright.dev
@@ -243,76 +243,6 @@ pre-agent-steps:
       cp -R "$RUNNER_TEMP/bsf/." /tmp/gh-aw/agent/bsf/bin/
       chmod +x /tmp/gh-aw/agent/bsf/bin/*
       /tmp/gh-aw/agent/bsf/bin/bsf --version
-  - name: Let the firewall reach the hosts this repo's manifest lists
-    shell: bash
-    env:
-      FACTORY_EGRESS_MANIFEST: ${{ env.BSF_TRUSTED_ROOT }}/.factory/sandbox/manifest.json
-    run: |
-      node --input-type=module << 'EOF'
-      import { appendFileSync, chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
-      import { spawnSync } from "node:child_process";
-
-      /**
-       * Hosts from a sandbox manifest that the firewall will accept.
-       *
-       * A match-all domain is rejected when the agent starts, so `*` and
-       * `*.*` are dropped. What remains is merged into the compiled allow
-       * list. The template itself never names a vendor. Builder and verifier
-       * read the default branch's manifest, so a pull request cannot widen
-       * the firewall by editing its own copy.
-       *
-       * manifestPath: path to `.factory/sandbox/manifest.json`. Missing or
-       * unreadable files yield an empty list.
-       */
-      function egressHosts(manifestPath) {
-        if (!existsSync(manifestPath)) return [];
-        const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
-        const listed = Array.isArray(manifest.egress) ? manifest.egress : [];
-        return listed.filter((host) => typeof host === "string" && host !== "*" && host !== "*.*" && /^(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host));
-      }
-
-      const hosts = egressHosts(process.env.FACTORY_EGRESS_MANIFEST ?? "").join(",");
-      if (process.env.GITHUB_ENV) appendFileSync(process.env.GITHUB_ENV, `FACTORY_EGRESS_HOSTS=${hosts}\n`);
-      const awf = "/usr/local/bin/awf";
-      const real = "/usr/local/bin/awf.real";
-      if (!existsSync(awf)) {
-        console.log("AWF is not installed yet; the compiled allow list stands");
-        process.exit(0);
-      }
-      const wrapper = `#!/bin/bash
-      set -euo pipefail
-      config=""
-      prev=""
-      for arg in "$@"; do
-        if [ "$prev" = "--config" ]; then config="$arg"; fi
-        prev="$arg"
-      done
-      if [ -n "\${FACTORY_EGRESS_HOSTS:-}" ] && [ -n "$config" ] && [ -f "$config" ]; then
-        FACTORY_EGRESS_CONFIG="$config" node --input-type=module -e '
-          import { readFileSync, writeFileSync } from "node:fs";
-          const path = process.env.FACTORY_EGRESS_CONFIG;
-          const extra = (process.env.FACTORY_EGRESS_HOSTS || "").split(",").map((s) => s.trim()).filter(Boolean);
-          const cfg = JSON.parse(readFileSync(path, "utf8"));
-          cfg.network = cfg.network || {};
-          const have = new Set(cfg.network.allowDomains || []);
-          for (const host of extra) have.add(host);
-          cfg.network.allowDomains = [...have];
-          writeFileSync(path, JSON.stringify(cfg));
-        '
-      fi
-      exec /usr/local/bin/awf.real "$@"
-      `;
-      writeFileSync("/tmp/awf-wrap", wrapper.split("\n").map((line) => line.trimStart()).join("\n"));
-      chmodSync("/tmp/awf-wrap", 0o755);
-      if (!existsSync(real)) {
-        const moved = spawnSync("sudo", ["mv", awf, real], { stdio: "inherit" });
-        if (moved.status !== 0) process.exit(moved.status ?? 1);
-      }
-      const copied = spawnSync("sudo", ["cp", "/tmp/awf-wrap", awf], { stdio: "inherit" });
-      if (copied.status !== 0) process.exit(copied.status ?? 1);
-      const marked = spawnSync("sudo", ["chmod", "+x", awf], { stdio: "inherit" });
-      if (marked.status !== 0) process.exit(marked.status ?? 1);
-      EOF
   # The conventions this repository writes down for agents: AGENTS.md,
   # CLAUDE.md, .claude/skills/ and anything policy.yaml declares. Resolved on
   # every run rather than recorded at setup, so a file the owners added today
@@ -626,6 +556,12 @@ do not start the app or source `.runtime.env` yourself.
    A change you have not clicked is not done. When the change has no screen,
    exercise it through the running app. The side effect is the proof.
    - Run the manifest's `test` command, and any lint or type check the runbook names.
+     When the app runs on the runner (`app.json` lists a `url`), ask the runner
+     to run them instead of running them yourself: `bsf sandbox run test`,
+     `bsf sandbox run build`, `bsf sandbox run coverage` or
+     `bsf sandbox run check NAME`. They run beside the app, where the network is
+     open, so tests that call the app's outside hosts work. They run only the
+     commands the manifest names, and what they print has secrets replaced.
    - Open the running app. Use the manifest's `run` command and `app_url`, or
      `app.json`'s `url` when that file exists. Load the test-user session first
      when one is set. Do what a user would do on the screen this change affects,
