@@ -346,7 +346,7 @@ describe("a failed verification (the PR #72 case)", () => {
     expect(comment).toContain("Attempt 1 did not pass");
     expect(comment).toContain("attempt 2 of 3");
     expect(comment).toContain("Loading state shows a skeleton header");
-    expect(comment).toContain("nothing is needed from you");
+    expect(comment).toContain("Nothing is needed from you");
   });
 
   it("does not use an attempt when the verifier never judged the change; it runs the verifier again", async () => {

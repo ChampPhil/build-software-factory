@@ -2,6 +2,7 @@ import { checkRunId, failedStepOf, neverStarted, type JobFact } from "@bsf/share
 import type { GitHub } from "../lib/github.js";
 import { FactoryStore, json } from "../lib/store.js";
 import type { Complete } from "./chief-of-staff.js";
+import { judgeReadable, sendBack } from "../lib/readable.js";
 
 /**
  * The one place that explains a failure (fix 3).
@@ -141,9 +142,21 @@ export function factsOnly(e: FailureEvidence): Explanation {
  */
 export async function explainFailure(e: FailureEvidence, complete: Complete | null): Promise<Explanation> {
   if (complete === null) return factsOnly(e);
-  const done = await complete(SYSTEM, `Evidence (JSON):\n${JSON.stringify(e)}`);
-  if (done === null || done.error !== undefined) return factsOnly(e);
-  return parseExplanation(done.text) ?? factsOnly(e);
+  const ask = async (extra: string): Promise<Explanation | null> => {
+    const done = await complete(SYSTEM, `Evidence (JSON):\n${JSON.stringify(e)}${extra}`);
+    return done === null || done.error !== undefined ? null : parseExplanation(done.text);
+  };
+  const first = await ask("");
+  if (first === null) return factsOnly(e);
+  // Fix 9: the person reads this, so it is asked whether they would understand it
+  // on first reading. If not, the writer gets the reason and one more try; if that
+  // is no better either, the facts alone, which claim nothing they do not know.
+  const asked = await judgeReadable(complete, "the explanation of why a step of an automated software factory failed", `${first.cause}\n${first.action}`);
+  if (asked.ok) return first;
+  const second = await ask(`\n\n${sendBack("Your first explanation", asked.reason)}`);
+  if (second === null) return factsOnly(e);
+  const again = await judgeReadable(complete, "the explanation of why a step of an automated software factory failed", `${second.cause}\n${second.action}`);
+  return again.ok ? second : factsOnly(e);
 }
 
 /* ---------------------------------------------------------- repo-wide block */

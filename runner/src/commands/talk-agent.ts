@@ -15,6 +15,8 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { effectiveAssociation, type GitHub } from "../lib/github.js";
 import { priceRequest } from "../lib/prices.js";
+import { judgeReadable, sendBack } from "../lib/readable.js";
+import type { Complete } from "./chief-of-staff.js";
 import { FactoryStore, workItemPath } from "../lib/store.js";
 import type { Association, Policy } from "../lib/types.js";
 import {
@@ -102,6 +104,8 @@ export interface TalkOptions {
   readonly log?: (line: string) => void;
   readonly pollMs?: number;
   readonly itemWaitMs?: number;
+  /** One cheap model call that judges the plan for the reader. Without it the plan is posted as written. */
+  readonly judge?: Complete | null;
 }
 
 const MAX_REQUESTS_PER_TURN = 30;
@@ -536,6 +540,7 @@ class Conversation {
     if (this.messages.at(-1)?.role === "assistant") this.messages.push({ role: "user", content: "(They asked you to carry on.)" });
     this.push("user", this.stateLine());
     let proposal: Omit<Summary, "version" | "at" | "comment"> | null = null;
+    let proposalSentBack = false;
     let agreeing: number | null = null;
     let stop: { kind: "done" | "unwanted"; reason: string } | null = null;
     let note = "";
@@ -579,8 +584,16 @@ class Conversation {
         let isError = false;
         if (call.name === "propose_promises") {
           const read = readProposal(input);
+          // Fix 9: the person reads this, so it is asked whether they would understand it on first
+          // reading. Not understood: it goes back to the writer once, with the reason.
+          const asked = read === null || this.o.judge === undefined || this.o.judge === null || proposalSentBack
+            ? { ok: true, reason: "" }
+            : await judgeReadable(this.o.judge, "the plan for a request, shown to the person who asked for it: what will be built and the promises it is checked against", [read.build, ...read.promises].join("\n"));
           if (read === null) [content, isError] = ["build must be a sentence, promises a non-empty list of sentences, decisions and left_out lists of strings", true];
-          else {
+          else if (!asked.ok) {
+            proposalSentBack = true;
+            [content, isError] = [`Not posted. ${sendBack("This plan", asked.reason)} Keep the long detail in the details field.`, true];
+          } else {
             proposal = read;
             content = "Posted below your message for them to agree to. Add at most one sentence.";
           }

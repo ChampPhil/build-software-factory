@@ -50,6 +50,36 @@ describe("storing a role's report", () => {
     expect(JSON.parse(data.get("reports/wi_X/builder.json")!).media_prefix).toBe("reports/2026-11-21/wi_X/builder-2");
   });
 
+  const tooLong = (): string => {
+    const dir = mkdtempSync(join(tmpdir(), "bsf-report-"));
+    writeFileSync(join(dir, "report.json"), JSON.stringify({ schema: "pr-report/1", summary: ["x".repeat(230)], blocks: [], technical: "t.md" }));
+    writeFileSync(join(dir, "t.md"), "# How");
+    return dir;
+  };
+
+  it("never cuts a summary line: with no model it goes back to the writer, whole, with the numbers", async () => {
+    await expect(storeReport({ gh: { repo: "o/r" } as never, dir: tooLong(), role: "builder", workItem: "wi_X", attempt: 1, now: "2026-11-21T00:00:00Z" })).rejects.toThrow(
+      /Summary line 1 is 230 characters. The limit is 200/,
+    );
+  });
+
+  it("writes a long line again, judges the summary for the reader, and says both on the report", async () => {
+    const calls: string[] = [];
+    // One fake model: judges the first reading "no", then accepts, and shortens when asked to.
+    let judged = 0;
+    const complete = async (system: string) => {
+      calls.push(system.split("\n")[0]!);
+      if (system.startsWith("You rewrite one text so it is shorter")) return { text: "Adds a CSV export button to the reports page.", tokensIn: 1, tokensOut: 1 };
+      if (system.startsWith("You rewrite lines")) return { text: JSON.stringify({ lines: ["Adds a CSV export button to the reports page."] }), tokensIn: 1, tokensOut: 1 };
+      judged += 1;
+      return { text: judged === 1 ? '{"ok": false, "reason": "it starts from a setting name."}' : '{"ok": true, "reason": ""}', tokensIn: 1, tokensOut: 1 };
+    };
+    const r = await storeReport({ gh: { repo: "o/r" } as never, dir: tooLong(), role: "builder", workItem: "wi_X", attempt: 1, now: "2026-11-21T00:00:00Z", complete });
+    expect(r!.report.summary).toEqual(["Adds a CSV export button to the reports page."]);
+    expect((r!.degraded ?? []).join(" ")).toMatch(/Summary line 1 was too long, so it was written again/);
+    expect((r!.degraded ?? []).join(" ")).toMatch(/The summary was hard to read on first sight/);
+  });
+
   it("refuses a report whose shape is wrong, which shortening cannot fix", async () => {
     const dir = mkdtempSync(join(tmpdir(), "bsf-report-"));
     // A path that climbs out of the report directory is never accepted.

@@ -545,7 +545,7 @@ describe("clearHeldChange", () => {
     seed("in_review");
     for (const v of [null, "failure"]) {
       const { gh: g, sent } = gh(v, ["factory:in-progress"]);
-      expect(await clearHeldChange({ gh: g, pr: 5, now })).toContain("has not passed");
+      expect(await clearHeldChange({ gh: g, pr: 5, now })).toContain("have not passed");
       expect(sent).toEqual([]);
     }
   });
@@ -553,8 +553,8 @@ describe("clearHeldChange", () => {
   it("leaves a change that is not held, or not a factory change, alone", async () => {
     seed("running");
     const a = gh("success", []);
-    expect(await clearHeldChange({ gh: a.gh, pr: 5, now })).toContain("not held");
-    expect(await clearHeldChange({ gh: a.gh, pr: 99, now })).toContain("not a factory change");
+    expect(await clearHeldChange({ gh: a.gh, pr: 5, now })).toContain("not stopped");
+    expect(await clearHeldChange({ gh: a.gh, pr: 99, now })).toContain("not one the factory opened");
     expect(a.sent).toEqual([]);
   });
 
