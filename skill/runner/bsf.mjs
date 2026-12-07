@@ -27591,12 +27591,33 @@ var init_report = __esm({
   }
 });
 
+// ../shared/dist/spend.js
+function daysWindow(now, days) {
+  const to = new Date(Date.parse(now) + 1).toISOString();
+  return { from: new Date(Date.parse(now) - days * 864e5).toISOString(), to, words: `the last ${days} days` };
+}
+function spentIn(charges, w) {
+  const from = Date.parse(w.from);
+  const to = Date.parse(w.to);
+  const total = charges.reduce((n, c) => {
+    const t = Date.parse(c.at);
+    return t >= from && t < to ? n + (c.cost_usd ?? 0) : n;
+  }, 0);
+  return Math.round(total * 100) / 100;
+}
+var init_spend = __esm({
+  "../shared/dist/spend.js"() {
+    "use strict";
+  }
+});
+
 // ../shared/dist/index.js
 var init_dist = __esm({
   "../shared/dist/index.js"() {
     "use strict";
     init_summary();
     init_report();
+    init_spend();
   }
 });
 
@@ -34243,7 +34264,8 @@ function runRollup(input) {
       ...automation_rate === void 0 ? {} : { automation_rate },
       human_interactions_per_pr,
       revert_rate,
-      spend_usd: round2(inWindow.reduce((a, r) => a + r.cost_usd, 0)),
+      // The shared sum, each run's charges dated by when it ended.
+      spend_usd: spentIn(inWindow.map((r) => ({ at: r.ended_at, cost_usd: r.cost_usd })), daysWindow(input.now, input.windowDays)),
       cycle_time_p50_sec: percentile(cycleTimes, 50),
       cycle_time_p90_sec: percentile(cycleTimes, 90),
       by_pipeline: byPipeline,
@@ -34308,6 +34330,7 @@ var HARDENING_BREAKER_LIMIT, OPEN_STATUSES, SHARE_OF;
 var init_rollup = __esm({
   "src/commands/rollup.ts"() {
     "use strict";
+    init_dist();
     init_intake();
     HARDENING_BREAKER_LIMIT = 5;
     OPEN_STATUSES = /* @__PURE__ */ new Set(["queued", "running", "in_review", "queued_to_merge", "escalated", "waiting_trust", "needs_info", "in_conversation"]);

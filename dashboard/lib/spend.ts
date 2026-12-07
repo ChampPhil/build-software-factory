@@ -1,3 +1,4 @@
+import { monthWindow, spentIn } from "@bsf/shared";
 import { SHARE_OF, type ShareUse } from "./metrics";
 import type { Pipeline, RunFile } from "./types";
 
@@ -37,10 +38,9 @@ export interface StepRecord {
 
 const monthOf = (iso: string): string => iso.slice(0, 7);
 
-/** What the factory spent in a month: the sum of every step record, nothing else. */
+/** What the factory spent in a month: the sum of every step record, nothing else, by the one shared sum. */
 export function spendFromSteps(steps: readonly StepRecord[], month: string): number {
-  const total = steps.filter((s) => monthOf(s.at) === month).reduce((n, s) => n + (s.cost_usd ?? 0), 0);
-  return Math.round(total * 100) / 100;
+  return spentIn(steps, monthWindow(month));
 }
 
 /** Billed Actions minutes for the month, counting only steps that were measured. */

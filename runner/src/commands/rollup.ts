@@ -1,3 +1,4 @@
+import { daysWindow, spentIn } from "@bsf/shared";
 import type { Pipeline } from "../lib/types.js";
 import { chooseDispatches, type QueuedItem } from "./intake.js";
 
@@ -223,7 +224,8 @@ export function runRollup(input: RollupInput): RollupResult {
       ...(automation_rate === undefined ? {} : { automation_rate }),
       human_interactions_per_pr,
       revert_rate,
-      spend_usd: round2(inWindow.reduce((a, r) => a + r.cost_usd, 0)),
+      // The shared sum, each run's charges dated by when it ended.
+      spend_usd: spentIn(inWindow.map((r) => ({ at: r.ended_at, cost_usd: r.cost_usd })), daysWindow(input.now, input.windowDays)),
       cycle_time_p50_sec: percentile(cycleTimes, 50),
       cycle_time_p90_sec: percentile(cycleTimes, 90),
       by_pipeline: byPipeline,
