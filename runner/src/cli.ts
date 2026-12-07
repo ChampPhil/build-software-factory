@@ -1546,6 +1546,15 @@ async function factoryConfig(): Promise<FactoryConfig> {
   return doc ?? {};
 }
 
+/**
+ * The factory's one cheap model call, for judging and rewriting text a person
+ * will read. Null when the step has no key, in which case text is shown as written.
+ */
+async function cheapComplete(): Promise<import("./commands/chief-of-staff.js").Complete | null> {
+  const key = process.env["ANTHROPIC_API_KEY"] ?? "";
+  return key === "" ? null : (await import("./commands/chief-of-staff.js")).anthropicComplete(key, "claude-haiku-5-5");
+}
+
 function nowIso(): string {
   return new Date().toISOString();
 }
@@ -2085,8 +2094,7 @@ ${words.reason}. ${words.action}.
     const { failStep } = await import("./commands/run-lifecycle.js");
     const gh = new GitHub({ repo: requireRepo() });
     // The explainer's one cheap model call; without the key the facts alone are used.
-    const key = process.env["ANTHROPIC_API_KEY"] ?? "";
-    const complete = key === "" ? null : (await import("./commands/chief-of-staff.js")).anthropicComplete(key, "claude-haiku-5-5");
+    const complete = await cheapComplete();
     const r = await failStep({ gh, workItem: third, step: args["step"], runId: process.env["GITHUB_RUN_ID"] ?? "", now: new Date().toISOString(), complete });
     process.stdout.write(`${r.action}: ${r.reason}\n`);
     setOutput("recovered", String(r.recovered));
@@ -4894,6 +4902,7 @@ async function reportCommand(second: string | undefined, args: Args): Promise<nu
       gh, dir, role, workItem, attempt: Number.isInteger(attempt) && attempt > 0 ? attempt : 1, now: nowIso(),
       ...(typeof args["commit"] === "string" && args["commit"] !== "" ? { commit: args["commit"] } : {}),
       ...(notes.length === 0 ? {} : { notes }),
+      complete: await cheapComplete(),
     });
     if (r === null) {
       process.stdout.write(`the ${role} wrote no report\n`);
@@ -4993,6 +5002,7 @@ async function reportCommand(second: string | undefined, args: Args): Promise<nu
       extraFocus: (extra.focus ?? []).filter((f) => f.title !== "" && f.detail !== ""),
       links: extra.links ?? [],
       now: nowIso(),
+      complete: await cheapComplete(),
     });
     writeFileSync(out, r.body);
     writeFileSync(`${out}.problems.json`, JSON.stringify(r.problems));

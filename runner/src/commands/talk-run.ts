@@ -1,6 +1,7 @@
 import { TALK_LIMIT_USD } from "@bsf/shared";
 import Anthropic from "@anthropic-ai/sdk";
 import type { GitHub } from "../lib/github.js";
+import { anthropicComplete } from "./chief-of-staff.js";
 import { runId as newRunId } from "../lib/ids.js";
 import { PRICES } from "../lib/prices.js";
 import { FactoryStore, json, runPath } from "../lib/store.js";
@@ -97,6 +98,8 @@ export async function talkRun(o: TalkRunOptions): Promise<TalkReport> {
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     clock: realClock,
     log: o.log,
+    // Cents a plan: the one cheap call that asks whether the person would understand it.
+    judge: o.apiKey === undefined || o.apiKey === "" ? null : anthropicComplete(o.apiKey, "claude-haiku-5-5"),
   });
   await finish(o, s.model, key, startedAt, report);
   return report;

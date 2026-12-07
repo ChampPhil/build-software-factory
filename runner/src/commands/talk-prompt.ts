@@ -17,7 +17,7 @@ const tool = (name: string, description: string, properties: Record<string, unkn
 export const TALK_TOOLS: readonly ToolDefinition[] = [
   ...REPO_TOOLS,
   tool("propose_promises", "Post what will be built as a list of promises, for the person to agree to. Call it only when you could build it with nothing left to guess, and only after you searched the code for every place each named thing happens. Nothing is built until they agree.", {
-    build: { type: "string", description: "What the person will see or be able to do, and why, in a few plain lines. Only what they need to agree to." },
+    build: { type: "string", description: "What the person will see or be able to do, and why, in a few plain lines. Only what they need to agree to. Start from what they see; never from a setting, file, table or code name." },
     promises: strings("Each thing that must be true when the work is done, one plain sentence each, checkable on the running app. Cover every way the thing can happen that your search found, each by what a person does, not by file name. The work passes only when every promise holds."),
     decisions: strings("Each decision the person made, one line each. Empty if they made none."),
     left_out: strings("What is deliberately not part of this, one line each. Empty if nothing."),

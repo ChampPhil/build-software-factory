@@ -1,5 +1,6 @@
 import { scopeOf, scopesOverlap, filesNamedIn } from "../lib/scope.js";
 import { setStatus } from "./live.js";
+import * as say from "../lib/messages.js";
 import { setPhase, withPhase, phasesAtFinish, type PhaseEntry } from "./phase.js";
 import { BUDGET_REASON, BUDGET_REMEDY, budgetComment, budgetGateReason, budgetReason, type BudgetStop } from "../lib/budget-stop.js";
 import { closePullWithReason, notFound } from "../lib/github.js";
@@ -948,7 +949,7 @@ export function retryComment(
   failures: { verifier?: VerifierSection; items?: { check: string; title: string | null }[] } | null,
 ): string {
   const lines = [
-    `**Attempt ${report.attempt - 1} did not pass.** The factory is already trying again as attempt ${report.attempt} of ${maxAttempts}; nothing is needed from you.`,
+    say.retryOpening(report.attempt - 1, report.attempt, maxAttempts),
     "",
   ];
   const findings = failures?.verifier?.findings ?? [];
@@ -983,24 +984,24 @@ export async function clearHeldChange(opts: {
   const now = opts.now();
   const ledger = await store.ledger(now);
   const open = ledger.open.find((o) => o.pr === opts.pr);
-  if (open === undefined) return `#${opts.pr} is not a factory change in the ledger`;
-  if (open.status !== "in_review" && open.status !== "escalated") return `${open.work_item} is ${open.status}, not held`;
+  if (open === undefined) return say.notOurChange(opts.pr);
+  if (open.status !== "in_review" && open.status !== "escalated") return say.notStopped(open.work_item, open.status);
   // Gates that pass on half-done work do not finish it. A verifier's own stop
   // is another matter: a later pass of the gates is the judgment it lacked.
   const last = (await store.get<WorkItemDoc>(workItemPath(open.work_item), "work-item"))?.runs?.at(-1);
   const summary = last === undefined ? "" : (await store.data.readJson<{ summary?: string }>(runPath(last)).catch(() => null))?.summary ?? "";
   if (summary.toLowerCase().startsWith(BUDGET_REASON) && !summary.includes("the verifier step")) {
-    return `#${opts.pr} holds work that stopped on budget, so it is not cleared`;
+    return say.stoppedOnMoney(opts.pr);
   }
   const pull = await opts.gh.pull(opts.pr);
   const checks = await gateChecks(opts.gh, pull.head.sha);
   const agg = checks.find((c) => c.name === GATES_CHECK);
   if (agg === undefined || agg.status !== "completed" || agg.conclusion !== "success") {
-    return `${GATES_CHECK} has not passed on ${pull.head.sha.slice(0, 7)}`;
+    return say.checksNotPassed();
   }
   const names = new Set((pull.labels ?? []).map((l) => l.name));
   const stale = ["factory:escalated", "factory:in-progress"].filter((n) => names.has(n));
-  if (!pull.draft && stale.length === 0 && names.has("factory:cleared")) return `#${opts.pr} is already cleared`;
+  if (!pull.draft && stale.length === 0 && names.has("factory:cleared")) return say.alreadyCleared(opts.pr);
 
   await opts.gh.markReady(opts.pr);
   for (const n of stale) {
@@ -1019,7 +1020,7 @@ export async function clearHeldChange(opts: {
       `${open.work_item} cleared: its gates passed after a sandbox repair`,
     );
   }
-  return `cleared ${open.work_item} (#${opts.pr}): the gates passed on ${pull.head.sha.slice(0, 7)}`;
+  return say.cleared(open.work_item, opts.pr);
 }
 
 /**
@@ -1081,16 +1082,16 @@ export async function retryReviewedItem(opts: {
   // A reviewer's change request is about a change whose gates may well be
   // green, so the state of the gates does not decide whether it is acted on.
   if (asked === undefined && (agg === undefined || agg.status !== "completed")) {
-    return { kind: "nothing", reason: `the gates have not reported on ${head.slice(0, 7)} yet, so there is nothing to retry; they are still running or waiting to start` };
+    return { kind: "nothing", reason: say.retryChecksRunning() };
   }
   if (asked === undefined && agg !== undefined && (agg.conclusion === "success" || agg.conclusion === "neutral" || agg.conclusion === "skipped")) {
-    return { kind: "nothing", reason: `the gates passed on ${head.slice(0, 7)}; this change is waiting to be merged, not waiting for a retry` };
+    return { kind: "nothing", reason: say.retryWaitingToMerge() };
   }
   if (asked !== undefined && (item.revisions ?? 0) >= MAX_REVISIONS) {
-    return { kind: "nothing", reason: `it has already been revised ${MAX_REVISIONS} times on a reviewer's request, which is as many as the factory does by itself; edit the PR by hand or open a new request` };
+    return { kind: "nothing", reason: say.retryRevisedEnough(MAX_REVISIONS) };
   }
   if ((await opts.gh.pull(pr)).labels.some((l) => l.name === HOLD_LABEL)) {
-    return { kind: "nothing", reason: `the PR carries the \`${HOLD_LABEL}\` label; remove it to let the factory act` };
+    return { kind: "nothing", reason: say.retryHeldByLabel(HOLD_LABEL) };
   }
 
   const outcome = await verifierOutcome(store, item.id, head).catch((): VerifierOutcome => ({ verdict: null, findings: [], stored: null }));

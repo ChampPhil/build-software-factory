@@ -1,4 +1,5 @@
 import type { Pipeline } from "../lib/types.js";
+import { queueChecksOnOlderVersion, queueReadyToMerge } from "../lib/messages.js";
 
 /**
  * `bsf merge-queue` — the fallback queue, for repos GitHub's native merge
@@ -44,7 +45,7 @@ export function isEligible(c: QueueCandidate): { readonly ok: boolean; readonly 
   if (c.conflicting === true) return { ok: false, reason: "conflicting with main" };
   if (c.gates_passed_on === null) return { ok: false, reason: "gates have not passed" };
   if (c.gates_passed_on !== c.head_sha) {
-    return { ok: false, reason: `gates passed on ${c.gates_passed_on}, not on the head commit ${c.head_sha}` };
+    return { ok: false, reason: queueChecksOnOlderVersion() };
   }
   if (c.needs_human_whatever_the_toggles && !c.approved_by_human) {
     return { ok: false, reason: "needs a trusted human's approval, whatever the toggles say" };
@@ -89,7 +90,7 @@ export function nextAction(candidates: readonly QueueCandidate[]): QueueAction {
       reason: "behind main: update, then re-run the gates against the latest main before merging",
     };
   }
-  return { kind: "merge", pr: head.pr, reason: "up to date with gates passed on the head commit" };
+  return { kind: "merge", pr: head.pr, reason: queueReadyToMerge() };
 }
 
 /**

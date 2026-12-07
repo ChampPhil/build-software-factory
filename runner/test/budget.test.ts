@@ -422,17 +422,34 @@ describe("whether a run can start", () => {
 });
 
 describe("a report written a little too long", () => {
-  it("is shortened and kept, not rejected", async () => {
+  const long = {
+    schema: "pr-report/1" as const,
+    summary: ["x".repeat(260), "ok", "fine", "a fourth"],
+    blocks: [{ type: "diagram" as const, title: "t".repeat(250), mermaid: "graph TD; a-->b" }],
+  };
+
+  it("is written again, shorter, by the rewriter, and kept", async () => {
     const { fitReport } = await import("../src/commands/pr-report.js");
     const { validate } = await import("../src/lib/schema.js");
-    const r = fitReport({
-      schema: "pr-report/1",
-      summary: ["x".repeat(260), "ok", "fine", "a fourth"],
-      blocks: [{ type: "diagram", title: "t".repeat(250), mermaid: "graph TD; a-->b" }],
-    });
+    const rewriter = {
+      shorter: async (_t: string, max: number) => "y".repeat(Math.floor(max / 2)),
+      fewer: async (lines: readonly string[]) => [lines.slice(0, 2).join(" "), lines.slice(2).join(" ")],
+      clearer: async () => null,
+    };
+    const r = await fitReport(long, rewriter);
+    expect(r.unresolved).toEqual([]);
     expect(validate("pr-report", r.report).ok).toBe(true);
-    expect(r.report.summary[0]!.length).toBe(200);
-    expect(r.trimmed.join("; ")).toMatch(/summary line 1 was shortened/);
+    expect(r.report.summary).toHaveLength(2);
+    expect(r.rewritten.join("; ")).toMatch(/was too long, so it was written again/);
+  });
+
+  it("is never cut when nothing can write it again: it stays whole, with a note giving the exact numbers", async () => {
+    const { fitReport } = await import("../src/commands/pr-report.js");
+    const r = await fitReport(long, null);
+    expect(r.report.summary[0]).toBe("x".repeat(260));
+    expect(r.report.summary).toHaveLength(4);
+    expect(r.unresolved.join(" ")).toMatch(/The summary has 4 lines, over the 3/);
+    expect(r.unresolved.join(" ")).toMatch(/Summary line 1 is 260 characters, over the 200 the PR shows in its first view. It is kept whole/);
   });
 });
 

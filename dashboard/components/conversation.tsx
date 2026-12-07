@@ -372,6 +372,13 @@ export function SummaryCard({ summary: s, before, current, agreedBy, agreeing, m
               )}
             </div>
           )}
+          {s.details !== undefined && s.details.trim() !== "" && (
+            // The long part: everything that would not change what the person sees. The plain lines above are the plan.
+            <details className="plan-details">
+              <summary>Show details</summary>
+              <Prose text={s.details} />
+            </details>
+          )}
         </>
       )}
     </>

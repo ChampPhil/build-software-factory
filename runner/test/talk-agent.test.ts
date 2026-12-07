@@ -293,6 +293,25 @@ describe("the conversation, end to end", () => {
   });
 });
 
+describe("a plan the person would not follow", () => {
+  it("goes back to the model with the reason, once, and the rewritten plan is the one posted", async () => {
+    const w = world();
+    await w.seed();
+    const verdicts = ['{"ok": false, "reason": "it starts from a setting name."}'];
+    const judge = async () => ({ text: verdicts.shift() ?? '{"ok": true, "reason": ""}', tokensIn: 1, tokensOut: 1 });
+    const model = scripted([
+      { tool: { name: "propose_promises", input: { ...proposal, build: "ENABLE_CSV is read and a handler is added." } } },
+      { tool: { name: "propose_promises", input: proposal } },
+      { text: "Here they are." },
+    ]);
+    await runTalk(options(w, model.ask, { judge }));
+    const posted = w.comments.filter((c) => c.body.includes("bsf:summary:"));
+    expect(posted).toHaveLength(1);
+    expect(posted[0]!.body).toContain("A button that downloads the report as CSV.");
+    expect(posted[0]!.body).not.toContain("ENABLE_CSV");
+  });
+});
+
 describe("what counts as agreeing", () => {
   it("reads the Agree button's exact command, and nothing else, without a model", () => {
     expect(agreeCommand("/agree")).toEqual({ version: null });
