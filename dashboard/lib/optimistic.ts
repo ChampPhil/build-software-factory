@@ -20,6 +20,8 @@
  *   dropped:<work item>    the request is no longer open
  *   issue-open:<n>         a closed issue is open again
  */
+import { isDispatched, type Dispatched } from "./dispatch-watch";
+
 export const SLOW_MS = 10 * 60_000;
 
 export type Held = Readonly<Record<string, number>>;
@@ -37,6 +39,8 @@ export interface ActionDeps {
   readonly refresh: () => void;
   readonly hold: (key: string) => void;
   readonly release: (key: string) => void;
+  /** A button that started a workflow: watch that run and say how it ended in the same slot. */
+  readonly watch?: (d: Dispatched, slot: string) => void;
 }
 
 let actions = 0;
@@ -55,9 +59,10 @@ export async function runAction(
   const slot = `action-${++actions}`;
   deps.say("Saving…", slot);
   try {
-    await fn();
+    const sent = await fn();
     deps.say(done, slot);
     deps.refresh();
+    if (isDispatched(sent)) deps.watch?.(sent, slot);
     return true;
   } catch (e) {
     if (key !== undefined) deps.release(key);

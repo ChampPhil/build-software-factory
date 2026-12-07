@@ -44,7 +44,7 @@ export interface WorkItemSummary {
   readonly pr?: number | null;
   readonly fixes?: readonly string[];
   readonly source_ref?: string | null;
-  readonly blocked?: { readonly kind: string; readonly reason: string; readonly action: string; readonly since: string };
+  readonly blocked?: { readonly kind: string; readonly who?: string; readonly reason: string; readonly action: string; readonly since: string };
 }
 
 export interface RollupInput {
@@ -60,6 +60,17 @@ export interface RollupInput {
   readonly setupFinished?: boolean;
   /** Items with a run still going, which are never dispatched again (run-lifecycle `itemsWithLiveRuns`). */
   readonly activeItems?: ReadonlySet<string>;
+  /** A cause that stops every request (GitHub will not start jobs): nothing new is dispatched while it is set. */
+  readonly repoBlocked?: boolean;
+}
+
+/** How long a hold that only time clears lasts before the factory tries the item again. */
+export const WAIT_HOLD_MINUTES = 15;
+
+/** Whether an item's block still holds: a "wait" block ends after a while by itself. */
+export function stillBlocked(b: { readonly who?: string; readonly since: string } | undefined, now: string): boolean {
+  if (b === undefined) return false;
+  return b.who !== "wait" || Date.parse(now) - Date.parse(b.since) < WAIT_HOLD_MINUTES * 60_000;
 }
 
 export interface Metrics {
@@ -202,11 +213,13 @@ export function runRollup(input: RollupInput): RollupResult {
   // Dispatch queued items when slots are free. This is the backstop that keeps
   // a cancelled run from stalling the queue.
   const queued: QueuedItem[] = openItems
-    .filter((i) => i.status === "queued" && i.blocked === undefined && input.activeItems?.has(i.id) !== true)
+    .filter((i) => i.status === "queued" && !stillBlocked(i.blocked, input.now) && input.activeItems?.has(i.id) !== true)
     .map((i) => ({ work_item: i.id, pipeline: i.pipeline, priority: i.priority, created_at: i.created_at }));
 
   const breaker = hardeningBreaker(input.runs);
-  const dispatch = chooseDispatches(queued, {
+  const dispatch = input.repoBlocked === true
+    ? { dispatch: [] as string[], reason: "GitHub is not starting jobs, so nothing new is started" }
+    : chooseDispatches(queued, {
     maxRuns: input.maxRuns,
     running: input.runningRuns,
     pausedPipelines: breaker.tripped && !input.pausedPipelines.includes("hardening") ? [...input.pausedPipelines, "hardening"] : input.pausedPipelines,

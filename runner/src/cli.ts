@@ -2059,7 +2059,10 @@ ${words.reason}. ${words.action}.
     if (third === undefined || typeof args["step"] !== "string") die("usage: bsf run fail-step WORK_ITEM --step triage");
     const { failStep } = await import("./commands/run-lifecycle.js");
     const gh = new GitHub({ repo: requireRepo() });
-    const r = await failStep({ gh, workItem: third, step: args["step"], runId: process.env["GITHUB_RUN_ID"] ?? "", now: new Date().toISOString() });
+    // The explainer's one cheap model call; without the key the facts alone are used.
+    const key = process.env["ANTHROPIC_API_KEY"] ?? "";
+    const complete = key === "" ? null : (await import("./commands/chief-of-staff.js")).anthropicComplete(key, "claude-haiku-5-5");
+    const r = await failStep({ gh, workItem: third, step: args["step"], runId: process.env["GITHUB_RUN_ID"] ?? "", now: new Date().toISOString(), complete });
     process.stdout.write(`${r.action}: ${r.reason}\n`);
     setOutput("recovered", String(r.recovered));
     return 0;

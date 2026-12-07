@@ -3,6 +3,8 @@ import type { GitHub } from "../lib/github.js";
 import { FactoryStore } from "../lib/store.js";
 import { itemsWithLiveRuns } from "./run-lifecycle.js";
 import { attemptPrNumber } from "../lib/attempt-branch.js";
+import { stillBlocked } from "./rollup.js";
+import { readRepoBlock } from "./explain-failure.js";
 
 /**
  * The one way a factory run is started.
@@ -74,7 +76,9 @@ export async function dispatchRun(o: DispatchRunInput): Promise<DispatchRunResul
     if (item === null && i < tries - 1) await new Promise((r) => setTimeout(r, 750));
   }
   if (item === null) return { sent: false, why: `${o.workItem} is not on the data ref` };
-  if (item.blocked !== undefined && o.ignoreBlocked !== true) return { sent: false, why: `${o.workItem} is blocked, so no run is sent until that is cleared` };
+  if (item.blocked !== undefined && o.ignoreBlocked !== true && stillBlocked(item.blocked as { who?: string; since: string }, now)) return { sent: false, why: `${o.workItem} is blocked, so no run is sent until that is cleared` };
+  // GitHub is refusing to start jobs for the whole repo: a new run would only fail the same way.
+  if (o.liveOk !== true && o.ignoreBlocked !== true && (await readRepoBlock(o.gh)) !== null) return { sent: false, why: "GitHub is not starting jobs for this repo, so no run is sent until a job starts again" };
   if (!allow.includes(item.status)) return { sent: false, why: `${o.workItem} is ${item.status}, so no run is sent for it` };
 
   if (o.liveOk !== true && (await itemsWithLiveRuns(o.gh, now)).has(o.workItem)) return { sent: false, why: `${o.workItem} already has a run going` };
