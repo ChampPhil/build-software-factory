@@ -96,7 +96,7 @@ export async function runConflictsCommand(opts: ConflictsOptions): Promise<Confl
       // started again by its own end, forever. The next in order goes instead.
       current = ordered.find((c) => ["in_review", "escalated"].includes(status.get(c.work_item) ?? "") && !triedOn(tried[String(c.pr)], main, opts.now));
       if (current !== undefined) {
-        await store.put([{ path: TRIED, content: json({ ...tried, [String(current.pr)]: { main, at: opts.now } }) }], `conflicts: rebuild #${current.pr}`, { verify: false });
+        await store.put([{ path: TRIED, content: json({ ...tried, [String(current.pr)]: { main, at: opts.now } }) }], `conflicts: rebuild #${current.pr}`);
         await requestRebuild(opts.gh, current.work_item, current.pr, opts.ref);
         dispatched.push(current.work_item);
       }

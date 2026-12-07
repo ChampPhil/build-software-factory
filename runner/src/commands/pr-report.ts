@@ -403,7 +403,7 @@ export async function storeReport(opts: {
     const doc: StoredWorkItemManifest = { schema: "evidence-manifest/1", ...(roles.size === 1 && roles.has(opts.role as "verifier" | "builder") ? { media_prefix: prefix } : {}), artifacts };
     changesToPut.push({ path: workItemManifestPath(opts.workItem), content: json(doc) });
   }
-  await factory.put(changesToPut, `${opts.role} report for ${opts.workItem}`, { verify: true });
+  await factory.put(changesToPut, `${opts.role} report for ${opts.workItem}`);
   return stored;
 }
 

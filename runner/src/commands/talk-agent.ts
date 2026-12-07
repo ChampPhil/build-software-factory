@@ -13,7 +13,6 @@
  * come to the same thing.
  */
 import type Anthropic from "@anthropic-ai/sdk";
-import { checkWrites, redoDroppedNow } from "../lib/dataref.js";
 import { effectiveAssociation, type GitHub } from "../lib/github.js";
 import { priceRequest } from "../lib/prices.js";
 import { FactoryStore, workItemPath } from "../lib/store.js";
@@ -233,7 +232,6 @@ class Conversation {
       this.entry.work_item,
       (c) => (landed ? remadeRecord(c, this.convo!, this.o.holder) : change({ ...restoreDropped(c, known), schema: "brainstorm/1", issue: this.o.issue })),
       `talk: ${this.entry.work_item} ${message}`,
-      { verify: message !== "heartbeat" },
     );
     landed = true;
   }
@@ -375,13 +373,7 @@ class Conversation {
         // The build starts first; the reply is filed after.
         const running = this.o.runningRuns().catch(() => 0);
         const ask = () => agree({ gh: this.o.gh, workItem: this.entry!.work_item, version: reading.version, by: login, now: this.o.now().toISOString(), maxRuns: this.o.maxRuns, running });
-        let r = await ask();
-        // This job posted that summary, so a record that does not hold it has
-        // lost the write, and the person is waiting on the build.
-        if (r.kind === "stale" && this.convo?.summaries?.at(-1)?.version === reading.version) {
-          await redoDroppedNow();
-          r = await ask();
-        }
+        const r = await ask();
         const said: BrainstormTurn = { at: this.o.now().toISOString(), who: "person", text: body, comment: c.id, login };
         await this.record(
           (cur) => (cur.turns.some((t) => t.comment === c.id && t.who === "person") ? cur : { ...cur, turns: [...cur.turns, said], last_comment_id: Math.max(cur.last_comment_id ?? 0, c.id) }),
@@ -643,7 +635,6 @@ class Conversation {
           if (h.answer) return null;
         }
       }
-      await checkWrites({ dueOnly: true }).catch((e: unknown) => this.log(`could not check earlier writes: ${e instanceof Error ? e.message : String(e)}`));
       const now = this.o.now().getTime();
       if (now - looked >= STATE_EVERY_MS) {
         looked = now;

@@ -14,6 +14,20 @@ export function fakeDataGitHub(repo = "o/r") {
   const refs = new Map<string, string>();
   const calls: string[] = [];
   const sha = (x: unknown) => createHash("sha1").update(JSON.stringify(x) + Math.random()).digest("hex");
+  const ZERO = "0".repeat(40);
+  /** Whether `commit` has `ancestor` in its history. */
+  const descends = (commit: string, ancestor: string): boolean => {
+    const seen = new Set<string>();
+    const todo = [commit];
+    while (todo.length > 0) {
+      const c = todo.pop()!;
+      if (c === ancestor) return true;
+      if (seen.has(c)) continue;
+      seen.add(c);
+      todo.push(...(commits.get(c)?.parents ?? []));
+    }
+    return false;
+  };
 
   const get = async <T>(path: string): Promise<T> => {
     calls.push(`GET ${path}`);
@@ -65,19 +79,29 @@ export function fakeDataGitHub(repo = "o/r") {
       commits.set(s, { tree: String(body["tree"]), parents: body["parents"] as string[] });
       return { sha: s } as T;
     }
-    if (method === "POST" && path === `${base}/git/refs`) {
-      const ref = String(body["ref"]);
-      if (!/^refs\/.+\/.+/.test(ref)) throw new Error("ref must be fully qualified");
-      if (refs.has(ref)) throw new Error("Reference already exists (HTTP 422)");
-      refs.set(ref, String(body["sha"]));
-      return {} as T;
-    }
-    const patch = new RegExp(`^${base}/git/refs/(.+)$`).exec(path);
-    if (method === "PATCH" && patch) {
-      const ref = `refs/${patch[1]}`;
-      if (!refs.has(ref)) throw new Error("Not Found (HTTP 404)");
-      refs.set(ref, String(body["sha"]));
-      return {} as T;
+    if (method === "POST" && path === "graphql") {
+      const query = String(body["query"]);
+      const vars = body["variables"] as Record<string, unknown>;
+      if (/repository\(owner: \$owner, name: \$name\) \{ id \}/.test(query)) {
+        return { data: { repository: { id: `R_${vars["owner"]}_${vars["name"]}` } } } as T;
+      }
+      if (query.includes("updateRefs(")) {
+        if (vars["repo"] !== `R_${repo.replace("/", "_")}`) throw new Error("gh: Could not resolve to a node (HTTP 200)");
+        // As GitHub: every update is checked first, then all land or none do.
+        const updates = vars["updates"] as { name: string; afterOid: string; beforeOid?: string; force?: boolean }[];
+        for (const u of updates) {
+          if (!/^refs\/.+\/.+/.test(u.name)) throw new Error("ref must be fully qualified");
+          const now = refs.get(u.name) ?? ZERO;
+          // A stale beforeOid comes back as GitHub's untyped error, word for word.
+          if (u.beforeOid !== undefined && u.beforeOid !== now) throw new Error("gh: Something went wrong while executing your query. Please include `0000:0000` when reporting this issue.");
+          if (u.force !== true && now !== ZERO && u.afterOid !== ZERO && !descends(u.afterOid, now)) throw new Error("gh: rejecting non-fast forward update");
+        }
+        for (const u of updates) {
+          if (u.afterOid === ZERO) refs.delete(u.name);
+          else refs.set(u.name, u.afterOid);
+        }
+        return { data: { updateRefs: { clientMutationId: null } } } as T;
+      }
     }
     throw new Error(`not a GitHub endpoint: ${method} ${path}`);
   };

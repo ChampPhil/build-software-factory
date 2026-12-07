@@ -54,6 +54,7 @@ function fakeStore(files: Record<string, unknown>): {
         return { sha: "t2" };
       }
       if (path.endsWith("/git/commits")) return { sha: "c2" };
+      if (path === "graphql") return { data: { repository: { id: "R" } } };
       return {};
     },
   } as unknown as GitHub;

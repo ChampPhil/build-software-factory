@@ -15,10 +15,13 @@ import type { Loader } from "./config.js";
  * token cannot push to a ref it has no checkout for. In Actions the data ref
  * is read over git (gitdata.ts), which the API's rate limit does not count.
  *
- * One commit per write, with the parent read at the start of the write: if
- * another writer moved the ref in between, the update is rejected and the
- * caller retries against the new head. Refs are updated without force, so a
- * concurrent write is never silently overwritten.
+ * One commit per write, with the parent read at the start of the write. The
+ * ref is then moved with GraphQL's `updateRefs`, whose `beforeOid` is that
+ * parent: GitHub moves the ref only if it still points there, so a write that
+ * another writer overtook is refused, never silently overwritten, and the
+ * caller retries on the new head. The REST ref update has no such field, and
+ * on one repo it let an overtaken write replace a newer one (commit 976b3f6);
+ * the 15-second check that patched that is gone with the cause.
  */
 
 export const DATA_REF = "refs/factory/data";
@@ -63,85 +66,11 @@ export class RefMoved extends Error {
   }
 }
 
-/** A write whose check is still to come: what it wrote, and how to make it again. */
-interface Unchecked {
-  readonly store: DataRefStore;
-  readonly sha: string;
-  readonly at: number;
-  readonly paths: readonly string[];
-  readonly redo: () => Promise<unknown>;
-}
+/** All zeros: as `beforeOid`, "the ref must not exist yet"; as `afterOid`, "delete it". */
+export const NO_COMMIT = "0".repeat(40);
 
-const unchecked: Unchecked[] = [];
-let later = false;
-/** A ref that keeps losing writes is not one to keep writing to. */
-const MAX_REMADE = 24;
-
-/**
- * Checking that a write stayed on the ref takes 15 seconds. A command someone
- * is waiting on answers first and checks after: each verified write returns as
- * soon as it lands, and `checkWrites` confirms them all before the command ends.
- */
-export function checkWritesLater(on = true): void {
-  later = on;
-}
-
-/**
- * Make a dropped write again, and with it every write still unchecked that
- * touched the same paths, in order. None of them is checked there and then:
- * each joins the queue as a new write. Checking them one at a time, 15 seconds
- * each, held a conversation's loop for over two minutes, and the person's
- * agreement to the build sat unread all that while.
- */
-async function makeAgain(first: Unchecked): Promise<number> {
-  const paths = new Set(first.paths);
-  const again = [first];
-  for (let i = 0; i < unchecked.length; ) {
-    const w = unchecked[i]!;
-    if (!w.paths.some((p) => paths.has(p))) {
-      i++;
-      continue;
-    }
-    for (const p of w.paths) paths.add(p);
-    again.push(...unchecked.splice(i, 1));
-  }
-  process.stderr.write(`a write to ${first.paths.join(", ")} was dropped from the ref; making it again\n`);
-  const was = later;
-  later = true;
-  try {
-    for (const w of again) await w.redo();
-  } finally {
-    later = was;
-  }
-  return again.length;
-}
-
-/** Make again whatever was dropped. `dueOnly` never waits. */
-export async function checkWrites(opts: { readonly dueOnly?: boolean } = {}): Promise<void> {
-  let remade = 0;
-  while (unchecked.length > 0) {
-    const w = unchecked[0]!;
-    if (opts.dueOnly === true && Date.now() < w.at + (w.store.verifyDelaysMs.at(-1) ?? 0)) return;
-    unchecked.shift();
-    if (!(await w.store.lost(w.sha, w.at))) continue;
-    if (remade >= MAX_REMADE) throw new Error(`writes to ${w.paths.join(", ")} keep being dropped from the ref`);
-    remade += await makeAgain(w);
-  }
-}
-
-/**
- * What was just read says less than this command wrote: a write was dropped,
- * and someone is waiting on it. Make again what is gone from the ref now,
- * without sitting out any check; what is made again is checked later like any
- * other write.
- */
-export async function redoDroppedNow(): Promise<void> {
-  for (const w of [...unchecked]) {
-    if (!unchecked.includes(w) || !(await w.store.gone(w.sha))) continue;
-    unchecked.splice(unchecked.indexOf(w), 1);
-    await makeAgain(w);
-  }
-}
+/** Each client's repository GraphQL node id, read once per client. */
+const repoIds = new WeakMap<GitHub, Promise<string>>();
 
 const caches = new WeakMap<GitHub, { trees: Map<string, Promise<TreeResponse>>; blobs: Map<string, string> }>();
 
@@ -391,82 +320,79 @@ export class DataRefStore implements Loader {
       parents: parent === null ? [] : [parent],
     });
 
-    if (parent === null) {
-      try {
-        await this.gh.send("POST", `${this.base}/git/refs`, {
-          ref: this.ref,
-          sha: commit.sha,
-        });
-      } catch (err) {
-        // Someone else created the ref first: the same race, one step earlier.
-        if ((await this.fetchHead()) !== null) throw new RefMoved(this.ref);
-        throw err;
-      }
-      if (this.pinned !== undefined) this.pinned = commit.sha;
-      return commit.sha;
-    }
-
-    try {
-      await this.gh.send("PATCH", `${this.base}/git/refs/${this.shortRef}`, {
-        sha: commit.sha,
-        force: false,
-      });
-    } catch (err) {
-      // Without force, GitHub rejects an update whose parent is no longer the
-      // head. That is the concurrent-write case, not a failure of this write.
-      const current = await this.fetchHead();
-      if (current !== parent) throw new RefMoved(this.ref);
-      throw err;
-    }
+    await this.moveRef(parent, commit.sha);
     if (this.pinned !== undefined) this.pinned = commit.sha;
     return commit.sha;
   }
 
   /**
-   * Write files, re-reading and reapplying once if another writer intervened.
+   * Point the ref at `to`, but only if it still points at `from` (null: only
+   * if it does not exist yet). GitHub checks that and moves the ref in one
+   * step (`updateRefs`, `beforeOid`), so a writer that was overtaken is
+   * refused instead of replacing the newer write.
    *
-   * Every write is checked after it lands, and made again from a fresh read
-   * if it was dropped: GitHub lets a non-fast-forward update through now and
-   * then, and an audit verdict, a step record or a report lost that way is
-   * simply gone. By default the check is made when the command ends
-   * (`checkWrites`), so nothing waits on it; `verify: true` makes it before
-   * this returns, for what the next line acts on (a request recorded, the
-   * ledger). Live progress, which the next write replaces, is not checked.
+   * GitHub answers a stale `beforeOid` with a generic error that has no type
+   * ("Something went wrong while executing your query"), so the error's words
+   * decide nothing: after any failure the ref is read again. If it no longer
+   * points at `from`, another writer got there first and the caller retries on
+   * the new head (RefMoved). Otherwise the failure is real and is thrown.
    */
-  async commitWithRetry(
-    build: () => Promise<readonly Change[]>,
-    message: string,
-    attempts = 4,
-    opts: { readonly verify?: boolean } = {},
-  ): Promise<string> {
+  private async moveRef(from: string | null, to: string, force = false): Promise<void> {
+    const update = { name: this.ref, afterOid: to, beforeOid: from ?? NO_COMMIT, ...(force ? { force: true } : {}) };
+    try {
+      const r = await this.gh.send<{ data?: unknown; errors?: readonly { message?: string }[] }>("POST", "graphql", {
+        query: "mutation($repo: ID!, $updates: [RefUpdate!]!) { updateRefs(input: { repositoryId: $repo, refUpdates: $updates }) { clientMutationId } }",
+        variables: { repo: await this.repoId(), updates: [update] },
+      });
+      if (r.errors !== undefined && r.errors.length > 0) throw new Error(r.errors.map((e) => e.message ?? "").join("; "));
+    } catch (err) {
+      const current = await this.fetchHead();
+      if (current !== from) throw new RefMoved(this.ref);
+      throw err;
+    }
+  }
+
+  /** This repository's GraphQL node id, which `updateRefs` needs. */
+  private repoId(): Promise<string> {
+    let id = repoIds.get(this.gh);
+    if (id === undefined) {
+      const [owner, name] = this.gh.repo.split("/");
+      id = this.gh
+        .send<{ data?: { repository?: { id?: string } } }>("POST", "graphql", {
+          query: "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { id } }",
+          variables: { owner, name },
+        })
+        .then((r) => {
+          const got = r.data?.repository?.id;
+          if (typeof got !== "string") throw new Error(`could not read the repository id of ${this.gh.repo}`);
+          return got;
+        });
+      id.catch(() => repoIds.delete(this.gh));
+      repoIds.set(this.gh, id);
+    }
+    return id;
+  }
+
+  /**
+   * Write files, re-reading and reapplying if another writer got there first.
+   * A write that returns has landed: the ref moved only if it still pointed
+   * at the commit the write was built on.
+   */
+  async commitWithRetry(build: () => Promise<readonly Change[]>, message: string, attempts = 4): Promise<string> {
     let lastError: unknown;
     for (let i = 0; i < attempts; i++) {
       try {
-        let paths: readonly string[] = [];
-        const sha = await this.commit(
-          await build().then((c) => {
-            paths = c.map((x) => x.path);
-            return c;
-          }),
-          message,
-        );
-        const passing = paths.length > 0 && paths.every((p) => p.startsWith("live/"));
-        if (opts.verify !== false && !(opts.verify === undefined && passing) && this.verifyDelaysMs.length > 0) {
-          if (later || opts.verify === undefined) {
-            unchecked.push({ store: this, sha, at: Date.now(), paths, redo: () => this.commitWithRetry(build, message, attempts, opts) });
-          } else if (await this.lost(sha)) {
-            process.stderr.write(`the write "${message}" was dropped from ${this.ref}; making it again\n`);
-            throw new RefMoved(this.ref);
-          }
-        }
-        return sha;
+        // The parent is read here and passed in, so the ref only moves if
+        // nobody wrote between this read and the update.
+        const parent = await this.fetchHead();
+        return await this.commit(await build(), message, parent);
       } catch (err) {
         if (!(err instanceof RefMoved)) throw err;
         lastError = err;
         if (this.pinned !== undefined) this.pinned = await this.fetchHead();
         // Back off a little: concurrent writers are rollup, intake and the
         // end-of-run step, and they finish in well under a second.
-        await new Promise((r) => setTimeout(r, 150 * (i + 1)));
+        await new Promise((r) => setTimeout(r, 150 * (i + 1) + Math.floor(Math.random() * 100)));
       }
     }
     throw lastError;
@@ -483,7 +409,6 @@ export class DataRefStore implements Loader {
     step: (current: T | null) => { readonly next: T | null; readonly result: R },
     message: string,
     attempts = 8,
-    opts: { readonly verify?: boolean } = {},
   ): Promise<R> {
     let lastError: unknown;
     for (let i = 0; i < attempts; i++) {
@@ -492,20 +417,7 @@ export class DataRefStore implements Loader {
       const { next, result } = step(text === null ? null : (JSON.parse(text) as T));
       if (next === null) return result;
       try {
-        const sha = await this.commit([{ path, content: `${JSON.stringify(next, null, 2)}\n` }], message, head);
-        // GitHub let a non-fast-forward update through on trinsports: a
-        // settle landed, and a writer that had read the head before it
-        // replaced it four seconds later. So the write is checked after it
-        // lands, and made again from a fresh read if it was lost. `step` is
-        // idempotent for every caller (a key already settled or held is not
-        // applied twice), so making it again is safe.
-        if (opts.verify !== false && this.verifyDelaysMs.length > 0) {
-          if (later) {
-            unchecked.push({ store: this, sha, at: Date.now(), paths: [path], redo: () => this.updateJson(path, step, message, attempts, opts) });
-          } else if (await this.lost(sha)) {
-            throw new RefMoved(this.ref);
-          }
-        }
+        await this.commit([{ path, content: `${JSON.stringify(next, null, 2)}\n` }], message, head);
         this.lastRead.set(path, `${JSON.stringify(next, null, 2)}\n`);
         return result;
       } catch (err) {
@@ -520,8 +432,7 @@ export class DataRefStore implements Loader {
   /**
    * Read several files on one commit, and write what follows from them as one
    * commit on it, retrying from a fresh read if the ref moved. `step` reads
-   * through this store, and must be safe to apply again: a dropped write is
-   * made again the same way.
+   * through this store, and must be safe to apply again.
    */
   async updateAll<R>(
     step: () => Promise<{ readonly changes: readonly Change[] | null; readonly result: R }>,
@@ -534,13 +445,7 @@ export class DataRefStore implements Loader {
       try {
         const { changes, result } = await step();
         if (changes === null) return result;
-        const sha = await this.commit(changes, message, head);
-        if (this.verifyDelaysMs.length > 0) {
-          const paths = changes.map((c) => c.path);
-          this.unpin();
-          if (later) unchecked.push({ store: this, sha, at: Date.now(), paths, redo: () => this.updateAll(step, message, attempts) });
-          else if (await this.lost(sha)) throw new RefMoved(this.ref);
-        }
+        await this.commit(changes, message, head);
         return result;
       } catch (err) {
         if (!(err instanceof RefMoved)) throw err;
@@ -553,34 +458,6 @@ export class DataRefStore implements Loader {
     throw lastError;
   }
 
-  /** When a write is checked after it lands; none under the test runner unless a test sets them. */
-  verifyDelaysMs: readonly number[] = process.env["VITEST"] === undefined ? [5_000, 15_000] : [];
-
-  /**
-   * Whether a commit this store wrote at `since` has been dropped from the ref:
-   * the head no longer contains it. A head that only looks older than the
-   * commit is a stale read, not a loss.
-   */
-  async lost(sha: string, since: number = Date.now()): Promise<boolean> {
-    for (const [i, at] of this.verifyDelaysMs.entries()) {
-      // Checks whose time has all passed are one look, not several.
-      const next = this.verifyDelaysMs[i + 1];
-      if (next !== undefined && since + next <= Date.now()) continue;
-      await new Promise((r) => setTimeout(r, Math.max(0, since + at - Date.now())));
-      if (await this.gone(sha)) return true;
-    }
-    return false;
-  }
-
-  /** Whether the ref, as it is now, no longer contains this commit. */
-  async gone(sha: string): Promise<boolean> {
-    const head = await this.fetchHead();
-    if (head === null) return true;
-    if (head === sha) return false;
-    const cmp = await this.gh.get<{ status: string }>(`${this.base}/compare/${sha}...${head}`).catch(() => null);
-    return cmp?.status === "diverged";
-  }
-
   /**
    * Replace the ref with a single parentless commit holding exactly the paths
    * given, reusing their existing blobs. This is how the media ref is bounded
@@ -589,7 +466,8 @@ export class DataRefStore implements Loader {
    * the history, and with it everything not listed.
    *
    * Force is correct and necessary here: the new commit is deliberately not a
-   * descendant of the old head. It is only ever used on the media ref.
+   * descendant of the old head. It is only ever used on the media ref. If the
+   * ref moved meanwhile, this throws RefMoved and the caller can run it again.
    */
   async replaceWith(keep: readonly string[], message: string): Promise<string> {
     const head = await this.fetchHead();
@@ -612,10 +490,9 @@ export class DataRefStore implements Loader {
       tree: newTree.sha,
       parents: [],
     });
-    await this.gh.send("PATCH", `${this.base}/git/refs/${this.shortRef}`, {
-      sha: commit.sha,
-      force: true,
-    });
+    // Forced, but still only over the head this was built from: a recording
+    // stored while the history was being cut is not thrown away with it.
+    await this.moveRef(head, commit.sha, true);
     return commit.sha;
   }
 

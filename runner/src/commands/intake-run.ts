@@ -523,7 +523,6 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
       },
       `intake: record ${incoming.kind}`,
       4,
-      { verify: true },
     );
   }
 

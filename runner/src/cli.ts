@@ -1676,8 +1676,6 @@ async function ciWatch(
 }
 
 async function intakeCommand(args: Args): Promise<number> {
-  // The conversation and the next run wait on what this records.
-  (await import("./lib/dataref.js")).checkWritesLater();
   const cfg = await factoryConfig();
   const gh = new GitHub({ repo: requireRepo() });
   const eventName =
@@ -3133,8 +3131,6 @@ async function talkCommand(second: string | undefined, args: Args): Promise<numb
   if (apiKey === "") die("ANTHROPIC_API_KEY is not set, so the conversation cannot be held");
   const cfg = await factoryConfig();
   const { talkRun } = await import("./commands/talk-run.js");
-  // Someone is waiting for the answer: writes are checked while it is written.
-  (await import("./lib/dataref.js")).checkWritesLater();
   const server = process.env["GITHUB_SERVER_URL"] ?? "https://github.com";
   const actionsRun = Number(process.env["GITHUB_RUN_ID"] ?? "") || Date.now();
   const repo = requireRepo();
@@ -5347,13 +5343,10 @@ async function scoreCommand(args: Args): Promise<number> {
 }
 
 main(process.argv.slice(2))
-  .then(async (code) => {
-    await (await import("./lib/dataref.js")).checkWrites();
+  .then((code) => {
     process.exit(code);
   })
-  .catch(async (err: unknown) => {
+  .catch((err: unknown) => {
     process.stderr.write(`bsf: ${(err as Error).message ?? String(err)}\n`);
-    // What was written before the failure is still owed its check.
-    await (await import("./lib/dataref.js")).checkWrites().catch(() => undefined);
     process.exit(2);
   });

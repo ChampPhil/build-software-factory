@@ -1,5 +1,4 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { checkWrites } from "../lib/dataref.js";
 import type { GitHub } from "../lib/github.js";
 import { runId as newRunId } from "../lib/ids.js";
 import { PRICES } from "../lib/prices.js";
@@ -107,10 +106,6 @@ async function finish(o: TalkRunOptions, model: string, key: string, startedAt: 
   const endedAt = new Date().toISOString();
   const tokens = { in: report.tokens.in, out: report.tokens.out, ...(report.tokens.cached > 0 ? { cached: report.tokens.cached } : {}) };
   if (report.held) {
-    // The hold has to be on the ref before it can be settled. It is the oldest
-    // write: only a job too short to have confirmed it waits here, so a reply
-    // that woke the next job is not kept waiting by this one's goodbye.
-    await checkWrites(Date.parse(endedAt) - Date.parse(startedAt) < 20_000 ? {} : { dueOnly: true });
     const r = await chargeStep(o.gh, { key, agentUsd: report.spentUsd, detectionUsd: 0, pipeline: "product_work", model, tokens, now: endedAt });
     o.log(`${key}: ${r.reason}`);
   }
