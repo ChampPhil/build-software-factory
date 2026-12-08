@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://build-software-factory.dev/schema/acceptance.json",
+  "title": "Acceptance answer",
+  "description": "The answer to one question: would the person who asked accept what this change made as finished? One entry per surface the change touched, each with what is wrong when it would not be accepted. On a later attempt, every problem the earlier answer named is answered again as fixed or still there. The factory's own code asks the question and checks the answer; no role overrules it.",
+  "type": "object",
+  "required": ["schema", "commit", "attempt", "surfaces", "earlier"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "acceptance/1" },
+    "commit": { "type": "string", "minLength": 1, "description": "The commit whose output was judged." },
+    "attempt": { "type": "integer", "minimum": 1, "description": "Which attempt at the work item this is." },
+    "surfaces": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["surface", "kind", "accept", "problems"],
+        "additionalProperties": false,
+        "properties": {
+          "surface": { "type": "string", "minLength": 1, "description": "The surface's name, as the picture of the repo names it." },
+          "kind": { "enum": ["web_page", "mobile_screen", "desktop_window", "terminal_session", "generated_document", "api_only", "none", "other"] },
+          "accept": { "type": "boolean", "description": "True when the person who asked would accept this surface's output as finished." },
+          "problems": {
+            "type": "array",
+            "description": "What is wrong, one entry each. Empty when accepted; at least one when not.",
+            "items": {
+              "type": "object",
+              "required": ["what"],
+              "additionalProperties": false,
+              "properties": {
+                "what": { "type": "string", "minLength": 1, "description": "What is wrong, in plain words, naming what is seen." },
+                "where": { "type": "string", "description": "The page, route, command or part of the output it is on." },
+                "file": { "type": "string", "description": "The capture it was seen in, as it was named in the question." }
+              }
+            }
+          }
+        },
+        "allOf": [
+          {
+            "if": { "properties": { "accept": { "const": false } }, "required": ["accept"] },
+            "then": { "properties": { "problems": { "minItems": 1 } } }
+          },
+          {
+            "if": { "properties": { "accept": { "const": true } }, "required": ["accept"] },
+            "then": { "properties": { "problems": { "maxItems": 0 } } }
+          }
+        ]
+      }
+    },
+    "earlier": {
+      "type": "array",
+      "description": "One entry for each problem an earlier answer named. Empty on a first attempt.",
+      "items": {
+        "type": "object",
+        "required": ["what", "status"],
+        "additionalProperties": false,
+        "properties": {
+          "what": { "type": "string", "minLength": 1, "description": "The earlier problem, copied as it was written." },
+          "status": { "enum": ["fixed", "still_there"] }
+        }
+      }
+    }
+  }
+}

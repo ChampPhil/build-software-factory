@@ -15,7 +15,7 @@ import { validate } from "./schema.js";
 
 export type ArtifactKind = "screenshot" | "recording" | "capture" | "query_result" | "log" | "report";
 export type Observed = "holds" | "does_not_hold" | "informational" | "not_viewed";
-export type EvidenceRole = "verifier" | "builder";
+export type EvidenceRole = "verifier" | "builder" | "hardener";
 
 export interface EvidenceArtifact {
   readonly id: string;
@@ -30,6 +30,10 @@ export interface EvidenceArtifact {
   readonly role: EvidenceRole;
   /** A preview image for a recording, relative to the same media directory. */
   readonly poster?: string;
+  /** The id of another artifact in the same record: a capture of the existing output, kept as extra context. Nothing is judged against it. */
+  readonly compare?: string;
+  /** The name of the picture surface this is a capture of, when it is one (see `bsf picture show`). */
+  readonly surface?: string;
 }
 
 export interface EvidenceManifest {
@@ -160,7 +164,8 @@ export function fromIndex(index: readonly IndexEntry[], opts: { readonly commit?
   let m = emptyManifest();
   for (const e of index) {
     const ref = /^@([a-z-]+)\/(.+)$/.exec(e.ref);
-    const role: EvidenceRole = (ref?.[1] ?? e.role) === "builder" ? "builder" : "verifier";
+    const named = ref?.[1] ?? e.role;
+    const role: EvidenceRole = named === "builder" ? "builder" : named === "hardener" ? "hardener" : "verifier";
     const file = ref?.[2] ?? e.ref;
     const kind: ArtifactKind = e.kind === "image" ? "screenshot" : e.kind === "video" ? "recording" : (TEXT_KIND.get(extname(file).toLowerCase()) ?? "capture");
     m = addArtifact(m, {
@@ -215,7 +220,7 @@ export function captionContradicts(artifact: EvidenceArtifact, caption: string):
 /** What to print under a briefer's caption: the author's own line, and any flag. */
 export function noteFor(artifact: EvidenceArtifact, caption: string): string[] {
   const out: string[] = [];
-  const who = artifact.role === "verifier" ? "Verifier" : "Builder";
+  const who = artifact.role === "verifier" ? "Verifier" : artifact.role === "hardener" ? "Hardener" : "Builder";
   if (artifact.line.trim() !== "" && artifact.line.trim() !== caption.trim()) out.push(`${who}'s note: ${artifact.line.trim()}`);
   if (artifact.observed === "does_not_hold") {
     out.push(captionContradicts(artifact, caption)

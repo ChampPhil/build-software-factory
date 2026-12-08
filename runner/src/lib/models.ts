@@ -25,6 +25,8 @@ export const STAND_INS: Readonly<Record<string, string>> = {
   judge: "triage",
   // 1.0.0: reads the code and builds the repository's picture, as the builder does.
   picture: "builder",
+  // 1.0.3: looks at what a change made and says whether the person who asked would accept it. Looking is the builder's skill.
+  acceptance: "builder",
 };
 
 const named = (cfg: ModelSettings | null | undefined, role: string): string | undefined => {

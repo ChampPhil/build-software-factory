@@ -28,8 +28,10 @@
           "route": { "type": ["string", "null"], "description": "The route or command; null when there is none." },
           "viewport": { "type": ["string", "null"], "description": "For a screenshot or recording, the size it was taken at, such as 390x844; null otherwise." },
           "line": { "type": "string", "description": "One factual sentence by the author about what the artifact shows." },
-          "role": { "enum": ["verifier", "builder"] },
-          "poster": { "type": "string", "description": "A preview image for a recording, relative to the same media directory." }
+          "role": { "enum": ["verifier", "builder", "hardener"] },
+          "poster": { "type": "string", "description": "A preview image for a recording, relative to the same media directory." },
+          "surface": { "type": "string", "minLength": 1, "description": "The name of the repo-picture surface this is a capture of. A change that touches a surface needs a capture of it that someone looked at." },
+          "compare": { "type": "string", "minLength": 1, "description": "The id of another artifact in this record: a capture of the existing output, kept as extra context for whoever judges this one. Nothing is judged against it." }
         }
       }
     }

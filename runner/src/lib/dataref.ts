@@ -205,6 +205,19 @@ export class DataRefStore implements Loader {
     return text;
   }
 
+  /**
+   * One file's bytes, base64, as of a commit on this ref (an image, a clip).
+   * `readAt` returns text, which would spoil a binary file. Null when the
+   * commit has no such file. Always over the API: media is not fetched over git.
+   */
+  async readBase64At(commit: string, path: string): Promise<string | null> {
+    const tree = await this.treeOf(commit);
+    const entry = tree.tree.find((e) => e.path === path && e.type === "blob");
+    if (entry?.sha === undefined || entry.sha === null) return null;
+    const blob = await this.gh.get<BlobResponse>(`${this.base}/git/blobs/${entry.sha}`);
+    return blob.encoding === "base64" ? blob.content.replace(/\s+/g, "") : Buffer.from(blob.content, "utf8").toString("base64");
+  }
+
   private async blobText(sha: string): Promise<string> {
     const local = await this.git()?.blob(sha).catch(() => null);
     if (typeof local === "string") return local;
