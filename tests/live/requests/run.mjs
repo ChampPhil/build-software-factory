@@ -656,22 +656,29 @@ const scenarios = {
         const pr = await greenPr(n);
         const prBody = api(`repos/${REPO}/pulls/${pr.pr}`).body ?? "";
         const one = (t) => t.replace(/\s+/g, " ").trim();
-        const section = /### What was promised\n([\s\S]*?)(?:\n### |$)/.exec(prBody)?.[1] ?? "";
+        const section = /### Each promise\n([\s\S]*?)(?:\n### |<\/details>|$)/.exec(prBody)?.[1] ?? "";
         const w = workItemOf(n);
         const stored = data(`reports/${started.workItem}/verifier.json`);
         const answers = stored?.report?.answers ?? [];
-        const verdict = answers.length > 0 && answers.every((a) => a.answer === "fulfilled") ? "pass" : answers.some((a) => a.answer === "unfulfilled") ? "fail" : "could_not_verify";
+        const verdict = answers.length > 0 && answers.every((a) => a.answer === "holds") ? "pass" : answers.some((a) => a.answer === "broken") ? "fail" : "not_checked";
+        // The acceptance judge looked at what was made, after the verifier.
+        const judged = data(`reports/${started.workItem}/acceptance.json`);
+        const judge = judged?.acceptance ?? null;
         return {
           checks: {
             "the summary lists at least two promises": promises.length >= 2,
-            "the pull request body has '### What was promised'": prBody.includes("### What was promised"),
+            "the pull request body leads with '### What changed'": prBody.includes("### What changed"),
+            "the pull request lists each promise": prBody.includes("### Each promise"),
+            "nothing in the pull request is listed as failed": !/### Failed \(/.test(prBody),
+            "the acceptance judge ran, or the pull request says why it was skipped": judge !== null || /acceptance/i.test(prBody),
+            "the acceptance judge accepted every surface it looked at": judge === null || (judge.surfaces ?? []).every((x) => x.accept === true),
             "every promise is ticked in the pull request": promises.length > 0 && promises.every((p) => section.includes(`- [x] ${one(p)}`)) && !/^- \[ \]/m.test(section),
             "factory/gates succeeded": pr.gates === "success",
             "no check failed": pr.failed.length === 0,
             "the work item is in review, queued or merged": ["in_review", "queued_to_merge", "merged"].includes(w?.item?.status),
             "the verifier passed every promise": verdict === "pass",
           },
-          measures: { issue: n, "work item": started.workItem, "work item status": w?.item?.status, pr: pr.pr, promises: promises.join(" | "), "verifier verdict": verdict, "verifier answers": answers.map((a) => `${a.answer}: ${one(a.promise)}`).join(" | "), "run after agree (s)": started.runSec, attempts: pr.attempts },
+          measures: { issue: n, "work item": started.workItem, "work item status": w?.item?.status, pr: pr.pr, promises: promises.join(" | "), "verifier verdict": verdict, acceptance: judge === null ? "skipped" : (judge.surfaces ?? []).map((x) => `${x.surface}: ${x.accept ? "accepted" : "rejected"}`).join(" | "), "acceptance attempt": judge?.attempt ?? null, "verifier answers": answers.map((a) => `${a.answer}: ${one(a.promise)}`).join(" | "), "run after agree (s)": started.runSec, attempts: pr.attempts },
           links: [made.html_url, started.run, pr.url],
         };
       });
