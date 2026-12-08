@@ -613,6 +613,8 @@ try {
     const count = await page.locator(".proof-thumb.video").count();
     for (let i = 0; i < count; i++) {
       const thumb = page.locator(".proof-thumb.video").nth(i);
+      // Later proof groups start folded; a person opens the group first.
+      await thumb.evaluate((el) => { for (let d = el.closest("details"); d !== null; d = d.parentElement?.closest("details") ?? null) d.open = true; });
       await thumb.click();
       await page.locator('[role="dialog"] video').waitFor({ timeout: 15000 });
       await page.waitForFunction(() => { const v = document.querySelector('[role="dialog"] video'); return v !== null && (v.readyState >= 1 || v.error !== null); }, null, { timeout: 15000 }).catch(() => undefined);
