@@ -683,7 +683,7 @@ try {
     ok("the GitHub button is the main way in");
     check(!(await page.getByPlaceholder("github_pat_…").isVisible()), "the token form is tucked away until asked for");
     await page.getByText("Or use a token").click();
-    check(await page.getByPlaceholder("github_pat_…").isVisible(), "and opens on request");
+    check(await page.getByPlaceholder("github_pat_…").waitFor({ timeout: 5000 }).then(() => true, () => false), "and opens on request");
     await page.getByText("Or use a token").click();
     await button.click();
     await page.getByText("Waiting on you").first().waitFor();
