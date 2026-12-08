@@ -15,9 +15,10 @@ import { specCheckProblems } from "./spec-check.js";
 import { triageProblems } from "./run-lifecycle.js";
 import { pickProblems, scoreProblems } from "./role-steps.js";
 import { walkthroughCheckCommand } from "./sandbox-cli.js";
-import { checkSurfaces, diskRepo, loadContext, type DraftSurface } from "../lib/picture.js";
+import { checkSurfaces, diskRepo, isCatchAll, loadContext, type DraftSurface } from "../lib/picture.js";
+import { ifBroken } from "../lib/factory-fault.js";
 import { missingCaptures, touchedSurfaces, type SurfaceRef } from "../lib/acceptance.js";
-import { listFiles } from "../lib/surfaces.js";
+import { listFiles, SURFACE_KINDS } from "../lib/surfaces.js";
 import type { SpecLike } from "./spec-gate.js";
 import type { Journey } from "./setup-shapes.js";
 
@@ -276,13 +277,24 @@ export const REGISTRY: readonly OutputSpec[] = [
     id: "picture-draft",
     about: "the surfaces the picture agent found, and what it could not map",
     spots: { picture: { path: "picture/draft.json" } },
-    shape: '{ "surfaces": [{ "kind", "name", "paths": [], "start", "sizes": null, "evidence", "proof": { "started": true, "command", "note" } }], "unproven": [{ "name", "evidence", "why" }], "not_mapped": [{ "what", "why" }] }',
+    shape: '{ "surfaces": [{ "kind", "name", "paths": [], "start", "sizes": null, "evidence", "proof": { "started": true, "command", "note" } }], "unproven": [{ "name", "kind", "paths": [], "evidence", "why" }], "not_mapped": [{ "what", "why" }] }',
     rules: (doc) => {
       const d = doc as { surfaces?: unknown; unproven?: unknown; not_mapped?: unknown } | null;
       if (d === null || typeof d !== "object") return ["it must be an object"];
       const out: string[] = [];
       for (const k of ["surfaces", "unproven", "not_mapped"] as const) {
         if (d[k] !== undefined && !Array.isArray(d[k])) out.push(`"${k}" must be a list`);
+      }
+      for (const u of Array.isArray(d.unproven) ? (d.unproven as unknown[]) : []) {
+        const e = (u !== null && typeof u === "object" ? u : {}) as { name?: unknown; kind?: unknown; paths?: unknown };
+        const name = typeof e.name === "string" ? e.name : "an entry";
+        if (e.kind !== undefined && !(SURFACE_KINDS as readonly unknown[]).includes(e.kind)) out.push(`the unproven "${name}" has a kind that is not one of: ${SURFACE_KINDS.join(", ")}`);
+        if (e.paths !== undefined && (!Array.isArray(e.paths) || e.paths.some((x) => typeof x !== "string" || isCatchAll(x)))) {
+          out.push(`the unproven "${name}" must list the files that make it, not the whole repo or a whole folder`);
+        }
+        if ((e.kind === undefined) !== (e.paths === undefined)) {
+          out.push(`the unproven "${name}" needs both a kind and its paths, or neither: a change to it is looked at only when both are there`);
+        }
       }
       if (!Array.isArray(d.surfaces)) return out;
       const objects = (d.surfaces as unknown[]).filter((s): s is DraftSurface => s !== null && typeof s === "object" && Array.isArray((s as DraftSurface).paths));
@@ -356,8 +368,9 @@ export async function touchedHere(): Promise<readonly SurfaceRef[]> {
       loadContext({ data: (p) => store.data.read(p), repo: diskRepo(process.cwd()) }, new Date().toISOString()),
       new Promise<null>((resolve) => setTimeout(() => resolve(null), 20_000).unref()),
     ]);
-    return ctx === null ? [] : touchedSurfaces(ctx.surfaces, changed);
-  } catch {
+    return ctx === null ? [] : touchedSurfaces(ctx.lookAt, changed);
+  } catch (err) {
+    ifBroken("the picture of the repo, to see which surfaces this change touches", [], "Nothing is asked of you here; the acceptance judge still looks at what was captured.")(err);
     return [];
   }
 }

@@ -9,6 +9,7 @@ import { DiskLoader, loadPolicy } from "../lib/config.js";
 import { MEDIA_REF } from "../lib/dataref.js";
 import type { EvidenceArtifact } from "../lib/evidence-manifest.js";
 import type { GitHub } from "../lib/github.js";
+import { ifBroken } from "../lib/factory-fault.js";
 import { loadContext } from "../lib/picture.js";
 import { priceRequest } from "../lib/prices.js";
 import { FactoryStore, json, workItemPath } from "../lib/store.js";
@@ -60,8 +61,12 @@ export interface AcceptanceEnv {
   readonly attempt: number;
   readonly now: string;
   readonly item: ItemFacts | null;
-  /** The repo's picture, with the owners' overrides. */
+  /** Every surface the picture knows a person sees or reads, started or not, with the owners' overrides. */
   readonly surfaces: readonly Surface[];
+  /** True when the picture could not be read at all (the fault is already said in the step's log). */
+  readonly pictureUnreadable?: boolean;
+  /** Surfaces the picture found but could not place (no kind or no files), by name. */
+  readonly couldNotPlace?: readonly string[];
   /** The files the change changed; null when that could not be read. */
   readonly changed: readonly string[] | null;
   /** The roles' stored reports for this commit. */
@@ -115,7 +120,11 @@ async function bodyOf(env: AcceptanceEnv, report: StoredReport, a: EvidenceArtif
 }
 
 /** The captures of one surface, from the roles' reports, with a capture of the existing output beside each when one was named. */
-async function capturesFor(env: AcceptanceEnv, surface: string): Promise<{ captures: LoadedCapture[]; where: CaptureLocation[] }> {
+async function capturesFor(
+  env: AcceptanceEnv,
+  surface: string,
+  mine: (a: EvidenceArtifact) => boolean = (a) => a.surface !== undefined && same(a.surface, surface),
+): Promise<{ captures: LoadedCapture[]; where: CaptureLocation[] }> {
   const captures: LoadedCapture[] = [];
   const where: CaptureLocation[] = [];
   const seen = new Set<string>();
@@ -131,7 +140,7 @@ async function capturesFor(env: AcceptanceEnv, surface: string): Promise<{ captu
   };
   for (const r of env.reports) {
     const list = r.manifest?.artifacts ?? [];
-    for (const a of list.filter((x) => x.surface !== undefined && same(x.surface, surface))) {
+    for (const a of list.filter(mine)) {
       await add(r, a, false);
       const other = a.compare === undefined ? undefined : list.find((x) => x.id === a.compare);
       if (other !== undefined) await add(r, other, true);
@@ -141,6 +150,45 @@ async function capturesFor(env: AcceptanceEnv, surface: string): Promise<{ captu
   captures.sort((x, y) => Number(x.comparison) - Number(y.comparison) || Number(y.observed !== "not_viewed") - Number(x.observed !== "not_viewed"));
   return { captures, where };
 }
+
+const LOOKED_AT_NOTHING = "Nothing here was looked at";
+
+/** Why nothing was judged, in plain words, for the case where the picture matched no file and nothing was captured. */
+function nothingSeenNote(env: AcceptanceEnv, known: number, changed: number): string {
+  if (env.pictureUnreadable === true) {
+    return `${LOOKED_AT_NOTHING}: the picture of this repo could not be read, and no role captured anything of this change.`;
+  }
+  if (known > 0) {
+    return `${LOOKED_AT_NOTHING}: this change touches no surface that a person sees or reads (${changed} file${changed === 1 ? "" : "s"} changed).`;
+  }
+  const unplaced = env.couldNotPlace ?? [];
+  if (unplaced.length > 0) {
+    return `${LOOKED_AT_NOTHING}: the picture of this repo names ${unplaced.map((n) => `"${n}"`).join(", ")} but does not say which files make ${unplaced.length === 1 ? "it" : "them"}, and no role captured anything of this change.`;
+  }
+  return `${LOOKED_AT_NOTHING}: the picture of this repo names nothing that a person sees or reads, and no role captured anything of this change.`;
+}
+
+/**
+ * The surfaces the roles captured something of, for a change the picture could not match to a surface.
+ * A capture names its own surface when the role said which; the rest are taken together as one.
+ */
+function capturedSurfaces(env: AcceptanceEnv): { name: string; kind: Surface["kind"]; mine: (a: EvidenceArtifact) => boolean }[] {
+  const seen = env.reports.flatMap((r) => r.manifest?.artifacts ?? []).filter((a) => a.observed !== "not_viewed");
+  const out: { name: string; kind: Surface["kind"]; mine: (a: EvidenceArtifact) => boolean }[] = [];
+  for (const a of seen) {
+    const name = a.surface === undefined || a.surface.trim() === "" ? UNNAMED_SURFACE : a.surface.trim();
+    if (out.some((o) => same(o.name, name))) continue;
+    const known = env.surfaces.find((s) => same(s.name, name));
+    out.push({
+      name, kind: known?.kind ?? "other",
+      mine: name === UNNAMED_SURFACE ? (x) => x.surface === undefined || x.surface.trim() === "" : (x) => x.surface !== undefined && same(x.surface, name),
+    });
+  }
+  return out;
+}
+
+/** The name given to captures that say no surface of their own. */
+export const UNNAMED_SURFACE = "what this change shows";
 
 /** What an attempt is asked about from before. */
 export function earlierFor(previous: StoredAcceptance | null, commit: string): EarlierProblem[] {
@@ -186,21 +234,27 @@ export async function runAcceptance(env: AcceptanceEnv): Promise<AcceptanceOutco
   };
 
   if (env.changed === null) return fault("it could not read which files the change touched");
-  if (env.surfaces.filter((s) => s.kind !== "none").length === 0) {
-    const note = "Nothing here was looked at: the picture of this repo lists no surface that a person sees or reads.";
-    return done(skipped(env, note), [], note);
-  }
-  const touched = touchedSurfaces(env.surfaces, env.changed);
+  const known = env.surfaces.filter((s) => s.kind !== "none");
+  let touched: { name: string; kind: Surface["kind"] }[] = touchedSurfaces(env.surfaces, env.changed);
+  // Whether a change is judged never depends on whether the picture could start the app:
+  // when the picture names no surface this change touches, what the roles captured is judged as it stands.
+  let byCaptures = false;
+  let found: { name: string; kind: Surface["kind"]; mine: (a: EvidenceArtifact) => boolean }[] = [];
   if (touched.length === 0) {
-    const note = `Nothing here was looked at: this change touches no surface that a person sees or reads (${env.changed.length} file${env.changed.length === 1 ? "" : "s"} changed).`;
-    return done(skipped(env, note), [], note);
+    found = capturedSurfaces(env);
+    if (found.length === 0) {
+      const note = nothingSeenNote(env, known.length, env.changed.length);
+      return done(skipped(env, note), [], note);
+    }
+    byCaptures = true;
+    touched = found;
   }
 
   const inputs: SurfaceInput[] = [];
   const locations: CaptureLocation[] = [];
   const nothing: { surface: string; kind: Surface["kind"] }[] = [];
   for (const s of touched) {
-    const got = await capturesFor(env, s.name);
+    const got = await capturesFor(env, s.name, found.find((f) => f.name === s.name)?.mine);
     if (got.captures.length === 0) nothing.push({ surface: s.name, kind: s.kind });
     else inputs.push({ name: s.name, kind: s.kind, captures: got.captures });
     locations.push(...got.where);
@@ -242,11 +296,12 @@ export async function runAcceptance(env: AcceptanceEnv): Promise<AcceptanceOutco
   const stored: StoredAcceptance = {
     status: "judged", commit: env.commit, attempt: env.attempt, result: full, earlier_asked: earlier, captures: locations, cost_usd: cost,
   };
-  const line =
+  const verdict =
     failed.length === 0
       ? `the person who asked would accept what the change made (${full.surfaces.length} surface${full.surfaces.length === 1 ? "" : "s"} looked at)`
       : `the person who asked would not accept it: ${failed.length} problem${failed.length === 1 ? "" : "s"}`;
-  return done(stored, asProblems(failed), line);
+  const how = byCaptures ? `${env.pictureUnreadable === true ? "The picture of this repo could not be read" : "The picture of this repo names no surface these files belong to"}, so the judge looked at what was captured instead. ` : "";
+  return done(stored, asProblems(failed), `${how}${verdict}`);
 }
 
 /** The repo's own written rules, as text, from a checkout of the default branch. */
@@ -303,13 +358,14 @@ export async function acceptanceCommand(args: Readonly<Record<string, string | b
     if (r !== null && (r.commit === undefined || r.commit === commit)) reports.push(r);
   }
   const previous = (await readStoredReport(store, workItem, ACCEPTANCE_ROLE).catch(() => null))?.acceptance ?? null;
-  const ctx = await loadContext(contextSource(store, deps.root), deps.now).catch(() => null);
+  const ctx = await loadContext(contextSource(store, deps.root), deps.now).catch(ifBroken("the picture of the repo", null, "The judge looks at what the roles captured instead."));
   const changed = pr === null ? null : await deps.gh.pullFiles(pr).then((f) => f.map((x) => x.filename)).catch(() => null);
   const attemptArg = Number(args["attempt"]);
   const attempt = Number.isInteger(attemptArg) && attemptArg > 0 ? attemptArg : Math.max(1, (previous?.attempt ?? 0) + (previous !== null && previous.commit !== commit ? 1 : 0));
   const promises = item === null ? [] : (await promisesOf(store, { ...item, id: workItem }).catch(() => item.promises ?? [])).filter((p) => p !== TESTS_STILL_RUN);
   const outcome = await runAcceptance({
-    workItem, commit, attempt, now: deps.now, item, surfaces: ctx?.surfaces ?? [], changed, reports, previous,
+    workItem, commit, attempt, now: deps.now, item, surfaces: ctx?.lookAt ?? [], pictureUnreadable: ctx === null,
+    couldNotPlace: (ctx?.picture?.unproven ?? []).filter((u) => u.kind === undefined || u.paths === undefined || u.paths.length === 0).map((u) => u.name), changed, reports, previous,
     rules: await rulesText(deps.root).catch(() => ""), promises, complete: deps.complete, model: deps.model,
     readMedia: async (at, path) => {
       if (at === null) return null;
