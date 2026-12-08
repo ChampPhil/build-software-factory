@@ -140,6 +140,8 @@ export interface LoadedCapture {
   readonly line: string;
   /** A capture of the existing output, kept as extra context only. */
   readonly comparison: boolean;
+  /** Its author did not say which surface it shows; it is offered because nothing else was tagged to the surface. */
+  readonly untagged?: boolean;
   readonly body: CaptureBody;
 }
 
@@ -214,6 +216,7 @@ Every surface you were asked about is answered once. "accept" is false exactly w
 
 const describe = (c: LoadedCapture): string => {
   const bits = [c.role, c.kind, `observed: ${c.observed}`, ...(c.route === null ? [] : [`route: ${c.route}`]), ...(c.viewport === null ? [] : [`size: ${c.viewport}`])];
+  if (c.untagged === true) bits.push("its author did not say which surface it shows, so check whether it shows this one");
   return `${c.comparison ? "The existing output, for context only" : "Capture"} ${c.file} (${bits.join("; ")})${c.line.trim() === "" ? "" : `\n  its author says: ${c.line.trim()}`}`;
 };
 

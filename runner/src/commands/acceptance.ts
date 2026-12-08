@@ -119,32 +119,50 @@ async function bodyOf(env: AcceptanceEnv, report: StoredReport, a: EvidenceArtif
   return { type: "text", text: bytes.subarray(0, TEXT_BYTES).toString("utf8"), cut: bytes.length > TEXT_BYTES };
 }
 
-/** The captures of one surface, from the roles' reports, with a capture of the existing output beside each when one was named. */
+/** A capture the role looked at and gave no surface to. */
+const untaggedViewed = (a: EvidenceArtifact): boolean => a.observed !== "not_viewed" && (a.surface === undefined || a.surface.trim() === "");
+
+/**
+ * The captures of one surface, from the roles' reports, with a capture of the existing output beside each when one was named.
+ *
+ * A capture is matched to a surface by the surface the role tagged it with. A role that tagged none
+ * still looked at the change, so when nothing is tagged to this surface and `useUntagged` is set,
+ * the untagged captures that were looked at are used, and marked as untagged for the judge.
+ */
 async function capturesFor(
   env: AcceptanceEnv,
   surface: string,
   mine: (a: EvidenceArtifact) => boolean = (a) => a.surface !== undefined && same(a.surface, surface),
+  useUntagged = false,
 ): Promise<{ captures: LoadedCapture[]; where: CaptureLocation[] }> {
   const captures: LoadedCapture[] = [];
   const where: CaptureLocation[] = [];
   const seen = new Set<string>();
+  let untagged = false;
   const add = async (report: StoredReport, a: EvidenceArtifact, comparison: boolean): Promise<void> => {
     const key = `${report.role}/${a.id}`;
     if (seen.has(key)) return;
     seen.add(key);
     captures.push({
       role: report.role, id: a.id, file: a.file, kind: a.kind, observed: a.observed, route: a.route, viewport: a.viewport, check: a.check,
-      line: a.line, comparison, body: await bodyOf(env, report, a),
+      line: a.line, comparison, body: await bodyOf(env, report, a), ...(untagged && !comparison ? { untagged: true } : {}),
     });
     where.push({ surface, role: report.role, file: a.file, route: a.route, media_commit: report.media_commit, media_prefix: report.media_prefix });
   };
-  for (const r of env.reports) {
-    const list = r.manifest?.artifacts ?? [];
-    for (const a of list.filter(mine)) {
-      await add(r, a, false);
-      const other = a.compare === undefined ? undefined : list.find((x) => x.id === a.compare);
-      if (other !== undefined) await add(r, other, true);
+  const gather = async (pick: (a: EvidenceArtifact) => boolean): Promise<void> => {
+    for (const r of env.reports) {
+      const list = r.manifest?.artifacts ?? [];
+      for (const a of list.filter(pick)) {
+        await add(r, a, false);
+        const other = a.compare === undefined ? undefined : list.find((x) => x.id === a.compare);
+        if (other !== undefined) await add(r, other, true);
+      }
     }
+  };
+  await gather(mine);
+  if (captures.length === 0 && useUntagged) {
+    untagged = true;
+    await gather(untaggedViewed);
   }
   // What was looked at first, so a cap never drops it.
   captures.sort((x, y) => Number(x.comparison) - Number(y.comparison) || Number(y.observed !== "not_viewed") - Number(x.observed !== "not_viewed"));
@@ -254,7 +272,7 @@ export async function runAcceptance(env: AcceptanceEnv): Promise<AcceptanceOutco
   const locations: CaptureLocation[] = [];
   const nothing: { surface: string; kind: Surface["kind"] }[] = [];
   for (const s of touched) {
-    const got = await capturesFor(env, s.name, found.find((f) => f.name === s.name)?.mine);
+    const got = await capturesFor(env, s.name, found.find((f) => f.name === s.name)?.mine, !byCaptures);
     if (got.captures.length === 0) nothing.push({ surface: s.name, kind: s.kind });
     else inputs.push({ name: s.name, kind: s.kind, captures: got.captures });
     locations.push(...got.where);
