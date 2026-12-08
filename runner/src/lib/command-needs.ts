@@ -193,10 +193,11 @@ export const COMMAND_NEEDS: Readonly<Record<string, CommandNeeds>> = {
   "gates tests": LOCAL("it runs the repository's own tests on the checkout"),
   "gates record": ON_GITHUB,
   "run fail-step": { needs: GH_AND_KEY },
-  // Every report command reads the stored reports on GitHub. The ones below
-  // also ask the model; shortening and judging the text is part of storing it.
+  // Every report command reads the stored reports on GitHub. Storing one runs in an agent job's
+  // post-steps, where GitHub's workflow compiler allows no secret, so it asks no model: the length
+  // limits are kept while the agent works, and anything still over a limit is recorded as a fault.
   report: ON_GITHUB,
-  "report store": { needs: GH_AND_KEY },
+  "report store": { needs: GH },
   // The agent runs these inside its own sandbox, where there is no token.
   "report guide": LOCAL("the agent runs it in its sandbox to read the report rules"),
   "report breakdown-check": LOCAL("the agent runs it in its sandbox on files it wrote"),

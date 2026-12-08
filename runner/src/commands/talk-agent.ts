@@ -45,6 +45,7 @@ import { agreeCommand, summaryComment, summaryText, type Summary } from "./talk-
 import { TalkComment, realClock, type CommentClock, type TalkStep } from "./talk-comment.js";
 import { TALK_TOOLS, requestMessage, systemPrompt, type OpenWorkLine } from "./talk-prompt.js";
 import { describeTool, runRepoTool } from "./talk-tools.js";
+import { ifBroken } from "../lib/factory-fault.js";
 
 export interface ModelHooks {
   readonly text: (delta: string) => void;
@@ -106,8 +107,8 @@ export interface TalkOptions {
   readonly log?: (line: string) => void;
   readonly pollMs?: number;
   readonly itemWaitMs?: number;
-  /** One cheap model call that judges the plan for the reader. Without it the plan is posted as written. */
-  readonly judge?: Complete | null;
+  /** One cheap model call that judges the plan for the reader. There is no mode without it. */
+  readonly judge: Complete;
 }
 
 const MAX_REQUESTS_PER_TURN = 30;
@@ -195,7 +196,7 @@ class Conversation {
   private async waitForEntry(): Promise<Entry | null> {
     const until = this.o.now().getTime() + (this.o.itemWaitMs ?? 90_000);
     for (;;) {
-      const e = await this.findEntry().catch(() => null);
+      const e = await this.findEntry().catch(ifBroken("the request's record", null, "It looks again."));
       if (e !== null || this.o.now().getTime() >= until) return e;
       await this.o.sleep(3000);
     }
@@ -317,7 +318,7 @@ class Conversation {
     const store = new FactoryStore(this.o.gh);
     const ledger = await store.ledger(this.o.now().toISOString());
     // Work whose issue a person has closed is on its way out, not open.
-    const issues = await this.o.gh.get<{ number: number }[]>(`repos/${this.o.gh.repo}/issues?state=open&per_page=100`).catch(() => null);
+    const issues = await this.o.gh.get<{ number: number }[]>(`repos/${this.o.gh.repo}/issues?state=open&per_page=100`).catch(ifBroken("the open issues", null, "Work whose issue was closed may be listed as open."));
     const open = issues === null ? null : new Set(issues.map((i) => `#${i.number}`));
     const others = ledger.open
       .filter((x) => x.source_ref !== `#${this.o.issue}`)
@@ -325,7 +326,7 @@ class Conversation {
       .slice(-15);
     const lines = await Promise.all(
       others.map(async (x) => {
-        const doc = await store.get<{ title?: string; body?: string }>(workItemPath(x.work_item), "work-item").catch(() => null);
+        const doc = await store.get<{ title?: string; body?: string }>(workItemPath(x.work_item), "work-item").catch(ifBroken("an open request's record", null, "It is listed without its title or text."));
         return { id: x.work_item, title: doc?.title ?? "(untitled)", ref: x.source_ref ?? "no issue", about: (doc?.body ?? "").trim() };
       }),
     );
@@ -336,7 +337,7 @@ class Conversation {
 
   /** Whether the newest comment is a trusted person's /retry: a request starting again. */
   private async restartAsked(): Promise<boolean> {
-    const list = (await this.comments(false).catch(() => null)) ?? [];
+    const list = (await this.comments(false).catch(ifBroken("the comments on the request", null, "A restart is not noticed."))) ?? [];
     const newest = [...list].sort((a, b) => b.id - a.id).find((c) => !wroteByFactory(c));
     if (newest === undefined) return false;
     const body = newest.body ?? "";
@@ -427,7 +428,7 @@ class Conversation {
       (cur) => (cur.turns.some((t) => t.comment === said.comment && t.who === "person") ? cur : { ...cur, turns: [...cur.turns, said], last_comment_id: Math.max(cur.last_comment_id ?? 0, said.comment ?? 0) }),
       "agreement heard",
     );
-    const running = this.o.runningRuns().catch(() => 0);
+    const running = this.o.runningRuns().catch(ifBroken("how many runs are going", 0, "It counts none, so more runs may start than are allowed."));
     const r = await agree({ gh: this.o.gh, workItem: this.entry!.work_item, version: latest.version, by: said.login ?? "someone", saidAt: said.at, now: this.o.now().toISOString(), maxRuns: this.o.maxRuns, running });
     if (r.kind === "stale") return { end: null, why: r.latest === null ? "There is nothing to agree to yet." : `The newest version is v${r.latest}. Agree to it, or tell me what's wrong.` };
     const sentence =
@@ -589,7 +590,7 @@ class Conversation {
           const read = readProposal(input);
           // Fix 9: the person reads this, so it is asked whether they would understand it on first
           // reading. Not understood: it goes back to the writer once, with the reason.
-          const asked = read === null || this.o.judge === undefined || this.o.judge === null || proposalSentBack
+          const asked = read === null || proposalSentBack
             ? { ok: true, reason: "" }
             : await judgeReadable(this.o.judge, "the plan for a request, shown to the person who asked for it: what will be built and the promises it is checked against", [read.build, ...read.promises].join("\n"));
           const tooLong = read === null ? [] : promiseProblems(read.promises);
@@ -760,7 +761,7 @@ class Conversation {
     const issue = await this.o.gh.get<Issue>(`repos/${this.o.gh.repo}/issues/${this.o.issue}`);
     const item = await new FactoryStore(this.o.gh).get<{ status: string }>(workItemPath(this.entry!.work_item), "work-item");
     if (issue.state === "open" && item?.status === "in_conversation") return null;
-    const convo = await readBrainstorm(this.o.gh, this.entry!.work_item).catch(() => null);
+    const convo = await readBrainstorm(this.o.gh, this.entry!.work_item).catch(ifBroken("the conversation record", null, "An agreement recorded in it is not noticed."));
     if (convo?.agreed !== undefined) return this.report("agreed", "agreed to while this job waited");
     await this.release("stopped").catch(() => undefined);
     return this.report("left", issue.state !== "open" ? "the issue was closed" : `the request is ${item?.status ?? "gone"}`);
@@ -838,12 +839,12 @@ class Conversation {
 
     // Agreed, but the build was never started: finish that.
     if (this.convo?.agreed !== undefined) {
-      const running = await this.o.runningRuns().catch(() => 0);
+      const running = await this.o.runningRuns().catch(ifBroken("how many runs are going", 0, "It counts none, so more runs may start than are allowed."));
       await agree({ gh: this.o.gh, workItem: this.entry!.work_item, version: this.convo.agreed.version, by: this.convo.agreed.by, now: this.o.now().toISOString(), maxRuns: this.o.maxRuns, running });
       return this.report("agreed", "the agreement was already recorded");
     }
 
-    this.openWork = await this.otherWork().catch(() => []);
+    this.openWork = await this.otherWork().catch(ifBroken("the other open requests", [], "The agent is told of none."));
     await this.restore();
     const replies = await this.fresh((await this.comments(false)) ?? []);
     const unanswered = lastTurn === undefined || lastTurn.who === "person";
@@ -989,6 +990,6 @@ export async function runTalk(o: TalkOptions): Promise<TalkReport> {
   if (issue.pull_request !== undefined) return skipped("a pull request is not a request");
   if (issue.state !== "open") return skipped("the issue is closed");
   // One loader for every pipeline: the agent's picture with the owners' corrections on top.
-  const context = await loadContext({ data: (p) => new FactoryStore(o.gh).data.read(p), repo: diskRepo(o.root) }, o.now().toISOString()).catch(() => undefined);
+  const context = await loadContext({ data: (p) => new FactoryStore(o.gh).data.read(p), repo: diskRepo(o.root) }, o.now().toISOString()).catch(ifBroken("the picture of the product", undefined, "The conversation starts without it."));
   return new Conversation(o, issue, context).run();
 }

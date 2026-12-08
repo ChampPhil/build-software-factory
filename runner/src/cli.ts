@@ -76,7 +76,7 @@ import { readFileSync, appendFileSync, writeFileSync, mkdirSync, existsSync, rea
 import type { SpecGateInput, SpecLike } from "./commands/spec-gate.js";
 import { dirname, join } from "node:path";
 import { unmetNeeds } from "./lib/command-needs.js";
-import { factoryBroke, readOrSay } from "./lib/factory-fault.js";
+import { factoryBroke, ifBroken, readOrSay } from "./lib/factory-fault.js";
 import { fileURLToPath } from "node:url";
 
 /**
@@ -1069,7 +1069,6 @@ async function main(argv: readonly string[]): Promise<number> {
             : (await isSetupGate(ev)) ? "setup"
               : isFactoryChange ? "agent" : "human";
       const labels = typeof args["labels"] === "string" ? args["labels"].split(",") : ev.labels;
-      const policy = await loadPolicy(new DiskLoader()).catch(() => null);
       const verifyLabel =
         typeof args["verify-label"] === "string" ? args["verify-label"] : "factory:verify";
 
@@ -1159,7 +1158,6 @@ async function main(argv: readonly string[]): Promise<number> {
       // linked to an item, and is told otherwise.
       setOutput("agent_verification", String(plan.agentVerification && !definitionOnly && (actor === "agent" || workItem !== "")));
       for (const r of plan.reasons) process.stdout.write(`  ${r}\n`);
-      void policy;
       return 0;
     }
 
@@ -1772,7 +1770,7 @@ async function chiefOfStaff(cfg: FactoryConfig, gh: GitHub): Promise<{ router?: 
           data: (p) => store.data.read(p),
           repo: () => null,
         }, nowIso());
-        const owners = async (name: string): Promise<string | null> => gh.fileAtRef(`.factory/definition/context/${name}.md`, ref).catch(() => null);
+        const owners = async (name: string): Promise<string | null> => gh.fileAtRef(`.factory/definition/context/${name}.md`, ref).catch(ifBroken("the owners' notes on the product", null, "The note is left out."));
         const note = async (name: string): Promise<string> => {
           const person = await owners(name);
           const a = ctx.notes[name] ?? "";
@@ -1915,7 +1913,7 @@ async function runCommand(second: string | undefined, args: Args, third?: string
           hasTriageReason &&
           spec !== null && typeof spec === "object" && Object.keys(spec).length > 0;
         const { readBrainstorm, conversationSettled } = await import("./commands/brainstorm.js");
-        talked = conversationSettled("queued", await readBrainstorm(new GitHub({ repo: requireRepo() }), workItemId).catch(() => null));
+        talked = conversationSettled("queued", await readBrainstorm(new GitHub({ repo: requireRepo() }), workItemId).catch(ifBroken("the conversation about the request", null, "The request is not treated as already talked through.")));
       }
     }
     // A conflict rebuild: the same change, rebuilt on the current main by the
@@ -1957,7 +1955,9 @@ async function runCommand(second: string | undefined, args: Args, third?: string
     let budgetWait = false;
     if (!plan.escalate && roles.length > 0 && typeof workItemId === "string") {
       const { FactoryStore } = await import("./lib/store.js");
-      const raw = await new FactoryStore(new GitHub({ repo: requireRepo() })).data.readJson<BudgetDoc>(BUDGET_PATH).catch(() => null);
+      // No budget record is a fresh budget. One that is there and cannot be read is not: the step stops
+      // with the error rather than starting with no limit to check against.
+      const raw = await new FactoryStore(new GitHub({ repo: requireRepo() })).data.readJson<BudgetDoc>(BUDGET_PATH);
       const doc = raw !== null && raw.schema === "budget/2" ? raw : null;
       const check = canStart(doc, budgetLimits(cfg), pipeline, nowIso());
       if (!check.ok) {
@@ -1973,7 +1973,7 @@ async function runCommand(second: string | undefined, args: Args, third?: string
     if (!plan.escalate && !budgetWait && plan.attempt === 1 && roles.includes("builder") && typeof workItemId === "string" && args["reason"] !== "conflict") {
       const { FactoryStore, workItemPath } = await import("./lib/store.js");
       const gh = new GitHub({ repo: requireRepo() });
-      const current = await new FactoryStore(gh).get<{ build_anyway?: boolean }>(workItemPath(workItemId), "work-item").catch(() => null);
+      const current = await new FactoryStore(gh).get<{ build_anyway?: boolean }>(workItemPath(workItemId), "work-item").catch(ifBroken("the request's record", null, "The check that the base is red is skipped."));
       if (current !== null && current.build_anyway !== true) {
         const { readBase, baseRedWords } = await import("./commands/base-check.js");
         const base = await readBase(gh);
@@ -2005,12 +2005,12 @@ ${words.reason}. ${words.action}.
       const gh = new GitHub({ repo: requireRepo() });
       const current = await new FactoryStore(gh)
         .get<{ source?: { kind?: string; ref?: string | null } }>(workItemPath(workItemId), "work-item")
-        .catch(() => null);
+        .catch(ifBroken("the request's record", null, "The issue is not told."));
       const issue = Number(/^#(\d+)$/.exec(current?.source?.ref ?? "")?.[1] ?? NaN);
       if (Number.isFinite(issue)) {
         const now = await gh
           .get<{ state?: string; closed_by?: { login?: string } | null }>(`repos/${gh.repo}/issues/${issue}`)
-          .catch(() => null);
+          .catch(ifBroken("the issue's state", null, "The issue is not told."));
         if (now?.state === "closed") {
           closed = true;
           const { stopRequest } = await import("./commands/stop.js");
@@ -2098,7 +2098,7 @@ ${words.reason}. ${words.action}.
     // Where each item came from, read before the drop rewrites it.
     const issues = new Map<string, number>();
     for (const id of items) {
-      const doc = await new FactoryStore(gh).data.readJson<{ source?: { ref?: string | null } }>(`work-items/${id}.json`).catch(() => null);
+      const doc = await new FactoryStore(gh).data.readJson<{ source?: { ref?: string | null } }>(`work-items/${id}.json`).catch(ifBroken("a request's record", null, "Its issue is not told it was dropped."));
       const n = /^#(\d+)$/.exec(doc?.source?.ref ?? "")?.[1];
       if (n !== undefined) issues.set(id, Number(n));
     }
@@ -2237,7 +2237,7 @@ ${words.reason}. ${words.action}.
     if (status === "running" && proven) {
       const item = await new FactoryStore(gh)
         .get<{ request_kind?: string; triage_reason?: unknown }>(workItemPath(third), "work-item")
-        .catch(() => null);
+        .catch(ifBroken("the request's record", null, "The next stage is chosen as if it were not a bug."));
       const nextStage = step === "spec" ? "builder" : item?.request_kind === "bug" && typeof item.triage_reason !== "string" ? "triage" : "spec";
       await setLiveStepForItem(gh, third, nextStage).catch(() => undefined);
     }
@@ -2755,10 +2755,10 @@ async function rederiveMonth(gh: GitHub, store: import("./lib/store.js").Factory
   const found = await corrections(steps, month, async (run) => {
     const list = await gh
       .get<{ artifacts: { name: string; expired: boolean }[] }>(`repos/${gh.repo}/actions/runs/${run}/artifacts?per_page=100`)
-      .catch(() => ({ artifacts: [] }));
+      .catch(ifBroken("the usage artifacts of a run", ({ artifacts: [] }), "Its charges are left out."));
     const out = [];
     for (const a of list.artifacts.filter((x) => !x.expired && x.name.endsWith("-usage"))) {
-      const dir = await deps.artifact(Number(run), a.name).catch(() => null);
+      const dir = await deps.artifact(Number(run), a.name).catch(ifBroken("a run's usage artifact", null, "Its charges are left out."));
       const m = dir === null ? null : meteredFrom(dir);
       if (m !== null) out.push(m);
     }
@@ -2766,7 +2766,7 @@ async function rederiveMonth(gh: GitHub, store: import("./lib/store.js").Factory
   });
   const pipelines = new Map<string, string>();
   for (const c of found.changes) {
-    const dir = await deps.artifact(Number(c.key.split("-")[0]), `budget-${c.key}`).catch(() => null);
+    const dir = await deps.artifact(Number(c.key.split("-")[0]), `budget-${c.key}`).catch(ifBroken("a budget artifact", null, "Its pipeline is not corrected."));
     const file = dir === null ? null : join(dir, "measure.json");
     if (file === null || !existsSync(file)) continue;
     const m = JSON.parse(readFileSync(file, "utf8")) as { pipeline?: string };
@@ -2807,7 +2807,8 @@ async function rederiveMonth(gh: GitHub, store: import("./lib/store.js").Factory
 async function stepRecords<T extends { readonly at: string; readonly cost_usd: number }>(store: import("./lib/store.js").FactoryStore): Promise<(T & { readonly path: string })[]> {
   const out: (T & { path: string })[] = [];
   for (const path of (await store.data.list("steps/")).filter((n) => n.endsWith(".json"))) {
-    const d = await store.data.readJson<T>(path).catch(() => null);
+    // A record that cannot be read stops the step: leaving it out would understate what was spent.
+    const d = await store.data.readJson<T>(path);
     if (d !== null && typeof d.cost_usd === "number" && typeof d.at === "string") out.push({ ...d, path });
   }
   return out;
@@ -2869,7 +2870,8 @@ async function budgetMinutesCommand(): Promise<number> {
   let used = 0;
   await store.data.pin();
   for (const n of (await store.data.list("steps/")).filter((x) => x.endsWith(".json"))) {
-    const d = await store.data.readJson<{ at?: string; billed_minutes?: number }>(n).catch(() => null);
+    // A record that cannot be read stops this count: leaving it out would under-count the minutes used.
+    const d = await store.data.readJson<{ at?: string; billed_minutes?: number }>(n);
     if (d !== null && typeof d.at === "string" && d.at.startsWith(month) && typeof d.billed_minutes === "number") used += d.billed_minutes;
   }
   const limit = cfg.budget?.monthly_actions_minutes ?? null;
@@ -2919,7 +2921,8 @@ async function budgetStatusCommand(): Promise<number> {
 /** Whether the budget has room for a sandbox amendment's largest step: one setup round. */
 async function amendmentFits(gh: GitHub, cfg: Awaited<ReturnType<typeof factoryConfig>>): Promise<{ ok: boolean; reason: string }> {
   const { FactoryStore } = await import("./lib/store.js");
-  const raw = await new FactoryStore(gh).data.readJson<BudgetDoc>(BUDGET_PATH).catch(() => null);
+  // A budget record that is there and cannot be read stops the step; it is never read as "no spend yet".
+  const raw = await new FactoryStore(gh).data.readJson<BudgetDoc>(BUDGET_PATH);
   const doc = raw !== null && raw.schema === "budget/2" ? raw : null;
   return canStart(doc, budgetLimits(cfg), "setup", nowIso());
 }
@@ -3398,7 +3401,7 @@ async function liveCommand(second: string | undefined, args: Args): Promise<numb
     const workItem = typeof args["work-item"] === "string" && args["work-item"] !== "" ? args["work-item"] : null;
     const pr = typeof args["pr"] === "string" && /^\d+$/.test(args["pr"]) ? Number(args["pr"]) : null;
     let sha = live.liveCommit(process.env, (p) => read(p, "utf8"));
-    if (pr !== null) sha = (await (await gh()).get<{ head: { sha: string } }>(`repos/${repo}/pulls/${pr}`).catch(() => null))?.head.sha ?? sha;
+    if (pr !== null) sha = (await (await gh()).get<{ head: { sha: string } }>(`repos/${repo}/pulls/${pr}`).catch(ifBroken("the pull request's head commit", null, "The commit from the job's environment is used.")))?.head.sha ?? sha;
     // The reporter starts before the work item is fetched, so the issue is
     // looked up when it is first needed.
     const { issueOfWorkItem } = await import("./commands/brainstorm.js");
@@ -3485,7 +3488,7 @@ async function liveCommand(second: string | undefined, args: Args): Promise<numb
                   return id;
                 }
                 const mark = live.STATUS_MARK(workItem ?? "");
-                const existing = (await client.get<{ id: number; body?: string }[]>(`repos/${repo}/issues/${issue}/comments?per_page=100`).catch(() => [])).find((c) =>
+                const existing = (await client.get<{ id: number; body?: string }[]>(`repos/${repo}/issues/${issue}/comments?per_page=100`).catch(ifBroken("the comments on the issue", [], "A second status comment may be posted."))).find((c) =>
                   (c.body ?? "").startsWith(mark),
                 );
                 if (existing !== undefined) {
@@ -3646,7 +3649,7 @@ async function watchCommand(target: string | undefined, args: Args): Promise<num
     return all;
   };
   const waitsOnChecks = (at: Awaited<ReturnType<typeof where>>): boolean => at.pull?.state === "open" && (at.status === "in_review" || at.status === "escalated");
-  const latestRun = async (): Promise<string | undefined> => (await store.get<{ runs?: string[] }>(workItemPath(found), "work-item").catch(() => null))?.runs?.at(-1);
+  const latestRun = async (): Promise<string | undefined> => (await store.get<{ runs?: string[] }>(workItemPath(found), "work-item").catch(ifBroken("the request's record", null, "No run is shown for it.")))?.runs?.at(-1);
   const findItem = async (): Promise<string | null> => {
     if (target.startsWith("wi_")) return target;
     const n = Number(target.replace(/^#/, ""));
@@ -3655,12 +3658,12 @@ async function watchCommand(target: string | undefined, args: Args): Promise<num
     const byIssue = ledger.open.find((o) => o.source_ref === `#${n}`);
     if (byIssue !== undefined) return byIssue.work_item;
     // Not an open issue's number: an Actions run id, or a finished request.
-    for (const p of (await store.data.list("live/").catch(() => [] as readonly string[])).filter((x) => x.endsWith(".json"))) {
-      const rec = await store.data.readJson<Rec>(p).catch(() => null);
+    for (const p of (await store.data.list("live/").catch(ifBroken("the list of live runs", [] as readonly string[], "The run is not found by number."))).filter((x) => x.endsWith(".json"))) {
+      const rec = await store.data.readJson<Rec>(p).catch(ifBroken("a live run's record", null, "That run is skipped."));
       if (rec?.actions_run === n && rec.work_item !== undefined) return rec.work_item;
     }
     for (const r of [...ledger.recent].reverse()) {
-      const doc = await store.data.readJson<{ source?: { ref?: string } }>(workItemPath(r.work_item)).catch(() => null);
+      const doc = await store.data.readJson<{ source?: { ref?: string } }>(workItemPath(r.work_item)).catch(ifBroken("a request's record", null, "That request is skipped."));
       if (doc?.source?.ref === `#${n}`) return r.work_item;
     }
     return null;
@@ -3681,7 +3684,7 @@ async function watchCommand(target: string | undefined, args: Args): Promise<num
         // A run parked on the gates has finished its own steps: what is
         // happening now is on the pull request's checks.
         if (run === undefined || (await store.data.read(handoffPath(run))) !== null) return null;
-        return store.get<Rec>(livePath(run), "live").catch(() => null);
+        return store.get<Rec>(livePath(run), "live").catch(ifBroken("the run's live record", null, "No live state is shown."));
       },
       pullChecks: async () => {
         const at = await where();
@@ -3689,7 +3692,7 @@ async function watchCommand(target: string | undefined, args: Args): Promise<num
       },
       check: (id) => gh.get(`repos/${gh.repo}/check-runs/${id}`),
       conversation: async () => {
-        const item = await store.get<{ source?: { ref?: string | null }; pipeline?: string }>(workItemPath(found), "work-item").catch(() => null);
+        const item = await store.get<{ source?: { ref?: string | null }; pipeline?: string }>(workItemPath(found), "work-item").catch(ifBroken("the request's record", null, "No conversation is shown."));
         const n = /^#(\d+)$/.exec(item?.source?.ref ?? "")?.[1];
         if (n === undefined || item?.pipeline !== "product_work") return [];
         const { conversationFeed } = await import("./commands/talk-feed.js");
@@ -4340,7 +4343,8 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
     const candidate = loadManifestAt(candidatePath);
     if (candidate.kind !== "ok") die(`the amended manifest is not valid: ${candidate.kind}`);
     const main = typeof mainPath === "string" ? loadManifestAt(mainPath) : ({ kind: "missing" } as const);
-    const policy = await loadPolicy(new DiskLoader(trustedRoot() ?? process.cwd())).catch(() => null);
+    // Without the policy the sandbox's repairs are reviewed by a person, never merged by themselves.
+    const policy = await loadPolicy(new DiskLoader(trustedRoot() ?? process.cwd())).catch(ifBroken("the repository's policy", null, "Sandbox repairs wait for a person to review them."));
     let amend: import("./commands/sandbox-land.js").AmendRequest;
     try {
       amend = JSON.parse(amendRaw) as import("./commands/sandbox-land.js").AmendRequest;
@@ -4369,7 +4373,7 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
           }
           const s = sandboxSettings(yaml);
           return {
-            mode: s.amendmentsAutoMerge ? (policy?.sandbox_repairs ?? "automatic") : ("reviewed" as const),
+            mode: s.amendmentsAutoMerge && policy !== null ? (policy.sandbox_repairs ?? "automatic") : ("reviewed" as const),
             openNetwork: s.openNetwork,
             secretsGuard: s.secretsGuard,
           };
@@ -5073,7 +5077,6 @@ async function reportCommand(second: string | undefined, args: Args): Promise<nu
       gh, dir, role, workItem, attempt: Number.isInteger(attempt) && attempt > 0 ? attempt : 1, now: nowIso(),
       ...(typeof args["commit"] === "string" && args["commit"] !== "" ? { commit: args["commit"] } : {}),
       ...(notes.length === 0 ? {} : { notes }),
-      complete: await cheapComplete(),
     });
     if (r === null) {
       // Not a silent skip: nothing is stored, so the PR will show nothing from this step, and the log says so.

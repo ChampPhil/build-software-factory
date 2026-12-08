@@ -27,6 +27,7 @@ vi.mock("../src/lib/store.js", async (orig) => {
 });
 const { storeReport } = await import("../src/commands/pr-report.js");
 
+
 const art = (over: Partial<EvidenceArtifact> = {}): EvidenceArtifact => ({
   id: "home-390", kind: "screenshot", file: "home-390.png", commit: "abc", check: "The page fits a phone", observed: "holds",
   route: "/", viewport: "390x844", line: "The home page at 390 wide shows the form with no horizontal scroll.", role: "verifier", ...over,
