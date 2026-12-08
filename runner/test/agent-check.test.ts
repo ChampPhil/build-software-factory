@@ -123,7 +123,11 @@ describe("every property of an agent-written schema is read by code", () => {
     return text;
   };
   // Properties allowed to be unread, each with its reason. Ideally none.
-  const EXCEPTIONS: Readonly<Record<string, string>> = {};
+  const EXCEPTIONS: Readonly<Record<string, string>> = {
+    "sandbox.amended_by": "kept only so a manifest an earlier release wrote still reads",
+    "sandbox.captured_at": "kept only so a manifest an earlier release wrote still reads",
+    "sandbox.captured_from": "kept only so a manifest an earlier release wrote still reads",
+  };
   const code = `${sources(join(repoRoot, "runner", "src"))}${sources(join(repoRoot, "shared", "src"))}`;
 
   for (const schema of [...new Set(REGISTRY.flatMap((s) => (s.schema === undefined ? [] : [s.schema])))] as SchemaName[]) {

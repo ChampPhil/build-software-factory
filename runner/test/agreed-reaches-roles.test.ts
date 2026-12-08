@@ -9,6 +9,7 @@ import { brainstormPath, type Brainstorm } from "../src/commands/brainstorm.js";
 import { agree } from "../src/commands/talk-agree.js";
 import { fetchWorkItem } from "../src/commands/role-io.js";
 import { promiseProblems } from "../src/commands/talk-agent.js";
+import { writtenPromiseProblems } from "../src/commands/spec-gate.js";
 import { systemPrompt, TALK_TOOLS } from "../src/commands/talk-prompt.js";
 import { roleText } from "./helpers/role-text.js";
 import { limitsText, sandboxText } from "../src/commands/talk-limits.js";
@@ -128,9 +129,12 @@ describe("promises are one outcome, short, and not counted", () => {
   it("puts no cap on how many promises there are", () => {
     expect(promiseProblems(Array.from({ length: 40 }, (_, i) => `Promise number ${i}.`))).toEqual([]);
   });
-  it("is in both schemas", () => {
-    expect(schema("work-item.json").properties!["promises"]!.items).toMatchObject({ maxLength: PROMISE_MAX_CHARS });
-    expect(schema("brainstorm.json").properties!["summaries"]!.items!.properties!["promises"]!.items).toMatchObject({ maxLength: PROMISE_MAX_CHARS });
+  // The limit is checked where a promise is written, not in the stored record, so records an
+  // earlier release wrote still read after an upgrade.
+  it("is checked by both writers: the conversation and the spec", () => {
+    expect(promiseProblems([long]).length).toBe(1);
+    expect(writtenPromiseProblems([long]).length).toBe(1);
+    expect(writtenPromiseProblems(["x".repeat(PROMISE_MAX_CHARS)])).toEqual([]);
   });
   it("tells the conversation one promise per outcome, not per way, and offers no split", () => {
     const tool = TALK_TOOLS.find((t) => t.name === "propose_promises")!;
