@@ -538,8 +538,9 @@ do not start the app or source `.runtime.env` yourself.
   source that file when you run tests or scripts yourself. The running app on
   the host holds any `test_mode` secrets and any intercepted local stubs, and
   both the app and Playwright have outbound egress for dev APIs and CDN assets;
-- to see another setting of the app (a limit set low, a flag turned on), run
-  `bsf sandbox restart --set NAME=value` (repeat `--set` for more). It starts
+- when the app runs on the runner (`app.json` lists a `url`), to see another
+  setting of the app (a limit set low, a flag turned on), run
+  `/tmp/gh-aw/agent/bsf/bin/bsf sandbox restart --set NAME=value` (repeat `--set` for more). It starts
   the app again with those settings and waits for it to answer; run it with no
   `--set` to put the app back as it was. It refuses a name that is one of the
   sandbox's secrets. Treat every value as private: do not write a value into a
@@ -557,9 +558,9 @@ do not start the app or source `.runtime.env` yourself.
    exercise it through the running app. The side effect is the proof.
    - Run the manifest's `test` command, and any lint or type check the runbook names.
      When the app runs on the runner (`app.json` lists a `url`), ask the runner
-     to run them instead of running them yourself: `bsf sandbox run test`,
-     `bsf sandbox run build`, `bsf sandbox run coverage` or
-     `bsf sandbox run check NAME`. They run beside the app, where the network is
+     to run them instead of running them yourself: `/tmp/gh-aw/agent/bsf/bin/bsf sandbox run test`,
+     `/tmp/gh-aw/agent/bsf/bin/bsf sandbox run build`, `/tmp/gh-aw/agent/bsf/bin/bsf sandbox run coverage` or
+     `/tmp/gh-aw/agent/bsf/bin/bsf sandbox run check NAME`. They run beside the app, where the network is
      open, so tests that call the app's outside hosts work. They run only the
      commands the manifest names, and what they print has secrets replaced.
    - Open the running app. Use the manifest's `run` command and `app_url`, or

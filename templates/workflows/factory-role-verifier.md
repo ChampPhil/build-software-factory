@@ -490,8 +490,9 @@ do not start the app or source `.runtime.env` yourself.
   source that file when you run tests or scripts yourself. The running app on
   the host holds any `test_mode` secrets and any intercepted local stubs, and
   both the app and Playwright have outbound egress for dev APIs and CDN assets;
-- to see another setting of the app (a limit set low, a flag turned on), run
-  `bsf sandbox restart --set NAME=value` (repeat `--set` for more). It starts
+- when the app runs on the runner (`app.json` lists a `url`), to see another
+  setting of the app (a limit set low, a flag turned on), run
+  `/tmp/gh-aw/agent/bsf/bin/bsf sandbox restart --set NAME=value` (repeat `--set` for more). It starts
   the app again with those settings and waits for it to answer; run it with no
   `--set` to put the app back as it was. Check each path you need that way.
   It refuses a name that is one of the sandbox's secrets. Treat every value as
