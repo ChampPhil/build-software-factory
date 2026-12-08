@@ -17,13 +17,13 @@ const artifact = (over: Partial<EvidenceArtifact>): EvidenceArtifact => ({
 
 const stored = (role: string, artifacts: EvidenceArtifact[], over: Partial<StoredReport> = {}): StoredReport => ({
   role, attempt: 1, commit: "c1",
-  report: { schema: "pr-report/1", summary: [], blocks: [] },
+  report: { schema: "pr-report/2", summary: [], blocks: [] },
   media_commit: `m-${role}`, media_prefix: `reports/2026-12-08/wi_1/${role}-1`, inline: {}, problems: [],
   manifest: { schema: "evidence-manifest/1", artifacts }, stored_at: "2026-12-08T00:00:00Z", ...over,
 });
 
 const verifier = (): StoredReport =>
-  stored("verifier", [], { report: { schema: "pr-report/1", summary: [], blocks: [], answers: [{ promise: "The page lists the settings", answer: "holds", seen: "directly", evidence: "opened it and saw the list" }] } });
+  stored("verifier", [], { report: { schema: "pr-report/2", summary: [], blocks: [], answers: [{ promise: "The page lists the settings", answer: "holds", seen: "directly", evidence: "opened it and saw the list" }] } });
 
 const reply = (surfaces: unknown[], earlier: unknown[] = []): Completion => ({ text: JSON.stringify({ schema: "acceptance/1", surfaces, earlier }), tokensIn: 100, tokensOut: 50 });
 const NO = { surface: "site", kind: "web_page", accept: false, problems: [{ what: "Half the page is empty below the form.", where: "/", file: "home.png" }] };

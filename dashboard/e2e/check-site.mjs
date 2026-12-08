@@ -548,7 +548,7 @@ try {
       "reports/wi-80/verifier.json": {
         role: "verifier", attempt: 1, media_prefix: "reports/wi-80/media", inline: {},
         videos: [{ file: "clip.mp4", seconds: 1, bytes: 5389 }],
-        report: { schema: "pr-report/1", summary: ["s"], blocks: [
+        report: { schema: "pr-report/2", summary: ["s"], blocks: [
           { type: "file", file: "clip.mp4", caption: "PASS: the count shows in the heading", poster: "poster.png" },
           { type: "file", file: "clip.webm", caption: "The same journey as WebM" },
         ] },

@@ -115,7 +115,7 @@ function storeVerifierReport(over: { commit?: string } = {}): void {
       attempt: 1,
       commit: over.commit ?? HEAD,
       report: {
-        schema: "pr-report/1",
+        schema: "pr-report/2",
         summary: ["Three routes fail."],
         // Code decides from the problems here; there is no verdict word in a report.
         problems: [

@@ -169,7 +169,7 @@ function writeRound(dir: string, files: Record<string, string>): void {
   mkdirSync(dir, { recursive: true });
   // A recipe round carries the report the setup PR shows; the check refuses a round without one.
   const withReport = "manifest.json" in files && !("report/report.json" in files)
-    ? { ...files, "report/report.json": JSON.stringify({ schema: "pr-report/1", summary: ["s"], blocks: [] }) }
+    ? { ...files, "report/report.json": JSON.stringify({ schema: "pr-report/2", summary: ["s"], blocks: [] }) }
     : files;
   for (const [name, body] of Object.entries(withReport)) {
     const path = join(dir, name);

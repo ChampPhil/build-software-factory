@@ -26,7 +26,7 @@ describe("a verifier caption starts with its verdict", () => {
 
   it("marks every file caption in a report and nothing else", () => {
     const report: PrReport = {
-      schema: "pr-report/1",
+      schema: "pr-report/2",
       summary: ["Checked."],
       blocks: [
         { type: "file", file: "a.png", caption: "Acceptance check 1: it works" },

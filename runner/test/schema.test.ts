@@ -56,7 +56,7 @@ const valid: Record<SchemaName, unknown> = {
     recorded_at: "2026-11-24T16:00:00Z",
   },
   "pr-report": {
-    schema: "pr-report/1",
+    schema: "pr-report/2",
     summary: ["Invoices can be filtered by status.", "The filter is a row of chips above the table.", "Paid invoices stay bold."],
     blocks: [
       { type: "file", file: "files/filtered.png", caption: "Only sent invoices after choosing Sent" },

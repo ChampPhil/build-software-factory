@@ -24,7 +24,7 @@ Start the app with the manifest's `run` command from a shell that has run `sourc
 - Its `services` are reachable at the addresses it lists; source `.factory/sandbox/.agent.env` for tests or scripts you run. That file holds only the sandbox's own test values (its test database, its dev keys), written for you to use: reading and using it is your job here, not a breach of any rule about secrets. Do not print its values.
 - To see another setting (a limit set low, a flag on), run `/tmp/gh-aw/agent/bsf/bin/bsf sandbox restart --set NAME=value` (repeat for more; no `--set` restores it). Values are private: say which names you set and what the app did, never the values.
 
-**First check the app rendered**: the page's root element exists and the console shows no failed loads for the app's own files or a CDN library (`ERR_CERT_AUTHORITY_INVALID` or a refused host means the sandbox blocked something the page needs). If it did not render, stop: attach no screenshot of the blank page, report a sandbox problem naming the host or file (a missing host is fixed in `.factory/sandbox/research-domains.txt`), and answer each promise `could_not_check`.
+**First check the app rendered**: the page's root element exists and the console shows no failed loads for the app's own files or a CDN library (`ERR_CERT_AUTHORITY_INVALID` or a refused host means the sandbox blocked something the page needs). If it did not render, stop: attach no screenshot of the blank page, report a sandbox problem naming the host or file (a missing host is fixed in `.factory/sandbox/research-domains.txt`), and answer each promise `not_checked`.
 
 ## Checking
 
@@ -46,7 +46,7 @@ Write `/tmp/gh-aw/agent/bsf/media/report.json` (exact shape: `schema/pr-report.j
 
 ```json
 {
-  "schema": "pr-report/1",
+  "schema": "pr-report/2",
   "summary": ["One line: what you checked and what you found."],
   "answers": [
     { "promise": "Choosing Sent shows only sent invoices", "answer": "holds", "seen": "directly",

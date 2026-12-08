@@ -16,7 +16,7 @@ import type { Surface } from "../lib/surfaces.js";
 import type { Policy } from "../lib/types.js";
 import type { Complete, ImageInput } from "./chief-of-staff.js";
 import { contextSource } from "./picture-command.js";
-import { reportPath, type StoredReport } from "./pr-report.js";
+import { readStoredReport, reportPath, type StoredReport } from "./pr-report.js";
 import { scanProse } from "./repo-prose.js";
 import { promisesOf, TESTS_STILL_RUN } from "./verdict.js";
 
@@ -157,7 +157,7 @@ function reportOf(env: AcceptanceEnv, stored: StoredAcceptance, problems: readon
     role: ACCEPTANCE_ROLE,
     attempt: env.attempt,
     commit: env.commit,
-    report: { schema: "pr-report/1", summary: [], blocks: [], ...(problems.length === 0 ? {} : { problems }) },
+    report: { schema: "pr-report/2", summary: [], blocks: [], ...(problems.length === 0 ? {} : { problems }) },
     media_commit: null,
     media_prefix: "",
     inline: {},
@@ -299,10 +299,10 @@ export async function acceptanceCommand(args: Readonly<Record<string, string | b
   const pr = Number.isInteger(prArg) && prArg > 0 ? prArg : typeof item?.pr === "number" ? item.pr : null;
   const reports: StoredReport[] = [];
   for (const role of ["verifier", "builder", "hardener"]) {
-    const r = await store.data.readJson<StoredReport>(reportPath(workItem, role)).catch(() => null);
+    const r = await readStoredReport(store, workItem, role).catch(() => null);
     if (r !== null && (r.commit === undefined || r.commit === commit)) reports.push(r);
   }
-  const previous = (await store.data.readJson<StoredReport>(reportPath(workItem, ACCEPTANCE_ROLE)).catch(() => null))?.acceptance ?? null;
+  const previous = (await readStoredReport(store, workItem, ACCEPTANCE_ROLE).catch(() => null))?.acceptance ?? null;
   const ctx = await loadContext(contextSource(store, deps.root), deps.now).catch(() => null);
   const changed = pr === null ? null : await deps.gh.pullFiles(pr).then((f) => f.map((x) => x.filename)).catch(() => null);
   const attemptArg = Number(args["attempt"]);
