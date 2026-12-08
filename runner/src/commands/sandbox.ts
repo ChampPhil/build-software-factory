@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { livePhase } from "../lib/live-phase.js";
 import { sandboxSettings } from "../lib/settings.js";
+import { assertAgentCanSee, stringValues } from "../lib/agent-visible.js";
 import { PORT_POOL, planPorts, portsRecord, type PortPlan } from "../lib/ports.js";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
@@ -1645,16 +1646,26 @@ export function servesOnHost(m: SandboxManifest, root: string): boolean {
 }
 
 /**
- * The closed environment as the agent's container sees it: secret-backed and
- * `test_mode` credentials are stripped (they stay on the runner host), and
- * `127.0.0.1:<service>` / `localhost:<service>` become `host.docker.internal:<forward>`.
+ * The environment for the agent's own shell, as the agent's container sees it.
+ *
+ * It is an allow-list. It holds only the settings the repo's own manifest
+ * declares (never a secret or `test_mode` value, which stay on the runner),
+ * with `127.0.0.1:<service>` / `localhost:<service>` rewritten to
+ * `host.docker.internal:<forward>`, plus the factory's own addresses.
+ * Whatever the runner adds for itself (certificate settings for the app's
+ * fake third parties, tool settings, the runner's folders) is left out: the
+ * container is another machine, with its own files, and would not have them.
  *
  * @param m The validated sandbox manifest.
  * @param env Full resolved sandbox environment on the runner host.
- * @returns Container-safe environment map with host secrets removed and service ports rewritten.
+ * @returns Container-safe environment map.
  */
 export function agentEnv(m: SandboxManifest, env: Record<string, string>, plan?: PortPlan): Record<string, string> {
-  const out: Record<string, string> = stripHostSecrets(m, env);
+  const declared = new Set(m.env.map((v) => v.name));
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(stripHostSecrets(m, env))) {
+    if (declared.has(k)) out[k] = v;
+  }
   const ports = plan ?? chosenPorts(m, new Set());
   ports.services.forEach((svc) => {
     const to = `host.docker.internal:${svc.agentPort}`;
@@ -1706,6 +1717,13 @@ export async function serveOnHost(opts: {
   // One app per runner: an app or forward left from an earlier start would
   // keep the agent's ports, and the agent would be shown the old app.
   stopServing();
+  // Everything written for the agent is checked: a path into the runner would be missing in its container.
+  const visibleHere = [opts.workspace, dirname(opts.infoFile)];
+  const writeInfo = (info: Record<string, unknown>): void => {
+    assertAgentCanSee("The sandbox info file", stringValues(info, new Set(["log_tail", "error", "sign_in_problem"])), visibleHere);
+    mkdirSync(dirname(opts.infoFile), { recursive: true });
+    writeFileSync(opts.infoFile, `${JSON.stringify(info, null, 2)}\n`);
+  };
   // Which pool ports the agent can reach are chosen now, from what is free.
   const busy = new Set<number>();
   for (const p of PORT_POOL) if (await portOpen(p)) busy.add(p);
@@ -1715,8 +1733,7 @@ export async function serveOnHost(opts: {
   } catch (e) {
     const message = (e as Error).message;
     opts.log(message);
-    mkdirSync(dirname(opts.infoFile), { recursive: true });
-    writeFileSync(opts.infoFile, `${JSON.stringify({ url: null, services: [], env_file: AGENT_ENV, error: message }, null, 2)}\n`);
+    writeInfo({ url: null, services: [], env_file: AGENT_ENV, error: message });
     return { url: null, services: [], appExpected: m.commands.run !== null && m.app_url != null, failure: message };
   }
   const forwards: string[] = [];
@@ -1724,7 +1741,9 @@ export async function serveOnHost(opts: {
     if (!svc.direct) forward(svc.agentPort, svc.port);
     forwards.push(`${svc.name}: host.docker.internal:${svc.agentPort}`);
   });
-  writeFileSync(join(opts.workspace, AGENT_ENV), toEnvFile(agentEnv(m, opts.env, plan)), { mode: 0o600 });
+  const forAgent = agentEnv(m, opts.env, plan);
+  assertAgentCanSee("The agent's environment file", forAgent, visibleHere);
+  writeFileSync(join(opts.workspace, AGENT_ENV), toEnvFile(forAgent), { mode: 0o600 });
   excludeFromGit(opts.workspace, AGENT_ENV);
 
   const logDir = join(process.env["RUNNER_TEMP"] ?? tmpdir(), "bsf-app");
@@ -1837,26 +1856,20 @@ export async function serveOnHost(opts: {
       }
     }
   }
-  mkdirSync(dirname(opts.infoFile), { recursive: true });
-  writeFileSync(
-    opts.infoFile,
-    `${JSON.stringify(
-      {
-        url,
-        services: forwards,
-        env_file: AGENT_ENV,
-        ports: portsRecord(plan),
-        restarts_on_change: url !== null,
-        log: join(logDir, "app.log"),
-        ...(failure === null ? {} : { error: failure, log_tail: logTail }),
-        session_file: sessionFile,
-        request_log: requestLog,
-        ...(signInNote === null ? {} : { sign_in_problem: signInNote }),
-      },
-      null,
-      2,
-    )}\n`,
-  );
+  writeInfo({
+    url,
+    services: forwards,
+    env_file: AGENT_ENV,
+    ports: portsRecord(plan),
+    restarts_on_change: url !== null,
+    // The app's log lives on the runner, out of the agent's sight: it is read with this command.
+    app_log_command: "bsf sandbox app-log --out FILE",
+    ...(failure === null ? {} : { error: failure, log_tail: logTail }),
+    session_file: sessionFile,
+    // The copy of the request log the agent can read, refreshed while the app runs.
+    request_log: requestLog === null ? null : join(dirname(opts.infoFile), "requests.jsonl"),
+    ...(signInNote === null ? {} : { sign_in_problem: signInNote }),
+  });
   return { url, services: forwards, appExpected: m.commands.run !== null && m.app_url != null, failure };
 }
 

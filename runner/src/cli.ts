@@ -4050,7 +4050,7 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
     if (loaded.kind !== "ok") die("no usable sandbox here");
     const { readFileSync: readSync } = await import("node:fs");
     const env = JSON.parse(readSync(0, "utf8")) as Record<string, string>;
-    const { controlHandler, runHandler, serveControl, CONTROL_PORT } = await import("./commands/sandbox-settings.js");
+    const { appLogHandler, controlHandler, runHandler, serveControl, CONTROL_PORT } = await import("./commands/sandbox-settings.js");
     const workspace = typeof args["workspace"] === "string" ? args["workspace"] : process.cwd();
     const infoFile = typeof args["info-file"] === "string" ? args["info-file"] : "/tmp/gh-aw/agent/bsf/app.json";
     const blob = process.env["FACTORY_SANDBOX_ENV"];
@@ -4058,6 +4058,7 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
       typeof args["port"] === "string" ? Number(args["port"]) : CONTROL_PORT,
       controlHandler({ manifest: loaded.manifest, workspace, env, infoFile, ...(blob === undefined ? {} : { secretBlob: blob }) }),
       runHandler({ manifest: loaded.manifest, workspace, env, ...(blob === undefined ? {} : { secretBlob: blob }) }),
+      appLogHandler(blob === undefined ? {} : { secretBlob: blob }),
     );
     return await new Promise<number>(() => undefined);
   }
@@ -4088,7 +4089,12 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
     const { appLogFor } = await import("./commands/sandbox.js");
     const { tmpdir } = await import("node:os");
     const lines =typeof args["lines"] === "string" ? Number(args["lines"]) : 300;
-    const text = appLogFor(join(process.env["RUNNER_TEMP"] ?? tmpdir(), "bsf-app", "app.log"), process.env["FACTORY_SANDBOX_ENV"] ?? "", lines);
+    let text = appLogFor(join(process.env["RUNNER_TEMP"] ?? tmpdir(), "bsf-app", "app.log"), process.env["FACTORY_SANDBOX_ENV"] ?? "", lines);
+    if (text === null) {
+      // Inside the agent's container the log is not on this disk: it is on the runner. Ask the runner's controller for it.
+      const { askAppLog, controlUrl } = await import("./commands/sandbox-settings.js");
+      text = await askAppLog(controlUrl(), lines);
+    }
     if (text === null) {
       process.stdout.write("no app log on this runner\n");
       return 0;

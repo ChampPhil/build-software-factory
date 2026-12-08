@@ -165,6 +165,25 @@ describe("host/agent environment secret boundary", () => {
     expect(forAgent["NEXT_PUBLIC_APP_URL"]).toBe("http://localhost:3000");
   });
 
+  it("gives the agent only what the manifest declares, never what the runner added for itself", () => {
+    const full = {
+      DATABASE_URL: "postgresql://u:p@127.0.0.1:5432/app",
+      NEXT_PUBLIC_APP_URL: "http://localhost:3000",
+      CLERK_SECRET_KEY: "sk_test_super_secret",
+      NODE_EXTRA_CA_CERTS: "/home/runner/work/_temp/bsf-stubs/ca.crt",
+      SSL_CERT_FILE: "/home/runner/work/_temp/bsf-stubs/bundle.crt",
+      REQUESTS_CA_BUNDLE: "/home/runner/work/_temp/bsf-stubs/bundle.crt",
+      CURL_CA_BUNDLE: "/home/runner/work/_temp/bsf-stubs/bundle.crt",
+      PATH: "/usr/bin",
+      RUNNER_TEMP: "/home/runner/work/_temp",
+    };
+    const forAgent = agentEnv(secretManifest, full);
+    expect(Object.keys(forAgent).sort()).toEqual(
+      ["BSF_BROWSER_PORT", "BSF_CONTROL_URL", "DATABASE_URL", "NEXT_PUBLIC_APP_URL"].sort(),
+    );
+    expect(forAgent["DATABASE_URL"]).toBe("postgresql://u:p@host.docker.internal:8788/app");
+  });
+
   it("keeps test_mode secrets out of workspace .runtime.env when keepSecretsOffWorkspace is true", async () => {
     const dir = mkdtempSync(join(tmpdir(), "bsf-secret-split-"));
     mkdirSync(join(dir, ".factory/sandbox"), { recursive: true });

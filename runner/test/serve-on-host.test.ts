@@ -72,7 +72,14 @@ describe("a sandbox that needs the runner", () => {
   });
 
   it("gives the agent's shell the services where its container reaches them", () => {
-    const m = { ...base, services: [{ name: "db", image: "postgres", port: 5432, why: "w" }] };
+    const m: SandboxManifest = {
+      ...base,
+      services: [{ name: "db", image: "postgres", port: 5432, why: "w" }],
+      env: [
+        { name: "DATABASE_URL", kind: "service", value: "postgresql://u:p@127.0.0.1:5432/d", why: "w" },
+        { name: "OTHER", kind: "self", value: "localhost:54321", why: "w" },
+      ],
+    };
     const env = agentEnv(m, { DATABASE_URL: "postgresql://u:p@127.0.0.1:5432/d", OTHER: "localhost:54321" });
     expect(env["DATABASE_URL"]).toBe("postgresql://u:p@host.docker.internal:8788/d");
     expect(env["OTHER"]).toBe("localhost:54321");
