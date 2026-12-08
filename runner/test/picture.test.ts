@@ -284,3 +284,16 @@ describe("storing the picture", () => {
     await expect(writePicture({ store: new FactoryStore(gh.gh), root: repo({ "a.txt": "x" }), dir: repo({}), now: NOW })).rejects.toThrow(/no draft/);
   });
 });
+
+describe("an unproven surface keeps only what the stored picture knows", () => {
+  it("drops a field the agent added, so the picture still stores", async () => {
+    const { cleanUnproven } = await import("../src/lib/picture.js");
+    const { validate } = await import("../src/lib/schema.js");
+    // Seen on a real run: the agent gave an unproven surface its start command.
+    const entry = { name: "web app", why: "needs a database", evidence: "app/page.tsx", kind: "web_page", paths: ["app/**"], start: "npm run dev" };
+    const clean = cleanUnproven(entry as never, ["app/page.tsx"]);
+    expect(clean).toEqual({ name: "web app", why: "needs a database", evidence: "app/page.tsx", kind: "web_page", paths: ["app/**"] });
+    const picture = { schema: "picture/1", built_at: NOW, commit: "abc", top_dirs: ["app"], surfaces: [], unproven: [clean] };
+    expect(validate("picture", picture).ok).toBe(true);
+  });
+});

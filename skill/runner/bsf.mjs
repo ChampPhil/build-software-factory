@@ -37232,8 +37232,12 @@ function placement(kind, paths, files2) {
   return named2.length === 0 ? {} : { kind, paths: named2 };
 }
 function cleanUnproven(entry, files2) {
-  const { kind: _kind, paths: _paths, ...rest } = entry;
-  return { ...rest, ...placement(entry.kind, entry.paths, files2) };
+  return {
+    name: String(entry.name),
+    why: String(entry.why),
+    ...typeof entry.evidence === "string" ? { evidence: entry.evidence } : {},
+    ...placement(entry.kind, entry.paths, files2)
+  };
 }
 function isCatchAll(glob2) {
   const g = glob2.trim().replace(/^\.\//, "").replace(/\/+$/, "");

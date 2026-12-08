@@ -86,8 +86,14 @@ export function placement(kind: unknown, paths: unknown, files: readonly string[
 
 /** An entry the agent wrote under `unproven`, with its kind and paths checked the same way. */
 export function cleanUnproven(entry: Unproven, files: readonly string[]): Unproven {
-  const { kind: _kind, paths: _paths, ...rest } = entry;
-  return { ...rest, ...placement(entry.kind, entry.paths, files) };
+  // Only the fields the stored picture knows: an agent that adds others (a start command it
+  // could not prove, say) must not make the whole picture unstorable.
+  return {
+    name: String(entry.name),
+    why: String(entry.why),
+    ...(typeof entry.evidence === "string" ? { evidence: entry.evidence } : {}),
+    ...placement(entry.kind, entry.paths, files),
+  };
 }
 
 /** A glob that names a whole folder or the whole repo says nothing about what a surface is. */
