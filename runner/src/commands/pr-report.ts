@@ -13,6 +13,7 @@ import { screenshotProblem } from "../lib/artifact-honesty.js";
 import { clock, mb, processRecordings, FILE_CAP_BYTES, VIDEO_EXT as RECORDING_EXT, type RecordedVideo } from "../lib/recordings.js";
 import { attributionMarkdown } from "../lib/brand.js";
 import * as say from "../lib/messages.js";
+import { factoryBroke } from "../lib/factory-fault.js";
 import { modelRewriter, readableLines, type Rewriter } from "../lib/readable.js";
 import type { Complete } from "./chief-of-staff.js";
 import { MANIFEST_PATH, everyProof, noteFor, parseManifest, resolveRef, type EvidenceManifest } from "../lib/evidence-manifest.js";
@@ -436,8 +437,6 @@ export async function storeReport(opts: {
   readonly commit?: string;
   /** Notes to keep with the report as degraded proof, such as what a briefing still lacks. */
   readonly notes?: readonly string[];
-  /** One cheap model call, for judging the summary and writing over-long text again. Without it, over-long text is a fault. */
-  readonly complete?: Complete | null;
 }): Promise<StoredReport | null> {
   const file = join(opts.dir, REPORT_FILE);
   if (!existsSync(file)) return null;
@@ -451,20 +450,13 @@ export async function storeReport(opts: {
   }
   const kept = parsed === null ? ({ report: { schema: "pr-report/1", summary: [], blocks: [] }, dropped: [] } as Kept) : keepValidParts(parsed);
   for (const d of kept.dropped) faults.push(`the factory dropped ${d.what} from the ${opts.role}'s report because ${d.why}`);
-  const complete = opts.complete ?? null;
-  const rewriter = modelRewriter(complete);
-  const fitted = await fitReport(opts.role === "verifier" ? withVerdictCaptions(kept.report) : kept.report, rewriter);
-  // Never cut. A text written again to fit is a note; one that could not be is the factory's fault, not kept silently.
+  // No model here: this runs in the agent job's post-steps, where no secret is allowed. The limits are
+  // kept while the agent works (`bsf check`, its Stop hook), and the text is never cut. What is still over
+  // a limit is stored as written and recorded as the factory's fault.
+  const fitted = await fitReport(opts.role === "verifier" ? withVerdictCaptions(kept.report) : kept.report, null);
   const trimmed = [...fitted.rewritten];
   for (const u of fitted.unresolved) faults.push(`the factory could not fit the ${opts.role}'s report: ${u}`);
-  // The summary is the first thing a person reads, so it is judged for them. The
-  // roles whose summary the PR shows are the ones asked; a verifier's summary is not the PR's.
-  let judged = fitted.report;
-  if (opts.role !== "verifier" && judged.summary.length > 0) {
-    const read = await readableLines(complete, rewriter, "the summary at the top of a pull request, written for the person who asked for the change", "The summary", judged.summary);
-    if (read.note !== null) trimmed.push(read.note);
-    judged = { ...judged, summary: [...read.lines] };
-  }
+  const judged = fitted.report;
   // Recordings are made to fit before anything is stored, so the data ref only
   // ever holds the small copy and a runaway session cannot fill it.
   const recorded = processRecordings(opts.dir);
@@ -751,6 +743,10 @@ export function renderReport(input: RenderInput): Rendered {
   // The summary is the first thing a reviewer reads: never empty. If both the
   // builder's and the fallback are empty, the report fails and the PR stays a draft.
   const summary = written.length > 0 ? written : [...(input.fallbackSummary ?? [])];
+  // What stands in is the request and the changed files, never the agent's words, and the PR says so.
+  if (written.length === 0 && summary.length > 0) {
+    degraded.push("the factory broke: the agent wrote no summary, so the lines at the top are the request and the list of changed files, not the agent's own words");
+  }
   if (summary.length === 0) problems.push("the factory broke: no summary was written and nothing could stand in for it");
   const overview = promiseOverview(input.reports);
   const head: string[] = [MARKER, ""];
@@ -1124,25 +1120,27 @@ export async function renderSetupReport(opts: {
   readonly extraFocus: readonly { readonly title: string; readonly detail: string }[];
   readonly links: readonly { readonly label: string; readonly url: string }[];
   readonly now: string;
-  /** One cheap model call, for judging the summary and writing over-long text again. */
-  readonly complete?: Complete | null;
+  /** One cheap model call, for judging the summary and writing over-long text again. There is no mode without it. */
+  readonly complete: Complete;
 }): Promise<Rendered> {
   const file = join(opts.dir, REPORT_FILE);
   const problems: string[] = [];
   const notes: string[] = [];
   let report: PrReport;
-  const mechanical: PrReport = { schema: "pr-report/1", summary: [`The factory's sandbox for this repo, measured at tier ${opts.tier}.`], blocks: [] };
+  // No report the agent did not write is ever shown as its own. With none, the PR shows the
+  // measured screenshot and says plainly, as a problem, that the report is missing.
+  const none: PrReport = { schema: "pr-report/1", summary: [], blocks: [] };
   if (existsSync(file)) {
     const parsed = readReportFile(file);
-    const complete = opts.complete ?? null;
+    const complete = opts.complete;
     const rewriter = modelRewriter(complete);
     const fitted = parsed.report === null ? null : await fitReport(parsed.report, rewriter);
     if (parsed.report === null || fitted === null) {
-      // The agent's write-up is prose around a sandbox that has already been
-      // measured. A write-up that will not parse must not stop the sandbox
-      // from landing: say so, and describe the sandbox mechanically.
-      problems.push(`the setup agent's report could not be used: ${parsed.why}`);
-      report = mechanical;
+      // The sandbox has already been measured, so a write-up that will not parse
+      // must not stop it from landing. It is a fault of the factory, said as one.
+      factoryBroke(`the setup agent's report could not be used (${parsed.why}). The pull request shows the measured sandbox without it.`);
+      problems.push(`the factory broke: the setup agent's report could not be used: ${parsed.why}`);
+      report = none;
     } else {
       // Text written again to fit is not missing proof, so it is a note, not a problem.
       notes.push(...fitted.rewritten, ...fitted.unresolved);
@@ -1152,8 +1150,9 @@ export async function renderSetupReport(opts: {
       for (const n of notes) process.stdout.write(`  report text: ${n}\n`);
     }
   } else {
-    problems.push("the setup agent wrote no report");
-    report = mechanical;
+    factoryBroke("the setup agent wrote no report. The pull request shows the measured sandbox without it.");
+    problems.push("the factory broke: the setup agent wrote no report");
+    report = none;
   }
   const shot = join(opts.trialDir, "screenshot.png");
   const blocks: Block[] = [

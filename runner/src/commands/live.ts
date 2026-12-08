@@ -18,6 +18,7 @@ import { activityFrom, type Activity, BUDGET_DONE } from "../lib/stream-events.j
 import { redact } from "./mine.js";
 import { rateLimited } from "../lib/github.js";
 import { limit, LIMITS } from "../lib/limits.js";
+import { ifBroken } from "../lib/factory-fault.js";
 
 export const LIVE_CHECK_PREFIX = "factory/live: ";
 export const STATUS_MARK = (workItem: string): string => `<!-- bsf:status:${workItem} -->`;
@@ -618,7 +619,7 @@ export async function watch(io: WatchIO, opts: { readonly once?: boolean; readon
       } else {
         let head = `${roleName(rec.step)}${rec.detail === undefined || rec.detail === null ? "" : ` (${rec.detail})`}`;
         if (rec.progress !== undefined) {
-          const c = await io.check(rec.progress.check_id).catch(() => null);
+          const c = await io.check(rec.progress.check_id).catch(ifBroken("the check that shows the run's progress", null, "The progress lines are left out."));
           const p = parseLiveSummary(c?.output?.summary);
           if (c?.output?.title !== undefined && c.output.title !== null) head = c.output.title;
           for (const l of p?.lines ?? []) {

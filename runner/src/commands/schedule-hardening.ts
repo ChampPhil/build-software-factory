@@ -69,7 +69,8 @@ export async function scheduleHardening(o: {
   const store = new FactoryStore(o.gh);
   if (o.openHardening) return { filed: null, why: "a hardening item is already open" };
   if (hardeningBreaker(o.runs).tripped && o.force !== true) return { filed: null, why: "hardening is paused: runs in a row produced no merged change" };
-  const state = await store.data.readJson<State>(SCHEDULE_STATE).catch(() => null);
+  // A schedule record that cannot be read stops the step: reading it as "never filed" would file hardening again.
+  const state = await store.data.readJson<State>(SCHEDULE_STATE);
   if (o.force !== true && state !== null && Date.parse(o.now) - Date.parse(state.last_filed_at) < SCHEDULE_EVERY_MS) {
     return { filed: null, why: "hardening ran less than a day ago" };
   }

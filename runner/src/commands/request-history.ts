@@ -71,7 +71,8 @@ export function requestKey(item: { readonly id: string; readonly source?: { read
 
 export async function readHistory(store: FactoryStore, item: { readonly id: string; readonly source?: { readonly ref?: string | null } }): Promise<RequestHistory> {
   const key = requestKey(item);
-  const stored = await store.data.readJson<RequestHistory>(historyPath(key)).catch(() => null);
+  // Absent is an empty history. One that is stored and cannot be read stops the step: starting from an empty one would write over what the request has learned.
+  const stored = await store.data.readJson<RequestHistory>(historyPath(key));
   return stored?.schema === "request-history/1" && Array.isArray(stored.entries) ? stored : { schema: "request-history/1", request: key, entries: [] };
 }
 

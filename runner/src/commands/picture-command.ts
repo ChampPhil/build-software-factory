@@ -23,7 +23,7 @@ import {
 } from "../lib/picture.js";
 import { recordReport } from "./sandbox-reports.js";
 import { MANIFEST_PATH } from "./sandbox.js";
-import { factoryBroke } from "../lib/factory-fault.js";
+import { factoryBroke, ifBroken } from "../lib/factory-fault.js";
 
 const git = (root: string, args: string[]): string | null => {
   try {
@@ -50,7 +50,7 @@ export async function pictureDue(o: {
   force?: boolean;
 }): Promise<Due & { head: string }> {
   const head = git(o.root, ["rev-parse", "HEAD"]) ?? "unknown";
-  const picture = await o.store.get<Picture>(PICTURE_PATH, "picture").catch(() => null);
+  const picture = await o.store.get<Picture>(PICTURE_PATH, "picture").catch(ifBroken("the saved picture of the product", null, "A new one is made."));
   const change = picture === null || picture.commit === head ? null : changeSince(o.root, picture.commit, listFiles(o.root));
   const due = refreshDue({ picture, now: o.now, refreshDays: o.refreshDays, head, change, ...(o.force === true ? { force: true } : {}) });
   return { ...due, head };
@@ -60,7 +60,7 @@ export async function pictureDue(o: {
 export async function collect(o: { store: FactoryStore; root: string; out: string; since: string | null }): Promise<void> {
   mkdirSync(o.out, { recursive: true });
   const files = listFiles(o.root);
-  const previous = await o.store.get<Picture>(PICTURE_PATH, "picture").catch(() => null);
+  const previous = await o.store.get<Picture>(PICTURE_PATH, "picture").catch(ifBroken("the saved picture of the product", null, "A new one is made from scratch."));
   const commits = o.since === null ? null : git(o.root, ["log", "--no-merges", "--format=%h %s", "--name-only", `${o.since}..HEAD`]);
   const brief = {
     head: git(o.root, ["rev-parse", "HEAD"]) ?? "unknown",
@@ -75,7 +75,7 @@ export async function collect(o: { store: FactoryStore; root: string; out: strin
   if (commits !== null) writeFileSync(join(o.out, "commits-since.txt"), `${commits}\n`);
   mkdirSync(join(o.out, "previous"), { recursive: true });
   for (const part of [...PICTURE_PARTS, "runbook"]) {
-    const text = await o.store.data.read(pictureNotePath(part)).catch(() => null);
+    const text = await o.store.data.read(pictureNotePath(part)).catch(ifBroken("the agent's note on a part of the product", null, "The note is left out."));
     if (text !== null) writeFileSync(join(o.out, "previous", `${part}.md`), text);
   }
 }

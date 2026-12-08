@@ -15,6 +15,7 @@ import { assertValid } from "../lib/schema.js";
 import { redact } from "./mine.js";
 import { untrustedBlock } from "../lib/untrusted.js";
 import { summaryText, type Summary } from "./talk-agreement.js";
+import { ifBroken } from "../lib/factory-fault.js";
 
 export const brainstormPath = (workItem: string): string => `brainstorms/${workItem}.json`;
 
@@ -378,7 +379,7 @@ export async function postOnce(gh: GitHub, issue: number, body: string): Promise
   const since = new Date(Date.now() - 15 * 60_000).toISOString();
   const recent = await gh
     .get<{ id: number; body?: string | null }[]>(`repos/${gh.repo}/issues/${issue}/comments?since=${since}&per_page=100`)
-    .catch(() => [] as { id: number; body?: string | null }[]);
+    .catch(ifBroken("the recent comments on the issue", [] as { id: number; body?: string | null }[], "The comment may be posted twice."));
   const last = Array.isArray(recent) ? recent.at(-1) : undefined;
   if (last !== undefined && (last.body ?? "").trim() === body.trim()) return { id: last.id };
   return gh.send<{ id: number }>("POST", `repos/${gh.repo}/issues/${issue}/comments`, { body });

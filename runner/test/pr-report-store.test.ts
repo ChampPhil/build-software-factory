@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -19,6 +19,7 @@ vi.mock("../src/lib/store.js", async (orig) => {
 });
 
 const { storeReport } = await import("../src/commands/pr-report.js");
+
 
 describe("storing a role's report", () => {
   it("stores the files it names as bytes, keeps text inline, and says what it named but did not write", async () => {
@@ -57,7 +58,7 @@ describe("storing a role's report", () => {
     return dir;
   };
 
-  it("never cuts a summary line: with no model it is stored whole and the factory records the fault", async () => {
+  it("never cuts a summary line: it is stored whole and the factory records the fault", async () => {
     const r = await storeReport({ gh: { repo: "o/r" } as never, dir: tooLong(), role: "builder", workItem: "wi_X", attempt: 1, now: "2026-11-21T00:00:00Z" });
     expect(r!.report.summary).toEqual(["x".repeat(230)]);
     expect(r!.problems).toEqual([]);
@@ -73,21 +74,10 @@ describe("storing a role's report", () => {
     expect((r!.faults ?? []).join(" ")).toMatch(/has 8 lines, over the 6 allowed/);
   });
 
-  it("writes a long line again, judges the summary for the reader, and says both on the report", async () => {
-    const calls: string[] = [];
-    // One fake model: judges the first reading "no", then accepts, and shortens when asked to.
-    let judged = 0;
-    const complete = async (system: string) => {
-      calls.push(system.split("\n")[0]!);
-      if (system.startsWith("You rewrite one text so it is shorter")) return { text: "Adds a CSV export button to the reports page.", tokensIn: 1, tokensOut: 1 };
-      if (system.startsWith("You rewrite lines")) return { text: JSON.stringify({ lines: ["Adds a CSV export button to the reports page."] }), tokensIn: 1, tokensOut: 1 };
-      judged += 1;
-      return { text: judged === 1 ? '{"ok": false, "reason": "it starts from a setting name."}' : '{"ok": true, "reason": ""}', tokensIn: 1, tokensOut: 1 };
-    };
-    const r = await storeReport({ gh: { repo: "o/r" } as never, dir: tooLong(), role: "builder", workItem: "wi_X", attempt: 1, now: "2026-11-21T00:00:00Z", complete });
-    expect(r!.report.summary).toEqual(["Adds a CSV export button to the reports page."]);
-    expect((r!.degraded ?? []).join(" ")).toMatch(/Summary line 1 was too long, so it was written again/);
-    expect((r!.degraded ?? []).join(" ")).toMatch(/The summary was hard to read on first sight/);
+  it("asks no model: it runs in an agent job's post-steps, where no secret is allowed", () => {
+    const text = readFileSync(new URL("../src/commands/pr-report.ts", import.meta.url), "utf8");
+    const store = text.slice(text.indexOf("export async function storeReport"), text.indexOf("export async function renderSetupReport"));
+    expect(store).not.toMatch(/complete|modelRewriter|readableLines|judgeReadable/);
   });
 
   it("keeps the rest of a report whose one part has the wrong shape, and says what it dropped", async () => {

@@ -7,6 +7,7 @@ import { readAll } from "./rollup-run.js";
 import { fingerprint, sourceKind } from "./intake.js";
 import { workItemId, reviewId } from "../lib/ids.js";
 import type { Pipeline } from "../lib/types.js";
+import { ifBroken } from "../lib/factory-fault.js";
 
 /**
  * `bsf review due` and `bsf review route` — the deterministic halves of the
@@ -324,10 +325,10 @@ async function recentReviews(
   store: FactoryStore,
   howMany: number,
 ): Promise<readonly { readonly unrouted?: readonly Unrouted[] }[]> {
-  const paths = (await store.data.list("reviews/").catch(() => [])).filter((p) => p.endsWith(".json")).sort();
+  const paths = (await store.data.list("reviews/").catch(ifBroken("the earlier reviews", [], "None is counted."))).filter((p) => p.endsWith(".json")).sort();
   const out: { unrouted?: readonly Unrouted[] }[] = [];
   for (const path of paths.slice(-howMany)) {
-    const doc = await store.data.readJson<{ unrouted?: readonly Unrouted[] }>(path).catch(() => null);
+    const doc = await store.data.readJson<{ unrouted?: readonly Unrouted[] }>(path).catch(ifBroken("an earlier review", null, "It is not counted."));
     if (doc !== null) out.push(doc);
   }
   return out;
@@ -350,7 +351,7 @@ export async function runReviewRoute(
   for (const id of new Set(opts.failures.map((f) => f.run).filter((r) => r !== ""))) {
     const doc = await store.data
       .readJson<Parameters<typeof factoryCouldNotVerify>[0] & { pipeline?: string }>(`runs/${id}.json`)
-      .catch(() => null);
+      .catch(ifBroken("a run's record", null, "Its pipeline is not known."));
     if (doc?.pipeline !== undefined) pipelines.set(id, doc.pipeline);
     if (factoryCouldNotVerify(doc)) cannotVerify.add(id);
   }
@@ -381,7 +382,7 @@ export async function runReviewRoute(
   const openBodies = new Map<string, string>();
   if (problems.length > 0) {
     for (const o of ledger.open) {
-      const doc = await store.get<{ body?: string }>(workItemPath(o.work_item), "work-item").catch(() => null);
+      const doc = await store.get<{ body?: string }>(workItemPath(o.work_item), "work-item").catch(ifBroken("an open request's record", null, "Its text is not compared."));
       if (doc?.body !== undefined) openBodies.set(o.work_item, doc.body);
     }
   }

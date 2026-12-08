@@ -20,6 +20,23 @@ function why(err: unknown): string {
 }
 
 /**
+ * The handler for a `.catch(...)` on a read the step can carry on without. It says the factory
+ * broke, in the step's own log, and gives `instead`.
+ *
+ * `read(x).catch(() => null)` is what this replaces: the same carrying on, with the fault said.
+ *
+ * @param what - what was being read, finishing "could not read": "the run's live record"
+ * @param instead - the answer to use
+ * @param then - what the step does instead, in plain words
+ */
+export function ifBroken<T>(what: string, instead: T, then: string, write?: (text: string) => void): (err: unknown) => T {
+  return (err) => {
+    factoryBroke(`could not read ${what} (${why(err)}). ${then}`, write);
+    return instead;
+  };
+}
+
+/**
  * Read something the factory expects to be there. When it cannot be read, say
  * so and use `instead`.
  *

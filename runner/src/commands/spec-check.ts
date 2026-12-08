@@ -10,13 +10,15 @@ import { specProblems, type SpecGateInput, type SpecLike } from "./spec-gate.js"
  * @param pipeline - the work item's pipeline; product work when none is given
  */
 export async function specGateFor(pipeline: string | undefined): Promise<Omit<SpecGateInput, "spec">> {
-  const policy = await loadPolicy(new DiskLoader(process.cwd())).catch(() => null);
+  // No stand-in policy: a policy that is missing or cannot be read stops the check, so the gate never
+  // judges a spec against a protected-paths list the repository did not write.
+  const policy = await loadPolicy(new DiskLoader(process.cwd()));
   const which = pipeline ?? "product_work";
   return {
     root: process.env["GITHUB_WORKSPACE"] ?? process.cwd(),
-    protectedPaths: policy?.paths.protected ?? [".github/workflows/**"],
-    pipelineExclusions: policy?.protected_files?.exclude[which] ?? [],
-    ...(policy?.protected_files?.policy === undefined ? {} : { protectedFilesPolicy: policy.protected_files.policy }),
+    protectedPaths: policy.paths.protected,
+    pipelineExclusions: policy.protected_files?.exclude[which] ?? [],
+    ...(policy.protected_files?.policy === undefined ? {} : { protectedFilesPolicy: policy.protected_files.policy }),
     pipeline: which,
   };
 }

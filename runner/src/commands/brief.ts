@@ -5,6 +5,7 @@ import { FactoryStore, workItemPath } from "../lib/store.js";
 import { reportPath, specMarkdown, type Block, type PrReport, type StoredReport } from "./pr-report.js";
 import { fromIndex, mergeManifests, resolveRef, type EvidenceManifest } from "../lib/evidence-manifest.js";
 import { breakdownProblems, words } from "./breakdown.js";
+import { ifBroken } from "../lib/factory-fault.js";
 export { CONCEPTUAL_FLOOR, technicalFloor } from "./breakdown.js";
 
 /**
@@ -251,7 +252,7 @@ export async function writeBriefContext(opts: {
         } else if (stored.media_commit !== null) {
           const got = await gh
             .get<{ content?: string; encoding?: string }>(`repos/${gh.repo}/contents/${`${stored.media_prefix}/${lookAt}`.split("/").map(encodeURIComponent).join("/")}?ref=${stored.media_commit}`)
-            .catch(() => null);
+            .catch(ifBroken("a stored proof file", null, "The briefer is not given it."));
           if (got?.content !== undefined && got.content !== "" && got.encoding === "base64") {
             mkdirSync(dirname(local), { recursive: true });
             writeFileSync(local, Buffer.from(got.content, "base64"));

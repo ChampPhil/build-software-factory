@@ -1,4 +1,5 @@
-import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { describe, it, expect, vi } from "vitest";
 import { judgeReadable, modelRewriter, parseJudged, readableLines } from "../src/lib/readable.js";
 
 const reply = (text: string) => async () => ({ text, tokensIn: 1, tokensOut: 1 });
@@ -11,10 +12,25 @@ describe("judging text for the reader", () => {
     expect(parseJudged("sure")).toBeNull();
   });
 
-  it("fails open: with no model, or a broken answer, the text is shown", async () => {
-    expect((await judgeReadable(null, "a summary", "text")).ok).toBe(true);
-    expect((await judgeReadable(reply("???"), "a summary", "text")).ok).toBe(true);
-    expect((await judgeReadable(async () => null, "a summary", "text")).ok).toBe(true);
+  it("shows the text when the judge fails, and says the factory broke", async () => {
+    const said: string[] = [];
+    const spy = vi.spyOn(process.stderr, "write").mockImplementation((t: string | Uint8Array) => {
+      said.push(String(t));
+      return true;
+    });
+    try {
+      expect((await judgeReadable(reply("???"), "a summary", "text")).ok).toBe(true);
+      expect((await judgeReadable(async () => null, "a summary", "text")).ok).toBe(true);
+      expect((await judgeReadable(async () => { throw new Error("offline"); }, "a summary", "text")).ok).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(said).toHaveLength(3);
+    expect(said.every((s) => s.startsWith("the factory broke: "))).toBe(true);
+  });
+
+  it("has no mode without a model", () => {
+    expect(readFileSync(new URL("../src/lib/readable.ts", import.meta.url), "utf8")).not.toMatch(/complete: Complete \| null|complete === null/);
   });
 
   it("sends a text that did not pass back to its writer once, and keeps the first when the second is no better", async () => {
@@ -45,15 +61,14 @@ describe("judging text for the reader", () => {
 
 describe("writing text again to fit", () => {
   it("asks again once when the first rewrite is still over, then gives up without cutting", async () => {
-    const rewriter = modelRewriter(reply("z".repeat(500)))!;
+    const rewriter = modelRewriter(reply("z".repeat(500)));
     expect(await rewriter.shorter("x".repeat(600), 200, "Summary line 1")).toBeNull();
-    const ok = modelRewriter(reply("short"))!;
+    const ok = modelRewriter(reply("short"));
     expect(await ok.shorter("x".repeat(600), 200, "Summary line 1")).toBe("short");
   });
 
   it("joins lines only when the answer really has fewer", async () => {
-    expect(await modelRewriter(reply('{"lines": ["a", "b", "c"]}'))!.fewer(["1", "2", "3", "4"], 3, "The summary")).toEqual(["a", "b", "c"]);
-    expect(await modelRewriter(reply('{"lines": ["a", "b", "c", "d"]}'))!.fewer(["1", "2", "3", "4"], 3, "The summary")).toBeNull();
-    expect(modelRewriter(null)).toBeNull();
+    expect(await modelRewriter(reply('{"lines": ["a", "b", "c"]}')).fewer(["1", "2", "3", "4"], 3, "The summary")).toEqual(["a", "b", "c"]);
+    expect(await modelRewriter(reply('{"lines": ["a", "b", "c", "d"]}')).fewer(["1", "2", "3", "4"], 3, "The summary")).toBeNull();
   });
 });

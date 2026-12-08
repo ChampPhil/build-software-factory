@@ -14,16 +14,21 @@ const none = (): null => null;
 const CI = { GITHUB_ACTIONS: "true" };
 
 describe("a command whose needs are not met stops and says what is missing", () => {
-  it("names the model key and why a report store needs it", () => {
-    const out = unmetNeeds(["report", "store"], {}, { ...CI, GH_TOKEN: "t" }, none);
+  it("names the model key and why a step that explains a failure needs it", () => {
+    const out = unmetNeeds(["run", "fail-step"], {}, { ...CI, GH_TOKEN: "t" }, none);
     expect(out).toHaveLength(1);
-    expect(out[0]).toContain("bsf report store cannot run");
+    expect(out[0]).toContain("bsf run fail-step cannot run");
     expect(out[0]).toContain("ANTHROPIC_API_KEY");
     expect(out[0]).toContain("It is needed because");
   });
 
+  it("asks a report store for the GitHub token only: it runs where no secret is allowed", () => {
+    expect(unmetNeeds(["report", "store"], {}, { ...CI, GH_TOKEN: "t" }, none)).toEqual([]);
+    expect(unmetNeeds(["report", "store"], {}, CI, none).join(" ")).not.toContain("ANTHROPIC_API_KEY");
+  });
+
   it("asks for nothing once the step is given both", () => {
-    expect(unmetNeeds(["report", "store"], {}, { ...CI, GH_TOKEN: "t", ANTHROPIC_API_KEY: "k" }, none)).toEqual([]);
+    expect(unmetNeeds(["run", "fail-step"], {}, { ...CI, GH_TOKEN: "t", ANTHROPIC_API_KEY: "k" }, none)).toEqual([]);
   });
 
   it("treats an empty value as not set", () => {
@@ -32,7 +37,7 @@ describe("a command whose needs are not met stops and says what is missing", () 
 
   it("needs a model key everywhere for the commands that have no mode without one", () => {
     expect(unmetNeeds(["run", "fail-step"], {}, { GH_TOKEN: "t" }, none)).toHaveLength(1);
-    expect(unmetNeeds(["report", "store"], {}, {}, none).join(" ")).toContain("ANTHROPIC_API_KEY");
+    expect(unmetNeeds(["report", "setup"], {}, {}, none).join(" ")).toContain("ANTHROPIC_API_KEY");
   });
 
   it("asks for a GitHub token only inside Actions, where nobody is signed in another way", () => {
@@ -128,10 +133,32 @@ describe("every workflow step gives its bsf command what the command needs", () 
     expect(lacking).toEqual([]);
   });
 
-  it("gives the model key to every report store, which is what shortens the text people read", () => {
+  it("gives no secret to a report store: it runs in an agent job's post-steps", () => {
     const stores = steps.filter((s) => s.command.join(" ") === "report store");
     expect(stores.length).toBeGreaterThanOrEqual(4);
-    for (const s of stores) expect(s.env.has("ANTHROPIC_API_KEY"), `${s.file}: ${s.stepName}`).toBe(true);
+    for (const s of stores) expect(s.env.has("ANTHROPIC_API_KEY"), `${s.file}: ${s.stepName}`).toBe(false);
+  });
+});
+
+describe("no post-step of an agent job references a secret (GitHub's workflow compiler refuses it)", () => {
+  /** The `post-steps` of a role prompt's front matter: each step's name and the text of its `env` section. */
+  const postSteps = (file: string): { name: string; env: string }[] => {
+    const raw = readFileSync(join(WORKFLOWS, file), "utf8").replace(/\r\n/g, "\n");
+    const front = /^---\n([\s\S]*?)\n---/.exec(raw)?.[1] ?? "";
+    const doc = parse(front) as { "post-steps"?: unknown };
+    const list = Array.isArray(doc["post-steps"]) ? (doc["post-steps"] as { name?: string; env?: unknown }[]) : [];
+    return list.map((s) => ({ name: s.name ?? "(unnamed step)", env: JSON.stringify(s.env ?? {}) }));
+  };
+  const roles = workflowFiles(WORKFLOWS).filter((f) => /^factory-role-.*\.md$/.test(f));
+
+  it("finds the role workflows and some post-steps", () => {
+    expect(roles.length).toBeGreaterThan(5);
+    expect(roles.flatMap(postSteps).length).toBeGreaterThan(3);
+  });
+
+  it("has no secrets. reference in the env section of any of them", () => {
+    const bad = roles.flatMap((f) => postSteps(f).filter((s) => /secrets\./.test(s.env)).map((s) => `${f}: ${s.name}`));
+    expect(bad).toEqual([]);
   });
 });
 

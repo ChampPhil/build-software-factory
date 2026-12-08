@@ -122,6 +122,7 @@ function options(w: ReturnType<typeof world>, ask: AskModel, over: Partial<TalkO
     money: { reserve: async (max) => ({ ok: true, allowanceUsd: max, reason: "held" }) },
     root: process.cwd(), model: "claude-haiku-5-5", effort: "medium", idleMs: 20_000, limitUsd: 1, holder: "9001", maxRuns: 5,
     runningRuns: async () => 0,
+    judge: async () => ({ text: '{"ok": true, "reason": ""}', tokensIn: 1, tokensOut: 1 }),
     now: () => new Date(t),
     sleep: async (ms) => {
       t += ms;

@@ -10,6 +10,7 @@ import type { SandboxManifest } from "./sandbox.js";
 import { runPolicy, type PolicyResult } from "./policy.js";
 import { FACTORY_YAML, GARDEN_WORKFLOW, SETTINGS_LABEL, diffSettings, onlyCronLineChanged, sandboxSettings } from "../lib/settings.js";
 import type { Association, Pipeline, PullRequestFacts } from "../lib/types.js";
+import { ifBroken } from "../lib/factory-fault.js";
 
 /**
  * Wires `bsf policy` to GitHub: gather the PR's facts, run the check, report
@@ -212,7 +213,7 @@ export async function trustedReviews(
     }),
   );
   if (carry === undefined) return own;
-  const carried = await carriedApprovals(gh, carry, trusted).catch(() => []);
+  const carried = await carriedApprovals(gh, carry, trusted).catch(ifBroken("the approvals carried over from the earlier pull request", [], "None is counted."));
   return [...own, ...carried];
 }
 
@@ -315,7 +316,7 @@ export async function runPolicyCommand(opts: PolicyRunOptions): Promise<PolicyRe
   const policy = await loadPolicy(opts.loader);
   const pr = await gatherPullFacts(opts.gh, opts.pr, policy.trust.associations);
 
-  const settings = sandboxSettings(await opts.gh.fileAtRef(FACTORY_YAML, await opts.gh.defaultBranch()).catch(() => null));
+  const settings = sandboxSettings(await opts.gh.fileAtRef(FACTORY_YAML, await opts.gh.defaultBranch()).catch(ifBroken("the factory's settings on the default branch", null, "The default settings are used.")));
   const amendment = await amendmentBlockers(opts.gh, opts.pr, settings.amendmentsAutoMerge ? (policy.sandbox_repairs ?? "automatic") : "reviewed", settings);
   const result = amendment === null ? runPolicy({ policy, pr, appLogins: opts.appLogins }) : amendmentPolicyResult(amendment);
 
@@ -351,7 +352,7 @@ async function checksCanBeRequired(gh: GitHub): Promise<boolean> {
     // it is what this check reads too: detecting it again here answered "on"
     // for an audit-only repository whose protection read failed some other
     // way, and an amendment sat "Awaiting your approval" for good.
-    const recorded = recordedEnforcement(await gh.fileAtRef(FACTORY_YAML, branch).catch(() => null));
+    const recorded = recordedEnforcement(await gh.fileAtRef(FACTORY_YAML, branch).catch(ifBroken("the factory's recorded enforcement setting", null, "It is detected from the branch instead.")));
     if (recorded !== null) return recorded === "on";
     return (await detectEnforcement(gh, branch)) === "on";
   } catch {
@@ -513,7 +514,7 @@ export async function amendmentBlockers(
   const manifest = ".factory/sandbox/manifest.json";
   const branch = await gh.defaultBranch();
   const read = async (ref: string): Promise<SandboxManifest | null> => {
-    const text = await gh.fileAtRef(manifest, ref).catch(() => null);
+    const text = await gh.fileAtRef(manifest, ref).catch(ifBroken("the sandbox record", null, "It is taken as not there."));
     try {
       return text === null ? null : (JSON.parse(text) as SandboxManifest);
     } catch {

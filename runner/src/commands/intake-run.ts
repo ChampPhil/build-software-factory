@@ -15,6 +15,7 @@ import type { Change } from "../lib/dataref.js";
 import { runIntake, chooseDispatches, type IncomingEvent, type EventKind, type IntakeResult, type LedgerOpenItem, type DispatchDecision, talkedThrough } from "./intake.js";
 import type { Policy, Association, Pipeline as QueuedPipeline } from "../lib/types.js";
 import { workItemId } from "../lib/ids.js";
+import { ifBroken } from "../lib/factory-fault.js";
 
 /**
  * `bsf intake` — the deterministic side of intake.
@@ -560,7 +561,7 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
   const openItemBodies: Record<string, string> = {};
   if (queued.some((e) => e.pr !== undefined && e.id > cursor)) {
     for (const o of openItems) {
-      const doc = await store.get<{ body?: string }>(workItemPath(o.work_item), "work-item").catch(() => null);
+      const doc = await store.get<{ body?: string }>(workItemPath(o.work_item), "work-item").catch(ifBroken("an open request's record", null, "Its text is not compared with the new reply."));
       if (doc?.body !== undefined) openItemBodies[o.work_item] = doc.body;
     }
   }
@@ -571,7 +572,7 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
   const settledRefs = new Set<string>();
   if (queued.some((e) => e.id > cursor && e.kind === "issue_comment" && e.ref != null)) {
     for (const r of ledger.recent) {
-      const doc = await store.get<{ source?: { ref?: string | null }; status?: string }>(workItemPath(r.work_item), "work-item").catch(() => null);
+      const doc = await store.get<{ source?: { ref?: string | null }; status?: string }>(workItemPath(r.work_item), "work-item").catch(ifBroken("a recent request's record", null, "Its issue is not treated as settled."));
       const ref = doc?.source?.ref;
       if (typeof ref === "string" && ref !== "" && !openItems.some((o) => o.source_ref === ref)) settledRefs.add(ref);
     }
@@ -698,7 +699,7 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
       if (issue === null) continue;
       const now = await opts.gh
         .get<{ state?: string; closed_by?: { login?: string } | null }>(`repos/${opts.gh.repo}/issues/${issue}`)
-        .catch(() => null);
+        .catch(ifBroken("an issue's state", null, "It is treated as still open."));
       if (now?.state === "closed") stopping.set(o.work_item, { why: "closed", actor: now.closed_by?.login ?? "someone", issue });
     }
   }
@@ -898,7 +899,7 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
   const going =
     earlier.length === 0 || opts.plan === true
       ? new Set<string>()
-      : await (await import("./run-lifecycle.js")).itemsWithLiveRuns(opts.gh, opts.now).catch(() => new Set<string>());
+      : await (await import("./run-lifecycle.js")).itemsWithLiveRuns(opts.gh, opts.now).catch(ifBroken("which requests have a run going", new Set<string>(), "None is treated as having one, so a second run may start."));
   const queuedItems = [
     ...newItems.filter((i) => i.status === "queued"),
     ...earlier
@@ -1061,7 +1062,7 @@ export async function prItemsFor(
     }
     const recent = ledger.recent.find((r) => r.pr === e.pr);
     if (recent === undefined) continue;
-    const doc = await store.get<{ pipeline?: string }>(workItemPath(recent.work_item), "work-item").catch(() => null);
+    const doc = await store.get<{ pipeline?: string }>(workItemPath(recent.work_item), "work-item").catch(ifBroken("a request's record", null, "The pull request is not matched to it."));
     if (doc?.pipeline !== undefined) out[String(e.pr)] = { work_item: recent.work_item, pipeline: doc.pipeline as QueuedPipeline };
   }
   return out;
@@ -1076,12 +1077,12 @@ export async function correctionChanges(
   for (const d of decisions) {
     if (d.correction === undefined || d.correctedItem === undefined) continue;
     if (d.outcome !== "correction_captured" && d.outcome !== "context_for_open_item") continue;
-    const item = await store.get<{ runs?: readonly string[] }>(workItemPath(d.correctedItem), "work-item").catch(() => null);
+    const item = await store.get<{ runs?: readonly string[] }>(workItemPath(d.correctedItem), "work-item").catch(ifBroken("a request's record", null, "The correction is not kept with its run."));
     const runId = item?.runs?.[item.runs.length - 1];
     if (runId === undefined) continue;
     let entry = byRun.get(runId);
     if (entry === undefined) {
-      const doc = await store.get<Record<string, unknown>>(runPath(runId), "run").catch(() => null);
+      const doc = await store.get<Record<string, unknown>>(runPath(runId), "run").catch(ifBroken("a run's record", null, "The correction is not kept with it."));
       if (doc === null) continue;
       entry = { doc, added: [] };
       byRun.set(runId, entry);
