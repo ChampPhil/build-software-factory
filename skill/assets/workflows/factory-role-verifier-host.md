@@ -69,6 +69,7 @@ max-daily-ai-credits: -1
 
 engine:
   id: claude
+  args: ["--settings", "/tmp/gh-aw/agent/bsf/claude-settings.json"]
   model: ${{ inputs.model }}
   env:
     PLAYWRIGHT_MCP_CONFIG: ${{ github.workspace }}/.playwright/cli.config.json
@@ -205,6 +206,9 @@ pre-agent-steps:
     run: |
       mkdir -p /tmp/gh-aw/agent/bsf/bin
       cp -R "$RUNNER_TEMP/bsf/." /tmp/gh-aw/agent/bsf/bin/
+      # The agent's last step is a check of every file it wrote: a Stop hook
+      # runs `bsf check`, and a wrong file sends the agent back to fix it.
+      printf '%s\n' '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"/tmp/gh-aw/agent/bsf/bin/bsf check --role verifier --hook"}]}]}}' > /tmp/gh-aw/agent/bsf/claude-settings.json
       chmod +x /tmp/gh-aw/agent/bsf/bin/*
       /tmp/gh-aw/agent/bsf/bin/bsf --version
   # The conventions this repository writes down for agents: AGENTS.md,
@@ -450,7 +454,7 @@ Start the app with the manifest's `run` command from a shell that has run `sourc
 
 Check each promise, one at a time, signed in as the test user, by clicking through the running app and checking the side effect (a saved row, a caught message, the response the action wrote). A journey with no screen is exercised through the running app, and its side effect kept. A public page with nobody signed in is not evidence. Try the empty case, the error case, a second click, a reload and another route into the same screen. When a promise needs data the app does not have yet (a record in a certain state, a second account), create it: through the app's own screens if it has them, otherwise in the test database, which the manifest's `services` (or `app.json`'s) name, with the variables in `.factory/sandbox/.agent.env`. Then check the promise in the running app. Only when the state cannot be made at all, a test you run that builds that exact state in the sandbox's own services and checks the promise counts: read it first to see it checks what the promise says, run it yourself, and name it in the evidence. For gardening, show the same journeys before and after.
 
-The last promise is the same on every change: everything that tested the code before still tests it. Answer it from the diff (`git diff origin/<default branch>...HEAD`): look for a test skipped, deleted, commented out or ignored, and for any change to how tests run (the manifest's test, build or coverage command, a package script, a runner or config file, a test filter). If they now run less, answer `unfulfilled` and name what was dropped. If tests are untouched, answer `fulfilled` and say so.
+The last promise is the same on every change: everything that tested the code before still tests it. Answer it from the diff (`git diff origin/<default branch>...HEAD`): look for a test skipped, deleted, commented out or ignored, and for any change to how tests run (the manifest's test, build or coverage command, a package script, a runner or config file, a test filter). If they now run less, answer `broken` and name what was dropped. If tests are untouched, answer `holds` (`seen: tests`) and say so.
 
 ## Evidence
 
@@ -469,23 +473,23 @@ Write `/tmp/gh-aw/agent/bsf/media/report.json` (exact shape: `schema/pr-report.j
   "schema": "pr-report/1",
   "summary": ["One line: what you checked and what you found."],
   "answers": [
-    { "promise": "Choosing Sent shows only sent invoices", "answer": "fulfilled",
+    { "promise": "Choosing Sent shows only sent invoices", "answer": "holds", "seen": "directly",
       "evidence": "Chose Sent on /invoices; the table listed three rows, all Sent", "files": ["check1.png"] }
   ],
   "blocks": [
     { "type": "file", "file": "check1.png", "caption": "PASS: choosing Sent shows only sent invoices" },
     { "type": "diagram", "title": "What each check exercised", "mermaid": "flowchart LR\n  A[Status chips] --> B[?status=sent] --> C[Table]" }
   ],
-  "obvious_errors": [{ "what": "...", "where": "...", "files": ["..."] }],
-  "findings": [{ "check": "<the promise>", "route": "/analytics", "expected": "...", "observed": "...", "evidence": ["..."] }]
+  "problems": [{ "what": "The Sent chip shows a blank table", "where": "/invoices", "expected": "three rows", "observed": "no rows",
+                 "promise": "Choosing Sent shows only sent invoices", "files": ["check1.png"], "blocks": true, "next": "retry" }]
 }
 ```
 
-- `answers` has one entry per promise, as written: `fulfilled` with `evidence` (what you did and saw) and `files` that show it (a blank screenshot or a one-frame recording is not evidence); `unfulfilled` with a `reason` the builder can act on with nothing else to read; or `could_not_check` with the one thing missing and what you tried to get it (it goes to a person, since the builder cannot fix the sandbox). Data you could have created is not missing. A promise you skip counts as not checked.
-- `blocks` tell the story in order, the video first. Every caption says what the file proves, and a check's caption starts `PASS:` or `FAIL:` (the dashboard builds its lines from them). A diagram is Mermaid.
-- Ask one question: would the person who asked look at this and see something obviously wrong (a mostly empty screen, an error code, cut-off text, a recording that shows nothing, a new markdown file nobody asked for, a red factory gate)? Each goes in `obvious_errors` and fails the change. Look where the work lives: product work, what a user sees and does; gardening, that nothing a person sees changed; hardening, that the new guardrail catches the mistake without blocking normal work; conflict, that the old promises hold and main's new work is kept.
-- `findings` carry detail for the builder, with `check` set to the promise.
-- Work your job needed that you left undone goes in `"not_done"`: `what`, `next` `"needs_person"` and `need`. A person gets it, since the builder cannot do your checks. A step you skipped because it was not needed, or because these instructions say to, is not "not done".
+- `answers` has one entry per promise, as written, and `answer` is one of three words. `holds` needs `seen` (`directly` in the running app or its real output, `tests` if only tests show it) and `evidence` (what you did and saw; a blank screenshot or a one-frame recording is not evidence). `broken` needs `why`, which the builder can act on with nothing else to read. `not_checked` needs `why`: the one thing missing and what you tried (a person gets it). Data you could have created is not missing. A promise you skip counts as not checked.
+- `blocks` tell the story in order, the video first. Every caption says what the file proves, and a check's caption starts `PASS:` or `FAIL:`. A diagram is Mermaid.
+- Ask one question: would the person who asked look at this and see something obviously wrong (a mostly empty screen, an error code, cut-off text, a recording that shows nothing, an unrequested file the repo's rules do not need, an item of `left_out`, a red factory gate)? Each goes in `problems` with `blocks: true`. Look where the work lives: product work, what a user sees and does; gardening, that nothing a person sees changed; hardening, that the new guardrail catches the mistake without blocking normal work; conflict, that the old promises hold and main's new work is kept.
+- `next` is only the word `retry` or `needs_person` (the latter adds `need`). A problem with `blocks: true` that names a promise you answered `holds` contradicts it.
+- Run `/tmp/gh-aw/agent/bsf/bin/bsf check --role verifier` before you finish and fix what it lists; it also runs when you try to stop.
 
 When a check could not run because the sandbox cannot exercise it (`capabilities.not_exercised`, or a service or credential it lacks), also write `/tmp/gh-aw/agent/bsf/sandbox-report.json`: `{ "role": "verifier", "needs": "...", "paths": ["..."], "why": "..." }`, with `"needs_the_change": true` only when the change itself adds what is missing. This amends the sandbox for next time; it does not turn the check into a pass.
 

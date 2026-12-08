@@ -81,6 +81,7 @@ max-daily-ai-credits: -1
 
 engine:
   id: claude
+  args: ["--settings", "/tmp/gh-aw/agent/bsf/claude-settings.json"]
   model: ${{ inputs.model }}
   env:
     PLAYWRIGHT_MCP_CONFIG: ${{ github.workspace }}/.playwright/cli.config.json
@@ -241,6 +242,9 @@ pre-agent-steps:
     run: |
       mkdir -p /tmp/gh-aw/agent/bsf/bin
       cp -R "$RUNNER_TEMP/bsf/." /tmp/gh-aw/agent/bsf/bin/
+      # The agent's last step is a check of every file it wrote: a Stop hook
+      # runs `bsf check`, and a wrong file sends the agent back to fix it.
+      printf '%s\n' '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"/tmp/gh-aw/agent/bsf/bin/bsf check --role builder --hook"}]}]}}' > /tmp/gh-aw/agent/bsf/claude-settings.json
       chmod +x /tmp/gh-aw/agent/bsf/bin/*
       /tmp/gh-aw/agent/bsf/bin/bsf --version
   # The conventions this repository writes down for agents: AGENTS.md,
@@ -505,7 +509,7 @@ Dependencies are installed and services are running. In every shell you start th
 1. Change only what the spec names. Copy the pattern the codebase already uses; do not add a second way of doing something that has one.
 2. Check each change on the running app before the next: sign in as the test user and do what a user would on the screen it affects (or exercise it through the running app when it has no screen), and read the console. Open or run each thing you changed in the program that consumes it, not only through a test.
 3. Run the manifest's `test` command and any lint or type check the runbook names. Add tests for new behavior. You may change the app's database and dev integrations to arrange a case; never use production credentials.
-4. Keep it minimal. An unrequested refactor, a new dependency or a new markdown file fails review.
+4. Keep it minimal. An unrequested refactor or dependency fails review; what this repository's own rules require does not count as unrequested. Offer or promise nothing in the work item's `left_out`. If the spec has `review_files`, say in the PR text that a person must review them.
 
 ## Show your work on the PR
 
@@ -530,8 +534,8 @@ The factory builds the PR from a report you write into `/tmp/gh-aw/agent/bsf/rep
 - **Record each artifact you keep**, right after you take it: `/tmp/gh-aw/agent/bsf/bin/bsf evidence add --role builder --kind screenshot --file files/after.png --check "<the spec check>" --observed holds --route "/path" --viewport 1440x900 --line "One factual sentence about what it shows."` Kinds: `screenshot`, `recording`, `capture`, `query_result`, `log`, `report`; `--observed`: `holds`, `does_not_hold`, `informational`, `not_viewed` (use it when you could not look; never say it looks fine unless you looked).
 - **Look at what you capture.** `/tmp/gh-aw/agent/bsf/bin/bsf picture show --guidance` lists the surfaces, the sizes people meet them at, and what to look at; run any `repo_tools` it names. Compare each capture with one of an existing screen taken the same way, and say what differs. If your own caption admits something is wrong, fix it and capture again.
 - `focus`: the biggest changes a reviewer should know about (a changed contract, a migration, a new dependency), not a file list.
-- `technical.md` and `conceptual.md` are the only prose most people read, so write them for someone who has never opened this code. Read `/tmp/gh-aw/agent/bsf/bin/bsf report guide` first and run `/tmp/gh-aw/agent/bsf/bin/bsf report breakdown-check --dir /tmp/gh-aw/agent/bsf/report` before you finish; fix what it lists.
-- Anything you did not do goes in `report.json` under `"not_done"`: `what` (in the asker's words) and `next` (`"retry"`, or `"needs_person"` with `need`). A filled entry stops the work being called ready. It is only for work your job needed that you left undone: something you chose not to do because it was not needed, or because these instructions say not to do it, is not "not done" and does not go here.
+- `technical.md` and `conceptual.md` are the only prose most people read, so write them for someone who has never opened this code. Read `/tmp/gh-aw/agent/bsf/bin/bsf report guide` first. Run `/tmp/gh-aw/agent/bsf/bin/bsf check --role builder` before you finish and fix what it lists; it also runs when you try to stop.
+- Anything wrong or left undone goes in `problems`, one entry each: `{ "what": "<in the asker's words>", "blocks": true, "next": "retry" }`. `next` is only the word `retry` or `needs_person` (the latter adds `need`). `blocks: true` stops the work being called ready. Work you left out because it was not needed, or because these instructions say not to do it, is not a problem.
 
 ## Other kinds of work
 
@@ -544,6 +548,6 @@ The factory builds the PR from a report you write into `/tmp/gh-aw/agent/bsf/rep
 
 One work item has one pull request. On a `factory/` branch, commit and submit with `push_to_pull_request_branch`; only on the default branch, use `create_pull_request`. Before submitting, `git fetch origin` and `git rebase origin/<default branch>`, keeping main's changes where lines overlap; report a rebase you cannot finish with `report_incomplete`.
 
-Do not touch `.github/`, or `.factory/` unless this pipeline's allowlist includes it. Do not weaken a guardrail. Do not offer "the tests pass" as evidence: the factory runs the gates itself.
+Never write `.github/workflows/`, and touch `.factory/` only if this pipeline's allowlist includes it. Do not weaken a guardrail. Do not offer "the tests pass" as evidence: the factory runs the gates itself.
 
 The run must end with a safe output. With nothing to submit, call `noop` with one line saying what you did and why.
