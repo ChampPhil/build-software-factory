@@ -27,7 +27,14 @@ export function verdictBody(commit: string, outcome: VerifierOutcome): string {
   const findings: readonly Finding[] = outcome.findings;
   const lines: string[] = [verdictMarker(commit)];
   if (outcome.verdict === "could_not_verify") {
-    lines.push(`**The verifier could not check \`${commit.slice(0, 7)}\`.** It ran, but could not run its checks, so nothing is known about this commit yet.`);
+    const needs = outcome.needs ?? [];
+    if (needs.length === 0) {
+      lines.push(`**The verifier could not check \`${commit.slice(0, 7)}\`.** It ran, but could not run its checks, so nothing is known about this commit yet.`);
+      return lines.join("\n");
+    }
+    // It checked what it could; these are what it could not, each with what was missing.
+    lines.push(`**The verifier checked \`${commit.slice(0, 7)}\` but could not check ${needs.length === 1 ? "one thing" : `${needs.length} things`}.** Only a person can give what is missing:`, "");
+    for (const n of needs) lines.push(`- ${n}`);
     return lines.join("\n");
   }
   lines.push(

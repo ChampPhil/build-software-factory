@@ -31142,7 +31142,11 @@ function agentGate(job, outcome2) {
     return { result: "failure", note: `agent: the verifier judged this commit and rejected it${n === 0 ? "" : ` (${n} finding${n === 1 ? "" : "s"})`}` };
   }
   if (outcome2.verdict === "could_not_verify") {
-    return { result: "failure", note: "agent: the verifier could not run its checks, so nothing is known about this commit" };
+    const needs = outcome2.needs ?? [];
+    return {
+      result: "failure",
+      note: needs.length === 0 ? "agent: the verifier could not run its checks, so nothing is known about this commit" : `agent: the verifier could not check ${needs.length === 1 ? "one thing" : `${needs.length} things`}, and only a person can give what is missing: ${needs[0]}${needs.length > 1 ? ` (and ${needs.length - 1} more)` : ""}`
+    };
   }
   return {
     result: "failure",
@@ -41566,7 +41570,13 @@ function verdictBody(commit, outcome2) {
   const findings = outcome2.findings;
   const lines = [verdictMarker(commit)];
   if (outcome2.verdict === "could_not_verify") {
-    lines.push(`**The verifier could not check \`${commit.slice(0, 7)}\`.** It ran, but could not run its checks, so nothing is known about this commit yet.`);
+    const needs = outcome2.needs ?? [];
+    if (needs.length === 0) {
+      lines.push(`**The verifier could not check \`${commit.slice(0, 7)}\`.** It ran, but could not run its checks, so nothing is known about this commit yet.`);
+      return lines.join("\n");
+    }
+    lines.push(`**The verifier checked \`${commit.slice(0, 7)}\` but could not check ${needs.length === 1 ? "one thing" : `${needs.length} things`}.** Only a person can give what is missing:`, "");
+    for (const n of needs) lines.push(`- ${n}`);
     return lines.join("\n");
   }
   lines.push(

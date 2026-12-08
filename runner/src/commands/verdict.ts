@@ -215,7 +215,14 @@ export function agentGate(job: AgentGate["result"], outcome: VerifierOutcome): A
     return { result: "failure", note: `agent: the verifier judged this commit and rejected it${n === 0 ? "" : ` (${n} finding${n === 1 ? "" : "s"})`}` };
   }
   if (outcome.verdict === "could_not_verify") {
-    return { result: "failure", note: "agent: the verifier could not run its checks, so nothing is known about this commit" };
+    const needs = outcome.needs ?? [];
+    return {
+      result: "failure",
+      note:
+        needs.length === 0
+          ? "agent: the verifier could not run its checks, so nothing is known about this commit"
+          : `agent: the verifier could not check ${needs.length === 1 ? "one thing" : `${needs.length} things`}, and only a person can give what is missing: ${needs[0]}${needs.length > 1 ? ` (and ${needs.length - 1} more)` : ""}`,
+    };
   }
   return {
     result: "failure",
