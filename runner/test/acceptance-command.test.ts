@@ -163,6 +163,31 @@ describe("the judge looks at what was made", () => {
     expect(out.report.report.problems?.[0]).toMatchObject({ blocks: true, next: "retry" });
     expect(out.report.report.problems?.[0]?.what).toContain("Nothing was captured");
   });
+  it("judges a touched surface by the captures that were looked at but not tagged to any surface, and tells the judge so", async () => {
+    const r = recorder([reply([YES])]);
+    const { surface: _gone, ...untagged } = artifact({});
+    const out = await runAcceptance(env({ reports: [stored("verifier", [untagged])], complete: r.complete }));
+    expect(out.stored.status).toBe("judged");
+    expect(r.images).toEqual([1]);
+    expect(r.users[0]).toContain("did not say which surface it shows");
+    expect(out.report.report.problems).toBeUndefined();
+  });
+  it("prefers a capture tagged to the surface over untagged ones", async () => {
+    const r = recorder([reply([YES])]);
+    const { surface: _gone, ...untagged } = artifact({ id: "loose", file: "loose.png" });
+    const out = await runAcceptance(env({ reports: [stored("verifier", [untagged, artifact({ id: "tagged", file: "tagged.png" })])], complete: r.complete }));
+    expect(out.stored.status).toBe("judged");
+    expect(r.users[0]).toContain("tagged.png");
+    expect(r.users[0]).not.toContain("loose.png");
+    expect(r.users[0]).not.toContain("did not say which surface it shows");
+  });
+  it("says nothing was captured only when no capture was looked at", async () => {
+    const r = recorder([]);
+    const { surface: _gone, ...untagged } = artifact({ observed: "not_viewed" });
+    const out = await runAcceptance(env({ reports: [stored("verifier", [untagged])], complete: r.complete }));
+    expect(r.users).toEqual([]);
+    expect(out.report.report.problems?.[0]?.what).toContain("Nothing was captured");
+  });
 });
 
 describe("a no", () => {

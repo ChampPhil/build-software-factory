@@ -12,8 +12,8 @@
  * Nothing in this file knows what a repo looks like. The library-name lists in
  * `surfaces.ts` are only hints the agent may look at.
  */
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { join, resolve, sep } from "node:path";
 import { assertValid } from "./schema.js";
 import { matchesAny } from "./ui-paths.js";
 import { SURFACE_KINDS, type Surface, type SurfaceKind } from "./surfaces.js";
@@ -253,6 +253,50 @@ export function diskRepo(root: string): (path: string) => string | null {
     const full = join(root, path);
     return existsSync(full) ? readFileSync(full, "utf8") : null;
   };
+}
+
+/**
+ * Where a trusted step leaves the agent a read-only copy of the picture.
+ *
+ * The agent's container has no GitHub token on purpose, so it cannot read the
+ * data ref. A step that runs before the agent, with a token, writes the
+ * picture and its notes here (`bsf picture snapshot`), under the same paths
+ * they have on the data ref. The folder is under /tmp/gh-aw, which the agent
+ * can see (see agent-visible.ts).
+ */
+export const PICTURE_SNAPSHOT_DIR = "/tmp/gh-aw/agent/bsf/data";
+
+/** The data-ref paths a picture snapshot holds: the picture and every note. Nothing else is copied. */
+export const snapshotPaths = (): string[] => [PICTURE_PATH, ...[...PICTURE_PARTS, "runbook"].map(pictureNotePath)];
+
+/**
+ * A reader for the copy in `dir`, or null when there is no such folder (the
+ * step that makes it did not run). A file the copy does not hold reads as
+ * absent, exactly like a file missing from the data ref. It never reads a token.
+ */
+export function snapshotReader(dir: string = PICTURE_SNAPSHOT_DIR): ((path: string) => Promise<string | null>) | null {
+  try {
+    if (!statSync(dir).isDirectory()) return null;
+  } catch {
+    return null;
+  }
+  const base = resolve(dir);
+  return async (path) => {
+    const full = resolve(base, path);
+    if (!full.startsWith(`${base}${sep}`) || !existsSync(full)) return null;
+    return readFileSync(full, "utf8");
+  };
+}
+
+/**
+ * The one choice of where a role reads the factory's picture from: the copy
+ * when there is one (inside the agent's sandbox), otherwise the data ref.
+ */
+export function chooseDataReader(
+  fromStore: (path: string) => Promise<string | null>,
+  dir: string = PICTURE_SNAPSHOT_DIR,
+): (path: string) => Promise<string | null> {
+  return snapshotReader(dir) ?? fromStore;
 }
 
 export function parsePicture(text: string | null): Picture | null {
