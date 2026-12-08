@@ -135,6 +135,8 @@ npx skills update -g
 npx skills remove build-software-factory -g
 ```
 
+You do not have to run the update to get new releases. Once a day, the factory checks for a newer one and opens a single pull request in your repository. Press Approve and it merges itself once your usual checks pass. Settings you chose are kept and listed in that pull request. The one thing it cannot change is the workflow files in `.github/workflows/`; when a release changes one, the pull request says so and gives you the command above.
+
 **2. In your repository, ask the agent to set it up.**
 
 ```

@@ -87,7 +87,7 @@ jobs:
           if [ "$EVENT_NAME" = pull_request ] && [ -f .factory/bin/VERSION ] &&
              ! cmp -s .factory/bin/VERSION .factory-trusted/.factory/bin/VERSION; then
             others=$(git diff --name-only "$BASE_SHA...HEAD" |
-              grep -vE '^(\.factory/|\.github/workflows/factory-)' || true)
+              grep -vE '^(\.factory/|\.github/(workflows/factory-|bsf/|ISSUE_TEMPLATE/|aw/))' || true)
             if [ -z "$others" ]; then
               echo "installed=false" >> "$GITHUB_OUTPUT"
               echo "upgrade=true" >> "$GITHUB_OUTPUT"

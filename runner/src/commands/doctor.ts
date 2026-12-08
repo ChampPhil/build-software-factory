@@ -73,6 +73,7 @@ const TRIGGERS = [
   "factory-conflicts.yml",
   "factory-review.yml",
   "factory-sync.yml",
+  "factory-upgrade.yml",
 ] as const;
 
 /** Secrets and variables the workflows read. Names only; values are never read. */
@@ -335,6 +336,16 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
     for (const role of roleWorkflows) {
       if (!present.has(`factory-role-${role}.md`)) {
         add("workflows", "broken", `factory-role-${role}.md is missing`, UPDATE_INSTALL);
+      }
+    }
+    // A role's prompt is a file its workflow imports when a run starts. Without it
+    // the role would run with nothing to follow.
+    for (const file of [...present].filter((f) => /^factory-.*\.md$/.test(f)).sort()) {
+      const text = readFileSync(join(wf, file), "utf8");
+      for (const m of text.matchAll(/\{\{#runtime-import (\.github\/bsf\/[^\s}]+)\}\}/g)) {
+        if (!existsSync(join(opts.root, m[1]!))) {
+          add("workflows", "broken", `${file} gets its instructions from ${m[1]!}, and that file is missing, so the role would run with nothing to follow`, UPDATE_INSTALL);
+        }
       }
     }
     findings.push(...(await staleLockFiles(opts.root, ".github/workflows")).map(lockFinding));
