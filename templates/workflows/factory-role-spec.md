@@ -385,7 +385,7 @@ The spec has exactly these fields (the schema allows no others; a note that fits
 - `research`: one entry per finding the plan depends on, each with a `source`: `path/to/file.ts` or `path/to/file.ts:42`, an `https://` page, or `ran: <command>`. A decision with no source is rejected, and so is a source you did not read.
 - `promises`: when the work item has none, write them: plain sentences, each something that will be true when the work is done and that the verifier can check alone. Search the code for every place the thing happens: "sign-ups" covers every way an account is created. When the work item already has promises, leave them as they are; if one cannot be kept, say so in the plan's first paragraph, because only the person who asked can change it.
 
-Run `/tmp/gh-aw/agent/bsf/bin/bsf spec check --file /tmp/gh-aw/agent/bsf/spec.json --pipeline P` (`P` is the work item's `pipeline`) until it passes. Then post the plan as a comment on the source issue; it is visible, not gated.
+Run `/tmp/gh-aw/agent/bsf/bin/bsf check --role spec` until it passes; it also runs when you try to stop. Then post the plan as a comment on the source issue; it is visible, not gated.
 
 ## Principles
 

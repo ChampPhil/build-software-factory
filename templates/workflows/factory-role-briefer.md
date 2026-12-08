@@ -430,7 +430,7 @@ Write into `/tmp/gh-aw/agent/bsf/brief/`, with `report.json` tying it together:
 
 ## Before you finish
 
-Run `/tmp/gh-aw/agent/bsf/bin/bsf report brief-check --dir /tmp/gh-aw/agent/bsf/brief --context /tmp/gh-aw/agent/bsf/brief-context` and fix everything it lists. It tests with fixed rules: the breakdowns' sections, order, length and short sentences, every changed file explained, every acceptance check addressed, every diagram real Mermaid, every picture one the other roles took with a caption that says what to look at, and no blank picture. If a check could only be satisfied by saying something untrue, leave it and say why in `conceptual.md`.
+Run `/tmp/gh-aw/agent/bsf/bin/bsf check --role briefer` and fix everything it lists; it also runs when you try to stop. It tests with fixed rules: the breakdowns' sections, order, length and short sentences, every changed file explained, every acceptance check addressed, every diagram real Mermaid, every picture one the other roles took with a caption that says what to look at, and no blank picture. If a check could only be satisfied by saying something untrue, leave it and say why in `conceptual.md`.
 
 ## Honesty
 
