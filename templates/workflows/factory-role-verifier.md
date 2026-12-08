@@ -383,6 +383,7 @@ post-steps:
     shell: bash
     env:
       GH_TOKEN: ${{ steps.write-token.outputs.token }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       WORK_ITEM: ${{ inputs.work_item }}
       ATTEMPT: ${{ inputs.attempt }}
       COMMIT: ${{ inputs.commit }}

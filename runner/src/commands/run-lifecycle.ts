@@ -6,6 +6,7 @@ import { BUDGET_REASON, BUDGET_REMEDY, budgetComment, budgetGateReason, budgetRe
 import { closePullWithReason, notFound } from "../lib/github.js";
 import { runId as newRunId } from "../lib/ids.js";
 import { FactoryStore, LEDGER, json, livePath, runPath, workItemPath, type Ledger } from "../lib/store.js";
+import { readOrSay } from "../lib/factory-fault.js";
 import { appendTurn } from "./brainstorm.js";
 import { reportsHolding } from "./sandbox-reports.js";
 import type { GitHub } from "../lib/github.js";
@@ -2924,15 +2925,18 @@ export async function failStep(opts: {
   readonly runId: string;
   readonly now: string;
   readonly jobs?: readonly JobSummary[];
-  /** One cheap model call that explains a failure; without it the facts alone are used. */
-  readonly complete?: Complete | null;
+  /** One cheap model call that explains a failure. Required: a step with no model is stopped before it gets here. */
+  readonly complete: Complete;
 }): Promise<FailStepReport> {
   const jobs =
     opts.jobs ??
     (
-      await opts.gh
-        .get<{ jobs: JobSummary[] }>(`repos/${opts.gh.repo}/actions/runs/${opts.runId}/jobs?per_page=100`)
-        .catch(() => ({ jobs: [] as JobSummary[] }))
+      await readOrSay(
+        "the jobs of this run",
+        () => opts.gh.get<{ jobs: JobSummary[] }>(`repos/${opts.gh.repo}/actions/runs/${opts.runId}/jobs?per_page=100`),
+        { jobs: [] as JobSummary[] },
+        "With no jobs to look at, the step is taken as not finished, so the explanation below is built from the facts we have.",
+      )
     ).jobs;
   const store = new FactoryStore(opts.gh);
   const read = (step: string) =>
@@ -2963,7 +2967,7 @@ export async function failStep(opts: {
     capped === null && !saidIncomplete && rejectionDetail === null
       ? await gatherEvidence({ gh: opts.gh, step: opts.step, jobs, recorded: null })
       : null;
-  const explained: Explanation | null = evidence === null ? null : await explainFailure(evidence, opts.complete ?? null);
+  const explained: Explanation | null = evidence === null ? null : await explainFailure(evidence, opts.complete);
   // Only a person, the account owner or time can clear these. Trying again changes nothing.
   const holds = explained !== null && (explained.who === "you" || explained.who === "account" || explained.who === "wait");
 

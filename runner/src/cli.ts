@@ -75,6 +75,8 @@ import { runScorers, loadRubrics } from "./commands/score.js";
 import { readFileSync, appendFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync, rmSync } from "node:fs";
 import type { SpecGateInput, SpecLike } from "./commands/spec-gate.js";
 import { dirname, join } from "node:path";
+import { unmetNeeds } from "./lib/command-needs.js";
+import { factoryBroke, readOrSay } from "./lib/factory-fault.js";
 import { fileURLToPath } from "node:url";
 
 /**
@@ -600,6 +602,21 @@ async function main(argv: readonly string[]): Promise<number> {
     return 0;
   }
 
+  // A command whose needs are not met stops here and says what is missing. It
+  // never carries on in a smaller mode: that hid a missing model key for as
+  // long as the factory has run. The needs are written down in one table.
+  // Under the test runner the environment is the test's own, so it is skipped.
+  if (process.env["VITEST"] === undefined) {
+    const unmet = unmetNeeds(command, args, process.env, (p) => {
+      try {
+        return statSync(p).isDirectory() ? "dir" : "file";
+      } catch {
+        return null;
+      }
+    });
+    if (unmet.length > 0) die(unmet.join("\n"));
+  }
+
   switch (first) {
     case "version":
       process.stdout.write(`${VERSION}\n`);
@@ -1059,25 +1076,27 @@ async function main(argv: readonly string[]): Promise<number> {
       // A gate that already passed on this commit — its check runs say so —
       // re-runs nothing. Read from GitHub, which keeps them; a file in the
       // checkout would be gone when the job ended.
-      let checked: readonly ("static" | "verification")[] = [];
-      try {
-        checked = checkedFromCheckRuns(await new GitHub({ repo: requireRepo() }).checkRunsFor(commit));
-      } catch {
-        /* unreadable: run everything rather than skip on a guess */
-      }
+      const checked: readonly ("static" | "verification")[] = await readOrSay(
+        "the check runs already on this commit",
+        async () => checkedFromCheckRuns(await new GitHub({ repo: requireRepo() }).checkRunsFor(commit)),
+        [],
+        "Every gate runs again rather than one being skipped on a guess.",
+      );
       // Verification is done only when an earlier run on this commit recorded
       // the verifier's own pass; passed tests do not stand in for it.
-      let agentVerified = false;
-      try {
-        const { agentVerifiedOn } = await import("./commands/verdict.js");
-        const gh = new GitHub({ repo: requireRepo() });
-        const r = await gh.get<{ check_runs: import("./commands/verdict.js").GatesCheckRun[] }>(
-          `repos/${gh.repo}/commits/${commit}/check-runs?check_name=${encodeURIComponent(GATES_CHECK)}&filter=all&per_page=100`,
-        );
-        agentVerified = agentVerifiedOn(r.check_runs);
-      } catch {
-        /* unreadable: verify rather than skip on a guess */
-      }
+      const agentVerified = await readOrSay(
+        "whether the verifier already passed this commit",
+        async () => {
+          const { agentVerifiedOn } = await import("./commands/verdict.js");
+          const gh = new GitHub({ repo: requireRepo() });
+          const r = await gh.get<{ check_runs: import("./commands/verdict.js").GatesCheckRun[] }>(
+            `repos/${gh.repo}/commits/${commit}/check-runs?check_name=${encodeURIComponent(GATES_CHECK)}&filter=all&per_page=100`,
+          );
+          return agentVerifiedOn(r.check_runs);
+        },
+        false,
+        "The verifier runs again rather than being skipped on a guess.",
+      );
       const plan = planGates({
         commit,
         agentVerified,
@@ -1110,12 +1129,13 @@ async function main(argv: readonly string[]): Promise<number> {
       // still merges it.
       let definitionOnly = false;
       if (plan.agentVerification && actor === "agent" && ev.pr > 0) {
-        const files = await new GitHub({ repo: requireRepo() }).pullFiles(ev.pr).catch(() => []);
+        const files = await readOrSay("the files this PR changes", () => new GitHub({ repo: requireRepo() }).pullFiles(ev.pr), [], "It is treated as a change to more than the factory's own files, so the verifier checks it.");
         if (files.length > 0 && files.every((f) => f.filename.startsWith(".factory/"))) {
           // One look, no waiting: setup's PR has no request, and waiting for one would only slow it.
           const { FactoryStore } = await import("./lib/store.js");
-          const ledger = await new FactoryStore(new GitHub({ repo: requireRepo() })).ledger(nowIso()).catch(() => null);
-          workItem = ledger?.open.find((o) => o.pr === ev.pr)?.work_item ?? "";
+          // No catch: a list that cannot be read must not look like "no request is linked", which skips the verifier.
+          const ledger = await new FactoryStore(new GitHub({ repo: requireRepo() })).ledger(nowIso());
+          workItem = ledger.open.find((o) => o.pr === ev.pr)?.work_item ?? "";
           definitionOnly = workItem === "";
           if (definitionOnly) {
             process.stdout.write("  this PR changes only .factory/ and no request is linked to it: not agent-verified; a person approves it under policy\n");
@@ -1126,7 +1146,7 @@ async function main(argv: readonly string[]): Promise<number> {
         const { FactoryStore } = await import("./lib/store.js");
         const store = new FactoryStore(new GitHub({ repo: requireRepo() }));
         for (let i = 0; i < 20 && workItem === ""; i++) {
-          const ledger = await store.ledger(nowIso()).catch(() => null);
+          const ledger = await readOrSay("the list of open requests", () => store.ledger(nowIso()), null, "Looking again.");
           workItem = ledger?.open.find((o) => o.pr === ev.pr)?.work_item ?? "";
           if (workItem === "") await new Promise((r) => setTimeout(r, 15_000));
         }
@@ -1213,7 +1233,7 @@ function gateEvent(): GateEvent {
 async function isSetupGate(ev: GateEvent): Promise<boolean> {
   const repo = process.env["GITHUB_REPOSITORY"];
   const gh = repo !== undefined && repo !== "" ? new GitHub({ repo }) : null;
-  const setupFinished = gh === null ? true : await gh.setupFinished().catch(() => true);
+  const setupFinished = gh === null ? true : await readOrSay("whether setup has finished", () => gh.setupFinished(), true, "It is taken as finished, so this change is held to every gate.");
   if (isSetupChange(ev.headRef, ev.authorIsBot, ev.pr, setupFinished)) return true;
   const queued = queuedPullNumber(ev.headRef);
   if (queued === null || gh === null) return false;
@@ -1603,11 +1623,14 @@ async function factoryConfig(): Promise<FactoryConfig> {
 
 /**
  * The factory's one cheap model call, for judging and rewriting text a person
- * will read. Null when the step has no key, in which case text is shown as written.
+ * will read. There is no mode without it: a step with no key is a factory
+ * fault, and the command table stops such a step before it gets here. This
+ * check is the same rule for a caller that skipped the table.
  */
-async function cheapComplete(): Promise<import("./commands/chief-of-staff.js").Complete | null> {
+async function cheapComplete(): Promise<import("./commands/chief-of-staff.js").Complete> {
   const key = process.env["ANTHROPIC_API_KEY"] ?? "";
-  return key === "" ? null : (await import("./commands/chief-of-staff.js")).anthropicComplete(key, modelFor(await factoryConfig(), "judge"));
+  if (key === "") die("the model key (ANTHROPIC_API_KEY) is not set, and this command needs it to judge and shorten the text people read. This step was not given the key, which is a fault in the factory's workflow, not in your repository.");
+  return (await import("./commands/chief-of-staff.js")).anthropicComplete(key, modelFor(await factoryConfig(), "judge"));
 }
 
 function nowIso(): string {
@@ -1726,7 +1749,11 @@ async function budgetState(cfg: FactoryConfig, gh: GitHub): Promise<BudgetState>
  */
 async function chiefOfStaff(cfg: FactoryConfig, gh: GitHub): Promise<{ router?: import("./commands/routing-run.js").Router }> {
   const key = process.env["ANTHROPIC_API_KEY"];
-  if (key === undefined || key === "") return {};
+  if (key === undefined || key === "") {
+    // Only a developer's own machine may go without: inside Actions the command table has already stopped a step with no key.
+    if (process.env["GITHUB_ACTIONS"] === "true") die("the model key (ANTHROPIC_API_KEY) is not set, so requests cannot be routed. This step was not given the key, which is a fault in the factory's workflow.");
+    return {};
+  }
   if (pausedPipelines(await budgetState(cfg, gh)).includes("product_work")) return {};
   const { anthropicComplete } = await import("./commands/chief-of-staff.js");
   const model = modelFor(cfg, "chief_of_staff");
@@ -1896,7 +1923,7 @@ async function runCommand(second: string | undefined, args: Args, third?: string
     if (args["reason"] === "conflict") pipeline = "conflict";
     if (pipeline === undefined) die("usage: bsf run plan WORK_ITEM [--attempt N] | --pipeline P");
     const attempt = typeof args["attempt"] === "string" ? Number(args["attempt"]) : 1;
-    const cfg: FactoryConfig = await factoryConfig().catch((): FactoryConfig => ({}));
+    const cfg: FactoryConfig = await factoryConfig();
     const plan = planRun({
       pipeline: pipeline as Parameters<typeof planRun>[0]["pipeline"],
       attempt: Number.isInteger(attempt) && attempt > 0 ? attempt : 1,
@@ -2178,7 +2205,7 @@ ${words.reason}. ${words.action}.
     if (third === undefined || typeof args["step"] !== "string") die("usage: bsf run fail-step WORK_ITEM --step triage");
     const { failStep } = await import("./commands/run-lifecycle.js");
     const gh = new GitHub({ repo: requireRepo() });
-    // The explainer's one cheap model call; without the key the facts alone are used.
+    // The explainer's one cheap model call. There is no facts-only mode: a step with no key stops.
     const complete = await cheapComplete();
     const r = await failStep({ gh, workItem: third, step: args["step"], runId: process.env["GITHUB_RUN_ID"] ?? "", now: new Date().toISOString(), complete });
     process.stdout.write(`${r.action}: ${r.reason}\n`);
@@ -2240,12 +2267,12 @@ ${words.reason}. ${words.action}.
     }
     const gh = new GitHub({ repo: requireRepo() });
     const { itemStatus, retryReviewedItem } = await import("./commands/run-lifecycle.js");
-    const status = await itemStatus(gh, third).catch(() => "");
+    const status = await readOrSay(`the state of ${third}`, () => itemStatus(gh, third), "", "It is not handed on.");
     if (status !== "in_review") {
       setOutput("handed_on", "false");
       return 0;
     }
-    const cfg: FactoryConfig = await factoryConfig().catch((): FactoryConfig => ({}));
+    const cfg: FactoryConfig = await factoryConfig();
     const r = await retryReviewedItem({ gh, workItem: third, maxAttempts: cfg.limits?.retry_cap ?? limit("retry_cap"), now: nowIso });
     process.stdout.write(`${r.kind}: ${r.reason}\n`);
     summary(`### Retry of ${third}\n\n${r.kind === "retried" ? `Started attempt ${String(r.attempt)}: ` : r.kind === "reverified" ? "Verifying again: " : "Nothing to retry: "}${r.reason}.\n`);
@@ -2320,7 +2347,7 @@ ${words.reason}. ${words.action}.
       return 0;
     }
     store.data.unpin();
-    const cfg: FactoryConfig = await factoryConfig().catch((): FactoryConfig => ({}));
+    const cfg: FactoryConfig = await factoryConfig();
     const { withRetries, reportStall, errorLine } = await import("./commands/stall.js");
     const waiting = handoff;
     let r: Awaited<ReturnType<typeof finishRun>>;
@@ -2382,7 +2409,7 @@ ${words.reason}. ${words.action}.
     const { finishRun, provenBuildResult } = await import("./commands/run-lifecycle.js");
     const runIdArg = args["run-id"];
     if (typeof runIdArg !== "string" || runIdArg === "") die("usage: bsf run after-gates WORK_ITEM --run-id R ...");
-    const cfg: FactoryConfig = await factoryConfig().catch((): FactoryConfig => ({}));
+    const cfg: FactoryConfig = await factoryConfig();
     const attempt = typeof args["attempt"] === "string" ? Number(args["attempt"]) : 1;
     const pr = typeof args["pr"] === "string" ? Number(args["pr"]) : 0;
     // 0 hands the run to the gates' own workflow instead of waiting here (fix 6).
@@ -3550,8 +3577,8 @@ async function liveCommand(second: string | undefined, args: Args): Promise<numb
   if (second !== "start") die("usage: bsf live start --role R [--work-item WI] [--cap-credits N] [--attempt N] [--pr N] | bsf live stop [--outcome success|neutral]");
   const key = process.env["FACTORY_APP_PRIVATE_KEY"] ?? "";
   if (key === "" || (process.env["FACTORY_APP_CLIENT_ID"] ?? "") === "" || typeof args["role"] !== "string") {
-    say("the live reporter needs --role, FACTORY_APP_CLIENT_ID and FACTORY_APP_PRIVATE_KEY; this step runs without it");
-    return 0;
+    // No quiet carry-on: a run without its live reporter shows nobody what it is doing, and nobody would know why.
+    die("the live reporter cannot start: it needs --role, FACTORY_APP_CLIENT_ID and FACTORY_APP_PRIVATE_KEY, and at least one is missing. The live reporter is how a person watches a run, so this step must be given all three.");
   }
   mkdir(dir, { recursive: true });
   for (const f of [pidFile, stopFile, doneFile, stateFile]) rm(f, { force: true });
@@ -5049,6 +5076,8 @@ async function reportCommand(second: string | undefined, args: Args): Promise<nu
       complete: await cheapComplete(),
     });
     if (r === null) {
+      // Not a silent skip: nothing is stored, so the PR will show nothing from this step, and the log says so.
+      factoryBroke(`the ${role} wrote no report in ${dir}, so the PR has nothing from it. Its instructions ask for a report every time it works; if it stopped on purpose (nothing to change, or its budget ran out) its own stop line says so.`);
       process.stdout.write(`the ${role} wrote no report\n`);
       return 0;
     }
@@ -5317,7 +5346,7 @@ async function gatesTests(args: Args): Promise<number> {
     // manifest is a real failure: a change would merge with no tests run.
     const { missingManifestTests } = await import("./commands/tests-gate.js");
     // Unknown counts as finished: a gate that cannot tell does not pass for want of a sandbox.
-    const setupDone = await gh.setupFinished().catch(() => true);
+    const setupDone = await readOrSay("whether setup has finished", () => gh.setupFinished(), true, "It is taken as finished, so a missing sandbox fails this gate.");
     const verdict = missingManifestTests(setupDone);
     process.stdout.write(`${verdict.summary}\n`);
     await maybeReportCheck(args, verdict.conclusion, verdict.title, verdict.summary, "factory/gate-tests");

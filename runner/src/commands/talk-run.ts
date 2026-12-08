@@ -100,7 +100,7 @@ export async function talkRun(o: TalkRunOptions): Promise<TalkReport> {
     clock: realClock,
     log: o.log,
     // Cents a plan: the one cheap call that asks whether the person would understand it.
-    judge: o.apiKey === undefined || o.apiKey === "" ? null : anthropicComplete(o.apiKey, modelFor(o.settings, "judge")),
+    judge: anthropicComplete(o.apiKey, modelFor(o.settings, "judge")),
   });
   await finish(o, s.model, key, startedAt, report);
   return report;
