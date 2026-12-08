@@ -72,6 +72,17 @@ Every pipeline that produces code ends in the same loop: the builder writes, the
 
 Every attempt, pass or fail, is recorded in the run file's `gates` list.
 
+## Would the person who asked accept it?
+
+A model's word that something "looks fine" is not proof, and a verifier that reads the code instead of the picture can call a half-empty page done. So two things look at what a change made, and neither is the verifier.
+
+- **The role that made it must have looked at it.** Each surface in the picture of the repo (`bsf picture show`) lists the files behind it. When a change touches a surface (its kind is not `none`), the builder, hardener or verifier must record one capture of it that it actually viewed (`bsf evidence add --surface NAME`, with `--observed` other than `not_viewed`). `bsf check` refuses to let the role finish without it. A capture is whatever a person meets: a screenshot, a terminal's output, a response, a document. Nothing has to be compared with the old output; `--compare ID` can name one as context.
+- **An acceptance judge, run by code.** After the verifier, the `acceptance` job (`bsf acceptance`, no agent in it) shows the captures of each touched surface to the `acceptance` model (pictures as images, everything else as text), with the agreed promises, what was left out and the repo's own written rules for how things look. It answers one question: would the person who asked accept this as finished? The answer (`schema/acceptance.json`) is stored with the work item's reports for that commit.
+
+A "no" fails the change, and no role can overrule it. The builder's next attempt reads an `acceptance` section in `gate-failures.json`: for each problem, the surface, where it is, what is wrong, and the capture file itself. On that attempt the judge is also handed its own earlier answer and must say, for each problem, `fixed` or `still_there`; a `still_there` fails again. Attempts are bounded by `limits.request_attempts`, after which a person gets the problems that remain.
+
+If the judge cannot run (the model is unreachable or its answer does not fit, after two more tries), that is the factory's fault, said so in plain words on the PR, and never a pass. A change that touches nothing a person sees skips the judge, and the PR says so in one line.
+
 ## The proof on the pull request
 
 Every factory PR, setup PR and escalation is rendered by the runner from the
