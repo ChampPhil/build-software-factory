@@ -68,6 +68,7 @@ max-daily-ai-credits: -1
 
 engine:
   id: claude
+  args: ["--settings", "/tmp/gh-aw/agent/bsf/claude-settings.json"]
   model: ${{ inputs.model }}
   env:
     # Fails closed: without a reserved allowance the agent gets one credit.
@@ -198,6 +199,9 @@ pre-agent-steps:
     run: |
       mkdir -p /tmp/gh-aw/agent/bsf/bin
       cp -R "$RUNNER_TEMP/bsf/." /tmp/gh-aw/agent/bsf/bin/
+      # The agent's last step is a check of every file it wrote: a Stop hook
+      # runs `bsf check`, and a wrong file sends the agent back to fix it.
+      printf '%s\n' '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"/tmp/gh-aw/agent/bsf/bin/bsf check --role verifier --hook"}]}]}}' > /tmp/gh-aw/agent/bsf/claude-settings.json
       chmod +x /tmp/gh-aw/agent/bsf/bin/*
       /tmp/gh-aw/agent/bsf/bin/bsf --version
   # The conventions this repository writes down for agents: AGENTS.md,
