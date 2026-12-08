@@ -295,7 +295,7 @@ describe("the picture of the repo", () => {
   it("says plainly when there is none, and when it cannot be read", () => {
     expect(pictureFinding(null, 4, now(3))).toMatchObject({ severity: "degraded", detail: expect.stringContaining("no picture of this repo yet") });
     expect(pictureFinding("{oops", 4, now(3))).toMatchObject({ severity: "degraded", detail: expect.stringContaining("cannot be read") });
-    expect(pictureFinding("unreadable", 4, now(3)).severity).toBe("note");
+    expect(pictureFinding(undefined, 4, now(3)).severity).toBe("note");
   });
 
   it("is checked by the doctor once the data ref exists, and never makes the factory broken", async () => {

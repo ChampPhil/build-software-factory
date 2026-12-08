@@ -445,7 +445,7 @@ Save proof in `/tmp/gh-aw/agent/bsf/media/`: the side effect, a screenshot and a
 
 Record every artifact you keep, passing checks too, right after you take it: `/tmp/gh-aw/agent/bsf/bin/bsf evidence add --role verifier --kind screenshot --file check1.png --check "<the check>" --observed holds --route "/path" --viewport 390x844 --line "One factual sentence about what it shows."` Kinds: `screenshot`, `recording`, `capture`, `query_result`, `log`, `report`. `--observed` is `holds`, `does_not_hold`, `informational` or `not_viewed` (use it when you could not look; never say it looks fine unless you looked). Every `PASS` has at least one artifact naming its check, or says in its caption that nothing could be observed.
 
-Look at each capture the way the person who uses it would, at the size they see it. `bsf picture show --guidance` lists the surfaces, the sizes people meet them at and what to look at; run any `repo_tools` it names. Compare each capture with one of an existing screen taken the same way, and say in the `--line` what differs: empty regions, spacing, hard-to-read text, anything cut off.
+Look at each capture the way the person who uses it would, at the size they see it. `/tmp/gh-aw/agent/bsf/bin/bsf picture show --guidance` lists the surfaces, the sizes people meet them at and what to look at; run any `repo_tools` it names. Compare each capture with one of an existing screen taken the same way, and say in the `--line` what differs: empty regions, spacing, hard-to-read text, anything cut off.
 
 ## The report
 

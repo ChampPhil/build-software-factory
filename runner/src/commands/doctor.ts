@@ -436,7 +436,7 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
       (text) => ({ text }),
       () => null,
     );
-    const f = pictureFinding(read === null ? "unreadable" : read.text, refreshDaysOf(config), (opts.now ?? new Date()).toISOString());
+    const f = pictureFinding(read === null ? undefined : read.text, refreshDaysOf(config), (opts.now ?? new Date()).toISOString());
     if (f !== null) add("picture", f.severity, f.detail, f.repair);
   }
 
@@ -459,11 +459,12 @@ function refreshDaysOf(config: unknown): number {
  * otherwise, so the person always sees whether it is there and how old.
  */
 export function pictureFinding(
-  text: string | null | "unreadable",
+  /** The file's text; `null` when it is not there; `undefined` when it could not be read. */
+  text: string | null | undefined,
   refreshDays: number,
   now: string,
 ): { severity: Severity; detail: string; repair: string | null } {
-  if (text === "unreadable") {
+  if (text === undefined) {
     return { severity: "note", detail: "the picture of this repo could not be read from the factory's data", repair: null };
   }
   const picture = parsePicture(text);
