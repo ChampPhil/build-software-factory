@@ -376,7 +376,8 @@ describe("role prompts are short statements of the job (fix 8)", () => {
 
   it("every role that judges or plans from the repo reads the picture of it", () => {
     for (const role of ["spec", "builder", "verifier", "gardener", "scorer", "hardener", "triage"]) {
-      expect(promptBody(role), role).toContain("bsf/bin/bsf picture show");
+      // Roles that run bsf in their container ask it; the others are handed it as a file.
+      expect(promptBody(role), role).toMatch(/bsf\/bin\/bsf picture show|agent\/bsf\/picture\.md/);
     }
   });
 

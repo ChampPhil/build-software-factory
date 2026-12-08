@@ -109,7 +109,10 @@ export function agentCommands(body: string): readonly AgentCommand[] {
   for (const line of prose.split("\n")) if (/^\s{3,}(?:[\w./-]*\/)?bsf\s+[a-z]/.test(line)) lines.push(line);
   for (const span of prose.matchAll(/`([^`\n]+)`/g)) {
     const t = span[1] ?? "";
-    if (/\s--?[a-z]|"\$|\s\$/.test(t)) lines.push(t);
+    // A span with flags or variables is a command; so is any span that runs
+    // bsf by its path, however short. A bare `bsf name` in a sentence names
+    // a command rather than giving one.
+    if (/\s--?[a-z]|"\$|\s\$/.test(t) || /(^|\s)[\w./-]*\/bsf\s+[a-z]/.test(t)) lines.push(t);
   }
   const out: AgentCommand[] = [];
   for (const line of lines) {

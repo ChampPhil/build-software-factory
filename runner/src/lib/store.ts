@@ -101,7 +101,7 @@ export class FactoryStore {
       // cannot overwrite one.
       const sha =
         mine === undefined
-          ? await this.data.commitWithRetry(async () => changes, message, 8)
+          ? await this.data.commitWithRetry(async () => changes, message)
           : await this.data.commit(changes, message);
       if (mine !== undefined) this.data.wrote(LEDGER, mine.content);
       return sha;
@@ -114,7 +114,7 @@ export class FactoryStore {
           ? mine.content
           : json(mergeLedgers(JSON.parse(base) as Ledger, JSON.parse(mine.content as string) as Ledger, JSON.parse(current) as Ledger));
       return changes.map((c) => (c.path === LEDGER ? { ...c, content: written } : c));
-    }, message, 4);
+    }, message);
     this.data.wrote(LEDGER, written);
     return sha;
   }

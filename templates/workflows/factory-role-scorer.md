@@ -232,6 +232,15 @@ pre-agent-steps:
       # the installation covers.
       owner: ${{ github.repository_owner }}
       repositories: ${{ github.event.repository.name }}
+  # The repo picture, read before the agent starts: this role reads it and
+  # has no other use for the factory's command inside its container.
+  - name: Read the factory's picture of this repository
+    shell: bash
+    env:
+      GH_TOKEN: ${{ steps.read-token.outputs.token }}
+    run: |
+      bsf picture show > /tmp/gh-aw/agent/bsf/picture.md \
+        || echo "There is no picture of this repository yet: read the code." > /tmp/gh-aw/agent/bsf/picture.md
   - name: Collect the runs since the last review, with their rubrics
     shell: bash
     env:
@@ -323,7 +332,7 @@ You are a scorer for `${{ github.repository }}`. Every few days you grade the fa
 
 - `/tmp/gh-aw/agent/bsf/to-score.json`: the runs since the last review, each with its `request`, `spec`, `diff`, `gates`, `steps` and `reports` (the roles' PR reports: summaries, the proof they attached and any problems with it), and the `rubrics` (one per pipeline, plus a shared one).
 - `/tmp/gh-aw/agent/bsf/repo-prose.md`: the conventions this repository writes down for agents. Read the files it lists.
-- `/tmp/gh-aw/agent/bsf/bin/bsf picture show`: the factory's picture of this repo, refreshed every few days. It says its own date; anything newer is not in it, so check the code. It tells you what "matches this codebase's patterns" means here. The owners' files win where they differ: `.factory/definition/context/practices.md`, `.factory/definition/policy.yaml` and `.factory/guardrails/`.
+- `/tmp/gh-aw/agent/bsf/picture.md`: the factory's picture of this repo, refreshed every few days. It says its own date; anything newer is not in it, so check the code. It tells you what "matches this codebase's patterns" means here. The owners' files win where they differ: `.factory/definition/context/practices.md`, `.factory/definition/policy.yaml` and `.factory/guardrails/`.
 
 ## Scoring
 

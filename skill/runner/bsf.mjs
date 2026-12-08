@@ -18286,6 +18286,8 @@ var init_dataref = __esm({
         this.lastRead.set(path5, text2);
       }
       lastRead = /* @__PURE__ */ new Map();
+      /** Blobs this store has made, by their base64 content. */
+      madeBlobs = /* @__PURE__ */ new Map();
       /** One file's text as of a given commit on this ref. */
       async readAt(commit, path5) {
         const tree = await this.treeOf(commit);
@@ -18368,13 +18370,14 @@ var init_dataref = __esm({
             entries.push({ path: c.path, mode: "100644", type: "blob", sha: null });
             continue;
           }
-          const blob = await this.gh.send("POST", `${this.base}/git/blobs`, {
-            // Binary content arrives base64 already. Encoding it again stored
-            // every screenshot as base64 text, which no browser can show.
-            content: c.encoding === "base64" ? c.content : Buffer.from(c.content, "utf8").toString("base64"),
-            encoding: "base64"
-          });
-          entries.push({ path: c.path, mode: "100644", type: "blob", sha: blob.sha });
+          const content = c.encoding === "base64" ? c.content : Buffer.from(c.content, "utf8").toString("base64");
+          let sha = this.madeBlobs.get(content);
+          if (sha === void 0) {
+            sha = (await this.gh.send("POST", `${this.base}/git/blobs`, { content, encoding: "base64" })).sha;
+            if (this.madeBlobs.size > 200) this.madeBlobs.clear();
+            this.madeBlobs.set(content, sha);
+          }
+          entries.push({ path: c.path, mode: "100644", type: "blob", sha });
         }
         if (entries.length === 0) {
           if (parent !== null) return parent;
@@ -18666,7 +18669,7 @@ var init_store = __esm({
         const mine = changes.find((c) => c.path === LEDGER && c.content !== null);
         const base = mine === void 0 ? void 0 : this.data.baseOf(LEDGER);
         if (mine === void 0 || base === void 0 || base === null) {
-          const sha2 = mine === void 0 ? await this.data.commitWithRetry(async () => changes, message, 8) : await this.data.commit(changes, message);
+          const sha2 = mine === void 0 ? await this.data.commitWithRetry(async () => changes, message) : await this.data.commit(changes, message);
           if (mine !== void 0) this.data.wrote(LEDGER, mine.content);
           return sha2;
         }
@@ -18675,7 +18678,7 @@ var init_store = __esm({
           const current = await this.data.read(LEDGER);
           written = current === null || current === base ? mine.content : json(mergeLedgers(JSON.parse(base), JSON.parse(mine.content), JSON.parse(current)));
           return changes.map((c) => c.path === LEDGER ? { ...c, content: written } : c);
-        }, message, 4);
+        }, message);
         this.data.wrote(LEDGER, written);
         return sha;
       }

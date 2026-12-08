@@ -190,6 +190,8 @@ export class DataRefStore implements Loader {
   }
 
   private readonly lastRead = new Map<string, string | null>();
+  /** Blobs this store has made, by their base64 content. */
+  private readonly madeBlobs = new Map<string, string>();
 
   /** One file's text as of a given commit on this ref. */
   async readAt(commit: string, path: string): Promise<string | null> {
@@ -292,13 +294,19 @@ export class DataRefStore implements Loader {
         entries.push({ path: c.path, mode: "100644", type: "blob", sha: null });
         continue;
       }
-      const blob = await this.gh.send<{ sha: string }>("POST", `${this.base}/git/blobs`, {
-        // Binary content arrives base64 already. Encoding it again stored
-        // every screenshot as base64 text, which no browser can show.
-        content: c.encoding === "base64" ? c.content : Buffer.from(c.content, "utf8").toString("base64"),
-        encoding: "base64",
-      });
-      entries.push({ path: c.path, mode: "100644", type: "blob", sha: blob.sha });
+      // Binary content arrives base64 already. Encoding it again stored
+      // every screenshot as base64 text, which no browser can show.
+      const content = c.encoding === "base64" ? c.content : Buffer.from(c.content, "utf8").toString("base64");
+      // A blob does not depend on the parent, so a retried write reuses it:
+      // each retry is then only a few quick calls, and a busy ref, where
+      // another run writes every few seconds, stops winning every race.
+      let sha = this.madeBlobs.get(content);
+      if (sha === undefined) {
+        sha = (await this.gh.send<{ sha: string }>("POST", `${this.base}/git/blobs`, { content, encoding: "base64" })).sha;
+        if (this.madeBlobs.size > 200) this.madeBlobs.clear();
+        this.madeBlobs.set(content, sha);
+      }
+      entries.push({ path: c.path, mode: "100644", type: "blob", sha });
     }
 
     // Every change was a delete of something already gone: the ref is

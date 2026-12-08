@@ -237,6 +237,15 @@ pre-agent-steps:
       # the installation covers.
       owner: ${{ github.repository_owner }}
       repositories: ${{ github.event.repository.name }}
+  # The repo picture, read before the agent starts: this role reads it and
+  # has no other use for the factory's command inside its container.
+  - name: Read the factory's picture of this repository
+    shell: bash
+    env:
+      GH_TOKEN: ${{ steps.read-token.outputs.token }}
+    run: |
+      bsf picture show > /tmp/gh-aw/agent/bsf/picture.md \
+        || echo "There is no picture of this repository yet: read the code." > /tmp/gh-aw/agent/bsf/picture.md
   # gh-aw allows only a fixed set of expressions in a prompt, so the budget
   # reaches the agent as a file. Validated as a number because it lands in
   # JSON the agent parses.
@@ -340,7 +349,7 @@ You are the gardener for `${{ github.repository }}`. Once a night you look for d
 - `/tmp/gh-aw/agent/bsf/drift.json`: baseline counts per rule per file, the ledger's open PRs and what each is fixing, what merged in the last 14 days, and `standing_goals` (a person asked the factory to focus somewhere for a while: they break ties between items of similar size, and never let you pick something that is not drift).
 - `/tmp/gh-aw/agent/bsf/garden-budget.json`: `max_prs`, the most you may pick.
 - `/tmp/gh-aw/agent/bsf/repo-prose.md`: the conventions this repository writes down for agents. Read the files it lists.
-- `/tmp/gh-aw/agent/bsf/bin/bsf picture show`: the factory's picture of this repo, refreshed every few days. It says its own date; anything newer is not in it, so check the code. The owners' files win where they differ: `.factory/definition/context/practices.md`, `.factory/definition/policy.yaml` and `.factory/guardrails/`.
+- `/tmp/gh-aw/agent/bsf/picture.md`: the factory's picture of this repo, refreshed every few days. It says its own date; anything newer is not in it, so check the code. The owners' files win where they differ: `.factory/definition/context/practices.md`, `.factory/definition/policy.yaml` and `.factory/guardrails/`.
 
 ## What counts as drift
 

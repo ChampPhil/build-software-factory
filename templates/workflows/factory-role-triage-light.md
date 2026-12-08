@@ -241,6 +241,15 @@ pre-agent-steps:
       # the installation covers.
       owner: ${{ github.repository_owner }}
       repositories: ${{ github.event.repository.name }}
+  # The repo picture, read before the agent starts: this role reads it and
+  # has no other use for the factory's command inside its container.
+  - name: Read the factory's picture of this repository
+    shell: bash
+    env:
+      GH_TOKEN: ${{ steps.read-token.outputs.token }}
+    run: |
+      bsf picture show > /tmp/gh-aw/agent/bsf/picture.md \
+        || echo "There is no picture of this repository yet: read the code." > /tmp/gh-aw/agent/bsf/picture.md
   - name: Fetch the work item and intake's duplicate shortlist
     shell: bash
     env:
@@ -342,7 +351,7 @@ You are triage for `${{ github.repository }}`. You decide whether this work item
 
 - `/tmp/gh-aw/agent/bsf/brainstorm.txt`, first. It is the conversation so far. If it has turns in it, you are in the middle of a conversation: the person answered your last question and the item came back. Build on what they said.
 - `/tmp/gh-aw/agent/bsf/repo-prose.md`: the conventions this repository writes down for agents. Read the files it lists.
-- `/tmp/gh-aw/agent/bsf/bin/bsf picture show`: the factory's picture of this repo (what exists and where, surfaces, fundamentals, history), refreshed every few days. It says its own date; anything newer is not in it, so check the code. The owners' files win where they differ: `.factory/definition/context/` (`feature-map.md`, `runbook.md`, `practices.md`), `.factory/definition/policy.yaml` and `.factory/guardrails/`.
+- `/tmp/gh-aw/agent/bsf/picture.md`: the factory's picture of this repo (what exists and where, surfaces, fundamentals, history), refreshed every few days. It says its own date; anything newer is not in it, so check the code. The owners' files win where they differ: `.factory/definition/context/` (`feature-map.md`, `runbook.md`, `practices.md`), `.factory/definition/policy.yaml` and `.factory/guardrails/`.
 
 ## Talking to the person
 
