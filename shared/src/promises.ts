@@ -109,8 +109,9 @@ export function decide(o: {
   const promises = o.promises.length > 0 ? o.promises : answers.map((a) => a.promise);
   if (promises.length === 0) needs.push("no promise was answered, so nothing about the change was checked");
 
-  promises.forEach((p, i) => {
-    const a = worstOf(answers.filter((x) => norm(x.promise) === norm(p))) ?? (answers.length === promises.length ? answers[i] : undefined);
+  promises.forEach((p) => {
+    // An answer counts only for the promise it names: the agent check makes every answer copy its promise exactly.
+    const a = worstOf(answers.filter((x) => norm(x.promise) === norm(p)));
     if (a === undefined) {
       needs.push(`"${p}": nobody answered it`);
       return;
