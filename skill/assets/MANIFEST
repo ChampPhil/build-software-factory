@@ -1,6 +1,6 @@
-6bb634fbf7a5a4f657c5aa5c279d245be0c06ca2521c423e27165ee3fbe9c091  .factory/bin/VERSION
-6a66a0205fa211a0b8dd072303340a9e1914ea17711bb33bf7d33d1419783c62  .factory/bin/bsf
-3ff8c41faf1b34934c5cb1c121ec037fbe010938a478139f5d02e34e9687f1fa  .factory/bin/bsf.cmd
+62ac9be6cd5d986e24eb9ea5c1cba649d783c37ddf21ebb4534a4b83d5d365db  .factory/bin/VERSION
+78c99d1c6952f2ec99614b3c1d5497ddfa5c5f03e5540b9e4a6c8c4e51fbcd59  .factory/bin/bsf
+62be173a7b9580f46d808c743debda47decb431e2ece753e9adc0a8002b0c4e1  .factory/bin/bsf.cmd
 ce21f779cbcb91338956f804ad23db2f8b80243f5e461c41d56fc3250b977c6e  .factory/definition/context/feature-map.md
 db331e1630b169ef7d8d400cc6aa13a5510faf6b95cb3b2136f6c3f04b7322c4  .factory/definition/context/fundamentals.md
 9ee9a40822965762d1e232bc5f005bbb794c4942d4da00d3128f59716b11b227  .factory/definition/context/history.md
@@ -51,7 +51,7 @@ d0790c8c757a6191d0d177aeb22b4444b712aa02c18b83befb8af57668b55be4  .github/bsf/fa
 90b9709e481231614709ef5d2eae4b323fd24e9e9a1cf89a40a30c29fc927e74  .github/bsf/factory-role-builder.md
 5e66eb05d81213a014ad94e7f9f77d9da157870b3ed1b9d17d209bab7db50c61  .github/bsf/factory-role-gardener.md
 11a2e3c1a306f3622314e8cfde29a2f078af85e4cddf7e35a587df159d105e00  .github/bsf/factory-role-hardener.md
-9ce22091e4b180f8ac9a57c8864b861ad281b840525269b1a076dc9bb7f1dcea  .github/bsf/factory-role-picture.md
+9337b347a8df19a235b4fe4f3e0e22145c6808e94bf25c6ccd32c9e6e8028b34  .github/bsf/factory-role-picture.md
 ae2a2bc0fcb234016885366e7edcb95295485240477549fe04c464dfaf6b0db5  .github/bsf/factory-role-scorer.md
 8766185cbc707edeae399a0dbd4dd36986fdd710a9d592226fd21d85e74a403d  .github/bsf/factory-role-spec.md
 fa7408454551f8bdb9b441a161e90a4483c47532898c12dd2dffa676c79528a2  .github/bsf/factory-role-triage-light.md

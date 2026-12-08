@@ -29648,10 +29648,20 @@ function matchesGlob(glob2, path5) {
 function captureProfile(root) {
   return { schema: "capture-profile/1", surfaces: discoverSurfaces(root) };
 }
-var SKIP, MAX_DEPTH, MAX_FILES, MANIFESTS, dirOf, globOf, inDir, join22, cd, hasWord, PX_RE, CMP_RE, WEB_EXT, UI_DEPS, TEMPLATE_DEPS, SERVER_DEPS, REPO_TOOLS, PDF_DEPS, VISIBLE_KINDS;
+var SURFACE_KINDS, SKIP, MAX_DEPTH, MAX_FILES, MANIFESTS, dirOf, globOf, inDir, join22, cd, hasWord, PX_RE, CMP_RE, WEB_EXT, UI_DEPS, TEMPLATE_DEPS, SERVER_DEPS, REPO_TOOLS, PDF_DEPS, VISIBLE_KINDS;
 var init_surfaces = __esm({
   "src/lib/surfaces.ts"() {
     "use strict";
+    SURFACE_KINDS = [
+      "web_page",
+      "mobile_screen",
+      "desktop_window",
+      "terminal_session",
+      "generated_document",
+      "api_only",
+      "none",
+      "other"
+    ];
     SKIP = /* @__PURE__ */ new Set([
       "node_modules",
       ".git",
@@ -37201,18 +37211,30 @@ __export(picture_exports, {
   applyOverrides: () => applyOverrides,
   bigChange: () => bigChange,
   checkSurfaces: () => checkSurfaces,
+  cleanUnproven: () => cleanUnproven,
   diskRepo: () => diskRepo,
   freshnessLine: () => freshnessLine,
   isCatchAll: () => isCatchAll,
   loadContext: () => loadContext,
   parsePicture: () => parsePicture,
   pictureNotePath: () => pictureNotePath,
+  placement: () => placement,
   refreshDue: () => refreshDue,
   renderContext: () => renderContext,
-  topDirs: () => topDirs
+  topDirs: () => topDirs,
+  unstartedSurfaces: () => unstartedSurfaces
 });
 import { existsSync as existsSync25, readFileSync as readFileSync29 } from "node:fs";
 import { join as join30 } from "node:path";
+function placement(kind, paths, files2) {
+  if (typeof kind !== "string" || !SURFACE_KINDS.includes(kind) || !Array.isArray(paths)) return {};
+  const named2 = paths.filter((p) => typeof p === "string" && p.trim() !== "" && !isCatchAll(p) && files2.some((f) => matchesAny2(f, [p])));
+  return named2.length === 0 ? {} : { kind, paths: named2 };
+}
+function cleanUnproven(entry, files2) {
+  const { kind: _kind, paths: _paths, ...rest } = entry;
+  return { ...rest, ...placement(entry.kind, entry.paths, files2) };
+}
 function isCatchAll(glob2) {
   const g = glob2.trim().replace(/^\.\//, "").replace(/\/+$/, "");
   return g === "" || g === "." || /^(\*\*?|\*\*\/\*+)$/.test(g) || /^(\*\*\/)+\*+\.?\*?$/.test(g);
@@ -37223,7 +37245,7 @@ function checkSurfaces(draft, files2) {
   const seen = /* @__PURE__ */ new Set();
   for (const s of draft) {
     const no = (why2) => {
-      rejected.push({ name: s.name, ...s.evidence === void 0 || s.evidence.trim() === "" ? {} : { evidence: s.evidence }, why: why2 });
+      rejected.push({ name: s.name, ...placement(s.kind, s.paths, files2), ...s.evidence === void 0 || s.evidence.trim() === "" ? {} : { evidence: s.evidence }, why: why2 });
     };
     if (s.evidence === void 0 || s.evidence.trim() === "") {
       no("it cites no evidence from the code");
@@ -37300,9 +37322,27 @@ function parsePicture(text3) {
     const doc = JSON.parse(text3);
     assertValid("picture", doc);
     return doc;
-  } catch {
-    return null;
+  } catch (err) {
+    return ifBroken("the saved picture of the product (it does not match its shape)", null, "It is treated as if there were no picture.")(err);
   }
+}
+function unstartedSurfaces(picture, taken) {
+  const names2 = new Set(taken.map((s) => s.name));
+  const out = [];
+  for (const u of picture?.unproven ?? []) {
+    if (u.kind === void 0 || u.paths === void 0 || u.paths.length === 0 || names2.has(u.name)) continue;
+    names2.add(u.name);
+    out.push({
+      kind: u.kind,
+      name: u.name,
+      paths: u.paths,
+      start: null,
+      sizes: null,
+      ...u.kind === "other" ? { description: u.evidence ?? u.name } : {},
+      unstarted: { why: u.why, ...u.evidence === void 0 ? {} : { evidence: u.evidence } }
+    });
+  }
+  return out;
 }
 function overrideSurfaces(text3) {
   if (text3 === null) return [];
@@ -37345,6 +37385,7 @@ ${p}`;
   return {
     picture,
     surfaces,
+    lookAt: [...surfaces, ...unstartedSurfaces(picture, surfaces)],
     notes,
     ageDays: picture === null ? null : ageDays(picture.built_at, now),
     freshness: freshnessLine(picture, now)
@@ -37358,6 +37399,11 @@ function renderContext(ctx, limits = {}) {
       const ev = s.evidence;
       out.push(`- ${s.kind} "${s.name}" covers ${s.paths.join(", ")}; starts with ${s.start ?? "an unknown command"}${ev === void 0 ? "" : `. Evidence: ${ev}`}`);
     }
+  }
+  const unstarted = ctx.lookAt.filter((s) => s.unstarted !== void 0);
+  if (unstarted.length > 0) {
+    out.push("", "## Surfaces found but not started by the picture agent");
+    for (const s of unstarted) out.push(`- ${s.kind} "${s.name}" covers ${s.paths.join(", ")}. It could not be started: ${s.unstarted?.why}`);
   }
   const missing = ctx.picture?.not_mapped ?? [];
   if (missing.length > 0) {
@@ -37377,6 +37423,7 @@ var init_picture = __esm({
     "use strict";
     init_schema();
     init_ui_paths();
+    init_surfaces();
     init_factory_fault();
     PICTURE_PATH = "context/picture.json";
     pictureNotePath = (part) => `context/${part}.md`;
@@ -43916,7 +43963,7 @@ async function writePicture(o) {
     commit: git2(o.root, ["rev-parse", "HEAD"]) ?? "unknown",
     top_dirs: topDirs(files2),
     surfaces: kept,
-    ...rejected.length + (draft.unproven?.length ?? 0) === 0 ? {} : { unproven: [...draft.unproven ?? [], ...rejected] },
+    ...rejected.length + (draft.unproven?.length ?? 0) === 0 ? {} : { unproven: [...(draft.unproven ?? []).map((u) => cleanUnproven(u, files2)), ...rejected] },
     ...(draft.not_mapped?.length ?? 0) === 0 ? {} : { not_mapped: draft.not_mapped }
   };
   const parts2 = [];
@@ -43960,12 +44007,16 @@ async function proposeRepairs(store, root, kept, now) {
 }
 function surfaceGuidance(ctx) {
   const out = [ctx.freshness];
-  if (ctx.surfaces.length === 0) out.push("No surface is mapped for this repo. If the change shows something a person sees, say so and read the code for how it starts.");
-  for (const s of ctx.surfaces) {
+  if (ctx.lookAt.length === 0) out.push("No surface is mapped for this repo. If the change shows something a person sees, say so and read the code for how it starts.");
+  for (const s of ctx.lookAt) {
     const sizes = s.sizes === null ? "sizes not stated by the repo" : s.sizes.map((z) => `${z.width} ${z.unit}`).join(", ");
     const ev = s.evidence;
     out.push(`${s.kind}  ${s.name}  [${s.paths.join(", ")}]  start: ${s.start ?? "unknown"}  ${sizes}`);
+    if (s.unstarted !== void 0) {
+      out.push(`  The picture agent could not start this one: ${s.unstarted.why}. It is still a surface a person sees, and a change to its files is looked at. Read the repo's own docs for how to run it, and use the sandbox's secrets and services if it has them.`);
+    }
     if (ev !== void 0) out.push(`  Evidence: ${ev}`);
+    else if (s.unstarted?.evidence !== void 0) out.push(`  Evidence: ${s.unstarted.evidence}`);
     if (s.repo_tools !== void 0 && s.repo_tools.length > 0) out.push(`  The repo already runs: ${s.repo_tools.join(", ")}`);
     out.push(`  ${guidanceFor(s)}`);
   }
@@ -44547,8 +44598,9 @@ async function touchedHere() {
       loadContext({ data: (p) => store.data.read(p), repo: diskRepo(process.cwd()) }, (/* @__PURE__ */ new Date()).toISOString()),
       new Promise((resolve10) => setTimeout(() => resolve10(null), 2e4).unref())
     ]);
-    return ctx === null ? [] : touchedSurfaces(ctx.surfaces, changed);
-  } catch {
+    return ctx === null ? [] : touchedSurfaces(ctx.lookAt, changed);
+  } catch (err) {
+    ifBroken("the picture of the repo, to see which surfaces this change touches", [], "Nothing is asked of you here; the acceptance judge still looks at what was captured.")(err);
     return [];
   }
 }
@@ -44624,6 +44676,7 @@ var init_agent_outputs = __esm({
     init_role_steps();
     init_sandbox_cli();
     init_picture();
+    init_factory_fault();
     init_acceptance();
     init_surfaces();
     AGENT_ROOT = "/tmp/gh-aw/agent/bsf";
@@ -44718,13 +44771,24 @@ var init_agent_outputs = __esm({
         id: "picture-draft",
         about: "the surfaces the picture agent found, and what it could not map",
         spots: { picture: { path: "picture/draft.json" } },
-        shape: '{ "surfaces": [{ "kind", "name", "paths": [], "start", "sizes": null, "evidence", "proof": { "started": true, "command", "note" } }], "unproven": [{ "name", "evidence", "why" }], "not_mapped": [{ "what", "why" }] }',
+        shape: '{ "surfaces": [{ "kind", "name", "paths": [], "start", "sizes": null, "evidence", "proof": { "started": true, "command", "note" } }], "unproven": [{ "name", "kind", "paths": [], "evidence", "why" }], "not_mapped": [{ "what", "why" }] }',
         rules: (doc) => {
           const d = doc;
           if (d === null || typeof d !== "object") return ["it must be an object"];
           const out = [];
           for (const k of ["surfaces", "unproven", "not_mapped"]) {
             if (d[k] !== void 0 && !Array.isArray(d[k])) out.push(`"${k}" must be a list`);
+          }
+          for (const u of Array.isArray(d.unproven) ? d.unproven : []) {
+            const e = u !== null && typeof u === "object" ? u : {};
+            const name = typeof e.name === "string" ? e.name : "an entry";
+            if (e.kind !== void 0 && !SURFACE_KINDS.includes(e.kind)) out.push(`the unproven "${name}" has a kind that is not one of: ${SURFACE_KINDS.join(", ")}`);
+            if (e.paths !== void 0 && (!Array.isArray(e.paths) || e.paths.some((x) => typeof x !== "string" || isCatchAll(x)))) {
+              out.push(`the unproven "${name}" must list the files that make it, not the whole repo or a whole folder`);
+            }
+            if (e.kind === void 0 !== (e.paths === void 0)) {
+              out.push(`the unproven "${name}" needs both a kind and its paths, or neither: a change to it is looked at only when both are there`);
+            }
           }
           if (!Array.isArray(d.surfaces)) return out;
           const objects = d.surfaces.filter((s) => s !== null && typeof s === "object" && Array.isArray(s.paths));
@@ -82384,6 +82448,7 @@ var init_browser_session = __esm({
 var acceptance_exports2 = {};
 __export(acceptance_exports2, {
   MAX_IMAGE_BYTES: () => MAX_IMAGE_BYTES,
+  UNNAMED_SURFACE: () => UNNAMED_SURFACE,
   acceptanceCommand: () => acceptanceCommand,
   earlierFor: () => earlierFor,
   rulesText: () => rulesText,
@@ -82410,7 +82475,7 @@ async function bodyOf(env, report, a) {
   if (head.includes(0)) return { type: "note", why: `a ${kind === "" ? "binary" : kind.slice(1)} file, which can be shown only as a picture or as text` };
   return { type: "text", text: bytes.subarray(0, TEXT_BYTES).toString("utf8"), cut: bytes.length > TEXT_BYTES };
 }
-async function capturesFor(env, surface) {
+async function capturesFor(env, surface, mine = (a) => a.surface !== void 0 && same3(a.surface, surface)) {
   const captures = [];
   const where = [];
   const seen = /* @__PURE__ */ new Set();
@@ -82435,7 +82500,7 @@ async function capturesFor(env, surface) {
   };
   for (const r of env.reports) {
     const list = r.manifest?.artifacts ?? [];
-    for (const a of list.filter((x) => x.surface !== void 0 && same3(x.surface, surface))) {
+    for (const a of list.filter(mine)) {
       await add2(r, a, false);
       const other = a.compare === void 0 ? void 0 : list.find((x) => x.id === a.compare);
       if (other !== void 0) await add2(r, other, true);
@@ -82443,6 +82508,34 @@ async function capturesFor(env, surface) {
   }
   captures.sort((x, y) => Number(x.comparison) - Number(y.comparison) || Number(y.observed !== "not_viewed") - Number(x.observed !== "not_viewed"));
   return { captures, where };
+}
+function nothingSeenNote(env, known, changed) {
+  if (env.pictureUnreadable === true) {
+    return `${LOOKED_AT_NOTHING}: the picture of this repo could not be read, and no role captured anything of this change.`;
+  }
+  if (known > 0) {
+    return `${LOOKED_AT_NOTHING}: this change touches no surface that a person sees or reads (${changed} file${changed === 1 ? "" : "s"} changed).`;
+  }
+  const unplaced = env.couldNotPlace ?? [];
+  if (unplaced.length > 0) {
+    return `${LOOKED_AT_NOTHING}: the picture of this repo names ${unplaced.map((n) => `"${n}"`).join(", ")} but does not say which files make ${unplaced.length === 1 ? "it" : "them"}, and no role captured anything of this change.`;
+  }
+  return `${LOOKED_AT_NOTHING}: the picture of this repo names nothing that a person sees or reads, and no role captured anything of this change.`;
+}
+function capturedSurfaces(env) {
+  const seen = env.reports.flatMap((r) => r.manifest?.artifacts ?? []).filter((a) => a.observed !== "not_viewed");
+  const out = [];
+  for (const a of seen) {
+    const name = a.surface === void 0 || a.surface.trim() === "" ? UNNAMED_SURFACE : a.surface.trim();
+    if (out.some((o) => same3(o.name, name))) continue;
+    const known = env.surfaces.find((s) => same3(s.name, name));
+    out.push({
+      name,
+      kind: known?.kind ?? "other",
+      mine: name === UNNAMED_SURFACE ? (x) => x.surface === void 0 || x.surface.trim() === "" : (x) => x.surface !== void 0 && same3(x.surface, name)
+    });
+  }
+  return out;
 }
 function earlierFor(previous, commit) {
   if (previous === null) return [];
@@ -82465,26 +82558,30 @@ function reportOf(env, stored, problems) {
   };
 }
 async function runAcceptance(env) {
-  const done = (stored2, problems, line2) => ({ stored: stored2, report: reportOf(env, stored2, problems), line: line2 });
+  const done = (stored2, problems, line) => ({ stored: stored2, report: reportOf(env, stored2, problems), line });
   const fault = (reason, extra = {}) => {
     const note = faultSentence(reason);
     return done({ status: "fault", commit: env.commit, attempt: env.attempt, note, ...extra }, [], note);
   };
   if (env.changed === null) return fault("it could not read which files the change touched");
-  if (env.surfaces.filter((s) => s.kind !== "none").length === 0) {
-    const note = "Nothing here was looked at: the picture of this repo lists no surface that a person sees or reads.";
-    return done(skipped(env, note), [], note);
-  }
-  const touched = touchedSurfaces(env.surfaces, env.changed);
+  const known = env.surfaces.filter((s) => s.kind !== "none");
+  let touched = touchedSurfaces(env.surfaces, env.changed);
+  let byCaptures = false;
+  let found = [];
   if (touched.length === 0) {
-    const note = `Nothing here was looked at: this change touches no surface that a person sees or reads (${env.changed.length} file${env.changed.length === 1 ? "" : "s"} changed).`;
-    return done(skipped(env, note), [], note);
+    found = capturedSurfaces(env);
+    if (found.length === 0) {
+      const note = nothingSeenNote(env, known.length, env.changed.length);
+      return done(skipped(env, note), [], note);
+    }
+    byCaptures = true;
+    touched = found;
   }
   const inputs = [];
   const locations = [];
   const nothing = [];
   for (const s of touched) {
-    const got = await capturesFor(env, s.name);
+    const got = await capturesFor(env, s.name, found.find((f) => f.name === s.name)?.mine);
     if (got.captures.length === 0) nothing.push({ surface: s.name, kind: s.kind });
     else inputs.push({ name: s.name, kind: s.kind, captures: got.captures });
     locations.push(...got.where);
@@ -82536,8 +82633,9 @@ async function runAcceptance(env) {
     captures: locations,
     cost_usd: cost
   };
-  const line = failed.length === 0 ? `the person who asked would accept what the change made (${full.surfaces.length} surface${full.surfaces.length === 1 ? "" : "s"} looked at)` : `the person who asked would not accept it: ${failed.length} problem${failed.length === 1 ? "" : "s"}`;
-  return done(stored, asProblems(failed), line);
+  const verdict = failed.length === 0 ? `the person who asked would accept what the change made (${full.surfaces.length} surface${full.surfaces.length === 1 ? "" : "s"} looked at)` : `the person who asked would not accept it: ${failed.length} problem${failed.length === 1 ? "" : "s"}`;
+  const how = byCaptures ? `${env.pictureUnreadable === true ? "The picture of this repo could not be read" : "The picture of this repo names no surface these files belong to"}, so the judge looked at what was captured instead. ` : "";
+  return done(stored, asProblems(failed), `${how}${verdict}`);
 }
 async function rulesText(root) {
   let policy = null;
@@ -82579,7 +82677,7 @@ async function acceptanceCommand(args, deps, out = (l) => process.stdout.write(`
     if (r !== null && (r.commit === void 0 || r.commit === commit)) reports.push(r);
   }
   const previous = (await readStoredReport(store, workItem, ACCEPTANCE_ROLE).catch(() => null))?.acceptance ?? null;
-  const ctx = await loadContext(contextSource(store, deps.root), deps.now).catch(() => null);
+  const ctx = await loadContext(contextSource(store, deps.root), deps.now).catch(ifBroken("the picture of the repo", null, "The judge looks at what the roles captured instead."));
   const changed = pr === null ? null : await deps.gh.pullFiles(pr).then((f) => f.map((x) => x.filename)).catch(() => null);
   const attemptArg = Number(args["attempt"]);
   const attempt = Number.isInteger(attemptArg) && attemptArg > 0 ? attemptArg : Math.max(1, (previous?.attempt ?? 0) + (previous !== null && previous.commit !== commit ? 1 : 0));
@@ -82590,7 +82688,9 @@ async function acceptanceCommand(args, deps, out = (l) => process.stdout.write(`
     attempt,
     now: deps.now,
     item,
-    surfaces: ctx?.surfaces ?? [],
+    surfaces: ctx?.lookAt ?? [],
+    pictureUnreadable: ctx === null,
+    couldNotPlace: (ctx?.picture?.unproven ?? []).filter((u) => u.kind === void 0 || u.paths === void 0 || u.paths.length === 0).map((u) => u.name),
     changed,
     reports,
     previous,
@@ -82635,13 +82735,14 @@ async function withCaptureFiles(text3, dir, read, write3) {
   return { text: `${JSON.stringify(doc, null, 2)}
 `, wrote, missed };
 }
-var MAX_IMAGE_BYTES, IMAGE_TYPES, VIDEO_EXT3, same3, TEXT_BYTES, skipped;
+var MAX_IMAGE_BYTES, IMAGE_TYPES, VIDEO_EXT3, same3, TEXT_BYTES, LOOKED_AT_NOTHING, UNNAMED_SURFACE, skipped;
 var init_acceptance2 = __esm({
   "src/commands/acceptance.ts"() {
     "use strict";
     init_acceptance();
     init_config();
     init_dataref();
+    init_factory_fault();
     init_picture();
     init_prices();
     init_store();
@@ -82660,6 +82761,8 @@ var init_acceptance2 = __esm({
     VIDEO_EXT3 = /* @__PURE__ */ new Set([".mp4", ".webm", ".mov", ".mkv"]);
     same3 = (a, b) => a.trim().replace(/\s+/g, " ").toLowerCase() === b.trim().replace(/\s+/g, " ").toLowerCase();
     TEXT_BYTES = 6e4;
+    LOOKED_AT_NOTHING = "Nothing here was looked at";
+    UNNAMED_SURFACE = "what this change shows";
     skipped = (env, note) => ({ status: "skipped", commit: env.commit, attempt: env.attempt, note });
   }
 });
