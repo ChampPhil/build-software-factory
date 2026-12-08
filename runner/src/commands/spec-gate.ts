@@ -15,6 +15,8 @@ export interface SpecLike {
   readonly ui_change?: unknown;
   readonly files?: readonly string[];
   readonly research?: readonly { readonly claim?: unknown; readonly source?: unknown }[];
+  /** Where the repository's own rules require what the factory cannot do here. */
+  readonly conflicts?: unknown;
 }
 
 export interface SpecGateInput {
@@ -25,6 +27,11 @@ export interface SpecGateInput {
   readonly protectedPaths: readonly string[];
   /** Paths this pipeline is allowed to change despite their protection. */
   readonly pipelineExclusions?: readonly string[];
+  /**
+   * What gh-aw does with a change to a protected file in this pipeline's pull
+   * request (`protected_files.policy`). Absent means the default, `request-review`.
+   */
+  readonly protectedFilesPolicy?: "request-review" | "blocked" | "fallback-to-issue" | "allowed";
   /** The work item's pipeline. Product work must say whether it touches the UI. */
   readonly pipeline?: string;
 }
@@ -103,38 +110,106 @@ export function specProblems(input: SpecGateInput): readonly string[] {
     if (problem !== null) problems.push(`research ${i + 1} ${problem}`);
   });
 
-  // A plan that needs a protected path fails the policy check after the
-  // build has spent its attempt. Fail it here instead.
+  const { conflicts, problems: conflictProblems } = readConflicts(input.spec.conflicts);
+  problems.push(...conflictProblems);
+
+  // A planned file is one of three things: free to change, changed only with a
+  // person's review (the policy sends it there), or impossible to write. Only
+  // the last is a conflict. Whatever the repository's own rules ask for is
+  // planned unless the factory truly cannot write it.
+  const raised = new Set(conflicts.map((c) => c.file));
   for (const f of input.spec.files ?? []) {
-    const excluded = (input.pipelineExclusions ?? []).some((e) => f.startsWith(e));
-    if (!excluded && input.protectedPaths.some((p) => minimatch(f, p, { dot: true }))) {
+    const limit = limitOn(f, input);
+    if (limit.kind !== "cannot") continue;
+    if (raised.has(f)) {
+      problems.push(`${f} is in both files and conflicts: a conflict is a file the plan leaves out, so remove it from files`);
+    } else {
       problems.push(
-        `the plan changes ${f}, a protected path this pipeline may not touch. If the repository's own rules require this file, leave it out of files and open the plan with a CONFLICT: paragraph naming it`,
+        `the plan changes ${f}, which the factory cannot write (${limit.why}). If the repository's own rules require it, remove it from files and raise it in conflicts, with the rule, the limit and what the plan does instead`,
       );
     }
   }
-  problems.push(...conflictNoteProblems(input.spec.plan));
+
+  problems.push(...planProblems(input.spec.plan));
   return problems;
 }
 
-/**
- * The repository's own rules can require a file the factory may not write. The
- * spec says so in a first paragraph that starts "CONFLICT:" naming the file,
- * so the person and the builder see it before anything else. Whether a
- * conflict exists takes judgement; where one is written, and whether it names
- * anything, does not.
- */
-export const CONFLICT_MARK = /^\s*CONFLICT:/;
+/** What may be done to a file the plan names. */
+export type FileLimit =
+  | { readonly kind: "free" }
+  /** Allowed, and the pull request asks a person to review it. */
+  | { readonly kind: "review" }
+  /** Cannot be written by any token the factory holds, or by this pipeline's pull request. */
+  | { readonly kind: "cannot"; readonly why: string };
 
-export function conflictNoteProblems(plan: unknown): readonly string[] {
+/**
+ * No token the factory holds can push under `.github/workflows/`: GitHub
+ * refuses it without the `workflows` permission, which the factory's App must
+ * never hold. This is GitHub's rule, so it holds in every repository.
+ */
+const NEVER_WRITABLE = ".github/workflows/";
+
+type LimitInput = Pick<SpecGateInput, "protectedPaths" | "pipelineExclusions" | "protectedFilesPolicy">;
+
+export function limitOn(file: string, input: LimitInput): FileLimit {
+  const path = normalize(file).replace(/\\/g, "/");
+  if (path.startsWith(NEVER_WRITABLE)) return { kind: "cannot", why: "no token the factory holds may write .github/workflows/; GitHub refuses it" };
+  if ((input.pipelineExclusions ?? []).some((e) => path.startsWith(e))) return { kind: "free" };
+  if (!input.protectedPaths.some((p) => minimatch(path, p, { dot: true }))) return { kind: "free" };
+  const policy = input.protectedFilesPolicy ?? "request-review";
+  if (policy === "blocked") return { kind: "cannot", why: "this repository's policy blocks pull requests that change protected files" };
+  if (policy === "fallback-to-issue") return { kind: "cannot", why: "this repository's policy turns a change to a protected file into an issue, not a pull request" };
+  return policy === "allowed" ? { kind: "free" } : { kind: "review" };
+}
+
+/** The planned files a person must review, in the order the plan lists them. */
+export function reviewFiles(files: readonly string[] | undefined, input: LimitInput): readonly string[] {
+  return (files ?? []).filter((f) => limitOn(f, input).kind === "review");
+}
+
+export interface Conflict {
+  readonly file: string;
+  readonly rule: string;
+  readonly limit: string;
+  readonly instead: string;
+}
+
+const CONFLICT_FIELDS = ["file", "rule", "limit", "instead"] as const;
+
+/** The conflicts a spec raises, and what is wrong with how it wrote them. */
+export function readConflicts(raw: unknown): { readonly conflicts: readonly Conflict[]; readonly problems: readonly string[] } {
+  if (raw === undefined) return { conflicts: [], problems: [] };
+  if (!Array.isArray(raw)) return { conflicts: [], problems: ["conflicts must be a list"] };
+  const conflicts: Conflict[] = [];
+  const problems: string[] = [];
+  raw.forEach((c: unknown, i) => {
+    const o = (typeof c === "object" && c !== null ? c : {}) as Record<string, unknown>;
+    const missing = CONFLICT_FIELDS.filter((k) => typeof o[k] !== "string" || (o[k]).trim() === "");
+    if (missing.length > 0) {
+      problems.push(`conflict ${i + 1} has no ${missing.join(", ")}: each names the file, the repository rule that requires it (file and heading), what stops the factory, and what the plan does instead`);
+      return;
+    }
+    conflicts.push({ file: (o["file"] as string).trim(), rule: (o["rule"] as string).trim(), limit: (o["limit"] as string).trim(), instead: (o["instead"] as string).trim() });
+  });
+  return { conflicts, problems };
+}
+
+/** The plan is read by the roles that build and check it: short, so it is read whole. */
+export const PLAN_MAX_SENTENCES = 3;
+export const PLAN_MAX_CHARS = 400;
+
+export function sentencesIn(text: string): number {
+  return text
+    .trim()
+    .split(/(?:(?<=[.!?])\s+(?=[A-Z"'`(\d])|\n\s*\n)/)
+    .filter((x) => x.trim() !== "").length;
+}
+
+export function planProblems(plan: unknown): readonly string[] {
   if (typeof plan !== "string") return [];
-  if (!/(^|\n)[^\S\n]*CONFLICT:/i.test(plan)) return [];
-  if (!CONFLICT_MARK.test(plan)) {
-    return ["the plan raises a CONFLICT: below its first paragraph, which makes it a footnote: move it to the start of the plan, before anything else"];
-  }
-  const first = (plan.split(/\n\s*\n/, 1)[0] ?? "").replace(CONFLICT_MARK, "");
-  if (!/[\w.-]+\/[\w./-]+|\b[\w-]+\.(?:md|mdc|ya?ml|json|txt|mdx|rst)\b|(^|\s)\.[a-z][\w-]*/i.test(first)) {
-    return ["the CONFLICT: paragraph does not name the file the repository's rules require, so the person cannot act on it"];
-  }
-  return [];
+  const n = sentencesIn(plan);
+  if (n <= PLAN_MAX_SENTENCES && plan.length <= PLAN_MAX_CHARS) return [];
+  return [
+    `the plan is ${n} sentences and ${plan.length} characters; it is at most ${PLAN_MAX_SENTENCES} sentences and ${PLAN_MAX_CHARS} characters: what changes, before and after. Put the reasons in research and the places in files`,
+  ];
 }

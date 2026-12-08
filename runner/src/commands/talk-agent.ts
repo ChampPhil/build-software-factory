@@ -12,6 +12,7 @@
  * events that arrive together, are replaced in the queue or arrive late all
  * come to the same thing.
  */
+import { PROMISE_MAX_CHARS } from "@bsf/shared";
 import type Anthropic from "@anthropic-ai/sdk";
 import { effectiveAssociation, type GitHub } from "../lib/github.js";
 import { priceRequest } from "../lib/prices.js";
@@ -162,7 +163,7 @@ class Conversation {
     context?: LoadedContext,
   ) {
     this.log = o.log ?? (() => {});
-    this.system = systemPrompt(o.root, o.gh.repo, context);
+    this.system = systemPrompt(o.root, o.gh.repo, context, o.policy);
     this.since = issue.created_at ?? new Date(0).toISOString();
   }
 
@@ -591,7 +592,9 @@ class Conversation {
           const asked = read === null || this.o.judge === undefined || this.o.judge === null || proposalSentBack
             ? { ok: true, reason: "" }
             : await judgeReadable(this.o.judge, "the plan for a request, shown to the person who asked for it: what will be built and the promises it is checked against", [read.build, ...read.promises].join("\n"));
+          const tooLong = read === null ? [] : promiseProblems(read.promises);
           if (read === null) [content, isError] = ["build must be a sentence, promises a non-empty list of sentences, decisions and left_out lists of strings", true];
+          else if (tooLong.length > 0) [content, isError] = [`Not posted. ${tooLong.join(" ")} Write one promise per outcome a person can see, in at most ${PROMISE_MAX_CHARS} characters; name the different ways inside that promise. There is no limit on how many promises there are, and the long detail goes in the details field.`, true];
           else if (!asked.ok) {
             proposalSentBack = true;
             [content, isError] = [`Not posted. ${sendBack("This plan", asked.reason)} Keep the long detail in the details field.`, true];
@@ -961,6 +964,11 @@ export function remadeRecord(read: Brainstorm, mine: Brainstorm, holder: string)
   };
   const same = (x: Brainstorm): string => JSON.stringify(Object.entries(x).sort(([p], [q]) => p.localeCompare(q)));
   return same(next) === same(read) ? null : next;
+}
+
+/** Promises that are too long to be one outcome. */
+export function promiseProblems(promises: readonly string[]): readonly string[] {
+  return promises.flatMap((p, i) => (p.length > PROMISE_MAX_CHARS ? [`Promise ${i + 1} is ${p.length} characters; the most is ${PROMISE_MAX_CHARS}.`] : []));
 }
 
 function readProposal(input: Readonly<Record<string, unknown>>): Omit<Summary, "version" | "at" | "comment"> | null {

@@ -4930,6 +4930,7 @@ async function specGate(args: Args): Promise<Omit<SpecGateInput, "spec">> {
     root: process.env["GITHUB_WORKSPACE"] ?? process.cwd(),
     protectedPaths: policy?.paths.protected ?? [".github/workflows/**"],
     pipelineExclusions: policy?.protected_files?.exclude[pipeline] ?? [],
+    ...(policy?.protected_files?.policy === undefined ? {} : { protectedFilesPolicy: policy.protected_files.policy }),
     pipeline,
   };
 }
@@ -4947,7 +4948,11 @@ async function writeSpecCommand(id: string | undefined, args: Args): Promise<num
   if (id === undefined || typeof from !== "string") die("usage: bsf write-spec ID --from PATH");
   if (await stoppedOnBudget("spec")) return 0;
   const r = await writeSpec(new GitHub({ repo: requireRepo() }), id, from, nowIso(), await specGate(args));
-  process.stdout.write(`spec stored on ${r.id}\n`);
+  process.stdout.write(
+    r.held === true
+      ? `${r.id} waits for the person: the plan raised conflicts with the repository's own rules, and they were asked about them\n`
+      : `spec stored on ${r.id}\n`,
+  );
   return 0;
 }
 
@@ -4988,7 +4993,12 @@ async function specCheckCommand(args: Args): Promise<number> {
   const shapeProblems = shape.ok ? [] : shape.errors.filter((e) => e.path.startsWith("/spec") && !/must be null|must match exactly one schema/.test(e.message)).map((e) => `${e.path}: ${e.message}`);
   const problems = [...shapeProblems, ...specProblems({ ...(await specGate(args)), spec })];
   if (problems.length === 0) {
-    process.stdout.write("the spec passes the gate\n");
+    const raised = Array.isArray(spec.conflicts) ? spec.conflicts.length : 0;
+    process.stdout.write(
+      raised === 0
+        ? "the spec passes the gate\n"
+        : `the spec passes the gate. It raises ${raised} conflict(s), so the build will not start until the person who asked answers\n`,
+    );
     return 0;
   }
   process.stderr.write(`the spec would be rejected:\n  - ${problems.join("\n  - ")}\n`);

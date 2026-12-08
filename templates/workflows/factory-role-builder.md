@@ -491,7 +491,7 @@ Dependencies are installed and services are running. In every shell you start th
 1. Change only what the spec names. Copy the pattern the codebase already uses; do not add a second way of doing something that has one.
 2. Check each change on the running app before the next: sign in as the test user and do what a user would on the screen it affects (or exercise it through the running app when it has no screen), and read the console. Open or run each thing you changed in the program that consumes it, not only through a test.
 3. Run the manifest's `test` command and any lint or type check the runbook names. Add tests for new behavior. You may change the app's database and dev integrations to arrange a case; never use production credentials.
-4. Keep it minimal. An unrequested refactor, a new dependency or a new markdown file fails review.
+4. Keep it minimal. An unrequested refactor or dependency fails review; what this repository's own rules require does not count as unrequested. Offer or promise nothing in the work item's `left_out`. If the spec has `review_files`, say in the PR text that a person must review them.
 
 ## Show your work on the PR
 
@@ -530,6 +530,6 @@ The factory builds the PR from a report you write into `/tmp/gh-aw/agent/bsf/rep
 
 One work item has one pull request. On a `factory/` branch, commit and submit with `push_to_pull_request_branch`; only on the default branch, use `create_pull_request`. Before submitting, `git fetch origin` and `git rebase origin/<default branch>`, keeping main's changes where lines overlap; report a rebase you cannot finish with `report_incomplete`.
 
-Do not touch `.github/`, or `.factory/` unless this pipeline's allowlist includes it. Do not weaken a guardrail. Do not offer "the tests pass" as evidence: the factory runs the gates itself.
+Never write `.github/workflows/`, and touch `.factory/` only if this pipeline's allowlist includes it. Do not weaken a guardrail. Do not offer "the tests pass" as evidence: the factory runs the gates itself.
 
 The run must end with a safe output. With nothing to submit, call `noop` with one line saying what you did and why.
