@@ -118,7 +118,11 @@ Order:
    `--apply`.
 4. On this computer: `git checkout <default branch> && git pull --ff-only`,
    then delete every local `factory/...` branch.
-5. `bsf doctor --repo OWNER/REPO` must report nothing broken.
+5. `bsf doctor --repo OWNER/REPO` must report nothing broken. It notes that
+   the repository has no picture yet: the picture lived in the records just
+   cleared. Rebuild it now rather than waiting for the daily review:
+   `gh workflow run factory-review.yml -R OWNER/REPO -f refresh_picture=true`,
+   and watch that run end green.
 
 A request the person still wants is asked again as a new issue, in their
 words, so its conversation starts from nothing. Ask them once which ones.
