@@ -244,6 +244,64 @@ function compareNode(
   }
 }
 
+/** The step from one major of a schema to the next, as `bsf migrate` registers it. */
+export interface MigrationStep {
+  readonly schema: string;
+  readonly from: number;
+  readonly to: number;
+}
+
+/** `<name>/<major>` as a schema file declares it in its `schema` property, or null when it declares none. */
+function tagIn(surface: Surface, file: string): { readonly name: string; readonly major: number } | null {
+  const raw = surface[file]?.["/properties/schema"]?.const;
+  if (raw === undefined) return null;
+  try {
+    const m = /^([a-z-]+)\/(\d+)$/.exec(JSON.parse(raw) as string);
+    return m === null ? null : { name: m[1] as string, major: Number(m[2]) };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The breaking changes that doc 09's rule 2 does not cover.
+ *
+ * A breaking change is allowed only to a schema whose major was raised, with
+ * a migration registered for every step from the frozen major up to the new
+ * one. Anything else would leave data an earlier release wrote unreadable,
+ * and re-freezing over it would only hide that.
+ */
+export function uncoveredBreaking(
+  frozen: Surface,
+  live: Surface,
+  drift: readonly Drift[],
+  migrations: readonly MigrationStep[],
+): readonly Drift[] {
+  return drift.filter((d) => {
+    if (d.kind !== "breaking") return false;
+    const was = tagIn(frozen, d.file);
+    const now = tagIn(live, d.file);
+    if (was === null || now === null || was.name !== now.name || now.major <= was.major) return true;
+    for (let major = was.major; major < now.major; major++) {
+      if (!migrations.some((m) => m.schema === was.name && m.from === major && m.to === major + 1)) return true;
+    }
+    return false;
+  });
+}
+
+/** Why a freeze was refused, in plain words, naming each change and the two ways out. */
+export function freezeRefusal(uncovered: readonly Drift[]): string {
+  const lines = uncovered.map((d) => `  ${d.file}${d.pointer}: ${d.what}`);
+  return (
+    `Not frozen. ${uncovered.length} change(s) would stop the factory reading data that an earlier release wrote:\n\n` +
+    `${lines.join("\n")}\n\n` +
+    `There are two ways out:\n` +
+    `  1. Undo the change. If it is a new limit (a length, a count), keep it where new text is written, not in the schema that reads stored data.\n` +
+    `  2. Raise that schema's major in runner/src/lib/schema.ts, keep the old shape as schema/<name>-v<old major>.json, ` +
+    `and register a migration for it in runner/src/commands/migrate.ts. Then freeze again.\n`
+  );
+}
+
 export interface FrozenFile {
   readonly frozen_at: string;
   readonly schema_major: number;
