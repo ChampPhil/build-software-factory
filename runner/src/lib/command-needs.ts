@@ -178,6 +178,7 @@ export const COMMAND_NEEDS: Readonly<Record<string, CommandNeeds>> = {
   "env scan": ON_GITHUB,
   "env apply": ON_GITHUB,
   "picture show": LOCAL("the agent runs it in its sandbox, where there is no token"),
+  "picture snapshot": ON_GITHUB,
   "picture write": ON_GITHUB,
   "picture due": ON_GITHUB,
   "picture collect": ON_GITHUB,

@@ -5,20 +5,21 @@
  *   bsf picture collect --out DIR     what the agent reads: the files, the hints, what was built last time and the commits since
  *   bsf picture write --dir DIR       check the agent's draft, then store the picture on the data ref (no pull request)
  *   bsf picture show [--part NAME]    the picture as every pipeline reads it, the owners' corrections applied
+ *   bsf picture snapshot --out DIR    a read-only copy of the picture and its notes, for the agent's sandbox (which has no token)
  *
  * The picture is an observation of the code. It is stored on the factory's
  * data ref, so a rebuild needs neither a pull request nor a person.
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { FactoryStore, json } from "../lib/store.js";
 import type { GitHub } from "../lib/github.js";
 import { assertValid } from "../lib/schema.js";
 import { discoverSurfaces, listFiles } from "../lib/surfaces.js";
 import { guidanceFor } from "../lib/surface-guidance.js";
 import {
-  DEFAULT_REFRESH_DAYS, PICTURE_PARTS, PICTURE_PATH, checkSurfaces, cleanUnproven, diskRepo, loadContext, pictureNotePath, refreshDue, renderContext, topDirs,
+  DEFAULT_REFRESH_DAYS, PICTURE_PARTS, PICTURE_PATH, checkSurfaces, chooseDataReader, snapshotPaths, cleanUnproven, diskRepo, loadContext, pictureNotePath, refreshDue, renderContext, topDirs,
   type ChangeSummary, type ContextSource, type DraftSurface, type Due, type LoadedContext, type Picture, type ProvenSurface, type Unproven,
 } from "../lib/picture.js";
 import { recordReport } from "./sandbox-reports.js";
@@ -183,10 +184,32 @@ export function contextSource(store: FactoryStore, root: string): ContextSource 
   return { data: (p) => store.data.read(p), repo: diskRepo(root) };
 }
 
+/**
+ * Write the files `loadContext` reads from the data ref (the picture and the
+ * notes on its parts) into `out`, under their data-ref paths, and nothing else.
+ * Runs on the runner, with a token, before the agent starts: the agent's
+ * sandbox has no token and reads this copy instead. Returns what it wrote.
+ * With no picture it writes nothing and says so.
+ */
+export async function snapshotPicture(o: { store: FactoryStore; out: string }): Promise<string[]> {
+  mkdirSync(o.out, { recursive: true });
+  const picture = await o.store.data.read(PICTURE_PATH);
+  if (picture === null) return [];
+  const wrote: string[] = [];
+  for (const path of snapshotPaths()) {
+    const text = path === PICTURE_PATH ? picture : await o.store.data.read(path).catch(ifBroken("the agent's note on a part of the product", null, "The note is left out."));
+    if (text === null) continue;
+    mkdirSync(dirname(join(o.out, path)), { recursive: true });
+    writeFileSync(join(o.out, path), text);
+    wrote.push(path);
+  }
+  return wrote;
+}
+
 export async function pictureCommand(
   second: string | undefined,
   args: Record<string, unknown>,
-  deps: { gh: GitHub; refreshDays: number; now: string; setOutput: (k: string, v: string) => void },
+  deps: { gh: GitHub; refreshDays: number; now: string; setOutput: (k: string, v: string) => void; snapshotDir?: string },
 ): Promise<number> {
   const root = typeof args["root"] === "string" ? args["root"] : process.cwd();
   const store = new FactoryStore(deps.gh);
@@ -219,7 +242,9 @@ export async function pictureCommand(
   }
   if (second === "show") {
     // The factory's stored picture cannot be read: show what the checkout alone says, and say so.
-    const ctx = await loadContext(contextSource(store, root), deps.now).catch(async (err: unknown) => {
+    // Inside the agent's sandbox there is no token: it reads the copy a trusted step left for it.
+    const source = { ...contextSource(store, root), data: chooseDataReader((p) => store.data.read(p), deps.snapshotDir) };
+    const ctx = await loadContext(source, deps.now).catch(async (err: unknown) => {
       factoryBroke(`could not read the factory's stored picture (${err instanceof Error ? err.message.split("\n")[0]! : String(err)}). This shows only what the checkout says, without the owners' corrections.`);
       return loadContext({ data: async () => null, repo: diskRepo(root) }, deps.now);
     });

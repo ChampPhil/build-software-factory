@@ -15,7 +15,7 @@ import { specCheckProblems } from "./spec-check.js";
 import { triageProblems } from "./run-lifecycle.js";
 import { pickProblems, scoreProblems } from "./role-steps.js";
 import { walkthroughCheckCommand } from "./sandbox-cli.js";
-import { checkSurfaces, diskRepo, isCatchAll, loadContext, type DraftSurface } from "../lib/picture.js";
+import { checkSurfaces, diskRepo, isCatchAll, loadContext, snapshotReader, type DraftSurface } from "../lib/picture.js";
 import { ifBroken } from "../lib/factory-fault.js";
 import { missingCaptures, touchedSurfaces, type SurfaceRef } from "../lib/acceptance.js";
 import { listFiles, SURFACE_KINDS } from "../lib/surfaces.js";
@@ -355,17 +355,25 @@ async function looked(doc: unknown, ctx: Ctx): Promise<readonly string[]> {
  * cannot be told (no history, no picture, no access), nothing is asked of the
  * role here, and the acceptance judge still looks at the stored result.
  */
-export async function touchedHere(): Promise<readonly SurfaceRef[]> {
+export async function touchedHere(
+  deps: { readonly changed?: () => string[] | null; readonly snapshotDir?: string } = {},
+): Promise<readonly SurfaceRef[]> {
   try {
-    const changed = changedSince(null);
-    const repo = process.env["GITHUB_REPOSITORY"] ?? "";
-    const token = process.env["GH_TOKEN"] ?? process.env["GITHUB_TOKEN"] ?? "";
-    if (changed === null || changed.length === 0 || repo === "" || token === "") return [];
-    const [{ GitHub }, { FactoryStore }] = await Promise.all([import("../lib/github.js"), import("../lib/store.js")]);
-    const store = new FactoryStore(new GitHub({ repo }));
+    const changed = (deps.changed ?? (() => changedSince(null)))();
+    if (changed === null || changed.length === 0) return [];
+    // Inside the agent's sandbox there is no token, by design: a trusted step left a read-only copy of the picture instead.
+    let data = snapshotReader(deps.snapshotDir);
+    if (data === null) {
+      const repo = process.env["GITHUB_REPOSITORY"] ?? "";
+      const token = process.env["GH_TOKEN"] ?? process.env["GITHUB_TOKEN"] ?? "";
+      if (repo === "" || token === "") return [];
+      const [{ GitHub }, { FactoryStore }] = await Promise.all([import("../lib/github.js"), import("../lib/store.js")]);
+      const store = new FactoryStore(new GitHub({ repo }));
+      data = (p) => store.data.read(p);
+    }
     // A hook must never hold an agent for long: no answer in time is no answer.
     const ctx = await Promise.race([
-      loadContext({ data: (p) => store.data.read(p), repo: diskRepo(process.cwd()) }, new Date().toISOString()),
+      loadContext({ data, repo: diskRepo(process.cwd()) }, new Date().toISOString()),
       new Promise<null>((resolve) => setTimeout(() => resolve(null), 20_000).unref()),
     ]);
     return ctx === null ? [] : touchedSurfaces(ctx.lookAt, changed);

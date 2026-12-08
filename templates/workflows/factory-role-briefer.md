@@ -272,6 +272,18 @@ pre-agent-steps:
       # the installation covers.
       owner: ${{ github.repository_owner }}
       repositories: ${{ github.event.repository.name }}
+  # The agent's container has no GitHub token, so it cannot read the factory's
+  # picture of this repository from where it is kept. This step reads it here,
+  # with the read-only token, and leaves a copy the agent can open. It only
+  # helps the agent, so it never fails the job.
+  - name: Give the agent a read-only copy of the picture
+    shell: bash
+    env:
+      GH_TOKEN: ${{ steps.read-token.outputs.token }}
+    run: |
+      mkdir -p /tmp/gh-aw/agent/bsf/data
+      bsf picture snapshot --out /tmp/gh-aw/agent/bsf/data \
+        || echo "The picture of this repository could not be read, so the agent is given none and reads the code."
   # The code the verifier judged, so what the briefer reads in the checkout is
   # what the briefing describes.
   - name: Check out the exact commit that was verified

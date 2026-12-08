@@ -6,10 +6,11 @@ import { validate } from "../src/lib/schema.js";
 import { missingCaptures, touchedSurfaces } from "../src/lib/acceptance.js";
 import { FactoryStore } from "../src/lib/store.js";
 import {
-  applyOverrides, bigChange, checkSurfaces, freshnessLine, isCatchAll, loadContext, refreshDue, renderContext, topDirs,
+  applyOverrides, bigChange, checkSurfaces, chooseDataReader, snapshotPaths, snapshotReader, freshnessLine, isCatchAll, loadContext, refreshDue, renderContext, topDirs,
   type DraftSurface, type Picture,
 } from "../src/lib/picture.js";
-import { surfaceGuidance, writePicture } from "../src/commands/picture-command.js";
+import { pictureCommand, snapshotPicture, surfaceGuidance, writePicture } from "../src/commands/picture-command.js";
+import { touchedHere } from "../src/commands/agent-outputs.js";
 import { fakeDataGitHub } from "./helpers/fake-data-github.js";
 import { roleText } from "./helpers/role-text.js";
 
@@ -295,5 +296,100 @@ describe("an unproven surface keeps only what the stored picture knows", () => {
     expect(clean).toEqual({ name: "web app", why: "needs a database", evidence: "app/page.tsx", kind: "web_page", paths: ["app/**"] });
     const picture = { schema: "picture/1", built_at: NOW, commit: "abc", top_dirs: ["app"], surfaces: [], unproven: [clean] };
     expect(validate("picture", picture).ok).toBe(true);
+  });
+});
+
+describe("the agent's read-only copy of the picture", () => {
+  // The agent's container has no GitHub token, so it reads a copy a trusted step wrote beforehand.
+  const web = checkSurfaces([{ ...api, kind: "web_page", name: "site", paths: ["web/**"], evidence: "web/app/page.tsx is a page" }], FILES).kept[0]!;
+  const stored = async (files: Record<string, string>) => {
+    const store = new FactoryStore(fakeDataGitHub().gh);
+    await store.put(Object.entries(files).map(([path, content]) => ({ path, content })), "seed");
+    return store;
+  };
+  const noToken = () => {
+    vi.stubEnv("GH_TOKEN", "");
+    vi.stubEnv("GITHUB_TOKEN", "");
+    vi.stubEnv("GITHUB_REPOSITORY", "");
+  };
+
+  it("writes the picture and the notes under their data-ref paths, and nothing else", async () => {
+    const store = await stored({
+      "context/picture.json": JSON.stringify(picture({ surfaces: [web] })),
+      "context/feature-map.md": "Pages.",
+      "context/runbook.md": "Run it.",
+      "notes/other.md": "Not part of the picture.",
+    });
+    const out = repo({});
+    const wrote = await snapshotPicture({ store, out });
+    expect(wrote.sort()).toEqual(["context/feature-map.md", "context/picture.json", "context/runbook.md"]);
+    expect(readFileSync(join(out, "context/feature-map.md"), "utf8")).toBe("Pages.");
+    expect(snapshotPaths().every((p) => p.startsWith("context/"))).toBe(true);
+  });
+
+  it("writes nothing, but still makes the folder, when there is no picture yet", async () => {
+    const store = await stored({ "context/feature-map.md": "Orphan note." });
+    const out = join(repo({}), "data");
+    expect(await snapshotPicture({ store, out })).toEqual([]);
+    expect(snapshotReader(out)).not.toBeNull();
+    expect(await snapshotReader(out)!("context/feature-map.md")).toBeNull();
+  });
+
+  it("is read with no token and no store: the chooser takes the copy when its folder is there", async () => {
+    const dir = repo({ "context/picture.json": JSON.stringify(picture({ surfaces: [web] })), "context/feature-map.md": "Pages." });
+    const never = async (): Promise<string | null> => {
+      throw new Error("the store must not be asked");
+    };
+    const ctx = await loadContext({ data: chooseDataReader(never, dir), repo: () => null }, NOW);
+    expect(ctx.surfaces.map((s) => s.name)).toEqual(["site"]);
+    expect(ctx.notes["feature-map"]).toBe("Pages.");
+  });
+
+  it("falls back to the store when there is no copy, and never reads outside the copy", async () => {
+    const missing = join(repo({}), "nope");
+    expect(snapshotReader(missing)).toBeNull();
+    expect(await chooseDataReader(async (p) => `store:${p}`, missing)("context/picture.json")).toBe("store:context/picture.json");
+    const dir = repo({ "context/picture.json": "{}" });
+    expect(await snapshotReader(dir)!("../outside.txt")).toBeNull();
+  });
+
+  it("tells the surfaces a change touches from the copy alone, with no token", async () => {
+    noToken();
+    try {
+      const dir = repo({ "context/picture.json": JSON.stringify(picture({ surfaces: [web] })) });
+      const touched = await touchedHere({ changed: () => ["web/app/page.tsx"], snapshotDir: dir });
+      expect(touched.map((s) => s.name)).toEqual(["site"]);
+      expect(await touchedHere({ changed: () => ["docs/readme.md"], snapshotDir: dir })).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("asks nothing when there is no copy and no token", async () => {
+    noToken();
+    try {
+      expect(await touchedHere({ changed: () => ["web/app/page.tsx"], snapshotDir: join(repo({}), "nope") })).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("picture show prints the picture from the copy without calling GitHub", async () => {
+    const dir = repo({ "context/picture.json": JSON.stringify(picture({ surfaces: [web] })), "context/feature-map.md": "Pages and a form." });
+    const gh = fakeDataGitHub();
+    let out = "";
+    const spy = vi.spyOn(process.stdout, "write").mockImplementation((s: string | Uint8Array) => {
+      out += String(s);
+      return true;
+    });
+    try {
+      const rc = await pictureCommand("show", { root: repo({}) }, { gh: gh.gh, refreshDays: 4, now: NOW, setOutput: () => undefined, snapshotDir: dir });
+      expect(rc).toBe(0);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(out).toContain("Pages and a form.");
+    expect(out).toContain('"site"');
+    expect(gh.calls).toEqual([]);
   });
 });

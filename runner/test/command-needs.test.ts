@@ -13,6 +13,14 @@ const CLI = readFileSync(join(ROOT, "runner/src/cli.ts"), "utf8");
 const none = (): null => null;
 const CI = { GITHUB_ACTIONS: "true" };
 
+describe("the picture copy for the agent", () => {
+  it("is made on the runner, which needs a token; showing it in the sandbox needs none", () => {
+    expect(unmetNeeds(["picture", "snapshot"], {}, CI, none).join(" ")).toContain("GH_TOKEN");
+    expect(unmetNeeds(["picture", "snapshot"], {}, { ...CI, GH_TOKEN: "t" }, none)).toEqual([]);
+    expect(unmetNeeds(["picture", "show"], {}, CI, none)).toEqual([]);
+  });
+});
+
 describe("a command whose needs are not met stops and says what is missing", () => {
   it("names the model key and why a step that explains a failure needs it", () => {
     const out = unmetNeeds(["run", "fail-step"], {}, { ...CI, GH_TOKEN: "t" }, none);
