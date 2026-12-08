@@ -16,7 +16,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { assertValid } from "./schema.js";
 import { matchesAny } from "./ui-paths.js";
-import type { Surface } from "./surfaces.js";
+import { SURFACE_KINDS, type Surface, type SurfaceKind } from "./surfaces.js";
 import { ifBroken } from "./factory-fault.js";
 
 export const PICTURE_PATH = "context/picture.json";
@@ -33,6 +33,20 @@ export interface ProvenSurface extends Surface {
   proof: { started: true; command: string; note?: string };
 }
 
+/** A surface the agent found and could not start. Kind and paths are there when it could say what it is and which files make it. */
+export interface Unproven {
+  name: string;
+  kind?: SurfaceKind;
+  paths?: string[];
+  evidence?: string;
+  why: string;
+}
+
+/** A surface to look at. `unstarted` is set when the picture agent found it but could not start it. */
+export interface LookSurface extends Surface {
+  unstarted?: { why: string; evidence?: string };
+}
+
 export interface Picture {
   schema: "picture/1";
   built_at: string;
@@ -40,7 +54,7 @@ export interface Picture {
   top_dirs?: string[];
   parts?: string[];
   surfaces: ProvenSurface[];
-  unproven?: { name: string; evidence?: string; why: string }[];
+  unproven?: Unproven[];
   not_mapped?: { what: string; why: string }[];
 }
 
@@ -52,8 +66,28 @@ export interface DraftSurface extends Surface {
 
 export interface Rejected {
   name: string;
+  kind?: SurfaceKind;
+  paths?: string[];
   evidence?: string;
   why: string;
+}
+
+/**
+ * The part of a not-started surface worth keeping: its kind, and the paths
+ * that are named files of this repo. A catch-all, or a path that matches
+ * nothing, says nothing about which files make the surface, so it goes.
+ * Paths are kept only together with a kind: one without the other cannot be looked at.
+ */
+export function placement(kind: unknown, paths: unknown, files: readonly string[]): { kind?: SurfaceKind; paths?: string[] } {
+  if (typeof kind !== "string" || !(SURFACE_KINDS as readonly string[]).includes(kind) || !Array.isArray(paths)) return {};
+  const named = paths.filter((p): p is string => typeof p === "string" && p.trim() !== "" && !isCatchAll(p) && files.some((f) => matchesAny(f, [p])));
+  return named.length === 0 ? {} : { kind: kind as SurfaceKind, paths: named };
+}
+
+/** An entry the agent wrote under `unproven`, with its kind and paths checked the same way. */
+export function cleanUnproven(entry: Unproven, files: readonly string[]): Unproven {
+  const { kind: _kind, paths: _paths, ...rest } = entry;
+  return { ...rest, ...placement(entry.kind, entry.paths, files) };
 }
 
 /** A glob that names a whole folder or the whole repo says nothing about what a surface is. */
@@ -76,7 +110,7 @@ export function checkSurfaces(
   const seen = new Set<string>();
   for (const s of draft) {
     const no = (why: string): void => {
-      rejected.push({ name: s.name, ...(s.evidence === undefined || s.evidence.trim() === "" ? {} : { evidence: s.evidence }), why });
+      rejected.push({ name: s.name, ...placement(s.kind, s.paths, files), ...(s.evidence === undefined || s.evidence.trim() === "" ? {} : { evidence: s.evidence }), why });
     };
     if (s.evidence === undefined || s.evidence.trim() === "") {
       no("it cites no evidence from the code");
@@ -184,8 +218,15 @@ export const OVERRIDE_PROFILE = ".factory/definition/capture-profile.json";
 
 export interface LoadedContext {
   picture: Picture | null;
-  /** The agent's surfaces, with the person's overrides applied on top. */
+  /** The surfaces the agent proved by starting them, with the person's overrides applied on top. Anything that boots a surface reads this. */
   surfaces: Surface[];
+  /**
+   * Every surface a person sees or reads that is known, started or not: the
+   * proven ones, and the ones the agent found but could not start (which
+   * carry `unstarted`). Anything that decides whether something was looked at
+   * reads this, so a repo that needs secrets to run is looked at like any other.
+   */
+  lookAt: LookSurface[];
   /** Each part's text: the agent's note, then the owners' corrections. */
   notes: Record<string, string>;
   /** Days since the picture was built; null when none has been. */
@@ -214,11 +255,27 @@ export function parsePicture(text: string | null): Picture | null {
     const doc: unknown = JSON.parse(text);
     assertValid("picture", doc);
     return doc as Picture;
-  } catch {
+  } catch (err) {
     // A picture that does not read is the same as none: the next refresh
-    // rewrites it, and every reader falls back to the person's files.
-    return null;
+    // rewrites it, and every reader falls back to the person's files. It is said.
+    return ifBroken("the saved picture of the product (it does not match its shape)", null, "It is treated as if there were no picture.")(err);
   }
+}
+
+/** The surfaces found but not started that still say what they are and which files make them. */
+export function unstartedSurfaces(picture: Picture | null, taken: readonly Surface[]): LookSurface[] {
+  const names = new Set(taken.map((s) => s.name));
+  const out: LookSurface[] = [];
+  for (const u of picture?.unproven ?? []) {
+    if (u.kind === undefined || u.paths === undefined || u.paths.length === 0 || names.has(u.name)) continue;
+    names.add(u.name);
+    out.push({
+      kind: u.kind, name: u.name, paths: u.paths, start: null, sizes: null,
+      ...(u.kind === "other" ? { description: u.evidence ?? u.name } : {}),
+      unstarted: { why: u.why, ...(u.evidence === undefined ? {} : { evidence: u.evidence }) },
+    });
+  }
+  return out;
 }
 
 function overrideSurfaces(text: string | null): Surface[] {
@@ -271,6 +328,7 @@ export async function loadContext(src: ContextSource, now: string): Promise<Load
   return {
     picture,
     surfaces,
+    lookAt: [...surfaces, ...unstartedSurfaces(picture, surfaces)],
     notes,
     ageDays: picture === null ? null : ageDays(picture.built_at, now),
     freshness: freshnessLine(picture, now),
@@ -286,6 +344,11 @@ export function renderContext(ctx: LoadedContext, limits: Readonly<Record<string
       const ev = (s as { evidence?: string }).evidence;
       out.push(`- ${s.kind} "${s.name}" covers ${s.paths.join(", ")}; starts with ${s.start ?? "an unknown command"}${ev === undefined ? "" : `. Evidence: ${ev}`}`);
     }
+  }
+  const unstarted = ctx.lookAt.filter((s) => s.unstarted !== undefined);
+  if (unstarted.length > 0) {
+    out.push("", "## Surfaces found but not started by the picture agent");
+    for (const s of unstarted) out.push(`- ${s.kind} "${s.name}" covers ${s.paths.join(", ")}. It could not be started: ${s.unstarted?.why}`);
   }
   const missing = ctx.picture?.not_mapped ?? [];
   if (missing.length > 0) {

@@ -18,8 +18,8 @@ import { assertValid } from "../lib/schema.js";
 import { discoverSurfaces, listFiles } from "../lib/surfaces.js";
 import { guidanceFor } from "../lib/surface-guidance.js";
 import {
-  DEFAULT_REFRESH_DAYS, PICTURE_PARTS, PICTURE_PATH, checkSurfaces, diskRepo, loadContext, pictureNotePath, refreshDue, renderContext, topDirs,
-  type ChangeSummary, type ContextSource, type DraftSurface, type Due, type LoadedContext, type Picture, type ProvenSurface,
+  DEFAULT_REFRESH_DAYS, PICTURE_PARTS, PICTURE_PATH, checkSurfaces, cleanUnproven, diskRepo, loadContext, pictureNotePath, refreshDue, renderContext, topDirs,
+  type ChangeSummary, type ContextSource, type DraftSurface, type Due, type LoadedContext, type Picture, type ProvenSurface, type Unproven,
 } from "../lib/picture.js";
 import { recordReport } from "./sandbox-reports.js";
 import { MANIFEST_PATH } from "./sandbox.js";
@@ -103,7 +103,7 @@ export async function writePicture(o: {
   if (!existsSync(draftFile)) throw new Error("the agent wrote no draft.json, so there is no picture to store");
   const draft = JSON.parse(readFileSync(draftFile, "utf8")) as {
     surfaces?: DraftSurface[];
-    unproven?: { name: string; evidence?: string; why: string }[];
+    unproven?: Unproven[];
     not_mapped?: { what: string; why: string }[];
   };
   const files = listFiles(o.root);
@@ -114,7 +114,7 @@ export async function writePicture(o: {
     commit: git(o.root, ["rev-parse", "HEAD"]) ?? "unknown",
     top_dirs: topDirs(files),
     surfaces: kept,
-    ...(rejected.length + (draft.unproven?.length ?? 0) === 0 ? {} : { unproven: [...(draft.unproven ?? []), ...rejected] }),
+    ...(rejected.length + (draft.unproven?.length ?? 0) === 0 ? {} : { unproven: [...(draft.unproven ?? []).map((u) => cleanUnproven(u, files)), ...rejected] }),
     ...((draft.not_mapped?.length ?? 0) === 0 ? {} : { not_mapped: draft.not_mapped as { what: string; why: string }[] }),
   };
   const parts: string[] = [];
@@ -163,12 +163,16 @@ async function proposeRepairs(store: FactoryStore, root: string, kept: readonly 
 /** The surfaces a builder or verifier looks at: sizes, the repo's own tools, and what is worth checking. */
 export function surfaceGuidance(ctx: LoadedContext): string {
   const out = [ctx.freshness];
-  if (ctx.surfaces.length === 0) out.push("No surface is mapped for this repo. If the change shows something a person sees, say so and read the code for how it starts.");
-  for (const s of ctx.surfaces) {
+  if (ctx.lookAt.length === 0) out.push("No surface is mapped for this repo. If the change shows something a person sees, say so and read the code for how it starts.");
+  for (const s of ctx.lookAt) {
     const sizes = s.sizes === null ? "sizes not stated by the repo" : s.sizes.map((z) => `${z.width} ${z.unit}`).join(", ");
     const ev = (s as { evidence?: string }).evidence;
     out.push(`${s.kind}  ${s.name}  [${s.paths.join(", ")}]  start: ${s.start ?? "unknown"}  ${sizes}`);
+    if (s.unstarted !== undefined) {
+      out.push(`  The picture agent could not start this one: ${s.unstarted.why}. It is still a surface a person sees, and a change to its files is looked at. Read the repo's own docs for how to run it, and use the sandbox's secrets and services if it has them.`);
+    }
     if (ev !== undefined) out.push(`  Evidence: ${ev}`);
+    else if (s.unstarted?.evidence !== undefined) out.push(`  Evidence: ${s.unstarted.evidence}`);
     if (s.repo_tools !== undefined && s.repo_tools.length > 0) out.push(`  The repo already runs: ${s.repo_tools.join(", ")}`);
     out.push(`  ${guidanceFor(s)}`);
   }

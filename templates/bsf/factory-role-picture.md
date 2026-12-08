@@ -51,7 +51,7 @@ Write `/tmp/gh-aw/agent/bsf/picture/draft.json` in this shape:
       "proof": { "started": true, "command": "uvicorn backend.main:app --port 8000", "note": "GET /health answered 200" }
     }
   ],
-  "unproven": [ { "name": "worker", "evidence": "worker/run.py loops over a queue", "why": "it needs a queue server this sandbox does not have" } ],
+  "unproven": [ { "name": "worker", "kind": "terminal_session", "paths": ["worker/run.py"], "evidence": "worker/run.py loops over a queue", "why": "it needs a queue server this sandbox does not have" } ],
   "not_mapped": [ { "what": "the scheduled export job", "why": "I found its entry point but could not tell what it writes" } ]
 }
 ```
@@ -63,7 +63,7 @@ Rules the check enforces. A surface that breaks one is thrown away and reported:
 - `paths` cover only the files the evidence names. Never `**`, `*`, `.` or a whole folder you did not read. If you cannot name the files, you have not found the surface.
 - `sizes` come only from the repo itself (its breakpoints, device targets, a terminal width). When it does not say, `null`. Never invent one. CSS breakpoints are page widths: they are not the size of a printed document.
 - `proof.started` is true only if you ran `start` yourself and saw it work. Install what the repo's own docs and manifests say it needs, run the command, and check that it answers: request a server's URL and look at the reply, run a command and read its output, open a generated file. Stop what you started when you are done.
-- A surface you found but could not start goes in `unproven`, with the real reason. It is reported, not kept. Do not claim it started.
+- A surface you found but could not start (it needs a secret, a database or a service this sandbox lacks) goes in `unproven`, with the real reason and still with its `kind` and `paths`, named by the same rules. It still exists: a change to those files is checked by looking at it. Do not claim it started.
 - Anything you looked for and could not map goes in `not_mapped` with the reason. Say what you did not do. Never leave a gap unmentioned.
 
 ## Part 2: the notes

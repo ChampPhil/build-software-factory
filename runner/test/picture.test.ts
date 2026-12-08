@@ -1,8 +1,9 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { validate } from "../src/lib/schema.js";
+import { missingCaptures, touchedSurfaces } from "../src/lib/acceptance.js";
 import { FactoryStore } from "../src/lib/store.js";
 import {
   applyOverrides, bigChange, checkSurfaces, freshnessLine, isCatchAll, loadContext, refreshDue, renderContext, topDirs,
@@ -169,6 +170,76 @@ describe("the one loader", () => {
     const kept = checkSurfaces([api], FILES).kept;
     const ctx = await loadContext({ data: store({ "context/picture.json": JSON.stringify(picture({ surfaces: kept })) }).data, repo: () => null }, NOW);
     expect(surfaceGuidance(ctx)).toContain("Evidence: backend/main.py");
+  });
+});
+
+describe("a surface the picture agent found but could not start is still a surface to look at", () => {
+  const store = (p: Picture) => ({ data: async (path: string) => (path === "context/picture.json" ? JSON.stringify(p) : null), repo: () => null });
+  const web = { name: "web app", kind: "web_page" as const, paths: ["web/app/**"], evidence: "web/app/page.tsx is a Next.js page", why: "it needs a database the sandbox does not have" };
+
+  it("the schema takes kind and paths on an unproven entry, and still reads the old entries", () => {
+    expect(validate("picture", picture({ unproven: [web] })).ok).toBe(true);
+    expect(validate("picture", picture({ unproven: [{ name: "worker", why: "needs a queue" }] })).ok).toBe(true);
+    expect(validate("picture", picture({ unproven: [{ name: "x", why: "y", kind: "nonsense" as never }] })).ok).toBe(false);
+    expect(validate("picture", picture({ unproven: [{ name: "x", why: "y", kind: "web_page", paths: [] }] })).ok).toBe(false);
+  });
+
+  it("keeps the kind and files of a surface that was rejected for not being started", () => {
+    const { kept, rejected } = checkSurfaces([{ ...api, kind: "web_page", name: "web app", paths: ["web/app/**"], proof: { started: false } }], FILES);
+    expect(kept).toEqual([]);
+    expect(rejected[0]).toMatchObject({ name: "web app", kind: "web_page", paths: ["web/app/**"] });
+    // A catch-all or a path that matches nothing is not kept as a place.
+    const wide = checkSurfaces([{ ...api, paths: ["**"], proof: { started: false } }, { ...api, name: "n", paths: ["nowhere/**"], proof: { started: false } }], FILES).rejected;
+    expect(wide.every((r) => r.paths === undefined && r.kind === undefined)).toBe(true);
+  });
+
+  it("stores the kind and files of what the agent put under unproven, dropping a whole-repo path", async () => {
+    const root = repo({ "web/app/page.tsx": "x" });
+    const dir = repo({ "draft.json": JSON.stringify({ surfaces: [], unproven: [web, { name: "wide", kind: "web_page", paths: ["**"], why: "w" }] }) });
+    const gh = fakeDataGitHub();
+    const r = await writePicture({ store: new FactoryStore(gh.gh), root, dir, now: NOW });
+    expect(r.picture.unproven?.[0]).toMatchObject({ name: "web app", kind: "web_page", paths: ["web/app/**"] });
+    expect(r.picture.unproven?.[1]?.paths).toBeUndefined();
+  });
+
+  it("lists it to look at, keeps it out of what boots, and the look-at rule asks for a capture of it", async () => {
+    const ctx = await loadContext(store(picture({ unproven: [web] })), NOW);
+    expect(ctx.surfaces).toEqual([]);
+    expect(ctx.lookAt.map((s) => s.name)).toEqual(["web app"]);
+    expect(ctx.lookAt[0]).toMatchObject({ kind: "web_page", start: null, sizes: null, unstarted: { why: web.why } });
+    const touched = touchedSurfaces(ctx.lookAt, ["web/app/dashboard/page.tsx"]);
+    expect(touched.map((s) => s.name)).toEqual(["web app"]);
+    expect(missingCaptures(touched, [], "verifier")[0]).toContain('web page "web app"');
+    expect(touchedSurfaces(ctx.lookAt, ["docs/readme.md"])).toEqual([]);
+  });
+
+  it("does not list an entry that cannot say which files make it, and a proven surface of the same name wins", async () => {
+    const proven = checkSurfaces([{ ...api, name: "web app", paths: ["web/**"] }], FILES).kept;
+    const ctx = await loadContext(store(picture({ surfaces: proven, unproven: [web, { name: "worker", why: "needs a queue" }] })), NOW);
+    expect(ctx.lookAt.map((s) => s.name)).toEqual(["web app"]);
+    expect(ctx.lookAt[0]?.unstarted).toBeUndefined();
+    const only = await loadContext(store(picture({ unproven: [{ name: "worker", why: "needs a queue" }] })), NOW);
+    expect(only.lookAt).toEqual([]);
+  });
+
+  it("the guidance names it, says it could not be started, and still tells how a change to it is looked at", async () => {
+    const ctx = await loadContext(store(picture({ unproven: [web] })), NOW);
+    const text = surfaceGuidance(ctx);
+    expect(text).toContain("web app");
+    expect(text).toContain("could not start this one");
+    expect(text).toContain("web/app/page.tsx is a Next.js page");
+    expect(text).not.toContain("No surface is mapped");
+    expect(renderContext(ctx)).toContain("could not be started: it needs a database");
+  });
+
+  it("says so when the saved picture does not read", async () => {
+    const write = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      await loadContext({ data: async () => "{not json", repo: () => null }, NOW);
+      expect(write.mock.calls.map((c) => String(c[0])).join("")).toContain("the factory broke: could not read the saved picture");
+    } finally {
+      write.mockRestore();
+    }
   });
 });
 

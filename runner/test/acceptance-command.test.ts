@@ -57,7 +57,7 @@ function recorder(answers: (Completion | null)[]): { complete: Complete; users: 
 describe("a change that touches nothing a person sees", () => {
   it("skips the judge without asking the model, and says why in one line", async () => {
     const r = recorder([]);
-    const out = await runAcceptance(env({ changed: ["docs/readme.md", "src/a.ts"], complete: r.complete }));
+    const out = await runAcceptance(env({ changed: ["docs/readme.md", "src/a.ts"], reports: [], complete: r.complete }));
     expect(out.stored.status).toBe("skipped");
     expect(out.stored.note).toMatch(/touches no surface that a person sees or reads/);
     expect(r.users).toEqual([]);
@@ -66,10 +66,65 @@ describe("a change that touches nothing a person sees", () => {
   });
   it("skips when the repo's only surfaces are of kind none", async () => {
     const r = recorder([]);
-    const out = await runAcceptance(env({ surfaces: [surface("none", "lib", "src/**")], changed: ["src/a.ts"], complete: r.complete }));
+    const out = await runAcceptance(env({ surfaces: [surface("none", "lib", "src/**")], changed: ["src/a.ts"], reports: [], complete: r.complete }));
     expect(out.stored.status).toBe("skipped");
-    expect(out.stored.note).toMatch(/lists no surface/);
+    expect(out.stored.note).toMatch(/names nothing that a person sees or reads, and no role captured anything/);
+    expect(out.stored.note).not.toMatch(/lists no surface/);
     expect(r.users).toEqual([]);
+  });
+  it("says so when the picture named a surface but not the files that make it, without saying it named none", async () => {
+    const out = await runAcceptance(env({ surfaces: [], couldNotPlace: ["web app"], changed: ["app/dashboard/page.tsx"], reports: [], complete: recorder([]).complete }));
+    expect(out.stored.status).toBe("skipped");
+    expect(out.stored.note).toContain('names "web app" but does not say which files make it');
+  });
+  it("says so when the picture could not be read and nothing was captured", async () => {
+    const out = await runAcceptance(env({ surfaces: [], pictureUnreadable: true, changed: ["app/dashboard/page.tsx"], reports: [], complete: recorder([]).complete }));
+    expect(out.stored.status).toBe("skipped");
+    expect(out.stored.note).toContain("could not be read, and no role captured anything");
+  });
+});
+
+describe("whether a change is judged does not depend on the picture agent starting the app", () => {
+  // The web app is known only as a surface the picture agent could not start: it has its files, and `start: null`.
+  const unstarted: Surface = { kind: "web_page", name: "dashboard", paths: ["app/**"], start: null, sizes: null };
+  it("judges a change to the files of a surface that was never started", async () => {
+    const r = recorder([reply([{ ...YES, surface: "dashboard" }])]);
+    const shot = artifact({ surface: "dashboard" });
+    const out = await runAcceptance(env({ surfaces: [unstarted], changed: ["app/dashboard/page.tsx"], reports: [stored("verifier", [shot])], complete: r.complete }));
+    expect(out.stored.status).toBe("judged");
+    expect(r.users).toHaveLength(1);
+    expect(out.line).not.toMatch(/picture of this repo/);
+  });
+  it("fails the change when that surface was touched and nobody captured it", async () => {
+    const out = await runAcceptance(env({ surfaces: [unstarted], changed: ["app/dashboard/page.tsx"], reports: [], complete: recorder([]).complete }));
+    expect(out.stored.status).toBe("judged");
+    expect(out.report.report.problems?.length).toBeGreaterThan(0);
+  });
+  it("judges the captures when the picture matches no changed file, and says that is what it did", async () => {
+    const r = recorder([reply([{ ...YES, surface: "dashboard" }])]);
+    const shot = artifact({ surface: "dashboard" });
+    const out = await runAcceptance(env({ surfaces: [], couldNotPlace: ["dashboard"], changed: ["app/dashboard/page.tsx"], reports: [stored("verifier", [shot])], complete: r.complete }));
+    expect(out.stored.status).toBe("judged");
+    expect(r.images).toEqual([1]);
+    expect(out.line).toContain("looked at what was captured instead");
+  });
+  it("takes captures that name no surface as one surface of kind other", async () => {
+    const r = recorder([reply([{ surface: "what this change shows", kind: "other", accept: true, problems: [] }])]);
+    const { surface: _gone, ...shot } = artifact({});
+    const out = await runAcceptance(env({ surfaces: [], changed: ["app/dashboard/page.tsx"], reports: [stored("verifier", [shot])], complete: r.complete }));
+    expect(out.stored.status).toBe("judged");
+    expect(out.stored.result?.surfaces[0]?.surface).toBe("what this change shows");
+  });
+  it("ignores captures nobody looked at", async () => {
+    const shot = artifact({ observed: "not_viewed" });
+    const out = await runAcceptance(env({ surfaces: [], changed: ["app/a.tsx"], reports: [stored("verifier", [shot])], complete: recorder([]).complete }));
+    expect(out.stored.status).toBe("skipped");
+  });
+  it("judges on the captures when the picture could not be read, and the line says why", async () => {
+    const r = recorder([reply([YES])]);
+    const out = await runAcceptance(env({ surfaces: [], pictureUnreadable: true, changed: ["web/settings.html"], complete: r.complete }));
+    expect(out.stored.status).toBe("judged");
+    expect(out.line).toContain("The picture of this repo could not be read");
   });
 });
 
