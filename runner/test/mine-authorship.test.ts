@@ -1,4 +1,5 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -31,7 +32,7 @@ describe("Claude Code transcripts", () => {
     { type: "user", isSidechain: true, message: { role: "user", content: "always use the other client" } },
     { type: "user", message: { role: "user", content: [{ type: "tool_result", content: "stop doing that" }] } },
     { type: "assistant", message: { role: "assistant", content: "ok" } },
-    { type: "user", message: { role: "user", content: "stop, use the api client instead" } },
+    { type: "user", userType: "external", message: { role: "user", content: "stop, use the api client instead" } },
   ]);
 
   it("does not mine an injected task-notification or other non-person turns", () => {
@@ -50,7 +51,7 @@ describe("Claude Code transcripts", () => {
 
   it("keeps the person's words when a reminder is appended to them", () => {
     const f = write("mixed.jsonl", [
-      { type: "user", message: { role: "user", content: "don't touch the lockfile\n<system-reminder>x</system-reminder>" } },
+      { type: "user", userType: "external", message: { role: "user", content: "don't touch the lockfile\n<system-reminder>x</system-reminder>" } },
     ]);
     expect(userTurnsFromTranscript(f, undefined, adapterFor("claude"))).toEqual(["don't touch the lockfile"]);
   });
@@ -109,12 +110,63 @@ describe("a third harness with a different format", () => {
 });
 
 describe("normal person corrections", () => {
-  it("are still mined, with or without markers", () => {
+  it("are mined when the tool marked them as the person's", () => {
     const file = write("normal.jsonl", [
-      { type: "user", message: { role: "user", content: "no, that's wrong, use the typed client" } },
-      { role: "user", message: { content: "don't count a subagent" } },
+      { type: "user", userType: "external", message: { role: "user", content: "no, that's wrong, use the typed client" } },
+      { type: "user", turnOrigin: "human", message: { role: "user", content: "don't count a subagent" } },
+      { role: "user", message: { content: "<user_query>never touch the lockfile</user_query>" } },
     ]);
-    expect(userTurnsFromTranscript(file)).toEqual(["no, that's wrong, use the typed client", "don't count a subagent"]);
+    expect(userTurnsFromTranscript(file)).toEqual([
+      "no, that's wrong, use the typed client",
+      "don't count a subagent",
+      "never touch the lockfile",
+    ]);
+  });
+});
+
+describe("a record that is not certainly the person's is never mined", () => {
+  it("drops a user message with no mark, in either tool's format", () => {
+    const file = write("unmarked.jsonl", [
+      { type: "user", message: { role: "user", content: "no, don't do that, use the other one" } },
+      { role: "user", message: { content: "no, don't do that, use the other one" } },
+    ]);
+    expect(userTurnsFromTranscript(file)).toEqual([]);
+  });
+
+  it("drops a record of a kind it has never seen, and a turn origin it does not know", () => {
+    const file = write("future.jsonl", [
+      { type: "brand-new-kind", message: { role: "user", content: "stop doing that, never again" } },
+      { type: "user", turnOrigin: "a-future-origin", userType: "external", message: { role: "user", content: "stop doing that, never again" } },
+      { type: "user", isVisibleInTranscriptOnly: true, userType: "external", message: { role: "user", content: "never do that again, stop" } },
+    ]);
+    expect(userTurnsFromTranscript(file, undefined, adapterFor("claude"))).toEqual([]);
+  });
+
+  it("treats a pasted continuation summary as the tool's even with no flag on it", () => {
+    const file = write("summary.jsonl", [
+      {
+        type: "user",
+        userType: "external",
+        message: { role: "user", content: "This session is being continued from a previous conversation. Never do X, always do Y." },
+      },
+    ]);
+    expect(userTurnsFromTranscript(file, undefined, adapterFor("claude"))).toEqual([]);
+  });
+});
+
+describe("a real Claude Code session that holds harness text", () => {
+  // Records copied from a real session by structure only: every word is
+  // replaced with neutral text, and the flags Claude Code wrote are kept.
+  const real = fileURLToPath(new URL("./fixtures/claude-session-with-harness-text.jsonl", import.meta.url));
+
+  it("gives back only what the person typed", () => {
+    const turns = userTurnsFromTranscript(real, undefined, adapterFor("claude"));
+    expect(turns).toEqual(["neutral typed message 1", "neutral typed message 2", "neutral typed message 3"]);
+  });
+
+  it("gives back no continuation summary as the person's", () => {
+    const person = turnsFromTranscript(real, adapterFor("claude")).filter((t) => t.author === "person");
+    expect(person.filter((t) => t.text.startsWith("This session is being continued"))).toEqual([]);
   });
 });
 

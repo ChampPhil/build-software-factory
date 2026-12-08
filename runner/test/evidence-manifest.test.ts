@@ -1,9 +1,10 @@
 import { describe, it, expect, vi } from "vitest";
+import { validate } from "../src/lib/schema.js";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  addArtifact, captionContradicts, emptyManifest, fromIndex, mergeManifests, noteFor, parseManifest, resolveRef,
+  addArtifact, captionContradicts, emptyManifest, everyProof, fromIndex, mergeManifests, noteFor, parseManifest, resolveRef,
   type EvidenceArtifact,
 } from "../src/lib/evidence-manifest.js";
 import { addToManifestFile } from "../src/commands/evidence-command.js";
@@ -193,5 +194,21 @@ describe("storing, briefing and rendering with a manifest", () => {
     const out = renderBlock("o/r", v, { type: "file", file: "@verifier/home.png", caption: "Home" }, [v]);
     expect(out).toContain("![Home]");
     expect(out).not.toContain("note:");
+  });
+});
+
+describe("one record of proof (fix 2)", () => {
+  it("lists every file the report shows, the recordings the runner attached included, after what the agent added", () => {
+    const agent = { schema: "evidence-manifest/1" as const, artifacts: [{ id: "home", kind: "screenshot" as const, file: "home.png", commit: "c1", check: "The list shows", observed: "holds" as const, route: "/", viewport: null, line: "The list", role: "verifier" as const }] };
+    const shown = [
+      { file: "recordings/run.mp4", caption: "Screen recording of the running app (run)", poster: "recordings/run.gif" },
+      { file: "home.png", caption: "The list" },
+      { file: "api.json", caption: "FAIL: the API let a fourth item in" },
+    ];
+    const m = everyProof(agent, shown, "verifier", "c1");
+    expect(m.artifacts.map((a) => a.file)).toEqual(["recordings/run.mp4", "api.json", "home.png"]);
+    expect(m.artifacts[0]).toMatchObject({ kind: "recording", poster: "recordings/run.gif", observed: "informational", role: "verifier" });
+    expect(m.artifacts[1]).toMatchObject({ kind: "query_result", observed: "does_not_hold" });
+    expect(validate("evidence-manifest", m).ok).toBe(true);
   });
 });

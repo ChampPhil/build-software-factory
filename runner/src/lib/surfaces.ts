@@ -79,7 +79,7 @@ const inDir = (file: string, dir: string): boolean => dir === "" || file.startsW
 const join2 = (dir: string, rel: string): string => (dir === "" ? rel : `${dir}/${rel}`);
 const cd = (dir: string, cmd: string): string => (dir === "" ? cmd : `cd ${dir} && ${cmd}`);
 
-function listFiles(root: string): string[] {
+export function listFiles(root: string): string[] {
   const out: string[] = [];
   const walk = (dir: string, rel: string, depth: number): void => {
     if (depth > MAX_DEPTH || out.length >= MAX_FILES) return;

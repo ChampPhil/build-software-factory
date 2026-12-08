@@ -398,7 +398,9 @@ export async function mergedPrsForHead(gh: GitHub, head: string): Promise<readon
 async function isCheckRequiredOnDefaultBranch(gh: GitHub, checkName: string): Promise<boolean> {
   try {
     const repo = await gh.get<{ readonly default_branch?: string }>(`repos/${gh.repo}`);
-    const branchName = repo.default_branch ?? "main";
+    // No guess: when GitHub does not say, the check is treated as required (the catch below).
+    const branchName = repo.default_branch;
+    if (branchName === undefined) return true;
     const branch = await gh.get<{
       readonly protected?: boolean;
       readonly protection?: {

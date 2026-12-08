@@ -10,8 +10,8 @@ import { summaryText, type Summary } from "./talk-agreement.js";
 /**
  * A person agreed to a summary. This is the only way a request that was talked
  * through starts to be built, and both who may hear the agreement (the
- * conversation job and intake) come here, so it is safe to call twice: one
- * caller moves the item and starts the run, the other finds it done.
+ * conversation job, through its one recorder) comes here. It is safe to call
+ * twice: one caller moves the item and starts the run, the other finds it done.
  */
 
 export interface AgreeOptions {
@@ -19,6 +19,8 @@ export interface AgreeOptions {
   readonly workItem: string;
   readonly version: number;
   readonly by: string;
+  /** When the agreeing reply was written: it must come after the version it agrees to was posted. */
+  readonly saidAt?: string;
   readonly now: string;
   readonly runWorkflow?: string;
   readonly ref?: string;
@@ -102,6 +104,7 @@ async function take(o: AgreeOptions): Promise<Taken> {
     const changes: Change[] = [];
     if (convo.agreed === undefined) {
       if (latest.version !== o.version) return { changes: null, result: { kind: "stale", latest: latest.version } };
+      if (o.saidAt !== undefined && Date.parse(o.saidAt) <= Date.parse(latest.at)) return { changes: null, result: { kind: "stale", latest: latest.version } };
       const { holder: _h, heartbeat_at: _b, ...rest } = convo;
       const agreed: Brainstorm = {
         ...rest,
@@ -118,9 +121,12 @@ async function take(o: AgreeOptions): Promise<Taken> {
     if (item === null || !WAITING.has(item.status)) return { changes: changes.length === 0 ? null : changes, result: { kind: "already" } };
     const of = latest.duplicate_of;
     const status = of === undefined ? "queued" : "duplicate";
+    // The agreed promises go on the work item: the one list every later step reads and the verifier answers.
+    const promises = (latest.promises ?? []).filter((p) => p.trim() !== "");
     const moved: Item = {
       ...item,
       status,
+      ...(promises.length === 0 ? {} : { promises }),
       ...(of === undefined ? {} : { related: [...new Set([...(item.related ?? []), of])], closed_at: o.now }),
     };
     const ledger = await store.ledger(o.now);

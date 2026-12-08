@@ -79,6 +79,8 @@ export interface ProcessedRecordings {
    * it over its own plumbing.
    */
   readonly degraded: readonly string[];
+  /** Recordings that are one still frame: never evidence. */
+  readonly weak: readonly { readonly file: string; readonly why: string }[];
 }
 
 /**
@@ -239,10 +241,11 @@ const slugOf = (rel: string): string =>
 export function processRecordings(dir: string, opts: ProcessOptions = {}): ProcessedRecordings {
   const lim: RecordingLimits = { ...RECORDING_LIMITS, ...opts.limits };
   const sources = findRecordings(dir);
-  if (sources.length === 0) return { items: [], problems: [], degraded: [] };
+  if (sources.length === 0) return { items: [], problems: [], degraded: [], weak: [] };
 
   const problems: string[] = [];
   const degraded: string[] = [];
+  const weak: { file: string; why: string }[] = [];
   const items: RecordedVideo[] = [];
   const canEncode = hasTool("ffmpeg") && hasTool("ffprobe");
   if (!canEncode) {
@@ -301,7 +304,10 @@ export function processRecordings(dir: string, opts: ProcessOptions = {}): Proce
     if (info.seconds !== null) {
       const frozen = detectFrozen(abs, info.seconds);
       const why = frozen === null ? null : frozenProblem(rel, frozen);
-      if (why !== null) degraded.push(why);
+      if (why !== null) {
+        degraded.push(why);
+        weak.push({ file: rel, why });
+      }
     }
 
     mkdirSync(outDir, { recursive: true });
@@ -337,7 +343,7 @@ export function processRecordings(dir: string, opts: ProcessOptions = {}): Proce
       bytes,
     });
   }
-  return { items, problems, degraded };
+  return { items, problems, degraded, weak };
 }
 
 /* ---------------------------------------------------------------- formatting */

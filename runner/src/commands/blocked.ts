@@ -1,4 +1,5 @@
 import type { GitHub } from "../lib/github.js";
+import type { Who } from "./explain-failure.js";
 import { FactoryStore, LEDGER, json, workItemPath } from "../lib/store.js";
 
 /**
@@ -8,6 +9,8 @@ import { FactoryStore, LEDGER, json, workItemPath } from "../lib/store.js";
  */
 export interface Blocked {
   readonly kind: "settings" | "person" | "base_red" | "budget" | "other";
+  /** Who can clear it: kind keeps its frozen set, so this says more. */
+  readonly who?: Who;
   readonly reason: string;
   readonly action: string;
   readonly since: string;

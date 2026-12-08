@@ -55,14 +55,16 @@ import { buildStepReport, writeStepReport, changedFilesFromGit, type Harness } f
 import { pausedPipelines, type BudgetState } from "./commands/rollup.js";
 import {
   BUDGET_PATH, rollMonth, used, creditsToUsd,
-  measuredTokens, detectionUsd, canStart, type BudgetDoc, type BudgetLimits, type BudgetMeasure,
+  measuredTokens, detectionUsd, DETECTION, canStart, type BudgetDoc, type BudgetLimits, type BudgetMeasure,
 } from "./commands/budget.js";
 import { loadFactory, trustedRoot } from "./lib/config.js";
+import { limit } from "./lib/limits.js";
+import { modelFor, modelOrStandIn, STAND_INS } from "./lib/models.js";
 import { reportApiCalls } from "./lib/apicalls.js";
 import { startSandbox, loadManifest, loadManifestAt, trialSandbox, freezeManifest, needsHost, servesOnHost, serveOnHost, closedEnv, trialMet } from "./commands/sandbox.js";
 import { fetchWorkItem, writeSpec, fetchArtifact, storeMedia } from "./commands/role-io.js";
 import { gardenScan, gardenFile, hardenContext, reviewCollect, reviewWrite } from "./commands/role-steps.js";
-import { runTestsGate, manifestDropsTests } from "./commands/tests-gate.js";
+import { runTestsGate, bothWays, testChain, pickWays, type TestsGateResult } from "./commands/tests-gate.js";
 import { readCoverage } from "./lib/tools.js";
 import { mineCorrections, listSessions, clusterCorrections, candidatesFrom } from "./commands/mine.js";
 import { mineRepo } from "./commands/mine-repo.js";
@@ -84,7 +86,7 @@ import { fileURLToPath } from "node:url";
  * and can be tested without a model.
  */
 
-const VERSION = "0.9.0";
+const VERSION = "1.0.0";
 
 const USAGE = `bsf ${VERSION} — Build Software Factory runner
 
@@ -246,10 +248,13 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf local-hook [--agent NAME] [--repo OWNER/NAME] [--repo-path PATH]
       The correction hook for a local agent session. Reads the message from
       stdin as the agent gives it, and when it is a correction hands it to
-      the factory, which turns it into hardening work. Prints nothing (Cursor
-      alone gets {"continue":true}), never fails and never waits for the
-      network, because a hook's output can reach the agent and the agent waits
-      for its hook. NAME is claude-code, cursor, pi, kilo-code or hermes-agent.
+      the factory, which turns it into hardening work. Every message is also
+      saved, exactly as typed, to a private file on this computer (never sent
+      anywhere); mining reads that file. Prints nothing (Cursor gets
+      {"continue":true}, Gemini CLI gets {}), never fails and never waits for
+      the network, because a hook's output can reach the agent and the agent
+      waits for its hook. NAME is claude-code, cursor, pi, kilo-code,
+      hermes-agent, codex or gemini-cli.
   bsf local-hook --detect [--repo-path PATH]
       Which of those agents are on this computer: one line each, the NAME, a\n      tab, then how to say it aloud.
   bsf local-hook --install [--agent NAME] [--repo OWNER/NAME] [--repo-path PATH] [--allow-public]
@@ -259,6 +264,9 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       settings (yours alone, not the team's), and only for this folder. A
       public repository is refused unless --allow-public, because what you
       correct is then visible there.
+  bsf local-hook --forget --repo OWNER/NAME
+      Delete the private copy of your messages this computer saved for that
+      repository.
   bsf local-hook --sent
       What this machine has sent, with when and to which repository. Kept in
       your own cache, never anywhere else.
@@ -337,6 +345,14 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf review-write --scores PATH [--plan]
       Group the scorer's failures into problems and file each one.
 
+  bsf retitle-guardrails [--file PATH]
+      Once: give each installed guardrail the rule in plain words, taken from
+      the text of what was installed.
+
+  bsf strip-guardrail-quotes [--file PATH]
+      Once, on upgrade: take the words a person typed out of the guardrail list.
+      Each keeps the rule and a note of where it came from, such as "from a local chat on Dec 1".
+
   bsf mine-corrections --list [--repo-path PATH]
       List the sessions that would be read — date, harness, opening line — and
       read none of them. Phase 1 shows this to the user first, because these
@@ -372,7 +388,11 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
 
   bsf recompile-prepare
       Apply the frozen sandbox's research hosts to the spec role's network, ready for gh aw compile.
-  bsf surfaces discover [--write] [--guidance]   (list the repo's surfaces; --write records .factory/definition/capture-profile.json)
+  bsf surfaces discover [--guidance]   (hints from library names and manifests, for the picture agent; not the picture)
+  bsf picture due [--force true]   (is a rebuild of the picture of the repo due?)
+  bsf picture collect --out DIR [--since COMMIT]   (what the picture agent reads)
+  bsf picture write --dir DIR   (check the agent's draft and store the picture on the data ref)
+  bsf picture show [--part NAME] [--guidance]   (the picture every pipeline reads, with its date)
   bsf evidence add --role R --kind K --file REL --observed O --line "..." [--check T] [--route R] [--viewport WxH]
       Record one artifact you kept (screenshot, recording, capture, query_result, log, report) in your
       evidence manifest: what check it addresses, whether it holds, and one factual line.
@@ -402,6 +422,10 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf sandbox dry-run   (start the sandbox and serve the app, as the checker will)
   bsf sandbox start [--serve] [--always-host] [--info-file PATH]
       Bring up the frozen sandbox: its services, its closed environment, its install.
+  bsf sandbox restart [--set KEY=VALUE]... [--local]
+      Start the app again with extra settings, for one check. Values are never printed or recorded.
+  bsf sandbox run test|build|coverage|check NAME
+      Run one of the sandbox's own commands on the runner, where the network is open, and print what it printed with secrets replaced. It never runs a command you type.
   bsf sandbox walkthrough-check --file PATH --dir DIR [--requests PATH] [--firewall PATH] [--draft] [--template]
       Judge the Stage 2 walkthrough from what was recorded: the app's responses
       and the firewall's refusals, checked against the report. --draft runs the
@@ -543,11 +567,11 @@ function die(message: string): never {
   process.exit(2);
 }
 
-/** Set an Actions step output, when running in Actions. */
+/** Set an Actions step output, when running in Actions. Outside Actions it goes to stderr: stdout is the command's own answer (a `--json` report must parse). */
 function setOutput(name: string, value: string): void {
   const file = process.env["GITHUB_OUTPUT"];
   if (file === undefined) {
-    process.stdout.write(`${name}=${value}\n`);
+    process.stderr.write(`${name}=${value}\n`);
     return;
   }
   // Multiline-safe form, so a value with newlines does not break the file.
@@ -762,7 +786,7 @@ async function main(argv: readonly string[]): Promise<number> {
     case "dashboard-link":
       return dashboardLinkCommand(args);
     case "sandbox":
-      return sandboxCommandCli(second, args, command[2]);
+      return sandboxCommandCli(second, args, command[2], command[3]);
     case "env":
       return (await import("./commands/env-command.js")).envCommand(second, args);
     case "credentials":
@@ -771,6 +795,15 @@ async function main(argv: readonly string[]): Promise<number> {
       return (await import("./commands/setup-command.js")).setupCommand(second, args, command.slice(2));
     case "surfaces":
       return (await import("./commands/surfaces-command.js")).surfacesCommand(second, args);
+    case "picture": {
+      const cfg = await factoryConfig();
+      return (await import("./commands/picture-command.js")).pictureCommand(second, args, {
+        gh: new GitHub({ repo: requireRepo() }),
+        refreshDays: cfg.context?.refresh_days ?? 4,
+        now: nowIso(),
+        setOutput,
+      });
+    }
     case "evidence":
       return (await import("./commands/evidence-command.js")).evidenceCommand(second, args);
     case "practice":
@@ -821,6 +854,35 @@ async function main(argv: readonly string[]): Promise<number> {
 
     case "mine-corrections":
       return mineCommand(args);
+
+    case "retitle-guardrails": {
+      // Once: give each installed guardrail the rule in plain words, from the text of what was installed.
+      const file = typeof args["file"] === "string" ? args["file"] : ".factory/guardrails/candidates.json";
+      if (!existsSync(file)) die(`${file} does not exist`);
+      const { retitleCandidates } = await import("./lib/candidate-rules.js");
+      const { assertValid } = await import("./lib/schema.js");
+      const done = retitleCandidates(JSON.parse(readFileSync(file, "utf8")) as import("./lib/types.js").CandidatesFile);
+      assertValid("candidates", done.file);
+      if (done.changed.length > 0) writeFileSync(file, `${JSON.stringify(done.file, null, 2)}\n`);
+      process.stdout.write(done.changed.length === 0 ? "every installed guardrail already has its rule\n" : `gave ${done.changed.length} guardrail(s) a rule in plain words\n`);
+      return 0;
+    }
+
+    case "strip-guardrail-quotes": {
+      // Once, on upgrade: take the words a person typed out of the committed candidates file.
+      const file = typeof args["file"] === "string" ? args["file"] : ".factory/guardrails/candidates.json";
+      if (!existsSync(file)) {
+        process.stdout.write("there is no candidates file here, so there is nothing to clean\n");
+        return 0;
+      }
+      const { stripQuotes } = await import("./lib/candidate-rules.js");
+      const { assertValid } = await import("./lib/schema.js");
+      const done = stripQuotes(JSON.parse(readFileSync(file, "utf8")) as import("./lib/types.js").CandidatesFile);
+      assertValid("candidates", done.file);
+      if (done.removed > 0) writeFileSync(file, `${JSON.stringify(done.file, null, 2)}\n`);
+      process.stdout.write(done.removed === 0 ? "no one's words are stored in the guardrail list\n" : `took ${done.removed} quoted message(s) out of the guardrail list; the rules stay\n`);
+      return 0;
+    }
 
     case "assess":
       if (second === "write") return assessWriteCommand(args);
@@ -1034,16 +1096,24 @@ async function main(argv: readonly string[]): Promise<number> {
       // The run links its PR to the item as soon as the build opens it; wait
       // a little for that link rather than verify against nothing.
       let workItem = "";
-      // A factory PR that touches only .factory/ — setup, a sandbox amendment,
-      // a definition change — has no work item and no spec: there is nothing
-      // for the verifier to check it against, and policy already requires a
-      // person to approve it. It is not agent-verified, and says why.
+      // A factory PR that touches only .factory/ and has no request linked to
+      // it (setup, a sandbox amendment) has nothing for the verifier to check
+      // against, and policy already requires a person to approve it. A
+      // definition change from a /practice comment has a request: the verifier
+      // checks the change does what the comment asked (fix 1), and a person
+      // still merges it.
       let definitionOnly = false;
       if (plan.agentVerification && actor === "agent" && ev.pr > 0) {
         const files = await new GitHub({ repo: requireRepo() }).pullFiles(ev.pr).catch(() => []);
-        definitionOnly = files.length > 0 && files.every((f) => f.filename.startsWith(".factory/"));
-        if (definitionOnly) {
-          process.stdout.write("  this PR changes only .factory/: not agent-verified (no spec to check it against); a person approves it under policy\n");
+        if (files.length > 0 && files.every((f) => f.filename.startsWith(".factory/"))) {
+          // One look, no waiting: setup's PR has no request, and waiting for one would only slow it.
+          const { FactoryStore } = await import("./lib/store.js");
+          const ledger = await new FactoryStore(new GitHub({ repo: requireRepo() })).ledger(nowIso()).catch(() => null);
+          workItem = ledger?.open.find((o) => o.pr === ev.pr)?.work_item ?? "";
+          definitionOnly = workItem === "";
+          if (definitionOnly) {
+            process.stdout.write("  this PR changes only .factory/ and no request is linked to it: not agent-verified; a person approves it under policy\n");
+          }
         }
       }
       if (plan.agentVerification && actor === "agent" && ev.pr > 0 && !definitionOnly) {
@@ -1213,7 +1283,7 @@ async function gatesStatic(args: Args): Promise<number> {
 async function gatesCoverage(args: Args): Promise<number> {
   const root = process.cwd();
   const base = baseRef(args);
-  const loaded = loadManifest(root);
+  const loaded = loadManifest(judgeRoot());
   const report = loaded.kind === "ok" ? loaded.manifest.coverage_report : undefined;
   // The PR's pipeline, from the ledger: gardening and hardening are held to
   // the coverage floor but not to diff coverage (fix 20).
@@ -1233,7 +1303,7 @@ async function gatesCoverage(args: Args): Promise<number> {
       pipeline = undefined;
     }
   }
-  const testCmd = sandboxCommand("test", root);
+  const testCmd = sandboxCommand("test");
   // Tests judged by the repository's own check were not run here, so nothing
   // has written the report this gate reads: it is made now.
   const measure = sandboxCommandText("coverage");
@@ -1436,8 +1506,9 @@ interface FactoryConfig {
     product_work_hard_stop_pct?: number;
   };
   data?: { media_retention_months?: number };
-  limits?: { retry_cap?: number; max_step_usd?: number; step_time_budget_sec?: number; concurrency?: { max_runs?: number } };
+  limits?: { retry_cap?: number; request_attempts?: number; max_step_usd?: number; step_time_budget_sec?: number; concurrency?: { max_runs?: number } };
   review?: { every_days?: number; run_early_at_runs?: number; skip_below_runs?: number };
+  context?: { refresh_days?: number };
   pipelines?: Record<string, { auto_merge?: boolean; max_prs_per_run?: number }>;
   enforcement?: { merge_queue?: "auto" | "native" | "fallback" };
   triggers?: Record<string, boolean>;
@@ -1479,12 +1550,25 @@ type SandboxCommand =
   | { readonly kind: "command"; readonly command: string };
 
 /**
- * The checkers declared in this checkout's sandbox manifest (the pull request
- * head), with the closed environment the sandbox start wrote, so they run
- * like the tests do. Secret values still come only from FACTORY_SANDBOX_ENV.
+ * Where the commands that judge a pull request are read from: the default
+ * branch's copy of the sandbox folder when a workflow fetched one, else the
+ * checkout (outside Actions, the checkout is the only copy). The work being
+ * judged never supplies its own judge. The closed environment the sandbox
+ * start wrote still comes from the checkout: it holds the app's settings, not
+ * the command.
  */
-async function declaredChecks(): Promise<{ checks: readonly import("./commands/sandbox.js").StaticCheck[]; env?: Record<string, string> }> {
-  const loaded = loadManifest(process.cwd());
+function judgeRoot(): string {
+  return trustedRoot() ?? process.cwd();
+}
+
+/**
+ * The checkers declared in the judging copy of the sandbox manifest (the
+ * default branch's, see judgeRoot), with the closed environment the sandbox
+ * start wrote, so they run like the tests do. Secret values still come only
+ * from FACTORY_SANDBOX_ENV.
+ */
+async function declaredChecks(root: string = judgeRoot()): Promise<{ checks: readonly import("./commands/sandbox.js").StaticCheck[]; env?: Record<string, string> }> {
+  const loaded = loadManifest(root);
   const checks = loaded.kind === "ok" ? loaded.manifest.static_checks ?? [] : [];
   if (checks.length === 0) return { checks };
   const { closedEnv } = await import("./commands/sandbox.js");
@@ -1492,7 +1576,7 @@ async function declaredChecks(): Promise<{ checks: readonly import("./commands/s
   return env === null ? { checks } : { checks, env };
 }
 
-function sandboxCommand(name: "test" | "build" | "coverage", root = process.cwd()): SandboxCommand {
+function sandboxCommand(name: "test" | "build" | "coverage", root: string = judgeRoot()): SandboxCommand {
   const loaded = loadManifest(root);
   if (loaded.kind === "missing") return { kind: "no_manifest" };
   if (loaded.kind === "invalid") return { kind: "invalid", errors: loaded.errors };
@@ -1501,14 +1585,23 @@ function sandboxCommand(name: "test" | "build" | "coverage", root = process.cwd(
 }
 
 /** Just the command, for callers that treat "none" and "unknown" alike. */
-function sandboxCommandText(name: "test" | "build" | "coverage"): string | null {
-  const c = sandboxCommand(name);
+function sandboxCommandText(name: "test" | "build" | "coverage", root: string = judgeRoot()): string | null {
+  const c = sandboxCommand(name, root);
   return c.kind === "command" ? c.command : null;
 }
 
 async function factoryConfig(): Promise<FactoryConfig> {
   const doc = await loadFactory(new DiskLoader(process.cwd()));
   return doc ?? {};
+}
+
+/**
+ * The factory's one cheap model call, for judging and rewriting text a person
+ * will read. Null when the step has no key, in which case text is shown as written.
+ */
+async function cheapComplete(): Promise<import("./commands/chief-of-staff.js").Complete | null> {
+  const key = process.env["ANTHROPIC_API_KEY"] ?? "";
+  return key === "" ? null : (await import("./commands/chief-of-staff.js")).anthropicComplete(key, modelFor(await factoryConfig(), "judge"));
 }
 
 function nowIso(): string {
@@ -1630,19 +1723,30 @@ async function chiefOfStaff(cfg: FactoryConfig, gh: GitHub): Promise<{ router?: 
   if (key === undefined || key === "") return {};
   if (pausedPipelines(await budgetState(cfg, gh)).includes("product_work")) return {};
   const { anthropicComplete } = await import("./commands/chief-of-staff.js");
-  const model = (cfg.models)?.["chief_of_staff"] ?? "claude-haiku-5-5";
+  const model = modelFor(cfg, "chief_of_staff");
   const cap = (text: string | null, n: number): string => (text === null ? "" : text.slice(0, n));
   return {
     router: {
       complete: anthropicComplete(key, model),
       model,
       context: async () => {
+        // The same loader every pipeline reads: the agent's picture, with the owners' corrections on top.
         const ref = await gh.defaultBranch();
-        const [featureMap, history] = await Promise.all([
-          gh.fileAtRef(".factory/definition/context/feature-map.md", ref).catch(() => null),
-          gh.fileAtRef(".factory/definition/context/history.md", ref).catch(() => null),
-        ]);
-        const h = history ?? "";
+        const { loadContext } = await import("./lib/picture.js");
+        const { FactoryStore } = await import("./lib/store.js");
+        const store = new FactoryStore(gh);
+        const ctx = await loadContext({
+          data: (p) => store.data.read(p),
+          repo: () => null,
+        }, nowIso());
+        const owners = async (name: string): Promise<string | null> => gh.fileAtRef(`.factory/definition/context/${name}.md`, ref).catch(() => null);
+        const note = async (name: string): Promise<string> => {
+          const person = await owners(name);
+          const a = ctx.notes[name] ?? "";
+          return a === "" ? (person ?? "") : person === null || person.trim() === "" ? a : `${a}\n\n${person}`;
+        };
+        const [featureMap, history] = await Promise.all([note("feature-map"), note("history")]);
+        const h = history;
         return { featureMap: cap(featureMap, 6000), history: h.length > 3000 ? h.slice(-3000) : h };
       },
       charge: async (usd, chargeKey) => {
@@ -1676,8 +1780,6 @@ async function ciWatch(
 }
 
 async function intakeCommand(args: Args): Promise<number> {
-  // The conversation and the next run wait on what this records.
-  (await import("./lib/dataref.js")).checkWritesLater();
   const cfg = await factoryConfig();
   const gh = new GitHub({ repo: requireRepo() });
   const eventName =
@@ -1792,7 +1894,7 @@ async function runCommand(second: string | undefined, args: Args, third?: string
     const plan = planRun({
       pipeline: pipeline as Parameters<typeof planRun>[0]["pipeline"],
       attempt: Number.isInteger(attempt) && attempt > 0 ? attempt : 1,
-      maxAttempts: cfg.limits?.retry_cap ?? 3,
+      maxAttempts: cfg.limits?.retry_cap ?? limit("retry_cap"),
       ...(args["revision"] === true ? { revision: true } : {}),
     });
 
@@ -1802,7 +1904,7 @@ async function runCommand(second: string | undefined, args: Args, third?: string
     // no plan at all, which is what happened on attempts 2 and 3 on ts-webapp.
     let roles = plan.roles;
     if (!hasSpec && plan.attempt > 1 && !plan.escalate) {
-      const first = planRun({ pipeline: pipeline as Parameters<typeof planRun>[0]["pipeline"], attempt: 1, maxAttempts: cfg.limits?.retry_cap ?? 3 });
+      const first = planRun({ pipeline: pipeline as Parameters<typeof planRun>[0]["pipeline"], attempt: 1, maxAttempts: cfg.limits?.retry_cap ?? limit("retry_cap") });
       if (first.roles.includes("spec")) roles = first.roles;
     }
 
@@ -1860,6 +1962,36 @@ ${words.reason}. ${words.action}.
     }
     setOutput("base_red", String(baseRed));
 
+    // Closing the issue is how a person stops a request, and every run starts
+    // here, whatever dispatched it (intake, a retry, a conflict rebuild). So
+    // the issue itself is read: a closed one stops the work before any model
+    // is paid, even when the close was never recorded.
+    let closed = false;
+    if (!plan.escalate && typeof workItemId === "string") {
+      const { FactoryStore, workItemPath } = await import("./lib/store.js");
+      const gh = new GitHub({ repo: requireRepo() });
+      const current = await new FactoryStore(gh)
+        .get<{ source?: { kind?: string; ref?: string | null } }>(workItemPath(workItemId), "work-item")
+        .catch(() => null);
+      const issue = Number(/^#(\d+)$/.exec(current?.source?.ref ?? "")?.[1] ?? NaN);
+      if (Number.isFinite(issue)) {
+        const now = await gh
+          .get<{ state?: string; closed_by?: { login?: string } | null }>(`repos/${gh.repo}/issues/${issue}`)
+          .catch(() => null);
+        if (now?.state === "closed") {
+          closed = true;
+          const { stopRequest } = await import("./commands/stop.js");
+          const self = Number(process.env["GITHUB_RUN_ID"] ?? "");
+          await stopRequest({
+            gh, workItem: workItemId, issue, why: "closed", actor: now.closed_by?.login ?? "someone", now: nowIso(),
+            ...(Number.isFinite(self) && self > 0 ? { keepRun: self } : {}),
+          }).catch((e: unknown) => process.stderr.write(`could not stop ${workItemId}: ${e instanceof Error ? e.message : String(e)}\n`));
+          process.stdout.write(`issue #${issue} is closed, so this work stops here\n`);
+          summary(`### Stopped: the issue is closed\n\nIssue #${issue} was closed, which is how a person stops a request. Nothing ran. Reopen the issue to start it again.\n`);
+        }
+      }
+    }
+
     process.stdout.write(`${plan.reason}\nroles: ${roles.join(" -> ") || "(none)"}\n`);
     setOutput("pipeline", pipeline);
     setOutput("roles", roles.join(","));
@@ -1876,7 +2008,7 @@ ${words.reason}. ${words.action}.
     setOutput("needs_hardener", String(roles.includes("hardener")));
     setOutput("needs_spec", String(roles.includes("spec")));
     setOutput("protected_files_policy", protectedFilesPolicy);
-    setOutput("proceed", String(!plan.escalate && !budgetWait && !baseRed));
+    setOutput("proceed", String(!plan.escalate && !budgetWait && !baseRed && !closed));
     setOutput("escalate", String(plan.escalate));
     setOutput("attempt", String(plan.attempt));
     {
@@ -2040,7 +2172,9 @@ ${words.reason}. ${words.action}.
     if (third === undefined || typeof args["step"] !== "string") die("usage: bsf run fail-step WORK_ITEM --step triage");
     const { failStep } = await import("./commands/run-lifecycle.js");
     const gh = new GitHub({ repo: requireRepo() });
-    const r = await failStep({ gh, workItem: third, step: args["step"], runId: process.env["GITHUB_RUN_ID"] ?? "", now: new Date().toISOString() });
+    // The explainer's one cheap model call; without the key the facts alone are used.
+    const complete = await cheapComplete();
+    const r = await failStep({ gh, workItem: third, step: args["step"], runId: process.env["GITHUB_RUN_ID"] ?? "", now: new Date().toISOString(), complete });
     process.stdout.write(`${r.action}: ${r.reason}\n`);
     setOutput("recovered", String(r.recovered));
     return 0;
@@ -2106,7 +2240,7 @@ ${words.reason}. ${words.action}.
       return 0;
     }
     const cfg: FactoryConfig = await factoryConfig().catch((): FactoryConfig => ({}));
-    const r = await retryReviewedItem({ gh, workItem: third, maxAttempts: cfg.limits?.retry_cap ?? 3, now: nowIso });
+    const r = await retryReviewedItem({ gh, workItem: third, maxAttempts: cfg.limits?.retry_cap ?? limit("retry_cap"), now: nowIso });
     process.stdout.write(`${r.kind}: ${r.reason}\n`);
     summary(`### Retry of ${third}\n\n${r.kind === "retried" ? `Started attempt ${String(r.attempt)}: ` : r.kind === "reverified" ? "Verifying again: " : "Nothing to retry: "}${r.reason}.\n`);
     // Whatever it concluded, this run has nothing more to do: it was a retry
@@ -2193,7 +2327,8 @@ ${words.reason}. ${words.action}.
           workItem: waiting.work_item,
           runId: waiting.run,
           attempt: waiting.attempt,
-          maxAttempts: cfg.limits?.retry_cap ?? 3,
+          maxAttempts: cfg.limits?.retry_cap ?? limit("retry_cap"),
+          requestAttempts: cfg.limits?.request_attempts ?? limit("request_attempts"),
           pr: waiting.pr,
           buildResult: waiting.build_result,
           now: nowIso,
@@ -2266,7 +2401,8 @@ ${words.reason}. ${words.action}.
       steps,
       runId: runIdArg,
       attempt: Number.isInteger(attempt) && attempt > 0 ? attempt : 1,
-      maxAttempts: cfg.limits?.retry_cap ?? 3,
+      maxAttempts: cfg.limits?.retry_cap ?? limit("retry_cap"),
+      requestAttempts: cfg.limits?.request_attempts ?? limit("request_attempts"),
       pr: Number.isInteger(pr) && pr > 0 ? pr : null,
       buildResult: await provenBuildResult({
         gh: new GitHub({ repo: requireRepo() }),
@@ -2327,7 +2463,8 @@ async function rollupCommand(args: Args): Promise<number> {
       const late = await finishStalledRuns({
         gh,
         now: nowIso,
-        maxAttempts: cfg.limits?.retry_cap ?? 3,
+        maxAttempts: cfg.limits?.retry_cap ?? limit("retry_cap"),
+        requestAttempts: cfg.limits?.request_attempts ?? limit("request_attempts"),
         publish: (workItem, pr) => publishReport({ gh, workItem, pr, now: nowIso() }),
         log: (l) => process.stdout.write(`${l}\n`),
       });
@@ -2386,7 +2523,7 @@ async function rollupCommand(args: Args): Promise<number> {
   if (args["plan"] !== true) {
     try {
       const { sweep } = await import("./commands/sweep.js");
-      const swept = await sweep({ gh, now: nowIso(), maxAttempts: cfg.limits?.retry_cap ?? 3, force: args["sweep"] === true });
+      const swept = await sweep({ gh, now: nowIso(), maxAttempts: cfg.limits?.retry_cap ?? limit("retry_cap"), requestAttempts: cfg.limits?.request_attempts ?? limit("request_attempts"), force: args["sweep"] === true });
       for (const a of swept.actions) process.stdout.write(`sweep: ${a}\n`);
     } catch (e) {
       process.stdout.write(`sweep could not run: ${e instanceof Error ? e.message : String(e)}\n`);
@@ -2542,7 +2679,7 @@ async function budgetSettleCommand(args: Args): Promise<number> {
   }
   let detUsd = creditsToUsd(str("detection-aic"));
   const detDir = str("detection-dir");
-  if (detUsd === null && detDir !== undefined) detUsd = detectionUsd(detDir, str("detection-model") ?? "claude-haiku-5-5", (l) => process.stdout.write(`${l}\n`));
+  if (detUsd === null && detDir !== undefined) detUsd = detectionUsd(detDir, str("detection-model") ?? DETECTION.model, (l) => process.stdout.write(`${l}\n`));
   const gh = new GitHub({ repo: requireRepo() });
   const { chargeStep } = await import("./commands/budget-store.js");
   try {
@@ -3133,8 +3270,6 @@ async function talkCommand(second: string | undefined, args: Args): Promise<numb
   if (apiKey === "") die("ANTHROPIC_API_KEY is not set, so the conversation cannot be held");
   const cfg = await factoryConfig();
   const { talkRun } = await import("./commands/talk-run.js");
-  // Someone is waiting for the answer: writes are checked while it is written.
-  (await import("./lib/dataref.js")).checkWritesLater();
   const server = process.env["GITHUB_SERVER_URL"] ?? "https://github.com";
   const actionsRun = Number(process.env["GITHUB_RUN_ID"] ?? "") || Date.now();
   const repo = requireRepo();
@@ -3257,6 +3392,16 @@ async function liveCommand(second: string | undefined, args: Args): Promise<numb
     const capCredits = typeof args["cap-credits"] === "string" ? Number(args["cap-credits"]) : NaN;
     const server = process.env["GITHUB_SERVER_URL"] ?? "https://github.com";
     const runId = process.env["GITHUB_RUN_ID"];
+    // The steps the status line lists come from the plan that runs this pipeline.
+    const { rolesInOrder } = await import("./commands/run-plan.js");
+    const planNow = (): readonly string[] | null => {
+      try {
+        const doc = JSON.parse(read("/tmp/gh-aw/agent/bsf/work-item.json", "utf8")) as { pipeline?: unknown };
+        return typeof doc.pipeline === "string" ? rolesInOrder(doc.pipeline) : null;
+      } catch {
+        return null;
+      }
+    };
     const reporter = new live.LiveReporter(
       {
         readLog: (offset) => {
@@ -3326,6 +3471,7 @@ async function liveCommand(second: string | undefined, args: Args): Promise<numb
         capUsd: Number.isFinite(capCredits) ? capCredits / 100 : null,
         attempt: typeof args["attempt"] === "string" ? Math.max(1, Number(args["attempt"]) || 1) : 1,
         redactValues,
+        plan: planNow,
         links: {
           ...(runId === undefined ? {} : { run: `${server}/${repo}/actions/runs/${runId}` }),
           ...(process.env["BSF_DASHBOARD_URL"] === undefined || workItem === null ? {} : { dashboard: `${process.env["BSF_DASHBOARD_URL"]}/request?id=${workItem}` }),
@@ -3788,7 +3934,7 @@ async function scratchCommand(args: Args): Promise<number> {
   return 0;
 }
 
-async function sandboxCommandCli(second: string | undefined, args: Args, third?: string): Promise<number> {
+async function sandboxCommandCli(second: string | undefined, args: Args, third?: string, fourth?: string): Promise<number> {
   if (second === "scratch") return scratchCommand(args);
   if (second === "start") {
     // --if-present: the gates run on every PR, including those opened before
@@ -3845,6 +3991,15 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
         log: (l) => process.stdout.write(`${l}\n`),
       });
       setOutput("app_url", served.url ?? "");
+      // Beside the app, a way for the agent to start it again with other
+      // settings (`bsf sandbox restart --set`). It keeps the sandbox's
+      // environment in memory on the runner, never where the agent can read it.
+      if (served.url !== null) {
+        const { spawnControl } = await import("./commands/sandbox-settings.js");
+        const { readPortsRecord } = await import("./lib/ports.js");
+        const chosen = readPortsRecord(readFileSync(infoFile, "utf8"));
+        spawnControl({ workspace, infoFile, env: r.resolvedEnv, ...(chosen === null ? {} : { port: chosen.control }) });
+      }
       // An app the manifest says to run that never answered is a failure of
       // this step, not a quiet note for the agent to trip over: the role
       // cannot verify anything without it (fix 1).
@@ -3854,6 +4009,71 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
       }
     }
     return 0;
+  }
+  if (second === "restart") {
+    // `bsf sandbox restart [--set KEY=VALUE]... [--local]`: start the app again
+    // with extra settings for one check. Values are never printed.
+    const set: string[] = [];
+    const argv = process.argv;
+    for (let i = 0; i < argv.length - 1; i += 1) if (argv[i] === "--set") set.push(argv[i + 1] as string);
+    const { askControl, controlUrl, checkSettings, restartApp } = await import("./commands/sandbox-settings.js");
+    let report: { ok: boolean; message: string };
+    if (args["local"] === true) {
+      const loaded = loadManifest(process.cwd());
+      if (loaded.kind !== "ok") {
+        process.stderr.write("there is no usable sandbox here, so there is no app to start again\n");
+        return 1;
+      }
+      const blob = process.env["FACTORY_SANDBOX_ENV"];
+      const checked = checkSettings(loaded.manifest, set, blob);
+      if (!checked.ok) {
+        process.stderr.write(`not restarted: ${checked.problems.join("; ")}\n`);
+        return 1;
+      }
+      const { sandboxEnv } = await import("./commands/sandbox.js");
+      report = await restartApp({
+        manifest: loaded.manifest,
+        workspace: process.env["GITHUB_WORKSPACE"] ?? process.cwd(),
+        env: sandboxEnv(loaded.manifest, blob).env,
+        settings: checked.settings,
+        ...(blob === undefined ? {} : { secretBlob: blob }),
+      });
+    } else {
+      report = await askControl(controlUrl(), set);
+    }
+    (report.ok ? process.stdout : process.stderr).write(`${report.message}\n`);
+    return report.ok ? 0 : 1;
+  }
+  if (second === "control") {
+    // The runner's side of `restart`: started beside the app by `start --serve`.
+    const loaded = loadManifest(process.cwd());
+    if (loaded.kind !== "ok") die("no usable sandbox here");
+    const { readFileSync: readSync } = await import("node:fs");
+    const env = JSON.parse(readSync(0, "utf8")) as Record<string, string>;
+    const { controlHandler, runHandler, serveControl, CONTROL_PORT } = await import("./commands/sandbox-settings.js");
+    const workspace = typeof args["workspace"] === "string" ? args["workspace"] : process.cwd();
+    const infoFile = typeof args["info-file"] === "string" ? args["info-file"] : "/tmp/gh-aw/agent/bsf/app.json";
+    const blob = process.env["FACTORY_SANDBOX_ENV"];
+    serveControl(
+      typeof args["port"] === "string" ? Number(args["port"]) : CONTROL_PORT,
+      controlHandler({ manifest: loaded.manifest, workspace, env, infoFile, ...(blob === undefined ? {} : { secretBlob: blob }) }),
+      runHandler({ manifest: loaded.manifest, workspace, env, ...(blob === undefined ? {} : { secretBlob: blob }) }),
+    );
+    return await new Promise<number>(() => undefined);
+  }
+  if (second === "run") {
+    // `bsf sandbox run test|build|coverage|check NAME`: one of the manifest's own
+    // commands, run on the runner beside the app (open network), with secrets redacted.
+    const wanted = third;
+    const check = fourth;
+    if (wanted !== "test" && wanted !== "build" && wanted !== "coverage" && wanted !== "check") die("usage: bsf sandbox run test|build|coverage|check NAME");
+    if (wanted === "check" && check === undefined) die("usage: bsf sandbox run check NAME");
+    const { askRun } = await import("./commands/sandbox-run.js");
+    const { controlUrl } = await import("./commands/sandbox-settings.js");
+    const report = await askRun(controlUrl(), wanted === "check" ? { name: "check", check: check as string } : { name: wanted });
+    if (report.output !== "") process.stdout.write(report.output.endsWith("\n") ? report.output : `${report.output}\n`);
+    (report.ok ? process.stdout : process.stderr).write(`${report.message}\n`);
+    return report.ok ? 0 : (report.exitCode ?? 1) || 1;
   }
   if (second === "walkthrough-check") {
     const { walkthroughCheckCommand } = await import("./commands/sandbox-cli.js");
@@ -4177,9 +4397,8 @@ async function modelsCommand(): Promise<number> {
     return 1;
   }
   for (const r of roles) setOutput(`model_${r}`, models[r] ?? "");
-  // A factory set up before the briefer existed names no model for it; the
-  // spec's, which is the one chosen for writing, stands in until it does.
-  setOutput("model_briefer", models["briefer"] ?? models["spec"] ?? "");
+  // A role a later release added borrows its stand-in's model until factory.yaml names one.
+  for (const r of Object.keys(STAND_INS)) setOutput(`model_${r}`, modelOrStandIn(cfg, r) ?? "");
   setOutput("garden_max_prs", String(cfg.pipelines?.["gardening"]?.max_prs_per_run ?? 5));
   for (const r of roles) process.stdout.write(`${r}: ${models[r] ?? ""}\n`);
   return 0;
@@ -4387,7 +4606,9 @@ async function localHookCommand(args: Args): Promise<number> {
     for (const t of targets) process.stdout.write(`${agents.installAgent(t, { env, repo, repoPath, at }).note}\n`);
     process.stdout.write(
       `From now on a message to ${targets.length === 1 ? "that agent" : "those agents"} that corrects it is sent to ${repo} as a hardening request, ` +
-        `redacted and cut short. See what was sent with: bsf local-hook --sent. Remove it any time with: bsf local-hook --uninstall\n`,
+        `redacted and cut short. Every message you send is also kept in a private file on this computer, which the factory reads when it looks for corrections. ` +
+        `It is never sent anywhere. Delete it with: bsf local-hook --forget --repo ${repo}. See what was sent with: bsf local-hook --sent. ` +
+        `Remove the hook any time with: bsf local-hook --uninstall\n`,
     );
     return 0;
   }
@@ -4395,6 +4616,17 @@ async function localHookCommand(args: Args): Promise<number> {
   // What this machine has sent. The hook reads what someone types at an agent
   // and turns it into a work item in a repository, so this is how they answer
   // "what left my machine" without going and reading that repository.
+  // Delete the private copy of what was typed, for one repository.
+  if (args["forget"] === true) {
+    if (repo === undefined || repo === "") die("usage: bsf local-hook --forget --repo OWNER/NAME");
+    process.stdout.write(
+      lh.forgetSaid(lh.saidPath(repo))
+        ? `deleted what this computer saved of your messages for ${repo}\n`
+        : `nothing was saved on this computer for ${repo}\n`,
+    );
+    return 0;
+  }
+
   if (args["sent"] === true) {
     process.stdout.write(`${lh.renderSent(lh.readSent())}\n`);
     return 0;
@@ -4430,6 +4662,8 @@ async function localHookCommand(args: Args): Promise<number> {
   // alone needs a reply, and gets it first so nothing below can delay it.
   const agent = typeof named === "string" && agents.isHookAgent(named) ? named : "claude-code";
   if (agent === "cursor") process.stdout.write('{"continue":true}');
+  // Gemini CLI reads a hook's stdout as JSON, so it gets an empty object.
+  if (agent === "gemini-cli") process.stdout.write("{}");
   try {
     if (repo === undefined || repo === "") return 0;
     const run = agents.runHook({
@@ -4440,6 +4674,9 @@ async function localHookCommand(args: Args): Promise<number> {
       who: process.env["USER"] ?? process.env["USERNAME"] ?? "local",
       now: nowIso(),
     });
+    // Every message goes to a private file on this computer, which mining reads.
+    // It is never sent anywhere. What follows sends only a judged correction.
+    if (run.said !== undefined) lh.recordSaid(lh.saidPath(repo), run.said);
     const c = run.capture;
     if (!c.send || c.key === undefined || c.title === undefined || c.body === undefined) return 0;
     if (lh.alreadySent(c.key)) return 0;
@@ -4502,6 +4739,7 @@ async function contributeCorrectionsCommand(args: Args): Promise<number> {
 
   const report = await mineCorrections({
     repoPath,
+    ...(typeof args["repo"] === "string" ? { repo: args["repo"] } : {}),
     ...(exclude === undefined ? {} : { excludeSessions: exclude }),
   });
   process.stdout.write(`${report.note}\n`);
@@ -4703,11 +4941,7 @@ async function writeSpecCommand(id: string | undefined, args: Args): Promise<num
   if (id === undefined || typeof from !== "string") die("usage: bsf write-spec ID --from PATH");
   if (await stoppedOnBudget("spec")) return 0;
   const r = await writeSpec(new GitHub({ repo: requireRepo() }), id, from, nowIso(), await specGate(args));
-  process.stdout.write(
-    `spec stored on ${r.id}` +
-      `${r.declaredTestEdits.length > 0 ? `; declares ${r.declaredTestEdits.length} test edit(s)` : ""}\n`,
-  );
-  setOutput("declared_test_edits", r.declaredTestEdits.join(","));
+  process.stdout.write(`spec stored on ${r.id}\n`);
   return 0;
 }
 
@@ -4838,6 +5072,7 @@ async function reportCommand(second: string | undefined, args: Args): Promise<nu
       gh, dir, role, workItem, attempt: Number.isInteger(attempt) && attempt > 0 ? attempt : 1, now: nowIso(),
       ...(typeof args["commit"] === "string" && args["commit"] !== "" ? { commit: args["commit"] } : {}),
       ...(notes.length === 0 ? {} : { notes }),
+      complete: await cheapComplete(),
     });
     if (r === null) {
       process.stdout.write(`the ${role} wrote no report\n`);
@@ -4937,6 +5172,7 @@ async function reportCommand(second: string | undefined, args: Args): Promise<nu
       extraFocus: (extra.focus ?? []).filter((f) => f.title !== "" && f.detail !== ""),
       links: extra.links ?? [],
       now: nowIso(),
+      complete: await cheapComplete(),
     });
     writeFileSync(out, r.body);
     writeFileSync(`${out}.problems.json`, JSON.stringify(r.problems));
@@ -5069,8 +5305,26 @@ async function reviewWriteCommand(args: Args): Promise<number> {
 async function gatesTests(args: Args): Promise<number> {
   const cfg = await factoryConfig();
   const gh = new GitHub({ repo: requireRepo() });
-  const test = sandboxCommand("test");
   const existingCheck = cfg.existing_ci?.test_check ?? null;
+
+  // The default branch's command grades the pull request. A pull request that
+  // changes how tests run is judged both ways: this old way first, then its
+  // own new way (below). With no usable old way (a repair exists for that),
+  // the new way is all there is, and that is recorded in the summary.
+  const checkout = process.cwd();
+  const waysIn = (root: string) => ({
+    test: sandboxCommand("test", root),
+    cmds: { test: sandboxCommandText("test", root), build: sandboxCommandText("build", root), coverage: sandboxCommandText("coverage", root) },
+  });
+  const oldWay = waysIn(judgeRoot());
+  const newWay = judgeRoot() === checkout ? oldWay : waysIn(checkout);
+  const { onlyNewWay, alsoNewWay } = pickWays(
+    { usable: oldWay.test.kind === "command" || oldWay.test.kind === "none", cmds: oldWay.cmds },
+    { runs: newWay.test.kind === "command", cmds: newWay.cmds },
+    judgeRoot() !== checkout,
+  );
+  const way = onlyNewWay ? newWay : oldWay;
+  const test = way.test;
 
   // Not knowing how to test a repo is not the same as the repo having no
   // tests. Reported neutral, it read as "nothing to run" on a repo with a
@@ -5112,45 +5366,11 @@ async function gatesTests(args: Args): Promise<number> {
     }
     if (closed !== null) env = closed;
   }
-  // A command that deselects tests can still exit 0, and the coverage command
-  // replaces the test command when it is set. Either one is a failed sandbox,
-  // including when an existing CI check would have been read as a pass.
-  const dropped = manifestDropsTests(
-    {
-      test: test.kind === "command" ? test.command : null,
-      coverage: sandboxCommandText("coverage"),
-    },
-    env,
-  );
-  if (dropped !== null) {
-    process.stdout.write(`${dropped}\n`);
-    await maybeReportCheck(args, "failure", "Tests were deselected", dropped, "factory/gate-tests");
-    setOutput("tests_source", "deselected");
-    return 1;
-  }
-  const result = await runTestsGate({
-    gh,
-    commit: headSha(),
-    existingCheck,
-    // The build first, where the manifest has one: a test command is written
-    // to follow it (dotnet test --no-build, a compiled test binary), and the
-    // sandbox start runs only the install.
-    command:
-      test.kind === "command"
-        ? (() => {
-            // The coverage command is the tests run so they also write the
-            // report the coverage gate reads: one run, not two.
-            const run = sandboxCommandText("coverage") ?? test.command;
-            const build = sandboxCommandText("build");
-            return build === null ? run : `${build} && ${run}`;
-          })()
-        : null,
-    root: process.cwd(),
-    ...(env === undefined ? {} : { env }),
-    // The sandbox was left down because the repo's own check judges this
-    // commit. If that check never reports, the gate runs the tests itself,
-    // and only then is the sandbox worth starting.
-    ...(env === undefined && test.kind === "command" && existingCheck !== null
+  // The sandbox was left down because the repo's own check judges this
+  // commit. If that check never reports, the gate runs the tests itself,
+  // and only then is the sandbox worth starting.
+  const prepare =
+    env === undefined && test.kind === "command" && existingCheck !== null
       ? {
           prepare: async () => {
             const { startSandbox, closedEnv } = await import("./commands/sandbox.js");
@@ -5163,8 +5383,40 @@ async function gatesTests(args: Args): Promise<number> {
             return closedEnv(workspace) ?? undefined;
           },
         }
-      : {}),
+      : {};
+  // The build first, where the manifest has one: a test command is written to
+  // follow it (dotnet test --no-build, a compiled test binary), and the sandbox
+  // start runs only the install. The coverage command is the tests run so they
+  // also write the report the coverage gate reads: one run, not two.
+  const oldResult = await runTestsGate({
+    gh,
+    commit: headSha(),
+    existingCheck,
+    command: test.kind === "command" ? testChain(way.cmds) : null,
+    root: process.cwd(),
+    ...(env === undefined ? {} : { env }),
+    ...prepare,
   });
+  let result: TestsGateResult = oldResult;
+  if (onlyNewWay) {
+    result = {
+      ...oldResult,
+      summary: `The default branch has no usable way to run the tests, so this pull request's own way was used. That is recorded, not failed. ${oldResult.summary}`,
+    };
+  } else if (alsoNewWay) {
+    // Judged both ways: the default branch's command above, this pull
+    // request's own command now, so what the change does to the run shows.
+    const newResult = await runTestsGate({
+      gh,
+      commit: headSha(),
+      existingCheck: null,
+      command: testChain(newWay.cmds),
+      root: process.cwd(),
+      ...(env === undefined ? {} : { env }),
+      ...prepare,
+    });
+    result = bothWays(oldResult, newResult);
+  }
   process.stdout.write(`${result.summary}\n`);
   await maybeReportCheck(
     args,
@@ -5205,8 +5457,12 @@ async function mineCommand(args: Args): Promise<number> {
       ? args["exclude"].split(",").map((s) => s.trim()).filter((s) => s !== "")
       : undefined;
 
+  const remote = await gitRemote(repoPath);
+  const slug = process.env["GITHUB_REPOSITORY"] ?? (remote === "" ? null : repoSlug(remote));
+
   const report = await mineCorrections({
     repoPath,
+    ...(typeof args["repo"] === "string" ? { repo: args["repo"] } : slug === null ? {} : { repo: slug }),
     ...(sources === undefined ? {} : { sources }),
     ...(exclude === undefined ? {} : { excludeSessions: exclude }),
   });
@@ -5222,8 +5478,6 @@ async function mineCommand(args: Args): Promise<number> {
       `${fromRepo.prose.length} written rule(s)\n`,
   );
 
-  const remote = await gitRemote(repoPath);
-  const slug = process.env["GITHUB_REPOSITORY"] ?? (remote === "" ? null : repoSlug(remote));
   const fromGithubReal = await mineGithub({
     repo: slug,
     gh: ghAt(repoPath),
@@ -5241,6 +5495,16 @@ async function mineCommand(args: Args): Promise<number> {
       ? args["out"]
       : (explicitMerge ?? ".factory/guardrails/candidates.json");
   const mergeInto = explicitMerge ?? (!force && existsSync(out) ? out : undefined);
+  // What an older version stored of a person's words comes out before anything is merged into it.
+  if (mergeInto !== undefined && existsSync(mergeInto)) {
+    const { stripQuotes } = await import("./lib/candidate-rules.js");
+    const cleaned = stripQuotes(JSON.parse(readFileSync(mergeInto, "utf8")) as import("./lib/types.js").CandidatesFile);
+    if (cleaned.removed > 0) {
+      writeFileSync(mergeInto, `${JSON.stringify(cleaned.file, null, 2)}\n`);
+      process.stdout.write(`took ${cleaned.removed} quoted message(s) out of ${mergeInto}\n`);
+    }
+  }
+  process.stdout.write(`${await visibilityNote(slug)}\n`);
   const classes = typeof args["classes"] === "string" ? args["classes"] : undefined;
   const done = await assembleMine({
     session: report,
@@ -5265,6 +5529,22 @@ async function mineCommand(args: Args): Promise<number> {
   for (const line of done.lines) process.stdout.write(`${line}\n`);
   setOutput("mined", done.code === 0 ? "done" : "pending");
   return done.code;
+}
+
+/**
+ * A plain line on who can read what mining writes. The repo only ever gets
+ * the rule and where it came from, never what a person typed, so this is true
+ * for a public repo and a private one. It says which one this is.
+ */
+async function visibilityNote(slug: string | null): Promise<string> {
+  const never = "What you typed to your own agents stays on this computer. The repo only gets the rule and where it came from.";
+  if (slug === null) return `Could not tell whether this repository is public. ${never}`;
+  try {
+    const info = await new GitHub({ repo: slug }).get<{ private?: boolean }>(`repos/${slug}`);
+    return info.private === true ? `This repository is private. ${never}` : `This repository is public, so anyone can read what mining writes into it. ${never} Nothing quoted is stored.`;
+  } catch {
+    return `Could not tell whether this repository is public. ${never}`;
+  }
 }
 
 async function gitRemote(root: string): Promise<string> {
@@ -5324,7 +5604,7 @@ async function scoreCommand(args: Args): Promise<number> {
   const rubrics = loadRubrics(".factory/definition/rubrics");
   if (rubrics.length === 0) die("the factory has no rubrics installed");
 
-  const grader = process.env["FACTORY_GRADER_PROVIDER"] ?? "anthropic:messages:claude-haiku-5-5";
+  const grader = process.env["FACTORY_GRADER_PROVIDER"] ?? `anthropic:messages:${modelFor(await factoryConfig(), "scorer")}`;
   const repeat = typeof args["repeat"] === "string" ? Number(args["repeat"]) : 2;
   const report = await runScorers({
     rubrics,
@@ -5347,13 +5627,10 @@ async function scoreCommand(args: Args): Promise<number> {
 }
 
 main(process.argv.slice(2))
-  .then(async (code) => {
-    await (await import("./lib/dataref.js")).checkWrites();
+  .then((code) => {
     process.exit(code);
   })
-  .catch(async (err: unknown) => {
+  .catch((err: unknown) => {
     process.stderr.write(`bsf: ${(err as Error).message ?? String(err)}\n`);
-    // What was written before the failure is still owed its check.
-    await (await import("./lib/dataref.js")).checkWrites().catch(() => undefined);
     process.exit(2);
   });

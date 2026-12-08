@@ -22,8 +22,10 @@ import {
   uninstallAll,
   withCursorHook,
   withHermesHook,
+  withNestedHook,
   withoutCursorHook,
   withoutHermesHook,
+  withoutNestedHook,
   type Consent,
   type HookAgent,
   type HookEnv,
@@ -50,6 +52,7 @@ function computer(opts: { platform?: NodeJS.Platform; path?: readonly string[] }
     hermesHome: join(home, ".hermes"),
     piHome: join(home, ".pi", "agent"),
     kiloHome: join(home, ".config", "kilo"),
+    codexHome: join(home, ".codex"),
   };
   return { env, home, repo };
 }
@@ -75,12 +78,14 @@ describe("which agents this computer has", () => {
     mkdirSync(env.piHome, { recursive: true });
     mkdirSync(env.kiloHome, { recursive: true });
     mkdirSync(env.hermesHome, { recursive: true });
+    mkdirSync(join(home, ".codex"), { recursive: true });
+    mkdirSync(join(home, ".gemini"), { recursive: true });
     expect(detectAgents(env, repo)).toEqual([...HOOK_AGENTS]);
   });
 
   it("finds an agent that is installed but has never been opened, by its command", () => {
-    const { env, repo } = computer({ path: ["pi", "kilocode", "hermes"] });
-    expect(detectAgents(env, repo)).toEqual(["pi", "kilo-code", "hermes-agent"]);
+    const { env, repo } = computer({ path: ["pi", "kilocode", "hermes", "codex", "gemini"] });
+    expect(detectAgents(env, repo)).toEqual(["pi", "kilo-code", "hermes-agent", "codex", "gemini-cli"]);
   });
 
   it("counts an agent folder inside the checkout", () => {
@@ -207,6 +212,8 @@ describe("what the engine does with a message", () => {
       pi: { prompt: CORRECTION, cwd: repo },
       "kilo-code": { prompt: CORRECTION, cwd: `${repo}/sub` },
       "hermes-agent": { cwd: repo, extra: { user_message: CORRECTION, platform: "cli" } },
+      codex: { prompt: CORRECTION, cwd: repo, session_id: "s", hook_event_name: "UserPromptSubmit" },
+      "gemini-cli": { prompt: CORRECTION, cwd: repo, session_id: "s", hook_event_name: "BeforeAgent" },
     };
     for (const agent of HOOK_AGENTS) {
       const run = send(agent, payloads[agent], repo, [yes(agent, repo)]);
@@ -234,9 +241,9 @@ describe("what the engine does with a message", () => {
     expect(run.capture.send).toBe(false);
   });
 
-  it("prints nothing for any agent but Cursor, which needs {continue:true} even when it ignores the message", () => {
+  it("prints nothing for any agent but Cursor ({continue:true}) and Gemini CLI ({}), even when it ignores the message", () => {
     for (const agent of HOOK_AGENTS) {
-      const want = agent === "cursor" ? '{"continue":true}' : "";
+      const want = agent === "cursor" ? '{"continue":true}' : agent === "gemini-cli" ? "{}" : "";
       expect(send(agent, { prompt: CORRECTION, cwd: "/work/r", workspace_roots: ["/work/r"] }, "/work/r", [yes(agent, "/work/r")]).stdout).toBe(want);
       expect(runHook({ agent, stdin: "garbage", consents: [], who: "p", now: NOW }).stdout).toBe(want);
     }
@@ -319,6 +326,8 @@ describe("installing and removing, per agent, against a made-up home", () => {
         "hermes-agent": [join(env.hermesHome, "config.yaml"), "# mine\nmodel: x\n"],
         pi: [join(env.piHome, "extensions", "theirs.js"), "export default function () {}\n"],
         "kilo-code": [join(env.kiloHome, "plugin", "theirs.js"), "export default {}\n"],
+        codex: [join(home, ".codex", "hooks.json"), `${JSON.stringify({ Stop: [{ hooks: [{ type: "command", command: "./stop.sh" }] }] }, null, 2)}\n`],
+        "gemini-cli": [join(home, ".gemini", "settings.json"), `${JSON.stringify({ theme: "dark", hooks: { AfterAgent: [{ hooks: [{ type: "command", command: "./a.sh" }] }] } }, null, 2)}\n`],
       };
       const [file, text] = files[agent];
       put(file, text);
@@ -415,5 +424,50 @@ describe("the commands written into agents' settings", () => {
   it("give Hermes a command it can split like a POSIX shell: forward slashes, no cmd", () => {
     const c = agentCommand("hermes-agent", "o/r", "C:\\Work\\r", "win32");
     expect(c).toBe('"C:/Work/r/.factory/bin/bsf.cmd" local-hook --agent hermes-agent --repo o/r --repo-path "C:/Work/r"');
+  });
+});
+
+describe("what is saved the moment a message is sent", () => {
+  it("hands back every message exactly as typed, for every agent, correction or not", () => {
+    const repo = "/work/r";
+    for (const agent of HOOK_AGENTS) {
+      const run = runHook({
+        agent,
+        stdin: JSON.stringify({ prompt: ORDINARY, cwd: repo, session_id: "s1", workspace_roots: [repo], extra: { user_message: ORDINARY, platform: "cli" } }),
+        repoPath: repo,
+        consents: [yes(agent, repo)],
+        who: "p",
+        now: NOW,
+        platform: "linux",
+      });
+      expect(run.capture.send, agent).toBe(false);
+      expect(run.said, agent).toEqual({ at: NOW, agent, session: "s1", folder: repo, text: ORDINARY });
+    }
+  });
+
+  it("saves nothing in a folder the person did not turn it on for", () => {
+    const run = runHook({ agent: "pi", stdin: JSON.stringify({ prompt: ORDINARY, cwd: "/work/other" }), repoPath: "/work/r", consents: [yes("pi", "/work/r")], who: "p", now: NOW, platform: "linux" });
+    expect(run.said).toBeUndefined();
+  });
+});
+
+describe("Codex and Gemini CLI settings", () => {
+  it("adds one entry at the right place and takes only that entry out", () => {
+    const cmd = agentCommand("codex", "o/r", "/work/r", "linux");
+    const codex = { Stop: [{ hooks: [{ type: "command", command: "./stop.sh" }] }] };
+    const on = withNestedHook(codex, null, "UserPromptSubmit", cmd, "/work/r", "linux")!;
+    expect((on["UserPromptSubmit"] as { hooks: { type: string }[] }[])[0]?.hooks[0]?.type).toBe("command");
+    expect(withNestedHook(on, null, "UserPromptSubmit", cmd, "/work/r", "linux")).toBeNull();
+    expect(withoutNestedHook(on, null, "UserPromptSubmit", "/work/r", "linux")).toEqual(codex);
+
+    const gemini = { theme: "dark" };
+    const g = withNestedHook(gemini, "hooks", "BeforeAgent", cmd, "/work/r", "linux")!;
+    expect((g["hooks"] as Record<string, unknown>)["BeforeAgent"]).toHaveLength(1);
+    expect(withoutNestedHook(g, "hooks", "BeforeAgent", "/work/r", "linux")).toEqual(gemini);
+  });
+
+  it("tells the person to trust the Codex hook", () => {
+    const { env, repo } = computer();
+    expect(installAgent("codex", { env, repo: "o/r", repoPath: repo, at: NOW }).note).toContain("/hooks");
   });
 });

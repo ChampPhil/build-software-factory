@@ -4,6 +4,7 @@ import { createConnection } from "node:net";
 import { dirname, join } from "node:path";
 import { sandboxSettings } from "../lib/settings.js";
 import { HOST_APP_PORT } from "./sandbox.js";
+import { readPortsRecord } from "../lib/ports.js";
 
 /**
  * `bsf browser serve`: run the browser on the runner, outside the agent's firewall.
@@ -90,7 +91,7 @@ const objectAt = (from: Record<string, unknown>, key: string): Record<string, un
  *
  * @param current - the config file's text, or null when there is none
  */
-export function withSecureOrigin(current: string | null): string {
+export function withSecureOrigin(current: string | null, origin: string = APP_ORIGIN): string {
   const cfg = parseConfig(current);
   const browser = objectAt(cfg, "browser");
   const name = browser["browserName"];
@@ -98,7 +99,7 @@ export function withSecureOrigin(current: string | null): string {
   const launch = objectAt(browser, "launchOptions");
   const args = Array.isArray(launch["args"]) ? (launch["args"] as unknown[]).filter((a): a is string => typeof a === "string") : [];
   const named = args.filter((a) => a.startsWith(SECURE_FLAG)).flatMap((a) => a.slice(SECURE_FLAG.length).split(","));
-  const origins = [...new Set([...named, APP_ORIGIN].filter(Boolean))];
+  const origins = [...new Set([...named, origin].filter(Boolean))];
   const launchOptions = {
     ...launch,
     channel: launch["channel"] ?? BROWSER_CHANNEL,
@@ -126,14 +127,14 @@ export function withRemoteBrowser(current: string | null, port: number): string 
  *
  * @param port - the port to listen on
  */
-export function serverLaunchOptions(port: number): {
+export function serverLaunchOptions(port: number, origin: string = APP_ORIGIN): {
   readonly channel: string;
   readonly host: string;
   readonly port: number;
   readonly wsPath: string;
   readonly args: readonly string[];
 } {
-  return { channel: BROWSER_CHANNEL, host: "0.0.0.0", port, wsPath: "/", args: [SECURE_FLAG + APP_ORIGIN] };
+  return { channel: BROWSER_CHANNEL, host: "0.0.0.0", port, wsPath: "/", args: [SECURE_FLAG + origin] };
 }
 
 /**
@@ -225,10 +226,20 @@ function writeCliConfig(root: string, change: (current: string | null) => string
 export async function browserServe(opts: {
   readonly root: string;
   readonly port?: number;
+  /** The sandbox's info file, where the ports chosen for this run are written. */
+  readonly infoFile?: string;
   readonly log?: (line: string) => void;
 }): Promise<{ readonly served: boolean; readonly why: string }> {
   const log = opts.log ?? ((l: string) => process.stdout.write(`${l}\n`));
-  const port = opts.port ?? BROWSER_PORT;
+  // The ports come from the sandbox's info file: the app may not be on the default one.
+  let chosen: ReturnType<typeof readPortsRecord> = null;
+  try {
+    chosen = readPortsRecord(readFileSync(opts.infoFile ?? "/tmp/gh-aw/agent/bsf/app.json", "utf8"));
+  } catch {
+    chosen = null;
+  }
+  const port = opts.port ?? chosen?.browser ?? BROWSER_PORT;
+  const origin = chosen?.app == null ? APP_ORIGIN : `http://host.docker.internal:${chosen.app}`;
   let yaml: string | null = null;
   try {
     yaml = readFileSync(join(opts.root, ".factory/definition/factory.yaml"), "utf8");
@@ -242,9 +253,9 @@ export async function browserServe(opts: {
   // First, whatever happens next: a browser left in the agent's container
   // needs the app's origin treated as secure too.
   try {
-    writeCliConfig(opts.root, withSecureOrigin);
+    writeCliConfig(opts.root, (current) => withSecureOrigin(current, origin));
   } catch (e) {
-    log(`could not write the browser's settings (${(e as Error).message}); a browser in the container will not treat ${APP_ORIGIN} as secure`);
+    log(`could not write the browser's settings (${(e as Error).message}); a browser in the container will not treat ${origin} as secure`);
   }
   if (!sandboxSettings(yaml).openNetwork) return done(false, "sandbox.open_network is off: the browser stays in the agent's container, behind the sandbox's egress list");
 
@@ -283,7 +294,7 @@ export async function browserServe(opts: {
 
   const out = openSync(join(temp, "bsf-browser-server.log"), "a");
   const core = join(dirname(cli), "index.js");
-  const child = spawn(process.execPath, ["--input-type=module", "-e", BROWSER_SERVER_SOURCE, core, JSON.stringify(serverLaunchOptions(port))], {
+  const child = spawn(process.execPath, ["--input-type=module", "-e", BROWSER_SERVER_SOURCE, core, JSON.stringify(serverLaunchOptions(port, origin))], {
     env,
     detached: true,
     stdio: ["ignore", out, out],

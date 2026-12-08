@@ -11,7 +11,7 @@ import { repoBarLabel } from "@/lib/repo-label";
 import { isDemo } from "@/lib/demo";
 import { completeGithubLogin, needsRefresh, refreshSession, REFRESH_MARGIN_MS } from "@/lib/github-login";
 import { GitHubClient } from "@/lib/github";
-import { useClient, useFactorySettings, useGuardrails, useIndex, useIssues, useLedger, useLive, usePulls, useVerdicts, useWorkItems, type Loaded } from "@/lib/data";
+import { useClient, useFactorySettings, useGuardrails, useIndex, useIssues, useLedger, useLive, useRepoBlock, usePulls, useVerdicts, useWorkItems, type Loaded } from "@/lib/data";
 import { settleLive, signalsFrom } from "@/lib/truth";
 import { needSignal, useAttentionSignals } from "@/lib/notify";
 import type { Blocked, LiveFile } from "@/lib/types";
@@ -19,6 +19,8 @@ import { blockedIndicator } from "@/lib/blocked";
 import { runAction, sweep, type Held, type HeldData } from "@/lib/optimistic";
 import { issueOf, needsFrom, requestsFrom, requestIds, statusName } from "@/lib/view";
 import type { FirstRequest, PendingRequest } from "@/lib/request";
+import { ACCOUNT_SETTINGS } from "@/lib/blocked";
+import { outcomeWords, watchDispatch } from "@/lib/dispatch-watch";
 import { SignIn } from "@/components/sign-in";
 import { Landing } from "@/components/landing";
 import { RequestForm } from "@/components/request-form";
@@ -343,6 +345,14 @@ function SignedIn({
         {
           say: toast,
           refresh: bump,
+          // A button that started a workflow says how that run ended, where it was clicked.
+          watch: (d, slot) => {
+            if (client === null || demo) return;
+            void watchDispatch(client, d).then((o) => {
+              toast(outcomeWords(d.what, o), slot);
+              bump();
+            });
+          },
           hold: (k) => setHeld((h) => ({ ...h, [k]: Date.now() })),
           release: (k) =>
             setHeld((h) => {
@@ -353,7 +363,7 @@ function SignedIn({
         key,
         explain,
       ),
-    [toast, bump],
+    [toast, bump, client, demo],
   );
   const heldData: HeldData = {
     pulls: pulls.state === "ready" ? pulls.data : null,
@@ -439,8 +449,11 @@ function SignedIn({
   const openDocs = useWorkItems(client, openIds);
   const blocks: Record<string, Blocked> = {};
   if (openDocs.state === "ready") for (const [id, d] of Object.entries(openDocs.data)) if (d.blocked !== undefined) blocks[id] = d.blocked;
+  const repoBlockRaw = useRepoBlock(client, version);
+  const repoBlock = repoBlockRaw.state === "ready" ? repoBlockRaw.data : null;
   const needsList = needsFrom({
     blocks,
+    repoBlock,
     ledger: ledgerData,
     pulls: pulls.state === "ready" ? pulls.data : [],
     issues: issues.state === "ready" ? issues.data : [],
@@ -480,6 +493,20 @@ function SignedIn({
         Skip to the page
       </a>
       <TopBar repo={session.repo} repos={session.repos ?? [session.repo]} needs={needs} blocked={needsShown.filter((n) => n.kind === "blocked").length} demo={demo} repoNote={switching} onPalette={() => setPalette(true)} onCompose={() => setComposing(null)} onSignOut={onSignOut} onUseRepo={onSwitch} />
+      {repoBlock !== null && (
+        <div className="notes">
+          <p className="note" role="status">
+            <span>
+              <b>{repoBlock.reason.replace(/[.\s]+$/, "")}.</b> Nothing new starts until it is fixed. {repoBlock.action.replace(/[.\s]+$/, "")}.
+            </span>
+            {repoBlock.who === "account" && (
+              <a className="btn small" href={ACCOUNT_SETTINGS} target="_blank" rel="noreferrer">
+                Open GitHub billing
+              </a>
+            )}
+          </p>
+        </div>
+      )}
       {(demo || linkRepo !== null) && (
         <div className="notes">
           {demo && (

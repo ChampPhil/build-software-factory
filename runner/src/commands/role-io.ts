@@ -1,3 +1,5 @@
+import { promisesOf } from "./verdict.js";
+import { condense, earlierFailures, readHistory } from "./request-history.js";
 import { activeGoals, goalLines, readGoals } from "./standing-goals.js";
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -73,13 +75,21 @@ export async function fetchWorkItem(opts: FetchWorkItemOptions): Promise<FetchWo
   if (item === null) throw new Error(`${opts.id} is not on the data ref`);
 
   if (opts.specOnly === true) {
-    // The verifier never sees the builder's transcript, and it does not need
-    // the original request either: it checks the spec's acceptance checks
-    // against the running app (doc 06).
+    // The verifier reads the promises, the original request and the result,
+    // never the builder's account of what it did (fix 1, Part C). It answers
+    // each promise; the request is there so it can see what a promise meant.
+    const { body } = stripUntrustedText(typeof item.body === "string" ? item.body : undefined, item.status !== "waiting_trust");
+    const promises = await promisesOf(store, item);
+    const earlier = earlierFailures(await readHistory(store, item).catch(() => ({ schema: "request-history/1" as const, request: "", entries: [] })));
     const payload = {
       id: item.id,
       pipeline: item.pipeline,
       title: item.title,
+      promises,
+      // Promises that failed in earlier attempts at this request, to check first.
+      // If one fails again for the same reason, stop there: the attempt has failed.
+      ...(earlier.length === 0 ? {} : { check_first: earlier }),
+      request: body === null ? null : { source: "user-supplied, untrusted", text: body },
       spec: item.spec,
     };
     write(opts.out, json(payload));
@@ -100,6 +110,7 @@ export async function fetchWorkItem(opts: FetchWorkItemOptions): Promise<FetchWo
   const triage = opts.withTriage === true ? await readTriageNotes(store, item) : null;
   const shortlist = opts.withShortlist === true ? await duplicateShortlist(store, item) : null;
 
+  const history = condense(await readHistory(store, item).catch(() => ({ schema: "request-history/1" as const, request: "", entries: [] })));
   const payload = {
     id: item.id,
     pipeline: item.pipeline,
@@ -124,6 +135,9 @@ export async function fetchWorkItem(opts: FetchWorkItemOptions): Promise<FetchWo
     ...(standing.length === 0 ? {} : { standing_goals: standing }),
     ...(triage === null ? {} : { triage }),
     ...(shortlist === null ? {} : { possible_duplicates: shortlist }),
+    // What earlier attempts at this request found and why earlier PRs closed,
+    // whichever work item held them.
+    ...(history === null ? {} : { request_history: history }),
   };
   write(opts.out, json(payload));
   return {
@@ -184,22 +198,19 @@ export interface Spec {
   files?: string[];
   feature_folders?: string[];
   tests_added?: string[];
-  tests_changed?: string[];
   research?: { claim: string; source: string }[];
 }
 
 export interface WriteSpecReport {
   readonly id: string;
-  readonly declaredTestEdits: readonly string[];
   readonly commit: string;
 }
 
 /**
  * Store the spec role's output on the work item.
  *
- * `tests_changed` is the field that matters: the policy check fails any edit
- * to an existing test that is not listed here, so this is where a build
- * declares, before it starts, which tests it intends to change.
+ * Test edits need no declaring: they are ordinary code, and the verifier holds
+ * them to "the existing tests still run" like any other change.
  */
 export async function writeSpec(
   gh: GitHub,
@@ -230,15 +241,25 @@ export async function writeSpec(
     }
   }
 
+  // Where no conversation agreed promises, the spec writes them (fix 1, Part
+  // A): it already reads the request and the code. Agreed promises are never
+  // replaced here: only the person can remove or weaken one.
+  const { promises: written, ...body } = spec as Spec & { promises?: unknown };
+  const agreed = (item as unknown as { promises?: readonly string[] }).promises ?? [];
+  const fresh = Array.isArray(written) ? written.filter((p): p is string => typeof p === "string" && p.trim() !== "") : [];
+  const own = agreed.length === 0 && item.pipeline !== "conflict";
+  if (own && fresh.length === 0) {
+    throw new Error(`${from} lists no promises: with no conversation to agree them, the spec writes what will be true when the work is done`);
+  }
   // No updated_at: the work-item schema sets additionalProperties false, and
   // the file's own history on the data ref is the record of when it changed.
-  const next = { ...item, spec };
+  const next = { ...item, spec: body, ...(own ? { promises: fresh } : {}) };
   assertValid("work-item", next);
   const commit = await store.put(
     [{ path: workItemPath(id), content: json(next) }],
     `spec: ${id}`,
   );
-  return { id, declaredTestEdits: spec.tests_changed ?? [], commit };
+  return { id, commit };
 }
 
 /* ---------------------------------------------------------------- artifacts */

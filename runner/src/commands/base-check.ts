@@ -14,6 +14,7 @@ export interface CheckLike {
   readonly status?: string;
   readonly conclusion?: string | null;
   readonly html_url?: string | null;
+  readonly check_suite?: { readonly id?: number } | null;
 }
 
 export type BaseState =
@@ -27,8 +28,16 @@ const BAD = new Set(["failure", "timed_out", "startup_failure", "action_required
 /** Checks the factory writes about a change are not the base's own state. */
 const OWN_PR_CHECK = /^factory\/(?!gate-|gates$)/;
 
-export function classifyBase(checks: readonly CheckLike[]): BaseState {
-  const finished = checks.filter((c) => c.status === "completed" && !OWN_PR_CHECK.test(c.name));
+/**
+ * `notFromPush` holds the check suites of workflow runs started some other way
+ * (by hand, on a schedule, by another workflow). They ran on this commit but
+ * say nothing about what a change to it would face, so they are not the base's
+ * state. Checks from any other tool are kept.
+ */
+export function classifyBase(checks: readonly CheckLike[], notFromPush: ReadonlySet<number> = new Set()): BaseState {
+  const finished = checks.filter(
+    (c) => c.status === "completed" && !OWN_PR_CHECK.test(c.name) && !(typeof c.check_suite?.id === "number" && notFromPush.has(c.check_suite.id)),
+  );
   if (finished.length === 0) return { state: "none" };
   const failing = finished.filter((c) => BAD.has(c.conclusion ?? ""));
   if (failing.length === 0) return { state: "green", checked: finished.length };
@@ -45,7 +54,11 @@ export async function readBase(gh: GitHub, branch?: string): Promise<BaseState &
     const b = branch ?? (await gh.defaultBranch());
     const head = await gh.get<{ sha: string }>(`repos/${gh.repo}/commits/${encodeURIComponent(b)}`);
     const runs = await gh.get<{ check_runs: readonly CheckLike[] }>(`repos/${gh.repo}/commits/${head.sha}/check-runs?per_page=100`);
-    return { ...classifyBase(runs.check_runs), sha: head.sha };
+    const actions = await gh.get<{ workflow_runs: readonly { event: string; check_suite_id?: number }[] }>(
+      `repos/${gh.repo}/actions/runs?head_sha=${head.sha}&per_page=100`,
+    );
+    const notFromPush = new Set(actions.workflow_runs.filter((r) => r.event !== "push" && typeof r.check_suite_id === "number").map((r) => r.check_suite_id as number));
+    return { ...classifyBase(runs.check_runs, notFromPush), sha: head.sha };
   } catch (e) {
     return { state: "unknown", why: e instanceof Error ? e.message : String(e) };
   }

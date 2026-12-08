@@ -109,6 +109,15 @@ describe("every bsf command the templates call exists", () => {
 });
 
 describe("the CLI's own shape", () => {
+  it("keeps step outputs off stdout outside Actions, so a --json answer parses", () => {
+    // `bsf doctor --json` printed its report, then broken=0 and installed=true.
+    const src = readFileSync(join(ROOT, "runner/src/cli.ts"), "utf8");
+    const at = src.indexOf("function setOutput(");
+    const body = src.slice(at, src.indexOf("\n}\n", at));
+    expect(body).toContain("process.stderr.write(`${name}=${value}");
+    expect(body).not.toContain("process.stdout.write");
+  });
+
   it("has no bare require, which throws in an ESM module", () => {
     // This shipped twice: once in `bsf validate`, once in setOutput — where it
     // would only have fired inside Actions, with GITHUB_OUTPUT set.

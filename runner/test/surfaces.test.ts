@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { discoverSurfaces, captureProfile } from "../src/lib/surfaces.js";
@@ -115,12 +115,11 @@ describe("surface discovery", () => {
     expect(kinds).toMatchObject({ desk: "desktop_window", app: "mobile_screen", site: "web_page", tui: "terminal_session", App: "desktop_window" });
   });
 
-  it("writes a valid profile with `surfaces discover --write`", () => {
+  it("prints hints and refuses to write a profile: the picture agent decides", () => {
     const root = repo({ "package.json": JSON.stringify({ dependencies: { svelte: "4" } }) });
-    expect(surfacesCommand("discover", { root, write: true })).toBe(0);
-    const doc = JSON.parse(readFileSync(join(root, ".factory/definition/capture-profile.json"), "utf8"));
-    assertValid("capture-profile", doc);
-    expect(doc.surfaces[0].kind).toBe("web_page");
+    expect(surfacesCommand("discover", { root })).toBe(0);
+    expect(surfacesCommand("discover", { root, write: true })).toBe(2);
+    expect(existsSync(join(root, ".factory/definition/capture-profile.json"))).toBe(false);
   });
 });
 

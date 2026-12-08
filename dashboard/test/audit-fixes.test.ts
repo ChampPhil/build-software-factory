@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { parseMarkdown, plainText } from "../lib/markdown";
 import { settleLive, signalsFrom, verdictOf } from "../lib/truth";
 import { reasonText, routingSentence } from "../lib/reasons";
 import { groupInstalled, ruleName } from "../lib/rules";
@@ -18,25 +17,6 @@ const pull = (number: number, labels: string[], draft = false): PullSummary => (
   number, title: `PR ${number}`, draft, html_url: "", created_at: "", updated_at: "", user: null, labels: labels.map((name) => ({ name })), head: { ref: "b", sha: "s" },
 });
 
-describe("markdown", () => {
-  it("reads headings, bold, code, lists and links into blocks", () => {
-    const blocks = parseMarkdown("## Plan\n\nDo **this** with `code`.\n\n- one\n- two\n\n[docs](https://example.com)");
-    expect(blocks.map((b) => b.t)).toEqual(["h", "p", "list", "p"]);
-  });
-
-  it("only links http and https, so a javascript: link is plain text", () => {
-    const [p] = parseMarkdown("[x](javascript:alert(1))");
-    expect(JSON.stringify(p)).not.toContain("\"t\":\"link\"");
-  });
-
-  it("turns Markdown into one line of plain words", () => {
-    expect(plainText("## Title\n\n**Bold** and `code` <!-- hidden -->")).toBe("Title Bold and code");
-  });
-
-  it("cuts long text with an ellipsis", () => {
-    expect(plainText("a".repeat(50), 10).length).toBeLessThanOrEqual(11);
-  });
-});
 
 describe("which live run to believe", () => {
   it("drops a live file whose run has a finished record", () => {

@@ -160,7 +160,7 @@ describe("a run with a step stopped on budget", () => {
     expect(f.comments(148)).toContain("unfinished");
     expect(f.comments(145)).toContain("unfinished");
     // Gates that pass on the half-done change must not clear it later.
-    expect(await clearHeldChange({ gh: f.gh, pr: 148, now: () => NOW })).toContain("stopped on budget");
+    expect(await clearHeldChange({ gh: f.gh, pr: 148, now: () => NOW })).toContain("budget ran out");
     expect(f.acts).toEqual(["draft"]);
   });
 

@@ -251,6 +251,9 @@ h3.sub { font-size: 1.05rem; margin: 1.5rem 0 .5rem; }
 .tries i { width: 14px; height: 4px; border-radius: 2px; background: var(--rule); }
 .tries i.used { background: var(--ink-3); }
 .tries i.now { background: var(--ink); }
+/* Long text wraps everywhere, set once: a title with no spaces in it must stay inside its column. Grid and flex items do not shrink below their content unless told to, and a word does not break unless told to. */
+body { overflow-wrap: anywhere; }
+:where(ul, ol, li, article, section, .cand, .guard-row > *, .mini-list a) { min-width: 0; overflow-wrap: anywhere; }
 .mini-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .7rem; }
 .mini-list a { font-weight: 600; text-decoration: none; display: block; line-height: 1.3; }
 .mini-list a:hover { text-decoration: underline; }
@@ -1200,8 +1203,10 @@ h2.part { display: flex; align-items: baseline; gap: .6rem; margin: 2.25rem 0 .9
 .trail-read li.thought > span:last-child { font-family: var(--voice); font-style: italic; font-size: 1.02rem; color: var(--ink-3); }
 .trail-read code { font: 500 .84em var(--mono); color: var(--ink); }
 .looked { margin: .25rem 0 0; }
-.looked > summary, .plan-old > summary, .plan-changed > summary { cursor: pointer; color: var(--ink-3); font-size: .9rem; width: fit-content; }
-.looked > summary:hover, .plan-old > summary:hover, .plan-changed > summary:hover { color: var(--ink); }
+.looked > summary, .plan-old > summary, .plan-changed > summary, .plan-details > summary { cursor: pointer; color: var(--ink-3); font-size: .9rem; width: fit-content; }
+.looked > summary:hover, .plan-old > summary:hover, .plan-changed > summary:hover, .plan-details > summary:hover { color: var(--ink); }
+.plan-details { margin-top: 1.2rem; }
+.plan-details > :not(summary) { margin-top: .6rem; color: var(--ink-2); font-size: .95rem; max-width: 44rem; }
 
 /* What will be built: the one structured step, agreed to or corrected. */
 .plan { background: var(--sheet); border-radius: 22px; box-shadow: inset 0 0 0 2px var(--you), var(--shadow); padding: 1.8rem 2.1rem 1.7rem; max-width: 56rem; animation: arrive .35s ease-out; }

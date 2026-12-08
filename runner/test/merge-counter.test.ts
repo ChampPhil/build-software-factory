@@ -34,9 +34,9 @@ describe("merged counts every merge, and 'no edits' is measured at the merge (FE
 import { hardeningBreaker } from "../src/commands/rollup.js";
 describe("the hardening circuit breaker (FEEDBACK_V3 8.3)", () => {
   const h = (n: number, outcome: string) => run(`h${n}`, { pipeline: "hardening", outcome, ended_at: `2026-12-0${n}T10:00:00Z` });
-  it("trips after five finished runs in a row with nothing merged, as in the owner's data (0 of 10)", () => {
+  it("trips after three finished runs in a row with nothing merged, as in the owner's data (0 of 10)", () => {
     const runs = [1, 2, 3, 4, 5, 6].map((n) => h(n, "escalated"));
-    expect(hardeningBreaker(runs)).toEqual({ tripped: true, streak: 6, limit: 5 });
+    expect(hardeningBreaker(runs)).toEqual({ tripped: true, streak: 6, limit: 3 });
   });
   it("a merge resets it, and running runs do not count", () => {
     const runs = [1, 2, 3, 4].map((n) => h(n, "escalated"));

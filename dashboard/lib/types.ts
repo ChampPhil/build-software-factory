@@ -1,3 +1,4 @@
+import type { NotDone, PromiseAnswer } from "@bsf/shared";
 /**
  * Purpose:
  *   TypeScript data models for the JSON documents stored on `refs/factory/data` and in `.factory/`
@@ -70,9 +71,21 @@ export interface HardeningBreaker {
 /** Why the factory is holding a request, and the one action that clears it (schema/work-item.json `blocked`). */
 export interface Blocked {
   readonly kind: "settings" | "person" | "base_red" | "budget" | "other";
+  /** Who can clear it. Absent on a block written before the failure explainer. */
+  readonly who?: "factory" | "builder" | "you" | "account" | "wait";
   readonly reason: string;
   readonly action: string;
   readonly since: string;
+  readonly ref?: string | null;
+}
+
+/** A cause that stops every request in the repo (`blocks/repo.json` on the data ref). */
+export interface RepoBlock {
+  readonly reason: string;
+  readonly action: string;
+  readonly who: "factory" | "builder" | "you" | "account" | "wait";
+  readonly since: string;
+  readonly run: string;
   readonly ref?: string | null;
 }
 
@@ -276,10 +289,12 @@ export interface CandidatesFile {
   readonly candidates: readonly {
     readonly id: string;
     readonly problem_class: string;
+    readonly rule?: string;
+    readonly installed_as?: string | null;
     readonly occurrences: number;
     readonly first_seen?: string;
     readonly last_seen?: string;
-    readonly sources: readonly { readonly kind: string; readonly quote?: string; readonly pr?: number; readonly commit?: string }[];
+    readonly sources: readonly { readonly kind: string; readonly quote?: string; readonly origin?: string; readonly pr?: number; readonly commit?: string; readonly at?: string }[];
     readonly proposed_fix: "api_change" | "static_rule" | "verification" | "context";
     readonly status: "pending" | "accepted" | "rejected" | "installed";
     readonly critical_logic?: boolean;
@@ -322,6 +337,11 @@ export interface StoredRoleReport {
   readonly media_prefix: string;
   readonly stored_at?: string;
   readonly report: {
+    /** The lines a person reads first; written by the builder, hardener or briefer. */
+    readonly summary?: readonly string[];
+    /** The verifier's answer to each promise, and any role's "I didn't do this". */
+    readonly answers?: readonly PromiseAnswer[];
+    readonly not_done?: readonly NotDone[];
     readonly blocks?: readonly (
       | { readonly type: "file"; readonly file: string; readonly caption: string; readonly poster?: string }
       | { readonly type: string }

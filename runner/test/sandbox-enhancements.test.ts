@@ -263,12 +263,12 @@ describe("full outbound egress templates & local-first boot workflow", () => {
         network?: { allowed?: string[]; "allowed-input"?: boolean };
         sandbox?: { agent?: { id?: string } };
       };
-      expect(fm.strict).toBe(false);
+      expect(fm.strict).toBe(true);
       expect(fm.network?.allowed).not.toContain("*");
       expect(fm.network?.["allowed-input"]).toBeUndefined();
       expect(fm.sandbox?.agent?.id).toBe("awf");
       expect(raw).not.toContain('- "*"');
-      expect(raw).toContain("FACTORY_EGRESS_HOSTS");
+      expect(raw).not.toContain("FACTORY_EGRESS_HOSTS");
     }
   });
 

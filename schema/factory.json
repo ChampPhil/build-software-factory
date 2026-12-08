@@ -60,8 +60,16 @@
           "description": "Writes the briefing a person reads before the diff. Optional: a factory that names none uses the spec's model.",
           "type": "string"
         },
+        "picture": {
+          "description": "Reads the code and builds the picture of the repo. Optional: a factory that names none uses the builder's model.",
+          "type": "string"
+        },
         "chief_of_staff": {
           "type": "string"
+        },
+        "judge": {
+          "type": "string",
+          "description": "The one small, cheap call that judges and rewrites the text a person reads (failure explanations, plans, reports). No tools."
         },
         "brainstorm": {
           "type": "string",
@@ -134,6 +142,18 @@
         }
       }
     },
+    "context": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The picture of the repo (its surfaces, feature map, fundamentals, practices, history, journeys), which an agent rebuilds from the code.",
+      "properties": {
+        "refresh_days": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Rebuild the picture when it is this many days old. Default 4."
+        }
+      }
+    },
     "review": {
       "type": "object",
       "additionalProperties": false,
@@ -163,7 +183,15 @@
       "properties": {
         "retry_cap": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 1,
+          "default": 3,
+          "description": "How many times one work item is tried before the factory stops and asks a person. Default 3."
+        },
+        "request_attempts": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 3,
+          "description": "Failed attempts at one request, in any pipeline, with no merge, before the factory stops and asks a person. It also stops the nightly hardening run after this many failures in a row. Default 3."
         },
         "max_step_usd": {
           "type": "number",
@@ -190,6 +218,90 @@
           "type": "number",
           "minimum": 0,
           "description": "The most one request's conversation may spend on its model."
+        },
+        "revisions": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 3,
+          "description": "How many times a reviewer's change request is acted on before the factory stops and asks a person. Default 3."
+        },
+        "reverifies": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 2,
+          "description": "How many times the verifier is run again when it could not run its checks, before the factory stops and asks a person. No attempt is used up by these. Default 2."
+        },
+        "sandbox_repair_attempts": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 2,
+          "description": "How many times the factory tries to repair its sandbox for one problem before it puts the problem to a person. Default 2."
+        },
+        "min_step_allowance_usd": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0.5,
+          "description": "The least a step is given to spend when there is money left. Below this an agent cannot do anything useful. Default 0.5."
+        },
+        "least_step_allowance_usd": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0.05,
+          "description": "Under this much left, nothing starts: it would not pay for one request. Default 0.05."
+        },
+        "files_per_tidy_pr": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 20,
+          "description": "The most files one tidy-up pull request touches. Keeps each one small enough to review. Default 20."
+        },
+        "conflict_retry_minutes": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 60,
+          "description": "How long a conflict rebuild that did not replace its pull request waits before the factory tries it again on an unchanged default branch. Default 60."
+        },
+        "progress_publish_seconds": {
+          "type": "integer",
+          "minimum": 5,
+          "default": 30,
+          "description": "How often a running step's progress line is updated on its check. Default 30."
+        },
+        "progress_heartbeat_seconds": {
+          "type": "integer",
+          "minimum": 10,
+          "default": 120,
+          "description": "How often a running step says it is still alive, so a person can tell it from a stuck one. Default 120."
+        },
+        "progress_comment_seconds": {
+          "type": "integer",
+          "minimum": 10,
+          "default": 120,
+          "description": "How often a running step's progress comment on the request is updated. Default 120."
+        },
+        "amendment_give_up_minutes": {
+          "type": "integer",
+          "minimum": 10,
+          "default": 180,
+          "description": "A sandbox repair that has not landed after this long has ended without landing. Default 180."
+        },
+        "amendment_ended_minutes": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 30,
+          "description": "Once no sandbox repair is running or open, it is counted as ended this long after it was started. Default 30."
+        },
+        "mining_correction_threshold": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0.4,
+          "description": "How strongly a message must read as a correction before it is kept as one. Lower keeps more; higher keeps only clear ones. Default 0.4."
+        },
+        "mining_strong_confidence": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0.7,
+          "description": "A message this clearly a correction skips the model's check and is kept at once. Default 0.7."
         }
       }
     },

@@ -21,30 +21,19 @@ describe("factory-intake (fix 4)", () => {
     expect(intake["concurrency"]).toBeUndefined();
   });
 
-  it("records in a group of its own per run and never cancels", () => {
-    const c = intake["jobs"]["record"]["concurrency"];
-    expect(c["group"]).toContain("github.run_id");
-    expect(c["cancel-in-progress"]).toBe(false);
-  });
-
-  it("processes one at a time after recording, queueing and never cancelling", () => {
-    const j = intake["jobs"]["process"];
-    expect(j["needs"]).toBe("record");
-    expect(j["concurrency"]).toEqual({ group: "factory-intake", "cancel-in-progress": false });
+  it("is one job that runs one at a time, queueing every pending run and never cancelling one", () => {
+    expect(Object.keys(intake["jobs"])).toEqual(["intake"]);
+    const j = intake["jobs"]["intake"];
+    expect(j["concurrency"]).toEqual({ group: "factory-intake", "cancel-in-progress": false, queue: "max" });
     const run = j["steps"].map((s: { run?: string }) => s.run ?? "").join("\n");
-    expect(run).toContain("bsf intake --at");
-  });
-
-  it("records with --record-only", () => {
-    const run = intake["jobs"]["record"]["steps"].map((s: { run?: string }) => s.run ?? "").join("\n");
-    expect(run).toContain("bsf intake --record-only");
+    expect(run).toMatch(/^\s*bsf intake\s*$/m);
   });
 });
 
 describe("bot noise (fix 5)", () => {
   it("intake ignores a bot's issue events but not a CI run or the dashboard's dispatch", () => {
     const i = wf("factory-intake.yml")["jobs"];
-    for (const job of ["record", "process"]) {
+    for (const job of ["intake"]) {
       const cond = String(i[job]["if"]);
       expect(cond).toContain("github.event.sender.type != 'Bot'");
       expect(cond).toContain("workflow_run");

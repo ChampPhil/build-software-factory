@@ -121,11 +121,15 @@ export function BlockedCard({ id, title, blocked, issue }: { id: string; title: 
         <p className="muted">{w.action}.</p>
       )}
       <div className="acts">
-        {w.button !== null && w.href !== null && (
+        {w.button !== null && w.href !== null && (w.href.startsWith("http") ? (
+          <a className="btn go" href={w.href} target="_blank" rel="noreferrer">
+            {w.button}
+          </a>
+        ) : (
           <Link className="btn go" href={w.href}>
             {w.button}
           </Link>
-        )}
+        ))}
         <Link className="btn quiet" href={requestHref(id)}>
           Open the request
         </Link>

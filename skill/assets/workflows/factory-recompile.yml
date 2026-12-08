@@ -12,7 +12,7 @@ name: factory-recompile
 
 on:
   push:
-    branches: [main, master]
+    branches: [__DEFAULT_BRANCH__]
     paths:
       - ".factory/sandbox/research-domains.txt"
       - ".github/workflows/factory-role-*.md"

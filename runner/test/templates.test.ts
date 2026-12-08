@@ -40,7 +40,7 @@ const TEMPLATES = join(ROOT, "templates");
 const WORKFLOWS = join(TEMPLATES, "workflows");
 
 /** Every role with a workflow of its own. */
-const ROLES = ["triage", "spec", "builder", "verifier", "briefer", "gardener", "hardener", "scorer"] as const;
+const ROLES = ["triage", "spec", "builder", "verifier", "briefer", "gardener", "hardener", "scorer", "picture"] as const;
 
 /**
  * The roles a factory configures: a model in factory.yaml, a role file, a
@@ -354,6 +354,46 @@ describe("role workflows", () => {
   });
 });
 
+/** The prompt itself: everything after the last role heading, below the frontmatter. */
+function promptBody(role: string): string {
+  const text = readFileSync(join(WORKFLOWS, `factory-role-${role}.md`), "utf8");
+  const heading = `\n# ${role[0]!.toUpperCase()}${role.slice(1)}\n`;
+  return text.slice(text.lastIndexOf(heading));
+}
+
+describe("role prompts are short statements of the job (fix 8)", () => {
+  // A ceiling per role, in bytes of prompt. Before fix 8 the builder was 21 KB,
+  // the verifier 18 KB, the spec 11 KB. A rule that code now enforces (the
+  // promise check, code deciding pass or fail) is not a reason to grow it back.
+  const CEILING: Record<string, number> = {
+    builder: 11_000, verifier: 10_500, spec: 7_000, hardener: 7_000, briefer: 7_500, triage: 6_000, scorer: 4_000, gardener: 3_500,
+  };
+  for (const [role, max] of Object.entries(CEILING)) {
+    it(`${role} stays under ${max} bytes`, () => {
+      expect(Buffer.byteLength(promptBody(role))).toBeLessThan(max);
+    });
+  }
+
+  it("every role that judges or plans from the repo reads the picture of it", () => {
+    for (const role of ["spec", "builder", "verifier", "gardener", "scorer", "hardener", "triage"]) {
+      // Roles that run bsf in their container ask it; the others are handed it as a file.
+      expect(promptBody(role), role).toMatch(/bsf\/bin\/bsf picture show|agent\/bsf\/picture\.md/);
+    }
+  });
+
+  it("does not restate what code now decides: no verdict word, no grading its own work", () => {
+    expect(promptBody("verifier")).toContain("The factory decides pass or fail from your answers");
+    expect(promptBody("builder")).toContain("does not certify anything");
+  });
+
+  it("puts the strong judges in the default models: Opus plans, Sonnet or better verifies", () => {
+    const cfg = parseYaml(readFileSync(join(TEMPLATES, "definition/factory.yaml"), "utf8")) as { models: Record<string, string> };
+    expect(cfg.models["brainstorm"]).toMatch(/opus/);
+    expect(cfg.models["spec"]).toMatch(/opus/);
+    expect(cfg.models["verifier"]).not.toMatch(/haiku/);
+  });
+});
+
 describe("trigger workflows", () => {
   const load = (f: string): Record<string, unknown> =>
     parseYaml(readFileSync(join(WORKFLOWS, f), "utf8")) as Record<string, unknown>;
@@ -472,6 +512,13 @@ describe("trigger workflows", () => {
   it("intake queues pending runs rather than cancelling them, so no request is lost", () => {
     const text = readFileSync(join(WORKFLOWS, "factory-intake.yml"), "utf8");
     expect(text).toContain("cancel-in-progress: false");
+    // GitHub keeps one pending run per group unless the group queues.
+    expect(text).toContain("queue: max");
+  });
+
+  it("intake is one job: a second job only added a machine start to every event", () => {
+    const doc = load("factory-intake.yml") as { jobs: Record<string, unknown> };
+    expect(Object.keys(doc.jobs)).toEqual(["intake"]);
   });
 });
 
@@ -973,4 +1020,18 @@ describe("gh-aw files no repository issue about a factory run", () => {
       expect(lock, f).toContain("report_incomplete_handler.cjs");
     }
   });
+});
+
+describe("a later attempt continues on the work item's pull request", () => {
+  for (const f of ["factory-role-builder.md", "factory-role-builder-host.md"]) {
+    it(`${f} puts the agent on the PR's branch last, before the agent runs`, () => {
+      const src = readFileSync(join(ROOT, "templates/workflows", f), "utf8");
+      const front = parseYaml((src.split("\n---")[0] ?? "").replace(/^---\n/, "")) as { "pre-agent-steps": { name: string; if?: string; run?: string }[] };
+      const steps = front["pre-agent-steps"];
+      const last = steps[steps.length - 1]!;
+      expect(last.name).toBe("Put the workspace on the pull request's branch");
+      expect(last.if).toBe("inputs.pr_number != 0");
+      expect(last.run).toContain("git checkout -q -B");
+    });
+  }
 });

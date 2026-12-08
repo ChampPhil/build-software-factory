@@ -16,18 +16,26 @@ brainstorm:
 models:
   # Routes each request a person makes and writes its goal. One small call, no tools.
   chief_of_staff: claude-haiku-5-5
-  # Talks each request through with the person who asked, before anything is built.
-  brainstorm: claude-haiku-5-5
+  # The one small call that judges and rewrites the text a person reads
+  # (failure explanations, plans, reports). No tools.
+  judge: claude-haiku-5-5
+  # Talks each request through with the person who asked, searches the code
+  # for every place the request touches, and writes the promises it is built to.
+  brainstorm: claude-opus-5-5
   triage: claude-haiku-5-5
   spec: claude-opus-5-5
   builder: claude-sonnet-5-5
-  verifier: claude-haiku-5-5
+  # Checks every promise on the running app. A judge as strong as the builder.
+  verifier: claude-sonnet-5-5
   # Writes the briefing a person reads before the diff. Long, exact prose is
   # the work, so it is a writing model, not the cheapest one.
   briefer: claude-sonnet-5-5
   gardener: claude-sonnet-5-5
   hardener: claude-sonnet-5-5
   scorer: claude-haiku-5-5
+  # Reads the code and builds the picture of the repo, then proves each start
+  # command. Reading code well is the work, so it is not the cheapest model.
+  picture: claude-sonnet-5-5
 
 # Product work, gardening, hardening, definition changes, and conflict
 # rebuilds start with auto-merge off. Setup pull requests are not these pipelines.
@@ -48,6 +56,13 @@ pipelines:
   conflict_fix:
     auto_merge: false
 
+# The picture of the repo (surfaces, feature map, fundamentals, practices,
+# history, journeys) is built by an agent that reads the code. It is rebuilt
+# when it is this old, or earlier after a big change such as a new top-level
+# folder. It lives in the factory's data, so a rebuild needs no pull request.
+context:
+  refresh_days: 4
+
 # The review grades recent runs and files what it finds as hardening work. The
 # first one runs once 3 days have passed since the first run, however few runs
 # there are; later ones are skipped under skip_below_runs.
@@ -57,14 +72,36 @@ review:
   skip_below_runs: 5
 
 limits:
-  # The most one request's conversation may spend on its model.
-  brainstorm_usd: 1
+  # The most one request's conversation may spend on its model, its code
+  # search included.
+  brainstorm_usd: 3
   retry_cap: 3
+  # After this many failed attempts at one request with no merge, in any
+  # pipeline, the factory stops and asks the person. A merge starts it over.
+  request_attempts: 3
   # The longest any one role may run. The builder's write, run, look, fix
   # loop is the longest; each role workflow's timeout stays within this.
   step_time_budget_sec: 4500
   concurrency:
     max_runs: 5
+  # What a person feels, each with its default. The same names, defaults and
+  # meanings are in the schema; delete a line to get its default back.
+  # After this many failed hardening runs in a row the factory stops them
+  # too: it is request_attempts, above.
+  revisions: 3                    # change requests acted on before a person is asked
+  reverifies: 2                   # verifier re-runs when it could not run its checks
+  sandbox_repair_attempts: 2      # tries to repair the sandbox for one problem
+  min_step_allowance_usd: 0.5     # the least a step is given when there is money
+  least_step_allowance_usd: 0.05  # under this much left, nothing starts
+  files_per_tidy_pr: 20           # the most files one tidy-up pull request touches
+  conflict_retry_minutes: 60      # wait before a conflict rebuild is tried again
+  progress_publish_seconds: 30    # how often a step's progress line is updated
+  progress_heartbeat_seconds: 120 # how often a step says it is still alive
+  progress_comment_seconds: 120   # how often the progress comment is updated
+  amendment_give_up_minutes: 180  # a sandbox repair not landed by now has ended
+  amendment_ended_minutes: 30     # a repair none is running or open for has ended
+  mining_correction_threshold: 0.4  # how clearly a message must be a correction
+  mining_strong_confidence: 0.7   # at this, a correction skips the model's check
 
 budget:
   # The most the factory spends on models in a month. Every agent step is given

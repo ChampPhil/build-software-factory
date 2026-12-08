@@ -135,6 +135,7 @@
       "required": ["kind", "reason", "action", "since"],
       "properties": {
         "kind": { "enum": ["settings", "person", "base_red", "budget", "other"] },
+        "who": { "enum": ["factory", "builder", "you", "account", "wait"], "description": "Who can clear it: the factory (a retry), the builder (the code), you (an answer, setting or secret), the account owner (billing, plan), or nobody yet (an outage or rate limit: wait)." },
         "reason": { "type": "string", "description": "Plain words: what it is waiting for." },
         "action": { "type": "string", "description": "The one thing that clears it, in plain words." },
         "since": { "type": "string", "format": "date-time" },
@@ -226,7 +227,7 @@
               "items": {
                 "type": "string"
               },
-              "description": "Existing test files this build may modify or delete. The policy check fails any other test edit."
+              "description": "Older specs listed the existing test files a build would change. Nothing reads it now: a test edit is ordinary code."
             },
             "research": {
               "description": "What the spec found and where, one entry per finding its decisions rest on. A source starts with a reference \u2014 a repo path or path:line, an http(s) URL, or \"ran: <command>\" for an experiment the spec ran \u2014 optionally followed by a note.",
@@ -391,6 +392,12 @@
           }
         }
       }
+    },
+    "promises": {
+      "description": "What will be true when the work is done, as agreed in the conversation or written by the promise writer. The verifier answers each one; only the person can remove or weaken one.",
+      "type": "array",
+      "maxItems": 40,
+      "items": { "type": "string", "minLength": 1, "maxLength": 1000 }
     }
   }
 }

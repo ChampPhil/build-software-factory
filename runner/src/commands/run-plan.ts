@@ -17,8 +17,8 @@ export type Role = "triage" | "spec" | "builder" | "verifier" | "gardener" | "ha
 const SEQUENCE: Readonly<Record<Pipeline, readonly Role[]>> = {
   product_work: ["triage", "spec", "builder", "verifier"],
   // The gardener picks the work once a night, in factory-garden; each item it
-  // files is then built and verified like any other.
-  gardening: ["builder", "verifier"],
+  // files is then specced (the spec writes its promises), built and verified like any other.
+  gardening: ["spec", "builder", "verifier"],
   hardening: ["hardener", "spec", "builder", "verifier"],
   // A conflict is a rebase and a re-clear: no new intent to triage or spec.
   conflict: ["builder", "verifier"],

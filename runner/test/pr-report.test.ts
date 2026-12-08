@@ -185,11 +185,10 @@ describe("the setup agent's report file", () => {
     return f;
   };
 
-  it("cuts a summary line that runs over its limit instead of refusing the report", () => {
+  it("keeps a summary line that runs over its limit whole, and says it is over, instead of refusing or cutting it", () => {
     const r = readReportFile(write({ schema: "pr-report/1", summary: ["x".repeat(223), "ok"], blocks: [] }));
-    expect(r.report?.summary[0]).toHaveLength(200);
-    expect(r.report?.summary[0]?.endsWith("…")).toBe(true);
-    expect(r.clamped).toHaveLength(1);
+    expect(r.report?.summary[0]).toHaveLength(223);
+    expect(r.over).toHaveLength(1);
   });
 
   it("returns no report, with a reason, when the file is not JSON or breaks the schema another way", () => {

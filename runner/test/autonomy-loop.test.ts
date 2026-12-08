@@ -118,6 +118,15 @@ function storeVerifierReport(over: { commit?: string; verdict?: string } = {}): 
         schema: "pr-report/1",
         summary: ["Three routes fail."],
         verdict: over.verdict ?? "fail",
+        // Code decides from the answers; the verdict word above is ignored (fix 1, Part D).
+        answers: [
+          {
+            promise: "Loading state shows a skeleton header",
+            answer: "unfulfilled",
+            reason: "The three header placeholders measure 0 px wide",
+            files: ["analytics-header-probe.json"],
+          },
+        ],
         findings: [
           {
             check: "Loading state shows a skeleton header",
@@ -337,7 +346,7 @@ describe("a failed verification (the PR #72 case)", () => {
     expect(comment).toContain("Attempt 1 did not pass");
     expect(comment).toContain("attempt 2 of 3");
     expect(comment).toContain("Loading state shows a skeleton header");
-    expect(comment).toContain("nothing is needed from you");
+    expect(comment).toContain("Nothing is needed from you");
   });
 
   it("does not use an attempt when the verifier never judged the change; it runs the verifier again", async () => {
@@ -386,6 +395,15 @@ describe("a failed verification (the PR #72 case)", () => {
         recorded_at: "2026-12-01T00:00:00Z",
         items: [],
         verifier: { verdict: "fail", findings: [{ check: "Loading state shows a skeleton header", route: "/analytics", expected: "e", observed: "0 px wide" }] },
+      }),
+    );
+    // The earlier attempt as the request's own history holds it (fix 7): every attempt reads that, not only the last failure file.
+    files.set(
+      "request-history/_9.json",
+      JSON.stringify({
+        schema: "request-history/1",
+        request: "_9",
+        entries: [{ at: "2026-12-01T00:00:00Z", work_item: WI, kind: "attempt_failed", attempt: 1, pr: 5, head_sha: "previouscommit", gates: [], findings: [{ check: "Loading state shows a skeleton header", route: "/analytics", observed: "0 px wide" }] }],
       }),
     );
     storeVerifierReport();

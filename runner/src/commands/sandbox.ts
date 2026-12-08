@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { livePhase } from "../lib/live-phase.js";
 import { sandboxSettings } from "../lib/settings.js";
+import { PORT_POOL, planPorts, portsRecord, type PortPlan } from "../lib/ports.js";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -1583,9 +1584,12 @@ export function inadequacyKey(r: InadequacyReport): string {
 
 /* ------------------------------------------------------------- host access */
 
-/** The runner ports a host-access role may reach: the app, then up to six services. See scripts/host-variants.mjs. */
+/**
+ * The port the app is reached on when nothing else is using it. Which port a
+ * run really uses is chosen by {@link planPorts} and recorded in the info file;
+ * this is only where that choice starts.
+ */
 export const HOST_APP_PORT = 8787;
-export const HOST_SERVICE_PORTS = [8788, 8789, 8790, 8791, 8792, 8793] as const;
 
 /** The environment for the agent's own shell: every service address rewritten to where the container reaches it. */
 export const AGENT_ENV = ".factory/sandbox/.agent.env";
@@ -1649,14 +1653,33 @@ export function servesOnHost(m: SandboxManifest, root: string): boolean {
  * @param env Full resolved sandbox environment on the runner host.
  * @returns Container-safe environment map with host secrets removed and service ports rewritten.
  */
-export function agentEnv(m: SandboxManifest, env: Record<string, string>): Record<string, string> {
+export function agentEnv(m: SandboxManifest, env: Record<string, string>, plan?: PortPlan): Record<string, string> {
   const out: Record<string, string> = stripHostSecrets(m, env);
-  m.services.slice(0, HOST_SERVICE_PORTS.length).forEach((svc, i) => {
-    const to = `host.docker.internal:${HOST_SERVICE_PORTS[i]}`;
+  const ports = plan ?? chosenPorts(m, new Set());
+  ports.services.forEach((svc) => {
+    const to = `host.docker.internal:${svc.agentPort}`;
     const re = new RegExp(`(127\\.0\\.0\\.1|localhost):${svc.port}(?![0-9])`, "g");
     for (const k of Object.keys(out)) out[k] = (out[k] ?? "").replace(re, to);
   });
+  // Where the agent finds the factory's own endpoints. Read from here, never from a constant.
+  out["BSF_CONTROL_URL"] = `http://host.docker.internal:${ports.control}`;
+  out["BSF_BROWSER_PORT"] = String(ports.browser);
+  if (ports.app !== null) out["BSF_APP_PORT"] = String(ports.app.agentPort);
   return out;
+}
+
+/** Where the app listens, from the manifest's address. Null when the sandbox has no app to serve. */
+function appListenPort(m: SandboxManifest): number | null {
+  if (m.commands.run === null || m.app_url == null) return null;
+  const target = new URL(m.app_url);
+  return Number(target.port || (target.protocol === "https:" ? 443 : 80));
+}
+
+/** The ports for this manifest, given what else is listening on the runner. Throws the plain reason when they cannot be had. */
+export function chosenPorts(m: SandboxManifest, busy: ReadonlySet<number>): PortPlan {
+  const planned = planPorts({ appPort: appListenPort(m), services: m.services.map((s) => ({ name: s.name, port: s.port })), busy });
+  if (!planned.ok) throw new Error(planned.message);
+  return planned.plan;
 }
 
 /**
@@ -1683,15 +1706,25 @@ export async function serveOnHost(opts: {
   // One app per runner: an app or forward left from an earlier start would
   // keep the agent's ports, and the agent would be shown the old app.
   stopServing();
-  const forwards: string[] = [];
-  m.services.slice(0, HOST_SERVICE_PORTS.length).forEach((svc, i) => {
-    forward(HOST_SERVICE_PORTS[i] as number, svc.port);
-    forwards.push(`${svc.name}: host.docker.internal:${HOST_SERVICE_PORTS[i]}`);
-  });
-  if (m.services.length > HOST_SERVICE_PORTS.length) {
-    opts.log(`only the first ${HOST_SERVICE_PORTS.length} services are within the agent's reach; the rest run for the app only`);
+  // Which pool ports the agent can reach are chosen now, from what is free.
+  const busy = new Set<number>();
+  for (const p of PORT_POOL) if (await portOpen(p)) busy.add(p);
+  let plan: PortPlan;
+  try {
+    plan = chosenPorts(m, busy);
+  } catch (e) {
+    const message = (e as Error).message;
+    opts.log(message);
+    mkdirSync(dirname(opts.infoFile), { recursive: true });
+    writeFileSync(opts.infoFile, `${JSON.stringify({ url: null, services: [], env_file: AGENT_ENV, error: message }, null, 2)}\n`);
+    return { url: null, services: [], appExpected: m.commands.run !== null && m.app_url != null, failure: message };
   }
-  writeFileSync(join(opts.workspace, AGENT_ENV), toEnvFile(agentEnv(m, opts.env)), { mode: 0o600 });
+  const forwards: string[] = [];
+  plan.services.forEach((svc) => {
+    if (!svc.direct) forward(svc.agentPort, svc.port);
+    forwards.push(`${svc.name}: host.docker.internal:${svc.agentPort}`);
+  });
+  writeFileSync(join(opts.workspace, AGENT_ENV), toEnvFile(agentEnv(m, opts.env, plan)), { mode: 0o600 });
   excludeFromGit(opts.workspace, AGENT_ENV);
 
   const logDir = join(process.env["RUNNER_TEMP"] ?? tmpdir(), "bsf-app");
@@ -1729,36 +1762,8 @@ export async function serveOnHost(opts: {
       }
     }
     const out = openSync(join(logDir, "app.log"), "a");
-    /**
-     * Start the supervisor and wait for the app to answer.
-     *
-     * first: the command for the first start, or null for build then run.
-     */
-    const launch = async (first: string | null): Promise<{ status: number | null; lastProbe: HttpProbeResult | null; supervisorExit: number | null; pid: number | undefined }> => {
-      const sup = spawn(process.execPath, ["--input-type=module", "-e", SUPERVISOR_SOURCE, command, opts.workspace, ...(first === null ? [] : [first]), SUPERVISOR_MARK], {
-        cwd: opts.workspace, env: { ...shellBase(), ...opts.env }, detached: true, stdio: ["ignore", out, out],
-      });
-      let supervisorExit: number | null = null;
-      sup.on("exit", (code) => {
-        supervisorExit = code ?? 1;
-      });
-      sup.unref();
-      // Room for a build: a Next.js production build takes a minute or two. An
-      // app with no build step, or whose build is already done, answers soon or is not going to.
-      const deadline = Date.now() + (build === null || first !== null ? 120_000 : 480_000);
-      let status: number | null = null;
-      let lastProbe: HttpProbeResult | null = null;
-      while (Date.now() < deadline) {
-        lastProbe = await httpProbe(appUrl);
-        status = lastProbe.status;
-        // Any status, including 500, means a process accepted the connection.
-        if (status !== null) break;
-        // The supervisor gave up (a restart loop): waiting longer changes nothing.
-        if (supervisorExit !== null) break;
-        await new Promise((r) => setTimeout(r, 2000));
-      }
-      return { status, lastProbe, supervisorExit, pid: sup.pid };
-    };
+    const launch = (first: string | null) =>
+      launchApp({ command, workspace: opts.workspace, first, env: opts.env, out, appUrl, patient: build !== null && first === null });
     let launched = await launch(firstOnly);
     if (launched.status === null && restoredBuild) {
       // A restored build the app cannot serve: build for real once and try again.
@@ -1794,14 +1799,20 @@ export async function serveOnHost(opts: {
       // agent cannot write. The services keep the raw pipe.
       requestLog = opts.requestLog ?? join(logDir, "requests.jsonl");
       writeFileSync(requestLog, "");
-      forwardHttp(HOST_APP_PORT, appPort, requestLog, join(dirname(opts.infoFile), "requests.jsonl"));
-      // Wait briefly for the detached port-forwarder Node process to bind HOST_APP_PORT
-      // before returning, so immediate callers (Playwright or tests) never hit ECONNREFUSED.
-      const fwdDeadline = Date.now() + 5_000;
-      while (Date.now() < fwdDeadline && !(await portOpen(HOST_APP_PORT))) {
-        await new Promise((r) => setTimeout(r, 50));
+      const reach = plan.app?.agentPort ?? appPort;
+      // An app already on a pool port is reached there directly: no forwarder, so no request log.
+      if (plan.app !== null && !plan.app.direct) {
+        forwardHttp(reach, appPort, requestLog, join(dirname(opts.infoFile), "requests.jsonl"));
+        // Wait briefly for the detached port-forwarder Node process to bind its port
+        // before returning, so immediate callers (Playwright or tests) never hit ECONNREFUSED.
+        const fwdDeadline = Date.now() + 5_000;
+        while (Date.now() < fwdDeadline && !(await portOpen(reach))) {
+          await new Promise((r) => setTimeout(r, 50));
+        }
+      } else {
+        requestLog = null;
       }
-      url = `${target.protocol}//host.docker.internal:${HOST_APP_PORT}${target.pathname}${target.search}`;
+      url = `${target.protocol}//host.docker.internal:${reach}${target.pathname}${target.search}`;
       opts.log(
         status >= 500
           ? `the app answered ${status} at ${m.app_url}; the agent reaches it at ${url}`
@@ -1834,6 +1845,7 @@ export async function serveOnHost(opts: {
         url,
         services: forwards,
         env_file: AGENT_ENV,
+        ports: portsRecord(plan),
         restarts_on_change: url !== null,
         log: join(logDir, "app.log"),
         ...(failure === null ? {} : { error: failure, log_tail: logTail }),
@@ -1846,6 +1858,54 @@ export async function serveOnHost(opts: {
     )}\n`,
   );
   return { url, services: forwards, appExpected: m.commands.run !== null && m.app_url != null, failure };
+}
+
+/**
+ * Start the app's supervisor and wait for the app to answer.
+ *
+ * command: build then run. first: the command for the first start, or null
+ * for build then run. env: added over the shell base, so settings given here
+ * reach the app and every restart the supervisor makes on a file change.
+ * patient: allow time for a build before the first answer.
+ */
+export async function launchApp(p: {
+  readonly command: string;
+  readonly workspace: string;
+  readonly first: string | null;
+  readonly env: Readonly<Record<string, string>>;
+  readonly out: number;
+  readonly appUrl: string;
+  readonly patient: boolean;
+}): Promise<{ status: number | null; lastProbe: HttpProbeResult | null; supervisorExit: number | null; pid: number | undefined }> {
+  const sup = spawn(process.execPath, ["--input-type=module", "-e", SUPERVISOR_SOURCE, p.command, p.workspace, ...(p.first === null ? [] : [p.first]), SUPERVISOR_MARK], {
+    cwd: p.workspace, env: { ...shellBase(), ...p.env }, detached: true, stdio: ["ignore", p.out, p.out],
+  });
+  let supervisorExit: number | null = null;
+  sup.on("exit", (code) => {
+    supervisorExit = code ?? 1;
+  });
+  sup.unref();
+  // Room for a build: a Next.js production build takes a minute or two. An
+  // app with no build step, or whose build is already done, answers soon or is not going to.
+  const deadline = Date.now() + (p.patient ? 480_000 : 120_000);
+  let status: number | null = null;
+  let lastProbe: HttpProbeResult | null = null;
+  while (Date.now() < deadline) {
+    lastProbe = await httpProbe(p.appUrl);
+    status = lastProbe.status;
+    // Any status, including 500, means a process accepted the connection.
+    if (status !== null) break;
+    // The supervisor gave up (a restart loop): waiting longer changes nothing.
+    if (supervisorExit !== null) break;
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+  return { status, lastProbe, supervisorExit, pid: sup.pid };
+}
+
+/** Stops only the app's supervisor (and with it the app); the forwards stay. */
+export function stopApp(): void {
+  spawnSync("pkill", ["-TERM", "-f", `${SUPERVISOR_MARK}$`]);
+  spawnSync("sleep", ["0.5"]);
 }
 
 /** The last `lines` lines of a file, or "" when it cannot be read. */
@@ -1864,7 +1924,7 @@ export function tailOfFile(path: string, lines: number): string {
  */
 export function appLogFor(path: string, sandboxEnv: string, lines: number): string | null {
   if (!existsSync(path)) return null;
-  let text = tailOfFile(path, lines);
+  const text = tailOfFile(path, lines);
   let started: string[] = [];
   try {
     const parsed = JSON.parse(readFileSync(join(dirname(path), REDACT_FILE), "utf8")) as unknown;
@@ -1872,11 +1932,30 @@ export function appLogFor(path: string, sandboxEnv: string, lines: number): stri
   } catch {
     // no list from sandbox start
   }
-  const values = [...new Set([...Object.values(parseDotenv(sandboxEnv)), ...started])]
-    .filter((v) => v.length >= 6)
-    .sort((a, b) => b.length - a.length);
-  for (const v of values) text = text.split(v).join("[redacted]");
-  return text;
+  return redactValues(text, [...Object.values(parseDotenv(sandboxEnv)), ...started]);
+}
+
+/**
+ * Replace every given secret value in a text. Values shorter than 6
+ * characters are left: replacing "true" or "3000" everywhere would hide the
+ * text, not a secret. This is the one redaction every output the agent reads
+ * from the runner goes through.
+ */
+export function redactValues(text: string, secrets: readonly string[]): string {
+  let out = text;
+  const values = [...new Set(secrets)].filter((v) => v.length >= 6).sort((a, b) => b.length - a.length);
+  for (const v of values) out = out.split(v).join("[redacted]");
+  return out;
+}
+
+/** The secret values the sandbox started with, read from the list `bsf sandbox start` wrote beside the app's log. */
+export function startedSecretValues(logDir: string): string[] {
+  try {
+    const parsed = JSON.parse(readFileSync(join(logDir, REDACT_FILE), "utf8")) as unknown;
+    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string") : [];
+  } catch {
+    return [];
+  }
 }
 
 const SUPERVISOR_MARK = "bsf-app-supervisor";

@@ -186,16 +186,12 @@ export async function readBrainstorm(gh: GitHub, workItem: string): Promise<Brai
  * read when another writer lands first. The data ref is busy (rollups,
  * settles, intake); a plain write that met a moved ref threw after the
  * question was already on the issue, and the agent asked it again.
- *
- * verify: check a turn is still on the ref after it lands. A heartbeat does
- * not need it: the next one rewrites it.
  */
 export async function updateBrainstorm(
   gh: GitHub,
   workItem: string,
   change: (current: Brainstorm) => Brainstorm | null,
   message: string,
-  opts: { readonly verify?: boolean } = {},
 ): Promise<Brainstorm> {
   const store = new FactoryStore(gh);
   return store.data.updateJson<Brainstorm, Brainstorm>(
@@ -209,7 +205,6 @@ export async function updateBrainstorm(
     },
     message,
     8,
-    { verify: opts.verify ?? true },
   );
 }
 

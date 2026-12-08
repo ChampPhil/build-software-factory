@@ -86,7 +86,7 @@ export class FactoryStore {
    * against what it read, are applied to the ledger as it is now, retried
    * until the ref has not moved underneath.
    */
-  async put(changes: readonly Change[], message: string, opts: { readonly verify?: boolean } = {}): Promise<string> {
+  async put(changes: readonly Change[], message: string): Promise<string> {
     for (const c of changes) {
       if (c.content === null || !c.path.endsWith(".json")) continue;
       const schema = schemaFor(c.path);
@@ -96,14 +96,12 @@ export class FactoryStore {
     const mine = changes.find((c) => c.path === LEDGER && c.content !== null);
     const base = mine === undefined ? undefined : this.data.baseOf(LEDGER);
     if (mine === undefined || base === undefined || base === null) {
-      // Another writer landing first is retried, and a write GitHub drops is
-      // made again. `verify: true` checks before returning, for a record the
-      // next step acts on (harness #52: the verifier's report was stored,
-      // then gone, and the PR said the verifier had crashed). A whole ledger
-      // that was never read here is written once, so it cannot overwrite one.
+      // Another writer landing first is retried. A whole ledger that was
+      // never read here is written once, on the head it was read from, so it
+      // cannot overwrite one.
       const sha =
         mine === undefined
-          ? await this.data.commitWithRetry(async () => changes, message, 8, opts)
+          ? await this.data.commitWithRetry(async () => changes, message)
           : await this.data.commit(changes, message);
       if (mine !== undefined) this.data.wrote(LEDGER, mine.content);
       return sha;
@@ -116,7 +114,7 @@ export class FactoryStore {
           ? mine.content
           : json(mergeLedgers(JSON.parse(base) as Ledger, JSON.parse(mine.content as string) as Ledger, JSON.parse(current) as Ledger));
       return changes.map((c) => (c.path === LEDGER ? { ...c, content: written } : c));
-    }, message, 4, { verify: true });
+    }, message);
     this.data.wrote(LEDGER, written);
     return sha;
   }
@@ -131,6 +129,7 @@ export function schemaFor(path: string): Parameters<typeof assertValid>[0] | nul
   if (path.startsWith("runs/")) return "run";
   if (path.startsWith("live/")) return "live";
   if (path.startsWith("reviews/")) return "review";
+  if (path === "context/picture.json") return "picture";
   if (path === "install-record.json") return "install-record";
   if (path.startsWith("brainstorms/")) return "brainstorm";
   // Files the layout does not name — the event cursor, the budget note — have

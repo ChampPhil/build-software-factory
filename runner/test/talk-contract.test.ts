@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { FACTORY_MARKER } from "../src/commands/brainstorm.js";
 import { summaryComment } from "../src/commands/talk-agreement.js";
 import { renderTalk } from "../src/commands/talk-comment.js";
+import { TALK_DEFAULTS } from "../src/commands/talk-run.js";
 import { changes, lastAsked, openSummary, parseTalk, presence, talkLimit, unanswered, type Summary } from "../../dashboard/lib/talk.js";
 import type { IssueComment } from "../../dashboard/lib/questions.js";
 
@@ -15,8 +16,8 @@ const steps = [
   { kind: "tool" as const, text: "Reading `app/orders.ts`" },
   { kind: "thought" as const, text: "Refunds are rows of their own -- with their own date." },
 ];
-const v1: Summary = { version: 1, at, build: "A date filter on order history.", goal: "Last 30 days shows only those orders.", decisions: ["Refunds show on their own date"], left_out: ["Export"] };
-const v2: Summary = { ...v1, version: 2, goal: "Any two days narrow the list.", decisions: [...v1.decisions, "The range is kept in the address"], left_out: [] };
+const v1: Summary = { version: 1, at, build: "A date filter on order history.", promises: ["Last 30 days shows only those orders."], decisions: ["Refunds show on their own date"], left_out: ["Export"] };
+const v2: Summary = { ...v1, version: 2, promises: ["Any two days narrow the list."], decisions: [...v1.decisions, "The range is kept in the address"], left_out: [] };
 
 describe("reading what the runner writes", () => {
   it("reads a message while it is written: its trail, the words so far, and no caret", () => {
@@ -43,7 +44,7 @@ describe("reading what the runner writes", () => {
       person("/agree v2"),
     ]);
     expect(items.map((x) => x.kind)).toEqual(["summary", "person", "summary", "act"]);
-    expect(items[0]).toMatchObject({ summary: { version: 1, goal: v1.goal, decisions: v1.decisions, left_out: v1.left_out } });
+    expect(items[0]).toMatchObject({ summary: { version: 1, promises: v1.promises, decisions: v1.decisions, left_out: v1.left_out } });
     expect(items[3]).toMatchObject({ act: "agree", version: 2, by: "maya", note: "" });
   });
 
@@ -62,7 +63,7 @@ describe("reading what the runner writes", () => {
   });
 
   it("says what changed between two versions", () => {
-    expect(changes(v1, v2)).toEqual([`The finish line was: ${v1.goal}`, "Now decided: The range is kept in the address", "Back in: Export"]);
+    expect(changes(v1, v2)).toEqual(["New promise: Any two days narrow the list.", "No longer promised: Last 30 days shows only those orders.", "Now decided: The range is kept in the address", "Back in: Export"]);
   });
 });
 
@@ -89,7 +90,7 @@ describe("the presence line", () => {
 describe("the allowance", () => {
   it("is read from the factory's settings", () => {
     expect(talkLimit("limits:\n  runs: 3\n  brainstorm_usd: 1.5\n")).toBe(1.5);
-    expect(talkLimit("limits:\n  runs: 3\n")).toBe(1);
+    expect(talkLimit("limits:\n  runs: 3\n")).toBe(TALK_DEFAULTS.limitUsd);
     expect(talkLimit(null)).toBeNull();
   });
 });

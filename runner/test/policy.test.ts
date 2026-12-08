@@ -46,11 +46,9 @@ function pr(over: Override<PullRequestFacts> = {}): PullRequestFacts {
     from_fork: false,
     labels: [],
     changed_files: ["src/export/download.ts"],
-    added_files: [],
     reviews: [],
     draft: true,
     pipeline: "product_work",
-    declared_test_edits: [],
   }, over);
 }
 
@@ -197,40 +195,14 @@ describe("criterion: a fork PR that edits factory-gates.yml to always pass still
   });
 });
 
-describe("criterion: a factory PR that edits an undeclared existing test fails", () => {
-  it("fails when the spec did not declare the test file", () => {
-    const res = runPolicy(ctx({
-      changed_files: ["src/a.ts", "src/a.test.ts"],
-      added_files: [],
-      declared_test_edits: [],
-    }));
-    expect(res.conclusion).toBe("failure");
-    if (res.conclusion === "failure") {
-      const f = res.failures.find((x) => x.kind === "undeclared_test_edit");
-      expect(f?.files).toEqual(["src/a.test.ts"]);
-    }
-  });
-
-  it("passes when the spec declared it", () => {
-    const res = runPolicy(ctx({
-      changed_files: ["src/a.ts", "src/a.test.ts"],
-      declared_test_edits: ["src/a.test.ts"],
-    }));
+describe("test edits are ordinary code", () => {
+  it("lets a factory PR edit an existing test with nothing declared", () => {
+    const res = runPolicy(ctx({ changed_files: ["src/a.ts", "src/a.test.ts"] }));
     expect(res.conclusion).toBe("success");
   });
 
-  it("always allows a new test file, declared or not", () => {
-    const res = runPolicy(ctx({
-      changed_files: ["src/b.ts", "src/b.test.ts"],
-      added_files: ["src/b.test.ts"],
-      declared_test_edits: [],
-    }));
-    expect(res.conclusion).toBe("success");
-  });
-
-  it("covers python test naming too", () => {
-    const res = runPolicy(ctx({ changed_files: ["app/test_export.py"], declared_test_edits: [] }));
-    expect(res.conclusion).toBe("failure");
+  it("lets a factory PR delete or edit a python test too", () => {
+    expect(runPolicy(ctx({ changed_files: ["app/test_export.py"] })).conclusion).toBe("success");
   });
 });
 
@@ -309,7 +281,6 @@ describe("the ordinary case", () => {
   it("a product PR touching only code and declared tests passes", () => {
     const res = runPolicy(ctx({
       changed_files: ["src/export/download.ts", "src/export/download.test.ts"],
-      added_files: ["src/export/download.test.ts"],
     }));
     expect(res.conclusion).toBe("success");
   });
@@ -320,7 +291,6 @@ describe("the ordinary case", () => {
       author: "philip",
       author_association: "OWNER",
       changed_files: ["src/export/download.ts"],
-      declared_test_edits: undefined,
     }));
     expect(res.conclusion).toBe("success");
   });

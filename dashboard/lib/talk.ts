@@ -7,6 +7,7 @@
  * GitHub or here is an ordinary comment.
  */
 
+import { SUMMARY_MARK_START, TALK_LIMIT_USD, summaryChanges, summaryOf, type Summary } from "@bsf/shared";
 import type { IssueComment } from "./questions";
 
 const FACTORY_MARK = "<!-- bsf:brainstorm -->";
@@ -14,8 +15,6 @@ const DATA_OPEN = "<!-- bsf:talk-data ";
 const MORE_MARK = "<!-- bsf:talk-more -->";
 const TEXT_OPEN = "<!-- bsf:talk-text -->";
 const TEXT_CLOSE = "<!-- /bsf:talk-text -->";
-const SUMMARY_MARK = "<!-- bsf:summary:";
-const SUMMARY_DATA = "<!-- bsf:summary-data ";
 const STATUS_MARK = "<!-- bsf:status:";
 
 export interface Step {
@@ -23,15 +22,7 @@ export interface Step {
   readonly text: string;
 }
 
-export interface Summary {
-  readonly version: number;
-  readonly at: string;
-  readonly build: string;
-  readonly goal: string;
-  readonly decisions: readonly string[];
-  readonly left_out: readonly string[];
-  readonly duplicate_of?: string;
-}
+export type { Summary } from "@bsf/shared";
 
 export type TalkItem =
   | { readonly kind: "factory"; readonly id: number; readonly at: string; readonly steps: readonly Step[]; readonly text: string; readonly writing: boolean }
@@ -80,8 +71,8 @@ export function parseTalk(comments: readonly IssueComment[]): readonly TalkItem[
       continue;
     }
     if (body.startsWith(STATUS_MARK)) continue;
-    if (body.includes(SUMMARY_MARK)) {
-      const s = embedded<Summary>(body, SUMMARY_DATA);
+    if (body.includes(SUMMARY_MARK_START)) {
+      const s = summaryOf(body);
       if (s !== null) out.push({ ...base, kind: "summary", summary: s });
       continue;
     }
@@ -173,22 +164,12 @@ export function presence(input: { readonly items: readonly TalkItem[]; readonly 
   return { tone: "paused", text: "Paused. Your reply wakes it in about half a minute." };
 }
 
-/** What changed from one summary to the next, in sentences. */
-export function changes(before: Summary, after: Summary): readonly string[] {
-  const out: string[] = [];
-  if (before.build !== after.build) out.push("What gets built was reworded.");
-  if (before.goal !== after.goal) out.push(`The finish line was: ${before.goal}`);
-  const added = (a: readonly string[], b: readonly string[]) => b.filter((x) => !a.includes(x));
-  for (const d of added(before.decisions, after.decisions)) out.push(`Now decided: ${d}`);
-  for (const d of added(after.decisions, before.decisions)) out.push(`No longer decided: ${d}`);
-  for (const d of added(before.left_out, after.left_out)) out.push(`Now left out: ${d}`);
-  for (const d of added(after.left_out, before.left_out)) out.push(`Back in: ${d}`);
-  return out;
-}
+/** What changed from one version of the promises to the next, in sentences. */
+export const changes = summaryChanges;
 
-/** The conversation's allowance: what the factory's settings name, or the runner's default of a dollar. Null before they are read. */
+/** The conversation's allowance: what the factory's settings name, or the runner's default of three dollars. Null before they are read. */
 export function talkLimit(settings: string | null): number | null {
   if (settings === null) return null;
   const m = /^\s+brainstorm_usd:\s*([\d.]+)/m.exec(settings);
-  return m === null ? 1 : Number(m[1]);
+  return m === null ? TALK_LIMIT_USD : Number(m[1]);
 }

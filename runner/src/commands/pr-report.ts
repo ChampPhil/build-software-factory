@@ -1,3 +1,4 @@
+import { promiseChecklist, reportSummary, type NotDone, type ObviousError, type PromiseAnswer, type WeakProof } from "@bsf/shared";
 import { matchesAny } from "../lib/ui-paths.js";
 import { checkBreakdownDir } from "./breakdown.js";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -11,7 +12,10 @@ import { assertValid } from "../lib/schema.js";
 import { screenshotProblem } from "../lib/artifact-honesty.js";
 import { clock, mb, processRecordings, FILE_CAP_BYTES, VIDEO_EXT as RECORDING_EXT, type RecordedVideo } from "../lib/recordings.js";
 import { attributionMarkdown } from "../lib/brand.js";
-import { MANIFEST_PATH, noteFor, parseManifest, resolveRef, type EvidenceManifest } from "../lib/evidence-manifest.js";
+import * as say from "../lib/messages.js";
+import { modelRewriter, readableLines, type Rewriter } from "../lib/readable.js";
+import type { Complete } from "./chief-of-staff.js";
+import { MANIFEST_PATH, everyProof, noteFor, parseManifest, resolveRef, type EvidenceManifest } from "../lib/evidence-manifest.js";
 
 /**
  * PR reports: what a person sees on every factory PR, setup PR and escalation.
@@ -39,6 +43,12 @@ export interface PrReport {
   readonly verdict?: Verdict;
   /** For a fail: one entry per failed check, written so the builder can act on it with nothing else to read. */
   readonly findings?: readonly Finding[];
+  /** Only the verifier sets it: one answer per promise. Code decides the verdict from these (verdict.ts). */
+  readonly answers?: readonly PromiseAnswer[];
+  /** Only the verifier sets it: what the person who asked would see as obviously wrong. */
+  readonly obvious_errors?: readonly ObviousError[];
+  /** Any role: what it did not do. Never only a note: it keeps the work from being called done. */
+  readonly not_done?: readonly NotDone[];
   readonly technical?: string;
   readonly conceptual?: string;
   /**
@@ -145,6 +155,8 @@ export interface StoredReport {
    * whether the tooling had to tidy anything on the way.
    */
   readonly degraded?: readonly string[];
+  /** Proof files the factory found show nothing (a blank screenshot, a recording of one still frame). Never evidence. */
+  readonly weak?: readonly WeakProof[];
   readonly stored_at: string;
 }
 
@@ -182,8 +194,6 @@ export function filesOf(r: PrReport): string[] {
   for (const d of r.documents ?? []) add(d.file);
   return out;
 }
-
-const clip = (text: string, max: number): string => (text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`);
 
 /**
  * One acceptance-check caption, starting with `FAIL:` or `PASS:`.
@@ -250,56 +260,78 @@ export function attachRecordings(report: PrReport, items: readonly RecordedVideo
   return { ...report, blocks: [...added, ...blocks] };
 }
 
-/**
- * Shorten what an agent wrote past the report's lengths and counts, rather
- * than throw the whole report away. A summary line three words too long is
- * not worth failing a verification gate over; what was shortened is listed as
- * a problem, so the check still says so.
- */
-export function fitReport(raw: PrReport): { readonly report: PrReport; readonly trimmed: readonly string[] } {
-  const trimmed: string[] = [];
-  const note = (what: string, before: number, after: number): void => {
-    if (before !== after) trimmed.push(`${what} was shortened to fit (${before} → ${after})`);
-  };
-  const summary = (raw.summary ?? []).slice(0, 3).map((line, i) => {
-    const out = clip(line, 200);
-    note(`summary line ${i + 1}`, line.length, out.length);
-    return out;
-  });
-  if ((raw.summary ?? []).length > 3) trimmed.push(`${raw.summary.length - 3} summary line(s) past the third were dropped`);
-  const blocks = (raw.blocks ?? []).map((b, i): Block => {
-    if (b.type === "file") {
-      const caption = clip(b.caption, 300);
-      note(`block ${i + 1}'s caption`, b.caption.length, caption.length);
-      return { ...b, caption };
-    }
-    const title = clip(b.title, 200);
-    note(`block ${i + 1}'s title`, b.title.length, title.length);
-    return { ...b, title };
-  });
-  const focus = raw.focus?.slice(0, 6).map((f, i) => {
-    const title = clip(f.title, 120);
-    const detail = clip(f.detail, 1000);
-    note(`focus ${i + 1}'s title`, f.title.length, title.length);
-    note(`focus ${i + 1}'s detail`, f.detail.length, detail.length);
-    return { ...f, title, detail };
-  });
-  if ((raw.focus?.length ?? 0) > 6) trimmed.push(`${raw.focus!.length - 6} focus item(s) past the sixth were dropped`);
-  // A finding is what the builder reads on its next attempt, so it is cut
-  // rather than dropped: a finding half as long still says what failed.
-  const findings = raw.findings?.slice(0, 20).map((f, i): Finding => {
-    const check = clip(f.check, 300);
-    const expected = clip(f.expected, 1500);
-    const observed = clip(f.observed, 1500);
-    note(`finding ${i + 1}'s check`, f.check.length, check.length);
-    note(`finding ${i + 1}'s expected`, f.expected.length, expected.length);
-    note(`finding ${i + 1}'s observed`, f.observed.length, observed.length);
-    return { ...f, check, expected, observed, ...(f.route === undefined ? {} : { route: clip(f.route, 300) }) };
-  });
-  if ((raw.findings?.length ?? 0) > 20) trimmed.push(`${raw.findings!.length - 20} finding(s) past the twentieth were dropped`);
-  return { report: { ...raw, summary, blocks, ...(focus === undefined ? {} : { focus }), ...(findings === undefined ? {} : { findings }) }, trimmed };
+/** What `fitReport` made of a report: the report, what was written again, and what could not be made to fit. */
+export interface Fitted {
+  readonly report: PrReport;
+  /** One plain sentence per text that was too long and was written again, shorter. */
+  readonly rewritten: readonly string[];
+  /** One plain sentence per text still over its limit, written to the writer so it can say it again. */
+  readonly unresolved: readonly string[];
 }
 
+/**
+ * Make a report fit the report's lengths and counts by writing text again, never by cutting it (fix 9).
+ *
+ * A text over its limit goes to the rewriter, which says the same thing in
+ * fewer words. With no rewriter, or when it cannot, the text is left whole
+ * and `unresolved` says exactly how far over it is, so the writer can say it
+ * again. Not a word is dropped here: a summary line shortened by cutting
+ * could stop mid-thought and still look finished.
+ */
+export async function fitReport(raw: PrReport, rewriter: Rewriter | null): Promise<Fitted> {
+  const rewritten: string[] = [];
+  const unresolved: string[] = [];
+  const fit = async (what: string, value: string, max: number): Promise<string> => {
+    if (value.length <= max) return value;
+    const out = rewriter === null ? null : await rewriter.shorter(value, max, what);
+    if (out === null) {
+      unresolved.push(say.overLimit(what, value.length, max));
+      return value;
+    }
+    rewritten.push(say.rewroteToFit(what));
+    return out;
+  };
+  let lines = [...(raw.summary ?? [])];
+  if (lines.length > 3) {
+    const joined = rewriter === null ? null : await rewriter.fewer(lines, 3, "The summary");
+    if (joined === null) unresolved.push(say.tooManyLines("The summary", lines.length, 3));
+    else {
+      rewritten.push(say.rewroteToFit("The summary"));
+      lines = joined;
+    }
+  }
+  const summary: string[] = [];
+  for (const [i, line] of lines.entries()) summary.push(await fit(`Summary line ${i + 1}`, line, 200));
+  const blocks: Block[] = [];
+  for (const [i, b] of (raw.blocks ?? []).entries()) {
+    blocks.push(b.type === "file" ? { ...b, caption: await fit(`The caption of block ${i + 1}`, b.caption, 300) } : { ...b, title: await fit(`The title of block ${i + 1}`, b.title, 200) });
+  }
+  let focus: { title: string; detail: string; files?: readonly string[] }[] | undefined;
+  if (raw.focus !== undefined) {
+    focus = [];
+    for (const [i, f] of raw.focus.entries()) {
+      focus.push({ ...f, title: await fit(`Focus item ${i + 1}'s title`, f.title, 120), detail: await fit(`Focus item ${i + 1}'s detail`, f.detail, 1000) });
+    }
+    if (focus.length > 6) unresolved.push(say.tooManyLines("The key things to focus on", focus.length, 6));
+  }
+  // A finding is what the builder reads on its next attempt, so a long one is
+  // written again, not cut: a finding half as long would say less.
+  let findings: Finding[] | undefined;
+  if (raw.findings !== undefined) {
+    findings = [];
+    for (const [i, f] of raw.findings.entries()) {
+      findings.push({
+        ...f,
+        check: await fit(`Finding ${i + 1}'s check`, f.check, 300),
+        expected: await fit(`Finding ${i + 1}'s expected`, f.expected, 1500),
+        observed: await fit(`Finding ${i + 1}'s observed`, f.observed, 1500),
+        ...(f.route === undefined ? {} : { route: await fit(`Finding ${i + 1}'s route`, f.route, 300) }),
+      });
+    }
+    if (findings.length > 20) unresolved.push(say.tooManyLines("The findings", findings.length, 20));
+  }
+  return { report: { ...raw, summary, blocks, ...(focus === undefined ? {} : { focus }), ...(findings === undefined ? {} : { findings }) }, rewritten, unresolved };
+}
 /**
  * Store a role's report: validate it, put its files on the media ref and the
  * report on the data ref. A file it names but did not write is a problem the
@@ -316,17 +348,30 @@ export async function storeReport(opts: {
   readonly commit?: string;
   /** Notes to keep with the report as degraded proof, such as what a briefing still lacks. */
   readonly notes?: readonly string[];
+  /** One cheap model call, for judging the summary and writing over-long text again. Without it, text is shown as written. */
+  readonly complete?: Complete | null;
 }): Promise<StoredReport | null> {
   const file = join(opts.dir, REPORT_FILE);
   if (!existsSync(file)) return null;
   const parsed = JSON.parse(readFileSync(file, "utf8")) as PrReport;
-  const fitted = fitReport(opts.role === "verifier" ? withVerdictCaptions(parsed) : parsed);
-  const trimmed = fitted.trimmed;
+  const complete = opts.complete ?? null;
+  const rewriter = modelRewriter(complete);
+  const fitted = await fitReport(opts.role === "verifier" ? withVerdictCaptions(parsed) : parsed, rewriter);
+  // Never cut, and a message's length never fails a step: what could not be made to fit is kept whole and noted.
+  const trimmed = [...fitted.rewritten, ...fitted.unresolved];
+  // The summary is the first thing a person reads, so it is judged for them. The
+  // roles whose summary the PR shows are the ones asked; a verifier's summary is not the PR's.
+  let judged = fitted.report;
+  if (opts.role !== "verifier" && judged.summary.length > 0) {
+    const read = await readableLines(complete, rewriter, "the summary at the top of a pull request, written for the person who asked for the change", "The summary", judged.summary);
+    if (read.note !== null) trimmed.push(read.note);
+    judged = { ...judged, summary: [...read.lines] };
+  }
   // Recordings are made to fit before anything is stored, so the data ref only
   // ever holds the small copy and a runaway session cannot fill it.
   const recorded = processRecordings(opts.dir);
-  const report = attachRecordings(fitted.report, recorded.items);
-  assertValid("pr-report", report);
+  const report = attachRecordings(judged, recorded.items);
+  assertValid("pr-report", withoutLengthLimits(report));
 
   // Dated, because the monthly media squash decides expiry from the date in the
   // path, and recordings are the files most worth expiring.
@@ -339,6 +384,7 @@ export async function storeReport(opts: {
   // successfully fixed.
   const problems: string[] = [...recorded.problems];
   const degraded: string[] = [...trimmed, ...recorded.degraded, ...(opts.notes ?? [])];
+  const weak: WeakProof[] = [...recorded.weak];
   // The role's own account of what it kept. Its files are stored too, so the proof view can list them all.
   const manifestFile = join(opts.dir, MANIFEST_PATH);
   let manifest: EvidenceManifest | undefined;
@@ -346,6 +392,13 @@ export async function storeReport(opts: {
     const parsed = parseManifest(readFileSync(manifestFile, "utf8"));
     if (parsed.ok) manifest = parsed.manifest;
     else degraded.push(`${opts.role}'s evidence manifest was not stored: ${parsed.errors.slice(0, 3).join("; ")}`);
+  }
+  // A proving role's record lists every file its report shows, the recordings
+  // attached above included. Item 20: the PR showed #130's video and the Proof
+  // view, which read only what the agent added, did not.
+  if (opts.role === "verifier" || opts.role === "builder") {
+    const shown = report.blocks.filter((b): b is Extract<Block, { type: "file" }> => b.type === "file");
+    manifest = everyProof(manifest, shown, opts.role, opts.commit ?? "");
   }
   const reported = new Set(filesOf(report));
   const extra = (manifest?.artifacts ?? []).map((a) => a.file).filter((f) => {
@@ -363,7 +416,10 @@ export async function storeReport(opts: {
     // A blank screenshot is a bad artifact, flagged as a problem with that file.
     if (extname(rel).toLowerCase() === ".png") {
       const blank = screenshotProblem(rel, abs);
-      if (blank !== null) degraded.push(blank);
+      if (blank !== null) {
+        degraded.push(blank);
+        weak.push({ file: rel, why: blank });
+      }
     }
     const size = statSync(abs).size;
     if (size > FILE_CAP_BYTES) {
@@ -389,6 +445,7 @@ export async function storeReport(opts: {
     ...(recorded.items.length === 0 ? {} : { videos: recorded.items.map((v) => ({ file: v.file, seconds: v.seconds, bytes: v.bytes })) }),
     problems,
     ...(degraded.length === 0 ? {} : { degraded }),
+    ...(weak.length === 0 ? {} : { weak }),
     stored_at: opts.now,
   };
   const factory = new FactoryStore(opts.gh);
@@ -403,7 +460,7 @@ export async function storeReport(opts: {
     const doc: StoredWorkItemManifest = { schema: "evidence-manifest/1", ...(roles.size === 1 && roles.has(opts.role as "verifier" | "builder") ? { media_prefix: prefix } : {}), artifacts };
     changesToPut.push({ path: workItemManifestPath(opts.workItem), content: json(doc) });
   }
-  await factory.put(changesToPut, `${opts.role} report for ${opts.workItem}`, { verify: true });
+  await factory.put(changesToPut, `${opts.role} report for ${opts.workItem}`);
   return stored;
 }
 
@@ -686,7 +743,8 @@ export function renderReport(input: RenderInput): Rendered {
   // With a briefing, the reader gets the briefer's account; what the builder
   // and the verifier produced is kept, as an appendix, not as the PR.
   const briefer = input.reports.find((r) => r.role === "briefer");
-  const written = briefer !== undefined && briefer.report.summary.length > 0 ? briefer.report.summary : builder?.report.summary ?? [];
+  // The same choice the dashboard's PR page makes, from the same records.
+  const written = reportSummary(input.reports);
   // The Summary is the first thing a reviewer reads: never empty. If both the
   // builder's and the fallback are empty, the report fails and the PR stays a draft.
   const summary = written.length > 0 ? written : [...(input.fallbackSummary ?? [])];
@@ -696,6 +754,9 @@ export function renderReport(input: RenderInput): Rendered {
     head.push("### Why this stopped", "", ...input.lead.map((l) => `> ${l}`), "");
   }
   head.push("### Summary", "", ...summary.map((l) => `> ${l}  `), "");
+  // Each promise and what became of it, from the verifier's answers; the dashboard draws the same lines.
+  const promised = promiseChecklist(input.reports);
+  if (promised.length > 0) head.push("### What was promised", "", ...promised, "");
 
   const proof: string[] = [];
   for (const r of briefer === undefined ? input.reports : [briefer]) {
@@ -888,7 +949,7 @@ export function proofPlan(input: {
   const verifier = input.reports.find((r) => r.role === "verifier" && (r.commit === undefined || input.head === null || r.commit === input.head));
   // Which pipelines verify in the app is the gates' plan, not this module's:
   // until factory/gates reports, a verifier may still be running.
-  if (verifier === undefined && !input.gates.done && input.gates.agentPlanned !== false && input.pipeline !== "definition") {
+  if (verifier === undefined && !input.gates.done && input.gates.agentPlanned !== false) {
     return { authorRole, waitingOn: "the gates and the verifier", crashed: [] };
   }
   const crashed =
@@ -1016,14 +1077,36 @@ async function upsertContinued(gh: GitHub, pr: number, text: string | null): Pro
  * the app running in the frozen sandbox put first, because that is the proof
  * a person most needs. Stored on the media ref under the setup run.
  */
-/** Fields the schema caps, and the cap. Text past it is cut, not refused. */
+/** Fields the schema caps, and the cap. Used only to check a report's shape: text past a cap is never cut from what is stored. */
 const TEXT_CAPS: readonly { readonly path: readonly string[]; readonly max: number }[] = [
   { path: ["summary", "*"], max: 200 },
   { path: ["blocks", "*", "caption"], max: 300 },
   { path: ["blocks", "*", "title"], max: 200 },
   { path: ["focus", "*", "title"], max: 120 },
   { path: ["focus", "*", "detail"], max: 1000 },
+  { path: ["findings", "*", "check"], max: 300 },
+  { path: ["findings", "*", "route"], max: 300 },
+  { path: ["findings", "*", "expected"], max: 1500 },
+  { path: ["findings", "*", "observed"], max: 1500 },
 ];
+const COUNT_CAPS: readonly { readonly key: string; readonly max: number }[] = [
+  { key: "summary", max: 3 },
+  { key: "focus", max: 6 },
+  { key: "findings", max: 20 },
+];
+
+/**
+ * A copy of a report with its lengths and counts brought within the schema, for
+ * checking the report's shape only. What is stored is the report itself, whole:
+ * a message's length never fails a step and never cuts a word.
+ */
+export function withoutLengthLimits<T>(report: T): T {
+  const copy = structuredClone(report) as Record<string, unknown>;
+  const sink: string[] = [];
+  for (const c of TEXT_CAPS) clampAt(copy, c.path, c.max, "", sink);
+  for (const c of COUNT_CAPS) if (Array.isArray(copy[c.key])) copy[c.key] = (copy[c.key] as unknown[]).slice(0, c.max);
+  return copy as T;
+}
 
 function clampAt(node: unknown, path: readonly string[], max: number, label: string, out: string[]): void {
   if (path.length === 0 || node === null || typeof node !== "object") return;
@@ -1043,13 +1126,16 @@ function clampAt(node: unknown, path: readonly string[], max: number, label: str
   }
 }
 
-/** The setup agent's report, cut to the schema's limits where it ran over. */
-export function readReportFile(file: string): { report: PrReport | null; clamped: string[]; why: string } {
+/**
+ * The setup agent's report, as written. `over` lists the texts past the schema's
+ * limits; they are written again by `fitReport`, never cut here.
+ */
+export function readReportFile(file: string): { report: PrReport | null; over: string[]; why: string } {
   let raw: unknown;
   try {
     raw = JSON.parse(readFileSync(file, "utf8"));
   } catch (e) {
-    return { report: null, clamped: [], why: `it is not JSON (${(e as Error).message})` };
+    return { report: null, over: [], why: `it is not JSON (${(e as Error).message})` };
   }
   // A model sometimes writes a focus item as one sentence instead of
   // { title, detail }. The meaning is whole, so it is read as the detail,
@@ -1063,14 +1149,18 @@ export function readReportFile(file: string): { report: PrReport | null; clamped
       return { title, detail: text };
     });
   }
-  const clamped: string[] = [];
-  for (const c of TEXT_CAPS) clampAt(raw, c.path, c.max, "", clamped);
+  // Whether the report can be used is judged on a copy with its long text cut,
+  // so a line a few words over never makes the whole report unusable. The report
+  // itself is returned whole: `fitReport` writes the long text again.
+  const over: string[] = [];
+  const probe = withoutLengthLimits(raw);
+  for (const c of TEXT_CAPS) clampAt(structuredClone(raw), c.path, c.max, "", over);
   try {
-    assertValid("pr-report", raw);
+    assertValid("pr-report", probe);
   } catch (e) {
-    return { report: null, clamped, why: (e as Error).message.split("\n").slice(0, 3).join("; ") };
+    return { report: null, over, why: (e as Error).message.split("\n").slice(0, 3).join("; ") };
   }
-  return { report: raw as PrReport, clamped, why: "" };
+  return { report: raw as PrReport, over, why: "" };
 }
 
 export async function renderSetupReport(opts: {
@@ -1082,26 +1172,36 @@ export async function renderSetupReport(opts: {
   readonly extraFocus: readonly { readonly title: string; readonly detail: string }[];
   readonly links: readonly { readonly label: string; readonly url: string }[];
   readonly now: string;
+  /** One cheap model call, for judging the summary and writing over-long text again. */
+  readonly complete?: Complete | null;
 }): Promise<Rendered> {
   const file = join(opts.dir, REPORT_FILE);
   const problems: string[] = [];
+  const notes: string[] = [];
   let report: PrReport;
+  const mechanical: PrReport = { schema: "pr-report/1", summary: [`The factory's sandbox for this repo, measured at tier ${opts.tier}.`], blocks: [] };
   if (existsSync(file)) {
     const parsed = readReportFile(file);
-    if (parsed.report === null) {
+    const complete = opts.complete ?? null;
+    const rewriter = modelRewriter(complete);
+    const fitted = parsed.report === null ? null : await fitReport(parsed.report, rewriter);
+    if (parsed.report === null || fitted === null) {
       // The agent's write-up is prose around a sandbox that has already been
       // measured. A write-up that will not parse must not stop the sandbox
       // from landing: say so, and describe the sandbox mechanically.
       problems.push(`the setup agent's report could not be used: ${parsed.why}`);
-      report = { schema: "pr-report/1", summary: [`The factory's sandbox for this repo, measured at tier ${opts.tier}.`], blocks: [] };
+      report = mechanical;
     } else {
-      report = parsed.report;
-      // Shortened text is not missing proof, so it is not a problem on the PR.
-      for (const c of parsed.clamped) process.stdout.write(`  report text shortened: ${c}\n`);
+      // Text written again to fit is not missing proof, so it is a note, not a problem.
+      notes.push(...fitted.rewritten, ...fitted.unresolved);
+      const read = await readableLines(complete, rewriter, "the summary at the top of a pull request, written for the person who asked for the change", "The summary", fitted.report.summary);
+      if (read.note !== null) notes.push(read.note);
+      report = { ...fitted.report, summary: [...read.lines] };
+      for (const n of notes) process.stdout.write(`  report text: ${n}\n`);
     }
   } else {
     problems.push("the setup agent wrote no report");
-    report = { schema: "pr-report/1", summary: [`The factory's sandbox for this repo, measured at tier ${opts.tier}.`], blocks: [] };
+    report = mechanical;
   }
   const shot = join(opts.trialDir, "screenshot.png");
   const blocks: Block[] = [
@@ -1129,7 +1229,7 @@ export async function renderSetupReport(opts: {
   const short = existsSync(file) ? checkBreakdownDir(opts.dir, null).map((d) => `the breakdowns fall short: ${d}`) : [];
   const stored: StoredReport = {
     role: "setup", attempt: 1, report: full, media_commit: commit, media_prefix: prefix, inline, problems, stored_at: opts.now,
-    ...(short.length === 0 ? {} : { degraded: short }),
+    ...(short.length + notes.length === 0 ? {} : { degraded: [...notes, ...short] }),
   };
   return renderReport({ repo: opts.gh.repo, kind: "setup", reports: [stored], links: opts.links, footer: `Setup run ${opts.runId}` });
 }

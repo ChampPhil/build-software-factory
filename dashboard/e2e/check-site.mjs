@@ -459,6 +459,9 @@ try {
       check(!looksRaw(text), `audit ${path}: no raw Markdown showing`);
       for (const re of BAD_TEXT) if (re.test(text)) fail(`audit ${path}: shows "${text.match(re)[0]}"`);
       check(!/internal|no JSON|unusable/i.test(text), `audit ${path}: no runner jargon`);
+      // Long text wraps: nothing may push the page wider than the window.
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      check(wide <= 1, `audit ${path}: nothing runs past the right edge (${wide}px over)`);
     }
 
     await page.goto(`${base}/runs/?id=run-fin`);
@@ -472,11 +475,11 @@ try {
 
     // The tab names the page it is on, and what needs attention.
     await page.goto(`${base}/`);
-    await page.waitForFunction(() => /^\(2\) Briefing/.test(document.title), null, { timeout: 15000 }).catch(() => {});
-    check(/^\(2\) Briefing/.test(await page.title()), `the tab title leads with the count (${await page.title()})`);
+    await page.waitForFunction(() => /^\(2\) widgets · Briefing/.test(document.title), null, { timeout: 15000 }).catch(() => {});
+    check(/^\(2\) widgets · Briefing/.test(await page.title()), `the tab title leads with the count, then the repository and the page (${await page.title()})`);
     await page.goto(`${base}/runs/`);
-    await page.waitForFunction(() => /^Runs/.test(document.title), null, { timeout: 5000 }).catch(() => {});
-    check(/^Runs/.test(await page.title()), `and each page names its own tab (${await page.title()})`);
+    await page.waitForFunction(() => /^widgets · Runs/.test(document.title), null, { timeout: 5000 }).catch(() => {});
+    check(/^widgets · Runs/.test(await page.title()), `and each page names the repository and itself in its tab (${await page.title()})`);
 
     // The account menu behaves like a menu.
     await page.goto(`${base}/`);
@@ -680,7 +683,7 @@ try {
     ok("the GitHub button is the main way in");
     check(!(await page.getByPlaceholder("github_pat_…").isVisible()), "the token form is tucked away until asked for");
     await page.getByText("Or use a token").click();
-    check(await page.getByPlaceholder("github_pat_…").isVisible(), "and opens on request");
+    check(await page.getByPlaceholder("github_pat_…").waitFor({ timeout: 5000 }).then(() => true, () => false), "and opens on request");
     await page.getByText("Or use a token").click();
     await button.click();
     await page.getByText("Waiting on you").first().waitFor();
@@ -736,7 +739,9 @@ try {
     await page.getByRole("button", { name: "Sign in with GitHub" }).click();
     await page.getByText(/did not give access/).waitFor();
     ok("a refusal at GitHub is explained");
-    check(await page.getByRole("button", { name: "Sign in with GitHub" }).isVisible(), "and the button is still there to try again");
+    // The message and the button re-render together: wait for the button rather than reading one instant.
+    const again = await page.getByRole("button", { name: "Sign in with GitHub" }).waitFor({ timeout: 5000 }).then(() => true, () => false);
+    check(again, "and the button is still there to try again");
     await context.close();
   }
 

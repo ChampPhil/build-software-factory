@@ -8,6 +8,8 @@ import { parseYaml } from "../lib/yaml.js";
 import { staleLockFiles } from "./audit.js";
 import type { GitHub } from "../lib/github.js";
 import { loadManifest } from "./sandbox.js";
+import { FactoryStore } from "../lib/store.js";
+import { DEFAULT_REFRESH_DAYS, PICTURE_PATH, ageDays, parsePicture } from "../lib/picture.js";
 
 /**
  * `bsf doctor` — what is wrong with an installed factory.
@@ -181,6 +183,8 @@ export interface DoctorOptions {
   /** Omitted for a local-only check: everything needing the API is skipped. */
   readonly gh?: GitHub;
   readonly dataRef?: string;
+  /** For tests: the moment the picture's age is measured against. */
+  readonly now?: Date;
 }
 
 export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
@@ -426,10 +430,65 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
     );
   }
 
+  did("picture");
+  if (hasRef === true) {
+    const read = await new FactoryStore(opts.gh).data.read(PICTURE_PATH).then(
+      (text) => ({ text }),
+      () => null,
+    );
+    const f = pictureFinding(read === null ? undefined : read.text, refreshDaysOf(config), (opts.now ?? new Date()).toISOString());
+    if (f !== null) add("picture", f.severity, f.detail, f.repair);
+  }
+
   did("enforcement");
   const enforcement = await measuredEnforcement(opts.gh, GATES_CHECK);
 
   return { installed: true, findings, checked, ...(enforcement === null ? {} : { enforcement }) };
+}
+
+/** How often factory.yaml says the picture of the repo is rebuilt. */
+function refreshDaysOf(config: unknown): number {
+  const n = (config as { context?: { refresh_days?: unknown } } | null)?.context?.refresh_days;
+  return typeof n === "number" && n > 0 ? n : DEFAULT_REFRESH_DAYS;
+}
+
+/**
+ * What the doctor says about the picture of the repo, in plain words. It is
+ * never "broken": every role falls back to the owners' files without it. It
+ * is "degraded" when there is none or the refresh has stopped, and a note
+ * otherwise, so the person always sees whether it is there and how old.
+ */
+export function pictureFinding(
+  /** The file's text; `null` when it is not there; `undefined` when it could not be read. */
+  text: string | null | undefined,
+  refreshDays: number,
+  now: string,
+): { severity: Severity; detail: string; repair: string | null } {
+  if (text === undefined) {
+    return { severity: "note", detail: "the picture of this repo could not be read from the factory's data", repair: null };
+  }
+  const picture = parsePicture(text);
+  if (picture === null) {
+    return {
+      severity: "degraded",
+      detail:
+        text === null
+          ? "there is no picture of this repo yet, so agents read only what the owners wrote and find the rest in the code themselves"
+          : "the picture of this repo is there but cannot be read, so agents ignore it",
+      repair: "nothing: the next scheduled refresh builds it",
+    };
+  }
+  const days = ageDays(picture.built_at, now);
+  const old = days === 1 ? "1 day old" : `${days} days old`;
+  // Twice the refresh time: one late refresh is not worth a word, two means it has stopped.
+  if (days >= refreshDays * 2) {
+    return {
+      severity: "degraded",
+      detail: `the picture of this repo is ${old} and should be rebuilt every ${refreshDays} days, so the refresh has stopped`,
+      repair: "run the picture workflow by hand, and find out why it did not run by itself",
+    };
+  }
+  return { severity: "note", detail: `the picture of this repo is there and ${old} (rebuilt every ${refreshDays} days)`, repair: null };
 }
 
 function lockFinding(f: { readonly kind: string; readonly detail: string }): Finding {

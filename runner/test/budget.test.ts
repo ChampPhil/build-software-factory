@@ -273,7 +273,7 @@ describe("a run through the budget", () => {
 });
 
 /** A data ref in memory whose head can be moved under a writer. */
-function fakeRef(): { gh: GitHub; moveHead: () => void; clobber: () => void; compareStatus: (sha: string) => string } {
+function fakeRef(): { gh: GitHub; moveHead: () => void } {
   const commits = new Map<string, { tree: string; parents: string[] }>();
   const trees = new Map<string, Map<string, string>>();
   const blobs = new Map<string, string>();
@@ -300,23 +300,21 @@ function fakeRef(): { gh: GitHub; moveHead: () => void; clobber: () => void; com
       commits.set(sha, { tree: String(body!["tree"]), parents: body!["parents"] as string[] });
       return { sha };
     }
-    if (method === "POST" && url.endsWith("/git/refs")) {
-      head = String(body!["sha"]);
-      return {};
-    }
-    if (method === "PATCH") {
-      if (pendingMove) {
+    if (method === "POST" && url === "graphql") {
+      const query = String(body!["query"]);
+      if (!query.includes("updateRefs(")) return { data: { repository: { id: "R_o_r" } } };
+      if (pendingMove && head !== null) {
         // Another writer lands first: the ref moves to a sibling commit.
         pendingMove = false;
-        const c = commits.get(head!)!;
+        const c = commits.get(head)!;
         const sib = id("c");
-        commits.set(sib, { tree: c.tree, parents: [head!] });
+        commits.set(sib, { tree: c.tree, parents: [head] });
         head = sib;
       }
-      const next = String(body!["sha"]);
-      if (commits.get(next)!.parents[0] !== head) throw new Error("422 not a fast forward");
-      head = next;
-      return {};
+      const u = (body!["variables"] as { updates: { afterOid: string; beforeOid: string }[] }).updates[0]!;
+      if (u.beforeOid !== (head ?? "0".repeat(40))) throw new Error("gh: Something went wrong while executing your query.");
+      head = u.afterOid;
+      return { data: { updateRefs: { clientMutationId: null } } };
     }
     throw new Error(`unexpected ${method} ${url}`);
   };
@@ -339,99 +337,10 @@ function fakeRef(): { gh: GitHub; moveHead: () => void; clobber: () => void; com
   return {
     gh,
     moveHead: () => { pendingMove = true; },
-    // What GitHub did on trinsports: a writer that read the head before ours
-    // replaced it anyway, so our commit is no longer on the ref.
-    clobber: () => {
-      const c = commits.get(head!)!;
-      const before = commits.get(c.parents[0]!)!;
-      const lostTo = id("c");
-      commits.set(lostTo, { tree: before.tree, parents: c.parents });
-      head = lostTo;
-    },
-    compareStatus: (sha: string): string => (head === sha || commits.get(head!)?.parents[0] === sha ? "ahead" : "diverged"),
   };
 }
 
 describe("updateJson", () => {
-  it("makes the write again when a later writer drops it from the ref", async () => {
-    const ref = fakeRef();
-    const realGet = (ref.gh as unknown as { get: (u: string) => Promise<unknown> }).get;
-    (ref.gh as unknown as { get: (u: string) => Promise<unknown> }).get = async (url: string) => {
-      const cmp = /\/compare\/(\w+)\.\.\./.exec(url);
-      return cmp !== null ? { status: ref.compareStatus(cmp[1]!) } : realGet(url);
-    };
-    const store = new DataRefStore(ref.gh, "refs/factory/data");
-    await store.updateJson<{ keys: string[] }, void>("b.json", () => ({ next: { keys: [] }, result: undefined }), "init");
-    store.verifyDelaysMs = [1];
-    let clobbered = false;
-    let calls = 0;
-    const realSend = (ref.gh as unknown as { send: (m: string, u: string, b?: unknown) => Promise<unknown> }).send;
-    (ref.gh as unknown as { send: (m: string, u: string, b?: unknown) => Promise<unknown> }).send = async (m, u, b) => {
-      const r = await realSend(m, u, b);
-      if (m === "PATCH" && !clobbered) { clobbered = true; ref.clobber(); }
-      return r;
-    };
-    await store.updateJson<{ keys: string[] }, void>(
-      "b.json",
-      (cur) => {
-        calls++;
-        return { next: cur?.keys.includes("settle-1") === true ? null : { keys: [...(cur?.keys ?? []), "settle-1"] }, result: undefined };
-      },
-      "settle",
-    );
-    expect(calls).toBe(2);
-    expect(JSON.parse((await store.read("b.json"))!)).toEqual({ keys: ["settle-1"] });
-  });
-
-  it("a verified commitWithRetry (a request recorded, the ledger) is made again when it is dropped", async () => {
-    const ref = fakeRef();
-    const realGet = (ref.gh as unknown as { get: (u: string) => Promise<unknown> }).get;
-    (ref.gh as unknown as { get: (u: string) => Promise<unknown> }).get = async (url: string) => {
-      const cmp = /\/compare\/(\w+)\.\.\./.exec(url);
-      return cmp !== null ? { status: ref.compareStatus(cmp[1]!) } : realGet(url);
-    };
-    const store = new DataRefStore(ref.gh, "refs/factory/data");
-    await store.updateJson<{ keys: string[] }, void>("q.jsonl", () => ({ next: { keys: [] }, result: undefined }), "init");
-    store.verifyDelaysMs = [1];
-    let clobbered = false;
-    const realSend = (ref.gh as unknown as { send: (m: string, u: string, b?: unknown) => Promise<unknown> }).send;
-    (ref.gh as unknown as { send: (m: string, u: string, b?: unknown) => Promise<unknown> }).send = async (m, u, b) => {
-      const r = await realSend(m, u, b);
-      if (m === "PATCH" && !clobbered) { clobbered = true; ref.clobber(); }
-      return r;
-    };
-    let builds = 0;
-    await store.commitWithRetry(async () => { builds++; return [{ path: "events.txt", content: "issue #41\n" }]; }, "intake: record", 4, { verify: true });
-    expect(builds).toBe(2);
-    expect(await store.read("events.txt")).toBe("issue #41\n");
-  });
-
-  it("a role's report stored with verify is made again when GitHub drops it (harness #52)", async () => {
-    const ref = fakeRef();
-    const realGet = (ref.gh as unknown as { get: (u: string) => Promise<unknown> }).get;
-    (ref.gh as unknown as { get: (u: string) => Promise<unknown> }).get = async (url: string) => {
-      const cmp = /\/compare\/(\w+)\.\.\./.exec(url);
-      return cmp !== null ? { status: ref.compareStatus(cmp[1]!) } : realGet(url);
-    };
-    const { FactoryStore } = await import("../src/lib/store.js");
-    const fs0 = new FactoryStore(ref.gh);
-    await fs0.data.updateJson<{ keys: string[] }, void>("q.jsonl", () => ({ next: { keys: [] }, result: undefined }), "init");
-    fs0.data.verifyDelaysMs = [1];
-    let clobbered = false;
-    const realSend = (ref.gh as unknown as { send: (m: string, u: string, b?: unknown) => Promise<unknown> }).send;
-    (ref.gh as unknown as { send: (m: string, u: string, b?: unknown) => Promise<unknown> }).send = async (m, u, b) => {
-      const r = await realSend(m, u, b);
-      if (m === "PATCH" && !clobbered) { clobbered = true; ref.clobber(); }
-      return r;
-    };
-    let builds = 0;
-    const realCommit = fs0.data.commit.bind(fs0.data);
-    fs0.data.commit = async (...a: Parameters<typeof realCommit>) => { builds++; return realCommit(...a); };
-    await fs0.put([{ path: "reports/wi_R/notes.txt", content: "verified\n" }], "verifier report", { verify: true });
-    expect(builds).toBe(2);
-    expect(await fs0.data.read("reports/wi_R/notes.txt")).toBe("verified\n");
-  });
-
   it("a charge and its step record are one commit, so neither can land without the other", async () => {
     const ref = fakeRef();
     const { chargeStep } = await import("../src/commands/budget-store.js");
@@ -513,17 +422,34 @@ describe("whether a run can start", () => {
 });
 
 describe("a report written a little too long", () => {
-  it("is shortened and kept, not rejected", async () => {
+  const long = {
+    schema: "pr-report/1" as const,
+    summary: ["x".repeat(260), "ok", "fine", "a fourth"],
+    blocks: [{ type: "diagram" as const, title: "t".repeat(250), mermaid: "graph TD; a-->b" }],
+  };
+
+  it("is written again, shorter, by the rewriter, and kept", async () => {
     const { fitReport } = await import("../src/commands/pr-report.js");
     const { validate } = await import("../src/lib/schema.js");
-    const r = fitReport({
-      schema: "pr-report/1",
-      summary: ["x".repeat(260), "ok", "fine", "a fourth"],
-      blocks: [{ type: "diagram", title: "t".repeat(250), mermaid: "graph TD; a-->b" }],
-    });
+    const rewriter = {
+      shorter: async (_t: string, max: number) => "y".repeat(Math.floor(max / 2)),
+      fewer: async (lines: readonly string[]) => [lines.slice(0, 2).join(" "), lines.slice(2).join(" ")],
+      clearer: async () => null,
+    };
+    const r = await fitReport(long, rewriter);
+    expect(r.unresolved).toEqual([]);
     expect(validate("pr-report", r.report).ok).toBe(true);
-    expect(r.report.summary[0]!.length).toBe(200);
-    expect(r.trimmed.join("; ")).toMatch(/summary line 1 was shortened/);
+    expect(r.report.summary).toHaveLength(2);
+    expect(r.rewritten.join("; ")).toMatch(/was too long, so it was written again/);
+  });
+
+  it("is never cut when nothing can write it again: it stays whole, with a note giving the exact numbers", async () => {
+    const { fitReport } = await import("../src/commands/pr-report.js");
+    const r = await fitReport(long, null);
+    expect(r.report.summary[0]).toBe("x".repeat(260));
+    expect(r.report.summary).toHaveLength(4);
+    expect(r.unresolved.join(" ")).toMatch(/The summary has 4 lines, over the 3/);
+    expect(r.unresolved.join(" ")).toMatch(/Summary line 1 is 260 characters, over the 200 the PR shows in its first view. It is kept whole/);
   });
 });
 

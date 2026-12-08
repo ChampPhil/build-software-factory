@@ -1,3 +1,5 @@
+import { daysWindow, spentIn } from "@bsf/shared";
+import { DEFAULT_REQUEST_ATTEMPTS } from "./request-history.js";
 import type { Pipeline } from "../lib/types.js";
 import { chooseDispatches, type QueuedItem } from "./intake.js";
 
@@ -42,7 +44,7 @@ export interface WorkItemSummary {
   readonly pr?: number | null;
   readonly fixes?: readonly string[];
   readonly source_ref?: string | null;
-  readonly blocked?: { readonly kind: string; readonly reason: string; readonly action: string; readonly since: string };
+  readonly blocked?: { readonly kind: string; readonly who?: string; readonly reason: string; readonly action: string; readonly since: string };
 }
 
 export interface RollupInput {
@@ -58,6 +60,17 @@ export interface RollupInput {
   readonly setupFinished?: boolean;
   /** Items with a run still going, which are never dispatched again (run-lifecycle `itemsWithLiveRuns`). */
   readonly activeItems?: ReadonlySet<string>;
+  /** A cause that stops every request (GitHub will not start jobs): nothing new is dispatched while it is set. */
+  readonly repoBlocked?: boolean;
+}
+
+/** How long a hold that only time clears lasts before the factory tries the item again. */
+export const WAIT_HOLD_MINUTES = 15;
+
+/** Whether an item's block still holds: a "wait" block ends after a while by itself. */
+export function stillBlocked(b: { readonly who?: string; readonly since: string } | undefined, now: string): boolean {
+  if (b === undefined) return false;
+  return b.who !== "wait" || Date.parse(now) - Date.parse(b.since) < WAIT_HOLD_MINUTES * 60_000;
 }
 
 export interface Metrics {
@@ -73,7 +86,7 @@ export interface Metrics {
   readonly cycle_time_p90_sec: number;
   readonly human_interactions_per_pr: number | null;
   readonly by_pipeline: Readonly<Record<string, { runs: number; merged: number; spend_usd: number; revert_rate: number }>>;
-  /** Hardening stops after this many finished runs in a row with no merged change. */
+  /** Hardening stops after this many finished runs in a row with no merged change: the same limit every request has (`limits.request_attempts`). */
   readonly hardening_breaker?: HardeningBreaker;
 }
 
@@ -84,15 +97,12 @@ export interface HardeningBreaker {
   readonly limit: number;
 }
 
-/** Ten hardening runs bought no merged change in the data this default comes from, so five in a row is enough to stop. */
-export const HARDENING_BREAKER_LIMIT = 5;
-
 /**
- * The circuit breaker (FEEDBACK_V3 8.3): after `limit` finished hardening runs
+ * The circuit breaker (FEEDBACK_V3 8.3), on the factory's one stop rule: after `limit` finished hardening runs
  * in a row without a merged PR, stop starting more and say so. A merge, from
  * any of the runs counted, resets it. Running runs are not yet an outcome.
  */
-export function hardeningBreaker(runs: readonly RunSummary[], limit = HARDENING_BREAKER_LIMIT): HardeningBreaker {
+export function hardeningBreaker(runs: readonly RunSummary[], limit = DEFAULT_REQUEST_ATTEMPTS): HardeningBreaker {
   const done = runs
     .filter((r) => r.pipeline === "hardening" && r.outcome !== "running")
     .sort((a, b) => Date.parse(b.ended_at) - Date.parse(a.ended_at));
@@ -203,11 +213,13 @@ export function runRollup(input: RollupInput): RollupResult {
   // Dispatch queued items when slots are free. This is the backstop that keeps
   // a cancelled run from stalling the queue.
   const queued: QueuedItem[] = openItems
-    .filter((i) => i.status === "queued" && i.blocked === undefined && input.activeItems?.has(i.id) !== true)
+    .filter((i) => i.status === "queued" && !stillBlocked(i.blocked, input.now) && input.activeItems?.has(i.id) !== true)
     .map((i) => ({ work_item: i.id, pipeline: i.pipeline, priority: i.priority, created_at: i.created_at }));
 
   const breaker = hardeningBreaker(input.runs);
-  const dispatch = chooseDispatches(queued, {
+  const dispatch = input.repoBlocked === true
+    ? { dispatch: [] as string[], reason: "GitHub is not starting jobs, so nothing new is started" }
+    : chooseDispatches(queued, {
     maxRuns: input.maxRuns,
     running: input.runningRuns,
     pausedPipelines: breaker.tripped && !input.pausedPipelines.includes("hardening") ? [...input.pausedPipelines, "hardening"] : input.pausedPipelines,
@@ -223,7 +235,8 @@ export function runRollup(input: RollupInput): RollupResult {
       ...(automation_rate === undefined ? {} : { automation_rate }),
       human_interactions_per_pr,
       revert_rate,
-      spend_usd: round2(inWindow.reduce((a, r) => a + r.cost_usd, 0)),
+      // The shared sum, each run's charges dated by when it ended.
+      spend_usd: spentIn(inWindow.map((r) => ({ at: r.ended_at, cost_usd: r.cost_usd })), daysWindow(input.now, input.windowDays)),
       cycle_time_p50_sec: percentile(cycleTimes, 50),
       cycle_time_p90_sec: percentile(cycleTimes, 90),
       by_pipeline: byPipeline,

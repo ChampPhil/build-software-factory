@@ -139,7 +139,7 @@ const held = (p: PullState): boolean => p.labels.some((l) => l.name === HOLD_LAB
  * @param opts.maxAttempts - the builder attempt cap, used when a stalled run is finished
  * @param opts.force - run even if one ran in the last half hour
  */
-export async function sweep(opts: { readonly gh: GitHub; readonly now: string; readonly maxAttempts: number; readonly force?: boolean }): Promise<SweepReport> {
+export async function sweep(opts: { readonly gh: GitHub; readonly now: string; readonly maxAttempts: number; readonly requestAttempts?: number; readonly force?: boolean }): Promise<SweepReport> {
   const store = new FactoryStore(opts.gh);
   const state = await store.data.readJson<{ at?: string }>(SWEEP_STATE).catch(() => null);
   if (opts.force !== true && state?.at !== undefined && Date.parse(opts.now) - Date.parse(state.at) < SWEEP_EVERY_MS) {
@@ -178,7 +178,7 @@ async function say(gh: GitHub, number: number, body: string): Promise<void> {
  * event, the record job died), the item sat in review for ever. Finish the run
  * if the gates did report; run them again once if they did not; then escalate.
  */
-export async function sweepStalledGates(opts: { readonly gh: GitHub; readonly now: string; readonly maxAttempts: number }): Promise<readonly string[]> {
+export async function sweepStalledGates(opts: { readonly gh: GitHub; readonly now: string; readonly maxAttempts: number; readonly requestAttempts?: number }): Promise<readonly string[]> {
   const { gh } = opts;
   const store = new FactoryStore(gh);
   const done: string[] = [];
@@ -222,6 +222,7 @@ export async function sweepStalledGates(opts: { readonly gh: GitHub; readonly no
             runId: h.run,
             attempt: h.attempt,
             maxAttempts: opts.maxAttempts,
+            ...(opts.requestAttempts === undefined ? {} : { requestAttempts: opts.requestAttempts }),
             pr: h.pr,
             buildResult: h.build_result,
             now: () => opts.now,

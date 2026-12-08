@@ -279,6 +279,8 @@ jobs:
         id: fail
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
+          # The failure explainer's one cheap model call; without it the explanation is facts only.
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           WORK_ITEM: ${{ inputs.work_item }}
         run: bsf run fail-step "$WORK_ITEM" --step triage
 
@@ -412,6 +414,8 @@ jobs:
         id: fail
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
+          # The failure explainer's one cheap model call; without it the explanation is facts only.
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           WORK_ITEM: ${{ inputs.work_item }}
         run: bsf run fail-step "$WORK_ITEM" --step reproduce
 

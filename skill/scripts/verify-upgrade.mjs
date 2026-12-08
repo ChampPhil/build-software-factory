@@ -54,6 +54,12 @@ function packedMatches(file, versionLine) {
  * into: the pull request's checkout.
  * pin: { repo, sha, version } the pin workflow must name.
  */
+/**
+ * The text as the release ships it: install fills each push filter with the
+ * repository's own default branch, so that one name is put back first.
+ */
+const unfilled = (text) => text.replace(/^(\s*branches: \[)[^\],\s]+(\])$/gm, "$1__DEFAULT_BRANCH__$2");
+
 export function differences({ changed, release, into, pin }) {
   const listing = lf(readFileSync(join(release, "skill/assets/MANIFEST")));
   const manifest = new Map(listing.split("\n").filter(Boolean).map((l) => [l.slice(66), l.slice(0, 64)]));
@@ -75,8 +81,9 @@ export function differences({ changed, release, into, pin }) {
         .replaceAll("__RUNNER_REPO__", pin.repo)
         .replaceAll("__RUNNER_SHA__", pin.sha)
         .replaceAll("__RUNNER_VERSION__", pin.version);
-      if (lf(readFileSync(file)) !== want) out.push(path);
-    } else if (manifest.get(path) !== sha256(lf(readFileSync(file)))) {
+      const have = lf(readFileSync(file));
+      if (have !== want && unfilled(have) !== want) out.push(path);
+    } else if (manifest.get(path) !== sha256(lf(readFileSync(file))) && manifest.get(path) !== sha256(unfilled(lf(readFileSync(file))))) {
       out.push(path);
     }
   }

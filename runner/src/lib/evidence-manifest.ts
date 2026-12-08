@@ -46,6 +46,52 @@ export function emptyManifest(): EvidenceManifest {
   return { schema: "evidence-manifest/1", artifacts: [] };
 }
 
+/** What a file is, by its name. */
+export function artifactKindOf(file: string): ArtifactKind {
+  const ext = extname(file).toLowerCase();
+  if ([".mp4", ".webm", ".mov", ".gif"].includes(ext)) return "recording";
+  if ([".png", ".jpg", ".jpeg", ".webp", ".svg"].includes(ext)) return "screenshot";
+  if ([".log", ".txt"].includes(ext)) return "log";
+  if ([".json", ".xml", ".csv", ".html"].includes(ext)) return "query_result";
+  return "capture";
+}
+
+/**
+ * The one record of a role's proof: what it added with `bsf evidence add`, plus
+ * every file its report shows that it did not add, such as the recordings the
+ * runner attaches by itself. The PR and the dashboard's Proof view both read
+ * this, so neither can show proof the other leaves out.
+ */
+export function everyProof(
+  manifest: EvidenceManifest | undefined,
+  shown: readonly { readonly file: string; readonly caption: string; readonly poster?: string }[],
+  role: EvidenceRole,
+  commit: string,
+): EvidenceManifest {
+  const base = manifest ?? emptyManifest();
+  const listed = new Set(base.artifacts.map((a) => a.file));
+  const added: EvidenceArtifact[] = [];
+  for (const b of shown) {
+    if (b.file.startsWith("@") || listed.has(b.file)) continue;
+    listed.add(b.file);
+    const verdict = /^\s*(FAIL(?:ED)?|PASS(?:ED)?)\b/i.exec(b.caption)?.[1];
+    added.push({
+      id: `@${role}/${b.file}`,
+      kind: artifactKindOf(b.file),
+      file: b.file,
+      commit,
+      check: null,
+      observed: verdict === undefined ? "informational" : /^fail/i.test(verdict) ? "does_not_hold" : "holds",
+      route: null,
+      viewport: null,
+      line: b.caption,
+      role,
+      ...(b.poster === undefined ? {} : { poster: b.poster }),
+    });
+  }
+  return { ...base, artifacts: [...added, ...base.artifacts] };
+}
+
 export type ParseResult = { readonly ok: true; readonly manifest: EvidenceManifest } | { readonly ok: false; readonly errors: readonly string[] };
 
 /** Parse and validate a manifest's text: the schema, then ids unique per role. */

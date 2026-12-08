@@ -1,4 +1,5 @@
-import type { LedgerFile, LedgerOpenItem, LiveFile, Pipeline, RequestKindName, WorkItemDoc, CandidatesFile, RunFile, Blocked } from "./types";
+import type { LedgerFile, LedgerOpenItem, LiveFile, Pipeline, RequestKindName, WorkItemDoc, CandidatesFile, RunFile, Blocked, RepoBlock } from "./types";
+import { heldByRepo } from "./blocked";
 import type { IssueSummary, PullSummary } from "./github";
 import { inferKindFromTitle, type PendingRequest } from "./request";
 import { plainText } from "./markdown";
@@ -494,13 +495,16 @@ export function needsFrom(input: {
   readonly verdicts?: Readonly<Record<string, readonly string[]>>;
   /** Blocks read from work item files, by id, for a ledger that does not carry them. */
   readonly blocks?: Readonly<Record<string, Blocked>>;
+  /** A cause that stops every request: each one that is waiting to start is listed as held by it. */
+  readonly repoBlock?: RepoBlock | null;
   readonly now?: Date;
 }): readonly Need[] {
   const open = input.ledger?.open ?? [];
   const byPr = new Map(open.flatMap((o) => (o.pr == null ? [] : [[o.pr, o] as const])));
   const out: Need[] = [];
   for (const item of open) {
-    const blocked = item.blocked ?? input.blocks?.[item.work_item];
+    const own = item.blocked ?? input.blocks?.[item.work_item];
+    const blocked = own ?? (input.repoBlock != null && item.status === "queued" ? heldByRepo(input.repoBlock) : undefined);
     if (blocked !== undefined) out.push({ kind: "blocked", item, blocked });
   }
   for (const item of open.filter((o) => o.status === "needs_info" || o.status === "in_conversation")) {

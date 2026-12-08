@@ -10,7 +10,7 @@
  *   - `breakerWords`: the hardening breaker's sentence, or null when it has not tripped.
  */
 
-import type { Blocked, HardeningBreaker } from "./types";
+import type { Blocked, HardeningBreaker, RepoBlock } from "./types";
 
 const strip = (s: string): string => s.trim().replace(/[.\s]+$/, "");
 
@@ -35,7 +35,17 @@ export interface BlockWords {
   readonly steps: readonly string[];
 }
 
-const TAGS: Readonly<Record<Blocked["kind"], string>> = {
+/** Where the account owner fixes billing, a spending limit or a plan. */
+export const ACCOUNT_SETTINGS = "https://github.com/settings/billing";
+
+/**
+ * A request held only because the whole repo is blocked: the repo's block, worded as its own.
+ *
+ * repo: the repo-wide block.
+ */
+export const heldByRepo = (repo: RepoBlock): Blocked => ({ kind: repo.who === "account" || repo.who === "you" ? "person" : "other", who: repo.who, reason: repo.reason, action: repo.action, since: repo.since, ref: repo.ref ?? null });
+
+const TAGS:Readonly<Record<Blocked["kind"], string>> = {
   settings: "Waiting on a setting",
   person: "Waiting on a decision",
   base_red: "The main branch is failing",
@@ -47,6 +57,13 @@ const TAGS: Readonly<Record<Blocked["kind"], string>> = {
 export function blockWords(b: Blocked): BlockWords {
   const reason = strip(b.reason);
   const base = { tag: TAGS[b.kind], reason, status: `Blocked: ${reason}`, held: `Held: ${reason}`, action: strip(b.action) };
+  // The explainer says who can clear it, which says more than the kind does.
+  if (b.who === "account") {
+    return { ...base, tag: "Waiting on the account owner", headline: "The account is holding this", button: "Open GitHub billing", href: ACCOUNT_SETTINGS, steps: [] };
+  }
+  if (b.who === "wait") {
+    return { ...base, tag: "Waiting it out", headline: "The factory is waiting", button: null, href: null, steps: [] };
+  }
   switch (b.kind) {
     case "settings":
       return { ...base, headline: "A setting is holding this", button: "Open Settings", href: "/env/", steps: [] };

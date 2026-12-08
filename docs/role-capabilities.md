@@ -18,6 +18,7 @@ does not declare, or declares anything it does not provide.
 | `factory-role-builder` | yes | yes | yes | · |
 | `factory-role-gardener` | · | · | · | · |
 | `factory-role-hardener` | · | yes | · | · |
+| `factory-role-picture` | · | · | · | · |
 | `factory-role-scorer` | · | · | · | · |
 | `factory-role-spec` | · | · | · | · |
 | `factory-role-triage-light` | · | · | · | · |

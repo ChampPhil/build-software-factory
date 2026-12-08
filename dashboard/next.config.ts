@@ -8,6 +8,8 @@ import type { NextConfig } from "next";
 const config: NextConfig = {
   output: "export",
   images: { unoptimized: true },
+  // The shapes of the factory's facts, shared with the runner that writes them.
+  transpilePackages: ["@bsf/shared"],
   trailingSlash: true,
   // Which build this is, shown in the footer so a person can tell a stale deploy from a current one.
   env: { NEXT_PUBLIC_BUILD_SHA: process.env["NEXT_PUBLIC_BUILD_SHA"] || process.env["CF_PAGES_COMMIT_SHA"] || process.env["GITHUB_SHA"] || process.env["VERCEL_GIT_COMMIT_SHA"] || "dev" },

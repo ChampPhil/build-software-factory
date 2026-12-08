@@ -20,7 +20,7 @@ on:
       - ".github/workflows/factory-runner-pin.yml"
       - ".factory/bin/**"
   push:
-    branches: [main, master]
+    branches: [__DEFAULT_BRANCH__]
     paths:
       - ".github/workflows/factory-runner-pin.yml"
       - ".factory/bin/**"

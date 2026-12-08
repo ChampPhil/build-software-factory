@@ -106,7 +106,7 @@ I'll count a day in the shop's time zone, which is what the receipts print.`;
 const PROPOSAL = {
   version: 1,
   build: "A date range filter on order history, with presets for the last 30 days and last month. Refunds show in the range by the day the money moved.",
-  goal: "Picking Last 30 days shows only the orders and refunds from those days.",
+  promises: ["Picking Last 30 days on the order history page shows only the orders and refunds from those days.", "A refund shows under the day the money moved, not the day of its order."],
   decisions: ["Refunds show alongside orders", "A refund is filed under the day it happened"],
   left_out: ["Downloading a statement"],
 };
@@ -114,7 +114,7 @@ const PROPOSAL = {
 const PROPOSAL_2 = {
   version: 2,
   build: PROPOSAL.build,
-  goal: "Picking Last 30 days shows only those days, and opening the copied address shows the same list.",
+  promises: [...PROPOSAL.promises, "Opening a copied address of the filtered page shows the same list.", "A day starts and ends in the shop's time zone."],
   decisions: [...PROPOSAL.decisions, "The range is kept in the page address", "Days are counted in the shop's time zone"],
   left_out: PROPOSAL.left_out,
 };
@@ -122,7 +122,7 @@ const PROPOSAL_2 = {
 const INVOICES = {
   version: 1,
   build: "A CSV export of the invoice list. Each amount stays in the customer's currency, with the exchange rate on the invoice date in its own column.",
-  goal: "March exports to a file that opens in a spreadsheet with nothing to retype.",
+  promises: ["Exporting March from the invoice list saves a CSV that opens in a spreadsheet with nothing to retype.", "Each amount keeps the customer's currency, with that day's exchange rate in its own column."],
   decisions: ["Amounts stay in the customer's currency"],
   left_out: ["Converting totals to dollars"],
 };

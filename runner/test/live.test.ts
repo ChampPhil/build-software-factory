@@ -152,8 +152,17 @@ describe("publishing", () => {
     expect(last.conclusion).toBe("success");
     expect(last.title).toBe("Verifier: finished, $0.84 of $2.50, 6m 40s");
     expect(h.comments.at(-1)).toContain(STATUS_MARK("wi_2"));
-    expect(h.comments.at(-1)).toContain("Verifier (finished)");
+    // The agent is done; its job is not, so the person is never told the step finished (#120: "Builder (finished)" for 34 minutes).
+    expect(h.comments.at(-1)).toContain("Verifier, saving its work and handing on");
+    expect(h.comments.at(-1)).not.toContain("finished");
     expect(stepSummary(final, new Date(Date.parse("2026-12-04T12:06:40Z")))).toContain("Spent $0.84 of its $2.50 cap.");
+  });
+
+  it("lists the pipeline's steps from its plan, with the one running marked", async () => {
+    const h = harness([], []);
+    const r = new LiveReporter(h.io, { role: "builder", workItem: "wi_4", capUsd: 2, attempt: 1, plan: () => ["triage", "spec", "builder", "verifier", "gate", "merge"] });
+    await r.tick();
+    expect(h.comments.at(-1)).toContain("Steps: Triage → Spec → **Builder** → Verifier → Checks → Merge");
   });
 
   it("keeps a machine-readable payload in the summary that the dashboard reads back", () => {

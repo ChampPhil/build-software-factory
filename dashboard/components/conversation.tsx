@@ -336,8 +336,17 @@ export function SummaryCard({ summary: s, before, current, agreedBy, agreeing, m
       {!duplicate && (
         <>
           <div className="plan-goal">
-            <h3>Done when</h3>
-            <p>{s.goal}</p>
+            <h3>Done when all of this is true</h3>
+            {s.promises.length > 0 ? (
+              <ul className="plan-promises">
+                {s.promises.map((p) => (
+                  <li key={p}>{p}</li>
+                ))}
+              </ul>
+            ) : (
+              // Proposed before 1.0.0, as one goal.
+              <p>{s.goal ?? ""}</p>
+            )}
           </div>
           {(s.decisions.length > 0 || s.left_out.length > 0) && (
             <div className="plan-cols">
@@ -362,6 +371,13 @@ export function SummaryCard({ summary: s, before, current, agreedBy, agreeing, m
                 </div>
               )}
             </div>
+          )}
+          {s.details !== undefined && s.details.trim() !== "" && (
+            // The long part: everything that would not change what the person sees. The plain lines above are the plan.
+            <details className="plan-details">
+              <summary>Show details</summary>
+              <Prose text={s.details} />
+            </details>
           )}
         </>
       )}

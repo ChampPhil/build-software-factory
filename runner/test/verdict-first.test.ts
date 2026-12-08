@@ -62,6 +62,18 @@ describe("the verifier's rejection reaches the PR before any bookkeeping", () =>
   it("tells a could-not-verify apart from a rejection", () => {
     expect(verdictBody("abcdef1", { verdict: "could_not_verify", findings: [], stored: null })).toMatch(/could not check/);
   });
+
+  it("when the verifier checked but could not check some promises, it says which, not that nothing ran", async () => {
+    const outcome = { verdict: "could_not_verify" as const, findings: [], stored: null, needs: ['"A void-only customer counts": no such customer and no way to add one'] };
+    const body = verdictBody("abcdef1", outcome);
+    expect(body).toContain("checked `abcdef1` but could not check one thing");
+    expect(body).toContain("void-only customer");
+    expect(body).not.toContain("nothing is known");
+    const { agentGate } = await import("../src/commands/verdict.js");
+    const note = agentGate("success", outcome).note ?? "";
+    expect(note).toContain("could not check one thing");
+    expect(note).not.toContain("could not run its checks");
+  });
 });
 
 describe("a crashed step is a named stop, not a silent one", () => {

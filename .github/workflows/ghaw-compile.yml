@@ -49,35 +49,18 @@ jobs:
           cd /tmp/scratch
           git init -q && git config user.email ci@example.com && git config user.name ci
           git add -A && git commit -qm scratch
-          # Strict mode stays on by default for every workflow that does not
-          # explicitly opt out (`strict: false` on builder/verifier for full
-          # outbound sandbox access). Do not pass `--strict`, which overrides
-          # per-workflow `strict: false`.
+          # Strict mode is on for every role (`strict: true`) and is also passed
+          # here, so a change that would let a secret reach the agent fails the
+          # build instead of compiling quietly. gh-aw's strict mode refuses a
+          # secret that pre-agent steps put anywhere but a step's own env or an
+          # action's inputs. Two roles showing the same name in GitHub fails too.
           #
           # --approve because this scratch repo has no earlier lock file, so
           # gh-aw's safe-update mode sees every secret as newly added. In a
           # user's repo that check stays on: a recompile that introduces a
           # secret the last one did not have is exactly what it should flag.
-          gh aw compile --approve --verbose 2>&1 | tee /tmp/compile.log
-
-      # Strict mode is gh-aw's leak check: among other things it refuses a
-      # secret that pre-agent steps put anywhere but a step's own env or an
-      # action's inputs. The shipped locks are not compiled this way, because
-      # it would override the builder's and verifier's `strict: false` (their
-      # sandbox has full outbound access), so the templates are only checked.
-      # Two roles showing the same name in GitHub fails the check too.
-      - name: The templates pass strict mode
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -o pipefail
-          mkdir -p /tmp/strict/.github/workflows
-          cp templates/workflows/*.md /tmp/strict/.github/workflows/
-          cd /tmp/strict
-          git init -q && git config user.email ci@example.com && git config user.name ci
-          git add -A && git commit -qm scratch
-          gh aw compile --strict --approve 2>&1 | tee /tmp/compile-strict.log
-          ! grep -q "Duplicate workflow name" /tmp/compile-strict.log
+          gh aw compile --strict --approve --verbose 2>&1 | tee /tmp/compile.log
+          ! grep -q "Duplicate workflow name" /tmp/compile.log
 
       # The live tests (tests/live): deliberate runs against the real
       # services, such as proving the credit cap stops an agent.
@@ -97,7 +80,9 @@ jobs:
           bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash) latest /tmp
           cd /tmp/scratch
           # Lint only what the templates authored; the lock files are gh-aw's.
-          /tmp/actionlint -color $(ls .github/workflows/factory-*.yml | grep -v '\.lock\.yml$')
+          # actionlint v1.7.12 (March 2026) predates GitHub's `concurrency.queue`
+          # (May 2026), which factory-intake uses so no pending run is dropped.
+          /tmp/actionlint -color -ignore 'unexpected key "queue" for "concurrency" section' $(ls .github/workflows/factory-*.yml | grep -v '\.lock\.yml$')
 
       # The compiled roles ship with the skill. Setup copies them into a
       # user's repo, so for the default engine and sandbox posture the user

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { homedir } from "node:os";
 import { delimiter, dirname, join, posix, win32 } from "node:path";
 import { isMap, isSeq, parseDocument } from "yaml";
-import { captureLocal, hookCommand, parseHookInput, readSettings, settingsPath, withHook, withoutHook, type HookInput, type LocalCapture } from "./local-hook.js";
+import { captureLocal, hookCommand, parseHookInput, readSettings, settingsPath, withHook, withoutHook, type HookInput, type LocalCapture, type SaidLine } from "./local-hook.js";
 
 /**
  * The correction hook, for every coding agent whose past sessions the factory
@@ -38,10 +38,10 @@ import { captureLocal, hookCommand, parseHookInput, readSettings, settingsPath, 
  * hook adapter, and their past chats are not read until a machine we can
  * test has those transcripts.
  */
-export type HookAgent = "claude-code" | "cursor" | "pi" | "kilo-code" | "hermes-agent";
+export type HookAgent = "claude-code" | "cursor" | "pi" | "kilo-code" | "hermes-agent" | "codex" | "gemini-cli";
 
 /** Every agent with a hook, in the order setup names them. */
-export const HOOK_AGENTS: readonly HookAgent[] = ["claude-code", "cursor", "pi", "kilo-code", "hermes-agent"];
+export const HOOK_AGENTS: readonly HookAgent[] = ["claude-code", "cursor", "pi", "kilo-code", "hermes-agent", "codex", "gemini-cli"];
 
 /** How a person knows each agent; what setup says and what install prints. */
 export const AGENT_LABEL: Readonly<Record<HookAgent, string>> = {
@@ -50,6 +50,8 @@ export const AGENT_LABEL: Readonly<Record<HookAgent, string>> = {
   pi: "Pi",
   "kilo-code": "Kilo Code",
   "hermes-agent": "Hermes Agent",
+  codex: "OpenAI Codex",
+  "gemini-cli": "Gemini CLI",
 };
 
 /** True when `value` names an agent this file has an adapter for. */
@@ -70,7 +72,7 @@ export function isHookAgent(value: unknown): value is HookAgent {
  * - `platform`: `process.platform`, because Windows launches scripts differently.
  * - `exists`: whether a file or folder exists.
  * - `onPath`: whether a command can be run by name.
- * - `hermesHome` / `piHome` / `kiloHome`: where each agent keeps its settings,
+ * - `hermesHome` / `piHome` / `kiloHome` / `codexHome`: where each agent keeps its settings,
  *   which the person can move with an environment variable.
  */
 export interface HookEnv {
@@ -81,6 +83,8 @@ export interface HookEnv {
   readonly hermesHome: string;
   readonly piHome: string;
   readonly kiloHome: string;
+  /** Where Codex keeps its settings. Omit it for `~/.codex`. */
+  readonly codexHome?: string;
 }
 
 /** True when a command with this name is found on PATH. On Windows the usual extensions are tried. */
@@ -105,6 +109,7 @@ export function realEnv(): HookEnv {
     hermesHome: process.env["HERMES_HOME"] ?? join(home, ".hermes"),
     piHome: process.env["PI_CODING_AGENT_DIR"] ?? join(home, ".pi", "agent"),
     kiloHome: join(xdg !== undefined && xdg !== "" ? xdg : join(home, ".config"), "kilo"),
+    codexHome: process.env["CODEX_HOME"] ?? join(home, ".codex"),
   };
 }
 
@@ -127,9 +132,13 @@ export function detectAgents(env: HookEnv, repoPath: string): readonly HookAgent
     pi: has(env.piHome, join(repoPath, ".pi")) || runs("pi"),
     "kilo-code": has(env.kiloHome, join(repoPath, ".kilo"), join(repoPath, ".kilocode")) || runs("kilo", "kilocode"),
     "hermes-agent": has(env.hermesHome) || runs("hermes"),
+    codex: has(codexHomeOf(env), join(repoPath, ".codex")) || runs("codex"),
+    "gemini-cli": has(join(env.home, ".gemini"), join(repoPath, ".gemini")) || runs("gemini"),
   };
   return HOOK_AGENTS.filter((a) => found[a]);
 }
+
+const codexHomeOf = (env: HookEnv): string => env.codexHome ?? join(env.home, ".codex");
 
 /** "Claude Code and Cursor", "Claude Code, Cursor and Pi": the agents as setup says them aloud. */
 export function sayAgents(agents: readonly HookAgent[]): string {
@@ -269,8 +278,13 @@ export function messageFrom(agent: HookAgent, stdin: string): Message | null {
 
 /** What the engine decided about one message: what to print and what, if anything, to send. */
 export interface HookRun {
-  /** What the hook writes to stdout. Empty for every agent but Cursor, which needs `{"continue":true}`. */
+  /**
+   * What the hook writes to stdout. Empty for every agent but two: Cursor needs
+   * `{"continue":true}`, and Gemini CLI reads stdout as JSON, so it gets `{}`.
+   */
   readonly stdout: string;
+  /** The message exactly as typed, for the private file on this computer. Absent when the hook is not turned on for this folder. */
+  readonly said?: SaidLine;
   /** The work item to send, or null when this message is not to be sent. */
   readonly capture: LocalCapture;
 }
@@ -298,7 +312,7 @@ export function runHook(a: {
   readonly platform?: NodeJS.Platform;
 }): HookRun {
   const platform = a.platform ?? process.platform;
-  const stdout = a.agent === "cursor" ? '{"continue":true}' : "";
+  const stdout = a.agent === "cursor" ? '{"continue":true}' : a.agent === "gemini-cli" ? "{}" : "";
   const msg = messageFrom(a.agent, a.stdin);
   if (msg === null) return { stdout, capture: { send: false, why: "no message" } };
 
@@ -309,7 +323,14 @@ export function runHook(a: {
     if (!asked) return { stdout, capture: { send: false, why: "not turned on for this folder" } };
     if (!here) return { stdout, capture: { send: false, why: "a different folder" } };
   }
-  return { stdout, capture: captureLocal(msg.input, a.who, a.now) };
+  const said: SaidLine = {
+    at: a.now,
+    agent: a.agent,
+    session: msg.input.session_id ?? "",
+    folder: msg.dirs[0] ?? "",
+    text: msg.input.prompt ?? "",
+  };
+  return { stdout, said, capture: captureLocal(msg.input, a.who, a.now) };
 }
 
 /* --------------------------------------------------------------- the commands */
@@ -403,6 +424,73 @@ export function withoutCursorHook(existing: unknown, repoPath: string | null, pl
 }
 
 const cursorFile = (env: HookEnv): string => join(env.home, ".cursor", "hooks.json");
+
+/* ------------------------------------------------------- Codex, Gemini CLI */
+
+/**
+ * Both agents keep a list of `{ hooks: [{ type: "command", command }] }` entries
+ * under an event name, Codex at the top of `hooks.json` and Gemini CLI under
+ * `hooks` in `settings.json`. Only the file and the event differ.
+ */
+interface NestedEntry {
+  readonly matcher?: string;
+  readonly hooks?: readonly { readonly type?: string; readonly command?: string }[];
+  readonly [k: string]: unknown;
+}
+
+const CODEX_EVENT = "UserPromptSubmit";
+const GEMINI_EVENT = "BeforeAgent";
+
+const oursNested = (e: NestedEntry, repoPath: string | null, platform: NodeJS.Platform): boolean =>
+  (e.hooks ?? []).some((h) => isOurs(h.command, repoPath, platform));
+
+/**
+ * The settings with this checkout's hook added under `event`, or null when it
+ * is already there. `inside` is the key the events sit under, or null when
+ * they sit at the top.
+ */
+export function withNestedHook(
+  existing: unknown,
+  inside: string | null,
+  event: string,
+  command: string,
+  repoPath: string,
+  platform: NodeJS.Platform = process.platform,
+): Record<string, unknown> | null {
+  const base = (existing !== null && typeof existing === "object" ? existing : {}) as Record<string, unknown>;
+  const holder = (inside === null ? base : base[inside] !== null && typeof base[inside] === "object" ? base[inside] : {}) as Record<string, unknown>;
+  const list = (Array.isArray(holder[event]) ? holder[event] : []) as NestedEntry[];
+  if (list.some((e) => oursNested(e, repoPath, platform))) return null;
+  const nextHolder = { ...holder, [event]: [...list, { hooks: [{ type: "command", command }] }] };
+  return inside === null ? nextHolder : { ...base, [inside]: nextHolder };
+}
+
+/** The settings with our entries taken out (one checkout, or all when `repoPath` is null). Null when none were there. */
+export function withoutNestedHook(
+  existing: unknown,
+  inside: string | null,
+  event: string,
+  repoPath: string | null,
+  platform: NodeJS.Platform = process.platform,
+): Record<string, unknown> | null {
+  if (existing === null || typeof existing !== "object") return null;
+  const base = existing as Record<string, unknown>;
+  const holder = (inside === null ? base : base[inside]) as Record<string, unknown> | undefined;
+  const list = holder?.[event];
+  if (holder === undefined || holder === null || typeof holder !== "object" || !Array.isArray(list)) return null;
+  const kept = (list as NestedEntry[]).filter((e) => !oursNested(e, repoPath, platform));
+  if (kept.length === list.length) return null;
+  const nextHolder: Record<string, unknown> = { ...holder };
+  if (kept.length === 0) delete nextHolder[event];
+  else nextHolder[event] = kept;
+  if (inside === null) return nextHolder;
+  const next: Record<string, unknown> = { ...base, [inside]: nextHolder };
+  if (Object.keys(nextHolder).length === 0) delete next[inside];
+  return next;
+}
+
+const codexFile = (env: HookEnv): string => join(codexHomeOf(env), "hooks.json");
+const geminiFile = (env: HookEnv): string => join(env.home, ".gemini", "settings.json");
 
 /* ------------------------------------------------------------------ Hermes */
 
@@ -632,6 +720,31 @@ export function installAgent(agent: HookAgent, a: { readonly env: HookEnv; reado
           note: `${label}: on, in ${where}.${tidied ? ` Your original is kept as ${where}.bsf-backup.` : ""} Hermes will ask you to approve it the first time it runs.`,
         };
       }
+      case "codex":
+      case "gemini-cli": {
+        const codex = agent === "codex";
+        where = codex ? codexFile(env) : geminiFile(env);
+        const next = withNestedHook(
+          readJson(where),
+          codex ? null : "hooks",
+          codex ? CODEX_EVENT : GEMINI_EVENT,
+          agentCommand(agent, repo, repoPath, env.platform),
+          repoPath,
+          env.platform,
+        );
+        record();
+        if (next === null) return { agent, changed: false, where, note: `${label}: already on here.` };
+        mkdirSync(dirname(where), { recursive: true });
+        writeFileSync(where, dump(next));
+        return {
+          agent,
+          changed: true,
+          where,
+          note: codex
+            ? `${label}: on, in ${where}. Codex runs a new hook only after you approve it: open /hooks in Codex and trust it.`
+            : `${label}: on, in ${where}. It applies to this folder only.`,
+        };
+      }
       case "pi":
       case "kilo-code": {
         where = agent === "pi" ? piFile(env) : kiloFile(env);
@@ -699,6 +812,18 @@ export function uninstallAgent(agent: HookAgent, a: { readonly env: HookEnv; rea
         const next = withoutHermesHook(readFileSync(where, "utf8"), repoPath, env.platform);
         if (next === null) return { agent, changed: gone > 0, where, note: `${label}: not on here.` };
         writeFileSync(where, next);
+        return { agent, changed: true, where, note: `${label}: removed from ${where}.` };
+      }
+      case "codex":
+      case "gemini-cli": {
+        const codex = agent === "codex";
+        where = codex ? codexFile(env) : geminiFile(env);
+        const gone = forget();
+        if (!existsSync(where)) return { agent, changed: gone > 0, where, note: `${label}: not on here.` };
+        const next = withoutNestedHook(readJson(where), codex ? null : "hooks", codex ? CODEX_EVENT : GEMINI_EVENT, repoPath, env.platform);
+        if (next === null) return { agent, changed: gone > 0, where, note: `${label}: not on here.` };
+        if (isBare(next)) rmSync(where, { force: true });
+        else writeFileSync(where, dump(next));
         return { agent, changed: true, where, note: `${label}: removed from ${where}.` };
       }
       case "pi":

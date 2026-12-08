@@ -1,4 +1,9 @@
-# factory-review — the scheduled review.
+# factory-review — the scheduled review, and the repo picture's refresh.
+#
+# The same daily run also refreshes the factory's picture of the repo (its
+# surfaces, feature map, fundamentals, practices, history and journeys) when it
+# is `context.refresh_days` old, or earlier after a big change. The picture is
+# stored on the factory's data ref, so a refresh needs no pull request.
 #
 # Scores recent runs against the rubrics, groups the failures, and files each
 # problem as hardening work, which changes the codebase. It never changes the
@@ -19,6 +24,11 @@ on:
         required: false
         default: 'false'
         type: string
+      refresh_picture:
+        description: Rebuild the picture of the repo now, whatever its age
+        required: false
+        default: 'false'
+        type: string
 
 permissions:
   contents: read
@@ -32,11 +42,20 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       model_scorer: ${{ steps.models.outputs.model_scorer }}
+      model_picture: ${{ steps.models.outputs.model_picture }}
+      picture_due: ${{ steps.picture.outputs.due }}
+      picture_since: ${{ steps.picture.outputs.since }}
       due: ${{ steps.check.outputs.due }}
       env_ready: ${{ steps.env.outputs.ready }}
       reason: ${{ steps.check.outputs.reason }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # History, so the picture's refresh can see which folders are new and
+          # how many files moved since it was built. File contents are fetched
+          # only when read.
+          fetch-depth: 0
+          filter: blob:none
       # The runner that judges a change must not come from the change. A pull
       # request, a merge-group commit or an agent's workspace can all modify
       # .factory/bin, so it is taken from the default branch and parked outside the
@@ -115,6 +134,14 @@ jobs:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           FORCE: ${{ inputs.force }}
         run: bsf review due --force "${FORCE:-false}"
+      # The picture of the repo. Not due unless it is refresh_days old or the
+      # repo's shape changed, so a quiet repo costs nothing here.
+      - name: Is a picture rebuild due?
+        id: picture
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          REFRESH: ${{ inputs.refresh_picture }}
+        run: bsf picture due --force "${REFRESH:-false}"
 
   score:
     needs: due
@@ -136,6 +163,38 @@ jobs:
       work_item: review
       pipeline: review
     secrets: inherit
+
+  # Rebuild the picture of the repo: an agent reads the code, proves each start
+  # command, and `bsf picture write` stores the result on the data ref.
+  picture:
+    needs: due
+    if: needs.due.outputs.picture_due == 'true' && needs.due.outputs.env_ready == 'true'
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      id-token: write
+      issues: write
+      pull-requests: read
+    uses: ./.github/workflows/factory-role-picture.lock.yml
+    with:
+      budget_key: ${{ github.run_id }}-${{ github.run_attempt }}-picture
+      model: ${{ needs.due.outputs.model_picture }}
+      work_item: picture
+      pipeline: review
+      since: ${{ needs.due.outputs.picture_since }}
+    secrets: inherit
+
+  picture-budget:
+    needs: picture
+    if: always() && needs.picture.result != 'skipped'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/factory-budget-settle.yml
+    with:
+      key: ${{ github.run_id }}-${{ github.run_attempt }}-picture
+    secrets:
+      FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
 
   # Charge score's budget hold with what gh-aw measured, before the next
   # agent step can start.

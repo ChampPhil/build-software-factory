@@ -146,9 +146,12 @@ function factory(items: { id: string; pr: number; status: string }[]) {
         return { sha };
       }
       if (path.endsWith("/git/trees")) pending = body.tree!;
-      if (path.includes("/git/refs/")) {
+      if (path === "graphql") {
+        const q = (body as { query?: string }).query ?? "";
+        if (!q.includes("updateRefs(")) return { data: { repository: { id: "R" } } };
         for (const e of pending) files.set(e.path, blobs.get(e.sha)!);
         version++;
+        return { data: { updateRefs: { clientMutationId: null } } };
       }
       return { sha: "new" };
     },

@@ -21,6 +21,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import type { Policy } from "../lib/types.js";
+import { comparisonRefs } from "../lib/default-branch.js";
 
 /**
  * Loaded into **every** agent run, by the harness or by the role's own
@@ -388,16 +389,7 @@ function payloadBytes(buf: Buffer): number {
  * Returns the merge-base sha, or null when git has no such commit.
  */
 function resolveProseBase(root: string, base?: string): string | null {
-  const fromEnv = process.env["GITHUB_BASE_REF"];
-  const requested = base !== undefined && base !== ""
-    ? base
-    : fromEnv !== undefined && fromEnv !== ""
-      ? `origin/${fromEnv}`
-      : "origin/HEAD";
-  const seen = new Set<string>();
-  for (const candidate of [requested, "origin/main", "main", "origin/master", "master"]) {
-    if (seen.has(candidate)) continue;
-    seen.add(candidate);
+  for (const candidate of [...comparisonRefs(root, base), "origin/HEAD"]) {
     const found = gitText(root, ["merge-base", "HEAD", candidate]);
     if (found !== null && found.trim() !== "") return found.trim();
   }

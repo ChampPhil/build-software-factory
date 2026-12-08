@@ -1,5 +1,6 @@
 import { scopeOf, scopesOverlap, filesNamedIn } from "../lib/scope.js";
 import { setStatus } from "./live.js";
+import * as say from "../lib/messages.js";
 import { setPhase, withPhase, phasesAtFinish, type PhaseEntry } from "./phase.js";
 import { BUDGET_REASON, BUDGET_REMEDY, budgetComment, budgetGateReason, budgetReason, type BudgetStop } from "../lib/budget-stop.js";
 import { closePullWithReason, notFound } from "../lib/github.js";
@@ -9,9 +10,16 @@ import { appendTurn } from "./brainstorm.js";
 import { reportsHolding } from "./sandbox-reports.js";
 import type { GitHub } from "../lib/github.js";
 import { afterGates, rolesInOrder, type AfterGates } from "./run-plan.js";
+import {
+  DEFAULT_REQUEST_ATTEMPTS, failedAttempts, failureHistory, historyPath, readHistory, repeatedFindings, requestKey, stopReason, withEntries,
+  type HistoryEntry,
+} from "./request-history.js";
 import { GATE_CHECKS, GATES_CHECK } from "./gates-run.js";
 import { ulidTime } from "./intake-run.js";
+import { clearRepoBlockOnStart, coversRepo, explainFailure, gatherEvidence, kindOfWho, setRepoBlock, type Explanation, type FailureEvidence } from "./explain-failure.js";
+import type { Complete } from "./chief-of-staff.js";
 import { agentGate, failureKind, verifierOutcome, type VerifierOutcome } from "./verdict.js";
+import { LIMITS, limit } from "../lib/limits.js";
 
 /**
  * A work item's life through one factory-run: started, gated, then cleared,
@@ -134,7 +142,9 @@ export async function startRun(opts: {
   }
   const status: Status = opts.escalate ? "escalated" : "running";
   const ledger = await store.ledger(opts.now);
-  const next: WorkItemDoc = { ...item, status, runs: [...(item.runs ?? []), id], last_error: null };
+  // A hold that only time clears ends when the factory starts the item again.
+  const { blocked: held, ...unheld } = item as WorkItemDoc & { blocked?: { who?: string } };
+  const next: WorkItemDoc = { ...(held?.who === "wait" ? unheld : item), status, runs: [...(item.runs ?? []), id], last_error: null };
   const live = {
     schema: "live/1",
     run: id,
@@ -156,6 +166,8 @@ export async function startRun(opts: {
     ],
     `run ${id}: ${item.id} ${status} (attempt ${opts.attempt})`,
   );
+  // A job started, so GitHub is starting jobs: a repo-wide refusal from an earlier run is over.
+  await clearRepoBlockOnStart(opts.gh, String(opts.actionsRun ?? "")).catch(() => undefined);
   // The issue stops saying "queued" once a run has it (fix 3).
   const issue = issueNumber(item.source?.ref);
   if (issue !== null && !opts.escalate && opts.attempt === 1) {
@@ -275,6 +287,26 @@ export interface FailureHistoryEntry {
   readonly findings: readonly { readonly check: string; readonly route?: string; readonly observed: string }[];
 }
 
+/** The history entry for an attempt whose change did not pass. */
+export function failureEntry(workItem: string, attempt: number, head: string, at: string, checks: readonly GateCheck[], verifier: VerifierSection | null): HistoryEntry {
+  return {
+    at,
+    work_item: workItem,
+    kind: "attempt_failed",
+    attempt,
+    head_sha: head,
+    gates: checks
+      .filter((c) => c.name.startsWith("factory/") && c.conclusion !== "success" && c.conclusion !== "neutral" && c.conclusion !== "skipped")
+      .map((c) => ({ check: c.name, title: c.title })),
+    findings: (verifier?.findings ?? []).map((f) => ({ check: f.check, ...(f.route === undefined ? {} : { route: f.route }), observed: f.observed })),
+  };
+}
+
+/** The history entry that says the factory stopped trying, and why. */
+export function stoppedEntry(workItem: string, attempt: number, at: string, why: string): HistoryEntry {
+  return { at, work_item: workItem, kind: "stopped", attempt, note: why.slice(0, 500) };
+}
+
 /**
  * What the builder reads on its next attempt: every gate that did not pass, in
  * the gate's own words, what the independent verifier found when it ran the
@@ -293,7 +325,7 @@ export function gateFailures(
   headSha: string,
   attempt: number,
   now: string,
-  extra: { readonly verifier?: VerifierSection | null; readonly history?: readonly FailureHistoryEntry[]; readonly finalAttempt?: boolean } = {},
+  extra: { readonly verifier?: VerifierSection | null; readonly history?: readonly FailureHistoryEntry[]; readonly finalAttempt?: boolean; readonly repeated?: readonly { readonly check: string; readonly route?: string; readonly observed: string }[] } = {},
 ): unknown {
   return {
     head_sha: headSha,
@@ -301,6 +333,12 @@ export function gateFailures(
     recorded_at: now,
     ...(extra.verifier == null ? {} : { verifier: extra.verifier }),
     ...(extra.history === undefined || extra.history.length === 0 ? {} : { history: extra.history }),
+    ...(extra.repeated === undefined || extra.repeated.length === 0
+      ? {}
+      : {
+          repeated_failures: extra.repeated,
+          repeated_note: "These already failed in an earlier attempt, for the same reason. The same change will fail the same way: change the approach.",
+        }),
     ...(extra.finalAttempt === true
       ? {
           final_attempt: true,
@@ -380,13 +418,13 @@ export function agentOnlyFailure(checks: readonly GateCheck[]): boolean {
 }
 
 /** How many times the factory revises a change on a reviewer's request before a person takes it over. */
-export const MAX_REVISIONS = 3;
+export const MAX_REVISIONS = LIMITS.revisions.default;
 
 /** The label a person puts on a PR to stop the factory acting on it by itself. */
 export const HOLD_LABEL = "factory:hold";
 
 /** How many times the verifier may be run again, with no builder attempt used, before a person is told. */
-export const MAX_REVERIFY = 2;
+export const MAX_REVERIFY = LIMITS.reverifies.default;
 
 export interface FinishRunOptions {
   readonly gh: GitHub;
@@ -394,6 +432,8 @@ export interface FinishRunOptions {
   readonly runId: string;
   readonly attempt: number;
   readonly maxAttempts: number;
+  /** Failed attempts at one request, in any work item, before the factory stops (factory.yaml `limits.request_attempts`). */
+  readonly requestAttempts?: number;
   /** The PR the builder opened or pushed to; 0 or absent when it made none. */
   readonly pr: number | null;
   readonly buildResult: string;
@@ -489,6 +529,8 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
 
   let report: AfterGatesReport;
   let failures: unknown = null;
+  // The request's history with this run's failure added, stored with the run's result.
+  let requestHistory: { path: string; content: string } | null = null;
   let finalChecks: readonly GateCheck[] = [];
   let finalHead: string | null = null;
   if (pr === null) {
@@ -553,13 +595,17 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
       );
       item = linked;
       if (replaced !== null) {
+        // Say the real cause: GitHub knows whether the old branch conflicts.
+        const old = await opts.gh.get<{ mergeable?: boolean | null }>(`repos/${opts.gh.repo}/pulls/${replaced}`).catch(() => null);
+        const conflicted = old?.mergeable === false;
+        const why = conflicted ? "because this branch conflicted with main" : "where a later attempt of the same work continued";
         await opts.gh
           .send("POST", `repos/${opts.gh.repo}/issues/${replaced}/comments`, {
-            body: `Rebuilt on the current main as #${pr}, because this branch conflicted with it. An approval given here carries to #${pr} when the rebuilt change adds the same lines and removes nothing new.`,
+            body: `${conflicted ? "Rebuilt on the current main" : "Continued"} as #${pr}, ${why}. An approval given here carries to #${pr} when the new change adds the same lines and removes nothing new.`,
           })
           .catch(() => undefined);
         // The comment above says why; closing goes through the one helper.
-        await closePullWithReason(opts.gh, replaced, `Replaced by #${pr} because this branch conflicted with main.`);
+        await closePullWithReason(opts.gh, replaced, `Replaced by #${pr}, ${why}.`);
       }
     } else if (opened !== null) {
       await store.put([opened], `run ${opts.runId}: PR #${pr} opened`);
@@ -636,41 +682,57 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
             pr,
             attempt: opts.attempt,
           };
-        } else if (kind === "infrastructure" && reverifies < MAX_REVERIFY) {
+        } else if (kind === "needs_person") {
+          // The verifier judged, and what is missing only a person can give (fix 1, Part D):
+          // a builder retry or another verification cannot supply it.
+          const needs = outcome.needs ?? [];
+          report = {
+            next: "escalate",
+            reason: `the change could not be fully checked, and only you can give what is missing: ${needs.slice(0, 5).join("; ")}${needs.length > 5 ? ` and ${needs.length - 5} more` : ""}`,
+            pr,
+            attempt: opts.attempt,
+          };
+          failures = gateFailures(checks, head, opts.attempt, opts.now(), { verifier: verifierSection(opts.gh.repo, outcome), history: [], finalAttempt: true });
+        } else if (kind === "infrastructure" && reverifies < limit("reverifies")) {
           report = {
             next: "reverify",
             reason:
               `the verifier could not run its checks on ${head.slice(0, 7)}, so the change was not judged. ` +
-              `Running the verifier again (${reverifies + 1} of ${MAX_REVERIFY}); no attempt is used`,
+              `Running the verifier again (${reverifies + 1} of ${limit("reverifies")}); no attempt is used`,
             pr,
             attempt: opts.attempt,
           };
         } else if (kind === "infrastructure") {
           report = {
             next: "escalate",
-            reason: `the verifier could not run its checks on ${head.slice(0, 7)} after ${MAX_REVERIFY + 1} tries, so the change has never been judged; this is the factory's problem, not the change's`,
+            reason: `the verifier could not run its checks on ${head.slice(0, 7)} after ${limit("reverifies") + 1} tries, so the change has never been judged; this is the factory's problem, not the change's`,
             pr,
             attempt: opts.attempt,
           };
           failures = gateFailures(checks, head, opts.attempt, opts.now());
         } else {
-          const previous = await store.data.readJson<{ pr?: number; attempt?: number; head_sha?: string; items?: { check: string; title: string | null; summary?: string | null }[]; verifier?: VerifierSection; history?: FailureHistoryEntry[] }>(gateFailuresPath(item.id)).catch(() => null);
-          const history: FailureHistoryEntry[] =
-            previous === null || previous.head_sha === head
-              ? []
-              : [
-                  ...(previous.history ?? []),
-                  {
-                    attempt: previous.attempt ?? Math.max(1, opts.attempt - 1),
-                    head_sha: previous.head_sha ?? "",
-                    items: (previous.items ?? []).map((i) => ({ check: i.check, title: i.title, ...(i.summary == null ? {} : { summary: i.summary }) })),
-                    findings: (previous.verifier?.findings ?? []).map((f) => ({ check: f.check, ...(f.route === undefined ? {} : { route: f.route }), observed: f.observed })),
-                  },
-                ].slice(-3);
+          // What earlier attempts at this request learned is read from the
+          // request's own history, whichever work item held them (fix 7).
+          const verifier = verifierSection(opts.gh.repo, outcome);
+          const earlierHistory = await readHistory(store, item);
+          const thisFailure = failureEntry(item.id, opts.attempt, head, opts.now(), checks, verifier);
+          const repeated = repeatedFindings(earlierHistory, thisFailure.findings ?? []);
+          // One stop rule for every pipeline: after the same number of failed
+          // attempts at one request with no merge, a person decides.
+          const limit = opts.requestAttempts ?? DEFAULT_REQUEST_ATTEMPTS;
+          const used = failedAttempts(withEntries(earlierHistory, [thisFailure]));
+          const stopped = d.next === "retry" && used >= limit;
+          if (stopped) report = { next: "escalate", reason: stopReason(earlierHistory, thisFailure, limit), pr, attempt: opts.attempt };
+          const ending = stopped || d.next === "escalate";
+          requestHistory = {
+            path: historyPath(requestKey(item)),
+            content: json(withEntries(earlierHistory, [thisFailure, ...(ending ? [stoppedEntry(item.id, opts.attempt, opts.now(), report.reason)] : [])])),
+          };
           failures = gateFailures(checks, head, opts.attempt, opts.now(), {
-            verifier: verifierSection(opts.gh.repo, outcome),
-            history,
-            finalAttempt: d.next === "retry" && d.attempt >= opts.maxAttempts,
+            verifier,
+            history: failureHistory(earlierHistory, head),
+            finalAttempt: !ending && (d.next === "retry" && d.attempt >= opts.maxAttempts || used + 1 >= limit),
+            repeated,
           });
         }
       }
@@ -727,7 +789,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
         { path: LEDGER, content: json(withStatus(ledger, waiting, "in_review", pr, at)) },
         { path: sofar.path, content: json({ ...(JSON.parse(sofar.content) as object), outcome: "draft_pr", escalated: false }) },
       ],
-      `run ${opts.runId}: ${item.id} verifier did not run; verifying PR #${pr} again (${waiting.reverifies} of ${MAX_REVERIFY})`,
+      `run ${opts.runId}: ${item.id} verifier did not run; verifying PR #${pr} again (${waiting.reverifies} of ${limit("reverifies")})`,
     );
     await setPhase(opts.gh, opts.runId, "waiting_on_checks", { at, next: "the verifier, run again" }).catch(() => false);
     const asker = issueNumber(item.source?.ref);
@@ -747,7 +809,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
     await opts.gh
       .send("POST", `repos/${opts.gh.repo}/issues/${pr}/comments`, {
         body:
-          `**The verifier could not run its checks on this commit**, so nothing is known about the change yet. It is being run again (${waiting.reverifies} of ${MAX_REVERIFY}); no attempt has been used.\n\n` +
+          `**The verifier could not run its checks on this commit**, so nothing is known about the change yet. It is being run again (${waiting.reverifies} of ${limit("reverifies")}); no attempt has been used.\n\n` +
           `Why it could not judge: ${report.reason}.`,
       })
       .catch(() => undefined);
@@ -804,6 +866,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
       ...(handed === null ? [] : [{ path: handoffPath(opts.runId), content: null }]),
       record(report, finalChecks, finalHead, status),
       ...(failures === null ? [] : [{ path: gateFailuresPath(item.id), content: json(failures) }]),
+      ...(requestHistory === null ? [] : [requestHistory]),
     ],
     `run ${opts.runId}: ${item.id} ${report.next}`,
   );
@@ -891,7 +954,7 @@ export function retryComment(
   failures: { verifier?: VerifierSection; items?: { check: string; title: string | null }[] } | null,
 ): string {
   const lines = [
-    `**Attempt ${report.attempt - 1} did not pass.** The factory is already trying again as attempt ${report.attempt} of ${maxAttempts}; nothing is needed from you.`,
+    say.retryOpening(report.attempt - 1, report.attempt, maxAttempts),
     "",
   ];
   const findings = failures?.verifier?.findings ?? [];
@@ -926,24 +989,24 @@ export async function clearHeldChange(opts: {
   const now = opts.now();
   const ledger = await store.ledger(now);
   const open = ledger.open.find((o) => o.pr === opts.pr);
-  if (open === undefined) return `#${opts.pr} is not a factory change in the ledger`;
-  if (open.status !== "in_review" && open.status !== "escalated") return `${open.work_item} is ${open.status}, not held`;
+  if (open === undefined) return say.notOurChange(opts.pr);
+  if (open.status !== "in_review" && open.status !== "escalated") return say.notStopped(open.work_item, open.status);
   // Gates that pass on half-done work do not finish it. A verifier's own stop
   // is another matter: a later pass of the gates is the judgment it lacked.
   const last = (await store.get<WorkItemDoc>(workItemPath(open.work_item), "work-item"))?.runs?.at(-1);
   const summary = last === undefined ? "" : (await store.data.readJson<{ summary?: string }>(runPath(last)).catch(() => null))?.summary ?? "";
   if (summary.toLowerCase().startsWith(BUDGET_REASON) && !summary.includes("the verifier step")) {
-    return `#${opts.pr} holds work that stopped on budget, so it is not cleared`;
+    return say.stoppedOnMoney(opts.pr);
   }
   const pull = await opts.gh.pull(opts.pr);
   const checks = await gateChecks(opts.gh, pull.head.sha);
   const agg = checks.find((c) => c.name === GATES_CHECK);
   if (agg === undefined || agg.status !== "completed" || agg.conclusion !== "success") {
-    return `${GATES_CHECK} has not passed on ${pull.head.sha.slice(0, 7)}`;
+    return say.checksNotPassed();
   }
   const names = new Set((pull.labels ?? []).map((l) => l.name));
   const stale = ["factory:escalated", "factory:in-progress"].filter((n) => names.has(n));
-  if (!pull.draft && stale.length === 0 && names.has("factory:cleared")) return `#${opts.pr} is already cleared`;
+  if (!pull.draft && stale.length === 0 && names.has("factory:cleared")) return say.alreadyCleared(opts.pr);
 
   await opts.gh.markReady(opts.pr);
   for (const n of stale) {
@@ -962,7 +1025,7 @@ export async function clearHeldChange(opts: {
       `${open.work_item} cleared: its gates passed after a sandbox repair`,
     );
   }
-  return `cleared ${open.work_item} (#${opts.pr}): the gates passed on ${pull.head.sha.slice(0, 7)}`;
+  return say.cleared(open.work_item, opts.pr);
 }
 
 /**
@@ -1006,7 +1069,7 @@ export async function retryReviewedItem(opts: {
   readonly now: () => string;
   /**
    * A trusted reviewer's change request to act on. With it the change is
-   * revised whatever state its gates are in, up to MAX_REVISIONS times.
+   * revised whatever state its gates are in, up to the revisions limit times.
    */
   readonly feedback?: { readonly by: string; readonly text: string; readonly url?: string };
 }): Promise<RetryReviewedReport> {
@@ -1024,16 +1087,16 @@ export async function retryReviewedItem(opts: {
   // A reviewer's change request is about a change whose gates may well be
   // green, so the state of the gates does not decide whether it is acted on.
   if (asked === undefined && (agg === undefined || agg.status !== "completed")) {
-    return { kind: "nothing", reason: `the gates have not reported on ${head.slice(0, 7)} yet, so there is nothing to retry; they are still running or waiting to start` };
+    return { kind: "nothing", reason: say.retryChecksRunning() };
   }
   if (asked === undefined && agg !== undefined && (agg.conclusion === "success" || agg.conclusion === "neutral" || agg.conclusion === "skipped")) {
-    return { kind: "nothing", reason: `the gates passed on ${head.slice(0, 7)}; this change is waiting to be merged, not waiting for a retry` };
+    return { kind: "nothing", reason: say.retryWaitingToMerge() };
   }
-  if (asked !== undefined && (item.revisions ?? 0) >= MAX_REVISIONS) {
-    return { kind: "nothing", reason: `it has already been revised ${MAX_REVISIONS} times on a reviewer's request, which is as many as the factory does by itself; edit the PR by hand or open a new request` };
+  if (asked !== undefined && (item.revisions ?? 0) >= limit("revisions")) {
+    return { kind: "nothing", reason: say.retryRevisedEnough(limit("revisions")) };
   }
   if ((await opts.gh.pull(pr)).labels.some((l) => l.name === HOLD_LABEL)) {
-    return { kind: "nothing", reason: `the PR carries the \`${HOLD_LABEL}\` label; remove it to let the factory act` };
+    return { kind: "nothing", reason: say.retryHeldByLabel(HOLD_LABEL) };
   }
 
   const outcome = await verifierOutcome(store, item.id, head).catch((): VerifierOutcome => ({ verdict: null, findings: [], stored: null }));
@@ -1058,21 +1121,16 @@ export async function retryReviewedItem(opts: {
   const next = failedAttempt + 1 > opts.maxAttempts ? 2 : failedAttempt + 1;
   const at = opts.now();
   const ledger = await store.ledger(at);
-  const previous = await store.data.readJson<{ head_sha?: string; attempt?: number; items?: { check: string; title: string | null; summary?: string | null }[]; verifier?: VerifierSection; history?: FailureHistoryEntry[] }>(gateFailuresPath(item.id)).catch(() => null);
-  const history: FailureHistoryEntry[] =
-    previous === null || previous.head_sha === head
-      ? (previous?.history ?? [])
-      : [
-          ...(previous.history ?? []),
-          {
-            attempt: previous.attempt ?? failedAttempt,
-            head_sha: previous.head_sha ?? "",
-            items: (previous.items ?? []).map((i) => ({ check: i.check, title: i.title, ...(i.summary == null ? {} : { summary: i.summary }) })),
-            findings: (previous.verifier?.findings ?? []).map((f) => ({ check: f.check, ...(f.route === undefined ? {} : { route: f.route }), observed: f.observed })),
-          },
-        ].slice(-3);
+  const earlierHistory = await readHistory(store, item);
+  const verifier = verifierSection(opts.gh.repo, outcome);
+  const thisFailure = failureEntry(item.id, failedAttempt, head, at, checks, verifier);
+  const history = failureHistory(earlierHistory, head);
+  const marks: HistoryEntry[] =
+    asked === undefined
+      ? [thisFailure]
+      : [{ at, work_item: item.id, kind: "reviewer_asked", pr, note: `${asked.by}: ${asked.text.slice(0, 600)}` }];
   const base = gateFailures(checks, head, failedAttempt, at, {
-    verifier: verifierSection(opts.gh.repo, outcome),
+    verifier,
     history,
     finalAttempt: asked === undefined && next >= opts.maxAttempts,
   }) as Record<string, unknown>;
@@ -1098,6 +1156,7 @@ export async function retryReviewedItem(opts: {
       { path: workItemPath(item.id), content: json(running) },
       { path: LEDGER, content: json(withStatus(ledger, running, "running", pr, at)) },
       { path: gateFailuresPath(item.id), content: json(failures) },
+      { path: historyPath(requestKey(item)), content: json(withEntries(earlierHistory, marks)) },
       // The run that was waiting on these gates is over: the retry is a new one.
       ...(lastRun === undefined || parked === null ? [] : [{ path: handoffPath(lastRun), content: null }, { path: livePath(lastRun), content: null }]),
     ],
@@ -1110,7 +1169,7 @@ export async function retryReviewedItem(opts: {
       body:
         asked === undefined
           ? retryComment({ next: "retry", reason: "a person asked for a retry", pr, attempt: next }, opts.maxAttempts, failures as { verifier?: VerifierSection; items?: { check: string; title: string | null }[] })
-          : `**Revising this change** because @${asked.by} asked for changes: a builder is making them on this PR now (revision ${(item.revisions ?? 0) + 1} of ${MAX_REVISIONS}), and the checks run again when it pushes.`,
+          : `**Revising this change** because @${asked.by} asked for changes: a builder is making them on this PR now (revision ${(item.revisions ?? 0) + 1} of ${limit("revisions")}), and the checks run again when it pushes.`,
     })
     .catch(() => undefined);
   return {
@@ -1458,6 +1517,7 @@ export async function finishStalledRuns(opts: {
   readonly gh: GitHub;
   readonly now: () => string;
   readonly maxAttempts: number;
+  readonly requestAttempts?: number;
   readonly publish?: (workItem: string, pr: number) => Promise<unknown>;
   readonly log?: (line: string) => void;
 }): Promise<readonly FinishedLate[]> {
@@ -1493,6 +1553,7 @@ export async function finishStalledRuns(opts: {
         runId: live.run,
         attempt: live.attempt ?? 1,
         maxAttempts: opts.maxAttempts,
+        ...(opts.requestAttempts === undefined ? {} : { requestAttempts: opts.requestAttempts }),
         pr,
         buildResult: built,
         now: opts.now,
@@ -1685,7 +1746,7 @@ export async function itemsWithLiveRuns(
 /* -------------------------------------------------------------- run record */
 
 /** The roles a run record names (schema/_common.json). */
-const RECORD_ROLES = new Set(["triage", "spec", "builder", "verifier", "briefer", "gardener", "hardener", "scorer", "reproduce", "brainstorm", "talk", "setup", "other"]);
+const RECORD_ROLES = new Set(["triage", "spec", "builder", "verifier", "briefer", "gardener", "hardener", "scorer", "picture", "reproduce", "brainstorm", "talk", "setup", "other"]);
 /** Budget job names that differ from their role's name. */
 const JOB_ROLE: Readonly<Record<string, string>> = { build: "builder", "agent-verification": "verifier", score: "scorer", writer: "setup" };
 
@@ -1740,7 +1801,7 @@ export function stepsForRecord(steps: readonly StepReportDoc[]): StepReportDoc[]
 }
 
 /** The order roles work in, which is the order a run lists its steps. */
-const STEP_ORDER: readonly string[] = ["setup", "talk", "brainstorm", "triage", "reproduce", "spec", "builder", "gardener", "hardener", "verifier", "briefer", "scorer"];
+const STEP_ORDER: readonly string[] = ["setup", "talk", "brainstorm", "triage", "reproduce", "spec", "builder", "gardener", "hardener", "verifier", "briefer", "scorer", "picture"];
 
 /** What the conversation about a request did and spent, as its own run records hold it. */
 export interface Conversation {
@@ -2276,6 +2337,20 @@ export interface PrClosedReport {
 }
 
 /**
+ * Why a PR ended, in plain words: merged, closed by a person (with their last
+ * comment), or closed by the factory.
+ */
+export async function closedNote(gh: GitHub, pr: number, merged: boolean): Promise<string> {
+  if (merged) return "merged";
+  const issue = await gh.get<{ closed_by?: { login?: string; type?: string } | null }>(`repos/${gh.repo}/issues/${pr}`);
+  const by = issue.closed_by ?? null;
+  if (by === null || by.type === "Bot") return "closed by the factory";
+  const comments = await gh.get<{ user?: { login?: string; type?: string }; body?: string }[]>(`repos/${gh.repo}/issues/${pr}/comments?per_page=100`).catch(() => []);
+  const theirs = [...comments].reverse().find((c) => c.user?.login === by.login && typeof c.body === "string" && c.body.trim() !== "");
+  return `closed by ${by.login ?? "a person"}${theirs === undefined ? "" : `, who wrote: ${theirs.body!.trim().slice(0, 400)}`}`;
+}
+
+/**
  * A factory PR closed: its work item is done. Merged makes it `merged`, with
  * the time, which is what the metrics count and what lets anything waiting on
  * the change (a sandbox report, a gardening item on the same files) go ahead.
@@ -2343,6 +2418,13 @@ export async function prClosed(opts: {
     merge_queue: ledger.merge_queue.filter((q) => q.pr !== opts.pr),
   };
   changes.push({ path: LEDGER, content: json(nextLedger) });
+  // The request remembers how this PR ended, so the next attempt knows (fix 7).
+  const ended = await closedNote(opts.gh, opts.pr, opts.merged).catch(() => (opts.merged ? "merged" : "closed, and the reason could not be read"));
+  const kept = await readHistory(store, item);
+  changes.push({
+    path: historyPath(requestKey(item)),
+    content: json(withEntries(kept, [{ at: opts.now, work_item: id, kind: "pr_closed", pr: opts.pr, note: ended }])),
+  });
   await store.put(changes, `PR #${opts.pr} ${opts.merged ? "merged" : "closed"}: ${id} ${status}`);
   return { workItem: id, status, runsUpdated };
 }
@@ -2505,8 +2587,12 @@ export async function strayHardeningFiles(gh: GitHub, pr: number, item: { readon
 /* ------------------------------------------------------ a step that failed */
 
 export interface JobSummary {
+  readonly id?: number;
   readonly name: string;
   readonly conclusion: string | null;
+  readonly runner_id?: number | null;
+  readonly runner_name?: string | null;
+  readonly check_run_url?: string | null;
   readonly steps?: readonly { readonly name: string; readonly conclusion: string | null }[];
 }
 
@@ -2838,6 +2924,8 @@ export async function failStep(opts: {
   readonly runId: string;
   readonly now: string;
   readonly jobs?: readonly JobSummary[];
+  /** One cheap model call that explains a failure; without it the facts alone are used. */
+  readonly complete?: Complete | null;
 }): Promise<FailStepReport> {
   const jobs =
     opts.jobs ??
@@ -2869,11 +2957,23 @@ export async function failStep(opts: {
         ? `its output file failed validation`
         : null;
 
+  // A failure nobody has explained yet goes to the one explainer (fix 3). A
+  // budget stop, an agent's own words and a validator's finding already say why.
+  const evidence: FailureEvidence | null =
+    capped === null && !saidIncomplete && rejectionDetail === null
+      ? await gatherEvidence({ gh: opts.gh, step: opts.step, jobs, recorded: null })
+      : null;
+  const explained: Explanation | null = evidence === null ? null : await explainFailure(evidence, opts.complete ?? null);
+  // Only a person, the account owner or time can clear these. Trying again changes nothing.
+  const holds = explained !== null && (explained.who === "you" || explained.who === "account" || explained.who === "wait");
+
   const requeues = item.requeues ?? 0;
   // Another try under the same cap stops the same way, so a person decides.
-  const escalate = capped !== null || requeues >= 2;
+  const escalate = !holds && (capped !== null || requeues >= 2);
   const status: Status = escalate ? "escalated" : "queued";
-  const reason = capped !== null
+  const reason = explained !== null
+    ? explained.cause
+    : capped !== null
     ? budgetReason(opts.step, capped.stop)
     : saidIncomplete
     ? `the ${opts.step} agent could not finish: ${recordedRejection?.detail ?? ""}`
@@ -2883,8 +2983,20 @@ export async function failStep(opts: {
   const updatedItem: WorkItemDoc = {
     ...item,
     status,
-    requeues: escalate ? requeues : requeues + 1,
+    requeues: escalate || holds ? requeues : requeues + 1,
     last_error: reason.slice(0, 500),
+    ...(holds && explained !== null
+      ? {
+          blocked: {
+            kind: kindOfWho(explained.who),
+            who: explained.who,
+            reason: explained.cause.replace(/[.\s]+$/, ""),
+            action: explained.action.replace(/[.\s]+$/, ""),
+            since: opts.now,
+            ref: null,
+          },
+        }
+      : {}),
   };
   const ledger = await store.ledger(opts.now);
 
@@ -2930,12 +3042,18 @@ export async function failStep(opts: {
         ]),
   ];
 
-  await store.put(changes, `${item.id}: ${opts.step} failed, ${escalate ? "escalated" : "queued again"}`);
+  await store.put(changes, `${item.id}: ${opts.step} failed, ${holds ? `held (${explained?.who})` : escalate ? "escalated" : "queued again"}`);
+  // A refusal to start jobs stops every request in the repo, not only this one (fix 3, part E).
+  if (holds && explained !== null && evidence !== null && coversRepo(evidence, explained)) {
+    await setRepoBlock(opts.gh, { reason: explained.cause.replace(/[.\s]+$/, ""), action: explained.action.replace(/[.\s]+$/, ""), who: explained.who, run: opts.runId, ref: null }, opts.now).catch(() => undefined);
+  }
 
   const issue = issueNumber(item.source?.ref);
   if (issue !== null) {
     const ours = factoryFault(reason) ? ` ${NOT_YOURS}` : "";
-    const commentBody = capped !== null
+    const commentBody = holds && explained !== null
+      ? `${explained.cause.replace(/[.\s]+$/, "")}. ${explained.who === "wait" ? "Nothing to do: the factory waits and tries again by itself." : `To continue: ${explained.action.replace(/[.\s]+$/, "")}.`}`
+      : capped !== null
       ? budgetComment(reason, item.pr ?? null)
       : saidIncomplete
       ? escalate
@@ -2951,8 +3069,10 @@ export async function failStep(opts: {
     await opts.gh
       .send("POST", `repos/${opts.gh.repo}/issues/${issue}/comments`, { body: commentBody })
       .catch(() => undefined);
-    if (!escalate) await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${issue}/labels`, { labels: ["factory:queued"] }).catch(() => undefined);
-    const headline = capped !== null
+    if (!escalate && !holds) await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${issue}/labels`, { labels: ["factory:queued"] }).catch(() => undefined);
+    const headline = holds
+      ? `Waiting: ${reason.replace(/[.\s]+$/, "")}`
+      : capped !== null
       ? roundHeadline(failReport)
       : escalate ? `Stopped: ${reason}${ours === "" ? "" : `.${ours}`}` : `Trying again in 5 minutes: ${reason}`;
     await setStatus(opts.gh, issue, item.id, headline, new Date(opts.now));

@@ -17,7 +17,7 @@ import { demoFetch, isDemo } from "./demo";
 import { overlayDecisions, correctionCandidates, correctionsOf } from "./corrections";
 import type {
   IndexFile, LedgerFile, LiveFile, ActivityDoc, RunFile, BaselinesFile, CoverageFile, CandidatesFile,
-  ReviewFile, StoredRoleReport, DecisionsFile, WorkItemDoc, StandingGoalsFile, LedgerOpenItem,
+  ReviewFile, StoredRoleReport, DecisionsFile, WorkItemDoc, StandingGoalsFile, LedgerOpenItem, RepoBlock,
 } from "./types";
 
 /**
@@ -158,6 +158,12 @@ export function useBudget(client: GitHubClient | null, version = 0): Loaded<Budg
   return usePolled(load, 60_000, [client?.repo, version]);
 }
 
+/** The block that covers every request, when GitHub is refusing to start jobs (`blocks/repo.json`). */
+export function useRepoBlock(client: GitHubClient | null, version = 0): Loaded<RepoBlock | null> {
+  const load = client === null ? null : () => client.fileFromRef<RepoBlock>("blocks/repo.json").catch(() => null);
+  return usePolled(load, 30_000, [client?.repo, version]);
+}
+
 export function useLedger(client: GitHubClient | null, fast = false, version = 0): Loaded<LedgerFile | null> {
   const load = client === null ? null : () => client.fileFromRef<LedgerFile>("ledger.json");
   return usePolled(load, fast ? 15_000 : 60_000, [client?.repo, fast, version]);
@@ -286,7 +292,7 @@ export function useVerifierReport(client: GitHubClient | null, workItem: string 
 }
 
 /** The roles whose stored reports carry proof media, in the order a reviewer reads them. */
-export const PROOF_ROLES = ["verifier", "builder", "hardener"] as const;
+export const PROOF_ROLES = ["verifier", "builder", "hardener", "briefer"] as const;
 
 /**
  * Every stored report with proof for a request: the verifier's, then the

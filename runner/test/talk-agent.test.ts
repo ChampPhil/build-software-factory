@@ -8,7 +8,7 @@ import { FactoryStore, LEDGER, emptyLedger, json, workItemPath } from "../src/li
 import type { Policy } from "../src/lib/types.js";
 import { FACTORY_MARKER, readBrainstorm, render } from "../src/commands/brainstorm.js";
 import { agree } from "../src/commands/talk-agree.js";
-import { isPlainAgreement, readAgreement, readReply } from "../src/commands/talk-agreement.js";
+import { agreeCommand } from "../src/commands/talk-agreement.js";
 import { runTalk, type AskModel, type TalkOptions } from "../src/commands/talk-agent.js";
 import { PART_LIMIT, TalkComment, renderTalk } from "../src/commands/talk-comment.js";
 import { runRepoTool } from "../src/commands/talk-tools.js";
@@ -20,6 +20,7 @@ const policy = { trust: { associations: ["OWNER", "MEMBER", "COLLABORATOR"], acc
 interface Comment {
   id: number;
   body: string;
+  created_at?: string;
   user: { login: string };
   author_association: string;
 }
@@ -131,7 +132,7 @@ function options(w: ReturnType<typeof world>, ask: AskModel, over: Partial<TalkO
   };
 }
 
-const proposal = { build: "A button that downloads the report as CSV.", goal: "The report downloads as a CSV file.", decisions: ["CSV, not JSON"], left_out: ["Scheduling"] };
+const proposal = { build: "A button that downloads the report as CSV.", promises: ["Clicking Download on the report page saves a CSV file of the report."], decisions: ["CSV, not JSON"], left_out: ["Scheduling"] };
 
 describe("the conversation, end to end", () => {
   it("asks, parks when nobody answers, and a reply wakes it with the transcript intact", async () => {
@@ -154,7 +155,7 @@ describe("the conversation, end to end", () => {
     expect((await runTalk(options(w, scripted([]).ask, { eventName: "issue_comment" }))).kind).toBe("skipped");
 
     w.person("CSV");
-    const second = scripted([{ tool: { name: "propose_summary", input: proposal } }, { text: "Here is what I'd build." }]);
+    const second = scripted([{ tool: { name: "propose_promises", input: proposal } }, { text: "Here is what I'd build." }]);
     let agreed = false;
     const done = await runTalk(
       options(w, second.ask, { eventName: "issue_comment" }, () => {
@@ -182,65 +183,34 @@ describe("the conversation, end to end", () => {
     expect(w.dispatched).toHaveLength(1);
   });
 
-  it("never takes a newer summary off the record when a dropped write is made again", async () => {
-    const { checkWritesLater, redoDroppedNow } = await import("../src/lib/dataref.js");
+  it("answers a /retry on an issue with no open request at once, before intake has recorded it", async () => {
+    // #120: a /retry after a closed PR waited 84 s for intake to start the
+    // conversation again. The reply now comes first; the request is learnt on the way.
     const w = world();
-    await w.seed();
-    const model = scripted([
-      { tool: { name: "propose_summary", input: proposal } },
-      { text: "Here is what I'd build." },
-      { tool: { name: "propose_summary", input: { ...proposal, build: "A button called Download." } } },
-      { text: "Corrected." },
-    ]);
-    const realGet = w.gh.get.bind(w.gh);
-    let drop = false;
-    w.gh.get = (async (url: string) => {
-      if (!url.includes("/compare/")) return realGet(url);
-      const status = drop ? "diverged" : "ahead";
-      drop = false;
-      return { status };
-    }) as typeof w.gh.get;
-    // Writes are checked as they are in a workflow: after the command has answered.
-    const vitest = process.env["VITEST"];
-    delete process.env["VITEST"];
-    checkWritesLater();
-    try {
-      let corrected = false;
-      await runTalk(
-        options(w, model.ask, {}, () => {
-          if (!corrected) {
-            corrected = true;
-            w.person("Call the button Download.");
-          }
-        }),
-      );
-      const before = (await readBrainstorm(w.gh, WI))!;
-      expect(before.summaries?.map((s) => s.version)).toEqual([1, 2]);
-      // What the record said after every write of the replay, as another reader (intake) would see it.
-      const seen: string[] = [];
-      const realSend = w.gh.send.bind(w.gh);
-      w.gh.send = (async (method: "POST" | "PATCH", path: string, body: unknown) => {
-        const r = await realSend(method, path, body);
-        if (method === "PATCH" && path.includes("/git/refs/")) {
-          const now = (await readBrainstorm(w.gh, WI))!;
-          seen.push(`${now.state}:${now.summaries?.map((s) => s.version).join(",")}`);
+    w.person("/retry");
+    const model = scripted([{ text: "Starting again. CSV or JSON?" }]);
+    let firstReplyAt: number | null = null;
+    let seeded = false;
+    const r = await runTalk(
+      options(w, model.ask, { eventName: "issue_comment", itemWaitMs: 600_000 }, (elapsed) => {
+        if (firstReplyAt === null && w.comments.some((c) => c.body.includes("bsf:talk-data"))) firstReplyAt = elapsed;
+        if (elapsed >= 30_000 && !seeded) {
+          seeded = true;
+          void w.seed();
         }
-        return r;
-      }) as typeof w.gh.send;
-      drop = true;
-      await redoDroppedNow();
-      expect(seen.filter((s) => s !== "parked:1,2")).toEqual([]);
-      const after = (await readBrainstorm(w.gh, WI))!;
-      expect(after.summaries?.at(-1)?.build).toBe("A button called Download.");
-      expect(after.turns).toEqual(before.turns);
-    } finally {
-      process.env["VITEST"] = vitest;
-      checkWritesLater(false);
-      const { checkWrites } = await import("../src/lib/dataref.js");
-      drop = false;
-      await checkWrites().catch(() => undefined);
-    }
-  }, 60_000);
+      }),
+    );
+    expect(r.kind).not.toBe("skipped");
+    expect(firstReplyAt).not.toBeNull();
+    expect(firstReplyAt!).toBeLessThan(30_000);
+  });
+
+  it("still leaves an ordinary comment on an issue with no open request to intake", async () => {
+    const w = world();
+    w.person("any update?");
+    const r = await runTalk(options(w, scripted([]).ask, { eventName: "issue_comment" }));
+    expect(r.kind).toBe("skipped");
+  });
 
   it("shows a reply was read while intake is still recording the request", async () => {
     const w = world();
@@ -323,35 +293,78 @@ describe("the conversation, end to end", () => {
   });
 });
 
+describe("a plan the person would not follow", () => {
+  it("goes back to the model with the reason, once, and the rewritten plan is the one posted", async () => {
+    const w = world();
+    await w.seed();
+    const verdicts = ['{"ok": false, "reason": "it starts from a setting name."}'];
+    const judge = async () => ({ text: verdicts.shift() ?? '{"ok": true, "reason": ""}', tokensIn: 1, tokensOut: 1 });
+    const model = scripted([
+      { tool: { name: "propose_promises", input: { ...proposal, build: "ENABLE_CSV is read and a handler is added." } } },
+      { tool: { name: "propose_promises", input: proposal } },
+      { text: "Here they are." },
+    ]);
+    await runTalk(options(w, model.ask, { judge }));
+    const posted = w.comments.filter((c) => c.body.includes("bsf:summary:"));
+    expect(posted).toHaveLength(1);
+    expect(posted[0]!.body).toContain("A button that downloads the report as CSV.");
+    expect(posted[0]!.body).not.toContain("ENABLE_CSV");
+  });
+});
+
 describe("what counts as agreeing", () => {
-  it("takes a plain yes, including the dashboard's old button text", () => {
-    for (const yes of ["That's right, build it.", "That’s right, build it.", "yes", "Yes, go ahead!", "LGTM", "build it please", "👍 ship it"]) {
-      expect(isPlainAgreement(yes), yes).toBe(true);
-    }
+  it("reads the Agree button's exact command, and nothing else, without a model", () => {
+    expect(agreeCommand("/agree")).toEqual({ version: null });
+    expect(agreeCommand("/agree v3")).toEqual({ version: 3 });
+    expect(agreeCommand("yes")).toBeNull();
+    expect(agreeCommand("C:/Program Files/Git/agree v3")).toBeNull();
   });
 
-  it("does not take a yes that goes on to change something, or any other reply", () => {
-    for (const no of ["build it, but keep the old button", "yes and also add JSON", "no", "don't build it yet", "looks good except the name", "what would that do?"]) {
-      expect(isPlainAgreement(no), no).toBe(false);
-    }
+  /** A conversation whose promises v1 are posted, with the person's reply after them. */
+  async function posted(reply: string) {
+    const w = world();
+    await w.seed();
+    await runTalk(options(w, scripted([{ tool: { name: "propose_promises", input: proposal } }, { text: "Here they are." }]).ask));
+    w.person(reply);
+    w.comments.at(-1)!.created_at = "2026-12-04T11:00:00Z";
+    return w;
+  }
+
+  it("records an agreement in any words through the model's tool, and code says so (#120's mangled /agree v3)", async () => {
+    const w = await posted("C:/Program Files/Git/agree v1");
+    const model = scripted([{ tool: { name: "record_agreement", input: { version: 1 } } }]);
+    const r = await runTalk(options(w, model.ask, { eventName: "issue_comment" }));
+    expect(r.kind).toBe("agreed");
+    expect(w.dispatched).toEqual([{ workflow: "factory-run.yml", inputs: { work_item: WI } }]);
+    // The sentence about what happened is the code's, written after it happened.
+    expect(w.comments.some((c) => c.body.includes("Agreed to v1. The build is starting."))).toBe(true);
+    // The model was told what is true before it read the reply.
+    expect(JSON.stringify(model.requests[0]!.messages)).toContain("[State: promises v1 were posted at");
   });
 
-  it("agrees only to the newest summary", () => {
-    expect(readAgreement("/agree", 2)).toEqual({ kind: "agree", version: 2 });
-    expect(readAgreement("/agree v2", 2)).toEqual({ kind: "agree", version: 2 });
-    expect(readAgreement("/agree v1", 2)).toEqual({ kind: "stale", asked: 1 });
-    expect(readAgreement("/agree", null)).toEqual({ kind: "stale", asked: null });
-    expect(readAgreement("yes", null)).toEqual({ kind: "reply" });
+  it("refuses an agreement to a version that is not the newest, and tells the model why", async () => {
+    const w = await posted("yes, v0 is fine");
+    const model = scripted([{ tool: { name: "record_agreement", input: { version: 7 } } }, { text: "The newest is v1; agree to that one?" }]);
+    const r = await runTalk(options(w, model.ask, { eventName: "issue_comment" }));
+    expect(r.kind).not.toBe("agreed");
+    expect(w.dispatched).toEqual([]);
+    expect(JSON.stringify(model.requests[1]!.messages)).toContain("Not recorded: That was v7, and the newest is v1.");
   });
 
-  it("reads a later yes as the answer to what came after the summary", () => {
-    const summaries = [{ version: 1, at: "2026-12-04T10:00:00Z", build: "x", goal: "y", decisions: [], left_out: [] }];
-    expect(readReply({ summaries, turns: [] }, "yes").kind).toBe("agree");
-    const answered = { summaries, turns: [{ who: "person", at: "2026-12-04T10:01:00Z", comment: 7 }] };
-    expect(readReply(answered, "yes").kind).toBe("reply");
-    expect(readReply(answered, "/agree").kind).toBe("agree");
-    // The reply being read does not count against itself.
-    expect(readReply(answered, "yes", 7).kind).toBe("agree");
+  it("refuses an agreement written before the version it agrees to was posted", async () => {
+    const w = world();
+    await w.seed();
+    w.person("/agree");
+    // The reply was written at 09:00; the promises are posted at 10:00.
+    w.comments.at(-1)!.created_at = "2026-12-04T09:00:00Z";
+    await runTalk(options(w, scripted([{ tool: { name: "propose_promises", input: proposal } }, { text: "Here they are." }]).ask));
+    expect(w.dispatched).toEqual([]);
+  });
+
+  it("never asks the model to agree for the dashboard's button", async () => {
+    const w = await posted("/agree");
+    const r = await runTalk(options(w, scripted([]).ask, { eventName: "issue_comment" }));
+    expect(r.kind).toBe("agreed");
   });
 });
 

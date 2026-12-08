@@ -150,6 +150,7 @@
           "\"gardener\"",
           "\"hardener\"",
           "\"other\"",
+          "\"picture\"",
           "\"reproduce\"",
           "\"scorer\"",
           "\"setup\"",
@@ -495,13 +496,13 @@
           "duplicate_of",
           "goal",
           "left_out",
+          "promises",
           "version"
         ],
         "required": [
           "at",
           "build",
           "decisions",
-          "goal",
           "left_out",
           "version"
         ],
@@ -518,6 +519,12 @@
         "type": "integer"
       },
       "/properties/summaries/items/properties/build": {
+        "type": "string"
+      },
+      "/properties/summaries/items/properties/promises": {
+        "type": "array"
+      },
+      "/properties/summaries/items/properties/promises/items": {
         "type": "string"
       },
       "/properties/summaries/items/properties/goal": {
@@ -601,6 +608,7 @@
           "occurrences",
           "problem_class",
           "proposed_fix",
+          "rule",
           "sources",
           "status",
           "target",
@@ -627,6 +635,10 @@
         "type": "string",
         "minLength": 1
       },
+      "/properties/candidates/items/properties/rule": {
+        "type": "string",
+        "minLength": 1
+      },
       "/properties/candidates/items/properties/occurrences": {
         "type": "integer",
         "minimum": 1
@@ -649,6 +661,7 @@
           "harness",
           "issue",
           "kind",
+          "origin",
           "path",
           "pr",
           "quote",
@@ -680,6 +693,9 @@
         "type": "string"
       },
       "/properties/candidates/items/properties/sources/items/properties/quote": {
+        "type": "string"
+      },
+      "/properties/candidates/items/properties/sources/items/properties/origin": {
         "type": "string"
       },
       "/properties/candidates/items/properties/sources/items/properties/pr": {
@@ -1029,6 +1045,7 @@
         "properties": [
           "brainstorm",
           "budget",
+          "context",
           "data",
           "enforcement",
           "existing_ci",
@@ -1070,6 +1087,8 @@
           "chief_of_staff",
           "gardener",
           "hardener",
+          "judge",
+          "picture",
           "scorer",
           "spec",
           "triage",
@@ -1110,7 +1129,13 @@
       "/properties/models/properties/briefer": {
         "type": "string"
       },
+      "/properties/models/properties/picture": {
+        "type": "string"
+      },
       "/properties/models/properties/chief_of_staff": {
+        "type": "string"
+      },
+      "/properties/models/properties/judge": {
         "type": "string"
       },
       "/properties/models/properties/brainstorm": {
@@ -1191,6 +1216,17 @@
       "/properties/pipelines/properties/conflict_fix/properties/auto_merge": {
         "type": "boolean"
       },
+      "/properties/context": {
+        "type": "object",
+        "properties": [
+          "refresh_days"
+        ],
+        "additionalProperties": false
+      },
+      "/properties/context/properties/refresh_days": {
+        "type": "integer",
+        "minimum": 1
+      },
       "/properties/review": {
         "type": "object",
         "properties": [
@@ -1215,10 +1251,25 @@
       "/properties/limits": {
         "type": "object",
         "properties": [
+          "amendment_ended_minutes",
+          "amendment_give_up_minutes",
           "brainstorm_usd",
           "concurrency",
+          "conflict_retry_minutes",
+          "files_per_tidy_pr",
+          "least_step_allowance_usd",
           "max_step_usd",
+          "min_step_allowance_usd",
+          "mining_correction_threshold",
+          "mining_strong_confidence",
+          "progress_comment_seconds",
+          "progress_heartbeat_seconds",
+          "progress_publish_seconds",
+          "request_attempts",
           "retry_cap",
+          "reverifies",
+          "revisions",
+          "sandbox_repair_attempts",
           "step_time_budget_sec"
         ],
         "required": [
@@ -1229,6 +1280,10 @@
         "additionalProperties": false
       },
       "/properties/limits/properties/retry_cap": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "/properties/limits/properties/request_attempts": {
         "type": "integer",
         "minimum": 1
       },
@@ -1253,6 +1308,62 @@
         "minimum": 1
       },
       "/properties/limits/properties/brainstorm_usd": {
+        "type": "number",
+        "minimum": 0
+      },
+      "/properties/limits/properties/revisions": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "/properties/limits/properties/reverifies": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "/properties/limits/properties/sandbox_repair_attempts": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "/properties/limits/properties/min_step_allowance_usd": {
+        "type": "number",
+        "minimum": 0
+      },
+      "/properties/limits/properties/least_step_allowance_usd": {
+        "type": "number",
+        "minimum": 0
+      },
+      "/properties/limits/properties/files_per_tidy_pr": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "/properties/limits/properties/conflict_retry_minutes": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "/properties/limits/properties/progress_publish_seconds": {
+        "type": "integer",
+        "minimum": 5
+      },
+      "/properties/limits/properties/progress_heartbeat_seconds": {
+        "type": "integer",
+        "minimum": 10
+      },
+      "/properties/limits/properties/progress_comment_seconds": {
+        "type": "integer",
+        "minimum": 10
+      },
+      "/properties/limits/properties/amendment_give_up_minutes": {
+        "type": "integer",
+        "minimum": 10
+      },
+      "/properties/limits/properties/amendment_ended_minutes": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "/properties/limits/properties/mining_correction_threshold": {
+        "type": "number",
+        "minimum": 0
+      },
+      "/properties/limits/properties/mining_strong_confidence": {
         "type": "number",
         "minimum": 0
       },
@@ -2146,6 +2257,241 @@
         "maxLength": 40
       }
     },
+    "picture.json": {
+      "/": {
+        "type": "object",
+        "properties": [
+          "built_at",
+          "commit",
+          "not_mapped",
+          "parts",
+          "schema",
+          "surfaces",
+          "top_dirs",
+          "unproven"
+        ],
+        "required": [
+          "built_at",
+          "commit",
+          "schema",
+          "surfaces"
+        ],
+        "additionalProperties": false
+      },
+      "/properties/schema": {
+        "const": "\"picture/1\""
+      },
+      "/properties/built_at": {
+        "type": "string"
+      },
+      "/properties/commit": {
+        "type": "string",
+        "minLength": 1
+      },
+      "/properties/top_dirs": {
+        "type": "array"
+      },
+      "/properties/top_dirs/items": {
+        "type": "string"
+      },
+      "/properties/parts": {
+        "type": "array"
+      },
+      "/properties/parts/items": {
+        "type": "string"
+      },
+      "/properties/surfaces": {
+        "type": "array"
+      },
+      "/properties/surfaces/items": {
+        "type": "object",
+        "properties": [
+          "description",
+          "evidence",
+          "kind",
+          "name",
+          "paths",
+          "proof",
+          "repo_tools",
+          "sizes",
+          "start"
+        ],
+        "required": [
+          "evidence",
+          "kind",
+          "name",
+          "paths",
+          "proof",
+          "sizes",
+          "start"
+        ],
+        "additionalProperties": false
+      },
+      "/properties/surfaces/items/properties/kind": {
+        "enum": [
+          "\"api_only\"",
+          "\"desktop_window\"",
+          "\"generated_document\"",
+          "\"mobile_screen\"",
+          "\"none\"",
+          "\"other\"",
+          "\"terminal_session\"",
+          "\"web_page\""
+        ]
+      },
+      "/properties/surfaces/items/properties/name": {
+        "type": "string",
+        "minLength": 1
+      },
+      "/properties/surfaces/items/properties/paths": {
+        "type": "array",
+        "minItems": 1
+      },
+      "/properties/surfaces/items/properties/paths/items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "/properties/surfaces/items/properties/start": {
+        "type": "null|string"
+      },
+      "/properties/surfaces/items/properties/sizes": {
+        "type": "array|null"
+      },
+      "/properties/surfaces/items/properties/sizes/items": {
+        "type": "object",
+        "properties": [
+          "height",
+          "label",
+          "unit",
+          "width"
+        ],
+        "required": [
+          "height",
+          "label",
+          "unit",
+          "width"
+        ],
+        "additionalProperties": false
+      },
+      "/properties/surfaces/items/properties/sizes/items/properties/label": {
+        "type": "string"
+      },
+      "/properties/surfaces/items/properties/sizes/items/properties/width": {
+        "type": "number"
+      },
+      "/properties/surfaces/items/properties/sizes/items/properties/height": {
+        "type": "null|number"
+      },
+      "/properties/surfaces/items/properties/sizes/items/properties/unit": {
+        "enum": [
+          "\"columns\"",
+          "\"dp\"",
+          "\"px\""
+        ]
+      },
+      "/properties/surfaces/items/properties/description": {
+        "type": "string"
+      },
+      "/properties/surfaces/items/properties/repo_tools": {
+        "type": "array"
+      },
+      "/properties/surfaces/items/properties/repo_tools/items": {
+        "type": "string"
+      },
+      "/properties/surfaces/items/properties/evidence": {
+        "type": "string",
+        "minLength": 1
+      },
+      "/properties/surfaces/items/properties/proof": {
+        "type": "object",
+        "properties": [
+          "command",
+          "note",
+          "started"
+        ],
+        "required": [
+          "command",
+          "started"
+        ],
+        "additionalProperties": false
+      },
+      "/properties/surfaces/items/properties/proof/properties/started": {
+        "const": "true"
+      },
+      "/properties/surfaces/items/properties/proof/properties/command": {
+        "type": "string",
+        "minLength": 1
+      },
+      "/properties/surfaces/items/properties/proof/properties/note": {
+        "type": "string"
+      },
+      "/properties/surfaces/items/if": {
+        "properties": [
+          "kind"
+        ]
+      },
+      "/properties/surfaces/items/if/properties/kind": {
+        "const": "\"other\""
+      },
+      "/properties/surfaces/items/then": {
+        "properties": [
+          "description"
+        ],
+        "required": [
+          "description"
+        ]
+      },
+      "/properties/surfaces/items/then/properties/description": {
+        "type": "string",
+        "minLength": 1
+      },
+      "/properties/unproven": {
+        "type": "array"
+      },
+      "/properties/unproven/items": {
+        "type": "object",
+        "properties": [
+          "evidence",
+          "name",
+          "why"
+        ],
+        "required": [
+          "name",
+          "why"
+        ],
+        "additionalProperties": false
+      },
+      "/properties/unproven/items/properties/name": {
+        "type": "string"
+      },
+      "/properties/unproven/items/properties/evidence": {
+        "type": "string"
+      },
+      "/properties/unproven/items/properties/why": {
+        "type": "string"
+      },
+      "/properties/not_mapped": {
+        "type": "array"
+      },
+      "/properties/not_mapped/items": {
+        "type": "object",
+        "properties": [
+          "what",
+          "why"
+        ],
+        "required": [
+          "what",
+          "why"
+        ],
+        "additionalProperties": false
+      },
+      "/properties/not_mapped/items/properties/what": {
+        "type": "string"
+      },
+      "/properties/not_mapped/items/properties/why": {
+        "type": "string"
+      }
+    },
     "policy.json": {
       "/": {
         "type": "object",
@@ -2502,11 +2848,14 @@
       "/": {
         "type": "object",
         "properties": [
+          "answers",
           "blocks",
           "conceptual",
           "documents",
           "findings",
           "focus",
+          "not_done",
+          "obvious_errors",
           "schema",
           "summary",
           "technical",
@@ -2678,6 +3027,116 @@
       "/properties/findings/items/properties/evidence/items": {
         "type": "string",
         "pattern": "^(?!/)(?!.*\\.\\.)[^\\s]+$"
+      },
+      "/properties/answers": {
+        "type": "array",
+        "maxItems": 40
+      },
+      "/properties/answers/items": {
+        "type": "object",
+        "properties": [
+          "answer",
+          "evidence",
+          "files",
+          "promise",
+          "reason"
+        ],
+        "required": [
+          "answer",
+          "promise"
+        ],
+        "additionalProperties": false
+      },
+      "/properties/answers/items/properties/promise": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1000
+      },
+      "/properties/answers/items/properties/answer": {
+        "enum": [
+          "\"could_not_check\"",
+          "\"fulfilled\"",
+          "\"unfulfilled\""
+        ]
+      },
+      "/properties/answers/items/properties/evidence": {
+        "type": "string",
+        "maxLength": 1500
+      },
+      "/properties/answers/items/properties/reason": {
+        "type": "string",
+        "maxLength": 1500
+      },
+      "/properties/answers/items/properties/files": {
+        "type": "array"
+      },
+      "/properties/answers/items/properties/files/items": {
+        "type": "string",
+        "pattern": "^(?!/)(?!.*\\.\\.)[^\\s]+$"
+      },
+      "/properties/obvious_errors": {
+        "type": "array",
+        "maxItems": 20
+      },
+      "/properties/obvious_errors/items": {
+        "type": "object",
+        "properties": [
+          "files",
+          "what",
+          "where"
+        ],
+        "required": [
+          "what"
+        ],
+        "additionalProperties": false
+      },
+      "/properties/obvious_errors/items/properties/what": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1500
+      },
+      "/properties/obvious_errors/items/properties/where": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "/properties/obvious_errors/items/properties/files": {
+        "type": "array"
+      },
+      "/properties/obvious_errors/items/properties/files/items": {
+        "type": "string",
+        "pattern": "^(?!/)(?!.*\\.\\.)[^\\s]+$"
+      },
+      "/properties/not_done": {
+        "type": "array",
+        "maxItems": 20
+      },
+      "/properties/not_done/items": {
+        "type": "object",
+        "properties": [
+          "need",
+          "next",
+          "what"
+        ],
+        "required": [
+          "next",
+          "what"
+        ],
+        "additionalProperties": false
+      },
+      "/properties/not_done/items/properties/what": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1000
+      },
+      "/properties/not_done/items/properties/next": {
+        "enum": [
+          "\"needs_person\"",
+          "\"retry\""
+        ]
+      },
+      "/properties/not_done/items/properties/need": {
+        "type": "string",
+        "maxLength": 500
       },
       "/properties/technical": {
         "type": "string",
@@ -4459,6 +4918,7 @@
           "pr",
           "previous_prs",
           "priority",
+          "promises",
           "related",
           "request_kind",
           "requeues",
@@ -4598,7 +5058,8 @@
           "kind",
           "reason",
           "ref",
-          "since"
+          "since",
+          "who"
         ],
         "required": [
           "action",
@@ -4615,6 +5076,15 @@
           "\"other\"",
           "\"person\"",
           "\"settings\""
+        ]
+      },
+      "/properties/blocked/properties/who": {
+        "enum": [
+          "\"account\"",
+          "\"builder\"",
+          "\"factory\"",
+          "\"wait\"",
+          "\"you\""
         ]
       },
       "/properties/blocked/properties/reason": {
@@ -4861,6 +5331,15 @@
       },
       "/properties/routing/properties/overrides/items/properties/to": {
         "type": "string"
+      },
+      "/properties/promises": {
+        "type": "array",
+        "maxItems": 40
+      },
+      "/properties/promises/items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1000
       }
     }
   }
