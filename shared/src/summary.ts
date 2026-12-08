@@ -162,4 +162,15 @@ export function summaryAgreed(s: Summary): {
 /** One promise is one outcome in one short sentence. There is no limit on how many there are. */
 export const PROMISE_MAX_CHARS = 160;
 
+/**
+ * Promises that are too long to be one outcome.
+ *
+ * The limit is on writing a promise, here and in the spec check, and not on
+ * the stored record: a promise an earlier release stored, at any length it
+ * allowed, must still be read.
+ */
+export function promiseProblems(promises: readonly string[]): readonly string[] {
+  return promises.flatMap((p, i) => (p.length > PROMISE_MAX_CHARS ? [`Promise ${i + 1} is ${p.length} characters; the most is ${PROMISE_MAX_CHARS}.`] : []));
+}
+
 export const TALK_LIMIT_USD = 3;

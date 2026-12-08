@@ -35,6 +35,9 @@ export async function specGateFor(pipeline: string | undefined): Promise<Omit<Sp
  * @param pipeline - the work item's pipeline
  */
 export async function specCheckProblems(spec: SpecLike, pipeline: string | undefined): Promise<readonly string[]> {
+  // `promises` is written in the spec file but stored on the work item, not in its spec (`writeSpec`
+  // moves them), so the stored shape is checked without them. Their length is checked below, with the rest.
+  const { promises: _written, ...stored } = spec;
   const stub = {
     schema: "work-item/1",
     id: "wi_00000000000000000000000000",
@@ -51,7 +54,7 @@ export async function specCheckProblems(spec: SpecLike, pipeline: string | undef
     pr: null,
     parent: null,
     related: [],
-    spec,
+    spec: stored,
   };
   const shape = validate("work-item", stub);
   const shapeProblems = shape.ok

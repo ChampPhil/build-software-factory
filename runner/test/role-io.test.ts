@@ -261,6 +261,16 @@ describe("writeSpec", () => {
     await expect(writeSpec(gh, ID, specFile({ plan: "tidy", acceptance_checks: ["the page looks the same"] }), "t")).rejects.toThrow(/no promises/);
   });
 
+  it("refuses a promise the spec writes that is longer than one outcome, and a plan over its limit, as the stored schema no longer does", async () => {
+    const { gh } = fakeStore({ [`work-items/${ID}.json`]: item({ pipeline: "gardening" }) });
+    await expect(
+      writeSpec(gh, ID, specFile({ plan: "tidy", acceptance_checks: ["the page looks the same"], promises: ["p".repeat(161)] }), "t"),
+    ).rejects.toThrow(/161 characters/);
+    await expect(
+      writeSpec(gh, ID, specFile({ plan: `${"word ".repeat(100)}ends.`, acceptance_checks: ["x"], promises: ["Fine"] }), "t"),
+    ).rejects.toThrow(/400 characters/);
+  });
+
   it("keeps the agreed promises: the spec cannot drop or weaken one (fix 1)", async () => {
     const { gh, written } = fakeStore({ [`work-items/${ID}.json`]: item({ promises: ["A full cap puts every new sign-up on the waitlist"] }) });
     await writeSpec(gh, ID, specFile({ plan: "cap sign-ups", acceptance_checks: ["sign up with the cap full"], promises: ["Only the claim route checks the cap"] }), "t");

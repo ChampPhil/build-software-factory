@@ -192,8 +192,7 @@
             "plan": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 400,
-              "description": "What changes, behavior before and after: at most 3 sentences and 400 characters. Anything longer belongs in research, files or acceptance_checks."
+              "description": "What changes, behavior before and after. The spec check holds a new plan to at most 3 sentences and 400 characters, so the limit is on writing one and not on reading one an earlier release stored."
             },
             "conflicts": {
               "description": "Where the repository's own rules require something the factory cannot do here. Not empty means the build does not start: the person who asked is asked what to do first. Leave the file out of files.",
@@ -416,10 +415,10 @@
       }
     },
     "promises": {
-      "description": "What will be true when the work is done, as agreed in the conversation or written by the promise writer. The verifier answers each one; only the person can remove or weaken one. One outcome each, at most 160 characters.",
+      "description": "What will be true when the work is done, as agreed in the conversation or written by the promise writer. The verifier answers each one; only the person can remove or weaken one. The conversation holds a new promise to one outcome in at most 160 characters, so the limit is on writing one and not on reading one an earlier release stored.",
       "type": "array",
       "maxItems": 40,
-      "items": { "type": "string", "minLength": 1, "maxLength": 160 }
+      "items": { "type": "string", "minLength": 1, "maxLength": 1000 }
     },
     "agreed": {
       "description": "The rest of what the person agreed to in the conversation, beside the promises: every field of the agreed summary reaches here, so no step builds without it.",

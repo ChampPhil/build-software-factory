@@ -273,10 +273,9 @@
           },
           "promises": {
             "type": "array",
-            "description": "Each thing that must be true when the work is done, one plain sentence each, one outcome, at most 160 characters. The verifier answers every one, and the work passes only when all hold.",
+            "description": "Each thing that must be true when the work is done, one plain sentence each. The verifier answers every one, and the work passes only when all hold.",
             "items": {
-              "type": "string",
-              "maxLength": 160
+              "type": "string"
             }
           },
           "goal": {
