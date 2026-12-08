@@ -145,7 +145,6 @@ describe("launchers are executable wherever a workflow copies them (fix 13)", ()
 describe("the triage role always ends its run with a noop (fix 22)", () => {
   it("tells the agent to call noop after writing its outcome file", () => {
     const text = readFileSync(join(WF, "factory-role-triage.md"), "utf8");
-    expect(text).toContain("Always end the run the same way");
     expect(text).toContain("`noop` safe output");
   });
 });

@@ -62,7 +62,7 @@ describe("the builder prompt tells later attempts to push, not to open another P
   for (const f of ["factory-role-builder.md", "factory-role-builder-host.md"]) {
     it(f, () => {
       const t = readFileSync(resolve(__dirname, "../../templates/workflows", f), "utf8");
-      expect(t).toContain("## One branch and one pull request for the work item");
+      expect(t).toContain("One work item has one pull request");
       expect(t).toContain("push_to_pull_request_branch");
       expect(t).toContain("git rebase origin/");
     });

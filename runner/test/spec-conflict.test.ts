@@ -37,9 +37,11 @@ describe("a conflict between the repo's rules and the factory's limits is raised
 });
 
 describe("the spec prompt reads the repo's own rules and raises conflicts first (F4)", () => {
-  it("names the places rules live and the CONFLICT note", () => {
+  // Where rules live is found by code (repo-prose.md lists them); a conflict
+  // buried as a footnote is refused by specProblems above.
+  it("reads the rules the factory found and opens with the CONFLICT note", () => {
     const t = readFileSync(resolve(__dirname, "../../templates/workflows/factory-role-spec.md"), "utf8");
-    for (const w of ["AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", ".cursor/rules", ".github/copilot-instructions.md", "GEMINI.md", ".clinerules", "wiki", "CONFLICT:", "footnote"]) {
+    for (const w of ["repo-prose.md", "wiki", "CONFLICT:", "first paragraph"]) {
       expect(t).toContain(w);
     }
   });
