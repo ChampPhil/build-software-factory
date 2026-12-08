@@ -4012,10 +4012,10 @@ var require_resolve_block_map = __commonJS({
       let offset = bm.offset;
       let commentEnd = null;
       for (const collItem of bm.items) {
-        const { start, key, sep: sep10, value } = collItem;
+        const { start, key, sep: sep11, value } = collItem;
         const keyProps = resolveProps.resolveProps(start, {
           indicator: "explicit-key-ind",
-          next: key ?? sep10?.[0],
+          next: key ?? sep11?.[0],
           offset,
           onError,
           parentIndent: bm.indent,
@@ -4029,7 +4029,7 @@ var require_resolve_block_map = __commonJS({
             else if ("indent" in key && key.indent !== bm.indent)
               onError(offset, "BAD_INDENT", startColMsg);
           }
-          if (!keyProps.anchor && !keyProps.tag && !sep10) {
+          if (!keyProps.anchor && !keyProps.tag && !sep11) {
             commentEnd = keyProps.end;
             if (keyProps.comment) {
               if (map.comment)
@@ -4053,7 +4053,7 @@ var require_resolve_block_map = __commonJS({
         ctx.atKey = false;
         if (utilMapIncludes.mapIncludes(ctx, map.items, keyNode))
           onError(keyStart, "DUPLICATE_KEY", "Map keys must be unique");
-        const valueProps = resolveProps.resolveProps(sep10 ?? [], {
+        const valueProps = resolveProps.resolveProps(sep11 ?? [], {
           indicator: "map-value-ind",
           next: value,
           offset: keyNode.range[2],
@@ -4069,7 +4069,7 @@ var require_resolve_block_map = __commonJS({
             if (ctx.options.strict && keyProps.start < valueProps.found.offset - 1024)
               onError(keyNode.range, "KEY_OVER_1024_CHARS", "The : indicator must be at most 1024 chars after the start of an implicit block mapping key");
           }
-          const valueNode = value ? composeNode(ctx, value, valueProps, onError) : composeEmptyNode(ctx, offset, sep10, null, valueProps, onError);
+          const valueNode = value ? composeNode(ctx, value, valueProps, onError) : composeEmptyNode(ctx, offset, sep11, null, valueProps, onError);
           if (ctx.schema.compat)
             utilFlowIndentCheck.flowIndentCheck(bm.indent, value, onError);
           offset = valueNode.range[2];
@@ -4160,7 +4160,7 @@ var require_resolve_end = __commonJS({
       let comment = "";
       if (end) {
         let hasSpace = false;
-        let sep10 = "";
+        let sep11 = "";
         for (const token of end) {
           const { source, type } = token;
           switch (type) {
@@ -4174,13 +4174,13 @@ var require_resolve_end = __commonJS({
               if (!comment)
                 comment = cb;
               else
-                comment += sep10 + cb;
-              sep10 = "";
+                comment += sep11 + cb;
+              sep11 = "";
               break;
             }
             case "newline":
               if (comment)
-                sep10 += source;
+                sep11 += source;
               hasSpace = true;
               break;
             default:
@@ -4223,18 +4223,18 @@ var require_resolve_flow_collection = __commonJS({
       let offset = fc.offset + fc.start.source.length;
       for (let i = 0; i < fc.items.length; ++i) {
         const collItem = fc.items[i];
-        const { start, key, sep: sep10, value } = collItem;
+        const { start, key, sep: sep11, value } = collItem;
         const props = resolveProps.resolveProps(start, {
           flow: fcName,
           indicator: "explicit-key-ind",
-          next: key ?? sep10?.[0],
+          next: key ?? sep11?.[0],
           offset,
           onError,
           parentIndent: fc.indent,
           startOnNewline: false
         });
         if (!props.found) {
-          if (!props.anchor && !props.tag && !sep10 && !value) {
+          if (!props.anchor && !props.tag && !sep11 && !value) {
             if (i === 0 && props.comma)
               onError(props.comma, "UNEXPECTED_TOKEN", `Unexpected , in ${fcName}`);
             else if (i < fc.items.length - 1)
@@ -4288,8 +4288,8 @@ var require_resolve_flow_collection = __commonJS({
             }
           }
         }
-        if (!isMap4 && !sep10 && !props.found) {
-          const valueNode = value ? composeNode(ctx, value, props, onError) : composeEmptyNode(ctx, props.end, sep10, null, props, onError);
+        if (!isMap4 && !sep11 && !props.found) {
+          const valueNode = value ? composeNode(ctx, value, props, onError) : composeEmptyNode(ctx, props.end, sep11, null, props, onError);
           coll.items.push(valueNode);
           offset = valueNode.range[2];
           if (isBlock(value))
@@ -4301,7 +4301,7 @@ var require_resolve_flow_collection = __commonJS({
           if (isBlock(key))
             onError(keyNode.range, "BLOCK_IN_FLOW", blockMsg);
           ctx.atKey = false;
-          const valueProps = resolveProps.resolveProps(sep10 ?? [], {
+          const valueProps = resolveProps.resolveProps(sep11 ?? [], {
             flow: fcName,
             indicator: "map-value-ind",
             next: value,
@@ -4312,8 +4312,8 @@ var require_resolve_flow_collection = __commonJS({
           });
           if (valueProps.found) {
             if (!isMap4 && !props.found && ctx.options.strict) {
-              if (sep10)
-                for (const st of sep10) {
+              if (sep11)
+                for (const st of sep11) {
                   if (st === valueProps.found)
                     break;
                   if (st.type === "newline") {
@@ -4330,7 +4330,7 @@ var require_resolve_flow_collection = __commonJS({
             else
               onError(valueProps.start, "MISSING_CHAR", `Missing , or : between ${fcName} items`);
           }
-          const valueNode = value ? composeNode(ctx, value, valueProps, onError) : valueProps.found ? composeEmptyNode(ctx, valueProps.end, sep10, null, valueProps, onError) : null;
+          const valueNode = value ? composeNode(ctx, value, valueProps, onError) : valueProps.found ? composeEmptyNode(ctx, valueProps.end, sep11, null, valueProps, onError) : null;
           if (valueNode) {
             if (isBlock(value))
               onError(valueNode.range, "BLOCK_IN_FLOW", blockMsg);
@@ -4510,7 +4510,7 @@ var require_resolve_block_scalar = __commonJS({
           chompStart = i + 1;
       }
       let value = "";
-      let sep10 = "";
+      let sep11 = "";
       let prevMoreIndented = false;
       for (let i = 0; i < contentStart; ++i)
         value += lines[i][0].slice(trimIndent) + "\n";
@@ -4527,24 +4527,24 @@ var require_resolve_block_scalar = __commonJS({
           indent = "";
         }
         if (type === Scalar.Scalar.BLOCK_LITERAL) {
-          value += sep10 + indent.slice(trimIndent) + content;
-          sep10 = "\n";
+          value += sep11 + indent.slice(trimIndent) + content;
+          sep11 = "\n";
         } else if (indent.length > trimIndent || content[0] === "	") {
-          if (sep10 === " ")
-            sep10 = "\n";
-          else if (!prevMoreIndented && sep10 === "\n")
-            sep10 = "\n\n";
-          value += sep10 + indent.slice(trimIndent) + content;
-          sep10 = "\n";
+          if (sep11 === " ")
+            sep11 = "\n";
+          else if (!prevMoreIndented && sep11 === "\n")
+            sep11 = "\n\n";
+          value += sep11 + indent.slice(trimIndent) + content;
+          sep11 = "\n";
           prevMoreIndented = true;
         } else if (content === "") {
-          if (sep10 === "\n")
+          if (sep11 === "\n")
             value += "\n";
           else
-            sep10 = "\n";
+            sep11 = "\n";
         } else {
-          value += sep10 + content;
-          sep10 = " ";
+          value += sep11 + content;
+          sep11 = " ";
           prevMoreIndented = false;
         }
       }
@@ -4727,25 +4727,25 @@ var require_resolve_flow_scalar = __commonJS({
         trimBoth = /^[ \t]+|[ \t]+$/g;
       }
       let res = match2[1].replace(trimEnd, "");
-      let sep10 = " ";
+      let sep11 = " ";
       let pos = line.lastIndex;
       while (match2 = line.exec(source)) {
         const lm = match2[1].replace(trimBoth, "");
         if (lm === "") {
-          if (sep10 === "\n")
-            res += sep10;
+          if (sep11 === "\n")
+            res += sep11;
           else
-            sep10 = "\n";
+            sep11 = "\n";
         } else {
-          res += sep10 + lm;
-          sep10 = " ";
+          res += sep11 + lm;
+          sep11 = " ";
         }
         pos = line.lastIndex;
       }
       const last = /[ \t]*(.*)/sy;
       last.lastIndex = pos;
       match2 = last.exec(source);
-      return res + sep10 + (match2?.[1] ?? "");
+      return res + sep11 + (match2?.[1] ?? "");
     }
     function doubleQuotedValue(source, onError) {
       let res = "";
@@ -5555,14 +5555,14 @@ var require_cst_stringify = __commonJS({
         }
       }
     }
-    function stringifyItem({ start, key, sep: sep10, value }) {
+    function stringifyItem({ start, key, sep: sep11, value }) {
       let res = "";
       for (const st of start)
         res += st.source;
       if (key)
         res += stringifyToken(key);
-      if (sep10)
-        for (const st of sep10)
+      if (sep11)
+        for (const st of sep11)
           res += st.source;
       if (value)
         res += stringifyToken(value);
@@ -6729,18 +6729,18 @@ var require_parser = __commonJS({
         if (this.type === "map-value-ind") {
           const prev = getPrevProps(this.peek(2));
           const start = getFirstKeyStartProps(prev);
-          let sep10;
+          let sep11;
           if (scalar.end) {
-            sep10 = scalar.end;
-            sep10.push(this.sourceToken);
+            sep11 = scalar.end;
+            sep11.push(this.sourceToken);
             delete scalar.end;
           } else
-            sep10 = [this.sourceToken];
+            sep11 = [this.sourceToken];
           const map = {
             type: "block-map",
             offset: scalar.offset,
             indent: scalar.indent,
-            items: [{ start, key: scalar, sep: sep10 }]
+            items: [{ start, key: scalar, sep: sep11 }]
           };
           this.onKeyLine = true;
           this.stack[this.stack.length - 1] = map;
@@ -6893,15 +6893,15 @@ var require_parser = __commonJS({
                 } else if (isFlowToken(it.key) && !includesToken(it.sep, "newline")) {
                   const start2 = getFirstKeyStartProps(it.start);
                   const key = it.key;
-                  const sep10 = it.sep;
-                  sep10.push(this.sourceToken);
+                  const sep11 = it.sep;
+                  sep11.push(this.sourceToken);
                   delete it.key;
                   delete it.sep;
                   this.stack.push({
                     type: "block-map",
                     offset: this.offset,
                     indent: this.indent,
-                    items: [{ start: start2, key, sep: sep10 }]
+                    items: [{ start: start2, key, sep: sep11 }]
                   });
                 } else if (start.length > 0) {
                   it.sep = it.sep.concat(start, this.sourceToken);
@@ -7095,13 +7095,13 @@ var require_parser = __commonJS({
             const prev = getPrevProps(parent);
             const start = getFirstKeyStartProps(prev);
             fixFlowSeqItems(fc);
-            const sep10 = fc.end.splice(1, fc.end.length);
-            sep10.push(this.sourceToken);
+            const sep11 = fc.end.splice(1, fc.end.length);
+            sep11.push(this.sourceToken);
             const map = {
               type: "block-map",
               offset: fc.offset,
               indent: fc.indent,
-              items: [{ start, key: fc, sep: sep10 }]
+              items: [{ start, key: fc, sep: sep11 }]
             };
             this.onKeyLine = true;
             this.stack[this.stack.length - 1] = map;
@@ -7706,9 +7706,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join as join3 } from "node:path";
 function run(args, env) {
-  return new Promise((resolve10, reject) => {
+  return new Promise((resolve11, reject) => {
     execFile("git", [...args], { env, maxBuffer: MAX_BUFFER, timeout: 12e4, encoding: "utf8" }, (err, stdout, stderr) => {
-      if (err === null) resolve10(stdout);
+      if (err === null) resolve11(stdout);
       else reject(new Error(`git ${args.find((a) => ["init", "fetch", "rev-parse", "ls-tree", "cat-file"].includes(a)) ?? ""} failed: ${stderr.trim() || err.message}`));
     });
   });
@@ -7816,7 +7816,7 @@ function apiCallCount() {
 }
 function execWithInput(file, args, opts) {
   if (file === "gh") apiCalls++;
-  return new Promise((resolve10, reject) => {
+  return new Promise((resolve11, reject) => {
     const child = spawn(file, [...args], { env: opts.env, stdio: ["pipe", "pipe", "pipe"] });
     let killed = false;
     const timer = setTimeout(
@@ -7847,7 +7847,7 @@ function execWithInput(file, args, opts) {
       clearTimeout(timer);
       if (killed) return;
       if (overflow) reject(new Error(`output exceeded ${opts.maxBuffer} bytes`));
-      else if (code === 0) resolve10({ stdout });
+      else if (code === 0) resolve11({ stdout });
       else reject(Object.assign(new Error(stderr.trim() || `${file} exited ${String(code)}`), { stderr, stdout }));
     });
     child.stdin.on("error", () => void 0);
@@ -11158,7 +11158,7 @@ var require_compile = __commonJS({
       const schOrFunc = root.refs[ref];
       if (schOrFunc)
         return schOrFunc;
-      let _sch = resolve10.call(this, root, ref);
+      let _sch = resolve11.call(this, root, ref);
       if (_sch === void 0) {
         const schema = (_a2 = root.localRefs) === null || _a2 === void 0 ? void 0 : _a2[ref];
         const { schemaId } = this.opts;
@@ -11185,7 +11185,7 @@ var require_compile = __commonJS({
     function sameSchemaEnv(s1, s2) {
       return s1.schema === s2.schema && s1.root === s2.root && s1.baseId === s2.baseId;
     }
-    function resolve10(root, ref) {
+    function resolve11(root, ref) {
       let sch;
       while (typeof (sch = this.refs[ref]) == "string")
         ref = sch;
@@ -12049,7 +12049,7 @@ var require_fast_uri = __commonJS({
       }
       return uri;
     }
-    function resolve10(baseURI, relativeURI, options) {
+    function resolve11(baseURI, relativeURI, options) {
       const schemelessOptions = options ? Object.assign({ scheme: "null" }, options) : { scheme: "null" };
       const {
         parsed: baseParsed,
@@ -12440,7 +12440,7 @@ var require_fast_uri = __commonJS({
     var fastUri = {
       SCHEMES,
       normalize: normalize7,
-      resolve: resolve10,
+      resolve: resolve11,
       resolveComponent,
       equal,
       serialize: serialize2,
@@ -17525,7 +17525,7 @@ function fromCoberturaish(root, file) {
     const byFile = {};
     const lines = {};
     const sources = [...text3.matchAll(/<source>([^<]+)<\/source>/g)].map((m) => (m[1] ?? "").trim());
-    const resolve10 = (f) => {
+    const resolve11 = (f) => {
       if (isAbsolute(f)) return rel(root, f);
       for (const src of sources) {
         const abs = isAbsolute(src) ? join7(src, f) : join7(root, src, f);
@@ -17535,7 +17535,7 @@ function fromCoberturaish(root, file) {
     };
     const classRe = /<class[^>]*filename="([^"]+)"[\s\S]*?<\/class>/g;
     for (const m of text3.matchAll(classRe)) {
-      const path5 = resolve10(m[1] ?? "");
+      const path5 = resolve11(m[1] ?? "");
       const block = m[0];
       let covered = 0;
       let total = 0;
@@ -20423,33 +20423,33 @@ var init_esm4 = __esm({
       return h !== -1 && host !== void 0 && host !== "" && host !== GLOBSTAR && share !== void 0 && share !== "" && share !== GLOBSTAR ? h : -1;
     };
     walkable = (p, dot) => !isDots(p) && (dot || !p.startsWith("."));
-    dotPortion = (f, start, end, dot, sep10) => {
+    dotPortion = (f, start, end, dot, sep11) => {
       for (let k = start; k < end; ) {
         if (f.charCodeAt(k) === 46) {
           if (!dot)
             return true;
           const n = f.charCodeAt(k + 1) === 46 ? k + 2 : k + 1;
-          if (n >= end || isSep(f.charCodeAt(n), sep10))
+          if (n >= end || isSep(f.charCodeAt(n), sep11))
             return true;
         }
-        const s = nextSep(f, k, sep10);
+        const s = nextSep(f, k, sep11);
         if (s === -1)
           return false;
         k = s + 1;
-        while (k < end && isSep(f.charCodeAt(k), sep10))
+        while (k < end && isSep(f.charCodeAt(k), sep11))
           k++;
       }
       return false;
     };
-    isSep = (c, sep10) => sep10 === "/" ? c === 47 : sep10 === "\\" ? c === 92 : c === 47 || c === 92;
-    nextSep = (f, from, sep10) => {
-      if (sep10 !== "both")
-        return f.indexOf(sep10, from);
+    isSep = (c, sep11) => sep11 === "/" ? c === 47 : sep11 === "\\" ? c === 92 : c === 47 || c === 92;
+    nextSep = (f, from, sep11) => {
+      if (sep11 !== "both")
+        return f.indexOf(sep11, from);
       const s = f.indexOf("/", from);
       const b = f.indexOf("\\", from);
       return s === -1 ? b : b === -1 ? s : Math.min(s, b);
     };
-    lastSep = (f, from, sep10) => sep10 !== "both" ? f.lastIndexOf(sep10, from) : Math.max(f.lastIndexOf("/", from), f.lastIndexOf("\\", from));
+    lastSep = (f, from, sep11) => sep11 !== "both" ? f.lastIndexOf(sep11, from) : Math.max(f.lastIndexOf("/", from), f.lastIndexOf("\\", from));
     PENDING = {};
     Minimatch = class {
       options;
@@ -20827,7 +20827,7 @@ var init_esm4 = __esm({
       // level 2, this is only known if none of them are `.` or `..`, so
       // that the path does not change when it is resolved.
       #canMatch(f) {
-        const sep10 = !this.isWindows || !f.includes("\\") ? "/" : f.includes("/") ? "both" : "\\";
+        const sep11 = !this.isWindows || !f.includes("\\") ? "/" : f.includes("/") ? "both" : "\\";
         let ends = this.#endCheck ? 0 : -1;
         let last = "";
         let lastStart = 0;
@@ -20839,14 +20839,14 @@ var init_esm4 = __esm({
           const p = row[row.length - 1];
           let end = ends !== -1 && this.#endRows[r] && p !== GLOBSTAR;
           if (end && ends === 0) {
-            const i = lastSep(f, f.length, sep10);
+            const i = lastSep(f, f.length, sep11);
             lastStart = i + 1;
             last = f.slice(lastStart);
             if (last === "" && i >= 0) {
               let j = i;
-              while (j > 0 && isSep(f.charCodeAt(j - 1), sep10))
+              while (j > 0 && isSep(f.charCodeAt(j - 1), sep11))
                 j--;
-              prevStart = j === 0 ? 0 : lastSep(f, j - 1, sep10) + 1;
+              prevStart = j === 0 ? 0 : lastSep(f, j - 1, sep11) + 1;
               prev = f.slice(prevStart, j);
             }
             const resolves = this.#level2 && (isDots(last) || last === "" && prev !== void 0 && isDots(prev));
@@ -20874,15 +20874,15 @@ var init_esm4 = __esm({
           if (shape === "base" && end)
             return "yes";
           if (shape === "tail" && end) {
-            if (this.#level2 && dotPortion(f, 0, tailStart, true, sep10)) {
+            if (this.#level2 && dotPortion(f, 0, tailStart, true, sep11)) {
               return "maybe";
             }
-            if (!dotPortion(f, 0, tailStart, dot, sep10))
+            if (!dotPortion(f, 0, tailStart, dot, sep11))
               return "yes";
             continue;
           }
           if (shape === "mid" || shape === "head") {
-            const m = this.#walk(f, row, shape === "head", dot, sep10);
+            const m = this.#walk(f, row, shape === "head", dot, sep11);
             if (m !== "no")
               return m;
             continue;
@@ -20938,19 +20938,19 @@ var init_esm4 = __esm({
       // it must be able to walk the portions before that one, and there
       // must be a portion after it, which the ** after it can walk. At
       // level 2, this is only known if no portion is `.` or `..`.
-      #walk(f, row, head, dot, sep10) {
-        if (this.#level2 && dotPortion(f, 0, f.length, true, sep10))
+      #walk(f, row, head, dot, sep11) {
+        if (this.#level2 && dotPortion(f, 0, f.length, true, sep11))
           return "maybe";
         const x = row[head ? 0 : 1];
         let s = 0;
-        for (let e = nextSep(f, s, sep10); e !== -1; e = nextSep(f, s, sep10)) {
+        for (let e = nextSep(f, s, sep11); e !== -1; e = nextSep(f, s, sep11)) {
           let next = e + 1;
-          while (next < f.length && isSep(f.charCodeAt(next), sep10))
+          while (next < f.length && isSep(f.charCodeAt(next), sep11))
             next++;
           const hit = typeof x === "string" ? e - s === x.length && f.startsWith(x, s) : e > s && x.testUnchecked(f.slice(s, e));
-          if (hit && !dotPortion(f, next, f.length, dot, sep10))
+          if (hit && !dotPortion(f, next, f.length, dot, sep11))
             return "yes";
-          if (head || dotPortion(f, s, next, dot, sep10))
+          if (head || dotPortion(f, s, next, dot, sep11))
             return "no";
           s = next;
         }
@@ -22076,12 +22076,12 @@ async function startStubs(stubs, root, env, logDir, log) {
   }
 }
 function listening(port) {
-  return new Promise((resolve10) => {
+  return new Promise((resolve11) => {
     const sock = connect({ port, host: "127.0.0.1" }, () => {
       sock.destroy();
-      resolve10(true);
+      resolve11(true);
     });
-    sock.on("error", () => resolve10(false));
+    sock.on("error", () => resolve11(false));
   });
 }
 var HOST, SYSTEM_BUNDLE, FRONT_SOURCE;
@@ -24294,28 +24294,28 @@ function toEnvFile(env) {
   return Object.keys(env).sort().map((k) => `export ${k}=${q(env[k] ?? "")}`).join("\n") + "\n";
 }
 function portOpen(port) {
-  return new Promise((resolve10) => {
+  return new Promise((resolve11) => {
     const s = connect2({ host: "127.0.0.1", port });
     s.setTimeout(1e3);
     s.once("connect", () => {
       s.destroy();
-      resolve10(true);
+      resolve11(true);
     });
-    s.once("error", () => resolve10(false));
+    s.once("error", () => resolve11(false));
     s.once("timeout", () => {
       s.destroy();
-      resolve10(false);
+      resolve11(false);
     });
   });
 }
 function portHolds(port, holdMs = 500) {
-  return new Promise((resolve10) => {
+  return new Promise((resolve11) => {
     let done = false;
     const finish2 = (ok) => {
       if (done) return;
       done = true;
       s.destroy();
-      resolve10(ok);
+      resolve11(ok);
     };
     const s = connect2({ host: "127.0.0.1", port });
     s.setTimeout(holdMs + 1e3);
@@ -26909,7 +26909,7 @@ function findBinary(dir) {
   return null;
 }
 function run3(command, args) {
-  return new Promise((resolve10, reject) => {
+  return new Promise((resolve11, reject) => {
     const child = spawn5(command, args, { windowsHide: true });
     let out = "";
     let err = "";
@@ -26921,7 +26921,7 @@ function run3(command, args) {
     });
     child.on("error", reject);
     child.on("close", (code) => {
-      if (code === 0) resolve10(out);
+      if (code === 0) resolve11(out);
       else reject(new Error(err.trim() || `${command} exited ${code}`));
     });
   });
@@ -30129,6 +30129,7 @@ ${ANSWER_SHAPE}
 Every surface you were asked about is answered once. "accept" is false exactly when "problems" is not empty.`;
     describe = (c) => {
       const bits = [c.role, c.kind, `observed: ${c.observed}`, ...c.route === null ? [] : [`route: ${c.route}`], ...c.viewport === null ? [] : [`size: ${c.viewport}`]];
+      if (c.untagged === true) bits.push("its author did not say which surface it shows, so check whether it shows this one");
       return `${c.comparison ? "The existing output, for context only" : "Capture"} ${c.file} (${bits.join("; ")})${c.line.trim() === "" ? "" : `
   its author says: ${c.line.trim()}`}`;
     };
@@ -37207,10 +37208,12 @@ __export(picture_exports, {
   OVERRIDE_PROFILE: () => OVERRIDE_PROFILE,
   PICTURE_PARTS: () => PICTURE_PARTS,
   PICTURE_PATH: () => PICTURE_PATH,
+  PICTURE_SNAPSHOT_DIR: () => PICTURE_SNAPSHOT_DIR,
   ageDays: () => ageDays,
   applyOverrides: () => applyOverrides,
   bigChange: () => bigChange,
   checkSurfaces: () => checkSurfaces,
+  chooseDataReader: () => chooseDataReader,
   cleanUnproven: () => cleanUnproven,
   diskRepo: () => diskRepo,
   freshnessLine: () => freshnessLine,
@@ -37221,11 +37224,13 @@ __export(picture_exports, {
   placement: () => placement,
   refreshDue: () => refreshDue,
   renderContext: () => renderContext,
+  snapshotPaths: () => snapshotPaths,
+  snapshotReader: () => snapshotReader,
   topDirs: () => topDirs,
   unstartedSurfaces: () => unstartedSurfaces
 });
-import { existsSync as existsSync25, readFileSync as readFileSync29 } from "node:fs";
-import { join as join30 } from "node:path";
+import { existsSync as existsSync25, readFileSync as readFileSync29, statSync as statSync11 } from "node:fs";
+import { join as join30, resolve as resolve3, sep as sep7 } from "node:path";
 function placement(kind, paths, files2) {
   if (typeof kind !== "string" || !SURFACE_KINDS.includes(kind) || !Array.isArray(paths)) return {};
   const named2 = paths.filter((p) => typeof p === "string" && p.trim() !== "" && !isCatchAll(p) && files2.some((f) => matchesAny2(f, [p])));
@@ -37319,6 +37324,22 @@ function diskRepo(root) {
     const full = join30(root, path5);
     return existsSync25(full) ? readFileSync29(full, "utf8") : null;
   };
+}
+function snapshotReader(dir = PICTURE_SNAPSHOT_DIR) {
+  try {
+    if (!statSync11(dir).isDirectory()) return null;
+  } catch {
+    return null;
+  }
+  const base = resolve3(dir);
+  return async (path5) => {
+    const full = resolve3(base, path5);
+    if (!full.startsWith(`${base}${sep7}`) || !existsSync25(full)) return null;
+    return readFileSync29(full, "utf8");
+  };
+}
+function chooseDataReader(fromStore, dir = PICTURE_SNAPSHOT_DIR) {
+  return snapshotReader(dir) ?? fromStore;
 }
 function parsePicture(text3) {
   if (text3 === null) return null;
@@ -37421,7 +37442,7 @@ function renderContext(ctx, limits = {}) {
   }
   return out.join("\n");
 }
-var PICTURE_PATH, pictureNotePath, PICTURE_PARTS, DEFAULT_REFRESH_DAYS, DAY_MS, MANY_MOVED, OVERRIDE_DIR, OVERRIDE_PROFILE;
+var PICTURE_PATH, pictureNotePath, PICTURE_PARTS, DEFAULT_REFRESH_DAYS, DAY_MS, MANY_MOVED, OVERRIDE_DIR, OVERRIDE_PROFILE, PICTURE_SNAPSHOT_DIR, snapshotPaths;
 var init_picture = __esm({
   "src/lib/picture.ts"() {
     "use strict";
@@ -37437,6 +37458,8 @@ var init_picture = __esm({
     MANY_MOVED = 25;
     OVERRIDE_DIR = ".factory/definition/context";
     OVERRIDE_PROFILE = ".factory/definition/capture-profile.json";
+    PICTURE_SNAPSHOT_DIR = "/tmp/gh-aw/agent/bsf/data";
+    snapshotPaths = () => [PICTURE_PATH, ...[...PICTURE_PARTS, "runbook"].map(pictureNotePath)];
   }
 });
 
@@ -37775,7 +37798,7 @@ __export(budget_exports, {
   used: () => used,
   verifySpend: () => verifySpend
 });
-import { existsSync as existsSync32, readFileSync as readFileSync36, readdirSync as readdirSync18, statSync as statSync11 } from "node:fs";
+import { existsSync as existsSync32, readFileSync as readFileSync36, readdirSync as readdirSync18, statSync as statSync12 } from "node:fs";
 import { join as join38 } from "node:path";
 function shareOf(pipeline) {
   switch (pipeline) {
@@ -37941,7 +37964,7 @@ function filesUnder2(dir) {
   const out = [];
   for (const name of readdirSync18(dir)) {
     const full = join38(dir, name);
-    if (statSync11(full).isDirectory()) out.push(...filesUnder2(full));
+    if (statSync12(full).isDirectory()) out.push(...filesUnder2(full));
     else out.push(full);
   }
   return out;
@@ -38125,7 +38148,7 @@ var init_models = __esm({
 });
 
 // src/commands/spec-gate.ts
-import { existsSync as existsSync33, readFileSync as readFileSync37, statSync as statSync12 } from "node:fs";
+import { existsSync as existsSync33, readFileSync as readFileSync37, statSync as statSync13 } from "node:fs";
 import { join as join39, normalize as normalize5 } from "node:path";
 function sourceProblem(source, root) {
   const ran = /^ran:\s*(.*)$/s.exec(source);
@@ -38149,7 +38172,7 @@ function sourceProblem(source, root) {
     return `cites "${ref}", which is not a file in the repo. A source is ${SOURCE_FORMS}`;
   }
   const line = m?.[2] === void 0 ? null : Number(m[2]);
-  if (line !== null && statSync12(full).isFile()) {
+  if (line !== null && statSync13(full).isFile()) {
     const lines = readFileSync37(full, "utf8").split("\n").length;
     if (line < 1 || line > lines) return `cites line ${line} of ${rel2}, which has ${lines}`;
   }
@@ -38923,7 +38946,7 @@ __export(ensure_ffmpeg_exports, {
 });
 import { spawnSync as spawnSync9 } from "node:child_process";
 import { createHash as createHash12 } from "node:crypto";
-import { existsSync as existsSync40, mkdirSync as mkdirSync18, readdirSync as readdirSync22, readFileSync as readFileSync44, statSync as statSync14 } from "node:fs";
+import { existsSync as existsSync40, mkdirSync as mkdirSync18, readdirSync as readdirSync22, readFileSync as readFileSync44, statSync as statSync15 } from "node:fs";
 import { join as join45 } from "node:path";
 function hasRecording(dir) {
   if (!existsSync40(dir)) return false;
@@ -38932,7 +38955,7 @@ function hasRecording(dir) {
     const d = stack.pop();
     for (const name of readdirSync22(d)) {
       const p = join45(d, name);
-      const st = statSync14(p);
+      const st = statSync15(p);
       if (st.isDirectory()) stack.push(p);
       else if (VIDEO.test(name)) return true;
     }
@@ -40034,12 +40057,12 @@ var init_credentials = __esm({
 
 // src/lib/pack-runner.ts
 import { createHash as createHash13 } from "node:crypto";
-import { readdirSync as readdirSync24, readFileSync as readFileSync49, statSync as statSync15 } from "node:fs";
+import { readdirSync as readdirSync24, readFileSync as readFileSync49, statSync as statSync16 } from "node:fs";
 import { join as join50 } from "node:path";
 import { gzipSync } from "node:zlib";
 function runnerTreeFiles(dir) {
   const walk5 = (rel2) => {
-    if (!statSync15(join50(dir, rel2)).isDirectory()) return [rel2];
+    if (!statSync16(join50(dir, rel2)).isDirectory()) return [rel2];
     return readdirSync24(join50(dir, rel2)).flatMap((name) => walk5(`${rel2}/${name}`));
   };
   return ["bsf.mjs", ...walk5("schema"), ...walk5("vendor")].sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
@@ -40749,7 +40772,7 @@ __export(upgrade_command_exports, {
   upgradeCommand: () => upgradeCommand
 });
 import { appendFileSync as appendFileSync6, mkdirSync as mkdirSync24, readFileSync as readFileSync51, writeFileSync as writeFileSync24 } from "node:fs";
-import { dirname as dirname18, resolve as resolve4 } from "node:path";
+import { dirname as dirname18, resolve as resolve5 } from "node:path";
 function output(name, value) {
   const file = process.env["GITHUB_OUTPUT"];
   if (file === void 0) {
@@ -40767,7 +40790,7 @@ function usage() {
   return 2;
 }
 async function upgradeCommand(sub, args, env = process.env) {
-  const root = typeof args["root"] === "string" ? resolve4(args["root"]) : resolve4(env["GITHUB_WORKSPACE"] ?? process.cwd());
+  const root = typeof args["root"] === "string" ? resolve5(args["root"]) : resolve5(env["GITHUB_WORKSPACE"] ?? process.cwd());
   const repo = env["GITHUB_REPOSITORY"] ?? "";
   if (sub === "plan") {
     if (repo === "") {
@@ -40789,7 +40812,7 @@ async function upgradeCommand(sub, args, env = process.env) {
     const release = args["release"];
     const bodyFile = args["body-file"];
     if (typeof release !== "string" || typeof bodyFile !== "string") return usage();
-    const result = applyUpgrade({ root, release: resolve4(release), dryRun: args["dry-run"] === true });
+    const result = applyUpgrade({ root, release: resolve5(release), dryRun: args["dry-run"] === true });
     say(result.say);
     if (result.status === "refused") return 1;
     if (result.status === "nothing") {
@@ -40801,14 +40824,14 @@ async function upgradeCommand(sub, args, env = process.env) {
     output("changed", result.written.length + result.removed.length > 0 ? "true" : "false");
     output("version", result.to ?? "");
     output("workflows_changed", String(result.workflows.changed.length + result.workflows.added.length + result.workflows.removed.length));
-    mkdirSync24(dirname18(resolve4(bodyFile)), { recursive: true });
-    writeFileSync24(resolve4(bodyFile), result.body);
+    mkdirSync24(dirname18(resolve5(bodyFile)), { recursive: true });
+    writeFileSync24(resolve5(bodyFile), result.body);
     return 0;
   }
   if (sub === "merge") {
     const assets = args["assets"];
     if (typeof assets !== "string") return usage();
-    const merged = mergeDefinitionInto(root, resolve4(assets), args["dry-run"] === true);
+    const merged = mergeDefinitionInto(root, resolve5(assets), args["dry-run"] === true);
     for (const line of settingsSection(merged)) say(line);
     for (const p of merged.policyAdded) say(`- Added a protection to the policy: ${p.path} (${p.list}).`);
     return 0;
@@ -40833,7 +40856,7 @@ async function upgradeCommand(sub, args, env = process.env) {
     const bodyFile = args["body-file"];
     if (typeof bodyFile !== "string") return usage();
     const base = typeof args["base"] === "string" ? args["base"] : await gh.defaultBranch();
-    const result = await openOrUpdateUpgradePr({ gh, base, body: readFileSync51(resolve4(bodyFile), "utf8"), title: UPGRADE_TITLE });
+    const result = await openOrUpdateUpgradePr({ gh, base, body: readFileSync51(resolve5(bodyFile), "utf8"), title: UPGRADE_TITLE });
     say(`${result.created ? "Opened" : "Updated"} upgrade pull request #${result.number}: ${result.url}`);
     say(result.autoMerge ? "It will merge by itself once it is approved and the checks pass." : `Auto-merge could not be switched on (${result.autoMergeWhy ?? "no reason given"}); the pull request says so.`);
     output("number", String(result.number));
@@ -41029,7 +41052,7 @@ var init_output_safe = __esm({
 });
 
 // src/commands/setup-round.ts
-import { cpSync, existsSync as existsSync45, mkdirSync as mkdirSync25, readFileSync as readFileSync52, readdirSync as readdirSync26, rmSync as rmSync8, statSync as statSync16, writeFileSync as writeFileSync25 } from "node:fs";
+import { cpSync, existsSync as existsSync45, mkdirSync as mkdirSync25, readFileSync as readFileSync52, readdirSync as readdirSync26, rmSync as rmSync8, statSync as statSync17, writeFileSync as writeFileSync25 } from "node:fs";
 import { join as join52 } from "node:path";
 function focusOf(step, request3) {
   if (step === "journeys") return "journeys";
@@ -41098,7 +41121,7 @@ function checkRound(focus, dir, ctx) {
     if ("problems" in read2) return bad(read2.code, read2.problems);
     const decided = read2.value;
     const patch = join52(dir, "guardrails.patch");
-    if (decided.installed.length > 0 && (!existsSync45(patch) || statSync16(patch).size === 0)) {
+    if (decided.installed.length > 0 && (!existsSync45(patch) || statSync17(patch).size === 0)) {
       return bad("missing-file", ["guardrails.json lists installed rules, and guardrails.patch is missing or empty"]);
     }
     return { ok: true, journeys: null };
@@ -41138,7 +41161,7 @@ function checkRound(focus, dir, ctx) {
   return { ok: true, journeys: { schema: "journeys/1", journeys } };
 }
 function replaceFolder(from, to) {
-  if (!existsSync45(from) || !statSync16(from).isDirectory()) return;
+  if (!existsSync45(from) || !statSync17(from).isDirectory()) return;
   rmSync8(to, { recursive: true, force: true });
   cpSync(from, to, {
     recursive: true,
@@ -41849,7 +41872,7 @@ function githubWorld(root) {
       if (open2.some((issue) => issue.title === title)) return;
       await gh.send("POST", `repos/${repo}/issues`, { title, body });
     },
-    bsf: (args, env = {}) => new Promise((resolve10) => {
+    bsf: (args, env = {}) => new Promise((resolve11) => {
       const child = spawn7(process.execPath, [cli, ...args], { cwd: root, env: { ...process.env, ...env } });
       let out = "";
       child.stdout.on("data", (chunk) => {
@@ -41860,8 +41883,8 @@ function githubWorld(root) {
         out += chunk.toString();
         process.stderr.write(chunk);
       });
-      child.on("error", (err) => resolve10({ code: 1, out: `${out}${err.message}` }));
-      child.on("close", (code) => resolve10({ code: code ?? 1, out }));
+      child.on("error", (err) => resolve11({ code: 1, out: `${out}${err.message}` }));
+      child.on("close", (code) => resolve11({ code: code ?? 1, out }));
     }),
     findSetupPull: async () => {
       const open2 = await gh.get(`repos/${repo}/pulls?state=open&per_page=100`);
@@ -42060,7 +42083,7 @@ ${last.trim()}`);
 });
 
 // src/commands/setup-pr.ts
-import { cpSync as cpSync3, existsSync as existsSync48, mkdirSync as mkdirSync28, readFileSync as readFileSync54, readdirSync as readdirSync27, rmSync as rmSync10, statSync as statSync17, writeFileSync as writeFileSync28 } from "node:fs";
+import { cpSync as cpSync3, existsSync as existsSync48, mkdirSync as mkdirSync28, readFileSync as readFileSync54, readdirSync as readdirSync27, rmSync as rmSync10, statSync as statSync18, writeFileSync as writeFileSync28 } from "node:fs";
 import { basename as basename3, join as join55 } from "node:path";
 function coverageAfterSetup(current, measured) {
   if (measured === null || !(measured > 0)) return null;
@@ -42162,7 +42185,7 @@ ${ending(ran.out)}`, retry);
   }
   if (!amending) {
     const patch = join55(design, "guardrails.patch");
-    if (existsSync48(patch) && statSync17(patch).size > 0) {
+    if (existsSync48(patch) && statSync18(patch).size > 0) {
       if (/^(\+\+\+|---) [ab]\/(\.github|\.factory)\//m.test(readFileSync54(patch, "utf8"))) {
         world.say("::warning::the standard rules patch touches .github/ or .factory/; it is left out");
       } else if (world.git.try(["apply", "--index", patch]).code === 0) {
@@ -42833,8 +42856,8 @@ var init_egress = __esm({
 });
 
 // src/commands/walkthrough.ts
-import { existsSync as existsSync51, readFileSync as readFileSync57, statSync as statSync18 } from "node:fs";
-import { isAbsolute as isAbsolute3, relative as relative9, resolve as resolve5 } from "node:path";
+import { existsSync as existsSync51, readFileSync as readFileSync57, statSync as statSync19 } from "node:fs";
+import { isAbsolute as isAbsolute3, relative as relative9, resolve as resolve6 } from "node:path";
 function requestKey2(r) {
   return `${r.method} ${r.path} ${r.status}`;
 }
@@ -42893,8 +42916,8 @@ function walkthroughTemplate(journeys) {
 }
 function safeArtifactPath(baseDir, rel2) {
   if (rel2.trim() === "" || isAbsolute3(rel2)) return null;
-  const base = resolve5(baseDir);
-  const full = resolve5(base, rel2);
+  const base = resolve6(baseDir);
+  const full = resolve6(base, rel2);
   const diff = relative9(base, full);
   if (diff === "" || diff.startsWith("..") || isAbsolute3(diff)) return null;
   return full;
@@ -43075,7 +43098,7 @@ function validateWalkthroughReport(raw, artifactDir, evidence = {}) {
       } else if (!existsSync51(full)) {
         errors.push(`journey "${j.name}" screenshot file not found: ${j.screenshot}`);
       } else {
-        const st = statSync18(full);
+        const st = statSync19(full);
         if (!st.isFile() || st.size === 0) {
           errors.push(`journey "${j.name}" screenshot file is empty: ${j.screenshot}`);
         } else {
@@ -43280,7 +43303,7 @@ __export(setup_boot_exports, {
   trialReading: () => trialReading,
   uncommittedForBoot: () => uncommittedForBoot
 });
-import { appendFileSync as appendFileSync9, existsSync as existsSync53, mkdirSync as mkdirSync31, readdirSync as readdirSync28, readFileSync as readFileSync59, statSync as statSync19 } from "node:fs";
+import { appendFileSync as appendFileSync9, existsSync as existsSync53, mkdirSync as mkdirSync31, readdirSync as readdirSync28, readFileSync as readFileSync59, statSync as statSync20 } from "node:fs";
 import { dirname as dirname23, join as join58 } from "node:path";
 import { createHash as createHash16 } from "node:crypto";
 function realBootWorld(root) {
@@ -43351,7 +43374,7 @@ function findFiles(dir, name) {
   const walk5 = (d, depth) => {
     for (const e of readdirSync28(d)) {
       const p = join58(d, e);
-      const st = statSync19(p);
+      const st = statSync20(p);
       if (st.isDirectory() && depth < 6) walk5(p, depth + 1);
       else if (e === name) out.push(p);
     }
@@ -43912,12 +43935,13 @@ __export(picture_command_exports, {
   contextSource: () => contextSource,
   pictureCommand: () => pictureCommand,
   pictureDue: () => pictureDue,
+  snapshotPicture: () => snapshotPicture,
   surfaceGuidance: () => surfaceGuidance,
   writePicture: () => writePicture
 });
 import { execFileSync as execFileSync14 } from "node:child_process";
 import { existsSync as existsSync54, mkdirSync as mkdirSync32, readFileSync as readFileSync60, readdirSync as readdirSync29, writeFileSync as writeFileSync31 } from "node:fs";
-import { join as join59 } from "node:path";
+import { dirname as dirname24, join as join59 } from "node:path";
 function changeSince(root, since2, files2) {
   const log = git2(root, ["rev-list", "--count", `${since2}..HEAD`]);
   if (log === null) return null;
@@ -44029,6 +44053,20 @@ function surfaceGuidance(ctx) {
 function contextSource(store, root) {
   return { data: (p) => store.data.read(p), repo: diskRepo(root) };
 }
+async function snapshotPicture(o) {
+  mkdirSync32(o.out, { recursive: true });
+  const picture = await o.store.data.read(PICTURE_PATH);
+  if (picture === null) return [];
+  const wrote = [];
+  for (const path5 of snapshotPaths()) {
+    const text3 = path5 === PICTURE_PATH ? picture : await o.store.data.read(path5).catch(ifBroken("the agent's note on a part of the product", null, "The note is left out."));
+    if (text3 === null) continue;
+    mkdirSync32(dirname24(join59(o.out, path5)), { recursive: true });
+    writeFileSync31(join59(o.out, path5), text3);
+    wrote.push(path5);
+  }
+  return wrote;
+}
 async function pictureCommand(second, args, deps) {
   const root = typeof args["root"] === "string" ? args["root"] : process.cwd();
   const store = new FactoryStore(deps.gh);
@@ -44064,7 +44102,8 @@ async function pictureCommand(second, args, deps) {
     return 0;
   }
   if (second === "show") {
-    const ctx = await loadContext(contextSource(store, root), deps.now).catch(async (err) => {
+    const source = { ...contextSource(store, root), data: chooseDataReader((p) => store.data.read(p), deps.snapshotDir) };
+    const ctx = await loadContext(source, deps.now).catch(async (err) => {
       factoryBroke(`could not read the factory's stored picture (${err instanceof Error ? err.message.split("\n")[0] : String(err)}). This shows only what the checkout says, without the owners' corrections.`);
       return loadContext({ data: async () => null, repo: diskRepo(root) }, deps.now);
     });
@@ -44131,7 +44170,7 @@ __export(evidence_command_exports, {
 });
 import { execFileSync as execFileSync15 } from "node:child_process";
 import { existsSync as existsSync55, mkdirSync as mkdirSync33, readFileSync as readFileSync61, writeFileSync as writeFileSync32 } from "node:fs";
-import { dirname as dirname24, join as join60, resolve as resolve6, sep as sep8 } from "node:path";
+import { dirname as dirname25, join as join60, resolve as resolve7, sep as sep9 } from "node:path";
 function defaultEvidenceDir(role) {
   const dir = role === "builder" || role === "verifier" || role === "hardener" ? REPORT_DIRS[role] : void 0;
   return dir === void 0 ? DEFAULT_MEDIA_DIR : `/tmp/gh-aw/agent/bsf/${dir}`;
@@ -44159,9 +44198,9 @@ function addToManifestFile(dir, a) {
   if (file === void 0) return { ok: false, error: "--file is required" };
   if (observed === void 0 || !OBSERVED.includes(observed)) return { ok: false, error: `--observed must be one of ${OBSERVED.join(", ")} (use not_viewed when you could not look at it)` };
   if (line === void 0) return { ok: false, error: "--line is required: one factual sentence about what the artifact shows" };
-  const root = resolve6(dir);
-  const abs = resolve6(root, file);
-  if (abs !== root && !abs.startsWith(root + sep8)) return { ok: false, error: `${file} is outside ${dir}` };
+  const root = resolve7(dir);
+  const abs = resolve7(root, file);
+  if (abs !== root && !abs.startsWith(root + sep9)) return { ok: false, error: `${file} is outside ${dir}` };
   if (!existsSync55(abs)) return { ok: false, error: `${file} does not exist in ${dir}; take the artifact first, then record it` };
   const path5 = join60(root, MANIFEST_PATH2);
   let manifest = emptyManifest();
@@ -44192,7 +44231,7 @@ function addToManifestFile(dir, a) {
   });
   const checked = parseManifest(JSON.stringify(manifest));
   if (!checked.ok) return { ok: false, error: checked.errors.join("; ") };
-  mkdirSync33(dirname24(path5), { recursive: true });
+  mkdirSync33(dirname25(path5), { recursive: true });
   writeFileSync32(path5, `${JSON.stringify(manifest, null, 2)}
 `);
   return { ok: true, manifest, id };
@@ -44238,7 +44277,7 @@ __export(brief_exports, {
   writeBriefContext: () => writeBriefContext
 });
 import { existsSync as existsSync56, mkdirSync as mkdirSync34, readFileSync as readFileSync62, writeFileSync as writeFileSync33 } from "node:fs";
-import { dirname as dirname25, extname as extname7, join as join61, normalize as normalize6 } from "node:path";
+import { dirname as dirname26, extname as extname7, join as join61, normalize as normalize6 } from "node:path";
 function keywords(text3) {
   return [...new Set((text3.toLowerCase().match(/[a-z0-9][a-z0-9_-]{4,}/g) ?? []).filter((w) => !["should", "which", "there", "their", "about", "shows", "after", "before", "where", "being"].includes(w)))];
 }
@@ -44371,13 +44410,13 @@ ${item.body ?? "(none)"}
       if (lookAt !== void 0 && entries.filter((e) => e.path !== null).length < MAX_PICTURES) {
         const local = join61(out, "evidence", role, lookAt);
         if (kind === "text" && stored.inline[b.file] !== void 0) {
-          mkdirSync34(dirname25(local), { recursive: true });
+          mkdirSync34(dirname26(local), { recursive: true });
           writeFileSync33(local, stored.inline[b.file]);
           path5 = `evidence/${role}/${lookAt}`;
         } else if (stored.media_commit !== null) {
           const got = await gh.get(`repos/${gh.repo}/contents/${`${stored.media_prefix}/${lookAt}`.split("/").map(encodeURIComponent).join("/")}?ref=${stored.media_commit}`).catch(ifBroken("a stored proof file", null, "The briefer is not given it."));
           if (got?.content !== void 0 && got.content !== "" && got.encoding === "base64") {
-            mkdirSync34(dirname25(local), { recursive: true });
+            mkdirSync34(dirname26(local), { recursive: true });
             writeFileSync33(local, Buffer.from(got.content, "base64"));
             path5 = `evidence/${role}/${lookAt}`;
           }
@@ -44512,7 +44551,7 @@ var init_spec_check = __esm({
 
 // src/commands/agent-outputs.ts
 import { existsSync as existsSync58, readFileSync as readFileSync64 } from "node:fs";
-import { dirname as dirname26, join as join62 } from "node:path";
+import { dirname as dirname27, join as join62 } from "node:path";
 async function reportRules(doc, ctx) {
   const out = [];
   const r = doc;
@@ -44570,7 +44609,7 @@ function pipelineOf(root) {
   return "product_work";
 }
 function setupRules(_doc, ctx) {
-  const dir = dirname26(ctx.abs);
+  const dir = dirname27(ctx.abs);
   const briefPath = join62(dir, "amend.json");
   if (!existsSync58(briefPath)) return [];
   const read = readJson(briefPath);
@@ -44590,17 +44629,22 @@ async function looked(doc, ctx) {
   const own = parsed?.ok === true ? parsed.manifest.artifacts.filter((a) => a.role === ctx.role) : [];
   return missingCaptures(await ctx.touched(), own, ctx.role);
 }
-async function touchedHere() {
+async function touchedHere(deps = {}) {
   try {
-    const changed = changedSince(null);
-    const repo = process.env["GITHUB_REPOSITORY"] ?? "";
-    const token = process.env["GH_TOKEN"] ?? process.env["GITHUB_TOKEN"] ?? "";
-    if (changed === null || changed.length === 0 || repo === "" || token === "") return [];
-    const [{ GitHub: GitHub2 }, { FactoryStore: FactoryStore4 }] = await Promise.all([Promise.resolve().then(() => (init_github(), github_exports)), Promise.resolve().then(() => (init_store(), store_exports))]);
-    const store = new FactoryStore4(new GitHub2({ repo }));
+    const changed = (deps.changed ?? (() => changedSince(null)))();
+    if (changed === null || changed.length === 0) return [];
+    let data = snapshotReader(deps.snapshotDir);
+    if (data === null) {
+      const repo = process.env["GITHUB_REPOSITORY"] ?? "";
+      const token = process.env["GH_TOKEN"] ?? process.env["GITHUB_TOKEN"] ?? "";
+      if (repo === "" || token === "") return [];
+      const [{ GitHub: GitHub2 }, { FactoryStore: FactoryStore4 }] = await Promise.all([Promise.resolve().then(() => (init_github(), github_exports)), Promise.resolve().then(() => (init_store(), store_exports))]);
+      const store = new FactoryStore4(new GitHub2({ repo }));
+      data = (p) => store.data.read(p);
+    }
     const ctx = await Promise.race([
-      loadContext({ data: (p) => store.data.read(p), repo: diskRepo(process.cwd()) }, (/* @__PURE__ */ new Date()).toISOString()),
-      new Promise((resolve10) => setTimeout(() => resolve10(null), 2e4).unref())
+      loadContext({ data, repo: diskRepo(process.cwd()) }, (/* @__PURE__ */ new Date()).toISOString()),
+      new Promise((resolve11) => setTimeout(() => resolve11(null), 2e4).unref())
     ]);
     return ctx === null ? [] : touchedSurfaces(ctx.lookAt, changed);
   } catch (err) {
@@ -44635,7 +44679,7 @@ async function checkRole(role, root = AGENT_ROOT, deps = {}) {
       add2(read.bad);
       continue;
     }
-    const ctx = { root, role, rel: spot.path, dir: dirname26(abs), abs, touched: deps.touched ?? touchedHere };
+    const ctx = { root, role, rel: spot.path, dir: dirname27(abs), abs, touched: deps.touched ?? touchedHere };
     if (spec.schema !== void 0 && present) {
       const checked = validate(spec.schema, read.doc);
       if (!checked.ok) {
@@ -44825,7 +44869,7 @@ var init_agent_outputs = __esm({
         shape: "the skeleton `bsf sandbox walkthrough-check --template` writes, with every FILL IN replaced",
         rules: (_doc, ctx) => {
           const lines = [];
-          const rc = walkthroughCheckCommand({ draft: true, file: ctx.abs, dir: dirname26(ctx.abs) }, (line, err) => {
+          const rc = walkthroughCheckCommand({ draft: true, file: ctx.abs, dir: dirname27(ctx.abs) }, (line, err) => {
             if (err) lines.push(line);
           });
           return rc === 0 ? [] : lines;
@@ -46229,16 +46273,16 @@ var init_values = __esm({
 var sleep;
 var init_sleep = __esm({
   "node_modules/@anthropic-ai/sdk/internal/utils/sleep.mjs"() {
-    sleep = (ms, signal) => new Promise((resolve10) => {
+    sleep = (ms, signal) => new Promise((resolve11) => {
       if (signal?.aborted)
-        return resolve10();
+        return resolve11();
       const onAbort = () => {
         clearTimeout(timer);
-        resolve10();
+        resolve11();
       };
       const timer = setTimeout(() => {
         signal?.removeEventListener("abort", onAbort);
-        resolve10();
+        resolve11();
       }, ms);
       signal?.addEventListener("abort", onAbort, { once: true });
     });
@@ -50013,8 +50057,8 @@ var init_api_promise = __esm({
     APIPromise = /* @__PURE__ */ (() => {
       class APIPromise2 extends Promise {
         constructor(client, responsePromise, parseResponse = defaultParseResponse) {
-          super((resolve10) => {
-            resolve10(null);
+          super((resolve11) => {
+            resolve11(null);
           });
           this.responsePromise = responsePromise;
           this.parseResponse = parseResponse;
@@ -53392,16 +53436,16 @@ var init_async_queue = __esm({
           if (__classPrivateFieldGet(this, _AsyncQueue_closed, "f") || signal?.aborted) {
             return Promise.resolve({ done: true, value: void 0 });
           }
-          return new Promise((resolve10) => {
+          return new Promise((resolve11) => {
             const waiter = (r) => {
               signal?.removeEventListener("abort", onAbort);
-              resolve10(r);
+              resolve11(r);
             };
             const onAbort = () => {
               const idx = __classPrivateFieldGet(this, _AsyncQueue_waiters, "f").indexOf(waiter);
               if (idx >= 0)
                 __classPrivateFieldGet(this, _AsyncQueue_waiters, "f").splice(idx, 1);
-              resolve10({ done: true, value: void 0 });
+              resolve11({ done: true, value: void 0 });
             };
             __classPrivateFieldGet(this, _AsyncQueue_waiters, "f").push(waiter);
             signal?.addEventListener("abort", onAbort, { once: true });
@@ -54450,13 +54494,13 @@ var init_json_schema = __esm({
 
 // node_modules/@anthropic-ai/sdk/internal/utils/promise.mjs
 function promiseWithResolvers() {
-  let resolve10;
+  let resolve11;
   let reject;
   const promise = new Promise((res, rej) => {
-    resolve10 = res;
+    resolve11 = res;
     reject = rej;
   });
-  return { promise, resolve: resolve10, reject };
+  return { promise, resolve: resolve11, reject };
 }
 var init_promise = __esm({
   "node_modules/@anthropic-ai/sdk/internal/utils/promise.mjs"() {
@@ -54626,18 +54670,18 @@ async function findExecutable(name, notInside = [], searchPath = readEnv("PATH")
   return null;
 }
 async function searchPathOutside(notInside, helpers) {
-  const resolve10 = (p) => fs2.realpath(p).catch(() => void 0);
+  const resolve11 = (p) => fs2.realpath(p).catch(() => void 0);
   const isInside2 = async (real) => await containingRoot(notInside, real, isWithinFolded) !== void 0;
   let outside = null;
   nextEntry: for (const dir of absolutePathEntries(readEnv("PATH") ?? "")) {
-    const real = await resolve10(dir);
+    const real = await resolve11(dir);
     if (await isInside2(real ?? await canonicalize(dir).catch(() => dir)))
       continue;
     outside ?? (outside = []);
     if (real === void 0 || real.includes(path3.delimiter))
       continue;
     for (const name of helpers) {
-      const helper = await resolve10(path3.join(real, name));
+      const helper = await resolve11(path3.join(real, name));
       if (helper !== void 0 && await isInside2(helper))
         continue nextEntry;
     }
@@ -54691,10 +54735,10 @@ async function setupSkills(ctx, signal) {
     try {
       const params = { skill_id: skill.skill_id };
       const version = await client.beta.skills.versions.retrieve(skill.version, params, { signal });
-      let dirname31 = path3.basename(version.name.trim());
-      if (dirname31 === "" || dirname31 === "." || dirname31 === "..")
-        dirname31 = skill.skill_id;
-      const dest = path3.resolve(skillsRoot, dirname31);
+      let dirname32 = path3.basename(version.name.trim());
+      if (dirname32 === "" || dirname32 === "." || dirname32 === "..")
+        dirname32 = skill.skill_id;
+      const dest = path3.resolve(skillsRoot, dirname32);
       if (dest !== skillsRoot && !dest.startsWith(skillsRoot + path3.sep)) {
         log.warn("skill name escapes the skills dir; skipping", {
           component: "agent-tool-context",
@@ -54844,7 +54888,7 @@ async function runArchiveTool(cmd, args, notInside) {
   const env = scrubbedShellEnv();
   if (searchPath !== null)
     env["PATH"] = searchPath;
-  return new Promise((resolve10, reject) => {
+  return new Promise((resolve11, reject) => {
     const proc = child_process.spawn(file, args, {
       // A link called `tar` may lead to a program that goes by the name it was started under.
       argv0: cmd,
@@ -54872,7 +54916,7 @@ async function runArchiveTool(cmd, args, notInside) {
       } else if (code !== 0) {
         reject(new AnthropicError(`\`${cmd}\` failed (${signal ?? `exit ${code}`}): ${output2.stderr.trim()}`));
       } else {
-        resolve10(output2.stdout);
+        resolve11(output2.stdout);
       }
     });
   });
@@ -55442,10 +55486,10 @@ async function settledOrAborted(p, signal) {
     return;
   }
   let onAbort;
-  const aborted = new Promise((resolve10) => {
-    onAbort = resolve10;
+  const aborted = new Promise((resolve11) => {
+    onAbort = resolve11;
     if (signal.aborted)
-      resolve10();
+      resolve11();
   });
   signal.addEventListener("abort", onAbort, { once: true });
   try {
@@ -56557,7 +56601,7 @@ function betaGrepTool(ctx) {
   });
 }
 function runRipgrep(rg, pattern, searchPath, signal) {
-  return new Promise((resolve10, reject) => {
+  return new Promise((resolve11, reject) => {
     const proc = cp.spawn(rg, ["--no-config", "-n", "--no-heading", "-e", pattern, "--", searchPath], {
       // A link called `rg` may lead to a program that goes by the name it was started under.
       argv0: "rg",
@@ -56589,12 +56633,12 @@ function runRipgrep(rg, pattern, searchPath, signal) {
       if (signal?.aborted)
         return reject(new ToolError("grep: aborted"));
       if (truncated)
-        return resolve10(out + `
+        return resolve11(out + `
 [output truncated at ${GREP_OUTPUT_LIMIT} bytes]`);
       if (code === 0)
-        return resolve10(out);
+        return resolve11(out);
       if (code === 1)
-        return resolve10("no matches");
+        return resolve11("no matches");
       reject(new ToolError(`grep: rg failed: ${errOut || `exit ${code}`}`));
     });
   });
@@ -56920,7 +56964,7 @@ var init_node2 = __esm({
           await sleep(timeoutMs, wake.signal);
           for (const cleanup of unlink)
             cleanup();
-          await new Promise((resolve10) => setImmediate(resolve10));
+          await new Promise((resolve11) => setImmediate(resolve11));
           const interrupted = !running.done.signal.aborted;
           const aborted = interrupted && wake.signal.aborted;
           if (interrupted) {
@@ -59581,12 +59625,12 @@ var init_BetaMessageStream = __esm({
             }
             return this._emit("error", new AnthropicError(String(error)));
           });
-          __classPrivateFieldSet(this, _BetaMessageStream_connectedPromise, new Promise((resolve10, reject) => {
-            __classPrivateFieldSet(this, _BetaMessageStream_resolveConnectedPromise, resolve10, "f");
+          __classPrivateFieldSet(this, _BetaMessageStream_connectedPromise, new Promise((resolve11, reject) => {
+            __classPrivateFieldSet(this, _BetaMessageStream_resolveConnectedPromise, resolve11, "f");
             __classPrivateFieldSet(this, _BetaMessageStream_rejectConnectedPromise, reject, "f");
           }), "f");
-          __classPrivateFieldSet(this, _BetaMessageStream_endPromise, new Promise((resolve10, reject) => {
-            __classPrivateFieldSet(this, _BetaMessageStream_resolveEndPromise, resolve10, "f");
+          __classPrivateFieldSet(this, _BetaMessageStream_endPromise, new Promise((resolve11, reject) => {
+            __classPrivateFieldSet(this, _BetaMessageStream_resolveEndPromise, resolve11, "f");
             __classPrivateFieldSet(this, _BetaMessageStream_rejectEndPromise, reject, "f");
           }), "f");
           __classPrivateFieldGet(this, _BetaMessageStream_connectedPromise, "f").catch(() => {
@@ -59799,11 +59843,11 @@ var init_BetaMessageStream = __esm({
          *   const message = await stream.emitted('message') // rejects if the stream errors
          */
         emitted(event) {
-          return new Promise((resolve10, reject) => {
+          return new Promise((resolve11, reject) => {
             __classPrivateFieldSet(this, _BetaMessageStream_catchingPromiseCreated, true, "f");
             if (event !== "error")
               this.once("error", reject);
-            this.once(event, resolve10);
+            this.once(event, resolve11);
           });
         }
         async done() {
@@ -60191,7 +60235,7 @@ var init_BetaMessageStream = __esm({
                 if (done) {
                   return { value: void 0, done: true };
                 }
-                return new Promise((resolve10, reject) => readQueue.push({ resolve: resolve10, reject })).then((chunk2) => chunk2 ? { value: chunk2, done: false } : { value: void 0, done: true });
+                return new Promise((resolve11, reject) => readQueue.push({ resolve: resolve11, reject })).then((chunk2) => chunk2 ? { value: chunk2, done: false } : { value: void 0, done: true });
               }
               const chunk = pushQueue.shift();
               return { value: chunk, done: false };
@@ -72499,12 +72543,12 @@ var init_MessageStream = __esm({
             }
             return this._emit("error", new AnthropicError(String(error)));
           });
-          __classPrivateFieldSet(this, _MessageStream_connectedPromise, new Promise((resolve10, reject) => {
-            __classPrivateFieldSet(this, _MessageStream_resolveConnectedPromise, resolve10, "f");
+          __classPrivateFieldSet(this, _MessageStream_connectedPromise, new Promise((resolve11, reject) => {
+            __classPrivateFieldSet(this, _MessageStream_resolveConnectedPromise, resolve11, "f");
             __classPrivateFieldSet(this, _MessageStream_rejectConnectedPromise, reject, "f");
           }), "f");
-          __classPrivateFieldSet(this, _MessageStream_endPromise, new Promise((resolve10, reject) => {
-            __classPrivateFieldSet(this, _MessageStream_resolveEndPromise, resolve10, "f");
+          __classPrivateFieldSet(this, _MessageStream_endPromise, new Promise((resolve11, reject) => {
+            __classPrivateFieldSet(this, _MessageStream_resolveEndPromise, resolve11, "f");
             __classPrivateFieldSet(this, _MessageStream_rejectEndPromise, reject, "f");
           }), "f");
           __classPrivateFieldGet(this, _MessageStream_connectedPromise, "f").catch(() => {
@@ -72696,11 +72740,11 @@ var init_MessageStream = __esm({
          *   const message = await stream.emitted('message') // rejects if the stream errors
          */
         emitted(event) {
-          return new Promise((resolve10, reject) => {
+          return new Promise((resolve11, reject) => {
             __classPrivateFieldSet(this, _MessageStream_catchingPromiseCreated, true, "f");
             if (event !== "error")
               this.once("error", reject);
-            this.once(event, resolve10);
+            this.once(event, resolve11);
           });
         }
         async done() {
@@ -73035,7 +73079,7 @@ var init_MessageStream = __esm({
                 if (done) {
                   return { value: void 0, done: true };
                 }
-                return new Promise((resolve10, reject) => readQueue.push({ resolve: resolve10, reject })).then((chunk2) => chunk2 ? { value: chunk2, done: false } : { value: void 0, done: true });
+                return new Promise((resolve11, reject) => readQueue.push({ resolve: resolve11, reject })).then((chunk2) => chunk2 ? { value: chunk2, done: false } : { value: void 0, done: true });
               }
               const chunk = pushQueue.shift();
               return { value: chunk, done: false };
@@ -79327,7 +79371,7 @@ var init_client = __esm({
           });
           const retries = retriesRemaining;
           let resend;
-          const resent = new Promise((resolve10) => resend = resolve10).then(() => {
+          const resent = new Promise((resolve11) => resend = resolve11).then(() => {
             loggerFor(this).info(`[${requestLogID}] connection failed while reading the response - retrying, ${retries} attempts remaining`);
             const request3 = () => this.retryRequest(options, retries, retryOfRequestLogID ?? requestLogID, span);
             return span ? this.insideCallSpan(span, options, request3) : request3();
@@ -80026,19 +80070,19 @@ var init_talk_limits = __esm({
 
 // src/commands/talk-tools.ts
 import { execFileSync as execFileSync16 } from "node:child_process";
-import { closeSync, openSync as openSync4, readFileSync as readFileSync69, readSync, readdirSync as readdirSync30, realpathSync as realpathSync3, statSync as statSync20 } from "node:fs";
-import { isAbsolute as isAbsolute5, join as join68, relative as relative10, resolve as resolve8, sep as sep9 } from "node:path";
+import { closeSync, openSync as openSync4, readFileSync as readFileSync69, readSync, readdirSync as readdirSync30, realpathSync as realpathSync3, statSync as statSync21 } from "node:fs";
+import { isAbsolute as isAbsolute5, join as join68, relative as relative10, resolve as resolve9, sep as sep10 } from "node:path";
 function confine(root, asked) {
   const base = realpathSync3(root);
-  const wanted = resolve8(base, asked === "" ? "." : asked);
+  const wanted = resolve9(base, asked === "" ? "." : asked);
   let real = wanted;
   try {
     real = realpathSync3(wanted);
   } catch {
   }
   const rel2 = relative10(base, real);
-  if (rel2 === ".." || rel2.startsWith(`..${sep9}`) || isAbsolute5(rel2)) return { why: "that path is outside the repository" };
-  const posix3 = rel2.split(sep9).join("/");
+  if (rel2 === ".." || rel2.startsWith(`..${sep10}`) || isAbsolute5(rel2)) return { why: "that path is outside the repository" };
+  const posix3 = rel2.split(sep10).join("/");
   if (SECRET_NAMES.test(posix3) && !/\.env\.(example|sample|template)$/i.test(posix3)) return { why: "that file may hold secrets, so it is not readable here" };
   return { path: real, rel: posix3 };
 }
@@ -80070,7 +80114,7 @@ function runRepoTool(root, name, input) {
     switch (name) {
       case "read_file": {
         if (str3(input["path"]) === "") return fail("give the path of a file");
-        const stat3 = statSync20(at.path);
+        const stat3 = statSync21(at.path);
         if (stat3.isDirectory()) return done(readdirSync30(at.path).join("\n"));
         if (stat3.size > 2e6 || isBinary(at.path)) return fail("that file is binary or too large to read");
         const all = readFileSync69(at.path, "utf8").split("\n");
@@ -81339,7 +81383,7 @@ __export(local_hook_agents_exports, {
 import { spawn as spawn9 } from "node:child_process";
 import { existsSync as existsSync63, mkdirSync as mkdirSync37, readFileSync as readFileSync70, rmSync as rmSync12, writeFileSync as writeFileSync36 } from "node:fs";
 import { homedir as homedir5 } from "node:os";
-import { delimiter, dirname as dirname28, join as join69, posix as posix2, win32 as win322 } from "node:path";
+import { delimiter, dirname as dirname29, join as join69, posix as posix2, win32 as win322 } from "node:path";
 function isHookAgent(value) {
   return typeof value === "string" && HOOK_AGENTS.includes(value);
 }
@@ -81400,7 +81444,7 @@ function writeConsents(path5, consents) {
     rmSync12(path5, { force: true });
     return;
   }
-  mkdirSync37(dirname28(path5), { recursive: true });
+  mkdirSync37(dirname29(path5), { recursive: true });
   writeFileSync36(path5, `${JSON.stringify({ consents }, null, 2)}
 `);
 }
@@ -81587,7 +81631,7 @@ function installAgent(agent, a) {
         where = settingsPath(repoPath);
         const next = withHook(readSettings2(where), hookCommand(repo));
         if (next === null) return { agent, changed: false, where, note: `${label}: already on here.` };
-        mkdirSync37(dirname28(where), { recursive: true });
+        mkdirSync37(dirname29(where), { recursive: true });
         writeFileSync36(where, dump(next));
         return { agent, changed: true, where, note: `${label}: on, in ${where} (yours alone, not the team's).` };
       }
@@ -81596,7 +81640,7 @@ function installAgent(agent, a) {
         const next = withCursorHook(readJson2(where), agentCommand(agent, repo, repoPath, env.platform), repoPath, env.platform);
         record();
         if (next === null) return { agent, changed: false, where, note: `${label}: already on here.` };
-        mkdirSync37(dirname28(where), { recursive: true });
+        mkdirSync37(dirname29(where), { recursive: true });
         writeFileSync36(where, dump(next));
         return { agent, changed: true, where, note: `${label}: on, in ${where}. It applies to this folder only.` };
       }
@@ -81606,7 +81650,7 @@ function installAgent(agent, a) {
         const next = withHermesHook(text3, agentCommand(agent, repo, repoPath, env.platform), repoPath, env.platform);
         record();
         if (next === null) return { agent, changed: false, where, note: `${label}: already on here.` };
-        mkdirSync37(dirname28(where), { recursive: true });
+        mkdirSync37(dirname29(where), { recursive: true });
         const tidied = text3 !== "" && (0, import_yaml11.parseDocument)(text3).toString({ lineWidth: 0 }) !== text3;
         if (tidied && !existsSync63(`${where}.bsf-backup`)) writeFileSync36(`${where}.bsf-backup`, text3);
         writeFileSync36(where, next);
@@ -81631,7 +81675,7 @@ function installAgent(agent, a) {
         );
         record();
         if (next === null) return { agent, changed: false, where, note: `${label}: already on here.` };
-        mkdirSync37(dirname28(where), { recursive: true });
+        mkdirSync37(dirname29(where), { recursive: true });
         writeFileSync36(where, dump(next));
         return {
           agent,
@@ -81647,7 +81691,7 @@ function installAgent(agent, a) {
         const had = env.exists(where) && readFileSync70(where, "utf8") === source;
         record();
         if (!had) {
-          mkdirSync37(dirname28(where), { recursive: true });
+          mkdirSync37(dirname29(where), { recursive: true });
           writeFileSync36(where, source);
         }
         return { agent, changed: !had, where, note: `${label}: on, in ${where}. It acts only in the folders you turned it on for.` };
@@ -81903,7 +81947,7 @@ __export(scratch_exports, {
   scratchProof: () => scratchProof
 });
 import { existsSync as existsSync64, mkdirSync as mkdirSync38, readFileSync as readFileSync71, rmSync as rmSync13, writeFileSync as writeFileSync37 } from "node:fs";
-import { dirname as dirname29, join as join70 } from "node:path";
+import { dirname as dirname30, join as join70 } from "node:path";
 function noteScratch(root, added, at) {
   const text3 = added.trim();
   if (text3 === "") throw new Error("a scratch note says what this run added");
@@ -81913,7 +81957,7 @@ function noteScratch(root, added, at) {
     notes: [...current.notes, { added: text3, at }]
   };
   const path5 = join70(root, SCRATCH_PATH);
-  mkdirSync38(dirname29(path5), { recursive: true });
+  mkdirSync38(dirname30(path5), { recursive: true });
   writeFileSync37(path5, `${JSON.stringify(next, null, 2)}
 `);
   return next;
@@ -81992,7 +82036,7 @@ async function runManifestCommand(opts) {
     ...opts.manifest.env.filter((v) => v.secret !== void 0 || v.kind === "test_mode").map((v) => opts.env[v.name]).filter((v) => v !== void 0),
     ...startedSecretValues(join71(process.env["RUNNER_TEMP"] ?? tmpdir10(), "bsf-app"))
   ];
-  return await new Promise((resolve10) => {
+  return await new Promise((resolve11) => {
     const chunks = [];
     let size2 = 0;
     const keep = (b) => {
@@ -82006,7 +82050,7 @@ async function runManifestCommand(opts) {
     const finish2 = (exitCode, message) => {
       clearTimeout(timer);
       const text3 = redactValues(chunks.join(""), secrets);
-      resolve10({ ok: exitCode === 0, exitCode, message, output: text3.length > MAX_OUTPUT ? text3.slice(-MAX_OUTPUT) : text3 });
+      resolve11({ ok: exitCode === 0, exitCode, message, output: text3.length > MAX_OUTPUT ? text3.slice(-MAX_OUTPUT) : text3 });
     };
     const timer = setTimeout(() => {
       try {
@@ -82021,8 +82065,8 @@ async function runManifestCommand(opts) {
   });
 }
 function askRun(url2, req, timeoutMs = MAX_RUN_MS + 6e4) {
-  return new Promise((resolve10) => {
-    const failed = (why2) => resolve10({ ok: false, exitCode: null, message: why2, output: "" });
+  return new Promise((resolve11) => {
+    const failed = (why2) => resolve11({ ok: false, exitCode: null, message: why2, output: "" });
     const payload = JSON.stringify(req);
     const r = request(`${url2}/run`, { method: "POST", headers: { "content-type": "application/json", "content-length": Buffer.byteLength(payload) }, timeout: timeoutMs }, (res) => {
       const chunks = [];
@@ -82030,7 +82074,7 @@ function askRun(url2, req, timeoutMs = MAX_RUN_MS + 6e4) {
       res.on("end", () => {
         try {
           const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-          resolve10({ ok: parsed.ok === true, exitCode: typeof parsed.exitCode === "number" ? parsed.exitCode : null, message: String(parsed.message), output: typeof parsed.output === "string" ? parsed.output : "" });
+          resolve11({ ok: parsed.ok === true, exitCode: typeof parsed.exitCode === "number" ? parsed.exitCode : null, message: String(parsed.message), output: typeof parsed.output === "string" ? parsed.output : "" });
         } catch {
           failed("the runner's answer could not be read");
         }
@@ -82192,18 +82236,18 @@ function appLogHandler(ctx) {
   };
 }
 function askAppLog(url2, lines, timeoutMs = 3e4) {
-  return new Promise((resolve10) => {
+  return new Promise((resolve11) => {
     const payload = JSON.stringify({ lines });
     const req = request2(`${url2}/app-log`, { method: "POST", headers: { "content-type": "application/json", "content-length": Buffer.byteLength(payload) }, timeout: timeoutMs }, (res) => {
       const chunks = [];
       res.on("data", (c) => chunks.push(c));
-      res.on("end", () => resolve10(res.statusCode === 200 ? Buffer.concat(chunks).toString("utf8") : null));
+      res.on("end", () => resolve11(res.statusCode === 200 ? Buffer.concat(chunks).toString("utf8") : null));
     });
     req.on("timeout", () => {
       req.destroy();
-      resolve10(null);
+      resolve11(null);
     });
-    req.on("error", () => resolve10(null));
+    req.on("error", () => resolve11(null));
     req.end(payload);
   });
 }
@@ -82259,8 +82303,8 @@ function spawnControl(opts) {
   child.unref();
 }
 function askControl(url2, set, timeoutMs = 6e5) {
-  return new Promise((resolve10) => {
-    const failed = (why2) => resolve10({ ok: false, message: why2, names: [] });
+  return new Promise((resolve11) => {
+    const failed = (why2) => resolve11({ ok: false, message: why2, names: [] });
     const payload = JSON.stringify({ set });
     const req = request2(`${url2}/restart`, { method: "POST", headers: { "content-type": "application/json", "content-length": Buffer.byteLength(payload) }, timeout: timeoutMs }, (res) => {
       const chunks = [];
@@ -82268,7 +82312,7 @@ function askControl(url2, set, timeoutMs = 6e5) {
       res.on("end", () => {
         try {
           const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-          resolve10({ ok: parsed.ok === true, message: String(parsed.message), names: Array.isArray(parsed.names) ? parsed.names : [] });
+          resolve11({ ok: parsed.ok === true, message: String(parsed.message), names: Array.isArray(parsed.names) ? parsed.names : [] });
         } catch {
           failed("the runner's answer could not be read");
         }
@@ -82336,7 +82380,7 @@ __export(browser_session_exports, {
 });
 import { existsSync as existsSync66, mkdirSync as mkdirSync40, mkdtempSync as mkdtempSync6, readFileSync as readFileSync73, writeFileSync as writeFileSync39 } from "node:fs";
 import { homedir as homedir6, tmpdir as tmpdir12 } from "node:os";
-import { isAbsolute as isAbsolute6, join as join73, resolve as resolve9 } from "node:path";
+import { isAbsolute as isAbsolute6, join as join73, resolve as resolve10 } from "node:path";
 import { pathToFileURL } from "node:url";
 async function runBrowserSession(opts, launch) {
   const browser = await launch();
@@ -82344,7 +82388,7 @@ async function runBrowserSession(opts, launch) {
     const target = new URL(opts.open, opts.base).toString();
     await browser.page.goto(target, { timeout: opts.timeoutSeconds * 1e3 });
     if (opts.script !== void 0) {
-      const path5 = isAbsolute6(opts.script) ? opts.script : resolve9(opts.script);
+      const path5 = isAbsolute6(opts.script) ? opts.script : resolve10(opts.script);
       const mod = await import(pathToFileURL(path5).href);
       if (typeof mod.default !== "function") throw new Error(`${opts.script} has no default export to run on the page`);
       await mod.default({ page: browser.page, baseUrl: opts.base, env: process.env });
@@ -82479,10 +82523,11 @@ async function bodyOf(env, report, a) {
   if (head.includes(0)) return { type: "note", why: `a ${kind === "" ? "binary" : kind.slice(1)} file, which can be shown only as a picture or as text` };
   return { type: "text", text: bytes.subarray(0, TEXT_BYTES).toString("utf8"), cut: bytes.length > TEXT_BYTES };
 }
-async function capturesFor(env, surface, mine = (a) => a.surface !== void 0 && same3(a.surface, surface)) {
+async function capturesFor(env, surface, mine = (a) => a.surface !== void 0 && same3(a.surface, surface), useUntagged = false) {
   const captures = [];
   const where = [];
   const seen = /* @__PURE__ */ new Set();
+  let untagged = false;
   const add2 = async (report, a, comparison) => {
     const key = `${report.role}/${a.id}`;
     if (seen.has(key)) return;
@@ -82498,17 +82543,25 @@ async function capturesFor(env, surface, mine = (a) => a.surface !== void 0 && s
       check: a.check,
       line: a.line,
       comparison,
-      body: await bodyOf(env, report, a)
+      body: await bodyOf(env, report, a),
+      ...untagged && !comparison ? { untagged: true } : {}
     });
     where.push({ surface, role: report.role, file: a.file, route: a.route, media_commit: report.media_commit, media_prefix: report.media_prefix });
   };
-  for (const r of env.reports) {
-    const list = r.manifest?.artifacts ?? [];
-    for (const a of list.filter(mine)) {
-      await add2(r, a, false);
-      const other = a.compare === void 0 ? void 0 : list.find((x) => x.id === a.compare);
-      if (other !== void 0) await add2(r, other, true);
+  const gather = async (pick2) => {
+    for (const r of env.reports) {
+      const list = r.manifest?.artifacts ?? [];
+      for (const a of list.filter(pick2)) {
+        await add2(r, a, false);
+        const other = a.compare === void 0 ? void 0 : list.find((x) => x.id === a.compare);
+        if (other !== void 0) await add2(r, other, true);
+      }
     }
+  };
+  await gather(mine);
+  if (captures.length === 0 && useUntagged) {
+    untagged = true;
+    await gather(untaggedViewed);
   }
   captures.sort((x, y) => Number(x.comparison) - Number(y.comparison) || Number(y.observed !== "not_viewed") - Number(x.observed !== "not_viewed"));
   return { captures, where };
@@ -82585,7 +82638,7 @@ async function runAcceptance(env) {
   const locations = [];
   const nothing = [];
   for (const s of touched) {
-    const got = await capturesFor(env, s.name, found.find((f) => f.name === s.name)?.mine);
+    const got = await capturesFor(env, s.name, found.find((f) => f.name === s.name)?.mine, !byCaptures);
     if (got.captures.length === 0) nothing.push({ surface: s.name, kind: s.kind });
     else inputs.push({ name: s.name, kind: s.kind, captures: got.captures });
     locations.push(...got.where);
@@ -82739,7 +82792,7 @@ async function withCaptureFiles(text3, dir, read, write3) {
   return { text: `${JSON.stringify(doc, null, 2)}
 `, wrote, missed };
 }
-var MAX_IMAGE_BYTES, IMAGE_TYPES, VIDEO_EXT3, same3, TEXT_BYTES, LOOKED_AT_NOTHING, UNNAMED_SURFACE, skipped;
+var MAX_IMAGE_BYTES, IMAGE_TYPES, VIDEO_EXT3, same3, TEXT_BYTES, untaggedViewed, LOOKED_AT_NOTHING, UNNAMED_SURFACE, skipped;
 var init_acceptance2 = __esm({
   "src/commands/acceptance.ts"() {
     "use strict";
@@ -82765,6 +82818,7 @@ var init_acceptance2 = __esm({
     VIDEO_EXT3 = /* @__PURE__ */ new Set([".mp4", ".webm", ".mov", ".mkv"]);
     same3 = (a, b) => a.trim().replace(/\s+/g, " ").toLowerCase() === b.trim().replace(/\s+/g, " ").toLowerCase();
     TEXT_BYTES = 6e4;
+    untaggedViewed = (a) => a.observed !== "not_viewed" && (a.surface === void 0 || a.surface.trim() === "");
     LOOKED_AT_NOTHING = "Nothing here was looked at";
     UNNAMED_SURFACE = "what this change shows";
     skipped = (env, note) => ({ status: "skipped", commit: env.commit, attempt: env.attempt, note });
@@ -84661,7 +84715,7 @@ ${" ".repeat(22)}\u2192 ${f.repair}`}`);
 import { createServer } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import { existsSync as existsSync27 } from "node:fs";
-import { join as join32, extname as extname6, resolve as resolve3, sep as sep7 } from "node:path";
+import { join as join32, extname as extname6, resolve as resolve4, sep as sep8 } from "node:path";
 var TYPES = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -84680,7 +84734,7 @@ var TYPES = {
 };
 function findDashboard(from) {
   for (const rel2 of ["dashboard/out", "../dashboard/out", "../../dashboard/out", "dashboard"]) {
-    const dir = resolve3(from, rel2);
+    const dir = resolve4(from, rel2);
     if (existsSync27(join32(dir, "index.html"))) return dir;
   }
   return null;
@@ -84693,8 +84747,8 @@ async function resolveFile(root, url2) {
     return null;
   }
   if (pathname.includes("\0")) return null;
-  const candidate = resolve3(root, `.${pathname}`);
-  if (candidate !== root && !candidate.startsWith(root + sep7)) return null;
+  const candidate = resolve4(root, `.${pathname}`);
+  if (candidate !== root && !candidate.startsWith(root + sep8)) return null;
   for (const path5 of [candidate, join32(candidate, "index.html"), `${candidate}.html`]) {
     try {
       const info = await stat(path5);
@@ -86445,7 +86499,7 @@ init_dataref();
 init_intake();
 init_schema();
 init_spec_gate();
-import { readFileSync as readFileSync38, writeFileSync as writeFileSync14, mkdirSync as mkdirSync13, existsSync as existsSync34, readdirSync as readdirSync19, statSync as statSync13 } from "node:fs";
+import { readFileSync as readFileSync38, writeFileSync as writeFileSync14, mkdirSync as mkdirSync13, existsSync as existsSync34, readdirSync as readdirSync19, statSync as statSync14 } from "node:fs";
 import { dirname as dirname10, join as join40, relative as relative8 } from "node:path";
 
 // src/commands/spec-conflicts.ts
@@ -86685,7 +86739,7 @@ async function storeMedia(gh, runDir, runId2, now) {
       skipped2.push({ file: rel2, why: "not an image, clip or trace" });
       continue;
     }
-    const size2 = statSync13(abs).size;
+    const size2 = statSync14(abs).size;
     if (size2 > MEDIA_FILE_CAP_BYTES) {
       skipped2.push({ file: rel2, why: `${Math.round(size2 / 1024 / 1024)} MB is over the per-file cap` });
       continue;
@@ -87507,8 +87561,8 @@ function toYaml(doc) {
 }
 
 // src/cli.ts
-import { readFileSync as readFileSync75, appendFileSync as appendFileSync10, writeFileSync as writeFileSync40, mkdirSync as mkdirSync41, existsSync as existsSync68, readdirSync as readdirSync31, statSync as statSync21, rmSync as rmSync14 } from "node:fs";
-import { dirname as dirname30, join as join75 } from "node:path";
+import { readFileSync as readFileSync75, appendFileSync as appendFileSync10, writeFileSync as writeFileSync40, mkdirSync as mkdirSync41, existsSync as existsSync68, readdirSync as readdirSync31, statSync as statSync22, rmSync as rmSync14 } from "node:fs";
+import { dirname as dirname31, join as join75 } from "node:path";
 
 // src/lib/command-needs.ts
 var GITHUB_TOKEN_NEED = {
@@ -87624,6 +87678,7 @@ var COMMAND_NEEDS = {
   "env scan": ON_GITHUB,
   "env apply": ON_GITHUB,
   "picture show": LOCAL("the agent runs it in its sandbox, where there is no token"),
+  "picture snapshot": ON_GITHUB,
   "picture write": ON_GITHUB,
   "picture due": ON_GITHUB,
   "picture collect": ON_GITHUB,
@@ -88220,7 +88275,7 @@ async function main(argv) {
   if (process.env["VITEST"] === void 0) {
     const unmet = unmetNeeds(command, args, process.env, (p) => {
       try {
-        return statSync21(p).isDirectory() ? "dir" : "file";
+        return statSync22(p).isDirectory() ? "dir" : "file";
       } catch {
         return null;
       }
@@ -88523,7 +88578,7 @@ async function main(argv) {
       const next = baselinesFrom2(existing, measuredCounts2(results), nowIso());
       const { assertValid: assertValid2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
       assertValid2("baselines", next);
-      mkdirSync41(dirname30(out), { recursive: true });
+      mkdirSync41(dirname31(out), { recursive: true });
       writeFileSync40(out, `${JSON.stringify(next, null, 2)}
 `);
       const total = Object.values(next.rules).reduce((a, r) => a + r.count, 0);
@@ -88971,7 +89026,7 @@ var ROLLUP_WINDOW_DAYS = 30;
 var FACTORY_REQUIRED_CHECKS = ["factory/policy", GATES_CHECK];
 function runnerVersion() {
   try {
-    const here2 = dirname30(fileURLToPath2(import.meta.url));
+    const here2 = dirname31(fileURLToPath2(import.meta.url));
     return readFileSync75(join75(here2, "VERSION"), "utf8").trim();
   } catch {
     return `${VERSION3} source`;
@@ -89891,7 +89946,7 @@ async function budgetMeasureCommand(args) {
     // step record can leave them out instead of showing a zero.
     ...tokens === void 0 ? {} : { tokens }
   };
-  mkdirSync41(dirname30(out), { recursive: true });
+  mkdirSync41(dirname31(out), { recursive: true });
   writeFileSync40(out, `${JSON.stringify(measure, null, 2)}
 `);
   process.stdout.write(`${key}: agent ${measure.agent_usd === null ? "not measured (the whole allowance will be charged)" : `$${measure.agent_usd.toFixed(4)}`}
@@ -90352,7 +90407,7 @@ ${invalid}
   const text3 = args["json"] === true ? JSON.stringify(scan, null, 2) : renderProse(scan);
   const out = args["out"];
   if (typeof out === "string") {
-    mkdirSync41(dirname30(out), { recursive: true });
+    mkdirSync41(dirname31(out), { recursive: true });
     writeFileSync40(out, `${text3}
 `);
   } else {
@@ -90427,7 +90482,7 @@ async function brainstormCommand(id, args) {
   const text3 = render(await readBrainstorm(new GitHub({ repo: requireRepo() }), id));
   const out = args["out"];
   if (typeof out === "string") {
-    mkdirSync41(dirname30(out), { recursive: true });
+    mkdirSync41(dirname31(out), { recursive: true });
     writeFileSync40(out, `${text3}
 `);
   } else {
@@ -90481,7 +90536,7 @@ Model cost: $${report.spentUsd.toFixed(4)}
 }
 async function liveCommand(second, args) {
   const pjoin = join75;
-  const { existsSync: exists, mkdirSync: mkdir2, readFileSync: read, writeFileSync: write3, rmSync: rm2, openSync: openSync6, readSync: readSync2, closeSync: closeSync2, statSync: statSync22, appendFileSync: appendFileSync11 } = await import("node:fs");
+  const { existsSync: exists, mkdirSync: mkdir2, readFileSync: read, writeFileSync: write3, rmSync: rm2, openSync: openSync6, readSync: readSync2, closeSync: closeSync2, statSync: statSync23, appendFileSync: appendFileSync11 } = await import("node:fs");
   const dir = pjoin(process.env["RUNNER_TEMP"] ?? "/tmp", "bsf-live");
   const pidFile = pjoin(dir, "serve.pid");
   const stateFile = pjoin(dir, "state.json");
@@ -90514,11 +90569,11 @@ async function liveCommand(second, args) {
   if (second === "serve") {
     const live = await Promise.resolve().then(() => (init_live(), live_exports));
     const { mintInstallationToken: mintInstallationToken2, tokenSource: tokenSource2 } = await Promise.resolve().then(() => (init_app_token(), app_token_exports));
-    const key2 = await new Promise((resolve10) => {
+    const key2 = await new Promise((resolve11) => {
       let text3 = "";
       process.stdin.setEncoding("utf8");
       process.stdin.on("data", (d) => text3 += d);
-      process.stdin.on("end", () => resolve10(text3));
+      process.stdin.on("end", () => resolve11(text3));
     });
     const repo = requireRepo();
     const clientId = process.env["FACTORY_APP_CLIENT_ID"] ?? "";
@@ -90565,7 +90620,7 @@ async function liveCommand(second, args) {
       {
         readLog: (offset) => {
           if (!exists(stdio)) return { text: "", offset };
-          const size2 = statSync22(stdio).size;
+          const size2 = statSync23(stdio).size;
           if (size2 <= offset) return { text: "", offset: size2 < offset ? 0 : offset };
           const fd = openSync6(stdio, "r");
           const len = Math.min(size2 - offset, 4 * 1024 * 1024);
@@ -91173,7 +91228,7 @@ async function sandboxCommandCli(second, args, third, fourth) {
       process.stdout.write("no app log on this runner\n");
       return 0;
     }
-    mkdirSync41(dirname30(out), { recursive: true });
+    mkdirSync41(dirname31(out), { recursive: true });
     writeFileSync40(out, text3);
     process.stdout.write(`wrote the last ${lines} line(s) of the app's log to ${out}, secrets redacted
 `);
@@ -91489,7 +91544,7 @@ function textFiles(root, tracked) {
   for (const f of tracked) {
     try {
       const full = join75(root, f);
-      const size2 = statSync21(full).size;
+      const size2 = statSync22(full).size;
       if (size2 === 0 || size2 > 1e6) continue;
       const head = readFileSync75(full).subarray(0, 8e3);
       if (head.includes(0)) continue;
@@ -91514,7 +91569,7 @@ async function trackedFiles(root) {
   }
 }
 async function dashboardCommand(args) {
-  const dir = typeof args["dir"] === "string" ? args["dir"] : findDashboard(dirname30(fileURLToPath2(import.meta.url)));
+  const dir = typeof args["dir"] === "string" ? args["dir"] : findDashboard(dirname31(fileURLToPath2(import.meta.url)));
   if (dir === null) {
     die(
       "the built dashboard was not found. In a checkout, run `npm -w @bsf/dashboard run build` first, or pass --dir PATH to the directory holding its index.html."
@@ -91531,9 +91586,9 @@ async function dashboardCommand(args) {
   process.stdout.write(`${server.url}
 `);
   process.stdout.write("Serving the dashboard on this machine only. Ctrl-C to stop.\n");
-  await new Promise((resolve10) => {
+  await new Promise((resolve11) => {
     const stop2 = () => {
-      void server.close().then(() => resolve10());
+      void server.close().then(() => resolve11());
     };
     process.once("SIGINT", stop2);
     process.once("SIGTERM", stop2);
@@ -92003,7 +92058,7 @@ async function fetchGateFailuresCommand(id, args) {
 `);
     return 0;
   }
-  mkdirSync41(dirname30(out), { recursive: true });
+  mkdirSync41(dirname31(out), { recursive: true });
   let record = text3;
   if (typeof args["files-dir"] === "string" && args["files-dir"] !== "") {
     const { withCaptureFiles: withCaptureFiles2 } = await Promise.resolve().then(() => (init_acceptance2(), acceptance_exports2));
@@ -92018,7 +92073,7 @@ async function fetchGateFailuresCommand(id, args) {
         return b64 === null ? null : Buffer.from(b64, "base64");
       },
       (path5, bytes) => {
-        mkdirSync41(dirname30(path5), { recursive: true });
+        mkdirSync41(dirname31(path5), { recursive: true });
         writeFileSync40(path5, bytes);
       }
     );
@@ -92573,7 +92628,7 @@ async function scoreCommand(args) {
     process.stdout.write(`  not routed, the repeats disagreed: ${u}
 `);
   }
-  mkdirSync41(dirname30(out), { recursive: true });
+  mkdirSync41(dirname31(out), { recursive: true });
   writeFileSync40(out, `${JSON.stringify({ failures: report.failures }, null, 2)}
 `);
   process.stdout.write(
