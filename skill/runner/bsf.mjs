@@ -41658,8 +41658,10 @@ __export(base_check_exports, {
   classifyBase: () => classifyBase,
   readBase: () => readBase
 });
-function classifyBase(checks) {
-  const finished = checks.filter((c) => c.status === "completed" && !OWN_PR_CHECK.test(c.name));
+function classifyBase(checks, notFromPush = /* @__PURE__ */ new Set()) {
+  const finished = checks.filter(
+    (c) => c.status === "completed" && !OWN_PR_CHECK.test(c.name) && !(typeof c.check_suite?.id === "number" && notFromPush.has(c.check_suite.id))
+  );
   if (finished.length === 0) return { state: "none" };
   const failing = finished.filter((c) => BAD.has(c.conclusion ?? ""));
   if (failing.length === 0) return { state: "green", checked: finished.length };
@@ -41674,7 +41676,11 @@ async function readBase(gh, branch) {
     const b = branch ?? await gh.defaultBranch();
     const head = await gh.get(`repos/${gh.repo}/commits/${encodeURIComponent(b)}`);
     const runs = await gh.get(`repos/${gh.repo}/commits/${head.sha}/check-runs?per_page=100`);
-    return { ...classifyBase(runs.check_runs), sha: head.sha };
+    const actions = await gh.get(
+      `repos/${gh.repo}/actions/runs?head_sha=${head.sha}&per_page=100`
+    );
+    const notFromPush = new Set(actions.workflow_runs.filter((r) => r.event !== "push" && typeof r.check_suite_id === "number").map((r) => r.check_suite_id));
+    return { ...classifyBase(runs.check_runs, notFromPush), sha: head.sha };
   } catch (e) {
     return { state: "unknown", why: e instanceof Error ? e.message : String(e) };
   }
