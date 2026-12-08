@@ -213,6 +213,19 @@ export async function pictureCommand(
 ): Promise<number> {
   const root = typeof args["root"] === "string" ? args["root"] : process.cwd();
   const store = new FactoryStore(deps.gh);
+  if (second === "snapshot") {
+    if (typeof args["out"] !== "string") {
+      process.stderr.write("usage: bsf picture snapshot --out DIR\n");
+      return 2;
+    }
+    const wrote = await snapshotPicture({ store, out: args["out"] });
+    process.stdout.write(
+      wrote.length === 0
+        ? "There is no picture of this repo yet, so the agent starts without one.\n"
+        : `Gave the agent a read-only copy of the picture: ${wrote.join(", ")}.\n`,
+    );
+    return 0;
+  }
   if (second === "due") {
     const r = await pictureDue({ store, root, now: deps.now, refreshDays: deps.refreshDays, ...(args["force"] === true || args["force"] === "true" ? { force: true } : {}) });
     process.stdout.write(`${r.due ? "due" : "not due"}: ${r.reason}\n`);

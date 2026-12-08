@@ -44070,6 +44070,18 @@ async function snapshotPicture(o) {
 async function pictureCommand(second, args, deps) {
   const root = typeof args["root"] === "string" ? args["root"] : process.cwd();
   const store = new FactoryStore(deps.gh);
+  if (second === "snapshot") {
+    if (typeof args["out"] !== "string") {
+      process.stderr.write("usage: bsf picture snapshot --out DIR\n");
+      return 2;
+    }
+    const wrote = await snapshotPicture({ store, out: args["out"] });
+    process.stdout.write(
+      wrote.length === 0 ? "There is no picture of this repo yet, so the agent starts without one.\n" : `Gave the agent a read-only copy of the picture: ${wrote.join(", ")}.
+`
+    );
+    return 0;
+  }
   if (second === "due") {
     const r = await pictureDue({ store, root, now: deps.now, refreshDays: deps.refreshDays, ...args["force"] === true || args["force"] === "true" ? { force: true } : {} });
     process.stdout.write(`${r.due ? "due" : "not due"}: ${r.reason}
@@ -88067,6 +88079,7 @@ var USAGE2 = `bsf ${VERSION3} \u2014 Build Software Factory runner
   bsf picture collect --out DIR [--since COMMIT]   (what the picture agent reads)
   bsf picture write --dir DIR   (check the agent's draft and store the picture on the data ref)
   bsf picture show [--part NAME] [--guidance]   (the picture every pipeline reads, with its date)
+  bsf picture snapshot --out DIR   (a read-only copy of the picture for an agent, whose sandbox has no token)
   bsf evidence add --role R --kind K --file REL --observed O --line "..." [--check T] [--route R] [--viewport WxH]
       Record one artifact you kept (screenshot, recording, capture, query_result, log, report) in your
       evidence manifest: what check it addresses, whether it holds, and one factual line.
