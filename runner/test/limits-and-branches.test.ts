@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -103,6 +103,15 @@ describe("the default branch is read, never guessed", () => {
     const empty = mkdtempSync(join(tmpdir(), "bsf-nogit-"));
     expect(knownDefaultBranch(empty, {})).toBeNull();
     expect(comparisonRefs(empty, undefined, {})).toEqual([]);
+  });
+
+  it("reads GitHub's event file in any Actions job, even one whose step did not pass DEFAULT_BRANCH", () => {
+    const dir = mkdtempSync(join(tmpdir(), "bsf-event-"));
+    const event = join(dir, "event.json");
+    writeFileSync(event, JSON.stringify({ repository: { default_branch: "trunk" } }));
+    expect(knownDefaultBranch(dir, { GITHUB_EVENT_PATH: event })).toBe("trunk");
+    expect(knownDefaultBranch(dir, { GITHUB_EVENT_PATH: event, DEFAULT_BRANCH: "develop" })).toBe("develop");
+    expect(knownDefaultBranch(dir, { GITHUB_EVENT_PATH: join(dir, "missing.json") })).toBeNull();
   });
 
   it("reads origin/HEAD of a checkout", () => {
