@@ -107,7 +107,7 @@ function fakeGh(checks: Check[]) {
 }
 
 /** What the verifier stored for PR #72: a rejection with a measurement as evidence. */
-function storeVerifierReport(over: { commit?: string; verdict?: string } = {}): void {
+function storeVerifierReport(over: { commit?: string } = {}): void {
   files.set(
     `reports/${WI}/verifier.json`,
     JSON.stringify({
@@ -117,23 +117,16 @@ function storeVerifierReport(over: { commit?: string; verdict?: string } = {}): 
       report: {
         schema: "pr-report/1",
         summary: ["Three routes fail."],
-        verdict: over.verdict ?? "fail",
-        // Code decides from the answers; the verdict word above is ignored (fix 1, Part D).
-        answers: [
+        // Code decides from the problems here; there is no verdict word in a report.
+        problems: [
           {
-            promise: "Loading state shows a skeleton header",
-            answer: "unfulfilled",
-            reason: "The three header placeholders measure 0 px wide",
-            files: ["analytics-header-probe.json"],
-          },
-        ],
-        findings: [
-          {
-            check: "Loading state shows a skeleton header",
-            route: "/analytics",
+            what: "Loading state shows a skeleton header",
+            where: "/analytics",
             expected: "The header placeholder is visible while data loads",
             observed: "The three header placeholders measure 0 px wide",
-            evidence: ["analytics-header-probe.json", "analytics-loading.png"],
+            files: ["analytics-header-probe.json", "analytics-loading.png"],
+            blocks: true,
+            next: "retry",
           },
         ],
         blocks: [],

@@ -57,20 +57,20 @@ describe("storing a role's report", () => {
     return dir;
   };
 
-  it("never cuts a summary line and never fails the step: with no model it is stored whole, with a note", async () => {
+  it("never cuts a summary line: with no model it is stored whole and the factory records the fault", async () => {
     const r = await storeReport({ gh: { repo: "o/r" } as never, dir: tooLong(), role: "builder", workItem: "wi_X", attempt: 1, now: "2026-11-21T00:00:00Z" });
     expect(r!.report.summary).toEqual(["x".repeat(230)]);
     expect(r!.problems).toEqual([]);
-    expect(r!.degraded).toContain("Summary line 1 is 230 characters, over the 200 the PR shows in its first view. It is kept whole.");
+    expect(r!.faults).toContain("the factory could not fit the builder's report: Summary line 1 is 230 characters, over the 200 allowed, and it could not be made shorter.");
   });
 
-  it("keeps every focus item and finding past the counts, and says so", async () => {
+  it("keeps every focus item past the count and records the fault, because the limit is for the writer to meet", async () => {
     const dir = mkdtempSync(join(tmpdir(), "bsf-report-"));
     const focus = Array.from({ length: 8 }, (_, i) => ({ title: `T${i}`, detail: "d" }));
     writeFileSync(join(dir, "report.json"), JSON.stringify({ schema: "pr-report/1", summary: ["a"], blocks: [], focus }));
     const r = await storeReport({ gh: { repo: "o/r" } as never, dir, role: "builder", workItem: "wi_X", attempt: 1, now: "2026-11-21T00:00:00Z" });
     expect(r!.report.focus).toHaveLength(8);
-    expect((r!.degraded ?? []).join(" ")).toMatch(/has 8 lines, over the 6/);
+    expect((r!.faults ?? []).join(" ")).toMatch(/has 8 lines, over the 6 allowed/);
   });
 
   it("writes a long line again, judges the summary for the reader, and says both on the report", async () => {
@@ -90,10 +90,13 @@ describe("storing a role's report", () => {
     expect((r!.degraded ?? []).join(" ")).toMatch(/The summary was hard to read on first sight/);
   });
 
-  it("refuses a report whose shape is wrong, which shortening cannot fix", async () => {
+  it("keeps the rest of a report whose one part has the wrong shape, and says what it dropped", async () => {
     const dir = mkdtempSync(join(tmpdir(), "bsf-report-"));
     // A path that climbs out of the report directory is never accepted.
     writeFileSync(join(dir, "report.json"), JSON.stringify({ schema: "pr-report/1", summary: ["a"], blocks: [], technical: "../secrets.md" }));
-    await expect(storeReport({ gh: { repo: "o/r" } as never, dir, role: "builder", workItem: "wi_X", attempt: 1, now: "x" })).rejects.toThrow();
+    const r = await storeReport({ gh: { repo: "o/r" } as never, dir, role: "builder", workItem: "wi_X", attempt: 1, now: "2026-11-21T00:00:00Z" });
+    expect(r!.report.summary).toEqual(["a"]);
+    expect(r!.report.technical).toBeUndefined();
+    expect((r!.faults ?? []).join(" ")).toMatch(/the factory dropped .* from the builder's report/);
   });
 });

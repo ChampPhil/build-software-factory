@@ -93,7 +93,8 @@ export function pickProblems(doc: unknown, maxPrs?: number): readonly string[] {
     }
     const o = p as Record<string, unknown>;
     if (typeof o["problem_class"] !== "string" || o["problem_class"].trim() === "") out.push(`${n} names no "problem_class"`);
-    if (o["kind"] !== undefined && !["baselined_violations", "untested_recent_behaviour", "principle_drift"].includes(String(o["kind"]))) {
+    const kind = o["kind"];
+    if (kind !== undefined && (typeof kind !== "string" || !["baselined_violations", "untested_recent_behaviour", "principle_drift"].includes(kind))) {
       out.push(`${n}: "kind" must be baselined_violations, untested_recent_behaviour or principle_drift`);
     }
     if (o["files"] !== undefined && (!Array.isArray(o["files"]) || !o["files"].every((f) => typeof f === "string"))) out.push(`${n}: "files" must be a list of paths`);
