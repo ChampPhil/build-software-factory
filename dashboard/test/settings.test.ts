@@ -63,3 +63,13 @@ describe("enforcement recorded at setup", () => {
     expect(storedEnforcement(null)).toBeNull();
   });
 });
+
+describe("a settings change touches only the value it changes", () => {
+  it("keeps every comment, space and line the owner wrote", () => {
+    const out = dash.applySettings(template, { monthly_budget: 77 }).yaml;
+    const a = template.split("\n");
+    const b = out.split("\n");
+    expect(b.length).toBe(a.length);
+    expect(a.filter((line, i) => line !== b[i])).toHaveLength(1);
+  });
+});

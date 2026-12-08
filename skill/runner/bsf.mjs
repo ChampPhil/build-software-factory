@@ -64,7 +64,7 @@ var require_identity = __commonJS({
     var isDocument = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === DOC;
     var isMap3 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === MAP;
     var isPair = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === PAIR;
-    var isScalar2 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === SCALAR;
+    var isScalar3 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === SCALAR;
     var isSeq2 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === SEQ;
     function isCollection(node) {
       if (node && typeof node === "object")
@@ -86,7 +86,7 @@ var require_identity = __commonJS({
         }
       return false;
     }
-    var hasAnchor = (node) => (isScalar2(node) || isCollection(node)) && !!node.anchor;
+    var hasAnchor = (node) => (isScalar3(node) || isCollection(node)) && !!node.anchor;
     exports.ALIAS = ALIAS;
     exports.DOC = DOC;
     exports.MAP = MAP;
@@ -101,7 +101,7 @@ var require_identity = __commonJS({
     exports.isMap = isMap3;
     exports.isNode = isNode;
     exports.isPair = isPair;
-    exports.isScalar = isScalar2;
+    exports.isScalar = isScalar3;
     exports.isSeq = isSeq2;
   }
 });
@@ -5646,7 +5646,7 @@ var require_cst = __commonJS({
     var FLOW_END = "";
     var SCALAR = "";
     var isCollection = (token) => !!token && "items" in token;
-    var isScalar2 = (token) => !!token && (token.type === "scalar" || token.type === "single-quoted-scalar" || token.type === "double-quoted-scalar" || token.type === "block-scalar");
+    var isScalar3 = (token) => !!token && (token.type === "scalar" || token.type === "single-quoted-scalar" || token.type === "double-quoted-scalar" || token.type === "block-scalar");
     function prettyToken(token) {
       switch (token) {
         case BOM:
@@ -5730,7 +5730,7 @@ var require_cst = __commonJS({
     exports.FLOW_END = FLOW_END;
     exports.SCALAR = SCALAR;
     exports.isCollection = isCollection;
-    exports.isScalar = isScalar2;
+    exports.isScalar = isScalar3;
     exports.prettyToken = prettyToken;
     exports.tokenType = tokenType;
   }
@@ -7470,16 +7470,29 @@ function applySettings(yamlText, changes) {
     return { yaml: yamlText, cron: null, problems: [{ id: null, message: "The factory's settings file could not be read." }] };
   }
   let cron = null;
+  const edits = [];
+  let rewrite = false;
   for (const [id, v] of Object.entries(changes)) {
     const s = settingById(id);
-    if (s.kind === "cron_hour") {
-      cron = hourToCron(v);
-      setIn(doc, s.path, cron);
+    const value = s.kind === "cron_hour" ? hourToCron(v) : v;
+    if (s.kind === "cron_hour") cron = value;
+    const node = doc.getIn(s.path.split("."), true);
+    const was = (0, import_yaml.isScalar)(node) ? node.value : void 0;
+    setIn(doc, s.path, value);
+    if ((0, import_yaml.isScalar)(node) && node.range) {
+      if (was === value) continue;
+      const text2 = typeof value === "string" ? JSON.stringify(value) : String(value);
+      edits.push({ from: node.range[0], to: node.range[1], text: text2 });
     } else {
-      setIn(doc, s.path, v);
+      rewrite = true;
     }
   }
-  const out = doc.toString({ lineWidth: 0 });
+  let out = yamlText;
+  if (rewrite) {
+    out = doc.toString({ lineWidth: 0 });
+  } else {
+    for (const e of edits.sort((a, b) => b.from - a.from)) out = out.slice(0, e.from) + e.text + out.slice(e.to);
+  }
   const shares = sharesProblem((0, import_yaml.parse)(out));
   if (shares !== null) return { yaml: yamlText, cron: null, problems: [{ id: null, message: shares }] };
   return { yaml: out, cron, problems: [] };
@@ -55694,7 +55707,7 @@ var init_beta_messages_request = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/_vendor/partial-json-parser/parser.mjs
-var LITERALS, isWhitespace, isTruncatedLiteral, tokenize2, strip, unstrip, isScalar, generate, partialParse;
+var LITERALS, isWhitespace, isTruncatedLiteral, tokenize2, strip, unstrip, isScalar2, generate, partialParse;
 var init_parser = __esm({
   "node_modules/@anthropic-ai/sdk/_vendor/partial-json-parser/parser.mjs"() {
     LITERALS = ["true", "false", "null"];
@@ -55904,11 +55917,11 @@ var init_parser = __esm({
       }
       return tokens;
     };
-    isScalar = (token) => token?.type === "string" || token?.type === "number" || token?.type === "name";
+    isScalar2 = (token) => token?.type === "string" || token?.type === "number" || token?.type === "name";
     generate = (tokens) => {
       let output = "";
       tokens.map((token, index) => {
-        if (isScalar(tokens[index - 1]) && isScalar(token)) {
+        if (isScalar2(tokens[index - 1]) && isScalar2(token)) {
           output += " ";
         }
         switch (token.type) {

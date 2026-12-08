@@ -1,4 +1,4 @@
-import { parse as parseYaml, parseDocument, isMap } from "yaml";
+import { parse as parseYaml, parseDocument, isMap, isScalar } from "yaml";
 import catalogue from "./settings.json";
 
 /**
@@ -112,16 +112,33 @@ export function applySettings(yamlText: string, changes: SettingChanges): ApplyR
     return { yaml: yamlText, cron: null, problems: [{ id: null, message: "The factory's settings could not be read." }] };
   }
   let cron: string | null = null;
+  // Each value is replaced where it stands, so the owner's comments, spacing
+  // and order stay exactly as written. Only a setting the file does not have
+  // yet makes the whole file be written out again.
+  const edits: { from: number; to: number; text: string }[] = [];
+  let rewrite = false;
   for (const [id, v] of Object.entries(changes)) {
     const s = settingById(id)!;
-    if (s.kind === "cron_hour") {
-      cron = hourToCron(v as number);
-      doc.setIn(s.path.split("."), cron);
+    const value = s.kind === "cron_hour" ? hourToCron(v as number) : v;
+    if (s.kind === "cron_hour") cron = value as string;
+    const path = s.path.split(".");
+    const node = doc.getIn(path, true);
+    const was = isScalar(node) ? node.value : undefined;
+    doc.setIn(path, value);
+    if (isScalar(node) && node.range) {
+      if (was === value) continue;
+      const text = typeof value === "string" ? JSON.stringify(value) : String(value);
+      edits.push({ from: node.range[0], to: node.range[1], text });
     } else {
-      doc.setIn(s.path.split("."), v);
+      rewrite = true;
     }
   }
-  const out = doc.toString({ lineWidth: 0 });
+  let out = yamlText;
+  if (rewrite) {
+    out = doc.toString({ lineWidth: 0 });
+  } else {
+    for (const e of edits.sort((a, b) => b.from - a.from)) out = out.slice(0, e.from) + e.text + out.slice(e.to);
+  }
   const shares = sharesProblem(parseYaml(out));
   if (shares !== null) return { yaml: yamlText, cron: null, problems: [{ id: null, message: shares }] };
   return { yaml: out, cron, problems: [] };
