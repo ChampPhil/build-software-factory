@@ -76,13 +76,23 @@
     },
     "unproven": {
       "type": "array",
-      "description": "Surfaces the agent found but could not start. Reported, not kept.",
+      "description": "Surfaces the agent found but could not start. They still exist: with a kind and paths, a change to those files is still looked at. Reported, not proven.",
       "items": {
         "type": "object",
         "required": ["name", "why"],
         "additionalProperties": false,
         "properties": {
           "name": { "type": "string" },
+          "kind": {
+            "enum": ["web_page", "mobile_screen", "desktop_window", "terminal_session", "generated_document", "api_only", "none", "other"],
+            "description": "What a person meets, as for a surface. Optional: older pictures do not have it."
+          },
+          "paths": {
+            "type": "array",
+            "description": "Globs of the files that make up this surface, as for a surface. Optional: older pictures do not have it.",
+            "minItems": 1,
+            "items": { "type": "string", "minLength": 1 }
+          },
           "evidence": { "type": "string" },
           "why": { "type": "string" }
         }
