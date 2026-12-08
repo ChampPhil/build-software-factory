@@ -534,7 +534,12 @@ const scenarios = {
     }, 90 * 60_000);
     const base = gh(["repo", "view", REPO, "--json", "defaultBranchRef", "-q", ".defaultBranchRef.name"]).trim();
     const dir = join(mkdtempSync(join(tmpdir(), "bsf-v1-")), "harness");
+    // --issue N picks up a request already filed and agreed (a run that was
+    // cut off): the upgrade and picture steps are not repeated or paid again.
+    const resume = opt("issue") ? Number(opt("issue")) : null;
     try {
+      if (resume !== null) gh(["repo", "clone", REPO, dir, "--", "--depth=1"]);
+      else {
       await stage("V1-upgrade", async () => {
         gh(["repo", "clone", REPO, dir, "--", "--depth=1"]);
         const out = sh("node", [join(process.cwd(), "skill", "scripts", "install-factory.mjs"), "--into", dir], dir);
@@ -599,17 +604,31 @@ const scenarios = {
           links: [done.html_url],
         };
       });
+      }
 
       await stage("V1-request", async () => {
-        const made = fileIssue(
-          "[Feature] Show how many customers there are on the dashboard",
-          "### What do you want?\n\nOn the dashboard, next to Drafts, I want a line called \"Customers\" with the number of customers in my organisation. It must match the number of different customers on the Invoices page.\n",
-        );
+        let made, body, started;
+        if (resume === null) {
+          made = fileIssue(
+            "[Feature] Show how many customers there are on the dashboard",
+            "### What do you want?\n\nOn the dashboard, next to Drafts, I want a line called \"Customers\" with the number of customers in my organisation. It must match the number of different customers on the Invoices page.\n",
+          );
+          const talk = await toSummary(made.number, made.created_at, ["Just a count on the dashboard, no link and no chart. The label is exactly: Customers. Go with your recommendation for the rest."]);
+          body = talk.summary.c.body;
+          started = await agree(made.number);
+        } else {
+          made = api(`repos/${REPO}/issues/${resume}`);
+          const summary = messages(resume).filter((m) => m.kind === "summary").pop();
+          if (!summary) throw new Error(`#${resume} has no summary to pick up from`);
+          body = summary.c.body;
+          const wi = workItemOf(resume);
+          if (!wi) throw new Error(`#${resume} has no work item: it was never agreed`);
+          const run = workflowRuns("factory-run.yml", made.created_at).find((r) => (r.display_title ?? r.name).includes(wi.id));
+          started = { workItem: wi.id, runSec: null, run: run?.html_url ?? null };
+          log(`picking up #${resume} (${wi.id})`);
+        }
         const n = made.number;
-        const talk = await toSummary(n, made.created_at, ["Just a count on the dashboard, no link and no chart. The label is exactly: Customers. Go with your recommendation for the rest."]);
-        const body = talk.summary.c.body;
         const promises = [...body.matchAll(/^- \[ \] (.+)$/gm)].map((m) => m[1].trim());
-        const started = await agree(n);
         const pr = await greenPr(n);
         const prBody = api(`repos/${REPO}/pulls/${pr.pr}`).body ?? "";
         const one = (t) => t.replace(/\s+/g, " ").trim();
