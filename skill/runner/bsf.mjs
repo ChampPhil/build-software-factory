@@ -1016,14 +1016,14 @@ var require_foldFlowLines = __commonJS({
     var FOLD_FLOW = "flow";
     var FOLD_BLOCK = "block";
     var FOLD_QUOTED = "quoted";
-    function foldFlowLines(text2, indent, mode = "flow", { indentAtStart, lineWidth = 80, minContentWidth = 20, onFold, onOverflow } = {}) {
+    function foldFlowLines(text3, indent, mode = "flow", { indentAtStart, lineWidth = 80, minContentWidth = 20, onFold, onOverflow } = {}) {
       if (!lineWidth || lineWidth < 0)
-        return text2;
+        return text3;
       if (lineWidth < minContentWidth)
         minContentWidth = 0;
       const endStep = Math.max(1 + minContentWidth, 1 + lineWidth - indent.length);
-      if (text2.length <= endStep)
-        return text2;
+      if (text3.length <= endStep)
+        return text3;
       const folds = [];
       const escapedFolds = {};
       let end = lineWidth - indent.length;
@@ -1040,14 +1040,14 @@ var require_foldFlowLines = __commonJS({
       let escStart = -1;
       let escEnd = -1;
       if (mode === FOLD_BLOCK) {
-        i = consumeMoreIndentedLines(text2, i, indent.length);
+        i = consumeMoreIndentedLines(text3, i, indent.length);
         if (i !== -1)
           end = i + endStep;
       }
-      for (let ch; ch = text2[i += 1]; ) {
+      for (let ch; ch = text3[i += 1]; ) {
         if (mode === FOLD_QUOTED && ch === "\\") {
           escStart = i;
-          switch (text2[i + 1]) {
+          switch (text3[i + 1]) {
             case "x":
               i += 3;
               break;
@@ -1064,12 +1064,12 @@ var require_foldFlowLines = __commonJS({
         }
         if (ch === "\n") {
           if (mode === FOLD_BLOCK)
-            i = consumeMoreIndentedLines(text2, i, indent.length);
+            i = consumeMoreIndentedLines(text3, i, indent.length);
           end = i + indent.length + endStep;
           split = void 0;
         } else {
           if (ch === " " && prev && prev !== " " && prev !== "\n" && prev !== "	") {
-            const next = text2[i + 1];
+            const next = text3[i + 1];
             if (next && next !== " " && next !== "\n" && next !== "	")
               split = i;
           }
@@ -1081,12 +1081,12 @@ var require_foldFlowLines = __commonJS({
             } else if (mode === FOLD_QUOTED) {
               while (prev === " " || prev === "	") {
                 prev = ch;
-                ch = text2[i += 1];
+                ch = text3[i += 1];
                 overflow = true;
               }
               const j = i > escEnd + 1 ? i - 2 : escStart - 1;
               if (escapedFolds[j])
-                return text2;
+                return text3;
               folds.push(j);
               escapedFolds[j] = true;
               end = j + endStep;
@@ -1101,39 +1101,39 @@ var require_foldFlowLines = __commonJS({
       if (overflow && onOverflow)
         onOverflow();
       if (folds.length === 0)
-        return text2;
+        return text3;
       if (onFold)
         onFold();
-      let res = text2.slice(0, folds[0]);
+      let res = text3.slice(0, folds[0]);
       for (let i2 = 0; i2 < folds.length; ++i2) {
         const fold = folds[i2];
-        const end2 = folds[i2 + 1] || text2.length;
+        const end2 = folds[i2 + 1] || text3.length;
         if (fold === 0)
           res = `
-${indent}${text2.slice(0, end2)}`;
+${indent}${text3.slice(0, end2)}`;
         else {
           if (mode === FOLD_QUOTED && escapedFolds[fold])
-            res += `${text2[fold]}\\`;
+            res += `${text3[fold]}\\`;
           res += `
-${indent}${text2.slice(fold + 1, end2)}`;
+${indent}${text3.slice(fold + 1, end2)}`;
         }
       }
       return res;
     }
-    function consumeMoreIndentedLines(text2, i, indent) {
+    function consumeMoreIndentedLines(text3, i, indent) {
       let end = i;
       let start = i + 1;
-      let ch = text2[start];
+      let ch = text3[start];
       while (ch === " " || ch === "	") {
         if (i < start + indent) {
-          ch = text2[++i];
+          ch = text3[++i];
         } else {
           do {
-            ch = text2[++i];
+            ch = text3[++i];
           } while (ch && ch !== "\n");
           end = i;
           start = i + 1;
-          ch = text2[start];
+          ch = text3[start];
         }
       }
       return end;
@@ -7481,8 +7481,8 @@ function applySettings(yamlText, changes) {
     setIn(doc, s.path, value);
     if ((0, import_yaml.isScalar)(node) && node.range) {
       if (was === value) continue;
-      const text2 = typeof value === "string" ? JSON.stringify(value) : String(value);
-      edits.push({ from: node.range[0], to: node.range[1], text: text2 });
+      const text3 = typeof value === "string" ? JSON.stringify(value) : String(value);
+      edits.push({ from: node.range[0], to: node.range[1], text: text3 });
     } else {
       rewrite = true;
     }
@@ -7559,12 +7559,12 @@ function sandboxSettings(factoryYaml) {
   };
 }
 function openNetworkAt(root = ".") {
-  let text2 = null;
+  let text3 = null;
   try {
-    text2 = readFileSync(join(root, ".factory", "definition", "factory.yaml"), "utf8");
+    text3 = readFileSync(join(root, ".factory", "definition", "factory.yaml"), "utf8");
   } catch {
   }
-  return sandboxSettings(text2).openNetwork;
+  return sandboxSettings(text3).openNetwork;
 }
 var import_yaml, FACTORY_YAML, GARDEN_WORKFLOW, SETTINGS_LABEL, CATALOGUE, SETTING_PATHS, hourToCron;
 var init_settings = __esm({
@@ -7854,9 +7854,9 @@ function execWithInput(file, args, opts) {
     child.stdin.end(opts.input);
   });
 }
-function rateLimited(text2) {
-  if (/secondary rate limit|abuse detection/i.test(text2)) return "secondary";
-  if (/API rate limit exceeded/i.test(text2)) return "primary";
+function rateLimited(text3) {
+  if (/secondary rate limit|abuse detection/i.test(text3)) return "secondary";
+  if (/API rate limit exceeded/i.test(text3)) return "primary";
   return null;
 }
 function notFound(e) {
@@ -7864,10 +7864,10 @@ function notFound(e) {
   return rateLimited(said3) === null && /HTTP 404|\bNot Found\b|\b404\b/.test(said3);
 }
 function parseConditional(raw) {
-  const text2 = raw.replace(/\r\n/g, "\n");
-  const split = text2.indexOf("\n\n");
-  const head = split < 0 ? text2 : text2.slice(0, split);
-  const body = split < 0 ? "" : text2.slice(split + 2).trim();
+  const text3 = raw.replace(/\r\n/g, "\n");
+  const split = text3.indexOf("\n\n");
+  const head = split < 0 ? text3 : text3.slice(0, split);
+  const body = split < 0 ? "" : text3.slice(split + 2).trim();
   const lines = head.split("\n");
   const status = Number(/\s(\d{3})\s?/.exec(lines[0] ?? "")?.[1] ?? 0);
   const header = (name) => {
@@ -7910,8 +7910,8 @@ async function effectiveAssociation(gh, login, association, trusted) {
     return association;
   }
 }
-async function closePullWithReason(gh, pr, text2) {
-  await gh.send("POST", `repos/${gh.repo}/issues/${pr}/comments`, { body: text2 }).catch(() => void 0);
+async function closePullWithReason(gh, pr, text3) {
+  await gh.send("POST", `repos/${gh.repo}/issues/${pr}/comments`, { body: text3 }).catch(() => void 0);
   return gh.send("PATCH", `repos/${gh.repo}/pulls/${pr}`, { state: "closed" }).then(
     () => true,
     () => false
@@ -8080,8 +8080,8 @@ ${detail}`);
         if (body !== void 0) args.push("--input", "-");
         try {
           const { stdout } = await this.exec(args, body === void 0 ? "" : JSON.stringify(body), 16 * 1024 * 1024);
-          const text2 = String(stdout).trim();
-          return text2 === "" ? {} : JSON.parse(text2);
+          const text3 = String(stdout).trim();
+          return text3 === "" ? {} : JSON.parse(text3);
         } catch (err) {
           throw new GitHubError(path5, errText(err));
         }
@@ -12855,7 +12855,7 @@ var require_core = __commonJS({
       errorsText(errors = this.errors, { separator = ", ", dataVar = "data" } = {}) {
         if (!errors || errors.length === 0)
           return "No errors";
-        return errors.map((e) => `${dataVar}${e.instancePath} ${e.message}`).reduce((text2, msg) => text2 + separator + msg);
+        return errors.map((e) => `${dataVar}${e.instancePath} ${e.message}`).reduce((text3, msg) => text3 + separator + msg);
       }
       $dataMetaSchema(metaSchema, keywordsJsonPointers) {
         const rules = this.RULES.all;
@@ -16264,7 +16264,8 @@ __export(schema_exports, {
   assertValid: () => assertValid,
   checkSchemaTag: () => checkSchemaTag,
   isSchemaFile: () => isSchemaFile,
-  validate: () => validate
+  validate: () => validate,
+  validateMajor: () => validateMajor
 });
 import { readFileSync as readFileSync3, readdirSync } from "node:fs";
 import { join as join4, dirname } from "node:path";
@@ -16321,6 +16322,13 @@ function validate(name, doc) {
   if (v(doc)) return { ok: true };
   return { ok: false, errors: format(v.errors) };
 }
+function validateMajor(name, major2, doc) {
+  if (major2 === SCHEMA_MAJOR[name]) return validate(name, doc);
+  const v = ajv().getSchema(`${name}-v${major2}.json`);
+  if (!v) return { ok: false, errors: [{ path: "/schema", message: `this runner no longer has ${name}/${major2}` }] };
+  if (v(doc)) return { ok: true };
+  return { ok: false, errors: format(v.errors) };
+}
 function checkSchemaTag(name, doc) {
   if (typeof doc !== "object" || doc === null) {
     return { ok: false, errors: [{ path: "/", message: "not an object" }] };
@@ -16349,7 +16357,7 @@ function assertValid(name, doc) {
   if (!res.ok) throw new SchemaError(name, res.errors);
   return doc;
 }
-var import__, import_ajv_formats, Ajv2020, addFormats, here, SCHEMA_DIR, SCHEMA_NAMES, SCHEMA_MAJOR, SURFACE_FILE, ajvSingleton, validators, SchemaError;
+var import__, import_ajv_formats, Ajv2020, addFormats, here, SCHEMA_DIR, SCHEMA_NAMES, RAISED, SCHEMA_MAJOR, SURFACE_FILE, ajvSingleton, validators, SchemaError;
 var init_schema = __esm({
   "src/lib/schema.ts"() {
     "use strict";
@@ -16384,8 +16392,9 @@ var init_schema = __esm({
       "picture",
       "acceptance"
     ];
+    RAISED = { "pr-report": 2 };
     SCHEMA_MAJOR = Object.freeze(
-      Object.fromEntries(SCHEMA_NAMES.map((n) => [n, 1]))
+      Object.fromEntries(SCHEMA_NAMES.map((n) => [n, RAISED[n] ?? 1]))
     );
     SURFACE_FILE = "SURFACE.json";
     validators = /* @__PURE__ */ new Map();
@@ -16482,29 +16491,29 @@ function resolveRead(root, path5) {
   return join5(root, normalized);
 }
 async function loadPolicy(loader) {
-  const text2 = await loader.read(POLICY_PATH);
-  if (text2 === null) {
+  const text3 = await loader.read(POLICY_PATH);
+  if (text3 === null) {
     throw new Error(
       `${POLICY_PATH} is missing. The gates read it from the default branch; without it there is nothing to enforce, so they fail rather than pass.`
     );
   }
-  return assertValid("policy", (0, import_yaml2.parse)(text2));
+  return assertValid("policy", (0, import_yaml2.parse)(text3));
 }
 async function loadFactory(loader) {
-  const text2 = await loader.read(FACTORY_PATH);
-  if (text2 === null) throw new Error(`${FACTORY_PATH} is missing`);
-  const doc = assertValid("factory", (0, import_yaml2.parse)(text2));
+  const text3 = await loader.read(FACTORY_PATH);
+  if (text3 === null) throw new Error(`${FACTORY_PATH} is missing`);
+  const doc = assertValid("factory", (0, import_yaml2.parse)(text3));
   useLimits(doc.limits);
   return doc;
 }
 async function loadBaselines(loader) {
-  const text2 = await loader.read(BASELINES_PATH);
-  if (text2 === null) return { schema: "baselines/1", rules: {} };
-  return assertValid("baselines", JSON.parse(text2));
+  const text3 = await loader.read(BASELINES_PATH);
+  if (text3 === null) return { schema: "baselines/1", rules: {} };
+  return assertValid("baselines", JSON.parse(text3));
 }
 async function loadCoverage(loader) {
-  const text2 = await loader.read(COVERAGE_PATH);
-  if (text2 === null) {
+  const text3 = await loader.read(COVERAGE_PATH);
+  if (text3 === null) {
     return {
       schema: "coverage/1",
       high_pct: 0,
@@ -16514,7 +16523,7 @@ async function loadCoverage(loader) {
       skips: { count: 0, cap: 10 }
     };
   }
-  return assertValid("coverage", JSON.parse(text2));
+  return assertValid("coverage", JSON.parse(text3));
 }
 function diffBroke(ref, err) {
   const why2 = (err instanceof Error ? err.message : String(err)).split("\n")[0].trim().slice(0, 200);
@@ -17385,12 +17394,12 @@ async function runGoVet(root) {
 ${String(res.stderr)}`;
   } catch (err) {
     const e = err;
-    const text2 = `${e.stdout ?? ""}
+    const text3 = `${e.stdout ?? ""}
 ${e.stderr ?? ""}`;
-    if (!/\.go:\d+:\d+: /.test(text2)) {
+    if (!/\.go:\d+:\d+: /.test(text3)) {
       return { tool: "go-vet", counts: {}, findings: [], unavailable: true, detail: (e.stderr ?? e.message ?? "go vet failed").toString().slice(0, 4e3) };
     }
-    out = text2;
+    out = text3;
   }
   const counts = {};
   const findings = [];
@@ -17478,13 +17487,13 @@ function fromIstanbulSummary(root, file) {
 }
 function fromLcov(root, file) {
   try {
-    const text2 = readFileSync7(file, "utf8");
+    const text3 = readFileSync7(file, "utf8");
     const byFile = {};
     const lines = {};
     let current = null;
     let found = 0;
     let hit = 0;
-    for (const line of text2.split("\n")) {
+    for (const line of text3.split("\n")) {
       if (line.startsWith("SF:")) {
         current = rel(root, line.slice(3).trim());
         found = 0;
@@ -17512,10 +17521,10 @@ function fromLcov(root, file) {
 }
 function fromCoberturaish(root, file) {
   try {
-    const text2 = readFileSync7(file, "utf8");
+    const text3 = readFileSync7(file, "utf8");
     const byFile = {};
     const lines = {};
-    const sources = [...text2.matchAll(/<source>([^<]+)<\/source>/g)].map((m) => (m[1] ?? "").trim());
+    const sources = [...text3.matchAll(/<source>([^<]+)<\/source>/g)].map((m) => (m[1] ?? "").trim());
     const resolve10 = (f) => {
       if (isAbsolute(f)) return rel(root, f);
       for (const src of sources) {
@@ -17525,7 +17534,7 @@ function fromCoberturaish(root, file) {
       return rel(root, f);
     };
     const classRe = /<class[^>]*filename="([^"]+)"[\s\S]*?<\/class>/g;
-    for (const m of text2.matchAll(classRe)) {
+    for (const m of text3.matchAll(classRe)) {
       const path5 = resolve10(m[1] ?? "");
       const block = m[0];
       let covered = 0;
@@ -17605,8 +17614,8 @@ function ranges(sorted) {
     if (last !== void 0 && n === last[1] + 1) last[1] = n;
     else out.push([n, n]);
   }
-  const text2 = out.map(([a, b]) => a === b ? `${a}` : `${a}-${b}`);
-  return text2.length <= 20 ? text2.join(", ") : `${text2.slice(0, 20).join(", ")}, and more`;
+  const text3 = out.map(([a, b]) => a === b ? `${a}` : `${a}-${b}`);
+  return text3.length <= 20 ? text3.join(", ") : `${text3.slice(0, 20).join(", ")}, and more`;
 }
 async function countSkips(root) {
   const patterns = [
@@ -17618,13 +17627,13 @@ async function countSkips(root) {
   let count2 = 0;
   const files2 = await listSourceFiles(root);
   for (const f of files2) {
-    let text2;
+    let text3;
     try {
-      text2 = readFileSync7(f, "utf8");
+      text3 = readFileSync7(f, "utf8");
     } catch {
       continue;
     }
-    for (const re2 of patterns) count2 += [...text2.matchAll(re2)].length;
+    for (const re2 of patterns) count2 += [...text3.matchAll(re2)].length;
   }
   return count2;
 }
@@ -17657,10 +17666,10 @@ function sarifPath(root, uri, base) {
   }
   return rel(root, p);
 }
-function countSarif(root, text2, tool3) {
+function countSarif(root, text3, tool3) {
   let log;
   try {
-    log = JSON.parse(text2);
+    log = JSON.parse(text3);
   } catch (e) {
     return { tool: tool3, counts: {}, findings: [], unavailable: true, detail: `its SARIF did not parse: ${e.message}` };
   }
@@ -18285,9 +18294,9 @@ var init_dataref = __esm({
       /** One file's text, or null when it is not on the ref. */
       async read(path5) {
         const head = await this.head();
-        const text2 = head === null ? null : await this.readAt(head, path5);
-        this.lastRead.set(path5, text2);
-        return text2;
+        const text3 = head === null ? null : await this.readAt(head, path5);
+        this.lastRead.set(path5, text3);
+        return text3;
       }
       /**
        * What this store last read at a path: the base a caller's change was made
@@ -18298,8 +18307,8 @@ var init_dataref = __esm({
         return this.lastRead.get(path5);
       }
       /** Record what a commit wrote, as the base for this store's next change. */
-      wrote(path5, text2) {
-        this.lastRead.set(path5, text2);
+      wrote(path5, text3) {
+        this.lastRead.set(path5, text3);
       }
       lastRead = /* @__PURE__ */ new Map();
       /** Blobs this store has made, by their base64 content. */
@@ -18311,9 +18320,9 @@ var init_dataref = __esm({
         if (entry?.sha === void 0 || entry.sha === null) return null;
         const cached = this.blobs.get(entry.sha);
         if (cached !== void 0) return cached;
-        const text2 = await this.blobText(entry.sha);
-        this.blobs.set(entry.sha, text2);
-        return text2;
+        const text3 = await this.blobText(entry.sha);
+        this.blobs.set(entry.sha, text3);
+        return text3;
       }
       /**
        * One file's bytes, base64, as of a commit on this ref (an image, a clip).
@@ -18499,8 +18508,8 @@ var init_dataref = __esm({
         let lastError;
         for (let i = 0; i < attempts; i++) {
           const head = await this.fetchHead();
-          const text2 = head === null ? null : await this.readAt(head, path5);
-          const { next, result } = step(text2 === null ? null : JSON.parse(text2));
+          const text3 = head === null ? null : await this.readAt(head, path5);
+          const { next, result } = step(text3 === null ? null : JSON.parse(text3));
           if (next === null) return result;
           try {
             await this.commit([{ path: path5, content: `${JSON.stringify(next, null, 2)}
@@ -18574,8 +18583,8 @@ var init_dataref = __esm({
       }
       /** Read and parse a JSON file, or null when it is absent. */
       async readJson(path5) {
-        const text2 = await this.read(path5);
-        return text2 === null ? null : JSON.parse(text2);
+        const text3 = await this.read(path5);
+        return text3 === null ? null : JSON.parse(text3);
       }
     };
   }
@@ -18731,8 +18740,8 @@ async function detectEnforcement(gh, branch) {
     await gh.get(`repos/${gh.repo}/branches/${branch}/protection`);
     return "on";
   } catch (e) {
-    const text2 = e instanceof Error ? `${e.message}` : String(e);
-    if (/upgrade to github pro|make this repository public|403/i.test(text2)) return "off";
+    const text3 = e instanceof Error ? `${e.message}` : String(e);
+    if (/upgrade to github pro|make this repository public|403/i.test(text3)) return "off";
     return "on";
   }
 }
@@ -21729,8 +21738,8 @@ function factoryBroke(what, write3 = (t) => void process.stderr.write(t)) {
 `);
 }
 function why(err) {
-  const text2 = err instanceof Error ? err.message : String(err);
-  return text2.split("\n")[0].trim().slice(0, 200);
+  const text3 = err instanceof Error ? err.message : String(err);
+  return text3.split("\n")[0].trim().slice(0, 200);
 }
 function ifBroken(what, instead, then, write3) {
   return (err) => {
@@ -21764,11 +21773,11 @@ import { join as join9 } from "node:path";
 function liveDir() {
   return join9(process.env["RUNNER_TEMP"] ?? "/tmp", "bsf-live");
 }
-function livePhase(text2, now = /* @__PURE__ */ new Date()) {
+function livePhase(text3, now = /* @__PURE__ */ new Date()) {
   const dir = liveDir();
   if (!existsSync6(join9(dir, "serve.pid"))) return;
   try {
-    appendFileSync(join9(dir, PHASES_FILE), `${JSON.stringify({ at: now.toISOString(), phase: text2 })}
+    appendFileSync(join9(dir, PHASES_FILE), `${JSON.stringify({ at: now.toISOString(), phase: text3 })}
 `);
   } catch {
   }
@@ -21913,9 +21922,9 @@ function portsRecord(plan) {
     control: plan.control
   };
 }
-function readPortsRecord(text2) {
+function readPortsRecord(text3) {
   try {
-    const ports = JSON.parse(text2).ports;
+    const ports = JSON.parse(text3).ports;
     if (ports === void 0 || typeof ports.browser !== "number" || typeof ports.control !== "number") return null;
     if (ports.app !== null && typeof ports.app !== "number") return null;
     return { app: ports.app ?? null, services: Array.isArray(ports.services) ? ports.services : [], browser: ports.browser, control: ports.control };
@@ -22236,15 +22245,15 @@ async function runProbe(appUrl, dep, probe2, cookies, fetcher = defaultFetch) {
     }
     const finalPath = new URL(url2).pathname;
     if (r.status < 200 || r.status >= 300) {
-      const text2 = await r.text().catch(() => "");
-      return { ...base, ok: false, status: "failed", detail: `${finalPath} answered ${r.status}: ${text2.replace(/\s+/g, " ").slice(0, 300)}` };
+      const text3 = await r.text().catch(() => "");
+      return { ...base, ok: false, status: "failed", detail: `${finalPath} answered ${r.status}: ${text3.replace(/\s+/g, " ").slice(0, 300)}` };
     }
     if (!samePath(finalPath, target.pathname)) {
       return { ...base, ok: false, status: "failed", detail: `ended at ${finalPath} instead of ${target.pathname}${probe2.signed_in ? " (the session was not accepted)" : ""}` };
     }
     if (probe2.expect_text !== void 0) {
-      const text2 = await r.text().catch(() => "");
-      if (!text2.includes(probe2.expect_text)) return { ...base, ok: false, status: "failed", detail: `${finalPath} answered ${r.status} without "${probe2.expect_text}"` };
+      const text3 = await r.text().catch(() => "");
+      if (!text3.includes(probe2.expect_text)) return { ...base, ok: false, status: "failed", detail: `${finalPath} answered ${r.status} without "${probe2.expect_text}"` };
     }
     return {
       ...base,
@@ -22613,19 +22622,19 @@ function listScanFilesByWalk(root) {
   return files2;
 }
 function readOne(path5, rel2, names2, dynamic) {
-  const text2 = safeRead(path5);
-  if (text2 === "") return;
+  const text3 = safeRead(path5);
+  if (text3 === "") return;
   const base = rel2.slice(rel2.lastIndexOf("/") + 1);
   if (EXAMPLE.test(base)) {
-    text2.split(/\r?\n/).forEach((line, i) => {
+    text3.split(/\r?\n/).forEach((line, i) => {
       const m = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/.exec(line);
       if (m?.[1] !== void 0 && !line.trim().startsWith("#") && !names2.has(m[1])) names2.set(m[1], `${rel2}:${i + 1}`);
     });
     return;
   }
   if (base === "package.json") return;
-  if (DYNAMIC.some((r) => r.test(text2))) dynamic.push(rel2);
-  text2.split(/\r?\n/).forEach((line, i) => {
+  if (DYNAMIC.some((r) => r.test(text3))) dynamic.push(rel2);
+  text3.split(/\r?\n/).forEach((line, i) => {
     for (const re2 of LITERAL) {
       re2.lastIndex = 0;
       let m;
@@ -23019,9 +23028,9 @@ function localValuesInConfig(root, secret) {
   const wanted = Object.entries(secret).filter(([, value]) => isMachineOnly(value) && value.length >= 8);
   if (wanted.length === 0) return [];
   const hit = /* @__PURE__ */ new Set();
-  const consider = (text2) => {
+  const consider = (text3) => {
     for (const [name, value] of wanted) {
-      if (text2.includes(value)) hit.add(name);
+      if (text3.includes(value)) hit.add(name);
     }
   };
   const walk5 = (dir, depth) => {
@@ -23266,17 +23275,17 @@ function defeatistExcuseProblem(manifest, secret = {}) {
   const hasRealSecretKeys = Object.entries(secret).some(
     ([name, value]) => value.trim() !== "" && !isBuiltinSkip(name) && !isMachineOnly(value)
   );
-  const checkField = (label, text2) => {
-    if (typeof text2 !== "string" || text2.trim() === "") return;
+  const checkField = (label, text3) => {
+    if (typeof text3 !== "string" || text3.trim() === "") return;
     for (const pattern of DEFEATIST_EXCUSE_PATTERNS) {
-      const m = pattern.exec(text2);
+      const m = pattern.exec(text3);
       if (m !== null) {
         problems.push(`${label} uses a false/defeatist excuse ("${m[0]}"): the sandbox has outbound egress, supports Docker services/workers, and supports local stateful stubs via stubs.ts`);
         break;
       }
     }
     if (hasRealSecretKeys) {
-      const m = NO_KEYS_EXCUSE_PATTERN.exec(text2);
+      const m = NO_KEYS_EXCUSE_PATTERN.exec(text3);
       if (m !== null) {
         problems.push(`${label} claims "${m[0]}", but FACTORY_SANDBOX_ENV provides dev keys that can be wired via secret references`);
       }
@@ -23686,19 +23695,19 @@ function runObserved(workspace, command, env, timeoutMs, trace2) {
 }
 function parseStraceTrace(traceFile, workspace) {
   if (!existsSync11(traceFile)) return null;
-  let text2 = "";
+  let text3 = "";
   try {
-    text2 = readFileSync12(traceFile, "utf8");
+    text3 = readFileSync12(traceFile, "utf8");
   } catch {
     return null;
   }
-  if (text2.trim() === "") return null;
+  if (text3.trim() === "") return null;
   const root = resolve(workspace);
   const cacheRel = normalizeRel(COMMAND_CACHE_DIR);
   const reads = /* @__PURE__ */ new Set();
   const outsideReads = /* @__PURE__ */ new Set();
   const outsideWrites = /* @__PURE__ */ new Set();
-  for (const line of text2.split("\n")) {
+  for (const line of text3.split("\n")) {
     const call = /^(?:\[pid\s+)?\d*\]?\s*(?:<\.\.\.\s+)?([a-z0-9_]+)[( ]/.exec(line.trim());
     if (call === null) continue;
     const name = call[1] ?? "";
@@ -23870,14 +23879,14 @@ function since(t0) {
   return Math.round((Date.now() - t0) / 100) / 10;
 }
 function tailOf(buf, tailLines = 40, headLines = 25) {
-  const text2 = (buf ?? "").toString().trim();
-  if (text2 === "") return "";
-  const all = text2.split(/\r?\n/);
+  const text3 = (buf ?? "").toString().trim();
+  if (text3 === "") return "";
+  const all = text3.split(/\r?\n/);
   if (all.length <= headLines + tailLines) {
-    if (text2.length <= 14e3) return text2;
-    return `${text2.slice(0, 5e3)}
-... [truncated ${text2.length - 13e3} chars] ...
-${text2.slice(-8e3)}`;
+    if (text3.length <= 14e3) return text3;
+    return `${text3.slice(0, 5e3)}
+... [truncated ${text3.length - 13e3} chars] ...
+${text3.slice(-8e3)}`;
   }
   const head = all.slice(0, headLines).join("\n").slice(0, 5e3);
   const tail2 = all.slice(-tailLines).join("\n").slice(-8e3);
@@ -24223,9 +24232,9 @@ function closedEnv(workspace) {
   if (!existsSync12(file)) return null;
   return { ...shellBase(), ...parseDotenv(readFileSync13(file, "utf8")) };
 }
-function parseDotenv(text2) {
+function parseDotenv(text3) {
   const out = {};
-  const lines = text2.split(/\r?\n/);
+  const lines = text3.split(/\r?\n/);
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i] ?? "";
     const trimmed = line.trim();
@@ -25298,17 +25307,17 @@ function tailOfFile(path5, lines) {
 }
 function appLogFor(path5, sandboxEnv2, lines) {
   if (!existsSync12(path5)) return null;
-  const text2 = tailOfFile(path5, lines);
+  const text3 = tailOfFile(path5, lines);
   let started = [];
   try {
     const parsed = JSON.parse(readFileSync13(join15(dirname2(path5), REDACT_FILE), "utf8"));
     if (Array.isArray(parsed)) started = parsed.filter((v) => typeof v === "string");
   } catch {
   }
-  return redactValues(text2, [...Object.values(parseDotenv(sandboxEnv2)), ...started]);
+  return redactValues(text3, [...Object.values(parseDotenv(sandboxEnv2)), ...started]);
 }
-function redactValues(text2, secrets) {
-  let out = text2;
+function redactValues(text3, secrets) {
+  let out = text3;
   const values = [...new Set(secrets)].filter((v) => v.length >= 6).sort((a, b) => b.length - a.length);
   for (const v of values) out = out.split(v).join("[redacted]");
   return out;
@@ -25981,9 +25990,9 @@ async function amendmentBlockers(gh, pr, mode, settings = {}) {
   const manifest = ".factory/sandbox/manifest.json";
   const branch = await gh.defaultBranch();
   const read = async (ref2) => {
-    const text2 = await gh.fileAtRef(manifest, ref2).catch(ifBroken("the sandbox record", null, "It is taken as not there."));
+    const text3 = await gh.fileAtRef(manifest, ref2).catch(ifBroken("the sandbox record", null, "It is taken as not there."));
     try {
-      return text2 === null ? null : JSON.parse(text2);
+      return text3 === null ? null : JSON.parse(text3);
     } catch {
       return null;
     }
@@ -26096,11 +26105,11 @@ __export(awf_cost_exports, {
 });
 import { existsSync as existsSync13, readFileSync as readFileSync14 } from "node:fs";
 import { join as join16 } from "node:path";
-function awfCost(text2, fallbackModel) {
+function awfCost(text3, fallbackModel) {
   let usd2 = 0;
   let requests = 0;
   const t = { in: 0, out: 0, cached: 0, cacheWrite: 0 };
-  for (const line of text2.split("\n")) {
+  for (const line of text3.split("\n")) {
     if (line.trim() === "") continue;
     let o;
     try {
@@ -26166,13 +26175,13 @@ __export(budget_stop_exports, {
 });
 import { existsSync as existsSync14, readFileSync as readFileSync15, writeFileSync as writeFileSync6 } from "node:fs";
 import { join as join17 } from "node:path";
-function budgetRefusal(text2) {
-  const m = REFUSAL.exec(text2.trim());
+function budgetRefusal(text3) {
+  const m = REFUSAL.exec(text3.trim());
   return m === null ? null : fromCredits(m[1], m[2]);
 }
-function records(text2) {
+function records(text3) {
   const out = [];
-  for (const line of text2.split("\n")) {
+  for (const line of text3.split("\n")) {
     if (!line.trimStart().startsWith("{")) continue;
     try {
       out.push(JSON.parse(line));
@@ -26262,8 +26271,8 @@ var init_budget_stop = __esm({
 });
 
 // src/lib/stream-events.ts
-function clip(text2, max = MAX) {
-  const one = text2.replace(/\s+/g, " ").trim();
+function clip(text3, max = MAX) {
+  const one = text3.replace(/\s+/g, " ").trim();
   return one.length <= max ? one : `${one.slice(0, max - 1)}\u2026`;
 }
 function shortPath(p) {
@@ -26324,9 +26333,9 @@ function resultText(content) {
   if (Array.isArray(content)) return content.map((c) => typeof c === "object" && c !== null && typeof c.text === "string" ? c.text : "").join("\n");
   return "";
 }
-function activityFrom(text2) {
+function activityFrom(text3) {
   const out = [];
-  for (const line of text2.split("\n")) {
+  for (const line of text3.split("\n")) {
     const t = line.trim();
     if (!t.startsWith("{")) continue;
     let ev;
@@ -26442,8 +26451,8 @@ __export(candidate_rules_exports, {
   ruleFromText: () => ruleFromText,
   stripQuotes: () => stripQuotes
 });
-function ruleFromText(text2) {
-  let t = (text2 ?? "").replace(/```[\s\S]*?```/g, " ").replace(/`([^`]*)`/g, "$1").replace(/[*_#>]+/g, " ").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\s+/g, " ").trim();
+function ruleFromText(text3) {
+  let t = (text3 ?? "").replace(/```[\s\S]*?```/g, " ").replace(/`([^`]*)`/g, "$1").replace(/[*_#>]+/g, " ").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\s+/g, " ").trim();
   if (t === "") return null;
   const first = /^.+?[.!?](?=\s|$)/.exec(t)?.[0];
   if (first !== void 0) t = first;
@@ -26523,8 +26532,8 @@ function roleOf(rec) {
   if (rec["role"] === "user" || message?.["role"] === "user" || rec["type"] === "user") return "user";
   return null;
 }
-function stripBlocks(text2, tags) {
-  let out = text2;
+function stripBlocks(text3, tags) {
+  let out = text3;
   let removed = false;
   for (const tag of tags) {
     const re2 = new RegExp(`<${tag}(?:\\s[^>]*)?>[\\s\\S]*?</${tag}>`, "gi");
@@ -26575,9 +26584,9 @@ var init_claude = __esm({
         if (origin !== void 0 && origin !== "human") {
           return { author: "harness", confidence: "marked" };
         }
-        const text2 = pullText(rec);
-        if (text2 === null) return null;
-        const { text: rest, removed } = stripBlocks(text2, CLAUDE_INJECTED_TAGS);
+        const text3 = pullText(rec);
+        if (text3 === null) return null;
+        const { text: rest, removed } = stripBlocks(text3, CLAUDE_INJECTED_TAGS);
         if (removed && rest === "") return { author: "harness", confidence: "inferred" };
         if (CONTINUATION.test(rest) || HARNESS_LEAD.test(rest)) return { author: "harness", confidence: "inferred" };
         const certain = asRecord(rec["message"]) !== null && (origin === "human" || origin === void 0 && rec["userType"] === "external");
@@ -26612,16 +26621,16 @@ var init_cursor = __esm({
       id: "cursor",
       attribute(rec) {
         if (roleOf(rec) !== "user") return null;
-        const text2 = pullText(rec);
-        if (text2 === null) return null;
-        if (/<user_query>/.test(text2)) {
-          return { author: "person", confidence: "marked", text: unwrapUserQuery(text2) };
+        const text3 = pullText(rec);
+        if (text3 === null) return null;
+        if (/<user_query>/.test(text3)) {
+          return { author: "person", confidence: "marked", text: unwrapUserQuery(text3) };
         }
-        const { text: rest, removed } = stripBlocks(text2, CURSOR_CONTEXT_TAGS);
+        const { text: rest, removed } = stripBlocks(text3, CURSOR_CONTEXT_TAGS);
         if (removed) {
           return rest === "" ? { author: "harness", confidence: "inferred" } : { author: "person", confidence: "unknown", text: rest };
         }
-        return { author: "person", confidence: "unknown", text: unwrapUserQuery(text2) };
+        return { author: "person", confidence: "unknown", text: unwrapUserQuery(text3) };
       }
     };
   }
@@ -26853,9 +26862,9 @@ function turnFromLine(line, adapter) {
   const rec = value;
   const said3 = adapter.attribute(rec);
   if (said3 === null) return null;
-  const text2 = (said3.text ?? pullText(rec) ?? "").trim();
-  if (text2 === "" && said3.author === "person") return null;
-  return { text: text2, author: said3.author, confidence: said3.confidence };
+  const text3 = (said3.text ?? pullText(rec) ?? "").trim();
+  if (text3 === "" && said3.author === "person") return null;
+  return { text: text3, author: said3.author, confidence: said3.confidence };
 }
 function turnsFromTranscript(file, adapter = defaultAdapter, maxBytes) {
   let raw;
@@ -26953,8 +26962,8 @@ var init_mine_stores = __esm({
 });
 
 // src/commands/corrections.ts
-function noInstructionReason(text2) {
-  const t = text2.trim();
+function noInstructionReason(text3) {
+  const t = text3.trim();
   if (t === "") return "empty";
   if (MACHINE_START.test(t)) return "a notification, not an instruction";
   const lines = t.split(/\r?\n/).filter((l) => l.trim() !== "");
@@ -26968,25 +26977,25 @@ function noInstructionReason(text2) {
   }
   return null;
 }
-function isApprovalOnly(text2) {
-  const t = text2.trim();
+function isApprovalOnly(text3) {
+  const t = text3.trim();
   if (t === "") return true;
   return t.split(/\s+/).length <= 8 && APPROVAL.test(t);
 }
-function classifyCorrection(text2, kind) {
+function classifyCorrection(text3, kind) {
   if (kind === "human_push") {
     return { correction: true, confidence: 1, why: "a person changed the branch the agent wrote" };
   }
-  if (isApprovalOnly(text2)) return { correction: false, confidence: 0, why: "an approval or an acknowledgement" };
+  if (isApprovalOnly(text3)) return { correction: false, confidence: 0, why: "an approval or an acknowledgement" };
   if (kind !== "change_request") {
-    const none = noInstructionReason(text2);
+    const none = noInstructionReason(text3);
     if (none !== null) return { correction: false, confidence: 0, why: none };
   }
   if (kind === "change_request") {
     return { correction: true, confidence: 0.9, why: "a change request" };
   }
-  const scored = scoreCorrection(text2);
-  const asks = REQUESTS.find((re2) => re2.test(text2));
+  const scored = scoreCorrection(text3);
+  const asks = REQUESTS.find((re2) => re2.test(text3));
   if (kind === "local_session") {
     return scored.confidence >= 0.4 ? { correction: true, confidence: scored.confidence, why: scored.signals.join(", ") } : { correction: false, confidence: scored.confidence, why: "thinking aloud, not correcting" };
   }
@@ -27000,12 +27009,12 @@ function classifyCorrection(text2, kind) {
   return { correction: false, confidence: scored.confidence, why: "a question or a remark, not a request to change" };
 }
 function recordOf(input) {
-  const text2 = redact(input.text.trim()).slice(0, TEXT_CAP);
+  const text3 = redact(input.text.trim()).slice(0, TEXT_CAP);
   return {
     at: input.at,
     by: input.by,
     kind: input.kind,
-    text: text2,
+    text: text3,
     ...input.url === void 0 ? {} : { url: input.url }
   };
 }
@@ -27240,22 +27249,22 @@ var init_local_hook = __esm({
 // src/commands/mine.ts
 import { execFile as execFile3 } from "node:child_process";
 import { promisify as promisify2 } from "node:util";
-function scoreCorrection(text2) {
+function scoreCorrection(text3) {
   const signals = [];
   let total = 0;
   for (const s of SIGNALS) {
-    if (s.re.test(text2)) {
+    if (s.re.test(text3)) {
       signals.push(s.name);
       total += s.weight;
     }
   }
-  const words2 = text2.trim().split(/\s+/).length;
+  const words2 = text3.trim().split(/\s+/).length;
   if (words2 < 3) total *= 0.3;
   if (words2 > 200) total *= 0.5;
   return { confidence: Math.min(1, total), signals };
 }
-function correctionTarget(text2) {
-  const signals = FACTORY_SIGNALS.filter((re2) => re2.test(text2)).map((re2) => re2.source.slice(0, 28));
+function correctionTarget(text3) {
+  const signals = FACTORY_SIGNALS.filter((re2) => re2.test(text3)).map((re2) => re2.source.slice(0, 28));
   return { target: signals.length > 0 ? "factory" : "repo", signals };
 }
 async function listSessions(opts) {
@@ -27274,8 +27283,8 @@ async function listSessions(opts) {
     note: sessions.length === 0 ? `No Claude Code or Cursor transcripts for this checkout. Looked in: ${look.lookedIn.join("; ")}.` : `${sessions.length} session(s) found. Nothing past the opening line has been read: exclude any you would rather keep private, then mining reads only the rest.`
   };
 }
-function redact(text2) {
-  let out = text2;
+function redact(text3) {
+  let out = text3;
   for (const s of SECRETS) {
     out = typeof s.as === "string" ? out.replace(s.re, s.as) : out.replace(s.re, s.as);
   }
@@ -27367,10 +27376,10 @@ async function mineCorrections(opts) {
     } catch {
     }
     const turns = userTurnsFromTranscript(session.file, void 0, adapterFor(session.source));
-    turns.forEach((text2, index) => {
-      const { confidence, signals } = scoreCorrection(text2);
+    turns.forEach((text3, index) => {
+      const { confidence, signals } = scoreCorrection(text3);
       if (confidence < threshold) return;
-      const clean = redact(text2).trim();
+      const clean = redact(text3).trim();
       if (clean === "" || heard.has(clean)) return;
       const key = `${session.session}:${index}:${clean.slice(0, 40)}`;
       const existing = seen.get(key);
@@ -27422,8 +27431,8 @@ function clusterCorrections(corrections2) {
     occurrences: cl.items.length
   })).sort((a, b) => b.occurrences - a.occurrences || b.corrections[0].confidence - a.corrections[0].confidence);
 }
-function proposedFix(text2) {
-  const t = text2.toLowerCase();
+function proposedFix(text3) {
+  const t = text3.toLowerCase();
   if (/\b(type|types|interface|signature|argument|parameter|return|enum|schema)\b/.test(t)) {
     return "api_change";
   }
@@ -27668,8 +27677,8 @@ function activityPath(actionsRun, role, attempt, existing) {
 }
 function redactor(values) {
   const vs = [...new Set(values)].filter((v) => v.length >= 6).sort((a, b) => b.length - a.length);
-  return (text2) => {
-    let out = text2;
+  return (text3) => {
+    let out = text3;
     for (const v of vs) out = out.split(v).join("[redacted]");
     return redact(out);
   };
@@ -27983,7 +27992,7 @@ var init_live = __esm({
       }
       /** Read what is new. Returns whether anything changed. */
       read() {
-        const { text: text2, offset } = this.io.readLog(this.offset);
+        const { text: text3, offset } = this.io.readLog(this.offset);
         this.offset = offset;
         const at = this.io.now().toISOString();
         const phases = [];
@@ -27998,7 +28007,7 @@ var init_live = __esm({
             }
           }
         }
-        const fresh = [...phases, ...activityFrom(text2).map((a) => ({ ...a, text: this.clean(a.text), at }))];
+        const fresh = [...phases, ...activityFrom(text3).map((a) => ({ ...a, text: this.clean(a.text), at }))];
         const spent = awfCost(this.io.readUsage())?.usd ?? null;
         let changed = fresh.length > 0;
         let finished = this.state.finished;
@@ -28207,12 +28216,12 @@ var init_phase = __esm({
 });
 
 // src/lib/untrusted.ts
-function neutraliseBoundary(text2) {
-  return text2.replace(new RegExp(`<\\s*(/?)\\s*${UNTRUSTED_TAG}`, "gi"), (_m, slash) => `[${slash}${UNTRUSTED_TAG}`);
+function neutraliseBoundary(text3) {
+  return text3.replace(new RegExp(`<\\s*(/?)\\s*${UNTRUSTED_TAG}`, "gi"), (_m, slash) => `[${slash}${UNTRUSTED_TAG}`);
 }
-function untrustedBlock(source, text2) {
+function untrustedBlock(source, text3) {
   const label = neutraliseBoundary(source).replace(/["\r\n<>]/g, " ").trim();
-  const body = text2 === null || text2 === void 0 || text2.trim() === "" ? "(none)" : neutraliseBoundary(text2);
+  const body = text3 === null || text3 === void 0 || text3.trim() === "" ? "(none)" : neutraliseBoundary(text3);
   return `<${UNTRUSTED_TAG} source="${label}">
 ${body}
 </${UNTRUSTED_TAG}>`;
@@ -28269,6 +28278,9 @@ function summaryAgreed(s) {
     ...s.goal === void 0 || s.goal.trim() === "" ? {} : { goal: s.goal }
   };
 }
+function promiseProblems(promises) {
+  return promises.flatMap((p, i) => p.length > PROMISE_MAX_CHARS ? [`Promise ${i + 1} is ${p.length} characters; the most is ${PROMISE_MAX_CHARS}.`] : []);
+}
 var SUMMARY_MARK_START, SUMMARY_DATA_OPEN, SUMMARY_MARK, CLOSE, embed, DETAILS_ON_GITHUB, PROMISE_MAX_CHARS, TALK_LIMIT_USD;
 var init_summary = __esm({
   "../shared/dist/summary.js"() {
@@ -28292,11 +28304,76 @@ function reportSummary(reports) {
   const author = reports.find((r) => AUTHOR_ROLES.includes(r.role));
   return author?.report?.summary ?? [];
 }
-var AUTHOR_ROLES;
+function upgradePrReportV1(old) {
+  const failed = old["verdict"] === "fail";
+  const out = { schema: "pr-report/2" };
+  for (const key of ["summary", "blocks", "focus", "technical", "conceptual", "documents"]) {
+    if (old[key] !== void 0)
+      out[key] = old[key];
+  }
+  const answers = (Array.isArray(old["answers"]) ? old["answers"] : []).filter(isDoc).map((a) => {
+    const files2 = Array.isArray(a["files"]) ? { files: a["files"] } : {};
+    const reason = text(a["reason"]) ?? NO_REASON;
+    if (a["answer"] === "fulfilled") {
+      return { promise: a["promise"], answer: "holds", seen: "tests", evidence: text(a["evidence"]) ?? reason, ...files2 };
+    }
+    if (a["answer"] === "unfulfilled")
+      return { promise: a["promise"], answer: "broken", why: reason, ...files2 };
+    return { promise: a["promise"], answer: "not_checked", why: reason };
+  });
+  if (old["answers"] !== void 0)
+    out["answers"] = answers;
+  const problems = [];
+  const keep = (list) => Array.isArray(list) ? list.filter(isDoc) : [];
+  for (const f of keep(old["findings"])) {
+    problems.push({
+      what: text(f["check"]) ?? NO_REASON,
+      ...text(f["route"]) === null ? {} : { where: f["route"] },
+      ...text(f["expected"]) === null ? {} : { expected: f["expected"] },
+      ...text(f["observed"]) === null ? {} : { observed: f["observed"] },
+      ...Array.isArray(f["evidence"]) ? { files: f["evidence"] } : {},
+      blocks: failed,
+      next: "retry"
+    });
+  }
+  for (const e of keep(old["obvious_errors"])) {
+    problems.push({
+      what: text(e["what"]) ?? NO_REASON,
+      ...text(e["where"]) === null ? {} : { where: e["where"] },
+      ...Array.isArray(e["files"]) ? { files: e["files"] } : {},
+      blocks: failed,
+      next: "retry"
+    });
+  }
+  for (const n of keep(old["not_done"])) {
+    const person = n["next"] === "needs_person";
+    problems.push({
+      what: text(n["what"]) ?? NO_REASON,
+      blocks: true,
+      next: person ? "needs_person" : "retry",
+      ...person ? { need: text(n["need"]) ?? "a person to say how" } : {}
+    });
+  }
+  if (failed && problems.length === 0 && answers.every((a) => a["answer"] === "holds")) {
+    problems.push({ what: "An earlier release judged this change as failing and did not record why", blocks: true, next: "retry" });
+  }
+  if (problems.length > 0)
+    out["problems"] = problems.slice(0, 20);
+  return out;
+}
+function upgradeStoredReport(stored) {
+  if (stored === null || !isDoc(stored.report) || stored.report["schema"] !== "pr-report/1")
+    return stored;
+  return { ...stored, report: upgradePrReportV1(stored.report) };
+}
+var AUTHOR_ROLES, isDoc, text, NO_REASON;
 var init_report = __esm({
   "../shared/dist/report.js"() {
     "use strict";
     AUTHOR_ROLES = ["builder", "hardener", "setup"];
+    isDoc = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
+    text = (x) => typeof x === "string" && x.trim() !== "" ? x : null;
+    NO_REASON = "recorded by an earlier release";
   }
 });
 
@@ -28631,8 +28708,8 @@ ${untrustedBlock("their answer", t.text)}`);
   }
   return lines.join("\n");
 }
-function saneComment(text2, limit3 = 6e4) {
-  return redact(text2).replace(/<!--\s*bsf:[\s\S]*?-->/gi, "").replace(/(^|[^\w`])@([A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?)\b/g, "$1$2").trim().slice(0, limit3);
+function saneComment(text3, limit3 = 6e4) {
+  return redact(text3).replace(/<!--\s*bsf:[\s\S]*?-->/gi, "").replace(/(^|[^\w`])@([A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?)\b/g, "$1$2").trim().slice(0, limit3);
 }
 async function postOnce(gh, issue, body) {
   const since2 = new Date(Date.now() - 15 * 6e4).toISOString();
@@ -28863,12 +28940,12 @@ var init_request_history = __esm({
 });
 
 // src/lib/readable.ts
-function parseJudged(text2) {
-  const start = text2.indexOf("{");
-  const end = text2.lastIndexOf("}");
+function parseJudged(text3) {
+  const start = text3.indexOf("{");
+  const end = text3.lastIndexOf("}");
   if (start < 0 || end <= start) return null;
   try {
-    const raw = JSON.parse(text2.slice(start, end + 1));
+    const raw = JSON.parse(text3.slice(start, end + 1));
     if (typeof raw["ok"] !== "boolean") return null;
     const reason = typeof raw["reason"] === "string" ? raw["reason"].trim() : "";
     if (!raw["ok"] && reason === "") return null;
@@ -28877,11 +28954,11 @@ function parseJudged(text2) {
     return null;
   }
 }
-async function judgeReadable(complete, kind, text2) {
-  if (text2.trim() === "") return { ok: true, reason: "" };
+async function judgeReadable(complete, kind, text3) {
+  if (text3.trim() === "") return { ok: true, reason: "" };
   const done = await complete(JUDGE_SYSTEM, `This is ${kind}:
 
-${text2}`).catch((e) => ({ text: "", error: e instanceof Error ? e.message : String(e) }));
+${text3}`).catch((e) => ({ text: "", error: e instanceof Error ? e.message : String(e) }));
   if (done === null || done.error !== void 0) {
     factoryBroke(`the check that ${kind} reads clearly could not run (${done?.error ?? "no answer from the model"}). It is shown as written.`);
     return { ok: true, reason: "" };
@@ -28901,12 +28978,12 @@ async function readableLines(complete, rewriter, kind, what, lines) {
   const second = await judgeReadable(complete, kind, again.join("\n"));
   return second.ok ? { lines: again, note: rewroteToRead(what) } : { lines, note: hardToFollow(what, first.reason) };
 }
-function readLines(text2, max) {
-  const start = text2.indexOf("{");
-  const end = text2.lastIndexOf("}");
+function readLines(text3, max) {
+  const start = text3.indexOf("{");
+  const end = text3.lastIndexOf("}");
   if (start < 0 || end <= start) return null;
   try {
-    const raw = JSON.parse(text2.slice(start, end + 1));
+    const raw = JSON.parse(text3.slice(start, end + 1));
     const out = Array.isArray(raw.lines) ? raw.lines.filter((l) => typeof l === "string" && l.trim() !== "").map((l) => l.trim()) : [];
     return out.length > 0 && out.length <= max ? out : null;
   } catch {
@@ -28915,8 +28992,8 @@ function readLines(text2, max) {
 }
 function modelRewriter(complete) {
   return {
-    async shorter(text2, max, what) {
-      let current = text2;
+    async shorter(text3, max, what) {
+      let current = text3;
       for (let i = 0; i < TRIES; i++) {
         const done = await complete(SHORTER_SYSTEM, `${what} is ${current.length} characters. The limit is ${max}. Rewrite it in at most ${Math.floor(max * 0.9)} characters.
 
@@ -28999,8 +29076,8 @@ async function annotationOf(gh, job) {
   const id = checkRunId(job.check_run_url);
   if (id === null) return null;
   const list = await gh.get(`repos/${gh.repo}/check-runs/${id}/annotations`).catch(ifBroken("the annotations of a job", [], "The explanation has none."));
-  const text2 = list.map((a) => (a.message ?? a.title ?? "").trim()).filter((m) => m !== "").join(" ");
-  return text2 === "" ? null : text2.slice(0, 600);
+  const text3 = list.map((a) => (a.message ?? a.title ?? "").trim()).filter((m) => m !== "").join(" ");
+  return text3 === "" ? null : text3.slice(0, 600);
 }
 async function gatherEvidence(opts) {
   const never = opts.jobs.filter(neverStarted);
@@ -29012,13 +29089,13 @@ async function gatherEvidence(opts) {
     recorded: opts.recorded === void 0 || opts.recorded === null || opts.recorded.trim() === "" ? null : opts.recorded.trim().slice(0, 600)
   };
 }
-function parseExplanation(text2) {
-  const start = text2.indexOf("{");
-  const end = text2.lastIndexOf("}");
+function parseExplanation(text3) {
+  const start = text3.indexOf("{");
+  const end = text3.lastIndexOf("}");
   if (start < 0 || end <= start) return null;
   let raw;
   try {
-    raw = JSON.parse(text2.slice(start, end + 1));
+    raw = JSON.parse(text3.slice(start, end + 1));
   } catch {
     return null;
   }
@@ -29256,14 +29333,14 @@ function breakpoints(ctx, files2, unit) {
     const tailwind = /(^|\/)tailwind\.config\.[cm]?[jt]s$/.test(f);
     if (!WEB_EXT.test(f) && !tailwind) continue;
     scanned++;
-    const text2 = ctx.read(f, 1e5);
-    for (const m of text2.matchAll(PX_RE)) {
+    const text3 = ctx.read(f, 1e5);
+    for (const m of text3.matchAll(PX_RE)) {
       const n = Number(m[1]);
       found.add(Math.round(m[2].toLowerCase() === "px" ? n : n * 16));
     }
-    if (!/\.(css|scss|sass|less|styl)$/.test(f)) for (const m of text2.matchAll(CMP_RE)) found.add(Number(m[1]));
+    if (!/\.(css|scss|sass|less|styl)$/.test(f)) for (const m of text3.matchAll(CMP_RE)) found.add(Number(m[1]));
     if (tailwind) {
-      const block = /screens\s*:\s*\{([^}]*)\}/.exec(text2)?.[1] ?? "";
+      const block = /screens\s*:\s*\{([^}]*)\}/.exec(text3)?.[1] ?? "";
       for (const m of block.matchAll(/['"]?[\w-]+['"]?\s*:\s*['"](\d+)px['"]/g)) found.add(Number(m[1]));
     }
   }
@@ -29278,9 +29355,9 @@ function terminalWidth(ctx, dir, files2) {
   const found = /* @__PURE__ */ new Set();
   const cands = files2.filter((f) => /\.(go|rs|py|ts|js|java|kt|cs|rb|md)$/.test(f)).slice(0, 300);
   for (const f of [...cands, ...ctx.files.filter((x) => dirOf(x) === dir && /^readme/i.test(basename(x)))]) {
-    const text2 = ctx.read(f, 1e5);
-    for (const m of text2.matchAll(/\b(\d{2,3})[- ]?(?:columns|cols)\b/gi)) found.add(Number(m[1]));
-    for (const m of text2.matchAll(/(?:min|max)[_-]?(?:term(?:inal)?[_-]?)?(?:width|cols|columns)\s*[=:]\s*(\d{2,3})\b/gi)) found.add(Number(m[1]));
+    const text3 = ctx.read(f, 1e5);
+    for (const m of text3.matchAll(/\b(\d{2,3})[- ]?(?:columns|cols)\b/gi)) found.add(Number(m[1]));
+    for (const m of text3.matchAll(/(?:min|max)[_-]?(?:term(?:inal)?[_-]?)?(?:width|cols|columns)\s*[=:]\s*(\d{2,3})\b/gi)) found.add(Number(m[1]));
   }
   const widths = [...found].filter((n) => n >= 20 && n <= 400).sort((a, b) => a - b);
   return widths.length === 0 ? null : widths.map((w) => ({ label: `${w} columns`, width: w, height: null, unit: "columns" }));
@@ -29305,12 +29382,12 @@ function discoverSurfaces(root) {
   const surface = (kind, name, dir, paths, start, files2, extra = {}) => add2({ kind, name, paths, start, sizes: sized(kind, dir, files2), ...extra });
   for (const f of ctx.files.filter((x) => basename(x) === "pubspec.yaml")) {
     const dir = dirOf(f);
-    const text2 = ctx.read(f);
-    if (!/^\s*flutter\s*:/m.test(text2) && !/sdk:\s*flutter/.test(text2)) continue;
+    const text3 = ctx.read(f);
+    if (!/^\s*flutter\s*:/m.test(text3) && !/sdk:\s*flutter/.test(text3)) continue;
     claimed.push(dir);
     const has2 = (d) => ctx.files.some((x) => x.startsWith(`${join22(dir, d)}/`));
     const mobile = has2("android") || has2("ios") || !(has2("windows") || has2("linux") || has2("macos"));
-    const name = /^name:\s*(\S+)/m.exec(text2)?.[1] ?? nameFor(dir);
+    const name = /^name:\s*(\S+)/m.exec(text3)?.[1] ?? nameFor(dir);
     surface(mobile ? "mobile_screen" : "desktop_window", name, dir, [join22(dir, "lib") + "/**"], cd(dir, "flutter run"), owned(ctx, dir));
   }
   for (const dir of ctx.manifestDirs) {
@@ -29507,23 +29584,23 @@ function discoverSurfaces(root) {
   }
   for (const f of ctx.files.filter((x) => x.endsWith(".csproj") || x.endsWith(".fsproj"))) {
     const dir = dirOf(f);
-    const text2 = ctx.read(f, 5e4);
+    const text3 = ctx.read(f, 5e4);
     const mine = ctx.files.filter((x) => inDir(x, dir));
     const name = basename(f).replace(/\.[cf]sproj$/, "");
-    if (/<UseMaui>\s*true/i.test(text2)) surface("mobile_screen", name, dir, [globOf(dir)], cd(dir, "dotnet build -t:Run"), mine);
-    else if (/<UseWPF>\s*true|<UseWindowsForms>\s*true|Avalonia|Uno\.WinUI/i.test(text2)) surface("desktop_window", name, dir, [globOf(dir)], cd(dir, "dotnet run"), mine);
-    else if (/Microsoft\.NET\.Sdk\.Web|Sdk\.Razor/i.test(text2)) {
+    if (/<UseMaui>\s*true/i.test(text3)) surface("mobile_screen", name, dir, [globOf(dir)], cd(dir, "dotnet build -t:Run"), mine);
+    else if (/<UseWPF>\s*true|<UseWindowsForms>\s*true|Avalonia|Uno\.WinUI/i.test(text3)) surface("desktop_window", name, dir, [globOf(dir)], cd(dir, "dotnet run"), mine);
+    else if (/Microsoft\.NET\.Sdk\.Web|Sdk\.Razor/i.test(text3)) {
       const tpl = mine.filter((x) => /\.(cshtml|razor)$/.test(x));
       if (tpl.length > 0) surface("web_page", name, dir, globsFor(tpl), cd(dir, "dotnet run"), mine);
       else add2({ kind: "api_only", name, paths: [globOf(dir)], start: cd(dir, "dotnet run"), sizes: null });
-    } else if (/Spectre\.Console|Terminal\.Gui|System\.CommandLine|CommandLineParser|Cocona/i.test(text2)) surface("terminal_session", name, dir, [globOf(dir)], cd(dir, "dotnet run"), mine);
+    } else if (/Spectre\.Console|Terminal\.Gui|System\.CommandLine|CommandLineParser|Cocona/i.test(text3)) surface("terminal_session", name, dir, [globOf(dir)], cd(dir, "dotnet run"), mine);
   }
   for (const f of ctx.files.filter((x) => /\.xcodeproj\/project\.pbxproj$/.test(x))) {
     const dir = dirOf(dirOf(f));
     if (claimed.some((c) => inDir(dir, c))) continue;
-    const text2 = ctx.read(f, 3e5);
-    if (!/com\.apple\.product-type\.application/.test(text2)) continue;
-    const mac = /SDKROOT\s*=\s*macosx/.test(text2) && !/SDKROOT\s*=\s*iphoneos/.test(text2);
+    const text3 = ctx.read(f, 3e5);
+    if (!/com\.apple\.product-type\.application/.test(text3)) continue;
+    const mac = /SDKROOT\s*=\s*macosx/.test(text3) && !/SDKROOT\s*=\s*iphoneos/.test(text3);
     const name = basename(dirOf(f)).replace(/\.xcodeproj$/, "");
     surface(mac ? "desktop_window" : "mobile_screen", name, dir, [globOf(dir)], null, ctx.files.filter((x) => inDir(x, dir)));
   }
@@ -29834,8 +29911,8 @@ function judgeRequest(input) {
           lines.push(`  (the picture follows, labelled ${c.file})`);
         } else lines.push(`  (not shown: a question carries at most ${MAX_IMAGES} pictures)`);
       } else if (b.type === "text") {
-        const text2 = b.text.length > MAX_CAPTURE_TEXT ? b.text.slice(0, MAX_CAPTURE_TEXT) : b.text;
-        lines.push(untrustedBlock(`the capture ${c.file}`, text2), ...b.cut || b.text.length > MAX_CAPTURE_TEXT ? ["  (this text was cut to fit)"] : []);
+        const text3 = b.text.length > MAX_CAPTURE_TEXT ? b.text.slice(0, MAX_CAPTURE_TEXT) : b.text;
+        lines.push(untrustedBlock(`the capture ${c.file}`, text3), ...b.cut || b.text.length > MAX_CAPTURE_TEXT ? ["  (this text was cut to fit)"] : []);
       } else lines.push(`  (not shown: ${b.why})`);
       lines.push("");
     }
@@ -29849,13 +29926,13 @@ function judgeRequest(input) {
   lines.push(`Surfaces to answer: ${input.surfaces.map((s) => `"${s.name}"`).join(", ")}.`);
   return { system: SYSTEM2, user: lines.join("\n"), images };
 }
-function parseAnswer(text2, ask) {
-  const start = text2.indexOf("{");
-  const end = text2.lastIndexOf("}");
+function parseAnswer(text3, ask) {
+  const start = text3.indexOf("{");
+  const end = text3.lastIndexOf("}");
   if (start < 0 || end <= start) return { ok: false, error: "there was no JSON object in it" };
   let doc;
   try {
-    doc = JSON.parse(text2.slice(start, end + 1));
+    doc = JSON.parse(text3.slice(start, end + 1));
   } catch (e) {
     return { ok: false, error: `it was not valid JSON (${e.message})` };
   }
@@ -30088,10 +30165,10 @@ function everyProof(manifest, shown, role, commit) {
   }
   return { ...base, artifacts: [...added, ...base.artifacts] };
 }
-function parseManifest(text2) {
+function parseManifest(text3) {
   let doc;
   try {
-    doc = JSON.parse(text2);
+    doc = JSON.parse(text3);
   } catch (e) {
     return { ok: false, errors: [`the manifest is not valid JSON: ${e instanceof Error ? e.message : String(e)}`] };
   }
@@ -30206,12 +30283,12 @@ import { join as join21, normalize as normalize3 } from "node:path";
 function technicalFloor(files2) {
   return 400 + 120 * Math.min(Math.max(files2, 1), 12);
 }
-function headings(text2, level) {
+function headings(text3, level) {
   const hashes = "#".repeat(level);
-  return text2.split("\n").filter((l) => l.startsWith(`${hashes} `)).map((l) => l.slice(level + 1).trim());
+  return text3.split("\n").filter((l) => l.startsWith(`${hashes} `)).map((l) => l.slice(level + 1).trim());
 }
-function proseBlocks(text2) {
-  const lines = text2.replace(/```[\s\S]*?```/g, "\n").split("\n");
+function proseBlocks(text3) {
+  const lines = text3.replace(/```[\s\S]*?```/g, "\n").split("\n");
   const blocks = [[]];
   for (const line of lines) {
     if (line.trim() === "" || /^\s*(#|\||<)/.test(line)) {
@@ -30224,11 +30301,11 @@ function proseBlocks(text2) {
   }
   return blocks.map((b) => b.join(" ")).filter((b) => b.trim() !== "");
 }
-function sentences(text2) {
-  return proseBlocks(text2).map((b) => b.replace(/`[^`]*`/g, "code").replace(/\s+/g, " ")).flatMap((block) => block.split(/(?<=[.!?])\s+(?=[A-Z0-9"'(])/)).map((s) => s.trim()).filter((s) => words(s) > 0);
+function sentences(text3) {
+  return proseBlocks(text3).map((b) => b.replace(/`[^`]*`/g, "code").replace(/\s+/g, " ")).flatMap((block) => block.split(/(?<=[.!?])\s+(?=[A-Z0-9"'(])/)).map((s) => s.trim()).filter((s) => words(s) > 0);
 }
-function readability(name, text2) {
-  const all = sentences(text2);
+function readability(name, text3) {
+  const all = sentences(text3);
   if (all.length === 0) return [];
   const out = [];
   const long = all.filter((s) => words(s) > SENTENCE_MAX);
@@ -30243,8 +30320,8 @@ function readability(name, text2) {
   }
   return out;
 }
-function section(text2, heading) {
-  const lines = text2.split("\n");
+function section(text3, heading) {
+  const lines = text3.split("\n");
   const start = lines.findIndex((l) => l.startsWith("## ") && norm4(l.slice(3)) === norm4(heading));
   if (start < 0) return "";
   const end = lines.findIndex((l, i) => i > start && l.startsWith("## "));
@@ -30330,7 +30407,7 @@ var init_breakdown = __esm({
     "use strict";
     NOISE2 = /(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|Cargo\.lock|poetry\.lock|go\.sum)$|\.(snap|lock|map)$|(^|\/)\.factory\/verification\/|\.(png|jpe?g|gif|webp|mp4|webm|ico|woff2?)$/i;
     UNFINISHED = /\b(TODO|TBD|FIXME|lorem ipsum|to be written|coming soon)\b/i;
-    words = (text2) => (text2.match(/[\p{L}\p{N}][\p{L}\p{N}'_-]*/gu) ?? []).length;
+    words = (text3) => (text3.match(/[\p{L}\p{N}][\p{L}\p{N}'_-]*/gu) ?? []).length;
     CONCEPTUAL_FLOOR = 400;
     CONCEPTUAL_SECTIONS = [
       "The problem",
@@ -30424,7 +30501,7 @@ would have stopped.
 import { spawnSync as spawnSync7 } from "node:child_process";
 import { readFileSync as readFileSync20 } from "node:fs";
 import { inflateSync } from "node:zlib";
-function parseFreezedetect(text2, durationSeconds) {
+function parseFreezedetect(text3, durationSeconds) {
   const stretches = [];
   let start = null;
   let duration = null;
@@ -30433,7 +30510,7 @@ function parseFreezedetect(text2, durationSeconds) {
     start = null;
     duration = null;
   };
-  for (const line of text2.split(/\r?\n/)) {
+  for (const line of text3.split(/\r?\n/)) {
     const m = /lavfi\.freezedetect\.freeze_(start|duration|end):\s*(-?[\d.]+)/.exec(line);
     if (m === null) continue;
     const v = Number(m[2]);
@@ -30837,6 +30914,7 @@ __export(pr_report_exports, {
   proofPlan: () => proofPlan,
   publishReport: () => publishReport,
   readReportFile: () => readReportFile,
+  readStoredReport: () => readStoredReport,
   renderBlock: () => renderBlock,
   renderReport: () => renderReport,
   renderSetupReport: () => renderSetupReport,
@@ -30865,6 +30943,9 @@ function uselessProof(reports) {
     }
   }
   return out;
+}
+async function readStoredReport(store, workItem, role) {
+  return upgradeStoredReport(await store.data.readJson(reportPath(workItem, role)));
 }
 function inside(dir, rel2) {
   const p = normalize4(join24(dir, rel2));
@@ -30971,10 +31052,10 @@ async function fitReport(raw, rewriter) {
 function keepValidParts(raw) {
   const dropped = [];
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
-    return { report: { schema: "pr-report/1", summary: [], blocks: [] }, dropped: [{ what: "the whole report", why: "it is not a JSON object" }] };
+    return { report: { schema: "pr-report/2", summary: [], blocks: [] }, dropped: [{ what: "the whole report", why: "it is not a JSON object" }] };
   }
   const doc = structuredClone(raw);
-  doc["schema"] = "pr-report/1";
+  doc["schema"] = "pr-report/2";
   if (!Array.isArray(doc["summary"])) doc["summary"] = [];
   if (!Array.isArray(doc["blocks"])) doc["blocks"] = [];
   for (let guard = 0; guard < 400; guard++) {
@@ -31035,7 +31116,7 @@ async function storeReport(opts) {
     parsed = null;
     faults.push(`the factory could not read the ${opts.role}'s report: it is not valid JSON (${e.message}), so none of it could be kept`);
   }
-  const kept = parsed === null ? { report: { schema: "pr-report/1", summary: [], blocks: [] }, dropped: [] } : keepValidParts(parsed);
+  const kept = parsed === null ? { report: { schema: "pr-report/2", summary: [], blocks: [] }, dropped: [] } : keepValidParts(parsed);
   for (const d of kept.dropped) faults.push(`the factory dropped ${d.what} from the ${opts.role}'s report because ${d.why}`);
   const fitted = await fitReport(opts.role === "verifier" ? withVerdictCaptions(kept.report) : kept.report, null);
   const trimmed = [...fitted.rewritten];
@@ -31147,10 +31228,10 @@ function url(repo, stored, rel2, raw) {
   const path5 = `${stored.media_prefix}/${rel2}`.split("/").map(encodeURIComponent).join("/");
   return `https://github.com/${repo}/blob/${stored.media_commit ?? "HEAD"}/${path5}${raw ? "?raw=true" : ""}`;
 }
-function fence(text2, lang) {
-  const ticks = text2.includes("```") ? "````" : "```";
+function fence(text3, lang) {
+  const ticks = text3.includes("```") ? "````" : "```";
   return `${ticks}${lang}
-${text2.replace(/\s+$/, "")}
+${text3.replace(/\s+$/, "")}
 ${ticks}`;
 }
 function renderBlock(repo, stored, b, all = []) {
@@ -31178,15 +31259,15 @@ ${fence(b.mermaid, "mermaid")}`;
     return b.poster !== void 0 ? `[![${b.caption} \u2014 play the video](${url(repo, stored, b.poster, true)})](${video})
 <sub>\u25B6 ${b.caption}${meta} \xB7 [open the video](${video})</sub>` : `\u25B6 [${b.caption} (video)](${video})${meta}`;
   }
-  const text2 = stored.inline[b.file];
-  if (text2 !== void 0) {
+  const text3 = stored.inline[b.file];
+  if (text3 !== void 0) {
     const lang = ext2 === ".json" ? "json" : ext2 === ".yml" || ext2 === ".yaml" ? "yaml" : ext2 === ".xml" || ext2 === ".html" ? ext2.slice(1) : "";
-    const cut = text2.length >= INLINE_CAP ? `
+    const cut = text3.length >= INLINE_CAP ? `
 
 [The whole file](${url(repo, stored, b.file, false)})` : "";
     return `<details open><summary>${b.caption}</summary>
 
-${fence(text2, lang)}${cut}
+${fence(text3, lang)}${cut}
 
 </details>`;
   }
@@ -31400,7 +31481,7 @@ async function publishReport(opts) {
   const store = new FactoryStore(opts.gh);
   const reports = [];
   for (const role of REPORT_ROLES) {
-    const r = await store.data.readJson(reportPath(opts.workItem, role));
+    const r = await readStoredReport(store, opts.workItem, role);
     if (r !== null) reports.push(r);
   }
   const item = await store.get(workItemPath(opts.workItem), "work-item");
@@ -31437,15 +31518,15 @@ async function publishReport(opts) {
   await reportCheck(opts.gh, opts.pr, rendered.problems, rendered.degraded, plan.waitingOn);
   return rendered;
 }
-async function upsertContinued(gh, pr, text2) {
+async function upsertContinued(gh, pr, text3) {
   const comments = await gh.get(`repos/${gh.repo}/issues/${pr}/comments?per_page=100`);
   const mine = comments.find((c) => (c.body ?? "").startsWith(CONTINUED_MARKER));
-  if (text2 === null) {
+  if (text3 === null) {
     if (mine !== void 0) await gh.send("DELETE", `repos/${gh.repo}/issues/comments/${mine.id}`);
     return;
   }
-  if (mine !== void 0) await gh.send("PATCH", `repos/${gh.repo}/issues/comments/${mine.id}`, { body: text2 });
-  else await gh.send("POST", `repos/${gh.repo}/issues/${pr}/comments`, { body: text2 });
+  if (mine !== void 0) await gh.send("PATCH", `repos/${gh.repo}/issues/comments/${mine.id}`, { body: text3 });
+  else await gh.send("POST", `repos/${gh.repo}/issues/${pr}/comments`, { body: text3 });
 }
 function readReportFile(file) {
   let raw;
@@ -31458,9 +31539,9 @@ function readReportFile(file) {
   if (Array.isArray(focusList)) {
     raw.focus = focusList.map((f) => {
       if (typeof f !== "string" || f.trim() === "") return f;
-      const text2 = f.trim();
-      const title = (text2.split(/(?<=[.:;])\s/)[0] ?? text2).slice(0, 80).trim();
-      return { title, detail: text2 };
+      const text3 = f.trim();
+      const title = (text3.split(/(?<=[.:;])\s/)[0] ?? text3).slice(0, 80).trim();
+      return { title, detail: text3 };
     });
   }
   const checked = validate("pr-report", raw);
@@ -31477,7 +31558,7 @@ async function renderSetupReport(opts) {
   const problems = [];
   const notes = [];
   let report;
-  const none = { schema: "pr-report/1", summary: [], blocks: [] };
+  const none = { schema: "pr-report/2", summary: [], blocks: [] };
   if (existsSync19(file)) {
     const parsed = readReportFile(file);
     const complete = opts.complete;
@@ -31700,14 +31781,14 @@ async function readStoredOrBreak(store, path5, what) {
   }
 }
 async function verifierOutcome(store, workItem, commit) {
-  const stored = await readStoredOrBreak(store, reportPath(workItem, "verifier"), "the verifier's report");
+  const stored = upgradeStoredReport(await readStoredOrBreak(store, reportPath(workItem, "verifier"), "the verifier's report"));
   if (stored === null || stored.commit === void 0 || stored.commit !== commit) {
     return { verdict: null, findings: [], stored: null };
   }
   const item = await readStoredOrBreak(store, workItemPath(workItem), "the work item");
   const others = [];
   for (const role of ["builder", "hardener", ACCEPTANCE_ROLE]) {
-    const r = await readStoredOrBreak(store, reportPath(workItem, role), role === ACCEPTANCE_ROLE ? "the acceptance check's result" : `the ${role}'s report`);
+    const r = upgradeStoredReport(await readStoredOrBreak(store, reportPath(workItem, role), role === ACCEPTANCE_ROLE ? "the acceptance check's result" : `the ${role}'s report`));
     if (r !== null && forCommit(r, commit)) others.push(r);
   }
   const { decision: _d, ...outcome2 } = judged(stored, item === null ? [] : await promisesOf(store, { ...item, id: workItem }), others);
@@ -32024,8 +32105,8 @@ function verifierSection(repo, outcome2) {
       observed: f.observed,
       ...f.evidence === void 0 || f.evidence.length === 0 ? {} : {
         evidence: f.evidence.map((file) => {
-          const text2 = stored.inline[file];
-          return { file, url: link(file), ...text2 === void 0 ? {} : { text: text2.slice(0, 3e3) } };
+          const text3 = stored.inline[file];
+          return { file, url: link(file), ...text3 === void 0 ? {} : { text: text3.slice(0, 3e3) } };
         })
       }
     }))
@@ -33324,11 +33405,11 @@ function whatNext(reason, pr) {
   return `Fix what it needs${pr === null ? "" : ", or push to the PR yourself"}, then comment \`/retry\` here to hand it back.`;
 }
 async function escalationBody(gh, workItem, reason, failures, pr) {
-  const { renderReport: renderReport2, reportPath: reportPath2 } = await Promise.resolve().then(() => (init_pr_report(), pr_report_exports));
+  const { renderReport: renderReport2, readStoredReport: readStoredReport2 } = await Promise.resolve().then(() => (init_pr_report(), pr_report_exports));
   const store = new FactoryStore(gh);
   const reports = [];
   for (const role of ["builder", "verifier"]) {
-    const r = await store.data.readJson(reportPath2(workItem, role));
+    const r = await readStoredReport2(store, workItem, role);
     if (r !== null) reports.push(r);
   }
   const doc = failures;
@@ -33350,7 +33431,7 @@ async function escalationBody(gh, workItem, reason, failures, pr) {
     problems: [],
     stored_at: "",
     report: {
-      schema: "pr-report/1",
+      schema: "pr-report/2",
       // "Failing checks" over a run whose build never ran, with no check
       // failing, told a person to look for something that was not there.
       summary: [seen.length + items.length > 0 ? "Failing checks" : `What stopped it: ${reason}`.slice(0, 200)],
@@ -33814,9 +33895,9 @@ function extractGoal(body) {
     if (/^#{1,6}\s/.test(line)) break;
     out.push(line);
   }
-  const text2 = out.join("\n").trim();
-  if (text2 === "" || BLANK.test(text2)) return null;
-  return text2.length > MAX_GOAL ? `${text2.slice(0, MAX_GOAL - 1)}\u2026` : text2;
+  const text3 = out.join("\n").trim();
+  if (text3 === "" || BLANK.test(text3)) return null;
+  return text3.length > MAX_GOAL ? `${text3.slice(0, MAX_GOAL - 1)}\u2026` : text3;
 }
 var TIDY_LABEL, ASK_LABEL, MAX_GOAL, BLANK;
 var init_request_text = __esm({
@@ -33843,8 +33924,8 @@ __export(intake_exports, {
 });
 import { createHash as createHash5 } from "node:crypto";
 function fingerprint(input) {
-  const text2 = `${input.title ?? ""} ${input.body ?? ""}`;
-  const normalized = text2.toLowerCase().replace(/```[\s\S]*?```/g, " ").replace(/https?:\/\/\S+/g, " ").replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((w) => w.length > 2 && !STOP.has(w)).sort().join(" ");
+  const text3 = `${input.title ?? ""} ${input.body ?? ""}`;
+  const normalized = text3.toLowerCase().replace(/```[\s\S]*?```/g, " ").replace(/https?:\/\/\S+/g, " ").replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((w) => w.length > 2 && !STOP.has(w)).sort().join(" ");
   const h = createHash5("sha256");
   h.update(normalized);
   h.update("\0");
@@ -34199,8 +34280,8 @@ function decideCorrection(event, ctx, trusted) {
     };
   }
   const kind = event.kind === "human_push" ? "human_push" : event.kind === "pr_review" && event.review_state === "CHANGES_REQUESTED" ? "change_request" : "review_comment";
-  const text2 = event.kind === "human_push" ? pushText(event) : event.body ?? "";
-  const verdict = classifyCorrection(text2, kind);
+  const text3 = event.kind === "human_push" ? pushText(event) : event.body ?? "";
+  const verdict = classifyCorrection(text3, kind);
   if (!verdict.correction) {
     return {
       event,
@@ -34211,7 +34292,7 @@ function decideCorrection(event, ctx, trusted) {
       duplicateShortlist: []
     };
   }
-  const record = recordOf({ at: event.at, by: event.actor, kind, text: text2, ...event.url === void 0 ? {} : { url: event.url } });
+  const record = recordOf({ at: event.at, by: event.actor, kind, text: text3, ...event.url === void 0 ? {} : { url: event.url } });
   const title = workItemTitle(record, pr);
   const body = workItemBody(record, { pr, parent: target.work_item });
   const fp = fingerprint({ title: record.text, body: "", area: event.touched_area });
@@ -34753,15 +34834,15 @@ function parseFocus(body) {
   return parseGoalText(m[1]);
 }
 function parseGoalText(raw, laneHint) {
-  let text2 = raw.trim();
+  let text3 = raw.trim();
   let lane = laneHint !== void 0 && laneHint !== null && LANES.includes(laneHint) ? laneHint : null;
-  const lead = /^([a-z_]+)\s*:\s*([\s\S]+)$/i.exec(text2);
+  const lead = /^([a-z_]+)\s*:\s*([\s\S]+)$/i.exec(text3);
   if (lead?.[1] !== void 0 && lead[2] !== void 0 && LANE_WORD[lead[1].toLowerCase()] !== void 0) {
     lane = LANE_WORD[lead[1].toLowerCase()];
-    text2 = lead[2].trim();
+    text3 = lead[2].trim();
   }
-  if (text2 === "") return null;
-  return { lane, text: text2.length > MAX_TEXT2 ? `${text2.slice(0, MAX_TEXT2 - 1)}\u2026` : text2 };
+  if (text3 === "") return null;
+  return { lane, text: text3.length > MAX_TEXT2 ? `${text3.slice(0, MAX_TEXT2 - 1)}\u2026` : text3 };
 }
 function activeGoals(doc, now, lane) {
   const t = Date.parse(now);
@@ -34847,13 +34928,13 @@ ${input.featureMap === "" ? "(none)" : input.featureMap}
   ];
   return { system: SYSTEM3, user: parts2.join("\n\n") };
 }
-function parseDecision(text2, mayAsk) {
-  const start = text2.indexOf("{");
-  const end = text2.lastIndexOf("}");
+function parseDecision(text3, mayAsk) {
+  const start = text3.indexOf("{");
+  const end = text3.lastIndexOf("}");
   if (start < 0 || end <= start) return { ok: false, why: "no JSON object in the reply" };
   let raw;
   try {
-    raw = JSON.parse(text2.slice(start, end + 1));
+    raw = JSON.parse(text3.slice(start, end + 1));
   } catch {
     return { ok: false, why: "the reply was not valid JSON" };
   }
@@ -34893,8 +34974,8 @@ function anthropicComplete(apiKey, model, fetchFn = fetch) {
       });
       if (!res.ok) return { text: "", tokensIn: 0, tokensOut: 0, error: `the model API answered HTTP ${res.status}` };
       const body = await res.json();
-      const text2 = (body.content ?? []).filter((c) => c.type === "text").map((c) => c.text ?? "").join("");
-      return { text: text2, tokensIn: body.usage?.input_tokens ?? 0, tokensOut: body.usage?.output_tokens ?? 0 };
+      const text3 = (body.content ?? []).filter((c) => c.type === "text").map((c) => c.text ?? "").join("");
+      return { text: text3, tokensIn: body.usage?.input_tokens ?? 0, tokensOut: body.usage?.output_tokens ?? 0 };
     } catch (e) {
       return { text: "", tokensIn: 0, tokensOut: 0, error: `the model API could not be reached (${e instanceof Error ? e.message : String(e)})` };
     }
@@ -35182,8 +35263,8 @@ ${reply.slice(0, 4e3)}
 >>>`;
   return { system, user };
 }
-function parseIntent(text2) {
-  const m = /\{[\s\S]*\}/.exec(text2);
+function parseIntent(text3) {
+  const m = /\{[\s\S]*\}/.exec(text3);
   if (m === null) return { intent: "continue", followUp: null, error: "the model gave no JSON" };
   try {
     const j = JSON.parse(m[0]);
@@ -35501,8 +35582,8 @@ function practiceText(body) {
   if (body == null) return null;
   const m = /^\s*\/practice\s+([\s\S]+)$/.exec(body);
   if (m?.[1] === void 0) return null;
-  const text2 = m[1].trim();
-  return text2 === "" ? null : text2;
+  const text3 = m[1].trim();
+  return text3 === "" ? null : text3;
 }
 function isFork(pr) {
   const head = pr.head?.repo?.full_name;
@@ -35590,8 +35671,8 @@ The factory weighs it when it routes new requests. Remove it from the dashboard'
     queued.push(incoming);
     await store.data.commitWithRetry(
       async () => {
-        const text2 = await store.data.read(INCOMING) ?? "";
-        return [{ path: INCOMING, content: `${text2}${JSON.stringify(incoming)}
+        const text3 = await store.data.read(INCOMING) ?? "";
+        return [{ path: INCOMING, content: `${text3}${JSON.stringify(incoming)}
 ` }];
       },
       `intake: record ${incoming.kind}`
@@ -36735,9 +36816,9 @@ function problemSentence(error) {
   if (error.keyword === "pattern") return `${where}: must be one line of text, with no line break and no leading "#"`;
   return `${where}: ${error.message ?? "is not valid"}`;
 }
-function readJsonAnswer(text2) {
-  const fenced = /^\s*```(?:json)?\s*\n([\s\S]*?)\n```\s*$/.exec(text2);
-  const body = fenced?.[1] ?? text2;
+function readJsonAnswer(text3) {
+  const fenced = /^\s*```(?:json)?\s*\n([\s\S]*?)\n```\s*$/.exec(text3);
+  const body = fenced?.[1] ?? text3;
   try {
     return { value: JSON.parse(body) };
   } catch (err) {
@@ -37213,20 +37294,20 @@ function diskRepo(root) {
     return existsSync25(full) ? readFileSync29(full, "utf8") : null;
   };
 }
-function parsePicture(text2) {
-  if (text2 === null) return null;
+function parsePicture(text3) {
+  if (text3 === null) return null;
   try {
-    const doc = JSON.parse(text2);
+    const doc = JSON.parse(text3);
     assertValid("picture", doc);
     return doc;
   } catch {
     return null;
   }
 }
-function overrideSurfaces(text2) {
-  if (text2 === null) return [];
+function overrideSurfaces(text3) {
+  if (text3 === null) return [];
   try {
-    const doc = JSON.parse(text2);
+    const doc = JSON.parse(text3);
     return Array.isArray(doc.surfaces) ? doc.surfaces : [];
   } catch {
     return [];
@@ -37283,10 +37364,10 @@ function renderContext(ctx, limits = {}) {
     out.push("", "## Not mapped");
     for (const m of missing) out.push(`- ${m.what}: ${m.why}`);
   }
-  for (const [part, text2] of Object.entries(ctx.notes)) {
+  for (const [part, text3] of Object.entries(ctx.notes)) {
     const limit3 = limits[part];
-    out.push("", `## ${part}`, limit3 !== void 0 && text2.length > limit3 ? `${text2.slice(0, limit3)}
-[cut here; run \`bsf picture show --part ${part}\` for the rest]` : text2);
+    out.push("", `## ${part}`, limit3 !== void 0 && text3.length > limit3 ? `${text3.slice(0, limit3)}
+[cut here; run \`bsf picture show --part ${part}\` for the rest]` : text3);
   }
   return out.join("\n");
 }
@@ -37814,9 +37895,9 @@ function filesUnder2(dir) {
   }
   return out;
 }
-function scanUsage(text2) {
+function scanUsage(text3) {
   const objects = [];
-  const trimmed = text2.trim();
+  const trimmed = text3.trim();
   if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
     try {
       objects.push(JSON.parse(trimmed));
@@ -37824,7 +37905,7 @@ function scanUsage(text2) {
     }
   }
   if (objects.length === 0) {
-    for (const line of text2.split("\n")) {
+    for (const line of text3.split("\n")) {
       try {
         if (line.trim() !== "") objects.push(JSON.parse(line));
       } catch {
@@ -37867,9 +37948,9 @@ function detectionUsd(dir, model, log = () => {
   const files2 = [...filesUnder2(dir)].filter((f) => /detection_usage\.jsonl?$|token[-_]usage\.jsonl$/.test(f));
   files2.sort((a, b) => Number(/detection_usage/.test(a)) - Number(/detection_usage/.test(b)));
   for (const f of files2) {
-    const text2 = readFileSync36(f, "utf8");
-    const scan = scanUsage(text2);
-    const metered = text2.includes("ai_credits_this_response") ? awfCost(text2, model)?.usd ?? null : null;
+    const text3 = readFileSync36(f, "utf8");
+    const scan = scanUsage(text3);
+    const metered = text3.includes("ai_credits_this_response") ? awfCost(text3, model)?.usd ?? null : null;
     const cumulative = scan.credits === null ? null : scan.credits / 100;
     const priced = scan.tokens === null ? null : priceRequest(model, scan.tokens);
     const usd2 = metered ?? cumulative ?? priced;
@@ -38062,6 +38143,7 @@ function specProblems(input) {
     }
   }
   problems.push(...planProblems(input.spec.plan));
+  problems.push(...writtenPromiseProblems(input.spec.promises));
   return problems;
 }
 function limitOn(file, input) {
@@ -38093,8 +38175,14 @@ function readConflicts(raw) {
   });
   return { conflicts, problems };
 }
-function sentencesIn(text2) {
-  return text2.trim().split(/(?:(?<=[.!?])\s+(?=[A-Z"'`(\d])|\n\s*\n)/).filter((x) => x.trim() !== "").length;
+function sentencesIn(text3) {
+  return text3.trim().split(/(?:(?<=[.!?])\s+(?=[A-Z"'`(\d])|\n\s*\n)/).filter((x) => x.trim() !== "").length;
+}
+function writtenPromiseProblems(promises) {
+  if (!Array.isArray(promises)) return [];
+  return promiseProblems(promises.filter((p) => typeof p === "string")).map(
+    (p) => `${p} Write one promise per outcome, in at most ${PROMISE_MAX_CHARS} characters`
+  );
 }
 function planProblems(plan) {
   if (typeof plan !== "string") return [];
@@ -38109,6 +38197,7 @@ var init_spec_gate = __esm({
   "src/commands/spec-gate.ts"() {
     "use strict";
     init_esm4();
+    init_dist();
     SOURCE_FORMS = 'a URL ("https://\u2026"), a repo path ("src/a.ts" or "src/a.ts:42"), or an experiment you ran ("ran: <command>"), each optionally followed by a note';
     NEVER_WRITABLE = ".github/workflows/";
     CONFLICT_FIELDS = ["file", "rule", "limit", "instead"];
@@ -38284,7 +38373,7 @@ async function reviewCollect(opts) {
     const reports = [];
     if (r.work_item !== void 0) {
       for (const p of (await store.data.list(`reports/${r.work_item}/`).catch(ifBroken("the stored reports of a request", [], "It is scored without them."))).filter((x) => x.endsWith(".json")).slice(0, 6)) {
-        const rep = await store.data.readJson(p).catch(ifBroken("a stored report", null, "It is scored without it."));
+        const rep = await store.data.readJson(p).then((r2) => upgradeStoredReport(r2)).catch(ifBroken("a stored report", null, "It is scored without it."));
         if (rep !== null) reports.push({ role: rep.role ?? null, report: rep.report ?? null, problems: rep.problems ?? [] });
       }
     }
@@ -38417,6 +38506,7 @@ var MAX_RUNS_TO_SCORE, DIFF_CHARS_PER_RUN, str, num2;
 var init_role_steps = __esm({
   "src/commands/role-steps.ts"() {
     "use strict";
+    init_dist();
     init_candidate_decisions();
     init_store();
     init_garden();
@@ -38520,8 +38610,8 @@ async function runCommand(opts) {
     };
   }
 }
-function tail(text2, lines = 80, maxChars = 6e4) {
-  const kept = text2.split("\n").slice(-lines).join("\n");
+function tail(text3, lines = 80, maxChars = 6e4) {
+  const kept = text3.split("\n").slice(-lines).join("\n");
   return kept.length <= maxChars ? kept : kept.slice(kept.length - maxChars);
 }
 function missingManifestTests(setupFinished) {
@@ -38660,13 +38750,13 @@ function findProseRules(root, files2 = PROSE_FILES) {
   for (const rel2 of files2) {
     const full = join42(root, rel2);
     if (!existsSync36(full)) continue;
-    let text2;
+    let text3;
     try {
-      text2 = readFileSync40(full, "utf8");
+      text3 = readFileSync40(full, "utf8");
     } catch {
       continue;
     }
-    for (const block of readableBlocks(text2)) {
+    for (const block of readableBlocks(text3)) {
       for (const sentence of sentences2(block.text)) {
         if (sentence.length < 12 || sentence.length > 300) continue;
         if (!RULE_SHAPE.some((re2) => re2.test(sentence))) continue;
@@ -38676,7 +38766,7 @@ function findProseRules(root, files2 = PROSE_FILES) {
   }
   return out;
 }
-function readableBlocks(text2) {
+function readableBlocks(text3) {
   const out = [];
   let buffer = [];
   let bufferLine = 0;
@@ -38688,7 +38778,7 @@ function readableBlocks(text2) {
       buffer = [];
     }
   };
-  for (const [i, raw] of text2.split("\n").entries()) {
+  for (const [i, raw] of text3.split("\n").entries()) {
     const line = raw.trim();
     if (/<!--\s*BEGIN[:_ ]/i.test(line) || /^#\s*BEGIN[:_ ]/i.test(line)) {
       flush();
@@ -39454,10 +39544,10 @@ function writeCliConfig(root, change) {
   if (!had) {
     try {
       const exclude = join48(root, ".git", "info", "exclude");
-      const text2 = existsSync42(exclude) ? readFileSync47(exclude, "utf8") : "";
-      if (!text2.split(/\r?\n/).includes("/.playwright/cli.config.json")) {
+      const text3 = existsSync42(exclude) ? readFileSync47(exclude, "utf8") : "";
+      if (!text3.split(/\r?\n/).includes("/.playwright/cli.config.json")) {
         mkdirSync21(join48(root, ".git", "info"), { recursive: true });
-        writeFileSync21(exclude, `${text2}${text2 === "" || text2.endsWith("\n") ? "" : "\n"}/.playwright/cli.config.json
+        writeFileSync21(exclude, `${text3}${text3 === "" || text3.endsWith("\n") ? "" : "\n"}/.playwright/cli.config.json
 `);
       }
     } catch {
@@ -39626,8 +39716,8 @@ async function loadDecisions(root) {
   const remote = storeOrNull();
   if (remote === null) return local;
   try {
-    const text2 = await remote.store.read(DECISIONS_PATH);
-    const parsed = text2 === null ? emptyDecisions() : parseDecisions(JSON.parse(text2));
+    const text3 = await remote.store.read(DECISIONS_PATH);
+    const parsed = text3 === null ? emptyDecisions() : parseDecisions(JSON.parse(text3));
     return mergeDecisions(parsed, { fake: local.fake, ignore: local.ignore, replace: local.replace, skip: local.skipped_sign_in });
   } catch {
     return local;
@@ -39657,9 +39747,9 @@ async function loadQueue() {
   const remote = storeOrNull();
   if (remote === null) return [];
   try {
-    const text2 = await remote.store.read(WAIT_PATH);
-    if (text2 === null) return [];
-    const parsed = JSON.parse(text2);
+    const text3 = await remote.store.read(WAIT_PATH);
+    if (text3 === null) return [];
+    const parsed = JSON.parse(text3);
     return Array.isArray(parsed.queue) ? parsed.queue : [];
   } catch {
     return [];
@@ -39918,8 +40008,8 @@ function tarHeader(path5, size2) {
     name = path5.slice(cut.length + 1);
   }
   const h = Buffer.alloc(512);
-  const put = (text2, at, len) => {
-    h.write(text2.slice(0, len), at, "latin1");
+  const put = (text3, at, len) => {
+    h.write(text3.slice(0, len), at, "latin1");
   };
   const octal = (n, len) => `${n.toString(8).padStart(len - 1, "0")}\0`;
   put(name, 0, 100);
@@ -40150,13 +40240,13 @@ function mergeSettings(installed, defaults3, past = PAST_DEFAULTS) {
     doc.setIn(path5.split("."), value);
     rewrite = true;
   }
-  let text2 = installed;
+  let text3 = installed;
   if (rewrite) {
-    text2 = doc.toString({ lineWidth: 0 });
+    text3 = doc.toString({ lineWidth: 0 });
   } else if (edits.length > 0) {
-    for (const e of edits.sort((a, b) => b.from - a.from)) text2 = text2.slice(0, e.from) + e.text + text2.slice(e.to);
+    for (const e of edits.sort((a, b) => b.from - a.from)) text3 = text3.slice(0, e.from) + e.text + text3.slice(e.to);
   }
-  return { text: text2, moved, kept, added };
+  return { text: text3, moved, kept, added };
 }
 function keptLine(k) {
   return `kept your choice: ${k.label} = ${showValue(k.value)}; the new default is ${showValue(k.newDefault)}`;
@@ -40202,8 +40292,8 @@ var init_settings_merge = __esm({
 // src/commands/upgrade.ts
 import { chmodSync, existsSync as existsSync44, lstatSync as lstatSync2, mkdirSync as mkdirSync23, readdirSync as readdirSync25, readFileSync as readFileSync50, rmSync as rmSync7, writeFileSync as writeFileSync23 } from "node:fs";
 import { dirname as dirname17, join as join51 } from "node:path";
-function parseVersion(text2) {
-  const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-rc\.(\d+))?$/.exec(text2.trim());
+function parseVersion(text3) {
+  const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-rc\.(\d+))?$/.exec(text3.trim());
   if (m === null) return null;
   return { core: [Number(m[1]), Number(m[2]), Number(m[3])], rc: m[4] === void 0 ? null : Number(m[4]) };
 }
@@ -40297,9 +40387,9 @@ function filesUnder3(dir) {
   walk5("");
   return out;
 }
-function parseManifest2(text2) {
+function parseManifest2(text3) {
   const out = /* @__PURE__ */ new Map();
-  for (const line of lf(text2).split("\n")) {
+  for (const line of lf(text3).split("\n")) {
     const m = /^([0-9a-f]{64})  (.+)$/.exec(line);
     if (m !== null) out.set(m[2], m[1]);
   }
@@ -40706,8 +40796,8 @@ var init_upgrade_command = __esm({
     "use strict";
     init_github();
     init_upgrade();
-    say = (text2) => {
-      process.stdout.write(`${text2}
+    say = (text3) => {
+      process.stdout.write(`${text3}
 `);
     };
   }
@@ -40739,12 +40829,12 @@ function sameReason(a, b) {
   return a.step === b.step && a.code === b.code && comparable(a.detail) === comparable(b.detail);
 }
 function bounded(detail) {
-  const text2 = detail.trim();
-  if (text2.length <= MAX_DETAIL) return text2;
+  const text3 = detail.trim();
+  if (text3.length <= MAX_DETAIL) return text3;
   const half = Math.floor(MAX_DETAIL / 2);
-  return `${text2.slice(0, half)}
-[... ${text2.length - MAX_DETAIL} characters left out ...]
-${text2.slice(-half)}`;
+  return `${text3.slice(0, half)}
+[... ${text3.length - MAX_DETAIL} characters left out ...]
+${text3.slice(-half)}`;
 }
 function noteFailure(record, failure) {
   const kept = { ...failure, detail: bounded(failure.detail) };
@@ -40843,8 +40933,8 @@ function hiddenLines(blob) {
   }
   return [...seen].sort((a, b) => b.length - a.length);
 }
-function cleanString(text2, lines) {
-  let out = text2;
+function cleanString(text3, lines) {
+  let out = text3;
   for (const line of lines) {
     if (out.includes(line)) out = out.split(line).join("\u2026");
   }
@@ -40860,8 +40950,8 @@ function scrubHidden(value, lines) {
   }
   return value;
 }
-function containsHidden(text2, lines) {
-  return lines.some((line) => text2.includes(line));
+function containsHidden(text3, lines) {
+  return lines.some((line) => text3.includes(line));
 }
 function safeBriefOutputs(brief, blob) {
   const lines = hiddenLines(blob);
@@ -41234,10 +41324,10 @@ async function currentRecord(world) {
 }
 function lastJsonLine(out) {
   for (const line of out.split(/\r?\n/).reverse()) {
-    const text2 = line.trim();
-    if (!text2.startsWith("{")) continue;
+    const text3 = line.trim();
+    if (!text3.startsWith("{")) continue;
     try {
-      return JSON.parse(text2);
+      return JSON.parse(text3);
     } catch {
     }
   }
@@ -41367,15 +41457,15 @@ async function planStep(world, step, input) {
     const read = (name) => tracking === null ? null : world.git.bytesAt(tracking, `.factory/setup-state/${name}`)?.toString("utf8") ?? null;
     let saved = [];
     try {
-      const text2 = focus === "one-journey" ? null : read("journeys.json");
-      if (text2 !== null) saved = JSON.parse(text2).journeys ?? [];
+      const text3 = focus === "one-journey" ? null : read("journeys.json");
+      if (text3 !== null) saved = JSON.parse(text3).journeys ?? [];
     } catch {
     }
     if (saved.length === 0) saved = savedJourneys(null, world.root);
     let trial = null;
     try {
-      const text2 = read("trial.json");
-      if (text2 !== null) trial = JSON.parse(text2);
+      const text3 = read("trial.json");
+      if (text3 !== null) trial = JSON.parse(text3);
     } catch {
     }
     const listed = lastJsonLine((await world.bsf(["env", "list"])).out);
@@ -41412,8 +41502,8 @@ function detectTerminalApiError(from) {
   for (const file of candidates) {
     if (!existsSync46(file)) continue;
     try {
-      const text2 = readFileSync53(file, "utf8");
-      const m = terminalPattern.exec(text2);
+      const text3 = readFileSync53(file, "utf8");
+      const m = terminalPattern.exec(text3);
       if (m?.[1] !== void 0) return m[1].trim().slice(0, 400);
     } catch {
     }
@@ -41698,8 +41788,8 @@ function githubWorld(root) {
     git: new Git(root, remote),
     now: () => (/* @__PURE__ */ new Date()).toISOString(),
     readJson: async (path5) => {
-      const text2 = await store.read(path5);
-      return text2 === null ? null : JSON.parse(text2);
+      const text3 = await store.read(path5);
+      return text3 === null ? null : JSON.parse(text3);
     },
     updateJson: (path5, step, message) => store.updateJson(path5, step, message),
     dispatch: (workflow, inputs = {}) => gh.dispatchWorkflow(workflow, void 0, { ...inputs }),
@@ -41911,8 +42001,8 @@ ${last.trim()}`);
        *
        * text: anything that might be printed or recorded.
        */
-      redact(text2) {
-        return this.remote === "" ? text2 : text2.split(this.remote).join("the repository");
+      redact(text3) {
+        return this.remote === "" ? text3 : text3.split(this.remote).join("the repository");
       }
     };
   }
@@ -42618,10 +42708,10 @@ function isDenied(entry) {
   const decision = typeof raw === "string" ? raw.toUpperCase() : "";
   return /DENIED|BLOCK|REFUSE|REJECT/.test(decision);
 }
-function readDeniedHosts(text2) {
+function readDeniedHosts(text3) {
   const counts = /* @__PURE__ */ new Map();
   let unreadable = 0;
-  for (const line of text2.split(/\r?\n/)) {
+  for (const line of text3.split(/\r?\n/)) {
     if (line.trim() === "") continue;
     let entry;
     try {
@@ -43497,11 +43587,11 @@ __export(setup_command_exports, {
   setupCommand: () => setupCommand
 });
 async function setupCommand(second, args, rest = []) {
-  const text2 = (name) => {
+  const text3 = (name) => {
     const value = args[name];
     return typeof value === "string" ? value : "";
   };
-  const root = text2("root") === "" ? process.cwd() : text2("root");
+  const root = text3("root") === "" ? process.cwd() : text3("root");
   if (second === "next") {
     const result = runSetupNext(root);
     for (const line of result.lines) process.stdout.write(`${line}
@@ -43509,30 +43599,30 @@ async function setupCommand(second, args, rest = []) {
     return result.code;
   }
   if (second === "complete") {
-    const stepName = text2("step") !== "" ? text2("step") : rest[0] ?? "";
+    const stepName = text3("step") !== "" ? text3("step") : rest[0] ?? "";
     if (stepName === "") return usage2();
     const result = runSetupComplete(root, stepName, {
-      ...text2("note") !== "" ? { note: text2("note") } : {},
-      ...text2("auto-merge") !== "" ? { autoMerge: text2("auto-merge") } : {},
-      ...text2("local-hook") !== "" ? { localHook: text2("local-hook") } : {}
+      ...text3("note") !== "" ? { note: text3("note") } : {},
+      ...text3("auto-merge") !== "" ? { autoMerge: text3("auto-merge") } : {},
+      ...text3("local-hook") !== "" ? { localHook: text3("local-hook") } : {}
     });
     for (const line of result.lines) process.stdout.write(`${line}
 `);
     return result.code;
   }
   if (second === "confirm-env") {
-    const result = runSetupConfirmEnv(root, text2("note") !== "" ? text2("note") : void 0);
+    const result = runSetupConfirmEnv(root, text3("note") !== "" ? text3("note") : void 0);
     for (const line of result.lines) process.stdout.write(`${line}
 `);
     return result.code;
   }
   if (second === "record-boot") {
-    const stageRaw = text2("stage");
+    const stageRaw = text3("stage");
     const result = runSetupRecordBoot(root, {
-      status: text2("status"),
+      status: text3("status"),
       ...stageRaw !== "" ? { stage: Number(stageRaw) } : {},
-      ...text2("error") !== "" ? { error: text2("error") } : {},
-      ...text2("run-id") !== "" ? { runId: text2("run-id") } : {}
+      ...text3("error") !== "" ? { error: text3("error") } : {},
+      ...text3("run-id") !== "" ? { runId: text3("run-id") } : {}
     });
     for (const line of result.lines) process.stdout.write(`${line}
 `);
@@ -43550,17 +43640,17 @@ async function setupCommand(second, args, rest = []) {
     return 0;
   }
   if (second === "submit") {
-    if (text2("dir") === "") return usage2();
-    const result = submitRound(text2("dir"), root);
+    if (text3("dir") === "") return usage2();
+    const result = submitRound(text3("dir"), root);
     for (const line of result.lines) process.stdout.write(`${line}
 `);
     return result.code;
   }
-  if (second === "status") return statusCommand(text2("repo"), args["json"] === true);
-  if (second === "boot" && (process.env["GITHUB_ACTIONS"] !== "true" || text2("until") !== "" || text2("stage") !== "")) {
-    const stage = text2("stage") === "" ? "auto" : text2("stage");
+  if (second === "status") return statusCommand(text3("repo"), args["json"] === true);
+  if (second === "boot" && (process.env["GITHUB_ACTIONS"] !== "true" || text3("until") !== "" || text3("stage") !== "")) {
+    const stage = text3("stage") === "" ? "auto" : text3("stage");
     if (stage !== "auto" && stage !== "boot" && stage !== "walkthrough") return usage2();
-    const until = text2("until");
+    const until = text3("until");
     const { UNTIL_STAGES: UNTIL_STAGES2, untilProblem: untilProblem2 } = await Promise.resolve().then(() => (init_sandbox(), sandbox_exports));
     if (until !== "" && !UNTIL_STAGES2.includes(until)) {
       process.stderr.write(`${untilProblem2(until)}
@@ -43578,13 +43668,13 @@ async function setupCommand(second, args, rest = []) {
 `);
     return 2;
   }
-  const amend = text2("amend") !== "" ? text2("amend") : process.env["AMEND"] ?? "";
-  const step = text2("step");
+  const amend = text3("amend") !== "" ? text3("amend") : process.env["AMEND"] ?? "";
+  const step = text3("step");
   const writerStep = step === "journeys" || step === "rules" || step === "recipe" ? step : null;
   if (second === "ready") {
-    if (text2("trusted") === "") return usage2();
+    if (text3("trusted") === "") return usage2();
     return readyStep(world, {
-      trusted: text2("trusted"),
+      trusted: text3("trusted"),
       event: process.env["GITHUB_EVENT_NAME"] ?? "",
       env: process.env,
       repo: process.env["GITHUB_REPOSITORY"] ?? "",
@@ -43597,8 +43687,8 @@ async function setupCommand(second, args, rest = []) {
     return guarded(world, writerStep, () => planStep(world, writerStep, amend));
   }
   if (second === "finish") {
-    if (writerStep === null || text2("from") === "") return usage2();
-    return guarded(world, writerStep, () => finishStep(world, writerStep, text2("from"), amend, text2("writer")));
+    if (writerStep === null || text3("from") === "") return usage2();
+    return guarded(world, writerStep, () => finishStep(world, writerStep, text3("from"), amend, text3("writer")));
   }
   if (second === "boot") return guarded(world, "boot", () => bootStep(world));
   if (second === "pr") return prStep(world);
@@ -43810,8 +43900,8 @@ async function collect2(o) {
 `);
   mkdirSync32(join59(o.out, "previous"), { recursive: true });
   for (const part of [...PICTURE_PARTS, "runbook"]) {
-    const text2 = await o.store.data.read(pictureNotePath(part)).catch(ifBroken("the agent's note on a part of the product", null, "The note is left out."));
-    if (text2 !== null) writeFileSync31(join59(o.out, "previous", `${part}.md`), text2);
+    const text3 = await o.store.data.read(pictureNotePath(part)).catch(ifBroken("the agent's note on a part of the product", null, "The note is left out."));
+    if (text3 !== null) writeFileSync31(join59(o.out, "previous", `${part}.md`), text3);
   }
 }
 async function writePicture(o) {
@@ -43834,10 +43924,10 @@ async function writePicture(o) {
   for (const part of [...PICTURE_PARTS, "runbook"]) {
     const f = join59(o.dir, `${part}.md`);
     if (!existsSync54(f)) continue;
-    const text2 = readFileSync60(f, "utf8").trim();
-    if (text2 === "") continue;
+    const text3 = readFileSync60(f, "utf8").trim();
+    if (text3 === "") continue;
     parts2.push(part);
-    changes.push({ path: pictureNotePath(part), content: `${text2}
+    changes.push({ path: pictureNotePath(part), content: `${text3}
 ` });
   }
   picture.parts = parts2;
@@ -44094,8 +44184,8 @@ __export(brief_exports, {
 });
 import { existsSync as existsSync56, mkdirSync as mkdirSync34, readFileSync as readFileSync62, writeFileSync as writeFileSync33 } from "node:fs";
 import { dirname as dirname25, extname as extname7, join as join61, normalize as normalize6 } from "node:path";
-function keywords(text2) {
-  return [...new Set((text2.toLowerCase().match(/[a-z0-9][a-z0-9_-]{4,}/g) ?? []).filter((w) => !["should", "which", "there", "their", "about", "shows", "after", "before", "where", "being"].includes(w)))];
+function keywords(text3) {
+  return [...new Set((text3.toLowerCase().match(/[a-z0-9][a-z0-9_-]{4,}/g) ?? []).filter((w) => !["should", "which", "there", "their", "about", "shows", "after", "before", "where", "being"].includes(w)))];
 }
 function briefProblems(report, read, facts) {
   const out = [];
@@ -44143,9 +44233,9 @@ ${(report.focus ?? []).map((f) => `${f.title} ${f.detail}`).join("\n")}`.toLower
     seen.add(f.file);
   }
   for (const d of report.documents ?? []) {
-    const text2 = read(d.file);
-    if (text2 === null) out.push(`the document "${d.title}" (${d.file}) was not written`);
-    else if (words(text2) < 150) out.push(`the document "${d.title}" is ${words(text2)} words; a document is attached because it has something to say, at least 150 words of it`);
+    const text3 = read(d.file);
+    if (text3 === null) out.push(`the document "${d.title}" (${d.file}) was not written`);
+    else if (words(text3) < 150) out.push(`the document "${d.title}" is ${words(text3)} words; a document is attached because it has something to say, at least 150 words of it`);
   }
   if (report.summary.join(" ").trim() === "") out.push("the summary is empty");
   return out;
@@ -44203,7 +44293,7 @@ ${item.body ?? "(none)"}
   const entries = [];
   const roleManifests = [];
   for (const role of ["builder", "verifier"]) {
-    const stored = await store.data.readJson(reportPath(opts.workItem, role));
+    const stored = await readStoredReport(store, opts.workItem, role);
     if (stored === null) continue;
     writeFileSync33(join61(out, `${role}-report.json`), `${JSON.stringify({ ...stored.report, role, attempt: stored.attempt }, null, 2)}
 `);
@@ -44329,6 +44419,7 @@ async function specGateFor(pipeline) {
   };
 }
 async function specCheckProblems(spec, pipeline) {
+  const { promises: _written, ...stored } = spec;
   const stub = {
     schema: "work-item/1",
     id: "wi_00000000000000000000000000",
@@ -44345,7 +44436,7 @@ async function specCheckProblems(spec, pipeline) {
     pr: null,
     parent: null,
     related: [],
-    spec
+    spec: stored
   };
   const shape = validate("work-item", stub);
   const shapeProblems2 = shape.ok ? [] : plainErrors(
@@ -44538,7 +44629,7 @@ var init_agent_outputs = __esm({
     AGENT_ROOT = "/tmp/gh-aw/agent/bsf";
     OUTPUT_ROLES = ["builder", "hardener", "verifier", "briefer", "spec", "triage", "gardener", "scorer", "picture", "setup", "walkthrough"];
     REPORT_SHAPE = `{
-  "schema": "pr-report/1",
+  "schema": "pr-report/2",
   "summary": ["what changed, one to three short lines"],
   "blocks": [{ "type": "file", "file": "files/after.png", "caption": "what it shows" }],
   "focus": [{ "title": "what to notice", "detail": "why" }],
@@ -44676,9 +44767,9 @@ var init_agent_outputs = __esm({
     longest = (hints, pointer) => {
       let best;
       let bestLen = -1;
-      for (const [prefix2, text2] of Object.entries(hints ?? {})) {
+      for (const [prefix2, text3] of Object.entries(hints ?? {})) {
         if ((pointer === prefix2 || pointer.startsWith(`${prefix2}/`)) && prefix2.length > bestLen) {
-          best = text2;
+          best = text3;
           bestLen = prefix2.length;
         }
       }
@@ -44708,8 +44799,8 @@ function readCounter(root) {
 }
 function readHookInput() {
   try {
-    const text2 = readFileSync65(0, "utf8");
-    return text2.trim() === "" ? {} : JSON.parse(text2);
+    const text3 = readFileSync65(0, "utf8");
+    return text3.trim() === "" ? {} : JSON.parse(text3);
   } catch {
     return {};
   }
@@ -44780,8 +44871,8 @@ __export(product_intent_exports, {
   intentBlock: () => intentBlock,
   mergeProductIntent: () => mergeProductIntent
 });
-function intentBlock(text2) {
-  const lines = text2.split("\n");
+function intentBlock(text3) {
+  const lines = text3.split("\n");
   const start = lines.findIndex((l) => l.trim() === INTENT_HEADING);
   if (start === -1) return null;
   let end = lines.length;
@@ -46056,9 +46147,9 @@ var init_values = __esm({
       return n;
     };
     CREDENTIAL_OPTIONS = ["apiKey", "authToken", "credentials", "config", "profile"];
-    safeJSON = (text2) => {
+    safeJSON = (text3) => {
       try {
-        return JSON.parse(text2);
+        return JSON.parse(text3);
       } catch (err) {
         return void 0;
       }
@@ -47653,7 +47744,7 @@ async function* _iterSSEMessages(response, controller) {
     throw new AnthropicError(`Attempted to iterate over a response with no body`);
   }
   const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
-  let text2 = "";
+  let text3 = "";
   let endsWithCR = false;
   let event = null;
   let data = [];
@@ -47688,39 +47779,39 @@ async function* _iterSSEMessages(response, controller) {
     if (chunk == null)
       continue;
     const decoded = decoder.decode(typeof chunk === "string" ? encodeUTF8(chunk) : chunk, { stream: true });
-    text2 += decoded;
+    text3 += decoded;
     if (!endsWithCR && !decoded.includes("\n") && !decoded.includes("\r"))
       continue;
     let start = 0;
-    if (!text2.includes("\r")) {
+    if (!text3.includes("\r")) {
       let end;
-      while ((end = text2.indexOf("\n", start)) !== -1) {
-        const sse = takeLine(text2.slice(start, end));
+      while ((end = text3.indexOf("\n", start)) !== -1) {
+        const sse = takeLine(text3.slice(start, end));
         start = end + 1;
         if (sse)
           yield sse;
       }
     } else {
-      for (let i = 0; i < text2.length; i++) {
-        const char = text2[i];
+      for (let i = 0; i < text3.length; i++) {
+        const char = text3[i];
         if (char !== "\n" && char !== "\r")
           continue;
-        if (char === "\r" && i + 1 === text2.length)
+        if (char === "\r" && i + 1 === text3.length)
           break;
-        const sse = takeLine(text2.slice(start, i));
-        if (char === "\r" && text2[i + 1] === "\n")
+        const sse = takeLine(text3.slice(start, i));
+        if (char === "\r" && text3[i + 1] === "\n")
           i++;
         start = i + 1;
         if (sse)
           yield sse;
       }
     }
-    text2 = text2.slice(start);
-    endsWithCR = text2.endsWith("\r");
+    text3 = text3.slice(start);
+    endsWithCR = text3.endsWith("\r");
   }
-  text2 += decoder.decode();
-  if (text2) {
-    for (const line of text2.replace(/\r$/, "").split(/\r\n|[\n\r]/)) {
+  text3 += decoder.decode();
+  if (text3) {
+    for (const line of text3.replace(/\r$/, "").split(/\r\n|[\n\r]/)) {
       const sse = takeLine(line);
       if (sse)
         yield sse;
@@ -48890,8 +48981,8 @@ async function defaultParseResponse(client, props) {
       const json2 = await readBody(response, () => response.json());
       return addResponseIDs(json2, response);
     }
-    const text2 = await readBody(response, () => response.text());
-    return text2;
+    const text3 = await readBody(response, () => response.text());
+    return text3;
   })().finally(() => {
     if (!props.options.stream && !props.options.__binaryResponse) {
       releaseRequestSignal(props.controller);
@@ -49200,8 +49291,8 @@ function setContentAttributes(span, attributes, limit3) {
   };
   const values = {};
   const blocks = toolResult?.map((block) => JSON.stringify(block));
-  const length = [...stopSequences ?? [], ...blocks ?? []].reduce((sum2, text2) => sum2 + text2.length + 1, 2) + serialize(others, values) + serialize(messages, values);
-  const sizeOf = 3 * length <= limit3 ? (text2) => 3 * text2.length : utf8Length;
+  const length = [...stopSequences ?? [], ...blocks ?? []].reduce((sum2, text3) => sum2 + text3.length + 1, 2) + serialize(others, values) + serialize(messages, values);
+  const sizeOf = 3 * length <= limit3 ? (text3) => 3 * text3.length : utf8Length;
   const sizeOfMessages = () => Object.keys(messages).reduce((sum2, key) => sum2 + sizeOf(values[key] ?? ""), 0);
   const stopSequencesSize = stopSequences?.reduce((sum2, each) => sum2 + sizeOf(each), 0) ?? 0;
   const keepsStopSequences = stopSequences !== void 0 && stopSequencesSize <= limit3;
@@ -49320,15 +49411,15 @@ function truncateToolResultContent(blocks, limit3, sizeOf) {
   }
   return { json: "[" + kept.join(",") + "]", size: size2, truncated: kept.length < blocks.length };
 }
-function utf8Length(text2) {
+function utf8Length(text3) {
   let size2 = 0;
-  for (let index = 0; index < text2.length; index++) {
-    const unit = text2.charCodeAt(index);
+  for (let index = 0; index < text3.length; index++) {
+    const unit = text3.charCodeAt(index);
     if (unit < 128) {
       size2 += 1;
     } else if (unit < 2048) {
       size2 += 2;
-    } else if (unit >= 55296 && unit < 56320 && (text2.charCodeAt(index + 1) & 64512) === 56320) {
+    } else if (unit >= 55296 && unit < 56320 && (text3.charCodeAt(index + 1) & 64512) === 56320) {
       size2 += 4;
       index++;
     } else {
@@ -53278,11 +53369,11 @@ var init_ToolError = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/lib/internal/toolsets/sanitize.mjs
-function wellFormed(text2) {
-  return text2.replace(LONE_SURROGATE_RE, "\uFFFD");
+function wellFormed(text3) {
+  return text3.replace(LONE_SURROGATE_RE, "\uFFFD");
 }
-function oneLine(text2, limit3 = FIELD_MAX) {
-  return cutPoints(wellFormed(text2).replace(CONTROL_RE, " ").trim(), limit3);
+function oneLine(text3, limit3 = FIELD_MAX) {
+  return cutPoints(wellFormed(text3).replace(CONTROL_RE, " ").trim(), limit3);
 }
 function logSafe(name) {
   return oneLine(name, LOG_MAX);
@@ -53296,18 +53387,18 @@ function thrownErrorText(e) {
 function errorText(error) {
   return cutPoints(wellFormed(thrownErrorText(error)), FIELD_MAX);
 }
-function cutPoints(text2, limit3) {
-  if (text2.length <= limit3)
-    return text2;
+function cutPoints(text3, limit3) {
+  if (text3.length <= limit3)
+    return text3;
   let end = 0;
   let points = 0;
-  for (const ch of text2) {
+  for (const ch of text3) {
     if (points === limit3)
       break;
     points += 1;
     end += ch.length;
   }
-  return text2.slice(0, end);
+  return text3.slice(0, end);
 }
 function errorTextContent(content) {
   if (typeof content === "string")
@@ -53379,8 +53470,8 @@ function toSendable(call, outcome2) {
     JSON.stringify(sent);
     return { ...outcome2, content, sent };
   } catch {
-    const text2 = `tool '${call.name}' returned neither a string nor content blocks`;
-    return { content: text2, isError: true, sent: toSessionContent(text2) };
+    const text3 = `tool '${call.name}' returned neither a string nor content blocks`;
+    return { content: text3, isError: true, sent: toSessionContent(text3) };
   }
 }
 function toSessionContent(content) {
@@ -54055,8 +54146,8 @@ var init_SessionToolRunner = __esm({
           if (!failure)
             return { result, posted: true };
           if (failure instanceof APIError && (failure.status === 400 || failure.status === 413)) {
-            const text2 = `The API refused the result of tool '${call.name}': ${failure.message}`;
-            const errorResult = buildResultEvent(call, [{ type: "text", text: text2 }], true);
+            const text3 = `The API refused the result of tool '${call.name}': ${failure.message}`;
+            const errorResult = buildResultEvent(call, [{ type: "text", text: text3 }], true);
             if (!await __classPrivateFieldGet(this, _ResultPoster_instances, "m", _ResultPoster_send).call(this, errorResult))
               return { result: errorResult, posted: true };
           }
@@ -56081,14 +56172,14 @@ async function openNamelessFile() {
   });
   return file;
 }
-function countLineBreaks(text2) {
+function countLineBreaks(text3) {
   let count2 = 0;
-  for (let at = text2.indexOf("\n"); at >= 0; at = text2.indexOf("\n", at + 1))
+  for (let at = text3.indexOf("\n"); at >= 0; at = text3.indexOf("\n", at + 1))
     count2++;
   return count2;
 }
-function startOf(text2, length) {
-  return text2.slice(0, Math.max(0, length)).replace(/[\ud800-\udbff]$/, "");
+function startOf(text3, length) {
+  return text3.slice(0, Math.max(0, length)).replace(/[\ud800-\udbff]$/, "");
 }
 function betaBashTool(ctx) {
   rejectUnrestrictedPaths(ctx.unrestrictedPaths);
@@ -56887,14 +56978,14 @@ ${status} && ${report} "$__ant_status" >&31 && ${report} 0 >&30 || \\builtin exi
         append(chunk) {
           if (this.status !== void 0)
             return;
-          const text2 = __classPrivateFieldGet(this, _CommandStream_held, "f") + chunk;
+          const text3 = __classPrivateFieldGet(this, _CommandStream_held, "f") + chunk;
           const match2 = new RegExp(`
 ?${__classPrivateFieldGet(this, _CommandStream_sentinel, "f")}(\\d+)
-`).exec(text2);
-          const output2 = startOf(text2, match2?.index ?? text2.length - `
+`).exec(text3);
+          const output2 = startOf(text3, match2?.index ?? text3.length - `
 ${__classPrivateFieldGet(this, _CommandStream_sentinel, "f")}255`.length);
           __classPrivateFieldGet(this, _CommandStream_instances, "m", _CommandStream_keep).call(this, output2);
-          __classPrivateFieldSet(this, _CommandStream_held, match2 ? "" : text2.slice(output2.length), "f");
+          __classPrivateFieldSet(this, _CommandStream_held, match2 ? "" : text3.slice(output2.length), "f");
           if (match2)
             this.status = Number(match2[1]);
         }
@@ -56914,17 +57005,17 @@ ${__classPrivateFieldGet(this, _CommandStream_sentinel, "f")}255`.length);
           });
         }
       }
-      _CommandStream_sentinel = /* @__PURE__ */ new WeakMap(), _CommandStream_held = /* @__PURE__ */ new WeakMap(), _CommandStream_rest = /* @__PURE__ */ new WeakMap(), _CommandStream_instances = /* @__PURE__ */ new WeakSet(), _CommandStream_keep = function _CommandStream_keep2(text2) {
-        this.lineBreaks += countLineBreaks(text2);
+      _CommandStream_sentinel = /* @__PURE__ */ new WeakMap(), _CommandStream_held = /* @__PURE__ */ new WeakMap(), _CommandStream_rest = /* @__PURE__ */ new WeakMap(), _CommandStream_instances = /* @__PURE__ */ new WeakSet(), _CommandStream_keep = function _CommandStream_keep2(text3) {
+        this.lineBreaks += countLineBreaks(text3);
         if (this.start.length <= BASH_OUTPUT_LIMIT) {
-          this.start += text2;
+          this.start += text3;
           return;
         }
         const rest = __classPrivateFieldSet(this, _CommandStream_rest, __classPrivateFieldGet(this, _CommandStream_rest, "f") ?? { file: openNamelessFile(), written: Promise.resolve(), bytes: 0 }, "f");
         if (rest.bytes >= BASH_SAVED_OUTPUT_BYTES)
           return;
-        rest.bytes += Buffer.byteLength(text2);
-        rest.written = rest.written.then(async () => (await rest.file).appendFile(text2));
+        rest.bytes += Buffer.byteLength(text3);
+        rest.written = rest.written.then(async () => (await rest.file).appendFile(text3));
         rest.written.catch(() => this.close());
       };
       return CommandStream2;
@@ -56942,10 +57033,10 @@ ${__classPrivateFieldGet(this, _CommandStream_sentinel, "f")}255`.length);
           let bytesLeft = BASH_SAVED_OUTPUT_BYTES;
           async function* bytesThatFit() {
             for (const part of parts2) {
-              for await (const text2 of part) {
-                const size2 = Buffer.byteLength(text2);
+              for await (const text3 of part) {
+                const size2 = Buffer.byteLength(text3);
                 const room = Buffer.alloc(Math.min(size2, bytesLeft));
-                yield room.subarray(0, room.write(text2));
+                yield room.subarray(0, room.write(text3));
                 if ((bytesLeft -= size2) < 0)
                   return;
               }
@@ -57001,11 +57092,11 @@ ${__classPrivateFieldGet(this, _CommandStream_sentinel, "f")}255`.length);
             throw new ToolError(BASH_COMMAND_NOT_RUN);
           const savedOutput = __classPrivateFieldGet(this, _Shell_savedOutput, "f");
           const { output: output2, exitCode } = await bash.run(command, { timeoutMs, signal, savedOutput });
-          const text2 = bash.closed ? `${output2 || "(no output)"}
+          const text3 = bash.closed ? `${output2 || "(no output)"}
 ${BASH_SHELL_GONE}` : output2;
           if (exitCode !== 0)
-            throw new ToolError(text2 || "(no output)");
-          return text2;
+            throw new ToolError(text3 || "(no output)");
+          return text3;
         }
         async restart() {
           await this.kill();
@@ -77440,12 +77531,12 @@ function requireSecureTokenEndpoint(baseURL) {
   throw new WorkloadIdentityError(`Refusing to send credential over non-https token endpoint "${baseURL}"`);
 }
 async function parseTokenResponse(resp, requestId) {
-  const text2 = await readLimitedText(resp);
+  const text3 = await readLimitedText(resp);
   let data;
   try {
-    data = JSON.parse(text2);
+    data = JSON.parse(text3);
   } catch {
-    throw new WorkloadIdentityError(`Token endpoint returned non-JSON response (status ${resp.status})`, resp.status, redactSensitive(text2), requestId);
+    throw new WorkloadIdentityError(`Token endpoint returned non-JSON response (status ${resp.status})`, resp.status, redactSensitive(text3), requestId);
   }
   if (!data.access_token) {
     throw new WorkloadIdentityError(`Token endpoint response missing access_token: ${JSON.stringify(redactSensitive(data))}`, resp.status, redactSensitive(data), requestId);
@@ -77960,8 +78051,8 @@ function oidcFederationProvider(config) {
     }
     const requestId = resp.headers.get("Request-Id");
     if (!resp.ok) {
-      const text2 = await resp.text().catch(() => "");
-      const redacted = redactSensitive(text2);
+      const text3 = await resp.text().catch(() => "");
+      const redacted = redactSensitive(text3);
       let hint = "";
       if (resp.status === 401) {
         const hintMiddle = config.workspaceId ? "" : "If your federation rule is scoped to multiple workspaces, set the ANTHROPIC_WORKSPACE_ID environment variable, the 'workspace_id' config key, or the `workspaceId` option. ";
@@ -78044,8 +78135,8 @@ function userOAuthProvider(config) {
     }
     const requestId = resp.headers.get("Request-Id");
     if (!resp.ok) {
-      const text2 = await resp.text().catch(() => "");
-      throw new WorkloadIdentityError(`User OAuth refresh failed (HTTP ${resp.status}): ${redactSensitive(text2)}`, resp.status, redactSensitive(text2), requestId);
+      const text3 = await resp.text().catch(() => "");
+      throw new WorkloadIdentityError(`User OAuth refresh failed (HTTP ${resp.status}): ${redactSensitive(text3)}`, resp.status, redactSensitive(text3), requestId);
     }
     const data = await parseTokenResponse(resp, requestId);
     const expiresIn = Number(data.expires_in);
@@ -79639,9 +79730,9 @@ var init_talk_agree = __esm({
 });
 
 // src/commands/talk-comment.ts
-function parts(text2, limit3 = PART_LIMIT) {
+function parts(text3, limit3 = PART_LIMIT) {
   const out = [];
-  let rest = text2;
+  let rest = text3;
   while (rest.length > limit3) {
     const at = rest.lastIndexOf("\n", limit3);
     const cut = at > limit3 / 2 ? at : limit3;
@@ -79728,9 +79819,9 @@ var init_talk_comment = __esm({
         return this.body;
       }
       /** Something it is looking at. */
-      looking(text2) {
+      looking(text3) {
         this.settleThought();
-        this.steps.push({ kind: "tool", text: text2 });
+        this.steps.push({ kind: "tool", text: text3 });
         this.changed();
       }
       /** A piece of its reasoning summary; consecutive pieces are one thought. */
@@ -79958,7 +80049,7 @@ function describeTool2(name, input) {
       return name.replace(/_/g, " ");
   }
 }
-var tool, text, REPO_TOOLS2, OUTPUT_LIMIT, SECRET_NAMES, clip3, str3, int;
+var tool, text2, REPO_TOOLS2, OUTPUT_LIMIT, SECRET_NAMES, clip3, str3, int;
 var init_talk_tools = __esm({
   "src/commands/talk-tools.ts"() {
     "use strict";
@@ -79969,19 +80060,19 @@ var init_talk_tools = __esm({
       strict: true,
       input_schema: { type: "object", properties, required: Object.keys(properties), additionalProperties: false }
     });
-    text = (description) => ({ type: "string", description });
+    text2 = (description) => ({ type: "string", description });
     REPO_TOOLS2 = [
       tool("read_file", "Read a file from the repository. Returns numbered lines.", {
-        path: text("Path from the repository root."),
+        path: text2("Path from the repository root."),
         from_line: { type: "integer", description: "First line to return, from 1." },
         lines: { type: "integer", description: "How many lines, at most 400." }
       }),
       tool("search", "Search the repository's tracked files for a regular expression (case-insensitive). Returns path:line: text.", {
-        pattern: text("An extended regular expression."),
-        path: text('A directory or file to search within, or "" for the whole repository.')
+        pattern: text2("An extended regular expression."),
+        path: text2('A directory or file to search within, or "" for the whole repository.')
       }),
-      tool("list_files", "List the tracked files under a directory.", { path: text('A directory from the repository root, or "".') }),
-      tool("git_log", "The recent commits touching a path: hash, date, subject.", { path: text('A file or directory, or "" for the whole repository.') })
+      tool("list_files", "List the tracked files under a directory.", { path: text2('A directory from the repository root, or "".') }),
+      tool("git_log", "The recent commits touching a path: hash, date, subject.", { path: text2('A file or directory, or "" for the whole repository.') })
     ];
     OUTPUT_LIMIT = 3e4;
     SECRET_NAMES = /(^|\/)(\.git|\.env(\.[\w-]+)?|\.npmrc|\.netrc|id_rsa[^/]*|id_ed25519[^/]*|[^/]*\.(pem|key|p12|pfx|keystore))(\/|$)/i;
@@ -80175,9 +80266,6 @@ function remadeRecord(read, mine, holder) {
   const same4 = (x) => JSON.stringify(Object.entries(x).sort(([p], [q]) => p.localeCompare(q)));
   return same4(next) === same4(read) ? null : next;
 }
-function promiseProblems(promises) {
-  return promises.flatMap((p, i) => p.length > PROMISE_MAX_CHARS ? [`Promise ${i + 1} is ${p.length} characters; the most is ${PROMISE_MAX_CHARS}.`] : []);
-}
 function readProposal(input) {
   const build2 = typeof input["build"] === "string" ? input["build"].trim() : "";
   const list = (v) => Array.isArray(v) && v.every((x) => typeof x === "string") ? v.map((x) => x.trim()).filter((x) => x !== "") : null;
@@ -80306,9 +80394,9 @@ var init_talk_agent = __esm({
         if (this.entry === null) return;
         await setStatus(this.o.gh, this.o.issue, this.entry.work_item, headline, this.o.now());
       }
-      async say(text2) {
+      async say(text3) {
         await postOnce(this.o.gh, this.o.issue, `${FACTORY_MARKER}
-${saneComment(text2)}`).catch(
+${saneComment(text3)}`).catch(
           (e) => this.log(`could not comment: ${e instanceof Error ? e.message : String(e)}`)
         );
       }
@@ -80455,10 +80543,10 @@ ${t.text}`);
             await this.say(r.why);
             continue;
           }
-          const text2 = redact(body);
-          await this.addTurns([{ at: c.created_at ?? this.o.now().toISOString(), who: "person", text: text2, comment: c.id, login }], "writing");
+          const text3 = redact(body);
+          await this.addTurns([{ at: c.created_at ?? this.o.now().toISOString(), who: "person", text: text3, comment: c.id, login }], "writing");
           this.push("user", `${login} replied:
-${text2}`);
+${text3}`);
           answer = true;
         }
         return { end: null, answer };
@@ -81123,9 +81211,9 @@ function conversationFeed(comments) {
       const list = data?.steps ?? [];
       const whole = writing && list.at(-1)?.kind === "thought" ? list.slice(0, -1) : list;
       whole.forEach((s, i) => out.push({ key: `${c.id}:s${i}:${s.text}`, text: `  \xB7 ${s.text.replace(/`/g, "")}` }));
-      const text2 = said2(body).replace(/ ▍$/, "");
-      if (text2 === "_Writing\u2026_") continue;
-      const lines = text2.split("\n");
+      const text3 = said2(body).replace(/ ▍$/, "");
+      if (text3 === "_Writing\u2026_") continue;
+      const lines = text3.split("\n");
       (writing ? lines.slice(0, -1) : lines).forEach((l, i) => {
         if (l.trim() !== "") out.push({ key: `${c.id}:t${i}`, text: `factory  ${l}` });
       });
@@ -81268,18 +81356,18 @@ function messageFrom(agent, stdin) {
     const extra = raw["extra"] ?? {};
     const platform = extra["platform"];
     if (typeof platform === "string" && platform !== "cli") return null;
-    const text3 = str4(extra["user_message"]);
-    if (text3 === null) return null;
+    const text4 = str4(extra["user_message"]);
+    if (text4 === null) return null;
     const cwd2 = str4(raw["cwd"]);
-    return { input: { prompt: text3, ...str4(raw["session_id"]) !== null ? { session_id: raw["session_id"] } : {} }, dirs: cwd2 === null ? [] : [cwd2] };
+    return { input: { prompt: text4, ...str4(raw["session_id"]) !== null ? { session_id: raw["session_id"] } : {} }, dirs: cwd2 === null ? [] : [cwd2] };
   }
-  const text2 = str4(raw["prompt"]);
-  if (text2 === null) return null;
+  const text3 = str4(raw["prompt"]);
+  if (text3 === null) return null;
   const roots = Array.isArray(raw["workspace_roots"]) ? raw["workspace_roots"].filter((r) => typeof r === "string") : [];
   const cwd = str4(raw["cwd"]);
   const dirs = agent === "cursor" ? roots : cwd === null ? [] : [cwd];
   const session = str4(raw["session_id"]) ?? str4(raw["conversation_id"]);
-  return { input: { prompt: text2, ...session !== null ? { session_id: session } : {} }, dirs };
+  return { input: { prompt: text3, ...session !== null ? { session_id: session } : {} }, dirs };
 }
 function runHook(a) {
   const platform = a.platform ?? process.platform;
@@ -81372,8 +81460,8 @@ function withoutNestedHook(existing, inside2, event, repoPath, platform = proces
   if (Object.keys(nextHolder).length === 0) delete next[inside2];
   return next;
 }
-function withHermesHook(text2, command, repoPath, platform = process.platform) {
-  const doc = (0, import_yaml11.parseDocument)(text2);
+function withHermesHook(text3, command, repoPath, platform = process.platform) {
+  const doc = (0, import_yaml11.parseDocument)(text3);
   if (doc.errors.length > 0) throw new Error("config.yaml is not valid YAML");
   const hooks = doc.get("hooks", true);
   if (hooks !== void 0 && hooks !== null && !(0, import_yaml11.isMap)(hooks)) throw new Error("hooks in config.yaml is not a map");
@@ -81385,8 +81473,8 @@ function withHermesHook(text2, command, repoPath, platform = process.platform) {
   else doc.setIn(["hooks", HERMES_EVENT], doc.createNode([{ command, timeout: 5 }]));
   return doc.toString({ lineWidth: 0 });
 }
-function withoutHermesHook(text2, repoPath, platform = process.platform) {
-  const doc = (0, import_yaml11.parseDocument)(text2);
+function withoutHermesHook(text3, repoPath, platform = process.platform) {
+  const doc = (0, import_yaml11.parseDocument)(text3);
   if (doc.errors.length > 0) throw new Error("config.yaml is not valid YAML");
   const list = doc.getIn(["hooks", HERMES_EVENT], true);
   if (!(0, import_yaml11.isSeq)(list)) return null;
@@ -81446,13 +81534,13 @@ function installAgent(agent, a) {
       }
       case "hermes-agent": {
         where = hermesFile(env);
-        const text2 = existsSync63(where) ? readFileSync70(where, "utf8") : "";
-        const next = withHermesHook(text2, agentCommand(agent, repo, repoPath, env.platform), repoPath, env.platform);
+        const text3 = existsSync63(where) ? readFileSync70(where, "utf8") : "";
+        const next = withHermesHook(text3, agentCommand(agent, repo, repoPath, env.platform), repoPath, env.platform);
         record();
         if (next === null) return { agent, changed: false, where, note: `${label}: already on here.` };
         mkdirSync37(dirname28(where), { recursive: true });
-        const tidied = text2 !== "" && (0, import_yaml11.parseDocument)(text2).toString({ lineWidth: 0 }) !== text2;
-        if (tidied && !existsSync63(`${where}.bsf-backup`)) writeFileSync36(`${where}.bsf-backup`, text2);
+        const tidied = text3 !== "" && (0, import_yaml11.parseDocument)(text3).toString({ lineWidth: 0 }) !== text3;
+        if (tidied && !existsSync63(`${where}.bsf-backup`)) writeFileSync36(`${where}.bsf-backup`, text3);
         writeFileSync36(where, next);
         return {
           agent,
@@ -81702,10 +81790,10 @@ __export(recompile_exports, {
   addAllowedHosts: () => addAllowedHosts,
   parseHosts: () => parseHosts
 });
-function parseHosts(text2) {
+function parseHosts(text3) {
   const hosts = /* @__PURE__ */ new Set();
   const rejected = [];
-  for (const raw of text2.split("\n")) {
+  for (const raw of text3.split("\n")) {
     const line = raw.trim().toLowerCase();
     if (line === "" || line.startsWith("#")) continue;
     if (HOST2.test(line)) hosts.add(line);
@@ -81749,12 +81837,12 @@ __export(scratch_exports, {
 import { existsSync as existsSync64, mkdirSync as mkdirSync38, readFileSync as readFileSync71, rmSync as rmSync13, writeFileSync as writeFileSync37 } from "node:fs";
 import { dirname as dirname29, join as join70 } from "node:path";
 function noteScratch(root, added, at) {
-  const text2 = added.trim();
-  if (text2 === "") throw new Error("a scratch note says what this run added");
+  const text3 = added.trim();
+  if (text3 === "") throw new Error("a scratch note says what this run added");
   const current = readScratch(root);
   const next = {
     schema: "sandbox-scratch/1",
-    notes: [...current.notes, { added: text2, at }]
+    notes: [...current.notes, { added: text3, at }]
   };
   const path5 = join70(root, SCRATCH_PATH);
   mkdirSync38(dirname29(path5), { recursive: true });
@@ -81813,9 +81901,9 @@ import { join as join71 } from "node:path";
 function commandFor(m, req) {
   const name = typeof req === "object" && req !== null ? req.name : void 0;
   if (name === "test" || name === "build" || name === "coverage") {
-    const text2 = m.commands[name];
-    if (text2 === null || text2 === void 0 || text2.trim() === "") return { problem: `this sandbox has no ${name} command` };
-    return { command: text2, label: name };
+    const text3 = m.commands[name];
+    if (text3 === null || text3 === void 0 || text3.trim() === "") return { problem: `this sandbox has no ${name} command` };
+    return { command: text3, label: name };
   }
   if (name === "check") {
     const wanted = req.check;
@@ -81849,8 +81937,8 @@ async function runManifestCommand(opts) {
     child.stderr.on("data", keep);
     const finish2 = (exitCode, message) => {
       clearTimeout(timer);
-      const text2 = redactValues(chunks.join(""), secrets);
-      resolve10({ ok: exitCode === 0, exitCode, message, output: text2.length > MAX_OUTPUT ? text2.slice(-MAX_OUTPUT) : text2 });
+      const text3 = redactValues(chunks.join(""), secrets);
+      resolve10({ ok: exitCode === 0, exitCode, message, output: text3.length > MAX_OUTPUT ? text3.slice(-MAX_OUTPUT) : text3 });
     };
     const timer = setTimeout(() => {
       try {
@@ -82031,8 +82119,8 @@ function appLogHandler(ctx) {
     const asked = typeof body === "object" && body !== null ? Number(body.lines) : NaN;
     const lines = Number.isFinite(asked) && asked > 0 ? Math.min(Math.floor(asked), 5e3) : 300;
     const file = ctx.logFile ?? join72(process.env["RUNNER_TEMP"] ?? tmpdir11(), "bsf-app", "app.log");
-    const text2 = appLogFor(file, ctx.secretBlob ?? "", lines);
-    return { status: text2 === null ? 404 : 200, text: text2 };
+    const text3 = appLogFor(file, ctx.secretBlob ?? "", lines);
+    return { status: text3 === null ? 404 : 200, text: text3 };
   };
 }
 function askAppLog(url2, lines, timeoutMs = 3e4) {
@@ -82218,9 +82306,9 @@ async function writeEvidence(page, dir) {
   mkdirSync40(dir, { recursive: true });
   const url2 = page.url();
   const title = await page.title().catch(() => "");
-  const text2 = await page.innerText("body").catch(() => "");
+  const text3 = await page.innerText("body").catch(() => "");
   await page.screenshot({ path: join73(dir, "stuck.png"), fullPage: true }).catch(() => void 0);
-  writeFileSync39(join73(dir, "stuck.json"), `${JSON.stringify({ url: url2, title, text: text2.replace(/\s+/g, " ").trim().slice(0, 2e3) }, null, 2)}
+  writeFileSync39(join73(dir, "stuck.json"), `${JSON.stringify({ url: url2, title, text: text3.replace(/\s+/g, " ").trim().slice(0, 2e3) }, null, 2)}
 `);
   return { url: url2, title };
 }
@@ -82366,7 +82454,7 @@ function reportOf(env, stored, problems) {
     role: ACCEPTANCE_ROLE,
     attempt: env.attempt,
     commit: env.commit,
-    report: { schema: "pr-report/1", summary: [], blocks: [], ...problems.length === 0 ? {} : { problems } },
+    report: { schema: "pr-report/2", summary: [], blocks: [], ...problems.length === 0 ? {} : { problems } },
     media_commit: null,
     media_prefix: "",
     inline: {},
@@ -82465,10 +82553,10 @@ async function rulesText(root) {
     if (used2 >= MAX_RULES_TEXT) break;
     const file = join74(root, d.path);
     if (!existsSync67(file)) continue;
-    const text2 = readFileSync74(file, "utf8").slice(0, Math.min(8e3, MAX_RULES_TEXT - used2));
-    used2 += text2.length;
+    const text3 = readFileSync74(file, "utf8").slice(0, Math.min(8e3, MAX_RULES_TEXT - used2));
+    used2 += text3.length;
     out.push(`### ${d.path}
-${text2}`);
+${text3}`);
   }
   return out.join("\n\n");
 }
@@ -82487,10 +82575,10 @@ async function acceptanceCommand(args, deps, out = (l) => process.stdout.write(`
   const pr = Number.isInteger(prArg) && prArg > 0 ? prArg : typeof item?.pr === "number" ? item.pr : null;
   const reports = [];
   for (const role of ["verifier", "builder", "hardener"]) {
-    const r = await store.data.readJson(reportPath(workItem, role)).catch(() => null);
+    const r = await readStoredReport(store, workItem, role).catch(() => null);
     if (r !== null && (r.commit === void 0 || r.commit === commit)) reports.push(r);
   }
-  const previous = (await store.data.readJson(reportPath(workItem, ACCEPTANCE_ROLE)).catch(() => null))?.acceptance ?? null;
+  const previous = (await readStoredReport(store, workItem, ACCEPTANCE_ROLE).catch(() => null))?.acceptance ?? null;
   const ctx = await loadContext(contextSource(store, deps.root), deps.now).catch(() => null);
   const changed = pr === null ? null : await deps.gh.pullFiles(pr).then((f) => f.map((x) => x.filename)).catch(() => null);
   const attemptArg = Number(args["attempt"]);
@@ -82520,12 +82608,12 @@ async function acceptanceCommand(args, deps, out = (l) => process.stdout.write(`
   out(`${workItem}: ${outcome2.line}`);
   return outcome2.stored.status === "fault" ? 1 : 0;
 }
-async function withCaptureFiles(text2, dir, read, write3) {
+async function withCaptureFiles(text3, dir, read, write3) {
   let doc;
   try {
-    doc = JSON.parse(text2);
+    doc = JSON.parse(text3);
   } catch {
-    return { text: text2, wrote: [], missed: [] };
+    return { text: text3, wrote: [], missed: [] };
   }
   const wrote = [];
   const missed = [];
@@ -82613,9 +82701,9 @@ function runSettings(opts) {
   if (!existsSync(file)) {
     return { ok: false, lines: ["There is no factory in this folder yet."], changed: [] };
   }
-  const text2 = readFileSync2(file, "utf8");
+  const text3 = readFileSync2(file, "utf8");
   if (opts.set === void 0) {
-    const cur = readSettings(text2);
+    const cur = readSettings(text3);
     return {
       ok: true,
       changed: [],
@@ -82624,8 +82712,8 @@ function runSettings(opts) {
   }
   const { changes, problems } = parseAssignments(opts.set);
   if (problems.length > 0) return { ok: false, lines: problems, changed: [] };
-  const before = readSettings(text2);
-  const result = applySettings(text2, changes);
+  const before = readSettings(text3);
+  const result = applySettings(text3, changes);
   if (result.problems.length > 0) return { ok: false, lines: result.problems.map((p) => p.message), changed: [] };
   const workflowPath = join2(opts.root, GARDEN_WORKFLOW);
   let workflow = null;
@@ -82923,8 +83011,8 @@ import { join as join27, resolve as resolve2, sep as sep6 } from "node:path";
 
 // src/lib/yaml.ts
 var import_yaml5 = __toESM(require_dist(), 1);
-function parseYaml5(text2) {
-  return (0, import_yaml5.parse)(text2);
+function parseYaml5(text3) {
+  return (0, import_yaml5.parse)(text3);
 }
 
 // src/commands/assess-check.ts
@@ -82979,15 +83067,15 @@ function copiedFundamentals(fundamentals, sources) {
     const cells = raw.split("|").map((c) => c.trim()).filter((c) => c !== "" && !/^[-:]+$/.test(c));
     const pieces = cells.length > 1 ? cells : [raw];
     for (const piece of pieces) {
-      const text2 = collapse(piece.replace(/^#+\s*/, "").replace(/[*_`]/g, ""));
-      if (text2.length < 48) continue;
-      if (haystack.includes(text2)) copies.push(text2);
+      const text3 = collapse(piece.replace(/^#+\s*/, "").replace(/[*_`]/g, ""));
+      if (text3.length < 48) continue;
+      if (haystack.includes(text3)) copies.push(text3);
     }
   }
   return copies;
 }
-function collapse(text2) {
-  return text2.replace(/\s+/g, " ").trim().toLowerCase();
+function collapse(text3) {
+  return text3.replace(/\s+/g, " ").trim().toLowerCase();
 }
 function fundamentalsProblems(copies, substantial) {
   if (copies.length === 0 || substantial === 0) return [];
@@ -83005,8 +83093,8 @@ function substantialLines(fundamentals) {
     const cells = raw.split("|").map((c) => c.trim()).filter((c) => c !== "" && !/^[-:]+$/.test(c));
     const pieces = cells.length > 1 ? cells : [raw];
     for (const piece of pieces) {
-      const text2 = collapse(piece.replace(/^#+\s*/, "").replace(/[*_`]/g, ""));
-      if (text2.length >= 48) n += 1;
+      const text3 = collapse(piece.replace(/^#+\s*/, "").replace(/[*_`]/g, ""));
+      if (text3.length >= 48) n += 1;
     }
   }
   return n;
@@ -83087,16 +83175,16 @@ function hasOtherGhAwWorkflows(files2) {
   return files2.some((f) => /^\.github\/workflows\/(?!factory-)[^/]+\.lock\.yml$/.test(f));
 }
 var FACTORY_SURVEY_FILES = ["assessment.md", "assessment.json"];
-function isFactorySurvey(path5, text2) {
+function isFactorySurvey(path5, text3) {
   if (path5 === "assessment.json") {
     try {
-      return JSON.parse(text2)?.schema === "survey/1";
+      return JSON.parse(text3)?.schema === "survey/1";
     } catch {
       return false;
     }
   }
   if (path5 === "assessment.md") {
-    const norm5 = text2.replace(/\r\n/g, "\n");
+    const norm5 = text3.replace(/\r\n/g, "\n");
     return /^# Survey\s*$/m.test(norm5) && ASSESSMENT_SECTIONS.every((title) => new RegExp(`^## ${title}\\s*$`, "m").test(norm5));
   }
   return false;
@@ -83104,13 +83192,13 @@ function isFactorySurvey(path5, text2) {
 function factorySurveyFiles(root) {
   const found = [];
   for (const rel2 of FACTORY_SURVEY_FILES) {
-    let text2;
+    let text3;
     try {
-      text2 = readFileSync26(join27(root, rel2), "utf8");
+      text3 = readFileSync26(join27(root, rel2), "utf8");
     } catch {
       continue;
     }
-    if (isFactorySurvey(rel2, text2)) found.push(rel2);
+    if (isFactorySurvey(rel2, text3)) found.push(rel2);
   }
   return found;
 }
@@ -83129,8 +83217,8 @@ var FACTORY_ISSUE_CONFIG_BODY = "blank_issues_enabled: true";
 function factoryPaths(files2) {
   return files2.filter((f) => f.startsWith(".factory/") || f.startsWith(".github/bsf/") || /^\.github\/workflows\/factory-[^/]+$/.test(f));
 }
-function isFactoryIssueForm(path5, text2) {
-  const norm5 = text2.replace(/\r\n/g, "\n");
+function isFactoryIssueForm(path5, text3) {
+  const norm5 = text3.replace(/\r\n/g, "\n");
   if (path5.replace(/\\/g, "/") === FACTORY_ISSUE_CONFIG) return norm5.trim() === FACTORY_ISSUE_CONFIG_BODY;
   const form = FACTORY_ISSUE_FORMS.find((f) => f.path === path5.replace(/\\/g, "/"));
   if (form === void 0) return false;
@@ -83140,19 +83228,19 @@ function isFactoryIssueForm(path5, text2) {
 function factoryIssueForms(root) {
   const found = [];
   for (const rel2 of [...FACTORY_ISSUE_FORMS.map((f) => f.path), FACTORY_ISSUE_CONFIG]) {
-    let text2;
+    let text3;
     try {
-      text2 = readFileSync26(join27(root, rel2), "utf8");
+      text3 = readFileSync26(join27(root, rel2), "utf8");
     } catch {
       continue;
     }
-    if (isFactoryIssueForm(rel2, text2)) found.push(rel2);
+    if (isFactoryIssueForm(rel2, text3)) found.push(rel2);
   }
   return found;
 }
-function stripFactoryDependabot(text2) {
-  const newline = text2.includes("\r\n") ? "\r\n" : "\n";
-  const lines = text2.replace(/\r\n/g, "\n").split("\n");
+function stripFactoryDependabot(text3) {
+  const newline = text3.includes("\r\n") ? "\r\n" : "\n";
+  const lines = text3.replace(/\r\n/g, "\n").split("\n");
   let start = lines.findIndex((l) => l.includes("Added by the factory"));
   let end = -1;
   if (start >= 0) {
@@ -83160,7 +83248,7 @@ function stripFactoryDependabot(text2) {
     if (end < 0) end = lines.length - 1;
   } else {
     const label = lines.findIndex((l) => l.includes("factory-runner-upgrade"));
-    if (label < 0) return { text: text2, removed: false };
+    if (label < 0) return { text: text3, removed: false };
     start = label;
     while (start > 0 && !/^ {2}- /.test(lines[start] ?? "")) start -= 1;
     end = label;
@@ -83183,22 +83271,22 @@ function stripFactoryDependabot(text2) {
   return { text: normalized.replace(/\n/g, newline), removed: true };
 }
 var GHAW_GITATTRIBUTES = /^\.github\/workflows\/\*\.lock\.yml\s+linguist-generated=true(\s+merge=ours)?\s*$/;
-function stripFactoryLineEndings(text2) {
-  const newline = text2.includes("\r\n") ? "\r\n" : "\n";
-  const flat = text2.replace(/\r\n/g, "\n");
+function stripFactoryLineEndings(text3) {
+  const newline = text3.includes("\r\n") ? "\r\n" : "\n";
+  const flat = text3.replace(/\r\n/g, "\n");
   const m = /\n?# >>> software factory: line endings\n[\s\S]*?# <<< software factory: line endings\n?/.exec(flat);
-  if (m === null) return { text: text2, removed: false };
+  if (m === null) return { text: text3, removed: false };
   const rest = (flat.slice(0, m.index) + "\n" + flat.slice(m.index + m[0].length)).replace(/\n{3,}/g, "\n\n").replace(/^\n+/, "").replace(/\n+$/, "\n");
   if (rest.trim() === "") return { text: null, removed: true };
   return { text: (rest.endsWith("\n") ? rest : `${rest}
 `).replace(/\n/g, newline), removed: true };
 }
 var GHAW_ACTIONS_LOCK = ".github/aw/actions-lock.json";
-function stripGhAwGitattributes(text2) {
-  const newline = text2.includes("\r\n") ? "\r\n" : "\n";
-  const lines = text2.replace(/\r\n/g, "\n").split("\n");
+function stripGhAwGitattributes(text3) {
+  const newline = text3.includes("\r\n") ? "\r\n" : "\n";
+  const lines = text3.replace(/\r\n/g, "\n").split("\n");
   const kept = lines.filter((l) => !GHAW_GITATTRIBUTES.test(l));
-  if (kept.length === lines.length) return { text: text2, removed: false };
+  if (kept.length === lines.length) return { text: text3, removed: false };
   if (kept.every((l) => l.trim() === "")) return { text: null, removed: true };
   const body = kept.join("\n").replace(/\n{3,}/g, "\n\n");
   return { text: (body.endsWith("\n") ? body : `${body}
@@ -83224,19 +83312,19 @@ var FACTORY_DISABLED_FEATURES = [
   "msEdgeUpdateLaunchServicesPreferredVersion",
   "AutofillServerCommunication"
 ];
-function stripFactoryPlaywrightConfig(text2) {
+function stripFactoryPlaywrightConfig(text3) {
   let cfg;
   try {
-    cfg = JSON.parse(text2);
+    cfg = JSON.parse(text3);
   } catch {
-    return { text: text2, removed: false };
+    return { text: text3, removed: false };
   }
-  if (cfg === null || typeof cfg !== "object" || Array.isArray(cfg)) return { text: text2, removed: false };
+  if (cfg === null || typeof cfg !== "object" || Array.isArray(cfg)) return { text: text3, removed: false };
   const root = cfg;
   const browser = root["browser"];
   const launch = browser?.["launchOptions"];
   const args = launch?.["args"];
-  if (browser === void 0 || launch === void 0 || !Array.isArray(args)) return { text: text2, removed: false };
+  if (browser === void 0 || launch === void 0 || !Array.isArray(args)) return { text: text3, removed: false };
   const disable = "--disable-features=";
   const secure = "--unsafely-treat-insecure-origin-as-secure=";
   let removed = false;
@@ -83261,7 +83349,7 @@ function stripFactoryPlaywrightConfig(text2) {
     }
     kept.push(a);
   }
-  if (!removed) return { text: text2, removed: false };
+  if (!removed) return { text: text3, removed: false };
   if (kept.length > 0) launch["args"] = kept;
   else delete launch["args"];
   if (Object.keys(launch).length === 0) delete browser["launchOptions"];
@@ -83269,17 +83357,17 @@ function stripFactoryPlaywrightConfig(text2) {
   if (onlyName) delete browser["browserName"];
   if (Object.keys(browser).length === 0) delete root["browser"];
   if (Object.keys(root).length === 0) return { text: null, removed: true };
-  return { text: `${JSON.stringify(root, null, 2)}${text2.endsWith("\n") ? "\n" : ""}`, removed: true };
+  return { text: `${JSON.stringify(root, null, 2)}${text3.endsWith("\n") ? "\n" : ""}`, removed: true };
 }
 async function factoryCaches(gh) {
   const pages = await gh.get(`repos/${gh.repo}/actions/caches?key=bsf-command-cache-&per_page=100`, { paginate: true }).catch(ifBroken("the factory's saved caches", [], "None is removed."));
   const list = Array.isArray(pages) ? pages : [pages];
   return list.flatMap((p) => p.actions_caches ?? []).filter((c) => c.key.startsWith("bsf-command-cache-")).map((c) => ({ id: c.id, key: c.key, bytes: c.size_in_bytes ?? 0 }));
 }
-function dataRepoFromFactoryYaml(text2) {
+function dataRepoFromFactoryYaml(text3) {
   let doc;
   try {
-    doc = parseYaml5(text2);
+    doc = parseYaml5(text3);
   } catch {
     return null;
   }
@@ -83342,9 +83430,9 @@ function comparablePath(p) {
   return process.platform === "win32" ? abs.toLowerCase() : abs;
 }
 function listFactoryWorktrees(root) {
-  let text2;
+  let text3;
   try {
-    text2 = execFileSync9("git", ["-C", root, "worktree", "list", "--porcelain"], { encoding: "utf8" });
+    text3 = execFileSync9("git", ["-C", root, "worktree", "list", "--porcelain"], { encoding: "utf8" });
   } catch {
     return [];
   }
@@ -83355,7 +83443,7 @@ function listFactoryWorktrees(root) {
   }
   const inside2 = `${comparablePath(join27(root, LOCAL_FACTORY_DIR))}/`;
   const found = [];
-  text2.split(/\r?\n\r?\n/).slice(1).forEach((block) => {
+  text3.split(/\r?\n\r?\n/).slice(1).forEach((block) => {
     const path5 = /^worktree (.+)$/m.exec(block)?.[1];
     if (path5 === void 0) return;
     const branch = /^branch refs\/heads\/(.+)$/m.exec(block)?.[1] ?? null;
@@ -84024,13 +84112,13 @@ function scanAssetHosts(root) {
   const where = {};
   const list = files(root);
   for (const f of list) {
-    let text2;
+    let text3;
     try {
-      text2 = readFileSync28(f, "utf8");
+      text3 = readFileSync28(f, "utf8");
     } catch {
       continue;
     }
-    for (const m of text2.matchAll(ASSET)) {
+    for (const m of text3.matchAll(ASSET)) {
       const host = (m[1] ?? "").toLowerCase();
       if (host === "" || NOT_ASSETS.some((re2) => re2.test(host))) continue;
       where[host] ??= f.startsWith(root) ? f.slice(root.length).replace(/^[/\\]/, "") : f;
@@ -84249,8 +84337,8 @@ async function runDoctor(opts) {
       }
     }
     for (const file of [...present].filter((f) => /^factory-.*\.md$/.test(f)).sort()) {
-      const text2 = readFileSync30(join31(wf, file), "utf8");
-      for (const m of text2.matchAll(/\{\{#runtime-import (\.github\/bsf\/[^\s}]+)\}\}/g)) {
+      const text3 = readFileSync30(join31(wf, file), "utf8");
+      for (const m of text3.matchAll(/\{\{#runtime-import (\.github\/bsf\/[^\s}]+)\}\}/g)) {
         if (!existsSync26(join31(opts.root, m[1]))) {
           add2("workflows", "broken", `${file} gets its instructions from ${m[1]}, and that file is missing, so the role would run with nothing to follow`, UPDATE_INSTALL);
         }
@@ -84330,7 +84418,7 @@ async function runDoctor(opts) {
   did("picture");
   if (hasRef === true) {
     const read = await new FactoryStore(opts.gh).data.read(PICTURE_PATH).then(
-      (text2) => ({ text: text2 }),
+      (text3) => ({ text: text3 }),
       () => null
     );
     const f = pictureFinding(read === null ? void 0 : read.text, refreshDaysOf(config), (opts.now ?? /* @__PURE__ */ new Date()).toISOString());
@@ -84344,15 +84432,15 @@ function refreshDaysOf(config) {
   const n = config?.context?.refresh_days;
   return typeof n === "number" && n > 0 ? n : DEFAULT_REFRESH_DAYS;
 }
-function pictureFinding(text2, refreshDays, now) {
-  if (text2 === void 0) {
+function pictureFinding(text3, refreshDays, now) {
+  if (text3 === void 0) {
     return { severity: "note", detail: "the picture of this repo could not be read from the factory's data", repair: null };
   }
-  const picture = parsePicture(text2);
+  const picture = parsePicture(text3);
   if (picture === null) {
     return {
       severity: "degraded",
-      detail: text2 === null ? "there is no picture of this repo yet, so agents read only what the owners wrote and find the rest in the code themselves" : "the picture of this repo is there but cannot be read, so agents ignore it",
+      detail: text3 === null ? "there is no picture of this repo yet, so agents read only what the owners wrote and find the rest in the code themselves" : "the picture of this repo is there but cannot be read, so agents ignore it",
       repair: "nothing: the next scheduled refresh builds it"
     };
   }
@@ -84699,10 +84787,10 @@ function collect(markdown, re2, group = 1) {
   }
   return [...names2].sort();
 }
-function tryJson(text2) {
-  if (text2 === null) return null;
+function tryJson(text3) {
+  if (text3 === null) return null;
   try {
-    return JSON.parse(text2);
+    return JSON.parse(text3);
   } catch {
     return null;
   }
@@ -84728,10 +84816,10 @@ function inlineRefs(defs) {
   }
   return out;
 }
-function tomlSections(text2) {
+function tomlSections(text3) {
   const out = [];
   let cur = null;
-  for (const raw of text2.split(/\r?\n/)) {
+  for (const raw of text3.split(/\r?\n/)) {
     const h = /^\s*\[\[?\s*([^\]]+?)\s*\]\]?\s*(?:#.*)?$/.exec(raw);
     if (h?.[1] !== void 0) {
       cur = { header: h[1].replace(/["']/g, ""), lines: [] };
@@ -84783,9 +84871,9 @@ function pythonSource(ctx) {
   const pipfile = ctx.read("Pipfile");
   if (pyproject === null && pipfile === null) return null;
   const names2 = /* @__PURE__ */ new Set();
-  for (const [text2, isPipfile] of [[pyproject, false], [pipfile, true]]) {
-    if (text2 === null) continue;
-    for (const s of tomlSections(text2)) {
+  for (const [text3, isPipfile] of [[pyproject, false], [pipfile, true]]) {
+    if (text3 === null) continue;
+    for (const s of tomlSections(text3)) {
       const h = s.header;
       if (isPipfile ? h === "scripts" : /^(project\.(gui-)?scripts|tool\.poetry\.scripts|tool\.pdm\.scripts|tool\.hatch\.envs\.[^.]+\.scripts)$/.test(h)) {
         for (const k of tomlKeys(s.body)) names2.add(k);
@@ -84911,17 +84999,17 @@ function goLock(ctx) {
   if (mod === null) return null;
   const sum2 = ctx.read("go.sum");
   if (sum2 === null) return { id: "go", manifest: "go.mod", lockfile: null, unlocked: [] };
-  const text2 = mod.replace(/\/\/.*$/gm, "");
+  const text3 = mod.replace(/\/\/.*$/gm, "");
   const required = /* @__PURE__ */ new Set();
   const replaced = /* @__PURE__ */ new Set();
   const block = (kw) => {
-    for (const m of text2.matchAll(new RegExp(`^\\s*${kw}\\s*\\(([\\s\\S]*?)\\)`, "gm"))) {
+    for (const m of text3.matchAll(new RegExp(`^\\s*${kw}\\s*\\(([\\s\\S]*?)\\)`, "gm"))) {
       for (const line of (m[1] ?? "").split("\n")) {
         const first = line.trim().split(/\s+/)[0];
         if (first !== void 0 && first !== "") (kw === "require" ? required : replaced).add(first);
       }
     }
-    for (const m of text2.matchAll(new RegExp(`^\\s*${kw}\\s+([^\\s(]+)`, "gm"))) {
+    for (const m of text3.matchAll(new RegExp(`^\\s*${kw}\\s+([^\\s(]+)`, "gm"))) {
       if (m[1] !== void 0) (kw === "require" ? required : replaced).add(m[1]);
     }
   };
@@ -84945,9 +85033,9 @@ function rubyLock(ctx) {
   for (const m of lock.matchAll(/^ {4}(\S+) \(/gm)) if (m[1] !== void 0) locked.add(m[1]);
   return { id: "ruby", manifest: "Gemfile", lockfile: "Gemfile.lock", unlocked: [...declared].filter((d) => !locked.has(d)) };
 }
-function rakeTasks(text2) {
+function rakeTasks(text3) {
   const defs = /* @__PURE__ */ new Map();
-  const lines = text2.split(/\r?\n/);
+  const lines = text3.split(/\r?\n/);
   const ns = [];
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] ?? "";
@@ -84979,7 +85067,7 @@ function rakeTasks(text2) {
     }
     defs.set(full, { body: body.join("\n"), refs });
   }
-  const external = /load_tasks|^\s*(?:import|load)\s|require\s+["'][^"']*(?:tasks|rake)|Rake::\w*Task|RakeTask|gem_tasks/m.test(text2);
+  const external = /load_tasks|^\s*(?:import|load)\s|require\s+["'][^"']*(?:tasks|rake)|Rake::\w*Task|RakeTask|gem_tasks/m.test(text3);
   return { defs, external };
 }
 function rakeSource(ctx) {
@@ -85108,8 +85196,8 @@ function gradleLock(ctx) {
 function dotnetLocks(ctx) {
   const out = [];
   for (const proj of ctx.files.filter((f) => /\.csproj$/.test(f))) {
-    const text2 = ctx.read(proj);
-    if (text2 === null) continue;
+    const text3 = ctx.read(proj);
+    if (text3 === null) continue;
     const dir = proj.includes("/") ? proj.slice(0, proj.lastIndexOf("/") + 1) : "";
     const lockPath = `${dir}packages.lock.json`;
     const lock = ctx.read(lockPath);
@@ -85122,7 +85210,7 @@ function dotnetLocks(ctx) {
     for (const tfm of Object.values(asRecord2(json2?.["dependencies"]) ?? {})) {
       for (const n of Object.keys(asRecord2(tfm) ?? {})) locked.add(n.toLowerCase());
     }
-    const declared = [...text2.matchAll(/<PackageReference\s+(?:[^>]*\s)?Include="([^"]+)"/g)].map((m) => m[1] ?? "");
+    const declared = [...text3.matchAll(/<PackageReference\s+(?:[^>]*\s)?Include="([^"]+)"/g)].map((m) => m[1] ?? "");
     out.push({ id: "dotnet", manifest: proj, lockfile: lockPath, unlocked: json2 === null ? [] : declared.filter((d) => !locked.has(d.toLowerCase())) });
   }
   return out;
@@ -85149,10 +85237,10 @@ function jsOtherLock(ctx) {
 function makeSource(ctx) {
   const file = ["Makefile", "makefile", "GNUmakefile"].find((f) => ctx.read(f) !== null);
   if (file === void 0) return null;
-  const text2 = ctx.read(file) ?? "";
+  const text3 = ctx.read(file) ?? "";
   const defs = /* @__PURE__ */ new Map();
   let current = [];
-  for (const line of text2.split(/\r?\n/)) {
+  for (const line of text3.split(/\r?\n/)) {
     if (/^\t/.test(line)) {
       for (const t of current) {
         const d = defs.get(t);
@@ -85172,7 +85260,7 @@ function makeSource(ctx) {
       current.push(t);
     }
   }
-  const external = /^\s*-?include\s/m.test(text2);
+  const external = /^\s*-?include\s/m.test(text3);
   return {
     id: "make",
     manifest: file,
@@ -85269,9 +85357,9 @@ function envVarsUsed(source) {
   }
   return [...found].sort();
 }
-function envVarsDeclared(text2) {
+function envVarsDeclared(text3) {
   const names2 = /* @__PURE__ */ new Set();
-  for (const line of text2.split("\n")) {
+  for (const line of text3.split("\n")) {
     const trimmed = line.trim();
     if (trimmed === "" || trimmed.startsWith("#")) continue;
     const m = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/.exec(trimmed);
@@ -85388,9 +85476,9 @@ function findConsistency(input) {
   const usedIn = /* @__PURE__ */ new Map();
   for (const file of input.files) {
     if (isTestPath(file)) continue;
-    const text2 = safe(() => read(file));
-    if (text2 === null) continue;
-    for (const name of envVarsUsed(text2)) {
+    const text3 = safe(() => read(file));
+    if (text3 === null) continue;
+    for (const name of envVarsUsed(text3)) {
       if (!usedIn.has(name) && !IGNORED_ENV.has(name)) usedIn.set(name, file);
     }
   }
@@ -85460,15 +85548,15 @@ function findConsistency(input) {
   const runbook = ["context/runbook.md", "context/RUNBOOK.md"].find(exists);
   if (runbook !== void 0 && manifest !== null) {
     const pkg = safeJson(() => read(manifest));
-    const text2 = safe(() => read(runbook));
-    if (pkg?.scripts !== void 0 && text2 !== null) {
+    const text3 = safe(() => read(runbook));
+    if (pkg?.scripts !== void 0 && text3 !== null) {
       for (const h of scriptHazards(pkg.scripts)) {
-        const invoked = new RegExp(`\\b(?:npm|pnpm|yarn|bun)\\s+run\\s+${escapeRe2(h.script)}\\b`).test(text2);
+        const invoked = new RegExp(`\\b(?:npm|pnpm|yarn|bun)\\s+run\\s+${escapeRe2(h.script)}\\b`).test(text3);
         if (!invoked) continue;
         const classified = new RegExp(
           `${escapeRe2(h.command.split(/\s+/)[0] ?? h.command)}[\\s\\S]{0,400}?(touches|mutates|persistent state|do not run|destructive|migrat)`,
           "i"
-        ).test(text2);
+        ).test(text3);
         if (classified) continue;
         findings.push({
           check: "runbook_command_touches_state",
@@ -85541,9 +85629,9 @@ function safe(fn) {
   }
 }
 function safeJson(fn) {
-  const text2 = safe(fn);
-  if (text2 === null) return null;
-  return safe(() => JSON.parse(text2));
+  const text3 = safe(fn);
+  if (text3 === null) return null;
+  return safe(() => JSON.parse(text3));
 }
 
 // src/commands/contribute.ts
@@ -85654,8 +85742,8 @@ function contributionBody(result, login, repoPath) {
   );
   return lines.join("\n");
 }
-function cell(text2) {
-  return text2.replace(/\s+/g, " ").replace(/\|/g, "\\|").slice(0, 160);
+function cell(text3) {
+  return text3.replace(/\s+/g, " ").replace(/\|/g, "\\|").slice(0, 160);
 }
 async function submitContribution(opts) {
   const { gh, contribution, candidatesPath } = opts;
@@ -85663,8 +85751,8 @@ async function submitContribution(opts) {
   const base = await gh.defaultBranch();
   const login = await gh.viewer();
   await git4(["fetch", "--quiet", "origin", base], opts.repoPath);
-  const text2 = await readAtRef(git4, opts.repoPath, `origin/${base}`, candidatesPath);
-  const existing = text2 === null ? { schema: "candidates/1", candidates: [] } : JSON.parse(text2);
+  const text3 = await readAtRef(git4, opts.repoPath, `origin/${base}`, candidatesPath);
+  const existing = text3 === null ? { schema: "candidates/1", candidates: [] } : JSON.parse(text3);
   const merge = mergeContribution(existing, contribution.candidates, login);
   if (merge.added.length === 0 && merge.folded.length === 0) {
     return {
@@ -85878,6 +85966,39 @@ function compareNode(file, pointer, was, now, add2) {
     }
   }
 }
+function tagIn(surface, file) {
+  const raw = surface[file]?.["/properties/schema"]?.const;
+  if (raw === void 0) return null;
+  try {
+    const m = /^([a-z-]+)\/(\d+)$/.exec(JSON.parse(raw));
+    return m === null ? null : { name: m[1], major: Number(m[2]) };
+  } catch {
+    return null;
+  }
+}
+function uncoveredBreaking(frozen, live, drift, migrations) {
+  return drift.filter((d) => {
+    if (d.kind !== "breaking") return false;
+    const was = tagIn(frozen, d.file);
+    const now = tagIn(live, d.file);
+    if (was === null || now === null || was.name !== now.name || now.major <= was.major) return true;
+    for (let major2 = was.major; major2 < now.major; major2++) {
+      if (!migrations.some((m) => m.schema === was.name && m.from === major2 && m.to === major2 + 1)) return true;
+    }
+    return false;
+  });
+}
+function freezeRefusal(uncovered) {
+  const lines = uncovered.map((d) => `  ${d.file}${d.pointer}: ${d.what}`);
+  return `Not frozen. ${uncovered.length} change(s) would stop the factory reading data that an earlier release wrote:
+
+${lines.join("\n")}
+
+There are two ways out:
+  1. Undo the change. If it is a new limit (a length, a count), keep it where new text is written, not in the schema that reads stored data.
+  2. Raise that schema's major in runner/src/lib/schema.ts, keep the old shape as schema/<name>-v<old major>.json, and register a migration for it in runner/src/commands/migrate.ts. Then freeze again.
+`;
+}
 function readFrozen(path5) {
   return JSON.parse(readFileSync32(path5, "utf8"));
 }
@@ -85893,10 +86014,19 @@ function writeFrozen(path5, surface, frozenAt, major2 = 1) {
 }
 
 // src/commands/migrate.ts
+init_dist();
 init_schema();
 import { readFileSync as readFileSync33, writeFileSync as writeFileSync12, existsSync as existsSync29, mkdirSync as mkdirSync11 } from "node:fs";
 import { dirname as dirname8 } from "node:path";
-var MIGRATIONS = [];
+var MIGRATIONS = [
+  {
+    schema: "pr-report",
+    from: 1,
+    to: 2,
+    summary: "answers are holds, broken or not_checked; findings, obvious errors, things not done and the verdict word become problems",
+    up: upgradePrReportV1
+  }
+];
 function majorOf(doc) {
   const tag = doc?.schema;
   if (typeof tag !== "string") return null;
@@ -86005,12 +86135,12 @@ function applyMigration(plan, io) {
 }
 var diskIo = {
   read: (path5) => readFileSync33(path5, "utf8"),
-  write: (path5, text2) => {
+  write: (path5, text3) => {
     if (existsSync29(path5)) {
       throw new Error(`${path5} already exists; a migration never overwrites`);
     }
     mkdirSync11(dirname8(path5), { recursive: true });
-    writeFileSync12(path5, text2);
+    writeFileSync12(path5, text3);
   }
 };
 function schemaSupport(registry3 = MIGRATIONS) {
@@ -86045,9 +86175,9 @@ function pick(block, ...keys) {
   }
   return 0;
 }
-function parseJsonl(text2) {
+function parseJsonl(text3) {
   const out = [];
-  for (const line of text2.split("\n")) {
+  for (const line of text3.split("\n")) {
     const t = line.trim();
     if (t === "") continue;
     try {
@@ -86186,8 +86316,8 @@ async function reportApiCalls(gh, now, write3) {
     write3(`api calls: ${apiCallCount()}, remaining: ${remaining}
 `);
     if (remaining < RATE_WARN_REMAINING) {
-      const text2 = JSON.stringify({ at: now, remaining, limit: limit3, resets_at: new Date(reset * 1e3).toISOString() }, null, 2);
-      await new DataRefStore(gh).commitWithRetry(async () => [{ path: "ratelimit.json", content: `${text2}
+      const text3 = JSON.stringify({ at: now, remaining, limit: limit3, resets_at: new Date(reset * 1e3).toISOString() }, null, 2);
+      await new DataRefStore(gh).commitWithRetry(async () => [{ path: "ratelimit.json", content: `${text3}
 ` }], "rate limit: nearly spent");
     }
   } catch {
@@ -86376,6 +86506,10 @@ async function writeSpec(gh, id, from, now, gate) {
       throw new Error(`the spec was rejected:
   - ${problems.join("\n  - ")}`);
     }
+  } else {
+    const short = planProblems(spec.plan);
+    if (short.length > 0) throw new Error(`the spec was rejected:
+  - ${short.join("\n  - ")}`);
   }
   const { promises: written, conflicts: rawConflicts, ...plain } = spec;
   const { conflicts } = readConflicts(rawConflicts);
@@ -86387,6 +86521,9 @@ async function writeSpec(gh, id, from, now, gate) {
   if (own && fresh.length === 0) {
     throw new Error(`${from} lists no promises: with no conversation to agree them, the spec writes what will be true when the work is done`);
   }
+  const tooLong = own ? writtenPromiseProblems(fresh) : [];
+  if (tooLong.length > 0) throw new Error(`the spec was rejected:
+  - ${tooLong.join("\n  - ")}`);
   if (conflicts.length > 0) {
     const ref = item.source?.ref ?? null;
     const held2 = { ...item, spec: null, conflicts_raised: conflicts, status: "queued", blocked: conflictHold(conflicts, ref, now) };
@@ -86740,7 +86877,7 @@ function miningSummary(counts) {
   return `Mining searched ${counts.session_searches} session searches, ${counts.reverts} reverts, ${counts.fixes} recent fixes, ${reviews}, ${bugs}, ${counts.prose} written rules.`;
 }
 function splitFindings(opts) {
-  const instructive = (text2) => noInstructionReason(text2) === null;
+  const instructive = (text3) => noInstructionReason(text3) === null;
   const session = opts.session.filter((c) => instructive(c.text));
   const clear = [
     ...opts.repo.asCorrections.filter((c) => c.source !== "prose_rule"),
@@ -87989,7 +88126,7 @@ async function main(argv) {
 `);
       return 0;
     case "schemas": {
-      for (const n of SCHEMA_NAMES) process.stdout.write(`${n}/1
+      for (const n of SCHEMA_NAMES) process.stdout.write(`${n}/${SCHEMA_MAJOR[n]}
 `);
       return 0;
     }
@@ -87999,8 +88136,8 @@ async function main(argv) {
       if (!SCHEMA_NAMES.includes(name)) {
         die(`unknown schema ${name}. Run \`bsf schemas\` for the list.`);
       }
-      const text2 = readFileSync75(file, "utf8");
-      const doc = file.endsWith(".json") ? JSON.parse(text2) : parseYaml5(text2);
+      const text3 = readFileSync75(file, "utf8");
+      const doc = file.endsWith(".json") ? JSON.parse(text3) : parseYaml5(text3);
       try {
         assertValid(name, doc);
         process.stdout.write(`${file} is a valid ${name}
@@ -88855,7 +88992,7 @@ async function chiefOfStaff(cfg, gh) {
   if (pausedPipelines(await budgetState(cfg, gh)).includes("product_work")) return {};
   const { anthropicComplete: anthropicComplete2 } = await Promise.resolve().then(() => (init_chief_of_staff(), chief_of_staff_exports));
   const model = modelFor(cfg, "chief_of_staff");
-  const cap2 = (text2, n) => text2 === null ? "" : text2.slice(0, n);
+  const cap2 = (text3, n) => text3 === null ? "" : text3.slice(0, n);
   return {
     router: {
       complete: anthropicComplete2(key, model),
@@ -90105,14 +90242,14 @@ ${invalid}
 `);
   }
   const scan = scanProse(root, policy);
-  const text2 = args["json"] === true ? JSON.stringify(scan, null, 2) : renderProse(scan);
+  const text3 = args["json"] === true ? JSON.stringify(scan, null, 2) : renderProse(scan);
   const out = args["out"];
   if (typeof out === "string") {
     mkdirSync41(dirname30(out), { recursive: true });
-    writeFileSync40(out, `${text2}
+    writeFileSync40(out, `${text3}
 `);
   } else {
-    process.stdout.write(`${text2}
+    process.stdout.write(`${text3}
 `);
   }
   for (const r of scan.refused) {
@@ -90180,14 +90317,14 @@ function scanAssetHostsCommand(args) {
 }
 async function brainstormCommand(id, args) {
   if (id === void 0) die("usage: bsf brainstorm WORK_ITEM [--out PATH]");
-  const text2 = render(await readBrainstorm(new GitHub({ repo: requireRepo() }), id));
+  const text3 = render(await readBrainstorm(new GitHub({ repo: requireRepo() }), id));
   const out = args["out"];
   if (typeof out === "string") {
     mkdirSync41(dirname30(out), { recursive: true });
-    writeFileSync40(out, `${text2}
+    writeFileSync40(out, `${text3}
 `);
   } else {
-    process.stdout.write(`${text2}
+    process.stdout.write(`${text3}
 `);
   }
   return 0;
@@ -90271,10 +90408,10 @@ async function liveCommand(second, args) {
     const live = await Promise.resolve().then(() => (init_live(), live_exports));
     const { mintInstallationToken: mintInstallationToken2, tokenSource: tokenSource2 } = await Promise.resolve().then(() => (init_app_token(), app_token_exports));
     const key2 = await new Promise((resolve10) => {
-      let text2 = "";
+      let text3 = "";
       process.stdin.setEncoding("utf8");
-      process.stdin.on("data", (d) => text2 += d);
-      process.stdin.on("end", () => resolve10(text2));
+      process.stdin.on("data", (d) => text3 += d);
+      process.stdin.on("end", () => resolve10(text3));
     });
     const repo = requireRepo();
     const clientId = process.env["FACTORY_APP_CLIENT_ID"] ?? "";
@@ -90328,9 +90465,9 @@ async function liveCommand(second, args) {
           const buf = Buffer.alloc(len);
           readSync2(fd, buf, 0, len, offset);
           closeSync2(fd);
-          const text2 = buf.toString("utf8");
-          const cut = text2.lastIndexOf("\n");
-          return cut < 0 ? { text: "", offset } : { text: text2.slice(0, cut + 1), offset: offset + Buffer.byteLength(text2.slice(0, cut + 1)) };
+          const text3 = buf.toString("utf8");
+          const cut = text3.lastIndexOf("\n");
+          return cut < 0 ? { text: "", offset } : { text: text3.slice(0, cut + 1), offset: offset + Buffer.byteLength(text3.slice(0, cut + 1)) };
         },
         readUsage: () => exists(usage3) ? read(usage3, "utf8") : "",
         readPhases: (offset) => {
@@ -90720,20 +90857,20 @@ async function recompilePrepareCommand() {
   const { hosts, rejected } = parseHosts2(readFileSync75(domainsFile, "utf8"));
   for (const r of rejected) process.stderr.write(`ignored, not a hostname: ${r}
 `);
-  const { text: text2, added } = addAllowedHosts2(readFileSync75(spec, "utf8"), hosts);
-  if (added.length > 0) writeFileSync40(spec, text2);
+  const { text: text3, added } = addAllowedHosts2(readFileSync75(spec, "utf8"), hosts);
+  if (added.length > 0) writeFileSync40(spec, text3);
   process.stdout.write(added.length > 0 ? `spec may now research: ${added.join(", ")}
 ` : "every research host is already allowed\n");
   setOutput("changed", String(added.length > 0));
   return 0;
 }
 async function practiceCommand(second, rest) {
-  const text2 = rest.join(" ").trim();
-  if (second !== "add" || text2 === "") die('usage: bsf practice add "use longer, descriptive identifier names"');
+  const text3 = rest.join(" ").trim();
+  if (second !== "add" || text3 === "") die('usage: bsf practice add "use longer, descriptive identifier names"');
   const gh = new GitHub({ repo: requireRepo() });
-  await gh.dispatchWorkflow("factory-intake.yml", void 0, { title: `/practice ${text2}` });
+  await gh.dispatchWorkflow("factory-intake.yml", void 0, { title: `/practice ${text3}` });
   process.stdout.write(
-    `declared: ${text2}
+    `declared: ${text3}
 The factory will open a pull request adding it to practices.md, and a rule where one can enforce it.
 `
   );
@@ -90920,17 +91057,17 @@ async function sandboxCommandCli(second, args, third, fourth) {
     const { appLogFor: appLogFor2 } = await Promise.resolve().then(() => (init_sandbox(), sandbox_exports));
     const { tmpdir: tmpdir13 } = await import("node:os");
     const lines = typeof args["lines"] === "string" ? Number(args["lines"]) : 300;
-    let text2 = appLogFor2(join75(process.env["RUNNER_TEMP"] ?? tmpdir13(), "bsf-app", "app.log"), process.env["FACTORY_SANDBOX_ENV"] ?? "", lines);
-    if (text2 === null) {
+    let text3 = appLogFor2(join75(process.env["RUNNER_TEMP"] ?? tmpdir13(), "bsf-app", "app.log"), process.env["FACTORY_SANDBOX_ENV"] ?? "", lines);
+    if (text3 === null) {
       const { askAppLog: askAppLog2, controlUrl: controlUrl2 } = await Promise.resolve().then(() => (init_sandbox_settings(), sandbox_settings_exports));
-      text2 = await askAppLog2(controlUrl2(), lines);
+      text3 = await askAppLog2(controlUrl2(), lines);
     }
-    if (text2 === null) {
+    if (text3 === null) {
       process.stdout.write("no app log on this runner\n");
       return 0;
     }
     mkdirSync41(dirname30(out), { recursive: true });
-    writeFileSync40(out, text2);
+    writeFileSync40(out, text3);
     process.stdout.write(`wrote the last ${lines} line(s) of the app's log to ${out}, secrets redacted
 `);
     return 0;
@@ -91077,8 +91214,8 @@ async function sandboxCommandCli(second, args, third, fourth) {
         const { DataRefStore: DataRefStore2 } = await Promise.resolve().then(() => (init_dataref(), dataref_exports));
         const { GitHub: GitHub2 } = await Promise.resolve().then(() => (init_github(), github_exports));
         const { parseDecisions: parseDecisions2, DECISIONS_PATH: DECISIONS_PATH3 } = await Promise.resolve().then(() => (init_env_state(), env_state_exports));
-        const text2 = await new DataRefStore2(new GitHub2({ repo })).read(DECISIONS_PATH3);
-        if (text2 !== null) fakeKeys = parseDecisions2(JSON.parse(text2)).fake;
+        const text3 = await new DataRefStore2(new GitHub2({ repo })).read(DECISIONS_PATH3);
+        if (text3 !== null) fakeKeys = parseDecisions2(JSON.parse(text3)).fake;
       } catch {
       }
     }
@@ -91530,6 +91667,15 @@ function schemaSurfaceCommand(args) {
   const frozenPath = join75(SCHEMA_DIR, "SURFACE.json");
   const live = surfaceForDirectory(SCHEMA_DIR);
   if (args["freeze"] === true) {
+    if (existsSync68(frozenPath)) {
+      const drift2 = compareSurface(readFrozen(frozenPath).surface, live);
+      const uncovered = uncoveredBreaking(readFrozen(frozenPath).surface, live, drift2, MIGRATIONS);
+      if (uncovered.length > 0) {
+        process.stderr.write(freezeRefusal(uncovered));
+        setOutput("breaking", String(uncovered.length));
+        return 1;
+      }
+    }
     const at = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
     writeFrozen(frozenPath, live, at);
     const files2 = Object.keys(live).length;
@@ -91540,8 +91686,12 @@ function schemaSurfaceCommand(args) {
   if (!existsSync68(frozenPath)) {
     die(`${frozenPath} does not exist; run bsf schema-surface --freeze once to record the frozen shape`);
   }
-  const drift = compareSurface(readFrozen(frozenPath).surface, live);
-  const breaking = drift.filter((d) => d.kind === "breaking");
+  const frozen = readFrozen(frozenPath).surface;
+  const drift = compareSurface(frozen, live);
+  const breaking = uncoveredBreaking(frozen, live, drift, MIGRATIONS);
+  const migrated = drift.filter((d) => d.kind === "breaking" && !breaking.includes(d));
+  for (const d of migrated) process.stdout.write(`migrated  ${d.file}${d.pointer} ${d.what} (major raised, migration registered)
+`);
   const widening = drift.filter((d) => d.kind === "widening");
   const additive = drift.filter((d) => d.kind === "additive");
   for (const d of additive) process.stdout.write(`additive  ${d.file}${d.pointer} ${d.what}
@@ -91740,21 +91890,21 @@ async function fetchGateFailuresCommand(id, args) {
   const out = requireOut(args, "usage: bsf fetch-gate-failures WORK_ITEM --out PATH [--files-dir DIR]");
   const { FactoryStore: FactoryStore4 } = await Promise.resolve().then(() => (init_store(), store_exports));
   const { gateFailuresPath: gateFailuresPath2 } = await Promise.resolve().then(() => (init_run_lifecycle(), run_lifecycle_exports));
-  const text2 = await new FactoryStore4(new GitHub({ repo: requireRepo() })).data.read(gateFailuresPath2(id));
-  if (text2 === null) {
+  const text3 = await new FactoryStore4(new GitHub({ repo: requireRepo() })).data.read(gateFailuresPath2(id));
+  if (text3 === null) {
     process.stdout.write(`no gate failures recorded for ${id}
 `);
     return 0;
   }
   mkdirSync41(dirname30(out), { recursive: true });
-  let record = text2;
+  let record = text3;
   if (typeof args["files-dir"] === "string" && args["files-dir"] !== "") {
     const { withCaptureFiles: withCaptureFiles2 } = await Promise.resolve().then(() => (init_acceptance2(), acceptance_exports2));
     const { MEDIA_REF: MEDIA_REF2 } = await Promise.resolve().then(() => (init_dataref(), dataref_exports));
     const media = new FactoryStore4(new GitHub({ repo: requireRepo() }), MEDIA_REF2);
     const filesDir = args["files-dir"];
     const made = await withCaptureFiles2(
-      text2,
+      text3,
       filesDir,
       async (commit, path5) => {
         const b64 = await media.data.readBase64At(commit, path5);

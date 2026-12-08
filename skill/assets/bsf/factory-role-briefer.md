@@ -28,7 +28,7 @@ Write into `/tmp/gh-aw/agent/bsf/brief/`, with `report.json` tying it together:
 
 ```json
 {
-  "schema": "pr-report/1",
+  "schema": "pr-report/2",
   "summary": ["What changed.", "Why.", "What a person using the product will notice."],
   "blocks": [
     { "type": "diagram", "title": "How a request reaches the page today", "mermaid": "flowchart LR\n  A[Browser] --> B[Route]\n  B --> C[Component]" },

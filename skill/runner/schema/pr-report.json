@@ -12,7 +12,7 @@
   "additionalProperties": false,
   "properties": {
     "schema": {
-      "const": "pr-report/1"
+      "const": "pr-report/2"
     },
     "summary": {
       "description": "At most three lines a person reads first: what changed, why, and what they would notice.",
