@@ -719,7 +719,9 @@ describe("installer and the harness", () => {
     execFileSync("node", [join(root, "skill/scripts/install-factory.mjs"), "--into", dir], { encoding: "utf8" });
     const cfg = parseYaml(readFileSync(join(dir, ".factory/definition/factory.yaml"), "utf8")) as { harness: string; models: Record<string, string> };
     expect(cfg.harness).toBe("claude-code");
-    expect(cfg.models).toMatchObject({ spec: "claude-opus-5-5", builder: "claude-sonnet-5-5", verifier: "claude-haiku-5-5", triage: "claude-haiku-5-5" });
+    // Every "auto" goes back to the release's own default, whatever that default is today.
+    const defaults = (parseYaml(readFileSync(join(root, "templates/definition/factory.yaml"), "utf8")) as { models: Record<string, string> }).models;
+    for (const role of ["spec", "builder", "verifier", "triage"]) expect(cfg.models[role], role).toBe(defaults[role]);
     expect(readFileSync(join(dir, ".github/workflows/factory-role-builder.md"), "utf8")).toContain("id: claude");
   });
 

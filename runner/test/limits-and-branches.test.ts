@@ -78,7 +78,8 @@ describe("models are named only in factory.yaml", () => {
 
   it("is not guessed anywhere in the runner's code", () => {
     // Prices and the threat-detection mirror (tested against the compiled roles) are the only places that name one.
-    const allowed = new Set(["lib/prices.ts", "commands/budget.ts"]);
+    // past-defaults.ts is the record of what earlier releases shipped, so an upgrade can tell an old default from an owner's choice.
+    const allowed = new Set(["lib/prices.ts", "commands/budget.ts", "lib/past-defaults.ts"]);
     const found: string[] = [];
     for (const f of walk(join(ROOT, "runner/src"), (p) => p.endsWith(".ts"))) {
       const rel = relative(join(ROOT, "runner/src"), f).split("\\").join("/");
