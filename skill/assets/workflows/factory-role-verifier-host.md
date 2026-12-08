@@ -448,7 +448,7 @@ Start the app with the manifest's `run` command from a shell that has run `sourc
 
 ## Checking
 
-Check each promise, one at a time, signed in as the test user, by clicking through the running app and checking the side effect (a saved row, a caught message, the response the action wrote). A journey with no screen is exercised through the running app, and its side effect kept. A public page with nobody signed in is not evidence. Try the empty case, the error case, a second click, a reload and another route into the same screen. When a promise needs data the app does not have yet (a record in a certain state, a second account), create it: through the app's own screens if it has them, otherwise in the test database, which the manifest's `services` (or `app.json`'s) name, with the variables in `.factory/sandbox/.agent.env`. Then check the promise in the running app. For gardening, show the same journeys before and after.
+Check each promise, one at a time, signed in as the test user, by clicking through the running app and checking the side effect (a saved row, a caught message, the response the action wrote). A journey with no screen is exercised through the running app, and its side effect kept. A public page with nobody signed in is not evidence. Try the empty case, the error case, a second click, a reload and another route into the same screen. When a promise needs data the app does not have yet (a record in a certain state, a second account), create it: through the app's own screens if it has them, otherwise in the test database, which the manifest's `services` (or `app.json`'s) name, with the variables in `.factory/sandbox/.agent.env`. Then check the promise in the running app. Only when the state cannot be made at all, a test you run that builds that exact state in the sandbox's own services and checks the promise counts: read it first to see it checks what the promise says, run it yourself, and name it in the evidence. For gardening, show the same journeys before and after.
 
 The last promise is the same on every change: everything that tested the code before still tests it. Answer it from the diff (`git diff origin/<default branch>...HEAD`): look for a test skipped, deleted, commented out or ignored, and for any change to how tests run (the manifest's test, build or coverage command, a package script, a runner or config file, a test filter). If they now run less, answer `unfulfilled` and name what was dropped. If tests are untouched, answer `fulfilled` and say so.
 
@@ -492,6 +492,6 @@ When a check could not run because the sandbox cannot exercise it (`capabilities
 ## Do not
 
 - Fix the code: report it, and the builder gets another attempt.
-- Take a passing test suite as evidence the behavior works.
+- Take a passing test suite as evidence the behavior works: one test you read and ran for one promise, as above, is the only exception.
 
 Finish every run by calling `noop` with a one-line account of your answers. `report_incomplete` is only for when you could not judge anything at all.
