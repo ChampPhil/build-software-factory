@@ -9,9 +9,11 @@
  *
  *   node tests/live/requests/run.mjs <scenario> --repo OWNER/REPO --out FILE.json [--issue N]
  *
- * Scenarios: l1 l2 l3 l4 l5 l6 l7 retry-at-teardown cost report
+ * Scenarios: l1 l2 l3 l4 l5 l6 l7 retry-at-teardown cost report v1
+ *   v1 is the whole proof for a release on one harness: upgrade, picture, one request, doctor (90 min cap).
  * Every scenario writes its row into FILE.json and a table beside it (.md).
  */
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -151,6 +153,24 @@ async function agree(n, text = "/agree") {
   return { workItem: wi.id, agreedAt: said.created_at, runSec: sec, run: run.html_url, runId: run.id };
 }
 
+/** Wait until a pull request's checks have all finished (and, with `gates`, factory/gates has). Returns the check runs. */
+async function waitChecks(num, { gates = false, timeoutSec = 3600, graceSec = 120 } = {}) {
+  const began = Date.now();
+  return until(
+    `checks on #${num}`,
+    () => {
+      const head = api(`repos/${REPO}/pulls/${num}`).head.sha;
+      const list = api(`repos/${REPO}/commits/${head}/check-runs?per_page=100`).check_runs;
+      const done = list.find((c) => c.name === "factory/gates" && c.status === "completed");
+      const busy = list.filter((c) => c.status !== "completed" && !["factory/policy"].includes(c.name) && !c.name.startsWith("factory/live"));
+      // Without gates to wait for, give checks a moment to appear before calling an empty list finished.
+      const ready = gates ? done : list.length > 0 || Date.now() - began > graceSec * 1000;
+      return ready && busy.length === 0 ? list : null;
+    },
+    { timeoutSec, everySec: 20 },
+  );
+}
+
 /** Wait for the request's pull request and its checks to finish. */
 async function greenPr(n, { timeoutSec = 3600 } = {}) {
   const pr = await until(
@@ -165,17 +185,7 @@ async function greenPr(n, { timeoutSec = 3600 } = {}) {
     { timeoutSec, everySec: 20 },
   );
   log(`#${n} PR #${pr.number} ${pr.html_url}`);
-  const checks = await until(
-    `checks on #${pr.number}`,
-    () => {
-      const head = api(`repos/${REPO}/pulls/${pr.number}`).head.sha;
-      const list = api(`repos/${REPO}/commits/${head}/check-runs?per_page=100`).check_runs;
-      const gates = list.find((c) => c.name === "factory/gates" && c.status === "completed");
-      const busy = list.filter((c) => c.status !== "completed" && !["factory/policy"].includes(c.name) && !c.name.startsWith("factory/live"));
-      return gates && busy.length === 0 ? list : null;
-    },
-    { timeoutSec, everySec: 20 },
-  );
+  const checks = await waitChecks(pr.number, { gates: true, timeoutSec });
   const final = api(`repos/${REPO}/pulls/${pr.number}`);
   const gates = checks.find((c) => c.name === "factory/gates");
   return { pr: final.number, url: final.html_url, gates: gates.conclusion, draft: final.draft, failed: checks.filter((c) => c.conclusion === "failure").map((c) => c.name) };
@@ -491,6 +501,163 @@ const scenarios = {
       rows,
       budget,
     });
+  },
+
+  /** The release's one live proof on a harness: upgrade, picture, one request, doctor. Hard cap 90 minutes. */
+  async v1() {
+    const began = Date.now();
+    const sh = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 });
+    // A step that fails is recorded with its plain cause and stops the scenario.
+    const stage = async (row, fn) => {
+      const t = Date.now();
+      if (t - began > 90 * 60_000) throw new Error(`${row}: the 90 minute limit passed before this step`);
+      let r;
+      try {
+        r = await fn();
+      } catch (e) {
+        const cause = String(e.message ?? e).split("\n")[0].slice(0, 300);
+        save(row, { checks: { [cause]: false }, measures: { "took (s)": Math.round((Date.now() - t) / 1000) } });
+        throw new Error(`${row}: ${cause}`);
+      }
+      save(row, { ...r, measures: { ...r.measures, "took (s)": Math.round((Date.now() - t) / 1000) } });
+      const bad = Object.entries(r.checks).filter(([, v]) => !v).map(([k]) => k);
+      if (bad.length > 0) throw new Error(`${row}: ${bad[0]}`);
+    };
+    const limit = setTimeout(() => {
+      save("V1-timeout", { checks: { "finished within 90 minutes": false }, measures: {} });
+      console.error("V1-timeout: the 90 minute limit passed");
+      process.exit(1);
+    }, 90 * 60_000);
+    const base = gh(["repo", "view", REPO, "--json", "defaultBranchRef", "-q", ".defaultBranchRef.name"]).trim();
+    const dir = join(mkdtempSync(join(tmpdir(), "bsf-v1-")), "harness");
+    try {
+      await stage("V1-upgrade", async () => {
+        gh(["repo", "clone", REPO, dir, "--", "--depth=1"]);
+        const out = sh("node", [join(process.cwd(), "skill", "scripts", "install-factory.mjs"), "--into", dir], dir);
+        const bodyFile = /wrote the upgrade PR body to (.+)/.exec(out)?.[1]?.trim();
+        if (!bodyFile) throw new Error("the installer did not say it wrote an upgrade PR body (is this repo already on this release?)");
+        const branch = sh("git", ["branch", "--show-current"], dir).trim();
+        if (branch === base) throw new Error(`the installer left the clone on ${base} instead of a factory/update branch`);
+        sh("git", ["add", "-A"], dir);
+        sh("git", ["commit", "-q", "-m", "Upgrade the software factory"], dir);
+        sh("git", ["push", "-q", "-u", "origin", branch], dir);
+        const url = gh(["pr", "create", "-R", REPO, "--base", base, "--head", branch, "--title", "Upgrade the software factory", "--body-file", bodyFile]).trim();
+        const num = Number(/\/pull\/(\d+)/.exec(url)?.[1]);
+        log(`upgrade PR ${url}`);
+        const checks = await waitChecks(num, { timeoutSec: 1800 });
+        const failed = checks.filter((c) => c.conclusion === "failure").map((c) => c.name);
+        if (failed.length > 0) throw new Error(`the upgrade pull request has failing checks: ${failed.join(", ")}`);
+        gh(["pr", "merge", String(num), "-R", REPO, "--squash"]);
+        sh("git", ["checkout", "-q", base], dir);
+        sh("git", ["pull", "-q", "--ff-only", "origin", base], dir);
+        const flows = join(dir, ".github", "workflows");
+        const text = (f) => readFileSync(join(flows, f), "utf8");
+        // The push workflows that name branches (one, like journeys, runs on every branch on purpose).
+        const branchLine = (f) => /^  push:\s*\r?\n\s+branches:\s*(.+)$/m.exec(text(f))?.[1]?.trim() ?? "";
+        const pushed = readdirSync(flows).filter((f) => f.startsWith("factory-") && f.endsWith(".yml") && branchLine(f) !== "");
+        return {
+          checks: {
+            "the upgrade pull request had no failed checks": true,
+            "some installed workflows run on push": pushed.length > 0,
+            [`every push workflow names the default branch (${base})`]: pushed.length > 0 && pushed.every((f) => branchLine(f) === `[${base}]`),
+            "no workflow still has the branch placeholder": !readdirSync(flows).some((f) => text(f).includes("__DEFAULT_BRANCH__")),
+          },
+          measures: { "default branch": base, "push workflows": pushed.join(", ") },
+          links: [url],
+        };
+      });
+
+      await stage("V1-picture", async () => {
+        const at = new Date().toISOString();
+        await until("the picture dispatch to be accepted", () => {
+          try {
+            gh(["workflow", "run", "factory-review.yml", "-R", REPO, "--ref", base, "-f", "refresh_picture=true"]);
+            return true;
+          } catch (e) {
+            if (/HTTP 404|HTTP 422/.test(e.message)) return false;
+            throw e;
+          }
+        }, { timeoutSec: 180, everySec: 10 });
+        const run = await until("the review run", () => workflowRuns("factory-review.yml", at).find((r) => r.event === "workflow_dispatch"), { timeoutSec: 180, everySec: 5 });
+        const done = await until("the review run to finish", () => { const r = api(`repos/${REPO}/actions/runs/${run.id}`); return r.status === "completed" ? r : null; }, { timeoutSec: 3000, everySec: 20 });
+        const jobs = api(`repos/${REPO}/actions/runs/${run.id}/jobs?per_page=100`).jobs;
+        const job = jobs.find((j) => /picture/i.test(j.name) && !/budget/i.test(j.name));
+        const picture = data("context/picture.json");
+        const age = picture?.built_at ? secs(picture.built_at, new Date().toISOString()) : null;
+        return {
+          checks: {
+            "the review run finished green": done.conclusion === "success",
+            "a picture job ran and passed": job?.conclusion === "success",
+            "context/picture.json is on the data ref and parses": picture !== null && picture.schema === "picture/1",
+            "the picture was built after the refresh was asked for": !!picture?.built_at && Date.parse(picture.built_at) >= Date.parse(at) - 60_000,
+          },
+          measures: { "picture built at": picture?.built_at ?? "none", "picture age (s)": age, commit: String(picture?.commit ?? "").slice(0, 7), "run took (s)": secs(done.created_at, done.updated_at) },
+          links: [done.html_url],
+        };
+      });
+
+      await stage("V1-request", async () => {
+        const made = fileIssue(
+          "[Feature] Show how many invoices are paid on the dashboard",
+          "### What do you want?\n\nOn the dashboard, next to Drafts, I want a line called \"Paid invoices\" with the number of invoices whose status is paid. It must match the paid rows on the Invoices page.\n",
+        );
+        const n = made.number;
+        const talk = await toSummary(n, made.created_at, ["Just a count on the dashboard, no link and no chart. The label is exactly: Paid invoices. Go with your recommendation for the rest."]);
+        const body = talk.summary.c.body;
+        const promises = [...body.matchAll(/^- \[ \] (.+)$/gm)].map((m) => m[1].trim());
+        const started = await agree(n);
+        const pr = await greenPr(n);
+        const prBody = api(`repos/${REPO}/pulls/${pr.pr}`).body ?? "";
+        const one = (t) => t.replace(/\s+/g, " ").trim();
+        const section = /### What was promised\n([\s\S]*?)(?:\n### |$)/.exec(prBody)?.[1] ?? "";
+        const w = workItemOf(n);
+        const stored = data(`reports/${started.workItem}/verifier.json`);
+        const answers = stored?.report?.answers ?? [];
+        const verdict = answers.length > 0 && answers.every((a) => a.answer === "fulfilled") ? "pass" : answers.some((a) => a.answer === "unfulfilled") ? "fail" : "could_not_verify";
+        return {
+          checks: {
+            "the summary lists at least two promises": promises.length >= 2,
+            "the pull request body has '### What was promised'": prBody.includes("### What was promised"),
+            "every promise is ticked in the pull request": promises.length > 0 && promises.every((p) => section.includes(`- [x] ${one(p)}`)) && !/^- \[ \]/m.test(section),
+            "factory/gates succeeded": pr.gates === "success",
+            "no check failed": pr.failed.length === 0,
+            "the work item is in review, queued or merged": ["in_review", "queued_to_merge", "merged"].includes(w?.item?.status),
+            "the verifier passed every promise": verdict === "pass",
+          },
+          measures: { issue: n, "work item": started.workItem, "work item status": w?.item?.status, pr: pr.pr, promises: promises.join(" | "), "verifier verdict": verdict, "verifier answers": answers.map((a) => `${a.answer}: ${one(a.promise)}`).join(" | "), "run after agree (s)": started.runSec },
+          links: [made.html_url, started.run, pr.url],
+        };
+      });
+
+      await stage("V1-doctor", async () => {
+        const cli = join(process.cwd(), "runner", "dist", "cli.js");
+        if (!existsSync(cli)) throw new Error("runner/dist/cli.js is missing: build the runner first");
+        // `bsf doctor --root DIR --repo OWNER/REPO` reads DIR's files and REPO's data ref, so the pulled clone stands in for the harness's own checkout.
+        sh("git", ["pull", "-q", "--ff-only", "origin", base], dir);
+        const r = spawnSync("node", [cli, "doctor", "--root", dir, "--repo", REPO, "--json"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, env: process.env });
+        let report;
+        try {
+          report = JSON.parse(r.stdout);
+        } catch {
+          throw new Error(`doctor printed no report (exit ${r.status}): ${String(r.stderr).split("\n")[0]}`);
+        }
+        const found = report.findings.filter((f) => f.check === "picture");
+        const broken = report.findings.filter((f) => f.severity === "broken").map((f) => f.check);
+        return {
+          checks: {
+            "doctor checked the picture": (report.checked ?? []).includes("picture"),
+            "the picture check is not broken": found.every((f) => f.severity !== "broken"),
+            "doctor found nothing broken": broken.length === 0,
+          },
+          measures: { "picture finding": found.map((f) => `${f.severity}: ${f.detail}`).join("; ") || "none (the picture is fresh)", "broken checks": broken.join(", ") || "none" },
+        };
+      });
+    } catch (e) {
+      console.error(String(e.message ?? e).split("\n")[0]);
+      process.exitCode = 1;
+    } finally {
+      clearTimeout(limit);
+    }
   },
 
   /** A row whose facts were gathered by hand: --row NAME --file JSON. */
