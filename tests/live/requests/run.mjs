@@ -598,11 +598,11 @@ const scenarios = {
 
       await stage("V1-request", async () => {
         const made = fileIssue(
-          "[Feature] Show how many invoices are paid on the dashboard",
-          "### What do you want?\n\nOn the dashboard, next to Drafts, I want a line called \"Paid invoices\" with the number of invoices whose status is paid. It must match the paid rows on the Invoices page.\n",
+          "[Feature] Show how many customers there are on the dashboard",
+          "### What do you want?\n\nOn the dashboard, next to Drafts, I want a line called \"Customers\" with the number of customers in my organisation. It must match the number of different customers on the Invoices page.\n",
         );
         const n = made.number;
-        const talk = await toSummary(n, made.created_at, ["Just a count on the dashboard, no link and no chart. The label is exactly: Paid invoices. Go with your recommendation for the rest."]);
+        const talk = await toSummary(n, made.created_at, ["Just a count on the dashboard, no link and no chart. The label is exactly: Customers. Go with your recommendation for the rest."]);
         const body = talk.summary.c.body;
         const promises = [...body.matchAll(/^- \[ \] (.+)$/gm)].map((m) => m[1].trim());
         const started = await agree(n);
