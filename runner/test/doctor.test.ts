@@ -23,6 +23,7 @@ async function install(dir: string): Promise<void> {
   mkdirSync(join(dir, ".github/workflows"), { recursive: true });
   cpSync(join(TEMPLATES, "definition"), join(dir, ".factory/definition"), { recursive: true });
   cpSync(join(TEMPLATES, "workflows"), join(dir, ".github/workflows"), { recursive: true });
+  cpSync(join(TEMPLATES, "bsf"), join(dir, ".github/bsf"), { recursive: true });
 
   const { createRequire } = await import("node:module");
   const hashes = createRequire(join(REPO, "runner/src/commands/doctor.ts"))(

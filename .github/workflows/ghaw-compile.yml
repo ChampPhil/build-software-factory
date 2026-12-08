@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["templates/workflows/**", "tests/live/workflows/**", ".github/workflows/ghaw-compile.yml", "runner/src/cli.ts"]
+    paths: ["templates/workflows/**", "templates/bsf/**", "tests/live/workflows/**", ".github/workflows/ghaw-compile.yml", "runner/src/cli.ts"]
   # Every pull request, with no path filter: main requires this check, and a
   # required check that never starts leaves a pull request waiting forever.
   pull_request:
@@ -44,8 +44,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -o pipefail
-          mkdir -p /tmp/scratch/.github/workflows
+          mkdir -p /tmp/scratch/.github/workflows /tmp/scratch/.github/bsf
           cp templates/workflows/*.md /tmp/scratch/.github/workflows/
+          # The role prompts the workflows import when a run starts.
+          cp templates/bsf/*.md /tmp/scratch/.github/bsf/
           cd /tmp/scratch
           git init -q && git config user.email ci@example.com && git config user.name ci
           git add -A && git commit -qm scratch

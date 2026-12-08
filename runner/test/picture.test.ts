@@ -10,6 +10,7 @@ import {
 } from "../src/lib/picture.js";
 import { surfaceGuidance, writePicture } from "../src/commands/picture-command.js";
 import { fakeDataGitHub } from "./helpers/fake-data-github.js";
+import { roleText } from "./helpers/role-text.js";
 
 const NOW = "2026-12-07T08:00:00Z";
 
@@ -179,7 +180,7 @@ describe("the schedule", () => {
     expect(wf).toContain("factory-role-picture.lock.yml");
     expect(wf).toMatch(/picture-budget:/);
     // The write runs in the role's post-steps, after the agent: no pull request.
-    const role = readFileSync(join(__dirname, "../../templates/workflows/factory-role-picture.md"), "utf8");
+    const role = roleText("picture");
     expect(role).toContain("bsf picture write --dir");
     expect(role).not.toMatch(/create-pull-request/);
   });

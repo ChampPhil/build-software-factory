@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { roleText } from "./helpers/role-text.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const skill = readFileSync(join(ROOT, "skill/SKILL.md"), "utf8");
@@ -144,7 +145,7 @@ describe("launchers are executable wherever a workflow copies them (fix 13)", ()
 
 describe("the triage role always ends its run with a noop (fix 22)", () => {
   it("tells the agent to call noop after writing its outcome file", () => {
-    const text = readFileSync(join(WF, "factory-role-triage.md"), "utf8");
+    const text = roleText("triage");
     expect(text).toContain("`noop` safe output");
   });
 });
@@ -153,7 +154,7 @@ describe("only the first attempt may open a pull request (fix 19)", () => {
   it("factory-run hands the builder the existing PR number, and the builder pushes to it", () => {
     const run = readFileSync(join(WF, "factory-run.yml"), "utf8");
     expect(run).toContain("pr_number: ${{ fromJSON(inputs.reason == 'conflict' && '0' || inputs.pr_number) }}");
-    const builder = readFileSync(join(WF, "factory-role-builder.md"), "utf8");
+    const builder = roleText("builder");
     expect(builder).toContain("Attempt 1 opens the draft PR; later attempts push to its branch.");
     expect(builder).toContain("target: ${{ inputs.pr_number }}");
   });

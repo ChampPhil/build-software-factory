@@ -11,8 +11,14 @@
  * compiled workflow chosen per run from the frozen manifest, never the
  * default. The factory App cannot write workflows, so both variants ship.
  *
- *   node scripts/host-variants.mjs            write templates/workflows/*-host.md
+ *   node scripts/host-variants.mjs            write templates/workflows/*-host.md and the light triage
  *   node scripts/host-variants.mjs --check    exit 1 if they are out of date
+ *
+ * A role's prompt is not in its workflow file: the workflow imports it from
+ * templates/bsf/ (installed as .github/bsf/), so a release can change a prompt
+ * without changing a workflow file. A host variant has the same prompt as its
+ * base, so it imports the base's file. The light triage has a shorter prompt of
+ * its own, which this writes to templates/bsf/factory-role-triage-light.md.
  */
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
@@ -37,6 +43,8 @@ const BROWSER_STEP = [
   "",
 ].join("\n");
 const DIR = join(dirname(fileURLToPath(import.meta.url)), "../../templates/workflows");
+/** Where each role's prompt lives, one file per role; the installed copy is .github/bsf/. */
+const BSF_DIR = join(dirname(fileURLToPath(import.meta.url)), "../../templates/bsf");
 
 export function hostVariant(source, role) {
   const end = source.indexOf("\n---\n", 4);
@@ -65,10 +73,16 @@ export function hostVariant(source, role) {
   const engineEnv = /(\nengine:\n[\s\S]*?\n  env:\n)/;
   if (!engineEnv.test(fm)) throw new Error(`${role}: no engine.env block`);
   fm = fm.replace(engineEnv, "$1    PLAYWRIGHT_MCP_CONFIG: ${{ github.workspace }}/.playwright/cli.config.json\n");
-  // gh-aw takes a workflow's name from its heading, which the two variants
-  // share, so the variant states its own.
-  if (/^name:/m.test(fm)) throw new Error(`${role}: the base role now sets a name; derive the variant's from it`);
-  fm = fm.replace(/^---\n/, `---\nname: ${role[0].toUpperCase()}${role.slice(1)} (host access)\n`);
+  // The variant states its own name, derived from the base's, so the two
+  // workflows are told apart in the list of runs.
+  const named = /^name: ([^\n]+)$/m.exec(fm);
+  if (named === null) throw new Error(`${role}: the base role sets no name`);
+  fm = fm.replace(named[0], `name: ${named[1]} (host access)`);
+  // The prompt is the base's own file, which the body line imports; the
+  // variant never has a prompt of its own.
+  if (!/\n\n\{\{#runtime-import \.github\/bsf\/factory-role-[a-z-]+\.md\}\}\n$/.test(body)) {
+    throw new Error(`${role}: the base role's body is no longer one runtime-import line`);
+  }
   return `${fm}${body}`;
 }
 
@@ -82,7 +96,7 @@ export function hostVariant(source, role) {
  * README typo on the owner's repo spent ten minutes installing browsers and
  * starting the app before 19 seconds of model work.
  */
-export function lightTriage(source) {
+export function lightTriage(source, prompt) {
   const cut = (text, from, to, what) => {
     const i = text.indexOf(from);
     const j = text.indexOf(to, i + from.length);
@@ -93,12 +107,13 @@ export function lightTriage(source) {
     if (text.split(from).length !== 2) throw new Error(`triage-light: expected one ${what}`);
     return text.replace(from, to);
   };
-  let t = source;
+  // This role's prompt is its own file, named in the workflow's import line.
+  let t = source.replaceAll("factory-role-triage.md", "factory-role-triage-light.md");
   t = swap(
     t,
-    "---\n# Triage role.",
-    // Its own name: gh-aw would take the heading it shares with the full role.
-    "---\nname: Triage (decision only)\n# Decision-only triage, derived from factory-role-triage.md by\n# runner/scripts/host-variants.mjs: no app, no browser, no sandbox. Edit the\n# triage role, then regenerate.\n# Triage role.",
+    "---\nname: Triage\n",
+    // Its own name, so the two are told apart in the list of runs.
+    "---\nname: Triage (decision only)\n# Decision-only triage, derived from factory-role-triage.md by\n# runner/scripts/host-variants.mjs: no app, no browser, no sandbox. Edit the\n# triage role, then regenerate.\n",
     "header",
   );
   t = cut(t, "    - node\n", "\nsandbox:\n", "the package ecosystems");
@@ -108,24 +123,26 @@ export function lightTriage(source) {
   t = swap(t, "  upload-artifact:\n  threat-detection:", "  threat-detection:", "upload-artifact output");
   t = cut(t, "  # The frozen sandbox, as the manifest", "  - name: Fetch the work item and intake's duplicate shortlist", "the sandbox steps");
   t = cut(t, "  - name: Store any before-screenshots", "  # The outcome is what decides", "the screenshot step");
-  t = cut(t, "2. **For a bug, reproduce it.**", "3. **Check the duplicate shortlist.**", "the reproduce step");
-  t = swap(
-    t,
+  let b = cut(prompt, "2. **For a bug, reproduce it.**", "3. **Check the duplicate shortlist.**", "the reproduce step");
+  b = swap(
+    b,
     "3. **Check the duplicate shortlist.**",
     "2. **Do not start the app.** This triage decides from the request, the conversation and the code; there is no app or browser here. Reproducing a bug is a separate step that runs after this one, for bug requests only.\n3. **Check the duplicate shortlist.**",
     "shortlist step",
   );
   const fm = t.slice(0, t.indexOf("\n---\n", 4));
   if (/playwright|sandbox start|store-media/.test(fm)) throw new Error("triage-light: the app or browser is still provided");
-  return t;
+  return { workflow: t, prompt: b };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const check = process.argv.includes("--check");
   let stale = 0;
+  const light = () => lightTriage(readFileSync(join(DIR, "factory-role-triage.md"), "utf8"), readFileSync(join(BSF_DIR, "factory-role-triage.md"), "utf8"));
   const outputs = [
     ...ROLES.map((role) => ({ path: join(DIR, `factory-role-${role}-host.md`), make: () => hostVariant(readFileSync(join(DIR, `factory-role-${role}.md`), "utf8"), role) })),
-    { path: join(DIR, "factory-role-triage-light.md"), make: () => lightTriage(readFileSync(join(DIR, "factory-role-triage.md"), "utf8")) },
+    { path: join(DIR, "factory-role-triage-light.md"), make: () => light().workflow },
+    { path: join(BSF_DIR, "factory-role-triage-light.md"), make: () => light().prompt },
   ];
   for (const { path, make } of outputs) {
     const want = make();

@@ -10,6 +10,7 @@ import { agree } from "../src/commands/talk-agree.js";
 import { fetchWorkItem } from "../src/commands/role-io.js";
 import { promiseProblems } from "../src/commands/talk-agent.js";
 import { systemPrompt, TALK_TOOLS } from "../src/commands/talk-prompt.js";
+import { roleText } from "./helpers/role-text.js";
 import { limitsText, sandboxText } from "../src/commands/talk-limits.js";
 import { fakeDataGitHub } from "./helpers/fake-data-github.js";
 import type { Policy } from "../src/lib/types.js";
@@ -113,8 +114,8 @@ describe("what the person agreed to reaches the work item, field by field", () =
   });
 
   it("the builder and verifier prompts say not to offer or promise what was left out", () => {
-    expect(read("templates/workflows/factory-role-builder.md")).toContain("Offer or promise nothing in the work item's `left_out`");
-    expect(read("templates/workflows/factory-role-verifier.md")).toContain("`left_out`");
+    expect(roleText("builder")).toContain("Offer or promise nothing in the work item's `left_out`");
+    expect(roleText("verifier")).toContain("`left_out`");
   });
 });
 

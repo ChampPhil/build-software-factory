@@ -18,10 +18,23 @@
  * At run time gh-aw compares both fingerprints with the markdown file and
  * refuses to start the role when either one differs.
  *
- * The body is read at run time and is not copied into the lock file, so a
- * change to the prompt alone needs only a new `body_hash`. Until now that was
- * a pasted one-off command each time, and a forgotten one shipped a role that
- * would not start. This script is that command, written down once.
+ * A role's prompt is not in its markdown file any more. The file's body is one
+ * line, `{{#runtime-import .github/bsf/<role>.md}}`, and gh-aw reads that file
+ * when a run starts (the source is `templates/bsf/<role>.md`). gh-aw does not
+ * fold a runtime import into `body_hash`, so editing a prompt changes no
+ * fingerprint and needs no recompile, which is the point: the factory's App may
+ * not write `.github/workflows/`, but it may write `.github/bsf/`, so a release
+ * can change what every role is told without a person recompiling anything.
+ * The prompts are not hashed here for the same reason. What guards them is the
+ * upgrade pull request: `factory/gates` checks each changed file against the
+ * release's manifest (which hashes every prompt), `.github/bsf/**` is a
+ * protected path, and a person approves.
+ *
+ * `body_hash` therefore now covers only that one import line, so it changes
+ * when a role is first split from its prompt or points at another file. Until
+ * the import existed, a prompt edit needed a pasted one-off command and a
+ * forgotten one shipped a role that would not start. This script still checks
+ * and repairs the hash for that case.
  *
  * A change to the frontmatter is different: the lock file's contents depend
  * on it, so the compiler has to run. This script never rewrites
