@@ -18443,17 +18443,17 @@ var init_dataref = __esm({
        * A write that returns has landed: the ref moved only if it still pointed
        * at the commit the write was built on.
        */
-      async commitWithRetry(build2, message, attempts = 4) {
+      async commitWithRetry(build2, message, attempts = 10) {
         let lastError;
         for (let i = 0; i < attempts; i++) {
           try {
             const parent = await this.fetchHead();
+            if (this.pinned !== void 0) this.pinned = parent;
             return await this.commit(await build2(), message, parent);
           } catch (err) {
             if (!(err instanceof RefMoved)) throw err;
             lastError = err;
-            if (this.pinned !== void 0) this.pinned = await this.fetchHead();
-            await new Promise((r) => setTimeout(r, 150 * (i + 1) + Math.floor(Math.random() * 100)));
+            await new Promise((r) => setTimeout(r, Math.min(4e3, 150 * 2 ** i) + Math.floor(Math.random() * 250)));
           }
         }
         throw lastError;
@@ -34917,8 +34917,7 @@ The factory weighs it when it routes new requests. Remove it from the dashboard'
         return [{ path: INCOMING, content: `${text2}${JSON.stringify(incoming)}
 ` }];
       },
-      `intake: record ${incoming.kind}`,
-      4
+      `intake: record ${incoming.kind}`
     );
   }
   if (opts.recordOnly === true) {

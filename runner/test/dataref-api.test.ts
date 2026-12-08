@@ -133,6 +133,30 @@ describe("a write that another writer overtook", () => {
     expect(Object.keys(keys).sort()).toEqual(Array.from({ length: 20 }, (_, i) => `k${i}`).sort());
   });
 
+  it("reads from the commit it writes on, even in a store pinned earlier", async () => {
+    const { gh } = fakeDataGitHub();
+    await new DataRefStore(gh).commit([{ path: "log.txt", content: "a\n" }], "seed");
+    const store = new DataRefStore(gh);
+    await store.pin();
+    // Another run appends after this one pinned, and before it writes.
+    await new DataRefStore(gh).commit([{ path: "log.txt", content: "a\nb\n" }], "other");
+    await store.commitWithRetry(async () => [{ path: "log.txt", content: `${(await store.read("log.txt")) ?? ""}c\n` }], "append");
+    expect(await new DataRefStore(gh).read("log.txt")).toBe("a\nb\nc\n");
+  });
+
+  it("lands every append when many pinned runs record at once", async () => {
+    const { gh } = fakeDataGitHub();
+    await new DataRefStore(gh).commit([{ path: "log.txt", content: "" }], "seed");
+    const append = async (k: string) => {
+      const store = new DataRefStore(gh);
+      await store.pin();
+      await store.commitWithRetry(async () => [{ path: "log.txt", content: `${(await store.read("log.txt")) ?? ""}${k}\n` }], k);
+    };
+    await Promise.all(Array.from({ length: 12 }, (_, i) => append(`e${i}`)));
+    const lines = ((await new DataRefStore(gh).read("log.txt")) ?? "").split("\n").filter(Boolean);
+    expect(lines.sort()).toEqual(Array.from({ length: 12 }, (_, i) => `e${i}`).sort());
+  });
+
   it("is written with no wait after it lands", async () => {
     const { gh } = fakeDataGitHub();
     const store = new DataRefStore(gh);

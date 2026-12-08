@@ -378,21 +378,23 @@ export class DataRefStore implements Loader {
    * A write that returns has landed: the ref moved only if it still pointed
    * at the commit the write was built on.
    */
-  async commitWithRetry(build: () => Promise<readonly Change[]>, message: string, attempts = 4): Promise<string> {
+  async commitWithRetry(build: () => Promise<readonly Change[]>, message: string, attempts = 10): Promise<string> {
     let lastError: unknown;
     for (let i = 0; i < attempts; i++) {
       try {
         // The parent is read here and passed in, so the ref only moves if
-        // nobody wrote between this read and the update.
+        // nobody wrote between this read and the update. A pinned store
+        // reads from that same commit: a change built from an older pin and
+        // written on a newer parent would drop what landed in between.
         const parent = await this.fetchHead();
+        if (this.pinned !== undefined) this.pinned = parent;
         return await this.commit(await build(), message, parent);
       } catch (err) {
         if (!(err instanceof RefMoved)) throw err;
         lastError = err;
-        if (this.pinned !== undefined) this.pinned = await this.fetchHead();
-        // Back off a little: concurrent writers are rollup, intake and the
-        // end-of-run step, and they finish in well under a second.
-        await new Promise((r) => setTimeout(r, 150 * (i + 1) + Math.floor(Math.random() * 100)));
+        // Many runs can start at once (a person closing a batch of issues),
+        // so the wait grows, with jitter, until the writers spread out.
+        await new Promise((r) => setTimeout(r, Math.min(4000, 150 * 2 ** i) + Math.floor(Math.random() * 250)));
       }
     }
     throw lastError;
