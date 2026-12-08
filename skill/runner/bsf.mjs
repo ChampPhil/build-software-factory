@@ -28248,7 +28248,7 @@ function decide(o) {
   for (const e of o.obviousErrors ?? [])
     failed.push({ what: e.where === void 0 ? "An obvious error" : `An obvious error on ${e.where}`, why: e.what, ...e.files === void 0 ? {} : { files: e.files } });
   for (const n of o.notDone ?? []) {
-    if (n.notDone.next === "retry")
+    if (n.notDone.next === "retry" && n.role !== "verifier")
       failed.push({ what: `The ${n.role} said it did not do this`, why: n.notDone.what });
     else
       needs.push(`the ${n.role} did not do "${n.notDone.what}" and needs ${said(n.notDone.need) ? n.notDone.need : "a person to say how"}`);
@@ -84639,7 +84639,7 @@ function toYaml(doc) {
 import { readFileSync as readFileSync67, appendFileSync as appendFileSync9, writeFileSync as writeFileSync37, mkdirSync as mkdirSync38, existsSync as existsSync61, readdirSync as readdirSync29, statSync as statSync20, rmSync as rmSync13 } from "node:fs";
 import { dirname as dirname27, join as join69 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-var VERSION3 = "1.0.1";
+var VERSION3 = "1.0.2";
 var USAGE2 = `bsf ${VERSION3} \u2014 Build Software Factory runner
 
   bsf policy --pr N [--report-check NAME]

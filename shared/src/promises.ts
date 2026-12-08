@@ -66,7 +66,8 @@ const said = (s: string | undefined): s is string => typeof s === "string" && s.
  * Pass: every promise fulfilled with evidence that is not weak, no obvious
  * error, and no step left anything undone. Fail: a promise unfulfilled, an
  * obvious error, weak proof offered as evidence, or a step that can do it on
- * another try. Otherwise could_not_verify, with what only a person can give.
+ * another try (the verifier is a checker, so what it left undone is never one).
+ * Otherwise could_not_verify, with what only a person can give.
  */
 export function decide(o: {
   readonly promises: readonly string[];
@@ -112,7 +113,9 @@ export function decide(o: {
 
   for (const e of o.obviousErrors ?? []) failed.push({ what: e.where === undefined ? "An obvious error" : `An obvious error on ${e.where}`, why: e.what, ...(e.files === undefined ? {} : { files: e.files }) });
   for (const n of o.notDone ?? []) {
-    if (n.notDone.next === "retry") failed.push({ what: `The ${n.role} said it did not do this`, why: n.notDone.what });
+    // The verifier checks; it does not build. What it left undone is not a fault the builder can
+    // fix, so it goes to a person like any other check it could not make.
+    if (n.notDone.next === "retry" && n.role !== "verifier") failed.push({ what: `The ${n.role} said it did not do this`, why: n.notDone.what });
     else needs.push(`the ${n.role} did not do "${n.notDone.what}" and needs ${said(n.notDone.need) ? n.notDone.need : "a person to say how"}`);
   }
 

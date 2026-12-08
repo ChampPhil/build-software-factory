@@ -85,6 +85,15 @@ describe("decide", () => {
     expect(needs.verdict).toBe("could_not_verify");
     expect(needs.needs[0]).toContain("the production cap value");
   });
+
+  it("sends what the verifier itself left undone to a person, never back to the builder", () => {
+    const ok = PROMISES.map((p) => ({ promise: p, answer: "fulfilled" as const, evidence: "saw it" }));
+    // Live check on 1.0.0: the verifier noted a step it skipped, and three builder attempts could not "fix" it.
+    const d = decide({ promises: PROMISES, answers: ok, notDone: [{ role: "verifier", notDone: { what: "did not re-run the unit tests", next: "retry" } }] });
+    expect(d.verdict).toBe("could_not_verify");
+    expect(d.failed).toEqual([]);
+    expect(d.needs[0]).toContain("did not re-run the unit tests");
+  });
 });
 
 describe("judged", () => {
