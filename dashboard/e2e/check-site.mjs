@@ -739,7 +739,9 @@ try {
     await page.getByRole("button", { name: "Sign in with GitHub" }).click();
     await page.getByText(/did not give access/).waitFor();
     ok("a refusal at GitHub is explained");
-    check(await page.getByRole("button", { name: "Sign in with GitHub" }).isVisible(), "and the button is still there to try again");
+    // The message and the button re-render together: wait for the button rather than reading one instant.
+    const again = await page.getByRole("button", { name: "Sign in with GitHub" }).waitFor({ timeout: 5000 }).then(() => true, () => false);
+    check(again, "and the button is still there to try again");
     await context.close();
   }
 
