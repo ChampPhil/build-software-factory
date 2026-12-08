@@ -86128,6 +86128,37 @@ ${words2.reason}. ${words2.action}.
       }
     }
     setOutput("base_red", String(baseRed));
+    let closed = false;
+    if (!plan.escalate && typeof workItemId2 === "string") {
+      const { FactoryStore: FactoryStore4, workItemPath: workItemPath2 } = await Promise.resolve().then(() => (init_store(), store_exports));
+      const gh = new GitHub({ repo: requireRepo() });
+      const current = await new FactoryStore4(gh).get(workItemPath2(workItemId2), "work-item").catch(() => null);
+      const issue = Number(/^#(\d+)$/.exec(current?.source?.ref ?? "")?.[1] ?? NaN);
+      if (Number.isFinite(issue)) {
+        const now = await gh.get(`repos/${gh.repo}/issues/${issue}`).catch(() => null);
+        if (now?.state === "closed") {
+          closed = true;
+          const { stopRequest: stopRequest2 } = await Promise.resolve().then(() => (init_stop(), stop_exports));
+          const self2 = Number(process.env["GITHUB_RUN_ID"] ?? "");
+          await stopRequest2({
+            gh,
+            workItem: workItemId2,
+            issue,
+            why: "closed",
+            actor: now.closed_by?.login ?? "someone",
+            now: nowIso(),
+            ...Number.isFinite(self2) && self2 > 0 ? { keepRun: self2 } : {}
+          }).catch((e) => process.stderr.write(`could not stop ${workItemId2}: ${e instanceof Error ? e.message : String(e)}
+`));
+          process.stdout.write(`issue #${issue} is closed, so this work stops here
+`);
+          summary(`### Stopped: the issue is closed
+
+Issue #${issue} was closed, which is how a person stops a request. Nothing ran. Reopen the issue to start it again.
+`);
+        }
+      }
+    }
     process.stdout.write(`${plan.reason}
 roles: ${roles.join(" -> ") || "(none)"}
 `);
@@ -86141,7 +86172,7 @@ roles: ${roles.join(" -> ") || "(none)"}
     setOutput("needs_hardener", String(roles.includes("hardener")));
     setOutput("needs_spec", String(roles.includes("spec")));
     setOutput("protected_files_policy", protectedFilesPolicy);
-    setOutput("proceed", String(!plan.escalate && !budgetWait && !baseRed));
+    setOutput("proceed", String(!plan.escalate && !budgetWait && !baseRed && !closed));
     setOutput("escalate", String(plan.escalate));
     setOutput("attempt", String(plan.attempt));
     {

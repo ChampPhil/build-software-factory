@@ -1962,6 +1962,36 @@ ${words.reason}. ${words.action}.
     }
     setOutput("base_red", String(baseRed));
 
+    // Closing the issue is how a person stops a request, and every run starts
+    // here, whatever dispatched it (intake, a retry, a conflict rebuild). So
+    // the issue itself is read: a closed one stops the work before any model
+    // is paid, even when the close was never recorded.
+    let closed = false;
+    if (!plan.escalate && typeof workItemId === "string") {
+      const { FactoryStore, workItemPath } = await import("./lib/store.js");
+      const gh = new GitHub({ repo: requireRepo() });
+      const current = await new FactoryStore(gh)
+        .get<{ source?: { kind?: string; ref?: string | null } }>(workItemPath(workItemId), "work-item")
+        .catch(() => null);
+      const issue = Number(/^#(\d+)$/.exec(current?.source?.ref ?? "")?.[1] ?? NaN);
+      if (Number.isFinite(issue)) {
+        const now = await gh
+          .get<{ state?: string; closed_by?: { login?: string } | null }>(`repos/${gh.repo}/issues/${issue}`)
+          .catch(() => null);
+        if (now?.state === "closed") {
+          closed = true;
+          const { stopRequest } = await import("./commands/stop.js");
+          const self = Number(process.env["GITHUB_RUN_ID"] ?? "");
+          await stopRequest({
+            gh, workItem: workItemId, issue, why: "closed", actor: now.closed_by?.login ?? "someone", now: nowIso(),
+            ...(Number.isFinite(self) && self > 0 ? { keepRun: self } : {}),
+          }).catch((e: unknown) => process.stderr.write(`could not stop ${workItemId}: ${e instanceof Error ? e.message : String(e)}\n`));
+          process.stdout.write(`issue #${issue} is closed, so this work stops here\n`);
+          summary(`### Stopped: the issue is closed\n\nIssue #${issue} was closed, which is how a person stops a request. Nothing ran. Reopen the issue to start it again.\n`);
+        }
+      }
+    }
+
     process.stdout.write(`${plan.reason}\nroles: ${roles.join(" -> ") || "(none)"}\n`);
     setOutput("pipeline", pipeline);
     setOutput("roles", roles.join(","));
@@ -1978,7 +2008,7 @@ ${words.reason}. ${words.action}.
     setOutput("needs_hardener", String(roles.includes("hardener")));
     setOutput("needs_spec", String(roles.includes("spec")));
     setOutput("protected_files_policy", protectedFilesPolicy);
-    setOutput("proceed", String(!plan.escalate && !budgetWait && !baseRed));
+    setOutput("proceed", String(!plan.escalate && !budgetWait && !baseRed && !closed));
     setOutput("escalate", String(plan.escalate));
     setOutput("attempt", String(plan.attempt));
     {
