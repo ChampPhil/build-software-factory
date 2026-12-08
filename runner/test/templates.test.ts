@@ -1026,9 +1026,9 @@ describe("a later attempt continues on the work item's pull request", () => {
   for (const f of ["factory-role-builder.md", "factory-role-builder-host.md"]) {
     it(`${f} puts the agent on the PR's branch last, before the agent runs`, () => {
       const src = readFileSync(join(ROOT, "templates/workflows", f), "utf8");
-      const front = parseYaml(src.split("\n---")[0].replace(/^---\n/, "")) as { "pre-agent-steps": { name: string; if?: string; run?: string }[] };
+      const front = parseYaml((src.split("\n---")[0] ?? "").replace(/^---\n/, "")) as { "pre-agent-steps": { name: string; if?: string; run?: string }[] };
       const steps = front["pre-agent-steps"];
-      const last = steps[steps.length - 1];
+      const last = steps[steps.length - 1]!;
       expect(last.name).toBe("Put the workspace on the pull request's branch");
       expect(last.if).toBe("inputs.pr_number != 0");
       expect(last.run).toContain("git checkout -q -B");

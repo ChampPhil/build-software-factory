@@ -595,13 +595,17 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
       );
       item = linked;
       if (replaced !== null) {
+        // Say the real cause: GitHub knows whether the old branch conflicts.
+        const old = await opts.gh.get<{ mergeable?: boolean | null }>(`repos/${opts.gh.repo}/pulls/${replaced}`).catch(() => null);
+        const conflicted = old?.mergeable === false;
+        const why = conflicted ? "because this branch conflicted with main" : "where a later attempt of the same work continued";
         await opts.gh
           .send("POST", `repos/${opts.gh.repo}/issues/${replaced}/comments`, {
-            body: `Rebuilt on the current main as #${pr}, because this branch conflicted with it. An approval given here carries to #${pr} when the rebuilt change adds the same lines and removes nothing new.`,
+            body: `${conflicted ? "Rebuilt on the current main" : "Continued"} as #${pr}, ${why}. An approval given here carries to #${pr} when the new change adds the same lines and removes nothing new.`,
           })
           .catch(() => undefined);
         // The comment above says why; closing goes through the one helper.
-        await closePullWithReason(opts.gh, replaced, `Replaced by #${pr} because this branch conflicted with main.`);
+        await closePullWithReason(opts.gh, replaced, `Replaced by #${pr}, ${why}.`);
       }
     } else if (opened !== null) {
       await store.put([opened], `run ${opts.runId}: PR #${pr} opened`);

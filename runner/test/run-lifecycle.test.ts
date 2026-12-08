@@ -491,6 +491,10 @@ describe("a conflict rebuild", () => {
     expect(wi.pr).toBe(36);
     expect(wi.previous_prs).toEqual([33]);
     expect(sent.some((s) => s.method === "PATCH" && s.path.endsWith("/pulls/33"))).toBe(true);
+    // GitHub did not say #33 conflicts, so the note does not claim it did.
+    const note = sent.find((s) => s.method === "POST" && s.path.endsWith("/issues/33/comments"));
+    expect(JSON.stringify(note)).toContain("Continued as #36");
+    expect(JSON.stringify(sent)).not.toContain("conflicted");
     // The old PR closing then leaves the item alone.
     expect((await prClosed({ gh, pr: 33, merged: false, now: "2026-11-21T00:00:00Z" })).status).toBe("no_item");
   });

@@ -31564,10 +31564,13 @@ async function finishRun(opts) {
       );
       item = linked;
       if (replaced !== null) {
+        const old = await opts.gh.get(`repos/${opts.gh.repo}/pulls/${replaced}`).catch(() => null);
+        const conflicted = old?.mergeable === false;
+        const why = conflicted ? "because this branch conflicted with main" : "where a later attempt of the same work continued";
         await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${replaced}/comments`, {
-          body: `Rebuilt on the current main as #${pr}, because this branch conflicted with it. An approval given here carries to #${pr} when the rebuilt change adds the same lines and removes nothing new.`
+          body: `${conflicted ? "Rebuilt on the current main" : "Continued"} as #${pr}, ${why}. An approval given here carries to #${pr} when the new change adds the same lines and removes nothing new.`
         }).catch(() => void 0);
-        await closePullWithReason(opts.gh, replaced, `Replaced by #${pr} because this branch conflicted with main.`);
+        await closePullWithReason(opts.gh, replaced, `Replaced by #${pr}, ${why}.`);
       }
     } else if (opened !== null) {
       await store.put([opened], `run ${opts.runId}: PR #${pr} opened`);
