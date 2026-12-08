@@ -207,7 +207,7 @@ export function diskRepo(root: string): (path: string) => string | null {
   };
 }
 
-function parsePicture(text: string | null): Picture | null {
+export function parsePicture(text: string | null): Picture | null {
   if (text === null) return null;
   try {
     const doc: unknown = JSON.parse(text);
