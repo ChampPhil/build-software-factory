@@ -23,6 +23,7 @@ import {
 } from "../lib/picture.js";
 import { recordReport } from "./sandbox-reports.js";
 import { MANIFEST_PATH } from "./sandbox.js";
+import { factoryBroke } from "../lib/factory-fault.js";
 
 const git = (root: string, args: string[]): string | null => {
   try {
@@ -213,7 +214,11 @@ export async function pictureCommand(
     return 0;
   }
   if (second === "show") {
-    const ctx = await loadContext(contextSource(store, root), deps.now).catch(async () => loadContext({ data: async () => null, repo: diskRepo(root) }, deps.now));
+    // The factory's stored picture cannot be read: show what the checkout alone says, and say so.
+    const ctx = await loadContext(contextSource(store, root), deps.now).catch(async (err: unknown) => {
+      factoryBroke(`could not read the factory's stored picture (${err instanceof Error ? err.message.split("\n")[0]! : String(err)}). This shows only what the checkout says, without the owners' corrections.`);
+      return loadContext({ data: async () => null, repo: diskRepo(root) }, deps.now);
+    });
     if (args["guidance"] === true) {
       process.stdout.write(`${surfaceGuidance(ctx)}\n`);
       return 0;

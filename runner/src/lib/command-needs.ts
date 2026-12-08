@@ -163,7 +163,13 @@ export const COMMAND_NEEDS: Readonly<Record<string, CommandNeeds>> = {
 
   // ---- sub-commands that differ from their command
   "budget measure": LOCAL("it adds up the step's cost from files on the runner"),
-  "live start": LOCAL("it starts the live reporter, which mints its own token from the App's key"),
+  // It mints its own token from the App's key, so it needs the App, not a token.
+  "live start": {
+    needs: [
+      { names: ["FACTORY_APP_PRIVATE_KEY"], why: "it makes its own GitHub token from the App's key, to show a person what the run is doing", where: "ci" },
+      { names: ["FACTORY_APP_CLIENT_ID"], why: "it names the GitHub App that makes that token", where: "ci" },
+    ],
+  },
   "live stop": LOCAL("it stops the live reporter on the machine it runs on"),
   "env scan": ON_GITHUB,
   "env apply": ON_GITHUB,

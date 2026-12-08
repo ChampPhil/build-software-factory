@@ -6,6 +6,7 @@ import { BUDGET_REASON, BUDGET_REMEDY, budgetComment, budgetGateReason, budgetRe
 import { closePullWithReason, notFound } from "../lib/github.js";
 import { runId as newRunId } from "../lib/ids.js";
 import { FactoryStore, LEDGER, json, livePath, runPath, workItemPath, type Ledger } from "../lib/store.js";
+import { readOrSay } from "../lib/factory-fault.js";
 import { appendTurn } from "./brainstorm.js";
 import { reportsHolding } from "./sandbox-reports.js";
 import type { GitHub } from "../lib/github.js";
@@ -2930,9 +2931,12 @@ export async function failStep(opts: {
   const jobs =
     opts.jobs ??
     (
-      await opts.gh
-        .get<{ jobs: JobSummary[] }>(`repos/${opts.gh.repo}/actions/runs/${opts.runId}/jobs?per_page=100`)
-        .catch(() => ({ jobs: [] as JobSummary[] }))
+      await readOrSay(
+        "the jobs of this run",
+        () => opts.gh.get<{ jobs: JobSummary[] }>(`repos/${opts.gh.repo}/actions/runs/${opts.runId}/jobs?per_page=100`),
+        { jobs: [] as JobSummary[] },
+        "With no jobs to look at, the step is taken as not finished, so the explanation below is built from the facts we have.",
+      )
     ).jobs;
   const store = new FactoryStore(opts.gh);
   const read = (step: string) =>
