@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, normalize } from "node:path";
 import { minimatch } from "minimatch";
+import { PROMISE_MAX_CHARS, promiseProblems } from "@bsf/shared";
 
 /**
  * The checks a spec must pass before any code is written.
@@ -17,6 +18,8 @@ export interface SpecLike {
   readonly research?: readonly { readonly claim?: unknown; readonly source?: unknown }[];
   /** Where the repository's own rules require what the factory cannot do here. */
   readonly conflicts?: unknown;
+  /** Where no conversation agreed promises, the promises the spec writes. */
+  readonly promises?: unknown;
 }
 
 export interface SpecGateInput {
@@ -131,6 +134,7 @@ export function specProblems(input: SpecGateInput): readonly string[] {
   }
 
   problems.push(...planProblems(input.spec.plan));
+  problems.push(...writtenPromiseProblems(input.spec.promises));
   return problems;
 }
 
@@ -203,6 +207,17 @@ export function sentencesIn(text: string): number {
     .trim()
     .split(/(?:(?<=[.!?])\s+(?=[A-Z"'`(\d])|\n\s*\n)/)
     .filter((x) => x.trim() !== "").length;
+}
+
+/**
+ * Promises the spec writes are held to the length the conversation holds its own to: one outcome each.
+ * The limit is on writing one. The stored work item accepts what an earlier release wrote, at any length it allowed.
+ */
+export function writtenPromiseProblems(promises: unknown): readonly string[] {
+  if (!Array.isArray(promises)) return [];
+  return promiseProblems(promises.filter((p): p is string => typeof p === "string")).map(
+    (p) => `${p} Write one promise per outcome, in at most ${PROMISE_MAX_CHARS} characters`,
+  );
 }
 
 export function planProblems(plan: unknown): readonly string[] {

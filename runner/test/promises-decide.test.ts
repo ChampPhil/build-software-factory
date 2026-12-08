@@ -9,7 +9,7 @@ const report = (role: string, over: Partial<StoredReport["report"]> = {}, rest: 
   role,
   attempt: 1,
   commit: "abc",
-  report: { schema: "pr-report/1", summary: ["x"], blocks: [], ...over },
+  report: { schema: "pr-report/2", summary: ["x"], blocks: [], ...over },
   media_commit: null,
   media_prefix: "p",
   inline: {},

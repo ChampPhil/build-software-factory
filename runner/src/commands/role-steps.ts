@@ -1,3 +1,4 @@
+import { upgradeStoredReport } from "@bsf/shared";
 import { overlay, readDecisions, type CandidateLike } from "./candidate-decisions.js";
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -361,7 +362,7 @@ export async function reviewCollect(opts: {
     const reports: unknown[] = [];
     if (r.work_item !== undefined) {
       for (const p of (await store.data.list(`reports/${r.work_item}/`).catch(ifBroken("the stored reports of a request", [] as readonly string[], "It is scored without them."))).filter((x) => x.endsWith(".json")).slice(0, 6)) {
-        const rep = await store.data.readJson<{ role?: string; report?: unknown; problems?: unknown }>(p).catch(ifBroken("a stored report", null, "It is scored without it."));
+        const rep = await store.data.readJson<{ role?: string; report?: unknown; problems?: unknown }>(p).then((r) => upgradeStoredReport(r)).catch(ifBroken("a stored report", null, "It is scored without it."));
         if (rep !== null) reports.push({ role: rep.role ?? null, report: rep.report ?? null, problems: rep.problems ?? [] });
       }
     }

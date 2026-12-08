@@ -11,7 +11,7 @@ import {
 import { gateFailureTail, runStaticGate, runCoverageGate, repoHasTests, checkedFromCheckRuns, summarizeGates, GATES_CHECK, type JobResult } from "./commands/gates-run.js";
 import { runPolicyCommand } from "./commands/policy-run.js";
 import { isSetupChange, planGates, queuedPullNumber } from "./commands/gates.js";
-import { SCHEMA_NAMES, assertValid, type SchemaName, SCHEMA_DIR } from "./lib/schema.js";
+import { SCHEMA_NAMES, SCHEMA_MAJOR, assertValid, type SchemaName, SCHEMA_DIR } from "./lib/schema.js";
 import { runIntakeCommand, recordIntakeCommand } from "./commands/intake-run.js";
 import { runRollupCommand, squashMedia } from "./commands/rollup-run.js";
 import { runMergeCommand } from "./commands/merge-run.js";
@@ -39,6 +39,8 @@ import {
 import {
   surfaceForDirectory,
   compareSurface,
+  uncoveredBreaking,
+  freezeRefusal,
   readFrozen,
   writeFrozen,
 } from "./commands/schema-freeze.js";
@@ -639,7 +641,7 @@ async function main(argv: readonly string[]): Promise<number> {
       return 0;
 
     case "schemas": {
-      for (const n of SCHEMA_NAMES) process.stdout.write(`${n}/1\n`);
+      for (const n of SCHEMA_NAMES) process.stdout.write(`${n}/${SCHEMA_MAJOR[n]}\n`);
       return 0;
     }
 
@@ -4832,6 +4834,17 @@ function schemaSurfaceCommand(args: Args): number {
   const live = surfaceForDirectory(SCHEMA_DIR);
 
   if (args["freeze"] === true) {
+    // Re-freezing is how a breaking change would get past CI, so it is refused
+    // unless the schema's major was raised and a migration was registered.
+    if (existsSync(frozenPath)) {
+      const drift = compareSurface(readFrozen(frozenPath).surface, live);
+      const uncovered = uncoveredBreaking(readFrozen(frozenPath).surface, live, drift, MIGRATIONS);
+      if (uncovered.length > 0) {
+        process.stderr.write(freezeRefusal(uncovered));
+        setOutput("breaking", String(uncovered.length));
+        return 1;
+      }
+    }
     const at = new Date().toISOString().slice(0, 10);
     writeFrozen(frozenPath, live, at);
     const files = Object.keys(live).length;
@@ -4842,8 +4855,11 @@ function schemaSurfaceCommand(args: Args): number {
   if (!existsSync(frozenPath)) {
     die(`${frozenPath} does not exist; run bsf schema-surface --freeze once to record the frozen shape`);
   }
-  const drift = compareSurface(readFrozen(frozenPath).surface, live);
-  const breaking = drift.filter((d) => d.kind === "breaking");
+  const frozen = readFrozen(frozenPath).surface;
+  const drift = compareSurface(frozen, live);
+  const breaking = uncoveredBreaking(frozen, live, drift, MIGRATIONS);
+  const migrated = drift.filter((d) => d.kind === "breaking" && !breaking.includes(d));
+  for (const d of migrated) process.stdout.write(`migrated  ${d.file}${d.pointer} ${d.what} (major raised, migration registered)\n`);
   const widening = drift.filter((d) => d.kind === "widening");
   const additive = drift.filter((d) => d.kind === "additive");
 

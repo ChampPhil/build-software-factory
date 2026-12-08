@@ -9,7 +9,7 @@ const stored = (role: string, report: StoredReport["report"], inline: Record<str
 });
 
 const builder = stored("builder", {
-  schema: "pr-report/1",
+  schema: "pr-report/2",
   summary: ["Invoices can be filtered by status.", "Finding unpaid invoices took scrolling.", "Chips above the table narrow it."],
   blocks: [
     { type: "file", file: "files/after.png", caption: "The table filtered to Sent" },
@@ -21,7 +21,7 @@ const builder = stored("builder", {
   conceptual: "conceptual.md",
 });
 const verifier = stored("verifier", {
-  schema: "pr-report/1",
+  schema: "pr-report/2",
   summary: ["All four checks passed."],
   blocks: [{ type: "file", file: "check2.json", caption: "The API returned only sent invoices" }],
 }, { "check2.json": '[{"id":1,"status":"sent"}]' });
@@ -60,7 +60,7 @@ describe("a factory PR, rendered from the roles' reports", () => {
 
 describe("the factory/pr-report check's findings", () => {
   it("names what is missing", () => {
-    const thin = stored("builder", { schema: "pr-report/1", summary: ["Did a thing."], blocks: [] });
+    const thin = stored("builder", { schema: "pr-report/2", summary: ["Did a thing."], blocks: [] });
     const r = renderReport({ repo: "o/r", kind: "change", reports: [thin] });
     expect(r.problems).toEqual([
       "there is no proof: no screenshot, recording, log or diagram",
@@ -78,7 +78,7 @@ describe("the factory/pr-report check's findings", () => {
   });
 
   it("says a breakdown the writing role left out is the factory's fault", () => {
-    const noBreakdowns = stored("builder", { schema: "pr-report/1", summary: ["x"], blocks: [{ type: "diagram", title: "t", mermaid: "graph TD; a-->b" }], focus: [{ title: "a", detail: "b" }] });
+    const noBreakdowns = stored("builder", { schema: "pr-report/2", summary: ["x"], blocks: [{ type: "diagram", title: "t", mermaid: "graph TD; a-->b" }], focus: [{ title: "a", detail: "b" }] });
     const r = renderReport({ repo: "o/r", kind: "change", reports: [noBreakdowns] });
     expect(r.problems).toEqual([
       "the factory broke: the builder did not write a technical breakdown, so the PR has none to link",
@@ -103,7 +103,7 @@ describe("files a person must review", () => {
 
 describe("the short PR: what changed, what failed, what was not checked, one count, then everything else folded", () => {
   const answered = stored("verifier", {
-    schema: "pr-report/1",
+    schema: "pr-report/2",
     summary: ["checked"],
     blocks: [],
     answers: [
@@ -148,7 +148,7 @@ describe("the short PR: what changed, what failed, what was not checked, one cou
   });
 
   it("has no Failed or Not checked section when nothing failed", () => {
-    const clean = renderReport({ repo: "o/r", kind: "change", reports: [builder, stored("verifier", { schema: "pr-report/1", summary: ["x"], blocks: [], answers: [{ promise: "p", answer: "holds", seen: "directly", evidence: "saw it" }] })] }).body;
+    const clean = renderReport({ repo: "o/r", kind: "change", reports: [builder, stored("verifier", { schema: "pr-report/2", summary: ["x"], blocks: [], answers: [{ promise: "p", answer: "holds", seen: "directly", evidence: "saw it" }] })] }).body;
     expect(clean).not.toContain("### Failed");
     expect(clean).not.toContain("### Not checked");
     expect(clean).toContain("**1 of 1 promise holds: 1 observed directly, 0 from tests only.**");
@@ -160,7 +160,7 @@ describe("the proof a product or gardening pull request must show", () => {
 
   it("does not demand more than a video from product work", () => {
     const video = stored("builder", {
-      schema: "pr-report/1",
+      schema: "pr-report/2",
       summary: ["Shown."],
       blocks: [{ type: "file", file: "walk.mp4", caption: "The walk" }],
       focus: [{ title: "The walk", detail: "It plays." }],
@@ -182,7 +182,7 @@ describe("the proof a product or gardening pull request must show", () => {
 describe("a PR with more proof than one body holds", () => {
   it("continues the rest in a comment, every file still on the PR", () => {
     const many = stored("verifier", {
-      schema: "pr-report/1",
+      schema: "pr-report/2",
       summary: ["Lots of evidence."],
       blocks: Array.from({ length: 400 }, (_, i) => ({ type: "file" as const, file: `shot-${i}.png`, caption: `Check ${i}: ${"x".repeat(150)}` })),
     });
@@ -209,14 +209,14 @@ describe("the setup agent's report file", () => {
   };
 
   it("keeps a summary line that runs over its limit whole, and says it is over, instead of refusing or cutting it", () => {
-    const r = readReportFile(write({ schema: "pr-report/1", summary: ["x".repeat(223), "ok"], blocks: [] }));
+    const r = readReportFile(write({ schema: "pr-report/2", summary: ["x".repeat(223), "ok"], blocks: [] }));
     expect(r.report?.summary[0]).toHaveLength(223);
     expect(r.over).toHaveLength(1);
   });
 
   it("returns no report, with a reason, when the file is not JSON or breaks the schema another way", () => {
     expect(readReportFile(write("{nope")).report).toBeNull();
-    const bad = readReportFile(write({ schema: "pr-report/1", blocks: [] }));
+    const bad = readReportFile(write({ schema: "pr-report/2", blocks: [] }));
     expect(bad.report).toBeNull();
     expect(bad.why).not.toBe("");
   });
@@ -226,7 +226,7 @@ describe("recordings on a PR", () => {
   const clip = { source: "verification.webm", file: "recordings/verification.pr.mp4", poster: "recordings/verification.pr.gif", seconds: 42, bytes: 2_500_000 };
 
   it("puts an unreferenced recording at the front, captioned", () => {
-    const r = attachRecordings({ schema: "pr-report/1", summary: ["x"], blocks: [{ type: "file", file: "a.png", caption: "A" }] }, [clip]);
+    const r = attachRecordings({ schema: "pr-report/2", summary: ["x"], blocks: [{ type: "file", file: "a.png", caption: "A" }] }, [clip]);
     expect(r.blocks[0]).toEqual({
       type: "file",
       file: "recordings/verification.pr.mp4",
@@ -238,7 +238,7 @@ describe("recordings on a PR", () => {
 
   it("swaps a block that names the original for the stored copy, keeping the caption", () => {
     const r = attachRecordings(
-      { schema: "pr-report/1", summary: ["x"], blocks: [{ type: "file", file: "verification.webm", caption: "The whole flow" }] },
+      { schema: "pr-report/2", summary: ["x"], blocks: [{ type: "file", file: "verification.webm", caption: "The whole flow" }] },
       [clip],
     );
     expect(r.blocks).toEqual([
@@ -247,13 +247,13 @@ describe("recordings on a PR", () => {
   });
 
   it("changes nothing when there are no recordings", () => {
-    const rep = { schema: "pr-report/1" as const, summary: ["x"], blocks: [] };
+    const rep = { schema: "pr-report/2" as const, summary: ["x"], blocks: [] };
     expect(attachRecordings(rep, [])).toBe(rep);
   });
 
   it("shows the poster linking to the video, with its length and size", () => {
     const v = stored("verifier", {
-      schema: "pr-report/1",
+      schema: "pr-report/2",
       summary: ["ok"],
       blocks: [{ type: "file", file: "recordings/verification.pr.mp4", caption: "Walkthrough", poster: "recordings/verification.pr.gif" }],
     });
@@ -270,7 +270,7 @@ describe("recordings on a PR", () => {
     const withVideo = renderReport({
       repo: "o/r",
       kind: "change",
-      reports: [stored("verifier", { schema: "pr-report/1", summary: ["ok"], blocks: [{ type: "file", file: "r/v.pr.mp4", caption: "Walk" }] })],
+      reports: [stored("verifier", { schema: "pr-report/2", summary: ["ok"], blocks: [{ type: "file", file: "r/v.pr.mp4", caption: "Walk" }] })],
       needsVideo: true,
     });
     expect(withVideo.degraded.join(" ")).not.toContain("no role recorded a video");

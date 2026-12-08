@@ -397,7 +397,7 @@ Every adapter returns this report for every agent step; cost tracking, the run f
 - The normalized transcript is JSONL with one event per line: `{ "t": "…", "type": "user|assistant|tool_call|tool_result", "content": … }`.
 - **Nothing passes between roles as a job output, because gh-aw does not allow it.** gh-aw's `workflow_call` accepts `inputs` and `secrets` only — there is no `outputs` — so a role workflow cannot return a value to its caller at all. Results travel as workflow artifacts under deterministic names within the run (`step-report-<role>-<attempt>`, `verification-<attempt>`), which the next role's `pre-agent-steps` downloads, and anything durable goes to `factory-data`. This is stricter than a size limit: `factory-run` cannot read a role's result in an expression, so every decision that depends on one is made by a deterministic `bsf` step that fetches the artifact itself.
 
-## Role report (`pr-report.json`, `pr-report/1`)
+## Role report (`pr-report.json`, `pr-report/2`)
 
 Each role that works on a change writes one report. Every idea has one place.
 

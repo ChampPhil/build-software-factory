@@ -54,9 +54,17 @@ export const SCHEMA_NAMES: readonly SchemaName[] = [
   "capture-profile", "evidence-manifest", "picture", "acceptance",
 ] as const;
 
-/** `schema: <name>/<major>` declared by each file. */
+/**
+ * The major each schema is written at, as `schema: <name>/<major>` in its file.
+ *
+ * A breaking change to a schema raises its number here, ships a migration in
+ * `bsf migrate`, and keeps the old shape as `<name>-v<old major>.json` so data
+ * written before it can still be checked (doc 09). `bsf schema-surface --freeze`
+ * refuses a breaking change that does none of that.
+ */
+const RAISED: Readonly<Partial<Record<SchemaName, number>>> = { "pr-report": 2 };
 export const SCHEMA_MAJOR: Readonly<Record<SchemaName, number>> = Object.freeze(
-  Object.fromEntries(SCHEMA_NAMES.map((n) => [n, 1])) as Record<SchemaName, number>,
+  Object.fromEntries(SCHEMA_NAMES.map((n) => [n, RAISED[n] ?? 1])) as Record<SchemaName, number>,
 );
 
 /**
@@ -128,6 +136,20 @@ function format(errors: readonly ErrorObject[] | null | undefined): ValidationFa
 /** Validate a parsed document against one of the shared schemas. */
 export function validate(name: SchemaName, doc: unknown): ValidationResult {
   const v = validatorFor(name);
+  if (v(doc)) return { ok: true };
+  return { ok: false, errors: format(v.errors) };
+}
+
+/**
+ * Validate a document against an older major of a schema, which stays on disk
+ * as `<name>-v<major>.json` beside the current one. A major this runner writes
+ * is validated against the current schema. Nothing is written back: this is
+ * only for reading what an earlier release stored.
+ */
+export function validateMajor(name: SchemaName, major: number, doc: unknown): ValidationResult {
+  if (major === SCHEMA_MAJOR[name]) return validate(name, doc);
+  const v = ajv().getSchema(`${name}-v${major}.json`);
+  if (!v) return { ok: false, errors: [{ path: "/schema", message: `this runner no longer has ${name}/${major}` }] };
   if (v(doc)) return { ok: true };
   return { ok: false, errors: format(v.errors) };
 }

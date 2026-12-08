@@ -2,7 +2,8 @@ import { describe, it, expect } from "vitest";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { limitOn, planProblems, readConflicts, reviewFiles, sentencesIn, specProblems } from "../src/commands/spec-gate.js";
+import { limitOn, planProblems, readConflicts, reviewFiles, sentencesIn, specProblems, writtenPromiseProblems } from "../src/commands/spec-gate.js";
+import { validate } from "../src/lib/schema.js";
 import { conflictHold, conflictQuestion } from "../src/commands/spec-conflicts.js";
 import { writeSpec } from "../src/commands/role-io.js";
 import { FactoryStore, LEDGER, emptyLedger, json, workItemPath } from "../src/lib/store.js";
@@ -96,6 +97,41 @@ describe("the plan is short enough to read whole", () => {
     const long = `${"word ".repeat(100)}ends.`;
     expect(planProblems(long).join()).toContain("400 characters");
     expect(specProblems({ ...base, spec: { plan: long, research } }).join()).toContain("400 characters");
+  });
+});
+
+describe("the limits are held where new text is written, not in the stored record", () => {
+  const longPlan = `${"word ".repeat(100)}ends.`;
+  const stored = (spec: unknown, promises: string[]) => ({
+    schema: "work-item/1",
+    id: "wi_00000000000000000000000000",
+    created_at: "2000-01-01T00:00:00Z",
+    source: { kind: "dashboard", actor: "x" },
+    trigger_class: "request",
+    pipeline: "product_work",
+    title: "t",
+    body: "",
+    priority: "normal",
+    fingerprint: `sha256:${"0".repeat(64)}`,
+    status: "queued",
+    runs: [],
+    pr: null,
+    parent: null,
+    related: [],
+    spec,
+    promises,
+  });
+
+  it("the stored work item reads a plan and promises of any length an earlier release allowed", () => {
+    const res = validate("work-item", stored({ plan: longPlan, acceptance_checks: ["a"] }, ["p".repeat(900)]));
+    expect(res.ok, JSON.stringify(res.ok ? [] : res.errors)).toBe(true);
+  });
+
+  it("a promise the spec writes is held to 160 characters by the spec gate, which bsf check and write-spec both run", () => {
+    const long = "p".repeat(161);
+    expect(writtenPromiseProblems(["fine", long]).join()).toContain("Promise 2 is 161 characters");
+    expect(writtenPromiseProblems(["p".repeat(160)])).toEqual([]);
+    expect(specProblems({ ...base, spec: { plan: "Adds a button.", research, promises: [long] } }).join()).toContain("at most 160 characters");
   });
 });
 

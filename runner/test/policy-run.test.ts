@@ -8,7 +8,7 @@ import type { GitHub, PullResponse, PullFile, ReviewResponse } from "../src/lib/
 import { runPolicy } from "../src/commands/policy.js";
 import { loadPolicy, type Loader } from "../src/lib/config.js";
 import type { Policy } from "../src/lib/types.js";
-import { SCHEMA_NAMES } from "../src/lib/schema.js";
+import { SCHEMA_NAMES, SCHEMA_MAJOR } from "../src/lib/schema.js";
 
 function repoRoot(): string {
   let dir = dirname(fileURLToPath(import.meta.url));
@@ -215,7 +215,7 @@ describe("the bsf CLI", () => {
     const out = execFileSync("node", [cli, "schemas"], { encoding: "utf8" });
     const lines = out.trim().split("\n");
     expect(lines).toHaveLength(SCHEMA_NAMES.length);
-    for (const name of SCHEMA_NAMES) expect(lines).toContain(`${name}/1`);
+    for (const name of SCHEMA_NAMES) expect(lines).toContain(`${name}/${SCHEMA_MAJOR[name]}`);
   });
 
   it("validates a good file", () => {

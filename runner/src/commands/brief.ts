@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, extname, join, normalize } from "node:path";
 import type { GitHub } from "../lib/github.js";
 import { FactoryStore, workItemPath } from "../lib/store.js";
-import { reportPath, specMarkdown, type Block, type PrReport, type StoredReport } from "./pr-report.js";
+import { readStoredReport, specMarkdown, type Block, type PrReport } from "./pr-report.js";
 import { fromIndex, mergeManifests, resolveRef, type EvidenceManifest } from "../lib/evidence-manifest.js";
 import { breakdownProblems, words } from "./breakdown.js";
 import { ifBroken } from "../lib/factory-fault.js";
@@ -222,7 +222,7 @@ export async function writeBriefContext(opts: {
   const entries: EvidenceEntry[] = [];
   const roleManifests: EvidenceManifest[] = [];
   for (const role of ["builder", "verifier"]) {
-    const stored = await store.data.readJson<StoredReport>(reportPath(opts.workItem, role));
+    const stored = await readStoredReport(store, opts.workItem, role);
     if (stored === null) continue;
     writeFileSync(join(out, `${role}-report.json`), `${JSON.stringify({ ...stored.report, role, attempt: stored.attempt }, null, 2)}\n`);
     const items: { readonly ref: string; readonly file: string; readonly poster?: string; readonly caption: string }[] = [];

@@ -423,7 +423,7 @@ describe("whether a run can start", () => {
 
 describe("a report written a little too long", () => {
   const long = {
-    schema: "pr-report/1" as const,
+    schema: "pr-report/2" as const,
     summary: ["x".repeat(260), "ok", "fine", "a fourth"],
     blocks: [{ type: "diagram" as const, title: "t".repeat(250), mermaid: "graph TD; a-->b" }],
   };

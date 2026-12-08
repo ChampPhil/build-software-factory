@@ -30,7 +30,7 @@ describe("storing a role's report", () => {
     writeFileSync(join(dir, "api.json"), '{"ok":true}');
     writeFileSync(join(dir, "technical.md"), "# How");
     writeFileSync(join(dir, "report.json"), JSON.stringify({
-      schema: "pr-report/1",
+      schema: "pr-report/2",
       summary: ["One."],
       blocks: [
         { type: "file", file: "files/after.png", caption: "after" },
@@ -53,7 +53,7 @@ describe("storing a role's report", () => {
 
   const tooLong = (): string => {
     const dir = mkdtempSync(join(tmpdir(), "bsf-report-"));
-    writeFileSync(join(dir, "report.json"), JSON.stringify({ schema: "pr-report/1", summary: ["x".repeat(230)], blocks: [], technical: "t.md" }));
+    writeFileSync(join(dir, "report.json"), JSON.stringify({ schema: "pr-report/2", summary: ["x".repeat(230)], blocks: [], technical: "t.md" }));
     writeFileSync(join(dir, "t.md"), "# How");
     return dir;
   };
@@ -68,7 +68,7 @@ describe("storing a role's report", () => {
   it("keeps every focus item past the count and records the fault, because the limit is for the writer to meet", async () => {
     const dir = mkdtempSync(join(tmpdir(), "bsf-report-"));
     const focus = Array.from({ length: 8 }, (_, i) => ({ title: `T${i}`, detail: "d" }));
-    writeFileSync(join(dir, "report.json"), JSON.stringify({ schema: "pr-report/1", summary: ["a"], blocks: [], focus }));
+    writeFileSync(join(dir, "report.json"), JSON.stringify({ schema: "pr-report/2", summary: ["a"], blocks: [], focus }));
     const r = await storeReport({ gh: { repo: "o/r" } as never, dir, role: "builder", workItem: "wi_X", attempt: 1, now: "2026-11-21T00:00:00Z" });
     expect(r!.report.focus).toHaveLength(8);
     expect((r!.faults ?? []).join(" ")).toMatch(/has 8 lines, over the 6 allowed/);
@@ -84,7 +84,7 @@ describe("storing a role's report", () => {
   it("keeps the rest of a report whose one part has the wrong shape, and says what it dropped", async () => {
     const dir = mkdtempSync(join(tmpdir(), "bsf-report-"));
     // A path that climbs out of the report directory is never accepted.
-    writeFileSync(join(dir, "report.json"), JSON.stringify({ schema: "pr-report/1", summary: ["a"], blocks: [], technical: "../secrets.md" }));
+    writeFileSync(join(dir, "report.json"), JSON.stringify({ schema: "pr-report/2", summary: ["a"], blocks: [], technical: "../secrets.md" }));
     const r = await storeReport({ gh: { repo: "o/r" } as never, dir, role: "builder", workItem: "wi_X", attempt: 1, now: "2026-11-21T00:00:00Z" });
     expect(r!.report.summary).toEqual(["a"]);
     expect(r!.report.technical).toBeUndefined();

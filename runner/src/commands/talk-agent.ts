@@ -12,7 +12,9 @@
  * events that arrive together, are replaced in the queue or arrive late all
  * come to the same thing.
  */
-import { PROMISE_MAX_CHARS } from "@bsf/shared";
+import { PROMISE_MAX_CHARS, promiseProblems } from "@bsf/shared";
+
+export { promiseProblems };
 import type Anthropic from "@anthropic-ai/sdk";
 import { effectiveAssociation, type GitHub } from "../lib/github.js";
 import { priceRequest } from "../lib/prices.js";
@@ -967,10 +969,6 @@ export function remadeRecord(read: Brainstorm, mine: Brainstorm, holder: string)
   return same(next) === same(read) ? null : next;
 }
 
-/** Promises that are too long to be one outcome. */
-export function promiseProblems(promises: readonly string[]): readonly string[] {
-  return promises.flatMap((p, i) => (p.length > PROMISE_MAX_CHARS ? [`Promise ${i + 1} is ${p.length} characters; the most is ${PROMISE_MAX_CHARS}.`] : []));
-}
 
 function readProposal(input: Readonly<Record<string, unknown>>): Omit<Summary, "version" | "at" | "comment"> | null {
   const build = typeof input["build"] === "string" ? input["build"].trim() : "";

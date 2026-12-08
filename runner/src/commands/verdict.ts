@@ -1,4 +1,4 @@
-import { decide, unexplainedEvidence, type Decision, type Problem } from "@bsf/shared";
+import { decide, unexplainedEvidence, upgradeStoredReport, type Decision, type Problem } from "@bsf/shared";
 import { ACCEPTANCE_ROLE, type StoredAcceptance } from "../lib/acceptance.js";
 import { recordedNotHolding } from "../lib/evidence-manifest.js";
 import { factoryBroke } from "../lib/factory-fault.js";
@@ -162,14 +162,14 @@ export async function readStoredOrBreak<T>(store: FactoryStore, path: string, wh
 export async function verifierOutcome(store: FactoryStore, workItem: string, commit: string): Promise<VerifierOutcome> {
   // Absent is a real answer (the verifier has not judged yet). A record that is there and cannot be
   // read is the factory's fault: it is said, and it stops the step instead of being judged again.
-  const stored = await readStoredOrBreak<StoredReport>(store, reportPath(workItem, "verifier"), "the verifier's report");
+  const stored = upgradeStoredReport(await readStoredOrBreak<StoredReport>(store, reportPath(workItem, "verifier"), "the verifier's report"));
   if (stored === null || stored.commit === undefined || stored.commit !== commit) {
     return { verdict: null, findings: [], stored: null };
   }
   const item = await readStoredOrBreak<{ id: string; pipeline?: string; pr?: number | null; promises?: readonly string[] }>(store, workItemPath(workItem), "the work item");
   const others: StoredReport[] = [];
   for (const role of ["builder", "hardener", ACCEPTANCE_ROLE]) {
-    const r = await readStoredOrBreak<StoredReport>(store, reportPath(workItem, role), role === ACCEPTANCE_ROLE ? "the acceptance check's result" : `the ${role}'s report`);
+    const r = upgradeStoredReport(await readStoredOrBreak<StoredReport>(store, reportPath(workItem, role), role === ACCEPTANCE_ROLE ? "the acceptance check's result" : `the ${role}'s report`));
     if (r !== null && forCommit(r, commit)) others.push(r);
   }
   const { decision: _d, ...outcome } = judged(stored, item === null ? [] : await promisesOf(store, { ...item, id: workItem }), others);

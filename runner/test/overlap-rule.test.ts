@@ -300,7 +300,7 @@ describe("PR reports (fix 28)", () => {
     const item = { id: "wi", title: "T", pipeline: "product_work", spec: { goal: "Make the list sortable" } };
     const fb = fallbackSummaryFor(item, ["server/a.js"]);
     expect(fb.length).toBeGreaterThan(0);
-    const reports = [{ role: "builder", report: { schema: "pr-report/1", summary: [], blocks: [] }, problems: [], degraded: [] }];
+    const reports = [{ role: "builder", report: { schema: "pr-report/2", summary: [], blocks: [] }, problems: [], degraded: [] }];
     const ok = renderReport({ repo: "o/r", kind: "change", reports, links: [], fallbackSummary: fb, footer: "f" } as never);
     expect(ok.body).toContain("Make the list sortable");
     expect(ok.problems.some((p: string) => /no summary/.test(p))).toBe(false);

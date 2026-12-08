@@ -8,7 +8,7 @@ import { FactoryStore, LEDGER, json, workItemPath, runPath } from "../lib/store.
 import { MEDIA_REF, type Change } from "../lib/dataref.js";
 import { stripUntrustedText } from "./intake.js";
 import { assertValid } from "../lib/schema.js";
-import { readConflicts, reviewFiles, specProblems, type SpecGateInput } from "./spec-gate.js";
+import { planProblems, readConflicts, reviewFiles, specProblems, writtenPromiseProblems, type SpecGateInput } from "./spec-gate.js";
 import { askAboutConflicts, conflictHold } from "./spec-conflicts.js";
 import { issueNumber, withStatus } from "./run-lifecycle.js";
 import { ifBroken } from "../lib/factory-fault.js";
@@ -258,6 +258,10 @@ export async function writeSpec(
       // spend an attempt on a plan that was going to fail.
       throw new Error(`the spec was rejected:\n  - ${problems.join("\n  - ")}`);
     }
+  } else {
+    // Without the repository's gate the plan's own length is still held: the stored schema only reads one.
+    const short = planProblems(spec.plan);
+    if (short.length > 0) throw new Error(`the spec was rejected:\n  - ${short.join("\n  - ")}`);
   }
 
   // Where no conversation agreed promises, the spec writes them (fix 1, Part
@@ -274,6 +278,9 @@ export async function writeSpec(
   if (own && fresh.length === 0) {
     throw new Error(`${from} lists no promises: with no conversation to agree them, the spec writes what will be true when the work is done`);
   }
+  // The limit is on writing a promise, not on the stored record (which reads what an earlier release wrote).
+  const tooLong = own ? writtenPromiseProblems(fresh) : [];
+  if (tooLong.length > 0) throw new Error(`the spec was rejected:\n  - ${tooLong.join("\n  - ")}`);
   if (conflicts.length > 0) {
     // The repository's own rules ask for something the factory cannot do. Nothing
     // is built until the person answers: the plan is not kept, so the next one

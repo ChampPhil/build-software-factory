@@ -38,7 +38,7 @@ The factory builds the PR from a report you write into `/tmp/gh-aw/agent/bsf/rep
 - `report.json` (exact shape: `schema/pr-report.json` in `.factory/bin/runner.tgz`):
   ```json
   {
-    "schema": "pr-report/1",
+    "schema": "pr-report/2",
     "summary": ["What changed, in one line a user would understand.", "Why: the problem it solves.", "What someone would notice, and where."],
     "blocks": [
       { "type": "file", "file": "files/after.png", "caption": "Clicked Sent, signed in as the test user" },

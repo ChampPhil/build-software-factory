@@ -684,8 +684,7 @@
         "type": "array"
       },
       "/properties/summaries/items/properties/promises/items": {
-        "type": "string",
-        "maxLength": 160
+        "type": "string"
       },
       "/properties/summaries/items/properties/goal": {
         "type": "string"
@@ -3019,6 +3018,339 @@
         "pattern": "^\\.github/"
       }
     },
+    "pr-report-v1.json": {
+      "/": {
+        "type": "object",
+        "properties": [
+          "answers",
+          "blocks",
+          "conceptual",
+          "documents",
+          "findings",
+          "focus",
+          "not_done",
+          "obvious_errors",
+          "schema",
+          "summary",
+          "technical",
+          "verdict"
+        ],
+        "required": [
+          "blocks",
+          "schema",
+          "summary"
+        ],
+        "additionalProperties": false
+      },
+      "/properties/schema": {
+        "const": "\"pr-report/1\""
+      },
+      "/properties/summary": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 3
+      },
+      "/properties/summary/items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "/properties/blocks": {
+        "type": "array"
+      },
+      "/properties/blocks/items/oneOf/0": {
+        "type": "object",
+        "properties": [
+          "caption",
+          "file",
+          "poster",
+          "type"
+        ],
+        "required": [
+          "caption",
+          "file",
+          "type"
+        ],
+        "additionalProperties": false
+      },
+      "/properties/blocks/items/oneOf/0/properties/type": {
+        "const": "\"file\""
+      },
+      "/properties/blocks/items/oneOf/0/properties/file": {
+        "type": "string",
+        "pattern": "^(?!/)(?!.*\\.\\.)[^\\s]+$"
+      },
+      "/properties/blocks/items/oneOf/0/properties/caption": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 300
+      },
+      "/properties/blocks/items/oneOf/0/properties/poster": {
+        "type": "string",
+        "pattern": "^(?!/)(?!.*\\.\\.)[^\\s]+$"
+      },
+      "/properties/blocks/items/oneOf/1": {
+        "type": "object",
+        "properties": [
+          "mermaid",
+          "title",
+          "type"
+        ],
+        "required": [
+          "mermaid",
+          "title",
+          "type"
+        ],
+        "additionalProperties": false
+      },
+      "/properties/blocks/items/oneOf/1/properties/type": {
+        "const": "\"diagram\""
+      },
+      "/properties/blocks/items/oneOf/1/properties/title": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "/properties/blocks/items/oneOf/1/properties/mermaid": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 20000
+      },
+      "/properties/focus": {
+        "type": "array",
+        "maxItems": 6
+      },
+      "/properties/focus/items": {
+        "type": "object",
+        "properties": [
+          "detail",
+          "files",
+          "title"
+        ],
+        "required": [
+          "detail",
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "/properties/focus/items/properties/title": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120
+      },
+      "/properties/focus/items/properties/detail": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1000
+      },
+      "/properties/focus/items/properties/files": {
+        "type": "array"
+      },
+      "/properties/focus/items/properties/files/items": {
+        "type": "string"
+      },
+      "/properties/verdict": {
+        "enum": [
+          "\"could_not_verify\"",
+          "\"fail\"",
+          "\"pass\""
+        ]
+      },
+      "/properties/findings": {
+        "type": "array",
+        "maxItems": 20
+      },
+      "/properties/findings/items": {
+        "type": "object",
+        "properties": [
+          "check",
+          "evidence",
+          "expected",
+          "observed",
+          "route"
+        ],
+        "required": [
+          "check",
+          "expected",
+          "observed"
+        ],
+        "additionalProperties": false
+      },
+      "/properties/findings/items/properties/check": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 300
+      },
+      "/properties/findings/items/properties/route": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "/properties/findings/items/properties/expected": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1500
+      },
+      "/properties/findings/items/properties/observed": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1500
+      },
+      "/properties/findings/items/properties/evidence": {
+        "type": "array"
+      },
+      "/properties/findings/items/properties/evidence/items": {
+        "type": "string",
+        "pattern": "^(?!/)(?!.*\\.\\.)[^\\s]+$"
+      },
+      "/properties/answers": {
+        "type": "array",
+        "maxItems": 40
+      },
+      "/properties/answers/items": {
+        "type": "object",
+        "properties": [
+          "answer",
+          "evidence",
+          "files",
+          "promise",
+          "reason"
+        ],
+        "required": [
+          "answer",
+          "promise"
+        ],
+        "additionalProperties": false
+      },
+      "/properties/answers/items/properties/promise": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1000
+      },
+      "/properties/answers/items/properties/answer": {
+        "enum": [
+          "\"could_not_check\"",
+          "\"fulfilled\"",
+          "\"unfulfilled\""
+        ]
+      },
+      "/properties/answers/items/properties/evidence": {
+        "type": "string",
+        "maxLength": 1500
+      },
+      "/properties/answers/items/properties/reason": {
+        "type": "string",
+        "maxLength": 1500
+      },
+      "/properties/answers/items/properties/files": {
+        "type": "array"
+      },
+      "/properties/answers/items/properties/files/items": {
+        "type": "string",
+        "pattern": "^(?!/)(?!.*\\.\\.)[^\\s]+$"
+      },
+      "/properties/obvious_errors": {
+        "type": "array",
+        "maxItems": 20
+      },
+      "/properties/obvious_errors/items": {
+        "type": "object",
+        "properties": [
+          "files",
+          "what",
+          "where"
+        ],
+        "required": [
+          "what"
+        ],
+        "additionalProperties": false
+      },
+      "/properties/obvious_errors/items/properties/what": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1500
+      },
+      "/properties/obvious_errors/items/properties/where": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "/properties/obvious_errors/items/properties/files": {
+        "type": "array"
+      },
+      "/properties/obvious_errors/items/properties/files/items": {
+        "type": "string",
+        "pattern": "^(?!/)(?!.*\\.\\.)[^\\s]+$"
+      },
+      "/properties/not_done": {
+        "type": "array",
+        "maxItems": 20
+      },
+      "/properties/not_done/items": {
+        "type": "object",
+        "properties": [
+          "need",
+          "next",
+          "what"
+        ],
+        "required": [
+          "next",
+          "what"
+        ],
+        "additionalProperties": false
+      },
+      "/properties/not_done/items/properties/what": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1000
+      },
+      "/properties/not_done/items/properties/next": {
+        "enum": [
+          "\"needs_person\"",
+          "\"retry\""
+        ]
+      },
+      "/properties/not_done/items/properties/need": {
+        "type": "string",
+        "maxLength": 500
+      },
+      "/properties/technical": {
+        "type": "string",
+        "pattern": "^(?!/)(?!.*\\.\\.)[^\\s]+\\.md$"
+      },
+      "/properties/conceptual": {
+        "type": "string",
+        "pattern": "^(?!/)(?!.*\\.\\.)[^\\s]+\\.md$"
+      },
+      "/properties/documents": {
+        "type": "array",
+        "maxItems": 8
+      },
+      "/properties/documents/items": {
+        "type": "object",
+        "properties": [
+          "file",
+          "summary",
+          "title"
+        ],
+        "required": [
+          "file",
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "/properties/documents/items/properties/title": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120
+      },
+      "/properties/documents/items/properties/file": {
+        "type": "string",
+        "pattern": "^(?!/)(?!.*\\.\\.)[^\\s]+\\.md$"
+      },
+      "/properties/documents/items/properties/summary": {
+        "type": "string",
+        "maxLength": 300
+      }
+    },
     "pr-report.json": {
       "/": {
         "type": "object",
@@ -3041,7 +3373,7 @@
         "additionalProperties": false
       },
       "/properties/schema": {
-        "const": "\"pr-report/1\""
+        "const": "\"pr-report/2\""
       },
       "/properties/summary": {
         "type": "array",
@@ -4352,6 +4684,7 @@
       "/": {
         "type": "object",
         "properties": [
+          "amended_by",
           "app_ports",
           "app_url",
           "capabilities",
@@ -4636,6 +4969,8 @@
       "/properties/stubs/items": {
         "type": "object",
         "properties": [
+          "captured_at",
+          "captured_from",
           "hosts",
           "name",
           "path",
@@ -4661,6 +4996,13 @@
       "/properties/stubs/items/properties/path": {
         "type": "string",
         "minLength": 1
+      },
+      "/properties/stubs/items/properties/captured_from": {
+        "type": "string",
+        "minLength": 1
+      },
+      "/properties/stubs/items/properties/captured_at": {
+        "ref": "_common.json#/$defs/timestamp"
       },
       "/properties/stubs/items/properties/hosts": {
         "type": "array"
@@ -4787,6 +5129,12 @@
       },
       "/properties/episode/items/properties/changed": {
         "type": "null|string"
+      },
+      "/properties/amended_by": {
+        "type": "array"
+      },
+      "/properties/amended_by/items": {
+        "type": "string"
       },
       "/properties/frozen_at": {
         "ref": "_common.json#/$defs/timestamp"
@@ -5347,8 +5695,7 @@
       },
       "/properties/spec/oneOf/1/properties/plan": {
         "type": "string",
-        "minLength": 1,
-        "maxLength": 400
+        "minLength": 1
       },
       "/properties/spec/oneOf/1/properties/conflicts": {
         "type": "array"
@@ -5581,7 +5928,7 @@
       "/properties/promises/items": {
         "type": "string",
         "minLength": 1,
-        "maxLength": 160
+        "maxLength": 1000
       },
       "/properties/agreed": {
         "type": "object",

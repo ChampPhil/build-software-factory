@@ -1,4 +1,4 @@
-import { promiseOverview, reportSummary, type Problem, type PromiseAnswer, type WeakProof } from "@bsf/shared";
+import { promiseOverview, reportSummary, upgradeStoredReport, type Problem, type PromiseAnswer, type WeakProof } from "@bsf/shared";
 import { matchesAny } from "../lib/ui-paths.js";
 import { checkBreakdownDir } from "./breakdown.js";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -37,7 +37,7 @@ import { MANIFEST_PATH, everyProof, noteFor, parseManifest, resolveRef, type Evi
  */
 
 export interface PrReport {
-  readonly schema: "pr-report/1";
+  readonly schema: "pr-report/2";
   readonly summary: readonly string[];
   readonly blocks: readonly Block[];
   readonly focus?: readonly { readonly title: string; readonly detail: string; readonly files?: readonly string[] }[];
@@ -174,6 +174,16 @@ const IMAGE_EXT = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"]);
 const VIDEO_EXT = RECORDING_EXT;
 
 export const reportPath = (workItem: string, role: string): string => `reports/${workItem}/${role}.json`;
+
+/**
+ * A role's stored report, or null when it has none. One written by an earlier
+ * release is upgraded to today's shape as it is read, by the one migration
+ * (`upgradePrReportV1`); what is stored is never changed. Every reader of a
+ * stored report goes through here, so none meets a shape it does not know.
+ */
+export async function readStoredReport(store: FactoryStore, workItem: string, role: string): Promise<StoredReport | null> {
+  return upgradeStoredReport(await store.data.readJson<StoredReport>(reportPath(workItem, role)));
+}
 /** The evidence manifest of a work item, merged across roles, on the data ref. */
 export const workItemManifestPath = (workItem: string): string => `reports/${workItem}/manifest.json`;
 export type StoredWorkItemManifest = EvidenceManifest & { readonly media_prefix?: string };
@@ -365,11 +375,11 @@ const gist = (s: unknown): string => (typeof s === "string" ? ` ("${s.replace(/\
 export function keepValidParts(raw: unknown): Kept {
   const dropped: Dropped[] = [];
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
-    return { report: { schema: "pr-report/1", summary: [], blocks: [] }, dropped: [{ what: "the whole report", why: "it is not a JSON object" }] };
+    return { report: { schema: "pr-report/2", summary: [], blocks: [] }, dropped: [{ what: "the whole report", why: "it is not a JSON object" }] };
   }
   const doc = structuredClone(raw) as Record<string, unknown>;
   // These three are always there in a report the factory keeps: the tag is a constant, and the two lists are empty until filled.
-  doc["schema"] = "pr-report/1";
+  doc["schema"] = "pr-report/2";
   if (!Array.isArray(doc["summary"])) doc["summary"] = [];
   if (!Array.isArray(doc["blocks"])) doc["blocks"] = [];
   for (let guard = 0; guard < 400; guard++) {
@@ -451,7 +461,7 @@ export async function storeReport(opts: {
     parsed = null;
     faults.push(`the factory could not read the ${opts.role}'s report: it is not valid JSON (${(e as Error).message}), so none of it could be kept`);
   }
-  const kept = parsed === null ? ({ report: { schema: "pr-report/1", summary: [], blocks: [] }, dropped: [] } as Kept) : keepValidParts(parsed);
+  const kept = parsed === null ? ({ report: { schema: "pr-report/2", summary: [], blocks: [] }, dropped: [] } as Kept) : keepValidParts(parsed);
   for (const d of kept.dropped) faults.push(`the factory dropped ${d.what} from the ${opts.role}'s report because ${d.why}`);
   // No model here: this runs in the agent job's post-steps, where no secret is allowed. The limits are
   // kept while the agent works (`bsf check`, its Stop hook), and the text is never cut. What is still over
@@ -1023,7 +1033,7 @@ export async function publishReport(opts: {
   const store = new FactoryStore(opts.gh);
   const reports: StoredReport[] = [];
   for (const role of REPORT_ROLES) {
-    const r = await store.data.readJson<StoredReport>(reportPath(opts.workItem, role));
+    const r = await readStoredReport(store, opts.workItem, role);
     if (r !== null) reports.push(r);
   }
   const item = await store.get<SpecDoc>(workItemPath(opts.workItem), "work-item");
@@ -1134,7 +1144,7 @@ export async function renderSetupReport(opts: {
   let report: PrReport;
   // No report the agent did not write is ever shown as its own. With none, the PR shows the
   // measured screenshot and says plainly, as a problem, that the report is missing.
-  const none: PrReport = { schema: "pr-report/1", summary: [], blocks: [] };
+  const none: PrReport = { schema: "pr-report/2", summary: [], blocks: [] };
   if (existsSync(file)) {
     const parsed = readReportFile(file);
     const complete = opts.complete;

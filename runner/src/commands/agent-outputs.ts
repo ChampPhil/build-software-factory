@@ -98,7 +98,7 @@ export interface OutputSpec {
 }
 
 const REPORT_SHAPE = `{
-  "schema": "pr-report/1",
+  "schema": "pr-report/2",
   "summary": ["what changed, one to three short lines"],
   "blocks": [{ "type": "file", "file": "files/after.png", "caption": "what it shows" }],
   "focus": [{ "title": "what to notice", "detail": "why" }],

@@ -126,7 +126,7 @@ describe("storing, briefing and rendering with a manifest", () => {
     const d = mkdtempSync(join(tmpdir(), "bsf-ev-store-"));
     writeFileSync(join(d, "a.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
     writeFileSync(join(d, "b.log"), "output");
-    writeFileSync(join(d, "report.json"), JSON.stringify({ schema: "pr-report/1", summary: ["One."], blocks: [{ type: "file", file: "a.png", caption: "a" }] }));
+    writeFileSync(join(d, "report.json"), JSON.stringify({ schema: "pr-report/2", summary: ["One."], blocks: [{ type: "file", file: "a.png", caption: "a" }] }));
     expect(addToManifestFile(d, { role: "verifier", kind: "screenshot", file: "a.png", observed: "holds", line: "A.", commit: "c" }).ok).toBe(true);
     expect(addToManifestFile(d, { role: "verifier", kind: "log", file: "b.log", observed: "informational", line: "B.", commit: "c" }).ok).toBe(true);
     const r = await storeReport({ gh: { repo: "o/r" } as never, dir: d, role: "verifier", workItem: "wi_M", attempt: 1, now: "2026-12-06T00:00:00Z" });
@@ -139,7 +139,7 @@ describe("storing, briefing and rendering with a manifest", () => {
     const mk = (role: "verifier" | "builder", file: string) => {
       const d = mkdtempSync(join(tmpdir(), "bsf-ev-loc-"));
       writeFileSync(join(d, file), "output");
-      writeFileSync(join(d, "report.json"), JSON.stringify({ schema: "pr-report/1", summary: ["One."], blocks: [] }));
+      writeFileSync(join(d, "report.json"), JSON.stringify({ schema: "pr-report/2", summary: ["One."], blocks: [] }));
       expect(addToManifestFile(d, { role, kind: "log", file, observed: "informational", line: "L.", commit: "c" }).ok).toBe(true);
       return d;
     };
@@ -157,7 +157,7 @@ describe("storing, briefing and rendering with a manifest", () => {
   });
 
   const report = (file: string, caption: string): PrReport => ({
-    schema: "pr-report/1", summary: ["s"], blocks: [{ type: "file", file, caption }],
+    schema: "pr-report/2", summary: ["s"], blocks: [{ type: "file", file, caption }],
   });
   const facts = (manifest = mergeManifests([addArtifact(emptyManifest(), art())])): BriefFacts => ({
     changed: [], acceptance: [], evidence: [], manifest, ui: false,

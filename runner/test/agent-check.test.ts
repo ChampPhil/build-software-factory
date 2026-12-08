@@ -24,7 +24,7 @@ const put = (rel: string, doc: unknown): void => {
 };
 
 const goodReport = {
-  schema: "pr-report/1",
+  schema: "pr-report/2",
   summary: ["Did the thing."],
   blocks: [],
   answers: [{ promise: "It works", answer: "holds", seen: "directly", evidence: "clicked it and saw it" }],

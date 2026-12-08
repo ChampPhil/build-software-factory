@@ -2546,12 +2546,12 @@ function whatNext(reason: string, pr: number | null): string {
  * what to do next.
  */
 async function escalationBody(gh: GitHub, workItem: string, reason: string, failures: unknown, pr: number | null): Promise<string> {
-  const { renderReport, reportPath } = await import("./pr-report.js");
+  const { renderReport, readStoredReport } = await import("./pr-report.js");
   type Stored = import("./pr-report.js").StoredReport;
   const store = new FactoryStore(gh);
   const reports: Stored[] = [];
   for (const role of ["builder", "verifier"]) {
-    const r = await store.data.readJson<Stored>(reportPath(workItem, role));
+    const r = await readStoredReport(store, workItem, role);
     if (r !== null) reports.push(r);
   }
   const doc = failures as { items?: { check: string; title: string | null; summary: string | null }[]; verifier?: VerifierSection; history?: FailureHistoryEntry[] } | null;
@@ -2569,7 +2569,7 @@ async function escalationBody(gh: GitHub, workItem: string, reason: string, fail
   const failing: Stored = {
     role: "gates", attempt: 0, media_commit: null, media_prefix: "", inline: {}, problems: [], stored_at: "",
     report: {
-      schema: "pr-report/1",
+      schema: "pr-report/2",
       // "Failing checks" over a run whose build never ran, with no check
       // failing, told a person to look for something that was not there.
       summary: [seen.length + items.length > 0 ? "Failing checks" : `What stopped it: ${reason}`.slice(0, 200)],
