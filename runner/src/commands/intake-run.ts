@@ -688,6 +688,21 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
     }
   }
 
+  // Closing an issue is the stop, but the event that says so can be lost (a
+  // batch of closes races for the ledger). So a queued item is not started
+  // from an issue that is closed now: the issue itself is the record.
+  if (opts.plan !== true) {
+    for (const o of ledger.open) {
+      if (o.status !== "queued" || stopping.has(o.work_item)) continue;
+      const issue = issueNumber(o.source_ref);
+      if (issue === null) continue;
+      const now = await opts.gh
+        .get<{ state?: string; closed_by?: { login?: string } | null }>(`repos/${opts.gh.repo}/issues/${issue}`)
+        .catch(() => null);
+      if (now?.state === "closed") stopping.set(o.work_item, { why: "closed", actor: now.closed_by?.login ?? "someone", issue });
+    }
+  }
+
   // Answers and admissions put an existing item back in the queue.
   const requeued = new Map<string, { status: string; pipeline: string; priority?: string }>();
   // A trusted person's comment on a request the factory is holding for them (a
@@ -875,7 +890,10 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
   // until its run's plan job starts, and an intake in that gap dispatched it
   // a second time (harness #44, 32 seconds after the first).
   const earlier = ledger.open.filter(
-    (o) => (o.status === "queued" || requeued.get(o.work_item)?.status === "queued") && !newItems.some((i) => i.id === o.work_item),
+    (o) =>
+      (o.status === "queued" || requeued.get(o.work_item)?.status === "queued") &&
+      !newItems.some((i) => i.id === o.work_item) &&
+      !stopping.has(o.work_item),
   );
   const going =
     earlier.length === 0 || opts.plan === true

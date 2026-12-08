@@ -286,13 +286,14 @@ describe("a person's word can end the work", () => {
     files.set(LEDGER, JSON.stringify({ schema: "ledger/1", updated_at: "t", open: [{ work_item: "wi_S", pipeline: "product_work", status: "needs_info", source_ref: "#9", created_at: "2026-12-01T00:00:00Z" }], recent: [], merge_queue: [] }));
     files.set(workItemPath("wi_S"), JSON.stringify({ schema: "work-item/1", id: "wi_S", pipeline: "product_work", status: "needs_info", title: "README typo", body: "Fix the typo", runs: [] }));
   };
-  const runWith = (eventName: string, payload: unknown, dispatched: string[], modelSays: string | null) => {
+  const runWith = (eventName: string, payload: unknown, dispatched: string[], modelSays: string | null, issueState = "open") => {
     const path = join(mkdtempSync(join(tmpdir(), "bsf-ev-")), "event.json");
     writeFileSync(path, JSON.stringify(payload));
     const sent: { method: string; path: string; body: unknown }[] = [];
     const gh = {
       repo: "o/r",
-      get: async (p: string) => (p.includes("/actions/") ? { workflow_runs: [] } : { permission: "admin" }),
+      get: async (p: string) =>
+        p.includes("/actions/") ? { workflow_runs: [] } : /\/issues\/\d+$/.test(p) ? { state: issueState, closed_by: { login: "philip" } } : { permission: "admin" },
       send: async (m: string, p: string, b: { body?: string }) => { sent.push({ method: m, path: p, body: b }); if (b?.body !== undefined) posted.push({ path: p, body: b.body }); return {}; },
       dispatchWorkflow: async (_w: string, _r: unknown, inputs: Record<string, string>) => { dispatched.push(inputs["work_item"]!); },
       defaultBranch: async () => "main",
@@ -361,6 +362,17 @@ describe("a person's word can end the work", () => {
     expect(r.stopped).toEqual(["wi_S"]);
     expect(JSON.parse(files.get(workItemPath("wi_S"))!).status).toBe("rejected");
     expect(sent.some((s) => s.method === "PATCH" && s.path === "repos/o/r/issues/9")).toBe(false);
+  });
+
+  it("a queued item whose issue was closed is stopped, not started, even when the close was never recorded", async () => {
+    emptyFactory();
+    files.set(LEDGER, JSON.stringify({ schema: "ledger/1", updated_at: "t", open: [{ work_item: "wi_S", pipeline: "product_work", status: "queued", source_ref: "#9", created_at: "2026-12-01T00:00:00Z" }], recent: [], merge_queue: [] }));
+    files.set(workItemPath("wi_S"), JSON.stringify({ schema: "work-item/1", id: "wi_S", pipeline: "product_work", status: "queued", title: "t", body: "b", runs: [] }));
+    const dispatched: string[] = [];
+    const other = { action: "opened", issue: { number: 50, title: "[factory] note", body: "x", labels: [], user: { login: "factory-blsh[bot]", type: "Bot" }, author_association: "NONE" }, sender: { login: "factory-blsh[bot]", type: "Bot" } };
+    const { r } = await runWith("issues", other, dispatched, null, "closed");
+    expect(dispatched).toEqual([]);
+    expect(r.stopped).toEqual(["wi_S"]);
   });
 
   it("a merge closing the issue of a change in review is not a stop", async () => {

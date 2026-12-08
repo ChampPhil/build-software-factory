@@ -35035,6 +35035,15 @@ The factory weighs it when it routes new requests. Remove it from the dashboard'
       if (issue !== null) askingBack.set(d.openItem, { issue, text: read.followUp });
     }
   }
+  if (opts.plan !== true) {
+    for (const o of ledger.open) {
+      if (o.status !== "queued" || stopping.has(o.work_item)) continue;
+      const issue = issueNumber2(o.source_ref);
+      if (issue === null) continue;
+      const now = await opts.gh.get(`repos/${opts.gh.repo}/issues/${issue}`).catch(() => null);
+      if (now?.state === "closed") stopping.set(o.work_item, { why: "closed", actor: now.closed_by?.login ?? "someone", issue });
+    }
+  }
   const requeued = /* @__PURE__ */ new Map();
   const resuming = /* @__PURE__ */ new Set();
   for (const d of decisions) {
@@ -35180,7 +35189,7 @@ ${d.event.body ?? ""}` : doc.body;
     commit = await store.put(changes, `intake: ${newItems.length} work item(s), cursor ${result.cursor}`);
   }
   const earlier = ledger.open.filter(
-    (o) => (o.status === "queued" || requeued.get(o.work_item)?.status === "queued") && !newItems.some((i) => i.id === o.work_item)
+    (o) => (o.status === "queued" || requeued.get(o.work_item)?.status === "queued") && !newItems.some((i) => i.id === o.work_item) && !stopping.has(o.work_item)
   );
   const going = earlier.length === 0 || opts.plan === true ? /* @__PURE__ */ new Set() : await (await Promise.resolve().then(() => (init_run_lifecycle(), run_lifecycle_exports))).itemsWithLiveRuns(opts.gh, opts.now).catch(() => /* @__PURE__ */ new Set());
   const queuedItems = [
