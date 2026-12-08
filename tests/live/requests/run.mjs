@@ -189,10 +189,34 @@ async function greenPr(n, { timeoutSec = 3600 } = {}) {
     { timeoutSec, everySec: 20 },
   );
   log(`#${n} PR #${pr.number} ${pr.html_url}`);
-  const checks = await waitChecks(pr.number, { gates: true, timeoutSec });
-  const final = api(`repos/${REPO}/pulls/${pr.number}`);
-  const gates = checks.find((c) => c.name === "factory/gates");
-  return { pr: final.number, url: final.html_url, gates: gates.conclusion, draft: final.draft, failed: checks.filter((c) => c.conclusion === "failure").map((c) => c.name) };
+  // A failed gate is not the end: the factory reads it and tries again on the
+  // same pull request. Judge only when the gates pass, or when the request
+  // has stopped trying (failed, stuck, dropped, escalated or blocked).
+  const began = Date.now();
+  const judged = new Set();
+  for (;;) {
+    const head = api(`repos/${REPO}/pulls/${pr.number}`).head.sha;
+    if (judged.has(head)) {
+      const status = workItemOf(n)?.item?.status;
+      const resting = ["failed", "dropped", "stuck", "escalated", "blocked", "needs_info"].includes(status) || workItemOf(n)?.item?.blocked;
+      if (resting || Date.now() - began > timeoutSec * 1000) {
+        const checks = api(`repos/${REPO}/commits/${head}/check-runs?per_page=100`).check_runs;
+        const final = api(`repos/${REPO}/pulls/${pr.number}`);
+        log(`#${n} stopped trying (${status}) after ${judged.size} attempt(s)`);
+        return { pr: final.number, url: final.html_url, gates: checks.find((c) => c.name === "factory/gates")?.conclusion ?? "none", draft: final.draft, failed: checks.filter((c) => c.conclusion === "failure").map((c) => c.name), attempts: judged.size };
+      }
+      await new Promise((r) => setTimeout(r, 30_000));
+      continue;
+    }
+    const checks = await waitChecks(pr.number, { gates: true, timeoutSec });
+    const gates = checks.find((c) => c.name === "factory/gates");
+    judged.add(head);
+    if (gates?.conclusion === "success") {
+      const final = api(`repos/${REPO}/pulls/${pr.number}`);
+      return { pr: final.number, url: final.html_url, gates: gates.conclusion, draft: final.draft, failed: checks.filter((c) => c.conclusion === "failure").map((c) => c.name), attempts: judged.size };
+    }
+    log(`#${n} gates ${gates?.conclusion} on ${head.slice(0, 7)}: waiting for the factory's next attempt`);
+  }
 }
 
 function save(row, result) {
@@ -647,7 +671,7 @@ const scenarios = {
             "the work item is in review, queued or merged": ["in_review", "queued_to_merge", "merged"].includes(w?.item?.status),
             "the verifier passed every promise": verdict === "pass",
           },
-          measures: { issue: n, "work item": started.workItem, "work item status": w?.item?.status, pr: pr.pr, promises: promises.join(" | "), "verifier verdict": verdict, "verifier answers": answers.map((a) => `${a.answer}: ${one(a.promise)}`).join(" | "), "run after agree (s)": started.runSec },
+          measures: { issue: n, "work item": started.workItem, "work item status": w?.item?.status, pr: pr.pr, promises: promises.join(" | "), "verifier verdict": verdict, "verifier answers": answers.map((a) => `${a.answer}: ${one(a.promise)}`).join(" | "), "run after agree (s)": started.runSec, attempts: pr.attempts },
           links: [made.html_url, started.run, pr.url],
         };
       });
