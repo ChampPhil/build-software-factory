@@ -59,6 +59,7 @@ github-app:
 
 engine:
   id: claude
+  args: ["--settings", "/tmp/gh-aw/agent/bsf/claude-settings.json"]
   model: ${{ inputs.model }}
   env:
     # Fails closed: without a reserved allowance the agent gets one credit.
@@ -196,6 +197,9 @@ pre-agent-steps:
     run: |
       mkdir -p /tmp/gh-aw/agent/bsf/bin
       cp -R "$RUNNER_TEMP/bsf/." /tmp/gh-aw/agent/bsf/bin/
+      # The agent's last step is a check of every file it wrote: a Stop hook
+      # runs `bsf check`, and a wrong file sends the agent back to fix it.
+      printf '%s\n' '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"/tmp/gh-aw/agent/bsf/bin/bsf check --role setup --hook"}]}]}}' > /tmp/gh-aw/agent/bsf/claude-settings.json
       chmod +x /tmp/gh-aw/agent/bsf/bin/*
       /tmp/gh-aw/agent/bsf/bin/bsf --version
   - name: Stop if the credentials this job needs are missing
@@ -712,10 +716,13 @@ before you write, and check against it before you finish:
 
 ```bash
 /tmp/gh-aw/agent/bsf/bin/bsf report guide
-/tmp/gh-aw/agent/bsf/bin/bsf report breakdown-check --dir /tmp/gh-aw/agent/bsf/setup/report
+/tmp/gh-aw/agent/bsf/bin/bsf check --role setup
 ```
 
-Fix everything the check lists. What still falls short is shown on the PR.
+Fix everything the check lists; it also runs when you try to stop. If the
+report has something wrong or left undone, put it in `problems`: `what`,
+`blocks` (true stops the setup being called ready) and `next` (only the word
+`retry` or `needs_person`, the latter with `need`).
 
 ## Guardrails
 

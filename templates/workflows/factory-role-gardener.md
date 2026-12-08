@@ -64,6 +64,7 @@ max-daily-ai-credits: -1
 
 engine:
   id: claude
+  args: ["--settings", "/tmp/gh-aw/agent/bsf/claude-settings.json"]
   model: ${{ inputs.model }}
   env:
     # Fails closed: without a reserved allowance the agent gets one credit.
@@ -181,6 +182,17 @@ pre-agent-steps:
       echo "$RUNNER_TEMP/bsf" >> "$GITHUB_PATH"
       chmod +x "$RUNNER_TEMP/bsf/"*
       "$RUNNER_TEMP/bsf/bsf" --version
+  # The agent's container sees /tmp/gh-aw, not $RUNNER_TEMP, so the trusted
+  # runner is copied to the one path every prompt uses.
+  - name: Give the agent the trusted runner
+    shell: bash
+    run: |
+      mkdir -p /tmp/gh-aw/agent/bsf/bin
+      cp -R "$RUNNER_TEMP/bsf/." /tmp/gh-aw/agent/bsf/bin/
+      chmod +x /tmp/gh-aw/agent/bsf/bin/*
+      # The agent's last step is a check of every file it wrote: a Stop hook
+      # runs `bsf check`, and a wrong file sends the agent back to fix it.
+      printf '%s\n' '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"/tmp/gh-aw/agent/bsf/bin/bsf check --role gardener --hook"}]}]}}' > /tmp/gh-aw/agent/bsf/claude-settings.json
   # The conventions this repository writes down for agents: AGENTS.md,
   # CLAUDE.md, .claude/skills/ and anything policy.yaml declares. Resolved on
   # every run rather than recorded at setup, so a file the owners added today

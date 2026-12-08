@@ -1,4 +1,4 @@
-import type { NotDone, PromiseAnswer } from "@bsf/shared";
+import type { Problem, PromiseAnswer } from "@bsf/shared";
 /**
  * Purpose:
  *   TypeScript data models for the JSON documents stored on `refs/factory/data` and in `.factory/`
@@ -339,9 +339,10 @@ export interface StoredRoleReport {
   readonly report: {
     /** The lines a person reads first; written by the builder, hardener or briefer. */
     readonly summary?: readonly string[];
-    /** The verifier's answer to each promise, and any role's "I didn't do this". */
+    /** The answer to each promise the role was given. */
     readonly answers?: readonly PromiseAnswer[];
-    readonly not_done?: readonly NotDone[];
+    /** Anything wrong or not done, from any role; each says whether it blocks the change. */
+    readonly problems?: readonly Problem[];
     readonly blocks?: readonly (
       | { readonly type: "file"; readonly file: string; readonly caption: string; readonly poster?: string }
       | { readonly type: string }

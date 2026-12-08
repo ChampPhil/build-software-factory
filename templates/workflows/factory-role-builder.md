@@ -80,6 +80,7 @@ max-daily-ai-credits: -1
 
 engine:
   id: claude
+  args: ["--settings", "/tmp/gh-aw/agent/bsf/claude-settings.json"]
   model: ${{ inputs.model }}
   env:
     # Fails closed: without a reserved allowance the agent gets one credit.
@@ -233,6 +234,9 @@ pre-agent-steps:
     run: |
       mkdir -p /tmp/gh-aw/agent/bsf/bin
       cp -R "$RUNNER_TEMP/bsf/." /tmp/gh-aw/agent/bsf/bin/
+      # The agent's last step is a check of every file it wrote: a Stop hook
+      # runs `bsf check`, and a wrong file sends the agent back to fix it.
+      printf '%s\n' '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"/tmp/gh-aw/agent/bsf/bin/bsf check --role builder --hook"}]}]}}' > /tmp/gh-aw/agent/bsf/claude-settings.json
       chmod +x /tmp/gh-aw/agent/bsf/bin/*
       /tmp/gh-aw/agent/bsf/bin/bsf --version
   # The conventions this repository writes down for agents: AGENTS.md,
@@ -516,8 +520,8 @@ The factory builds the PR from a report you write into `/tmp/gh-aw/agent/bsf/rep
 - **Record each artifact you keep**, right after you take it: `/tmp/gh-aw/agent/bsf/bin/bsf evidence add --role builder --kind screenshot --file files/after.png --check "<the spec check>" --observed holds --route "/path" --viewport 1440x900 --line "One factual sentence about what it shows."` Kinds: `screenshot`, `recording`, `capture`, `query_result`, `log`, `report`; `--observed`: `holds`, `does_not_hold`, `informational`, `not_viewed` (use it when you could not look; never say it looks fine unless you looked).
 - **Look at what you capture.** `/tmp/gh-aw/agent/bsf/bin/bsf picture show --guidance` lists the surfaces, the sizes people meet them at, and what to look at; run any `repo_tools` it names. Compare each capture with one of an existing screen taken the same way, and say what differs. If your own caption admits something is wrong, fix it and capture again.
 - `focus`: the biggest changes a reviewer should know about (a changed contract, a migration, a new dependency), not a file list.
-- `technical.md` and `conceptual.md` are the only prose most people read, so write them for someone who has never opened this code. Read `/tmp/gh-aw/agent/bsf/bin/bsf report guide` first and run `/tmp/gh-aw/agent/bsf/bin/bsf report breakdown-check --dir /tmp/gh-aw/agent/bsf/report` before you finish; fix what it lists.
-- Anything you did not do goes in `report.json` under `"not_done"`: `what` (in the asker's words) and `next` (`"retry"`, or `"needs_person"` with `need`). A filled entry stops the work being called ready. It is only for work your job needed that you left undone: something you chose not to do because it was not needed, or because these instructions say not to do it, is not "not done" and does not go here.
+- `technical.md` and `conceptual.md` are the only prose most people read, so write them for someone who has never opened this code. Read `/tmp/gh-aw/agent/bsf/bin/bsf report guide` first. Run `/tmp/gh-aw/agent/bsf/bin/bsf check --role builder` before you finish and fix what it lists; it also runs when you try to stop.
+- Anything wrong or left undone goes in `problems`, one entry each: `{ "what": "<in the asker's words>", "blocks": true, "next": "retry" }`. `next` is only the word `retry` or `needs_person` (the latter adds `need`). `blocks: true` stops the work being called ready. Work you left out because it was not needed, or because these instructions say not to do it, is not a problem.
 
 ## Other kinds of work
 

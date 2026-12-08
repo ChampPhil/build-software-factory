@@ -73,7 +73,7 @@ import { assembleMine, splitFindings } from "./commands/mine-classify.js";
 import { assessCheck, writeSurvey } from "./commands/assess-check.js";
 import { runScorers, loadRubrics } from "./commands/score.js";
 import { readFileSync, appendFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync, rmSync } from "node:fs";
-import { specProblems, type SpecGateInput, type SpecLike } from "./commands/spec-gate.js";
+import type { SpecGateInput, SpecLike } from "./commands/spec-gate.js";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -396,6 +396,10 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf evidence add --role R --kind K --file REL --observed O --line "..." [--check T] [--route R] [--viewport WxH]
       Record one artifact you kept (screenshot, recording, capture, query_result, log, report) in your
       evidence manifest: what check it addresses, whether it holds, and one factual line.
+  bsf check --role R [--root DIR] [--hook]
+      Check every file role R has written against its shape and rules, before it finishes. Prints each
+      problem in plain words with the shape expected; exit 1 if any. --hook answers a Claude Code Stop
+      hook: it sends the agent back to fix its files, at most five times in one session.
   bsf practice add TEXT
       Declare a practice every agent follows from now on. Opens a PR adding it to
       practices.md, and a rule where one can enforce it. Same as commenting
@@ -806,6 +810,8 @@ async function main(argv: readonly string[]): Promise<number> {
     }
     case "evidence":
       return (await import("./commands/evidence-command.js")).evidenceCommand(second, args);
+    case "check":
+      return (await import("./commands/check-command.js")).checkCommand(args);
     case "practice":
       return practiceCommand(second, command.slice(2));
     case "recompile-prepare":
@@ -4214,38 +4220,20 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
     return 0;
   }
   if (second === "check") {
-    const file = typeof args["file"] === "string" ? args["file"] : undefined;
-    const loaded = file === undefined ? loadManifest(process.cwd()) : loadManifestAt(file);
-    if (loaded.kind !== "ok") {
-      process.stderr.write(loaded.kind === "missing" ? "no sandbox manifest\n" : `invalid:\n  ${loaded.errors.join("\n  ")}\n`);
+    const { sandboxCheck } = await import("./commands/sandbox-check.js");
+    const checked = sandboxCheck({
+      file: typeof args["file"] === "string" ? args["file"] : undefined,
+      envNames: typeof args["env-names"] === "string" ? args["env-names"] : undefined,
+    });
+    if (checked.tier === undefined) {
+      process.stderr.write(checked.problems[0] === "there is no sandbox manifest" ? "no sandbox manifest\n" : `invalid:\n  ${checked.problems.join("\n  ")}\n`);
       return 1;
     }
-    const { bootProblems, staticRecipeProblems } = await import("./commands/boot-checks.js");
-    const { pastedSecrets } = await import("./lib/placeholders.js");
-    const { parseDotenv } = await import("./commands/sandbox.js");
-    const workspace = process.cwd();
-    const envNamesFile = typeof args["env-names"] === "string" ? args["env-names"] : undefined;
-    const secretMap: Record<string, string> = process.env["FACTORY_SANDBOX_ENV"]
-      ? parseDotenv(process.env["FACTORY_SANDBOX_ENV"])
-      : {};
-    if (envNamesFile !== undefined && existsSync(envNamesFile)) {
-      for (const line of readFileSync(envNamesFile, "utf8").split(/\r?\n/)) {
-        const name = line.trim();
-        if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && secretMap[name] === undefined) {
-          // Placeholder non-machine-only marker so local pre-flight can verify key utilization without secret values.
-          secretMap[name] = "__present_in_sandbox_env__";
-        }
-      }
-    }
-    const problems =
-      Object.keys(secretMap).length > 0
-        ? bootProblems(loaded.manifest, workspace, secretMap)
-        : [...pastedSecrets(loaded.manifest.env), ...staticRecipeProblems(loaded.manifest, workspace)];
-    if (problems.length > 0 && args["schema-only"] !== true) {
-      process.stderr.write(`sandbox manifest failed pre-flight checks (${problems.length}):\n  - ${problems.join("\n  - ")}\n`);
+    if (!checked.ok && args["schema-only"] !== true) {
+      process.stderr.write(`sandbox manifest failed pre-flight checks (${checked.problems.length}):\n  - ${checked.problems.join("\n  - ")}\n`);
       return 1;
     }
-    process.stdout.write(`valid sandbox manifest, tier ${loaded.manifest.tier}\n`);
+    process.stdout.write(`valid sandbox manifest, tier ${checked.tier}\n`);
     return 0;
   }
   if (second === "trial") {
@@ -4924,15 +4912,8 @@ async function fetchWorkItemCommand(id: string | undefined, args: Args): Promise
 
 /** What the spec gate checks against: the default branch's policy, and the checkout the spec was researched in. */
 async function specGate(args: Args): Promise<Omit<SpecGateInput, "spec">> {
-  const policy = await loadPolicy(new DiskLoader(process.cwd())).catch(() => null);
-  const pipeline = typeof args["pipeline"] === "string" ? args["pipeline"] : "product_work";
-  return {
-    root: process.env["GITHUB_WORKSPACE"] ?? process.cwd(),
-    protectedPaths: policy?.paths.protected ?? [".github/workflows/**"],
-    pipelineExclusions: policy?.protected_files?.exclude[pipeline] ?? [],
-    ...(policy?.protected_files?.policy === undefined ? {} : { protectedFilesPolicy: policy.protected_files.policy }),
-    pipeline,
-  };
+  const { specGateFor } = await import("./commands/spec-check.js");
+  return specGateFor(typeof args["pipeline"] === "string" ? args["pipeline"] : undefined);
 }
 
 /** Whether this job's agent stopped on budget, in which case what it half wrote is not applied. */
@@ -4956,7 +4937,7 @@ async function writeSpecCommand(id: string | undefined, args: Args): Promise<num
   return 0;
 }
 
-/** The same gate write-spec applies, run by the spec agent on its own draft so it can fix what fails. */
+/** The same gate write-spec applies, run on a draft so what fails can be fixed. */
 async function specCheckCommand(args: Args): Promise<number> {
   const file = args["file"];
   if (typeof file !== "string") die("usage: bsf spec check --file PATH [--pipeline P]");
@@ -4967,31 +4948,8 @@ async function specCheckCommand(args: Args): Promise<number> {
     process.stderr.write(`${file} is not JSON: ${(e as Error).message}\n`);
     return 1;
   }
-  // The shape first: write-spec stores the spec on the work item, whose
-  // schema allows exactly the documented fields. An agent that passed the
-  // gate but added a field lost the run at the store step.
-  const { validate } = await import("./lib/schema.js");
-  const stub = {
-    schema: "work-item/1",
-    id: "wi_00000000000000000000000000",
-    created_at: "2000-01-01T00:00:00Z",
-    source: { kind: "dashboard", actor: "check" },
-    trigger_class: "request",
-    pipeline: "product_work",
-    title: "check",
-    body: "",
-    priority: "normal",
-    fingerprint: `sha256:${"0".repeat(64)}`,
-    status: "running",
-    runs: [],
-    pr: null,
-    parent: null,
-    related: [],
-    spec,
-  };
-  const shape = validate("work-item", stub);
-  const shapeProblems = shape.ok ? [] : shape.errors.filter((e) => e.path.startsWith("/spec") && !/must be null|must match exactly one schema/.test(e.message)).map((e) => `${e.path}: ${e.message}`);
-  const problems = [...shapeProblems, ...specProblems({ ...(await specGate(args)), spec })];
+  const { specCheckProblems } = await import("./commands/spec-check.js");
+  const problems = await specCheckProblems(spec, typeof args["pipeline"] === "string" ? args["pipeline"] : undefined);
   if (problems.length === 0) {
     const raised = Array.isArray(spec.conflicts) ? spec.conflicts.length : 0;
     process.stdout.write(

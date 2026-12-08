@@ -78,8 +78,8 @@ Every factory PR, setup PR and escalation is rendered by the runner from the
 roles' reports (`schema/pr-report.json`), never from text an agent wrote into
 the PR. One layout everywhere:
 
-1. **Summary** — at most three lines: what changed, why, what someone would notice.
-2. **Proof** — an ordered mix of files (screenshots, GIFs, recordings, logs,
+1. **What changed** — at most three lines, then **Failed (N)** and **Not checked (N)** with the reasons, then one count line: "N of M promises hold: X observed directly, Y from tests only". Code builds this, in this order.
+2. **Everything else, folded** — each promise with its evidence, and the **Proof** — an ordered mix of files (screenshots, GIFs, recordings, logs,
    API responses) and Mermaid diagrams, as many as the change needs: the
    builder's, then the verifier's under "Checked independently by the
    verifier". Images show inline; a video shows its poster linking to the
@@ -93,7 +93,7 @@ the PR. One layout everywhere:
 3. **Key things to focus on** — the biggest changes to be aware of.
 4. **Read more** — the full spec, a technical and a conceptual breakdown,
    written to one standard for a reader new to the codebase (`bsf report guide`)
-   and checked by `bsf report breakdown-check`. A briefing that falls short is
+   and checked by `bsf check`. A briefing that falls short is
    written again with the check's list, at most 3 times.
 
 Files are stored on `refs/factory/media` under `reports/<work item>/`, and each

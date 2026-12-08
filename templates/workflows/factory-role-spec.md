@@ -59,6 +59,7 @@ max-daily-ai-credits: -1
 
 engine:
   id: claude
+  args: ["--settings", "/tmp/gh-aw/agent/bsf/claude-settings.json"]
   model: ${{ inputs.model }}
   env:
     # Fails closed: without a reserved allowance the agent gets one credit.
@@ -205,6 +206,9 @@ pre-agent-steps:
     run: |
       mkdir -p /tmp/gh-aw/agent/bsf/bin
       cp -R "$RUNNER_TEMP/bsf/." /tmp/gh-aw/agent/bsf/bin/
+      # The agent's last step is a check of every file it wrote: a Stop hook
+      # runs `bsf check`, and a wrong file sends the agent back to fix it.
+      printf '%s\n' '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"/tmp/gh-aw/agent/bsf/bin/bsf check --role spec --hook"}]}]}}' > /tmp/gh-aw/agent/bsf/claude-settings.json
       chmod +x /tmp/gh-aw/agent/bsf/bin/*
       /tmp/gh-aw/agent/bsf/bin/bsf --version
   # The conventions this repository writes down for agents: AGENTS.md,
@@ -382,7 +386,7 @@ The spec has exactly these fields (the schema allows no others; a note that fits
 - `research`: one entry per finding the plan depends on, each with a `source`: `path/to/file.ts` or `path/to/file.ts:42`, an `https://` page, or `ran: <command>`. A decision with no source is rejected, and so is a source you did not read.
 - `promises`: when the work item has none, write them: plain sentences, each something that will be true when the work is done and that the verifier can check alone. Search the code for every place the thing happens: "sign-ups" covers every way an account is created. When the work item already has promises, leave them as they are; if one cannot be kept, say so in the plan's first paragraph, because only the person who asked can change it.
 
-Run `/tmp/gh-aw/agent/bsf/bin/bsf spec check --file /tmp/gh-aw/agent/bsf/spec.json --pipeline P` (`P` is the work item's `pipeline`) until it passes. Then post the plan as a comment on the source issue; it is visible, not gated.
+Run `/tmp/gh-aw/agent/bsf/bin/bsf check --role spec` until it passes; it also runs when you try to stop. Then post the plan as a comment on the source issue; it is visible, not gated.
 
 ## Principles
 

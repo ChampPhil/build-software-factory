@@ -443,13 +443,13 @@ describe("a report written a little too long", () => {
     expect(r.rewritten.join("; ")).toMatch(/was too long, so it was written again/);
   });
 
-  it("is never cut when nothing can write it again: it stays whole, with a note giving the exact numbers", async () => {
+  it("is never cut when nothing can write it again: it stays whole, and the exact numbers are given", async () => {
     const { fitReport } = await import("../src/commands/pr-report.js");
     const r = await fitReport(long, null);
     expect(r.report.summary[0]).toBe("x".repeat(260));
     expect(r.report.summary).toHaveLength(4);
     expect(r.unresolved.join(" ")).toMatch(/The summary has 4 lines, over the 3/);
-    expect(r.unresolved.join(" ")).toMatch(/Summary line 1 is 260 characters, over the 200 the PR shows in its first view. It is kept whole/);
+    expect(r.unresolved.join(" ")).toMatch(/Summary line 1 is 260 characters, over the 200 allowed, and it could not be made shorter/);
   });
 });
 

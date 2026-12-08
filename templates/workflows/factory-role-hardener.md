@@ -61,6 +61,7 @@ max-daily-ai-credits: -1
 
 engine:
   id: claude
+  args: ["--settings", "/tmp/gh-aw/agent/bsf/claude-settings.json"]
   model: ${{ inputs.model }}
   env:
     # Fails closed: without a reserved allowance the agent gets one credit.
@@ -205,6 +206,9 @@ pre-agent-steps:
     run: |
       mkdir -p /tmp/gh-aw/agent/bsf/bin
       cp -R "$RUNNER_TEMP/bsf/." /tmp/gh-aw/agent/bsf/bin/
+      # The agent's last step is a check of every file it wrote: a Stop hook
+      # runs `bsf check`, and a wrong file sends the agent back to fix it.
+      printf '%s\n' '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"/tmp/gh-aw/agent/bsf/bin/bsf check --role hardener --hook"}]}]}}' > /tmp/gh-aw/agent/bsf/claude-settings.json
       chmod +x /tmp/gh-aw/agent/bsf/bin/*
       /tmp/gh-aw/agent/bsf/bin/bsf --version
   # The conventions this repository writes down for agents: AGENTS.md,
@@ -416,8 +420,8 @@ The factory renders the PR from a report you write into `/tmp/gh-aw/agent/bsf/re
 
 - `report.json` (exact shape: `schema/pr-report.json` in `.factory/bin/runner.tgz`): a `summary` of one to three lines, and `blocks` that prove the change, as captured output under `report/files/`: for a check, it failing on the bad example and passing on the good one, plus how many existing violations it found and whether they are fixed or baselined; for a refactor, the before and after of the code path; for a practice, the instances. If anything a person can see changes, capture it before and after. This job has no browser: captured output is the proof.
 - `focus`: what a reviewer must notice (a changed contract, a migration), not a file list. Link the correction that led to the change (the work item's source link).
-- `technical.md` and `conceptual.md`, written for someone who has never opened this codebase, from the ground up: the problem, the lever you chose and why it beats the others, and how it works. Read `/tmp/gh-aw/agent/bsf/bin/bsf report guide`, and run `/tmp/gh-aw/agent/bsf/bin/bsf report breakdown-check --dir /tmp/gh-aw/agent/bsf/report` before you finish; fix what it lists.
-- Anything not done goes in `"not_done"`: `what`, and `next` (`"retry"`, or `"needs_person"` with `need`). It is only for work your job needed that you left undone: something you chose not to do because it was not needed, or because these instructions say not to do it, is not "not done" and does not go here.
+- `technical.md` and `conceptual.md`, written for someone who has never opened this codebase, from the ground up: the problem, the lever you chose and why it beats the others, and how it works. Read `/tmp/gh-aw/agent/bsf/bin/bsf report guide`. Run `/tmp/gh-aw/agent/bsf/bin/bsf check --role hardener` before you finish and fix what it lists; it also runs when you try to stop.
+- Anything wrong or left undone goes in `problems`, one entry each: `{ "what": "<in the asker's words>", "blocks": true, "next": "retry" }`. `next` is only the word `retry` or `needs_person` (the latter adds `need`). `blocks: true` stops the work being called ready. Work you left out because it was not needed, or because these instructions say not to do it, is not a problem.
 
 ## Do not
 

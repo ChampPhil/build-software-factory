@@ -12,7 +12,7 @@ import { Proof } from "@/components/proof";
 import { mediaNames, repeatsProof } from "@/lib/evidence";
 import { Prose } from "@/components/prose";
 import { forgetSentReply, recordSentReply, useSentReplies } from "@/lib/sent-replies";
-import { promiseChecklist, reportSummary } from "@bsf/shared";
+import { promiseOverview, reportSummary } from "@bsf/shared";
 import { Check, Cross, Loading, Out, Pending, Problem, Spin, autoGrow } from "@/components/ui";
 
 type Method = "squash" | "merge" | "rebase";
@@ -47,8 +47,8 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
   // The PR's lead lines from the record the PR text was drawn from; a PR the factory did not write has only its text.
   const stored = proof.state === "ready" ? reportSummary(proof.data.map((q) => ({ role: q.role, report: q.report?.report ?? null }))) : [];
   const summary = stored.length > 0 ? stored : summaryOf(p.body);
-  // The same checklist the PR prints under its summary, from the same records.
-  const promised = proof.state === "ready" ? promiseChecklist(proof.data.map((q) => ({ role: q.role, report: q.report?.report ?? null }))) : [];
+  // The same failed, not-checked and count lines the PR prints under its summary, from the same records.
+  const promised = promiseOverview(proof.state === "ready" ? proof.data.map((q) => ({ role: q.role, report: q.report?.report ?? null })) : []);
   // The proof drawn once at the top; the description's own pictures and every comment repeating them are folded below.
   const seenProof = new Set<string>([...(proof.state === "ready" ? shownBefore(proof.data.map((q) => q.report)) : []), ...mediaNames(p.body)]);
   const open = p.state === "open";
@@ -83,10 +83,27 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
           ))}
         </ul>
       )}
-      {promised.length > 0 && (
+      {(promised.failed.length > 0 || promised.notChecked.length > 0 || promised.count !== null) && (
         <section className="pr-promised" aria-label="What was promised">
-          <h3>What was promised</h3>
-          <Prose text={promised.join("\n")} breaks={false} />
+          {promised.failed.length > 0 && (
+            <>
+              <h3>Failed ({promised.failed.length})</h3>
+              <Prose text={promised.failed.map((l) => `- ${l}`).join("\n")} breaks={false} />
+            </>
+          )}
+          {promised.notChecked.length > 0 && (
+            <>
+              <h3>Not checked ({promised.notChecked.length})</h3>
+              <Prose text={promised.notChecked.map((l) => `- ${l}`).join("\n")} breaks={false} />
+            </>
+          )}
+          {promised.count !== null && <p>{promised.count}.</p>}
+          {promised.details.length > 0 && (
+            <details>
+              <summary>Each promise</summary>
+              <Prose text={promised.details.join("\n")} breaks={false} />
+            </details>
+          )}
         </section>
       )}
       {p.merged && (

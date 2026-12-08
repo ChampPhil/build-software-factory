@@ -11,10 +11,18 @@ import {
   type ArtifactKind, type EvidenceManifest, type Observed,
 } from "../lib/evidence-manifest.js";
 
+import { REPORT_DIRS } from "../lib/agent-dirs.js";
+
 export const DEFAULT_MEDIA_DIR = "/tmp/gh-aw/agent/bsf/media";
 
+/** Where a role's evidence record goes by default: beside its report, which is where `bsf report store` reads it. */
+export function defaultEvidenceDir(role: string | undefined): string {
+  const dir = role === "builder" || role === "verifier" ? REPORT_DIRS[role] : undefined;
+  return dir === undefined ? DEFAULT_MEDIA_DIR : `/tmp/gh-aw/agent/bsf/${dir}`;
+}
+
 export const EVIDENCE_USAGE =
-  "usage: bsf evidence add --role verifier|builder --kind screenshot|recording|capture|query_result|log|report --file REL --observed holds|does_not_hold|informational|not_viewed --line \"one factual sentence\" [--check TEXT] [--route R] [--viewport WxH] [--id ID] [--commit SHA] [--dir MEDIA_DIR]";
+  "usage: bsf evidence add --role verifier|builder --kind screenshot|recording|capture|query_result|log|report --file REL --observed holds|does_not_hold|informational|not_viewed --line \"one factual sentence\" [--check TEXT] [--route R] [--viewport WxH] [--id ID] [--commit SHA] [--dir REPORT_DIR]";
 
 function str(v: unknown): string | undefined {
   return typeof v === "string" && v !== "" ? v : undefined;
@@ -72,7 +80,7 @@ export function evidenceCommand(second: string | undefined, args: Record<string,
     process.stderr.write(`${EVIDENCE_USAGE}\n`);
     return 2;
   }
-  const dir = str(args["dir"]) ?? DEFAULT_MEDIA_DIR;
+  const dir = str(args["dir"]) ?? defaultEvidenceDir(str(args["role"]));
   const r = addToManifestFile(dir, args);
   if (!r.ok) {
     process.stderr.write(`bsf evidence add: ${r.error}\n${EVIDENCE_USAGE}\n`);

@@ -39,7 +39,7 @@ describe("stubs at a third party's own address", () => {
         test: `test -f marker && curl -sf https://${host}/b && python3 -c "import urllib.request,json;assert json.load(urllib.request.urlopen('https://${host}/c'))['stub']"`,
       },
       app_url: null, env: [], services: [], egress: [], dropped: [],
-      stubs: [{ name: "fake", replaces: "an API", path: "stubs", captured_from: "its docs", captured_at: "2026-11-21T00:00:00Z", hosts: [host], port: 47000 + (Date.now() % 900), start: "node stubs/s.mjs" }],
+      stubs: [{ name: "fake", replaces: "an API", path: "stubs", hosts: [host], port: 47000 + (Date.now() % 900), start: "node stubs/s.mjs" }],
       capabilities: { exercised: ["x"], not_exercised: [] },
       episode: [{ attempt: 1, tried: "t", observed: "o", changed: null }],
       frozen_at: "2026-11-21T00:00:00Z",

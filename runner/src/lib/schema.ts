@@ -104,6 +104,10 @@ function validatorFor(name: SchemaName): ValidateFunction {
 export interface ValidationFailure {
   readonly path: string;
   readonly message: string;
+  /** The schema keyword that failed (`maxLength`, `required`, ...), for callers that say it in their own words. */
+  readonly keyword?: string;
+  /** What the keyword was given: the limit, the missing property, the extra property. */
+  readonly params?: Readonly<Record<string, unknown>>;
 }
 
 export type ValidationResult =
@@ -112,6 +116,8 @@ export type ValidationResult =
 
 function format(errors: readonly ErrorObject[] | null | undefined): ValidationFailure[] {
   return (errors ?? []).map((e) => ({
+    keyword: e.keyword,
+    params: e.params as Record<string, unknown>,
     path: e.instancePath === "" ? "/" : e.instancePath,
     message: `${e.message ?? "invalid"}${
       e.params && Object.keys(e.params).length > 0 ? ` (${JSON.stringify(e.params)})` : ""

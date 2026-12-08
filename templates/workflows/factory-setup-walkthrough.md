@@ -37,6 +37,7 @@ on:
 
 engine:
   id: claude
+  args: ["--settings", "/tmp/gh-aw/agent/bsf/claude-settings.json"]
   model: ${{ inputs.model }}
   env:
     # playwright-cli reads this file whichever folder the agent runs it from.
@@ -167,6 +168,9 @@ pre-agent-steps:
       # (`walkthrough-check --draft`); it sees /tmp/gh-aw/agent, not $RUNNER_TEMP.
       mkdir -p /tmp/gh-aw/agent/bsf/bin
       cp -R "$RUNNER_TEMP/bsf/." /tmp/gh-aw/agent/bsf/bin/
+      # The agent's last step is a check of every file it wrote: a Stop hook
+      # runs `bsf check`, and a wrong file sends the agent back to fix it.
+      printf '%s\n' '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"/tmp/gh-aw/agent/bsf/bin/bsf check --role walkthrough --hook"}]}]}}' > /tmp/gh-aw/agent/bsf/claude-settings.json
       # Chromium calls content-autofill.googleapis.com whenever a page has a
       # form (every sign-in page), and the firewall refused it in every
       # walkthrough, so the gate failed on the browser rather than the app.

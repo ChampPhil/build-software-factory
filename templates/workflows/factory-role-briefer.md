@@ -73,6 +73,7 @@ max-daily-ai-credits: -1
 
 engine:
   id: claude
+  args: ["--settings", "/tmp/gh-aw/agent/bsf/claude-settings.json"]
   model: ${{ inputs.model }}
   env:
     # Fails closed: without a reserved allowance the agent gets one credit.
@@ -205,6 +206,9 @@ pre-agent-steps:
     run: |
       mkdir -p /tmp/gh-aw/agent/bsf/bin
       cp -R "$RUNNER_TEMP/bsf/." /tmp/gh-aw/agent/bsf/bin/
+      # The agent's last step is a check of every file it wrote: a Stop hook
+      # runs `bsf check`, and a wrong file sends the agent back to fix it.
+      printf '%s\n' '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"/tmp/gh-aw/agent/bsf/bin/bsf check --role briefer --hook"}]}]}}' > /tmp/gh-aw/agent/bsf/claude-settings.json
       chmod +x /tmp/gh-aw/agent/bsf/bin/*
       /tmp/gh-aw/agent/bsf/bin/bsf --version
   # The conventions this repository writes down for agents: AGENTS.md,
@@ -426,12 +430,12 @@ Write into `/tmp/gh-aw/agent/bsf/brief/`, with `report.json` tying it together:
 
 ## Before you finish
 
-Run `/tmp/gh-aw/agent/bsf/bin/bsf report brief-check --dir /tmp/gh-aw/agent/bsf/brief --context /tmp/gh-aw/agent/bsf/brief-context` and fix everything it lists. It tests with fixed rules: the breakdowns' sections, order, length and short sentences, every changed file explained, every acceptance check addressed, every diagram real Mermaid, every picture one the other roles took with a caption that says what to look at, and no blank picture. If a check could only be satisfied by saying something untrue, leave it and say why in `conceptual.md`.
+Run `/tmp/gh-aw/agent/bsf/bin/bsf check --role briefer` and fix everything it lists; it also runs when you try to stop. It tests with fixed rules: the breakdowns' sections, order, length and short sentences, every changed file explained, every acceptance check addressed, every diagram real Mermaid, every picture one the other roles took with a caption that says what to look at, and no blank picture. If a check could only be satisfied by saying something untrue, leave it and say why in `conceptual.md`.
 
 ## Honesty
 
 - Never describe behavior you did not see in the diff, the code or a picture.
-- Verified means the verifier's report shows it, and you name the check. If its verdict is anything but `pass`, or an acceptance check was not exercised, put that first in `summary` and in a `focus` item.
+- Verified means the verifier's report shows it, and you name the check. If any promise is `broken` or `not_checked`, or an acceptance check was not exercised, put that first in `summary` and in a `focus` item.
 - Explain the other roles' text; do not paste it. Do not mention this briefing process or that you are an agent.
 
 End by calling the `noop` safe output with one line: how many files, diagrams and pictures the briefing covers.
