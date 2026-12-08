@@ -19,6 +19,13 @@
  *   retry:<work item>      the request is moving again, or finished
  *   dropped:<work item>    the request is no longer open
  *   issue-open:<n>         a closed issue is open again
+ *   label-added:<n>:<name>   that label is on the issue
+ *   label-removed:<n>:<name> that label is off the issue
+ *   moved:<work item>:<pipeline> the request sits in that kind of work
+ *   approved:<n>, changes-requested:<n>  shown on the pull request until it is no longer open
+ *   goal-added:<text>, goal-removed:<id>, run-cancel:<id>, run-rerun:<id>, run-start:<file>
+ *                          nothing in the factory's records names these quickly, so they
+ *                          are confirmed by the first fresh read after they were sent
  */
 import { isDispatched, type Dispatched } from "./dispatch-watch";
 
@@ -29,9 +36,16 @@ export type Held = Readonly<Record<string, number>>;
 export interface HeldData {
   readonly pulls: readonly { readonly number: number }[] | null;
   readonly issues: readonly { readonly number: number; readonly labels: readonly { readonly name: string }[] }[] | null;
-  readonly open: readonly { readonly work_item: string; readonly status: string }[] | null;
+  readonly open: readonly { readonly work_item: string; readonly status: string; readonly pipeline?: string }[] | null;
   readonly pendingCandidates: readonly string[] | null;
+  /** When the page last finished loading fresh records, in ms; null before the first time. */
+  readonly refreshedAt?: number | null;
 }
+
+/** Kinds whose effect is not named in the records at once: the first fresh read after sending settles them. */
+const SETTLES_ON_REFRESH = new Set(["goal-added", "goal-removed", "run-cancel", "run-rerun", "run-start"]);
+/** A read that began before the action was sent cannot show it, so a refresh only counts a moment after. */
+export const REFRESH_GRACE_MS = 1500;
 
 export interface ActionDeps {
   /** slot: a toast with the same slot replaces the one before it. */
@@ -72,10 +86,31 @@ export async function runAction(
 }
 
 /** Whether the records already show what a held key promised. Unknown data is never confirmation. */
-export function isConfirmed(key: string, d: HeldData): boolean {
+export function isConfirmed(key: string, d: HeldData, at?: number): boolean {
   const [kind, ...rest] = key.split(":");
   const id = rest.join(":");
+  if (kind !== undefined && SETTLES_ON_REFRESH.has(kind)) {
+    return at !== undefined && d.refreshedAt !== undefined && d.refreshedAt !== null && d.refreshedAt >= at + REFRESH_GRACE_MS;
+  }
   switch (kind) {
+    case "label-added":
+    case "label-removed": {
+      if (d.issues === null) return false;
+      const sep = id.indexOf(":");
+      const issue = d.issues.find((i) => String(i.number) === id.slice(0, sep));
+      if (issue === undefined) return true;
+      const has = issue.labels.some((l) => l.name === id.slice(sep + 1));
+      return kind === "label-added" ? has : !has;
+    }
+    case "moved": {
+      if (d.open === null) return false;
+      const sep = id.lastIndexOf(":");
+      const item = d.open.find((o) => o.work_item === id.slice(0, sep));
+      return item === undefined || item.pipeline === id.slice(sep + 1);
+    }
+    case "approved":
+    case "changes-requested":
+      return d.pulls !== null && !d.pulls.some((p) => String(p.number) === id);
     case "pr-gone":
       return d.pulls !== null && !d.pulls.some((p) => String(p.number) === id);
     case "issue-gone":
@@ -105,9 +140,35 @@ export function sweep(held: Held, now: number, d: HeldData, slowMs = SLOW_MS): {
   const next: Record<string, number> = {};
   const slow: string[] = [];
   for (const [key, at] of Object.entries(held)) {
-    if (isConfirmed(key, d)) continue;
+    if (isConfirmed(key, d, at)) continue;
     if (now - at >= slowMs) slow.push(key);
     next[key] = at;
   }
   return { held: next, slow };
+}
+
+/** The key for a label that was just added or removed, so every place showing labels agrees. */
+export const labelKey = (kind: "added" | "removed", issue: number, name: string): string => `label-${kind}:${issue}:${name}`;
+
+/** The key a new key cancels out: adding a label undoes a held removal of it, and the other way round. */
+export function oppositeKey(key: string): string | null {
+  if (key.startsWith("label-added:")) return `label-removed:${key.slice("label-added:".length)}`;
+  if (key.startsWith("label-removed:")) return `label-added:${key.slice("label-removed:".length)}`;
+  return null;
+}
+
+/**
+ * The labels to show: the records' labels with what the person just did laid over them.
+ * When a label was both removed and added, the later action wins.
+ */
+export function labelsShown(names: readonly string[], issue: number, held: Held): readonly string[] {
+  const prefix = (kind: "added" | "removed"): string => labelKey(kind, issue, "");
+  const wanted = new Map<string, boolean>(); // name -> shown?
+  const acts = Object.entries(held)
+    .flatMap(([k, at]) => (k.startsWith(prefix("added")) ? [{ name: k.slice(prefix("added").length), on: true, at }] : k.startsWith(prefix("removed")) ? [{ name: k.slice(prefix("removed").length), on: false, at }] : []))
+    .sort((a, b) => a.at - b.at);
+  for (const a of acts) wanted.set(a.name, a.on);
+  const kept = names.filter((n) => wanted.get(n) !== false);
+  const added = [...wanted].filter(([n, on]) => on && !names.includes(n)).map(([n]) => n);
+  return [...kept, ...added];
 }

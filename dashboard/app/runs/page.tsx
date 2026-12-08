@@ -153,7 +153,7 @@ function AllRuns() {
 
 /** The same work as GitHub Actions sees it: where a stuck or failed job is stopped or run again. */
 function ActionsRuns() {
-  const { client, act, version } = useApp();
+  const { client, act, version, held } = useApp();
   const actions = useActions(client, version);
   if (actions.state !== "ready" || actions.data === null || actions.data.runs.length === 0) return null;
   const all = actions.data.runs.filter((r) => /factory-/.test(r.path ?? r.name)).slice(0, 30);
@@ -185,13 +185,13 @@ function ActionsRuns() {
             </span>
             <span role="cell" className="r">
               {r.status !== "completed" && (
-                <button className="btn small" type="button" onClick={() => void act(() => client.cancelWorkflowRun(r.id), "Cancelling. What it spent so far is still counted.")}>
-                  Cancel
+                <button className="btn small" type="button" disabled={held(`run-cancel:${r.id}`)} onClick={() => void act(() => client.cancelWorkflowRun(r.id), "Cancelling. What it spent so far is still counted.", `run-cancel:${r.id}`)}>
+                  {held(`run-cancel:${r.id}`) ? "Cancelling…" : "Cancel"}
                 </button>
               )}
               {r.conclusion === "failure" && (
-                <button className="btn small" type="button" onClick={() => void act(() => client.rerunFailedJobs(r.id), "Re-running the failed jobs.")}>
-                  Re-run failed jobs
+                <button className="btn small" type="button" disabled={held(`run-rerun:${r.id}`)} onClick={() => void act(() => client.rerunFailedJobs(r.id), "Re-running the failed jobs.", `run-rerun:${r.id}`)}>
+                  {held(`run-rerun:${r.id}`) ? "Re-running…" : "Re-run failed jobs"}
                 </button>
               )}
               <Out href={r.html_url}>Log</Out>
