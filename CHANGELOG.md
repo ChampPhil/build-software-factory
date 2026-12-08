@@ -4,6 +4,22 @@ Dates are the day the work landed on `main`. Each release lists the schema
 versions the runner reads and writes, because that changelog is what a user
 sees in their upgrade pull request.
 
+## v1.0.3
+
+- **New releases reach an installed repository by themselves.** Once a day
+  the factory looks for a newer release. If there is one, it opens a single
+  pull request with the new runner, the agents' prompts and the new settings.
+  A person presses Approve; the rest is automatic.
+- **An agent's prompt is now a file you can read** in `.github/bsf/`. The
+  role's workflow imports it when a run starts, so a new prompt needs no
+  recompiled workflow.
+- **Settings follow the defaults unless you chose them.** A setting that still
+  holds an old default moves to the new one. A value you chose stays, and the
+  pull request lists it with the new default beside it.
+- **Workflow files still need one command.** The factory's App cannot change
+  `.github/workflows/`. When a release changes one, the pull request says so
+  and gives the command to run.
+
 ## v1.0.0
 
 - **Every request has promises, and code decides if they were kept.** The

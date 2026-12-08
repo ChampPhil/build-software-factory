@@ -32,6 +32,10 @@ paths:
     - "tests/**"
   protected:
     - ".github/workflows/**"
+    # What each role's agent is told. The role workflows import these files when a
+    # run starts, so they steer the agents exactly as the workflows do and need the
+    # same approval to change.
+    - ".github/bsf/**"
     - ".github/dependabot.yml"
     # The vendored runner is the program every gate runs. Jobs take it from
     # the default branch, so a PR cannot grade itself with a modified copy;

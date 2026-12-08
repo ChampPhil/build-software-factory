@@ -126,6 +126,11 @@ const PLAN = [
   [join(assets, "issue-forms"), ".github/ISSUE_TEMPLATE"],
   [join(assets, "workflows"), ".github/workflows"],
   [join(assets, "compiled"), ".github/workflows"],
+  // What each role's agent is told. A role workflow imports its file from here
+  // when a run starts, so a new release can change a prompt without changing a
+  // workflow file, which only a person may do. The daily upgrade pull request
+  // (factory-upgrade.yml) writes this folder.
+  [join(assets, "bsf"), ".github/bsf"],
   // gh-aw's pins for the actions the locks use, so a recompile in the
   // repository resolves the same SHAs the shipped locks were compiled with.
   [join(assets, "aw"), ".github/aw"],
@@ -252,6 +257,7 @@ const OWNED = [
   { dir: ".factory/bin", match: () => true },
   { dir: ".factory/rules", match: (name) => /\.ya?ml$/.test(name) },
   { dir: ".github/workflows", match: (name) => /^factory-.*\.(md|ya?ml)$/.test(name) },
+  { dir: ".github/bsf", match: () => true },
 ];
 
 // The runner upgrade path's pin (see below). skill/RUNNER_PIN holds
@@ -565,6 +571,27 @@ if (existsSync(cfgPath) && !dryRun) {
   }
 }
 
+// On an update, the settings follow the new release's defaults wherever their
+// owner never chose a value: a value that is only an older default moves, a
+// value the owner picked stays, and a setting the release adds is written. The
+// new runner does it with the same rule the daily upgrade pull request uses
+// (bsf upgrade merge), so a repository brought up to date by hand and one
+// brought up to date by the factory end in the same place.
+let settingsReport = [];
+if (isUpdate && !dryRun) {
+  try {
+    const said = execFileSync(process.execPath, [join(runnerSrc, "bsf.mjs"), "upgrade", "merge", "--assets", assets, "--root", into], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    settingsReport = said.split("\n").filter((l) => l.trim() !== "");
+    for (const l of settingsReport) console.log(`settings: ${l}`);
+  } catch (e) {
+    settingsReport = [`The settings could not be moved to the new defaults (${e instanceof Error ? e.message.split("\n")[0] : String(e)}). They were left as they are.`];
+    console.error(settingsReport[0]);
+  }
+}
+
 // The pull request's body, written here rather than composed by the agent.
 //
 // A body the agent composed once arrived with a mangled link and a drifted
@@ -627,11 +654,14 @@ function upgradeBody() {
     `## Upgrade the factory${had === undefined || had === now ? "" : ` from ${had}`} to ${now}`,
     "",
     "Only the factory's own files change: the runner in `.factory/bin`, the shipped",
-    "rule packs and the `factory-*` workflows. Your definition, context, guardrail",
-    "baselines and the factory's records are untouched.",
+    "rule packs, the text each agent reads in `.github/bsf` and the `factory-*`",
+    "workflows. Your context, guardrail baselines and the factory's records are",
+    "untouched, and so is every setting you chose (a setting that was only an old",
+    "default moves to the new one, and is listed below).",
     "",
     "`factory/gates` reports success when every changed file is exactly what the",
     "release ships. `factory/policy` still waits for a trusted person's approval.",
+    ...(settingsReport.length === 0 ? [] : ["", "### Your settings", "", ...settingsReport]),
     ...(notes.length === 0 ? [] : ["", "### What the release says", "", ...notes]),
     "",
   ];

@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { STAND_INS, modelFor } from "../src/lib/models.js";
+import { roleText } from "./helpers/role-text.js";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const read = (rel: string): string => readFileSync(join(REPO, rel), "utf8");
@@ -44,14 +45,14 @@ describe("the acceptance judge in the gates", () => {
 });
 
 describe("the builder reads what the judge said no to", () => {
-  const builder = read("templates/workflows/factory-role-builder.md");
+  const builder = roleText("builder");
   it("gets the capture files beside gate-failures.json, and is told how to read them", () => {
     expect(builder).toContain("bsf fetch-gate-failures \"$WORK_ITEM\" --out /tmp/gh-aw/agent/bsf/gate-failures.json --files-dir /tmp/gh-aw/agent/bsf/gate-failures/files");
     expect(builder).toContain("acceptance.items");
   });
   it("tells the builder, the hardener and the verifier to record a capture of each touched surface", () => {
     for (const role of ["builder", "hardener", "verifier"]) {
-      const text = read(`templates/workflows/factory-role-${role}.md`);
+      const text = roleText(role);
       expect(text, role).toContain("--surface");
     }
   });

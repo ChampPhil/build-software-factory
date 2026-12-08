@@ -18,10 +18,23 @@
  * At run time gh-aw compares both fingerprints with the markdown file and
  * refuses to start the role when either one differs.
  *
- * The body is read at run time and is not copied into the lock file, so a
- * change to the prompt alone needs only a new `body_hash`. Until now that was
- * a pasted one-off command each time, and a forgotten one shipped a role that
- * would not start. This script is that command, written down once.
+ * A role's prompt is not in its markdown file any more. The file's body is one
+ * line, `{{#runtime-import .github/bsf/<role>.md}}`, and gh-aw reads that file
+ * when a run starts (the source is `templates/bsf/<role>.md`). gh-aw does not
+ * fold a runtime import into `body_hash`, so editing a prompt changes no
+ * fingerprint and needs no recompile, which is the point: the factory's App may
+ * not write `.github/workflows/`, but it may write `.github/bsf/`, so a release
+ * can change what every role is told without a person recompiling anything.
+ * The prompts are not hashed here for the same reason. What guards them is the
+ * upgrade pull request: `factory/gates` checks each changed file against the
+ * release's manifest (which hashes every prompt), `.github/bsf/**` is a
+ * protected path, and a person approves.
+ *
+ * `body_hash` therefore now covers only that one import line, so it changes
+ * when a role is first split from its prompt or points at another file. Until
+ * the import existed, a prompt edit needed a pasted one-off command and a
+ * forgotten one shipped a role that would not start. This script still checks
+ * and repairs the hash for that case.
  *
  * A change to the frontmatter is different: the lock file's contents depend
  * on it, so the compiler has to run. This script never rewrites
@@ -38,9 +51,10 @@
  * compiled locks, and the live tests and theirs. `--root PATH` checks a copy
  * of the repository somewhere else instead of this one.
  */
-import { readFileSync, writeFileSync, readdirSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, readdirSync, existsSync, mkdtempSync, mkdirSync, copyFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -65,6 +79,10 @@ const PAIRS = [
  */
 async function compare(source, lock) {
   const text = readFileSync(lock, "utf8");
+  // gh-aw's settings fingerprint also takes in the `${{ }}` expressions of the prompt a
+  // workflow imports from `.github/bsf/`. Here the prompts live in templates/bsf, so the
+  // workflow is hashed from a copy laid out as an installed repository has it.
+  source = asInstalled(source);
   return {
     text,
     body: { recorded: hashes.extractBodyHashFromLockFile(text), computed: await hashes.computeBodyHash(source, {}) },
@@ -81,6 +99,23 @@ async function compare(source, lock) {
  * write: true to rewrite `body_hash` in place, false to only report.
  * Returns the process exit code: 0 when nothing is left stale, 1 otherwise.
  */
+let scratch = null;
+/** The workflow, copied into a scratch repository beside the prompts, where gh-aw looks for them. */
+function asInstalled(source) {
+  const prompts = join(ROOT, "templates", "bsf");
+  if (!existsSync(prompts)) return source;
+  if (scratch === null) {
+    scratch = mkdtempSync(join(tmpdir(), "bsf-lock-hash-"));
+    mkdirSync(join(scratch, ".github", "workflows"), { recursive: true });
+    mkdirSync(join(scratch, ".github", "bsf"), { recursive: true });
+    for (const p of readdirSync(prompts).filter((n) => n.endsWith(".md"))) copyFileSync(join(prompts, p), join(scratch, ".github", "bsf", p));
+    process.on("exit", () => rmSync(scratch, { recursive: true, force: true }));
+  }
+  const copy = join(scratch, ".github", "workflows", basename(source));
+  copyFileSync(source, copy);
+  return copy;
+}
+
 async function main(write) {
   const problems = [];
   let checked = 0;

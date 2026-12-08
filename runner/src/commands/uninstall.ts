@@ -287,7 +287,8 @@ export const FACTORY_ISSUE_CONFIG_BODY = "blank_issues_enabled: true";
 
 /** Everything the factory installs as its own files, as path prefixes. */
 export function factoryPaths(files: readonly string[]): readonly string[] {
-  return files.filter((f) => f.startsWith(".factory/") || /^\.github\/workflows\/factory-[^/]+$/.test(f));
+  // `.github/bsf/` holds only the prompts the factory's role workflows import.
+  return files.filter((f) => f.startsWith(".factory/") || f.startsWith(".github/bsf/") || /^\.github\/workflows\/factory-[^/]+$/.test(f));
 }
 
 /**

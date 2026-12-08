@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
+import { importedPrompt, roleText, workflowSource } from "./helpers/role-text.js";
 import { agentCommands, capabilityGaps, credentialGaps, runtimeGaps, AGENT_BSF, STAGE_LINE } from "../src/lib/role-runtime.js";
 
 /**
@@ -19,7 +20,8 @@ const templates = readdirSync(SOURCES).filter((f) => f.endsWith(".md"));
 
 describe("each role's prompt matches its runtime", () => {
   it.each(templates)("%s", (file) => {
-    const text = readFileSync(join(SOURCES, file), "utf8");
+    // The prompt is in the file the workflow imports; read both, as the run does.
+    const text = importedPrompt(file) === null ? workflowSource(file) : roleText(file);
     const lockPath = join(LOCKS, file.replace(/\.md$/, ".lock.yml"));
     const lock = existsSync(lockPath) ? readFileSync(lockPath, "utf8") : undefined;
     expect(runtimeGaps(text, lock)).toEqual([]);

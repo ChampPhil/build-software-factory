@@ -420,6 +420,17 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf env resume [--root DIR]
   bsf env skipped [--root DIR]
   bsf credentials check [--need app,model]
+  bsf upgrade plan
+      Is a newer factory release out than the one installed? Sets the step outputs newer, tag, sha and source.
+  bsf upgrade apply --release DIR --body-file FILE [--dry-run]
+      Write the new release's files that the App may write (the runner, the agents' prompts, the settings) into this
+      checkout. It reads DIR as data, runs none of it, never touches .github/workflows/, and writes the pull request's text to FILE.
+  bsf upgrade pr --body-file FILE | --close
+      Open or update the one upgrade pull request on factory/upgrade and ask GitHub to merge it once it is approved and
+      its checks pass. --close closes it when nothing is left to upgrade.
+  bsf upgrade merge --assets DIR [--dry-run]
+      Move this checkout's settings to a release's defaults: a setting that is still an old default follows the new one,
+      a setting you chose stays. The setup skill's installer calls it on an update.
   bsf journeys look
   bsf guardrails require-zero [--file PATH]
   bsf setup ready --trusted DIR
@@ -817,6 +828,8 @@ async function main(argv: readonly string[]): Promise<number> {
       return (await import("./commands/env-command.js")).envCommand(second, args);
     case "credentials":
       return (await import("./commands/credentials.js")).credentialsCommand(second, args);
+    case "upgrade":
+      return (await import("./commands/upgrade-command.js")).upgradeCommand(second, args);
     case "setup":
       return (await import("./commands/setup-command.js")).setupCommand(second, args, command.slice(2));
     case "surfaces":

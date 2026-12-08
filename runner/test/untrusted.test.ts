@@ -1,8 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { readFileSync, readdirSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ROLE_NOTICE, UNTRUSTED_TAG, neutraliseBoundary, untrustedBlock } from "../src/lib/untrusted.js";
+import { promptOf } from "./helpers/role-text.js";
 
 /**
  * Text written by someone else must reach every prompt inside a boundary it
@@ -65,8 +66,7 @@ describe("every role says what the boundary means", () => {
 
   for (const role of roles) {
     it(`${role} carries the notice, word for word, after its heading`, () => {
-      const text = readFileSync(join(WORKFLOWS, role), "utf8").replace(/\r\n/g, "\n");
-      const body = text.slice(text.indexOf("\n---\n", 4) + 5);
+      const body = promptOf(role);
       expect(body, `${role} is missing the untrusted-text notice`).toContain(ROLE_NOTICE);
       // Near the top of the prompt, where an agent reads it before the task.
       expect(body.indexOf(ROLE_NOTICE)).toBeLessThan(1200);

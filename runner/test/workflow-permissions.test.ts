@@ -82,7 +82,7 @@ describe("every runner step that may call GitHub has a token", () => {
   // `talk run` mints its own too: a conversation can outlive a token.
   // `browser serve` starts Chromium on the runner; `media ensure-ffmpeg`
   // installs the encoder from the runner's packages or a pinned download.
-  const LOCAL_ONLY = /\bbsf (models|--version|browser serve|media ensure-ffmpeg|recompile-prepare|sandbox (start|trial|freeze|check|walkthrough-check|app-log|report --trial)|check|spec check|budget measure|repo-prose|prose-budget|journeys look|credentials check|setup (ready|submit|status)|talk run|live (start|stop))\b/;
+  const LOCAL_ONLY = /\bbsf (models|--version|browser serve|media ensure-ffmpeg|recompile-prepare|sandbox (start|trial|freeze|check|walkthrough-check|app-log|report --trial)|check|spec check|budget measure|repo-prose|prose-budget|journeys look|credentials check|upgrade (apply|merge)|setup (ready|submit|status)|talk run|live (start|stop))\b/;
   const files = readdirSync(WORKFLOWS).filter((f) => /^factory-.*\.(yml|md)$/.test(f));
   for (const file of files) {
     it(file, () => {

@@ -7,6 +7,7 @@ import { OUTPUT_ROLES, REGISTRY, checkRole, formatFaults, registeredPaths, type 
 import { MAX_BLOCKS, checkCommand, hookAnswer } from "../src/commands/check-command.js";
 import { keepValidParts, fitReport } from "../src/commands/pr-report.js";
 import { SCHEMA_DIR, type SchemaName } from "../src/lib/schema.js";
+import { roleText } from "./helpers/role-text.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, "..", "..");
@@ -32,7 +33,7 @@ const goodReport = {
 describe("the registry of agent outputs", () => {
   const prompts = readdirSync(join(repoRoot, "templates", "workflows"))
     .filter((f) => /^factory-(role|setup)-.*\.md$/.test(f) && !f.endsWith("-host.md"))
-    .map((f) => ({ name: f, text: readFileSync(join(repoRoot, "templates", "workflows", f), "utf8") }));
+    .map((f) => ({ name: f, text: roleText(f) }));
   const body = (text: string): string => text.replace(/^---[\s\S]*?\n---\n/, "");
   const known = new Set(registeredPaths());
   const knownNames = new Set(registeredPaths().map((p) => p.split("/").pop()));

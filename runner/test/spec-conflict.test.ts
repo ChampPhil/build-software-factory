@@ -7,6 +7,7 @@ import { conflictHold, conflictQuestion } from "../src/commands/spec-conflicts.j
 import { writeSpec } from "../src/commands/role-io.js";
 import { FactoryStore, LEDGER, emptyLedger, json, workItemPath } from "../src/lib/store.js";
 import { fakeDataGitHub } from "./helpers/fake-data-github.js";
+import { roleText } from "./helpers/role-text.js";
 import type { GitHub } from "../src/lib/github.js";
 
 const root = (() => {
@@ -99,7 +100,7 @@ describe("the plan is short enough to read whole", () => {
 });
 
 describe("the spec prompt lets the repository's own rules decide", () => {
-  const t = readFileSync(resolve(__dirname, "../../templates/workflows/factory-role-spec.md"), "utf8");
+  const t = roleText("spec");
   it("reads the repository's rules and raises conflicts in the structured field", () => {
     for (const w of ["repo-prose.md", "wiki", "`conflicts`", "conflicts_raised", "3 sentences and 400 characters"]) expect(t).toContain(w);
     expect(t).not.toContain("CONFLICT:");

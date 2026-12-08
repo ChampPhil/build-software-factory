@@ -140,6 +140,7 @@ export const COMMAND_NEEDS: Readonly<Record<string, CommandNeeds>> = {
   conflicts: ON_GITHUB,
   review: ON_GITHUB,
   "sync-settings": ON_GITHUB,
+  upgrade: ON_GITHUB,
   enforcement: ON_GITHUB,
   attribution: ON_GITHUB,
   audit: ON_GITHUB,
@@ -181,6 +182,10 @@ export const COMMAND_NEEDS: Readonly<Record<string, CommandNeeds>> = {
   "picture due": ON_GITHUB,
   "picture collect": ON_GITHUB,
   // `--trial FILE` only prints where a trial's time went; without it the report goes to GitHub.
+  // Planning reads GitHub (the newest release, the open pull request), and the pull request step writes to it.
+  // Applying only reads a release folder and writes this checkout, so it is given no token at all.
+  "upgrade merge": LOCAL("it reads a release folder and writes this checkout's settings; it never calls GitHub"),
+  "upgrade apply": LOCAL("it reads a release folder and writes this checkout; it never calls GitHub, so it is given no token"),
   "sandbox report": { needs: [{ ...GITHUB_TOKEN_NEED, unlessFlag: "trial" }] },
   "sandbox trial": LOCAL("it runs the candidate sandbox on the machine it is on"),
   "sandbox secrets": ON_GITHUB,
