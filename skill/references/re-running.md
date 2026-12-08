@@ -88,6 +88,41 @@ So:
 Everything still arrives as one PR, and the diff is the point: the user should
 be able to see exactly what an update changed.
 
+## Clean restart
+
+Use this only when the person asks to start the factory over without doing
+setup again. It is an update (above) plus clearing everything the factory
+has done. Say the lists below to the person before you start, then do it.
+
+**Cleared:** every run, work item, report, conversation record and rollup on
+`refs/factory/data`; every screenshot and recording on `refs/factory/media`;
+any `refs/factory/live/*`; every open pull request the factory opened (closed,
+with its branch deleted); every branch on GitHub named `factory/...`; and the
+same branches on this computer.
+
+**Kept:** the person's own issues and their comments; merged work; the
+definition, context, guardrails and sandbox under `.factory/`; setup's records
+(`env/` on the data ref); this month's spend (`budget.json`), so the monthly
+limit still counts what was already paid; the secrets, the GitHub App, the
+labels and branch protection.
+
+Order:
+
+1. Install the new release on a branch and merge it (update mode, steps 1–4).
+   The new runner then does the work from here.
+2. Close each open pull request whose author is the factory's App, and delete
+   its branch. Then delete every other `factory/...` branch on GitHub except
+   the one an open pull request by a person uses.
+3. `node scripts/restart-records.mjs OWNER/REPO` prints what it keeps and the
+   old SHAs; save that output in your answer. Then run it again with
+   `--apply`.
+4. On this computer: `git checkout <default branch> && git pull --ff-only`,
+   then delete every local `factory/...` branch.
+5. `bsf doctor --repo OWNER/REPO` must report nothing broken.
+
+A request the person still wants is asked again as a new issue, in their
+words, so its conversation starts from nothing. Ask them once which ones.
+
 ## Repair mode
 
 This section is for a factory that is already set up. While setup is still

@@ -4,6 +4,55 @@ Dates are the day the work landed on `main`. Each release lists the schema
 versions the runner reads and writes, because that changelog is what a user
 sees in their upgrade pull request.
 
+## v1.0.0
+
+- **Every request has promises, and code decides if they were kept.** The
+  conversation (or, with no conversation, the spec) writes down what the work
+  must do as a short list. The verifier answers each promise on its own:
+  kept, not kept, or could not check. Code, not the model, turns those
+  answers into pass or fail. The pull request ticks each promise.
+- **The pull request and the dashboard show the same proof**, read from one
+  record, so they can never disagree.
+- **The work being judged never supplies its own judge.** Gates read the test,
+  build and coverage commands from the default branch. A change to how tests
+  run is judged both the old way and the new way.
+- **Every failure is explained by its real cause and by who can clear it**:
+  the factory, the person, or nobody until something outside changes.
+- **A request keeps its history.** Each new attempt reads what the earlier
+  ones tried, and every pipeline stops when it keeps failing instead of
+  paying for the same failure again.
+- **A closed issue stops its work.** Queued work is not started from an issue
+  that is closed now, and a run that starts reads its issue first and stops
+  if it was closed.
+- **Data writes land or fail on the spot.** The factory's data branch moves
+  with a compare-and-swap, and a write that lost a race reads the new state
+  and tries again, so many runs can record at once without losing a write.
+- **The factory keeps a picture of the repository.** An agent reads the code,
+  writes down how the repository is laid out and how it runs, proves what it
+  wrote, and refreshes it every four days. The roles that judge work read
+  it. `bsf doctor` says when it is missing or old.
+- **Messages are written once and never chopped.** A long message is kept
+  whole and says so; it never fails a step.
+- **A check can run the app with other settings**: `bsf sandbox restart --set
+  NAME=value`.
+- **Shorter role prompts.** Each role's prompt keeps the rules that change
+  what it does and drops the rest.
+- **The installer fits the repository.** Push workflows name the
+  repository's own default branch, and an upgrade never reuses a branch name
+  that is still on GitHub.
+- **The local hook says what it keeps** before it is turned on: a private
+  copy of what you type, on this computer only. `bsf local-hook --forget`
+  deletes it.
+- **A settings change replaces only the value it changes**, and leaves the
+  rest of the file as it was.
+
+Schemas: additive only, and every v0.9.0 record still reads. The summary
+and the spec gain `promises` (the summary's one-sentence `goal` is no longer
+required); the verifier report gains `answers`; a failure gains `who` can
+clear it; a mined rule gains `rule` and `origin` (a person's own words are
+no longer stored); `factory.yml` gains `picture` and `judge` models, a
+`context` block and more `limits`; there is a new `picture/1` record.
+
 ## v0.9.0
 
 - **No proof is required on a pull request.** The unconditional screenshot,

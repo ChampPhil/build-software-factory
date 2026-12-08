@@ -661,7 +661,9 @@ words, when it matters to them. Not in the first message.
   repository cannot hold them.
 
 If an existing factory is detected, switch to update mode: see
-`references/re-running.md`.
+`references/re-running.md`. If the person asks to start the factory over
+without doing setup again, that file's "Clean restart" says exactly what is
+cleared and what is kept.
 
 Work through the notes below in order. Each has a reference file. Read it
 when you start that part, not before. Tell the person what you found, what
