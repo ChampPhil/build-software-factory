@@ -431,7 +431,7 @@ function BriefingSkeleton() {
  * action that fixes it.
  */
 function AuditCare({ file }: { file: AuditFile }) {
-  const { client, act, repo } = useApp();
+  const { client, act, repo, held } = useApp();
   const pr = file.prs?.[0];
   const recompile = /factory-recompile/.test(file.action ?? "");
   return (
@@ -444,8 +444,8 @@ function AuditCare({ file }: { file: AuditFile }) {
       {file.action !== null && <p>{file.action}</p>}
       <div className="acts">
         {recompile && (
-          <button className="btn small" type="button" onClick={() => void act(() => client.runWorkflowNow("factory-recompile.yml"), "Started factory-recompile.")}>
-            Recompile now
+          <button className="btn small" type="button" disabled={held("run-start:factory-recompile.yml")} onClick={() => void act(() => client.runWorkflowNow("factory-recompile.yml"), "Started factory-recompile.", "run-start:factory-recompile.yml")}>
+            {held("run-start:factory-recompile.yml") ? "Starting…" : "Recompile now"}
           </button>
         )}
         {pr !== undefined && <Out href={`https://github.com/${repo}/pull/${pr}`}>Open #{pr}</Out>}
@@ -465,7 +465,7 @@ function AuditCare({ file }: { file: AuditFile }) {
  * run: the failed factory-audit run to show.
  */
 function AuditAlarm({ run }: { run: AuditWorkflowRun }) {
-  const { client, act } = useApp();
+  const { client, act, held } = useApp();
   return (
     <article className="item alarm">
       <div className="where">
@@ -478,9 +478,10 @@ function AuditAlarm({ run }: { run: AuditWorkflowRun }) {
         <button
           className="btn small"
           type="button"
-          onClick={() => void act(() => client.runWorkflowNow("factory-audit.yml"), "Started factory-audit. Refresh in a minute to check.")}
+          disabled={held("run-start:factory-audit.yml")}
+          onClick={() => void act(() => client.runWorkflowNow("factory-audit.yml"), "Started factory-audit. Refresh in a minute to check.", "run-start:factory-audit.yml")}
         >
-          Run audit now
+          {held("run-start:factory-audit.yml") ? "Starting…" : "Run audit now"}
         </button>
         <Out href={run.html_url}>Open the run</Out>
       </div>

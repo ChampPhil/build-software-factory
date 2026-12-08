@@ -6,7 +6,7 @@ import type { Request } from "@/lib/view";
 import { CLOSED_STATUSES, clock, usd } from "@/lib/view";
 import { plainText } from "@/lib/markdown";
 import { kindLabel, parseRequestSubmission } from "@/lib/request";
-import { changes, openSummary, parseTalk, presence, talkLimit, unanswered, type Step, type Summary, type TalkItem } from "@/lib/talk";
+import { changes, parseTalk, presence, replyPlaceholder, talkLimit, unanswered, type Step, type Summary, type TalkItem } from "@/lib/talk";
 import { useApp } from "@/components/app";
 import { Check, Loading, autoGrow } from "@/components/ui";
 import { Prose } from "@/components/prose";
@@ -217,7 +217,7 @@ export function Conversation({ request }: { request: Request }) {
                 value={text}
                 disabled={!mayWrite}
                 aria-label="Your reply"
-                placeholder={!mayWrite ? "Only people with write access can steer this" : openSummary(items) !== null ? "Say what's wrong with it" : "Reply"}
+                placeholder={replyPlaceholder(items, mayWrite)}
                 onChange={(e) => {
                   setText(e.target.value);
                   autoGrow(e.target);

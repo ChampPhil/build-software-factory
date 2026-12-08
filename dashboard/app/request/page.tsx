@@ -1,5 +1,6 @@
 "use client";
 
+import { labelKey, labelsShown } from "@/lib/optimistic";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Suspense, useState } from "react";
@@ -471,8 +472,11 @@ function ReopenButton({ issue }: { issue: number }) {
 }
 
 function Details({ request: r, spent, runs, going }: { request: Request; spent: number; runs: number; going: boolean }) {
-  const { client, act, ask, issues, repo, held, needs } = useApp();
+  const { client, act, ask, issues, repo, held, heldAll, needs } = useApp();
   const need = needs.find((n) => workItemOfNeed(n) === r.id);
+  // The kind of work the person just chose shows at once, until the factory's records agree.
+  const movedTo = Object.keys(heldAll).filter((k) => k.startsWith(`moved:${r.id}:`)).sort((a, b) => (heldAll[a] ?? 0) - (heldAll[b] ?? 0)).at(-1)?.slice(`moved:${r.id}:`.length);
+  const pipelineShown = movedTo ?? r.pipeline;
   const shownStatus = need?.kind === "stalled" ? "stalled" : need?.kind === "failed" ? "verify_failed" : r.status;
   const doc = r.doc;
   const issue = r.issue === null || issues.state !== "ready" ? undefined : issues.data.find((i) => i.number === r.issue);
@@ -490,10 +494,10 @@ function Details({ request: r, spent, runs, going }: { request: Request; spent: 
             <select
               className="field"
               aria-label="Move to another kind of work"
-              value={r.pipeline}
+              value={pipelineShown}
               onChange={(e) => {
                 const to = e.target.value;
-                void act(() => client.moveRequest(r.id, to), `Moving it to ${pipeName(to).toLowerCase()}. It updates once the factory has applied it.`);
+                void act(() => client.moveRequest(r.id, to), `Moving it to ${pipeName(to).toLowerCase()}. It updates once the factory has applied it.`, `moved:${r.id}:${to}`);
               }}
             >
               {MOVABLE.map((p) => (
@@ -503,7 +507,7 @@ function Details({ request: r, spent, runs, going }: { request: Request; spent: 
               ))}
             </select>
           ) : (
-            pipeName(r.pipeline)
+            pipeName(pipelineShown)
           )}
           {doc?.routing !== undefined && (
             <small>
@@ -523,10 +527,10 @@ function Details({ request: r, spent, runs, going }: { request: Request; spent: 
           <>
             <dt>Labels</dt>
             <dd>
-              {issue.labels.map((l) => (
-                <span className="chip" key={l.name}>
-                  {l.name}
-                  <button type="button" aria-label={`Remove ${l.name}`} onClick={() => void act(() => client.removeLabel(issue.number, l.name), `Removed ${l.name}.`)}>
+              {labelsShown(issue.labels.map((l) => l.name), issue.number, heldAll).map((name) => (
+                <span className="chip" key={name}>
+                  {name}
+                  <button type="button" aria-label={`Remove ${name}`} onClick={() => void act(() => client.removeLabel(issue.number, name), `Removed ${name}.`, labelKey("removed", issue.number, name))}>
                     ×
                   </button>
                 </span>
@@ -536,7 +540,7 @@ function Details({ request: r, spent, runs, going }: { request: Request; spent: 
                 type="button"
                 onClick={() => void (async () => {
                   const name = await ask({ title: `Add a label to #${issue.number}`, placeholder: "For example: factory:accept", confirm: "Add label" });
-                  if (name !== null) await act(() => client.addLabels(issue.number, [name]), `Added ${name}.`);
+                  if (name !== null) await act(() => client.addLabels(issue.number, [name.trim()]), `Added ${name.trim()}.`, labelKey("added", issue.number, name.trim()));
                 })()}
               >
                 Add label

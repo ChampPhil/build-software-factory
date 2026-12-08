@@ -192,18 +192,18 @@ export default function Factory() {
                       </span>
                       <span role="cell" className="r">
                         {last?.conclusion === "failure" && (
-                          <button className="btn small" type="button" onClick={() => void act(() => client.rerunFailedJobs(last.id), "Re-running the failed jobs.")}>
-                            Re-run failed jobs
+                          <button className="btn small" type="button" disabled={held(`run-rerun:${last.id}`)} onClick={() => void act(() => client.rerunFailedJobs(last.id), "Re-running the failed jobs.", `run-rerun:${last.id}`)}>
+                            {held(`run-rerun:${last.id}`) ? "Re-running…" : "Re-run failed jobs"}
                           </button>
                         )}
                         {last !== undefined && last.status !== "completed" && (
-                          <button className="btn small" type="button" onClick={() => void act(() => client.cancelWorkflowRun(last.id), "Cancelling.")}>
-                            Cancel
+                          <button className="btn small" type="button" disabled={held(`run-cancel:${last.id}`)} onClick={() => void act(() => client.cancelWorkflowRun(last.id), "Cancelling.", `run-cancel:${last.id}`)}>
+                            {held(`run-cancel:${last.id}`) ? "Cancelling…" : "Cancel"}
                           </button>
                         )}
                         {RUNNABLE.has(file) ? (
-                          <button className="btn small" type="button" onClick={() => void act(() => client.runWorkflowNow(file), `Started ${file}.`)}>
-                            Run now
+                          <button className="btn small" type="button" disabled={held(`run-start:${file}`)} onClick={() => void act(() => client.runWorkflowNow(file), `Started ${file}.`, `run-start:${file}`)}>
+                            {held(`run-start:${file}`) ? "Starting…" : "Run now"}
                           </button>
                         ) : (
                           <small className="muted">Starts by itself</small>

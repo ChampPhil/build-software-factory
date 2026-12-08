@@ -173,3 +173,18 @@ export function talkLimit(settings: string | null): number | null {
   const m = /^\s+brainstorm_usd:\s*([\d.]+)/m.exec(settings);
   return m === null ? TALK_LIMIT_USD : Number(m[1]);
 }
+
+/**
+ * What the reply box says it is for, by where the conversation is.
+ * Before anything has been proposed there is nothing to find fault with, so it asks what the person wants.
+ * Only once a proposal is waiting for an answer does it ask what is wrong with it.
+ */
+export function replyPlaceholder(items: readonly TalkItem[], mayWrite: boolean): string {
+  if (!mayWrite) return "Only people with write access can steer this";
+  if (openSummary(items) !== null) return "Say what's wrong with it, or agree above";
+  const last = [...items].reverse().find((x) => x.kind !== "act");
+  if (last === undefined) return "Describe what you want, in your own words";
+  if (last.kind === "person") return "Add more, or wait for the answer";
+  if (last.kind === "summary") return "Say what you would change";
+  return "Write your answer";
+}

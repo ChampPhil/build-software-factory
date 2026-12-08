@@ -53,6 +53,8 @@ export interface App {
   readonly act: (fn: () => Promise<unknown>, done: string, hold?: string) => Promise<boolean>;
   /** True while the page is showing an action as done that the records have not confirmed yet (see lib/optimistic). */
   readonly held: (key: string) => boolean;
+  /** Every held key with the time it was sent, for views that lay several held actions over the records. */
+  readonly heldAll: Readonly<Record<string, number>>;
   /** Ask for a few words before an action: a reason, a note, a comment. Null when cancelled. */
   readonly ask: (q: Ask) => Promise<string | null>;
   readonly compose: (initial?: FirstRequest & { kind?: string }) => void;

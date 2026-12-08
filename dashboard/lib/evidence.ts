@@ -115,3 +115,10 @@ export function repeatsProof(body: string | null | undefined, seen: ReadonlySet<
   const names = mediaNames(body);
   return names.length > 0 && names.every((n) => seen.has(n));
 }
+
+/** The first few lines of a text, for a small preview; an ellipsis says there is more. */
+export function previewLines(text: string, lines = 6, chars = 480): string {
+  const head = text.split(/\r?\n/).slice(0, lines).join("\n");
+  const cut = head.length > chars ? head.slice(0, chars) : head;
+  return cut.length < text.trimEnd().length ? `${cut.trimEnd()}\n…` : cut;
+}

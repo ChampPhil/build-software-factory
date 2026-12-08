@@ -7,6 +7,8 @@ import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import { useAppOrNull } from "@/components/app";
+import { ProofFrame, ProofImage } from "@/components/proof-viewer";
+import { PlayIcon } from "@/components/ui";
 import { Diagram } from "@/components/diagram";
 import { readable, repoMediaPath } from "@/lib/markdown";
 import { kindWord, shortLabel, unavailableWords } from "@/lib/evidence";
@@ -91,11 +93,21 @@ function Picture({ src, alt }: { src: string; alt: string }): ReactNode {
     );
   }
   const media = /\.(mp4|webm|mov)$/i.test(own.path) ? (
-    <video className="prose-media" src={url} controls playsInline preload="metadata" />
+    <ProofFrame
+      label={`Recording: ${label}`}
+      kind="video"
+      title="Play the recording large"
+      preview={
+        <span className="film-preview">
+          <video src={`${url}#t=0.1`} preload="metadata" muted playsInline tabIndex={-1} />
+          <span className="disc"><PlayIcon /></span>
+          <span className="film-facts">Recording</span>
+        </span>
+      }
+      large={() => <video className="proof-large-video" src={url} controls autoPlay playsInline />}
+    />
   ) : (
-    <a href={url} target="_blank" rel="noopener noreferrer" title="Open at full size">
-      <img className="prose-media" src={url} alt={label} />
-    </a>
+    <ProofImage url={url} alt={label} label={`${kindWord(file)}: ${label}`} />
   );
   return alt.trim().length > label.length + 2 ? (
     <span className="prose-figure">
