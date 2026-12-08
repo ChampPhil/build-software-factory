@@ -567,11 +567,11 @@ function die(message: string): never {
   process.exit(2);
 }
 
-/** Set an Actions step output, when running in Actions. */
+/** Set an Actions step output, when running in Actions. Outside Actions it goes to stderr: stdout is the command's own answer (a `--json` report must parse). */
 function setOutput(name: string, value: string): void {
   const file = process.env["GITHUB_OUTPUT"];
   if (file === undefined) {
-    process.stdout.write(`${name}=${value}\n`);
+    process.stderr.write(`${name}=${value}\n`);
     return;
   }
   // Multiline-safe form, so a value with newlines does not break the file.

@@ -85114,7 +85114,7 @@ function die(message) {
 function setOutput(name, value) {
   const file = process.env["GITHUB_OUTPUT"];
   if (file === void 0) {
-    process.stdout.write(`${name}=${value}
+    process.stderr.write(`${name}=${value}
 `);
     return;
   }
