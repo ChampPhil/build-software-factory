@@ -47,10 +47,12 @@ describe("a spec must show what it rests on", () => {
     );
   });
 
-  it("rejects a plan that changes a protected path, unless the pipeline is allowed it", () => {
+  it("allows a protected path the policy sends for review, and refuses what no token can write", () => {
     const spec = { files: [".factory/bin/bsf"], research: [{ claim: "x", source: "lib/invoices.ts" }] };
-    expect(specProblems({ ...base, spec }).join()).toContain("protected path");
-    expect(specProblems({ ...base, spec, pipelineExclusions: [".factory/bin/"] })).toEqual([]);
+    expect(specProblems({ ...base, spec })).toEqual([]);
+    const workflow = { files: [".github/workflows/ci.yml"], research: [{ claim: "x", source: "lib/invoices.ts" }] };
+    expect(specProblems({ ...base, spec: workflow }).join()).toContain("cannot write");
+    expect(specProblems({ ...base, spec: workflow, pipelineExclusions: [".github/"] }).join()).toContain("cannot write");
   });
 
   it("accepts a reference followed by a note, and an experiment that names its command", () => {

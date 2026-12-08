@@ -5,7 +5,7 @@ import { FactoryStore, LEDGER, json, workItemPath, type Ledger } from "../lib/st
 import { assertValid } from "../lib/schema.js";
 import { brainstormPath, type Brainstorm } from "./brainstorm.js";
 import { setStatus } from "./live.js";
-import { summaryText, type Summary } from "./talk-agreement.js";
+import { summaryAgreed, summaryText, type Summary } from "./talk-agreement.js";
 
 /**
  * A person agreed to a summary. This is the only way a request that was talked
@@ -127,6 +127,7 @@ async function take(o: AgreeOptions): Promise<Taken> {
       ...item,
       status,
       ...(promises.length === 0 ? {} : { promises }),
+      ...(of === undefined ? { agreed: summaryAgreed(latest) } : {}),
       ...(of === undefined ? {} : { related: [...new Set([...(item.related ?? []), of])], closed_at: o.now }),
     };
     const ledger = await store.ledger(o.now);

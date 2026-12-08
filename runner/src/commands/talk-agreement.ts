@@ -8,4 +8,4 @@
  * its checks pass (`talk-agree.ts`). The dashboard's Agree button posts
  * `/agree`, which goes through the same checks without a model call.
  */
-export { SUMMARY_MARK, SUMMARY_MARK_START, agreeCommand, summaryChanges, summaryComment, summaryOf, summaryText, type Summary } from "@bsf/shared";
+export { SUMMARY_MARK, SUMMARY_MARK_START, agreeCommand, summaryChanges, summaryComment, summaryOf, summaryText, summaryAgreed, SUMMARY_ON_WORK_ITEM, type Summary } from "@bsf/shared";
