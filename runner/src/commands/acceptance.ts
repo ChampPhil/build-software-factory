@@ -1,0 +1,365 @@
+import { existsSync, readFileSync } from "node:fs";
+import { extname, join } from "node:path";
+import type { Problem } from "@bsf/shared";
+import {
+  ACCEPTANCE_ROLE, MAX_RULES_TEXT, askJudge, asProblems, failedOf, faultSentence, judgeRequest, kindWords, openProblems, touchedSurfaces,
+  type Ask, type CaptureBody, type CaptureLocation, type EarlierProblem, type LoadedCapture, type StoredAcceptance, type SurfaceInput,
+} from "../lib/acceptance.js";
+import { DiskLoader, loadPolicy } from "../lib/config.js";
+import { MEDIA_REF } from "../lib/dataref.js";
+import type { EvidenceArtifact } from "../lib/evidence-manifest.js";
+import type { GitHub } from "../lib/github.js";
+import { loadContext } from "../lib/picture.js";
+import { priceRequest } from "../lib/prices.js";
+import { FactoryStore, json, workItemPath } from "../lib/store.js";
+import type { Surface } from "../lib/surfaces.js";
+import type { Policy } from "../lib/types.js";
+import type { Complete, ImageInput } from "./chief-of-staff.js";
+import { contextSource } from "./picture-command.js";
+import { reportPath, type StoredReport } from "./pr-report.js";
+import { scanProse } from "./repo-prose.js";
+import { promisesOf, TESTS_STILL_RUN } from "./verdict.js";
+
+/**
+ * `bsf acceptance --work-item W --commit C [--attempt N] [--pr N]`: the
+ * acceptance judge, run by code.
+ *
+ * For every surface the change touched, it gathers the captures of it that
+ * the roles recorded, and asks the model one question: would the person who
+ * asked accept this as finished? The answer is stored with the work item's
+ * reports, bound to the commit, where the verdict reads it. No agent runs
+ * here, so no agent can talk it round.
+ */
+
+/** The biggest picture sent whole. The Messages API refuses a picture over 5 MB. */
+export const MAX_IMAGE_BYTES = 3_500_000;
+
+const IMAGE_TYPES: Readonly<Record<string, ImageInput["mediaType"]>> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+};
+const VIDEO_EXT = new Set([".mp4", ".webm", ".mov", ".mkv"]);
+
+/** What the item says the person asked for, agreed and left out. */
+export interface ItemFacts {
+  readonly id: string;
+  readonly goal?: string | null;
+  readonly pr?: number | null;
+  readonly pipeline?: string;
+  readonly promises?: readonly string[];
+  readonly agreed?: { readonly left_out?: readonly string[] };
+}
+
+/** Everything the judge's step is given. Each part is read by the caller, so a test can hand it any. */
+export interface AcceptanceEnv {
+  readonly workItem: string;
+  readonly commit: string;
+  readonly attempt: number;
+  readonly now: string;
+  readonly item: ItemFacts | null;
+  /** The repo's picture, with the owners' overrides. */
+  readonly surfaces: readonly Surface[];
+  /** The files the change changed; null when that could not be read. */
+  readonly changed: readonly string[] | null;
+  /** The roles' stored reports for this commit. */
+  readonly reports: readonly StoredReport[];
+  /** What this step stored on an earlier attempt, when it did. */
+  readonly previous: StoredAcceptance | null;
+  /** The repo's own written rules, as text. */
+  readonly rules: string;
+  readonly promises: readonly string[];
+  /** The bytes of a stored capture, or null when it is not there. */
+  readonly readMedia: (commit: string | null, path: string) => Promise<Buffer | null>;
+  /** The model, or null when no key was given. */
+  readonly complete: Complete | null;
+  readonly model: string;
+}
+
+export interface AcceptanceOutcome {
+  readonly stored: StoredAcceptance;
+  /** The report the verdict reads: each failed item is a blocking problem. */
+  readonly report: StoredReport;
+  /** One line for the job log. */
+  readonly line: string;
+}
+
+const same = (a: string, b: string): boolean => a.trim().replace(/\s+/g, " ").toLowerCase() === b.trim().replace(/\s+/g, " ").toLowerCase();
+
+const TEXT_BYTES = 60_000;
+
+/** One stored capture, turned into what the judge can be shown. */
+async function bodyOf(env: AcceptanceEnv, report: StoredReport, a: EvidenceArtifact): Promise<CaptureBody> {
+  const ext = extname(a.file).toLowerCase();
+  let file = a.file;
+  if (VIDEO_EXT.has(ext)) {
+    // A recording cannot be sent; its preview picture can.
+    if (a.poster === undefined) return { type: "note", why: "a recording, and it has no preview picture to look at" };
+    file = a.poster;
+  }
+  const kind = extname(file).toLowerCase();
+  const bytes = await env.readMedia(report.media_commit, `${report.media_prefix}/${file}`).catch(() => null);
+  if (bytes === null) return { type: "note", why: "the file is not in the factory's storage" };
+  const image = IMAGE_TYPES[kind];
+  if (image !== undefined) {
+    return bytes.length > MAX_IMAGE_BYTES
+      ? { type: "note", why: `the picture is ${Math.round(bytes.length / 1_000_000)} MB, too big to send` }
+      : { type: "image", mediaType: image, base64: bytes.toString("base64") };
+  }
+  // Anything with a zero byte in it is not text.
+  const head = bytes.subarray(0, 4096);
+  if (head.includes(0)) return { type: "note", why: `a ${kind === "" ? "binary" : kind.slice(1)} file, which can be shown only as a picture or as text` };
+  return { type: "text", text: bytes.subarray(0, TEXT_BYTES).toString("utf8"), cut: bytes.length > TEXT_BYTES };
+}
+
+/** The captures of one surface, from the roles' reports, with a capture of the existing output beside each when one was named. */
+async function capturesFor(env: AcceptanceEnv, surface: string): Promise<{ captures: LoadedCapture[]; where: CaptureLocation[] }> {
+  const captures: LoadedCapture[] = [];
+  const where: CaptureLocation[] = [];
+  const seen = new Set<string>();
+  const add = async (report: StoredReport, a: EvidenceArtifact, comparison: boolean): Promise<void> => {
+    const key = `${report.role}/${a.id}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    captures.push({
+      role: report.role, id: a.id, file: a.file, kind: a.kind, observed: a.observed, route: a.route, viewport: a.viewport, check: a.check,
+      line: a.line, comparison, body: await bodyOf(env, report, a),
+    });
+    where.push({ surface, role: report.role, file: a.file, route: a.route, media_commit: report.media_commit, media_prefix: report.media_prefix });
+  };
+  for (const r of env.reports) {
+    const list = r.manifest?.artifacts ?? [];
+    for (const a of list.filter((x) => x.surface !== undefined && same(x.surface, surface))) {
+      await add(r, a, false);
+      const other = a.compare === undefined ? undefined : list.find((x) => x.id === a.compare);
+      if (other !== undefined) await add(r, other, true);
+    }
+  }
+  // What was looked at first, so a cap never drops it.
+  captures.sort((x, y) => Number(x.comparison) - Number(y.comparison) || Number(y.observed !== "not_viewed") - Number(x.observed !== "not_viewed"));
+  return { captures, where };
+}
+
+/** What an attempt is asked about from before. */
+export function earlierFor(previous: StoredAcceptance | null, commit: string): EarlierProblem[] {
+  if (previous === null) return [];
+  if (previous.commit === commit) return [...(previous.earlier_asked ?? [])];
+  return previous.status === "judged" ? openProblems(previous) : [...(previous.earlier_asked ?? [])];
+}
+
+const skipped = (env: AcceptanceEnv, note: string): StoredAcceptance => ({ status: "skipped", commit: env.commit, attempt: env.attempt, note });
+
+/** A stored report that fails the change on each of the problems, and passes it on none. */
+function reportOf(env: AcceptanceEnv, stored: StoredAcceptance, problems: readonly Problem[]): StoredReport {
+  return {
+    role: ACCEPTANCE_ROLE,
+    attempt: env.attempt,
+    commit: env.commit,
+    report: { schema: "pr-report/1", summary: [], blocks: [], ...(problems.length === 0 ? {} : { problems }) },
+    media_commit: null,
+    media_prefix: "",
+    inline: {},
+    problems: [],
+    ...(stored.status === "fault" && stored.note !== undefined ? { faults: [stored.note] } : {}),
+    acceptance: stored,
+    stored_at: env.now,
+  };
+}
+
+/**
+ * Judge what a change made.
+ *
+ * Skipped, with the reason, when the change touches no surface that a person
+ * sees. A surface the change touched and nobody captured fails the change
+ * without asking the model: there is nothing to judge. When the model cannot
+ * be reached or its answer does not fit, the call is made again (see
+ * `askJudge`); if it still fails, the result is a fault of the factory's, and
+ * is never taken for a pass.
+ */
+export async function runAcceptance(env: AcceptanceEnv): Promise<AcceptanceOutcome> {
+  const done = (stored: StoredAcceptance, problems: readonly Problem[], line: string): AcceptanceOutcome => ({ stored, report: reportOf(env, stored, problems), line });
+  const fault = (reason: string, extra: Partial<StoredAcceptance> = {}): AcceptanceOutcome => {
+    const note = faultSentence(reason);
+    return done({ status: "fault", commit: env.commit, attempt: env.attempt, note, ...extra }, [], note);
+  };
+
+  if (env.changed === null) return fault("it could not read which files the change touched");
+  if (env.surfaces.filter((s) => s.kind !== "none").length === 0) {
+    const note = "Nothing here was looked at: the picture of this repo lists no surface that a person sees or reads.";
+    return done(skipped(env, note), [], note);
+  }
+  const touched = touchedSurfaces(env.surfaces, env.changed);
+  if (touched.length === 0) {
+    const note = `Nothing here was looked at: this change touches no surface that a person sees or reads (${env.changed.length} file${env.changed.length === 1 ? "" : "s"} changed).`;
+    return done(skipped(env, note), [], note);
+  }
+
+  const inputs: SurfaceInput[] = [];
+  const locations: CaptureLocation[] = [];
+  const nothing: { surface: string; kind: Surface["kind"] }[] = [];
+  for (const s of touched) {
+    const got = await capturesFor(env, s.name);
+    if (got.captures.length === 0) nothing.push({ surface: s.name, kind: s.kind });
+    else inputs.push({ name: s.name, kind: s.kind, captures: got.captures });
+    locations.push(...got.where);
+  }
+  // No capture, no judgement: that is the change's to fix, and the next attempt is told so.
+  const uncaptured = nothing.map((n) => ({
+    surface: n.surface,
+    kind: n.kind,
+    accept: false,
+    problems: [{ what: `Nothing was captured of this ${kindWords(n.kind)}, so nobody has looked at what the change made.`, where: n.surface }],
+  }));
+  const earlier = earlierFor(env.previous, env.commit).filter((e) => inputs.some((i) => same(i.name, e.surface)) || e.surface === "");
+  const ask: Ask = {
+    commit: env.commit,
+    attempt: env.attempt,
+    surfaces: inputs.map((i) => ({ name: i.name, kind: i.kind })),
+    earlier: earlier.map((e) => ({ what: e.what })),
+  };
+
+  let result: StoredAcceptance["result"];
+  let cost: number | null = null;
+  if (inputs.length > 0) {
+    if (env.complete === null) return fault("no key for the model was given to this step (ANTHROPIC_API_KEY)", { earlier_asked: earlier });
+    const request = judgeRequest({
+      commit: env.commit, attempt: env.attempt, goal: env.item?.goal ?? null, promises: env.promises,
+      leftOut: env.item?.agreed?.left_out ?? [], rules: env.rules, surfaces: inputs, earlier,
+    });
+    const judged = await askJudge(env.complete, request, ask);
+    cost = priceRequest(env.model, { tokensIn: judged.tokensIn, tokensOut: judged.tokensOut, cacheRead: 0, cacheWrite: 0 });
+    if (!judged.ok) return fault(`${judged.reason} (asked ${judged.calls} times)`, { earlier_asked: earlier, cost_usd: cost });
+    result = judged.result;
+  } else {
+    result = { schema: "acceptance/1", commit: env.commit, attempt: env.attempt, surfaces: [], earlier: [] };
+  }
+  const full = { ...result, surfaces: [...result.surfaces, ...uncaptured] };
+  const files: Record<string, string[]> = {};
+  for (const l of locations) (files[l.surface] ??= []).push(l.file);
+  const failed = failedOf(full, files, earlier);
+  const stored: StoredAcceptance = {
+    status: "judged", commit: env.commit, attempt: env.attempt, result: full, earlier_asked: earlier, captures: locations, cost_usd: cost,
+  };
+  const line =
+    failed.length === 0
+      ? `the person who asked would accept what the change made (${full.surfaces.length} surface${full.surfaces.length === 1 ? "" : "s"} looked at)`
+      : `the person who asked would not accept it: ${failed.length} problem${failed.length === 1 ? "" : "s"}`;
+  return done(stored, asProblems(failed), line);
+}
+
+/** The repo's own written rules, as text, from a checkout of the default branch. */
+export async function rulesText(root: string): Promise<string> {
+  let policy: Policy | null = null;
+  try {
+    policy = await loadPolicy(new DiskLoader(root));
+  } catch {
+    policy = null;
+  }
+  const scan = scanProse(root, policy);
+  const out: string[] = [];
+  let used = 0;
+  for (const d of [...scan.docs.filter((x) => x.load === "always"), ...scan.docs.filter((x) => x.load === "on_demand")]) {
+    if (used >= MAX_RULES_TEXT) break;
+    const file = join(root, d.path);
+    if (!existsSync(file)) continue;
+    const text = readFileSync(file, "utf8").slice(0, Math.min(8000, MAX_RULES_TEXT - used));
+    used += text.length;
+    out.push(`### ${d.path}\n${text}`);
+  }
+  return out.join("\n\n");
+}
+
+/** What the command needs from the outside. */
+export interface AcceptanceDeps {
+  readonly gh: GitHub;
+  readonly root: string;
+  readonly now: string;
+  readonly model: string;
+  readonly complete: Complete | null;
+}
+
+/**
+ * Run the judge for a work item's commit and store what it found.
+ *
+ * @returns the exit code: 0 when the change was judged or there was nothing to judge, 1 when the check could not run
+ */
+export async function acceptanceCommand(args: Readonly<Record<string, string | boolean>>, deps: AcceptanceDeps, out: (line: string) => void = (l) => process.stdout.write(`${l}\n`)): Promise<number> {
+  const workItem = typeof args["work-item"] === "string" ? args["work-item"] : "";
+  const commit = typeof args["commit"] === "string" ? args["commit"] : "";
+  if (workItem === "" || commit === "") {
+    out("usage: bsf acceptance --work-item W --commit C [--attempt N] [--pr N]");
+    return 2;
+  }
+  const store = new FactoryStore(deps.gh);
+  const media = new FactoryStore(deps.gh, MEDIA_REF);
+  const item = await store.data.readJson<ItemFacts>(workItemPath(workItem)).catch(() => null);
+  const prArg = Number(args["pr"]);
+  const pr = Number.isInteger(prArg) && prArg > 0 ? prArg : typeof item?.pr === "number" ? item.pr : null;
+  const reports: StoredReport[] = [];
+  for (const role of ["verifier", "builder", "hardener"]) {
+    const r = await store.data.readJson<StoredReport>(reportPath(workItem, role)).catch(() => null);
+    if (r !== null && (r.commit === undefined || r.commit === commit)) reports.push(r);
+  }
+  const previous = (await store.data.readJson<StoredReport>(reportPath(workItem, ACCEPTANCE_ROLE)).catch(() => null))?.acceptance ?? null;
+  const ctx = await loadContext(contextSource(store, deps.root), deps.now).catch(() => null);
+  const changed = pr === null ? null : await deps.gh.pullFiles(pr).then((f) => f.map((x) => x.filename)).catch(() => null);
+  const attemptArg = Number(args["attempt"]);
+  const attempt = Number.isInteger(attemptArg) && attemptArg > 0 ? attemptArg : Math.max(1, (previous?.attempt ?? 0) + (previous !== null && previous.commit !== commit ? 1 : 0));
+  const promises = item === null ? [] : (await promisesOf(store, { ...item, id: workItem }).catch(() => item.promises ?? [])).filter((p) => p !== TESTS_STILL_RUN);
+  const outcome = await runAcceptance({
+    workItem, commit, attempt, now: deps.now, item, surfaces: ctx?.surfaces ?? [], changed, reports, previous,
+    rules: await rulesText(deps.root).catch(() => ""), promises, complete: deps.complete, model: deps.model,
+    readMedia: async (at, path) => {
+      if (at === null) return null;
+      const b64 = await media.data.readBase64At(at, path);
+      return b64 === null ? null : Buffer.from(b64, "base64");
+    },
+  });
+  await store.put([{ path: reportPath(workItem, ACCEPTANCE_ROLE), content: json(outcome.report) }], `acceptance for ${workItem}`);
+  out(`${workItem}: ${outcome.line}`);
+  return outcome.stored.status === "fault" ? 1 : 0;
+}
+
+/**
+ * Put the capture files a failed attempt names in the builder's folder, and
+ * say in the record where each one is, so the builder can look at them.
+ *
+ * @param text - the stored record of what failed (`gate-failures.json`)
+ * @param dir - where the files go
+ * @param read - the bytes of a stored capture, or null when it is gone
+ * @param write - puts a file in the folder
+ * @returns the record to write, and what was written or could not be fetched
+ */
+export async function withCaptureFiles(
+  text: string,
+  dir: string,
+  read: (commit: string, path: string) => Promise<Buffer | null>,
+  write: (path: string, bytes: Buffer) => void,
+): Promise<{ readonly text: string; readonly wrote: readonly string[]; readonly missed: readonly string[] }> {
+  let doc: { acceptance?: { items?: Record<string, unknown>[] } };
+  try {
+    doc = JSON.parse(text) as typeof doc;
+  } catch {
+    return { text, wrote: [], missed: [] };
+  }
+  const wrote: string[] = [];
+  const missed: string[] = [];
+  const target = dir.replace(/\/+$/, "");
+  for (const item of doc.acceptance?.items ?? []) {
+    const cap = item["capture"] as { name?: string; media_commit?: string | null; media_path?: string } | undefined;
+    if (cap?.name === undefined || cap.media_commit == null || cap.media_path === undefined) continue;
+    const path = `${target}/${cap.name}`;
+    const bytes = await read(cap.media_commit, cap.media_path).catch(() => null);
+    if (bytes === null) {
+      item["file_missing"] = "the capture could not be fetched from the factory's storage";
+      missed.push(cap.name);
+      continue;
+    }
+    if (!wrote.includes(path)) write(path, bytes);
+    item["file"] = path;
+    wrote.push(path);
+  }
+  return { text: `${JSON.stringify(doc, null, 2)}\n`, wrote, missed };
+}

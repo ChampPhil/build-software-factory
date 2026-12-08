@@ -308,7 +308,12 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       not in the prompt.
 
   bsf write-spec ID --from PATH [--pipeline P]
-  bsf fetch-gate-failures WORK_ITEM --out PATH
+  bsf fetch-gate-failures WORK_ITEM --out PATH [--files-dir DIR]
+      With --files-dir, the capture files the acceptance judge looked at are copied there too.
+  bsf acceptance --work-item W --commit C [--attempt N] [--pr N]
+      The acceptance judge, run by code: would the person who asked accept what
+      the change made? Looks at the captures of each surface the change touched
+      and stores its answer with the work item's reports.
   bsf write-triage WORK_ITEM --from PATH
   bsf guardrails record [--out PATH]
   bsf run status WORK_ITEM [--ran STEP]
@@ -950,6 +955,9 @@ async function main(argv: readonly string[]): Promise<number> {
     case "fetch-gate-failures":
       return fetchGateFailuresCommand(command[1], args);
 
+    case "acceptance":
+      return acceptanceCliCommand(args);
+
     case "fetch-artifact":
       return fetchArtifactCommand(command[1], args);
 
@@ -1411,6 +1419,13 @@ async function gatesRecord(args: Args): Promise<number> {
       }
     } catch (e) {
       process.stdout.write(`could not read the verifier's verdict (${e instanceof Error ? e.message : String(e)})\n`);
+    }
+    // The acceptance job looks at what the change made. It stores its own answer; a job that
+    // failed with none stored is the factory's fault, and never a pass.
+    const acceptanceJob = result("acceptance");
+    if (planned("plan-agent") && (acceptanceJob === "failure" || acceptanceJob === "cancelled") && outcome.acceptanceFault === undefined) {
+      const { faultSentence } = await import("./lib/acceptance.js");
+      outcome = { ...outcome, acceptanceFault: faultSentence("its job ended without storing an answer. The factory-gates run on this commit has its log") };
     }
     const g = agentGate(agent, outcome);
     agent = g.result;
@@ -4991,8 +5006,8 @@ async function writeTriageCommand(id: string | undefined, args: Args): Promise<n
 
 /** The previous attempt's gate failures, which after-gates stored on the data ref. Writes nothing when there are none. */
 async function fetchGateFailuresCommand(id: string | undefined, args: Args): Promise<number> {
-  if (id === undefined) die("usage: bsf fetch-gate-failures WORK_ITEM --out PATH");
-  const out = requireOut(args, "usage: bsf fetch-gate-failures WORK_ITEM --out PATH");
+  if (id === undefined) die("usage: bsf fetch-gate-failures WORK_ITEM --out PATH [--files-dir DIR]");
+  const out = requireOut(args, "usage: bsf fetch-gate-failures WORK_ITEM --out PATH [--files-dir DIR]");
   const { FactoryStore } = await import("./lib/store.js");
   const { gateFailuresPath } = await import("./commands/run-lifecycle.js");
   const text = await new FactoryStore(new GitHub({ repo: requireRepo() })).data.read(gateFailuresPath(id));
@@ -5001,9 +5016,48 @@ async function fetchGateFailuresCommand(id: string | undefined, args: Args): Pro
     return 0;
   }
   mkdirSync(dirname(out), { recursive: true });
-  writeFileSync(out, text);
+  let record = text;
+  // The captures the acceptance judge said no to, so the builder can look at them.
+  if (typeof args["files-dir"] === "string" && args["files-dir"] !== "") {
+    const { withCaptureFiles } = await import("./commands/acceptance.js");
+    const { MEDIA_REF } = await import("./lib/dataref.js");
+    const media = new FactoryStore(new GitHub({ repo: requireRepo() }), MEDIA_REF);
+    const filesDir = args["files-dir"];
+    const made = await withCaptureFiles(
+      text,
+      filesDir,
+      async (commit, path) => {
+        const b64 = await media.data.readBase64At(commit, path);
+        return b64 === null ? null : Buffer.from(b64, "base64");
+      },
+      (path, bytes) => {
+        mkdirSync(dirname(path), { recursive: true });
+        writeFileSync(path, bytes);
+      },
+    );
+    record = made.text;
+    if (made.wrote.length > 0) process.stdout.write(`${made.wrote.length} capture file(s) -> ${filesDir}\n`);
+    if (made.missed.length > 0) process.stdout.write(`could not fetch: ${made.missed.join(", ")}\n`);
+  }
+  writeFileSync(out, record);
   process.stdout.write(`${id}'s gate failures -> ${out}\n`);
   return 0;
+}
+
+/** `bsf acceptance`: the judge for a work item's commit, with the factory's key and the acceptance model. */
+async function acceptanceCliCommand(args: Args): Promise<number> {
+  const { acceptanceCommand } = await import("./commands/acceptance.js");
+  const { anthropicComplete } = await import("./commands/chief-of-staff.js");
+  const cfg = await factoryConfig();
+  const model = modelFor(cfg, "acceptance");
+  const key = process.env["ANTHROPIC_API_KEY"] ?? "";
+  return acceptanceCommand(args, {
+    gh: new GitHub({ repo: requireRepo() }),
+    root: process.cwd(),
+    now: nowIso(),
+    model,
+    complete: key === "" ? null : anthropicComplete(key, model),
+  });
 }
 
 async function fetchArtifactCommand(name: string | undefined, args: Args): Promise<number> {
