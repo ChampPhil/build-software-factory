@@ -294,9 +294,7 @@
         "required": [
           "name",
           "replaces",
-          "path",
-          "captured_from",
-          "captured_at"
+          "path"
         ],
         "additionalProperties": false,
         "properties": {
@@ -312,14 +310,7 @@
             "type": "string",
             "minLength": 1
           },
-          "captured_from": {
-            "type": "string",
-            "minLength": 1
-          },
-          "captured_at": {
-            "$ref": "_common.json#/$defs/timestamp"
-          },
-          "hosts": {
+"hosts": {
             "description": "Hosts this stub answers for at their own address, for clients the app cannot point elsewhere. The sandbox resolves them to this runner and presents a certificate for them from a CA made for the run.",
             "type": "array",
             "items": {
@@ -444,13 +435,6 @@
             ]
           }
         }
-      }
-    },
-    "amended_by": {
-      "description": "The inadequacy reports that opened amendment episodes, newest last.",
-      "type": "array",
-      "items": {
-        "type": "string"
       }
     },
     "frozen_at": {
