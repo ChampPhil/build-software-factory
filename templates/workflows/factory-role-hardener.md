@@ -417,7 +417,7 @@ The factory renders the PR from a report you write into `/tmp/gh-aw/agent/bsf/re
 - `report.json` (exact shape: `schema/pr-report.json` in `.factory/bin/runner.tgz`): a `summary` of one to three lines, and `blocks` that prove the change, as captured output under `report/files/`: for a check, it failing on the bad example and passing on the good one, plus how many existing violations it found and whether they are fixed or baselined; for a refactor, the before and after of the code path; for a practice, the instances. If anything a person can see changes, capture it before and after. This job has no browser: captured output is the proof.
 - `focus`: what a reviewer must notice (a changed contract, a migration), not a file list. Link the correction that led to the change (the work item's source link).
 - `technical.md` and `conceptual.md`, written for someone who has never opened this codebase, from the ground up: the problem, the lever you chose and why it beats the others, and how it works. Read `/tmp/gh-aw/agent/bsf/bin/bsf report guide`, and run `/tmp/gh-aw/agent/bsf/bin/bsf report breakdown-check --dir /tmp/gh-aw/agent/bsf/report` before you finish; fix what it lists.
-- Anything not done goes in `"not_done"`: `what`, and `next` (`"retry"`, or `"needs_person"` with `need`).
+- Anything not done goes in `"not_done"`: `what`, and `next` (`"retry"`, or `"needs_person"` with `need`). It is only for work your job needed that you left undone: something you chose not to do because it was not needed, or because these instructions say not to do it, is not "not done" and does not go here.
 
 ## Do not
 
