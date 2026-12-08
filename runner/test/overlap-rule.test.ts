@@ -303,8 +303,8 @@ describe("PR reports (fix 28)", () => {
     const reports = [{ role: "builder", report: { schema: "pr-report/1", summary: [], blocks: [] }, problems: [], degraded: [] }];
     const ok = renderReport({ repo: "o/r", kind: "change", reports, links: [], fallbackSummary: fb, footer: "f" } as never);
     expect(ok.body).toContain("Make the list sortable");
-    expect(ok.problems.some((p: string) => p.startsWith("no summary"))).toBe(false);
+    expect(ok.problems.some((p: string) => /no summary/.test(p))).toBe(false);
     const bad = renderReport({ repo: "o/r", kind: "change", reports, links: [], footer: "f" } as never);
-    expect(bad.problems.some((p: string) => p.startsWith("no summary"))).toBe(true);
+    expect(bad.problems.some((p: string) => /no summary/.test(p))).toBe(true);
   });
 });

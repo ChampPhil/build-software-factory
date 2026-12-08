@@ -55,7 +55,7 @@ describe("the PR report asks only for planned proof, and waits for planned roles
 
   it("names the missing author role as a crash, never as 'no proof'", () => {
     const r = renderReport({ repo: "o/r", kind: "change", reports: [], authorRole: "hardener" });
-    expect(r.problems.join(" ")).toMatch(/hardener's report was never written/);
+    expect(r.problems.join(" ")).toMatch(/hardener's report was not stored/);
     expect(r.problems.join(" ")).not.toMatch(/there is no proof/);
   });
 

@@ -615,6 +615,18 @@ try {
       const thumb = page.locator(".proof-thumb.video").nth(i);
       // Later proof groups start folded; a person opens the group first.
       await thumb.evaluate((el) => { for (let d = el.closest("details"); d !== null; d = d.parentElement?.closest("details") ?? null) d.open = true; });
+      if (!(await thumb.isVisible())) {
+        const why = await thumb.evaluate((el) => {
+          const out = [];
+          for (let n = el; n !== null && n !== document.body; n = n.parentElement) {
+            const s = getComputedStyle(n);
+            const r = n.getBoundingClientRect();
+            out.push(`${n.tagName.toLowerCase()}.${[...n.classList].join(".")} display=${s.display} vis=${s.visibility} ${Math.round(r.width)}x${Math.round(r.height)}${n.tagName === "DETAILS" ? ` open=${n.open}` : ""}`);
+          }
+          return out.join(" < ");
+        });
+        console.log(`recording preview ${i} is not visible: ${why}`);
+      }
       await thumb.click();
       await page.locator('[role="dialog"] video').waitFor({ timeout: 15000 });
       await page.waitForFunction(() => { const v = document.querySelector('[role="dialog"] video'); return v !== null && (v.readyState >= 1 || v.error !== null); }, null, { timeout: 15000 }).catch(() => undefined);
