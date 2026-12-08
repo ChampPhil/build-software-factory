@@ -3,6 +3,7 @@ import type { GitHub } from "../lib/github.js";
 import { FactoryStore, json } from "../lib/store.js";
 import type { Complete } from "./chief-of-staff.js";
 import { judgeReadable, sendBack } from "../lib/readable.js";
+import { ifBroken } from "../lib/factory-fault.js";
 
 /**
  * The one place that explains a failure (fix 3).
@@ -56,7 +57,7 @@ async function annotationOf(gh: GitHub, job: JobFact): Promise<string | null> {
   if (id === null) return null;
   const list = await gh
     .get<readonly { message?: string | null; title?: string | null }[]>(`repos/${gh.repo}/check-runs/${id}/annotations`)
-    .catch(() => []);
+    .catch(ifBroken("the annotations of a job", [], "The explanation has none."));
   const text = list.map((a) => (a.message ?? a.title ?? "").trim()).filter((m) => m !== "").join(" ");
   return text === "" ? null : text.slice(0, 600);
 }
@@ -175,7 +176,7 @@ export interface RepoBlock {
 }
 
 export async function readRepoBlock(gh: GitHub): Promise<RepoBlock | null> {
-  return new FactoryStore(gh).data.readJson<RepoBlock>(REPO_BLOCK).catch(() => null);
+  return new FactoryStore(gh).data.readJson<RepoBlock>(REPO_BLOCK).catch(ifBroken("whether the repository is blocked", null, "It is shown as not blocked."));
 }
 
 /** Set the repo-wide block. Unchanged when the same reason is already set. */
@@ -196,7 +197,7 @@ export async function setRepoBlock(gh: GitHub, block: Omit<RepoBlock, "since">, 
  */
 export async function clearRepoBlockOnStart(gh: GitHub, runId: string): Promise<boolean> {
   const store = new FactoryStore(gh);
-  const have = await store.data.readJson<RepoBlock>(REPO_BLOCK).catch(() => null);
+  const have = await store.data.readJson<RepoBlock>(REPO_BLOCK).catch(ifBroken("whether the repository is blocked", null, "The block is left as it is."));
   if (have === null || runId.trim() === "" || have.run === runId) return false;
   await store.put([{ path: REPO_BLOCK, content: null }], "repo unblocked: a job started");
   return true;

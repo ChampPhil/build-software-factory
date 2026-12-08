@@ -52,8 +52,9 @@ export function credentialGaps(frontmatter: string): readonly string[] {
   try {
     const doc = parseYaml(frontmatter) as { engine?: { env?: Record<string, unknown> } } | null;
     env = doc?.engine?.env ?? {};
-  } catch {
-    return [];
+  } catch (err) {
+    // A header that cannot be read is not a header with no credentials in it: it is a gap.
+    return [`the template's header could not be read (${(err instanceof Error ? err.message : String(err)).split("\n")[0]}), so it could not be checked for credentials handed to the agent`];
   }
   const gaps: string[] = [];
   for (const [k, v] of Object.entries(env)) {

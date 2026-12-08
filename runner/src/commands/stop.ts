@@ -20,6 +20,7 @@
 import type { GitHub } from "../lib/github.js";
 import type { Complete } from "./chief-of-staff.js";
 import { dropItems, workItemOfRunTitle } from "./run-lifecycle.js";
+import { ifBroken } from "../lib/factory-fault.js";
 
 export type ReplyIntent = "continue" | "stop_done" | "stop_unwanted" | "unclear";
 
@@ -82,7 +83,7 @@ export async function cancelPendingRuns(gh: GitHub, workItem: string, skip: read
   for (const status of ["queued", "in_progress", "waiting", "pending", "requested"]) {
     const runs = await gh
       .get<{ workflow_runs?: { id: number; display_title?: string; name?: string }[] }>(`repos/${gh.repo}/actions/workflows/factory-run.yml/runs?status=${status}&per_page=50`)
-      .catch(() => ({ workflow_runs: [] }));
+      .catch(ifBroken("the runs waiting to start", ({ workflow_runs: [] }), "None is cancelled."));
     for (const run of runs.workflow_runs ?? []) {
       if (skip.includes(run.id) || cancelled.includes(run.id)) continue;
       if (workItemOfRunTitle(run.display_title ?? run.name ?? "") !== workItem) continue;

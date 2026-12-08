@@ -1,5 +1,6 @@
 import { decide, unexplainedEvidence, type Decision, type Problem } from "@bsf/shared";
 import { recordedNotHolding } from "../lib/evidence-manifest.js";
+import { factoryBroke } from "../lib/factory-fault.js";
 import type { FactoryStore } from "../lib/store.js";
 import { workItemPath } from "../lib/store.js";
 import { reportPath, type Finding, type StoredReport, type Verdict } from "./pr-report.js";
@@ -128,6 +129,16 @@ export function judged(verifier: StoredReport, promises: readonly string[], othe
   };
 }
 
+/** A stored record: null when none is stored, and a thrown plain-words error when one is stored and cannot be read. */
+export async function readStoredOrBreak<T>(store: FactoryStore, path: string, what: string): Promise<T | null> {
+  try {
+    return await store.data.readJson<T>(path);
+  } catch (err) {
+    const why = (err instanceof Error ? err.message : String(err)).split("\n")[0]!.trim().slice(0, 200);
+    throw new Error(`the factory broke: ${what} is stored but could not be read (${why}), so no verdict was made from it`);
+  }
+}
+
 /**
  * Read the verifier's verdict for a work item's commit from the data ref.
  *
@@ -136,18 +147,34 @@ export function judged(verifier: StoredReport, promises: readonly string[], othe
  * @param commit - the PR head commit being judged; a report for another commit is ignored
  */
 export async function verifierOutcome(store: FactoryStore, workItem: string, commit: string): Promise<VerifierOutcome> {
-  const stored = await store.data.readJson<StoredReport>(reportPath(workItem, "verifier")).catch(() => null);
+  // Absent is a real answer (the verifier has not judged yet). A record that is there and cannot be
+  // read is the factory's fault: it is said, and it stops the step instead of being judged again.
+  const stored = await readStoredOrBreak<StoredReport>(store, reportPath(workItem, "verifier"), "the verifier's report");
   if (stored === null || stored.commit === undefined || stored.commit !== commit) {
     return { verdict: null, findings: [], stored: null };
   }
-  const item = await store.data.readJson<{ id: string; pipeline?: string; pr?: number | null; promises?: readonly string[] }>(workItemPath(workItem)).catch(() => null);
+  const item = await readStoredOrBreak<{ id: string; pipeline?: string; pr?: number | null; promises?: readonly string[] }>(store, workItemPath(workItem), "the work item");
   const others: StoredReport[] = [];
   for (const role of ["builder", "hardener"]) {
-    const r = await store.data.readJson<StoredReport>(reportPath(workItem, role)).catch(() => null);
+    const r = await readStoredOrBreak<StoredReport>(store, reportPath(workItem, role), `the ${role}'s report`);
     if (r !== null && forCommit(r, commit)) others.push(r);
   }
   const { decision: _d, ...outcome } = judged(stored, item === null ? [] : await promisesOf(store, { ...item, id: workItem }), others);
   return outcome;
+}
+
+/**
+ * `verifierOutcome`, where a stored record that cannot be read comes back as `broke` (the plain
+ * sentence to say) rather than as "the verifier never judged". Callers must not re-verify on `broke`.
+ */
+export async function verifierOutcomeOrFault(store: FactoryStore, workItem: string, commit: string): Promise<{ readonly outcome: VerifierOutcome; readonly broke: string | null }> {
+  try {
+    return { outcome: await verifierOutcome(store, workItem, commit), broke: null };
+  } catch (err) {
+    const broke = err instanceof Error ? err.message : String(err);
+    factoryBroke(broke.replace(/^the factory broke: /, ""));
+    return { outcome: { verdict: null, findings: [], stored: null }, broke };
+  }
 }
 
 /**

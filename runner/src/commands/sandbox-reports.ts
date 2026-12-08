@@ -2,6 +2,7 @@ import type { GitHub } from "../lib/github.js";
 import { FactoryStore, json, type Ledger } from "../lib/store.js";
 import { inadequacyKey, type InadequacyReport } from "./sandbox.js";
 import { LIMITS, limit } from "../lib/limits.js";
+import { ifBroken } from "../lib/factory-fault.js";
 
 /**
  * Sandbox reports: a role found the sandbox could not exercise what its change
@@ -284,7 +285,7 @@ export async function releaseReports(store: FactoryStore, keys: readonly string[
 export async function reportsHolding(store: FactoryStore, workItem: string, since: string): Promise<readonly string[]> {
   const held: string[] = [];
   for (const path of await store.data.list(REPORTS)) {
-    const d = await store.data.readJson<StoredReport>(path).catch(() => null);
+    const d = await store.data.readJson<StoredReport>(path).catch(ifBroken("a stored sandbox report", null, "It is not counted."));
     if (d === null || d.work_item !== workItem) continue;
     if (d.dropped_at !== undefined || d.escalated_at !== undefined) continue;
     const last = d.last_reported_at ?? d.reported_at;

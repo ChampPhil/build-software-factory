@@ -6,6 +6,7 @@ import { isEligible, queueOrder, nextAction, humanPrMayMerge, type QueueCandidat
 import { hasTrustedHumanApproval } from "./policy.js";
 import { trustedReviews } from "./policy-run.js";
 import type { Policy, Pipeline, Association } from "../lib/types.js";
+import { ifBroken } from "../lib/factory-fault.js";
 
 /**
  * `bsf merge-queue` — one job works the whole queue, then exits (doc 07).
@@ -192,7 +193,7 @@ async function interactionChanges(
   const item = await store.get<{ readonly runs?: readonly string[] }>(
     workItemPath(head.work_item),
     "work-item",
-  ).catch(() => null);
+  ).catch(ifBroken("the request's record", null, "The pull request's interactions are not kept with it."));
   const runId = item?.runs?.[item.runs.length - 1];
   if (runId === undefined) return [];
 
@@ -201,7 +202,7 @@ async function interactionChanges(
   // author, which would then count the agent's own comments as steering.
   const run = await store
     .get<Record<string, unknown> & { readonly actor?: string }>(runPath(runId), "run")
-    .catch(() => null);
+    .catch(ifBroken("the run's record", null, "The pull request's interactions are not kept with it."));
   if (run === null) return [];
 
   const interactions = await fetchInteractions({

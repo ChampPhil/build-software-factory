@@ -10,6 +10,7 @@
  */
 import { FactoryStore, livePath, runPath } from "../lib/store.js";
 import type { GitHub } from "../lib/github.js";
+import { ifBroken } from "../lib/factory-fault.js";
 
 export const PHASES = [
   "waiting_for_runner",
@@ -149,7 +150,7 @@ export async function setPhase(gh: GitHub, runId: string, name: PhaseName, opts:
     },
     `run ${runId}: phase ${name}`,
   );
-  const ranRecord = await data.read(runPath(runId)).catch(() => null);
+  const ranRecord = await data.read(runPath(runId)).catch(ifBroken("the run's record", null, "Its phase is not written there."));
   if (ranRecord === null) return liveChanged;
   const recChanged = await data.updateJson<Record<string, unknown>, boolean>(
     runPath(runId),

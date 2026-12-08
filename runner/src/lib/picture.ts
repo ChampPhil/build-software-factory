@@ -17,6 +17,7 @@ import { join } from "node:path";
 import { assertValid } from "./schema.js";
 import { matchesAny } from "./ui-paths.js";
 import type { Surface } from "./surfaces.js";
+import { ifBroken } from "./factory-fault.js";
 
 export const PICTURE_PATH = "context/picture.json";
 export const pictureNotePath = (part: string): string => `context/${part}.md`;
@@ -250,12 +251,12 @@ export function freshnessLine(p: Picture | null, now: string): string {
  * from the data ref, with the person's override files applied on top.
  */
 export async function loadContext(src: ContextSource, now: string): Promise<LoadedContext> {
-  const picture = parsePicture(await src.data(PICTURE_PATH).catch(() => null));
+  const picture = parsePicture(await src.data(PICTURE_PATH).catch(ifBroken("the saved picture of the product", null, "The conversation goes without it.")));
   const surfaces = applyOverrides(picture?.surfaces ?? [], overrideSurfaces(src.repo(OVERRIDE_PROFILE)));
   const notes: Record<string, string> = {};
   const parts = new Set<string>([...PICTURE_PARTS, "runbook"]);
   for (const part of parts) {
-    const agent = picture === null ? null : await src.data(pictureNotePath(part)).catch(() => null);
+    const agent = picture === null ? null : await src.data(pictureNotePath(part)).catch(ifBroken("the agent's note on a part of the product", null, "The note is left out."));
     const person = src.repo(`${OVERRIDE_DIR}/${part}.md`);
     const a = agent?.trim() ?? "";
     const p = person?.trim() ?? "";

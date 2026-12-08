@@ -8,6 +8,7 @@ import { readAll } from "./rollup-run.js";
 import { runReviewRoute, isReviewable, type ScoredFailure } from "./review.js";
 import type { Baselines, Policy } from "../lib/types.js";
 import { PROSE_EVIDENCE_MINIMUM } from "./repo-prose.js";
+import { ifBroken } from "../lib/factory-fault.js";
 
 /**
  * The gardener's, hardener's and scorer's own steps.
@@ -273,7 +274,7 @@ export async function hardenContext(opts: {
       : [];
   // What people decided on the dashboard is laid over the file; a candidate
   // someone rejected is not for the hardener to propose again.
-  const candidates = overlay(stored, await readDecisions(store).catch(() => null)).filter((c) => c.status !== "rejected");
+  const candidates = overlay(stored, await readDecisions(store).catch(ifBroken("what people decided on the dashboard", null, "Candidates they rejected may be proposed again."))).filter((c) => c.status !== "rejected");
 
   const existingRules = Object.keys(opts.baselines.rules ?? {});
 
@@ -355,16 +356,16 @@ export async function reviewCollect(opts: {
         problems.push(`the diff of PR #${r.pr} could not be read: ${(e as Error).message}`);
       }
     }
-    const item = r.work_item === undefined ? null : await store.get<Record<string, unknown>>(workItemPath(r.work_item), "work-item").catch(() => null);
+    const item = r.work_item === undefined ? null : await store.get<Record<string, unknown>>(workItemPath(r.work_item), "work-item").catch(ifBroken("a request's record", null, "It is scored without it."));
     // The roles' PR reports: what each claimed and the proof it attached.
     const reports: unknown[] = [];
     if (r.work_item !== undefined) {
-      for (const p of (await store.data.list(`reports/${r.work_item}/`).catch(() => [] as readonly string[])).filter((x) => x.endsWith(".json")).slice(0, 6)) {
-        const rep = await store.data.readJson<{ role?: string; report?: unknown; problems?: unknown }>(p).catch(() => null);
+      for (const p of (await store.data.list(`reports/${r.work_item}/`).catch(ifBroken("the stored reports of a request", [] as readonly string[], "It is scored without them."))).filter((x) => x.endsWith(".json")).slice(0, 6)) {
+        const rep = await store.data.readJson<{ role?: string; report?: unknown; problems?: unknown }>(p).catch(ifBroken("a stored report", null, "It is scored without it."));
         if (rep !== null) reports.push({ role: rep.role ?? null, report: rep.report ?? null, problems: rep.problems ?? [] });
       }
     }
-    const run = await store.data.readJson<Record<string, unknown>>(runPath(r.id)).catch(() => null);
+    const run = await store.data.readJson<Record<string, unknown>>(runPath(r.id)).catch(ifBroken("a run's record", null, "It is scored without it."));
     toScore.push({
       id: r.id,
       pipeline: r.pipeline,

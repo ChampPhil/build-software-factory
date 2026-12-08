@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { GitHub } from "../lib/github.js";
 import { appendTurn } from "./brainstorm.js";
 import type { Conflict } from "./spec-gate.js";
+import { ifBroken } from "../lib/factory-fault.js";
 
 /**
  * What happens when the plan finds that the repository's own rules ask for
@@ -71,7 +72,7 @@ export async function askAboutConflicts(
   // The question joins the conversation, so the plan that follows the answer reads both.
   await appendTurn(gh, workItem, { at: now, who: "factory", text: question }, undefined, [question]).catch(() => undefined);
   if (issue === null) return false;
-  const existing = await gh.get<readonly { readonly body?: string }[]>(`repos/${gh.repo}/issues/${issue}/comments?per_page=100`).catch(() => []);
+  const existing = await gh.get<readonly { readonly body?: string }[]>(`repos/${gh.repo}/issues/${issue}/comments?per_page=100`).catch(ifBroken("the comments on the issue", [], "The question may be asked twice."));
   if (existing.some((c) => (c.body ?? "").includes(marker(workItem, question)))) return false;
   await gh.send("POST", `repos/${gh.repo}/issues/${issue}/comments`, { body: `${question}\n\n${marker(workItem, question)}` });
   return true;

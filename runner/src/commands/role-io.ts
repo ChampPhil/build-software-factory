@@ -11,6 +11,7 @@ import { assertValid } from "../lib/schema.js";
 import { readConflicts, reviewFiles, specProblems, type SpecGateInput } from "./spec-gate.js";
 import { askAboutConflicts, conflictHold } from "./spec-conflicts.js";
 import { issueNumber, withStatus } from "./run-lifecycle.js";
+import { ifBroken } from "../lib/factory-fault.js";
 
 /**
  * The steps that run around an agent, inside a role workflow.
@@ -88,7 +89,7 @@ export async function fetchWorkItem(opts: FetchWorkItemOptions): Promise<FetchWo
     // each promise; the request is there so it can see what a promise meant.
     const { body } = stripUntrustedText(typeof item.body === "string" ? item.body : undefined, item.status !== "waiting_trust");
     const promises = await promisesOf(store, item);
-    const earlier = earlierFailures(await readHistory(store, item).catch(() => ({ schema: "request-history/1" as const, request: "", entries: [] })));
+    const earlier = earlierFailures(await readHistory(store, item).catch(ifBroken("what earlier attempts at this request learned", ({ schema: "request-history/1" as const, request: "", entries: [] }), "The agent is told of none.")));
     const payload = {
       id: item.id,
       pipeline: item.pipeline,
@@ -114,12 +115,12 @@ export async function fetchWorkItem(opts: FetchWorkItemOptions): Promise<FetchWo
   );
 
   const lane = (["product_work", "gardening", "hardening"] as const).find((l) => l === item.pipeline);
-  const standing = goalLines(activeGoals(await readGoals(store).catch(() => null), new Date().toISOString(), lane));
+  const standing = goalLines(activeGoals(await readGoals(store).catch(ifBroken("the standing goals", null, "The agent is told of none.")), new Date().toISOString(), lane));
   const extra = item as unknown as { goal?: unknown; success_check?: unknown };
   const triage = opts.withTriage === true ? await readTriageNotes(store, item) : null;
   const shortlist = opts.withShortlist === true ? await duplicateShortlist(store, item) : null;
 
-  const history = condense(await readHistory(store, item).catch(() => ({ schema: "request-history/1" as const, request: "", entries: [] })));
+  const history = condense(await readHistory(store, item).catch(ifBroken("what earlier attempts at this request learned", ({ schema: "request-history/1" as const, request: "", entries: [] }), "The agent is told of none.")));
   const payload = {
     id: item.id,
     pipeline: item.pipeline,
