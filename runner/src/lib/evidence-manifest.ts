@@ -5,8 +5,10 @@
  * A role writes it with `bsf evidence add`, one command per artifact. Roles
  * that write none (or runs from before it existed) get one derived from the
  * old `evidence/index.json`, so a ref like `@verifier/home.png` keeps
- * working. Nothing here requires an artifact or gates anything: a change with
- * nothing to watch has an empty manifest.
+ * working. Nothing here requires an artifact: a change with nothing to watch
+ * has an empty manifest. An artifact its author recorded as `does_not_hold` is
+ * a failed check, though: it counts as a blocking problem unless the same
+ * report names that file in a broken answer or a problem (`recordedNotHolding`).
  */
 import { extname } from "node:path";
 import { validate } from "./schema.js";
@@ -182,6 +184,19 @@ export function resolveRef(manifest: EvidenceManifest, ref: string): EvidenceArt
   const rest = m?.[2] ?? ref;
   const hits = manifest.artifacts.filter((a) => (role === undefined || a.role === role) && (a.id === rest || a.file === rest));
   return hits.find((a) => a.id === rest) ?? hits[0] ?? null;
+}
+
+/**
+ * The artifacts an author itself recorded (`bsf evidence add`) as not holding.
+ *
+ * These are failed checks, and `judged` counts each as a blocking problem unless
+ * the report explains it. Entries the factory derived from a caption (their id
+ * starts with `@role/`) are not the author's own statement and are left out.
+ */
+export function recordedNotHolding(manifest: EvidenceManifest | undefined): readonly { readonly file: string; readonly line: string; readonly route: string | null }[] {
+  return (manifest?.artifacts ?? [])
+    .filter((a) => a.observed === "does_not_hold" && !a.id.startsWith("@"))
+    .map((a) => ({ file: a.file, line: a.line, route: a.route }));
 }
 
 const POSITIVE = /\b(works?|working|holds?|passes|passed|passing|correct(ly)?|as expected|looks? (fine|good|right)|succe(ss|eds|eded)|fixed|resolved|confirms?|proves?)\b/i;

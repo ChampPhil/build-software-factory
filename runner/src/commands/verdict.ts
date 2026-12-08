@@ -1,4 +1,5 @@
-import { decide, type Decision } from "@bsf/shared";
+import { decide, unexplainedEvidence, type Decision, type Problem } from "@bsf/shared";
+import { recordedNotHolding } from "../lib/evidence-manifest.js";
 import type { FactoryStore } from "../lib/store.js";
 import { workItemPath } from "../lib/store.js";
 import { reportPath, type Finding, type StoredReport, type Verdict } from "./pr-report.js";
@@ -17,24 +18,23 @@ import { reportPath, type Finding, type StoredReport, type Verdict } from "./pr-
  * from an earlier attempt describes code that no longer exists, so it is
  * never applied to a newer head.
  *
- * The verifier does not decide the verdict. It answers each promise and names
- * any obvious error; `decide` (in @bsf/shared) turns those answers, and any
- * step's "I didn't do this", into pass, fail or could-not-verify. A verdict
- * word the verifier writes on its own is ignored.
+ * No role decides the verdict. Each answers its promises and lists its
+ * problems; `decide` (in @bsf/shared) turns those answers and problems into
+ * pass, fail or could-not-verify. A verdict word a role writes on its own is ignored.
  */
 
 /**
  * What is known about the verifier's judgment of one commit.
  *
  * verdict: what the verifier concluded, or null when it left no verdict for this commit.
- * findings: the failed checks it listed (empty unless it failed the change).
+ * findings: what failed, from broken promises and blocking problems (empty unless the change failed).
  * stored: the report the verdict came from, or null when there is none for this commit.
  */
 export interface VerifierOutcome {
   readonly verdict: Verdict | null;
   readonly findings: readonly Finding[];
   readonly stored: StoredReport | null;
-  /** What only a person can give: promises that could not be checked, steps that need a person. */
+  /** What only a person can give: promises not checked, blocking problems that need a person. */
   readonly needs?: readonly string[];
 }
 
@@ -80,33 +80,48 @@ async function ownPromises(
   return doc?.promises ?? [];
 }
 
-/** A report's "I didn't do this" counts for this commit, or when the role did not say which commit it worked on. */
+/** A report's problems count for this commit, or when the role did not say which commit it worked on. */
 const forCommit = (r: StoredReport | null, commit: string): boolean => r !== null && (r.commit === undefined || r.commit === commit);
+
+/**
+ * Every problem a stored report carries: the ones it wrote, and one for each
+ * piece of its own evidence recorded as not holding that nothing in the report explains.
+ */
+export function problemsOf(r: StoredReport): readonly Problem[] {
+  const own = r.report.problems ?? [];
+  return [...own, ...unexplainedEvidence(recordedNotHolding(r.manifest), r.report.answers ?? [], own)];
+}
 
 /**
  * The verdict, findings and needs for a commit, from the reports and the agreed promises.
  *
- * @param verifier - the verifier's stored report for this commit
+ * Every report counts the same way: whoever answered a promise or listed a
+ * problem, code reads it with one rule (`decide`). No role is trusted more or
+ * less than another.
+ *
+ * @param verifier - the verifier's stored report for this commit: it is the report whose arrival means a verdict can be made
  * @param promises - the work item's promises (empty for an item from before 1.0)
- * @param others - other roles' stored reports, for their "I didn't do this"
+ * @param others - other roles' stored reports
  */
 export function judged(verifier: StoredReport, promises: readonly string[], others: readonly StoredReport[]): VerifierOutcome & { readonly decision: Decision } {
+  const all = [verifier, ...others];
   const decision = decide({
     promises,
-    answers: verifier.report.answers,
-    obviousErrors: verifier.report.obvious_errors,
-    notDone: [verifier, ...others].flatMap((r) => (r.report.not_done ?? []).map((notDone) => ({ role: r.role, notDone }))),
-    weak: [verifier, ...others].flatMap((r) => r.weak ?? []),
+    answers: all.flatMap((r) => r.report.answers ?? []),
+    problems: all.flatMap((r) => problemsOf(r).map((problem) => ({ role: r.role, problem }))),
+    weak: all.flatMap((r) => r.weak ?? []),
   });
-  // What the builder reads on its next try: every failure, in the words that name it.
-  // A finding the verifier wrote for the same check carries the route and the measurement, so it is kept in its place.
-  const written = new Map((verifier.report.findings ?? []).map((f) => [f.check.trim().toLowerCase(), f]));
-  const fromDecision: Finding[] = decision.failed.map((f) => written.get(f.what.trim().toLowerCase()) ?? { check: f.what, expected: f.what, observed: f.why, ...(f.files === undefined ? {} : { evidence: f.files }) });
-  const named = new Set(fromDecision.map((f) => f.check));
-  const extra = decision.failed.length === 0 ? [] : (verifier.report.findings ?? []).filter((f) => !named.has(f.check));
+  // What the builder reads on its next try: every failure, with where it was, what was expected and what was seen.
+  const findings: Finding[] = decision.failed.map((f) => ({
+    check: f.what,
+    ...(f.where === undefined ? {} : { route: f.where }),
+    expected: f.expected ?? f.what,
+    observed: f.observed ?? f.why,
+    ...(f.files === undefined ? {} : { evidence: f.files }),
+  }));
   return {
     verdict: decision.verdict,
-    findings: decision.verdict === "fail" ? [...fromDecision, ...extra] : [],
+    findings: decision.verdict === "fail" ? findings : [],
     stored: verifier,
     needs: decision.needs,
     decision,

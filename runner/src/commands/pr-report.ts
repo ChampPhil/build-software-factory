@@ -1,4 +1,4 @@
-import { promiseChecklist, reportSummary, type NotDone, type ObviousError, type PromiseAnswer, type WeakProof } from "@bsf/shared";
+import { promiseOverview, reportSummary, type Problem, type PromiseAnswer, type WeakProof } from "@bsf/shared";
 import { matchesAny } from "../lib/ui-paths.js";
 import { checkBreakdownDir } from "./breakdown.js";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -8,7 +8,8 @@ import { filesNamedIn } from "../lib/scope.js";
 import { loadManifest } from "./sandbox.js";
 import { MEDIA_REF } from "../lib/dataref.js";
 import { FactoryStore, json, workItemPath } from "../lib/store.js";
-import { assertValid } from "../lib/schema.js";
+import { validate, type ValidationFailure } from "../lib/schema.js";
+import { isLengthError, isWrapperError, labelOf, plainError, plainErrors, pointerParts, valueAt } from "../lib/plain-errors.js";
 import { screenshotProblem } from "../lib/artifact-honesty.js";
 import { clock, mb, processRecordings, FILE_CAP_BYTES, VIDEO_EXT as RECORDING_EXT, type RecordedVideo } from "../lib/recordings.js";
 import { attributionMarkdown } from "../lib/brand.js";
@@ -39,16 +40,10 @@ export interface PrReport {
   readonly summary: readonly string[];
   readonly blocks: readonly Block[];
   readonly focus?: readonly { readonly title: string; readonly detail: string; readonly files?: readonly string[] }[];
-  /** Only the verifier sets it: pass, fail (the change is wrong) or could_not_verify (its checks could not run). */
-  readonly verdict?: Verdict;
-  /** For a fail: one entry per failed check, written so the builder can act on it with nothing else to read. */
-  readonly findings?: readonly Finding[];
-  /** Only the verifier sets it: one answer per promise. Code decides the verdict from these (verdict.ts). */
+  /** Anything wrong or not done, one entry each, from any role. Whether it stops the change is its own `blocks`. */
+  readonly problems?: readonly Problem[];
+  /** One answer per promise the role was given. Code decides the verdict from these and the problems (verdict.ts). */
   readonly answers?: readonly PromiseAnswer[];
-  /** Only the verifier sets it: what the person who asked would see as obviously wrong. */
-  readonly obvious_errors?: readonly ObviousError[];
-  /** Any role: what it did not do. Never only a note: it keeps the work from being called done. */
-  readonly not_done?: readonly NotDone[];
   readonly technical?: string;
   readonly conceptual?: string;
   /**
@@ -58,15 +53,17 @@ export interface PrReport {
   readonly documents?: readonly { readonly title: string; readonly file: string; readonly summary?: string }[];
 }
 
-/** What the verifier concluded: the change is right, the change is wrong, or nothing could be concluded. */
+/** What code concluded from the reports: the change is right, the change is wrong, or nothing could be concluded. */
 export type Verdict = "pass" | "fail" | "could_not_verify";
 
 /**
- * One failed check, as the verifier found it.
+ * One failed item, as the builder reads it on its next attempt.
  *
- * check: the acceptance check or journey that failed.
+ * It is made from a broken promise or a blocking problem (see `decide`); no role writes it.
+ *
+ * check: what failed.
  * route: the page, route or endpoint it failed on, when there is one.
- * expected: what the spec said should happen.
+ * expected: what should have happened.
  * observed: what happened instead, with any measurement.
  * evidence: files in the report directory that show it.
  */
@@ -144,6 +141,13 @@ export interface StoredReport {
   readonly videos?: readonly { readonly file: string; readonly seconds: number | null; readonly bytes: number }[];
   /** The report claims something that is not there. These fail the PR check. */
   readonly problems: readonly string[];
+  /**
+   * What the factory itself got wrong while keeping this report: a part it had to
+   * drop because it was invalid, a text it could not make shorter. One plain
+   * sentence each. They fail the PR check, because the PR lacks something the
+   * role wrote, and the cause is the factory's, not the change's.
+   */
+  readonly faults?: readonly string[];
   /**
    * Proof that is present and diminished — a recording with no preview, a
    * summary line the tool shortened to fit. Said on the PR, never a failure.
@@ -265,77 +269,162 @@ export interface Fitted {
   readonly report: PrReport;
   /** One plain sentence per text that was too long and was written again, shorter. */
   readonly rewritten: readonly string[];
-  /** One plain sentence per text still over its limit, written to the writer so it can say it again. */
+  /** One plain sentence per text or list still over its limit after the rewriter tried. The factory records each as its own fault. */
   readonly unresolved: readonly string[];
 }
 
 /**
- * Make a report fit the report's lengths and counts by writing text again, never by cutting it (fix 9).
+ * Make a report fit the schema's lengths and counts by writing text again, never by cutting it (fix 9).
  *
- * A text over its limit goes to the rewriter, which says the same thing in
- * fewer words. With no rewriter, or when it cannot, the text is left whole
- * and `unresolved` says exactly how far over it is, so the writer can say it
- * again. Not a word is dropped here: a summary line shortened by cutting
- * could stop mid-thought and still look finished.
+ * The limits are the schema's own (`maxLength`, `maxItems`), found by
+ * validating, so a field added to the schema is held to its limit without a
+ * second table here. A text over its limit goes to the rewriter, which says the
+ * same thing in fewer words. With no rewriter, or when it cannot, the text is
+ * left whole and `unresolved` says exactly how far over it is. Not a word is
+ * dropped here: a summary line shortened by cutting could stop mid-thought and
+ * still look finished.
  */
 export async function fitReport(raw: PrReport, rewriter: Rewriter | null): Promise<Fitted> {
+  const report = structuredClone(raw) as unknown as Record<string, unknown>;
   const rewritten: string[] = [];
   const unresolved: string[] = [];
-  const fit = async (what: string, value: string, max: number): Promise<string> => {
-    if (value.length <= max) return value;
-    const out = rewriter === null ? null : await rewriter.shorter(value, max, what);
-    if (out === null) {
-      unresolved.push(say.overLimit(what, value.length, max));
-      return value;
-    }
-    rewritten.push(say.rewroteToFit(what));
-    return out;
+  const overLimits = (): readonly ValidationFailure[] => {
+    const r = validate("pr-report", report);
+    return r.ok ? [] : r.errors.filter(isLengthError);
   };
-  let lines = [...(raw.summary ?? [])];
-  if (lines.length > 3) {
-    const joined = rewriter === null ? null : await rewriter.fewer(lines, 3, "The summary");
-    if (joined === null) unresolved.push(say.tooManyLines("The summary", lines.length, 3));
-    else {
-      rewritten.push(say.rewroteToFit("The summary"));
-      lines = joined;
+  const setAt = (path: string, value: unknown): void => {
+    const parts = pointerParts(path);
+    const last = parts.pop();
+    let cur: unknown = report;
+    for (const p of parts) cur = (cur as Record<string, unknown>)[p];
+    if (last !== undefined) (cur as Record<string, unknown>)[last] = value;
+  };
+  for (const e of overLimits().filter((x) => x.keyword === "maxItems")) {
+    const list = valueAt(report, e.path);
+    const limit = Number(e.params?.["limit"]);
+    const what = labelOf(e.path);
+    if (e.path === "/summary" && Array.isArray(list) && list.every((l) => typeof l === "string")) {
+      const joined = rewriter === null ? null : await rewriter.fewer(list as string[], limit, what);
+      if (joined === null) unresolved.push(say.tooManyLines(what, list.length, limit));
+      else {
+        rewritten.push(say.rewroteToFit(what));
+        setAt(e.path, joined);
+      }
+    } else if (Array.isArray(list)) {
+      unresolved.push(say.tooManyLines(what, list.length, limit));
     }
   }
-  const summary: string[] = [];
-  for (const [i, line] of lines.entries()) summary.push(await fit(`Summary line ${i + 1}`, line, 200));
-  const blocks: Block[] = [];
-  for (const [i, b] of (raw.blocks ?? []).entries()) {
-    blocks.push(b.type === "file" ? { ...b, caption: await fit(`The caption of block ${i + 1}`, b.caption, 300) } : { ...b, title: await fit(`The title of block ${i + 1}`, b.title, 200) });
-  }
-  let focus: { title: string; detail: string; files?: readonly string[] }[] | undefined;
-  if (raw.focus !== undefined) {
-    focus = [];
-    for (const [i, f] of raw.focus.entries()) {
-      focus.push({ ...f, title: await fit(`Focus item ${i + 1}'s title`, f.title, 120), detail: await fit(`Focus item ${i + 1}'s detail`, f.detail, 1000) });
+  for (const e of overLimits().filter((x) => x.keyword === "maxLength")) {
+    const value = valueAt(report, e.path);
+    if (typeof value !== "string") continue;
+    const limit = Number(e.params?.["limit"]);
+    const what = labelOf(e.path);
+    const out = rewriter === null ? null : await rewriter.shorter(value, limit, what);
+    if (out === null) {
+      unresolved.push(say.overLimit(what, value.length, limit));
+    } else {
+      rewritten.push(say.rewroteToFit(what));
+      setAt(e.path, out);
     }
-    if (focus.length > 6) unresolved.push(say.tooManyLines("The key things to focus on", focus.length, 6));
   }
-  // A finding is what the builder reads on its next attempt, so a long one is
-  // written again, not cut: a finding half as long would say less.
-  let findings: Finding[] | undefined;
-  if (raw.findings !== undefined) {
-    findings = [];
-    for (const [i, f] of raw.findings.entries()) {
-      findings.push({
-        ...f,
-        check: await fit(`Finding ${i + 1}'s check`, f.check, 300),
-        expected: await fit(`Finding ${i + 1}'s expected`, f.expected, 1500),
-        observed: await fit(`Finding ${i + 1}'s observed`, f.observed, 1500),
-        ...(f.route === undefined ? {} : { route: await fit(`Finding ${i + 1}'s route`, f.route, 300) }),
-      });
-    }
-    if (findings.length > 20) unresolved.push(say.tooManyLines("The findings", findings.length, 20));
-  }
-  return { report: { ...raw, summary, blocks, ...(focus === undefined ? {} : { focus }), ...(findings === undefined ? {} : { findings }) }, rewritten, unresolved };
+  return { report: report as unknown as PrReport, rewritten, unresolved };
 }
+
+/** One part of a report that was invalid and was left out, and why. */
+export interface Dropped {
+  /** The part, as a person would name it ("answer 2 (\"The page loads\")"). */
+  readonly what: string;
+  /** Why it was invalid, in plain words. */
+  readonly why: string;
+}
+
+/** What `keepValidParts` kept of a report, and what it had to drop. */
+export interface Kept {
+  readonly report: PrReport;
+  readonly dropped: readonly Dropped[];
+}
+
+const gist = (s: unknown): string => (typeof s === "string" ? ` ("${s.replace(/\s+/g, " ").trim().slice(0, 60)}")` : "");
+
 /**
- * Store a role's report: validate it, put its files on the media ref and the
- * report on the data ref. A file it names but did not write is a problem the
- * check reports, not a crash: the rest of the report is still worth showing.
+ * Keep the valid parts of a role's report and drop only the invalid ones.
+ *
+ * One wrong field must never throw away a whole report (a builder wrote one
+ * field in the wrong shape and its entire account of the work was lost). Each
+ * time the schema finds a fault, the smallest piece that holds it goes: the
+ * list item the fault is inside, or the field itself when it is not in a
+ * list. What is left is checked again, until nothing but lengths is wrong
+ * (those are for `fitReport`). Each drop is returned in plain words, to be
+ * recorded as the factory's own fault.
+ *
+ * @param raw - the parsed report.json
+ */
+export function keepValidParts(raw: unknown): Kept {
+  const dropped: Dropped[] = [];
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+    return { report: { schema: "pr-report/1", summary: [], blocks: [] }, dropped: [{ what: "the whole report", why: "it is not a JSON object" }] };
+  }
+  const doc = structuredClone(raw) as Record<string, unknown>;
+  // These three are always there in a report the factory keeps: the tag is a constant, and the two lists are empty until filled.
+  doc["schema"] = "pr-report/1";
+  if (!Array.isArray(doc["summary"])) doc["summary"] = [];
+  if (!Array.isArray(doc["blocks"])) doc["blocks"] = [];
+  for (let guard = 0; guard < 400; guard++) {
+    const checked = validate("pr-report", doc);
+    if (checked.ok) break;
+    // An empty summary is for the PR to fill from its fallback; it is not a part to drop.
+    const errors = checked.errors.filter((e) => !isLengthError(e) && !(e.path === "/summary" && e.keyword === "minItems"));
+    if (errors.length === 0) break;
+    const first = errors.find((e) => !isWrapperError(e)) ?? errors[0]!;
+    const parts = pointerParts(first.path);
+    const why = plainError(first, doc, labelOf).replace(/^The file/, "the report");
+    let at = -1;
+    parts.forEach((p, i) => {
+      if (/^\d+$/.test(p)) at = i;
+    });
+    let removed = false;
+    if (first.keyword === "additionalProperties") {
+      const holder = valueAt(doc, first.path);
+      const name = String(first.params?.["additionalProperty"]);
+      if (holder !== null && typeof holder === "object") {
+        delete (holder as Record<string, unknown>)[name];
+        dropped.push({ what: `${labelOf(first.path)}'s field "${name}"`, why });
+        removed = true;
+      }
+    } else if (at >= 0) {
+      const listPath = `/${parts.slice(0, at).join("/")}`;
+      const list = valueAt(doc, listPath);
+      const item = Array.isArray(list) ? (list[Number(parts[at])] as Record<string, unknown> | string | undefined) : undefined;
+      if (Array.isArray(list)) {
+        list.splice(Number(parts[at]), 1);
+        const noun = labelOf(`/${parts.slice(0, at + 1).join("/")}`).toLowerCase();
+        const named = typeof item === "object" && item !== null ? gist(item["promise"] ?? item["what"] ?? item["title"] ?? item["caption"]) : gist(item);
+        dropped.push({ what: `${noun}${named}`, why });
+        removed = true;
+      }
+    } else if (parts.length > 0 && parts[0] !== "schema") {
+      const holder = valueAt(doc, `/${parts.slice(0, -1).join("/")}`);
+      const key = parts[parts.length - 1]!;
+      if (holder !== null && typeof holder === "object") {
+        delete (holder as Record<string, unknown>)[key];
+        dropped.push({ what: labelOf(first.path).toLowerCase(), why });
+        removed = true;
+      }
+    } else if (first.keyword === "required" && parts.length === 0) {
+      // A top-level field the schema wants and the writer left out is not something to drop; the report just does not have it.
+      break;
+    }
+    if (!removed) break;
+  }
+  return { report: doc as unknown as PrReport, dropped };
+}
+
+/**
+ * Store a role's report: keep what is valid of it, put its files on the media
+ * ref and the report on the data ref. A file it names but did not write is a
+ * problem the check reports, not a crash: the rest of the report is still
+ * worth showing. A part that had to be dropped, or a text that could not be
+ * made to fit, is the factory's own fault and is recorded as one.
  */
 export async function storeReport(opts: {
   readonly gh: GitHub;
@@ -348,17 +437,27 @@ export async function storeReport(opts: {
   readonly commit?: string;
   /** Notes to keep with the report as degraded proof, such as what a briefing still lacks. */
   readonly notes?: readonly string[];
-  /** One cheap model call, for judging the summary and writing over-long text again. Without it, text is shown as written. */
+  /** One cheap model call, for judging the summary and writing over-long text again. Without it, over-long text is a fault. */
   readonly complete?: Complete | null;
 }): Promise<StoredReport | null> {
   const file = join(opts.dir, REPORT_FILE);
   if (!existsSync(file)) return null;
-  const parsed = JSON.parse(readFileSync(file, "utf8")) as PrReport;
+  const faults: string[] = [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(file, "utf8"));
+  } catch (e) {
+    parsed = null;
+    faults.push(`the factory could not read the ${opts.role}'s report: it is not valid JSON (${(e as Error).message}), so none of it could be kept`);
+  }
+  const kept = parsed === null ? ({ report: { schema: "pr-report/1", summary: [], blocks: [] }, dropped: [] } as Kept) : keepValidParts(parsed);
+  for (const d of kept.dropped) faults.push(`the factory dropped ${d.what} from the ${opts.role}'s report because ${d.why}`);
   const complete = opts.complete ?? null;
   const rewriter = modelRewriter(complete);
-  const fitted = await fitReport(opts.role === "verifier" ? withVerdictCaptions(parsed) : parsed, rewriter);
-  // Never cut, and a message's length never fails a step: what could not be made to fit is kept whole and noted.
-  const trimmed = [...fitted.rewritten, ...fitted.unresolved];
+  const fitted = await fitReport(opts.role === "verifier" ? withVerdictCaptions(kept.report) : kept.report, rewriter);
+  // Never cut. A text written again to fit is a note; one that could not be is the factory's fault, not kept silently.
+  const trimmed = [...fitted.rewritten];
+  for (const u of fitted.unresolved) faults.push(`the factory could not fit the ${opts.role}'s report: ${u}`);
   // The summary is the first thing a person reads, so it is judged for them. The
   // roles whose summary the PR shows are the ones asked; a verifier's summary is not the PR's.
   let judged = fitted.report;
@@ -371,7 +470,6 @@ export async function storeReport(opts: {
   // ever holds the small copy and a runaway session cannot fill it.
   const recorded = processRecordings(opts.dir);
   const report = attachRecordings(judged, recorded.items);
-  assertValid("pr-report", withoutLengthLimits(report));
 
   // Dated, because the monthly media squash decides expiry from the date in the
   // path, and recordings are the files most worth expiring.
@@ -389,9 +487,9 @@ export async function storeReport(opts: {
   const manifestFile = join(opts.dir, MANIFEST_PATH);
   let manifest: EvidenceManifest | undefined;
   if (existsSync(manifestFile)) {
-    const parsed = parseManifest(readFileSync(manifestFile, "utf8"));
-    if (parsed.ok) manifest = parsed.manifest;
-    else degraded.push(`${opts.role}'s evidence manifest was not stored: ${parsed.errors.slice(0, 3).join("; ")}`);
+    const parsedManifest = parseManifest(readFileSync(manifestFile, "utf8"));
+    if (parsedManifest.ok) manifest = parsedManifest.manifest;
+    else faults.push(`the factory did not keep the ${opts.role}'s evidence record: ${parsedManifest.errors.slice(0, 3).join("; ")}`);
   }
   // A proving role's record lists every file its report shows, the recordings
   // attached above included. Item 20: the PR showed #130's video and the Proof
@@ -444,6 +542,7 @@ export async function storeReport(opts: {
     ...(manifest === undefined ? {} : { manifest }),
     ...(recorded.items.length === 0 ? {} : { videos: recorded.items.map((v) => ({ file: v.file, seconds: v.seconds, bytes: v.bytes })) }),
     problems,
+    ...(faults.length === 0 ? {} : { faults }),
     ...(degraded.length === 0 ? {} : { degraded }),
     ...(weak.length === 0 ? {} : { weak }),
     stored_at: opts.now,
@@ -453,8 +552,8 @@ export async function storeReport(opts: {
   // One manifest per work item for the dashboard: this role's artifacts replace its earlier ones.
   const prior = await factory.data.readJson<StoredWorkItemManifest>(workItemManifestPath(opts.workItem));
   if (manifest !== undefined || prior !== null) {
-    const kept = (prior?.artifacts ?? []).filter((a) => a.role !== opts.role);
-    const artifacts = [...kept, ...(manifest?.artifacts ?? [])];
+    const kept2 = (prior?.artifacts ?? []).filter((a) => a.role !== opts.role);
+    const artifacts = [...kept2, ...(manifest?.artifacts ?? [])];
     const roles = new Set(artifacts.map((a) => a.role));
     // A top-level prefix is right only when one role's media holds every file; otherwise each role's own stored prefix applies.
     const doc: StoredWorkItemManifest = { schema: "evidence-manifest/1", ...(roles.size === 1 && roles.has(opts.role as "verifier" | "builder") ? { media_prefix: prefix } : {}), artifacts };
@@ -722,21 +821,30 @@ export function renderBlock(repo: string, stored: StoredReport, b: Block, all: r
   return `📎 [${b.caption}](${url(repo, stored, b.file, false)})`;
 }
 
-/** The PR body (and, when the proof will not fit, the comment it continues in). */
+/**
+ * The PR body (and, when the proof will not fit, the comment it continues in).
+ *
+ * The body opens with what a person needs in ten seconds, all built by code
+ * from the stored reports: what changed, what failed, what was not checked,
+ * and one count of the promises that hold. Everything else (each promise, the
+ * proof, the key things to focus on, the breakdowns) is folded below.
+ */
 export function renderReport(input: RenderInput): Rendered {
   const problems: string[] = [];
   const degraded: string[] = [];
-  const builder = input.reports.find((r) => r.role === "builder" || r.role === "hardener" || r.role === "setup") ?? input.reports[0];
+  // The role that writes the PR's own account. When it stored none, nothing stands in for it:
+  // another role's report says other things, and calling its silence the change's fault is untrue.
+  const builder = input.reports.find((r) => r.role === "builder" || r.role === "hardener" || r.role === "setup");
   if (builder === undefined) {
     problems.push(
       input.authorRole === undefined
-        ? "no role wrote a report"
-        : `the ${input.authorRole}'s report was never written: its step ended without storing one, so this is a crashed step, not a finding about the change`,
+        ? "the factory broke: no role's report was stored, so there is nothing of the change's own to show"
+        : `the factory broke: the ${input.authorRole}'s report was not stored (its step ended without storing one), so this PR has none of what that report carries: its proof, its breakdowns and its key things to focus on`,
     );
   }
   problems.push(...(input.crashed ?? []));
   for (const r of input.reports) {
-    problems.push(...r.problems);
+    problems.push(...r.problems, ...(r.faults ?? []));
     degraded.push(...(r.degraded ?? []));
   }
 
@@ -745,18 +853,19 @@ export function renderReport(input: RenderInput): Rendered {
   const briefer = input.reports.find((r) => r.role === "briefer");
   // The same choice the dashboard's PR page makes, from the same records.
   const written = reportSummary(input.reports);
-  // The Summary is the first thing a reviewer reads: never empty. If both the
+  // The summary is the first thing a reviewer reads: never empty. If both the
   // builder's and the fallback are empty, the report fails and the PR stays a draft.
   const summary = written.length > 0 ? written : [...(input.fallbackSummary ?? [])];
-  if (summary.length === 0) problems.push("no summary: the builder wrote none and nothing else could stand in for it");
+  if (summary.length === 0) problems.push("the factory broke: no summary was written and nothing could stand in for it");
+  const overview = promiseOverview(input.reports);
   const head: string[] = [MARKER, ""];
   if (input.lead !== undefined && input.lead.length > 0) {
     head.push("### Why this stopped", "", ...input.lead.map((l) => `> ${l}`), "");
   }
-  head.push("### Summary", "", ...summary.map((l) => `> ${l}  `), "");
-  // Each promise and what became of it, from the verifier's answers; the dashboard draws the same lines.
-  const promised = promiseChecklist(input.reports);
-  if (promised.length > 0) head.push("### What was promised", "", ...promised, "");
+  head.push("### What changed", "", ...summary.map((l) => `> ${l}  `), "");
+  if (overview.failed.length > 0) head.push(`### Failed (${overview.failed.length})`, "", ...overview.failed.map((l) => `- ${l}`), "");
+  if (overview.notChecked.length > 0) head.push(`### Not checked (${overview.notChecked.length})`, "", ...overview.notChecked.map((l) => `- ${l}`), "");
+  if (overview.count !== null) head.push(`**${overview.count}.**`, "");
 
   const proof: string[] = [];
   for (const r of briefer === undefined ? input.reports : [briefer]) {
@@ -798,7 +907,7 @@ export function renderReport(input: RenderInput): Rendered {
       tail.push(`- **${f.title}** — ${f.detail}${files === "" ? "" : ` (${files})`}`);
     }
     tail.push("");
-  } else if (input.kind !== "escalation") {
+  } else if (input.kind !== "escalation" && builder !== undefined) {
     problems.push("there are no key things to focus on");
   }
 
@@ -807,10 +916,11 @@ export function renderReport(input: RenderInput): Rendered {
     // The briefer's breakdowns are the ones written for a reader; the builder's are the fallback.
     const technical = briefer?.report.technical !== undefined ? { from: briefer, file: briefer.report.technical } : builder.report.technical !== undefined ? { from: builder, file: builder.report.technical } : null;
     const conceptual = briefer?.report.conceptual !== undefined ? { from: briefer, file: briefer.report.conceptual } : builder.report.conceptual !== undefined ? { from: builder, file: builder.report.conceptual } : null;
+    const writer = (briefer ?? builder).role;
     if (technical !== null) more.push(`[Technical breakdown](${url(input.repo, technical.from, technical.file, false)})`);
-    else if (input.kind !== "escalation") problems.push("there is no technical breakdown");
+    else if (input.kind !== "escalation") problems.push(`the factory broke: the ${writer} did not write a technical breakdown, so the PR has none to link`);
     if (conceptual !== null) more.push(`[Conceptual breakdown](${url(input.repo, conceptual.from, conceptual.file, false)})`);
-    else if (input.kind !== "escalation") problems.push("there is no conceptual breakdown");
+    else if (input.kind !== "escalation") problems.push(`the factory broke: the ${writer} did not write a conceptual breakdown, so the PR has none to link`);
   }
   for (const d of briefer?.report.documents ?? []) more.push(`[${d.title}](${url(input.repo, briefer!, d.file, false)})`);
   if (appendix.length > 0) more.push("raw output from the builder and the verifier is in the first comment, under Appendix");
@@ -825,15 +935,21 @@ export function renderReport(input: RenderInput): Rendered {
     const short = (builder.degraded ?? []).filter((d) => d.startsWith("the breakdowns fall short: "));
     if (short.length > 0) tail.push("### What these breakdowns still lack", "", ...short.map((d) => `- ${d.slice("the breakdowns fall short: ".length)}`), "");
   }
-  if (input.footer !== undefined) tail.push(`<sub>${input.footer}</sub>`);
+  // After the folded part: a line that must stay visible.
+  const foot: string[] = [];
+  if (input.footer !== undefined) foot.push(`<sub>${input.footer}</sub>`);
   // The setup PR is a person's first sight of the factory, so it carries the byline.
-  if (input.kind === "setup") tail.push("", `<sub>${attributionMarkdown()}</sub>`);
+  if (input.kind === "setup") foot.push("", `<sub>${attributionMarkdown()}</sub>`);
 
+  const folded = ["<details>", "<summary>Everything else: each promise, the proof, what to focus on and the longer breakdowns</summary>", ""];
+  if (overview.details.length > 0) folded.push("### Each promise", "", ...overview.details, "");
   const headText = head.join("\n");
-  const tailText = tail.join("\n");
+  const tailText = `${tail.join("\n")}\n</details>`;
+  const foldedHead = folded.join("\n");
+  const footText = foot.join("\n");
   // Proof blocks go in whole: the body takes as many as fit, the comment the rest.
   const blocks = splitBlocks(proof);
-  const room = BODY_LIMIT - headText.length - tailText.length - 400;
+  const room = BODY_LIMIT - headText.length - foldedHead.length - tailText.length - footText.length - 400;
   let used = 0;
   let cut = blocks.length;
   for (let i = 0; i < blocks.length; i++) {
@@ -863,7 +979,7 @@ export function renderReport(input: RenderInput): Rendered {
   }
   const continuedText = [rest === "" ? "" : `### Proof, continued\n\n${rest}`, appendixText].filter((t) => t !== "").join("\n\n");
   return {
-    body: `${headText}\n${proofHeading}${tailText}`,
+    body: `${headText}\n${foldedHead}\n${proofHeading}${tailText}${footText === "" ? "" : `\n\n${footText}`}`,
     continued: continuedText === "" ? null : `${CONTINUED_MARKER}\n\n${continuedText}`,
     problems,
     degraded,
@@ -1073,62 +1189,12 @@ async function upsertContinued(gh: GitHub, pr: number, text: string | null): Pro
 /* -------------------------------------------------------------------- setup */
 
 /**
- * A setup PR's report: the setup agent's own, with the trial's screenshot of
- * the app running in the frozen sandbox put first, because that is the proof
- * a person most needs. Stored on the media ref under the setup run.
- */
-/** Fields the schema caps, and the cap. Used only to check a report's shape: text past a cap is never cut from what is stored. */
-const TEXT_CAPS: readonly { readonly path: readonly string[]; readonly max: number }[] = [
-  { path: ["summary", "*"], max: 200 },
-  { path: ["blocks", "*", "caption"], max: 300 },
-  { path: ["blocks", "*", "title"], max: 200 },
-  { path: ["focus", "*", "title"], max: 120 },
-  { path: ["focus", "*", "detail"], max: 1000 },
-  { path: ["findings", "*", "check"], max: 300 },
-  { path: ["findings", "*", "route"], max: 300 },
-  { path: ["findings", "*", "expected"], max: 1500 },
-  { path: ["findings", "*", "observed"], max: 1500 },
-];
-const COUNT_CAPS: readonly { readonly key: string; readonly max: number }[] = [
-  { key: "summary", max: 3 },
-  { key: "focus", max: 6 },
-  { key: "findings", max: 20 },
-];
-
-/**
- * A copy of a report with its lengths and counts brought within the schema, for
- * checking the report's shape only. What is stored is the report itself, whole:
- * a message's length never fails a step and never cuts a word.
- */
-export function withoutLengthLimits<T>(report: T): T {
-  const copy = structuredClone(report) as Record<string, unknown>;
-  const sink: string[] = [];
-  for (const c of TEXT_CAPS) clampAt(copy, c.path, c.max, "", sink);
-  for (const c of COUNT_CAPS) if (Array.isArray(copy[c.key])) copy[c.key] = (copy[c.key] as unknown[]).slice(0, c.max);
-  return copy as T;
-}
-
-function clampAt(node: unknown, path: readonly string[], max: number, label: string, out: string[]): void {
-  if (path.length === 0 || node === null || typeof node !== "object") return;
-  const [head, ...rest] = path;
-  const holder = node as Record<string, unknown>;
-  const keys = head === "*" ? (Array.isArray(node) ? node.map((_, i) => String(i)) : []) : [head as string];
-  for (const k of keys) {
-    const v = holder[k];
-    if (rest.length === 0) {
-      if (typeof v === "string" && v.length > max) {
-        holder[k] = `${v.slice(0, max - 1).trimEnd()}…`;
-        out.push(`${label}${k} was ${v.length} characters; the limit is ${max}`);
-      }
-    } else {
-      clampAt(v, rest, max, `${label}${k}/`, out);
-    }
-  }
-}
-
-/**
  * The setup agent's report, as written. `over` lists the texts past the schema's
  * limits; they are written again by `fitReport`, never cut here.
+ *
+ * The report is returned only when every part of it is valid apart from its
+ * lengths. This is the check a writer is held to; `bsf report store` keeps what is
+ * valid of a report that fails it (`keepValidParts`).
  */
 export function readReportFile(file: string): { report: PrReport | null; over: string[]; why: string } {
   let raw: unknown;
@@ -1149,20 +1215,21 @@ export function readReportFile(file: string): { report: PrReport | null; over: s
       return { title, detail: text };
     });
   }
-  // Whether the report can be used is judged on a copy with its long text cut,
-  // so a line a few words over never makes the whole report unusable. The report
-  // itself is returned whole: `fitReport` writes the long text again.
-  const over: string[] = [];
-  const probe = withoutLengthLimits(raw);
-  for (const c of TEXT_CAPS) clampAt(structuredClone(raw), c.path, c.max, "", over);
-  try {
-    assertValid("pr-report", probe);
-  } catch (e) {
-    return { report: null, over, why: (e as Error).message.split("\n").slice(0, 3).join("; ") };
+  const checked = validate("pr-report", raw);
+  const errors = checked.ok ? [] : checked.errors;
+  const over = errors.filter(isLengthError).map((e) => plainError(e, raw));
+  const broken = errors.filter((e) => !isLengthError(e) && !isWrapperError(e));
+  if (broken.length > 0 || (!checked.ok && errors.every(isWrapperError))) {
+    return { report: null, over, why: plainErrors(broken, raw).slice(0, 3).join("; ") };
   }
   return { report: raw as PrReport, over, why: "" };
 }
 
+/**
+ * A setup PR's report: the setup agent's own, with the trial's screenshot of
+ * the app running in the frozen sandbox put first, because that is the proof
+ * a person most needs. Stored on the media ref under the setup run.
+ */
 export async function renderSetupReport(opts: {
   readonly gh: GitHub;
   readonly dir: string;

@@ -29,10 +29,12 @@ const verifier = stored("verifier", {
 describe("a factory PR, rendered from the roles' reports", () => {
   const r = renderReport({ repo: "o/r", kind: "change", reports: [builder, verifier], links: [{ label: "Full spec", url: "https://x/spec" }] });
 
-  it("leads with the summary, then proof, then the focus, then the links, in that order", () => {
+  it("leads with what changed, then the folded proof, then the focus, then the links, in that order", () => {
     const at = (s: string) => r.body.indexOf(s);
     expect(r.body.startsWith(MARKER)).toBe(true);
-    expect(at("### Summary")).toBeLessThan(at("### Proof"));
+    expect(at("### What changed")).toBeGreaterThan(-1);
+    expect(at("### What changed")).toBeLessThan(at("<details>"));
+    expect(at("<details>")).toBeLessThan(at("### Proof"));
     expect(at("### Proof")).toBeLessThan(at("### Key things to focus on"));
     expect(at("### Key things to focus on")).toBeLessThan(at("### Read more"));
     expect(r.problems).toEqual([]);
@@ -63,10 +65,84 @@ describe("the factory/pr-report check's findings", () => {
     expect(r.problems).toEqual([
       "there is no proof: no screenshot, recording, log or diagram",
       "there are no key things to focus on",
-      "there is no technical breakdown",
-      "there is no conceptual breakdown",
+      "the factory broke: the builder did not write a technical breakdown, so the PR has none to link",
+      "the factory broke: the builder did not write a conceptual breakdown, so the PR has none to link",
     ]);
-    expect(renderReport({ repo: "o/r", kind: "change", reports: [] }).problems).toContain("no role wrote a report");
+    expect(renderReport({ repo: "o/r", kind: "change", reports: [] }).problems).toContain("the factory broke: no role's report was stored, so there is nothing of the change's own to show");
+  });
+
+  it("never stands another role's report in for a missing builder's: that is the factory's fault, not the change's", () => {
+    const r = renderReport({ repo: "o/r", kind: "change", reports: [verifier], authorRole: "builder" });
+    expect(r.problems.join("\n")).toContain("the factory broke: the builder's report was not stored");
+    expect(r.problems.join("\n")).not.toMatch(/no technical breakdown|no conceptual breakdown|did not write a technical/);
+  });
+
+  it("says a breakdown the writing role left out is the factory's fault", () => {
+    const noBreakdowns = stored("builder", { schema: "pr-report/1", summary: ["x"], blocks: [{ type: "diagram", title: "t", mermaid: "graph TD; a-->b" }], focus: [{ title: "a", detail: "b" }] });
+    const r = renderReport({ repo: "o/r", kind: "change", reports: [noBreakdowns] });
+    expect(r.problems).toEqual([
+      "the factory broke: the builder did not write a technical breakdown, so the PR has none to link",
+      "the factory broke: the builder did not write a conceptual breakdown, so the PR has none to link",
+    ]);
+  });
+
+  it("carries the faults a report was stored with, as the factory's own", () => {
+    const faulty = { ...builder, faults: ["the factory dropped answer 2 from the builder's report because it was invalid"] };
+    expect(renderReport({ repo: "o/r", kind: "change", reports: [faulty] }).problems).toContain("the factory dropped answer 2 from the builder's report because it was invalid");
+  });
+});
+
+describe("the short PR: what changed, what failed, what was not checked, one count, then everything else folded", () => {
+  const answered = stored("verifier", {
+    schema: "pr-report/1",
+    summary: ["checked"],
+    blocks: [],
+    answers: [
+      { promise: "Sign-up works", answer: "holds", seen: "directly", evidence: "signed up in the running app" },
+      { promise: "Emails go out", answer: "holds", seen: "tests", evidence: "the mailer test passes" },
+      { promise: "Cap is enforced", answer: "broken", why: "a direct sign-up skips the cap" },
+      { promise: "Waitlist shows", answer: "not_checked", why: "no cap variable in the sandbox" },
+    ],
+    problems: [
+      { what: "the page flickers", where: "/home", blocks: false, next: "retry" },
+      { what: "the cap needs a production value", blocks: true, next: "needs_person", need: "the production cap value" },
+      { what: "the table is cut off", where: "/orders", observed: "cut at 390px", blocks: true, next: "retry" },
+    ],
+  });
+  const body = renderReport({ repo: "o/r", kind: "change", reports: [builder, answered] }).body;
+
+  it("opens with the summary, then Failed (N), then Not checked (N), then one count line", () => {
+    const at = (s: string) => body.indexOf(s);
+    expect(at("### What changed")).toBeLessThan(at("### Failed (2)"));
+    expect(at("### Failed (2)")).toBeLessThan(at("### Not checked (2)"));
+    expect(at("### Not checked (2)")).toBeLessThan(at("**2 of 4 promises hold: 1 observed directly, 1 from tests only.**"));
+    expect(at("**2 of 4 promises hold")).toBeLessThan(at("<details>"));
+    expect(body).toContain("- Cap is enforced — a direct sign-up skips the cap");
+    expect(body).toContain("- the table is cut off (/orders) — cut at 390px");
+    expect(body).toContain("- Waitlist shows — no cap variable in the sandbox");
+    expect(body).toContain("- the cap needs a production value — needs the production cap value");
+  });
+
+  it("keeps passes, proof, focus and breakdown links inside the folded part", () => {
+    const folded = body.slice(body.indexOf("<details>"));
+    expect(folded).toContain("Sign-up works");
+    expect(folded).toContain("(seen directly)");
+    expect(folded).toContain("### Proof");
+    expect(folded).toContain("### Key things to focus on");
+    expect(folded).toContain("Technical breakdown");
+    expect(folded).toContain("the page flickers");
+    // Nothing above the fold repeats a pass.
+    const open = body.slice(0, body.indexOf("<details>"));
+    expect(open).not.toContain("Sign-up works");
+    expect(open).not.toContain("### Proof");
+    expect(folded).toContain("</details>");
+  });
+
+  it("has no Failed or Not checked section when nothing failed", () => {
+    const clean = renderReport({ repo: "o/r", kind: "change", reports: [builder, stored("verifier", { schema: "pr-report/1", summary: ["x"], blocks: [], answers: [{ promise: "p", answer: "holds", seen: "directly", evidence: "saw it" }] })] }).body;
+    expect(clean).not.toContain("### Failed");
+    expect(clean).not.toContain("### Not checked");
+    expect(clean).toContain("**1 of 1 promise holds: 1 observed directly, 0 from tests only.**");
   });
 });
 
