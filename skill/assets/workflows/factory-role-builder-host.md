@@ -361,6 +361,23 @@ pre-agent-steps:
       GH_TOKEN: ${{ steps.read-token.outputs.token }}
       WORK_ITEM: ${{ inputs.work_item }}
     run: bsf conflicts context "$WORK_ITEM" --out /tmp/gh-aw/agent/bsf/rebuild
+  # A work item that already has a pull request is continued on it: the agent
+  # starts on that PR's branch, so it commits there and pushes to the same PR.
+  # A dispatched run starts on the default branch, and gh-aw only checks out
+  # a PR for a pull_request event. Last before the agent, so no step above
+  # runs code from the branch; this step only moves git, it runs nothing.
+  - name: Put the workspace on the pull request's branch
+    if: inputs.pr_number != 0
+    shell: bash
+    env:
+      GH_TOKEN: ${{ steps.read-token.outputs.token }}
+      PR: ${{ inputs.pr_number }}
+    run: |
+      head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" -q .head.ref)
+      auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+      git -c "http.extraheader=$auth" fetch --no-tags origin "+refs/heads/$head:refs/remotes/origin/$head"
+      git checkout -q -B "$head" "origin/$head"
+      echo "The agent starts on $head, the branch of pull request #$PR."
 
 post-steps:
   # First, so the check and the status comment say the step ended before
