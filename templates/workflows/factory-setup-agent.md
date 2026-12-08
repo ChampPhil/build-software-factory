@@ -716,10 +716,13 @@ before you write, and check against it before you finish:
 
 ```bash
 /tmp/gh-aw/agent/bsf/bin/bsf report guide
-/tmp/gh-aw/agent/bsf/bin/bsf report breakdown-check --dir /tmp/gh-aw/agent/bsf/setup/report
+/tmp/gh-aw/agent/bsf/bin/bsf check --role setup
 ```
 
-Fix everything the check lists. What still falls short is shown on the PR.
+Fix everything the check lists; it also runs when you try to stop. If the
+report has something wrong or left undone, put it in `problems`: `what`,
+`blocks` (true stops the setup being called ready) and `next` (only the word
+`retry` or `needs_person`, the latter with `need`).
 
 ## Guardrails
 

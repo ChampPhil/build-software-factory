@@ -435,7 +435,7 @@ Run `/tmp/gh-aw/agent/bsf/bin/bsf report brief-check --dir /tmp/gh-aw/agent/bsf/
 ## Honesty
 
 - Never describe behavior you did not see in the diff, the code or a picture.
-- Verified means the verifier's report shows it, and you name the check. If its verdict is anything but `pass`, or an acceptance check was not exercised, put that first in `summary` and in a `focus` item.
+- Verified means the verifier's report shows it, and you name the check. If any promise is `broken` or `not_checked`, or an acceptance check was not exercised, put that first in `summary` and in a `focus` item.
 - Explain the other roles' text; do not paste it. Do not mention this briefing process or that you are an agent.
 
 End by calling the `noop` safe output with one line: how many files, diagrams and pictures the briefing covers.
