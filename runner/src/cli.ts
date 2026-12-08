@@ -75,6 +75,7 @@ import { runScorers, loadRubrics } from "./commands/score.js";
 import { readFileSync, appendFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync, rmSync } from "node:fs";
 import { specProblems, type SpecGateInput, type SpecLike } from "./commands/spec-gate.js";
 import { dirname, join } from "node:path";
+import { unmetNeeds } from "./lib/command-needs.js";
 import { fileURLToPath } from "node:url";
 
 /**
@@ -594,6 +595,21 @@ async function main(argv: readonly string[]): Promise<number> {
   if (first === undefined || args["help"] === true || first === "help") {
     process.stdout.write(USAGE);
     return 0;
+  }
+
+  // A command whose needs are not met stops here and says what is missing. It
+  // never carries on in a smaller mode: that hid a missing model key for as
+  // long as the factory has run. The needs are written down in one table.
+  // Under the test runner the environment is the test's own, so it is skipped.
+  if (process.env["VITEST"] === undefined) {
+    const unmet = unmetNeeds(command, args, process.env, (p) => {
+      try {
+        return statSync(p).isDirectory() ? "dir" : "file";
+      } catch {
+        return null;
+      }
+    });
+    if (unmet.length > 0) die(unmet.join("\n"));
   }
 
   switch (first) {
@@ -1597,11 +1613,14 @@ async function factoryConfig(): Promise<FactoryConfig> {
 
 /**
  * The factory's one cheap model call, for judging and rewriting text a person
- * will read. Null when the step has no key, in which case text is shown as written.
+ * will read. There is no mode without it: a step with no key is a factory
+ * fault, and the command table stops such a step before it gets here. This
+ * check is the same rule for a caller that skipped the table.
  */
-async function cheapComplete(): Promise<import("./commands/chief-of-staff.js").Complete | null> {
+async function cheapComplete(): Promise<import("./commands/chief-of-staff.js").Complete> {
   const key = process.env["ANTHROPIC_API_KEY"] ?? "";
-  return key === "" ? null : (await import("./commands/chief-of-staff.js")).anthropicComplete(key, modelFor(await factoryConfig(), "judge"));
+  if (key === "") die("the model key (ANTHROPIC_API_KEY) is not set, and this command needs it to judge and shorten the text people read. This step was not given the key, which is a fault in the factory's workflow, not in your repository.");
+  return (await import("./commands/chief-of-staff.js")).anthropicComplete(key, modelFor(await factoryConfig(), "judge"));
 }
 
 function nowIso(): string {
@@ -1720,7 +1739,11 @@ async function budgetState(cfg: FactoryConfig, gh: GitHub): Promise<BudgetState>
  */
 async function chiefOfStaff(cfg: FactoryConfig, gh: GitHub): Promise<{ router?: import("./commands/routing-run.js").Router }> {
   const key = process.env["ANTHROPIC_API_KEY"];
-  if (key === undefined || key === "") return {};
+  if (key === undefined || key === "") {
+    // Only a developer's own machine may go without: inside Actions the command table has already stopped a step with no key.
+    if (process.env["GITHUB_ACTIONS"] === "true") die("the model key (ANTHROPIC_API_KEY) is not set, so requests cannot be routed. This step was not given the key, which is a fault in the factory's workflow.");
+    return {};
+  }
   if (pausedPipelines(await budgetState(cfg, gh)).includes("product_work")) return {};
   const { anthropicComplete } = await import("./commands/chief-of-staff.js");
   const model = modelFor(cfg, "chief_of_staff");
@@ -2172,7 +2195,7 @@ ${words.reason}. ${words.action}.
     if (third === undefined || typeof args["step"] !== "string") die("usage: bsf run fail-step WORK_ITEM --step triage");
     const { failStep } = await import("./commands/run-lifecycle.js");
     const gh = new GitHub({ repo: requireRepo() });
-    // The explainer's one cheap model call; without the key the facts alone are used.
+    // The explainer's one cheap model call. There is no facts-only mode: a step with no key stops.
     const complete = await cheapComplete();
     const r = await failStep({ gh, workItem: third, step: args["step"], runId: process.env["GITHUB_RUN_ID"] ?? "", now: new Date().toISOString(), complete });
     process.stdout.write(`${r.action}: ${r.reason}\n`);

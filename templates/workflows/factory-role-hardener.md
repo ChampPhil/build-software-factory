@@ -362,6 +362,7 @@ post-steps:
     shell: bash
     env:
       GH_TOKEN: ${{ steps.write-token.outputs.token }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       WORK_ITEM: ${{ inputs.work_item }}
       ATTEMPT: ${{ inputs.attempt }}
     run: bsf report store --role hardener --dir /tmp/gh-aw/agent/bsf/report --work-item "$WORK_ITEM" --attempt "$ATTEMPT"

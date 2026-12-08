@@ -2924,8 +2924,8 @@ export async function failStep(opts: {
   readonly runId: string;
   readonly now: string;
   readonly jobs?: readonly JobSummary[];
-  /** One cheap model call that explains a failure; without it the facts alone are used. */
-  readonly complete?: Complete | null;
+  /** One cheap model call that explains a failure. Required: a step with no model is stopped before it gets here. */
+  readonly complete: Complete;
 }): Promise<FailStepReport> {
   const jobs =
     opts.jobs ??
@@ -2963,7 +2963,7 @@ export async function failStep(opts: {
     capped === null && !saidIncomplete && rejectionDetail === null
       ? await gatherEvidence({ gh: opts.gh, step: opts.step, jobs, recorded: null })
       : null;
-  const explained: Explanation | null = evidence === null ? null : await explainFailure(evidence, opts.complete ?? null);
+  const explained: Explanation | null = evidence === null ? null : await explainFailure(evidence, opts.complete);
   // Only a person, the account owner or time can clear these. Trying again changes nothing.
   const holds = explained !== null && (explained.who === "you" || explained.who === "account" || explained.who === "wait");
 

@@ -138,10 +138,9 @@ export function factsOnly(e: FailureEvidence): Explanation {
  * Explain a failure: the model when it can be reached, the facts when not.
  *
  * @param e - the evidence
- * @param complete - one model call, or null when no key is set
+ * @param complete - one model call. There is no mode without it; a model that errors or answers badly falls back to the facts, which say so
  */
-export async function explainFailure(e: FailureEvidence, complete: Complete | null): Promise<Explanation> {
-  if (complete === null) return factsOnly(e);
+export async function explainFailure(e: FailureEvidence, complete: Complete): Promise<Explanation> {
   const ask = async (extra: string): Promise<Explanation | null> => {
     const done = await complete(SYSTEM, `Evidence (JSON):\n${JSON.stringify(e)}${extra}`);
     return done === null || done.error !== undefined ? null : parseExplanation(done.text);
