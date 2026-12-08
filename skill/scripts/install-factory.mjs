@@ -96,8 +96,16 @@ function branchStep(root, update, opts = {}) {
   if (!names.has(current)) return { branch: current, created: false, note: null };
   if (opts.dryRun) return { branch: current, created: false, note: `would create a branch: ${current} is the default branch` };
   const base = update ? "factory/update" : "factory/install";
+  // A name is taken when a local branch has it or the remote does: a branch
+  // left behind by an earlier, merged upgrade would make the push fail. A
+  // shallow or single-branch clone has no copy of the remote's branches, so
+  // ask the remote itself.
+  const remote = new Set(
+    tryGit("ls-remote", "--heads", "origin").split("\n").map((l) => l.split("refs/heads/")[1]).filter(Boolean),
+  );
+  const taken = (n) => remote.has(n) || tryGit("rev-parse", "--verify", "-q", `refs/heads/${n}`) !== "";
   let name = base;
-  for (let n = 2; tryGit("rev-parse", "--verify", "-q", `refs/heads/${name}`) !== "" ; n++) name = `${base}-${n}`;
+  for (let n = 2; taken(name); n++) name = `${base}-${n}`;
   git("checkout", "-q", "-b", name);
   return { branch: name, created: true, note: `${current} is the default branch, so the install wrote to a new branch, ${name}` };
 }

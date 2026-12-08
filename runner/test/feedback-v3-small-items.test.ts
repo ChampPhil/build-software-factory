@@ -135,6 +135,19 @@ describe("F2: the installer never writes to the default branch", () => {
     expect(install(e, "--no-branch").status).toBe(0);
     expect(head(e)).toBe("main");
   }, 60_000);
+  it("does not reuse a branch name the remote still has, even from a shallow clone", () => {
+    const src = repo("main");
+    execFileSync("git", ["branch", "factory/install"], { cwd: src, stdio: "ignore" });
+    const bare = mkdtempSync(join(tmpdir(), "bsf-bare-"));
+    made.push(bare);
+    execFileSync("git", ["clone", "-q", "--bare", src, join(bare, "r.git")], { stdio: "ignore" });
+    const d = join(mkdtempSync(join(tmpdir(), "bsf-shallow-")), "c");
+    made.push(dirname(d));
+    execFileSync("git", ["clone", "-q", "--depth=1", `file://${join(bare, "r.git").replace(/\\/g, "/")}`, d], { stdio: "ignore" });
+    const r = install(d);
+    expect(r.status, r.stderr).toBe(0);
+    expect(head(d)).toBe("factory/install-2");
+  }, 60_000);
   it("does not switch on a dry run", () => {
     const d = repo("main");
     expect(install(d, "--dry-run").status).toBe(0);
