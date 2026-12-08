@@ -83,6 +83,7 @@ export async function checkCommand(
   args: Readonly<Record<string, string | boolean>>,
   out: (text: string) => void = (t) => process.stdout.write(t),
   stdin: () => { session_id?: string } = readHookInput,
+  deps: Parameters<typeof checkRole>[2] = {},
 ): Promise<number> {
   const role = args["role"];
   if (typeof role !== "string" || !(OUTPUT_ROLES as readonly string[]).includes(role)) {
@@ -94,7 +95,7 @@ export async function checkCommand(
     // A broken check must never trap the agent: any failure here lets it stop.
     try {
       const input = stdin();
-      const faults = await checkRole(role as OutputRole, root);
+      const faults = await checkRole(role as OutputRole, root, deps);
       const answer = hookAnswer(faults.length === 0 ? "" : formatFaults(faults), input.session_id ?? "session", root);
       if (answer !== null) out(`${answer}\n`);
     } catch {
@@ -102,7 +103,7 @@ export async function checkCommand(
     }
     return 0;
   }
-  const faults = await checkRole(role as OutputRole, root);
+  const faults = await checkRole(role as OutputRole, root, deps);
   if (faults.length === 0) {
     const kinds = outputsOf(role as OutputRole).map((o) => o.spec.id).join(", ");
     out(`every file you wrote is in the right shape (${role} writes: ${kinds})\n`);
