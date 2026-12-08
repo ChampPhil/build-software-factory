@@ -24768,7 +24768,7 @@ ${listenNote}`),
   if (!listenBlocked && !stoppedEarly && opts.until !== "sign_in" && probes === void 0 && (m.dependencies ?? []).length > 0) {
     probes = (m.dependencies ?? []).map((d) => ({ dependency: d.name, path: d.probe?.url ?? d.probe?.path ?? "", signed_in: d.probe?.signed_in ?? false, ok: false, status: "failed", detail: "the app did not answer, so nothing was probed" }));
   }
-  const named = namesFromBootLog(steps2.map((s) => s.tail).join("\n"));
+  const named2 = namesFromBootLog(steps2.map((s) => s.tail).join("\n"));
   const measured = reachedTier(steps2, appStatus !== null && appStatus < 500, shot !== null);
   const reached = opts.until === void 0 ? measured : "static";
   const failedSteps = steps2.filter((s) => !s.ok);
@@ -24796,8 +24796,8 @@ ${listenNote}`),
     ...checks.length === 0 ? {} : { checks },
     ...signIn === void 0 ? {} : { sign_in: signIn },
     ...probes === void 0 ? {} : { probes },
-    ...named.missing.length === 0 ? {} : { return_to_screen: named.missing },
-    ...named.rejected.length === 0 ? {} : { rejected_names: named.rejected },
+    ...named2.missing.length === 0 ? {} : { return_to_screen: named2.missing },
+    ...named2.rejected.length === 0 ? {} : { rejected_names: named2.rejected },
     phases: runner.phases,
     wall_seconds: wall,
     unattributed_seconds: Math.max(0, Math.round((wall - attributed) * 10) / 10),
@@ -27695,13 +27695,13 @@ function checksOutcome(checks) {
   const judged2 = newest(checks).filter((c) => !c.name.startsWith(LIVE_CHECK_PREFIX));
   const bad = judged2.filter((c) => c.status === "completed" && (FAILED.has(c.conclusion ?? "") || c.name.startsWith("factory/") && c.conclusion === "cancelled"));
   const ours = bad.filter((c) => c.name.startsWith("factory/"));
-  const named = (ours.length > 0 ? ours : bad).map((c) => {
+  const named2 = (ours.length > 0 ? ours : bad).map((c) => {
     const gates = c.name === "factory/gates" ? [...(c.output?.summary ?? "").matchAll(/^(\w+): planned, .* FAILED$/gm)].map((m) => m[1] === "agent" ? "agent verification" : m[1]) : [];
     return gates.length === 0 ? c.name : `${c.name} (${gates.join(", ")})`;
   });
   const running = judged2.some((c) => c.status !== "completed");
   const reported = judged2.some((c) => c.name === "factory/gates" && c.status === "completed");
-  return { state: bad.length > 0 ? "failed" : running || !reported ? "pending" : "passed", failed: named.sort(), running };
+  return { state: bad.length > 0 ? "failed" : running || !reported ? "pending" : "passed", failed: named2.sort(), running };
 }
 function checkLines(checks) {
   const lines = [];
@@ -30288,16 +30288,16 @@ function withVerdictCaptions(report) {
 function attachRecordings(report, items) {
   if (items.length === 0) return report;
   const bySource = new Map(items.map((i) => [i.source, i]));
-  const named = /* @__PURE__ */ new Set();
+  const named2 = /* @__PURE__ */ new Set();
   const blocks = report.blocks.map((b) => {
     if (b.type !== "file") return b;
     const item = bySource.get(b.file);
     if (item === void 0) return b;
-    named.add(item.source);
+    named2.add(item.source);
     const poster = item.poster ?? b.poster;
     return { type: "file", file: item.file, caption: b.caption, ...poster === void 0 ? {} : { poster } };
   });
-  const added = items.filter((i) => !named.has(i.source)).map((i) => ({
+  const added = items.filter((i) => !named2.has(i.source)).map((i) => ({
     type: "file",
     file: i.file,
     caption: `Screen recording of the running app (${i.source.replace(/^.*\//, "").replace(/\.[^.]+$/, "")})`,
@@ -30500,8 +30500,8 @@ function proofGaps(reports, facts) {
   }
   const gaps = [];
   if (facts.addedMarkdown !== void 0) {
-    const named = new Set((facts.namedPaths ?? []).map(normPath));
-    const stray = [...facts.addedMarkdown].map(normPath).filter((p) => p.toLowerCase().endsWith(".md") && !named.has(p)).sort();
+    const named2 = new Set((facts.namedPaths ?? []).map(normPath));
+    const stray = [...facts.addedMarkdown].map(normPath).filter((p) => p.toLowerCase().endsWith(".md") && !named2.has(p)).sort();
     for (const p of stray) gaps.push(`added markdown the request did not name: ${p}`);
   }
   return gaps;
@@ -30786,7 +30786,7 @@ async function publishReport(opts) {
   const gates = opts.gates ?? (pull === null ? { done: false, agentPlanned: null } : await gatesState(opts.gh, pull.head.sha));
   const plan = proofPlan({ pipeline: item?.pipeline, reports, head: pull?.head.sha ?? null, gates });
   const fromDiff = pullFiles.filter((f) => f.status !== "removed" && f.filename.replace(/\\/g, "/").startsWith(`${VERIFICATION_DIR}/`)).map((f) => f.filename);
-  const named = [
+  const named2 = [
     ...item?.spec?.files ?? [],
     ...filesNamedIn(typeof item?.body === "string" ? item.body : "")
   ];
@@ -30802,7 +30802,7 @@ async function publishReport(opts) {
       pullBody: pull?.body ?? null,
       verificationFiles: [.../* @__PURE__ */ new Set([...fromDiff, ...listVerification(process.cwd())])],
       addedMarkdown: pullFiles.filter((f) => f.status === "added" && f.filename.toLowerCase().endsWith(".md")).map((f) => f.filename),
-      namedPaths: named
+      namedPaths: named2
     },
     fallbackSummary: fallbackSummaryFor(item, changedPaths4),
     footer: opts.footer ?? `Work item ${opts.workItem}`,
@@ -31079,8 +31079,8 @@ function judged(verifier, promises, others) {
   });
   const written = new Map((verifier.report.findings ?? []).map((f) => [f.check.trim().toLowerCase(), f]));
   const fromDecision = decision.failed.map((f) => written.get(f.what.trim().toLowerCase()) ?? { check: f.what, expected: f.what, observed: f.why, ...f.files === void 0 ? {} : { evidence: f.files } });
-  const named = new Set(fromDecision.map((f) => f.check));
-  const extra = decision.failed.length === 0 ? [] : (verifier.report.findings ?? []).filter((f) => !named.has(f.check));
+  const named2 = new Set(fromDecision.map((f) => f.check));
+  const extra = decision.failed.length === 0 ? [] : (verifier.report.findings ?? []).filter((f) => !named2.has(f.check));
   return {
     verdict: decision.verdict,
     findings: decision.verdict === "fail" ? [...fromDecision, ...extra] : [],
@@ -36606,21 +36606,40 @@ var init_budget = __esm({
 });
 
 // src/lib/models.ts
+function modelOrStandIn(cfg, role) {
+  const own = named(cfg, role);
+  if (own !== void 0) return own;
+  const stand = STAND_INS[role];
+  return stand === void 0 ? void 0 : modelOrStandIn(cfg, stand);
+}
 function modelFor(cfg, role) {
-  const named = cfg?.models?.[role];
-  if (typeof named === "string" && named.trim() !== "") return named.trim();
+  const m = modelOrStandIn(cfg, role);
+  if (m !== void 0) return m;
   throw new Error(`factory.yaml names no model for "${role}". Set models.${role} in .factory/definition/factory.yaml.`);
 }
 function modelForAny(cfg, roles) {
   for (const role of roles) {
-    const named = cfg?.models?.[role];
-    if (typeof named === "string" && named.trim() !== "") return named.trim();
+    const m = modelOrStandIn(cfg, role);
+    if (m !== void 0) return m;
   }
   throw new Error(`factory.yaml names no model for "${roles[0]}"${roles.length > 1 ? ` (or ${roles.slice(1).map((r) => `"${r}"`).join(", ")})` : ""}. Set models.${roles[0]} in .factory/definition/factory.yaml.`);
 }
+var STAND_INS, named;
 var init_models = __esm({
   "src/lib/models.ts"() {
     "use strict";
+    STAND_INS = {
+      // 0.9.0: the briefer writes the brief the spec used to write.
+      briefer: "spec",
+      // 1.0.0: the one cheap call that judges text for a reader, as triage is.
+      judge: "triage",
+      // 1.0.0: reads the code and builds the repository's picture, as the builder does.
+      picture: "builder"
+    };
+    named = (cfg, role) => {
+      const m = cfg?.models?.[role];
+      return typeof m === "string" && m.trim() !== "" ? m.trim() : void 0;
+    };
   }
 });
 
@@ -37588,8 +37607,8 @@ function withSecureOrigin(current, origin = APP_ORIGIN) {
 `;
   const launch = objectAt(browser, "launchOptions");
   const args = Array.isArray(launch["args"]) ? launch["args"].filter((a) => typeof a === "string") : [];
-  const named = args.filter((a) => a.startsWith(SECURE_FLAG)).flatMap((a) => a.slice(SECURE_FLAG.length).split(","));
-  const origins = [...new Set([...named, origin].filter(Boolean))];
+  const named2 = args.filter((a) => a.startsWith(SECURE_FLAG)).flatMap((a) => a.slice(SECURE_FLAG.length).split(","));
+  const origins = [...new Set([...named2, origin].filter(Boolean))];
   const launchOptions = {
     ...launch,
     channel: launch["channel"] ?? BROWSER_CHANNEL,
@@ -81148,8 +81167,8 @@ function lockFinding(f) {
 function rolesOf(config) {
   const models = config?.models;
   if (models === void 0 || models === null) return ROLES;
-  const named = ROLES.filter((r) => models[r] !== void 0);
-  return named.length === 0 ? ROLES : named;
+  const named2 = ROLES.filter((r) => models[r] !== void 0);
+  return named2.length === 0 ? ROLES : named2;
 }
 var SCORED_PIPELINES = ["product_work", "gardening", "hardening"];
 function rubricsOf(config) {
@@ -88303,8 +88322,7 @@ async function modelsCommand() {
     return 1;
   }
   for (const r of roles) setOutput(`model_${r}`, models[r] ?? "");
-  setOutput("model_briefer", models["briefer"] ?? models["spec"] ?? "");
-  setOutput("model_picture", models["picture"] ?? models["builder"] ?? "");
+  for (const r of Object.keys(STAND_INS)) setOutput(`model_${r}`, modelOrStandIn(cfg, r) ?? "");
   setOutput("garden_max_prs", String(cfg.pipelines?.["gardening"]?.max_prs_per_run ?? 5));
   for (const r of roles) process.stdout.write(`${r}: ${models[r] ?? ""}
 `);
@@ -88447,9 +88465,9 @@ async function localHookCommand(args) {
   const repoPath = typeof args["repo-path"] === "string" ? args["repo-path"] : process.cwd();
   const repo = typeof args["repo"] === "string" ? args["repo"] : process.env["GITHUB_REPOSITORY"];
   const agents = await Promise.resolve().then(() => (init_local_hook_agents(), local_hook_agents_exports));
-  const named = args["agent"];
-  if (named !== void 0 && !agents.isHookAgent(named)) {
-    die(`unknown agent ${String(named)}. One of: ${agents.HOOK_AGENTS.join(", ")}`);
+  const named2 = args["agent"];
+  if (named2 !== void 0 && !agents.isHookAgent(named2)) {
+    die(`unknown agent ${String(named2)}. One of: ${agents.HOOK_AGENTS.join(", ")}`);
   }
   if (args["detect"] === true) {
     const found = agents.detectAgents(agents.realEnv(), repoPath);
@@ -88460,7 +88478,7 @@ async function localHookCommand(args) {
   if (args["install"] === true || args["uninstall"] === true) {
     const env = agents.realEnv();
     if (args["uninstall"] === true) {
-      const results = named === void 0 ? agents.uninstallAll(env, repoPath) : [agents.uninstallAgent(named, { env, repoPath })];
+      const results = named2 === void 0 ? agents.uninstallAll(env, repoPath) : [agents.uninstallAgent(named2, { env, repoPath })];
       const changed = results.filter((r) => r.changed);
       if (changed.length === 0) {
         process.stdout.write("the correction hook is not installed here\n");
@@ -88477,7 +88495,7 @@ async function localHookCommand(args) {
         `${repo} is public. What you correct an agent on would be written into work items and Actions runs anyone can read. Run again with --allow-public if that is fine, or use a private repo.`
       );
     }
-    const targets = named === void 0 ? agents.detectAgents(env, repoPath) : [named];
+    const targets = named2 === void 0 ? agents.detectAgents(env, repoPath) : [named2];
     if (targets.length === 0) {
       process.stdout.write("no coding agent found on this computer, so there is nothing to install the hook into\n");
       return 0;
@@ -88525,7 +88543,7 @@ async function localHookCommand(args) {
     }
     return 0;
   }
-  const agent = typeof named === "string" && agents.isHookAgent(named) ? named : "claude-code";
+  const agent = typeof named2 === "string" && agents.isHookAgent(named2) ? named2 : "claude-code";
   if (agent === "cursor") process.stdout.write('{"continue":true}');
   if (agent === "gemini-cli") process.stdout.write("{}");
   try {

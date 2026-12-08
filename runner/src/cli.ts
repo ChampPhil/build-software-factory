@@ -59,7 +59,7 @@ import {
 } from "./commands/budget.js";
 import { loadFactory, trustedRoot } from "./lib/config.js";
 import { limit } from "./lib/limits.js";
-import { modelFor } from "./lib/models.js";
+import { modelFor, modelOrStandIn, STAND_INS } from "./lib/models.js";
 import { reportApiCalls } from "./lib/apicalls.js";
 import { startSandbox, loadManifest, loadManifestAt, trialSandbox, freezeManifest, needsHost, servesOnHost, serveOnHost, closedEnv, trialMet } from "./commands/sandbox.js";
 import { fetchWorkItem, writeSpec, fetchArtifact, storeMedia } from "./commands/role-io.js";
@@ -4397,10 +4397,8 @@ async function modelsCommand(): Promise<number> {
     return 1;
   }
   for (const r of roles) setOutput(`model_${r}`, models[r] ?? "");
-  // A factory set up before the briefer existed names no model for it; the
-  // spec's, which is the one chosen for writing, stands in until it does.
-  setOutput("model_briefer", models["briefer"] ?? models["spec"] ?? "");
-  setOutput("model_picture", models["picture"] ?? models["builder"] ?? "");
+  // A role a later release added borrows its stand-in's model until factory.yaml names one.
+  for (const r of Object.keys(STAND_INS)) setOutput(`model_${r}`, modelOrStandIn(cfg, r) ?? "");
   setOutput("garden_max_prs", String(cfg.pipelines?.["gardening"]?.max_prs_per_run ?? 5));
   for (const r of roles) process.stdout.write(`${r}: ${models[r] ?? ""}\n`);
   return 0;

@@ -10,6 +10,17 @@
 import { execFileSync } from "node:child_process";
 
 const [repo, flag] = process.argv.slice(2);
+if (repo === "--help" || repo === "-h") {
+  console.log(`Clear the factory's records for a clean restart, keeping what setup decided.
+
+  node restart-records.mjs OWNER/REPO           print what it keeps and the old SHAs; change nothing
+  node restart-records.mjs OWNER/REPO --apply   do it
+
+Keeps env/ (setup's records) and budget.json (this month's spend) on
+refs/factory/data. Everything else there, everything on refs/factory/media,
+and every refs/factory/live/* ref is cleared.`);
+  process.exit(0);
+}
 if (!/^[\w.-]+\/[\w.-]+$/.test(repo ?? "")) { console.error("usage: node restart-records.mjs OWNER/REPO [--apply]"); process.exit(2); }
 const apply = flag === "--apply";
 const gh = (args, input) => JSON.parse(execFileSync("gh", ["api", ...args], { encoding: "utf8", input, stdio: ["pipe", "pipe", "pipe"] }) || "null");
