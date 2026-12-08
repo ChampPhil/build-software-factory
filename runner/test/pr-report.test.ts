@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { renderReport, renderBlock, readReportFile, attachRecordings, needsVideo, proofGaps, MARKER, CONTINUED_MARKER, type StoredReport } from "../src/commands/pr-report.js";
+import { renderReport, renderBlock, readReportFile, attachRecordings, needsVideo, MARKER, CONTINUED_MARKER, type StoredReport } from "../src/commands/pr-report.js";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -92,6 +92,15 @@ describe("the factory/pr-report check's findings", () => {
   });
 });
 
+describe("files a person must review", () => {
+  it("names them in one plain line near the top, and says nothing when there are none", () => {
+    const withFiles = renderReport({ repo: "o/r", kind: "change", reports: [builder, verifier], reviewFiles: ["package.json", "ci/deploy.yml"] }).body;
+    expect(withFiles).toContain("A person needs to review these files: `package.json`, `ci/deploy.yml`.");
+    expect(withFiles.indexOf("A person needs to review")).toBeLessThan(withFiles.indexOf("### What changed"));
+    expect(renderReport({ repo: "o/r", kind: "change", reports: [builder, verifier] }).body).not.toContain("A person needs to review");
+  });
+});
+
 describe("the short PR: what changed, what failed, what was not checked, one count, then everything else folded", () => {
   const answered = stored("verifier", {
     schema: "pr-report/1",
@@ -147,21 +156,7 @@ describe("the short PR: what changed, what failed, what was not checked, one cou
 });
 
 describe("the proof a product or gardening pull request must show", () => {
-  const facts = (over: Record<string, unknown> = {}) => ({
-    pipeline: "product_work" as const,
-    pullBody: "",
-    verificationFiles: [] as string[],
-    addedMarkdown: [] as string[],
-    namedPaths: [] as string[],
-    ...over,
-  });
-
-  it("clears product work that has a screenshot, a side-effect proof, and a diagram", () => {
-    const gaps = proofGaps([builder, verifier], facts());
-    expect(gaps).toEqual([]);
-    const rendered = renderReport({ repo: "o/r", kind: "change", reports: [builder, verifier], proof: facts() });
-    expect(rendered.problems.filter((p) => p.startsWith("a product pull request"))).toEqual([]);
-  });
+  const facts = { pipeline: "product_work" as const };
 
   it("does not demand more than a video from product work", () => {
     const video = stored("builder", {
@@ -172,63 +167,15 @@ describe("the proof a product or gardening pull request must show", () => {
       technical: "t.md",
       conceptual: "c.md",
     });
-    const rendered = renderReport({ repo: "o/r", kind: "change", reports: [video], proof: facts() });
+    const rendered = renderReport({ repo: "o/r", kind: "change", reports: [video], proof: facts });
     // No proof is mandated (FEEDBACK_V3 14.1): a video alone is allowed.
     expect(rendered.problems.filter((p) => p.startsWith("a product pull request"))).toEqual([]);
     expect(rendered.problems.join(" ")).not.toContain("there is no proof");
   });
 
-  it("accepts a mermaid fence, a markdown image, and a verification file", () => {
-    const thin = stored("builder", {
-      schema: "pr-report/1",
-      summary: ["Shown."],
-      blocks: [],
-      focus: [{ title: "The table", detail: "It filters." }],
-      technical: "t.md",
-      conceptual: "c.md",
-    });
-    const gaps = proofGaps([thin], facts({
-      pullBody: "![the table](https://example.com/shot.png)\n\n```mermaid\nflowchart LR\n  A-->B\n```\n",
-      verificationFiles: [".factory/verification/response.json"],
-    }));
-    expect(gaps).toEqual([]);
-  });
-
-  it("accepts a diagram file under the verification directory", () => {
-    const gaps = proofGaps([], facts({
-      verificationFiles: [
-        ".factory/verification/screenshot.png",
-        ".factory/verification/trace.log",
-        ".factory/verification/diagram.mmd",
-      ],
-    }));
-    expect(gaps).toEqual([]);
-  });
-
-  it("does not require before and after for gardening (no proof is mandated)", () => {
-    const one = stored("builder", {
-      schema: "pr-report/1",
-      summary: ["Tidied."],
-      blocks: [{ type: "file", file: "after.png", caption: "After" }],
-    });
-    expect(proofGaps([one], facts({ pipeline: "gardening" }))).toEqual([]);
-    const video = stored("verifier", {
-      schema: "pr-report/1",
-      summary: ["Tidied."],
-      blocks: [{ type: "file", file: "before.mp4", caption: "Before" }],
-    });
-    expect(proofGaps([one, video], facts({ pipeline: "gardening" }))).toEqual([]);
-    expect(proofGaps([one], facts({
-      pipeline: "gardening",
-      verificationFiles: [".factory/verification/before/notes.md", ".factory/verification/after/notes.md"],
-    }))).toEqual([]);
-  });
-
-  it("fails a new markdown file the request did not name", () => {
-    expect(proofGaps([builder, verifier], facts({ addedMarkdown: ["NOTES.md", "docs/guide.md"], namedPaths: ["docs/guide.md"] }))).toEqual([
-      "added markdown the request did not name: NOTES.md",
-    ]);
-    expect(proofGaps([builder, verifier], facts({ addedMarkdown: ["docs/guide.md"], namedPaths: ["docs/guide.md"] }))).toEqual([]);
+  it("does not fail a new markdown file: what a change may add is the repository's own rule", () => {
+    const rendered = renderReport({ repo: "o/r", kind: "change", reports: [builder, verifier], proof: facts });
+    expect(rendered.problems.join(" ")).not.toContain("added markdown");
   });
 });
 

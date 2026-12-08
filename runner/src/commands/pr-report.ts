@@ -4,7 +4,6 @@ import { checkBreakdownDir } from "./breakdown.js";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize, sep } from "node:path";
 import type { GitHub } from "../lib/github.js";
-import { filesNamedIn } from "../lib/scope.js";
 import { loadManifest } from "./sandbox.js";
 import { MEDIA_REF } from "../lib/dataref.js";
 import { FactoryStore, json, workItemPath } from "../lib/store.js";
@@ -304,7 +303,7 @@ export async function fitReport(raw: PrReport, rewriter: Rewriter | null): Promi
     const limit = Number(e.params?.["limit"]);
     const what = labelOf(e.path);
     if (e.path === "/summary" && Array.isArray(list) && list.every((l) => typeof l === "string")) {
-      const joined = rewriter === null ? null : await rewriter.fewer(list as string[], limit, what);
+      const joined = rewriter === null ? null : await rewriter.fewer(list, limit, what);
       if (joined === null) unresolved.push(say.tooManyLines(what, list.length, limit));
       else {
         rewritten.push(say.rewroteToFit(what));
@@ -572,22 +571,12 @@ export const VERIFICATION_DIR = ".factory/verification";
  * What the proof check reads besides the role reports.
  *
  * Nothing is required of a pull request's proof: a change that has nothing to
- * watch says so. Only added markdown the request did not name is reported here.
+ * watch says so. What files a change may add is decided by the repository's
+ * own rules, not by a fixed rule here.
  */
 export interface ProofFacts {
   /** The work item's pipeline. Only product work and gardening add the checklist. */
   readonly pipeline?: string;
-  /** The pull request body, where a mermaid fence or a markdown image can count. */
-  readonly pullBody?: string | null;
-  /**
-   * Files under `.factory/verification/` on the pull request head: the diff,
-   * plus the same directory when this checkout is that head.
-   */
-  readonly verificationFiles?: readonly string[];
-  /** Files the pull request added. A new `.md` the request did not name fails. */
-  readonly addedMarkdown?: readonly string[];
-  /** Paths the request named: `spec.files` plus files named in the work item body. */
-  readonly namedPaths?: readonly string[];
 }
 
 /**
@@ -619,106 +608,10 @@ export function listVerification(root: string): string[] {
   return out;
 }
 
-/**
- * Proof the factory/pr-report check still requires.
- *
- * Accepted artifacts, in this order, and deduped by path:
- * a role-report image is a screenshot, a non-image non-video file is a
- * side-effect proof, and a diagram block is a diagram. A video is none of
- * those. A ```mermaid fence in the pull request body is a diagram when no
- * diagram was already found, and a markdown image whose URL ends in
- * png, jpg, jpeg, webp, gif, or svg is a screenshot on the same terms.
- * Under `.factory/verification/`, an image or `screenshot.*` is a screenshot,
- * `diagram.*`, `*.mmd`, or `*.mermaid` is a diagram, and `side-effect.*`,
- * `effect.*`, `response.*`, `trace.*`, `*.log`, or a text file
- * (json, txt, log, html, xml, csv, yaml, yml) is a side-effect proof.
- * Gardening passes with two of those proofs, or with a `before` path and a
- * distinct `after` path (a path segment, not the prefix of "beforehand").
- * An added markdown file fails unless its path is exactly one the request named.
- *
- * @param reports - the stored role reports
- * @param facts - the pull request body, verification files, and named paths
- */
-export function proofGaps(
-  reports: readonly { readonly role: string; readonly report: { readonly blocks: readonly Block[] } }[],
-  facts: ProofFacts,
-): string[] {
-  const screenshots = new Set<string>();
-  const sides = new Set<string>();
-  const diagrams = new Set<string>();
-  const placed: string[] = [];
-  const take = (kind: "screenshot" | "side" | "diagram" | "video" | null, key: string): void => {
-    if (kind === "screenshot") screenshots.add(key);
-    else if (kind === "side") sides.add(key);
-    else if (kind === "diagram") diagrams.add(key);
-  };
-  reports.forEach((r, ri) => {
-    r.report.blocks.forEach((b, bi) => {
-      const kind = blockKind(b);
-      const key = b.type === "file" ? normPath(b.file) : `diagram:${ri}:${bi}`;
-      take(kind, key);
-      if (b.type === "file" && kind !== "video") placed.push(normPath(b.file));
-    });
-  });
-  for (const file of facts.verificationFiles ?? []) {
-    const path = normPath(file);
-    const kind = verificationKind(path);
-    take(kind, path);
-    if (kind !== "video") placed.push(path);
-  }
-  const body = facts.pullBody ?? "";
-  if (diagrams.size === 0 && /```mermaid\b/.test(body)) diagrams.add("diagram:body");
-  if (screenshots.size === 0 && /!\[[^\]]*\]\([^)\s]+\.(?:png|jpe?g|webp|gif|svg)(?:[?#][^)]*)?\)/i.test(body)) {
-    screenshots.add("screenshot:body");
-  }
-
-  const gaps: string[] = [];
-  // No proof is mandated (FEEDBACK_V3 14.1 item 2): a docs edit, a refactor under tests or a config change may have nothing to watch.
-  // What is checked is that proof which IS attached is honest, not how much of it there is.
-  if (facts.addedMarkdown !== undefined) {
-    const named = new Set((facts.namedPaths ?? []).map(normPath));
-    const stray = [...facts.addedMarkdown]
-      .map(normPath)
-      .filter((p) => p.toLowerCase().endsWith(".md") && !named.has(p))
-      .sort();
-    for (const p of stray) gaps.push(`added markdown the request did not name: ${p}`);
-  }
-  return gaps;
-}
-
-/** A role-report block's place in the proof checklist. A video fills none of the required places. */
-function blockKind(b: Block): "screenshot" | "side" | "diagram" | "video" | null {
-  if (b.type === "diagram") return "diagram";
-  const ext = extname(b.file).toLowerCase();
-  if (VIDEO_EXT.has(ext)) return "video";
-  if (IMAGE_EXT.has(ext)) return "screenshot";
-  if (ext === ".mmd" || ext === ".mermaid") return "diagram";
-  if (ext === ".md") return null;
-  return "side";
-}
-
-/**
- * What a file under `.factory/verification/` counts as.
- *
- * An image or `screenshot.*` is a screenshot. `diagram.*`, `*.mmd`, and
- * `*.mermaid` are diagrams. A named side-effect file, a log, or another text
- * file is a side-effect proof. A video and a markdown file count as neither.
- *
- * @param path - the file's path, already using forward slashes
- */
-function verificationKind(path: string): "screenshot" | "side" | "diagram" | "video" | null {
-  const ext = extname(path).toLowerCase();
-  const base = path.split("/").pop() ?? path;
-  if (VIDEO_EXT.has(ext)) return "video";
-  if (IMAGE_EXT.has(ext) || /^screenshot\./i.test(base)) return "screenshot";
-  if (/^diagram\./i.test(base) || ext === ".mmd" || ext === ".mermaid") return "diagram";
-  if (/^(?:side-effect|effect|response|trace)\./i.test(base) || ext === ".log") return "side";
-  if (TEXT_EXT.has(ext) && ext !== ".md") return "side";
-  return null;
-}
-
-function normPath(path: string): string {
-  return path.replace(/\\/g, "/").replace(/^\.\//, "");
+/** The spec's `review_files`, read defensively: it may be absent or not a list of strings. */
+function reviewFilesOf(spec: unknown): string[] {
+  const v = typeof spec === "object" && spec !== null ? (spec as Record<string, unknown>)["review_files"] : undefined;
+  return Array.isArray(v) ? v.filter((f): f is string => typeof f === "string") : [];
 }
 
 /* ------------------------------------------------------------------- render */
@@ -735,6 +628,8 @@ export interface RenderInput {
   readonly lead?: readonly string[];
   /** The change touches what a person can see. A missing video is noted, and does not fail the check. */
   readonly needsVideo?: boolean;
+  /** Files a person must review because the protected-file policy asks for a request-review. Absent when none. */
+  readonly reviewFiles?: readonly string[];
   /**
    * Proof the check requires before a product or gardening pull request is cleared.
    * Omitted by escalation and by tests of the older report shape, which keep
@@ -862,6 +757,8 @@ export function renderReport(input: RenderInput): Rendered {
   if (input.lead !== undefined && input.lead.length > 0) {
     head.push("### Why this stopped", "", ...input.lead.map((l) => `> ${l}`), "");
   }
+  const review = (input.reviewFiles ?? []).filter((f) => typeof f === "string" && f !== "");
+  if (review.length > 0) head.push(`A person needs to review these files: ${review.map((f) => `\`${f}\``).join(", ")}.`, "");
   head.push("### What changed", "", ...summary.map((l) => `> ${l}  `), "");
   if (overview.failed.length > 0) head.push(`### Failed (${overview.failed.length})`, "", ...overview.failed.map((l) => `- ${l}`), "");
   if (overview.notChecked.length > 0) head.push(`### Not checked (${overview.notChecked.length})`, "", ...overview.notChecked.map((l) => `- ${l}`), "");
@@ -882,12 +779,10 @@ export function renderReport(input: RenderInput): Rendered {
       for (const b of r.report.blocks) appendix.push(renderBlock(input.repo, r, b, input.reports), "");
     }
   }
-  const gaps = input.proof === undefined ? [] : proofGaps(input.reports, input.proof);
   const checklist = input.proof?.pipeline === "product_work" || input.proof?.pipeline === "gardening";
   // A setup or amendment PR is proven by the boot that validated it; its link is the proof.
   const bootLinked = input.kind === "setup" && (input.links ?? []).length > 0;
   if (proof.length === 0 && !checklist && !bootLinked && builder !== undefined) problems.push("there is no proof: no screenshot, recording, log or diagram");
-  problems.push(...gaps);
   if (input.needsVideo === true) {
     const hasVideo = input.reports.some((r) => r.report.blocks.some((b) => b.type === "file" && VIDEO_EXT.has(extname(b.file).toLowerCase())));
     if (!hasVideo) {
@@ -1143,13 +1038,6 @@ export async function publishReport(opts: {
   const pull = await opts.gh.pull(opts.pr).catch(() => null);
   const gates = opts.gates ?? (pull === null ? { done: false, agentPlanned: null } : await gatesState(opts.gh, pull.head.sha));
   const plan = proofPlan({ pipeline: item?.pipeline, reports, head: pull?.head.sha ?? null, gates });
-  const fromDiff = pullFiles
-    .filter((f) => f.status !== "removed" && f.filename.replace(/\\/g, "/").startsWith(`${VERIFICATION_DIR}/`))
-    .map((f) => f.filename);
-  const named = [
-    ...(item?.spec?.files ?? []),
-    ...filesNamedIn(typeof item?.body === "string" ? item.body : ""),
-  ];
   const uiPaths = uiPathsFromCheckout();
   const rendered = renderReport({
     repo: opts.gh.repo,
@@ -1157,12 +1045,9 @@ export async function publishReport(opts: {
     reports,
     links,
     needsVideo: needsVideo(item, changedPaths, uiPaths),
+    reviewFiles: reviewFilesOf(item?.spec),
     proof: {
       ...(item?.pipeline === undefined ? {} : { pipeline: item.pipeline }),
-      pullBody: pull?.body ?? null,
-      verificationFiles: [...new Set([...fromDiff, ...listVerification(process.cwd())])],
-      addedMarkdown: pullFiles.filter((f) => f.status === "added" && f.filename.toLowerCase().endsWith(".md")).map((f) => f.filename),
-      namedPaths: named,
     },
     fallbackSummary: fallbackSummaryFor(item, changedPaths),
     footer: opts.footer ?? `Work item ${opts.workItem}`,
