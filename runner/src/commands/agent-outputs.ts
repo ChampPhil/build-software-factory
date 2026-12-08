@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { contradictions, unexplainedEvidence, type Problem, type PromiseAnswer } from "@bsf/shared";
 import { validate, type SchemaName } from "../lib/schema.js";
 import { plainErrors } from "../lib/plain-errors.js";
-import { parseManifest, recordedNotHolding, MANIFEST_PATH } from "../lib/evidence-manifest.js";
+import { checkManifest, parseManifest, recordedNotHolding, MANIFEST_PATH } from "../lib/evidence-manifest.js";
 import { REPORT_DIRS } from "../lib/agent-dirs.js";
 import { checkBreakdownDir, changedSince } from "./breakdown.js";
 import { checkBriefDir } from "./brief.js";
@@ -15,7 +15,8 @@ import { specCheckProblems } from "./spec-check.js";
 import { triageProblems } from "./run-lifecycle.js";
 import { pickProblems, scoreProblems } from "./role-steps.js";
 import { walkthroughCheckCommand } from "./sandbox-cli.js";
-import { checkSurfaces, type DraftSurface } from "../lib/picture.js";
+import { checkSurfaces, diskRepo, loadContext, type DraftSurface } from "../lib/picture.js";
+import { missingCaptures, touchedSurfaces, type SurfaceRef } from "../lib/acceptance.js";
 import { listFiles } from "../lib/surfaces.js";
 import type { SpecLike } from "./spec-gate.js";
 import type { Journey } from "./setup-shapes.js";
@@ -51,6 +52,8 @@ export interface Fault {
 
 /** What a check is given. */
 interface Ctx {
+  /** The surfaces this change touches; read from the picture of the repo and the checkout unless a test says. */
+  readonly touched: () => Promise<readonly SurfaceRef[]>;
   readonly root: string;
   readonly role: OutputRole;
   /** The file, relative to the root. */
@@ -69,6 +72,8 @@ interface Spot {
   readonly also?: readonly string[];
   /** The check reads the files itself; the main file is not parsed as one JSON document. */
   readonly own?: boolean;
+  /** The rules run even when the role has written no such file: what is missing is the news. */
+  readonly always?: boolean;
   /** For a report: how its breakdowns are checked. */
   readonly breakdowns?: Breakdowns;
   /** For a report: it must answer every promise the work item carries (read from `spec.json`). */
@@ -224,11 +229,13 @@ export const REGISTRY: readonly OutputSpec[] = [
     id: "evidence-record",
     about: "what a role kept as evidence, and whether each piece holds (written by `bsf evidence add`)",
     spots: {
-      builder: { path: `${REPORT_DIRS.builder}/${MANIFEST_PATH}` },
-      verifier: { path: `${REPORT_DIRS.verifier}/${MANIFEST_PATH}` },
+      builder: { path: `${REPORT_DIRS.builder}/${MANIFEST_PATH}`, always: true },
+      hardener: { path: `${REPORT_DIRS.hardener}/${MANIFEST_PATH}`, always: true },
+      verifier: { path: `${REPORT_DIRS.verifier}/${MANIFEST_PATH}`, always: true },
     },
     schema: "evidence-manifest",
-    shape: `{ "schema": "evidence-manifest/1", "artifacts": [{ "id", "kind", "file", "commit", "check", "observed": "holds" | "does_not_hold" | "informational" | "not_viewed", "route", "viewport", "line", "role" }] }. Write it with \`bsf evidence add\`, not by hand.`,
+    shape: `{ "schema": "evidence-manifest/1", "artifacts": [{ "id", "kind", "file", "commit", "check", "observed": "holds" | "does_not_hold" | "informational" | "not_viewed", "route", "viewport", "line", "role", "surface", "compare" }] }. Write it with \`bsf evidence add\`, not by hand.`,
+    rules: looked,
   },
   {
     id: "sandbox-report",
@@ -316,6 +323,45 @@ export const REGISTRY: readonly OutputSpec[] = [
   },
 ];
 
+/**
+ * The role that makes an output must have looked at it.
+ *
+ * For each surface of the repo the change touches (a kind of `none` is never
+ * touched), there must be one capture of it, recorded with
+ * `bsf evidence add --surface`, that was looked at. What a surface is, and what
+ * its capture is, comes from the repo's picture, so this holds for any kind of repo.
+ */
+async function looked(doc: unknown, ctx: Ctx): Promise<readonly string[]> {
+  const parsed = doc === null ? null : checkManifest(doc);
+  const own = parsed?.ok === true ? parsed.manifest.artifacts.filter((a) => a.role === ctx.role) : [];
+  return missingCaptures(await ctx.touched(), own, ctx.role);
+}
+
+/**
+ * The surfaces the change in this checkout touches: the files it changed
+ * against the default branch, matched to the picture's surfaces. When that
+ * cannot be told (no history, no picture, no access), nothing is asked of the
+ * role here, and the acceptance judge still looks at the stored result.
+ */
+export async function touchedHere(): Promise<readonly SurfaceRef[]> {
+  try {
+    const changed = changedSince(null);
+    const repo = process.env["GITHUB_REPOSITORY"] ?? "";
+    const token = process.env["GH_TOKEN"] ?? process.env["GITHUB_TOKEN"] ?? "";
+    if (changed === null || changed.length === 0 || repo === "" || token === "") return [];
+    const [{ GitHub }, { FactoryStore }] = await Promise.all([import("../lib/github.js"), import("../lib/store.js")]);
+    const store = new FactoryStore(new GitHub({ repo }));
+    // A hook must never hold an agent for long: no answer in time is no answer.
+    const ctx = await Promise.race([
+      loadContext({ data: (p) => store.data.read(p), repo: diskRepo(process.cwd()) }, new Date().toISOString()),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 20_000).unref()),
+    ]);
+    return ctx === null ? [] : touchedSurfaces(ctx.surfaces, changed);
+  } catch {
+    return [];
+  }
+}
+
 /** The most picks tonight allows, from the file the gardener is handed. */
 function maxPicks(root: string): number | undefined {
   const file = join(root, "garden-budget.json");
@@ -362,22 +408,27 @@ const longest = (hints: Readonly<Record<string, string>> | undefined, pointer: s
  * @param root - the folder the role writes into
  * @returns every fault, each with what is wrong and the exact shape expected
  */
-export async function checkRole(role: OutputRole, root: string = AGENT_ROOT): Promise<readonly (Fault & { readonly shape: string })[]> {
+export async function checkRole(
+  role: OutputRole,
+  root: string = AGENT_ROOT,
+  deps: { readonly touched?: () => Promise<readonly SurfaceRef[]> } = {},
+): Promise<readonly (Fault & { readonly shape: string })[]> {
   const out: (Fault & { readonly shape: string })[] = [];
   for (const { spec, spot } of outputsOf(role)) {
     const abs = join(root, spot.path);
-    if (![spot.path, ...(spot.also ?? [])].some((f) => existsSync(join(root, f)))) continue;
+    const present = [spot.path, ...(spot.also ?? [])].some((f) => existsSync(join(root, f)));
+    if (!present && spot.always !== true) continue;
     const add = (what: string, pointer?: string): void => {
       out.push({ file: spot.path, what, shape: (pointer === undefined ? undefined : longest(spec.hints, pointer)) ?? spec.shape });
     };
     // A check that reads its own files (the setup round) is not given one parsed document.
-    const read = spot.own === true ? { doc: null } : readJson(abs);
+    const read = spot.own === true || !present ? { doc: null } : readJson(abs);
     if ("bad" in read) {
       add(read.bad);
       continue;
     }
-    const ctx: Ctx = { root, role, rel: spot.path, dir: dirname(abs), abs };
-    if (spec.schema !== undefined) {
+    const ctx: Ctx = { root, role, rel: spot.path, dir: dirname(abs), abs, touched: deps.touched ?? touchedHere };
+    if (spec.schema !== undefined && present) {
       const checked = validate(spec.schema, read.doc);
       if (!checked.ok) {
         // Group the sentences by the part of the file they are about, so the right hint is printed with each.

@@ -36,6 +36,9 @@ models:
   # Reads the code and builds the picture of the repo, then proves each start
   # command. Reading code well is the work, so it is not the cheapest model.
   picture: claude-sonnet-5-5
+  # Looks at what a change made (pictures, output, files) and says whether the
+  # person who asked would accept it. A code step asks it; it has no tools.
+  acceptance: claude-sonnet-5-5
 
 # Product work, gardening, hardening, definition changes, and conflict
 # rebuilds start with auto-merge off. Setup pull requests are not these pipelines.

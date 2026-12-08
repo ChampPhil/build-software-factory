@@ -130,17 +130,52 @@ export interface Completion {
   readonly error?: string;
 }
 
-/** One model call. Null when it could not be made, which is never a reason to stop the work. */
-export type Complete = (system: string, user: string) => Promise<Completion | null>;
+/** One picture sent with a question. The label is said just before it, so the model knows which picture is which. */
+export interface ImageInput {
+  readonly label: string;
+  readonly mediaType: "image/png" | "image/jpeg" | "image/gif" | "image/webp";
+  /** The file's bytes, base64. */
+  readonly base64: string;
+}
 
-/** The Messages API, called with the factory's own key. No tools, a small output cap. */
+export interface CompleteOptions {
+  /** Pictures to look at, after the text. */
+  readonly images?: readonly ImageInput[];
+  /** The most the answer may run to, in tokens. A short answer is the default. */
+  readonly maxTokens?: number;
+}
+
+/** One model call. Null when it could not be made, which is never a reason to stop the work. */
+export type Complete = (system: string, user: string, options?: CompleteOptions) => Promise<Completion | null>;
+
+/**
+ * The body of one Messages API request: plain text, or, when pictures are
+ * given, the text followed by each picture as an image block (a base64 source
+ * with its media type) with its label said first.
+ */
+export function messageBody(model: string, system: string, user: string, options: CompleteOptions = {}): Record<string, unknown> {
+  const images = options.images ?? [];
+  const content =
+    images.length === 0
+      ? user
+      : [
+          { type: "text", text: user },
+          ...images.flatMap((i) => [
+            { type: "text", text: i.label },
+            { type: "image", source: { type: "base64", media_type: i.mediaType, data: i.base64 } },
+          ]),
+        ];
+  return { model, max_tokens: options.maxTokens ?? 600, system, messages: [{ role: "user", content }] };
+}
+
+/** The Messages API, called with the factory's own key. No tools, a small output cap unless a larger one is asked for. */
 export function anthropicComplete(apiKey: string, model: string, fetchFn: typeof fetch = fetch): Complete {
-  return async (system, user) => {
+  return async (system, user, options) => {
     try {
       const res = await fetchFn("https://api.anthropic.com/v1/messages", {
         method: "POST",
         headers: { "content-type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
-        body: JSON.stringify({ model, max_tokens: 600, system, messages: [{ role: "user", content: user }] }),
+        body: JSON.stringify(messageBody(model, system, user, options)),
       });
       if (!res.ok) return { text: "", tokensIn: 0, tokensOut: 0, error: `the model API answered HTTP ${res.status}` };
       const body = (await res.json()) as { content?: { type?: string; text?: string }[]; usage?: { input_tokens?: number; output_tokens?: number } };

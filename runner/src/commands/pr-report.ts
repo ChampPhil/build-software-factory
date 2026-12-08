@@ -16,6 +16,7 @@ import * as say from "../lib/messages.js";
 import { factoryBroke } from "../lib/factory-fault.js";
 import { modelRewriter, readableLines, type Rewriter } from "../lib/readable.js";
 import type { Complete } from "./chief-of-staff.js";
+import type { StoredAcceptance } from "../lib/acceptance.js";
 import { MANIFEST_PATH, everyProof, noteFor, parseManifest, resolveRef, type EvidenceManifest } from "../lib/evidence-manifest.js";
 
 /**
@@ -161,6 +162,8 @@ export interface StoredReport {
   readonly degraded?: readonly string[];
   /** Proof files the factory found show nothing (a blank screenshot, a recording of one still frame). Never evidence. */
   readonly weak?: readonly WeakProof[];
+  /** Only the acceptance step sets it: whether it judged, skipped or could not run, and what it looked at (lib/acceptance.ts). */
+  readonly acceptance?: StoredAcceptance;
   readonly stored_at: string;
 }
 
@@ -485,7 +488,7 @@ export async function storeReport(opts: {
   // A proving role's record lists every file its report shows, the recordings
   // attached above included. Item 20: the PR showed #130's video and the Proof
   // view, which read only what the agent added, did not.
-  if (opts.role === "verifier" || opts.role === "builder") {
+  if (opts.role === "verifier" || opts.role === "builder" || opts.role === "hardener") {
     const shown = report.blocks.filter((b): b is Extract<Block, { type: "file" }> => b.type === "file");
     manifest = everyProof(manifest, shown, opts.role, opts.commit ?? "");
   }
@@ -547,7 +550,7 @@ export async function storeReport(opts: {
     const artifacts = [...kept2, ...(manifest?.artifacts ?? [])];
     const roles = new Set(artifacts.map((a) => a.role));
     // A top-level prefix is right only when one role's media holds every file; otherwise each role's own stored prefix applies.
-    const doc: StoredWorkItemManifest = { schema: "evidence-manifest/1", ...(roles.size === 1 && roles.has(opts.role as "verifier" | "builder") ? { media_prefix: prefix } : {}), artifacts };
+    const doc: StoredWorkItemManifest = { schema: "evidence-manifest/1", ...(roles.size === 1 && roles.has(opts.role as "verifier" | "builder" | "hardener") ? { media_prefix: prefix } : {}), artifacts };
     changesToPut.push({ path: workItemManifestPath(opts.workItem), content: json(doc) });
   }
   await factory.put(changesToPut, `${opts.role} report for ${opts.workItem}`);
@@ -759,6 +762,8 @@ export function renderReport(input: RenderInput): Rendered {
   if (overview.failed.length > 0) head.push(`### Failed (${overview.failed.length})`, "", ...overview.failed.map((l) => `- ${l}`), "");
   if (overview.notChecked.length > 0) head.push(`### Not checked (${overview.notChecked.length})`, "", ...overview.notChecked.map((l) => `- ${l}`), "");
   if (overview.count !== null) head.push(`**${overview.count}.**`, "");
+  // Said once when nothing the change made was looked at, so a reader is not left wondering.
+  for (const r of input.reports) if (r.acceptance?.status === "skipped" && r.acceptance.note !== undefined) head.push(r.acceptance.note, "");
 
   const proof: string[] = [];
   for (const r of briefer === undefined ? input.reports : [briefer]) {
@@ -897,7 +902,7 @@ function splitBlocks(lines: readonly string[]): string[] {
 export const REPORT_CHECK = "factory/pr-report";
 
 /** Every role that stores a report for a PR, in the order the PR shows them. */
-export const REPORT_ROLES = ["builder", "hardener", "verifier", "briefer"] as const;
+export const REPORT_ROLES = ["builder", "hardener", "verifier", "briefer", "acceptance"] as const;
 
 /**
  * Where the gates stand on a commit, as far as the PR report needs to know.

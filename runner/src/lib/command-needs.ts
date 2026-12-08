@@ -151,6 +151,8 @@ export const COMMAND_NEEDS: Readonly<Record<string, CommandNeeds>> = {
   "fetch-work-item": ON_GITHUB,
   "write-spec": ON_GITHUB,
   "write-triage": ON_GITHUB,
+  // The acceptance judge asks the model about the captures, and reads and stores records on GitHub.
+  acceptance: { needs: GH_AND_KEY },
   "fetch-gate-failures": ON_GITHUB,
   "fetch-artifact": ON_GITHUB,
   "store-media": ON_GITHUB,
