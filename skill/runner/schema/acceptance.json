@@ -38,11 +38,11 @@
         "allOf": [
           {
             "if": { "properties": { "accept": { "const": false } }, "required": ["accept"] },
-            "then": { "properties": { "problems": { "minItems": 1 } } }
+            "then": { "properties": { "problems": { "type": "array", "minItems": 1 } } }
           },
           {
             "if": { "properties": { "accept": { "const": true } }, "required": ["accept"] },
-            "then": { "properties": { "problems": { "maxItems": 0 } } }
+            "then": { "properties": { "problems": { "type": "array", "maxItems": 0 } } }
           }
         ]
       }

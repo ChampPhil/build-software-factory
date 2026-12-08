@@ -87,6 +87,7 @@ export const COMMAND_NEEDS: Readonly<Record<string, CommandNeeds>> = {
   // ---- no environment needed: they read the files they are given, or the machine they run on
   version: LOCAL("it prints the version"),
   schemas: LOCAL("it lists the schemas built into the runner"),
+  check: LOCAL("the agent runs it inside its sandbox to check the files it wrote; it reads only those files and the checkout"),
   validate: LOCAL("it checks a file it is given against a built-in schema"),
   models: LOCAL("it reads factory.yaml from the checkout"),
   "repo-prose": LOCAL("it reads the checkout"),

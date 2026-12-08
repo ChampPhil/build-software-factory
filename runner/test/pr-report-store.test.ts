@@ -77,7 +77,8 @@ describe("storing a role's report", () => {
   it("asks no model: it runs in an agent job's post-steps, where no secret is allowed", () => {
     const text = readFileSync(new URL("../src/commands/pr-report.ts", import.meta.url), "utf8");
     const store = text.slice(text.indexOf("export async function storeReport"), text.indexOf("export async function renderSetupReport"));
-    expect(store).not.toMatch(/complete|modelRewriter|readableLines|judgeReadable/);
+    // A model call, not the word: comments may say "complete".
+    expect(store).not.toMatch(/\bcomplete\s*[:(?]|opts\.complete|modelRewriter|readableLines|judgeReadable/);
   });
 
   it("keeps the rest of a report whose one part has the wrong shape, and says what it dropped", async () => {

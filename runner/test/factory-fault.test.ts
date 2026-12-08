@@ -41,7 +41,7 @@ describe("a part the factory relies on that cannot be read is said out loud", ()
 
 describe("the model has no skip mode", () => {
   it("a command that asks the model stops in Actions without the key, whatever else it has", () => {
-    for (const c of [["report", "store"], ["run", "fail-step"], ["talk", "run"]]) {
+    for (const c of [["run", "fail-step"], ["talk", "run"], ["acceptance"]]) {
       const out = unmetNeeds(c, {}, { GITHUB_ACTIONS: "true", GH_TOKEN: "t", FACTORY_APP_PRIVATE_KEY: "k" }, () => null);
       expect(out.join(" "), c.join(" ")).toContain("ANTHROPIC_API_KEY");
     }
