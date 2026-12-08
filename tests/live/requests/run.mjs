@@ -163,8 +163,12 @@ async function waitChecks(num, { gates = false, timeoutSec = 3600, graceSec = 12
       const list = api(`repos/${REPO}/commits/${head}/check-runs?per_page=100`).check_runs;
       const done = list.find((c) => c.name === "factory/gates" && c.status === "completed");
       const busy = list.filter((c) => c.status !== "completed" && !["factory/policy"].includes(c.name) && !c.name.startsWith("factory/live"));
-      // Without gates to wait for, give checks a moment to appear before calling an empty list finished.
-      const ready = gates ? done : list.length > 0 || Date.now() - began > graceSec * 1000;
+      // Checks appear one workflow at a time: a few finished ones are not all of
+      // them. Wait out the grace period, and until no workflow run on this commit
+      // is still queued or running.
+      const runs = api(`repos/${REPO}/actions/runs?head_sha=${head}&per_page=100`).workflow_runs;
+      const running = runs.filter((r) => r.status !== "completed");
+      const ready = (gates ? done : true) && Date.now() - began > graceSec * 1000 && running.length === 0;
       return ready && busy.length === 0 ? list : null;
     },
     { timeoutSec, everySec: 20 },
