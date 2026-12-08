@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
-import { runDoctor, formatReport, rolesOf, rubricsOf, referencedInWorkflows } from "../src/commands/doctor.js";
+import { runDoctor, formatReport, rolesOf, rubricsOf, referencedInWorkflows, pictureFinding } from "../src/commands/doctor.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, "../..");
@@ -271,6 +271,46 @@ describe("what only the API can tell us", () => {
     };
     const r = await runDoctor({ root, gh: gh as never });
     expect(details(r)).toContain("could not be read");
+    expect(broken(r)).toEqual([]);
+  });
+});
+
+describe("the picture of the repo", () => {
+  const built = JSON.stringify({ schema: "picture/1", built_at: "2026-12-01T08:00:00Z", commit: "abc1234567", surfaces: [] });
+  const now = (day: number) => `2026-12-${String(day).padStart(2, "0")}T08:00:00Z`;
+
+  it("says it is there and how old it is", () => {
+    const f = pictureFinding(built, 4, now(3));
+    expect(f.severity).toBe("note");
+    expect(f.detail).toBe("the picture of this repo is there and 2 days old (rebuilt every 4 days)");
+  });
+
+  it("calls a picture that has missed two refreshes degraded, and says the refresh has stopped", () => {
+    const f = pictureFinding(built, 4, now(10));
+    expect(f.severity).toBe("degraded");
+    expect(f.detail).toContain("9 days old");
+    expect(f.detail).toContain("refresh has stopped");
+  });
+
+  it("says plainly when there is none, and when it cannot be read", () => {
+    expect(pictureFinding(null, 4, now(3))).toMatchObject({ severity: "degraded", detail: expect.stringContaining("no picture of this repo yet") });
+    expect(pictureFinding("{oops", 4, now(3))).toMatchObject({ severity: "degraded", detail: expect.stringContaining("cannot be read") });
+    expect(pictureFinding("unreadable", 4, now(3)).severity).toBe("note");
+  });
+
+  it("is checked by the doctor once the data ref exists, and never makes the factory broken", async () => {
+    const gh = {
+      repo: "owner/repo",
+      get: async (path: string) => {
+        if (path.includes("actions/secrets")) return { secrets: [{ name: "FACTORY_APP_PRIVATE_KEY" }, { name: "ANTHROPIC_API_KEY" }] };
+        if (path.includes("actions/variables")) return { variables: [{ name: "FACTORY_APP_CLIENT_ID" }] };
+        if (path.includes("git/refs/factory/data")) return { ref: "refs/factory/data" };
+        throw new Error("Not Found");
+      },
+    };
+    const r = await runDoctor({ root, gh: gh as never });
+    expect(r.checked).toContain("picture");
+    expect(r.findings.some((f) => f.check === "picture")).toBe(true);
     expect(broken(r)).toEqual([]);
   });
 });

@@ -112,7 +112,7 @@ export function lightTriage(source) {
   t = swap(
     t,
     "3. **Check the duplicate shortlist.**",
-    "2. **Do not start the app.** This triage decides from the request, the\n   conversation and the code; there is no app or browser here. Reproducing a\n   bug is a separate step that runs after this one, for bug requests only.\n3. **Check the duplicate shortlist.**",
+    "2. **Do not start the app.** This triage decides from the request, the conversation and the code; there is no app or browser here. Reproducing a bug is a separate step that runs after this one, for bug requests only.\n3. **Check the duplicate shortlist.**",
     "shortlist step",
   );
   const fm = t.slice(0, t.indexOf("\n---\n", 4));

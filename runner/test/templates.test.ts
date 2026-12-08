@@ -354,6 +354,45 @@ describe("role workflows", () => {
   });
 });
 
+/** The prompt itself: everything after the last role heading, below the frontmatter. */
+function promptBody(role: string): string {
+  const text = readFileSync(join(WORKFLOWS, `factory-role-${role}.md`), "utf8");
+  const heading = `\n# ${role[0]!.toUpperCase()}${role.slice(1)}\n`;
+  return text.slice(text.lastIndexOf(heading));
+}
+
+describe("role prompts are short statements of the job (fix 8)", () => {
+  // A ceiling per role, in bytes of prompt. Before fix 8 the builder was 21 KB,
+  // the verifier 18 KB, the spec 11 KB. A rule that code now enforces (the
+  // promise check, code deciding pass or fail) is not a reason to grow it back.
+  const CEILING: Record<string, number> = {
+    builder: 11_000, verifier: 10_500, spec: 7_000, hardener: 7_000, briefer: 7_500, triage: 6_000, scorer: 4_000, gardener: 3_500,
+  };
+  for (const [role, max] of Object.entries(CEILING)) {
+    it(`${role} stays under ${max} bytes`, () => {
+      expect(Buffer.byteLength(promptBody(role))).toBeLessThan(max);
+    });
+  }
+
+  it("every role that judges or plans from the repo reads the picture of it", () => {
+    for (const role of ["spec", "builder", "verifier", "gardener", "scorer", "hardener", "triage"]) {
+      expect(promptBody(role), role).toContain("bsf/bin/bsf picture show");
+    }
+  });
+
+  it("does not restate what code now decides: no verdict word, no grading its own work", () => {
+    expect(promptBody("verifier")).toContain("The factory decides pass or fail from your answers");
+    expect(promptBody("builder")).toContain("does not certify anything");
+  });
+
+  it("puts the strong judges in the default models: Opus plans, Sonnet or better verifies", () => {
+    const cfg = parseYaml(readFileSync(join(TEMPLATES, "definition/factory.yaml"), "utf8")) as { models: Record<string, string> };
+    expect(cfg.models["brainstorm"]).toMatch(/opus/);
+    expect(cfg.models["spec"]).toMatch(/opus/);
+    expect(cfg.models["verifier"]).not.toMatch(/haiku/);
+  });
+});
+
 describe("trigger workflows", () => {
   const load = (f: string): Record<string, unknown> =>
     parseYaml(readFileSync(join(WORKFLOWS, f), "utf8")) as Record<string, unknown>;
