@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { parse } from "yaml";
 import {
-  UPGRADE_BRANCH, closeUpgradePr, compareVersions, installedVersion, latestRelease, openOrUpdateUpgradePr, parseManifest, parseVersion, pinnedSource,
+  AUTO_MERGE_OFF, UPGRADE_BRANCH, WHAT_TO_DO_AUTO, closeUpgradePr, compareVersions, installedVersion, latestRelease, openOrUpdateUpgradePr, parseManifest, parseVersion, pinnedSource,
   planUpgrade, upgradeBody, workflowChanges, type GitHubReader, type GitHubWriter, type UpgradeResult,
 } from "../src/commands/upgrade.js";
 import { COMMAND_NEEDS } from "../src/lib/command-needs.js";
@@ -186,13 +186,14 @@ describe("the pull request text", () => {
 
 describe("opening the pull request", () => {
   interface Sent { method: string; path: string; body: Record<string, unknown> }
-  function fakeWriter(opts: { open?: boolean; graphql?: (n: number) => unknown }): GitHubWriter & { sent: Sent[] } {
+  function fakeWriter(opts: { open?: boolean; graphql?: (n: number) => unknown; autoMergeAllowed?: boolean }): GitHubWriter & { sent: Sent[] } {
     const sent: Sent[] = [];
     let graphqlCalls = 0;
     return {
       repo: "me/app",
       sent,
-      async get<T>(): Promise<T> {
+      async get<T>(path?: string): Promise<T> {
+        if (path === "repos/me/app") return { allow_auto_merge: opts.autoMergeAllowed } as T;
         return (opts.open === true ? [{ number: 5, html_url: "u5", node_id: "N5" }] : []) as T;
       },
       async send<T>(method: string, path: string, body: unknown): Promise<T> {
@@ -241,9 +242,24 @@ describe("opening the pull request", () => {
     expect(r.autoMerge).toBe(false);
     expect(r.autoMergeWhy).toContain("not allowed");
     const note = gh.sent.find((s) => s.method === "PATCH");
-    expect(String(note?.body["body"])).toContain("Merge it yourself");
+    // The line the owner acts on now says to press Merge, so the page never says both.
+    expect(String(note?.body["body"])).toContain("press Approve, then press Merge");
+    expect(String(note?.body["body"])).not.toContain(WHAT_TO_DO_AUTO);
     // Only the pull request and its own auto-merge were touched: no merge call, no branch rule change.
     expect(gh.sent.every((s) => s.path === "graphql" || /\/pulls(\/\d+)?$/.test(s.path))).toBe(true);
+  });
+
+  // Seen on a real upgrade: the repository had auto-merge off, and the page said both "that is all" and "merge it yourself", with "graphql" as the reason.
+  it("says plainly, at the top, that auto-merge is off in this repository and which setting turns it on", async () => {
+    const gh = fakeWriter({ autoMergeAllowed: false });
+    const r = await openOrUpdateUpgradePr({ gh, base: "main", body: ["intro", WHAT_TO_DO_AUTO, "rest"].join("\n\n") });
+    expect(r).toMatchObject({ autoMerge: false, autoMergeWhy: AUTO_MERGE_OFF });
+    expect(gh.sent.filter((s) => s.path === "graphql")).toHaveLength(0);
+    const body = String(gh.sent.find((s) => s.method === "PATCH")?.body["body"]);
+    expect(body).toContain("press Approve, then press Merge");
+    expect(body).toContain("Allow auto-merge");
+    expect(body).not.toContain("That is all");
+    expect(body.indexOf("press Merge")).toBeLessThan(body.indexOf("rest"));
   });
 
   it("closes a pull request that is no longer needed, saying why", async () => {
