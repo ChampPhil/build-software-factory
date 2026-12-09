@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import {
   factoryPaths, checksToDrop, formatPlan, removeLocalFactory, removeLocalFactoryBranches,
-  isFactoryIssueForm, isFactoryBranchName, isFactoryTrackingName, stripFactoryDependabot, dataRepoFromFactoryYaml,
+  isFactoryIssueForm, isFactoryBranchName, isFactoryTrackingName, dataRepoFromFactoryYaml,
   FACTORY_SECRETS, KEPT_SECRETS, applyUninstall, planUninstall,
   isFactorySurvey, factorySurveyFiles, hasOtherGhAwWorkflows, listFactoryWorktrees, removeFactoryWorktrees,
   stripGhAwGitattributes, stripFactoryLineEndings, stripFactoryPlaywrightConfig, FACTORY_DISABLED_FEATURES, GHAW_ACTIONS_LOCK,
@@ -76,48 +76,6 @@ describe("the pieces setup added under ordinary names", () => {
     expect(isFactoryIssueForm(".github/ISSUE_TEMPLATE/config.yml", "blank_issues_enabled: false\n")).toBe(false);
   });
 
-  it("drops the runner entry and keeps the repository's other Dependabot entries", () => {
-    const own = [
-      "version: 2",
-      "updates:",
-      "  - package-ecosystem: npm",
-      "    directory: /",
-      "    schedule:",
-      "      interval: weekly",
-      "  # Added by the factory: opens a pull request when a new runner release is",
-      "  # published. Only the runner; your other dependencies are not touched.",
-      "  - package-ecosystem: github-actions",
-      "    directory: /",
-      "    labels:",
-      "      - factory-runner-upgrade",
-      '    commit-message:',
-      '      prefix: "Upgrade the factory runner"',
-      "",
-    ].join("\n");
-    const stripped = stripFactoryDependabot(own);
-    expect(stripped.removed).toBe(true);
-    expect(stripped.text).toContain("package-ecosystem: npm");
-    expect(stripped.text).not.toContain("factory-runner-upgrade");
-    expect(stripped.text).not.toContain("Added by the factory");
-  });
-
-  it("deletes a Dependabot file that only existed to track the runner", () => {
-    const only = [
-      "version: 2",
-      "updates:",
-      "  # Added by the factory: opens a pull request when a new runner release is",
-      "  # published. Only the runner; your other dependencies are not touched.",
-      "  - package-ecosystem: github-actions",
-      '    commit-message:',
-      '      prefix: "Upgrade the factory runner"',
-      "",
-    ].join("\n");
-    expect(stripFactoryDependabot(only)).toEqual({ text: "", removed: true });
-    expect(stripFactoryDependabot("version: 2\nupdates:\n  - package-ecosystem: npm\n")).toEqual({
-      text: "version: 2\nupdates:\n  - package-ecosystem: npm\n",
-      removed: false,
-    });
-  });
 
   it("reads the private data repository from factory.yaml", () => {
     expect(dataRepoFromFactoryYaml("data:\n  location: same_repo\n  repo: null\n")).toBe(null);
@@ -216,7 +174,6 @@ describe("what it says to the person", () => {
     appSettingsUrl: "https://github.com/settings/installations/42",
     secrets: [...FACTORY_SECRETS],
     variables: ["FACTORY_APP_ID"],
-    dependabot: { action: "keep" },
     rewrites: [],
     caches: [],
     localHook: false,
@@ -380,12 +337,12 @@ describe("the labels setup and gh-aw add", () => {
   const root = () => mkdtempSync(join(tmpdir(), "bsf-uninstall-labels-"));
 
   it("deletes factory-setup-agent and agentic-workflows, and leaves labels it does not own", async () => {
-    const { gh, deleted } = ghWithLabels(["bug", "factory:accept", "factory-runner-upgrade", "factory-setup-agent", "agentic-workflows", "help wanted"]);
+    const { gh, deleted } = ghWithLabels(["bug", "factory:accept", "factory-setup-agent", "agentic-workflows", "help wanted"]);
     const dir = root();
     try {
       const plan = await planUninstall({ gh, root: dir, branch: "main", files: [".github/workflows/factory-setup.lock.yml"] });
       await applyUninstall(gh, "main", plan);
-      expect(deleted.sort()).toEqual(["agentic-workflows", "factory-runner-upgrade", "factory-setup-agent", "factory:accept"]);
+      expect(deleted.sort()).toEqual(["agentic-workflows", "factory-setup-agent", "factory:accept"]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

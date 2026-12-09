@@ -33,11 +33,6 @@ export interface Policy {
   readonly pipelines: Readonly<Record<string, { readonly may_change: readonly ChangeKind[]; readonly requires?: "trusted_human_approval" }>>;
   /** Kept so older settings files still load. Test edits are ordinary code: nothing reads this. */
   readonly tests: { readonly declared_edits: "required" | "off" };
-  readonly runner_upgrades?: {
-    readonly author?: string;
-    readonly may_change?: "runner_pin";
-    readonly requires?: "trusted_human_approval";
-  };
   readonly weakening: {
     readonly requires: "trusted_human_approval";
     readonly detects: readonly WeakeningKind[];
@@ -46,8 +41,8 @@ export interface Policy {
   /**
    * The repo's own prose: the files its owners write for agents. Absent, the
    * factory resolves the names agents already read (`AGENTS.md` and friends).
-   * `targets` adds paths a repo keeps somewhere of its own; it is also the list
-   * hardening may write a practice into, and `.factory/` is never eligible.
+   * `targets` adds paths a repo keeps somewhere of its own; `.factory/` is
+   * never eligible.
    */
   readonly prose?: {
     readonly targets?: readonly string[];

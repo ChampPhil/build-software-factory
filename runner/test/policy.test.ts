@@ -27,7 +27,6 @@ const policy: Policy = {
     definition: { may_change: ["definition"], requires: "trusted_human_approval" },
   },
   tests: { declared_edits: "required" },
-  runner_upgrades: { author: "dependabot[bot]", may_change: "runner_pin", requires: "trusted_human_approval" },
   weakening: {
     requires: "trusted_human_approval",
     detects: ["rule_removed", "rule_loosened", "baseline_raised", "coverage_floor_lowered", "skip_without_reason"],
@@ -240,43 +239,6 @@ describe("guardrail paths per pipeline", () => {
   });
 });
 
-describe("runner upgrade PRs", () => {
-  it("need a trusted human's approval, whatever the toggles say", () => {
-    const res = runPolicy(ctx({
-      author: "dependabot[bot]",
-      pipeline: undefined,
-      changed_files: [".github/workflows/factory-run.yml"],
-    }));
-    expect(res.conclusion).toBe("failure");
-    if (res.conclusion === "failure") {
-      expect(res.failures.some((f) => f.kind === "definition_without_approval")).toBe(true);
-    }
-  });
-
-  it("may change only the pin, not other files", () => {
-    const res = runPolicy(ctx({
-      author: "dependabot[bot]",
-      pipeline: undefined,
-      changed_files: [".github/workflows/factory-run.yml", "src/sneaky.ts"],
-      reviews: [humanApproval],
-    }));
-    expect(res.conclusion).toBe("failure");
-    if (res.conclusion === "failure") {
-      expect(res.failures.some((f) => f.kind === "runner_upgrade_scope")).toBe(true);
-    }
-  });
-
-  it("passes when scoped to workflow pins and approved", () => {
-    const res = runPolicy(ctx({
-      author: "dependabot[bot]",
-      pipeline: undefined,
-      changed_files: [".github/workflows/factory-run.yml", ".github/workflows/factory-gates.yml"],
-      reviews: [humanApproval],
-    }));
-    expect(res.conclusion).toBe("success");
-  });
-});
-
 describe("the ordinary case", () => {
   it("a product PR touching only code and declared tests passes", () => {
     const res = runPolicy(ctx({
@@ -362,7 +324,7 @@ describe("writing into the repo's own conventions", () => {
     pipelines: { ...policy.pipelines, hardening: { may_change: ["code", "tests", "guardrails:tighten", "prose"] } },
   };
   const evidence = [
-    "## Why a practice",
+    "## Why a rule",
     "",
     '- 2026-11-02 #41 — "we say members, not users"',
     '- 2026-11-18 #67 — "members, not users, again"',

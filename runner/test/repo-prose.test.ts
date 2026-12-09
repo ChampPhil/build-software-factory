@@ -45,7 +45,7 @@ beforeAll(() => {
   writeFileSync(join(root, "CONTRIBUTING.md"), "How to contribute.\n");
   writeFileSync(join(root, ".claude", "skills", "deploy", "SKILL.md"), "How we deploy.\n");
   writeFileSync(join(root, "docs", "house.md"), "Our own conventions.\n");
-  writeFileSync(join(root, ".factory", "definition", "practices.md"), "factory-owned\n");
+  writeFileSync(join(root, ".factory", "definition", "overview.md"), "factory-owned\n");
   writeFileSync(join(root, "README.md"), "a readme is not a convention\n");
 });
 
@@ -98,9 +98,9 @@ describe("finding the repo's own prose", () => {
   it("refuses a declared path under .factory even so", () => {
     // The schema refuses this at validation; this is the second line of
     // defence, for a path that reaches here by another route.
-    const scan = scanProse(root, policyWith({ targets: [".factory/definition/practices.md"] }));
-    expect(scan.refused).toEqual([".factory/definition/practices.md"]);
-    expect(scan.docs.map((d) => d.path)).not.toContain(".factory/definition/practices.md");
+    const scan = scanProse(root, policyWith({ targets: [".factory/definition/overview.md"] }));
+    expect(scan.refused).toEqual([".factory/definition/overview.md"]);
+    expect(scan.docs.map((d) => d.path)).not.toContain(".factory/definition/overview.md");
   });
 
   it("refuses a declared path that climbs out of the repo", () => {
@@ -154,7 +154,7 @@ describe("isProsePath, which the gates use", () => {
 
   it("refuses .factory however it is declared", () => {
     const p = policyWith({ targets: [".factory/definition/"] });
-    expect(isProsePath(".factory/definition/practices.md", p)).toBe(false);
+    expect(isProsePath(".factory/definition/overview.md", p)).toBe(false);
   });
 });
 

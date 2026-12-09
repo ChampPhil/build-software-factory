@@ -96,7 +96,7 @@ export function Landing({ onSignIn, onDemo }: { onSignIn: () => void; onDemo: ()
             <h2 id="f-grow">It gets stricter every week.</h2>
             <p>
               Every few days it grades its own recent work, finds what it keeps getting wrong, and adds the guardrail that
-              would have caught it. Static checks, written practices, runtime verification, formal specifications.
+              would have caught it. Static checks, written rules, runtime verification, formal specifications.
             </p>
             <p>Guardrails only ever go one way. Loosening one takes a person.</p>
           </div>
@@ -310,7 +310,7 @@ const WEEKS: readonly (readonly [number, number, number, number])[] = [
   [17, 6, 8, 2],
   [19, 7, 9, 2],
 ];
-const LAYERS = ["Static checks", "Written practices", "Runtime verification", "Formal specs"] as const;
+const LAYERS = ["Static checks", "Written rules", "Runtime verification", "Formal specs"] as const;
 
 /** Guardrails over eight weeks, stacked by kind. A line that only climbs. */
 function Ratchet() {

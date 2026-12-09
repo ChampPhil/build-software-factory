@@ -243,8 +243,8 @@ no pin to bump afterwards.
 - An **additive** change — a new optional field — keeps the major. Re-freeze
   with `node runner/dist/cli.js schema-surface --freeze` in the same commit.
 - A **breaking** change — a field removed, an optional one becoming required,
-  a type or pattern changed — fails the check. Bump the major, write the
-  migration in `runner/src/commands/migrate.ts`, and re-freeze.
+  a type or pattern changed — fails the check. It needs a new major release of
+  the factory: raise the major, and re-freeze.
 - An **enum member added** is reported separately as widening, because a
   reader on the frozen major rejects a value it does not know. It is allowed,
   but it is not free.

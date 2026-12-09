@@ -45,7 +45,7 @@ budget:
   shares:                         # % of each limit each pipeline may use
     product_work: 60
     gardening: 25
-    review_and_benchmarks: 15     # scheduled reviews, scorers and /practice runs (key kept for schema 1.0)
+    review_and_benchmarks: 15     # scheduled reviews and scorers
   product_work_hard_stop_pct: 110 # kept for compatibility; no longer read: product work may use what the other shares leave, never past the total
 triggers:
   issues: true
@@ -93,10 +93,6 @@ pipelines:                        # every pipeline may also lower counts in base
   definition:   { may_change: [definition], requires: trusted_human_approval }
 tests:
   declared_edits: off             # kept so the file stays valid; nothing reads it
-runner_upgrades:
-  author: "dependabot[bot]"
-  may_change: runner_pin          # a pull request by this author may change only workflow files; the factory's own daily upgrade does not use this
-  requires: trusted_human_approval  # never auto-merged
 weakening:
   requires: trusted_human_approval
   detects: [rule_removed, rule_loosened, baseline_raised, native_suppressions_added, unpruned_suppressions_allowed, coverage_floor_lowered, skip_without_reason]
@@ -404,21 +400,19 @@ Code decides the outcome from these, with no case for any one role. A broken ans
 
 Every JSON file a role or the setup agent writes under `/tmp/gh-aw/agent/bsf/` is listed in one registry (`runner/src/commands/agent-outputs.ts`): which roles write it, its schema, and the extra rules the storing command applies. `bsf check --role <role>` prints each problem (the file, the part, what is wrong, the exact shape expected) and exits 1 if there is any. With `--hook` it runs as a Claude Code Stop hook: a wrong file sends the agent back to fix it, at most 5 times a session. A test fails when a prompt tells an agent to write a file the registry does not list, and when a schema property is read by no code.
 
-## Versioning and migration
+## Versioning
 
-Schemas change only through versioned, additive steps, so a repo's data always stays readable by the dashboard.
+Schemas change only in additive steps inside a major version, so a repo's data always stays readable by the dashboard.
 
 1. **Additive changes** (a new optional field) keep the major version. Readers ignore fields they don't know.
-2. **Breaking changes** bump the major version (`run/1` → `run/2`) and ship with a migration in `bsf migrate`.
-3. **Old data is never rewritten in place.** Migrations write new files next to old ones, and the dashboard reads both majors for at least 12 months.
-4. **Config migrations** (`factory.yaml`, `policy.yaml`) arrive as a definition PR opened by the factory after a runner upgrade, so a trusted human approves them. Runner upgrades themselves arrive as the daily upgrade's one pull request (`factory/upgrade`), which changes only the factory's own files; the runner version a repo uses is in `.factory/bin/VERSION`, and the repository releases come from is the one `factory-runner-pin.yml` names, not `factory.yaml`.
-5. **Every runner release lists** the schema versions it reads and writes; the dashboard shows a warning when a repo's runner is older than the oldest version the dashboard supports.
+2. **Breaking changes** need a new major release of the factory (`run/1` → `run/2`). There is no migration code: a breaking change is a new major release, and the data it cannot read is started again.
+3. **Config changes** (`factory.yaml`, `policy.yaml`) arrive as a definition PR opened by the factory after a runner upgrade, so a trusted human approves them. Runner upgrades themselves arrive as the daily upgrade's one pull request (`factory/upgrade`), which changes only the factory's own files; the runner version a repo uses is in `.factory/bin/VERSION`, and the repository releases come from is the one `factory-runner-pin.yml` names, not `factory.yaml`.
 
 ### How this is enforced
 
-The five rules above are mechanical, so the build checks them rather than trusting review.
+The rules above are mechanical, so the build checks them rather than trusting review.
 
-**`schema/SURFACE.json`** records the shape of every schema at the frozen major: for each node, by JSON pointer, its type, property names, required list, `additionalProperties`, enum members, pattern, `$ref` and bounds. Schema 1.0 was frozen on 2026-11-20.
+**`schema/SURFACE.json`** records the shape of every schema at the frozen major: for each node, by JSON pointer, its type, property names, required list, `additionalProperties`, enum members, pattern, `$ref` and bounds. The schemas are frozen at 2.0.0.
 
 **`bsf schema-surface --check`** compares the live schemas against that file and sorts the differences into three kinds:
 
@@ -428,19 +422,9 @@ The five rules above are mechanical, so the build checks them rather than trusti
 | widening | a new enum member | reported separately, allowed |
 | breaking | a property removed; an optional field becoming required; a type, pattern or `$ref` change; an enum member removed; `additionalProperties` closing; a bound tightening | **fails** |
 
-Widening is called out on its own because rule 1 covers unknown *fields*, which a reader ignores — not unknown *values* of a field it already knows, which it rejects. Adding `unknown` to `step-report`'s `cost_source` was such a change.
+Widening is called out on its own because rule 1 covers unknown *fields*, which a reader ignores, not unknown *values* of a field it already knows, which it rejects. Adding `unknown` to `step-report`'s `cost_source` was such a change.
 
-A breaking change is not forbidden; it is routed. The author bumps the major, adds a migration, and re-freezes in the same commit, which is exactly rule 2. `bsf schema-surface --freeze` rewrites the file. CI runs `--check` on every push, so a re-freeze cannot be forgotten.
-
-**`bsf migrate PATHS...`** applies the registry of migrations in `runner/src/commands/migrate.ts`. Each migration declares its schema, the major it moves from and to, a one-line summary, and a pure `up(doc)`. The command plans first — printing each file's chain and the path it would write — and writes only with `--apply`. Three details follow from rule 3:
-
-- A migrated file is written **next to** the original, as `<name>.v<major>.json`. The original is never touched, and a run that fails halfway leaves the data ref readable.
-- Writing refuses to overwrite an existing file, so a second run cannot clobber the first run's output.
-- Each migrated document is validated before it is written, so a migration that produces an invalid file fails loudly instead of writing something no reader accepts.
-
-A gap in the chain — major 1 present, no 1→2 migration, but a 2→3 — is reported rather than guessed across, because a skipped migration means the author, not the tool, has to decide what the data means.
-
-**`bsf migrate --support`** prints what the running runner reads and writes, one line per schema, which is rule 5. At 1.0 every line reads `writes 1, reads 1`, and the migration registry is empty — that is the freeze, not an unfinished feature.
+A breaking change is not forbidden; it is routed. The author makes it part of a new major release of the factory (raises the schema's major) and re-freezes in the same commit, which is rule 2. `bsf schema-surface --freeze` rewrites the file, and refuses a breaking change that did not raise the major. CI runs `--check` on every push, so a re-freeze cannot be forgotten.
 
 ## Settings a person may change
 

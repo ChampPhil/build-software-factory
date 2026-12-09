@@ -283,24 +283,24 @@ describe("estimate-spend.mjs", () => {
     expect(r.notes.join(" ")).toContain("No runs yet");
   });
 
-  it("measures money and minutes from the runs made here, and lowers gardening rather than overrunning minutes", () => {
+  it("measures money and minutes from the runs made here, and says how many gardening nights the budget covers rather than overrunning minutes", () => {
     const dir = mkdtempSync(join(tmpdir(), "bsf-index-"));
     const index = join(dir, "index.json");
-    writeFileSync(index, JSON.stringify({ daily: [{ date: "2026-12-01", runs: 4, spend_usd: 2, actions_minutes: 100 }, { date: "2026-12-02", runs: 1, spend_usd: 1, actions_minutes: 25 }] }));
-    const { out } = node("estimate-spend.mjs", [...FIXED_REPO, "--gardening-prs", "5", "--index", index, "--json"], { noGh: true });
+    writeFileSync(index, JSON.stringify({ daily: [{ date: "2026-12-01", runs: 4, spend_usd: 2, actions_minutes: 300 }, { date: "2026-12-02", runs: 1, spend_usd: 1, actions_minutes: 75 }] }));
+    const { out } = node("estimate-spend.mjs", [...FIXED_REPO, "--index", index, "--json"], { noGh: true });
     const r = JSON.parse(out) as {
-      measured: { runs: number; usd_per_run: number };
+      measured: { runs: number; usd_per_run: number; minutes_per_run: number };
       runs_per_month: { product: number; gardening: number; reviews: number };
       model_usd_per_month: number;
       actions_minutes_per_month: number;
-      suggested: { gardening_prs_per_run: number };
+      suggested: { gardening_nights_covered: number };
       notes: string[];
     };
     const total = r.runs_per_month.product + r.runs_per_month.gardening + r.runs_per_month.reviews;
     expect(r.measured).toMatchObject({ runs: 5, usd_per_run: 0.6 });
     expect(r.model_usd_per_month).toBeCloseTo(total * 0.6, 2);
-    expect(r.actions_minutes_per_month).toBe(total * 25);
-    expect(r.suggested.gardening_prs_per_run).toBeLessThan(5);
+    expect(r.actions_minutes_per_month).toBe(total * 75);
+    expect(r.suggested.gardening_nights_covered).toBeLessThan(30);
     expect(r.notes.join(" ")).toMatch(/over the 2000 this plan includes/);
   });
 

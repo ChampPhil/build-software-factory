@@ -77,7 +77,6 @@ function soloSetupPolicyCtx(
       definition: { may_change: ["definition"], requires: "trusted_human_approval" },
     },
     tests: { declared_edits: "required" },
-    runner_upgrades: { author: "dependabot[bot]", may_change: "runner_pin", requires: "trusted_human_approval" },
     weakening: {
       requires: "trusted_human_approval",
       detects: ["rule_removed"],

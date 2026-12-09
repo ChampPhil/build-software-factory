@@ -44,13 +44,6 @@ import {
   readFrozen,
   writeFrozen,
 } from "./commands/schema-freeze.js";
-import {
-  planMigration,
-  applyMigration,
-  diskIo,
-  schemaSupport,
-  MIGRATIONS,
-} from "./commands/migrate.js";
 import { runReviewDue, runReviewRoute, type ScoredFailure } from "./commands/review.js";
 import { planRun, afterGates } from "./commands/run-plan.js";
 import { buildStepReport, writeStepReport, changedFilesFromGit, type Harness } from "./commands/step-report.js";
@@ -310,14 +303,8 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf schema-surface [--check] [--freeze]
       Compare the schemas against the frozen shape in schema/SURFACE.json.
       An additive change is reported and allowed; a change that would stop
-      already-written data validating fails, because doc 09 asks for a major
-      bump and a migration instead.
-
-  bsf migrate [PATHS...] [--apply] [--support]
-      Move stored data across a breaking schema change. Writes the new file
-      next to the old one and never over it, so a half-finished migration
-      leaves the data ref readable. --support prints what this runner reads
-      and writes, which the dashboard uses to warn about an old runner.
+      already-written data validating fails, because that needs a new major
+      release of the factory.
 
   bsf step-report --role R --out PATH [--usage PATH] [--session-dir PATH]
       Write one role's step report. Reads gh-aw's own session evidence first,
@@ -931,16 +918,6 @@ async function main(argv: readonly string[]): Promise<number> {
 
     case "local-hook":
       return localHookCommand(args);
-
-    case "migrate":
-      if (second === "found-in") {
-        // Once per data ref: runs another item started move out of `runs`. Safe to run again.
-        const { migrateFoundInRef } = await import("./commands/migrate-found-in.js");
-        const r = await migrateFoundInRef(new GitHub({ repo: requireRepo() }), new Date().toISOString());
-        process.stdout.write(r.migrated.length === 0 ? `nothing to move in ${r.items} work item(s)\n` : r.migrated.map((m) => `${m.work_item}: ${m.moved.length} run(s) moved to found_in`).join("\n") + "\n");
-        return 0;
-      }
-      return migrateCommand(command.slice(1), args);
 
     case "step-report":
       return stepReportCommand(args);
@@ -3983,17 +3960,12 @@ async function uninstallCommand(args: Args): Promise<number> {
 
   const apply = args["apply"] === true;
   if (apply) {
-    // Workflows, issue forms and the Dependabot file live outside the folder.
+    // Workflows and issue forms live outside the folder.
     // The folder itself is removed as a directory so untracked files go with
     // the tracked ones.
     for (const f of plan.files) {
       if (f === LOCAL_FACTORY_DIR || f.startsWith(`${LOCAL_FACTORY_DIR}/`)) continue;
       rmSync(join(root, f), { force: true, recursive: true });
-    }
-    if (plan.dependabot.action === "delete") {
-      rmSync(join(root, ".github/dependabot.yml"), { force: true });
-    } else if (plan.dependabot.action === "edit") {
-      writeFileSync(join(root, ".github/dependabot.yml"), plan.dependabot.text);
     }
     for (const r of plan.rewrites) {
       if (r.text === null) rmSync(join(root, r.path), { force: true });
@@ -5047,10 +5019,10 @@ function schemaSurfaceCommand(args: Args): number {
 
   if (args["freeze"] === true) {
     // Re-freezing is how a breaking change would get past CI, so it is refused
-    // unless the schema's major was raised and a migration was registered.
+    // unless the schema's major was raised.
     if (existsSync(frozenPath)) {
       const drift = compareSurface(readFrozen(frozenPath).surface, live);
-      const uncovered = uncoveredBreaking(readFrozen(frozenPath).surface, live, drift, MIGRATIONS);
+      const uncovered = uncoveredBreaking(readFrozen(frozenPath).surface, live, drift);
       if (uncovered.length > 0) {
         process.stderr.write(freezeRefusal(uncovered));
         setOutput("breaking", String(uncovered.length));
@@ -5069,9 +5041,7 @@ function schemaSurfaceCommand(args: Args): number {
   }
   const frozen = readFrozen(frozenPath).surface;
   const drift = compareSurface(frozen, live);
-  const breaking = uncoveredBreaking(frozen, live, drift, MIGRATIONS);
-  const migrated = drift.filter((d) => d.kind === "breaking" && !breaking.includes(d));
-  for (const d of migrated) process.stdout.write(`migrated  ${d.file}${d.pointer} ${d.what} (major raised, migration registered)\n`);
+  const breaking = uncoveredBreaking(frozen, live, drift);
   const widening = drift.filter((d) => d.kind === "widening");
   const additive = drift.filter((d) => d.kind === "additive");
 
@@ -5083,55 +5053,14 @@ function schemaSurfaceCommand(args: Args): number {
 
   if (breaking.length > 0) {
     process.stderr.write(
-      `\n${breaking.length} breaking change(s). Either undo them, or bump the major and ship a ` +
-        `migration in bsf migrate, then re-freeze.\n`,
+      `\n${breaking.length} breaking change(s). Either undo them, or make this a new major ` +
+        `release of the factory (raise the schema's major), then re-freeze.\n`,
     );
     setOutput("breaking", String(breaking.length));
     return 1;
   }
   if (drift.length === 0) process.stdout.write("the schemas match the frozen shape exactly\n");
   return 0;
-}
-
-function migrateCommand(paths: readonly string[], args: Args): number {
-  if (args["support"] === true) {
-    for (const s of schemaSupport()) {
-      process.stdout.write(`${s.schema}: writes ${s.writes}, reads ${s.reads.join(", ")}\n`);
-    }
-    return 0;
-  }
-
-  if (paths.length === 0) {
-    die("usage: bsf migrate PATHS... [--apply]   (or --support)");
-  }
-
-  const files = paths.map((path) => ({ path, text: readFileSync(path, "utf8") }));
-  const plan = planMigration(files);
-
-  for (const p of plan.current) process.stdout.write(`current: ${p}\n`);
-  for (const u of plan.unknown) process.stderr.write(`skipped ${u.path}: ${u.why}\n`);
-
-  if (plan.items.length === 0) {
-    // Worth saying plainly: at schema 1.0 there is nothing to migrate, and
-    // that is a fact about the schemas, not a command that did nothing.
-    const why = MIGRATIONS.length === 0 ? " (this runner ships no migrations)" : "";
-    process.stdout.write(`nothing to migrate${why}\n`);
-    return plan.unknown.length > 0 ? 1 : 0;
-  }
-
-  for (const item of plan.items) {
-    process.stdout.write(`${item.path} ${item.schema}/${item.from} -> ${item.to}: ${item.summary}\n`);
-    process.stdout.write(`  would write ${item.writesTo}\n`);
-  }
-  if (args["apply"] !== true) {
-    process.stdout.write("nothing written (pass --apply)\n");
-    return 0;
-  }
-
-  const result = applyMigration(plan, diskIo);
-  for (const m of result.migrated) process.stdout.write(`wrote ${m.to}\n`);
-  for (const f of result.failed) process.stderr.write(`failed ${f.path}: ${f.why}\n`);
-  return result.failed.length > 0 ? 1 : 0;
 }
 
 function stepReportCommand(args: Args): number {

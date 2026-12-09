@@ -25,7 +25,7 @@
  *
  * Usage:
  *   node estimate-spend.mjs [--repo owner/name] [--days 90]
- *                           [--gardening-prs 1] [--index FILE] [--json]
+ *                           [--index FILE] [--json]
  *                           [--compliance [--root DIR] [--bsf PATH] [--summary FILE]
  *                            [--boots 3] [--boot-usd X] [--boot-minutes M]]
  */
@@ -39,14 +39,13 @@ const DEFAULT_MONTHLY_USD = 35;
 
 function parseArgs(argv) {
   const args = {
-    days: 90, gardeningPrs: 1, json: false, visibility: null, plan: null, index: null,
+    days: 90, json: false, visibility: null, plan: null, index: null,
     compliance: false, root: process.cwd(), bsf: null, summary: null, boots: 3, bootUsd: null, bootMinutes: null,
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--repo") args.repo = argv[++i];
     else if (a === "--days") args.days = Number(argv[++i]);
-    else if (a === "--gardening-prs") args.gardeningPrs = Number(argv[++i]);
     else if (a === "--json") args.json = true;
     else if (a === "--index") args.index = argv[++i];
     else if (a === "--private") args.visibility = "private";
@@ -155,7 +154,7 @@ function readIndex(repo, file) {
   }
 }
 
-function estimate({ activity, days, gardeningPrs, isPrivate, planName, measured }) {
+function estimate({ activity, days, isPrivate, planName, measured }) {
   const perMonth = 30 / days;
 
   // Not every issue becomes a factory run: some are questions, some are
@@ -163,8 +162,8 @@ function estimate({ activity, days, gardeningPrs, isPrivate, planName, measured 
   const PRODUCT_SHARE_OF_ISSUES = 0.6;
   const productRuns = Math.round(activity.issues * PRODUCT_SHARE_OF_ISSUES * perMonth);
 
-  // Gardening runs nightly while baselines remain, up to the per-night cap.
-  const gardeningRuns = gardeningPrs * 30;
+  // Gardening runs every night and checks what changed since the last run.
+  const gardeningRuns = 30;
 
   // A review every 3 days.
   const reviews = 10;
@@ -175,16 +174,20 @@ function estimate({ activity, days, gardeningPrs, isPrivate, planName, measured 
 
   const minutesLimit = isPrivate && (planName === null || planName === "free") ? FREE_PRIVATE_MINUTES : null;
 
-  // Where gardening would push minutes over the limit, lower the nightly cap
-  // rather than silently overrunning it.
-  let suggestedGardeningPrs = gardeningPrs;
+  // The gardening share of the monthly budget pays for some number of nightly
+  // runs, and a plan with a minutes limit gives it a quarter of those minutes.
+  // Say how many nights that covers rather than silently overrunning.
+  const GARDENING_SHARE = 0.25;
+  let nightsCovered = gardeningRuns;
   let minutesNote = null;
+  if (measured !== null && measured.usd_per_run > 0) {
+    nightsCovered = Math.min(nightsCovered, Math.floor((DEFAULT_MONTHLY_USD * GARDENING_SHARE) / measured.usd_per_run));
+  }
   if (minutes !== null && minutesLimit !== null && minutes > minutesLimit) {
-    const affordableRuns = Math.max(0, Math.floor((minutesLimit * 0.25) / measured.minutes_per_run));
-    suggestedGardeningPrs = Math.max(1, Math.floor(affordableRuns / 30));
+    nightsCovered = Math.min(nightsCovered, Math.max(0, Math.floor((minutesLimit * GARDENING_SHARE) / measured.minutes_per_run)));
     minutesNote =
-      `${minutes} minutes is over the ${minutesLimit} this plan includes, so ` +
-      `gardening drops from ${gardeningPrs} PRs a night to ${suggestedGardeningPrs}.`;
+      `${minutes} minutes is over the ${minutesLimit} this plan includes. ` +
+      `The gardening share covers about ${nightsCovered} nightly runs a month, so the other nights are skipped.`;
   }
 
   return {
@@ -197,7 +200,7 @@ function estimate({ activity, days, gardeningPrs, isPrivate, planName, measured 
     actions_minutes_limit: minutesLimit,
     suggested: {
       monthly_usd: DEFAULT_MONTHLY_USD,
-      gardening_prs_per_run: suggestedGardeningPrs,
+      gardening_nights_covered: nightsCovered,
       shares: { product_work: 60, gardening: 25, review_and_benchmarks: 15 },
     },
     notes: [
@@ -334,7 +337,6 @@ Estimate the factory's monthly cost from this repo's activity and its own measur
 
   --repo owner/name     Default: the origin remote
   --days N              Window to measure (default 90)
-  --gardening-prs N     Cleanup PRs per night (default 1)
   --private | --public  State the repo's visibility instead of reading it
   --plan NAME         State the owner's plan (free, pro, team, enterprise).
                       With both of these, no API call is made at all
@@ -391,7 +393,6 @@ const result = estimate({
   measured: measuredRuns(readIndex(repo, args.index)),
   activity,
   days: args.days,
-  gardeningPrs: args.gardeningPrs,
   isPrivate,
   planName,
 });
@@ -427,7 +428,7 @@ Monthly cost for ${repo}
 
   Runs to expect a month
     product work              ${r.runs_per_month.product}
-    gardening                 ${r.runs_per_month.gardening}  (${args.gardeningPrs} a night)
+    gardening                 ${r.runs_per_month.gardening}  (one a night)
     reviews                   ${r.runs_per_month.reviews}
 
   Model spend                 ${money}
@@ -439,7 +440,7 @@ Monthly cost for ${repo}
 
   Suggested
     monthly budget            $${r.suggested.monthly_usd}
-    gardening PRs a night     ${r.suggested.gardening_prs_per_run}
+    nights gardening covers   ${r.suggested.gardening_nights_covered}
     shares                    product ${r.suggested.shares.product_work}% · gardening ${r.suggested.shares.gardening}% · review ${r.suggested.shares.review_and_benchmarks}%
 `);
 for (const n of r.notes) process.stdout.write(`\n  Note: ${n}\n`);

@@ -47,8 +47,8 @@ jobs:
         run: npm test
 
       # The schema freeze. An additive change passes; a change that would stop
-      # already-written data validating fails here, and doc 09 asks for a major
-      # bump with a migration in `bsf migrate` instead.
+      # already-written data validating fails here, and a new major release of
+      # the factory is needed instead.
       - name: schema surface
         run: npm run schema-check
 

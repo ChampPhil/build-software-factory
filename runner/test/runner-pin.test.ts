@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parse as parseYaml } from "yaml";
@@ -74,39 +74,6 @@ describe("installing the upgrade path", () => {
     expect(wf).toContain("FACTORY_REPOSITORY: ChampPhil/build-software-factory");
     expect(wf).not.toContain("__RUNNER_");
     expect(existsSync(join(d, ".github/dependabot.yml"))).toBe(false);
-  });
-
-  it("takes an old Dependabot runner entry out and keeps the other entries", () => {
-    const d = repo();
-    mkdirSync(join(d, ".github"), { recursive: true });
-    const mine = "version: 2\nupdates:\n  - package-ecosystem: npm\n    directory: /\n    schedule:\n      interval: weekly\n";
-    const old = [
-      "  # Added by the factory: opens a pull request when a new runner release is",
-      "  # published. Only the runner; your other dependencies are not touched.",
-      "  - package-ecosystem: github-actions",
-      "    directory: /",
-      "    labels:",
-      "      - factory-runner-upgrade",
-      "    commit-message:",
-      '      prefix: "Upgrade the factory runner"',
-      "",
-    ].join("\n");
-    writeFileSync(join(d, ".github/dependabot.yml"), mine + old);
-    install(d, PIN);
-    expect(readFileSync(join(d, ".github/dependabot.yml"), "utf8")).toBe(mine);
-    // A file that held only that entry goes.
-    writeFileSync(join(d, ".github/dependabot.yml"), `version: 2\nupdates:\n${old}`);
-    install(d, PIN);
-    expect(existsSync(join(d, ".github/dependabot.yml"))).toBe(false);
-  });
-
-  it("leaves a Dependabot file with no runner entry exactly as it was", () => {
-    const d = repo();
-    mkdirSync(join(d, ".github"), { recursive: true });
-    const mine = "version: 2\nupdates:\n  - package-ecosystem: npm\n    directory: /\n    schedule:\n      interval: weekly\n";
-    writeFileSync(join(d, ".github/dependabot.yml"), mine);
-    install(d, PIN);
-    expect(readFileSync(join(d, ".github/dependabot.yml"), "utf8")).toBe(mine);
   });
 
   it("keeps the factory's workflows LF in .gitattributes, once, beside what was there", () => {

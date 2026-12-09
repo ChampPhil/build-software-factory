@@ -1,6 +1,6 @@
 # Budget
 
-The factory has a monthly budget in dollars, default **$35**, split into shares: product work 60%, gardening 25%, reviews and practices 15%. Both are set from the dashboard's Factory page. Actions minutes are a second meter, and GitHub's own spending limit is what stops them.
+The factory has a monthly budget in dollars, default **$35**, split into shares: product work 60%, gardening 25%, reviews and benchmarks 15%. Both are set from the dashboard's Factory page. Actions minutes are a second meter, and GitHub's own spending limit is what stops them.
 
 **The factory does not spend past it.** Nothing is estimated: gh-aw stops each
 agent at the money it was given, Anthropic's usage says what it spent, and the
@@ -39,7 +39,7 @@ is left of the total or of its share cannot give a step a useful allowance, and
 a run's plan checks the same before claiming its item. Queued work then stays
 queued until the month turns or the budget is raised.
 
-**Shares.** Gardening (25% by default) and reviews and practices (15%) stay
+**Shares.** Gardening (25% by default) and reviews and benchmarks (15%) stay
 within their share. Product work may use whatever they leave, up to the whole
 budget. Setup is charged against the total only.
 

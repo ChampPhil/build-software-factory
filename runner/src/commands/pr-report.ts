@@ -1,4 +1,4 @@
-import { promiseOverview, reportSummary, upgradeStoredReport, type Problem, type PromiseAnswer, type WeakProof } from "@bsf/shared";
+import { promiseOverview, reportSummary, type Problem, type PromiseAnswer, type WeakProof } from "@bsf/shared";
 import { matchesAny } from "../lib/ui-paths.js";
 import { checkBreakdownDir } from "./breakdown.js";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -175,14 +175,9 @@ const VIDEO_EXT = RECORDING_EXT;
 
 export const reportPath = (workItem: string, role: string): string => `reports/${workItem}/${role}.json`;
 
-/**
- * A role's stored report, or null when it has none. One written by an earlier
- * release is upgraded to today's shape as it is read, by the one migration
- * (`upgradePrReportV1`); what is stored is never changed. Every reader of a
- * stored report goes through here, so none meets a shape it does not know.
- */
+/** A role's stored report, or null when it has none. Every reader of a stored report goes through here. */
 export async function readStoredReport(store: FactoryStore, workItem: string, role: string): Promise<StoredReport | null> {
-  return upgradeStoredReport(await store.data.readJson<StoredReport>(reportPath(workItem, role)));
+  return store.data.readJson<StoredReport>(reportPath(workItem, role));
 }
 /** The evidence manifest of a work item, merged across roles, on the data ref. */
 export const workItemManifestPath = (workItem: string): string => `reports/${workItem}/manifest.json`;

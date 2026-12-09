@@ -217,7 +217,7 @@ export async function listSessions(opts: MineOptions): Promise<{
  * Strip anything secret-shaped before a mined turn goes anywhere.
  *
  * This is not optional and not delegated: mined text is written into the
- * repository's guardrail candidates, committed and pushed, and people paste
+ * repository's proposed guardrails, committed and pushed, and people paste
  * keys into agent chats. memex has redaction of its own, but it is applied on
  * some paths and not others, so the pass that matters is the one here —
  * immediately before the text leaves this process.

@@ -1,6 +1,5 @@
 "use client";
 
-import { upgradeStoredReport } from "@bsf/shared";
 import type { BudgetFile, StepRecord } from "./spend";
 import type { AuditFile } from "./audit";
 import { isFactoryHealthIssue } from "./view";
@@ -273,7 +272,7 @@ export function useVerifierReport(client: GitHubClient | null, workItem: string 
   const load =
     client === null || workItem === null
       ? null
-      : () => client.fileFromRef<StoredRoleReport>(`reports/${workItem}/verifier.json`).then((r) => upgradeStoredReport(r));
+      : () => client.fileFromRef<StoredRoleReport>(`reports/${workItem}/verifier.json`);
   return usePolled(load, 60_000, [client?.repo, workItem]);
 }
 
@@ -294,7 +293,7 @@ export function useProofReports(client: GitHubClient | null, workItem: string | 
       ? null
       : async () => {
           const found = await Promise.all(
-            PROOF_ROLES.map(async (role) => ({ role, report: await client.fileFromRef<StoredRoleReport>(`reports/${workItem}/${role}.json`).then((r) => upgradeStoredReport(r)).catch(() => null) })),
+            PROOF_ROLES.map(async (role) => ({ role, report: await client.fileFromRef<StoredRoleReport>(`reports/${workItem}/${role}.json`).catch(() => null) })),
           );
           return found.filter((f): f is { role: (typeof PROOF_ROLES)[number]; report: StoredRoleReport } => f.report !== null);
         };
@@ -328,7 +327,7 @@ export function useVerdicts(client: GitHubClient | null, ids: readonly string[])
     client === null || ids.length === 0
       ? null
       : async () => {
-          const reports = await Promise.all(ids.map(async (id) => [id, await client.fileFromRef<StoredRoleReport>(`reports/${id}/verifier.json`).then((r) => upgradeStoredReport(r)).catch(() => null)] as const));
+          const reports = await Promise.all(ids.map(async (id) => [id, await client.fileFromRef<StoredRoleReport>(`reports/${id}/verifier.json`).catch(() => null)] as const));
           return Object.fromEntries(reports.flatMap(([id, r]) => {
             const failures = verdictOf(r).failures;
             return failures.length === 0 ? [] : [[id, failures] as const];

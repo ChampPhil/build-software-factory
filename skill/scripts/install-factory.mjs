@@ -445,7 +445,6 @@ if (!dryRun) {
   const tmpl = readFileSync(join(assets, "runner-pin/factory-runner-pin.yml"), "utf8");
   put(PIN_WORKFLOW, withBranch(Buffer.from(tmpl.replaceAll("__RUNNER_REPO__", repo))));
   console.log(`releases come from ${repo} (named in ${relative(into, pinWorkflow)})`);
-  console.log(removeOldDependabotEntry(join(into, ".github/dependabot.yml")));
 }
 
 // The short note in the files a person's own coding agent reads first (AGENTS.md,
@@ -489,37 +488,6 @@ if (!dryRun) {
     writeFileSync(attrs, `${was}${sep}${LF_BLOCK.join(nl)}${nl}`);
     console.log("kept the factory's workflows LF in .gitattributes");
   }
-}
-
-/**
- * An earlier release added a Dependabot entry for the runner. Upgrades now
- * arrive through the daily upgrade pull request only, so the entry is taken out
- * of the file. Every other entry stays, and the file is deleted only when that
- * entry was all it held. Nothing is touched when the entry is not there.
- */
-function removeOldDependabotEntry(path) {
-  if (!existsSync(path)) return "no old Dependabot entry to remove";
-  const text = readFileSync(path, "utf8");
-  if (!text.includes("factory-runner-upgrade") && !text.includes("Added by the factory")) return "no old Dependabot entry to remove";
-  const nl = text.includes("\r\n") ? "\r\n" : "\n";
-  const lines = text.replace(/\r\n/g, "\n").split("\n");
-  let start = lines.findIndex((l) => l.includes("Added by the factory"));
-  if (start < 0) {
-    start = lines.findIndex((l) => l.includes("factory-runner-upgrade"));
-    while (start > 0 && !/^ {2}- /.test(lines[start])) start--;
-  }
-  // The entry is its comment lines, its dash line, and the lines indented under it.
-  let end = start;
-  while (end < lines.length && /^ {2}#/.test(lines[end])) end++;
-  while (end + 1 < lines.length && (lines[end + 1] === "" || /^ {4}/.test(lines[end + 1]))) end++;
-  const rest = [...lines.slice(0, start), ...lines.slice(end + 1)].join("\n");
-  const entries = rest.split("\n").filter((l) => /^ {2}- /.test(l));
-  if (entries.length === 0) {
-    rmSync(path);
-    return "removed .github/dependabot.yml, which only tracked the old runner entry";
-  }
-  writeFileSync(path, `${rest.endsWith("\n") ? rest : `${rest}\n`}`.replace(/\n/g, nl));
-  return "removed the old runner entry from .github/dependabot.yml (the other entries are untouched)";
 }
 
 // The launcher has to be executable on GitHub's Linux runners, where every

@@ -72,15 +72,15 @@ So:
   stays enforced. Never loosen one. Record a new rule's count, then clean
   until that count is zero. Do not leave the new violation standing.
 - **Data refs** are left alone entirely.
-- **Candidates** are re-mined, but only new corrections are shown. One the user
+- **Proposed guardrails** are re-mined, but only new corrections are shown. One the user
   already rejected is not offered again:
 
   ```
   bsf mine-corrections
   ```
 
-  It keeps every existing candidate and its status, folds a problem that is
-  already pending into that candidate's occurrence count, and leaves anything
+  It keeps every existing proposal and its status, folds a problem that is
+  already pending into that proposal's occurrence count, and leaves anything
   accepted, rejected or installed alone. It reports the three numbers, so the
   user can see that re-mining found four new problems rather than re-offering
   forty old ones.

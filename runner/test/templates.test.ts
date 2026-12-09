@@ -139,11 +139,6 @@ describe("default policy.yaml", () => {
     expect(doc.pipelines["definition"]?.requires).toBe("trusted_human_approval");
   });
 
-  it("requires a trusted human for a runner upgrade, and scopes it to the pin", () => {
-    expect(doc.runner_upgrades?.requires).toBe("trusted_human_approval");
-    expect(doc.runner_upgrades?.may_change).toBe("runner_pin");
-  });
-
   it("detects all nine kinds of weakening", () => {
     expect(doc.weakening.detects).toHaveLength(9);
   });

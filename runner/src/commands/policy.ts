@@ -18,7 +18,6 @@ export type PolicyFailureKind =
   | "definition_without_approval"
   | "path_not_allowed_for_pipeline"
   | "guardrail_change_not_allowed"
-  | "runner_upgrade_scope"
   | "fork_agent_work";
 
 export interface PolicyFailure {
@@ -187,34 +186,7 @@ export function runPolicy(ctx: PolicyContext): PolicyResult {
     );
   }
 
-  // Runner upgrade PRs (Dependabot): may change only the pinned SHA, and never
-  // merge without a trusted human, whatever the auto-merge toggles say.
-  const upgrade = policy.runner_upgrades;
-  if (upgrade?.author !== undefined && pr.author === upgrade.author) {
-    const workflowFiles = filesMatching(pr.changed_files, policy.paths.protected);
-    const nonWorkflow = pr.changed_files.filter((f) => !matchesAny(f, policy.paths.protected));
-    if (nonWorkflow.length > 0) {
-      failures.push({
-        kind: "runner_upgrade_scope",
-        files: nonWorkflow,
-        message:
-          `A runner upgrade PR may change only the runner pin in workflow files; ` +
-          `these are outside that scope: ${nonWorkflow.join(", ")}`,
-      });
-    }
-    if (!approvedByHuman) {
-      failures.push({
-        kind: "definition_without_approval",
-        files: workflowFiles,
-        message: "A runner upgrade needs a trusted human's approval and is never auto-merged.",
-      });
-    }
-    return failures.length > 0
-      ? { conclusion: "failure", failures, notes }
-      : { conclusion: "success", notes };
-  }
-
-  // Protected paths: workflows and dependabot config. The factory never changes
+  // Protected paths: workflows and dependency-bot config. The factory never changes
   // these; a human's own push may, with approval.
   const protectedHits = filesMatching(pr.changed_files, policy.paths.protected);
   if (protectedHits.length > 0 && !approvedByHuman) {
@@ -298,7 +270,7 @@ export function runPolicy(ctx: PolicyContext): PolicyResult {
         files: proseHits,
         message:
           `The ${pr.pipeline} pipeline may not change this repository's conventions: ${proseHits.join(", ")}. ` +
-          `Writing a practice into them is a lever this repo has not granted that pipeline.`,
+          `This repo has not given that pipeline permission to change them.`,
       });
     }
 

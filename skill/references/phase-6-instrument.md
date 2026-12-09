@@ -137,7 +137,7 @@ Once there are runs to measure, the script says when gardening would overrun
 the limit. Show the user that.
 
 The user confirms or changes the budget, the minutes limit and the shares
-(default: $35 a month; product 60%, gardening 25%, reviews and practices 15%).
+(default: $35 a month; product 60%, gardening 25%, reviews and benchmarks 15%).
 
 Say what the budget guarantees, in these words or close to them: **the
 factory does not spend past it.** Each agent step is given an allowance out of

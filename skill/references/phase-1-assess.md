@@ -97,7 +97,7 @@ reads only the rest. A turn whose session cannot be identified is dropped
 rather than kept, because it might be one they excluded.
 
 Secrets are redacted as each correction is kept, not on the way out: these
-candidates are committed and pushed, and people paste keys into agent chats.
+proposals are committed and pushed, and people paste keys into agent chats.
 
 **The repository's own history needs no consent and no memex,** so it is mined
 either way: reverts, fixes that landed within fourteen days of the code they
@@ -111,7 +111,7 @@ files: `next dev` maintains blocks in `AGENTS.md` marked with
 a framework's own instructions as the team's conventions.
 
 Then group corrections into problem classes — 15 instances of one correction
-is one candidate with 15 occurrences — sort each by the ordered check (API
+is one proposed guardrail with 15 occurrences — sort each by the ordered check (API
 change → static rule → verification → context), rank by occurrences and
 recency, and show the user **one list**: problem class, occurrences, proposed
 fix, one example. Accept-all is the default. One pass, not fifteen questions.
@@ -167,7 +167,7 @@ a failure.
 ## What to watch for
 
 - **A convention in the docs that the code does not follow** is not the
-  dominant pattern. Say so in the assessment; it is often a candidate.
+  dominant pattern. Say so in the assessment; it is often worth proposing as a guardrail.
 - **A repo with no tests** is a normal case, not a failure. Record coverage
   floor 0%, because that is what was measured, and gardening seeded to add
   tests per feature folder. Note the consequence for the user — diff coverage
