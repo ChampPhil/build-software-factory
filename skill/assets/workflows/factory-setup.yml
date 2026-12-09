@@ -41,6 +41,7 @@ jobs:
             .factory/definition
             .factory/sandbox/manifest.json
             .github/workflows
+            .github/bsf
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - name: Put the trusted runner on PATH

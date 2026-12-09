@@ -973,6 +973,11 @@ describe("the budget in the workflows", () => {
     expect(wf).toContain("bsf setup ready --trusted .factory-trusted");
     expect(wf).not.toMatch(/if: github\.event_name == 'push'/);
   });
+  it("the ready check sees the agents' prompt files, which the doctor looks for beside the workflows", () => {
+    const wf = readFileSync(join(TEMPLATES, "workflows/factory-setup.yml"), "utf8").replace(/\r\n/g, "\n");
+    const ready = wf.slice(wf.indexOf("  ready:"), wf.indexOf("    needs: ready"));
+    expect(ready).toMatch(/sparse-checkout: \|[\s\S]*\.github\/workflows\n\s+\.github\/bsf\n/);
+  });
 });
 
 describe("every role reports live while its agent runs", () => {
