@@ -28463,7 +28463,7 @@ function proposalsFrom(clusters) {
       title,
       rule: ruleFromText(cl.theme) ?? title,
       why: `People corrected an agent about this ${cl.occurrences} time${cl.occurrences === 1 ? "" : "s"}${span} (${places.join("; ")}).` + (factorySide ? " It may be about the factory itself rather than this repository." : ""),
-      origin: "setup",
+      origin: "mining",
       status: "proposed"
     };
   });
@@ -88856,7 +88856,6 @@ var COMMAND_NEEDS = {
   doctor: LOCAL("it is the check a developer runs to see what is missing, so it cannot require it"),
   context: LOCAL("it reads the checkout"),
   practice: LOCAL("it reads the checkout"),
-  migrate: LOCAL("it rewrites files in the checkout"),
   watch: LOCAL("it prints a live run's state on a developer's machine"),
   live: LOCAL("it starts and stops the live reporter on the machine it runs on, and mints its own token"),
   setup: LOCAL("it runs the setup agent's steps; each sub-command that talks to GitHub says so below"),

@@ -239,6 +239,33 @@ pre-agent-steps:
       WORK_ITEM: ${{ inputs.work_item }}
       ATTEMPT: ${{ inputs.attempt }}
     run: bsf live start --role guardrail-finder --cap-credits "$BSF_ALLOWANCE_CREDITS" --work-item "$WORK_ITEM" --attempt "$ATTEMPT"
+  # Read-only, for the steps that fetch this item's data before the agent
+  # starts. Minted here rather than handed to the agent: step outputs never
+  # reach the agent's sandbox.
+  - name: Mint a read-only token for the factory's data
+    id: read-token
+    uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
+    with:
+      app-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
+      private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+      permission-contents: read
+      permission-actions: read
+      # Scoped to this repository: an App token otherwise reaches every repo
+      # the installation covers.
+      owner: ${{ github.repository_owner }}
+      repositories: ${{ github.event.repository.name }}
+  # The agent's container has no GitHub token, so it cannot read the factory's
+  # picture of this repository from where it is kept. This step reads it here,
+  # with the read-only token, and leaves a copy the agent can open. It only
+  # helps the agent, so it never fails the job.
+  - name: Give the agent a read-only copy of the picture
+    shell: bash
+    env:
+      GH_TOKEN: ${{ steps.read-token.outputs.token }}
+    run: |
+      mkdir -p /tmp/gh-aw/agent/bsf/data
+      bsf picture snapshot --out /tmp/gh-aw/agent/bsf/data \
+        || echo "The picture of this repository could not be read, so the agent is given none and reads the code."
   - name: Collect what the guardrail finder reads
     shell: bash
     run: bsf guardrail-finder collect --out /tmp/gh-aw/agent/bsf/finder-context
