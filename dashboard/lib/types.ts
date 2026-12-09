@@ -51,7 +51,7 @@ export interface IndexFile {
     readonly rules?: number;
     readonly baselined?: number;
     readonly coverage_floor_pct?: number;
-    readonly candidates_pending?: number;
+    readonly proposals_pending?: number;
   };
   readonly health?: {
     readonly gardening_schedule_active?: boolean;

@@ -108,7 +108,7 @@ export interface PullRequestFacts {
   readonly changed_files: readonly string[];
   readonly reviews: readonly Review[];
   readonly draft: boolean;
-  /** The PR's description, for the evidence a prose practice has to carry. */
+  /** The PR's description. */
   readonly body?: string | null;
   /** Set for factory PRs; absent on human PRs. */
   readonly pipeline?: Pipeline;
@@ -140,70 +140,3 @@ export interface PullRequestFacts {
   };
 }
 
-/**
- * A guardrail candidate as `candidates.json` holds it — wider than what
- * mining produces, because the shared file also carries candidates from the
- * repository's own history, from reviews and from escalations, and carries
- * the status a human gave them.
- */
-export type CandidateSourceKind =
-  | "agent_chat"
-  | "review_comment"
-  | "revert"
-  | "fix_commit"
-  | "bug"
-  | "prose_rule"
-  | "escalation"
-  | "review_failure";
-
-export interface CandidateSource {
-  readonly kind: CandidateSourceKind;
-  readonly harness?: Harness;
-  readonly session?: string;
-  /** Legacy. Never written now; see `origin`. */
-  readonly quote?: string;
-  /** Where the rule came from, in neutral words: never the person's own text. */
-  readonly origin?: string;
-  readonly pr?: number;
-  readonly commit?: string;
-  readonly issue?: number;
-  readonly path?: string;
-  readonly at?: string;
-}
-
-export interface Candidate {
-  readonly id: string;
-  readonly problem_class: string;
-  /**
-   * A short name for an installed practice, kept beside the source quote.
-   * The quote stays in `sources`; this is the few words a person scans.
-   */
-  readonly title?: string;
-  /**
-   * The rule in plain words. This is what a person reads first; their own
-   * words stay in `sources` and are shown below it as where it came from.
-   */
-  readonly rule?: string;
-  readonly occurrences: number;
-  readonly first_seen?: string;
-  readonly last_seen?: string;
-  readonly sources: readonly CandidateSource[];
-  readonly proposed_fix: "api_change" | "static_rule" | "verification" | "context";
-  readonly status: "pending" | "accepted" | "rejected" | "installed";
-  /**
-   * Whether this is about the repository or about the factory itself. Nothing
-   * routes on it yet; it is recorded so the question can be asked of history
-   * rather than re-mined, and so a person can see which of their guardrails
-   * are really factory bugs wearing a local disguise.
-   */
-  readonly target?: "repo" | "factory";
-  readonly installed_as?: string | null;
-  readonly critical_logic?: boolean;
-  /** Who submitted it with `bsf contribute-corrections`; absent if setup mined it. */
-  readonly contributed_by?: string | null;
-}
-
-export interface CandidatesFile {
-  readonly schema: "candidates/1";
-  readonly candidates: readonly Candidate[];
-}

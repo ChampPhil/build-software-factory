@@ -27,6 +27,8 @@ export const STAND_INS: Readonly<Record<string, string>> = {
   picture: "builder",
   // 1.0.3: looks at what a change made and says whether the person who asked would accept it. Looking is the builder's skill.
   acceptance: "builder",
+  // 2.0.0: reads the fresh picture and the guardrail list and says what has no guardrail. Reading code is the picture's skill.
+  guardrail_finder: "picture",
 };
 
 const named = (cfg: ModelSettings | null | undefined, role: string): string | undefined => {

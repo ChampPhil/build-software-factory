@@ -294,7 +294,7 @@ export function sampleFactory(
       },
       daily,
       recent_runs: runs.map((r) => r.id),
-      guardrails: { rules: 12, baselined: 9, coverage_floor_pct: 78, candidates_pending: 2 },
+      guardrails: { rules: 12, baselined: 9, coverage_floor_pct: 78, proposals_pending: 2 },
       health: { gardening_schedule_active: true, last_review: at(2 * DAY), lock_files_current: true, sandbox_profile: "docker", enforcement: "branch_protection" },
     },
     "ledger.json": {

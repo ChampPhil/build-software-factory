@@ -246,44 +246,6 @@ export function isProsePath(path: string, policy?: Policy | null): boolean {
   return false;
 }
 
-/**
- * The heading a prose hardening PR has to carry, and the instances under it.
- *
- * The other three hardening levers prove themselves: a rule fails on the bad
- * example and passes on the good one, a test goes red then green, a refactor
- * makes the wrong shape impossible to write. Prose proves nothing. You cannot
- * run a paragraph against a counter-example, so there is no way to tell a
- * practice the whole team wants from one person's passing remark except by
- * counting how often it has actually come up.
- *
- * Two is the bar. One instance is taste, and a factory that turns taste into a
- * standing instruction on every run has started overfitting to whoever
- * commented most recently — and the practice it writes is then inherited by
- * everyone who works in the repo.
- */
-export const PROSE_EVIDENCE_HEADING = /^#{1,6}\s*why a practice\b/i;
-export const PROSE_EVIDENCE_MINIMUM = 2;
-
-export interface ProseEvidence {
-  readonly found: boolean;
-  readonly instances: number;
-}
-
-/** Count the instances a pull request body offers for writing a practice down. */
-export function proseEvidence(body: string | null | undefined): ProseEvidence {
-  if (typeof body !== "string" || body.trim() === "") return { found: false, instances: 0 };
-  const lines = body.split(/\r?\n/);
-  const start = lines.findIndex((l) => PROSE_EVIDENCE_HEADING.test(l));
-  if (start < 0) return { found: false, instances: 0 };
-  let instances = 0;
-  for (const line of lines.slice(start + 1)) {
-    // The section runs to the next heading of any level.
-    if (/^#{1,6}\s/.test(line)) break;
-    if (/^\s*(?:[-*+]|\d+[.)])\s+\S/.test(line)) instances += 1;
-  }
-  return { found: true, instances };
-}
-
 /** The always-loaded docs, which are the ones the budget is about. */
 export const alwaysLoaded = (scan: ProseScan): readonly ProseDoc[] => scan.docs.filter((d) => d.load === "always");
 

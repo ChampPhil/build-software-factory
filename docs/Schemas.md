@@ -6,7 +6,7 @@ Every file the skill, the runner and the dashboard share is defined here; each h
 
 - **Formats:** human-edited files are YAML (`factory.yaml`, `policy.yaml`, roles, rubrics); machine-written files are JSON or JSONL.
 - **Every file carries `schema: <name>/<major>`**, for example `schema: run/1`. Readers reject a major version they don't know.
-- **IDs:** work items `wi_<ulid>`, runs `run_<ulid>`, reviews `rev_<yyyymmdd>`, candidates `cand_<ulid>`. ULIDs sort by time.
+- **IDs:** work items `wi_<ulid>`, runs `run_<ulid>`, reviews `rev_<yyyymmdd>`. ULIDs sort by time.
 - **Times:** ISO 8601 in UTC. **Money:** USD as a decimal number. **Durations:** seconds.
 - **Locations:** definition files in `.factory/definition/`, guardrail files in `.factory/guardrails/`, data files on `factory-data` (`refs/factory/data`), media on `factory-media` (`refs/factory/media`), live status on `refs/factory/live/<run-id>` refs (see [Architecture](Architecture.md) for the full tree).
 
@@ -265,7 +265,7 @@ The one file the dashboard loads first; `factory-rollup` rebuilds it after every
   },
   "daily": [ { "date": "2026-11-18", "runs": 9, "merged": 6, "spend_usd": 5.10 } ],
   "recent_runs": [ "run_…" ],
-  "guardrails": { "rules": 47, "baselined": 3, "coverage_floor_pct": 81.0, "candidates_pending": 4 },
+  "guardrails": { "rules": 47, "baselined": 3, "coverage_floor_pct": 81.0, "proposals_pending": 4 },
   "health": { "gardening_schedule_active": true, "last_review": "rev_20261118" }
 }
 ```
@@ -310,34 +310,23 @@ Per-rule violation counts during cleanup, and the coverage ratchet; both are gua
 - **Total coverage trails its high:** `floor_pct` = `high_pct` − `tolerance_pts`. When a merge raises total coverage, `high_pct` and `floor_pct` rise with it; a PR fails only if total coverage would fall below `floor_pct`. Lowering the floor any other way needs a trusted human.
 - Each skip in the code must carry a reason comment; `skips.count` is the number of skips, capped at `skips.cap`.
 
-## Guardrail candidates (`candidates.json`)
+## Proposed guardrails (in `guardrails.yaml`)
 
-Every mined correction becomes a candidate; setup and hardening decide what each becomes.
+Every mined correction becomes a proposed guardrail in `.factory/guardrails/guardrails.yaml`, the same list the active ones live in. A proposed entry carries only the common fields and waits for a person.
 
-```json
-{
-  "schema": "candidates/1",
-  "candidates": [
-    {
-      "id": "cand_01JD…",
-      "problem_class": "Network calls bypass apiClient",
-      "occurrences": 15,
-      "sources": [
-        { "kind": "agent_chat", "harness": "claude-code", "session": "…", "quote": "no, use apiClient instead" },
-        { "kind": "review_comment", "pr": 87 },
-        { "kind": "revert", "commit": "a1b2c3d" }
-      ],
-      "proposed_fix": "static_rule",
-      "status": "pending"
-    }
-  ]
-}
+```yaml
+- id: network-calls-bypass-the-api-client-3f9a1c
+  kind: static
+  status: proposed
+  origin: mining
+  title: Network calls go through the API client
+  rule: Code calls the API client, never the network directly.
+  why: People corrected an agent about this 15 times between 2026-10-02 and 2026-11-20 (from local chats; a review comment; a revert).
 ```
 
-- `kind` of source: `agent_chat` | `review_comment` | `revert` | `fix_commit` | `bug` | `prose_rule` | `escalation` | `review_failure`.
-- `proposed_fix` follows the ordered check: `api_change` | `static_rule` | `verification` | `context` (context candidates go to the definition path).
-- Every trusted correction starts hardening at once and is recorded on the corrected run as the optional `human_corrections` array. Candidates in `.factory/guardrails/candidates.json` change only through reviewed PRs; accept/reject decisions live on the data ref at `guardrails/candidate-decisions.json` and are overlaid.
-- `status`: `pending` | `accepted` | `rejected` | `installed` (with the rule or PR that installed it).
+- `status`: `proposed` | `active`. A proposed entry is not checked and not in the agents' brief.
+- A person accepts or rejects it with `bsf guardrails decide --id I --accept|--reject`, or from the dashboard (intake kinds `guardrail_accept` and `guardrail_reject`, with the id as the title). Accepting turns a complete entry active and opens a pull request for a person to review; an incomplete one is filed to hardening to build. Rejecting removes it and remembers the id in `.factory/guardrails/rejected.txt` so mining does not propose it again.
+- Every trusted correction starts hardening at once and is recorded on the corrected run as the optional `human_corrections` array.
 
 ## Scorer rubrics and review reports
 

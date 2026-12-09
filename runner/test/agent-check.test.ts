@@ -70,6 +70,7 @@ describe("the registry of agent outputs", () => {
       gardener: ["factory-role-gardener.md"],
       scorer: ["factory-role-scorer.md"],
       picture: ["factory-role-picture.md"],
+      "guardrail-finder": ["factory-role-guardrail-finder.md"],
       setup: ["factory-setup-agent.md"],
       walkthrough: ["factory-setup-walkthrough.md"],
     };

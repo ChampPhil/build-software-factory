@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { parseGuardrails } from "../src/lib/guardrails.js";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync, existsSync, mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
@@ -385,7 +386,7 @@ describe("the App script does not open a browser", () => {
   });
 });
 
-describe("mine-corrections --merge-into (the skill's update mode)", () => {
+describe("mine-corrections (the skill's update mode)", () => {
   /** A repo with rule-like prose and a revert, so mining finds something. */
   function repoWithCorrections(): string {
     const dir = mkdtempSync(join(tmpdir(), "bsf-remine-"));
@@ -431,14 +432,14 @@ describe("mine-corrections --merge-into (the skill's update mode)", () => {
     }
   }
 
-  it("adds what is new and leaves a rejected candidate rejected", () => {
+  it("adds what is new and leaves a rejected proposal rejected", () => {
     const dir = repoWithCorrections();
-    const list = join(dir, "candidates.json");
+    const list = join(dir, ".factory/guardrails/guardrails.yaml");
     const classes = join(dir, "classes.json");
 
     // A sentence in a conventions file is evidence, not a rule, until it has a
     // label. The first pass therefore stops and lists what needs one.
-    const unlabelled = mine(["--repo-path", dir, "--merge-into", list]);
+    const unlabelled = mine(["--repo-path", dir, "--out", list]);
     expect(unlabelled.code).toBe(2);
     const report = JSON.parse(readFileSync(join(dir, ".factory/guardrails/mining-report.json"), "utf8")) as {
       classified: boolean;
@@ -454,36 +455,24 @@ describe("mine-corrections --merge-into (the skill's update mode)", () => {
     );
 
     // Labelled: whatever the repo's own prose yields.
-    const labelled = mine(["--repo-path", dir, "--merge-into", list, "--classes", classes]);
+    const labelled = mine(["--repo-path", dir, "--out", list, "--classes", classes]);
     expect(labelled.code).toBe(0);
     const first = labelled.out;
     expect(first).toContain("new");
-    const after = JSON.parse(readFileSync(list, "utf8")) as {
-      candidates: { problem_class: string; status: string; occurrences: number }[];
-    };
-    expect(after.candidates.length).toBeGreaterThan(0);
+    const after = parseGuardrails(readFileSync(list, "utf8")).guardrails;
+    expect(after.length).toBeGreaterThan(0);
+    expect(after.every((g) => g.status === "proposed")).toBe(true);
 
-    // Reject one, then re-mine the same repo.
-    const rejected = after.candidates[0]!.problem_class;
-    writeFileSync(
-      list,
-      JSON.stringify(
-        { schema: "candidates/1", candidates: after.candidates.map((c) => ({ ...c, status: "rejected" })) },
-        null,
-        2,
-      ),
-    );
-    const remined = mine(["--repo-path", dir, "--merge-into", list, "--classes", classes]);
+    // Reject them all, as `bsf guardrails decide --reject` does: the entries
+    // go and their ids are remembered. Then re-mine the same repo.
+    writeFileSync(join(dir, ".factory/guardrails/rejected.txt"), after.map((g) => `${g.id}\t2026-12-01\n`).join(""));
+    writeFileSync(list, "schema: guardrails/1\nguardrails: []\n");
+    const remined = mine(["--repo-path", dir, "--out", list, "--classes", classes]);
     expect(remined.code).toBe(0);
-    const second = remined.out;
 
     // The whole point of update mode: nothing the user turned down comes back.
-    expect(second).toContain("already decided and not re-offered");
-    const final = JSON.parse(readFileSync(list, "utf8")) as {
-      candidates: { problem_class: string; status: string }[];
-    };
-    expect(final.candidates.filter((c) => c.problem_class === rejected)).toHaveLength(1);
-    expect(final.candidates.every((c) => c.status === "rejected")).toBe(true);
+    expect(remined.out).toContain("already decided and not offered again");
+    expect(parseGuardrails(readFileSync(list, "utf8")).guardrails).toHaveLength(0);
     rmSync(dir, { recursive: true, force: true });
   }, 120_000);
 });

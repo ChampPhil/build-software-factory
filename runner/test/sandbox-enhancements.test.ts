@@ -260,7 +260,7 @@ describe("local-only mine-corrections message", () => {
       pending: [{ id: "f1", source: "fix_commit", text: "fix: avoid raw sql", at: null, session: "git:abc" }],
       counts: { session_searches: 0, reverts: 0, fixes: 1, reviews: 0, bugs: 0, prose: 0 },
       notes: [],
-      out: join(dir, "candidates.json"),
+      out: join(dir, "guardrails.yaml"),
       reportPath: join(dir, "mining-report.json"),
       now: "2026-11-29T00:00:00Z",
     });

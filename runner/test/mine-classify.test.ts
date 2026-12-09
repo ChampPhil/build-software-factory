@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -116,7 +116,7 @@ describe("assembleMine", () => {
       pending: [],
       counts: { session_searches: 0, reverts: 0, fixes: 0, reviews: 0, bugs: 0, prose: 0 },
       notes: [],
-      out: join(dir, "candidates.json"),
+      out: join(dir, "guardrails.yaml"),
       reportPath: join(dir, "mining-report.json"),
       now: "2026-11-28T00:00:00Z",
     });
@@ -134,30 +134,46 @@ describe("assembleMine", () => {
       pending: [{ id: "fix:abc", source: "fix_commit", text: "fix: the invoice total was off by one", at: null, session: "abc" }],
       counts: { session_searches: 0, reverts: 0, fixes: 1, reviews: 0, bugs: 0, prose: 0 },
       notes: [],
-      out: join(dir, "candidates.json"),
+      out: join(dir, "guardrails.yaml"),
       reportPath: join(dir, "mining-report.json"),
       now: "2026-11-28T00:00:00Z",
     });
     expect(done.code).toBe(2);
   });
 
-  it("will not replace a list holding decided candidates unless forced", async () => {
+  it("only adds to a list that already has entries, and does not offer again what people turned down", async () => {
     const dir = mkdtempSync(join(tmpdir(), "mine-"));
-    const out = join(dir, "candidates.json");
-    const decided = { schema: "candidates/1", candidates: [{ status: "accepted", problem_class: "x" }] };
-    writeFileSync(out, JSON.stringify(decided));
+    const out = join(dir, "guardrails.yaml");
+    writeFileSync(out, `schema: guardrails/1
+guardrails:
+  - id: keep-me
+    kind: prose
+    title: Keep me
+    rule: Keep this entry exactly.
+    why: Already there.
+    origin: setup
+    status: proposed
+`);
+    const one = { text: "never leave console.log in the code", session: "s", source: "claude", at: null, confidence: 0.9, signals: [] };
+    const rejectedRoot = mkdtempSync(join(tmpdir(), "mine-root-"));
     const base = {
       session: { available: false, corrections: [], searched: 0, note: "no sessions" },
-      clear: [], pending: [],
+      clear: [one] as never, pending: [],
       counts: { session_searches: 0, reverts: 0, fixes: 0, reviews: 0, bugs: 0, prose: 0 },
-      notes: [], out, reportPath: join(dir, "mining-report.json"), now: "2026-11-28T00:00:00Z",
+      notes: [], out, reportPath: join(dir, "mining-report.json"), now: "2026-11-28T00:00:00Z", root: rejectedRoot,
     };
-    const refused = await assembleMine(base);
-    expect(refused.code).toBe(1);
-    expect(refused.lines.join("\n")).toContain("1 decided candidate(s)");
-    expect(JSON.parse(readFileSync(out, "utf8"))).toEqual(decided);
-    const forced = await assembleMine({ ...base, force: true });
-    expect(forced.code).toBe(0);
-    expect(forced.lines.join("\n")).toContain("dropping 1 decided");
+    const first = await assembleMine(base);
+    expect(first.code).toBe(0);
+    const text = readFileSync(out, "utf8");
+    expect(text).toContain("keep-me");
+    expect(text).toContain("console");
+    const id = /- id: (\S*console\S*)/.exec(text)?.[1] ?? "";
+    // The same idea, once people turned it down, is not written again.
+    writeFileSync(out, "schema: guardrails/1\nguardrails: []\n");
+    mkdirSync(join(rejectedRoot, ".factory/guardrails"), { recursive: true });
+    writeFileSync(join(rejectedRoot, ".factory/guardrails/rejected.txt"), `${id}\t2026-11-01\n`);
+    const second = await assembleMine(base);
+    expect(second.lines.join("\n")).toContain("1 already decided");
+    expect(readFileSync(out, "utf8")).not.toContain("console");
   });
 });

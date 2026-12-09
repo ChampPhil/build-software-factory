@@ -39,6 +39,7 @@ export const PAST_DEFAULTS: PastDefaults = {
   "models.scorer": ["claude-sonnet-5-5", "claude-haiku-5-5"],
   "models.picture": ["claude-sonnet-5-5"],
   "models.acceptance": ["claude-sonnet-5-5"],
+  "models.guardrail_finder": ["claude-sonnet-5-5"],
 
   // The conversation about a request.
   "brainstorm.effort": ["medium"],

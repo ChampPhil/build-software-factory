@@ -10,7 +10,7 @@ The setup skill (`build-software-factory`) turns an existing repo into a running
 | Approves reading past agent sessions (and can exclude any) | Mines every past correction it can find |
 | Clicks **Create**, then **Install**, on GitHub's App pages (two clicks) | Creates the factory GitHub App from a manifest and stores its credentials as repo secrets |
 | Pastes a model API key once (or confirms an existing one) | Stores it as a repo secret |
-| Accepts or rejects guardrail candidates in one list | Turns accepted candidates into rules, tests or context |
+| Accepts or rejects proposed guardrails in one list | Builds accepted proposals into rules, formal checks, runtime checks or written rules |
 | Sets a monthly budget (default suggested) | Estimates spend from recent repo activity plus nightly gardening and reviews, and splits it into pipeline shares |
 | Merges the setup PR | Switches the factory on |
 
@@ -58,9 +58,9 @@ The skill builds a full picture of the codebase and its tooling, keeping what's 
 - Test coverage per area, and areas with no tests at all.
 - Duplicate patterns for the same concern (two ways of calling the API = nuance); copy-pasted code is found with jscpd.
 
-**Mine past corrections** (detail in the next section), then group and sort them into candidates.
+**Mine past corrections** (detail in the next section), then group and sort them into proposed guardrails.
 
-**Output:** `assessment.md` in the setup branch (shown in the setup PR, then deleted after merge so it isn't unrequested markdown) and the first version of `candidates.json`.
+**Output:** `assessment.md` in the setup branch (shown in the setup PR, then deleted after merge so it isn't unrequested markdown) and the first proposed entries in `guardrails.yaml`.
 
 ## Correction mining in detail
 
@@ -113,7 +113,7 @@ The skill builds static rules and verification from the assessment, extending wh
 1. **Universal rules** from the language rule pack, each configured on an existing tool: formatter, type strictness, dependency cycles (for example dependency-cruiser), suppression control (reason required, counted, capped).
 2. **Codebase rules** from the dominant patterns: for each recurring concern, ban the minority patterns and enforce the dominant one (for example "network calls only through `apiClient`").
 3. **Structure rules:** one folder per feature with dependency-graph checks between feature folders, where the codebase already leans that way.
-4. **Accepted correction candidates**, each turned into what the ordered check chose: an API change (queued as a cleanup PR), a static rule, a verification scenario added to the runbook and test suite, or a context line in `fundamentals.md` or `history.md`. Critical logic (money, permissions, concurrency) flagged in candidates gets a targeted formal check.
+4. **Accepted proposed guardrails**, each turned into what the ordered check chose: an API change (queued as a cleanup PR), a static rule, a verification scenario added to the runbook and test suite, or a context line in `fundamentals.md` or `history.md`. Critical logic (money, permissions, concurrency) flagged in candidates gets a targeted formal check.
 5. **Coverage:** record the current total as the high mark and set the floor one point below it, set the diff-coverage minimum to 80% (the main check), and count existing skips.
 6. **Clean to zero:** apply the mechanical fixes, then fix what remains until every installed rule's count is zero. The formatter runs over the whole repo as one separate commit in the setup PR (exempt from the 20-file cap, and listed in `.git-blame-ignore-revs` so blame stays useful); linters' own autofixes run too. Setup is not finished while a count is above zero. Do not hide a violation in a baseline and leave it for later.
 7. **Verify every rule:** each rule must fail on a known-bad example and pass on the dominant pattern before it's installed.
@@ -136,7 +136,7 @@ The skill writes the factory definition and installs the workflows.
 1. **`factory.yaml`** with defaults: `harness: claude-code`, a model per step, all auto-merge toggles off, nightly gardening, review every 3 days, retry cap 3, concurrency 5, the budget and its shares from phase 6, and the repo's own test check (if any).
 2. **`policy.yaml`** with trust settings, guardrail paths (including existing tool configs found in phase 1) and per-pipeline path rules.
 3. **Seven role files** from templates, with the repo name, languages and conventions filled in.
-4. **Context files:** `feature-map.md` generated from the folder structure, `runbook.md` from phase 2, `fundamentals.md` from the dominant patterns and accepted context candidates, `history.md` seeded from mined corrections.
+4. **Context files:** `feature-map.md` generated from the folder structure, `runbook.md` from phase 2, `fundamentals.md` from the dominant patterns and accepted proposals, `history.md` seeded from mined corrections.
 5. **Rubrics** from templates (one per pipeline plus shared).
 6. **The workflows:** one gh-aw workflow per role (`factory-role-<role>.md`), compiled with `gh aw compile` into `.lock.yml` files (the skill installs the `gh aw` CLI extension locally if it's missing), and the trigger workflows under `.github/workflows/factory-*.yml`, pinned to the runner's commit SHA with the version in a trailing comment (`runner@<sha> # v0.1.0`). None of them runs on a polling timer except nightly gardening, the daily review check and the daily rollup sweep. The journey look runs on a merge, and again on that daily sweep. It does not add a timer of its own.
 7. **Runner upgrades:** a `.github/dependabot.yml` entry for the `github-actions` ecosystem, limited to `build-software-factory/runner` and with a 3-day cooldown after each release, plus the `factory-runner-pin.yml` workflow it watches. `install-factory.mjs` writes both, from `skill/RUNNER_PIN` (`<owner/repo> <sha> <version>`, cut by `scripts/pin-release.mjs` when a release is tagged). From then on GitHub's Dependabot opens an upgrade PR whenever a new runner is released; the user approves it with one click, and a second PR brings the vendored runner up to it ([Architecture](Architecture.md)). If the repo already has a `dependabot.yml`, the entry is appended without touching the others; if `updates:` is not its last section the file is left alone and the user is told. Before a release is pinned (`unreleased`), neither file is installed.
@@ -175,7 +175,7 @@ The skill is safe to run again: it detects an existing factory and switches to u
 
 **Re-run on a repo that already has a factory**
 
-- Reads `.factory/definition/factory.yaml` and the runner version, and offers two things: re-mine corrections (new candidates only), or repair (re-check the sandbox, App, secrets, workflows, the Dependabot entry and, with a private data repo, its collaborator list, and fix what's broken). Runner upgrades don't need the skill: Dependabot opens them.
+- Reads `.factory/definition/factory.yaml` and the runner version, and offers two things: re-mine corrections (new proposals only), or repair (re-check the sandbox, App, secrets, workflows, the Dependabot entry and, with a private data repo, its collaborator list, and fix what's broken). Runner upgrades don't need the skill: Dependabot opens them.
 - Never overwrites edited context, roles or rubrics; changes arrive as a PR with a diff.
 
 **Failure handling during setup**

@@ -59,7 +59,7 @@ The factory runs three fixed pipelines; each ends in a draft PR that has passed 
 
 **Inputs:** every human correction (PR review comment, change request, pushed fix, or a correction in a local Claude Code session), a gardening hand-off, or a problem the scheduled review routed here. There is no threshold and no label: one correction is enough.
 
-1. **Generalize** (hardener role): turn the specific instance into a problem class ("network calls bypass `apiClient`"), and check the ledger and `candidates.json` for an existing rule or candidate first.
+1. **Generalize** (hardener role): turn the specific instance into a problem class ("network calls bypass `apiClient`"), and check the ledger and `guardrails.yaml` for an existing guardrail or proposal first.
 2. **Choose how the codebase changes.** Three options, equal in standing; the hardener picks whichever fits the problem and says in the PR why it beat the other two:
    1. A **new static rule** a script can check without running the code.
    2. A **stronger verification requirement**: a test, scenario or acceptance check that fails on the mistake.

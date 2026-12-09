@@ -4,7 +4,7 @@ import { runSettings } from "./commands/settings-run.js";
 import * as settingsLib from "./lib/settings.js";
 import { dashboardLink } from "./lib/dashboard-link.js";
 import { GitHub, rateLimited } from "./lib/github.js";
-import { GUARDRAILS_PATH, listFromText } from "./lib/guardrails.js";
+import { GUARDRAILS_PATH, listFromText, loadGuardrails } from "./lib/guardrails.js";
 import {
   DiskLoader, RefLoader, loadPolicy, loadBaselines, loadCoverage, changedFilesSince, changedLinesSince,
   POLICY_PATH, resolveRead,
@@ -69,7 +69,7 @@ import { fetchWorkItem, writeSpec, fetchArtifact, storeMedia } from "./commands/
 import { gardenScan, gardenFile, hardenContext, reviewCollect, reviewWrite } from "./commands/role-steps.js";
 import { runTestsGate, bothWays, testChain, pickWays, type TestsGateResult } from "./commands/tests-gate.js";
 import { readCoverage } from "./lib/tools.js";
-import { mineCorrections, listSessions, clusterCorrections, candidatesFrom } from "./commands/mine.js";
+import { mineCorrections, listSessions, clusterCorrections, proposalsFrom } from "./commands/mine.js";
 import { mineRepo } from "./commands/mine-repo.js";
 import { mineGithub, ghAt, filesInCommit, repoSlug } from "./commands/mine-github.js";
 import { assembleMine, splitFindings } from "./commands/mine-classify.js";
@@ -278,9 +278,6 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
 
   bsf media ensure-ffmpeg --dir DIR
       Make sure the encoder the recordings need is installed, when DIR holds one.
-  bsf rules prove [--tool T] [--dir .factory/rules]
-      Run every installed rule on its own bad and good examples; record the
-      result in .factory/guardrails/proofs.json.
   bsf retry <n> [--why TEXT] [--repo owner/name]
       Say what a retry will do, then post /retry on the issue or PR through the
       API (safe from Git Bash's path rewriting).
@@ -327,6 +324,10 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       and fails on its seeded violation inside its time limit; a prose rule's examples show it.
   bsf guardrails brief [--role R] [--files F] [--surfaces S]
       Writes GUARDRAILS.md, and with --role the briefing an agent reads before it works.
+  bsf guardrails decide --id ID --accept | --reject
+      Answer a proposed guardrail. Accepting turns it on when it is complete enough to hold
+      the code to (otherwise it says what is missing and exits 2, and hardening builds it
+      first). Rejecting removes it and remembers the answer so it is not proposed again.
   bsf guardrails record [--out PATH]
   bsf run status WORK_ITEM [--ran STEP]
   bsf run fail-step WORK_ITEM --step triage
@@ -354,7 +355,7 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       Turn the gardener's picks into work items, re-checking the ledger.
 
   bsf harden-context ID --out PATH
-      The existing rules, candidates and open work the hardener must check.
+      The existing guardrails, the proposals waiting for a person and the open work the hardener must check.
 
   bsf review-collect --out PATH
       The runs to grade since the last review, for the scorer.
@@ -362,33 +363,21 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf review-write --scores PATH [--plan]
       Group the scorer's failures into problems and file each one.
 
-  bsf retitle-guardrails [--file PATH]
-      Once: give each installed guardrail the rule in plain words, taken from
-      the text of what was installed.
-
-  bsf strip-guardrail-quotes [--file PATH]
-      Once, on upgrade: take the words a person typed out of the guardrail list.
-      Each keeps the rule and a note of where it came from, such as "from a local chat on Dec 1".
-
   bsf mine-corrections --list [--repo-path PATH]
       List the sessions that would be read — date, harness, opening line — and
       read none of them. Phase 1 shows this to the user first, because these
       are their private conversations.
 
-  bsf mine-corrections [--exclude ID,ID] [--out PATH] [--source NAME]
-                       [--merge-into PATH] [--classes PATH] [--force true]
+  bsf mine-corrections [--exclude ID,ID] [--out PATH] [--source NAME] [--classes PATH]
       Read the Claude Code and Cursor sessions the user did not exclude and
       find the moments they corrected an agent. Each one is a rule they
       already wanted. Installs the pinned memex when it is missing. Writes
-      guardrail candidates. A checkout with no transcripts for those two
+      proposed guardrails. A checkout with no transcripts for those two
       tools is reported by the folders that were searched.
-      An existing list is merged into by default; --force true replaces it,
-      and without it a list holding decided candidates is never replaced.
-      With --merge-into, the existing list is kept and only genuinely new
-      problems are added — what the skill's update mode needs, since one the
-      user already rejected must not be offered again.
+      Proposals are only ever added to .factory/guardrails/guardrails.yaml: what is
+      already there stays, and one the user already rejected is not offered again.
       A fix subject, an applied review comment, and a bug issue closed by a
-      commit are evidence. They become candidates only after a label says
+      commit are evidence. They become proposals only after a label says
       they are a rule and quotes their text. --classes is that label file.
       Exit 2 means findings are still unlabelled and setup is not finished.
 
@@ -409,6 +398,10 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf picture due [--force true]   (is a rebuild of the picture of the repo due?)
   bsf picture collect --out DIR [--since COMMIT]   (what the picture agent reads)
   bsf picture write --dir DIR   (check the agent's draft and store the picture on the data ref)
+  bsf guardrail-finder collect --out DIR
+      What the guardrail finder reads beside the picture: the guardrail list and the last changes.
+  bsf guardrail-finder file --from PATH [--plan]
+      File the finder's proposals as ONE hardening request. Files nothing while an earlier one is open.
   bsf picture show [--part NAME] [--guidance]   (the picture every pipeline reads, with its date)
   bsf picture snapshot --out DIR   (a read-only copy of the picture for an agent, whose sandbox has no token)
   bsf evidence add --role R --kind K --file REL --observed O --line "..." [--check T] [--route R] [--viewport WxH]
@@ -420,8 +413,8 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       hook: it sends the agent back to fix its files, at most five times in one session.
   bsf practice add TEXT
       Declare a practice every agent follows from now on. Opens a PR adding it to
-      practices.md, and a rule where one can enforce it. Same as commenting
-      /practice TEXT on any issue or PR.
+      the guardrail list (as a static rule where code can check it, otherwise as a
+      written rule). Same as commenting /practice TEXT on any issue or PR.
   bsf sandbox ui-paths [--file PATH]   (record which files are the UI)
   bsf enforcement detect [--file PATH] (record whether this repo can require checks)
   bsf sandbox secrets [--file PATH]  (refuse a recipe that pastes a password)
@@ -515,14 +508,13 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
 
   bsf contribute-corrections [--repo-path PATH] [--exclude ID,ID] [--out PATH]
       For a teammate: mine the corrections on *your* machine and write them to
-      a file. Submits nothing. The quotes come from your own agent sessions, so
+      a file. Submits nothing. The ideas come from your own agent sessions, so
       you read the file, delete anything you would rather not share, and then:
 
   bsf contribute-corrections --submit [--from PATH] [--repo OWNER/REPO]
-      Open a PR adding what is left in that file to the factory's candidate
-      list. Merges rather than replaces, folds a problem already on the list
-      into its existing candidate, and leaves a candidate someone has already
-      accepted or rejected alone.
+      Open a PR adding what is left in that file to the factory's guardrail list
+      as proposals. Only adds: an idea already in the list, or one people
+      turned down, is left alone.
 
   bsf score --runs PATH --out PATH [--repeat N]
       Grade runs against their pipeline's rubric and the shared one, on
@@ -750,19 +742,6 @@ async function main(argv: readonly string[]): Promise<number> {
       // Never fails the job: the report that follows says when a video could not be encoded.
       return 0;
     }
-    case "rules": {
-      if (second !== "prove") die("usage: bsf rules prove [--tool T] [--dir .factory/rules]");
-      const { formatProofs, proveRules, writeProofs } = await import("./commands/rules-prove.js");
-      const fresh = await proveRules({
-        root: process.cwd(),
-        ...(typeof args["dir"] === "string" ? { dir: args["dir"] } : {}),
-        ...(typeof args["tool"] === "string" ? { tool: args["tool"] } : {}),
-      });
-      const merged = writeProofs(process.cwd(), fresh);
-      for (const line of formatProofs(fresh)) process.stdout.write(`${line}\n`);
-      // A rule that fails its own examples is a broken guardrail: say so with the exit code.
-      return Object.values(merged.rules).some((r) => !r.ok) ? 1 : 0;
-    }
     case "comment":
     case "retry": {
       // Through the API, never a shell: Git Bash turns a leading "/" into a path.
@@ -845,6 +824,18 @@ async function main(argv: readonly string[]): Promise<number> {
       return (await import("./commands/setup-command.js")).setupCommand(second, args, command.slice(2));
     case "surfaces":
       return (await import("./commands/surfaces-command.js")).surfacesCommand(second, args);
+    case "guardrail-finder": {
+      const g = await import("./commands/guardrail-finder.js");
+      if (second === "collect") {
+        const r = g.collect({ root: process.cwd(), out: requireOut(args, "usage: bsf guardrail-finder collect --out DIR") });
+        process.stdout.write(`${r.guardrails} guardrail(s) and ${r.changes} recent change(s) written for the finder\n`);
+        return 0;
+      }
+      if (second !== "file" || typeof args["from"] !== "string") die("usage: bsf guardrail-finder collect --out DIR | bsf guardrail-finder file --from PATH [--plan]");
+      const r = await g.fileFinderItem({ gh: new GitHub({ repo: requireRepo() }), now: nowIso(), from: args["from"], ...(args["plan"] === true ? { plan: true } : {}) });
+      process.stdout.write(`${r.why}\n`);
+      return 0;
+    }
     case "picture": {
       const cfg = await factoryConfig();
       return (await import("./commands/picture-command.js")).pictureCommand(second, args, {
@@ -907,35 +898,6 @@ async function main(argv: readonly string[]): Promise<number> {
     case "mine-corrections":
       return mineCommand(args);
 
-    case "retitle-guardrails": {
-      // Once: give each installed guardrail the rule in plain words, from the text of what was installed.
-      const file = typeof args["file"] === "string" ? args["file"] : ".factory/guardrails/candidates.json";
-      if (!existsSync(file)) die(`${file} does not exist`);
-      const { retitleCandidates } = await import("./lib/candidate-rules.js");
-      const { assertValid } = await import("./lib/schema.js");
-      const done = retitleCandidates(JSON.parse(readFileSync(file, "utf8")) as import("./lib/types.js").CandidatesFile);
-      assertValid("candidates", done.file);
-      if (done.changed.length > 0) writeFileSync(file, `${JSON.stringify(done.file, null, 2)}\n`);
-      process.stdout.write(done.changed.length === 0 ? "every installed guardrail already has its rule\n" : `gave ${done.changed.length} guardrail(s) a rule in plain words\n`);
-      return 0;
-    }
-
-    case "strip-guardrail-quotes": {
-      // Once, on upgrade: take the words a person typed out of the committed candidates file.
-      const file = typeof args["file"] === "string" ? args["file"] : ".factory/guardrails/candidates.json";
-      if (!existsSync(file)) {
-        process.stdout.write("there is no candidates file here, so there is nothing to clean\n");
-        return 0;
-      }
-      const { stripQuotes } = await import("./lib/candidate-rules.js");
-      const { assertValid } = await import("./lib/schema.js");
-      const done = stripQuotes(JSON.parse(readFileSync(file, "utf8")) as import("./lib/types.js").CandidatesFile);
-      assertValid("candidates", done.file);
-      if (done.removed > 0) writeFileSync(file, `${JSON.stringify(done.file, null, 2)}\n`);
-      process.stdout.write(done.removed === 0 ? "no one's words are stored in the guardrail list\n" : `took ${done.removed} quoted message(s) out of the guardrail list; the rules stay\n`);
-      return 0;
-    }
-
     case "assess":
       if (second === "write") return assessWriteCommand(args);
       if (second !== "check" && second !== "fundamentals") {
@@ -964,6 +926,10 @@ async function main(argv: readonly string[]): Promise<number> {
       // `bsf guardrails require-zero [--file PATH]`: setup is not finished
       // while any recorded count is above zero.
       if (second === "require-zero") return guardrailsRequireZero(typeof args["file"] === "string" ? args["file"] : ".factory/guardrails/baselines.json");
+      if (second === "decide") {
+        const { decideCommand } = await import("./commands/guardrails-decide.js");
+        return decideCommand(args, process.cwd(), nowIso());
+      }
       if (second === "check" || second === "prove" || second === "brief") {
         const { guardrailsListCommand } = await import("./commands/guardrails-command.js");
         const { anthropicComplete } = await import("./commands/chief-of-staff.js");
@@ -972,7 +938,7 @@ async function main(argv: readonly string[]): Promise<number> {
         if (second === "prove" && key !== "") complete = anthropicComplete(key, modelFor(await factoryConfig(), "judge"));
         return guardrailsListCommand(second, args, { root: process.cwd(), complete });
       }
-      if (second !== "record") die("usage: bsf guardrails check | prove [--id ID] | brief [--role R --files F --surfaces S] | record [--out PATH] | require-zero [--file PATH]");
+      if (second !== "record") die("usage: bsf guardrails check | prove [--id ID] | brief [--role R --files F --surfaces S] | decide --id ID --accept|--reject | record [--out PATH] | require-zero [--file PATH]");
       const { runStaticTools, baselinesFrom, measuredCounts } = await import("./commands/gates-run.js");
       const out = typeof args["out"] === "string" ? args["out"] : ".factory/guardrails/baselines.json";
       // Setup records this from its own candidate sandbox, in the checkout:
@@ -2583,7 +2549,7 @@ async function rollupCommand(args: Args): Promise<number> {
       rules: ruleCount,
       baselined,
       coverage_floor_pct: coverage.floor_pct,
-      candidates_pending: 0,
+      proposals_pending: loadGuardrails(process.cwd()).guardrails.filter((g) => g.status === "proposed").length,
     },
     health: await measuredHealth(gh, cfg),
     amendmentFits: () => amendmentFits(gh, cfg),
@@ -3949,7 +3915,7 @@ async function practiceCommand(second: string | undefined, rest: readonly string
   const gh = new GitHub({ repo: requireRepo() });
   await gh.dispatchWorkflow("factory-intake.yml", undefined, { title: `/practice ${text}` });
   process.stdout.write(
-    `declared: ${text}\nThe factory will open a pull request adding it to practices.md, and a rule where one can enforce it.\n`,
+    `declared: ${text}\nThe factory will open a pull request adding it to the guardrail list, as a rule the code is checked against where a check can be written.\n`,
   );
   return 0;
 }
@@ -4777,8 +4743,8 @@ async function contributeCorrectionsCommand(args: Args): Promise<number> {
     if (contribution.schema !== "contribution/1") {
       die(`${file} is not a contribution file`);
     }
-    if (contribution.candidates.length === 0) {
-      process.stdout.write("that file has no candidates left in it; nothing submitted\n");
+    if (contribution.proposals.length === 0) {
+      process.stdout.write("that file has no ideas left in it; nothing submitted\n");
       return 0;
     }
 
@@ -4787,7 +4753,6 @@ async function contributeCorrectionsCommand(args: Args): Promise<number> {
     const res = await submitContribution({
       gh,
       contribution,
-      candidatesPath: ".factory/guardrails/candidates.json",
       repoPath: typeof args["repo-path"] === "string" ? args["repo-path"] : process.cwd(),
     });
     if ("nothing" in res) {
@@ -4795,7 +4760,7 @@ async function contributeCorrectionsCommand(args: Args): Promise<number> {
       return 0;
     }
     process.stdout.write(
-      `${res.merge.added.length} new, ${res.merge.folded.length} folded into existing, ` +
+      `${res.merge.added.length} new, ${res.merge.folded.length} already proposed, ` +
         `${res.merge.skipped.length} already decided\n` +
         `PR #${res.pull}  ${res.url}\n`,
     );
@@ -4804,7 +4769,7 @@ async function contributeCorrectionsCommand(args: Args): Promise<number> {
   }
 
   // Mining half: identical to what setup does, writing a file for the person
-  // to read instead of the factory's candidate list.
+  // to read instead of the factory's guardrail list.
   const repoPath = typeof args["repo-path"] === "string" ? args["repo-path"] : process.cwd();
   const exclude =
     typeof args["exclude"] === "string"
@@ -4826,25 +4791,25 @@ async function contributeCorrectionsCommand(args: Args): Promise<number> {
     return 0;
   }
 
-  const candidates = candidatesFrom(clusterCorrections(report.corrections), nowIso());
+  const proposals = proposalsFrom(clusterCorrections(report.corrections));
   const doc: Contribution = {
     schema: "contribution/1",
     repo: typeof args["repo"] === "string" ? args["repo"] : repoPath,
     mined_at: nowIso(),
-    candidates,
+    proposals,
   };
   writeFileSync(file, `${JSON.stringify(doc, null, 2)}\n`);
 
-  process.stdout.write(`\n${candidates.length} candidate(s), written to ${file}:\n\n`);
-  for (const c of candidates) {
-    process.stdout.write(`  ${String(c.occurrences).padStart(3)}x  ${c.problem_class.replace(/\s+/g, " ")}\n`);
+  process.stdout.write(`\n${proposals.length} idea(s), written to ${file}:\n\n`);
+  for (const g of proposals) {
+    process.stdout.write(`  ${g.title.replace(/\s+/g, " ")}\n`);
   }
   process.stdout.write(
     `\nThat text is from your own sessions and would be visible to everyone with\n` +
-      `access to the repo. Open ${file}, delete any candidate you would rather not\n` +
+      `access to the repo. Open ${file}, delete any idea you would rather not\n` +
       `share, then run:\n\n  bsf contribute-corrections --submit --from ${file}\n`,
   );
-  setOutput("mined", String(candidates.length));
+  setOutput("mined", String(proposals.length));
   return 0;
 }
 
@@ -5378,12 +5343,10 @@ async function hardenContextCommand(id: string | undefined, args: Args): Promise
     now: nowIso(),
     id,
     out,
-    baselines: await loadBaselines(new DiskLoader(process.cwd())),
-    candidatesPath: ".factory/guardrails/candidates.json",
-    policy: (await policyOrNull(process.cwd())).policy,
+    root: process.cwd(),
   });
   await addStandingGoals(r.wrote, "hardening");
-  process.stdout.write(`${r.openRules} existing rule(s), ${r.candidates} candidate(s) -> ${r.wrote}\n`);
+  process.stdout.write(`${r.active} active guardrail(s), ${r.proposed} proposed -> ${r.wrote}\n`);
   return 0;
 }
 
@@ -5594,24 +5557,8 @@ async function mineCommand(args: Args): Promise<number> {
   process.stdout.write(`${fromGithubReal.note}\n`);
 
   const split = splitFindings({ session: report.corrections, repo: fromRepo, github: fromGithubReal });
-  // Re-mining merges into the existing list by default, so the decisions in
-  // it survive; --force replaces it.
-  const force = args["force"] === true || args["force"] === "true";
-  const explicitMerge = typeof args["merge-into"] === "string" ? args["merge-into"] : undefined;
-  const out =
-    typeof args["out"] === "string"
-      ? args["out"]
-      : (explicitMerge ?? ".factory/guardrails/candidates.json");
-  const mergeInto = explicitMerge ?? (!force && existsSync(out) ? out : undefined);
-  // What an older version stored of a person's words comes out before anything is merged into it.
-  if (mergeInto !== undefined && existsSync(mergeInto)) {
-    const { stripQuotes } = await import("./lib/candidate-rules.js");
-    const cleaned = stripQuotes(JSON.parse(readFileSync(mergeInto, "utf8")) as import("./lib/types.js").CandidatesFile);
-    if (cleaned.removed > 0) {
-      writeFileSync(mergeInto, `${JSON.stringify(cleaned.file, null, 2)}\n`);
-      process.stdout.write(`took ${cleaned.removed} quoted message(s) out of ${mergeInto}\n`);
-    }
-  }
+  // Re-mining only adds to the list, so nothing already in it is lost.
+  const out = typeof args["out"] === "string" ? args["out"] : GUARDRAILS_PATH;
   process.stdout.write(`${await visibilityNote(slug)}\n`);
   const classes = typeof args["classes"] === "string" ? args["classes"] : undefined;
   const done = await assembleMine({
@@ -5630,11 +5577,15 @@ async function mineCommand(args: Args): Promise<number> {
     ...(classes === undefined ? {} : { classesPath: classes }),
     out,
     reportPath: join(repoPath, ".factory/guardrails/mining-report.json"),
-    ...(mergeInto === undefined ? {} : { mergeInto }),
-    force,
+    root: repoPath,
     now: nowIso(),
   });
   for (const line of done.lines) process.stdout.write(`${line}\n`);
+  // The plain-words copy follows the list, so a check of the two never disagrees.
+  if (out === GUARDRAILS_PATH) {
+    const { writeGuardrailsWithCopy, loadGuardrails } = await import("./lib/guardrails.js");
+    writeGuardrailsWithCopy(repoPath, loadGuardrails(repoPath));
+  }
   setOutput("mined", done.code === 0 ? "done" : "pending");
   return done.code;
 }

@@ -352,15 +352,11 @@ describe("the review mapper both commands share", () => {
 });
 
 /**
- * The repo's own prose — AGENTS.md and its kind — is a lever of its own.
- *
- * A rule proves itself by failing on the bad example; a paragraph cannot be run
- * against anything, so the only evidence a written practice has is that the
- * thing came up more than once. Without that bar, one passing remark becomes a
- * standing instruction in a file every run reads and every contributor
- * inherits.
+ * The repo's own prose — AGENTS.md and its kind — is judged apart from code.
+ * No pipeline is given it by default: the factory's own written rules live in
+ * the guardrail list, not in the repo's conventions.
  */
-describe("writing a practice into the repo's own conventions", () => {
+describe("writing into the repo's own conventions", () => {
   const proseAllowed: Policy = {
     ...policy,
     pipelines: { ...policy.pipelines, hardening: { may_change: ["code", "tests", "guardrails:tighten", "prose"] } },
@@ -375,30 +371,9 @@ describe("writing a practice into the repo's own conventions", () => {
   const run = (over: Override<PullRequestFacts>, p: Policy = proseAllowed) =>
     runPolicy({ policy: p, pr: pr(over), appLogins: ["factory-app[bot]"] });
 
-  it("lets hardening write one when the evidence is there", () => {
+  it("lets a pipeline write them where the repo granted it", () => {
     const r = run({ pipeline: "hardening", changed_files: ["AGENTS.md"], body: evidence });
     expect(r.conclusion).toBe("success");
-  });
-
-  it("refuses a practice with only one instance", () => {
-    const thin = ["## Why a practice", "", '- 2026-11-02 #41 — "we say members"'].join("\n");
-    const r = run({ pipeline: "hardening", changed_files: ["AGENTS.md"], body: thin });
-    expect(r.conclusion).toBe("failure");
-    if (r.conclusion !== "failure") return;
-    expect(r.failures.map((f) => f.kind)).toContain("prose_without_evidence");
-    expect(r.failures.find((f) => f.kind === "prose_without_evidence")?.message).toMatch(/lists 1/);
-  });
-
-  it("refuses a practice with no evidence section at all", () => {
-    const r = run({ pipeline: "hardening", changed_files: ["AGENTS.md"], body: "Tidied the conventions." });
-    expect(r.conclusion).toBe("failure");
-    if (r.conclusion !== "failure") return;
-    expect(r.failures.find((f) => f.kind === "prose_without_evidence")?.message).toMatch(/no such heading/);
-  });
-
-  it("refuses a practice when the body is empty", () => {
-    const r = run({ pipeline: "hardening", changed_files: ["CLAUDE.md"], body: null });
-    expect(r.conclusion).toBe("failure");
   });
 
   it("refuses the lever outright to a pipeline that was not granted it", () => {

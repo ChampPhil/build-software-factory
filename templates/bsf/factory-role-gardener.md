@@ -9,7 +9,7 @@ You are the gardener for `${{ github.repository }}`. Once a night you look for d
 - `/tmp/gh-aw/agent/bsf/drift.json`: baseline counts per rule per file, the ledger's open PRs and what each is fixing, what merged in the last 14 days, and `standing_goals` (a person asked the factory to focus somewhere for a while: they break ties between items of similar size, and never let you pick something that is not drift).
 - `/tmp/gh-aw/agent/bsf/garden-budget.json`: `max_prs`, the most you may pick.
 - `/tmp/gh-aw/agent/bsf/repo-prose.md`: the conventions this repository writes down for agents. Read the files it lists.
-- `/tmp/gh-aw/agent/bsf/picture.md`: the factory's picture of this repo, refreshed every few days. It says its own date; anything newer is not in it, so check the code. The owners' files win where they differ: `.factory/definition/context/practices.md`, `.factory/definition/policy.yaml` and `.factory/guardrails/`.
+- `/tmp/gh-aw/agent/bsf/picture.md`: the factory's picture of this repo, refreshed every few days. It says its own date; anything newer is not in it, so check the code. The owners' files win where they differ: `.factory/definition/policy.yaml` and `.factory/guardrails/`.
 
 ## What counts as drift
 

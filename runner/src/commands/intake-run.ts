@@ -10,7 +10,7 @@ import { effectiveAssociation, type GitHub } from "../lib/github.js";
 import { FactoryStore, CURSOR, INCOMING, LEDGER, json, workItemPath, runPath } from "../lib/store.js";
 import { appendTurn } from "./brainstorm.js";
 import type { CorrectionRecord } from "./corrections.js";
-import { decideCandidate, candidateRequest } from "./candidate-decisions.js";
+import { decideOnGitHub, proposalRequest } from "./guardrails-decide.js";
 import type { Change } from "../lib/dataref.js";
 import { runIntake, chooseDispatches, type IncomingEvent, type EventKind, type IntakeResult, type LedgerOpenItem, type DispatchDecision, talkedThrough } from "./intake.js";
 import type { Policy, Association, Pipeline as QueuedPipeline } from "../lib/types.js";
@@ -365,16 +365,16 @@ export function normalizeEvent(
   return null;
 }
 
-/** `kind=candidate_accept|candidate_reject` on a dispatch, with the candidate's id as the title. */
-export function candidateDecision(
+/** `kind=guardrail_accept|guardrail_reject` on a dispatch, with the proposed guardrail's id as the title. */
+export function guardrailDecision(
   eventName: string,
   payload: Payload,
-): { readonly id: string; readonly status: "accepted" | "rejected"; readonly by: string } | null {
+): { readonly id: string; readonly choice: "accept" | "reject"; readonly by: string } | null {
   if (eventName !== "workflow_dispatch") return null;
   const kind = payload.inputs?.["kind"];
   const id = (payload.inputs?.["title"] ?? "").trim();
-  if ((kind !== "candidate_accept" && kind !== "candidate_reject") || id === "") return null;
-  return { id, status: kind === "candidate_accept" ? "accepted" : "rejected", by: payload.sender?.login ?? "unknown" };
+  if ((kind !== "guardrail_accept" && kind !== "guardrail_reject") || id === "") return null;
+  return { id, choice: kind === "guardrail_accept" ? "accept" : "reject", by: payload.sender?.login ?? "unknown" };
 }
 
 /**
@@ -447,18 +447,18 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
   const store = new FactoryStore(opts.gh);
   await store.data.pin();
   const payload = JSON.parse(readFileSync(opts.eventPath, "utf8")) as Payload;
-  // A person accepting or rejecting a candidate on the dashboard. Rejecting is
-  // only a record; accepting is also a request to harden against it now, which
-  // goes in as a correction like any other.
-  const picked = candidateDecision(opts.eventName, payload);
+  // A person accepting or rejecting a proposed guardrail on the dashboard. The
+  // answer is a change for a person to review (turn it on, or take it out).
+  // An idea that is not complete enough to turn on goes to hardening to build.
+  const picked = guardrailDecision(opts.eventName, payload);
   let fromCandidate: IncomingEvent | null = null;
-  if (picked !== null) {
-    const done = await decideCandidate({ gh: opts.gh, id: picked.id, status: picked.status, by: picked.by, now: opts.now });
-    if (done.candidate !== null && picked.status === "accepted") {
-      const ask = candidateRequest(done.candidate);
+  if (picked !== null && opts.plan !== true && opts.recordOnly !== true) {
+    const done = await decideOnGitHub({ gh: opts.gh, id: picked.id, choice: picked.choice, by: picked.by, now: opts.now });
+    if (done.kind === "build") {
+      const ask = proposalRequest(done.guardrail);
       fromCandidate = {
         id: eventId(payload, opts.now), kind: "correction", at: opts.now, actor: picked.by, actor_association: "COLLABORATOR",
-        title: ask.title, body: ask.body, ref: `candidate:${picked.id}`,
+        title: ask.title, body: ask.body, ref: `guardrail:${picked.id}`,
       };
     }
   }

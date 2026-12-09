@@ -1,5 +1,5 @@
 import { upgradeStoredReport } from "@bsf/shared";
-import { overlay, readDecisions, type CandidateLike } from "./candidate-decisions.js";
+import { loadGuardrails } from "../lib/guardrails.js";
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { GitHub } from "../lib/github.js";
@@ -7,8 +7,7 @@ import { FactoryStore, json, runPath, workItemPath } from "../lib/store.js";
 import { baselinedDrift, untestedRecent, runGardenCommand, MAX_FILES_PER_PR, type DriftItem } from "./garden.js";
 import { readAll } from "./rollup-run.js";
 import { runReviewRoute, isReviewable, type ScoredFailure } from "./review.js";
-import type { Baselines, Policy } from "../lib/types.js";
-import { PROSE_EVIDENCE_MINIMUM } from "./repo-prose.js";
+import type { Baselines } from "../lib/types.js";
 import { ifBroken } from "../lib/factory-fault.js";
 
 /**
@@ -213,54 +212,23 @@ export async function fileHardeningItem(
 
 export interface HardenContextReport {
   readonly wrote: string;
-  readonly openRules: number;
-  readonly candidates: number;
+  readonly active: number;
+  readonly proposed: number;
 }
 
 /**
  * `bsf harden-context` — what the hardener must check before generalizing.
  *
- * Step 1 of hardening is "check the ledger and candidates.json for an existing
- * rule or candidate first" (doc 06). Handing it those lists is the difference
- * between that being an instruction and being a fact it has.
+ * Step 1 of hardening is "check the guardrail list for an existing guardrail
+ * or proposal first". Handing it that list is the difference between that
+ * being an instruction and being a fact it has.
  */
-/**
- * Whether this repo has granted hardening the written-practice lever, said
- * plainly so a run does not spend a model on a change the gate will refuse.
- *
- * It is off unless the policy says otherwise, and that is deliberate for a repo
- * that installed the factory before the lever existed: its policy predates the
- * choice, so nothing starts writing into its AGENTS.md on the strength of an
- * upgrade.
- */
-export function proseNote(policy: Policy | null | undefined): string {
-  const may = policy?.pipelines?.["hardening"]?.may_change ?? [];
-  if (!may.includes("prose")) {
-    return (
-      "This repository has not granted hardening the written-practice lever, so a change to " +
-      "AGENTS.md or any other conventions file will be refused at the gate. Use a static rule, " +
-      "a verification requirement or a refactor. If the correction genuinely has no mechanical " +
-      "home, say so in a comment on the work item and leave it to a person."
-    );
-  }
-  return (
-    "The conventions this repository keeps for agents are listed in " +
-    "/tmp/gh-aw/agent/bsf/repo-prose.md, and they are the only place a written practice may go. " +
-    `Writing one needs at least ${PROSE_EVIDENCE_MINIMUM} instances listed under a "## Why a practice" ` +
-    "heading in the pull request, and a file already at its budget has to have a line replaced " +
-    "rather than added. Nothing under .factory/ is ever a place to write prose."
-  );
-}
-
 export async function hardenContext(opts: {
   readonly gh: GitHub;
   readonly now: string;
   readonly id: string;
   readonly out: string;
-  readonly baselines: Baselines;
-  readonly candidatesPath?: string;
-  /** The policy, to say whether the written-practice lever is granted here. */
-  readonly policy?: Policy | null;
+  readonly root: string;
 }): Promise<HardenContextReport> {
   const store = new FactoryStore(opts.gh);
   const ledger = await store.ledger(opts.now);
@@ -268,16 +236,10 @@ export async function hardenContext(opts: {
     `work-items/${opts.id}.json`,
     "work-item",
   );
-
-  const stored =
-    opts.candidatesPath !== undefined && existsSync(opts.candidatesPath)
-      ? (JSON.parse(readFileSync(opts.candidatesPath, "utf8")) as { candidates?: CandidateLike[] }).candidates ?? []
-      : [];
-  // What people decided on the dashboard is laid over the file; a candidate
-  // someone rejected is not for the hardener to propose again.
-  const candidates = overlay(stored, await readDecisions(store).catch(ifBroken("what people decided on the dashboard", null, "Candidates they rejected may be proposed again."))).filter((c) => c.status !== "rejected");
-
-  const existingRules = Object.keys(opts.baselines.rules ?? {});
+  const list = loadGuardrails(opts.root);
+  const summary = (g: (typeof list.guardrails)[number]) => ({ id: g.id, kind: g.kind, title: g.title, rule: g.rule, scope: g.scope ?? [], status: g.status, origin: g.origin });
+  const active = list.guardrails.filter((g) => g.status === "active");
+  const proposed = list.guardrails.filter((g) => g.status === "proposed");
 
   write(
     opts.out,
@@ -285,19 +247,18 @@ export async function hardenContext(opts: {
       work_item: opts.id,
       title: item?.title ?? null,
       detail: item?.body ?? null,
-      existing_rules: existingRules,
-      existing_candidates: candidates,
+      existing_guardrails: active.map(summary),
+      proposed_guardrails: proposed.map(summary),
       open_work: ledger.open.map((o) => ({ work_item: o.work_item, fixes: o.fixes ?? [] })),
       note:
-        "Check existing_rules and existing_candidates before proposing anything: a second rule " +
-        "for a class already covered is a rule nobody can act on. The four ways to change the " +
-        "codebase (a static rule, a stronger verification requirement, a refactor, or writing the " +
-        "practice into the repo's own conventions) are in the role prompt, with what the fourth " +
-        "costs; the point of this file is that you are not guessing what already exists.",
-      prose: proseNote(opts.policy),
+        "Check existing_guardrails and proposed_guardrails before proposing anything: a second guardrail " +
+        "for a class already covered is one nobody can act on. If a proposal already says it, build that " +
+        "one. The ways to stop the class coming back (a static rule, a formal check, a runtime check, a " +
+        "written rule, or a refactor that makes the mistake unwritable) are in the role prompt; the point " +
+        "of this file is that you are not guessing what already exists.",
     }),
   );
-  return { wrote: opts.out, openRules: existingRules.length, candidates: candidates.length };
+  return { wrote: opts.out, active: active.length, proposed: proposed.length };
 }
 
 /* -------------------------------------------------------------------- scorer */

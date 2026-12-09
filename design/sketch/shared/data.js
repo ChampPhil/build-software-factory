@@ -260,7 +260,7 @@ window.FACTORY = {
   daily: [
     [0.42,1],[1.10,1],[0.00,0],[2.96,2],[0.61,1],[0.38,1],[1.85,2],[0.55,1],[3.40,2],[0.47,1],[0.00,0],[0.00,0],[1.21,1],[0.52,1],[2.18,2],[0.44,1],[0.91,1],[1.62,2],[0.36,1],[0.00,0],[0.73,1],[2.44,2],[0.49,1],[1.08,1],[3.68,1],
   ],
-  guardrails: { rules: 31, baselined: 7, coverage_floor_pct: 78, candidates_pending: 1 },
+  guardrails: { rules: 31, baselined: 7, coverage_floor_pct: 78, proposals_pending: 1 },
   goals: [{ id: "g1", text: "Get the invoice list under 1 second on 500 invoices", lane: "product_work", until: "2026-12-15" }],
 };
 

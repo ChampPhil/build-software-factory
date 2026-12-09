@@ -21,6 +21,7 @@ import { missingCaptures, touchedSurfaces, type SurfaceRef } from "../lib/accept
 import { listFiles, SURFACE_KINDS } from "../lib/surfaces.js";
 import type { SpecLike } from "./spec-gate.js";
 import type { Journey } from "./setup-shapes.js";
+import { proposalProblems } from "./guardrail-finder.js";
 
 /**
  * Every JSON file an agent writes, in one table.
@@ -40,7 +41,7 @@ import type { Journey } from "./setup-shapes.js";
 export const AGENT_ROOT = "/tmp/gh-aw/agent/bsf";
 
 /** The roles that write files, as `bsf check --role` names them. */
-export const OUTPUT_ROLES = ["builder", "hardener", "verifier", "briefer", "spec", "triage", "gardener", "scorer", "picture", "setup", "walkthrough"] as const;
+export const OUTPUT_ROLES = ["builder", "hardener", "verifier", "briefer", "spec", "triage", "gardener", "scorer", "picture", "guardrail-finder", "setup", "walkthrough"] as const;
 export type OutputRole = (typeof OUTPUT_ROLES)[number];
 
 /** One thing wrong with a file, ready to print. */
@@ -272,6 +273,13 @@ export const REGISTRY: readonly OutputSpec[] = [
     spots: { scorer: { path: "scores.json" } },
     shape: '{ "scores": [{ "run": "run_...", "role": "builder", "area": "src/x", "criterion": "...", "score": 2, "tag": "from the rubric", "detail": "one sentence" }] }',
     rules: (doc) => scoreProblems(doc),
+  },
+  {
+    id: "finder-proposals",
+    about: "the guardrails the finder proposes for parts of the product that have none",
+    spots: { "guardrail-finder": { path: "finder/proposals.json" } },
+    shape: '{ "proposals": [{ "kind": "static" | "formal" | "runtime" | "prose", "title": "a few plain words", "rule": "what the code must keep or never do", "why": "what could go wrong without it", "scope": ["src/x/**"] }] }',
+    rules: (doc) => proposalProblems(doc),
   },
   {
     id: "picture-draft",

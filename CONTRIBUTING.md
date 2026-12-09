@@ -196,7 +196,7 @@ change request, a push onto a factory branch, or a local session), and judged
 by the one rule in `corrections.ts`. Nothing a person says starts a paid run.
 The scheduled hardening reviews everything captured since its last pass, in
 one batch, and decides what is a correction, a practice, a repeat or noise.
-Mined corrections stay candidates until they clear the promotion bar in
+Mined corrections stay proposed guardrails until they clear the promotion bar in
 `skill/references/phase-3-guardrails.md`.
 
 ## After changing any workflow template

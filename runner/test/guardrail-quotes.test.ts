@@ -1,56 +1,37 @@
 import { describe, it, expect } from "vitest";
-import { stripQuotes, originFromTime } from "../src/lib/candidate-rules.js";
-import { candidatesFrom } from "../src/commands/mine.js";
-import { assertValid } from "../src/lib/schema.js";
-import type { CandidatesFile } from "../src/lib/types.js";
-
-const file = (): CandidatesFile => ({
-  schema: "candidates/1",
-  candidates: [
-    {
-      id: "cand_01HZ0000000000000000000000",
-      problem_class: "plain english",
-      occurrences: 2,
-      sources: [
-        { kind: "agent_chat", session: "s1", quote: "this is jargon", at: "2026-12-01T10:00:00Z" },
-        { kind: "revert", commit: "a".repeat(40) },
-      ],
-      proposed_fix: "context",
-      status: "pending",
-    },
-  ],
-});
+import { originFromTime, ruleFromText } from "../src/lib/guardrail-words.js";
+import { proposalsFrom } from "../src/commands/mine.js";
+import { parseGuardrails, renderGuardrailsYaml } from "../src/lib/guardrails.js";
 
 describe("a person's words never go into the repo", () => {
-  it("takes every quote out, keeps the rule and says where it came from", () => {
-    const done = stripQuotes(file());
-    expect(done.removed).toBe(1);
-    expect(JSON.stringify(done.file)).not.toContain("jargon");
-    expect(done.file.candidates[0]?.sources[0]?.origin).toBe("from a local chat on Dec 1");
-    expect(done.file.candidates[0]?.problem_class).toBe("plain english");
-    assertValid("candidates", done.file);
-  });
-
-  it("changes nothing the second time", () => {
-    const once = stripQuotes(file()).file;
-    const twice = stripQuotes(once);
-    expect(twice.removed).toBe(0);
-    expect(twice.file).toEqual(once);
-  });
-
-  it("names no day when there is no time", () => {
+  it("says where a rule came from without quoting anyone", () => {
+    expect(originFromTime("2026-12-01T10:00:00Z")).toBe("from a local chat on Dec 1");
     expect(originFromTime(null)).toBe("from a local chat");
   });
 
-  it("mining stores a pointer and never the quote", () => {
+  it("gives a rule as one short sentence", () => {
+    expect(ruleFromText("Use `apiClient` for calls. It adds auth.")).toBe("Use apiClient for calls.");
+    expect(ruleFromText("   ")).toBeNull();
+  });
+
+  it("mining stores a pointer and never the correction itself", () => {
     const cluster = {
       theme: "use plain english",
       occurrences: 1,
       corrections: [{ text: "this is jargon, please stop", session: "s1", source: "claude", at: "2026-12-01T10:00:00Z" }],
     };
-    const [c] = candidatesFrom([cluster] as never, "2026-12-02T00:00:00Z");
-    expect(c?.sources[0]?.quote).toBeUndefined();
-    expect(c?.sources[0]?.origin).toBe("from a local chat on Dec 1");
-    expect(JSON.stringify(c)).not.toContain("this is jargon, please stop");
+    const [g] = proposalsFrom([cluster] as never);
+    expect(g?.status).toBe("proposed");
+    expect(g?.why).toContain("from a local chat on Dec 1");
+    expect(JSON.stringify(g)).not.toContain("this is jargon, please stop");
+  });
+
+  it("a mined proposal is a valid list entry that can be written and read back", () => {
+    const cluster = { theme: "never leave console.log in the code", occurrences: 2, corrections: [{ text: "stop leaving console.log in", session: "s", source: "claude", at: null }, { text: "no console.log", session: "s2", source: "cursor", at: null }] };
+    const list = { schema: "guardrails/1" as const, guardrails: proposalsFrom([cluster] as never) };
+    const back = parseGuardrails(renderGuardrailsYaml(list));
+    expect(back.guardrails[0]?.kind).toBe("static");
+    expect(back.guardrails[0]?.id).toMatch(/^[a-z0-9][a-z0-9-]{1,62}$/);
+    expect(back.guardrails[0]?.why).toContain("2 times");
   });
 });

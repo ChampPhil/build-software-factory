@@ -6,7 +6,7 @@ schema: role/1
 id: picture
 purpose: >-
   Read the code, build the factory's picture of the repo, and prove each start command.
-reads_context: [feature-map, fundamentals, practices, history, policy]
+reads_context: [feature-map, fundamentals, history, policy]
 tools: [read, shell]
 prompt: |
   See .github/workflows/factory-role-picture.md, which holds this role's prompt

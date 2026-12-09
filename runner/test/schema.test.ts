@@ -166,7 +166,7 @@ const valid: Record<SchemaName, unknown> = {
     },
     daily: [{ date: "2026-11-18", runs: 9, merged: 6, spend_usd: 5.1 }],
     recent_runs: ["run_01JD9A000000000000000000AB"],
-    guardrails: { rules: 47, baselined: 3, coverage_floor_pct: 81, candidates_pending: 4 },
+    guardrails: { rules: 47, baselined: 3, coverage_floor_pct: 81, proposals_pending: 4 },
     health: { gardening_schedule_active: true, last_review: "rev_20261118", lock_files_current: true },
   },
   live: {
@@ -182,21 +182,6 @@ const valid: Record<SchemaName, unknown> = {
     },
   },
   coverage: { schema: "coverage/1", high_pct: 82, floor_pct: 81, tolerance_pts: 1, diff_min_pct: 80, skips: { count: 4, cap: 10 } },
-  candidates: {
-    schema: "candidates/1",
-    candidates: [{
-      id: "cand_01JD000000000000000000000A",
-      problem_class: "Network calls bypass apiClient",
-      occurrences: 15,
-      sources: [
-        { kind: "agent_chat", harness: "claude-code", session: "s1", quote: "no, use apiClient instead" },
-        { kind: "review_comment", pr: 87 },
-        { kind: "revert", commit: "a1b2c3d" },
-      ],
-      proposed_fix: "static_rule",
-      status: "pending",
-    }],
-  },
   guardrails: {
     schema: "guardrails/1",
     guardrails: [
