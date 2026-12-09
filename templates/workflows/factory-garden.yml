@@ -1,7 +1,18 @@
-# factory-garden — the nightly cleanup pass.
+# factory-garden — the nightly audit.
 #
 # One of only three scheduled workflows in the factory; everything else is
 # event-driven, which is what keeps an idle factory nearly free.
+#
+# It checks the default branch against every guardrail, files the cleanup
+# each break needs, and asks the verifier to look at the parts of the running
+# product whose code changed. Four jobs, in this order:
+#
+#   plan   decides which formal checks are due, from the audit record.
+#   check  runs the repo's own tools. They run the repo's code, so this job
+#          is given no token and no key.
+#   audit  reads the written rules with a model, files the cleanup, and
+#          writes the audit record. It runs nothing from the repo.
+#   the verifier, once, in audit mode, then `result` reads its answers.
 name: factory-garden
 
 on:
@@ -18,14 +29,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  garden:
+  plan:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      # The runner that judges a change must not come from the change. A pull
-      # request, a merge-group commit or an agent's workspace can all modify
-      # .factory/bin, so it is taken from the default branch and parked outside the
-      # workspace, which is the only directory the agent sandbox can write to.
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # The runner that judges a change must not come from the change. It is
+      # taken from the default branch and parked outside the workspace.
       - name: Fetch the factory runner from the default branch
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -42,8 +54,6 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/bsf"
           cp -R .factory-trusted/.factory/bin/. "$RUNNER_TEMP/bsf/"
-          # The definition and the sandbox decide how a change is judged, so
-          # bsf reads them from this copy, never from the checkout.
           mkdir -p "$RUNNER_TEMP/bsf-trusted/.factory"
           for d in definition sandbox; do
             if [ -d ".factory-trusted/.factory/$d" ]; then cp -R ".factory-trusted/.factory/$d" "$RUNNER_TEMP/bsf-trusted/.factory/"; fi
@@ -72,7 +82,7 @@ jobs:
           # the installation covers.
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
-      # Before the gardener, which is the model. A waiting setting queues this run.
+      # Before any spending. A waiting setting queues this run.
       - name: Settings still waiting
         id: env
         env:
@@ -90,22 +100,189 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
         run: bsf budget check --pipeline gardening
-      - name: Read the gardener's model and PR limit from factory.yaml
+      - name: Read the models from factory.yaml
         id: models
         if: steps.budget.outputs.paused != 'true'
         run: bsf models
+      - name: Say which formal checks are due
+        if: steps.budget.outputs.paused != 'true' && steps.env.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+        run: bsf garden plan --out "$RUNNER_TEMP/garden-plan.json"
+      - name: Hand the plan to the check
+        if: steps.budget.outputs.paused != 'true' && steps.env.outputs.ready == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: garden-plan
+          path: ${{ runner.temp }}/garden-plan.json
+          retention-days: 1
     outputs:
       paused: ${{ steps.budget.outputs.paused == 'true' || steps.env.outputs.ready != 'true' }}
-      model_gardener: ${{ steps.models.outputs.model_gardener }}
-      garden_max_prs: ${{ steps.models.outputs.garden_max_prs }}
+      model_verifier: ${{ steps.models.outputs.model_verifier }}
 
-  # The gardener runs here, once a night, and nowhere else. It reads the drift
-  # and files what it picks as gardening work items; factory-run then builds
-  # and verifies each one. It used to run again at the start of every item's
-  # run too, and each of those runs filed another night's worth of items.
-  gardener:
-    needs: garden
-    if: needs.garden.outputs.paused != 'true'
+  # Runs the static tools and the formal checks that are due. They execute the
+  # repo's own code (its linters, its checker commands), so nothing here can
+  # read a secret: no token, no model key.
+  check:
+    needs: plan
+    if: needs.plan.outputs.paused != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # The runner that judges a change must not come from the change. It is
+      # taken from the default branch and parked outside the workspace.
+      - name: Fetch the factory runner from the default branch
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: .factory-trusted
+          sparse-checkout: |
+            .factory/bin
+            .factory/definition
+            .factory/sandbox
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Put the trusted runner on PATH
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/bsf"
+          cp -R .factory-trusted/.factory/bin/. "$RUNNER_TEMP/bsf/"
+          mkdir -p "$RUNNER_TEMP/bsf-trusted/.factory"
+          for d in definition sandbox; do
+            if [ -d ".factory-trusted/.factory/$d" ]; then cp -R ".factory-trusted/.factory/$d" "$RUNNER_TEMP/bsf-trusted/.factory/"; fi
+          done
+          echo "BSF_TRUSTED_ROOT=$RUNNER_TEMP/bsf-trusted" >> "$GITHUB_ENV"
+          rm -rf .factory-trusted
+          echo "$RUNNER_TEMP/bsf" >> "$GITHUB_PATH"
+          chmod +x "$RUNNER_TEMP/bsf/"*
+          "$RUNNER_TEMP/bsf/bsf" --version
+      - name: Take the plan
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: garden-plan
+          path: ${{ runner.temp }}
+      - name: Install the file tracer the command cache uses
+        shell: bash
+        run: command -v strace >/dev/null || { sudo apt-get update && sudo apt-get install -y strace; }
+      - name: Restore command outputs from the last trial
+        continue-on-error: true
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: .factory/sandbox/command-cache
+          key: bsf-command-cache-${{ github.run_id }}
+          restore-keys: |
+            bsf-command-cache-
+      - name: Start the sandbox
+        env:
+          FACTORY_SANDBOX_ENV: ${{ secrets.FACTORY_SANDBOX_ENV }}
+        run: bsf sandbox start --if-present
+      - name: Install semgrep for the repo's rules
+        shell: bash
+        run: |
+          if [ -d .factory/guardrails/semgrep ] && ! command -v semgrep >/dev/null 2>&1; then
+            python3 -m pip install --quiet --user "semgrep==1.188.0"
+            echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          fi
+      # The formal checkers (a model checker, a prover) are installed by the
+      # commands the guardrails name, from the sandbox's own install step.
+      - name: Run the static tools and the due formal checks
+        run: bsf garden check --plan "$RUNNER_TEMP/garden-plan.json" --out "$RUNNER_TEMP/garden-checked.json"
+      - name: Hand what was found to the audit
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: garden-checked
+          path: ${{ runner.temp }}/garden-checked.json
+          retention-days: 1
+
+  # Reads the written rules with a model, files every kind of finding as
+  # gardening work, and writes the audit record. It runs nothing from the repo.
+  audit:
+    needs: [plan, check]
+    if: needs.plan.outputs.paused != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # The runner that judges a change must not come from the change. It is
+      # taken from the default branch and parked outside the workspace.
+      - name: Fetch the factory runner from the default branch
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: .factory-trusted
+          sparse-checkout: |
+            .factory/bin
+            .factory/definition
+            .factory/sandbox
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Put the trusted runner on PATH
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/bsf"
+          cp -R .factory-trusted/.factory/bin/. "$RUNNER_TEMP/bsf/"
+          mkdir -p "$RUNNER_TEMP/bsf-trusted/.factory"
+          for d in definition sandbox; do
+            if [ -d ".factory-trusted/.factory/$d" ]; then cp -R ".factory-trusted/.factory/$d" "$RUNNER_TEMP/bsf-trusted/.factory/"; fi
+          done
+          echo "BSF_TRUSTED_ROOT=$RUNNER_TEMP/bsf-trusted" >> "$GITHUB_ENV"
+          rm -rf .factory-trusted
+          echo "$RUNNER_TEMP/bsf" >> "$GITHUB_PATH"
+          chmod +x "$RUNNER_TEMP/bsf/"*
+          "$RUNNER_TEMP/bsf/bsf" --version
+      - name: Stop if the credentials this job needs are missing
+        env:
+          HAS_MODEL: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+          HAS_APP_ID: ${{ vars.FACTORY_APP_CLIENT_ID != '' }}
+          HAS_APP_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY != '' }}
+        run: bsf credentials check --need app,model
+      - name: Mint a token
+        id: token
+        uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
+        with:
+          app-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-issues: write
+          permission-actions: write
+          # Scoped to this repository: an App token otherwise reaches every repo
+          # the installation covers.
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+      - name: Take what the check found
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: garden-checked
+          path: ${{ runner.temp }}
+      - name: Read the written rules, file the cleanup, record the audit
+        id: garden
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: bsf garden --checked "$RUNNER_TEMP/garden-checked.json"
+    outputs:
+      audit_work_item: ${{ steps.garden.outputs.audit_work_item }}
+      audit_commit: ${{ steps.garden.outputs.audit_commit }}
+      host_access: ${{ steps.garden.outputs.host_access }}
+
+  # The verifier, in audit mode: it answers the running-product checks of the
+  # parts whose code changed, and changes nothing.
+  runtime-audit:
+    needs: [plan, audit]
+    if: >-
+      !cancelled() && needs.audit.result == 'success' && needs.audit.outputs.audit_work_item != '' &&
+      needs.audit.outputs.host_access == 'false'
     # What the compiled role's own jobs request. A caller must grant at
     # least this, or GitHub refuses to start the run; derived from the lock
     # file and checked by a test, so a gh-aw upgrade cannot silently break it.
@@ -115,26 +292,133 @@ jobs:
       contents: read
       id-token: write
       issues: write
-      pull-requests: read
-    uses: ./.github/workflows/factory-role-gardener.lock.yml
+      pull-requests: write
+    uses: ./.github/workflows/factory-role-verifier.lock.yml
     with:
-      budget_key: ${{ github.run_id }}-${{ github.run_attempt }}-gardener
-      model: ${{ needs.garden.outputs.model_gardener }}
-      max_prs: ${{ fromJSON(needs.garden.outputs.garden_max_prs) }}
-      work_item: nightly-scan
+      budget_key: ${{ github.run_id }}-${{ github.run_attempt }}-runtime-audit
+      model: ${{ needs.plan.outputs.model_verifier }}
+      work_item: ${{ needs.audit.outputs.audit_work_item }}
       pipeline: gardening
+      # The audit changes no pull request; the verifier only needs a number to report against.
+      pr_number: 0
+      commit: ${{ needs.audit.outputs.audit_commit }}
     secrets: inherit
 
-  # Charge gardener's budget hold with what gh-aw measured, before the next
+  # Charge runtime-audit's budget hold with what gh-aw measured, before the next
   # agent step can start.
-  gardener-budget:
-    needs: gardener
-    if: always() && needs.gardener.result != 'skipped'
+  runtime-audit-budget:
+    needs: runtime-audit
+    if: always() && needs.runtime-audit.result != 'skipped'
     permissions:
       contents: read
     uses: ./.github/workflows/factory-budget-settle.yml
     with:
-      key: ${{ github.run_id }}-${{ github.run_attempt }}-gardener
+      key: ${{ github.run_id }}-${{ github.run_attempt }}-runtime-audit
     secrets:
       FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
 
+  # The verifier compiled with host access, for a sandbox that needs the runner.
+  runtime-audit-host:
+    needs: [plan, audit]
+    if: >-
+      !cancelled() && needs.audit.result == 'success' && needs.audit.outputs.audit_work_item != '' &&
+      needs.audit.outputs.host_access == 'true'
+    # What the compiled role's own jobs request. A caller must grant at
+    # least this, or GitHub refuses to start the run; derived from the lock
+    # file and checked by a test, so a gh-aw upgrade cannot silently break it.
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      id-token: write
+      issues: write
+      pull-requests: write
+    uses: ./.github/workflows/factory-role-verifier-host.lock.yml
+    with:
+      budget_key: ${{ github.run_id }}-${{ github.run_attempt }}-runtime-audit-host
+      model: ${{ needs.plan.outputs.model_verifier }}
+      work_item: ${{ needs.audit.outputs.audit_work_item }}
+      pipeline: gardening
+      # The audit changes no pull request; the verifier only needs a number to report against.
+      pr_number: 0
+      commit: ${{ needs.audit.outputs.audit_commit }}
+    secrets: inherit
+
+  # Charge runtime-audit-host's budget hold with what gh-aw measured, before the next
+  # agent step can start.
+  runtime-audit-host-budget:
+    needs: runtime-audit-host
+    if: always() && needs.runtime-audit-host.result != 'skipped'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/factory-budget-settle.yml
+    with:
+      key: ${{ github.run_id }}-${{ github.run_attempt }}-runtime-audit-host
+    secrets:
+      FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+
+  # Reads the verifier's answers: a broken check becomes cleanup work, and a
+  # part whose checks all hold is recorded as audited at the commit.
+  result:
+    needs: [audit, runtime-audit, runtime-audit-host, runtime-audit-budget, runtime-audit-host-budget]
+    if: >-
+      !cancelled() && needs.audit.result == 'success' && needs.audit.outputs.audit_work_item != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # The runner that judges a change must not come from the change. It is
+      # taken from the default branch and parked outside the workspace.
+      - name: Fetch the factory runner from the default branch
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: .factory-trusted
+          sparse-checkout: |
+            .factory/bin
+            .factory/definition
+            .factory/sandbox
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Put the trusted runner on PATH
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/bsf"
+          cp -R .factory-trusted/.factory/bin/. "$RUNNER_TEMP/bsf/"
+          mkdir -p "$RUNNER_TEMP/bsf-trusted/.factory"
+          for d in definition sandbox; do
+            if [ -d ".factory-trusted/.factory/$d" ]; then cp -R ".factory-trusted/.factory/$d" "$RUNNER_TEMP/bsf-trusted/.factory/"; fi
+          done
+          echo "BSF_TRUSTED_ROOT=$RUNNER_TEMP/bsf-trusted" >> "$GITHUB_ENV"
+          rm -rf .factory-trusted
+          echo "$RUNNER_TEMP/bsf" >> "$GITHUB_PATH"
+          chmod +x "$RUNNER_TEMP/bsf/"*
+          "$RUNNER_TEMP/bsf/bsf" --version
+      - name: Stop if the credentials this job needs are missing
+        env:
+          HAS_MODEL: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+          HAS_APP_ID: ${{ vars.FACTORY_APP_CLIENT_ID != '' }}
+          HAS_APP_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY != '' }}
+        run: bsf credentials check --need app
+      - name: Mint a token
+        id: token
+        uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
+        with:
+          app-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-issues: write
+          permission-actions: write
+          # Scoped to this repository: an App token otherwise reaches every repo
+          # the installation covers.
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+      - name: Read what the verifier found
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+        run: bsf garden runtime-result

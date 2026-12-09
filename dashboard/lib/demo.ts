@@ -44,7 +44,6 @@ pipelines:
   gardening:
     auto_merge: true
     schedule: "0 6 * * *"
-    max_prs_per_run: 2
   hardening:
     auto_merge: false
 budget:
@@ -220,7 +219,7 @@ export function sampleFactory(
   const runs = [
     runDoc(run(31), "wi-0146", "product_work", "draft_pr", 3, 31, product(1.42), { pr: 59, artifacts: { stored: [{ kind: "clip", path: "wi-0146/export.webm", caption: "Exporting March's invoices and opening the file" }] } }),
     runDoc(run(30), "wi-0140", "product_work", "merged", 9, 26, product(1.18), { pr: 57 }),
-    runDoc(run(29), "wi-0139", "gardening", "merged", 20, 12, [step("gardener", "claude-sonnet-5-5", 520, 0.41), step("verifier", "claude-haiku-5-5", 140, 0.06)], { pr: 56 }),
+    runDoc(run(29), "wi-0139", "gardening", "merged", 20, 12, [step("builder", "claude-sonnet-5-5", 520, 0.41), step("verifier", "claude-haiku-5-5", 140, 0.06)], { pr: 56 }),
     runDoc(run(28), "wi-0147", "product_work", "escalated", 26, 58, [
       ...product(1.05),
       step("builder", "claude-sonnet-5-5", 610, 0.88, "ok", 2),
@@ -236,7 +235,7 @@ export function sampleFactory(
     }),
     runDoc(run(27), "wi-0138", "hardening", "merged", 44, 19, [step("triage", "claude-haiku-5-5", 30, 0.02), step("hardener", "claude-sonnet-5-5", 700, 0.94), step("verifier", "claude-haiku-5-5", 160, 0.07)], { pr: 55 }),
     runDoc(run(26), "wi-0137", "product_work", "duplicate", 52, 1, [step("triage", "claude-haiku-5-5", 41, 0.02)], { gates: [] }),
-    runDoc(run(25), "wi-0136", "gardening", "no_action", 68, 6, [step("gardener", "claude-sonnet-5-5", 330, 0.22)], { gates: [] }),
+    runDoc(run(25), "wi-0136", "gardening", "no_action", 68, 6, [step("garden", "claude-haiku-5-5", 330, 0.22)], { gates: [] }),
   ];
   const kept = (role: string, minutesAgo: number, spent: number, lines: readonly { kind: string; text: string; tool?: string }[]) => ({
     schema: "activity/1", actions_run: 4100, role, attempt: 1, work_item: "wi-0146", check_id: 9002,
@@ -373,7 +372,7 @@ export function sampleFactory(
         source: { kind: "issue", ref: "#47", actor: "kai-ext" },
       }),
       workItem("wi-0149", "gardening", "Rename cartTotal to subtotal everywhere", "queued_to_merge", 9 * HOUR, {
-        source: { kind: "gardener", ref: null, actor: "factory" }, pr: 60,
+        source: { kind: "schedule", ref: null, actor: "factory" }, pr: 60,
       }),
       workItem("wi-0144", "gardening", "Remove unused helpers in the cart module", "queued", 5 * HOUR, {
         source: { kind: "schedule", ref: null, actor: "factory" },

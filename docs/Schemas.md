@@ -22,12 +22,13 @@ models:                           # model per step (self-improvement may change 
   spec: <model-id>
   builder: <model-id>
   verifier: <model-id>
-  gardener: <model-id>
+  garden_flag: <model-id>      # reads files against the written rules
+  garden_confirm: <model-id>   # confirms each flag before it counts
   hardener: <model-id>
   scorer: <model-id>
 pipelines:
   product_work: { auto_merge: false }
-  gardening:    { auto_merge: false, schedule: "0 6 * * *", max_prs_per_run: 1 }
+  gardening:    { auto_merge: false, schedule: "0 6 * * *" }
   hardening:    { auto_merge: false }
 review:
   every_days: 3
@@ -122,7 +123,7 @@ Each of the seven roles is one file; the pipelines are fixed, but a role's promp
 
 ```yaml
 schema: role/1
-id: builder                       # triage | spec | builder | verifier | gardener | hardener | scorer
+id: builder                       # triage | spec | builder | verifier | hardener | scorer
 purpose: Implement the spec with the smallest correct change, plus tests for new behavior.
 reads_context: [feature-map, runbook, fundamentals, history]
 tools: [read, edit, shell, git]   # verifier adds: browser, devtools
@@ -461,7 +462,6 @@ Not a stored file: the list is code (`runner/src/lib/settings.ts`, copied to `da
 | `monthly_budget` | `budget.monthly_usd` | 1 to 100000 |
 | `share_product_work`, `share_gardening`, `share_review` | `budget.shares.*` | 0 to 100; the three add to 100 |
 | `auto_merge_product_work`, `auto_merge_gardening`, `auto_merge_hardening` | `pipelines.*.auto_merge` | on or off |
-| `gardening_prs` | `pipelines.gardening.max_prs_per_run` | 1 to 10 |
 | `gardening_hour` | `pipelines.gardening.schedule` | a daily hour, 0 to 23 (`0 H * * *`); also the one `cron` line of `factory-garden.yml` |
 
 `bsf settings` prints them; `bsf settings --set id=value[,id=value]` changes them, checks every value first, keeps the file's comments, and moves the cleanup workflow's cron with the hour. Labels: `factory:settings` marks a pull request the policy check may pass on its trusted author's say-so; `factory:ask` marks an issue that is a request to change the factory's setup (no work item, no run; the setup skill handles it).

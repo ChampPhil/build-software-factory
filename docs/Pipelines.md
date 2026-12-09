@@ -40,18 +40,18 @@ The factory runs three fixed pipelines; each ends in a draft PR that has passed 
 
 ## Gardening
 
-**Scheduled scan → find drift → fix (factory clear) → draft PR**, nightly, at most 5 PRs a night.
+**Nightly audit → every break becomes cleanup work → fix (factory clear) → draft PR.** The cleanup has no PR cap: the target is zero inside gardening's budget share. What does not fit stays recorded and goes first next run, and the dashboard says so.
 
-1. **Scan** (gardener role, once a night in `factory-garden`; it does not run again in each item's run) for three kinds of drift:
-   - **Baselined violations:** rules with counts above zero in `baselines.json`.
-   - **Principle drift no rule catches:** duplicate patterns for one concern, nuance-heavy APIs, dead code, folders breaking one-folder-per-feature.
-   - **Untested recent behavior:** code merged in the last 14 days that lacks tests or guardrails.
-2. **Pick up to 5 items**, skipping anything an open PR already fixes (the ledger's `fixes` list). Picks may not overlap: no two picks, and no pick and an open gardening item, change the same files (a pick naming no files is repo-wide), and several picks that need one missing prerequisite (a test runner) are one pick, the prerequisite. Order: baselines with the most violations, then untested behavior, then principle drift.
-3. **One problem class per PR,** each kept small: at most 20 files.
-4. **Build and verify** through factory-clear. Gardening must not change behavior: the verifier compares before and after on the affected flows. A PR for a baselined rule must lower that rule's count, and no rule's count may rise in any file.
-5. **Draft PR** with the before/after evidence and a summary of what was cleaned.
+1. **Audit** the default branch against every guardrail (`bsf garden`, in `factory-garden`). The record of what was last checked is the data ref `garden/audit.json`, so each night looks only at what changed:
+   - **Static:** all static tools run, and every violation is a finding.
+   - **Formal:** a spec runs again only when its spec files or the code it covers changed since the record's commit, inside its time limit.
+   - **Written rules (prose):** only files whose hash changed, plus every file a rule added or changed since now covers. A small model flags possible breaks file by file; a stronger model confirms each before it counts.
+   - **Running product (runtime):** for each part of the product whose code changed since it was last audited, the verifier runs once in audit mode.
+2. **File** every confirmed finding as gardening work items: one class per PR, at most 20 files, none overlapping another item's files or an open item's files (held until tomorrow).
+3. **Build and verify** through factory-clear. The bar: the PR changes nothing beyond what the guardrail requires. It says in plain words what now behaves differently, and asks one question if a product decision is needed.
+4. **Draft PR** with the evidence and a summary of what was cleaned.
 
-**Hand-off to hardening:** when the same principle drift is found in 3 gardening runs, the gardener files a hardening work item for it, so it becomes a rule and gardening stops having to fix it.
+**Hand-off to hardening:** when the same principle drift is found in 3 gardening runs, the factory files a hardening work item for it, so it becomes a rule and gardening stops having to fix it.
 
 ## Hardening
 

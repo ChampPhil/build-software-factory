@@ -131,7 +131,7 @@ describe("groupAndRoute", () => {
     expect(unrouted.map((u) => u.run)).toEqual(["h"]);
   });
 
-  it("routes a failure with no run id (a gardener hand-off) even when a lookup exists", () => {
+  it("routes a failure with no run id (a nightly-audit hand-off) even when a lookup exists", () => {
     // The lookup can say nothing about a failure with no run, so it is not set
     // aside as hardening's own work. It still needs a second sighting, like
     // every other problem.

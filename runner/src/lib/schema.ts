@@ -45,13 +45,13 @@ export type SchemaName =
   | "factory" | "policy" | "role" | "work-item" | "ledger" | "run" | "index"
   | "live" | "baselines" | "coverage" | "candidates" | "rubric" | "review"
   | "step-report" | "rulepack" | "sandbox" | "pr-report" | "install-record" | "brainstorm"
-  | "capture-profile" | "evidence-manifest" | "picture" | "acceptance" | "guardrails";
+  | "capture-profile" | "evidence-manifest" | "picture" | "acceptance" | "guardrails" | "garden-audit";
 
 export const SCHEMA_NAMES: readonly SchemaName[] = [
   "factory", "policy", "role", "work-item", "ledger", "run", "index", "live",
   "baselines", "coverage", "candidates", "rubric", "review",
   "step-report", "rulepack", "sandbox", "pr-report", "install-record", "brainstorm",
-  "capture-profile", "evidence-manifest", "picture", "acceptance", "guardrails",
+  "capture-profile", "evidence-manifest", "picture", "acceptance", "guardrails", "garden-audit",
 ] as const;
 
 /**

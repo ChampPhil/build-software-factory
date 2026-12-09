@@ -46,9 +46,8 @@ export function countsFromBaselines(b: Baselines): RuleCounts {
 /**
  * Per-file counts for one rule. A rule with no per-file breakdown is kept
  * under the empty key, so the ratchet still has one number to compare.
- * Exported because the gardener needs the same reading of a baseline entry —
- * it had its own, which walked the entry's own keys as if they were file
- * names and so reported `count` and `by_file` as files to clean.
+ * Exported because more than one step reads a baseline entry, and each must read
+ * the entry's own keys as fields, never as file names.
  */
 export function byFileOf(entry: BaselineRule): Record<string, number> {
   if (entry.by_file !== undefined && Object.keys(entry.by_file).length > 0) {
@@ -89,21 +88,6 @@ export function checkRatchet(before: RuleCounts, after: RuleCounts): RatchetResu
   }
 
   return { ok: rises.length === 0, rises, lowered };
-}
-
-/**
- * A gardening PR for a baselined rule must also lower that rule's count
- * (doc 06). Raising nothing is not enough: the night's work has to move.
- */
-export function checkGardeningLowersTarget(
-  result: RatchetResult,
-  targetRule: string,
-): { readonly ok: boolean; readonly message?: string } {
-  if (!result.ok) return { ok: false, message: "a count rose" };
-  const lowered = result.lowered.some((l) => l.rule === targetRule && l.by > 0);
-  return lowered
-    ? { ok: true }
-    : { ok: false, message: `a gardening PR for ${targetRule} must lower that rule's count` };
 }
 
 /* ---------------------------------------------------------------- weakening */

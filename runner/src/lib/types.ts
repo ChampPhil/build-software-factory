@@ -7,7 +7,7 @@ export type Harness = "claude-code" | "cursor-cli" | "kilo-code" | "pi" | "herme
  * filed for a person and never dispatched (fix 8).
  */
 export type Pipeline = "product_work" | "gardening" | "hardening" | "definition" | "conflict" | "factory_health";
-export type Role = "triage" | "spec" | "builder" | "verifier" | "gardener" | "hardener" | "scorer";
+export type Role = "triage" | "spec" | "builder" | "verifier" | "hardener" | "scorer";
 export type TriggerClass = "request" | "dev_event" | "signal" | "scheduled" | "self";
 export type Association = "OWNER" | "MEMBER" | "COLLABORATOR" | "CONTRIBUTOR" | "FIRST_TIME_CONTRIBUTOR" | "NONE";
 

@@ -41,7 +41,7 @@ const TEMPLATES = join(ROOT, "templates");
 const WORKFLOWS = join(TEMPLATES, "workflows");
 
 /** Every role with a workflow of its own. */
-const ROLES = ["triage", "spec", "builder", "verifier", "briefer", "gardener", "hardener", "scorer", "picture"] as const;
+const ROLES = ["triage", "spec", "builder", "verifier", "briefer", "hardener", "scorer", "picture"] as const;
 
 /**
  * The roles a factory configures: a model in factory.yaml, a role file, a
@@ -367,7 +367,7 @@ describe("role prompts are short statements of the job (fix 8)", () => {
   // the verifier 18 KB, the spec 11 KB. A rule that code now enforces (the
   // promise check, code deciding pass or fail) is not a reason to grow it back.
   const CEILING: Record<string, number> = {
-    builder: 11_000, verifier: 10_500, spec: 7_000, hardener: 7_000, briefer: 7_500, triage: 6_000, scorer: 4_000, gardener: 3_500,
+    builder: 11_000, verifier: 10_500, spec: 7_000, hardener: 7_000, briefer: 7_500, triage: 6_000, scorer: 4_000,
   };
   for (const [role, max] of Object.entries(CEILING)) {
     it(`${role} stays under ${max} bytes`, () => {
@@ -376,7 +376,7 @@ describe("role prompts are short statements of the job (fix 8)", () => {
   }
 
   it("every role that judges or plans from the repo reads the picture of it", () => {
-    for (const role of ["spec", "builder", "verifier", "gardener", "scorer", "hardener", "triage"]) {
+    for (const role of ["spec", "builder", "verifier", "scorer", "hardener", "triage"]) {
       // Roles that run bsf in their container ask it; the others are handed it as a file.
       expect(promptBody(role), role).toMatch(/bsf\/bin\/bsf picture show|agent\/bsf\/picture\.md/);
     }

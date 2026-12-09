@@ -18,7 +18,8 @@ const V0_9_0 = {
   builder: "claude-sonnet-5-5",
   verifier: "claude-haiku-5-5",
   briefer: "claude-sonnet-5-5",
-  gardener: "claude-sonnet-5-5",
+  garden_flag: "claude-haiku-5-5",
+  garden_confirm: "claude-sonnet-5-5",
   hardener: "claude-sonnet-5-5",
   scorer: "claude-haiku-5-5",
 };

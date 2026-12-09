@@ -40,9 +40,9 @@ describe("bsf settings", () => {
 
   it("changes nothing when any value is refused", () => {
     const before = readFileSync(join(root, ".factory/definition/factory.yaml"), "utf8");
-    const r = runSettings({ root, set: "monthly_budget=60,gardening_prs=99" });
+    const r = runSettings({ root, set: "monthly_budget=60,gardening_hour=99" });
     expect(r.ok).toBe(false);
-    expect(r.lines[0]).toMatch(/at most 10/);
+    expect(r.lines[0]).toMatch(/at most 23/);
     expect(readFileSync(join(root, ".factory/definition/factory.yaml"), "utf8")).toBe(before);
     expect(runSettings({ root, set: "models_spec=1" }).ok).toBe(false);
     expect(runSettings({ root, set: "garbage" }).lines[0]).toMatch(/id=value/);

@@ -13,7 +13,7 @@ import { sandboxCheck } from "./sandbox-check.js";
 import { inadequacyProblems } from "./sandbox.js";
 import { specCheckProblems } from "./spec-check.js";
 import { triageProblems } from "./run-lifecycle.js";
-import { pickProblems, scoreProblems } from "./role-steps.js";
+import { scoreProblems } from "./role-steps.js";
 import { walkthroughCheckCommand } from "./sandbox-cli.js";
 import { checkSurfaces, diskRepo, isCatchAll, loadContext, snapshotReader, type DraftSurface } from "../lib/picture.js";
 import { ifBroken } from "../lib/factory-fault.js";
@@ -41,7 +41,7 @@ import type { Journey } from "./setup-shapes.js";
 export const AGENT_ROOT = "/tmp/gh-aw/agent/bsf";
 
 /** The roles that write files, as `bsf check --role` names them. */
-export const OUTPUT_ROLES = ["builder", "hardener", "verifier", "briefer", "spec", "triage", "gardener", "scorer", "picture", "setup", "walkthrough"] as const;
+export const OUTPUT_ROLES = ["builder", "hardener", "verifier", "briefer", "spec", "triage", "scorer", "picture", "setup", "walkthrough"] as const;
 export type OutputRole = (typeof OUTPUT_ROLES)[number];
 
 /** One thing wrong with a file, ready to print. */
@@ -301,13 +301,6 @@ export const REGISTRY: readonly OutputSpec[] = [
     rules: (doc) => triageProblems(doc),
   },
   {
-    id: "picks",
-    about: "the clean-up work the gardener chose tonight",
-    spots: { gardener: { path: "picks.json" } },
-    shape: '{ "picks": [{ "problem_class": "one line", "kind": "baselined_violations" | "untested_recent_behaviour" | "principle_drift", "occurrences": 3, "files": ["a.ts"], "detail": "why", "hand_off_to_hardening": false }] }',
-    rules: (doc, ctx) => pickProblems(doc, maxPicks(ctx.root)),
-  },
-  {
     id: "scores",
     about: "the scorer's grades, one record per run and criterion",
     spots: { scorer: { path: "scores.json" } },
@@ -422,15 +415,6 @@ export async function touchedHere(
     ifBroken("the picture of the repo, to see which surfaces this change touches", [], "Nothing is asked of you here; the acceptance judge still looks at what was captured.")(err);
     return [];
   }
-}
-
-/** The most picks tonight allows, from the file the gardener is handed. */
-function maxPicks(root: string): number | undefined {
-  const file = join(root, "garden-budget.json");
-  if (!existsSync(file)) return undefined;
-  const read = readJson(file);
-  const n = "doc" in read ? (read.doc as { max_prs?: unknown } | null)?.max_prs : undefined;
-  return typeof n === "number" ? n : undefined;
 }
 
 /** Which kinds of file a role writes. */

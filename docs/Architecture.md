@@ -81,7 +81,7 @@ Setup adds four things to the user's repo: a `.factory/` folder, factory workflo
   definition/                 ← factory definition: changes need a trusted human's approval
     factory.yaml              ← pipelines, triggers, schedules, toggles, models, budget (changed from the dashboard, never by hand)
     policy.yaml               ← path policy, trust, guardrail paths
-    roles/                    ← triage, spec, builder, verifier, gardener, hardener, scorer
+    roles/                    ← triage, spec, builder, verifier, hardener, scorer
     context/                  ← feature-map.md, runbook.md, fundamentals.md, history.md
     rubrics/                  ← one scorer rubric per pipeline + shared.yaml
   guardrails/                 ← guardrails: hardening may add or tighten
@@ -103,7 +103,7 @@ Setup adds four things to the user's repo: a `.factory/` folder, factory workflo
 
 ## Runtime model
 
-Fifteen deterministic workflows run the factory, each a thin trigger file that calls `bsf`. Agents run in eight more: one **gh-aw workflow per role** (`factory-role-<role>.md`, compiled by `gh aw compile` into `factory-role-<role>.lock.yml`), started by `factory-run` (the gardener by `factory-garden`), plus the setup agent (`factory-setup-agent.md`), started by `factory-setup`. The compiled roles ship with the skill, so a user needs gh-aw only for a non-default engine or network.
+Fifteen deterministic workflows run the factory, each a thin trigger file that calls `bsf`. Agents run in seven more: one **gh-aw workflow per role** (`factory-role-<role>.md`, compiled by `gh aw compile` into `factory-role-<role>.lock.yml`), started by `factory-run` (the verifier also by `factory-garden`, in audit mode), plus the setup agent (`factory-setup-agent.md`), started by `factory-setup`. The compiled roles ship with the skill, so a user needs gh-aw only for a non-default engine or network.
 
 | Workflow | Triggered by | Calls | What it does |
 | --- | --- | --- | --- |
@@ -115,7 +115,7 @@ Fifteen deterministic workflows run the factory, each a thin trigger file that c
 | `factory-merge` | PR approved, a factory check completed, a PR becoming eligible for auto-merge; a PR closing | `bsf merge-queue`, `bsf run closed` | Where the repo has GitHub's native merge queue: enables auto-merge so GitHub queues the PR. Elsewhere: the factory's fallback queue; one job works through the whole queue, then exits. When a PR closes, its work item becomes `merged` (with `merged_at`; its runs' outcome too) or `rejected`, and waiting sandbox reports are swept |
 | `factory-drop` | `workflow_dispatch` by an owner | `bsf run drop` | Takes work back: each named work item becomes `rejected`, its live run is cancelled and its PR closed with the reason. The request's issue stays open (the factory comments on it, labelled as from the factory) unless the dispatch sets `close_issue` |
 | `factory-conflicts` | Push to main; the "Rebuild on main" button on a `factory/conflicts` check | `bsf conflicts scan`, `bsf conflicts button` | Finds open factory PRs that became conflicting, starts a rebuild for each (`factory-run`, reason `conflict`) and puts a grey `factory/conflicts` check with a "Rebuild on main" button on the PR |
-| `factory-garden` | Nightly schedule | `bsf budget check`, the gardener role | Runs the gardener agent once: it reads the drift (`bsf garden-scan`) and its picks become gardening work items (`bsf garden-file`), at most `max_prs_per_run`, none overlapping another pick's or an open gardening item's files. Each item then runs builder and verifier in `factory-run`; the gardener does not run again per item |
+| `factory-garden` | Nightly schedule | `bsf budget check`, `bsf garden plan`, `check`, the audit, the verifier in audit mode | Checks the default branch against every guardrail. `plan` says which formal checks are due; `check` runs the static tools and those checks with no secret in reach; the audit reads the written rules with a small model and confirms each flag with a stronger one, files every confirmed break as gardening work (one class per PR, at most 20 files), and records what it checked in `garden/audit.json`. The verifier then audits only the parts of the running product whose code changed. What is left over is recorded and goes first next run |
 | `factory-review` | Daily schedule; runs only when its thresholds say so | `bsf review` | The scheduled self-improvement review (every 3 days, early at 50 runs, skipped under 5; the first review waits only for day 3) |
 | `factory-rollup` | Called as the last step of every factory workflow; a daily sweep as backstop | `bsf rollup` | Updates `index.json` and `ledger.json` on `factory-data`; dispatches queued work items when concurrency slots are free (so a crashed run can't stall the queue); monthly, squashes `factory-media` |
 | `factory-budget-settle` | Called right after every agent step, before the next one starts | `bsf budget settle` | Replaces the step's allowance with what it measured: the agent's cost and its threat detection's, as gh-aw's firewall recorded them; anything unmeasured is charged its allowance ([Budget](Budget.md)) |

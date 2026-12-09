@@ -6,6 +6,13 @@ sees in their upgrade pull request.
 
 ## v1.0.3
 
+- **The nightly cleanup is now an audit.** It checks the whole codebase
+  against every guardrail and files a cleanup for every break, with no limit
+  on pull requests. It only looks again at what changed since the last
+  audit. Written rules are read by a small model and confirmed by a stronger
+  one. `max_prs_per_run` and the `gardening_prs` setting are gone; the new
+  `garden_flag` and `garden_confirm` settings choose the two models.
+
 - **New releases reach an installed repository by themselves.** Once a day
   the factory looks for a newer release. If there is one, it opens a single
   pull request with the new runner, the agents' prompts and the new settings.
