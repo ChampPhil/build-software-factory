@@ -61,13 +61,13 @@ const item = (status = "queued") => ({
   pr: null,
 });
 
-function fakeGh(checks: { name: string; status: string; conclusion: string | null; text?: string }[][]) {
+function fakeGh(checks: { name: string; status: string; conclusion: string | null; text?: string }[][], head = "abc1234") {
   const sent: { method: string; path: string; body: unknown }[] = [];
   const dispatched: Record<string, string>[] = [];
   let poll = 0;
   const gh = {
     repo: "o/r",
-    pull: async () => ({ number: 5, draft: true, node_id: "PR_x", head: { sha: "abc1234" }, labels: [] }),
+    pull: async () => ({ number: 5, draft: true, node_id: "PR_x", head: { sha: head }, labels: [] }),
     get: async (path: string) => {
       if (path.includes("/check-runs")) {
         const now = checks[Math.min(poll++, checks.length - 1)] ?? [];
@@ -272,7 +272,8 @@ describe("finishRun", () => {
     ];
     const first = fakeGh([failing]);
     await finishRun({ ...base, gh: first.gh, attempt: 1, pr: 5 });
-    const second = fakeGh([failing]);
+    // Attempt 2's builder pushed a new commit to the same PR.
+    const second = fakeGh([failing], "def5678");
     await finishRun({ ...base, gh: second.gh, attempt: 2, pr: 5 });
     // Both retries name PR 5, so the builder pushes to it (pr_number != 0 is what turns on push-to-pull-request-branch).
     expect(first.dispatched).toEqual([{ work_item: WI, attempt: "2", pr_number: "5" }]);
