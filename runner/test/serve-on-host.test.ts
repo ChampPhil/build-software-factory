@@ -2,7 +2,7 @@ import { describe, it, expect, afterAll } from "vitest";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { needsHost, serveOnHost, stopServing, agentEnv, hostAppCommand, httpStatus, HOST_APP_PORT, type SandboxManifest } from "../src/commands/sandbox.js";
+import { needsHost, serveOnHost, stopServing, agentEnv, hostAppCommand, httpStatus, HOST_APP_PORT, FAILED_BUILD_WAIT_MS, type SandboxManifest } from "../src/commands/sandbox.js";
 import { createServer } from "node:http";
 
 const base: SandboxManifest = {
@@ -49,6 +49,21 @@ describe("a sandbox that needs the runner", () => {
     }
     expect(after).toBe("hello from the sandbox, restarted");
   }, 90_000);
+
+  it("does not wait out the build time again when the first build already failed", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "bsf-serve-"));
+    mkdirSync(join(dir, ".factory/sandbox"), { recursive: true });
+    const port = 43700 + (Date.now() % 200);
+    const started = Date.now();
+    const r = await serveOnHost({
+      manifest: { ...base, commands: { ...base.commands, build: "node -e \"process.exit(1)\"", run: "node -e \"0\"" }, app_url: `http://127.0.0.1:${port}/` },
+      workspace: dir, env: { BSF_SUPERVISOR_GRACE_MS: "0" }, infoFile: join(dir, "app.json"), log: () => {}, cache: false,
+    });
+    stopServing();
+    expect(r.url).toBeNull();
+    expect(r.appExpected).toBe(true);
+    expect(Date.now() - started).toBeLessThan(FAILED_BUILD_WAIT_MS + 20_000);
+  }, 60_000);
 
   it("runs the build and the server as two shells that each start at the workspace", () => {
     const command = hostAppCommand("cd frontend && npx tsc --noEmit", "npx next dev -H 127.0.0.1 -p 3000");

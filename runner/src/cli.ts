@@ -2068,8 +2068,11 @@ async function runCommand(second: string | undefined, args: Args, third?: string
     setOutput("budget_wait", String(budgetWait));
     // The base already failing is not the change's fault, and building on it
     // fails every attempt the same way. Say so before any model is paid.
+    // Cleanup and hardening are the exception: they exist to bring the code
+    // under a guardrail it breaks, and that break is often what makes the
+    // base red. Holding them would hold the only change that can fix it.
     let baseRed = false;
-    if (!plan.escalate && !budgetWait && plan.attempt === 1 && roles.includes("builder") && typeof workItemId === "string" && args["reason"] !== "conflict") {
+    if (pipeline !== "gardening" && pipeline !== "hardening" && !plan.escalate && !budgetWait && plan.attempt === 1 && roles.includes("builder") && typeof workItemId === "string" && args["reason"] !== "conflict") {
       const { FactoryStore, workItemPath } = await import("./lib/store.js");
       const gh = new GitHub({ repo: requireRepo() });
       const current = await new FactoryStore(gh).get<{ build_anyway?: boolean }>(workItemPath(workItemId), "work-item").catch(ifBroken("the request's record", null, "The check that the base is red is skipped."));
@@ -3153,10 +3156,10 @@ async function gardenCommand(second: string | undefined, args: Args): Promise<nu
       const { loadContext } = await import("./lib/picture.js");
       const { contextSource } = await import("./commands/picture-command.js");
       const ctx = await loadContext(contextSource(store, root), now);
-      return ctx.lookAt.filter((s) => s.kind !== "none").map((s) => ({ name: s.name, paths: s.paths }));
+      return garden.withUnplacedChecks(list, ctx.lookAt.filter((s) => s.kind !== "none").map((s) => ({ name: s.name, paths: s.paths })));
     } catch (e) {
-      factoryBroke(`the picture of the product could not be read (${e instanceof Error ? e.message : String(e)}), so no part of the product could be audited tonight`);
-      return [];
+      factoryBroke(`the picture of the product could not be read (${e instanceof Error ? e.message : String(e)}), so the running-app checks are asked for everything`);
+      return garden.withUnplacedChecks(list, []);
     }
   };
   if (second === "record-audit") {

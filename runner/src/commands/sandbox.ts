@@ -1771,18 +1771,20 @@ export async function serveOnHost(opts: {
     const runner = opts.runner ?? new StepRunner(opts.workspace, { ...shellBase(), ...opts.env }, opts.log, undefined, 30 * 60 * 1000, opts.cache ?? true);
     let firstOnly: string | null = null;
     let restoredBuild = false;
+    let firstBuildFailed = false;
     if (build !== null && build.trim() !== "") {
       const built = await runner.run("build", build, { cacheable: true, retry: false });
       if (built.ok) {
         firstOnly = run;
         restoredBuild = built.restored === true;
       } else {
+        firstBuildFailed = true;
         opts.log(`the first build failed; the supervisor will try it again and its output is in the app log:\n${built.tail}`);
       }
     }
     const out = openSync(join(logDir, "app.log"), "a");
     const launch = (first: string | null) =>
-      launchApp({ command, workspace: opts.workspace, first, env: opts.env, out, appUrl, patient: build !== null && first === null });
+      launchApp({ command, workspace: opts.workspace, first, env: opts.env, out, appUrl, patient: build !== null && first === null, ...(firstBuildFailed ? { waitMs: FAILED_BUILD_WAIT_MS } : {}) });
     let launched = await launch(firstOnly);
     if (launched.status === null && restoredBuild) {
       // A restored build the app cannot serve: build for real once and try again.
@@ -1874,6 +1876,14 @@ export async function serveOnHost(opts: {
 }
 
 /**
+ * How long to wait for an app whose first build already failed. The supervisor
+ * builds the same files again, so waiting for the usual build time only
+ * repeats the failure (it cost eight minutes). A change to the files makes it
+ * rebuild on its own, whoever waits.
+ */
+export const FAILED_BUILD_WAIT_MS = 20_000;
+
+/**
  * Start the app's supervisor and wait for the app to answer.
  *
  * command: build then run. first: the command for the first start, or null
@@ -1889,6 +1899,8 @@ export async function launchApp(p: {
   readonly out: number;
   readonly appUrl: string;
   readonly patient: boolean;
+  /** An exact wait instead of the usual one, for a start that cannot get better by waiting. */
+  readonly waitMs?: number;
 }): Promise<{ status: number | null; lastProbe: HttpProbeResult | null; supervisorExit: number | null; pid: number | undefined }> {
   const sup = spawn(process.execPath, ["--input-type=module", "-e", SUPERVISOR_SOURCE, p.command, p.workspace, ...(p.first === null ? [] : [p.first]), SUPERVISOR_MARK], {
     cwd: p.workspace, env: { ...shellBase(), ...p.env }, detached: true, stdio: ["ignore", p.out, p.out],
@@ -1900,7 +1912,7 @@ export async function launchApp(p: {
   sup.unref();
   // Room for a build: a Next.js production build takes a minute or two. An
   // app with no build step, or whose build is already done, answers soon or is not going to.
-  const deadline = Date.now() + (p.patient ? 480_000 : 120_000);
+  const deadline = Date.now() + (p.waitMs ?? (p.patient ? 480_000 : 120_000));
   let status: number | null = null;
   let lastProbe: HttpProbeResult | null = null;
   while (Date.now() < deadline) {

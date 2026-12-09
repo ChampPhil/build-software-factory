@@ -250,6 +250,26 @@ export interface PartRef {
 export const partsWithChecks = (list: GuardrailList, surfaces: readonly PartRef[]): readonly PartRef[] =>
   surfaces.filter((s) => selectGuardrails(list, { surfaces: [s.name], kinds: ["runtime"] }).length > 0);
 
+/**
+ * The parts of the product, plus one for every name a runtime check puts itself
+ * under that the picture does not know. A check must never sit unreachable
+ * because it was worded differently from the picture: such a part counts any
+ * changed file as a change to it, so the check still runs.
+ */
+export function withUnplacedChecks(list: GuardrailList, surfaces: readonly PartRef[]): readonly PartRef[] {
+  const known = new Set(surfaces.map((s) => s.name));
+  const extra: PartRef[] = [];
+  for (const g of activeOf(list)) {
+    if (g.kind !== "runtime") continue;
+    for (const name of g.scope ?? []) {
+      if (known.has(name)) continue;
+      known.add(name);
+      extra.push({ name, paths: ["**"] });
+    }
+  }
+  return [...surfaces, ...extra];
+}
+
 /** The parts whose runtime checks must be answered tonight: never audited, or code changed since the commit they last held at. */
 export function partsDue(
   list: GuardrailList,
