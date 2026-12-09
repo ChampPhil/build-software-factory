@@ -84,6 +84,8 @@ weakening:
   detects:
     - rule_removed
     - rule_loosened
+    - guardrail_removed
+    - guardrail_loosened
     - baseline_raised
     - native_suppressions_added
     - unpruned_suppressions_allowed

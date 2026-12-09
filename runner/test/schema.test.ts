@@ -197,6 +197,15 @@ const valid: Record<SchemaName, unknown> = {
       status: "pending",
     }],
   },
+  guardrails: {
+    schema: "guardrails/1",
+    guardrails: [
+      { id: "no-raw-fetch", kind: "static", title: "Network calls go through apiClient", rule: "Never call fetch directly.", scope: ["src/**"], why: "One place adds auth.", origin: "setup", status: "active", bad: "fetch(url)", good: "apiClient.get(url)", tool: { id: "semgrep", rule: "no-raw-fetch" } },
+      { id: "claim-limit", kind: "formal", title: "Never more than N claimed workspaces", rule: "Two sign-ups at once never exceed the cap.", scope: ["src/claims/**"], why: "Money.", origin: "setup", status: "active", spec: ".factory/guardrails/formal/claim-limit", covers: ["src/claims/**"], command: "tlc Claim.tla", time_limit_s: 120, seeded_violation: "Broken.tla" },
+      { id: "signup-works", kind: "runtime", title: "Sign-up works", rule: "A new person can sign up.", scope: ["web"], why: "Core journey.", origin: "setup", status: "active", steps: ["Open the sign-up page", "Submit a new email"], must_be_true: ["The welcome page shows"] },
+      { id: "validate-on-server", kind: "prose", title: "Every form validates on the server", rule: "Server code rejects bad input.", scope: ["src/**"], why: "Clients can lie.", origin: "hardening", status: "proposed", bad: "trust the form", good: "check the input" },
+    ],
+  },
   "step-report": {
     schema: "step-report/1", harness: "kilo-code", role: "builder", model: "m", exit: "ok",
     duration_sec: 512, tokens: { in: 182000, out: 9400, cached: 120000 }, cost_usd: 0.94,

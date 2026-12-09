@@ -1,4 +1,5 @@
 import type { Baselines, BaselineRule, Coverage, Policy, WeakeningKind } from "../lib/types.js";
+import { guardrailWeakening, type GuardrailList } from "../lib/guardrails.js";
 
 /**
  * `bsf gates` — Gate 1 (static) and Gate 2 (verification).
@@ -129,8 +130,8 @@ export interface WeakeningInput {
   };
   /** Skips added by this PR that carry no reason comment. */
   readonly skipsWithoutReason?: readonly string[];
-  /** Rules whose configuration got less strict, as reported by the rule pack. */
-  readonly loosenedRules?: readonly string[];
+  /** The guardrail list before and after: any kind that got weaker is a weakening. */
+  readonly guardrails?: { readonly before: GuardrailList; readonly after: GuardrailList };
 }
 
 /**
@@ -159,9 +160,9 @@ export function checkWeakening(input: WeakeningInput, policy: Policy): readonly 
     }
   }
 
-  if (detects.has("rule_loosened")) {
-    for (const rule of input.loosenedRules ?? []) {
-      found.push({ kind: "rule_loosened", detail: `rule ${rule} was loosened` });
+  if (input.guardrails !== undefined) {
+    for (const w of guardrailWeakening(input.guardrails.before, input.guardrails.after)) {
+      if (detects.has(w.kind)) found.push({ kind: w.kind, detail: w.detail });
     }
   }
 

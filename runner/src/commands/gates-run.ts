@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import type { Baselines, Coverage, Policy } from "../lib/types.js";
+import type { GuardrailList } from "../lib/guardrails.js";
 import {
   scanProse, budgetVerdict, budgetBytes, alwaysLoaded, proseBaseSizes, prosePayload,
   type BudgetVerdict,
@@ -49,13 +50,14 @@ export interface StaticGateInput {
   readonly changedFiles: readonly string[];
   /** Checkers declared in this checkout's sandbox manifest (the PR head), and the env to run them in. */
   readonly declared?: { readonly checks: readonly StaticCheck[]; readonly env?: Record<string, string> };
-  /** Rules whose config got less strict, where a rule pack can tell. */
-  readonly loosenedRules?: readonly string[];
   /**
    * The ref the prose cap compares against. When omitted, the pull request
    * base, then main. A file that is the same size there is not a failure.
    */
   readonly proseBase?: string;
+  /** The guardrail list at the base and in this change. */
+  readonly guardrailsBefore?: GuardrailList;
+  readonly guardrailsAfter?: GuardrailList;
   /** Optional explicit before-state ESLint suppression counts (tests / caller override). */
   readonly nativeSuppressionsBefore?: Readonly<Record<string, number>>;
 }
@@ -371,7 +373,7 @@ export async function runStaticGate(input: StaticGateInput): Promise<StaticGateR
         rules: Object.keys(countsFromBaselines(input.baselineAfter)),
         nativeSuppressions: eslintSuppressions(root),
       },
-      ...(input.loosenedRules === undefined ? {} : { loosenedRules: input.loosenedRules }),
+      ...(input.guardrailsBefore === undefined || input.guardrailsAfter === undefined ? {} : { guardrails: { before: input.guardrailsBefore, after: input.guardrailsAfter } }),
     },
     input.policy,
   );

@@ -60,7 +60,7 @@ export interface Policy {
 }
 
 export type WeakeningKind =
-  | "rule_removed" | "rule_loosened" | "baseline_raised" | "native_suppressions_added"
+  | "rule_removed" | "rule_loosened" | "guardrail_removed" | "guardrail_loosened" | "baseline_raised" | "native_suppressions_added"
   | "unpruned_suppressions_allowed" | "coverage_floor_lowered" | "skip_without_reason";
 
 export interface Baselines {

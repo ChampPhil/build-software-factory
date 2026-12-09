@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://build-software-factory.dev/schema/guardrails.json",
+  "title": "Guardrails",
+  "description": "The one list of everything the code must keep, in four kinds: static rules, formal checks, runtime checks and prose rules. Setup writes it, hardening and the guardrail finder extend it, gardening keeps the codebase true to it.",
+  "type": "object",
+  "required": ["schema", "guardrails"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "guardrails/1" },
+    "guardrails": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "kind", "title", "rule", "why", "origin", "status"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,62}$" },
+          "kind": { "enum": ["static", "formal", "runtime", "prose"] },
+          "title": { "type": "string", "minLength": 1, "maxLength": 120, "description": "A few plain words a person can scan." },
+          "rule": { "type": "string", "minLength": 1, "description": "What the code must keep or never do, in plain words." },
+          "scope": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string", "minLength": 1 },
+            "description": "Static, formal and prose: path globs. Runtime: names of parts of the product, as the picture names them."
+          },
+          "why": { "type": "string", "minLength": 1 },
+          "origin": { "enum": ["setup", "hardening", "guardrail_finder", "practice"] },
+          "status": { "enum": ["active", "proposed"] },
+          "bad": { "type": "string", "description": "Static and prose: code that breaks the rule." },
+          "good": { "type": "string", "description": "Static and prose: code that keeps the rule." },
+          "tool": {
+            "type": "object",
+            "required": ["id", "rule"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "rule": { "type": "string", "minLength": 1 },
+              "config": { "type": "string", "minLength": 1, "description": "Where the tool's own config for this rule lives." }
+            },
+            "description": "Static: which tool enforces it and under which rule id."
+          },
+          "spec": { "type": "string", "minLength": 1, "description": "Formal: the folder holding the spec, under .factory/guardrails/formal/<id>/." },
+          "covers": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 }, "description": "Formal: the code paths the spec is about." },
+          "command": { "type": "string", "minLength": 1, "description": "Formal: how the checker is run, from the spec folder." },
+          "time_limit_s": { "type": "integer", "minimum": 1, "maximum": 3600 },
+          "seeded_violation": { "type": "string", "minLength": 1, "description": "Formal: a folder inside the spec folder with the same layout as the spec, holding only the files that break the property. It is laid over a copy of the spec, and the checker must fail on that copy." },
+          "steps": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 }, "description": "Runtime: what the verifier does in the sandbox." },
+          "must_be_true": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 }, "description": "Runtime: what must hold afterwards." }
+        },
+        "allOf": [
+          {
+            "if": { "properties": { "kind": { "const": "static" } } },
+            "then": { "required": ["scope", "bad", "good", "tool"] }
+          },
+          {
+            "if": { "properties": { "kind": { "const": "formal" } } },
+            "then": { "required": ["scope", "spec", "covers", "command", "time_limit_s", "seeded_violation"] }
+          },
+          {
+            "if": { "properties": { "kind": { "const": "runtime" } } },
+            "then": { "required": ["scope", "steps", "must_be_true"] }
+          },
+          {
+            "if": { "properties": { "kind": { "const": "prose" } } },
+            "then": { "required": ["scope", "bad", "good"] }
+          }
+        ]
+      }
+    }
+  }
+}
