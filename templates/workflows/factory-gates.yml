@@ -92,8 +92,10 @@ jobs:
             others=$(git diff --name-only "$BASE_SHA...HEAD" |
               grep -vE '^(\.factory/|\.github/(workflows/factory-|bsf/|ISSUE_TEMPLATE/|aw/))' || true)
             if [ -z "$others" ]; then
-              echo "installed=false" >> "$GITHUB_OUTPUT"
-              echo "upgrade=true" >> "$GITHUB_OUTPUT"
+              {
+                echo "installed=false"
+                echo "upgrade=true"
+              } >> "$GITHUB_OUTPUT"
               # VERSION comes from the PR: keep it to one short, plain line.
               v() { head -c 64 "$1" | tr -cd 'A-Za-z0-9. _-'; }
               msg="Not judged by the gates: this PR upgrades the factory from $(v .factory-trusted/.factory/bin/VERSION) to $(v .factory/bin/VERSION) and changes only the factory's own files. The runner that would judge it is the one it replaces. factory/policy holds it for a trusted human's approval."
@@ -108,9 +110,11 @@ jobs:
                 sed -nE 's|^ *FACTORY_REPOSITORY: ([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+) *$|\1|p' | head -n1)"
               sha="$(printf '%s\n' "$PR_BODY" | tr -d '\r' | sed -nE 's|^Release commit: ([0-9a-f]{40})$|\1|p' | head -n1)"
               if [ -n "$repo" ] && [ -n "$sha" ] && printf '%s' "$version" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$'; then
-                echo "repo=$repo" >> "$GITHUB_OUTPUT"
-                echo "sha=$sha" >> "$GITHUB_OUTPUT"
-                echo "tag=v$version" >> "$GITHUB_OUTPUT"
+                {
+                  echo "repo=$repo"
+                  echo "sha=$sha"
+                  echo "tag=v$version"
+                } >> "$GITHUB_OUTPUT"
               fi
               exit 0
             fi

@@ -5,7 +5,6 @@ import type { GitHub } from "../lib/github.js";
 import { FactoryStore, json, runPath, workItemPath } from "../lib/store.js";
 import { readAll } from "./rollup-run.js";
 import { runReviewRoute, isReviewable, type ScoredFailure } from "./review.js";
-import type { Baselines } from "../lib/types.js";
 import { ifBroken } from "../lib/factory-fault.js";
 
 /**
