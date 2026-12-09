@@ -39,6 +39,7 @@ export const BUNDLE = [
   ["templates/compiled", "compiled"],
   ["templates/bsf", "bsf"],
   ["templates/aw", "aw"],
+  ["templates/agent-block", "agent-block"],
   ["templates/runner-pin", "runner-pin"],
   ["rules", "rules"],
 ];
