@@ -5044,7 +5044,7 @@ function schemaSurfaceCommand(args: Args): number {
       }
     }
     const at = new Date().toISOString().slice(0, 10);
-    writeFrozen(frozenPath, live, at);
+    writeFrozen(frozenPath, live, at, existsSync(frozenPath) ? readFrozen(frozenPath).schema_major : 1);
     const files = Object.keys(live).length;
     process.stdout.write(`froze ${files} schema files at ${at}\n`);
     return 0;

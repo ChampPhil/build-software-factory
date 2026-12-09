@@ -93279,7 +93279,7 @@ function schemaSurfaceCommand(args) {
       }
     }
     const at = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-    writeFrozen(frozenPath, live, at);
+    writeFrozen(frozenPath, live, at, existsSync72(frozenPath) ? readFrozen(frozenPath).schema_major : 1);
     const files2 = Object.keys(live).length;
     process.stdout.write(`froze ${files2} schema files at ${at}
 `);
