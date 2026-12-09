@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { parseGuardrails } from "../src/lib/guardrails.js";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync, existsSync, mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
@@ -246,6 +247,34 @@ describe("estimate-spend.mjs", () => {
   });
 
 
+  it("sizes the compliance pass kind by kind, and gives no boot cost nobody measured", () => {
+    const dir = mkdtempSync(join(tmpdir(), "bsf-compliance-"));
+    const summary = join(dir, "summary.json");
+    writeFileSync(summary, JSON.stringify({
+      guardrails: { static: 3, formal: 1, runtime: 2, prose: 4 },
+      formal: [{ id: "claims", time_limit_s: 300 }],
+      formal_ceiling_minutes: 5,
+      prose: { rules: 4, files: 20, reads: 55 },
+      runtime: { checks: 2, parts: ["web"], answers: 2 },
+    }));
+    const { out } = node("estimate-spend.mjs", [...FIXED_REPO, "--compliance", "--summary", summary, "--root", dir, "--json"], { noGh: true });
+    const c = (JSON.parse(out) as { compliance: {
+      static_and_formal: { actions_minutes_ceiling: number; model_usd: number };
+      prose: { files_to_read: number; reads: number; factory_budget_usd: number };
+      runtime: { answers_owed_per_boot: number; boots_planned: number; usd: number | null; seconds_per_boot_at_least: number | null };
+    } }).compliance;
+    expect(c.static_and_formal).toMatchObject({ actions_minutes_ceiling: 5, model_usd: 0 });
+    expect(c.prose).toMatchObject({ files_to_read: 20, reads: 55, factory_budget_usd: 0 });
+    expect(c.runtime).toMatchObject({ answers_owed_per_boot: 2, boots_planned: 3, usd: null, seconds_per_boot_at_least: null });
+    const measured = node("estimate-spend.mjs", [...FIXED_REPO, "--compliance", "--summary", summary, "--root", dir, "--boot-usd", "0.5", "--json"], { noGh: true });
+    expect((JSON.parse(measured.out) as { compliance: { runtime: { usd: number } } }).compliance.runtime.usd).toBe(1.5);
+    // The most a boot may spend is the cap its own workflow declares: 200 credits is two dollars.
+    mkdirSync(join(dir, ".github", "workflows"), { recursive: true });
+    writeFileSync(join(dir, ".github", "workflows", "factory-setup-walkthrough.md"), "timeout-minutes: 30\nmax-ai-credits: 200\n");
+    const capped = node("estimate-spend.mjs", [...FIXED_REPO, "--compliance", "--summary", summary, "--root", dir, "--json"], { noGh: true });
+    expect((JSON.parse(capped.out) as { compliance: { runtime: { usd_at_most: number } } }).compliance.runtime.usd_at_most).toBe(6);
+  });
+
   it("gives no cost figure before the first run, rather than a guess", () => {
     const { out } = node("estimate-spend.mjs", [...FIXED_REPO, "--json"], { noGh: true });
     const r = JSON.parse(out) as { model_usd_per_month: number | null; actions_minutes_per_month: number | null; notes: string[] };
@@ -254,24 +283,24 @@ describe("estimate-spend.mjs", () => {
     expect(r.notes.join(" ")).toContain("No runs yet");
   });
 
-  it("measures money and minutes from the runs made here, and lowers gardening rather than overrunning minutes", () => {
+  it("measures money and minutes from the runs made here, and says how many gardening nights the budget covers rather than overrunning minutes", () => {
     const dir = mkdtempSync(join(tmpdir(), "bsf-index-"));
     const index = join(dir, "index.json");
-    writeFileSync(index, JSON.stringify({ daily: [{ date: "2026-12-01", runs: 4, spend_usd: 2, actions_minutes: 100 }, { date: "2026-12-02", runs: 1, spend_usd: 1, actions_minutes: 25 }] }));
-    const { out } = node("estimate-spend.mjs", [...FIXED_REPO, "--gardening-prs", "5", "--index", index, "--json"], { noGh: true });
+    writeFileSync(index, JSON.stringify({ daily: [{ date: "2026-12-01", runs: 4, spend_usd: 2, actions_minutes: 300 }, { date: "2026-12-02", runs: 1, spend_usd: 1, actions_minutes: 75 }] }));
+    const { out } = node("estimate-spend.mjs", [...FIXED_REPO, "--index", index, "--json"], { noGh: true });
     const r = JSON.parse(out) as {
-      measured: { runs: number; usd_per_run: number };
+      measured: { runs: number; usd_per_run: number; minutes_per_run: number };
       runs_per_month: { product: number; gardening: number; reviews: number };
       model_usd_per_month: number;
       actions_minutes_per_month: number;
-      suggested: { gardening_prs_per_run: number };
+      suggested: { gardening_nights_covered: number };
       notes: string[];
     };
     const total = r.runs_per_month.product + r.runs_per_month.gardening + r.runs_per_month.reviews;
     expect(r.measured).toMatchObject({ runs: 5, usd_per_run: 0.6 });
     expect(r.model_usd_per_month).toBeCloseTo(total * 0.6, 2);
-    expect(r.actions_minutes_per_month).toBe(total * 25);
-    expect(r.suggested.gardening_prs_per_run).toBeLessThan(5);
+    expect(r.actions_minutes_per_month).toBe(total * 75);
+    expect(r.suggested.gardening_nights_covered).toBeLessThan(30);
     expect(r.notes.join(" ")).toMatch(/over the 2000 this plan includes/);
   });
 
@@ -385,7 +414,7 @@ describe("the App script does not open a browser", () => {
   });
 });
 
-describe("mine-corrections --merge-into (the skill's update mode)", () => {
+describe("mine-corrections (the skill's update mode)", () => {
   /** A repo with rule-like prose and a revert, so mining finds something. */
   function repoWithCorrections(): string {
     const dir = mkdtempSync(join(tmpdir(), "bsf-remine-"));
@@ -431,14 +460,14 @@ describe("mine-corrections --merge-into (the skill's update mode)", () => {
     }
   }
 
-  it("adds what is new and leaves a rejected candidate rejected", () => {
+  it("adds what is new and leaves a rejected proposal rejected", () => {
     const dir = repoWithCorrections();
-    const list = join(dir, "candidates.json");
+    const list = join(dir, ".factory/guardrails/guardrails.yaml");
     const classes = join(dir, "classes.json");
 
     // A sentence in a conventions file is evidence, not a rule, until it has a
     // label. The first pass therefore stops and lists what needs one.
-    const unlabelled = mine(["--repo-path", dir, "--merge-into", list]);
+    const unlabelled = mine(["--repo-path", dir, "--out", list]);
     expect(unlabelled.code).toBe(2);
     const report = JSON.parse(readFileSync(join(dir, ".factory/guardrails/mining-report.json"), "utf8")) as {
       classified: boolean;
@@ -454,36 +483,24 @@ describe("mine-corrections --merge-into (the skill's update mode)", () => {
     );
 
     // Labelled: whatever the repo's own prose yields.
-    const labelled = mine(["--repo-path", dir, "--merge-into", list, "--classes", classes]);
+    const labelled = mine(["--repo-path", dir, "--out", list, "--classes", classes]);
     expect(labelled.code).toBe(0);
     const first = labelled.out;
     expect(first).toContain("new");
-    const after = JSON.parse(readFileSync(list, "utf8")) as {
-      candidates: { problem_class: string; status: string; occurrences: number }[];
-    };
-    expect(after.candidates.length).toBeGreaterThan(0);
+    const after = parseGuardrails(readFileSync(list, "utf8")).guardrails;
+    expect(after.length).toBeGreaterThan(0);
+    expect(after.every((g) => g.status === "proposed")).toBe(true);
 
-    // Reject one, then re-mine the same repo.
-    const rejected = after.candidates[0]!.problem_class;
-    writeFileSync(
-      list,
-      JSON.stringify(
-        { schema: "candidates/1", candidates: after.candidates.map((c) => ({ ...c, status: "rejected" })) },
-        null,
-        2,
-      ),
-    );
-    const remined = mine(["--repo-path", dir, "--merge-into", list, "--classes", classes]);
+    // Reject them all, as `bsf guardrails decide --reject` does: the entries
+    // go and their ids are remembered. Then re-mine the same repo.
+    writeFileSync(join(dir, ".factory/guardrails/rejected.txt"), after.map((g) => `${g.id}\t2026-12-01\n`).join(""));
+    writeFileSync(list, "schema: guardrails/1\nguardrails: []\n");
+    const remined = mine(["--repo-path", dir, "--out", list, "--classes", classes]);
     expect(remined.code).toBe(0);
-    const second = remined.out;
 
     // The whole point of update mode: nothing the user turned down comes back.
-    expect(second).toContain("already decided and not re-offered");
-    const final = JSON.parse(readFileSync(list, "utf8")) as {
-      candidates: { problem_class: string; status: string }[];
-    };
-    expect(final.candidates.filter((c) => c.problem_class === rejected)).toHaveLength(1);
-    expect(final.candidates.every((c) => c.status === "rejected")).toBe(true);
+    expect(remined.out).toContain("already decided and not offered again");
+    expect(parseGuardrails(readFileSync(list, "utf8")).guardrails).toHaveLength(0);
     rmSync(dir, { recursive: true, force: true });
   }, 120_000);
 });

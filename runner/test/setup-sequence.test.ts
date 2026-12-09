@@ -205,7 +205,7 @@ describe("the whole setup sequence, with bad writer answers, no model and no Git
     const { world, dispatches, issues, store } = worldOf({ work, git: gitClient, trials });
 
     expect(await startStep(world, "")).toBe(0);
-    expect(dispatches).toEqual(["factory-setup-journeys.yml", "factory-setup-rules.yml"]);
+    expect(dispatches).toEqual(["factory-setup-journeys.yml"]);
 
     const journeysDir = join(work, "rounds", "journeys");
     writeRound(journeysDir, { "journeys.json": JSON.stringify({ schema: "journeys/1", journeys: [{ name: "See home" }] }) });
@@ -215,11 +215,6 @@ describe("the whole setup sequence, with bad writer answers, no model and no Git
 
     writeRound(journeysDir, { "journeys.json": `${JSON.stringify({ schema: "journeys/1", journeys: [journey] }, null, 2)}\n` });
     expect(await finishStep(world, "journeys", journeysDir, "", "success")).toBe(0);
-    expect(dispatches.filter((d) => d === "factory-setup-recipe.yml")).toHaveLength(0);
-
-    const rulesDir = join(work, "rounds", "rules");
-    writeRound(rulesDir, { "guardrails.json": JSON.stringify({ installed: [], skipped: [{ rule: "none", why: "this repo has no linter yet" }] }) });
-    expect(await finishStep(world, "rules", rulesDir, "", "success")).toBe(0);
     expect(dispatches.at(-1)).toBe("factory-setup-recipe.yml");
 
     const recipeDir = join(work, "rounds", "recipe");

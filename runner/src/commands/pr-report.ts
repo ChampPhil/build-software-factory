@@ -1,4 +1,4 @@
-import { promiseOverview, reportSummary, upgradeStoredReport, type Problem, type PromiseAnswer, type WeakProof } from "@bsf/shared";
+import { promiseOverview, reportSummary, type Problem, type PromiseAnswer, type WeakProof } from "@bsf/shared";
 import { matchesAny } from "../lib/ui-paths.js";
 import { checkBreakdownDir } from "./breakdown.js";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -175,14 +175,9 @@ const VIDEO_EXT = RECORDING_EXT;
 
 export const reportPath = (workItem: string, role: string): string => `reports/${workItem}/${role}.json`;
 
-/**
- * A role's stored report, or null when it has none. One written by an earlier
- * release is upgraded to today's shape as it is read, by the one migration
- * (`upgradePrReportV1`); what is stored is never changed. Every reader of a
- * stored report goes through here, so none meets a shape it does not know.
- */
+/** A role's stored report, or null when it has none. Every reader of a stored report goes through here. */
 export async function readStoredReport(store: FactoryStore, workItem: string, role: string): Promise<StoredReport | null> {
-  return upgradeStoredReport(await store.data.readJson<StoredReport>(reportPath(workItem, role)));
+  return store.data.readJson<StoredReport>(reportPath(workItem, role));
 }
 /** The evidence manifest of a work item, merged across roles, on the data ref. */
 export const workItemManifestPath = (workItem: string): string => `reports/${workItem}/manifest.json`;
@@ -772,6 +767,7 @@ export function renderReport(input: RenderInput): Rendered {
   if (overview.failed.length > 0) head.push(`### Failed (${overview.failed.length})`, "", ...overview.failed.map((l) => `- ${l}`), "");
   if (overview.notChecked.length > 0) head.push(`### Not checked (${overview.notChecked.length})`, "", ...overview.notChecked.map((l) => `- ${l}`), "");
   if (overview.count !== null) head.push(`**${overview.count}.**`, "");
+  if (overview.guardrailCount !== null) head.push(`**${overview.guardrailCount}.**`, "");
   // Said once when nothing the change made was looked at, so a reader is not left wondering.
   for (const r of input.reports) if (r.acceptance?.status === "skipped" && r.acceptance.note !== undefined) head.push(r.acceptance.note, "");
 
@@ -849,6 +845,7 @@ export function renderReport(input: RenderInput): Rendered {
 
   const folded = ["<details>", "<summary>Everything else: each promise, the proof, what to focus on and the longer breakdowns</summary>", ""];
   if (overview.details.length > 0) folded.push("### Each promise", "", ...overview.details, "");
+  if (overview.guardrailDetails.length > 0) folded.push("### Each guardrail check", "", ...overview.guardrailDetails, "");
   const headText = head.join("\n");
   const tailText = `${tail.join("\n")}\n</details>`;
   const foldedHead = folded.join("\n");

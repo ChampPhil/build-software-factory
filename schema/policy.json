@@ -152,27 +152,6 @@
         }
       }
     },
-    "runner_upgrades": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "author": {
-          "type": "string"
-        },
-        "may_change": {
-          "type": "string",
-          "enum": [
-            "runner_pin"
-          ]
-        },
-        "requires": {
-          "type": "string",
-          "enum": [
-            "trusted_human_approval"
-          ]
-        }
-      }
-    },
     "weakening": {
       "type": "object",
       "required": [
@@ -254,7 +233,7 @@
       "additionalProperties": false,
       "properties": {
         "targets": {
-          "description": "Extra paths this repo keeps its conventions in, beyond the conventional names. Also the list hardening may write a practice into. A file or a directory. .factory/, .github/workflows/ and .git/ are never eligible, however they are declared: that text governs the roles, and a role that may rewrite it can edit its own constraints.",
+          "description": "Extra paths this repo keeps its conventions in, beyond the conventional names. A file or a directory. .factory/, .github/workflows/ and .git/ are never eligible, however they are declared: that text governs the roles, and a role that may rewrite it can edit its own constraints.",
           "type": "array",
           "items": {
             "type": "string",

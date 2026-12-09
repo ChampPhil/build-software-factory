@@ -6,7 +6,7 @@ Every file the skill, the runner and the dashboard share is defined here; each h
 
 - **Formats:** human-edited files are YAML (`factory.yaml`, `policy.yaml`, roles, rubrics); machine-written files are JSON or JSONL.
 - **Every file carries `schema: <name>/<major>`**, for example `schema: run/1`. Readers reject a major version they don't know.
-- **IDs:** work items `wi_<ulid>`, runs `run_<ulid>`, reviews `rev_<yyyymmdd>`, candidates `cand_<ulid>`. ULIDs sort by time.
+- **IDs:** work items `wi_<ulid>`, runs `run_<ulid>`, reviews `rev_<yyyymmdd>`. ULIDs sort by time.
 - **Times:** ISO 8601 in UTC. **Money:** USD as a decimal number. **Durations:** seconds.
 - **Locations:** definition files in `.factory/definition/`, guardrail files in `.factory/guardrails/`, data files on `factory-data` (`refs/factory/data`), media on `factory-media` (`refs/factory/media`), live status on `refs/factory/live/<run-id>` refs (see [Architecture](Architecture.md) for the full tree).
 
@@ -22,12 +22,13 @@ models:                           # model per step (self-improvement may change 
   spec: <model-id>
   builder: <model-id>
   verifier: <model-id>
-  gardener: <model-id>
+  garden_flag: <model-id>      # reads files against the written rules
+  garden_confirm: <model-id>   # confirms each flag before it counts
   hardener: <model-id>
   scorer: <model-id>
 pipelines:
   product_work: { auto_merge: false }
-  gardening:    { auto_merge: false, schedule: "0 6 * * *", max_prs_per_run: 1 }
+  gardening:    { auto_merge: false, schedule: "0 6 * * *" }
   hardening:    { auto_merge: false }
 review:
   every_days: 3
@@ -44,7 +45,7 @@ budget:
   shares:                         # % of each limit each pipeline may use
     product_work: 60
     gardening: 25
-    review_and_benchmarks: 15     # scheduled reviews, scorers and /practice runs (key kept for schema 1.0)
+    review_and_benchmarks: 15     # scheduled reviews and scorers
   product_work_hard_stop_pct: 110 # kept for compatibility; no longer read: product work may use what the other shares leave, never past the total
 triggers:
   issues: true
@@ -92,10 +93,6 @@ pipelines:                        # every pipeline may also lower counts in base
   definition:   { may_change: [definition], requires: trusted_human_approval }
 tests:
   declared_edits: off             # kept so the file stays valid; nothing reads it
-runner_upgrades:
-  author: "dependabot[bot]"
-  may_change: runner_pin          # only the `uses: <owner>/build-software-factory/runner@<sha> # vX` line in factory-runner-pin.yml
-  requires: trusted_human_approval  # never auto-merged
 weakening:
   requires: trusted_human_approval
   detects: [rule_removed, rule_loosened, baseline_raised, native_suppressions_added, unpruned_suppressions_allowed, coverage_floor_lowered, skip_without_reason]
@@ -122,7 +119,7 @@ Each of the seven roles is one file; the pipelines are fixed, but a role's promp
 
 ```yaml
 schema: role/1
-id: builder                       # triage | spec | builder | verifier | gardener | hardener | scorer
+id: builder                       # triage | spec | builder | verifier | hardener | scorer
 purpose: Implement the spec with the smallest correct change, plus tests for new behavior.
 reads_context: [feature-map, runbook, fundamentals, history]
 tools: [read, edit, shell, git]   # verifier adds: browser, devtools
@@ -265,7 +262,7 @@ The one file the dashboard loads first; `factory-rollup` rebuilds it after every
   },
   "daily": [ { "date": "2026-11-18", "runs": 9, "merged": 6, "spend_usd": 5.10 } ],
   "recent_runs": [ "run_…" ],
-  "guardrails": { "rules": 47, "baselined": 3, "coverage_floor_pct": 81.0, "candidates_pending": 4 },
+  "guardrails": { "rules": 47, "baselined": 3, "coverage_floor_pct": 81.0, "proposals_pending": 4 },
   "health": { "gardening_schedule_active": true, "last_review": "rev_20261118" }
 }
 ```
@@ -310,34 +307,23 @@ Per-rule violation counts during cleanup, and the coverage ratchet; both are gua
 - **Total coverage trails its high:** `floor_pct` = `high_pct` − `tolerance_pts`. When a merge raises total coverage, `high_pct` and `floor_pct` rise with it; a PR fails only if total coverage would fall below `floor_pct`. Lowering the floor any other way needs a trusted human.
 - Each skip in the code must carry a reason comment; `skips.count` is the number of skips, capped at `skips.cap`.
 
-## Guardrail candidates (`candidates.json`)
+## Proposed guardrails (in `guardrails.yaml`)
 
-Every mined correction becomes a candidate; setup and hardening decide what each becomes.
+Every mined correction becomes a proposed guardrail in `.factory/guardrails/guardrails.yaml`, the same list the active ones live in. A proposed entry carries only the common fields and waits for a person.
 
-```json
-{
-  "schema": "candidates/1",
-  "candidates": [
-    {
-      "id": "cand_01JD…",
-      "problem_class": "Network calls bypass apiClient",
-      "occurrences": 15,
-      "sources": [
-        { "kind": "agent_chat", "harness": "claude-code", "session": "…", "quote": "no, use apiClient instead" },
-        { "kind": "review_comment", "pr": 87 },
-        { "kind": "revert", "commit": "a1b2c3d" }
-      ],
-      "proposed_fix": "static_rule",
-      "status": "pending"
-    }
-  ]
-}
+```yaml
+- id: network-calls-bypass-the-api-client-3f9a1c
+  kind: static
+  status: proposed
+  origin: mining
+  title: Network calls go through the API client
+  rule: Code calls the API client, never the network directly.
+  why: People corrected an agent about this 15 times between 2026-10-02 and 2026-11-20 (from local chats; a review comment; a revert).
 ```
 
-- `kind` of source: `agent_chat` | `review_comment` | `revert` | `fix_commit` | `bug` | `prose_rule` | `escalation` | `review_failure`.
-- `proposed_fix` follows the ordered check: `api_change` | `static_rule` | `verification` | `context` (context candidates go to the definition path).
-- Every trusted correction starts hardening at once and is recorded on the corrected run as the optional `human_corrections` array. Candidates in `.factory/guardrails/candidates.json` change only through reviewed PRs; accept/reject decisions live on the data ref at `guardrails/candidate-decisions.json` and are overlaid.
-- `status`: `pending` | `accepted` | `rejected` | `installed` (with the rule or PR that installed it).
+- `status`: `proposed` | `active`. A proposed entry is not checked and not in the agents' brief.
+- A person accepts or rejects it with `bsf guardrails decide --id I --accept|--reject`, or from the dashboard (intake kinds `guardrail_accept` and `guardrail_reject`, with the id as the title). Accepting turns a complete entry active and opens a pull request for a person to review; an incomplete one is filed to hardening to build. Rejecting removes it and remembers the id in `.factory/guardrails/rejected.txt` so mining does not propose it again.
+- Every trusted correction starts hardening at once and is recorded on the corrected run as the optional `human_corrections` array.
 
 ## Scorer rubrics and review reports
 
@@ -414,21 +400,19 @@ Code decides the outcome from these, with no case for any one role. A broken ans
 
 Every JSON file a role or the setup agent writes under `/tmp/gh-aw/agent/bsf/` is listed in one registry (`runner/src/commands/agent-outputs.ts`): which roles write it, its schema, and the extra rules the storing command applies. `bsf check --role <role>` prints each problem (the file, the part, what is wrong, the exact shape expected) and exits 1 if there is any. With `--hook` it runs as a Claude Code Stop hook: a wrong file sends the agent back to fix it, at most 5 times a session. A test fails when a prompt tells an agent to write a file the registry does not list, and when a schema property is read by no code.
 
-## Versioning and migration
+## Versioning
 
-Schemas change only through versioned, additive steps, so a repo's data always stays readable by the dashboard.
+Schemas change only in additive steps inside a major version, so a repo's data always stays readable by the dashboard.
 
 1. **Additive changes** (a new optional field) keep the major version. Readers ignore fields they don't know.
-2. **Breaking changes** bump the major version (`run/1` → `run/2`) and ship with a migration in `bsf migrate`.
-3. **Old data is never rewritten in place.** Migrations write new files next to old ones, and the dashboard reads both majors for at least 12 months.
-4. **Config migrations** (`factory.yaml`, `policy.yaml`) arrive as a definition PR opened by the factory after a runner upgrade, so a trusted human approves them. Runner upgrades themselves arrive as Dependabot PRs that change only the pinned SHA in the workflow files (see `runner_upgrades` in `policy.yaml`); the runner version a repo uses is read from those files, not from `factory.yaml`.
-5. **Every runner release lists** the schema versions it reads and writes; the dashboard shows a warning when a repo's runner is older than the oldest version the dashboard supports.
+2. **Breaking changes** need a new major release of the factory (`run/1` → `run/2`). There is no migration code: a breaking change is a new major release, and the data it cannot read is started again.
+3. **Config changes** (`factory.yaml`, `policy.yaml`) arrive as a definition PR opened by the factory after a runner upgrade, so a trusted human approves them. Runner upgrades themselves arrive as the daily upgrade's one pull request (`factory/upgrade`), which changes only the factory's own files; the runner version a repo uses is in `.factory/bin/VERSION`, and the repository releases come from is the one `factory-runner-pin.yml` names, not `factory.yaml`.
 
 ### How this is enforced
 
-The five rules above are mechanical, so the build checks them rather than trusting review.
+The rules above are mechanical, so the build checks them rather than trusting review.
 
-**`schema/SURFACE.json`** records the shape of every schema at the frozen major: for each node, by JSON pointer, its type, property names, required list, `additionalProperties`, enum members, pattern, `$ref` and bounds. Schema 1.0 was frozen on 2026-11-20.
+**`schema/SURFACE.json`** records the shape of every schema at the frozen major: for each node, by JSON pointer, its type, property names, required list, `additionalProperties`, enum members, pattern, `$ref` and bounds. The schemas are frozen at 2.0.0.
 
 **`bsf schema-surface --check`** compares the live schemas against that file and sorts the differences into three kinds:
 
@@ -438,19 +422,9 @@ The five rules above are mechanical, so the build checks them rather than trusti
 | widening | a new enum member | reported separately, allowed |
 | breaking | a property removed; an optional field becoming required; a type, pattern or `$ref` change; an enum member removed; `additionalProperties` closing; a bound tightening | **fails** |
 
-Widening is called out on its own because rule 1 covers unknown *fields*, which a reader ignores — not unknown *values* of a field it already knows, which it rejects. Adding `unknown` to `step-report`'s `cost_source` was such a change.
+Widening is called out on its own because rule 1 covers unknown *fields*, which a reader ignores, not unknown *values* of a field it already knows, which it rejects. Adding `unknown` to `step-report`'s `cost_source` was such a change.
 
-A breaking change is not forbidden; it is routed. The author bumps the major, adds a migration, and re-freezes in the same commit, which is exactly rule 2. `bsf schema-surface --freeze` rewrites the file. CI runs `--check` on every push, so a re-freeze cannot be forgotten.
-
-**`bsf migrate PATHS...`** applies the registry of migrations in `runner/src/commands/migrate.ts`. Each migration declares its schema, the major it moves from and to, a one-line summary, and a pure `up(doc)`. The command plans first — printing each file's chain and the path it would write — and writes only with `--apply`. Three details follow from rule 3:
-
-- A migrated file is written **next to** the original, as `<name>.v<major>.json`. The original is never touched, and a run that fails halfway leaves the data ref readable.
-- Writing refuses to overwrite an existing file, so a second run cannot clobber the first run's output.
-- Each migrated document is validated before it is written, so a migration that produces an invalid file fails loudly instead of writing something no reader accepts.
-
-A gap in the chain — major 1 present, no 1→2 migration, but a 2→3 — is reported rather than guessed across, because a skipped migration means the author, not the tool, has to decide what the data means.
-
-**`bsf migrate --support`** prints what the running runner reads and writes, one line per schema, which is rule 5. At 1.0 every line reads `writes 1, reads 1`, and the migration registry is empty — that is the freeze, not an unfinished feature.
+A breaking change is not forbidden; it is routed. The author makes it part of a new major release of the factory (raises the schema's major) and re-freezes in the same commit, which is rule 2. `bsf schema-surface --freeze` rewrites the file, and refuses a breaking change that did not raise the major. CI runs `--check` on every push, so a re-freeze cannot be forgotten.
 
 ## Settings a person may change
 
@@ -461,7 +435,6 @@ Not a stored file: the list is code (`runner/src/lib/settings.ts`, copied to `da
 | `monthly_budget` | `budget.monthly_usd` | 1 to 100000 |
 | `share_product_work`, `share_gardening`, `share_review` | `budget.shares.*` | 0 to 100; the three add to 100 |
 | `auto_merge_product_work`, `auto_merge_gardening`, `auto_merge_hardening` | `pipelines.*.auto_merge` | on or off |
-| `gardening_prs` | `pipelines.gardening.max_prs_per_run` | 1 to 10 |
 | `gardening_hour` | `pipelines.gardening.schedule` | a daily hour, 0 to 23 (`0 H * * *`); also the one `cron` line of `factory-garden.yml` |
 
 `bsf settings` prints them; `bsf settings --set id=value[,id=value]` changes them, checks every value first, keeps the file's comments, and moves the cleanup workflow's cron with the hour. Labels: `factory:settings` marks a pull request the policy check may pass on its trusted author's say-so; `factory:ask` marks an issue that is a request to change the factory's setup (no work item, no run; the setup skill handles it).

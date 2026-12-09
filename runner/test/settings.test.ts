@@ -60,7 +60,7 @@ describe("changing a setting", () => {
 
   it("refuses out-of-range values, unknown settings and shares that do not add up, changing nothing", () => {
     expect(applySettings(template, { monthly_budget: 0 }).problems[0]!.message).toMatch(/at least 1/);
-    expect(applySettings(template, { gardening_prs: 2.5 }).problems[0]!.message).toMatch(/whole number/);
+    expect(applySettings(template, { gardening_hour: 2.5 }).problems[0]!.message).toMatch(/whole number|hour/);
     expect(applySettings(template, { auto_merge_hardening: 1 }).problems[0]!.message).toMatch(/on or off/);
     expect(applySettings(template, { models_spec: 1 }).problems[0]!.message).toMatch(/not a setting/);
     const bad = applySettings(template, { share_gardening: 30 });
@@ -71,7 +71,7 @@ describe("changing a setting", () => {
 
   it("reads current values back for the controls", () => {
     const v = readSettings(template);
-    expect(v).toMatchObject({ monthly_budget: 35, share_product_work: 60, auto_merge_product_work: false, gardening_prs: 1, gardening_hour: 6 });
+    expect(v).toMatchObject({ monthly_budget: 35, share_product_work: 60, auto_merge_product_work: false, gardening_hour: 6 });
     expect(readSettings(template.replace('"0 6 * * *"', '"*/5 * * * *"'))["gardening_hour"]).toBeNull();
   });
 

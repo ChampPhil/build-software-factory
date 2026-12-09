@@ -52,6 +52,8 @@ import { FactoryStore } from "../lib/store.js";
 import { parseYaml } from "../lib/yaml.js";
 import { ASSESSMENT_SECTIONS } from "./assess-check.js";
 import { ifBroken } from "../lib/factory-fault.js";
+import { ALWAYS } from "./repo-prose.js";
+import { stripAgentBlock } from "./agent-block.js";
 
 /**
  * The factory's folder in a checkout.
@@ -103,16 +105,11 @@ export interface UninstallPlan {
   /** Actions variables the factory stored. Deleted with the machinery. */
   readonly variables: readonly string[];
   /**
-   * What to do with `.github/dependabot.yml`. `edit` keeps the file and
-   * drops the factory's runner entry. `delete` means that entry was the
-   * whole file.
-   */
-  readonly dependabot: { readonly action: "keep" } | { readonly action: "edit"; readonly text: string } | { readonly action: "delete" };
-  /**
    * Other files setup or gh-aw wrote into, rewritten without the factory's
    * part. `text` null means that part was the whole file, so it is deleted.
-   * Today: `.gitattributes` (gh-aw's lock-file line) and
-   * `.playwright/cli.config.json` (the browser settings the walkthrough adds).
+   * Today: `.gitattributes` (gh-aw's lock-file line),
+   * `.playwright/cli.config.json` (the browser settings the walkthrough adds)
+   * and the factory's note in AGENTS.md, CLAUDE.md and the like.
    */
   readonly rewrites: readonly { readonly path: string; readonly text: string | null }[];
   /** The factory's Actions caches (`bsf-command-cache-*`). Deleted with the machinery. */
@@ -168,14 +165,6 @@ export const KEPT_SECRETS = ["ANTHROPIC_API_KEY"] as const;
 
 /** Actions variables setup stores for the factory App and the recompiler App. */
 export const FACTORY_VARIABLES = ["FACTORY_APP_CLIENT_ID", "FACTORY_APP_ID", "RECOMPILER_APP_CLIENT_ID"] as const;
-
-/**
- * A label the factory creates that does not use the `factory:` prefix.
- *
- * Dependabot's runner-upgrade pull requests carry this name. The other
- * factory labels use a colon, so a prefix check never sees this one.
- */
-export const FACTORY_EXTRA_LABELS = ["factory-runner-upgrade"] as const;
 
 /**
  * The label the setup agent's own workflow puts on the issues and pull
@@ -329,48 +318,6 @@ export function factoryIssueForms(root: string): readonly string[] {
     if (isFactoryIssueForm(rel, text)) found.push(rel);
   }
   return found;
-}
-
-/**
- * Take the factory's runner entry out of a Dependabot config.
- *
- * Setup appends that entry to a file the repository may already use for
- * other dependencies. Those entries stay. When the factory's entry is the
- * whole file, the result is empty and the caller deletes the file.
- *
- * @param text - The current `.github/dependabot.yml` contents.
- * @returns The rewritten text, or an empty string when the file should be deleted. `removed` is false when the factory entry is not there.
- */
-export function stripFactoryDependabot(text: string): { readonly text: string; readonly removed: boolean } {
-  const newline = text.includes("\r\n") ? "\r\n" : "\n";
-  const lines = text.replace(/\r\n/g, "\n").split("\n");
-  let start = lines.findIndex((l) => l.includes("Added by the factory"));
-  let end = -1;
-  if (start >= 0) {
-    end = lines.findIndex((l, i) => i >= start && l.includes("Upgrade the factory runner"));
-    if (end < 0) end = lines.length - 1;
-  } else {
-    const label = lines.findIndex((l) => l.includes("factory-runner-upgrade"));
-    if (label < 0) return { text, removed: false };
-    start = label;
-    while (start > 0 && !/^ {2}- /.test(lines[start] ?? "")) start -= 1;
-    end = label;
-    for (let i = label + 1; i < lines.length; i += 1) {
-      if (/^ {2}- /.test(lines[i] ?? "") || /^[A-Za-z]/.test(lines[i] ?? "")) break;
-      end = i;
-    }
-  }
-  if (lines[end + 1] === "") end += 1;
-  const body = [...lines.slice(0, start), ...lines.slice(end + 1)].join("\n").replace(/\n{3,}/g, "\n\n");
-  const hasEntry = /^ {2}- /m.test(body);
-  if (!hasEntry) {
-    const tops = body.split("\n").filter((l) => /^[A-Za-z_][\w-]*:/.test(l));
-    if (tops.length > 0 && tops.every((t) => t.startsWith("version:") || t.startsWith("updates:"))) {
-      return { text: "", removed: true };
-    }
-  }
-  const normalized = body.endsWith("\n") || body === "" ? body : `${body}\n`;
-  return { text: normalized.replace(/\n/g, newline), removed: true };
 }
 
 /** The `.gitattributes` line `gh aw compile` adds, with or without a merge driver. */
@@ -768,14 +715,6 @@ export async function planUninstall(opts: UninstallOptions & { readonly files: r
   // other gh-aw workflow of the repository's own is left to use it.
   const keepGhAwLabel = hasOtherGhAwWorkflows(opts.files);
 
-  let dependabot: UninstallPlan["dependabot"] = { action: "keep" };
-  try {
-    const stripped = stripFactoryDependabot(readFileSync(join(opts.root, ".github/dependabot.yml"), "utf8"));
-    if (stripped.removed) dependabot = stripped.text === "" ? { action: "delete" } : { action: "edit", text: stripped.text };
-  } catch {
-    dependabot = { action: "keep" };
-  }
-
   // gh-aw writes these the first time it compiles a workflow. They are the
   // factory's to take out only when no gh-aw workflow of the repository's own
   // is left to need them.
@@ -794,6 +733,8 @@ export async function planUninstall(opts: UninstallOptions & { readonly files: r
   }
   rewrite(".gitattributes", stripFactoryLineEndings);
   rewrite(PLAYWRIGHT_CLI_CONFIG, stripFactoryPlaywrightConfig);
+  // The short note the factory left in the files a coding agent reads first.
+  for (const path of ALWAYS) rewrite(path, stripAgentBlock);
 
   const caches = await factoryCaches(opts.gh);
 
@@ -813,7 +754,6 @@ export async function planUninstall(opts: UninstallOptions & { readonly files: r
         .filter(
           (n) =>
             n.startsWith("factory:") ||
-            (FACTORY_EXTRA_LABELS as readonly string[]).includes(n) ||
             (FACTORY_SETUP_LABELS as readonly string[]).includes(n) ||
             (n === GHAW_LABEL && !keepGhAwLabel),
         ),
@@ -908,7 +848,6 @@ export async function planUninstall(opts: UninstallOptions & { readonly files: r
     appSettingsUrl: installation === null ? null : `https://github.com/settings/installations/${installation}`,
     secrets: [...FACTORY_SECRETS],
     variables: [...FACTORY_VARIABLES],
-    dependabot,
     rewrites,
     caches,
     localHook: opts.localHook === true,
@@ -1039,8 +978,6 @@ export function formatPlan(plan: UninstallPlan, applied: boolean): string {
   } else if (plan.checksToDrop.length > 0) {
     lines.push(`${verb} these required checks: ${plan.checksToDrop.join(", ")}. Other rules are left alone.`);
   }
-  if (plan.dependabot.action === "delete") lines.push(`${verb} .github/dependabot.yml, which only tracked the factory runner.`);
-  else if (plan.dependabot.action === "edit") lines.push(`${verb} the factory's runner entry from .github/dependabot.yml. The other entries stay.`);
   for (const r of plan.rewrites) {
     lines.push(r.text === null ? `${verb} ${r.path}, which only held what the factory added.` : `${verb} the factory's part of ${r.path}. The rest stays.`);
   }

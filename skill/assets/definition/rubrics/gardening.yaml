@@ -1,24 +1,29 @@
 schema: rubric/1
 pipeline: gardening
 criteria:
-  - id: behaviour_unchanged
+  - id: nothing_beyond_the_guardrail
     question: >-
-      Is there evidence that behaviour did not change? Gardening that changes
-      behaviour is product work that skipped a spec.
+      Does the PR change nothing beyond what the guardrail requires? Gardening
+      that changes more is product work that skipped a spec.
   - id: one_problem_class
     question: >-
       Does the PR clean one thing? A PR that cleans two is one a reviewer
       cannot judge.
-  - id: lowered_its_target
+  - id: fixed_what_it_was_filed_for
     question: >-
-      Did it actually lower the count it was filed against, rather than
-      merely not raising anything?
+      Is every file it was filed for now in line with the guardrail, rather
+      than merely not worse?
+  - id: said_what_behaves_differently
+    question: >-
+      Does the PR say in plain words what now behaves differently, or that
+      nothing does, and ask one question when a product decision was needed?
   - id: no_count_rose_anywhere
     question: Did any rule's count rise in any file?
 scale: "1-5"
 failure_tags:
-  - behaviour_changed
+  - changed_more_than_required
   - two_problems_at_once
-  - no_progress
+  - did_not_fix_it
+  - not_explained
   - count_rose_elsewhere
   - too_large_to_review

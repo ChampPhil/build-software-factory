@@ -1,4 +1,5 @@
-import type { LedgerFile, LedgerOpenItem, LiveFile, Pipeline, RequestKindName, WorkItemDoc, CandidatesFile, RunFile, Blocked, RepoBlock } from "./types";
+import type { GuardrailEntry } from "./guardrails";
+import type { LedgerFile, LedgerOpenItem, LiveFile, Pipeline, RequestKindName, WorkItemDoc, RunFile, Blocked, RepoBlock } from "./types";
 import { heldByRepo } from "./blocked";
 import type { IssueSummary, PullSummary } from "./github";
 import { inferKindFromTitle, type PendingRequest } from "./request";
@@ -162,7 +163,7 @@ export const STEP: Readonly<Record<string, string>> = {
   briefer: "Writing the briefing",
   setup: "Setting up",
   other: "Other work",
-  gardener: "Tidying",
+  garden: "Nightly audit",
   hardener: "Hardening",
   scorer: "Scoring",
   gate: "At the gates",
@@ -209,7 +210,7 @@ export const stationName = (step: string, requestKind?: string | null): string =
 export const STEP_SHORT: Readonly<Record<string, string>> = {
   starting: "Start", queued: "Queue",
   talk: "Talk", triage: "Read", reproduce: "Reproduce", briefer: "Brief", brainstorm: "Talk", spec: "Spec", builder: "Build", verifier: "Verify", gate: "Gate",
-  gardener: "Tidy", hardener: "Harden", scorer: "Score", merge: "Merge",
+  garden: "Audit", hardener: "Harden", scorer: "Score", merge: "Merge",
 };
 /**
  * Returns the ordered stations a run passes through for its progress trail (`LiveRun` / `RunLine`).
@@ -220,7 +221,7 @@ export const STEP_SHORT: Readonly<Record<string, string>> = {
  * @returns Ordered step identifiers.
  */
 export function pathFor(pipeline: string, requestKind?: string | null): readonly string[] {
-  if (pipeline === "gardening") return ["gardener", "verifier", "gate"];
+  if (pipeline === "gardening") return ["spec", "builder", "verifier", "gate"];
   if (pipeline === "hardening") return ["triage", "hardener", "verifier", "gate"];
   // A bug is reproduced (the triage role) after the conversation about it.
   if (requestKind === "bug") return ["talk", "triage", "spec", "builder", "verifier", "gate"];
@@ -236,7 +237,6 @@ export const SOURCE: Readonly<Record<string, string>> = {
   ci_failure: "a CI failure on main",
   dashboard: "the dashboard",
   review: "the factory's self-review",
-  gardener: "gardening",
   conflict: "a merge conflict",
   correction: "a correction someone made",
   practice: "a practice",
@@ -470,13 +470,13 @@ export type Need =
   | { readonly kind: "ask"; readonly issue: IssueSummary }
   /** A request the factory holds: a reason, and the one action that clears it. */
   | { readonly kind: "blocked"; readonly item: LedgerOpenItem; readonly blocked: Blocked }
-  | { readonly kind: "candidate"; readonly candidate: CandidatesFile["candidates"][number] };
+  | { readonly kind: "guardrail"; readonly guardrail: GuardrailEntry };
 
 /**
  * Everything that is waiting on a person, in the order it is worth their time:
  * a question first, because a person answering is the only thing holding that
  * request; then finished work to merge; then work that stopped; then strangers
- * asking; then rules the factory could add.
+ * asking; then guardrails the factory proposes.
  *
  * A request whose verifier failed on a draft pull request, and a run that stopped reporting progress,
  * are waiting on a person too: nothing else will move them. `live` and `verdicts` are optional, so a
@@ -490,7 +490,8 @@ export function needsFrom(input: {
   readonly ledger: LedgerFile | null;
   readonly pulls: readonly PullSummary[];
   readonly issues: readonly IssueSummary[];
-  readonly candidates: readonly CandidatesFile["candidates"][number][];
+  /** The guardrails waiting for a person (status proposed). */
+  readonly proposed: readonly GuardrailEntry[];
   readonly live?: { readonly active: readonly LiveFile[]; readonly stalled: readonly LiveFile[] };
   readonly verdicts?: Readonly<Record<string, readonly string[]>>;
   /** Blocks read from work item files, by id, for a ledger that does not carry them. */
@@ -564,7 +565,7 @@ export function needsFrom(input: {
     if ((issue.comments ?? 0) > 0) continue;
     out.push({ kind: "ask", issue });
   }
-  for (const candidate of input.candidates.filter((c) => c.status === "pending")) out.push({ kind: "candidate", candidate });
+  for (const guardrail of input.proposed.filter((g) => g.status === "proposed")) out.push({ kind: "guardrail", guardrail });
   return out;
 }
 

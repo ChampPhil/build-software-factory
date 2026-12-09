@@ -296,6 +296,10 @@ pre-agent-steps:
       GH_TOKEN: ${{ steps.read-token.outputs.token }}
       WORK_ITEM: ${{ inputs.work_item }}
     run: bsf brainstorm "$WORK_ITEM" --out /tmp/gh-aw/agent/bsf/brainstorm.txt
+  # Every guardrail, written for the agent from the checkout's list: the plan it writes must respect them.
+  - name: Write what this change must keep, for the agent to read
+    shell: bash
+    run: bsf guardrails brief --role spec
 
 post-steps:
   # First, so the check and the status comment say the step ended before

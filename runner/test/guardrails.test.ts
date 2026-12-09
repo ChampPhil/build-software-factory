@@ -3,9 +3,10 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  checkGuardrails, parseGuardrails, renderBrief, renderGuardrailsMd, runtimePromises, selectGuardrails,
+  checkGuardrails, guardrailChecks, parseGuardrails, renderBrief, renderGuardrailsMd, runtimePromises, selectGuardrails, unsyncedProofs,
   GUARDRAILS_MD_PATH,
 } from "../src/lib/guardrails.js";
+import { GUARDRAIL_CHECK_PREFIX, isGuardrailCheck } from "@bsf/shared";
 import { proveFormal, proveGuardrails } from "../src/commands/guardrails-prove.js";
 
 const YAML = `schema: guardrails/1
@@ -64,6 +65,29 @@ describe("guardrail list", () => {
     expect(selectGuardrails(list, { files: ["src/claims/x.ts"] }).map((g) => g.id).sort()).toEqual(["claim-limit", "no-raw-fetch"]);
     expect(selectGuardrails(list, { surfaces: ["web"] }).map((g) => g.id)).toEqual(["signup-works"]);
     expect(selectGuardrails(list).map((g) => g.id)).toHaveLength(3);
+  });
+
+  it("marks each runtime check as a guardrail check, so it is told apart from the request's own promises", () => {
+    const [one, ...rest] = guardrailChecks(list, ["web"]);
+    expect(rest).toEqual([]);
+    expect(one!.startsWith(GUARDRAIL_CHECK_PREFIX)).toBe(true);
+    expect(isGuardrailCheck(one!)).toBe(true);
+    expect(isGuardrailCheck("Sign-up works")).toBe(false);
+    expect(one).toContain("Welcome page shows");
+    expect(guardrailChecks(list, ["cli"])).toEqual([]);
+  });
+
+  it("finds code a proof covers that changed while its proof did not", () => {
+    const spec = ".factory/guardrails/formal/claim-limit";
+    const found = unsyncedProofs(list, ["src/claims/x.ts", "src/other.ts"]);
+    expect(found.map((u) => u.guardrail.id)).toEqual(["claim-limit"]);
+    expect(found[0]!.files).toEqual(["src/claims/x.ts"]);
+    // The proof changed with the code: nothing to confirm.
+    expect(unsyncedProofs(list, ["src/claims/x.ts", `${spec}/model.tla`])).toEqual([]);
+    // Code the proof does not cover: nothing to confirm.
+    expect(unsyncedProofs(list, ["src/other.ts"])).toEqual([]);
+    // A change to the proof alone is not "covered code".
+    expect(unsyncedProofs(list, [`${spec}/model.tla`])).toEqual([]);
   });
 
   it("turns runtime checks into promise lines for the verifier", () => {

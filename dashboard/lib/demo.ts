@@ -44,7 +44,6 @@ pipelines:
   gardening:
     auto_merge: true
     schedule: "0 6 * * *"
-    max_prs_per_run: 2
   hardening:
     auto_merge: false
 budget:
@@ -220,7 +219,7 @@ export function sampleFactory(
   const runs = [
     runDoc(run(31), "wi-0146", "product_work", "draft_pr", 3, 31, product(1.42), { pr: 59, artifacts: { stored: [{ kind: "clip", path: "wi-0146/export.webm", caption: "Exporting March's invoices and opening the file" }] } }),
     runDoc(run(30), "wi-0140", "product_work", "merged", 9, 26, product(1.18), { pr: 57 }),
-    runDoc(run(29), "wi-0139", "gardening", "merged", 20, 12, [step("gardener", "claude-sonnet-5-5", 520, 0.41), step("verifier", "claude-haiku-5-5", 140, 0.06)], { pr: 56 }),
+    runDoc(run(29), "wi-0139", "gardening", "merged", 20, 12, [step("builder", "claude-sonnet-5-5", 520, 0.41), step("verifier", "claude-haiku-5-5", 140, 0.06)], { pr: 56 }),
     runDoc(run(28), "wi-0147", "product_work", "escalated", 26, 58, [
       ...product(1.05),
       step("builder", "claude-sonnet-5-5", 610, 0.88, "ok", 2),
@@ -236,7 +235,7 @@ export function sampleFactory(
     }),
     runDoc(run(27), "wi-0138", "hardening", "merged", 44, 19, [step("triage", "claude-haiku-5-5", 30, 0.02), step("hardener", "claude-sonnet-5-5", 700, 0.94), step("verifier", "claude-haiku-5-5", 160, 0.07)], { pr: 55 }),
     runDoc(run(26), "wi-0137", "product_work", "duplicate", 52, 1, [step("triage", "claude-haiku-5-5", 41, 0.02)], { gates: [] }),
-    runDoc(run(25), "wi-0136", "gardening", "no_action", 68, 6, [step("gardener", "claude-sonnet-5-5", 330, 0.22)], { gates: [] }),
+    runDoc(run(25), "wi-0136", "gardening", "no_action", 68, 6, [step("garden", "claude-haiku-5-5", 330, 0.22)], { gates: [] }),
   ];
   const kept = (role: string, minutesAgo: number, spent: number, lines: readonly { kind: string; text: string; tool?: string }[]) => ({
     schema: "activity/1", actions_run: 4100, role, attempt: 1, work_item: "wi-0146", check_id: 9002,
@@ -294,7 +293,7 @@ export function sampleFactory(
       },
       daily,
       recent_runs: runs.map((r) => r.id),
-      guardrails: { rules: 12, baselined: 9, coverage_floor_pct: 78, candidates_pending: 2 },
+      guardrails: { rules: 12, baselined: 9, coverage_floor_pct: 78, proposals_pending: 2 },
       health: { gardening_schedule_active: true, last_review: at(2 * DAY), lock_files_current: true, sandbox_profile: "docker", enforcement: "branch_protection" },
     },
     "ledger.json": {
@@ -349,7 +348,13 @@ export function sampleFactory(
       problems: [{ title: "Prices rounded differently in cart and receipt", runs: [run(28), run(30)], route: "hardening", work_item: "wi-0138", pr: 55 }],
       unrouted: [{ run: run(28), tag: "verification", reason: "Safari-only bugs can't be checked in the sandbox.", detail: "The sandbox WebKit is not Safari." }],
     },
-    "guardrails/candidate-decisions.json": { schema: "decisions/1", decisions: {} },
+    "garden/audit.json": {
+      schema: "garden-audit/1",
+      commit: SHA,
+      list_version: 4,
+      files: { "src/cart.ts": { hash: "a1", list_version: 4 }, "src/search.ts": { hash: "b2", list_version: 4 }, "src/receipt.ts": { hash: "c3", list_version: 3 } },
+      parts: { Cart: SHA, Checkout: SHA },
+    },
     ...runDocs,
     ...activity,
     ...Object.fromEntries([
@@ -373,7 +378,7 @@ export function sampleFactory(
         source: { kind: "issue", ref: "#47", actor: "kai-ext" },
       }),
       workItem("wi-0149", "gardening", "Rename cartTotal to subtotal everywhere", "queued_to_merge", 9 * HOUR, {
-        source: { kind: "gardener", ref: null, actor: "factory" }, pr: 60,
+        source: { kind: "schedule", ref: null, actor: "factory" }, pr: 60,
       }),
       workItem("wi-0144", "gardening", "Remove unused helpers in the cart module", "queued", 5 * HOUR, {
         source: { kind: "schedule", ref: null, actor: "factory" },
@@ -428,25 +433,58 @@ export function sampleFactory(
       },
     },
     ".factory/guardrails/coverage.json": { schema: "coverage/1", high_pct: 86, floor_pct: 78, tolerance_pts: 1, diff_min_pct: 80, skips: { count: 2, cap: 10 } },
-    ".factory/guardrails/candidates.json": {
-      schema: "candidates/1",
-      candidates: [
-        {
-          id: "cand-1", problem_class: "Dates shown in UTC instead of the shopper's time zone", occurrences: 3, first_seen: at(12 * DAY), last_seen: at(2 * DAY),
-          sources: [{ kind: "pr_comment", quote: "This shows tomorrow's date for anyone west of London.", pr: 52 }],
-          proposed_fix: "static_rule", status: "pending",
-        },
-        {
-          id: "cand-2", problem_class: "Tests that pass even with the feature removed", occurrences: 2, first_seen: at(10 * DAY), last_seen: at(6 * DAY),
-          sources: [{ kind: "pr_comment", quote: "This test passes even if I delete the feature.", pr: 50 }],
-          proposed_fix: "verification", status: "pending",
-        },
-        {
-          id: "cand-0", problem_class: "Money rounded outside the helper", occurrences: 4, sources: [{ kind: "pr_comment", quote: "This rounds down here but up in the receipt.", pr: 48 }],
-          proposed_fix: "static_rule", status: "installed",
-        },
-      ],
-    },
+    ".factory/guardrails/guardrails.yaml": [
+      "schema: guardrails/1",
+      "guardrails:",
+      "  - id: no-raw-rounding",
+      "    kind: static",
+      "    title: Money is rounded in one place only",
+      "    rule: Round money only through the shared money helper, never by hand.",
+      "    scope: [src/**]",
+      "    why: Cart and receipt once showed different totals.",
+      "    origin: hardening",
+      "    status: active",
+      "    tool: { id: eslint, rule: money/no-raw-rounding }",
+      "  - id: one-claim-per-workspace",
+      "    kind: formal",
+      "    title: Two sign-ups at once never claim the same workspace",
+      "    rule: A workspace is claimed by at most one person, even when two sign-ups arrive together.",
+      "    scope: [src/signup/**]",
+      "    why: A race once gave one workspace to two people.",
+      "    origin: setup",
+      "    status: active",
+      "  - id: cart-total-matches",
+      "    kind: runtime",
+      "    title: The cart total matches the receipt",
+      "    rule: After checkout, the receipt total equals the cart total.",
+      "    scope: [Checkout]",
+      "    why: Customers noticed a one-cent gap.",
+      "    origin: hardening",
+      "    status: active",
+      "  - id: plain-words-for-people",
+      "    kind: prose",
+      "    title: Anything a customer reads is in plain words",
+      "    rule: Messages shown to customers use short, ordinary words and no internal names.",
+      "    why: The product's own guide asks for it.",
+      "    origin: setup",
+      "    status: active",
+      "  - id: dates-in-shoppers-zone",
+      "    kind: static",
+      "    title: Dates show in the shopper's time zone",
+      "    rule: Never format a date without the shopper's time zone.",
+      "    scope: [src/**]",
+      "    why: This showed tomorrow's date for anyone west of London.",
+      "    origin: guardrail_finder",
+      "    status: proposed",
+      "  - id: tests-fail-without-feature",
+      "    kind: runtime",
+      "    title: A test must fail when the feature is removed",
+      "    rule: For each change, the verifier removes the feature and confirms the new test fails.",
+      "    scope: [Cart]",
+      "    why: A test once passed with the feature deleted.",
+      "    origin: hardening",
+      "    status: proposed",
+    ].join("\n"),
   };
 
   const live: Record<string, unknown> = {
@@ -694,7 +732,7 @@ export function demoFetch(now: () => number = Date.now): typeof fetch {
       if (ref === null) {
         if (path === ".factory/definition/factory.yaml") return json({ content: b64(SAMPLE_SETTINGS), encoding: "base64", sha: SHA });
         const doc = sample.repoFiles[path];
-        if (doc !== undefined) return json({ content: b64(JSON.stringify(doc)), encoding: "base64", sha: SHA });
+        if (doc !== undefined) return json({ content: b64(typeof doc === "string" ? doc : JSON.stringify(doc)), encoding: "base64", sha: SHA });
       }
       return notFound();
     }

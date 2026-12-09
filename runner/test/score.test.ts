@@ -67,7 +67,7 @@ describe("buildScoreConfig", () => {
     const metrics = config.tests[0]!.assert.map((a) => a.metric);
     expect(metrics).toContain("meaningful_tests");     // shared
     expect(metrics).toContain("verification_was_real"); // product_work
-    expect(metrics).not.toContain("behaviour_unchanged"); // gardening's
+    expect(metrics).not.toContain("nothing_beyond_the_guardrail"); // gardening's
   });
 
   it("carries each criterion's id as the metric, which is what reports a score per criterion", () => {

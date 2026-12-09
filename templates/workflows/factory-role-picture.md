@@ -7,7 +7,7 @@ name: Picture
 # Picture role. Compiled by `gh aw compile` into factory-role-picture.lock.yml.
 #
 # Reads the repo's code and builds the factory's picture of it: the surfaces,
-# the feature map, fundamentals, practices, history and journeys. Called by
+# the feature map, fundamentals, history and journeys. Called by
 # factory-review.yml's daily run, and only when the picture is old enough or
 # the repo's shape changed. It proves each start command by running it. What it
 # writes is stored on the factory's data ref by `bsf picture write`, not in a

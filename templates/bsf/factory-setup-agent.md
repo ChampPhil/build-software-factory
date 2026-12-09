@@ -45,17 +45,8 @@ map (`feature-map.md` is a list of directories; this is not that). `name` is
 one line of text, not a markdown heading. An app with sign-in has a journey
 with `"signed_in": true`. If the amend names a sign-in under
 `skipped_sign_in`, leave that vendor's journey off the list and do not add
-it back. Do not boot the app. Do not write `manifest.json`, stubs, or
-`guardrails.patch`. Ignore `previous/`.
-
-**The standard rules** — `"focus":"standards"`. Write `guardrails.json`
-(`installed` and `skipped` arrays) and, when anything is installed,
-`guardrails.patch`. Install only the factory's standard rule pack, into the
-tools this repo already runs. Prove each rule on a bad example and a good
-one. Fix the violations those rules already report, in the same patch, until
-a count of them would be zero. Do not add rules taken from this repo's own
-patterns or from past corrections. Do not write the sandbox manifest. Ignore
-`previous/`.
+it back. Do not boot the app. Do not write `manifest.json` or stubs.
+Ignore `previous/`.
 
 **One new journey** — `"focus":"one-journey"`. Write `manifest.json` and
 `new-journey.json` (`{"schema":"new-journey/1","journey":{...}}` with the
@@ -63,7 +54,7 @@ four journey fields plus `how_the_sandbox_tests_it` and `check`). The
 existing launch must drive this one journey: seed it if the seed does not
 already, and add the clicks. Do not drop a journey that is already there. If
 it needs a new secret or a new outside account, write the name in `episode`
-and do not invent the value. Do not install guardrails.
+and do not invent the value. Do not write guardrails.
 
 **The recipe** — `"focus":"recipe"`. Write `manifest.json` and
 `recipe-journeys.json`. The amend lists the saved journeys under `journeys`.
@@ -73,7 +64,7 @@ exactly one entry per saved journey name, each
 add a journey. `check` is the name of a `dependencies` entry whose probe
 shows the journey was clicked; empty only when this recipe starts no server.
 
-Then do these in order, and do not install guardrails:
+Then do these in order, and do not write guardrails:
 
 1. If the repo already has a way to start its local services, use that. Do not
    invent a second database beside the one the repo starts. An image that
@@ -102,7 +93,7 @@ Then do these in order, and do not install guardrails:
    and set `tier` to `build_and_test`.
 
 **An amendment** — `"focus":"amendment"`. Write `manifest.json`. Context files
-as needed. Do not install guardrails. The last failure, if any, is in the
+as needed. Do not write guardrails. The last failure, if any, is in the
 amend under `last_failure`.
 
 The boot trial runs on the runner, which can reach the public internet.
@@ -170,7 +161,7 @@ design. Read `trial.json` in the amend when it is there: it is the last boot.
 ## What to produce
 
 On the recipe, one-journey, and amendment jobs, also write these. The journey
-list and the standard rules jobs do not.
+list job does not.
 
 1. **`context/feature-map.md`, `context/runbook.md`, `context/fundamentals.md`,
    `context/history.md`** — the templates for each are in
@@ -199,9 +190,6 @@ list and the standard rules jobs do not.
    the frameworks and libraries this repo actually uses. The spec role reads
    them when it researches. The boot can reach the public internet, so a host
    the app loads at runtime is not a reason for a stub.
-5. **`guardrails.patch`** and **`guardrails.json`** — the repo's own checkers,
-   extended with the factory's rules (see "Guardrails" below). Skip both on an
-   amendment.
 
 ## Read first, then hypothesize
 
@@ -414,42 +402,13 @@ report has something wrong or left undone, put it in `problems`: `what`,
 `blocks` (true stops the setup being called ready) and `next` (only the word
 `retry` or `needs_person`, the latter with `need`).
 
-## Guardrails
-
-`.factory/rules/<language>.yaml` holds the factory's rules for each language:
-what each one guards against, the tool and config that enforce it, and a `bad`
-and a `good` example. Install the ones that fit **into the tools this repo
-already runs** — extend its eslint config, its ruff section in
-`pyproject.toml`, its `.rubocop.yml`. Never add a second linter beside an
-existing one, and do not add a tool the repo does not use.
-
-**Every rule you install must fail on its `bad` example and pass on its
-`good` one, with this repo's own config.** Write each example to a scratch
-file inside the repo's source tree (so its config applies), run the tool on
-it, and delete the file. A rule that fires on both would block correct code;
-one that fires on neither is decoration. Leave either out and say why.
-
-Change only checker configuration (and, if the tool has one, its native
-baseline file). Do not fix any existing violation: the runner baselines them
-per file after you, and gardening clears them in small reviewed PRs. Never
-touch `.github/` or `.factory/`.
-
-Write the result as a patch from the repo root, and what you decided:
-
-```bash
-git diff > /tmp/gh-aw/agent/bsf/setup/guardrails.patch
-```
-
-`guardrails.json`: `{ "installed": [{ "rule", "tool", "file" }], "skipped": [{ "rule", "why" }] }`.
-
 ## How a failed boot is repaired
 
 `previous/` holds the last round's design (`setup-round-1`, `setup-round-2`)
 and what the trial measured (`trial-round-*/trial.json`): each step's command,
 whether it passed, and the last lines of its output, then `sign_in` and each
-dependency's probe in `probes`. Ignore `seed-round-0`, `setup-round-8` and
-`setup-round-9`: those are the journey list and the standard rules, not a
-sandbox design.
+dependency's probe in `probes`. Ignore `seed-round-0` and
+`setup-round-8`: those are the journey list, not a sandbox design.
 
 The aim is a high-fidelity sandbox: this repo's own install, build, test, and
 run, its own services, and its real dev credentials. A sandbox that boots and

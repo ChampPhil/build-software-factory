@@ -6,7 +6,7 @@ import { join } from "node:path";
  * The schema freeze (doc 09, rules 1 and 2).
  *
  * Rule 1 says an additive change keeps the major version; rule 2 says a
- * breaking change bumps it and ships a migration. Nothing enforced that: a
+ * breaking change needs a new major release. Nothing enforced that: a
  * one-line edit making an optional field required is a breaking change that
  * looks exactly like a typo fix in review, and every file already written
  * would stop validating.
@@ -244,13 +244,6 @@ function compareNode(
   }
 }
 
-/** The step from one major of a schema to the next, as `bsf migrate` registers it. */
-export interface MigrationStep {
-  readonly schema: string;
-  readonly from: number;
-  readonly to: number;
-}
-
 /** `<name>/<major>` as a schema file declares it in its `schema` property, or null when it declares none. */
 function tagIn(surface: Surface, file: string): { readonly name: string; readonly major: number } | null {
   const raw = surface[file]?.["/properties/schema"]?.const;
@@ -264,27 +257,23 @@ function tagIn(surface: Surface, file: string): { readonly name: string; readonl
 }
 
 /**
- * The breaking changes that doc 09's rule 2 does not cover.
+ * The breaking changes nothing allows.
  *
- * A breaking change is allowed only to a schema whose major was raised, with
- * a migration registered for every step from the frozen major up to the new
- * one. Anything else would leave data an earlier release wrote unreadable,
- * and re-freezing over it would only hide that.
+ * A breaking change is allowed only to a schema whose major was raised, which
+ * is a new major release of the factory. Anything else would leave data an
+ * earlier release wrote unreadable, and re-freezing over it would only hide
+ * that.
  */
 export function uncoveredBreaking(
   frozen: Surface,
   live: Surface,
   drift: readonly Drift[],
-  migrations: readonly MigrationStep[],
 ): readonly Drift[] {
   return drift.filter((d) => {
     if (d.kind !== "breaking") return false;
     const was = tagIn(frozen, d.file);
     const now = tagIn(live, d.file);
     if (was === null || now === null || was.name !== now.name || now.major <= was.major) return true;
-    for (let major = was.major; major < now.major; major++) {
-      if (!migrations.some((m) => m.schema === was.name && m.from === major && m.to === major + 1)) return true;
-    }
     return false;
   });
 }
@@ -297,8 +286,7 @@ export function freezeRefusal(uncovered: readonly Drift[]): string {
     `${lines.join("\n")}\n\n` +
     `There are two ways out:\n` +
     `  1. Undo the change. If it is a new limit (a length, a count), keep it where new text is written, not in the schema that reads stored data.\n` +
-    `  2. Raise that schema's major in runner/src/lib/schema.ts, keep the old shape as schema/<name>-v<old major>.json, ` +
-    `and register a migration for it in runner/src/commands/migrate.ts. Then freeze again.\n`
+    `  2. Make this a new major release of the factory: raise that schema's major in runner/src/lib/schema.ts and its \`schema\` tag. Then freeze again.\n`
   );
 }
 
@@ -321,7 +309,7 @@ export function writeFrozen(path: string, surface: Surface, frozenAt: string, ma
       "The shape of every schema at the frozen major. `bsf schema-surface --check` compares " +
       "the live schemas against this and fails on a breaking change. Regenerate with " +
       "`bsf schema-surface --freeze` only alongside an additive change, or alongside a major " +
-      "bump that ships a migration in `bsf migrate`.",
+      "bump of the factory.",
     surface,
   };
   writeFileSync(path, `${JSON.stringify(doc, null, 2)}\n`);

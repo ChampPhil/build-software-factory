@@ -30,6 +30,7 @@ jobs:
       model_verifier: ${{ steps.models.outputs.model_verifier }}
       model_briefer: ${{ steps.models.outputs.model_briefer }}
       static: ${{ steps.plan.outputs.static }}
+      formal: ${{ steps.plan.outputs.formal }}
       tests: ${{ steps.plan.outputs.tests }}
       coverage: ${{ steps.plan.outputs.coverage }}
       agent_verification: ${{ steps.plan.outputs.agent_verification }}
@@ -67,6 +68,8 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          # Text a person (or the factory's App) wrote: only ever read as data.
+          PR_BODY: ${{ github.event.pull_request.body }}
         run: |
           # The PR that installs the factory is the one PR with no judge on
           # the default branch yet. There is nothing trusted to judge it with,
@@ -89,22 +92,29 @@ jobs:
             others=$(git diff --name-only "$BASE_SHA...HEAD" |
               grep -vE '^(\.factory/|\.github/(workflows/factory-|bsf/|ISSUE_TEMPLATE/|aw/))' || true)
             if [ -z "$others" ]; then
-              echo "installed=false" >> "$GITHUB_OUTPUT"
-              echo "upgrade=true" >> "$GITHUB_OUTPUT"
+              {
+                echo "installed=false"
+                echo "upgrade=true"
+              } >> "$GITHUB_OUTPUT"
               # VERSION comes from the PR: keep it to one short, plain line.
               v() { head -c 64 "$1" | tr -cd 'A-Za-z0-9. _-'; }
               msg="Not judged by the gates: this PR upgrades the factory from $(v .factory-trusted/.factory/bin/VERSION) to $(v .factory/bin/VERSION) and changes only the factory's own files. The runner that would judge it is the one it replaces. factory/policy holds it for a trusted human's approval."
               echo "::notice title=factory-gates::$msg"
               echo "$msg" >> "$GITHUB_STEP_SUMMARY"
               echo "msg=$msg" >> "$GITHUB_OUTPUT"
-              # What the upgrade can be checked against: the release the PR
-              # says it is, from the repository the default branch pins.
+              # What the upgrade can be checked against: the repository the
+              # default branch trusts, and the exact commit the pull request
+              # names. The version is the one in the PR's VERSION file.
               version="$(v .factory/bin/VERSION | cut -d' ' -f1)"
               repo="$(git show "$BASE_SHA:.github/workflows/factory-runner-pin.yml" 2>/dev/null |
-                sed -nE 's|^ *uses: ([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/runner@[0-9a-f]{40}.*|\1|p' | head -n1)"
-              if [ -n "$repo" ] && printf '%s' "$version" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$'; then
-                echo "repo=$repo" >> "$GITHUB_OUTPUT"
-                echo "tag=v$version" >> "$GITHUB_OUTPUT"
+                sed -nE 's|^ *FACTORY_REPOSITORY: ([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+) *$|\1|p' | head -n1)"
+              sha="$(printf '%s\n' "$PR_BODY" | tr -d '\r' | sed -nE 's|^Release commit: ([0-9a-f]{40})$|\1|p' | head -n1)"
+              if [ -n "$repo" ] && [ -n "$sha" ] && printf '%s' "$version" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$'; then
+                {
+                  echo "repo=$repo"
+                  echo "sha=$sha"
+                  echo "tag=v$version"
+                } >> "$GITHUB_OUTPUT"
               fi
               exit 0
             fi
@@ -130,15 +140,16 @@ jobs:
           HAS_APP_ID: ${{ vars.FACTORY_APP_CLIENT_ID != '' }}
           HAS_APP_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY != '' }}
         run: bsf credentials check --need app,model
-      # The release's own files and its own checking script, never the PR's copy.
+      # The release's own files and its own checking script, never the PR's copy,
+      # taken at the exact commit the pull request names.
       - name: Fetch the release this upgrade says it is
         id: release
-        if: steps.trusted.outputs.upgrade == 'true' && steps.trusted.outputs.tag != ''
+        if: steps.trusted.outputs.upgrade == 'true' && steps.trusted.outputs.sha != ''
         continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: ${{ steps.trusted.outputs.repo }}
-          ref: ${{ steps.trusted.outputs.tag }}
+          ref: ${{ steps.trusted.outputs.sha }}
           path: .factory-release
           sparse-checkout: skill
           sparse-checkout-cone-mode: false
@@ -266,6 +277,67 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bsf gates static --report-check factory/gate-static
+
+  # The proofs: formal guardrails, each a property a checking program proves.
+  # Only the proofs this change can affect run (their covered code or their own
+  # folder changed), each inside its time limit. It runs on every pull request,
+  # a person's included. The checker comes from the repo, so it runs with no
+  # secrets in its environment; whatever it needs installed, its proof folder's
+  # own setup.sh installs into the cache folder below, and only when absent.
+  formal:
+    needs: plan
+    if: needs.plan.outputs.judge != 'false' && needs.plan.outputs.formal == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      # The runner that judges a change must not come from the change. A pull
+      # request, a merge-group commit or an agent's workspace can all modify
+      # .factory/bin, so it is taken from the default branch and parked outside the
+      # workspace, which is the only directory the agent sandbox can write to.
+      - name: Fetch the factory runner from the default branch
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: .factory-trusted
+          sparse-checkout: |
+            .factory/bin
+            .factory/definition
+            .factory/sandbox
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Put the trusted runner on PATH
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/bsf"
+          cp -R .factory-trusted/.factory/bin/. "$RUNNER_TEMP/bsf/"
+          # The definition and the sandbox decide how a change is judged, so
+          # bsf reads them from this copy, never from the checkout.
+          mkdir -p "$RUNNER_TEMP/bsf-trusted/.factory"
+          for d in definition sandbox; do
+            if [ -d ".factory-trusted/.factory/$d" ]; then cp -R ".factory-trusted/.factory/$d" "$RUNNER_TEMP/bsf-trusted/.factory/"; fi
+          done
+          echo "BSF_TRUSTED_ROOT=$RUNNER_TEMP/bsf-trusted" >> "$GITHUB_ENV"
+          rm -rf .factory-trusted
+          echo "$RUNNER_TEMP/bsf" >> "$GITHUB_PATH"
+          chmod +x "$RUNNER_TEMP/bsf/"*
+          "$RUNNER_TEMP/bsf/bsf" --version
+      - name: Restore the checkers the proofs installed
+        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: ~/.cache/factory-formal
+          key: bsf-formal-${{ hashFiles('.factory/guardrails/formal/**') }}
+          restore-keys: |
+            bsf-formal-
+      - name: Gate 1 — proofs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          export FACTORY_FORMAL_CACHE="$HOME/.cache/factory-formal"
+          mkdir -p "$FACTORY_FORMAL_CACHE"
+          bsf gates formal --report-check factory/gate-formal
 
   verification:
     needs: plan
@@ -498,7 +570,7 @@ jobs:
         run: bsf acceptance --work-item "$WORK_ITEM" --commit "$COMMIT" --pr "$PR"
 
   record:
-    needs: [plan, static, verification, agent-verification, agent-verification-host, agent-verification-budget, agent-verification-host-budget, acceptance]
+    needs: [plan, static, formal, verification, agent-verification, agent-verification-host, agent-verification-budget, agent-verification-host-budget, acceptance]
     # A label that is not the verify label changes nothing about the change,
     # so it neither re-judges it nor records a second verdict on the commit.
     if: always() && needs.plan.outputs.judge != 'false'
@@ -552,9 +624,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           COMMIT: ${{ needs.plan.outputs.commit }}
           PLAN_STATIC: ${{ needs.plan.outputs.static }}
+          PLAN_FORMAL: ${{ needs.plan.outputs.formal }}
           PLAN_VERIFICATION: ${{ needs.plan.outputs.tests == 'true' || needs.plan.outputs.coverage == 'true' }}
           PLAN_AGENT: ${{ needs.plan.outputs.agent_verification }}
           STATIC: ${{ needs.static.result }}
+          FORMAL: ${{ needs.formal.result }}
           VERIFICATION: ${{ needs.verification.result }}
           AGENT: ${{ needs.agent-verification.result != 'skipped' && needs.agent-verification.result || needs.agent-verification-host.result }}
           ACCEPTANCE: ${{ needs.acceptance.result }}
@@ -565,8 +639,8 @@ jobs:
         # the PR here, before any later step can crash and hide them.
         run: >-
           bsf gates record --commit "$COMMIT" --work-item "$WORK_ITEM" --pr "$PR"
-          --plan-static "$PLAN_STATIC" --plan-verification "$PLAN_VERIFICATION" --plan-agent "$PLAN_AGENT"
-          --static "$STATIC" --verification "$VERIFICATION" --agent "$AGENT" --acceptance "$ACCEPTANCE"
+          --plan-static "$PLAN_STATIC" --plan-formal "$PLAN_FORMAL" --plan-verification "$PLAN_VERIFICATION" --plan-agent "$PLAN_AGENT"
+          --static "$STATIC" --formal "$FORMAL" --verification "$VERIFICATION" --agent "$AGENT" --acceptance "$ACCEPTANCE"
       # A verdict reported with the workflow token starts no workflow — GitHub
       # does not raise check_suite for it — so merge would wait for some other
       # event. Starting it here is what moves a passed PR on. Dispatch is the

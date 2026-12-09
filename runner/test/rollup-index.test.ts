@@ -40,7 +40,7 @@ describe("the rollup on a factory that has runs", () => {
     await runRollupCommand({
       gh, now: "2026-11-21T01:00:00Z", windowDays: 30, maxRuns: 3, runnerPin: "x", harness: "claude-code",
       budget: { limitUsd: 100, limitMinutes: null, shares: { product_work: 0.7, gardening: 0.2, review_and_benchmarks: 0.1 }, spentUsd: {}, spentMinutes: {}, productHardStopPct: 100 },
-      guardrails: { rules: 0, baselined: 0, coverage_floor_pct: 0, candidates_pending: 0 },
+      guardrails: { rules: 0, baselined: 0, coverage_floor_pct: 0, proposals_pending: 0 },
       health: {},
     });
     const index = JSON.parse(files.get("index.json")!);
@@ -60,7 +60,7 @@ describe("the rollup on a factory that has runs", () => {
     await runRollupCommand({
       gh, now: "2026-11-21T01:00:00Z", windowDays: 30, maxRuns: 3, runnerPin: "x", harness: "claude-code",
       budget: { limitUsd: 100, limitMinutes: null, shares: { product_work: 0.7, gardening: 0.2, review_and_benchmarks: 0.1 }, spentUsd: {}, spentMinutes: {}, productHardStopPct: 100 },
-      guardrails: { rules: 0, baselined: 0, coverage_floor_pct: 0, candidates_pending: 0 },
+      guardrails: { rules: 0, baselined: 0, coverage_floor_pct: 0, proposals_pending: 0 },
       health: {},
     });
     const index = JSON.parse(files.get("index.json")!);

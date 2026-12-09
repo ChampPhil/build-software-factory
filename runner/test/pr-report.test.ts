@@ -155,6 +155,44 @@ describe("the short PR: what changed, what failed, what was not checked, one cou
   });
 });
 
+describe("guardrail checks on the PR", () => {
+  const check = (name: string): string => `Guardrail check: ${name}. Do: use it. Then this must be true: it works.`;
+  const answered = stored("verifier", {
+    schema: "pr-report/2",
+    summary: ["checked"],
+    blocks: [],
+    answers: [
+      { promise: "Sign-up works", answer: "holds", seen: "directly", evidence: "signed up in the running app" },
+      { promise: check("Export works"), answer: "holds", seen: "directly", evidence: "pressed export and opened the file" },
+      { promise: check("Search works"), answer: "broken", why: "search returned nothing" },
+    ],
+  });
+  const body = renderReport({ repo: "o/r", kind: "change", reports: [builder, answered] }).body;
+
+  it("shows them as their own count, apart from the promises", () => {
+    expect(body).toContain("**1 of 1 promise holds: 1 observed directly, 0 from tests only.**");
+    expect(body).toContain("**Guardrail checks: 1 of 2 hold.**");
+    expect(body.indexOf("**1 of 1 promise holds")).toBeLessThan(body.indexOf("**Guardrail checks: 1 of 2 hold.**"));
+    expect(body.indexOf("**Guardrail checks: 1 of 2 hold.**")).toBeLessThan(body.indexOf("<details>"));
+  });
+
+  it("says a broken one at the top, and lists each in its own folded section", () => {
+    const open = body.slice(0, body.indexOf("<details>"));
+    expect(open).toContain("### Failed (1)");
+    expect(open).toContain("Search works");
+    const folded = body.slice(body.indexOf("<details>"));
+    expect(folded).toContain("### Each guardrail check");
+    expect(folded.slice(folded.indexOf("### Each promise"), folded.indexOf("### Each guardrail check"))).not.toContain("Export works");
+    expect(folded.slice(folded.indexOf("### Each guardrail check"))).toContain("Export works");
+  });
+
+  it("has no guardrail line when the change had none", () => {
+    const plain = renderReport({ repo: "o/r", kind: "change", reports: [builder, stored("verifier", { schema: "pr-report/2", summary: ["x"], blocks: [], answers: [{ promise: "p", answer: "holds", seen: "directly", evidence: "saw it" }] })] }).body;
+    expect(plain).not.toContain("Guardrail checks");
+    expect(plain).not.toContain("Each guardrail check");
+  });
+});
+
 describe("the proof a product or gardening pull request must show", () => {
   const facts = { pipeline: "product_work" as const };
 

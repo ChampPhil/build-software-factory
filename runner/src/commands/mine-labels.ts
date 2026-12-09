@@ -7,12 +7,12 @@ import type { AmbiguousItem, ClassLabel } from "./mine-classify.js";
  * Labels kept with the findings they are about.
  *
  * Mining labels each finding a rule, a one-off or noise. The rules become
- * candidates. The one-offs and the noise used to live only in a local file
+ * proposed guardrails. The one-offs and the noise used to live only in a local file
  * that git ignored, so on any other machine, or after the file was deleted,
  * every finding was unlabelled again and every one was asked about a second
  * time.
  *
- * Every label now lives in a committed file next to the candidates,
+ * Every label now lives in a committed file next to the guardrail list,
  * `.factory/guardrails/labels.json`, keyed by the finding. Mining asks only
  * about findings that have no label yet.
  *

@@ -1,133 +1,174 @@
 /**
  * Purpose:
- *   What a guardrail row shows (FeedbackV3 8.2): a plain title that is never raw mined session
- *   text, the sentence it came from (cleaned, never cut mid-word), whether it is enforced outright,
- *   and the one review list for installed guardrails that would not clear the promotion bar today.
- *   All pure functions over the candidate record, so the page only lays them out.
+ *   What the Guardrails page shows. A guardrail is a rule the code must keep. The repository holds
+ *   one list of them (`.factory/guardrails/guardrails.yaml`), in four kinds. This file reads that
+ *   list defensively, names each kind by what it does for a person, and works out the other things
+ *   the page shows: where each rule came from, how many old cases are left to clear, and when the
+ *   whole codebase was last checked against the list. All pure, so the page only lays them out.
  *
  * Exports:
- *   - `sourceSentence`, `guardrailTitle`, `enforcedOutright`, `belowPromotionBar`, `needsReview`.
+ *   - `GuardrailEntry`, `GuardKind`, `GUARD_KINDS`: one list entry, and the four kinds with their plain words.
+ *   - `parseGuardrailList`: the list from the file's text; null when there is no readable list.
+ *   - `groupByKind`, `proposedOf`: the active entries by kind, and the ones waiting for a person.
+ *   - `originWords`, `scopeWords`: where an entry came from and where it applies, in plain words.
+ *   - `oldCasesFor`, `oldCasesTotal`: how many old violations are left for a rule, and in all.
+ *   - `GardenAudit`, `parseAudit`, `auditSummary`: the last whole-codebase check, read defensively.
  */
-import type { Candidate } from "./rules";
-import { GUARD_KINDS, guardKindOf } from "./rules";
-import { plainText } from "./markdown";
+import { parse as parseYaml } from "yaml";
+import type { BaselinesFile } from "./types";
 
-/** Longest sentence shown whole. A longer one is shown by its first sentence, and never with a cut-off word. */
-const MAX_SENTENCE = 220;
+export type GuardKind = "static" | "formal" | "runtime" | "prose";
 
-/** Words masked wherever mined text is shown. Deliberately short: the point is that nothing raw reaches a screen unfiltered. */
-const MASKED = /\b(fuck\w*|shit\w*|bitch\w*|asshole\w*|bastard\w*|cunt\w*|dick\w*|nigg\w*|fag\w*|retard\w*|slut\w*|whore\w*)\b/gi;
-
-/** Words a sentence cannot end on: it was cut off. */
-const DANGLING = /\b(the|a|an|of|to|and|or|but|with|in|on|for|that|which|is|are|be|not|by|from|as|if|when|then|so|it|this|these|those)$/i;
-
-const clean = (raw: string | null | undefined): string =>
-  plainText(raw ?? "")
-    .replace(MASKED, (w) => `${w.charAt(0)}${"*".repeat(Math.max(0, w.length - 1))}`)
-    .replace(/\s+/g, " ")
-    .trim();
-
-/** Whether text reads as a whole sentence rather than a fragment that was cut off. */
-function wholeSentence(t: string): boolean {
-  if (t.length < 12 || t.split(" ").length < 3) return false;
-  if (/(…|\.\.\.)$/.test(t)) return false;
-  const bare = t.replace(/[.!?)"'’”]+$/, "");
-  if (DANGLING.test(bare)) return false;
-  const open = (t.match(/[(\[{]/g) ?? []).length;
-  const close = (t.match(/[)\]}]/g) ?? []).length;
-  const quotes = (t.match(/"/g) ?? []).length;
-  return open === close && quotes % 2 === 0;
+/** One entry of the list, with only what the page reads. */
+export interface GuardrailEntry {
+  readonly id: string;
+  readonly kind: GuardKind;
+  readonly title: string;
+  readonly rule: string;
+  readonly why: string;
+  readonly origin: string;
+  readonly status: "active" | "proposed";
+  readonly scope: readonly string[];
+  /** The tool's own rule name, for a rule checked on every change. It ties the entry to its old cases. */
+  readonly toolRule: string | null;
 }
+
+/** The four kinds in the order the page lists them: a heading and a line saying what each one does, by its effect. */
+export const GUARD_KINDS: readonly { readonly id: GuardKind; readonly label: string; readonly note: string; readonly guards: string }[] = [
+  { id: "static", label: "Checked on every change", note: "A tool reads each change and refuses it when it breaks the rule.", guards: "Guards the code itself." },
+  { id: "formal", label: "Proven by a checker", note: "A program proves the rule holds, however the pieces are used together.", guards: "Guards a property that must never fail." },
+  { id: "runtime", label: "Checked by using the app", note: "The factory uses the app the way a person would, and each answer must be yes.", guards: "Guards how the app behaves." },
+  { id: "prose", label: "Rules the code must live by", note: "Written in words. Every builder reads them first, and the code is read against them often.", guards: "Guards the way the code is written." },
+];
+
+const text = (v: unknown): string => (typeof v === "string" ? v : "");
+const strings = (v: unknown): readonly string[] => (Array.isArray(v) ? v.filter((s): s is string => typeof s === "string" && s !== "") : []);
 
 /**
- * The sentence a guardrail came from, as a person can read it: Markdown removed, rude words masked,
- * and a long passage reduced to its first whole sentence. Null when there is no source quote or
- * what there is would only be a fragment, so the page says nothing rather than something cut off.
- */
-export function sourceSentence(c: Pick<Candidate, "sources">): string | null {
-  for (const s of c.sources) {
-    const t = clean(s.quote);
-    if (t === "") continue;
-    if (t.length <= MAX_SENTENCE) return wholeSentence(t) ? t : null;
-    const first = /^.{12,}?[.!?](\s|$)/.exec(t)?.[0].trim();
-    if (first !== undefined && first.length <= MAX_SENTENCE && wholeSentence(first)) return first;
-  }
-  return null;
-}
-
-/**
- * A title in plain words. The candidate's own `problem_class` is session text and is used only when
- * it is already a whole, short sentence; anything else becomes "<kind> from N corrections".
- */
-export function guardrailTitle(c: Pick<Candidate, "problem_class" | "proposed_fix" | "occurrences"> & { readonly rule?: string | undefined }): string {
-  // The rule in plain words, when the record has one, always leads: the person's own words are its source, not its name.
-  const rule = clean(c.rule);
-  if (rule !== "") return rule.charAt(0).toUpperCase() + rule.slice(1) + (/[.!?]$/.test(rule) ? "" : ".");
-  const t = clean(c.problem_class);
-  if (t.length <= 110 && wholeSentence(t)) return t.charAt(0).toUpperCase() + t.slice(1) + (/[.!?]$/.test(t) ? "" : ".");
-  const kind = GUARD_KINDS.find((k) => k.id === guardKindOf(c))?.label ?? "Guardrail";
-  const n = Math.max(1, c.occurrences);
-  return `${kind.replace(/s$/, "")} from ${n === 1 ? "one remark" : `${n} remarks`}`;
-}
-
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-/** "Dec 1" from a timestamp; null when there is none or it is not a date. */
-function shortDate(at: string | undefined): string | null {
-  if (at === undefined) return null;
-  const d = new Date(at);
-  return Number.isNaN(d.getTime()) ? null : `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`;
-}
-
-/**
- * Where a guardrail came from, in the plain words shown under the rule: "from your chat on Dec 1",
- * "from a review comment on pull request 52", "from a change that was undone". Null when the record says nothing.
- */
-export function sourceCaption(c: Pick<Candidate, "sources" | "first_seen">): string | null {
-  const s = c.sources[0];
-  if (s === undefined) return null;
-  const on = shortDate(s.at ?? c.first_seen);
-  const when = on === null ? "" : ` on ${on}`;
-  switch (s.kind) {
-    case "agent_chat": return `from your chat${when}`;
-    case "review_comment": case "pr_comment": return s.pr === undefined ? `from a review comment${when}` : `from a review comment on pull request ${s.pr}`;
-    case "revert": return `from a change that was undone${when}`;
-    case "fix_commit": return `from a quick fix${when}`;
-    case "bug": return `from a bug report${when}`;
-    case "prose_rule": return "from a rule written in the repository";
-    case "user_declared": return "from a rule you wrote down";
-    default: return null;
-  }
-}
-
-/** Whether the factory refuses a change that breaks it outright (a lint or runtime check, or code that cannot express the mistake). A written practice is guidance, not a gate. */
-export function enforcedOutright(c: Pick<Candidate, "proposed_fix">): boolean {
-  return guardKindOf(c) !== "practice";
-}
-
-/** The words that make a sentence an instruction: an order or a rule, not a reaction or a question. */
-const INSTRUCTION = /^(?:please\s+)?(?:always|never|do not|don't|dont|must|should|use|avoid|prefer|add|keep|make|ensure|write|run|put|name|only|stop|remember|no\s)/i;
-/** A scope: where the rule applies, named by a path, an extension, a layer or "in/for/when …". */
-const SCOPE = /(?:[\w.-]+\/[\w./-]+|\.\w{1,5}\b|\b(?:in|for|when|inside|under|within|across|on)\s+\w+)/i;
-
-/**
- * The promotion bar (8.2): an instruction (not a reaction or a question), specific enough to say
- * what passes and fails, scoped, and either repeated or confirmed by a person. Returns the parts it
- * failed, so the review list can say why. A field the data does not carry counts as failed: unknown
- * means "needs review", never "fine".
+ * The list from the file's text, one entry at a time. An entry that is not an object, or has no id
+ * or a kind that is not one of the four, is skipped rather than failing the page. Null when the text
+ * is not a list at all.
  *
- * c: the candidate. confirmed: whether a person accepted it (an installed rule was accepted or
- * built by setup, which the record does not distinguish, so the page passes false).
+ * source: the contents of `guardrails.yaml`.
  */
-export function belowPromotionBar(c: Pick<Candidate, "problem_class" | "sources" | "occurrences" | "critical_logic">, confirmed = false): readonly ("instruction" | "specific" | "scoped" | "repeated")[] {
-  const text = sourceSentence(c) ?? clean(c.problem_class);
-  const failed: ("instruction" | "specific" | "scoped" | "repeated")[] = [];
-  if (text === "" || /\?\s*$/.test(text) || !INSTRUCTION.test(text.replace(/^[\s"'“]+/, ""))) failed.push("instruction");
-  if (!wholeSentence(text) || text.split(" ").length < 5) failed.push("specific");
-  if (!SCOPE.test(text)) failed.push("scoped");
-  if (!(c.occurrences >= 2) && !confirmed) failed.push("repeated");
-  return failed;
+export function parseGuardrailList(source: string | null): readonly GuardrailEntry[] | null {
+  if (source === null) return null;
+  let doc: unknown;
+  try {
+    doc = parseYaml(source);
+  } catch {
+    return null;
+  }
+  const raw = (doc as { guardrails?: unknown } | null)?.guardrails;
+  if (!Array.isArray(raw)) return null;
+  const out: GuardrailEntry[] = [];
+  for (const r of raw as unknown[]) {
+    if (typeof r !== "object" || r === null) continue;
+    const e = r as Record<string, unknown>;
+    const kind = GUARD_KINDS.find((k) => k.id === e["kind"])?.id;
+    const id = text(e["id"]);
+    if (kind === undefined || id === "") continue;
+    const tool = e["tool"];
+    const toolRule = typeof tool === "object" && tool !== null ? text((tool as Record<string, unknown>)["rule"]) : "";
+    out.push({
+      id,
+      kind,
+      title: text(e["title"]) || id,
+      rule: text(e["rule"]),
+      why: text(e["why"]),
+      origin: text(e["origin"]),
+      status: e["status"] === "proposed" ? "proposed" : "active",
+      scope: strings(e["scope"]),
+      toolRule: toolRule === "" ? null : toolRule,
+    });
+  }
+  return out;
 }
 
-/** Whether an installed guardrail goes on the single review list. */
-export const needsReview = (c: Parameters<typeof belowPromotionBar>[0], confirmed = false): boolean => belowPromotionBar(c, confirmed).length > 0;
+/** The active entries sorted into their kinds. A kind with none is left out. */
+export function groupByKind(list: readonly GuardrailEntry[]): readonly { readonly kind: (typeof GUARD_KINDS)[number]; readonly items: readonly GuardrailEntry[] }[] {
+  return GUARD_KINDS.map((kind) => ({ kind, items: list.filter((g) => g.status === "active" && g.kind === kind.id) })).filter((g) => g.items.length > 0);
+}
+
+/** The entries waiting for a person to accept or turn them down. */
+export const proposedOf = (list: readonly GuardrailEntry[]): readonly GuardrailEntry[] => list.filter((g) => g.status === "proposed");
+
+/** What the person sees for where an entry came from. Never the raw name. */
+export function originWords(origin: string): string {
+  switch (origin) {
+    case "setup": return "Written when the factory was set up";
+    case "hardening": return "Added after a mistake was corrected";
+    case "guardrail_finder": return "Spotted by the factory while reading the code";
+    case "practice": return "Written by a person from their own session";
+    case "mining": return "Suggested from corrections people made to an agent";
+    default: return "";
+  }
+}
+
+/** Where an entry applies, in words: "Everywhere" when the list names no paths or parts. */
+export function scopeWords(g: Pick<GuardrailEntry, "kind" | "scope">): string {
+  if (g.scope.length === 0) return "Everywhere";
+  const shown = g.scope.slice(0, 3).join(", ");
+  const more = g.scope.length > 3 ? ` and ${g.scope.length - 3} more` : "";
+  return `${g.kind === "runtime" ? "Parts of the app" : "Files"}: ${shown}${more}`;
+}
+
+/** How many old violations of a rule are still to be cleared. Null when no record names that rule. */
+export function oldCasesFor(g: Pick<GuardrailEntry, "toolRule">, baselines: BaselinesFile | null): number | null {
+  if (g.toolRule === null || baselines === null) return null;
+  const r = baselines.rules[g.toolRule];
+  return r === undefined ? null : r.retired === true ? 0 : r.count;
+}
+
+/** Old violations left across every rule. */
+export function oldCasesTotal(baselines: BaselinesFile | null): number {
+  return Object.values(baselines?.rules ?? {}).reduce((n, r) => n + (r.retired === true ? 0 : r.count), 0);
+}
+
+/** The last whole-codebase check, as the gardening run writes it. */
+export interface GardenAudit {
+  readonly commit: string;
+  readonly listVersion: string;
+  /** The version of the list each file was last checked under, by path. */
+  readonly files: Readonly<Record<string, string>>;
+  /** The commit each part of the product was last tried at, by part. */
+  readonly parts: Readonly<Record<string, string>>;
+}
+
+const stringMap = (v: unknown, pick: (x: unknown) => string): Readonly<Record<string, string>> => {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return {};
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, pick(x)]));
+};
+
+/** Reads `garden/audit.json` without trusting its shape. Null when it is missing or is not an audit. */
+export function parseAudit(raw: unknown): GardenAudit | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const a = raw as Record<string, unknown>;
+  if (a["schema"] !== "garden-audit/1") return null;
+  const version = a["list_version"];
+  return {
+    commit: text(a["commit"]),
+    listVersion: typeof version === "number" || typeof version === "string" ? String(version) : "",
+    files: stringMap(a["files"], (x) => {
+      const v = (x as { list_version?: unknown } | null)?.list_version;
+      return typeof v === "number" || typeof v === "string" ? String(v) : "";
+    }),
+    parts: stringMap(a["parts"], text),
+  };
+}
+
+/** The audit as one plain sentence and the numbers behind it. `null` audit means it has not run yet. */
+export function auditSummary(audit: GardenAudit | null): { readonly said: string; readonly files: number; readonly current: number; readonly parts: number } {
+  if (audit === null) return { said: "Not yet audited. The first check of the whole codebase runs with the next night's upkeep.", files: 0, current: 0, parts: 0 };
+  const paths = Object.keys(audit.files);
+  const current = paths.filter((p) => audit.files[p] === audit.listVersion).length;
+  const at = audit.commit === "" ? "" : ` at change ${audit.commit.slice(0, 7)}`;
+  const behind = paths.length - current;
+  const said =
+    paths.length === 0
+      ? `The whole codebase was last checked${at}.`
+      : behind === 0
+        ? `All ${paths.length} files were checked against today's list${at}.`
+        : `${current} of ${paths.length} files were checked against today's list${at}. ${behind} ${behind === 1 ? "is" : "are"} waiting for the next pass.`;
+  return { said, files: paths.length, current, parts: Object.keys(audit.parts).length };
+}

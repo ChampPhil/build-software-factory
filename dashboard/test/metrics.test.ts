@@ -167,7 +167,7 @@ describe("the live board", () => {
 
   it("maps every step to a station, with no gaps", () => {
     const steps: LiveFile["step"][] = [
-      "triage", "spec", "builder", "verifier", "gardener", "hardener", "scorer", "gate", "merge",
+      "triage", "spec", "builder", "verifier", "hardener", "scorer", "gate", "merge",
     ];
     for (const step of steps) {
       const cards = board(null, [live({ step, work_item: `wi_${step}` })]);

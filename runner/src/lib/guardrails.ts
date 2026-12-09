@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { GUARDRAIL_CHECK_PREFIX } from "@bsf/shared";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { assertValid } from "./schema.js";
 import { matchesAny } from "./ui-paths.js";
@@ -29,7 +30,7 @@ export interface Guardrail {
   readonly rule: string;
   readonly scope?: readonly string[];
   readonly why: string;
-  readonly origin: "setup" | "hardening" | "guardrail_finder" | "practice";
+  readonly origin: "setup" | "hardening" | "guardrail_finder" | "practice" | "mining";
   readonly status: "active" | "proposed";
   readonly bad?: string;
   readonly good?: string;
@@ -62,11 +63,24 @@ export function loadGuardrails(root: string): GuardrailList {
   return existsSync(path) ? parseGuardrails(readFileSync(path, "utf8")) : EMPTY_LIST;
 }
 
-export function writeGuardrails(root: string, list: GuardrailList): void {
+/** The list as the text kept in the repo: one place decides how it is written, so a list read and written again does not change. */
+export function renderGuardrailsYaml(list: GuardrailList): string {
   assertValid("guardrails", list);
+  return stringifyYaml(list, { lineWidth: 0 });
+}
+
+export function writeGuardrails(root: string, list: GuardrailList): void {
   const path = join(root, GUARDRAILS_PATH);
   mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, stringifyYaml(list, { lineWidth: 0 }));
+  writeFileSync(path, renderGuardrailsYaml(list));
+}
+
+/** Writes the list and the plain-words copy together, so neither is ever out of step with the other. */
+export function writeGuardrailsWithCopy(root: string, list: GuardrailList): void {
+  writeGuardrails(root, list);
+  const md = join(root, GUARDRAILS_MD_PATH);
+  mkdirSync(dirname(md), { recursive: true });
+  writeFileSync(md, renderGuardrailsMd(list));
 }
 
 export const activeOf = (list: GuardrailList): readonly Guardrail[] => list.guardrails.filter((g) => g.status === "active");
@@ -97,6 +111,40 @@ export function runtimePromises(list: GuardrailList, surfaces: readonly string[]
       `${g.title}. Do: ${(g.steps ?? []).join("; ")}. ` +
       `Then this must be true: ${(g.must_be_true ?? []).join("; ")}.`,
   }));
+}
+
+/**
+ * The runtime checks for these parts of the product, as the promises the verifier must answer.
+ *
+ * Each is a promise like any other, marked as a guardrail check, so the same
+ * code that asks for an answer to every promise asks for an answer to these.
+ */
+export function guardrailChecks(list: GuardrailList, surfaces: readonly string[]): readonly string[] {
+  return runtimePromises(list, surfaces).map((p) => `${GUARDRAIL_CHECK_PREFIX}${p.text}`);
+}
+
+/** A formal check whose covered code changed while its proof did not. */
+export interface UnsyncedProof {
+  readonly guardrail: Guardrail;
+  /** The changed files the proof covers. */
+  readonly files: readonly string[];
+}
+
+/**
+ * The formal checks a change may have left behind: some code a proof covers
+ * changed, and nothing in that proof's folder did. Whether the proof still
+ * holds is for the one who made the change to say; this only finds the cases.
+ */
+export function unsyncedProofs(list: GuardrailList, changed: readonly string[]): readonly UnsyncedProof[] {
+  const out: UnsyncedProof[] = [];
+  for (const g of activeOf(list)) {
+    if (g.kind !== "formal" || g.spec === undefined) continue;
+    const folder = `${g.spec.replace(/\/+$/, "")}/`;
+    if (changed.some((f) => f.startsWith(folder))) continue;
+    const files = changed.filter((f) => !f.startsWith(folder) && matchesAny(f, [...(g.scope ?? []), ...(g.covers ?? [])]));
+    if (files.length > 0) out.push({ guardrail: g, files });
+  }
+  return out;
 }
 
 const KIND_HEADS: Readonly<Record<GuardrailKind, string>> = {
@@ -166,6 +214,24 @@ export function renderGuardrailsMd(list: GuardrailList): string {
 
 /* ------------------------------------------------------------------ check */
 
+/**
+ * How many separate occasions a text lists, one per line that starts with a
+ * dash, a star or a number. A line that starts "Confirmed by" counts as two:
+ * a person who stood behind the rule is the evidence it is wanted.
+ */
+export function occasionsIn(text: string): number {
+  let n = 0;
+  for (const line of text.split(/\r?\n/)) {
+    const item = /^\s*(?:[-*+]|\d+[.)])\s+(\S.*)$/.exec(line);
+    if (item?.[1] === undefined) continue;
+    n += /^confirmed by\b/i.test(item[1]) ? 2 : 1;
+  }
+  return n;
+}
+
+/** What hardening needs before a prose rule can stand: the rule has come up twice, or a person confirmed it. */
+export const PROSE_EVIDENCE_MINIMUM = 2;
+
 export interface ToolRuleSource {
   /** Rule ids the installed packs and the repo's own checkers define, as `tool/rule`. */
   readonly rules: ReadonlySet<string>;
@@ -211,7 +277,13 @@ export function checkGuardrails(root: string, list: GuardrailList): readonly str
       listed.add(key);
       if (g.status === "active" && !tools.rules.has(key)) problems.push(`${g.id}: no rule ${g.tool.rule} exists in ${g.tool.id}'s config here`);
     }
-    if (g.kind === "formal") {
+    // An idea waiting for a person has no spec yet; it is checked when it is built.
+    if (g.kind === "prose" && g.status === "active" && g.origin === "hardening" && occasionsIn(g.why) < PROSE_EVIDENCE_MINIMUM) {
+      problems.push(
+        `${g.id}: a prose rule hardening adds must list at least ${PROSE_EVIDENCE_MINIMUM} separate occasions in its "why", one line each starting with "- " (the date and where it came up), or one line starting "- Confirmed by" and a person's name`,
+      );
+    }
+    if (g.kind === "formal" && g.status === "active") {
       const spec = join(root, g.spec ?? "");
       if (!(g.spec ?? "").startsWith(`${FORMAL_DIR}/`)) problems.push(`${g.id}: the spec must live under ${FORMAL_DIR}/`);
       else if (!existsSync(spec) || !statSync(spec).isDirectory()) problems.push(`${g.id}: the spec folder ${g.spec} does not exist`);

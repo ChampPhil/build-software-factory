@@ -231,9 +231,8 @@ export class Git {
    * Commit what changed under the state folder and push it.
    *
    * message: the commit message.
-   * Returns false when nothing changed. Two steps push to this branch at the
-   * same time (the journey list and the standard rules), so a refused push
-   * is retried on top of whatever landed first, up to five times. Throws
+   * Returns false when nothing changed. Steps can push to this branch at the
+   * same moment, so a refused push is retried on top of whatever landed first, up to five times. Throws
    * when the branch still could not be updated.
    */
   saveState(message: string): boolean {

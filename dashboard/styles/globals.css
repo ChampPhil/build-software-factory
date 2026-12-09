@@ -762,8 +762,6 @@ details.token[open] summary { margin-bottom: 1rem; }
 .signin .r .out { color: #c3c8cf; }
 
 /* Guardrails and spend */
-.corrections { list-style: none; margin: 1rem 0 0; padding: 0; display: grid; gap: 1.25rem; }
-.corrections p { margin: 0; }
 .lane-r .bar.over i { background: var(--stop); }
 .rail-bar.big { height: 14px; border-radius: 7px; }
 .chart { margin-bottom: 1rem; }

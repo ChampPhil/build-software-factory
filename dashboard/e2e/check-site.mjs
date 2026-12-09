@@ -269,6 +269,13 @@ try {
     await page.getByRole("button", { name: "Agree and build it" }).click();
     await page.getByText("nothing is saved").first().waitFor();
     ok("agreeing in the demo is refused in words");
+    await page.goto(`${base}/guardrails/`);
+    await page.getByText("Checked on every change").first().waitFor({ timeout: 10000 });
+    const guards = await page.locator("main").innerText();
+    check(/Waiting for you/.test(guards) && (await page.getByRole("button", { name: "Turn it on" }).count()) === 2, "the Guardrails page lists the two proposed guardrails with a way to turn each on");
+    check(/Checked on every change/.test(guards) && /Proven by a checker/.test(guards) && /Checked by using the app/.test(guards) && /Rules the code must live by/.test(guards), "and shows the four kinds by what they do");
+    check(/old cases? left/.test(guards) && /2 of 3 files were checked against today.s list/.test(guards), "with the old cases left and the last check of the codebase");
+    check(!/guardrails\.yaml|kind: |baselines/.test(guards), "and no internal names");
     for (const [from, to] of Object.entries(MOVED)) {
       await page.goto(base + from);
       await page.waitForURL((u) => u.pathname === to, { timeout: 5000 }).catch(() => {});

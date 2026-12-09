@@ -118,6 +118,18 @@ what changed:
   proves the chain, and a green one is what counts, so run it once after the
   fixes, not after each.
 
+### The release proof survives this computer stopping
+
+`node tests/live/requests/run.mjs v1 --repo OWNER/REPO --out FILE.json` is the
+release's one live proof (upgrade, picture, one request, doctor). It writes
+down each stage it finishes in `FILE.state.json`, beside the results. If this
+computer stops partway, the factory's work in GitHub carries on, and the same
+command with `--resume` continues from the first stage that is not finished. It
+does not repeat or pay again for the stages that are. Give `--resume` the same
+`--repo` and `--out` as the stopped run. It reads the factory's records through
+the GitHub API (one cheap, cached request per read), so it no longer needs a
+clone of the data ref in this computer's memory.
+
 ### Findings from live runs (keep these current)
 
 - **Where the time goes.** A writer step is about 8 minutes of wall clock for
@@ -196,7 +208,7 @@ change request, a push onto a factory branch, or a local session), and judged
 by the one rule in `corrections.ts`. Nothing a person says starts a paid run.
 The scheduled hardening reviews everything captured since its last pass, in
 one batch, and decides what is a correction, a practice, a repeat or noise.
-Mined corrections stay candidates until they clear the promotion bar in
+Mined corrections stay proposed guardrails until they clear the promotion bar in
 `skill/references/phase-3-guardrails.md`.
 
 ## After changing any workflow template
@@ -207,6 +219,22 @@ Run, in this order, and commit what they change: `node runner/scripts/host-varia
 `skill/assets`), then `node runner/dist/cli.js schema-surface --freeze` if a
 schema changed (`npm run schema-check` verifies it).
 
+## Cutting a release
+
+A release is one commit, then a tag. Nothing is written after the tag.
+
+1. In one commit, set the version everywhere it lives: the runner's version
+   (rebuild it with `node runner/scripts/bundle.mjs`), `skill/RUNNER_PIN`
+   (`<owner/repo> <version>`, for example `ChampPhil/build-software-factory v2.0.0`),
+   `CHANGELOG.md`, and the regenerated skill folders (`npm run bundle:skill`).
+2. Merge it, then tag that commit `vX.Y.Z` and publish the release from the tag.
+
+`skill/RUNNER_PIN` names the release that holds it, so installing from a
+release's own tag always writes the right repository, and the `runner-pin`
+test fails if its version and the runner's version differ. The daily upgrade
+finds the newest published release and its commit when it runs, so there is
+no pin to bump afterwards.
+
 ## Changing a schema
 
 `schema/SURFACE.json` holds the shape of every schema at the frozen major, and
@@ -215,8 +243,8 @@ schema changed (`npm run schema-check` verifies it).
 - An **additive** change — a new optional field — keeps the major. Re-freeze
   with `node runner/dist/cli.js schema-surface --freeze` in the same commit.
 - A **breaking** change — a field removed, an optional one becoming required,
-  a type or pattern changed — fails the check. Bump the major, write the
-  migration in `runner/src/commands/migrate.ts`, and re-freeze.
+  a type or pattern changed — fails the check. It needs a new major release of
+  the factory: raise the major, and re-freeze.
 - An **enum member added** is reported separately as widening, because a
   reader on the frozen major rejects a value it does not know. It is allowed,
   but it is not free.

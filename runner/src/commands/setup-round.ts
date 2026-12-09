@@ -23,7 +23,7 @@
  *
  *   - Round: the folder of files one writer run produced.
  *   - Focus: which job the writer was given. `journeys` writes the journey
- *     list. `standards` installs the standard rules. `recipe` writes the
+ *     list. `recipe` writes the
  *     sandbox recipe and how each saved journey is tested. `one-journey`
  *     adds a single journey to a finished setup. `amendment` changes the
  *     recipe because a role reported the sandbox could not do something.
@@ -59,14 +59,14 @@ import { REPORT_FILE, readReportFile } from "./pr-report.js";
 import { loadManifestAt, type SandboxManifest } from "./sandbox.js";
 import type { SetupStep } from "./setup-record.js";
 import {
-  GUARDRAILS_SHAPE, JOURNEY_LIST_SHAPE, NEW_JOURNEY_SHAPE, duplicateNames, journeysFromMarkdown, recipeJourneysShape,
+  JOURNEY_LIST_SHAPE, NEW_JOURNEY_SHAPE, duplicateNames, journeysFromMarkdown, recipeJourneysShape,
   renderJourneys, withSandboxTests, type Journey, type JourneysFile,
 } from "./setup-shapes.js";
 
 /** Which job the writer was given. */
-export type Focus = "journeys" | "standards" | "recipe" | "one-journey" | "amendment";
+export type Focus = "journeys" | "recipe" | "one-journey" | "amendment";
 
-const FOCUSES: readonly Focus[] = ["journeys", "standards", "recipe", "one-journey", "amendment"];
+const FOCUSES: readonly Focus[] = ["journeys", "recipe", "one-journey", "amendment"];
 
 /** What the check needs to know that is not in the round itself. */
 export interface RoundContext {
@@ -103,7 +103,6 @@ export type RoundCheck =
  */
 export function focusOf(step: SetupStep, request: string | null): Focus {
   if (step === "journeys") return "journeys";
-  if (step === "rules") return "standards";
   if (request === null || request.trim() === "") return "recipe";
   try {
     const parsed = JSON.parse(request) as { focus?: unknown };
@@ -204,17 +203,6 @@ export function checkRound(focus: Focus, dir: string, ctx: RoundContext): RoundC
     return { ok: true, journeys: file };
   }
 
-  if (focus === "standards") {
-    const read = readShaped(dir, "guardrails.json", GUARDRAILS_SHAPE);
-    if ("problems" in read) return bad(read.code, read.problems);
-    const decided = read.value as { installed: readonly unknown[] };
-    const patch = join(dir, "guardrails.patch");
-    if (decided.installed.length > 0 && (!existsSync(patch) || statSync(patch).size === 0)) {
-      return bad("missing-file", ["guardrails.json lists installed rules, and guardrails.patch is missing or empty"]);
-    }
-    return { ok: true, journeys: null };
-  }
-
   const loaded = loadManifestAt(join(dir, "manifest.json"));
   if (loaded.kind === "missing") return bad("missing-file", ["manifest.json was not written"]);
   if (loaded.kind === "invalid") return bad("shape", loaded.errors.map((e) => `manifest.json ${e}`));
@@ -294,14 +282,7 @@ export function acceptRound(focus: Focus, dir: string, stateDir: string, ctx: Ro
     if (existsSync(join(dir, name))) cpSync(join(dir, name), join(stateDir, name));
   };
 
-  if (focus === "journeys") {
-    writeFileSync(join(stateDir, "journeys.done"), "done\n");
-  } else if (focus === "standards") {
-    copy("guardrails.json");
-    if (existsSync(join(dir, "guardrails.patch"))) copy("guardrails.patch");
-    else rmSync(join(stateDir, "guardrails.patch"), { force: true });
-    writeFileSync(join(stateDir, "rules.done"), "done\n");
-  } else {
+  if (focus !== "journeys") {
     copy("manifest.json");
     copy("research-domains.txt");
     replaceFolder(join(dir, "stubs"), join(stateDir, "stubs"));

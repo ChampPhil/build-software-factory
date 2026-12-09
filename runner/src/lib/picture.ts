@@ -1,6 +1,6 @@
 /**
  * The picture of the repo: its surfaces and the context notes (feature map,
- * fundamentals, practices, history, journeys).
+ * fundamentals, history, journeys).
  *
  * An agent builds it by reading the code and proves each start command. It
  * is an observation of the code, not a setting, so it is stored on the
@@ -23,7 +23,7 @@ export const PICTURE_PATH = "context/picture.json";
 export const pictureNotePath = (part: string): string => `context/${part}.md`;
 
 /** The notes the agent writes, in the order they are shown. */
-export const PICTURE_PARTS = ["fundamentals", "feature-map", "practices", "history", "journeys"] as const;
+export const PICTURE_PARTS = ["fundamentals", "feature-map", "history", "journeys"] as const;
 export type PicturePart = (typeof PICTURE_PARTS)[number];
 
 export const DEFAULT_REFRESH_DAYS = 4;

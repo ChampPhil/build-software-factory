@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { FIREWALL_AUDIT_LOG, formatEgress, readDeniedHostsFile, type EgressReport } from "./egress.js";
 import { finishLineJourneys } from "./env-state.js";
+import { loadGuardrails } from "../lib/guardrails.js";
 import { openNetworkAt } from "../lib/settings.js";
 import { readJourneysFile } from "./journeys.js";
 import { formatPhases, MANIFEST_PATH, type TrialReport } from "./sandbox.js";
@@ -20,6 +21,7 @@ import {
   formatWalkthroughResult,
   readRequestLog,
   walkthroughTemplate,
+  expectedRuntimeChecks,
   type WalkthroughEvidence,
 } from "./walkthrough.js";
 
@@ -84,7 +86,7 @@ export function walkthroughCheckCommand(args: Args, write: (line: string, err: b
     }
     const journeys = finishLineJourneys(readJourneysFile(process.cwd()) ?? "");
     mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, `${JSON.stringify(walkthroughTemplate(journeys), null, 2)}\n`);
+    writeFileSync(file, `${JSON.stringify(walkthroughTemplate(journeys, expectedRuntimeChecks(loadGuardrails(process.cwd()))), null, 2)}\n`);
     write(`wrote a report skeleton with ${journeys.length} journey(s) to ${file}; fill in every FILL IN, then run walkthrough-check --draft`, false);
     return 0;
   }
@@ -103,6 +105,7 @@ export function walkthroughCheckCommand(args: Args, write: (line: string, err: b
     requests,
     ...(open ? {} : { egress, egressAllowed: manifest.egress, egressRefused: manifest.egressRefused }),
     notExercised: manifest.notExercised,
+    runtimeChecks: expectedRuntimeChecks(loadGuardrails(process.cwd())),
   };
   write(requests === null ? `no request log at ${requestsPath}: the app's responses were not recorded` : `request log: ${requests.length} response(s) from ${requestsPath}`, false);
   if (open) write("open network: the browser ran on the runner, so the agent firewall's log is not the app's and is not read", false);

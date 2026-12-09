@@ -1,9 +1,9 @@
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { promisify } from "node:util";
-import { candidateId } from "../lib/ids.js";
 import { LIMITS, limit } from "../lib/limits.js";
-import { originFromTime } from "../lib/candidate-rules.js";
-import type { Harness, Candidate, CandidateSource, CandidateSourceKind } from "../lib/types.js";
+import { originFromTime, ruleFromText } from "../lib/guardrail-words.js";
+import type { Guardrail, GuardrailKind } from "../lib/guardrails.js";
 import {
   ensureMemex,
   locateSessions,
@@ -144,7 +144,7 @@ export type CorrectionTarget = "repo" | "factory";
  */
 const FACTORY_SIGNALS: readonly RegExp[] = [
   /\bfactory\b/i,
-  /\b(the )?(builder|verifier|gardener|hardener|scorer|triage) (role|agent|keeps|should|is|did|never|always)\b/i,
+  /\b(the )?(builder|verifier|hardener|scorer|triage) (role|agent|keeps|should|is|did|never|always)\b/i,
   /\byou (keep|always|never) (open|opening|attach|attaching|file|filing) (a |the )?(pr|pull request|issue|screenshot|video|proof)\b/i,
   /\b(the )?(proof|screenshot|video|recording) (is|was|shows|never|just|only)\b/i,
   /\bstop (opening|filing|attaching|creating) (prs|pull requests|issues)\b/i,
@@ -217,7 +217,7 @@ export async function listSessions(opts: MineOptions): Promise<{
  * Strip anything secret-shaped before a mined turn goes anywhere.
  *
  * This is not optional and not delegated: mined text is written into the
- * repository's guardrail candidates, committed and pushed, and people paste
+ * repository's proposed guardrails, committed and pushed, and people paste
  * keys into agent chats. memex has redaction of its own, but it is applied on
  * some paths and not others, so the pass that matters is the one here —
  * immediately before the text leaves this process.
@@ -554,42 +554,35 @@ export function clusterCorrections(corrections: readonly Correction[]): readonly
     .sort((a, b) => b.occurrences - a.occurrences || b.corrections[0]!.confidence - a.corrections[0]!.confidence);
 }
 
-/* --------------------------------------------------------- guardrail candidates */
+/* ------------------------------------------------------- proposed guardrails */
 
-/**
- * What mining produces: a pending candidate whose source is whatever the
- * finder actually read (a chat, a revert, a review, a bug, a written rule).
- * The shared file's wider type is `Candidate` in lib/types.
- */
-export interface MinedCandidate extends Candidate {
-  readonly sources: readonly CandidateSource[];
-  readonly status: "pending";
+/** Normalized form for deciding whether two proposals are the same thing. */
+export function classKey(problemClass: string): string {
+  return problemClass
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .split(/\s+/)
+    // The same filter the clusterer uses, so the two agree on what counts as
+    // the same problem: "must use apiClient for network calls" and "network
+    // calls must use apiClient" differ only by the word "for".
+    .filter((w) => w.length > 3 && !NOISE.has(w))
+    .sort()
+    .join(" ");
 }
 
-/**
- * memex's source names, as its own `SourceKind` spells them, mapped to the
- * harness ids the schemas use. A name memex reports that is not here is left
- * off the candidate rather than guessed at, because `harness` is a closed enum
- * and a wrong value would make the whole candidates file invalid.
- */
-const HARNESS_BY_MEMEX_SOURCE: Readonly<Record<string, Harness>> = {
-  claude: "claude-code",
-  cursor: "cursor-cli",
-  pi: "pi",
-  kilocode: "kilo-code",
-  hermes: "hermes-agent",
-};
+/** What kind of fix a correction is asking for; a hint for whoever builds the guardrail. */
+export type ProposedFix = "api_change" | "static_rule" | "verification" | "context";
 
 /**
  * What kind of fix a correction is asking for.
  *
- * The order matters: it mirrors hardening's own ordered check (doc 06), where
- * the strongest available fix wins. A correction about a shape the code could
+ * The order matters: it mirrors hardening's own ordered check, where the
+ * strongest available fix wins. A correction about a shape the code could
  * forbid wants an API change; one about a pattern a linter could catch wants a
  * rule; one about behaviour wants a verification scenario; and only what none
- * of those can hold becomes a line of context.
+ * of those can hold becomes a rule in words.
  */
-export function proposedFix(text: string): Candidate["proposed_fix"] {
+export function proposedFix(text: string): ProposedFix {
   const t = text.toLowerCase();
   if (/\b(type|types|interface|signature|argument|parameter|return|enum|schema)\b/.test(t)) {
     return "api_change";
@@ -609,28 +602,21 @@ export function proposedFix(text: string): Candidate["proposed_fix"] {
   return "context";
 }
 
-/**
- * Which candidate source a mined record is.
- *
- * Chat turns stay agent chats. A revert, a written rule, a review, a bug,
- * or a fix that the classifier admitted keeps the source it actually came
- * from, so a reviewer can open that commit or comment.
- *
- * source: the correction's source name, such as "revert" or "cursor".
- */
-export function sourceKind(source: string): CandidateSourceKind {
-  if (source === "revert" || source === "fix_commit" || source === "prose_rule" || source === "bug") return source;
-  if (source === "review") return "review_comment";
-  return "agent_chat";
-}
+/** The kind of guardrail a fix points at. Only a hint: whoever builds the guardrail may choose another. */
+export const KIND_FOR_FIX: Readonly<Record<ProposedFix, GuardrailKind>> = {
+  static_rule: "static",
+  verification: "runtime",
+  api_change: "prose",
+  context: "prose",
+};
 
 /**
- * A short title for a practice, kept beside the source quote.
+ * A short title for a proposal.
  *
  * Markdown and wrapping quotes come off. The title is the first sentence,
- * cut at 72 characters, so a person can scan it without reading the quote.
+ * cut at 72 characters, so a person can scan it.
  *
- * quote: the source sentence, which is also stored unchanged on the candidate.
+ * quote: the source sentence.
  */
 export function practiceTitle(quote: string): string {
   const words = quote
@@ -645,39 +631,43 @@ export function practiceTitle(quote: string): string {
   return short.charAt(0).toUpperCase() + short.slice(1);
 }
 
-/** Turn clustered corrections into candidates the hardener can act on. */
-export function candidatesFrom(
-  clusters: readonly CorrectionCluster[],
-  now: string,
-): readonly MinedCandidate[] {
-  return clusters.map((cl, i) => {
+/** How many places a proposal says it came from. */
+const MAX_PLACES = 3;
+
+/** A guardrail id a person can read: the title's words and a short stamp of the problem, so the same problem gets the same id. */
+export function proposalId(title: string, key: string): string {
+  const words = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/g, "");
+  const stamp = createHash("sha1").update(key).digest("hex").slice(0, 6);
+  return `${words === "" ? "idea" : words}-${stamp}`;
+}
+
+/**
+ * Turn clustered corrections into proposed guardrails: ideas waiting for a
+ * person to accept them, which hardening builds and proves once they do.
+ *
+ * What is written is the rule and where it came from (a day, a kind of
+ * session), never what the person typed to their agent.
+ */
+export function proposalsFrom(clusters: readonly CorrectionCluster[]): readonly Guardrail[] {
+  return clusters.map((cl) => {
     const times = cl.corrections.map((c) => c.at).filter((a): a is string => a !== null).sort();
-    const quotes = cl.corrections.slice(0, 5);
     const enforced = cl.corrections.map((c) => c.enforcement).filter((e) => e !== undefined);
     const sameEnforcement = enforced.length === cl.corrections.length && enforced.every((e) => e === enforced[0]);
+    const fix = sameEnforcement ? enforced[0]! : proposedFix(cl.corrections.map((c) => c.text).join(" "));
+    const factorySide = correctionTarget(cl.corrections.map((c) => c.text).join(" ")).target === "factory";
+    const title = practiceTitle(cl.theme);
+    const places = [...new Set(cl.corrections.map((c) => originFromTime(c.at)))].slice(0, MAX_PLACES);
+    const span = times[0] === undefined ? "" : times[0].slice(0, 10) === times[times.length - 1]?.slice(0, 10) ? ` on ${times[0].slice(0, 10)}` : ` between ${times[0].slice(0, 10)} and ${times[times.length - 1]?.slice(0, 10)}`;
     return {
-      id: candidateId((Date.parse(now) || Date.now()) + i),
-      problem_class: cl.theme,
-      title: practiceTitle(cl.theme),
-      occurrences: cl.occurrences,
-      ...(times[0] === undefined ? {} : { first_seen: times[0] }),
-      ...(times[times.length - 1] === undefined ? {} : { last_seen: times[times.length - 1] }),
-      sources: quotes.map((c) => {
-        const harness = HARNESS_BY_MEMEX_SOURCE[c.source];
-        return {
-          kind: sourceKind(c.source),
-          ...(harness === undefined ? {} : { harness }),
-          session: c.session,
-          // The person's words stay on their machine. The repo gets where the rule came from, never the text.
-          origin: originFromTime(c.at),
-          ...(c.at === null ? {} : { at: c.at }),
-        };
-      }),
-      proposed_fix: sameEnforcement ? enforced[0]! : proposedFix(cl.corrections.map((c) => c.text).join(" ")),
-      // The cluster's own text decides, not one member's: a theme is what the
-      // corrections have in common.
-      target: correctionTarget(cl.corrections.map((c) => c.text).join(" ")).target,
-      status: "pending" as const,
+      id: proposalId(title, classKey(cl.theme)),
+      kind: KIND_FOR_FIX[fix],
+      title,
+      rule: ruleFromText(cl.theme) ?? title,
+      why:
+        `People corrected an agent about this ${cl.occurrences} time${cl.occurrences === 1 ? "" : "s"}${span} (${places.join("; ")}).` +
+        (factorySide ? " It may be about the factory itself rather than this repository." : ""),
+      origin: "mining" as const,
+      status: "proposed" as const,
     };
   });
 }

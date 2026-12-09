@@ -253,10 +253,10 @@ export class GitHubClient {
     return repo.default_branch;
   }
 
-  /** Accept or reject a guardrail candidate. The factory's intake records it and, for accept, starts hardening on it. */
-  async decideCandidate(id: string, decision: "accept" | "reject"): Promise<void> {
+  /** Accept or reject a proposed guardrail. The factory's intake records it and, for accept, starts the change that turns it on. */
+  async decideGuardrail(id: string, decision: "accept" | "reject"): Promise<void> {
     await this.dispatchWorkflow("factory-intake.yml", await this.defaultBranch(), {
-      kind: decision === "accept" ? "candidate_accept" : "candidate_reject",
+      kind: decision === "accept" ? "guardrail_accept" : "guardrail_reject",
       title: id,
     });
   }

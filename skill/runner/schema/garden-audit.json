@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://build-software-factory.dev/schema/garden-audit.json",
+  "title": "Garden audit record",
+  "description": "What the nightly gardening run has already checked, so each night pays only for what changed. Kept on the data ref at garden/audit.json. For every file read against the prose rules it holds the file's hash and which version of the rules it was read against; for every part of the product it holds the commit whose runtime checks last all held. Setup writes it once, saying everything was checked at HEAD.",
+  "type": "object",
+  "required": ["schema", "commit", "list_version", "files", "parts"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "garden-audit/1" },
+    "commit": {
+      "type": "string",
+      "minLength": 7,
+      "description": "The commit at which the static tools and every formal check last passed. Formal checks whose spec or covered code changed after it run again."
+    },
+    "list_version": {
+      "type": "string",
+      "minLength": 1,
+      "description": "A short fingerprint of the active guardrail list at the last full audit."
+    },
+    "audited_at": { "$ref": "_common.json#/$defs/timestamp" },
+    "files": {
+      "type": "object",
+      "description": "Per file read against the prose rules: the hash that was checked and the fingerprint of the prose rules that apply to the file. A file is read again only when its hash changed or its fingerprint did.",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["hash", "list_version"],
+        "additionalProperties": false,
+        "properties": {
+          "hash": { "type": "string", "minLength": 1 },
+          "list_version": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "parts": {
+      "type": "object",
+      "description": "Per part of the product (a surface, as named in the picture): the commit at which every runtime check for it last held.",
+      "additionalProperties": { "type": "string", "minLength": 7 }
+    },
+    "last_run": {
+      "type": "object",
+      "description": "What the last night did, in words the dashboard can show as they are. Anything the night's budget could not cover stays recorded here and goes first next run.",
+      "required": ["at", "found", "filed", "waiting"],
+      "additionalProperties": false,
+      "properties": {
+        "at": { "$ref": "_common.json#/$defs/timestamp" },
+        "found": { "type": "integer", "minimum": 0, "description": "Confirmed violations of every kind." },
+        "filed": { "type": "integer", "minimum": 0, "description": "Cleanup items filed for them." },
+        "waiting": { "type": "integer", "minimum": 0, "description": "Files and parts of the product the night could not get to." },
+        "note": { "type": "string", "description": "One plain sentence saying what is left and that it goes first next run." }
+      }
+    }
+  }
+}

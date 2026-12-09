@@ -7,7 +7,7 @@ export type Harness = "claude-code" | "cursor-cli" | "kilo-code" | "pi" | "herme
  * filed for a person and never dispatched (fix 8).
  */
 export type Pipeline = "product_work" | "gardening" | "hardening" | "definition" | "conflict" | "factory_health";
-export type Role = "triage" | "spec" | "builder" | "verifier" | "gardener" | "hardener" | "scorer";
+export type Role = "triage" | "spec" | "builder" | "verifier" | "hardener" | "scorer";
 export type TriggerClass = "request" | "dev_event" | "signal" | "scheduled" | "self";
 export type Association = "OWNER" | "MEMBER" | "COLLABORATOR" | "CONTRIBUTOR" | "FIRST_TIME_CONTRIBUTOR" | "NONE";
 
@@ -33,11 +33,6 @@ export interface Policy {
   readonly pipelines: Readonly<Record<string, { readonly may_change: readonly ChangeKind[]; readonly requires?: "trusted_human_approval" }>>;
   /** Kept so older settings files still load. Test edits are ordinary code: nothing reads this. */
   readonly tests: { readonly declared_edits: "required" | "off" };
-  readonly runner_upgrades?: {
-    readonly author?: string;
-    readonly may_change?: "runner_pin";
-    readonly requires?: "trusted_human_approval";
-  };
   readonly weakening: {
     readonly requires: "trusted_human_approval";
     readonly detects: readonly WeakeningKind[];
@@ -46,8 +41,8 @@ export interface Policy {
   /**
    * The repo's own prose: the files its owners write for agents. Absent, the
    * factory resolves the names agents already read (`AGENTS.md` and friends).
-   * `targets` adds paths a repo keeps somewhere of its own; it is also the list
-   * hardening may write a practice into, and `.factory/` is never eligible.
+   * `targets` adds paths a repo keeps somewhere of its own; `.factory/` is
+   * never eligible.
    */
   readonly prose?: {
     readonly targets?: readonly string[];
@@ -108,7 +103,7 @@ export interface PullRequestFacts {
   readonly changed_files: readonly string[];
   readonly reviews: readonly Review[];
   readonly draft: boolean;
-  /** The PR's description, for the evidence a prose practice has to carry. */
+  /** The PR's description. */
   readonly body?: string | null;
   /** Set for factory PRs; absent on human PRs. */
   readonly pipeline?: Pipeline;
@@ -140,70 +135,3 @@ export interface PullRequestFacts {
   };
 }
 
-/**
- * A guardrail candidate as `candidates.json` holds it — wider than what
- * mining produces, because the shared file also carries candidates from the
- * repository's own history, from reviews and from escalations, and carries
- * the status a human gave them.
- */
-export type CandidateSourceKind =
-  | "agent_chat"
-  | "review_comment"
-  | "revert"
-  | "fix_commit"
-  | "bug"
-  | "prose_rule"
-  | "escalation"
-  | "review_failure";
-
-export interface CandidateSource {
-  readonly kind: CandidateSourceKind;
-  readonly harness?: Harness;
-  readonly session?: string;
-  /** Legacy. Never written now; see `origin`. */
-  readonly quote?: string;
-  /** Where the rule came from, in neutral words: never the person's own text. */
-  readonly origin?: string;
-  readonly pr?: number;
-  readonly commit?: string;
-  readonly issue?: number;
-  readonly path?: string;
-  readonly at?: string;
-}
-
-export interface Candidate {
-  readonly id: string;
-  readonly problem_class: string;
-  /**
-   * A short name for an installed practice, kept beside the source quote.
-   * The quote stays in `sources`; this is the few words a person scans.
-   */
-  readonly title?: string;
-  /**
-   * The rule in plain words. This is what a person reads first; their own
-   * words stay in `sources` and are shown below it as where it came from.
-   */
-  readonly rule?: string;
-  readonly occurrences: number;
-  readonly first_seen?: string;
-  readonly last_seen?: string;
-  readonly sources: readonly CandidateSource[];
-  readonly proposed_fix: "api_change" | "static_rule" | "verification" | "context";
-  readonly status: "pending" | "accepted" | "rejected" | "installed";
-  /**
-   * Whether this is about the repository or about the factory itself. Nothing
-   * routes on it yet; it is recorded so the question can be asked of history
-   * rather than re-mined, and so a person can see which of their guardrails
-   * are really factory bugs wearing a local disguise.
-   */
-  readonly target?: "repo" | "factory";
-  readonly installed_as?: string | null;
-  readonly critical_logic?: boolean;
-  /** Who submitted it with `bsf contribute-corrections`; absent if setup mined it. */
-  readonly contributed_by?: string | null;
-}
-
-export interface CandidatesFile {
-  readonly schema: "candidates/1";
-  readonly candidates: readonly Candidate[];
-}

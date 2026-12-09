@@ -376,7 +376,7 @@ function SignedIn({
     pulls: pulls.state === "ready" ? pulls.data : null,
     issues: issues.state === "ready" ? issues.data : null,
     open: ledger.state === "ready" ? (ledger.data?.open ?? []) : null,
-    pendingCandidates: guardrails.state === "ready" ? (guardrails.data.candidates?.candidates ?? []).filter((c) => c.status === "pending").map((c) => c.id) : null,
+    pendingGuardrails: guardrails.state === "ready" ? (guardrails.data.list ?? []).filter((g) => g.status === "proposed").map((g) => g.id) : null,
     refreshedAt,
   };
   const heldNow = useRef(heldData);
@@ -465,7 +465,7 @@ function SignedIn({
     ledger: ledgerData,
     pulls: pulls.state === "ready" ? pulls.data : [],
     issues: issues.state === "ready" ? issues.data : [],
-    candidates: guardrails.state === "ready" ? (guardrails.data.candidates?.candidates ?? []) : [],
+    proposed: guardrails.state === "ready" ? (guardrails.data.list ?? []).filter((g) => g.status === "proposed") : [],
     live: { active: settled?.active ?? [], stalled: settled?.stalled ?? [] },
     verdicts: verdicts.state === "ready" ? verdicts.data : {},
   });
@@ -785,7 +785,7 @@ function Palette({ onClose, onCompose }: { onClose: () => void; onCompose: () =>
     { label: "Settings", hint: "Factory", run: go("/factory/#settings") },
     { label: "Standing goals", hint: "Factory", run: go("/factory/#goals") },
     { label: "Workflows", hint: "Factory", run: go("/factory/#workflows") },
-    { label: "Rules it could add", hint: "Guardrails", run: go("/guardrails/") },
+    { label: "Guardrails waiting for you", hint: "Guardrails", run: go("/guardrails/") },
     ...requests.map((r) => ({
       label: r.title,
       hint: `${r.issue === null ? r.id : `#${r.issue}`}, ${statusName(r.status).toLowerCase()}`,

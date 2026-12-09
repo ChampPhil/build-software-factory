@@ -7,7 +7,7 @@ schema: role/1
 id: briefer
 purpose: >-
   Write the briefing a person reads before the diff: a long, exact account of what changed and why, diagrams, and the evidence worth looking at.
-reads_context: [feature-map, fundamentals, practices]
+reads_context: [feature-map, fundamentals]
 tools: [read]
 prompt: |
   See .github/workflows/factory-role-briefer.md, which holds this role's prompt

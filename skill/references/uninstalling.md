@@ -84,9 +84,7 @@ themselves. Do not print the command as an optional follow-up.
    ```
 
    That deletes the machinery files in the checkout, including issue forms
-   whose name and description are still the factory's, and the factory's
-   entry in `.github/dependabot.yml` (the file goes only when that entry
-   was the whole of it). It deletes the whole `.factory/` folder on this
+   whose name and description are still the factory's. It deletes the whole `.factory/` folder on this
    computer, including files git never tracked. The command also removes the correction
    hook from each coding agent that has it (Claude Code, Cursor, Pi, Kilo
    Code, Hermes Agent). Only the factory's own entry goes; the rest of each

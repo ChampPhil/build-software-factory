@@ -94,9 +94,8 @@ export const COMMAND_NEEDS: Readonly<Record<string, CommandNeeds>> = {
   media: LOCAL("it prepares the media tools on the machine it runs on"),
   "scan-asset-hosts": LOCAL("it reads the checkout"),
   "prose-budget": LOCAL("it reads the checkout"),
+  "agent-block": LOCAL("it writes a short note into files in the checkout and never calls GitHub"),
   "schema-surface": LOCAL("it reads the runner's own schemas"),
-  "retitle-guardrails": LOCAL("it rewrites a file it is given"),
-  "strip-guardrail-quotes": LOCAL("it rewrites a file it is given"),
   guardrails: LOCAL("it reads the checkout and the files it is given"),
   "recompile-prepare": LOCAL("it prepares files in the checkout"),
   browser: LOCAL("it starts a browser on the machine it runs on"),
@@ -115,14 +114,12 @@ export const COMMAND_NEEDS: Readonly<Record<string, CommandNeeds>> = {
   doctor: LOCAL("it is the check a developer runs to see what is missing, so it cannot require it"),
   context: LOCAL("it reads the checkout"),
   practice: LOCAL("it reads the checkout"),
-  migrate: LOCAL("it rewrites files in the checkout"),
   watch: LOCAL("it prints a live run's state on a developer's machine"),
   live: LOCAL("it starts and stops the live reporter on the machine it runs on, and mints its own token"),
   setup: LOCAL("it runs the setup agent's steps; each sub-command that talks to GitHub says so below"),
   sandbox: LOCAL("it works on the checkout and the machine; each sub-command that talks to GitHub says so below"),
   env: LOCAL("it reads the checkout; each sub-command that talks to GitHub says so below"),
   picture: LOCAL("it reads the picture files; each sub-command that talks to GitHub says so below"),
-  rules: LOCAL("it reads the checkout"),
   policy: ON_GITHUB,
   spec: LOCAL("it checks a spec file it is given"),
   "spec check": { needs: [], nothing: "the agent runs it in its sandbox on a draft it wrote", files: [{ flag: "file", kind: "file", why: "it checks the spec draft the agent wrote there" }] },
@@ -147,6 +144,7 @@ export const COMMAND_NEEDS: Readonly<Record<string, CommandNeeds>> = {
   comment: ON_GITHUB,
   retry: ON_GITHUB,
   dispatch: ON_GITHUB,
+  request: ON_GITHUB,
   brainstorm: ON_GITHUB,
   talk: { needs: [TOKEN_OR_APP_KEY_NEED, MODEL_KEY_NEED] },
   uninstall: ON_GITHUB,
@@ -158,8 +156,6 @@ export const COMMAND_NEEDS: Readonly<Record<string, CommandNeeds>> = {
   "fetch-gate-failures": ON_GITHUB,
   "fetch-artifact": ON_GITHUB,
   "store-media": ON_GITHUB,
-  "garden-scan": ON_GITHUB,
-  "garden-file": ON_GITHUB,
   "harden-context": ON_GITHUB,
   "review-collect": ON_GITHUB,
   "review-write": ON_GITHUB,
@@ -167,6 +163,7 @@ export const COMMAND_NEEDS: Readonly<Record<string, CommandNeeds>> = {
 
   // ---- sub-commands that differ from their command
   "budget measure": LOCAL("it adds up the step's cost from files on the runner"),
+  "garden check": LOCAL("it runs the repo's own tools on the runner and holds no token"),
   // It mints its own token from the App's key, so it needs the App, not a token.
   "live start": {
     needs: [
@@ -182,6 +179,9 @@ export const COMMAND_NEEDS: Readonly<Record<string, CommandNeeds>> = {
   "picture write": ON_GITHUB,
   "picture due": ON_GITHUB,
   "picture collect": ON_GITHUB,
+  "guardrail-finder": LOCAL("the agent and the runner both use it; each sub-command that talks to GitHub says so below"),
+  "guardrail-finder collect": LOCAL("it reads the checkout and the guardrail list"),
+  "guardrail-finder file": ON_GITHUB,
   // `--trial FILE` only prints where a trial's time went; without it the report goes to GitHub.
   // Planning reads GitHub (the newest release, the open pull request), and the pull request step writes to it.
   // Applying only reads a release folder and writes this checkout, so it is given no token at all.

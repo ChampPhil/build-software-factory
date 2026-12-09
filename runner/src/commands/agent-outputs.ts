@@ -13,14 +13,16 @@ import { sandboxCheck } from "./sandbox-check.js";
 import { inadequacyProblems } from "./sandbox.js";
 import { specCheckProblems } from "./spec-check.js";
 import { triageProblems } from "./run-lifecycle.js";
-import { pickProblems, scoreProblems } from "./role-steps.js";
+import { scoreProblems } from "./role-steps.js";
 import { walkthroughCheckCommand } from "./sandbox-cli.js";
 import { checkSurfaces, diskRepo, isCatchAll, loadContext, snapshotReader, type DraftSurface } from "../lib/picture.js";
 import { ifBroken } from "../lib/factory-fault.js";
+import { GUARDRAILS_PATH, listFromText, unsyncedProofs, type GuardrailList } from "../lib/guardrails.js";
 import { missingCaptures, touchedSurfaces, type SurfaceRef } from "../lib/acceptance.js";
 import { listFiles, SURFACE_KINDS } from "../lib/surfaces.js";
 import type { SpecLike } from "./spec-gate.js";
 import type { Journey } from "./setup-shapes.js";
+import { proposalProblems } from "./guardrail-finder.js";
 
 /**
  * Every JSON file an agent writes, in one table.
@@ -40,7 +42,7 @@ import type { Journey } from "./setup-shapes.js";
 export const AGENT_ROOT = "/tmp/gh-aw/agent/bsf";
 
 /** The roles that write files, as `bsf check --role` names them. */
-export const OUTPUT_ROLES = ["builder", "hardener", "verifier", "briefer", "spec", "triage", "gardener", "scorer", "picture", "setup", "walkthrough"] as const;
+export const OUTPUT_ROLES = ["builder", "hardener", "verifier", "briefer", "spec", "triage", "scorer", "picture", "guardrail-finder", "setup", "walkthrough"] as const;
 export type OutputRole = (typeof OUTPUT_ROLES)[number];
 
 /** One thing wrong with a file, ready to print. */
@@ -55,6 +57,10 @@ export interface Fault {
 interface Ctx {
   /** The surfaces this change touches; read from the picture of the repo and the checkout unless a test says. */
   readonly touched: () => Promise<readonly SurfaceRef[]>;
+  /** The files this branch changed against the default branch, or null when that cannot be told. */
+  readonly changed: () => string[] | null;
+  /** The repository's guardrail list, as the checkout holds it. */
+  readonly guardrails: () => GuardrailList;
   readonly root: string;
   readonly role: OutputRole;
   /** The file, relative to the root. */
@@ -79,6 +85,8 @@ interface Spot {
   readonly breakdowns?: Breakdowns;
   /** For a report: it must answer every promise the work item carries (read from `spec.json`). */
   readonly answersEveryPromise?: boolean;
+  /** For a report: code a formal guardrail covers changed and its proof did not, so the report must say the proof still holds. */
+  readonly proofSync?: boolean;
 }
 
 export interface OutputSpec {
@@ -117,6 +125,9 @@ const ANSWER_HINT =
   'Each answer is exactly one of: { "promise", "answer": "holds", "seen": "directly" or "tests", "evidence": "what you did and saw", "files"? } or { "promise", "answer": "broken", "why", "files"? } or { "promise", "answer": "not_checked", "why" }. "why" belongs to broken and not_checked; "evidence" and "seen" belong to holds.';
 const PROBLEM_HINT =
   'Each problem is { "what", "where"?, "expected"?, "observed"?, "promise"?, "files"?, "blocks": true or false, "next": "retry" or "needs_person", "need": required when next is "needs_person" }. "next" is just the word, never an object.';
+
+/** A file's text, or null when it is not there. */
+const readIf = (abs: string): string | null => (existsSync(abs) ? readFileSync(abs, "utf8") : null);
 
 const readJson = (abs: string): { readonly doc: unknown } | { readonly bad: string } => {
   try {
@@ -160,9 +171,40 @@ async function reportRules(doc: unknown, ctx: Ctx): Promise<readonly string[]> {
       if (!said.has(p.trim().replace(/\s+/g, " ").toLowerCase())) out.push(`the promise "${p.slice(0, 120)}" has no answer. Add one: holds, broken or not_checked`);
     }
   }
+  if (spot?.proofSync === true) out.push(...proofSyncProblems(r.focus ?? [], ctx));
   const mode = spot?.breakdowns ?? "none";
   if (mode === "own") for (const p of checkBreakdownDir(ctx.dir, changedSince(null))) out.push(`the breakdowns fall short: ${p}`);
   if (mode === "brief") for (const p of checkBriefDir(ctx.dir, join(ctx.root, "brief-context"))) out.push(`the briefing is incomplete: ${p}`);
+  return out;
+}
+
+/**
+ * Code a formal guardrail covers changed, and its proof did not.
+ *
+ * The change may be right (the proof still holds as it is) or the proof may
+ * be stale. Only the one who made it can say which, so each case is listed
+ * and the report must say it: a key thing to focus on whose title starts
+ * "Proof still holds" and which names the guardrail and why. Changing the proof
+ * in the same pull request is the other way to clear it.
+ */
+function proofSyncProblems(focus: readonly { readonly title?: string; readonly detail?: string }[], ctx: Ctx): readonly string[] {
+  const list = ctx.guardrails();
+  if (!list.guardrails.some((g) => g.kind === "formal" && g.status === "active")) return [];
+  const changed = ctx.changed();
+  if (changed === null || changed.length === 0) return [];
+  const said = focus
+    .filter((f) => (f.title ?? "").trim().toLowerCase().startsWith("proof still holds"))
+    .map((f) => `${f.title ?? ""} ${f.detail ?? ""}`.toLowerCase());
+  const out: string[] = [];
+  for (const u of unsyncedProofs(list, changed)) {
+    if (said.some((t) => t.includes(u.guardrail.title.toLowerCase()) || t.includes(u.guardrail.id.toLowerCase()))) continue;
+    const files = u.files.slice(0, 3).join(", ") + (u.files.length > 3 ? ` and ${u.files.length - 3} more` : "");
+    out.push(
+      `${files} is covered by the proof "${u.guardrail.title}", and nothing in that proof (${u.guardrail.spec ?? ""}) changed in this branch. ` +
+        `If the proof still holds, add a key thing to focus on whose title starts "Proof still holds" and whose text names "${u.guardrail.title}" and says why. ` +
+        "If it does not hold, change the proof in this pull request",
+    );
+  }
   return out;
 }
 
@@ -215,8 +257,8 @@ export const REGISTRY: readonly OutputSpec[] = [
     id: "pr-report",
     about: "the account of the work a person reads on the pull request",
     spots: {
-      builder: { path: `${REPORT_DIRS.builder}/report.json`, breakdowns: "own" },
-      hardener: { path: `${REPORT_DIRS.hardener}/report.json`, breakdowns: "own" },
+      builder: { path: `${REPORT_DIRS.builder}/report.json`, breakdowns: "own", proofSync: true },
+      hardener: { path: `${REPORT_DIRS.hardener}/report.json`, breakdowns: "own", proofSync: true },
       verifier: { path: `${REPORT_DIRS.verifier}/report.json`, answersEveryPromise: true },
       briefer: { path: `${REPORT_DIRS.briefer}/report.json`, breakdowns: "brief" },
       setup: { path: `${REPORT_DIRS.setup}/report.json`, breakdowns: "none" },
@@ -260,18 +302,18 @@ export const REGISTRY: readonly OutputSpec[] = [
     rules: (doc) => triageProblems(doc),
   },
   {
-    id: "picks",
-    about: "the clean-up work the gardener chose tonight",
-    spots: { gardener: { path: "picks.json" } },
-    shape: '{ "picks": [{ "problem_class": "one line", "kind": "baselined_violations" | "untested_recent_behaviour" | "principle_drift", "occurrences": 3, "files": ["a.ts"], "detail": "why", "hand_off_to_hardening": false }] }',
-    rules: (doc, ctx) => pickProblems(doc, maxPicks(ctx.root)),
-  },
-  {
     id: "scores",
     about: "the scorer's grades, one record per run and criterion",
     spots: { scorer: { path: "scores.json" } },
     shape: '{ "scores": [{ "run": "run_...", "role": "builder", "area": "src/x", "criterion": "...", "score": 2, "tag": "from the rubric", "detail": "one sentence" }] }',
     rules: (doc) => scoreProblems(doc),
+  },
+  {
+    id: "finder-proposals",
+    about: "the guardrails the finder proposes for parts of the product that have none",
+    spots: { "guardrail-finder": { path: "finder/proposals.json" } },
+    shape: '{ "proposals": [{ "kind": "static" | "formal" | "runtime" | "prose", "title": "a few plain words", "rule": "what the code must keep or never do", "why": "what could go wrong without it", "scope": ["src/x/**"] }] }',
+    rules: (doc) => proposalProblems(doc),
   },
   {
     id: "picture-draft",
@@ -315,14 +357,14 @@ export const REGISTRY: readonly OutputSpec[] = [
   },
   {
     id: "setup-round",
-    about: "the setup round's other files: the journey list, the standard rules, one new journey, the recipe's journeys",
-    spots: { setup: { path: "setup/journeys.json", also: ["setup/guardrails.json", "setup/new-journey.json", "setup/recipe-journeys.json"], own: true } },
-    shape: "the file the amend's focus asks for: journeys.json, guardrails.json, new-journey.json or recipe-journeys.json",
+    about: "the setup round's other files: the journey list, one new journey, the recipe's journeys",
+    spots: { setup: { path: "setup/journeys.json", also: ["setup/new-journey.json", "setup/recipe-journeys.json"], own: true } },
+    shape: "the file the amend's focus asks for: journeys.json, new-journey.json or recipe-journeys.json",
     rules: setupRules,
   },
   {
     id: "walkthrough",
-    about: "the account of every journey clicked through in the running app",
+    about: "the account of every journey clicked through, and every runtime check answered, in the running app",
     spots: { walkthrough: { path: "walkthrough/report.json" } },
     shape: "the skeleton `bsf sandbox walkthrough-check --template` writes, with every FILL IN replaced",
     rules: (_doc, ctx) => {
@@ -383,15 +425,6 @@ export async function touchedHere(
   }
 }
 
-/** The most picks tonight allows, from the file the gardener is handed. */
-function maxPicks(root: string): number | undefined {
-  const file = join(root, "garden-budget.json");
-  if (!existsSync(file)) return undefined;
-  const read = readJson(file);
-  const n = "doc" in read ? (read.doc as { max_prs?: unknown } | null)?.max_prs : undefined;
-  return typeof n === "number" ? n : undefined;
-}
-
 /** Which kinds of file a role writes. */
 export function outputsOf(role: OutputRole): readonly { readonly spec: OutputSpec; readonly spot: Spot }[] {
   return REGISTRY.flatMap((spec) => {
@@ -432,7 +465,11 @@ const longest = (hints: Readonly<Record<string, string>> | undefined, pointer: s
 export async function checkRole(
   role: OutputRole,
   root: string = AGENT_ROOT,
-  deps: { readonly touched?: () => Promise<readonly SurfaceRef[]> } = {},
+  deps: {
+    readonly touched?: () => Promise<readonly SurfaceRef[]>;
+    readonly changed?: () => string[] | null;
+    readonly guardrails?: () => GuardrailList;
+  } = {},
 ): Promise<readonly (Fault & { readonly shape: string })[]> {
   const out: (Fault & { readonly shape: string })[] = [];
   for (const { spec, spot } of outputsOf(role)) {
@@ -448,7 +485,7 @@ export async function checkRole(
       add(read.bad);
       continue;
     }
-    const ctx: Ctx = { root, role, rel: spot.path, dir: dirname(abs), abs, touched: deps.touched ?? touchedHere };
+    const ctx: Ctx = { root, role, rel: spot.path, dir: dirname(abs), abs, touched: deps.touched ?? touchedHere, changed: deps.changed ?? (() => changedSince(null)), guardrails: deps.guardrails ?? (() => listFromText(readIf(join(process.cwd(), GUARDRAILS_PATH)))) };
     if (spec.schema !== undefined && present) {
       const checked = validate(spec.schema, read.doc);
       if (!checked.ok) {

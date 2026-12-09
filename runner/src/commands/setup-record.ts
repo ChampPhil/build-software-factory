@@ -3,8 +3,8 @@
  *
  * WHY THIS EXISTS
  *
- * Setup is a chain of separate GitHub workflows: the journey list and the
- * standard rules, then the recipe, then the boot, then the pull request. When
+ * Setup is a chain of separate GitHub workflows: the journey list, then the
+ * recipe, then the boot, then the pull request. When
  * one of them failed, the only thing written down was a fixed sentence such
  * as "the recipe was not saved". The real reason (which journey was missing,
  * which build step broke) stayed in a log nobody was pointed at. The step
@@ -55,15 +55,14 @@ export const MAX_FAILURES = 3;
 /** The longest failure detail that is kept. Longer text keeps its start and its end. */
 const MAX_DETAIL = 6000;
 
-export type SetupStep = "start" | "journeys" | "rules" | "recipe" | "boot" | "pr";
+export type SetupStep = "start" | "journeys" | "recipe" | "boot" | "pr";
 
-export type SetupStage = "not-started" | "settings" | "journeys-and-rules" | "recipe" | "boot" | "pr" | "done" | "stopped";
+export type SetupStage = "not-started" | "settings" | "journeys" | "recipe" | "boot" | "pr" | "done" | "stopped";
 
 /** The workflow that runs each step. */
 export const STEP_WORKFLOW: Readonly<Record<SetupStep, string>> = {
   start: "factory-setup.yml",
   journeys: "factory-setup-journeys.yml",
-  rules: "factory-setup-rules.yml",
   recipe: "factory-setup-recipe.yml",
   boot: "factory-setup-boot.yml",
   pr: "factory-setup-pr.yml",
@@ -226,7 +225,7 @@ export function noteSuccess(record: SetupRecord, step: SetupStep, now: string): 
 const STAGE_NAMES: Readonly<Record<SetupStage, string>> = {
   "not-started": "not started",
   settings: "the settings (step 1 of 5)",
-  "journeys-and-rules": "the journey list and the standard rules (step 2 of 5)",
+  journeys: "the journey list (step 2 of 5)",
   recipe: "the recipe (step 3 of 5)",
   boot: "the boot (step 4 of 5)",
   pr: "the pull request (step 5 of 5)",

@@ -53,7 +53,7 @@ function emptyIndex(repo, now) {
     metrics: { window_days: 30, runs: 0, merged: 0, escalated: 0, by_pipeline: {} },
     daily: [],
     recent_runs: [],
-    guardrails: { rules: 0, baselined: 0, coverage_floor_pct: 0, candidates_pending: 0 },
+    guardrails: { rules: 0, baselined: 0, coverage_floor_pct: 0, proposals_pending: 0 },
     health: { gardening_schedule_active: true, lock_files_current: true },
     _repo: repo,
   };

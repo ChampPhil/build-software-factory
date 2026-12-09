@@ -110,7 +110,7 @@ flowchart TD
 
 Product work, gardening, and hardening start with you merging, until you turn that pipeline's switch on. Setup's own pull requests are the exception, and setup asks you first, before anything is installed: merge them automatically once checks pass (recommended), or merge them yourself.
 
-The monthly budget defaults to **$35**, split into product work 60%, gardening 25%, and reviews and practices 15%. Before any agent step starts, the factory reserves the most that step could cost. The step starts only when the month's spend, the reservations already held, and this step's reservation all fit. The mechanism is in [Budget](docs/Budget.md). The agents that do this work run on Claude Code, the harness whose spend that cap is proven to stop ([Architecture](docs/Architecture.md)).
+The monthly budget defaults to **$35**, split into product work 60%, gardening 25%, and reviews and benchmarks 15%. Before any agent step starts, the factory reserves the most that step could cost. The step starts only when the month's spend, the reservations already held, and this step's reservation all fit. The mechanism is in [Budget](docs/Budget.md). The agents that do this work run on Claude Code, the harness whose spend that cap is proven to stop ([Architecture](docs/Architecture.md)).
 
 On a public repository or a paid plan, GitHub can require the checks. On a free private repository the factory watches main after each push. The table is in [Security](docs/Security.md).
 

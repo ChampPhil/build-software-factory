@@ -5,7 +5,7 @@ import { describe, it, expect } from "vitest";
 import {
   scoreCorrection, redact, parseHits, clusterCorrections, mineCorrections,
   memexAvailable, CORRECTION_THRESHOLD, type Correction,
-  candidatesFrom, proposedFix, listSessions, type MineOptions,
+  proposalsFrom, proposedFix, listSessions, type MineOptions,
 } from "../src/commands/mine.js";
 import { encodeClaudeProject, encodeCursorProject } from "../src/commands/mine-stores.js";
 import { assertValid } from "../src/lib/schema.js";
@@ -367,7 +367,7 @@ describe("memexAvailable", () => {
   });
 });
 
-describe("candidates from corrections", () => {
+describe("proposed guardrails from corrections", () => {
   const cluster = (texts: string[], source = "claude") => ({
     theme: texts[0]!,
     occurrences: texts.length,
@@ -377,40 +377,34 @@ describe("candidates from corrections", () => {
     })),
   });
 
-  it("produces candidates that validate against the schema", () => {
-    const cs = candidatesFrom([cluster(["no, don't use any here", "stop using any"])], "2026-11-19T00:00:00Z");
-    assertValid("candidates", { schema: "candidates/1", candidates: cs });
+  it("produces proposals that validate against the schema", () => {
+    const cs = proposalsFrom([cluster(["no, don't use any here", "stop using any"])]);
+    assertValid("guardrails", { schema: "guardrails/1", guardrails: cs });
+    expect(cs[0]?.status).toBe("proposed");
   });
 
-  it("mints ids in the shape the schema pins", () => {
-    const cs = candidatesFrom([cluster(["no, don't use any"])], "2026-11-19T00:00:00Z");
-    expect(cs[0]?.id).toMatch(/^cand_[0-9A-HJKMNP-TV-Z]{26}$/);
+  it("mints an id in the shape the schema pins, and the same problem gets the same id", () => {
+    const a = proposalsFrom([cluster(["no, don't use any"])]);
+    const b = proposalsFrom([cluster(["no, don't use any"])]);
+    expect(a[0]?.id).toMatch(/^[a-z0-9][a-z0-9-]{1,62}$/);
+    expect(a[0]?.id).toBe(b[0]?.id);
   });
 
-  it("gives every candidate a distinct id even in one batch", () => {
-    const cs = candidatesFrom(
-      [cluster(["no, don't use any"]), cluster(["that's wrong, dates are UTC"])],
-      "2026-11-19T00:00:00Z",
-    );
+  it("gives every proposal a distinct id even in one batch", () => {
+    const cs = proposalsFrom([cluster(["no, don't use any"]), cluster(["that's wrong, dates are UTC"])]);
     expect(new Set(cs.map((c) => c.id)).size).toBe(2);
   });
 
-  it("maps memex's source name to the harness the schema names", () => {
-    expect(candidatesFrom([cluster(["no, stop"], "kilocode")], "t")[0]?.sources[0]?.harness).toBe("kilo-code");
-    expect(candidatesFrom([cluster(["no, stop"], "cursor")], "t")[0]?.sources[0]?.harness).toBe("cursor-cli");
+  it("points the kind at the strongest fix the correction asks for", () => {
+    expect(proposalsFrom([cluster(["stop leaving console.log in the code"])])[0]?.kind).toBe("static");
+    expect(proposalsFrom([cluster(["you broke the checkout flow, it does not render"])])[0]?.kind).toBe("runtime");
+    expect(proposalsFrom([cluster(["we prefer to ship on Thursdays"])])[0]?.kind).toBe("prose");
   });
 
-  it("leaves the harness off rather than guessing one the enum rejects", () => {
-    // `harness` is a closed enum, so a wrong value invalidates the whole file.
-    const c = candidatesFrom([cluster(["no, stop"], "some-new-agent")], "t")[0]!;
-    expect(c.sources[0]).not.toHaveProperty("harness");
-    assertValid("candidates", { schema: "candidates/1", candidates: [c] });
-  });
-
-  it("records the span the corrections cover", () => {
-    const c = candidatesFrom([cluster(["no, don't", "stop that", "wrong again"])], "t")[0]!;
-    expect(c.first_seen).toBe("2026-11-01T00:00:00.000Z");
-    expect(c.last_seen).toBe("2026-11-03T00:00:00.000Z");
+  it("records the span and the count the corrections cover, in plain words", () => {
+    const c = proposalsFrom([cluster(["no, don't", "stop that", "wrong again"])])[0]!;
+    expect(c.why).toContain("3 times");
+    expect(c.why).toContain("between 2026-11-01 and 2026-11-03");
   });
 
   it("proposes the strongest fix the correction points at", () => {
@@ -435,10 +429,10 @@ describe("candidates from corrections", () => {
     expect(proposedFix("we prefer to ship on Thursdays")).toBe("context");
   });
 
-  it("caps how many quotes a candidate carries", () => {
-    const c = candidatesFrom([cluster(Array.from({ length: 12 }, (_, i) => `no, don't do ${i}`))], "t")[0]!;
-    expect(c.sources.length).toBeLessThanOrEqual(5);
-    expect(c.occurrences).toBe(12);
+  it("names no more than three places a proposal came from", () => {
+    const c = proposalsFrom([cluster(Array.from({ length: 12 }, (_, i) => `no, don't do ${i}`))])[0]!;
+    expect(c.why.match(/from a local chat/g)?.length ?? 0).toBeLessThanOrEqual(3);
+    expect(c.why).toContain("12 times");
   });
 });
 

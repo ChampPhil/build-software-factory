@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
+import { activeOf, type GuardrailList } from "../lib/guardrails.js";
 import { unallowed, type EgressReport } from "./egress.js";
 import { isAbsolute, relative, resolve } from "node:path";
 
@@ -34,6 +35,56 @@ export interface WalkthroughJourney {
 }
 
 /**
+ * The answer the walkthrough agent gives to one runtime check on one part of the product.
+ *
+ * @property id The runtime check's id, as the guardrail list names it.
+ * @property part The part of the product the check was done on, as the picture names it.
+ * @property answer `holds`, `broken`, or `not_checked`.
+ * @property seen What the agent did and what it saw, in plain words. For `broken` and `not_checked`, why.
+ * @property screenshot Optional relative path to a screenshot of the part while checking it.
+ * @property not_exercised The manifest's `capabilities.not_exercised` item (its `what`, word for word) that kept the check from being done.
+ */
+export interface RuntimeAnswer {
+  readonly id: string;
+  readonly part: string;
+  readonly answer: "holds" | "broken" | "not_checked";
+  readonly seen: string;
+  readonly screenshot?: string | null;
+  readonly not_exercised?: string;
+}
+
+/**
+ * One runtime check the walkthrough must answer, on one part of the product.
+ *
+ * @property id The runtime check's id.
+ * @property part The part of the product it is done on.
+ * @property title A few plain words naming the check.
+ * @property steps What to do in the running app.
+ * @property must_be_true What must hold afterwards.
+ */
+export interface ExpectedRuntimeCheck {
+  readonly id: string;
+  readonly part: string;
+  readonly title: string;
+  readonly steps: readonly string[];
+  readonly must_be_true: readonly string[];
+}
+
+/**
+ * Every runtime check the walkthrough must answer: each active runtime guardrail, once for each part of the product it covers.
+ *
+ * list: the guardrail list.
+ * Returns one entry per check and part, in the list's order.
+ */
+export function expectedRuntimeChecks(list: GuardrailList): readonly ExpectedRuntimeCheck[] {
+  return activeOf(list)
+    .filter((g) => g.kind === "runtime")
+    .flatMap((g) =>
+      (g.scope ?? []).map((part) => ({ id: g.id, part, title: g.title, steps: g.steps ?? [], must_be_true: g.must_be_true ?? [] })),
+    );
+}
+
+/**
  * Backend fidelity audit emitted by the Stage 2 setup walkthrough agent so a
  * hollow frontend shell cannot pass Phase 2 while backend services, workers,
  * persistence, or stubs are missing or broken.
@@ -66,6 +117,7 @@ export interface WalkthroughFidelityAudit {
  * @property journeys Per-journey outcomes recorded in execution order.
  * @property fidelity_audit Optional backend fidelity verification summary emitted by Stage 2.
  * @property accounted One line per recorded item the gate asked about: what it was, and what the person sees because of it.
+ * @property runtime_checks One answer for each runtime check on each part of the product the guardrail list names.
  */
 export interface WalkthroughReport {
   readonly schema: "setup-walkthrough/1";
@@ -76,6 +128,7 @@ export interface WalkthroughReport {
   readonly journeys: readonly WalkthroughJourney[];
   readonly fidelity_audit?: WalkthroughFidelityAudit;
   readonly accounted?: readonly WalkthroughAccounted[];
+  readonly runtime_checks?: readonly RuntimeAnswer[];
 }
 
 /**
@@ -123,6 +176,8 @@ export interface WalkthroughEvidence {
   readonly egressAllowed?: readonly string[];
   readonly egressRefused?: readonly string[];
   readonly notExercised?: readonly string[];
+  /** The runtime checks that must each have an answer. None when the list has no runtime check. */
+  readonly runtimeChecks?: readonly ExpectedRuntimeCheck[];
 }
 
 /**
@@ -201,9 +256,10 @@ export function recordedItems(
  * A report skeleton with every journey named, so the shape is right from the first keystroke.
  *
  * journeys: the journey names on the finish line.
+ * runtimeChecks: the runtime checks to answer, one row each.
  * Returns an object to write as `report.json`; every text field says what goes there.
  */
-export function walkthroughTemplate(journeys: readonly string[]): WalkthroughReport {
+export function walkthroughTemplate(journeys: readonly string[], runtimeChecks: readonly ExpectedRuntimeCheck[] = []): WalkthroughReport & { readonly runtime_checks?: readonly (RuntimeAnswer & Record<string, unknown>)[] } {
   return {
     schema: "setup-walkthrough/1",
     verdict: "fail",
@@ -212,6 +268,20 @@ export function walkthroughTemplate(journeys: readonly string[]): WalkthroughRep
     failed_requests: [],
     fidelity_audit: { services_verified: [], backend_mutations_verified: [], stubs_exercised: [], defeatist_gaps: [] },
     accounted: [],
+    ...(runtimeChecks.length === 0
+      ? {}
+      : {
+          // The check's own words ride along, so the agent sees what to do and what must hold.
+          runtime_checks: runtimeChecks.map((c) => ({
+            id: c.id,
+            part: c.part,
+            title: c.title,
+            do: c.steps,
+            must_be_true: c.must_be_true,
+            answer: "not_checked" as const,
+            seen: "FILL IN: what you did and what you saw. Answer holds, broken or not_checked.",
+          })),
+        }),
     journeys: (journeys.length === 0 ? ["FILL IN: journey name"] : journeys).map((name) => ({
       name,
       signed_in: false,
@@ -432,6 +502,37 @@ export function validateWalkthroughReport(raw: unknown, artifactDir: string, evi
     }
   }
 
+  const runtimeAnswers: RuntimeAnswer[] = [];
+  if (doc["runtime_checks"] !== undefined) {
+    const rawRuntime = doc["runtime_checks"];
+    if (!Array.isArray(rawRuntime)) {
+      errors.push("runtime_checks must be an array of answers");
+    } else {
+      rawRuntime.forEach((entry, index) => {
+        const a = entry !== null && typeof entry === "object" && !Array.isArray(entry) ? (entry as Record<string, unknown>) : null;
+        const id = a !== null && typeof a["id"] === "string" && a["id"].trim() !== "" ? a["id"].trim() : null;
+        const part = a !== null && typeof a["part"] === "string" && a["part"].trim() !== "" ? a["part"].trim() : null;
+        const answer = a !== null && (a["answer"] === "holds" || a["answer"] === "broken" || a["answer"] === "not_checked") ? a["answer"] : null;
+        const seen = a !== null && typeof a["seen"] === "string" ? a["seen"].trim() : null;
+        const shot = a === null ? undefined : a["screenshot"] === undefined || a["screenshot"] === null || typeof a["screenshot"] === "string" ? a["screenshot"] : false;
+        const excuse = a === null ? undefined : a["not_exercised"];
+        if (id === null || part === null || answer === null || seen === null || shot === false) {
+          errors.push(`runtime_checks[${index}] must have an "id", a "part", an "answer" of holds, broken or not_checked, a "seen" text, and a screenshot path or nothing`);
+          return;
+        }
+        if (excuse !== undefined && excuse !== null && (typeof excuse !== "string" || excuse.trim() === "")) {
+          errors.push(`runtime_checks[${index}].not_exercised must be the manifest's not_exercised "what", word for word, when present`);
+          return;
+        }
+        runtimeAnswers.push({
+          id, part, answer, seen,
+          ...(typeof shot === "string" ? { screenshot: shot } : {}),
+          ...(typeof excuse === "string" ? { not_exercised: excuse.trim() } : {}),
+        });
+      });
+    }
+  }
+
   if (errors.length > 0) {
     return { ok: false, errors, report: null };
   }
@@ -445,6 +546,7 @@ export function validateWalkthroughReport(raw: unknown, artifactDir: string, evi
     journeys,
     ...(fidelityAudit === undefined ? {} : { fidelity_audit: fidelityAudit }),
     ...(doc["accounted"] === undefined ? {} : { accounted }),
+    ...(doc["runtime_checks"] === undefined ? {} : { runtime_checks: runtimeAnswers }),
   };
 
   if (report.verdict !== "pass") {
@@ -466,8 +568,8 @@ export function validateWalkthroughReport(raw: unknown, artifactDir: string, evi
   const declared = (evidence.notExercised ?? []).map((n) => n.trim().toLowerCase()).filter((n) => n !== "");
   const gaps = (report.fidelity_audit?.defeatist_gaps ?? []).filter((g) => !declared.some((d) => g.toLowerCase().includes(d)));
   const advisories: string[] = gaps.length > 0 ? [`fidelity audit found backend/sandbox gap(s) (${gaps.length}): ${gaps.join(" | ")}`] : [];
-  let validScreenshots = 0;
   const declaredWhat = new Map((evidence.notExercised ?? []).map((n) => [n.trim().toLowerCase(), n.trim()]));
+  let validScreenshots = 0;
   for (const j of report.journeys) {
     if (j.not_exercised !== undefined) {
       // Only what the recipe declares: an agent cannot excuse a failure by naming its own reason.
@@ -495,6 +597,32 @@ export function validateWalkthroughReport(raw: unknown, artifactDir: string, evi
         } else {
           validScreenshots += 1;
         }
+      }
+    }
+  }
+  // Every runtime check on every part it covers needs an answer, and the
+  // private copy is not finished until each one holds. A check the recipe
+  // declares it cannot do is reported, as a journey is, and never excused otherwise.
+  for (const want of evidence.runtimeChecks ?? []) {
+    const label = `runtime check "${want.title}" on "${want.part}"`;
+    const got = report.runtime_checks?.find((r) => r.id === want.id && r.part === want.part);
+    if (got === undefined) {
+      errors.push(`${label} has no answer: add {"id": ${JSON.stringify(want.id)}, "part": ${JSON.stringify(want.part)}, "answer": "holds" | "broken" | "not_checked", "seen": "..."} to runtime_checks`);
+    } else if (got.answer === "broken") {
+      errors.push(`${label} is broken: ${got.seen === "" ? "no reason given" : got.seen}`);
+    } else if (got.answer === "not_checked") {
+      if (got.not_exercised !== undefined && declaredWhat.has(got.not_exercised.toLowerCase())) {
+        advisories.push(`${label} was not checked: the recipe declares "${declaredWhat.get(got.not_exercised.toLowerCase()) ?? ""}" not exercised`);
+      } else {
+        errors.push(`${label} was not checked: ${got.seen === "" ? "no reason given" : got.seen}`);
+      }
+    } else if (got.seen === "") {
+      errors.push(`${label} says it holds but does not say what was done and seen`);
+    }
+    if (got?.screenshot !== undefined && got.screenshot !== null) {
+      const full = safeArtifactPath(artifactDir, got.screenshot);
+      if (full === null || !existsSync(full) || !statSync(full).isFile() || statSync(full).size === 0) {
+        errors.push(`${label}: the screenshot ${got.screenshot} is missing or empty`);
       }
     }
   }
@@ -556,6 +684,7 @@ export function formatWalkthroughResult(result: WalkthroughCheckResult): string 
     const lines = [
       `walkthrough passed: ${result.report.journeys.length} journey(s) verified — ${result.report.summary}`,
       ...result.report.journeys.map((j) => `  [ok] ${j.name} (${j.screenshot ?? "no screenshot"}): ${j.observed}`),
+      ...(result.report.runtime_checks ?? []).map((r) => `  [${r.answer}] runtime check ${r.id} on ${r.part}: ${r.seen}`),
       ...(result.advisories ?? []).map((a) => `  noticed (does not decide the verdict): ${a}`),
     ];
     return lines.join("\n");

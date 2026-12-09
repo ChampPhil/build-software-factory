@@ -6,6 +6,7 @@ import { measuredEnforcement } from "../lib/enforcement.js";
 import { validate, type SchemaName } from "../lib/schema.js";
 import { parseYaml } from "../lib/yaml.js";
 import { staleLockFiles } from "./audit.js";
+import { GUARDRAILS_PATH, parseGuardrails } from "../lib/guardrails.js";
 import type { GitHub } from "../lib/github.js";
 import { loadManifest } from "./sandbox.js";
 import { FactoryStore } from "../lib/store.js";
@@ -49,7 +50,7 @@ export interface DoctorReport {
  * The conversation is not one of them: it is a plain job with a model setting
  * of its own (`models.brainstorm`) and nothing for a rubric to judge.
  */
-const ROLES = ["triage", "spec", "builder", "verifier", "gardener", "hardener", "scorer"] as const;
+const ROLES = ["triage", "spec", "builder", "verifier", "hardener", "scorer"] as const;
 type RoleName = (typeof ROLES)[number];
 /**
  * The fix for a missing file the factory itself ships: the update install
@@ -302,7 +303,6 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
   did("guardrails");
   for (const [file, schema] of [
     ["baselines.json", "baselines"],
-    ["candidates.json", "candidates"],
     ["coverage.json", "coverage"],
   ] as const) {
     const path = join(opts.root, ".factory/guardrails", file);
@@ -316,6 +316,16 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
         // The gates read these every run; a broken one fails every PR.
         null,
       );
+    }
+  }
+
+  const listPath = join(opts.root, GUARDRAILS_PATH);
+  if (existsSync(listPath)) {
+    try {
+      parseGuardrails(readFileSync(listPath, "utf8"));
+    } catch (err) {
+      // The gates read the list every run; a broken one fails every PR.
+      add("guardrails", "broken", `guardrails/guardrails.yaml does not match its schema: ${String(err instanceof Error ? err.message : err).slice(0, 200)}`, null);
     }
   }
 

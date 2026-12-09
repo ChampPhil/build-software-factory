@@ -84,7 +84,6 @@ What this repository writes down for agents (below) decides what the work must i
 const CONTEXT_LIMITS: Readonly<Record<string, number>> = {
   fundamentals: 8_000,
   "feature-map": 14_000,
-  practices: 6_000,
   history: 4_000,
 };
 

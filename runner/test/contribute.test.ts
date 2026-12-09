@@ -1,28 +1,29 @@
 import { describe, it, expect } from "vitest";
 import {
-  classKey,
   mergeContribution,
   contributionBranch,
   contributionBody,
   submitContribution,
   type Contribution,
 } from "../src/commands/contribute.js";
-import { validate } from "../src/lib/schema.js";
-import type { Candidate, CandidatesFile } from "../src/lib/types.js";
+import { classKey } from "../src/commands/mine.js";
+import { renderGuardrailsYaml, type Guardrail, type GuardrailList } from "../src/lib/guardrails.js";
 
-const id = (n: string) => `cand_01JDF8YQKX7M3N2PQRS4TVWX${n}`;
+const GUARDRAILS = ".factory/guardrails/guardrails.yaml";
 
-function cand(over: Partial<Candidate> & { id: string; problem_class: string }): Candidate {
+function idea(over: Partial<Guardrail> & { id: string; rule: string }): Guardrail {
   return {
-    occurrences: 1,
-    sources: [{ kind: "agent_chat", harness: "claude-code", session: "s1", quote: "no, not like that" }],
-    proposed_fix: "static_rule",
-    status: "pending",
+    kind: "prose",
+    title: over.rule,
+    why: "People corrected an agent about this 2 times.",
+    origin: "setup",
+    status: "proposed",
     ...over,
   };
 }
 
-const empty: CandidatesFile = { schema: "candidates/1", candidates: [] };
+const empty: GuardrailList = { schema: "guardrails/1", guardrails: [] };
+const listOf = (...g: Guardrail[]): GuardrailList => ({ schema: "guardrails/1", guardrails: g });
 
 describe("classKey", () => {
   it("matches the same complaint written two ways", () => {
@@ -32,156 +33,58 @@ describe("classKey", () => {
   });
 
   it("does not match two different complaints", () => {
-    expect(classKey("network calls go through apiClient")).not.toBe(
-      classKey("invoice totals computed in cents"),
-    );
+    expect(classKey("network calls go through apiClient")).not.toBe(classKey("invoice totals computed in cents"));
   });
 
   it("ignores the filler words that make two phrasings look different", () => {
-    // "for" and "the" carry no signal, and keeping them made one machine's
-    // contribution a duplicate of a candidate already on the list.
-    expect(classKey("must use apiClient for network calls")).toBe(
-      classKey("network calls must use the apiClient"),
-    );
+    expect(classKey("must use apiClient for network calls")).toBe(classKey("network calls must use the apiClient"));
   });
 });
 
 describe("mergeContribution", () => {
-  it("adds a candidate nobody has raised, stamped with who sent it", () => {
-    const r = mergeContribution(empty, [cand({ id: id("01"), problem_class: "raw fetch" })], "dana");
+  it("adds an idea nobody has raised", () => {
+    const r = mergeContribution(empty, [idea({ id: "raw-fetch-aaaaaa", rule: "raw fetch" })]);
     expect(r.added).toHaveLength(1);
-    expect(r.added[0]?.contributed_by).toBe("dana");
-    expect(r.merged.candidates).toHaveLength(1);
+    expect(r.merged.guardrails).toHaveLength(1);
+    expect(r.merged.guardrails[0]?.status).toBe("proposed");
   });
 
-  it("leaves contributed_by off when there is no login to record", () => {
-    const r = mergeContribution(empty, [cand({ id: id("01"), problem_class: "raw fetch" })], null);
-    expect(r.added[0]).not.toHaveProperty("contributed_by");
-  });
-
-  it("folds a problem already pending into the existing candidate", () => {
-    const existing: CandidatesFile = {
-      schema: "candidates/1",
-      candidates: [cand({ id: id("AA"), problem_class: "network calls must use apiClient", occurrences: 4 })],
-    };
-    const r = mergeContribution(
-      existing,
-      [cand({ id: id("BB"), problem_class: "must use apiClient for network calls", occurrences: 3 })],
-      "dana",
-    );
-    // One candidate with seven occurrences, not two candidates for one problem.
-    expect(r.merged.candidates).toHaveLength(1);
-    expect(r.merged.candidates[0]?.occurrences).toBe(7);
+  it("does not list a proposal twice when it is worded another way", () => {
+    const existing = listOf(idea({ id: "aa-aaaaaa", rule: "network calls must use apiClient" }));
+    const r = mergeContribution(existing, [idea({ id: "bb-bbbbbb", rule: "must use apiClient for network calls" })]);
+    expect(r.merged.guardrails).toHaveLength(1);
     expect(r.added).toEqual([]);
-    expect(r.folded).toEqual([{ into: id("AA"), occurrences: 3 }]);
+    expect(r.folded).toEqual([{ into: "aa-aaaaaa" }]);
   });
 
-  it("keeps both sides' quotes when it folds, up to a cap", () => {
-    const many = (n: number) =>
-      Array.from({ length: n }, (_, i) => ({ kind: "agent_chat" as const, quote: `q${i}` }));
-    const existing: CandidatesFile = {
-      schema: "candidates/1",
-      candidates: [{ ...cand({ id: id("AA"), problem_class: "apiClient" }), sources: many(6) }],
-    };
-    const r = mergeContribution(
-      existing,
-      [{ ...cand({ id: id("BB"), problem_class: "apiClient" }), sources: many(6) }],
-      "dana",
-    );
-    expect(r.merged.candidates[0]?.sources).toHaveLength(8);
-    expect(r.merged.candidates[0]?.sources[0]?.quote).toBe("q0");
-  });
-
-  it("widens the first and last seen window across both", () => {
-    const existing: CandidatesFile = {
-      schema: "candidates/1",
-      candidates: [
-        cand({
-          id: id("AA"),
-          problem_class: "apiClient",
-          first_seen: "2026-05-01T00:00:00Z",
-          last_seen: "2026-06-01T00:00:00Z",
-        }),
-      ],
-    };
-    const r = mergeContribution(
-      existing,
-      [
-        cand({
-          id: id("BB"),
-          problem_class: "apiClient",
-          first_seen: "2026-03-01T00:00:00Z",
-          last_seen: "2026-09-01T00:00:00Z",
-        }),
-      ],
-      "dana",
-    );
-    expect(r.merged.candidates[0]?.first_seen).toBe("2026-03-01T00:00:00Z");
-    expect(r.merged.candidates[0]?.last_seen).toBe("2026-09-01T00:00:00Z");
-  });
-
-  it("does not reopen a candidate the team rejected", () => {
-    const existing: CandidatesFile = {
-      schema: "candidates/1",
-      candidates: [cand({ id: id("AA"), problem_class: "apiClient", status: "rejected" })],
-    };
-    const r = mergeContribution(existing, [cand({ id: id("BB"), problem_class: "apiClient" })], "dana");
+  it("does not offer again an idea people turned down", () => {
+    const r = mergeContribution(empty, [idea({ id: "raw-fetch-aaaaaa", rule: "raw fetch" })], new Set(["raw-fetch-aaaaaa"]));
     expect(r.added).toEqual([]);
-    expect(r.folded).toEqual([]);
-    expect(r.skipped).toEqual([{ problem_class: "apiClient", status: "rejected" }]);
-    expect(r.merged.candidates[0]?.status).toBe("rejected");
+    expect(r.skipped).toEqual([{ title: "raw fetch", why: "rejected" }]);
+    expect(r.merged.guardrails).toEqual([]);
   });
 
-  it("does not raise one that is already installed", () => {
-    const existing: CandidatesFile = {
-      schema: "candidates/1",
-      candidates: [cand({ id: id("AA"), problem_class: "apiClient", status: "installed" })],
-    };
-    const r = mergeContribution(existing, [cand({ id: id("BB"), problem_class: "apiClient" })], "dana");
-    expect(r.skipped[0]?.status).toBe("installed");
+  it("does not raise one that is already a guardrail", () => {
+    const existing = listOf(idea({ id: "aa-aaaaaa", rule: "apiClient only", status: "active", scope: ["src/**"], bad: "x", good: "y" }));
+    const r = mergeContribution(existing, [idea({ id: "bb-bbbbbb", rule: "apiClient only" })]);
+    expect(r.skipped[0]?.why).toBe("active");
+    expect(r.added).toEqual([]);
   });
 
-  it("never drops or edits a candidate that was already there", () => {
-    const existing: CandidatesFile = {
-      schema: "candidates/1",
-      candidates: [
-        cand({ id: id("AA"), problem_class: "one", status: "accepted" }),
-        cand({ id: id("BB"), problem_class: "two" }),
-        cand({ id: id("CC"), problem_class: "three", status: "installed", installed_as: "rules/x.yaml" }),
-      ],
-    };
-    const r = mergeContribution(existing, [cand({ id: id("DD"), problem_class: "four" })], "dana");
-    expect(r.merged.candidates.slice(0, 3)).toEqual(existing.candidates);
+  it("never drops or edits an entry that was already there", () => {
+    const existing = listOf(idea({ id: "one-aaaaaa", rule: "one thing" }), idea({ id: "two-bbbbbb", rule: "two things" }));
+    const r = mergeContribution(existing, [idea({ id: "four-dddddd", rule: "four things entirely" })]);
+    expect(r.merged.guardrails.slice(0, 2)).toEqual(existing.guardrails);
   });
 
-  it("produces a file that validates against the schema", () => {
-    const existing: CandidatesFile = {
-      schema: "candidates/1",
-      candidates: [cand({ id: id("AA"), problem_class: "apiClient", occurrences: 2 })],
-    };
-    const r = mergeContribution(
-      existing,
-      [
-        cand({ id: id("BB"), problem_class: "apiClient" }),
-        cand({ id: id("CC"), problem_class: "cents not floats", proposed_fix: "verification" }),
-      ],
-      "dana",
-    );
-    const res = validate("candidates", r.merged);
-    expect(res.ok, JSON.stringify(res.ok ? [] : res.errors)).toBe(true);
+  it("produces a list that can be written down", () => {
+    const r = mergeContribution(empty, [idea({ id: "raw-fetch-aaaaaa", rule: "raw fetch" }), idea({ id: "cents-bbbbbb", rule: "totals in cents", kind: "runtime" })]);
+    expect(renderGuardrailsYaml(r.merged)).toContain("raw-fetch-aaaaaa");
   });
 
-  it("two contributions of the same thing in one batch become one candidate", () => {
-    const r = mergeContribution(
-      empty,
-      [
-        cand({ id: id("01"), problem_class: "raw fetch is wrong", occurrences: 2 }),
-        cand({ id: id("02"), problem_class: "wrong: raw fetch", occurrences: 5 }),
-      ],
-      "dana",
-    );
-    expect(r.merged.candidates).toHaveLength(1);
-    expect(r.merged.candidates[0]?.occurrences).toBe(7);
+  it("two of the same idea in one batch become one proposal", () => {
+    const r = mergeContribution(empty, [idea({ id: "a-aaaaaa", rule: "raw fetch is wrong" }), idea({ id: "b-bbbbbb", rule: "wrong: raw fetch" })]);
+    expect(r.merged.guardrails).toHaveLength(1);
   });
 });
 
@@ -206,43 +109,32 @@ describe("contributionBranch", () => {
 
 describe("contributionBody", () => {
   const merge = mergeContribution(
-    { schema: "candidates/1", candidates: [cand({ id: id("AA"), problem_class: "apiClient" })] },
-    [
-      cand({ id: id("BB"), problem_class: "apiClient", occurrences: 3 }),
-      cand({ id: id("CC"), problem_class: "totals in cents", proposed_fix: "verification" }),
-    ],
-    "dana",
+    listOf(idea({ id: "aa-aaaaaa", rule: "apiClient only" })),
+    [idea({ id: "bb-bbbbbb", rule: "apiClient only" }), idea({ id: "cc-cccccc", rule: "totals in cents", kind: "runtime" })],
   );
   const body = contributionBody(merge, "dana", "owner/repo");
 
-  it("lists what is new, what was folded and what was skipped", () => {
-    expect(body).toContain("1 new candidate");
+  it("lists what is new and what was already proposed", () => {
+    expect(body).toContain("1 new proposal");
     expect(body).toContain("totals in cents");
-    expect(body).toContain("1 already on the list");
-    expect(body).toContain(id("AA"));
+    expect(body).toContain("1 already proposed");
+    expect(body).toContain("aa-aaaaaa");
   });
 
-  it("says accepting a candidate installs nothing by itself", () => {
-    expect(body).toContain("does not install anything by itself");
+  it("says nothing is enforced until a person accepts", () => {
+    expect(body).toContain("nothing is enforced yet");
   });
 
-  it("names the person to ask, because the quotes are theirs", () => {
+  it("names the person to ask, because the ideas are theirs", () => {
     expect(body).toContain("@dana");
     expect(body).toContain("private agent sessions");
   });
 
-  it("escapes a pipe so one problem class cannot break the table", () => {
-    const m = mergeContribution(
-      empty,
-      [cand({ id: id("01"), problem_class: "use a || b, never a | b" })],
-      "dana",
-    );
-    const row = contributionBody(m, "dana", "owner/repo")
-      .split("\n")
-      .find((l) => l.includes("never"));
-    // Four unescaped pipes, like every other row: the cell's own pipes are
-    // escaped rather than splitting it into extra columns.
-    expect(row?.match(/(?<!\\)\|/g)).toHaveLength(4);
+  it("escapes a pipe so one idea cannot break the table", () => {
+    const m = mergeContribution(empty, [idea({ id: "p-aaaaaa", rule: "use a || b, never a | b" })]);
+    const row = contributionBody(m, "dana", "owner/repo").split("\n").find((l) => l.includes("never"));
+    // Three unescaped pipes, like every other row of a two-column table.
+    expect(row?.match(/(?<!\\)\|/g)).toHaveLength(3);
     expect(row).toContain("a \\| b");
   });
 });
@@ -252,17 +144,16 @@ describe("submitContribution", () => {
     schema: "contribution/1",
     repo: "owner/repo",
     mined_at: "2026-11-20T10:00:00Z",
-    candidates: [cand({ id: id("01"), problem_class: "raw fetch" })],
+    proposals: [idea({ id: "raw-fetch-aaaaaa", rule: "raw fetch" })],
   };
 
-  function fakeGh(file: string | null) {
+  function fakeGh() {
     const calls: { method: string; path: string; body?: unknown }[] = [];
     return {
       calls,
       gh: {
         defaultBranch: async () => "main",
         viewer: async () => "dana",
-        fileAtRef: async () => file,
         openPull: async (opts: unknown) => {
           calls.push({ method: "POST", path: "pulls", body: opts });
           return { number: 12, html_url: "https://example.invalid/12" };
@@ -271,37 +162,30 @@ describe("submitContribution", () => {
     };
   }
 
-  it("submits nothing when every candidate was already decided", async () => {
-    const existing: CandidatesFile = {
-      schema: "candidates/1",
-      candidates: [cand({ id: id("AA"), problem_class: "raw fetch", status: "rejected" })],
-    };
-    const { gh, calls } = fakeGh(JSON.stringify(existing));
+  it("submits nothing when every idea was already decided", async () => {
+    const { gh, calls } = fakeGh();
     const gitCalls: string[][] = [];
     const res = await submitContribution({
       gh: gh as never,
       contribution,
-      candidatesPath: ".factory/guardrails/candidates.json",
       repoPath: "/nowhere",
       git: async (args) => {
         gitCalls.push([...args]);
-        if (args[0] === "show") return JSON.stringify(existing);
+        if (args[0] === "show" && String(args[1]).endsWith("rejected.txt")) return "raw-fetch-aaaaaa\t2026-11-01\n";
         return "";
       },
     });
-    expect(res).toEqual({ nothing: "every candidate here was already decided (1); nothing to submit" });
-    // Nothing pushed and no PR opened: it stops before touching the remote.
+    expect(res).toEqual({ nothing: "every idea here is already in the list or was decided (1); nothing to submit" });
     expect(gitCalls.some((c) => c[0] === "push")).toBe(false);
     expect(calls).toEqual([]);
   });
 
   it("reads the list from the fetched base, not from the working tree", async () => {
-    const { gh } = fakeGh(null);
+    const { gh } = fakeGh();
     const gitCalls: string[][] = [];
     await submitContribution({
       gh: gh as never,
       contribution,
-      candidatesPath: ".factory/guardrails/candidates.json",
       repoPath: "/nowhere",
       git: async (args) => {
         gitCalls.push([...args]);
@@ -309,16 +193,15 @@ describe("submitContribution", () => {
       },
     });
     expect(gitCalls[0]).toEqual(["fetch", "--quiet", "origin", "main"]);
-    expect(gitCalls[1]).toEqual(["show", "origin/main:.factory/guardrails/candidates.json"]);
+    expect(gitCalls[1]).toEqual(["show", `origin/main:${GUARDRAILS}`]);
   });
 
   it("pushes a branch and opens one PR", async () => {
-    const { gh, calls } = fakeGh(null);
+    const { gh, calls } = fakeGh();
     const gitCalls: string[][] = [];
     const res = await submitContribution({
       gh: gh as never,
       contribution,
-      candidatesPath: ".factory/guardrails/candidates.json",
       repoPath: "/nowhere",
       git: async (args) => {
         gitCalls.push([...args]);
@@ -334,13 +217,12 @@ describe("submitContribution", () => {
   });
 
   it("removes the worktree even when the push fails", async () => {
-    const { gh } = fakeGh(null);
+    const { gh } = fakeGh();
     const gitCalls: string[][] = [];
     await expect(
       submitContribution({
         gh: gh as never,
         contribution,
-        candidatesPath: ".factory/guardrails/candidates.json",
         repoPath: "/nowhere",
         git: async (args) => {
           gitCalls.push([...args]);
@@ -349,28 +231,19 @@ describe("submitContribution", () => {
         },
       }),
     ).rejects.toThrow(/no write access/);
-    // A left-behind worktree makes the next run fail on a local branch name.
     expect(gitCalls.some((c) => c[0] === "worktree" && c[1] === "remove")).toBe(true);
   });
 
   it("says the branch is already pushed when opening the PR fails", async () => {
-    const calls: unknown[] = [];
     const gh = {
       defaultBranch: async () => "main",
       viewer: async () => "dana",
       openPull: async () => {
-        calls.push(1);
         throw new Error("403");
       },
     };
     await expect(
-      submitContribution({
-        gh: gh as never,
-        contribution,
-        candidatesPath: ".factory/guardrails/candidates.json",
-        repoPath: "/nowhere",
-        git: async () => "",
-      }),
+      submitContribution({ gh: gh as never, contribution, repoPath: "/nowhere", git: async () => "" }),
     ).rejects.toThrow(/was pushed, but opening the pull request failed/);
   });
 });

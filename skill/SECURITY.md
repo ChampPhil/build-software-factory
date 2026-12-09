@@ -68,8 +68,11 @@ On the repository:
 
 - Adds workflows (`.github/workflows/factory-*`), the factory's definition
   (`.factory/`), the issue forms, and a pinned copy of the runner in
-  `.factory/bin/`. If a runner release is pinned, also a workflow and a
-  Dependabot entry that open a pull request when a new one is published.
+  `.factory/bin/`. Also one small workflow, `factory-runner-pin.yml`, that names
+  the one repository the factory's releases are trusted from. Only a person can
+  change it, because GitHub does not let the factory's App change workflow files.
+  A daily workflow looks for a newer release in that repository and opens one
+  pull request for it, which a person approves.
 - Sets branch protection so the factory's checks are required, where GitHub's
   plan allows it. Where it does not (a private repository on the free plan)
   the factory says so and watches instead of claiming to enforce.

@@ -69,8 +69,8 @@ const WINDOWS = process.platform === "win32";
 const REFUSAL = process.argv.includes("--budget-refusal");
 
 /**
- * `--refusal-only` (with `--budget-refusal`): stop once the journeys and rules
- * writers have saved. The rest of the chain is not what this checks, so it is
+ * `--refusal-only` (with `--budget-refusal`): stop once the journeys writer
+ * has saved. The rest of the chain is not what this checks, so it is
  * cancelled and any hold it had is released.
  */
 const REFUSAL_ONLY = REFUSAL && process.argv.includes("--refusal-only");
@@ -517,14 +517,13 @@ function proveChain() {
   }
   const steps = [
     ["journeys", "factory-setup-journeys.yml", "Save the journey list", WRITER_TRIES],
-    ["rules", "factory-setup-rules.yml", "Save the standard rules", WRITER_TRIES],
     ["recipe", "factory-setup-recipe.yml", "Save the recipe", 3],
   ];
   for (const [name, workflow, finish, tries] of steps) {
     const took = savedFinish(workflow, started, finish, tries);
     check(name, took > 0, took > 0 ? `saved by a real Claude run (run ${took} of ${tries})` : "no run saved this step");
     if (took === 0) return null;
-    if (REFUSAL_ONLY && name === "rules") return null;
+    if (REFUSAL_ONLY && name === "journeys") return null;
   }
   let boot = 0;
   let after = started;

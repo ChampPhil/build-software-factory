@@ -77,7 +77,6 @@ function soloSetupPolicyCtx(
       definition: { may_change: ["definition"], requires: "trusted_human_approval" },
     },
     tests: { declared_edits: "required" },
-    runner_upgrades: { author: "dependabot[bot]", may_change: "runner_pin", requires: "trusted_human_approval" },
     weakening: {
       requires: "trusted_human_approval",
       detects: ["rule_removed"],
@@ -109,12 +108,12 @@ function soloSetupPolicyCtx(
 }
 
 describe("Canvas 1 — local setup CLI state machine & 2-strike circuit breaker", () => {
-  it("walks all 12 steps in strict order, enforces env_review hard gate, excludes state from git, and cleans up on completion", () => {
+  it("walks every step in strict order, enforces env_review hard gate, excludes state from git, and cleans up on completion", () => {
     const dir = makeTempRepo("bsf-state-");
     try {
       const first = runSetupNext(dir, "2026-11-30T00:00:00Z");
       expect(first.code).toBe(0);
-      expect(first.lines[0]).toContain("SETUP STEP 1/12: preflight");
+      expect(first.lines[0]).toContain(`SETUP STEP 1/${LOCAL_SETUP_STEPS.length}: preflight`);
       expect(existsSync(join(dir, SETUP_STATE_REL))).toBe(true);
       expect(readFileSync(join(dir, ".git", "info", "exclude"), "utf8")).toContain(SETUP_STATE_REL);
 
@@ -141,16 +140,25 @@ describe("Canvas 1 — local setup CLI state machine & 2-strike circuit breaker"
       expect(runSetupComplete(dir, "bootstrap_pr").code).toBe(0);
       expect(runSetupRecordBoot(dir, { stage: 1, status: "pass", runId: "999" }).code).toBe(0);
       expect(runSetupComplete(dir, "sandbox_boot_stage2").code).toBe(0);
-      expect(runSetupComplete(dir, "guardrails_and_cleanup").code).toBe(0);
+      // The guardrail work comes after the private copy boots, and before the factory is switched on.
+      const skipped = runSetupComplete(dir, "comply_prose");
+      expect(skipped.code).toBe(1);
+      expect(skipped.lines.join("\n")).toContain("guardrails_static");
+      for (const step of [
+        "guardrails_static", "guardrails_formal", "guardrails_runtime", "guardrails_prose", "compliance_estimate",
+        "comply_static_formal", "comply_prose", "comply_runtime", "record_audit",
+      ] as const) {
+        expect(runSetupComplete(dir, step).code).toBe(0);
+      }
       expect(runSetupComplete(dir, "define_and_instrument").code).toBe(0);
 
       // The last gate says what to ask, not just "ask the user".
       const gate = runSetupNext(dir).lines.join("\n");
       expect(gate).toContain("HUMAN GATE: Ask the user exactly this");
-      expect(gate).toMatch(/smoke-test issue/);
+      expect(gate).toMatch(/small test request/);
 
       const statusMid = runSetupLocalStatus(dir);
-      expect(statusMid.lines[0]).toContain(`11/${LOCAL_SETUP_STEPS.length}`);
+      expect(statusMid.lines[0]).toContain(`${LOCAL_SETUP_STEPS.length - 1}/${LOCAL_SETUP_STEPS.length}`);
 
       const final = runSetupComplete(dir, "switch_on_and_smoke");
       expect(final.code).toBe(0);

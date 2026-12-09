@@ -7,29 +7,57 @@
  * record on `refs/factory/data`). Before the first run there is nothing to
  * measure, so no figure is given: the monthly budget is the limit either way.
  *
+ * It also sizes the one-time pass that makes the code comply with the
+ * guardrail list (`--compliance`). That pass has four parts, each paid for
+ * differently:
+ *   - static and formal checks: Actions minutes only. The figure is a
+ *     ceiling taken from the time limit each formal check declares;
+ *   - prose rules: the setup agent reads each file a rule covers, in the
+ *     person's own coding session, so the factory's budget is not used.
+ *     The figure is how many files and reads that is;
+ *   - runtime checks: boot runs on GitHub. The number of answers the boot
+ *     owes comes from the list. How long a boot takes is read from the boots
+ *     this repo already ran. The most one boot's model run may spend is the cap
+ *     written in the installed walkthrough workflow (`max-ai-credits`). What one
+ *     really costs is given only when measured (`--boot-usd`, `--boot-minutes`),
+ *     never guessed.
+ * A part with nothing to count says so. No figure is made up.
+ *
  * Usage:
  *   node estimate-spend.mjs [--repo owner/name] [--days 90]
- *                           [--gardening-prs 1] [--index FILE] [--json]
+ *                           [--index FILE] [--json]
+ *                           [--compliance [--root DIR] [--bsf PATH] [--summary FILE]
+ *                            [--boots 3] [--boot-usd X] [--boot-minutes M]]
  */
 
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 
 const FREE_PRIVATE_MINUTES = 2000;
 const DEFAULT_MONTHLY_USD = 35;
 
 function parseArgs(argv) {
-  const args = { days: 90, gardeningPrs: 1, json: false, visibility: null, plan: null, index: null };
+  const args = {
+    days: 90, json: false, visibility: null, plan: null, index: null,
+    compliance: false, root: process.cwd(), bsf: null, summary: null, boots: 3, bootUsd: null, bootMinutes: null,
+  };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--repo") args.repo = argv[++i];
     else if (a === "--days") args.days = Number(argv[++i]);
-    else if (a === "--gardening-prs") args.gardeningPrs = Number(argv[++i]);
     else if (a === "--json") args.json = true;
     else if (a === "--index") args.index = argv[++i];
     else if (a === "--private") args.visibility = "private";
     else if (a === "--public") args.visibility = "public";
     else if (a === "--plan") args.plan = argv[++i];
+    else if (a === "--compliance") args.compliance = true;
+    else if (a === "--root") args.root = argv[++i];
+    else if (a === "--bsf") args.bsf = argv[++i];
+    else if (a === "--summary") args.summary = argv[++i];
+    else if (a === "--boots") args.boots = Number(argv[++i]);
+    else if (a === "--boot-usd") args.bootUsd = Number(argv[++i]);
+    else if (a === "--boot-minutes") args.bootMinutes = Number(argv[++i]);
     else if (a === "--help" || a === "-h") args.help = true;
     else die(`unknown argument ${a}`, 2);
   }
@@ -41,9 +69,9 @@ function die(msg, code = 1) {
   process.exit(code);
 }
 
-function run(cmd, cmdArgs, { allowFail = false } = {}) {
+function run(cmd, cmdArgs, { allowFail = false, cwd = undefined } = {}) {
   try {
-    return execFileSync(cmd, cmdArgs, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+    return execFileSync(cmd, cmdArgs, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], cwd }).trim();
   } catch (err) {
     if (allowFail) return null;
     die(`\`${cmd} ${cmdArgs.join(" ")}\` failed:\n${(err.stderr ?? err.message ?? "").toString().trim()}`);
@@ -126,7 +154,7 @@ function readIndex(repo, file) {
   }
 }
 
-function estimate({ activity, days, gardeningPrs, isPrivate, planName, measured }) {
+function estimate({ activity, days, isPrivate, planName, measured }) {
   const perMonth = 30 / days;
 
   // Not every issue becomes a factory run: some are questions, some are
@@ -134,8 +162,8 @@ function estimate({ activity, days, gardeningPrs, isPrivate, planName, measured 
   const PRODUCT_SHARE_OF_ISSUES = 0.6;
   const productRuns = Math.round(activity.issues * PRODUCT_SHARE_OF_ISSUES * perMonth);
 
-  // Gardening runs nightly while baselines remain, up to the per-night cap.
-  const gardeningRuns = gardeningPrs * 30;
+  // Gardening runs every night and checks what changed since the last run.
+  const gardeningRuns = 30;
 
   // A review every 3 days.
   const reviews = 10;
@@ -146,16 +174,20 @@ function estimate({ activity, days, gardeningPrs, isPrivate, planName, measured 
 
   const minutesLimit = isPrivate && (planName === null || planName === "free") ? FREE_PRIVATE_MINUTES : null;
 
-  // Where gardening would push minutes over the limit, lower the nightly cap
-  // rather than silently overrunning it.
-  let suggestedGardeningPrs = gardeningPrs;
+  // The gardening share of the monthly budget pays for some number of nightly
+  // runs, and a plan with a minutes limit gives it a quarter of those minutes.
+  // Say how many nights that covers rather than silently overrunning.
+  const GARDENING_SHARE = 0.25;
+  let nightsCovered = gardeningRuns;
   let minutesNote = null;
+  if (measured !== null && measured.usd_per_run > 0) {
+    nightsCovered = Math.min(nightsCovered, Math.floor((DEFAULT_MONTHLY_USD * GARDENING_SHARE) / measured.usd_per_run));
+  }
   if (minutes !== null && minutesLimit !== null && minutes > minutesLimit) {
-    const affordableRuns = Math.max(0, Math.floor((minutesLimit * 0.25) / measured.minutes_per_run));
-    suggestedGardeningPrs = Math.max(1, Math.floor(affordableRuns / 30));
+    nightsCovered = Math.min(nightsCovered, Math.max(0, Math.floor((minutesLimit * GARDENING_SHARE) / measured.minutes_per_run)));
     minutesNote =
-      `${minutes} minutes is over the ${minutesLimit} this plan includes, so ` +
-      `gardening drops from ${gardeningPrs} PRs a night to ${suggestedGardeningPrs}.`;
+      `${minutes} minutes is over the ${minutesLimit} this plan includes. ` +
+      `The gardening share covers about ${nightsCovered} nightly runs a month, so the other nights are skipped.`;
   }
 
   return {
@@ -168,7 +200,7 @@ function estimate({ activity, days, gardeningPrs, isPrivate, planName, measured 
     actions_minutes_limit: minutesLimit,
     suggested: {
       monthly_usd: DEFAULT_MONTHLY_USD,
-      gardening_prs_per_run: suggestedGardeningPrs,
+      gardening_nights_covered: nightsCovered,
       shares: { product_work: 60, gardening: 25, review_and_benchmarks: 15 },
     },
     notes: [
@@ -188,6 +220,116 @@ function estimate({ activity, days, gardeningPrs, isPrivate, planName, measured 
   };
 }
 
+/**
+ * The counts the compliance pass is made of, from `bsf guardrails summary`
+ * (or `--summary FILE`). Null when the list cannot be read.
+ */
+function readSummary(args) {
+  if (args.summary !== null) return JSON.parse(readFileSync(args.summary, "utf8"));
+  const launcher = process.platform === "win32" ? "bsf.cmd" : "bsf";
+  const candidates = [args.bsf, join(args.root, ".factory", "bin", launcher), launcher].filter((c) => c !== null);
+  for (const bsf of candidates) {
+    const out = run(bsf, ["guardrails", "summary"], { allowFail: true, cwd: args.root });
+    if (out === null) continue;
+    try {
+      return JSON.parse(out);
+    } catch {
+      /* try the next launcher */
+    }
+  }
+  return null;
+}
+
+/**
+ * How long this repo's own last boot took before the walkthrough, in seconds:
+ * the sum of the step times in the newest trial the setup downloaded. Null
+ * when no boot has run here yet.
+ */
+function measuredBootSeconds(root) {
+  const dir = join(root, ".factory", "setup", "boots");
+  if (!existsSync(dir)) return null;
+  const runs = readdirSync(dir).sort().reverse();
+  for (const run of runs) {
+    const stack = [join(dir, run)];
+    while (stack.length > 0) {
+      const here = stack.pop();
+      for (const e of readdirSync(here, { withFileTypes: true })) {
+        if (e.isDirectory()) stack.push(join(here, e.name));
+        else if (e.name === "trial.json") {
+          try {
+            const t = JSON.parse(readFileSync(join(here, e.name), "utf8"));
+            const total = (t.steps ?? []).reduce((n, st) => n + (typeof st.seconds === "number" ? st.seconds : 0), 0);
+            if (total > 0) return Math.round(total);
+          } catch {
+            /* an unreadable trial is not a measurement */
+          }
+        }
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * The most one boot's walkthrough run may spend, in dollars: the cap written in
+ * the installed walkthrough workflow, where 1 credit is one cent. Null when the
+ * workflow is not there or names no cap.
+ */
+function bootCapUsd(root) {
+  for (const name of ["factory-setup-walkthrough.md", "factory-setup-walkthrough.lock.yml"]) {
+    const file = join(root, ".github", "workflows", name);
+    if (!existsSync(file)) continue;
+    const m = /^\s*max-ai-credits:\s*(\d+)\s*$/m.exec(readFileSync(file, "utf8"));
+    if (m !== null) return Number(m[1]) / 100;
+  }
+  return null;
+}
+
+/**
+ * What the one-time pass that makes the code comply will take, kind by kind.
+ *
+ * summary: the counts from the guardrail list and the repo's files.
+ * boots: how many boot runs to plan for: the first, plus fixes.
+ * bootSeconds: measured seconds a boot takes before the walkthrough, or null.
+ * bootCap: the most one boot's model run may spend, in dollars, or null.
+ * bootUsd, bootMinutes: measured cost and Actions minutes of one boot, or null.
+ * Returns the figures. A figure that needs a measurement nobody has made is null.
+ */
+function complianceEstimate({ summary, boots, bootSeconds, bootCap, bootUsd, bootMinutes }) {
+  const runtimeAnswers = summary.runtime.answers;
+  return {
+    guardrails: summary.guardrails,
+    static_and_formal: {
+      actions_minutes_ceiling: summary.formal_ceiling_minutes,
+      formal_checks: summary.formal.length,
+      model_usd: 0,
+    },
+    prose: {
+      rules: summary.prose.rules,
+      files_to_read: summary.prose.files,
+      reads: summary.prose.reads,
+      factory_budget_usd: 0,
+    },
+    runtime: {
+      checks: summary.runtime.checks,
+      parts: summary.runtime.parts,
+      answers_owed_per_boot: runtimeAnswers,
+      boots_planned: runtimeAnswers === 0 ? 0 : boots,
+      seconds_per_boot_at_least: runtimeAnswers === 0 ? null : bootSeconds,
+      usd_at_most: runtimeAnswers === 0 || bootCap === null ? null : Math.round(boots * bootCap * 100) / 100,
+      usd: runtimeAnswers === 0 || bootUsd === null ? null : Math.round(boots * bootUsd * 100) / 100,
+      actions_minutes: runtimeAnswers === 0 || bootMinutes === null ? null : Math.round(boots * bootMinutes),
+    },
+    notes: [
+      ...(runtimeAnswers > 0 && bootUsd === null
+        ? ["No boot here has been measured for cost yet, so no dollar figure is given for the runtime part. The first boot measures it."]
+        : []),
+      ...(summary.formal.length > 0 ? ["The formal figure is the most the declared time limits allow, not a measurement."] : []),
+      ...(summary.prose.reads === 0 && summary.prose.rules > 0 ? ["No file matches any prose rule's scope. Check the scopes."] : []),
+    ],
+  };
+}
+
 const args = parseArgs(process.argv.slice(2));
 if (args.help) {
   process.stdout.write(`
@@ -195,12 +337,19 @@ Estimate the factory's monthly cost from this repo's activity and its own measur
 
   --repo owner/name     Default: the origin remote
   --days N              Window to measure (default 90)
-  --gardening-prs N     Cleanup PRs per night (default 1)
   --private | --public  State the repo's visibility instead of reading it
   --plan NAME         State the owner's plan (free, pro, team, enterprise).
                       With both of these, no API call is made at all
   --index FILE          Read the factory's index.json from a file instead of the data ref
   --json                Print JSON
+  --compliance          Also size the one-time pass that makes the code comply with the
+                        guardrail list, kind by kind (reads .factory/guardrails/guardrails.yaml)
+  --root DIR            The checkout holding that list (default: here)
+  --bsf PATH            The runner to count with (default: .factory/bin/bsf, then bsf)
+  --summary FILE        Use counts already written by \`bsf guardrails summary\`
+  --boots N             Boot runs to plan for the runtime part (default 3)
+  --boot-usd X          Measured model cost of one boot, when you have it
+  --boot-minutes M      Measured Actions minutes of one boot, when you have it
 `);
   process.exit(0);
 }
@@ -244,13 +393,26 @@ const result = estimate({
   measured: measuredRuns(readIndex(repo, args.index)),
   activity,
   days: args.days,
-  gardeningPrs: args.gardeningPrs,
   isPrivate,
   planName,
 });
 
+let compliance = null;
+if (args.compliance) {
+  const summary = readSummary(args);
+  if (summary === null) die("could not count the guardrail list: run it where `bsf guardrails summary` works, or pass --summary FILE", 2);
+  compliance = complianceEstimate({
+    summary,
+    boots: args.boots,
+    bootSeconds: measuredBootSeconds(args.root),
+    bootCap: bootCapUsd(args.root),
+    bootUsd: args.bootUsd,
+    bootMinutes: args.bootMinutes,
+  });
+}
+
 if (args.json) {
-  process.stdout.write(`${JSON.stringify({ repo, ...result }, null, 2)}\n`);
+  process.stdout.write(`${JSON.stringify({ repo, ...result, ...(compliance === null ? {} : { compliance }) }, null, 2)}\n`);
   process.exit(0);
 }
 
@@ -266,7 +428,7 @@ Monthly cost for ${repo}
 
   Runs to expect a month
     product work              ${r.runs_per_month.product}
-    gardening                 ${r.runs_per_month.gardening}  (${args.gardeningPrs} a night)
+    gardening                 ${r.runs_per_month.gardening}  (one a night)
     reviews                   ${r.runs_per_month.reviews}
 
   Model spend                 ${money}
@@ -278,8 +440,29 @@ Monthly cost for ${repo}
 
   Suggested
     monthly budget            $${r.suggested.monthly_usd}
-    gardening PRs a night     ${r.suggested.gardening_prs_per_run}
+    nights gardening covers   ${r.suggested.gardening_nights_covered}
     shares                    product ${r.suggested.shares.product_work}% · gardening ${r.suggested.shares.gardening}% · review ${r.suggested.shares.review_and_benchmarks}%
 `);
 for (const n of r.notes) process.stdout.write(`\n  Note: ${n}\n`);
+if (compliance !== null) {
+  const c = compliance;
+  const sf = c.static_and_formal;
+  const rt = c.runtime;
+  const minutes = (sec) => `${Math.max(1, Math.round(sec / 60))} minutes`;
+  process.stdout.write(`
+  Making the code comply (one time)
+    checks run by tools       ${c.guardrails.static} static, ${sf.formal_checks} formal: Actions minutes only, no model spend${
+      sf.formal_checks > 0 ? `, at most ${sf.actions_minutes_ceiling} minutes for the formal ones` : ""
+    }
+    rules read by the agent   ${c.prose.rules} rules, ${c.prose.files_to_read} files, ${c.prose.reads} reads, in your own coding session (none of the factory's budget)
+    runtime checks            ${rt.checks} checks, ${rt.answers_owed_per_boot} answers owed per boot${
+      rt.answers_owed_per_boot === 0
+        ? ""
+        : `, ${rt.boots_planned} boots planned, each at least ${rt.seconds_per_boot_at_least === null ? "(not measured yet)" : minutes(rt.seconds_per_boot_at_least)}${
+            rt.usd === null ? ", cost not measured yet" : `, about $${rt.usd.toFixed(2)} in all`
+          }${rt.usd_at_most === null ? "" : `, at most $${rt.usd_at_most.toFixed(2)}`}${rt.actions_minutes === null ? "" : `, about ${rt.actions_minutes} Actions minutes`}`
+    }
+`);
+  for (const n of c.notes) process.stdout.write(`\n  Note: ${n}\n`);
+}
 process.stdout.write("\nThe dashboard shows real spend from the first run.\n\n");

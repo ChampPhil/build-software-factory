@@ -7,10 +7,14 @@
  * who must be trusted on the harness. Never point it at a repository whose
  * owner has not asked for it.
  *
- *   node tests/live/requests/run.mjs <scenario> --repo OWNER/REPO --out FILE.json [--issue N]
+ *   node tests/live/requests/run.mjs <scenario> --repo OWNER/REPO --out FILE.json [--issue N] [--resume]
  *
  * Scenarios: l1 l2 l3 l4 l5 l6 l7 retry-at-teardown cost report v1
  *   v1 is the whole proof for a release on one harness: upgrade, picture, one request, doctor (90 min cap).
+ *   v1 writes down each stage it finishes in FILE.state.json. If this computer
+ *   stops partway, run the same command again with --resume: it carries on with
+ *   the first stage that is not finished, and does not repeat (or pay for) the
+ *   ones that are. --resume needs the same --repo and --out as the stopped run.
  * Every scenario writes its row into FILE.json and a table beside it (.md).
  */
 import { execFileSync, spawnSync } from "node:child_process";
@@ -18,6 +22,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFile
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { api, dataFile, gh } from "./github.mjs";
+import { emptyState, readState, stagesToRun, statePath, withFinished, withNote, writeState } from "./progress.mjs";
 
 const argv = process.argv.slice(2);
 const scenario = argv[0];
@@ -28,7 +33,7 @@ const opt = (name, fallback) => {
 const REPO = opt("repo");
 const OUT = opt("out");
 if (!scenario || !REPO || !OUT) {
-  console.error("usage: node tests/live/requests/run.mjs <scenario> --repo OWNER/REPO --out FILE.json [--issue N]");
+  console.error("usage: node tests/live/requests/run.mjs <scenario> --repo OWNER/REPO --out FILE.json [--issue N] [--resume]");
   process.exit(2);
 }
 
@@ -535,8 +540,23 @@ const scenarios = {
   async v1() {
     const began = Date.now();
     const sh = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 });
+    const STAGES = ["V1-upgrade", "V1-picture", "V1-request", "V1-doctor"];
+    // Progress is kept in a file after every stage. Without --resume a new run starts clean.
+    const progressFile = statePath(OUT);
+    let progress = argv.includes("--resume") ? readState(progressFile, REPO) : emptyState(REPO);
+    // --issue N picks up a request already filed and agreed (a run that was
+    // cut off by hand): the upgrade and picture stages are not repeated or paid again.
+    if (opt("issue")) progress = withNote(withFinished(withFinished(progress, "V1-upgrade"), "V1-picture"), "issue", Number(opt("issue")));
+    const keep = (key, value) => {
+      progress = withNote(progress, key, value);
+      writeState(progressFile, progress);
+    };
+    writeState(progressFile, progress);
+    const todo = new Set(stagesToRun(STAGES, progress));
+    if (progress.finished.length > 0) log(`resuming: finished ${progress.finished.join(", ")}; still to do ${[...todo].join(", ") || "nothing"}`);
     // A step that fails is recorded with its plain cause and stops the scenario.
     const stage = async (row, fn) => {
+      if (!todo.has(row)) return;
       const t = Date.now();
       if (t - began > 90 * 60_000) throw new Error(`${row}: the 90 minute limit passed before this step`);
       let r;
@@ -550,6 +570,8 @@ const scenarios = {
       save(row, { ...r, measures: { ...r.measures, "took (s)": Math.round((Date.now() - t) / 1000) } });
       const bad = Object.entries(r.checks).filter(([, v]) => !v).map(([k]) => k);
       if (bad.length > 0) throw new Error(`${row}: ${bad[0]}`);
+      progress = withFinished(progress, row);
+      writeState(progressFile, progress);
     };
     const limit = setTimeout(() => {
       save("V1-timeout", { checks: { "finished within 90 minutes": false }, measures: {} });
@@ -557,30 +579,41 @@ const scenarios = {
       process.exit(1);
     }, 90 * 60_000);
     const base = gh(["repo", "view", REPO, "--json", "defaultBranchRef", "-q", ".defaultBranchRef.name"]).trim();
-    const dir = join(mkdtempSync(join(tmpdir(), "bsf-v1-")), "harness");
-    // --issue N picks up a request already filed and agreed (a run that was
-    // cut off): the upgrade and picture steps are not repeated or paid again.
-    const resume = opt("issue") ? Number(opt("issue")) : null;
+    // The clone lives in a folder named in the progress file, so a resumed run finds it again.
+    let dir = typeof progress.notes.dir === "string" ? progress.notes.dir : null;
+    if (dir === null) {
+      dir = join(mkdtempSync(join(tmpdir(), "bsf-v1-")), "harness");
+      keep("dir", dir);
+    }
+    const ensureClone = () => {
+      if (!existsSync(join(dir, ".git"))) gh(["repo", "clone", REPO, dir, "--", "--depth=1"]);
+    };
+    const resume = typeof progress.notes.issue === "number" ? progress.notes.issue : null;
     try {
-      if (resume !== null) gh(["repo", "clone", REPO, dir, "--", "--depth=1"]);
-      else {
       await stage("V1-upgrade", async () => {
-        gh(["repo", "clone", REPO, dir, "--", "--depth=1"]);
-        const out = sh("node", [join(process.cwd(), "skill", "scripts", "install-factory.mjs"), "--into", dir], dir);
-        const bodyFile = /wrote the upgrade PR body to (.+)/.exec(out)?.[1]?.trim();
-        if (!bodyFile) throw new Error("the installer did not say it wrote an upgrade PR body (is this repo already on this release?)");
-        const branch = sh("git", ["branch", "--show-current"], dir).trim();
-        if (branch === base) throw new Error(`the installer left the clone on ${base} instead of a factory/update branch`);
-        sh("git", ["add", "-A"], dir);
-        sh("git", ["commit", "-q", "-m", "Upgrade the software factory"], dir);
-        sh("git", ["push", "-q", "-u", "origin", branch], dir);
-        const url = gh(["pr", "create", "-R", REPO, "--base", base, "--head", branch, "--title", "Upgrade the software factory", "--body-file", bodyFile]).trim();
-        const num = Number(/\/pull\/(\d+)/.exec(url)?.[1]);
+        let num = typeof progress.notes.upgrade_pr === "number" ? progress.notes.upgrade_pr : null;
+        let url = typeof progress.notes.upgrade_url === "string" ? progress.notes.upgrade_url : null;
+        ensureClone();
+        // The pull request is opened once: a resumed run carries on from it.
+        if (num === null) {
+          const out = sh("node", [join(process.cwd(), "skill", "scripts", "install-factory.mjs"), "--into", dir], dir);
+          const bodyFile = /wrote the upgrade PR body to (.+)/.exec(out)?.[1]?.trim();
+          if (!bodyFile) throw new Error("the installer did not say it wrote an upgrade PR body (is this repo already on this release?)");
+          const branch = sh("git", ["branch", "--show-current"], dir).trim();
+          if (branch === base) throw new Error(`the installer left the clone on ${base} instead of a factory/update branch`);
+          sh("git", ["add", "-A"], dir);
+          sh("git", ["commit", "-q", "-m", "Upgrade the software factory"], dir);
+          sh("git", ["push", "-q", "-u", "origin", branch], dir);
+          url = gh(["pr", "create", "-R", REPO, "--base", base, "--head", branch, "--title", "Upgrade the software factory", "--body-file", bodyFile]).trim();
+          num = Number(/\/pull\/(\d+)/.exec(url)?.[1]);
+          keep("upgrade_pr", num);
+          keep("upgrade_url", url);
+        }
         log(`upgrade PR ${url}`);
         const checks = await waitChecks(num, { timeoutSec: 1800 });
         const failed = checks.filter((c) => c.conclusion === "failure").map((c) => c.name);
         if (failed.length > 0) throw new Error(`the upgrade pull request has failing checks: ${failed.join(", ")}`);
-        gh(["pr", "merge", String(num), "-R", REPO, "--squash"]);
+        if (api(`repos/${REPO}/pulls/${num}`).merged !== true) gh(["pr", "merge", String(num), "-R", REPO, "--squash"]);
         sh("git", ["checkout", "-q", base], dir);
         sh("git", ["pull", "-q", "--ff-only", "origin", base], dir);
         const flows = join(dir, ".github", "workflows");
@@ -628,7 +661,6 @@ const scenarios = {
           links: [done.html_url],
         };
       });
-      }
 
       await stage("V1-request", async () => {
         let made, body, started;
@@ -640,6 +672,8 @@ const scenarios = {
           const talk = await toSummary(made.number, made.created_at, ["Just a count on the dashboard, no link and no chart. The label is exactly: Customers. Go with your recommendation for the rest."]);
           body = talk.summary.c.body;
           started = await agree(made.number);
+          // Kept now, so a run that stops during the build carries on from this request instead of filing another.
+          keep("issue", made.number);
         } else {
           made = api(`repos/${REPO}/issues/${resume}`);
           const summary = messages(resume).filter((m) => m.kind === "summary").pop();
@@ -687,6 +721,7 @@ const scenarios = {
         const cli = join(process.cwd(), "runner", "dist", "cli.js");
         if (!existsSync(cli)) throw new Error("runner/dist/cli.js is missing: build the runner first");
         // `bsf doctor --root DIR --repo OWNER/REPO` reads DIR's files and REPO's data ref, so the pulled clone stands in for the harness's own checkout.
+        ensureClone();
         sh("git", ["pull", "-q", "--ff-only", "origin", base], dir);
         const r = spawnSync("node", [cli, "doctor", "--root", dir, "--repo", REPO, "--json"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, env: process.env });
         let report;

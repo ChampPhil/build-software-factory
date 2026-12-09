@@ -4,6 +4,38 @@ Dates are the day the work landed on `main`. Each release lists the schema
 versions the runner reads and writes, because that changelog is what a user
 sees in their upgrade pull request.
 
+## v2.0.0
+
+Guardrails now work one way. This release changes how they are kept, so an
+installed factory runs the setup skill's guardrail step again instead of
+upgrading by itself. Schemas: `guardrails/1` and `garden-audit/1` are new;
+`candidates` and the old report migrations are gone, and the schemas are
+frozen again at this release.
+
+- **One list of guardrails, in four kinds.** Static rules, formal checks,
+  runtime checks and written rules live in one list. Setup builds all four and
+  makes the code comply before the factory is switched on.
+- **Formal checks are a gate on every change** that touches the code they
+  cover, inside a time limit. Weakening any kind of guardrail needs a person.
+- **Every builder is told every guardrail** before it works. The verifier must
+  answer each runtime check, and the pull request shows "Guardrail checks".
+- **The nightly cleanup is now an audit.** It checks the whole codebase
+  against every guardrail and files a cleanup for every break, with no limit
+  on pull requests. It only looks again at what changed since the last
+  audit. Written rules are read by a small model and confirmed by a stronger
+  one. `max_prs_per_run` and the `gardening_prs` setting are gone; the new
+  `garden_flag` and `garden_confirm` settings choose the two models.
+- **A guardrail finder** runs when the picture refreshes and files one
+  hardening item with every guardrail it proposes. Hardening can add any kind.
+- **A person's own agent is told the factory exists** by a note in the repo's
+  always-read files, and `bsf request` files a request from the terminal.
+- **One page for guardrails** on the dashboard, with accept and reject.
+- **One way to upgrade.** The daily pull request is the only path. The pin
+  workflow only names the trusted repository; the commit is resolved when the
+  pull request is opened. The release is one commit, then a tag.
+- **Setup talks plainly** after its first message, and a test keeps jargon out.
+- The live proof reads the data ref through the API and can resume.
+
 ## v1.0.3
 
 - **New releases reach an installed repository by themselves.** Once a day

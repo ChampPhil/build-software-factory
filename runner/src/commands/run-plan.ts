@@ -11,13 +11,13 @@ import type { Pipeline } from "../lib/types.js";
  * of spread across eleven YAML conditions.
  */
 
-export type Role = "triage" | "spec" | "builder" | "verifier" | "gardener" | "hardener" | "scorer";
+export type Role = "triage" | "spec" | "builder" | "verifier" | "hardener" | "scorer";
 
 /** The role sequence per pipeline. */
 const SEQUENCE: Readonly<Record<Pipeline, readonly Role[]>> = {
   product_work: ["triage", "spec", "builder", "verifier"],
-  // The gardener picks the work once a night, in factory-garden; each item it
-  // files is then specced (the spec writes its promises), built and verified like any other.
+  // The nightly run (`bsf garden`, in factory-garden) files the work; each item
+  // it files is then specced (the spec writes its promises), built and verified like any other.
   gardening: ["spec", "builder", "verifier"],
   hardening: ["hardener", "spec", "builder", "verifier"],
   // A conflict is a rebase and a re-clear: no new intent to triage or spec.
@@ -116,7 +116,7 @@ export interface AfterGatesInput {
   readonly attempt: number;
   readonly maxAttempts?: number;
   readonly failureSummary?: string;
-  /** The gate the aggregate says failed (static, verification or agent), when it says. */
+  /** The gate the aggregate says failed (static, formal, verification or agent), when it says. */
   readonly failedGate?: string;
 }
 
@@ -136,7 +136,7 @@ export function afterGates(input: AfterGatesInput): AfterGates {
 
   if (input.staticGate === "failed" || input.verificationGate === "failed") {
     // Named by what a person sees, never by the gate's internal name.
-    const which = input.staticGate === "failed" ? "the code checks" : input.failedGate === "agent" ? "the review of what was made" : "the tests";
+    const which = input.failedGate === "formal" ? "the proofs" : input.staticGate === "failed" ? "the code checks" : input.failedGate === "agent" ? "the review of what was made" : "the tests";
     if (input.attempt >= max) {
       return {
         next: "escalate",

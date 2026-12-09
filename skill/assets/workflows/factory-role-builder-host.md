@@ -381,6 +381,10 @@ pre-agent-steps:
       GH_TOKEN: ${{ steps.read-token.outputs.token }}
       WORK_ITEM: ${{ inputs.work_item }}
     run: bsf conflicts context "$WORK_ITEM" --out /tmp/gh-aw/agent/bsf/rebuild
+  # Every guardrail that touches what this work will change, written for the agent from the default branch's list. The agent reads it before it writes code.
+  - name: Write what this change must keep, for the agent to read
+    shell: bash
+    run: bsf guardrails brief --role builder --work-item /tmp/gh-aw/agent/bsf/work-item.json
   # A work item that already has a pull request is continued on it: the agent
   # starts on that PR's branch, so it commits there and pushes to the same PR.
   # A dispatched run starts on the default branch, and gh-aw only checks out

@@ -16,7 +16,7 @@ const doc = (id: string, title: string, ref: string | null = null): WorkItemDoc 
 });
 
 describe("what is waiting on a person", () => {
-  it("puts questions first, then finished work, then practices, stuck work, strangers and candidates", () => {
+  it("puts questions first, then finished work, then practices, stuck work, strangers and proposed guardrails", () => {
     const needs = needsFrom({
       ledger: ledger({
         open: [
@@ -28,9 +28,9 @@ describe("what is waiting on a person", () => {
       }),
       pulls: [pull(20, ["factory:product-work", "factory:cleared"]), pull(21, ["factory:definition"])],
       issues: [issue(4, "NONE"), issue(5, "NONE")],
-      candidates: [{ id: "c", problem_class: "p", occurrences: 2, sources: [], proposed_fix: "static_rule", status: "pending" }],
+      proposed: [{ id: "c", kind: "static", title: "t", rule: "r", why: "w", origin: "hardening", status: "proposed", scope: [], toolRule: null }],
     });
-    expect(needs.map((n) => n.kind)).toEqual(["question", "review", "practice", "escalated", "trust", "outside", "candidate"]);
+    expect(needs.map((n) => n.kind)).toEqual(["question", "review", "practice", "escalated", "trust", "outside", "guardrail"]);
     const review = needs[1];
     expect(review?.kind === "review" && review.item?.work_item).toBe("wi-2");
   });
@@ -40,7 +40,7 @@ describe("what is waiting on a person", () => {
       ledger: ledger({ merge_queue: [{ pr: 32, eligible_at: "" }] }),
       pulls: [pull(30, ["factory:product-work"], true), pull(31, ["factory:product-work"]), pull(32, ["factory:gardening", "factory:cleared"]), pull(33, [])],
       issues: [],
-      candidates: [],
+      proposed: [],
     });
     expect(needs).toEqual([]);
   });
@@ -50,7 +50,7 @@ describe("what is waiting on a person", () => {
       ledger: null,
       pulls: [],
       issues: [issue(1, "OWNER"), issue(2, "COLLABORATOR"), issue(3, "NONE", ["factory:accept"]), issue(4, "NONE", [], true)],
-      candidates: [],
+      proposed: [],
     });
     expect(needs).toEqual([]);
   });
@@ -184,9 +184,9 @@ import { needsFrom as needsFor } from "../lib/view";
 describe("needs you includes unanswered asks", () => {
   it("lists a factory:ask issue with no comments and the count matches", () => {
     const issue = { number: 5, title: "[Settings] x", html_url: "u", created_at: "2026-11-01T00:00:00Z", user: { login: "me" }, labels: [{ name: "factory:ask" }], author_association: "OWNER", comments: 0 };
-    const list = needsFor({ ledger: null, pulls: [], issues: [issue], candidates: [] });
+    const list = needsFor({ ledger: null, pulls: [], issues: [issue], proposed: [] });
     expect(list.map((n) => n.kind)).toEqual(["ask"]);
-    const answered = needsFor({ ledger: null, pulls: [], issues: [{ ...issue, comments: 2 }], candidates: [] });
+    const answered = needsFor({ ledger: null, pulls: [], issues: [{ ...issue, comments: 2 }], proposed: [] });
     expect(answered).toHaveLength(0);
   });
 });

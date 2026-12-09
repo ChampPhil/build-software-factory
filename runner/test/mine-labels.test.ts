@@ -4,8 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { assembleMine, type AmbiguousItem } from "../src/commands/mine-classify.js";
 import { labelKey, readLabels, summaryFor } from "../src/commands/mine-labels.js";
-import { retitleCandidates, ruleFromText } from "../src/lib/candidate-rules.js";
-import type { CandidatesFile } from "../src/lib/types.js";
+import { ruleFromText } from "../src/lib/guardrail-words.js";
 
 const item = (id: string, text: string): AmbiguousItem => ({ id, source: "agent_chat", text, at: "2026-12-01T10:00:00Z", session: "s1" });
 const A = item("chat:s1:this is jargon, plain", "this is jargon, please use plain english in the docs");
@@ -17,7 +16,7 @@ const base = (dir: string, pending: AmbiguousItem[], classesPath?: string) => ({
   pending,
   counts: { session_searches: 0, reverts: 0, fixes: 1, reviews: 0, bugs: 0, prose: 0 },
   notes: [],
-  out: join(dir, "candidates.json"),
+  out: join(dir, "guardrails.yaml"),
   reportPath: join(dir, "mining-report.json"),
   now: "2026-12-02T00:00:00Z",
   ...(classesPath === undefined ? {} : { classesPath }),
@@ -76,28 +75,11 @@ describe("labels are kept with their findings", () => {
 });
 
 describe("a guardrail's rule", () => {
-  const file = (over: object): CandidatesFile => ({
-    schema: "candidates/1",
-    candidates: [{ id: "cand-1", problem_class: "this is jargon", occurrences: 1, sources: [{ kind: "agent_chat", quote: "this is jargon" }], proposed_fix: "context", status: "installed", ...over }],
-  });
-  it("takes the first sentence of what was installed", () => {
+  it("takes the first sentence of what was written", () => {
     expect(ruleFromText("plain English in anything a person reads. Details follow.")).toBe("Plain English in anything a person reads.");
     expect(ruleFromText("**Keep comments** when moving code")).toBe("Keep comments when moving code.");
     expect(ruleFromText("x ".repeat(200))?.length).toBeLessThanOrEqual(121);
     expect(ruleFromText("   ")).toBeNull();
     expect(ruleFromText(null)).toBeNull();
-  });
-  it("retitles an installed candidate once and leaves the quote where it is", () => {
-    const once = retitleCandidates(file({ installed_as: "Plain English in everything a person reads." }));
-    expect(once.changed).toEqual(["cand-1"]);
-    const c = once.file.candidates[0]!;
-    expect(c.rule).toBe("Plain English in everything a person reads.");
-    expect(c.sources[0]?.quote).toBe("this is jargon");
-    expect(retitleCandidates(once.file).changed).toEqual([]);
-  });
-  it("leaves alone a candidate with a rule, with nothing installed, or not installed", () => {
-    expect(retitleCandidates(file({ installed_as: "Something else.", rule: "Mine." })).changed).toEqual([]);
-    expect(retitleCandidates(file({ installed_as: null })).changed).toEqual([]);
-    expect(retitleCandidates(file({})).changed).toEqual([]);
   });
 });

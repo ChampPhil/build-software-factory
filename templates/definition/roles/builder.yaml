@@ -7,7 +7,7 @@ schema: role/1
 id: builder
 purpose: >-
   Implement the spec with the smallest correct change, plus tests for new behaviour.
-reads_context: [feature-map, runbook, fundamentals, history, practices, policy, guardrails, sandbox]
+reads_context: [feature-map, runbook, fundamentals, history, policy, guardrails, sandbox]
 tools: [read, edit, shell, git, browser]
 prompt: |
   See .github/workflows/factory-role-builder.md, which holds this role's prompt

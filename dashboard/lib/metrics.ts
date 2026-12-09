@@ -246,7 +246,6 @@ function stationForStep(step: LiveFile["step"]): Station {
       return "Triage";
     case "spec": return "Spec";
     case "builder":
-    case "gardener":
     case "hardener":
       return "Build";
     case "gate":

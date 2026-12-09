@@ -19,10 +19,6 @@
       "type": "string",
       "pattern": "^rev_[0-9]{8}$"
     },
-    "candidateId": {
-      "type": "string",
-      "pattern": "^cand_[0-9A-HJKMNP-TV-Z]{26}$"
-    },
     "phaseName": {
       "type": "string",
       "enum": ["waiting_for_runner", "starting_up", "working", "handing_over", "waiting_on_checks", "waiting_on_person", "paused", "blocked", "done"],
@@ -108,10 +104,11 @@
         "builder",
         "verifier",
         "briefer",
-        "gardener",
+        "garden",
         "hardener",
         "scorer",
         "picture",
+        "guardrail-finder",
         "reproduce",
         "brainstorm",
         "talk",

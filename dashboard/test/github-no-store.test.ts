@@ -9,7 +9,7 @@ import { GitHubClient } from "../lib/github.js";
 
 // Methods that change something (or are plumbing), so they are not reads.
 const NOT_READS = new Set([
-  "constructor", "send", "decideCandidate", "removeGuardrail", "dispatchIntake", "moveRequest", "addStandingGoal",
+  "constructor", "send", "decideGuardrail", "removeGuardrail", "dispatchIntake", "moveRequest", "addStandingGoal",
   "removeStandingGoal", "createIssue", "approvePull", "requestChanges", "comment", "addLabels", "mergePull",
   "setIssueState", "removeLabel", "rerunFailedJobs", "dropRequests", "retryRequest", "runWorkflowNow", "closePull",
   "createReviewComment", "cancelWorkflowRun", "putActionsSecret", "dispatchWorkflow", "rateLimit", "repo", "request",

@@ -4,7 +4,7 @@ import { runSettings } from "./commands/settings-run.js";
 import * as settingsLib from "./lib/settings.js";
 import { dashboardLink } from "./lib/dashboard-link.js";
 import { GitHub, rateLimited } from "./lib/github.js";
-import { GUARDRAILS_PATH, listFromText } from "./lib/guardrails.js";
+import { GUARDRAILS_PATH, listFromText, loadGuardrails } from "./lib/guardrails.js";
 import {
   DiskLoader, RefLoader, loadPolicy, loadBaselines, loadCoverage, changedFilesSince, changedLinesSince,
   POLICY_PATH, resolveRead,
@@ -16,7 +16,6 @@ import { SCHEMA_NAMES, SCHEMA_MAJOR, assertValid, type SchemaName, SCHEMA_DIR } 
 import { runIntakeCommand, recordIntakeCommand } from "./commands/intake-run.js";
 import { runRollupCommand, squashMedia } from "./commands/rollup-run.js";
 import { runMergeCommand } from "./commands/merge-run.js";
-import { runGardenCommand } from "./commands/garden.js";
 import { runConflictsCommand } from "./commands/conflicts.js";
 import { runSyncCommand } from "./commands/sync-settings.js";
 import { auditOutcome, auditVerdict, mergedPrsForHead, runAuditCommand } from "./commands/audit.js";
@@ -45,13 +44,6 @@ import {
   readFrozen,
   writeFrozen,
 } from "./commands/schema-freeze.js";
-import {
-  planMigration,
-  applyMigration,
-  diskIo,
-  schemaSupport,
-  MIGRATIONS,
-} from "./commands/migrate.js";
 import { runReviewDue, runReviewRoute, type ScoredFailure } from "./commands/review.js";
 import { planRun, afterGates } from "./commands/run-plan.js";
 import { buildStepReport, writeStepReport, changedFilesFromGit, type Harness } from "./commands/step-report.js";
@@ -66,10 +58,10 @@ import { modelFor, modelOrStandIn, STAND_INS } from "./lib/models.js";
 import { reportApiCalls } from "./lib/apicalls.js";
 import { startSandbox, loadManifest, loadManifestAt, trialSandbox, freezeManifest, needsHost, servesOnHost, serveOnHost, closedEnv, trialMet } from "./commands/sandbox.js";
 import { fetchWorkItem, writeSpec, fetchArtifact, storeMedia } from "./commands/role-io.js";
-import { gardenScan, gardenFile, hardenContext, reviewCollect, reviewWrite } from "./commands/role-steps.js";
+import { hardenContext, reviewCollect, reviewWrite } from "./commands/role-steps.js";
 import { runTestsGate, bothWays, testChain, pickWays, type TestsGateResult } from "./commands/tests-gate.js";
 import { readCoverage } from "./lib/tools.js";
-import { mineCorrections, listSessions, clusterCorrections, candidatesFrom } from "./commands/mine.js";
+import { mineCorrections, listSessions, clusterCorrections, proposalsFrom } from "./commands/mine.js";
 import { mineRepo } from "./commands/mine-repo.js";
 import { mineGithub, ghAt, filesInCommit, repoSlug } from "./commands/mine-github.js";
 import { assembleMine, splitFindings } from "./commands/mine-classify.js";
@@ -91,7 +83,7 @@ import { fileURLToPath } from "node:url";
  * and can be tested without a model.
  */
 
-const VERSION = "1.0.3";
+const VERSION = "2.0.0";
 
 const USAGE = `bsf ${VERSION} — Build Software Factory runner
 
@@ -105,7 +97,13 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
 
   bsf gates static [--base REF] [--report-check NAME]
       Gate 1. Runs the repo's own linters, compares every rule's count per
-      file against the baselines on the base ref, and checks for weakening.
+      file against the baselines on the base ref, checks for weakening, and
+      checks that the guardrail list and the checkers' own rules agree.
+
+  bsf gates formal [--base REF] [--report-check NAME]
+      Gate 1's proofs. Runs the formal guardrails whose covered code or own
+      folder this change touches, each inside its time limit; reports nothing
+      checked when none apply.
 
   bsf gates coverage [--base REF] [--pr N] [--report-check NAME]
       Gate 2's coverage half. Diff coverage of the changed files is the main
@@ -115,7 +113,7 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       Gate 2's test half. Reads the repo's own test check for this commit when
       it has one; runs the tests itself if that check does not report in time.
 
-  bsf gates record --plan-static B --plan-verification B --plan-agent B --static R --verification R --agent R [--commit SHA] [--work-item ID] [--pr N]
+  bsf gates record --plan-static B --plan-formal B --plan-verification B --plan-agent B --static R --formal R --verification R --agent R [--commit SHA] [--work-item ID] [--pr N]
       Report factory/gates: the verdict over every gate the plan called for.
       Record a gate's result against the head commit, so the same commit is
       never checked twice.
@@ -178,8 +176,15 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf quota wait
       Work the queue: update the head PR from main, or merge it.
 
-  bsf garden [--max N] [--plan]
-      The nightly scan: file up to N gardening items and dispatch them.
+  bsf garden plan --out PATH
+  bsf garden check --plan PATH --out PATH
+  bsf garden [--plan] [--checked PATH]
+      The nightly run, in order: say which formal checks are due; run the static tools and those checks (no secrets);
+      read the written rules, file the cleanup every kind needs and dispatch it.
+  bsf garden runtime-result [--plan]
+      Read what the audit's verifier run said about each runtime check, record the parts that hold, file the ones that do not.
+  bsf garden record-audit [--commit SHA]
+      Record that everything was checked at this commit against the current guardrail list (setup's last step).
 
   bsf conflicts scan [--no-dispatch]
   bsf report store --role R --dir DIR --work-item WI [--attempt N] [--commit SHA] [--context DIR]
@@ -276,14 +281,18 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       What this machine has sent, with when and to which repository. Kept in
       your own cache, never anywhere else.
 
+  bsf agent-block write --text FILE [--root DIR] [--create FILE] [--dry-run]
+      Put the factory's short note in every file your coding agent reads at the
+      start of a session (AGENTS.md, CLAUDE.md and the like), or create it in
+      one when there are none. Run again, it replaces the note and nothing else.
   bsf media ensure-ffmpeg --dir DIR
       Make sure the encoder the recordings need is installed, when DIR holds one.
-  bsf rules prove [--tool T] [--dir .factory/rules]
-      Run every installed rule on its own bad and good examples; record the
-      result in .factory/guardrails/proofs.json.
   bsf retry <n> [--why TEXT] [--repo owner/name]
       Say what a retry will do, then post /retry on the issue or PR through the
       API (safe from Git Bash's path rewriting).
+  bsf request --title TEXT [--body TEXT] [--kind feature|bug|tidy|harden] [--no-wait] [--repo owner/name]
+      File a request with the factory from your own computer, the way the
+      dashboard does. It says how to follow the request once it is sent.
   bsf dispatch <n> [--repo owner/name]
       Start a queued request now, without waiting for the factory to pick it up.
   bsf comment <n> (--body TEXT | --body-file FILE) [--repo owner/name]
@@ -291,17 +300,11 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf browser serve [--port N]
       Run the browser on the runner, outside the agent's firewall, and point
       the agent's playwright-cli at it (factory.yaml sandbox.open_network).
-  bsf schema-surface [--check] [--freeze]
+  bsf schema-surface [--check] [--freeze [--new-major N]]
       Compare the schemas against the frozen shape in schema/SURFACE.json.
       An additive change is reported and allowed; a change that would stop
-      already-written data validating fails, because doc 09 asks for a major
-      bump and a migration instead.
-
-  bsf migrate [PATHS...] [--apply] [--support]
-      Move stored data across a breaking schema change. Writes the new file
-      next to the old one and never over it, so a half-finished migration
-      leaves the data ref readable. --support prints what this runner reads
-      and writes, which the dashboard uses to warn about an old runner.
+      already-written data validating fails, because that needs a new major
+      release of the factory.
 
   bsf step-report --role R --out PATH [--usage PATH] [--session-dir PATH]
       Write one role's step report. Reads gh-aw's own session evidence first,
@@ -325,8 +328,15 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf guardrails prove [--id ID]
       Each guardrail does what it says: static fails its bad example and passes its good one; a formal check passes
       and fails on its seeded violation inside its time limit; a prose rule's examples show it.
-  bsf guardrails brief [--role R] [--files F] [--surfaces S]
-      Writes GUARDRAILS.md, and with --role the briefing an agent reads before it works.
+  bsf guardrails summary
+      Count the work of making the code comply: guardrails per kind, formal
+      time limits, files each prose rule covers, runtime answers owed. JSON.
+  bsf guardrails brief [--role R] [--work-item FILE] [--files F] [--surfaces S]
+      Writes GUARDRAILS.md; with --role it writes only the briefing an agent reads before it works.
+  bsf guardrails decide --id ID --accept | --reject
+      Answer a proposed guardrail. Accepting turns it on when it is complete enough to hold
+      the code to (otherwise it says what is missing and exits 2, and hardening builds it
+      first). Rejecting removes it and remembers the answer so it is not proposed again.
   bsf guardrails record [--out PATH]
   bsf run status WORK_ITEM [--ran STEP]
   bsf run fail-step WORK_ITEM --step triage
@@ -347,14 +357,8 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf store-media --run-dir DIR [--run-id ID]
       Put the verifier's screenshots and clips on the media ref.
 
-  bsf garden-scan --out PATH
-      The two measurable kinds of drift, for the gardener.
-
-  bsf garden-file --from PATH [--max N] [--plan]
-      Turn the gardener's picks into work items, re-checking the ledger.
-
   bsf harden-context ID --out PATH
-      The existing rules, candidates and open work the hardener must check.
+      The existing guardrails, the proposals waiting for a person and the open work the hardener must check.
 
   bsf review-collect --out PATH
       The runs to grade since the last review, for the scorer.
@@ -362,33 +366,21 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf review-write --scores PATH [--plan]
       Group the scorer's failures into problems and file each one.
 
-  bsf retitle-guardrails [--file PATH]
-      Once: give each installed guardrail the rule in plain words, taken from
-      the text of what was installed.
-
-  bsf strip-guardrail-quotes [--file PATH]
-      Once, on upgrade: take the words a person typed out of the guardrail list.
-      Each keeps the rule and a note of where it came from, such as "from a local chat on Dec 1".
-
   bsf mine-corrections --list [--repo-path PATH]
       List the sessions that would be read — date, harness, opening line — and
       read none of them. Phase 1 shows this to the user first, because these
       are their private conversations.
 
-  bsf mine-corrections [--exclude ID,ID] [--out PATH] [--source NAME]
-                       [--merge-into PATH] [--classes PATH] [--force true]
+  bsf mine-corrections [--exclude ID,ID] [--out PATH] [--source NAME] [--classes PATH]
       Read the Claude Code and Cursor sessions the user did not exclude and
       find the moments they corrected an agent. Each one is a rule they
       already wanted. Installs the pinned memex when it is missing. Writes
-      guardrail candidates. A checkout with no transcripts for those two
+      proposed guardrails. A checkout with no transcripts for those two
       tools is reported by the folders that were searched.
-      An existing list is merged into by default; --force true replaces it,
-      and without it a list holding decided candidates is never replaced.
-      With --merge-into, the existing list is kept and only genuinely new
-      problems are added — what the skill's update mode needs, since one the
-      user already rejected must not be offered again.
+      Proposals are only ever added to .factory/guardrails/guardrails.yaml: what is
+      already there stays, and one the user already rejected is not offered again.
       A fix subject, an applied review comment, and a bug issue closed by a
-      commit are evidence. They become candidates only after a label says
+      commit are evidence. They become proposals only after a label says
       they are a rule and quotes their text. --classes is that label file.
       Exit 2 means findings are still unlabelled and setup is not finished.
 
@@ -409,6 +401,10 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf picture due [--force true]   (is a rebuild of the picture of the repo due?)
   bsf picture collect --out DIR [--since COMMIT]   (what the picture agent reads)
   bsf picture write --dir DIR   (check the agent's draft and store the picture on the data ref)
+  bsf guardrail-finder collect --out DIR
+      What the guardrail finder reads beside the picture: the guardrail list and the last changes.
+  bsf guardrail-finder file --from PATH [--plan]
+      File the finder's proposals as ONE hardening request. Files nothing while an earlier one is open.
   bsf picture show [--part NAME] [--guidance]   (the picture every pipeline reads, with its date)
   bsf picture snapshot --out DIR   (a read-only copy of the picture for an agent, whose sandbox has no token)
   bsf evidence add --role R --kind K --file REL --observed O --line "..." [--check T] [--route R] [--viewport WxH]
@@ -420,8 +416,8 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       hook: it sends the agent back to fix its files, at most five times in one session.
   bsf practice add TEXT
       Declare a practice every agent follows from now on. Opens a PR adding it to
-      practices.md, and a rule where one can enforce it. Same as commenting
-      /practice TEXT on any issue or PR.
+      the guardrail list (as a static rule where code can check it, otherwise as a
+      written rule). Same as commenting /practice TEXT on any issue or PR.
   bsf sandbox ui-paths [--file PATH]   (record which files are the UI)
   bsf enforcement detect [--file PATH] (record whether this repo can require checks)
   bsf sandbox secrets [--file PATH]  (refuse a recipe that pastes a password)
@@ -446,9 +442,9 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf guardrails require-zero [--file PATH]
   bsf setup ready --trusted DIR
   bsf setup start [--amend TEXT]
-  bsf setup plan --step journeys|rules|recipe [--amend TEXT]
+  bsf setup plan --step journeys|recipe [--amend TEXT]
   bsf setup submit --dir DIR
-  bsf setup finish --step journeys|rules|recipe --from DIR [--amend TEXT] [--writer RESULT]
+  bsf setup finish --step journeys|recipe --from DIR [--amend TEXT] [--writer RESULT]
   bsf setup boot
   bsf setup pr
   bsf setup status [--repo OWNER/NAME] [--json]
@@ -515,14 +511,13 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
 
   bsf contribute-corrections [--repo-path PATH] [--exclude ID,ID] [--out PATH]
       For a teammate: mine the corrections on *your* machine and write them to
-      a file. Submits nothing. The quotes come from your own agent sessions, so
+      a file. Submits nothing. The ideas come from your own agent sessions, so
       you read the file, delete anything you would rather not share, and then:
 
   bsf contribute-corrections --submit [--from PATH] [--repo OWNER/REPO]
-      Open a PR adding what is left in that file to the factory's candidate
-      list. Merges rather than replaces, folds a problem already on the list
-      into its existing candidate, and leaves a candidate someone has already
-      accepted or rejected alone.
+      Open a PR adding what is left in that file to the factory's guardrail list
+      as proposals. Only adds: an idea already in the list, or one people
+      turned down, is left alone.
 
   bsf score --runs PATH --out PATH [--repeat N]
       Grade runs against their pipeline's rubric and the shared one, on
@@ -701,7 +696,7 @@ async function main(argv: readonly string[]): Promise<number> {
     }
 
     case "garden":
-      return gardenCommand(args);
+      return gardenCommand(second, args);
 
     case "conflicts":
       if (second !== "scan" && second !== "context" && second !== "button") {
@@ -750,19 +745,6 @@ async function main(argv: readonly string[]): Promise<number> {
       // Never fails the job: the report that follows says when a video could not be encoded.
       return 0;
     }
-    case "rules": {
-      if (second !== "prove") die("usage: bsf rules prove [--tool T] [--dir .factory/rules]");
-      const { formatProofs, proveRules, writeProofs } = await import("./commands/rules-prove.js");
-      const fresh = await proveRules({
-        root: process.cwd(),
-        ...(typeof args["dir"] === "string" ? { dir: args["dir"] } : {}),
-        ...(typeof args["tool"] === "string" ? { tool: args["tool"] } : {}),
-      });
-      const merged = writeProofs(process.cwd(), fresh);
-      for (const line of formatProofs(fresh)) process.stdout.write(`${line}\n`);
-      // A rule that fails its own examples is a broken guardrail: say so with the exit code.
-      return Object.values(merged.rules).some((r) => !r.ok) ? 1 : 0;
-    }
     case "comment":
     case "retry": {
       // Through the API, never a shell: Git Bash turns a leading "/" into a path.
@@ -786,6 +768,40 @@ async function main(argv: readonly string[]): Promise<number> {
       }
       const url = await postComment(gh, n, body);
       process.stdout.write(`${first === "retry" ? "asked the factory to retry" : "commented"}: ${url}\n`);
+      return 0;
+    }
+    case "request": {
+      const { requestInputs, fileRequest, openItems } = await import("./commands/request.js");
+      const { resolveRepo } = await import("./commands/post-comment.js");
+      const made = requestInputs(args["title"], args["body"], args["kind"]);
+      if ("why" in made) die(made.why);
+      const repo = resolveRepo(typeof args["repo"] === "string" ? args["repo"] : undefined);
+      if (repo === null) die("could not tell which repository: pass --repo owner/name");
+      const gh = new GitHub({ repo });
+      const { FactoryStore } = await import("./lib/store.js");
+      const store = new FactoryStore(new GitHub({ repo, ...(process.env["BSF_DATA_OVER_GIT"] === "0" ? {} : { gitRemote: `https://github.com/${repo}.git` }) }));
+      process.stdout.write(
+        `${await fileRequest(made.ok, {
+          gh,
+          open: async () => openItems(await store.ledger(nowIso())),
+          waitSeconds: args["no-wait"] === true ? 0 : 40,
+        })}\n`,
+      );
+      return 0;
+    }
+    case "agent-block": {
+      if (second !== "write") die("usage: bsf agent-block write --text FILE [--root DIR] [--create FILE] [--dry-run]");
+      const text = args["text"];
+      if (typeof text !== "string" || !existsSync(text)) die("usage: bsf agent-block write --text FILE [--root DIR] [--create FILE] [--dry-run]: --text names the file holding the note's words");
+      const { writeBlock, describeBlockWrite, fileForHarness } = await import("./commands/agent-block.js");
+      const dry = args["dry-run"] === true;
+      const done = writeBlock(
+        typeof args["root"] === "string" ? args["root"] : process.cwd(),
+        readFileSync(text, "utf8"),
+        typeof args["create"] === "string" ? args["create"] : fileForHarness(process.env),
+        dry,
+      );
+      process.stdout.write(`${describeBlockWrite(done, dry)}\n`);
       return 0;
     }
     case "dispatch": {
@@ -845,6 +861,18 @@ async function main(argv: readonly string[]): Promise<number> {
       return (await import("./commands/setup-command.js")).setupCommand(second, args, command.slice(2));
     case "surfaces":
       return (await import("./commands/surfaces-command.js")).surfacesCommand(second, args);
+    case "guardrail-finder": {
+      const g = await import("./commands/guardrail-finder.js");
+      if (second === "collect") {
+        const r = g.collect({ root: process.cwd(), out: requireOut(args, "usage: bsf guardrail-finder collect --out DIR") });
+        process.stdout.write(`${r.guardrails} guardrail(s) and ${r.changes} recent change(s) written for the finder\n`);
+        return 0;
+      }
+      if (second !== "file" || typeof args["from"] !== "string") die("usage: bsf guardrail-finder collect --out DIR | bsf guardrail-finder file --from PATH [--plan]");
+      const r = await g.fileFinderItem({ gh: new GitHub({ repo: requireRepo() }), now: nowIso(), from: args["from"], ...(args["plan"] === true ? { plan: true } : {}) });
+      process.stdout.write(`${r.why}\n`);
+      return 0;
+    }
     case "picture": {
       const cfg = await factoryConfig();
       return (await import("./commands/picture-command.js")).pictureCommand(second, args, {
@@ -891,50 +919,11 @@ async function main(argv: readonly string[]): Promise<number> {
     case "local-hook":
       return localHookCommand(args);
 
-    case "migrate":
-      if (second === "found-in") {
-        // Once per data ref: runs another item started move out of `runs`. Safe to run again.
-        const { migrateFoundInRef } = await import("./commands/migrate-found-in.js");
-        const r = await migrateFoundInRef(new GitHub({ repo: requireRepo() }), new Date().toISOString());
-        process.stdout.write(r.migrated.length === 0 ? `nothing to move in ${r.items} work item(s)\n` : r.migrated.map((m) => `${m.work_item}: ${m.moved.length} run(s) moved to found_in`).join("\n") + "\n");
-        return 0;
-      }
-      return migrateCommand(command.slice(1), args);
-
     case "step-report":
       return stepReportCommand(args);
 
     case "mine-corrections":
       return mineCommand(args);
-
-    case "retitle-guardrails": {
-      // Once: give each installed guardrail the rule in plain words, from the text of what was installed.
-      const file = typeof args["file"] === "string" ? args["file"] : ".factory/guardrails/candidates.json";
-      if (!existsSync(file)) die(`${file} does not exist`);
-      const { retitleCandidates } = await import("./lib/candidate-rules.js");
-      const { assertValid } = await import("./lib/schema.js");
-      const done = retitleCandidates(JSON.parse(readFileSync(file, "utf8")) as import("./lib/types.js").CandidatesFile);
-      assertValid("candidates", done.file);
-      if (done.changed.length > 0) writeFileSync(file, `${JSON.stringify(done.file, null, 2)}\n`);
-      process.stdout.write(done.changed.length === 0 ? "every installed guardrail already has its rule\n" : `gave ${done.changed.length} guardrail(s) a rule in plain words\n`);
-      return 0;
-    }
-
-    case "strip-guardrail-quotes": {
-      // Once, on upgrade: take the words a person typed out of the committed candidates file.
-      const file = typeof args["file"] === "string" ? args["file"] : ".factory/guardrails/candidates.json";
-      if (!existsSync(file)) {
-        process.stdout.write("there is no candidates file here, so there is nothing to clean\n");
-        return 0;
-      }
-      const { stripQuotes } = await import("./lib/candidate-rules.js");
-      const { assertValid } = await import("./lib/schema.js");
-      const done = stripQuotes(JSON.parse(readFileSync(file, "utf8")) as import("./lib/types.js").CandidatesFile);
-      assertValid("candidates", done.file);
-      if (done.removed > 0) writeFileSync(file, `${JSON.stringify(done.file, null, 2)}\n`);
-      process.stdout.write(done.removed === 0 ? "no one's words are stored in the guardrail list\n" : `took ${done.removed} quoted message(s) out of the guardrail list; the rules stay\n`);
-      return 0;
-    }
 
     case "assess":
       if (second === "write") return assessWriteCommand(args);
@@ -964,7 +953,11 @@ async function main(argv: readonly string[]): Promise<number> {
       // `bsf guardrails require-zero [--file PATH]`: setup is not finished
       // while any recorded count is above zero.
       if (second === "require-zero") return guardrailsRequireZero(typeof args["file"] === "string" ? args["file"] : ".factory/guardrails/baselines.json");
-      if (second === "check" || second === "prove" || second === "brief") {
+      if (second === "decide") {
+        const { decideCommand } = await import("./commands/guardrails-decide.js");
+        return decideCommand(args, process.cwd(), nowIso());
+      }
+      if (second === "check" || second === "prove" || second === "brief" || second === "summary") {
         const { guardrailsListCommand } = await import("./commands/guardrails-command.js");
         const { anthropicComplete } = await import("./commands/chief-of-staff.js");
         const key = process.env["ANTHROPIC_API_KEY"] ?? "";
@@ -972,7 +965,7 @@ async function main(argv: readonly string[]): Promise<number> {
         if (second === "prove" && key !== "") complete = anthropicComplete(key, modelFor(await factoryConfig(), "judge"));
         return guardrailsListCommand(second, args, { root: process.cwd(), complete });
       }
-      if (second !== "record") die("usage: bsf guardrails check | prove [--id ID] | brief [--role R --files F --surfaces S] | record [--out PATH] | require-zero [--file PATH]");
+      if (second !== "record") die("usage: bsf guardrails check | prove [--id ID] | brief [--role R --work-item FILE --files F --surfaces S] | summary | decide --id ID --accept|--reject | record [--out PATH] | require-zero [--file PATH]");
       const { runStaticTools, baselinesFrom, measuredCounts } = await import("./commands/gates-run.js");
       const out = typeof args["out"] === "string" ? args["out"] : ".factory/guardrails/baselines.json";
       // Setup records this from its own candidate sandbox, in the checkout:
@@ -1016,11 +1009,6 @@ async function main(argv: readonly string[]): Promise<number> {
     case "report":
       return reportCommand(second, args);
 
-    case "garden-scan":
-      return gardenScanCommand(args);
-
-    case "garden-file":
-      return gardenFileCommand(args);
 
     case "harden-context":
       return hardenContextCommand(command[1], args);
@@ -1071,6 +1059,7 @@ async function main(argv: readonly string[]): Promise<number> {
 
     case "gates": {
       if (second === "static") return await gatesStatic(args);
+      if (second === "formal") return await gatesFormal(args);
       if (second === "coverage") return await gatesCoverage(args);
       if (second === "record") return gatesRecord(args);
       if (second === "tests") return await gatesTests(args);
@@ -1084,7 +1073,7 @@ async function main(argv: readonly string[]): Promise<number> {
         process.stdout.write(`${said}\n`);
         return 0;
       }
-      if (second !== "plan") die("usage: bsf gates plan|static|coverage|tests|record|reverify");
+      if (second !== "plan") die("usage: bsf gates plan|static|formal|coverage|tests|record|reverify");
       const ev = gateEvent();
       const commit = typeof args["commit"] === "string" ? args["commit"] : ev.sha;
       // A label is a reason to judge only when it is the one that asks for
@@ -1115,7 +1104,7 @@ async function main(argv: readonly string[]): Promise<number> {
       // A gate that already passed on this commit — its check runs say so —
       // re-runs nothing. Read from GitHub, which keeps them; a file in the
       // checkout would be gone when the job ended.
-      const checked: readonly ("static" | "verification")[] = await readOrSay(
+      const checked: readonly ("static" | "formal" | "verification")[] = await readOrSay(
         "the check runs already on this commit",
         async () => checkedFromCheckRuns(await new GitHub({ repo: requireRepo() }).checkRunsFor(commit)),
         [],
@@ -1148,6 +1137,10 @@ async function main(argv: readonly string[]): Promise<number> {
       });
 
       setOutput("static", String(plan.static));
+      // The proofs job costs a checkout and a cache restore, so it starts only
+      // when a proof can apply to this change. A list that cannot be read, or
+      // a change that cannot be compared, starts it too: it says why.
+      setOutput("formal", String(plan.formal && (await formalCanApply(args))));
       setOutput("tests", String(plan.tests));
       setOutput("coverage", String(plan.coverage));
       setOutput("commit", commit);
@@ -1346,6 +1339,63 @@ async function gatesStatic(args: Args): Promise<number> {
   return result.conclusion === "failure" ? 1 : 0;
 }
 
+async function formalCanApply(args: Args): Promise<boolean> {
+  try {
+    const root = process.cwd();
+    const base = baseRef(args);
+    const { anyFormalApplies } = await import("./commands/gates-formal.js");
+    return anyFormalApplies(
+      listFromText(await new DiskLoader(root).read(GUARDRAILS_PATH)),
+      listFromText(await new RefLoader(base).read(GUARDRAILS_PATH)),
+      changedFilesSince(base),
+    );
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * `bsf gates formal`: run the proofs this change can affect, each inside its
+ * time limit, with no secrets in the checker's environment.
+ */
+async function gatesFormal(args: Args): Promise<number> {
+  const root = process.cwd();
+  const base = baseRef(args);
+  const disk = new DiskLoader(root);
+  const beforeLoader = new RefLoader(base);
+  const { runFormalGate, closedRun, formalEnv, FORMAL_CACHE_ENV } = await import("./commands/gates-formal.js");
+  const { homedir } = await import("node:os");
+  const { parseGuardrails } = await import("./lib/guardrails.js");
+  // A list that cannot be read is a failure here, not "nothing to prove".
+  const text = await disk.read(GUARDRAILS_PATH);
+  try {
+    if (text !== null) parseGuardrails(text);
+  } catch (e) {
+    const said = `${GUARDRAILS_PATH} cannot be read, so no proof could run: ${e instanceof Error ? (e.message.split("\n")[0] ?? "") : String(e)}`;
+    process.stdout.write(`${said}\n`);
+    await maybeReportCheck(args, "failure", "A proof failed", said, "factory/gate-formal");
+    return 1;
+  }
+  const cache = process.env[FORMAL_CACHE_ENV] ?? join(homedir(), ".cache", "factory-formal");
+  const result = await runFormalGate({
+    root,
+    list: listFromText(await disk.read(GUARDRAILS_PATH)),
+    before: listFromText(await beforeLoader.read(GUARDRAILS_PATH)),
+    changedFiles: changedFilesSince(base),
+    run: closedRun(formalEnv(cache)),
+  });
+  process.stdout.write(`${result.summary}\n`);
+  await maybeReportCheck(
+    args,
+    result.conclusion,
+    result.conclusion === "success" ? "Every proof held" : result.conclusion === "neutral" ? "Nothing to prove" : "A proof failed",
+    result.summary,
+    "factory/gate-formal",
+  );
+  setOutput("conclusion", result.conclusion);
+  return result.conclusion === "failure" ? 1 : 0;
+}
+
 async function gatesCoverage(args: Args): Promise<number> {
   const root = process.cwd();
   const base = baseRef(args);
@@ -1491,8 +1541,8 @@ async function gatesRecord(args: Args): Promise<number> {
     }
   }
   const verdict = summarizeGates({
-    planned: { static: planned("plan-static"), verification: planned("plan-verification"), agent: planned("plan-agent") },
-    results: { static: result("static"), verification: result("verification"), agent },
+    planned: { static: planned("plan-static"), formal: planned("plan-formal"), verification: planned("plan-verification"), agent: planned("plan-agent") },
+    results: { static: result("static"), formal: result("formal"), verification: result("verification"), agent },
   });
   const lines = agentNote === null ? verdict.lines : [...verdict.lines, agentNote];
   process.stdout.write(`${GATES_CHECK}: ${verdict.conclusion}\n${lines.map((l) => `  ${l}`).join("\n")}\n`);
@@ -1582,7 +1632,7 @@ interface FactoryConfig {
   limits?: { retry_cap?: number; request_attempts?: number; max_step_usd?: number; step_time_budget_sec?: number; concurrency?: { max_runs?: number } };
   review?: { every_days?: number; run_early_at_runs?: number; skip_below_runs?: number };
   context?: { refresh_days?: number };
-  pipelines?: Record<string, { auto_merge?: boolean; max_prs_per_run?: number }>;
+  pipelines?: Record<string, { auto_merge?: boolean }>;
   enforcement?: { merge_queue?: "auto" | "native" | "fallback" };
   triggers?: Record<string, boolean>;
   sandbox?: { agent_runtime?: string };
@@ -1714,7 +1764,7 @@ async function measuredHealth(gh: GitHub, cfg: FactoryConfig): Promise<{
   if (enforcement !== null) out.enforcement = enforcement;
   try {
     const garden = readFileSync(join(process.env["GITHUB_WORKSPACE"] ?? process.cwd(), ".github/workflows/factory-garden.yml"), "utf8");
-    out.gardening_schedule_active = /^\s*schedule:/m.test(garden) && cfg.pipelines?.["gardening"]?.max_prs_per_run !== 0;
+    out.gardening_schedule_active = /^\s*schedule:/m.test(garden);
   } catch {
     /* no workflow in this checkout: leave it out */
   }
@@ -2583,7 +2633,7 @@ async function rollupCommand(args: Args): Promise<number> {
       rules: ruleCount,
       baselined,
       coverage_floor_pct: coverage.floor_pct,
-      candidates_pending: 0,
+      proposals_pending: loadGuardrails(process.cwd()).guardrails.filter((g) => g.status === "proposed").length,
     },
     health: await measuredHealth(gh, cfg),
     amendmentFits: () => amendmentFits(gh, cfg),
@@ -3046,36 +3096,158 @@ async function mergeCommand(args: Args): Promise<number> {
   return 0;
 }
 
-async function gardenCommand(args: Args): Promise<number> {
+/**
+ * `bsf garden`: the nightly run, in four commands the workflow calls in order.
+ *
+ * - `plan` reads the audit record and says which formal checks are due. It
+ *   reads the factory's data and runs nothing from the repo.
+ * - `check` runs the static tools and those formal checks. They run the
+ *   repo's own code, so this step is given no token and no key.
+ * - the bare command reads what `check` found, reads the written rules with a
+ *   model, files the cleanup, and says when the verifier must audit the
+ *   running app.
+ * - `runtime-result` reads that audit's answers once the verifier is done.
+ *
+ * Run by hand with none of the flags, it plans, checks and audits in one go.
+ */
+async function gardenCommand(second: string | undefined, args: Args): Promise<number> {
+  const root = process.cwd();
+  const { loadGuardrails } = await import("./lib/guardrails.js");
+  const list = loadGuardrails(root);
+  const garden = await import("./commands/garden.js");
+  const { AUDIT_PATH } = await import("./lib/garden-audit.js");
+  const usage = "usage: bsf garden [--plan] [--checked PATH] | plan --out PATH | check --plan PATH --out PATH | runtime-result [--plan] | record-audit [--commit SHA]";
+  const staticTools = async (): Promise<import("./commands/garden.js").GardenChecked["static"]> => {
+    const { runStaticTools } = await import("./commands/gates-run.js");
+    const r = await runStaticTools(root, await declaredChecks());
+    return { results: r.results, unavailable: r.unavailable };
+  };
+
+  if (second === "check") {
+    // No token, no key: the tools below run the repo's own code.
+    const planFile = args["plan"];
+    const out = args["out"];
+    if (typeof planFile !== "string" || typeof out !== "string") die(usage);
+    const plan = JSON.parse(readFileSync(planFile, "utf8")) as import("./commands/garden.js").GardenPlan;
+    const checked = await garden.checkGarden({ root, list, plan, staticTools });
+    writeFileSync(out, `${JSON.stringify(checked)}\n`);
+    process.stdout.write(`static tools: ${checked.static.results.reduce((n, r) => n + r.findings.length, 0)} finding(s); formal checks run: ${plan.formal.length}, failed: ${checked.formal.failed.length}\n`);
+    return 0;
+  }
+
   const cfg = await factoryConfig();
   const gh = new GitHub({ repo: requireRepo() });
-  const max = typeof args["max"] === "string" ? Number(args["max"]) : cfg.pipelines?.["gardening"]?.max_prs_per_run ?? 5;
+  const now = nowIso();
+  const { FactoryStore } = await import("./lib/store.js");
+  const store = new FactoryStore(gh);
+  if (second === "plan") {
+    const out = args["out"];
+    if (typeof out !== "string") die(usage);
+    const plan = garden.planGarden(list, await store.get(AUDIT_PATH, "garden-audit"), root);
+    writeFileSync(out, `${JSON.stringify(plan)}\n`);
+    process.stdout.write(`${plan.formal.length} formal check(s) due since ${plan.since.slice(0, 10)}\n`);
+    return 0;
+  }
+  const surfaces = async (): Promise<readonly import("./commands/garden.js").PartRef[]> => {
+    try {
+      const { loadContext } = await import("./lib/picture.js");
+      const { contextSource } = await import("./commands/picture-command.js");
+      const ctx = await loadContext(contextSource(store, root), now);
+      return ctx.lookAt.filter((s) => s.kind !== "none").map((s) => ({ name: s.name, paths: s.paths }));
+    } catch (e) {
+      factoryBroke(`the picture of the product could not be read (${e instanceof Error ? e.message : String(e)}), so no part of the product could be audited tonight`);
+      return [];
+    }
+  };
+  if (second === "record-audit") {
+    const commit = typeof args["commit"] === "string" && args["commit"] !== "" ? args["commit"] : undefined;
+    const audit = await garden.recordAudit({ gh, root, now, list, surfaces: await surfaces(), ...(commit === undefined ? {} : { commit }) });
+    process.stdout.write(`recorded: ${Object.keys(audit.files).length} file(s) and ${Object.keys(audit.parts).length} part(s) of the product checked at ${audit.commit.slice(0, 10)}\n`);
+    return 0;
+  }
   const state = await budgetState(cfg, gh);
   if (pausedPipelines(state).includes("gardening")) {
-    process.stdout.write("gardening is over its budget share; nothing filed tonight\n");
+    process.stdout.write("gardening is over its budget share; nothing audited tonight\n");
     return 0;
   }
   // Before setup merges there is no sandbox to build in, and nothing
   // gardening files could run; it would only queue up.
   if (!(await gh.setupFinished())) {
-    process.stdout.write("setup has not finished; nothing filed tonight\n");
+    process.stdout.write("setup has not finished; nothing audited tonight\n");
     return 0;
   }
   const running = await runningRuns(gh);
-  const report = await runGardenCommand({
-    gh,
-    now: nowIso(),
-    root: process.cwd(),
-    baselines: await loadBaselines(new DiskLoader(process.cwd())),
-    maxPrs: Number.isInteger(max) && max > 0 ? max : 5,
-    freeSlots: Math.max(0, (cfg.limits?.concurrency?.max_runs ?? 5) - running),
+  const freeSlots = Math.max(0, (cfg.limits?.concurrency?.max_runs ?? 5) - running);
+  if (second === "runtime-result") {
+    const r = await garden.runtimeResult({ gh, now, list, freeSlots, ...(args["plan"] === true ? { plan: true } : {}) });
+    if (r === null) {
+      process.stdout.write("no runtime audit was asked for\n");
+      return 0;
+    }
+    process.stdout.write(`runtime audit: ${r.held.length} check(s) hold, ${r.broken.length} broken, ${r.unanswered.length} not answered; filed ${r.filed.length}, dispatched ${r.dispatched.length}\n`);
+    return 0;
+  }
+  if (second !== undefined) die(usage);
+
+  const checked =
+    typeof args["checked"] === "string"
+      ? (JSON.parse(readFileSync(args["checked"], "utf8")) as import("./commands/garden.js").GardenChecked)
+      : await garden.checkGarden({ root, list, plan: garden.planGarden(list, await store.get(AUDIT_PATH, "garden-audit"), root), staticTools });
+  const key = process.env["ANTHROPIC_API_KEY"] ?? "";
+  const ai = key === "" ? null : await gardenAI(cfg, gh, key, now);
+  if (ai === null) process.stdout.write("no model key here, so the written rules are not read tonight\n");
+  const report = await garden.runGarden({
+    gh, now, root, list, ai, freeSlots, checked,
+    surfaces: await surfaces(),
     ...(args["plan"] === true ? { plan: true } : {}),
   });
+  const k = report.byKind;
   process.stdout.write(
-    `found ${report.scan.items.length} drift item(s); filed ${report.filed.length}; dispatched ${report.dispatched.length}\n`,
+    `found ${report.violations} violation(s) (${k.static} static, ${k.formal} formal, ${k.prose} written rule, ${k.runtime} runtime); ` +
+      `filed ${report.filed.length}; dispatched ${report.dispatched.length}\n`,
   );
-  for (const s of report.scan.skipped) process.stdout.write(`  skipped ${s.problem_class}: ${s.reason}\n`);
+  for (const c of report.held) process.stdout.write(`  held until tomorrow, its files overlap another cleanup: ${c}\n`);
+  for (const n of report.notes) process.stdout.write(`  ${n}\n`);
+  if (report.unread > 0) process.stdout.write(`  ${report.unread} file(s) not read tonight${report.proseStopped === null ? "" : `: ${report.proseStopped}`}; they go first next run\n`);
+  if (report.runtime !== null) {
+    process.stdout.write(`  runtime audit for: ${report.runtime.parts.join(", ")}\n`);
+    setOutput("audit_work_item", report.runtime.workItem);
+    setOutput("audit_commit", report.runtime.commit);
+    const loadedM = loadManifest(process.cwd());
+    setOutput("host_access", String(loadedM.kind === "ok" && servesOnHost(loadedM.manifest, trustedRoot() ?? process.cwd())));
+  }
   return 0;
+}
+
+/** The prose audit's two models and its money: held before the first call, charged after the last. */
+async function gardenAI(cfg: FactoryConfig, gh: GitHub, apiKey: string, now: string): Promise<import("./commands/garden.js").GardenAI> {
+  const { anthropicComplete } = await import("./commands/chief-of-staff.js");
+  const { PRICES } = await import("./lib/prices.js");
+  const flagModel = modelFor(cfg, "garden_flag");
+  const confirmModel = modelFor(cfg, "garden_confirm");
+  for (const m of [flagModel, confirmModel]) {
+    if (PRICES[m] === undefined) die(`there is no list price for ${m}, so its spend cannot be capped. Set models.garden_flag and models.garden_confirm to priced models.`);
+  }
+  const key = `${process.env["GITHUB_RUN_ID"] ?? Date.now()}-${process.env["GITHUB_RUN_ATTEMPT"] ?? "1"}-garden`;
+  return {
+    flag: anthropicComplete(apiKey, flagModel),
+    confirm: anthropicComplete(apiKey, confirmModel),
+    flagModel,
+    confirmModel,
+    reserve: async () => {
+      const { holdStep } = await import("./commands/budget-store.js");
+      const r = await holdStep(gh, { key, pipeline: "gardening", role: "garden", model: confirmModel, detectionCapCredits: 0 }, budgetLimits(cfg), now);
+      return r.ok ? { allowanceUsd: r.allowanceUsd } : { refused: r.reason };
+    },
+    settle: async (spent) => {
+      const { chargeStep } = await import("./commands/budget-store.js");
+      const r = await chargeStep(gh, {
+        key, agentUsd: spent.usd, detectionUsd: 0, pipeline: "gardening", model: confirmModel,
+        tokens: { in: spent.tokensIn, out: spent.tokensOut }, now: nowIso(),
+      });
+      process.stdout.write(`${key}: ${r.reason}\n`);
+    },
+  };
 }
 
 async function conflictsCommand(args: Args, second?: string, third?: string): Promise<number> {
@@ -3788,17 +3960,12 @@ async function uninstallCommand(args: Args): Promise<number> {
 
   const apply = args["apply"] === true;
   if (apply) {
-    // Workflows, issue forms and the Dependabot file live outside the folder.
+    // Workflows and issue forms live outside the folder.
     // The folder itself is removed as a directory so untracked files go with
     // the tracked ones.
     for (const f of plan.files) {
       if (f === LOCAL_FACTORY_DIR || f.startsWith(`${LOCAL_FACTORY_DIR}/`)) continue;
       rmSync(join(root, f), { force: true, recursive: true });
-    }
-    if (plan.dependabot.action === "delete") {
-      rmSync(join(root, ".github/dependabot.yml"), { force: true });
-    } else if (plan.dependabot.action === "edit") {
-      writeFileSync(join(root, ".github/dependabot.yml"), plan.dependabot.text);
     }
     for (const r of plan.rewrites) {
       if (r.text === null) rmSync(join(root, r.path), { force: true });
@@ -3949,7 +4116,7 @@ async function practiceCommand(second: string | undefined, rest: readonly string
   const gh = new GitHub({ repo: requireRepo() });
   await gh.dispatchWorkflow("factory-intake.yml", undefined, { title: `/practice ${text}` });
   process.stdout.write(
-    `declared: ${text}\nThe factory will open a pull request adding it to practices.md, and a rule where one can enforce it.\n`,
+    `declared: ${text}\nThe factory will open a pull request adding it to the guardrail list, as a rule the code is checked against where a check can be written.\n`,
   );
   return 0;
 }
@@ -4464,7 +4631,7 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
 async function modelsCommand(): Promise<number> {
   const cfg = await factoryConfig();
   const models = cfg.models ?? {};
-  const roles = ["triage", "spec", "builder", "verifier", "gardener", "hardener", "scorer"];
+  const roles = ["triage", "spec", "builder", "verifier", "hardener", "scorer"];
   const missing = roles.filter((r) => typeof models[r] !== "string" || models[r] === "");
   if (missing.length > 0) {
     process.stderr.write(`bsf: the factory's settings have no model for: ${missing.join(", ")}\n`);
@@ -4473,7 +4640,6 @@ async function modelsCommand(): Promise<number> {
   for (const r of roles) setOutput(`model_${r}`, models[r] ?? "");
   // A role a later release added borrows its stand-in's model until factory.yaml names one.
   for (const r of Object.keys(STAND_INS)) setOutput(`model_${r}`, modelOrStandIn(cfg, r) ?? "");
-  setOutput("garden_max_prs", String(cfg.pipelines?.["gardening"]?.max_prs_per_run ?? 5));
   for (const r of roles) process.stdout.write(`${r}: ${models[r] ?? ""}\n`);
   return 0;
 }
@@ -4777,8 +4943,8 @@ async function contributeCorrectionsCommand(args: Args): Promise<number> {
     if (contribution.schema !== "contribution/1") {
       die(`${file} is not a contribution file`);
     }
-    if (contribution.candidates.length === 0) {
-      process.stdout.write("that file has no candidates left in it; nothing submitted\n");
+    if (contribution.proposals.length === 0) {
+      process.stdout.write("that file has no ideas left in it; nothing submitted\n");
       return 0;
     }
 
@@ -4787,7 +4953,6 @@ async function contributeCorrectionsCommand(args: Args): Promise<number> {
     const res = await submitContribution({
       gh,
       contribution,
-      candidatesPath: ".factory/guardrails/candidates.json",
       repoPath: typeof args["repo-path"] === "string" ? args["repo-path"] : process.cwd(),
     });
     if ("nothing" in res) {
@@ -4795,7 +4960,7 @@ async function contributeCorrectionsCommand(args: Args): Promise<number> {
       return 0;
     }
     process.stdout.write(
-      `${res.merge.added.length} new, ${res.merge.folded.length} folded into existing, ` +
+      `${res.merge.added.length} new, ${res.merge.folded.length} already proposed, ` +
         `${res.merge.skipped.length} already decided\n` +
         `PR #${res.pull}  ${res.url}\n`,
     );
@@ -4804,7 +4969,7 @@ async function contributeCorrectionsCommand(args: Args): Promise<number> {
   }
 
   // Mining half: identical to what setup does, writing a file for the person
-  // to read instead of the factory's candidate list.
+  // to read instead of the factory's guardrail list.
   const repoPath = typeof args["repo-path"] === "string" ? args["repo-path"] : process.cwd();
   const exclude =
     typeof args["exclude"] === "string"
@@ -4826,25 +4991,25 @@ async function contributeCorrectionsCommand(args: Args): Promise<number> {
     return 0;
   }
 
-  const candidates = candidatesFrom(clusterCorrections(report.corrections), nowIso());
+  const proposals = proposalsFrom(clusterCorrections(report.corrections));
   const doc: Contribution = {
     schema: "contribution/1",
     repo: typeof args["repo"] === "string" ? args["repo"] : repoPath,
     mined_at: nowIso(),
-    candidates,
+    proposals,
   };
   writeFileSync(file, `${JSON.stringify(doc, null, 2)}\n`);
 
-  process.stdout.write(`\n${candidates.length} candidate(s), written to ${file}:\n\n`);
-  for (const c of candidates) {
-    process.stdout.write(`  ${String(c.occurrences).padStart(3)}x  ${c.problem_class.replace(/\s+/g, " ")}\n`);
+  process.stdout.write(`\n${proposals.length} idea(s), written to ${file}:\n\n`);
+  for (const g of proposals) {
+    process.stdout.write(`  ${g.title.replace(/\s+/g, " ")}\n`);
   }
   process.stdout.write(
     `\nThat text is from your own sessions and would be visible to everyone with\n` +
-      `access to the repo. Open ${file}, delete any candidate you would rather not\n` +
+      `access to the repo. Open ${file}, delete any idea you would rather not\n` +
       `share, then run:\n\n  bsf contribute-corrections --submit --from ${file}\n`,
   );
-  setOutput("mined", String(candidates.length));
+  setOutput("mined", String(proposals.length));
   return 0;
 }
 
@@ -4854,10 +5019,24 @@ function schemaSurfaceCommand(args: Args): number {
 
   if (args["freeze"] === true) {
     // Re-freezing is how a breaking change would get past CI, so it is refused
-    // unless the schema's major was raised and a migration was registered.
+    // unless the schema's major was raised.
+    // A new major release of the whole factory may start from a clean freeze:
+    // `--new-major N` says so, and the earlier shape is no longer promised.
+    const newMajor = typeof args["new-major"] === "string" ? Number(args["new-major"]) : null;
+    if (newMajor !== null) {
+      const was = existsSync(frozenPath) ? readFrozen(frozenPath).schema_major : 0;
+      if (!Number.isInteger(newMajor) || newMajor <= was) {
+        process.stderr.write(`--new-major must be a whole number above the frozen ${was}\n`);
+        return 1;
+      }
+      const at = new Date().toISOString().slice(0, 10);
+      writeFrozen(frozenPath, live, at, newMajor);
+      process.stdout.write(`froze ${Object.keys(live).length} schema files at ${at} as major ${newMajor}\n`);
+      return 0;
+    }
     if (existsSync(frozenPath)) {
       const drift = compareSurface(readFrozen(frozenPath).surface, live);
-      const uncovered = uncoveredBreaking(readFrozen(frozenPath).surface, live, drift, MIGRATIONS);
+      const uncovered = uncoveredBreaking(readFrozen(frozenPath).surface, live, drift);
       if (uncovered.length > 0) {
         process.stderr.write(freezeRefusal(uncovered));
         setOutput("breaking", String(uncovered.length));
@@ -4865,7 +5044,7 @@ function schemaSurfaceCommand(args: Args): number {
       }
     }
     const at = new Date().toISOString().slice(0, 10);
-    writeFrozen(frozenPath, live, at);
+    writeFrozen(frozenPath, live, at, existsSync(frozenPath) ? readFrozen(frozenPath).schema_major : 1);
     const files = Object.keys(live).length;
     process.stdout.write(`froze ${files} schema files at ${at}\n`);
     return 0;
@@ -4876,9 +5055,7 @@ function schemaSurfaceCommand(args: Args): number {
   }
   const frozen = readFrozen(frozenPath).surface;
   const drift = compareSurface(frozen, live);
-  const breaking = uncoveredBreaking(frozen, live, drift, MIGRATIONS);
-  const migrated = drift.filter((d) => d.kind === "breaking" && !breaking.includes(d));
-  for (const d of migrated) process.stdout.write(`migrated  ${d.file}${d.pointer} ${d.what} (major raised, migration registered)\n`);
+  const breaking = uncoveredBreaking(frozen, live, drift);
   const widening = drift.filter((d) => d.kind === "widening");
   const additive = drift.filter((d) => d.kind === "additive");
 
@@ -4890,55 +5067,14 @@ function schemaSurfaceCommand(args: Args): number {
 
   if (breaking.length > 0) {
     process.stderr.write(
-      `\n${breaking.length} breaking change(s). Either undo them, or bump the major and ship a ` +
-        `migration in bsf migrate, then re-freeze.\n`,
+      `\n${breaking.length} breaking change(s). Either undo them, or make this a new major ` +
+        `release of the factory (raise the schema's major), then re-freeze.\n`,
     );
     setOutput("breaking", String(breaking.length));
     return 1;
   }
   if (drift.length === 0) process.stdout.write("the schemas match the frozen shape exactly\n");
   return 0;
-}
-
-function migrateCommand(paths: readonly string[], args: Args): number {
-  if (args["support"] === true) {
-    for (const s of schemaSupport()) {
-      process.stdout.write(`${s.schema}: writes ${s.writes}, reads ${s.reads.join(", ")}\n`);
-    }
-    return 0;
-  }
-
-  if (paths.length === 0) {
-    die("usage: bsf migrate PATHS... [--apply]   (or --support)");
-  }
-
-  const files = paths.map((path) => ({ path, text: readFileSync(path, "utf8") }));
-  const plan = planMigration(files);
-
-  for (const p of plan.current) process.stdout.write(`current: ${p}\n`);
-  for (const u of plan.unknown) process.stderr.write(`skipped ${u.path}: ${u.why}\n`);
-
-  if (plan.items.length === 0) {
-    // Worth saying plainly: at schema 1.0 there is nothing to migrate, and
-    // that is a fact about the schemas, not a command that did nothing.
-    const why = MIGRATIONS.length === 0 ? " (this runner ships no migrations)" : "";
-    process.stdout.write(`nothing to migrate${why}\n`);
-    return plan.unknown.length > 0 ? 1 : 0;
-  }
-
-  for (const item of plan.items) {
-    process.stdout.write(`${item.path} ${item.schema}/${item.from} -> ${item.to}: ${item.summary}\n`);
-    process.stdout.write(`  would write ${item.writesTo}\n`);
-  }
-  if (args["apply"] !== true) {
-    process.stdout.write("nothing written (pass --apply)\n");
-    return 0;
-  }
-
-  const result = applyMigration(plan, diskIo);
-  for (const m of result.migrated) process.stdout.write(`wrote ${m.to}\n`);
-  for (const f of result.failed) process.stderr.write(`failed ${f.path}: ${f.why}\n`);
-  return result.failed.length > 0 ? 1 : 0;
 }
 
 function stepReportCommand(args: Args): number {
@@ -5332,44 +5468,6 @@ async function addStandingGoals(path: string, lane: "gardening" | "hardening"): 
   }
 }
 
-async function gardenScanCommand(args: Args): Promise<number> {
-  const out = requireOut(args, "usage: bsf garden-scan --out PATH");
-  const r = await gardenScan({
-    gh: new GitHub({ repo: requireRepo() }),
-    now: nowIso(),
-    root: process.cwd(),
-    baselines: await loadBaselines(new DiskLoader(process.cwd())),
-    out,
-  });
-  await addStandingGoals(r.wrote, "gardening");
-  process.stdout.write(`${r.measured.length} measured drift item(s) -> ${r.wrote}\n`);
-  if (r.alreadyFixing.length > 0) {
-    process.stdout.write(`  ${r.alreadyFixing.length} class(es) left out: an open PR already fixes them\n`);
-  }
-  return 0;
-}
-
-async function gardenFileCommand(args: Args): Promise<number> {
-  const from = args["from"];
-  if (typeof from !== "string") die("usage: bsf garden-file --from PATH [--max N] [--plan]");
-  const cfg = await factoryConfig();
-  const gh = new GitHub({ repo: requireRepo() });
-  const max = typeof args["max"] === "string" ? Number(args["max"]) : cfg.pipelines?.["gardening"]?.max_prs_per_run ?? 5;
-  const running = await runningRuns(gh);
-  const r = await gardenFile({
-    gh,
-    now: nowIso(),
-    root: process.cwd(),
-    from,
-    maxPrs: Number.isInteger(max) && max > 0 ? max : 5,
-    freeSlots: Math.max(0, (cfg.limits?.concurrency?.max_runs ?? 5) - running),
-    ...(args["plan"] === true ? { plan: true } : {}),
-  });
-  process.stdout.write(`filed ${r.filed.length}, dispatched ${r.dispatched.length}, handed to hardening ${r.handedOff.length}\n`);
-  for (const x of r.rejected) process.stdout.write(`  rejected ${x.problem_class}: ${x.why}\n`);
-  return 0;
-}
-
 async function hardenContextCommand(id: string | undefined, args: Args): Promise<number> {
   if (id === undefined) die("usage: bsf harden-context ID --out PATH");
   const out = requireOut(args, "usage: bsf harden-context ID --out PATH");
@@ -5378,12 +5476,10 @@ async function hardenContextCommand(id: string | undefined, args: Args): Promise
     now: nowIso(),
     id,
     out,
-    baselines: await loadBaselines(new DiskLoader(process.cwd())),
-    candidatesPath: ".factory/guardrails/candidates.json",
-    policy: (await policyOrNull(process.cwd())).policy,
+    root: process.cwd(),
   });
   await addStandingGoals(r.wrote, "hardening");
-  process.stdout.write(`${r.openRules} existing rule(s), ${r.candidates} candidate(s) -> ${r.wrote}\n`);
+  process.stdout.write(`${r.active} active guardrail(s), ${r.proposed} proposed -> ${r.wrote}\n`);
   return 0;
 }
 
@@ -5594,24 +5690,8 @@ async function mineCommand(args: Args): Promise<number> {
   process.stdout.write(`${fromGithubReal.note}\n`);
 
   const split = splitFindings({ session: report.corrections, repo: fromRepo, github: fromGithubReal });
-  // Re-mining merges into the existing list by default, so the decisions in
-  // it survive; --force replaces it.
-  const force = args["force"] === true || args["force"] === "true";
-  const explicitMerge = typeof args["merge-into"] === "string" ? args["merge-into"] : undefined;
-  const out =
-    typeof args["out"] === "string"
-      ? args["out"]
-      : (explicitMerge ?? ".factory/guardrails/candidates.json");
-  const mergeInto = explicitMerge ?? (!force && existsSync(out) ? out : undefined);
-  // What an older version stored of a person's words comes out before anything is merged into it.
-  if (mergeInto !== undefined && existsSync(mergeInto)) {
-    const { stripQuotes } = await import("./lib/candidate-rules.js");
-    const cleaned = stripQuotes(JSON.parse(readFileSync(mergeInto, "utf8")) as import("./lib/types.js").CandidatesFile);
-    if (cleaned.removed > 0) {
-      writeFileSync(mergeInto, `${JSON.stringify(cleaned.file, null, 2)}\n`);
-      process.stdout.write(`took ${cleaned.removed} quoted message(s) out of ${mergeInto}\n`);
-    }
-  }
+  // Re-mining only adds to the list, so nothing already in it is lost.
+  const out = typeof args["out"] === "string" ? args["out"] : GUARDRAILS_PATH;
   process.stdout.write(`${await visibilityNote(slug)}\n`);
   const classes = typeof args["classes"] === "string" ? args["classes"] : undefined;
   const done = await assembleMine({
@@ -5630,11 +5710,15 @@ async function mineCommand(args: Args): Promise<number> {
     ...(classes === undefined ? {} : { classesPath: classes }),
     out,
     reportPath: join(repoPath, ".factory/guardrails/mining-report.json"),
-    ...(mergeInto === undefined ? {} : { mergeInto }),
-    force,
+    root: repoPath,
     now: nowIso(),
   });
   for (const line of done.lines) process.stdout.write(`${line}\n`);
+  // The plain-words copy follows the list, so a check of the two never disagrees.
+  if (out === GUARDRAILS_PATH) {
+    const { writeGuardrailsWithCopy, loadGuardrails } = await import("./lib/guardrails.js");
+    writeGuardrailsWithCopy(repoPath, loadGuardrails(repoPath));
+  }
   setOutput("mined", done.code === 0 ? "done" : "pending");
   return done.code;
 }

@@ -10,7 +10,7 @@ The setup skill (`build-software-factory`) turns an existing repo into a running
 | Approves reading past agent sessions (and can exclude any) | Mines every past correction it can find |
 | Clicks **Create**, then **Install**, on GitHub's App pages (two clicks) | Creates the factory GitHub App from a manifest and stores its credentials as repo secrets |
 | Pastes a model API key once (or confirms an existing one) | Stores it as a repo secret |
-| Accepts or rejects guardrail candidates in one list | Turns accepted candidates into rules, tests or context |
+| Accepts or rejects proposed guardrails in one list | Builds accepted proposals into rules, formal checks, runtime checks or written rules |
 | Sets a monthly budget (default suggested) | Estimates spend from recent repo activity plus nightly gardening and reviews, and splits it into pipeline shares |
 | Merges the setup PR | Switches the factory on |
 
@@ -58,9 +58,9 @@ The skill builds a full picture of the codebase and its tooling, keeping what's 
 - Test coverage per area, and areas with no tests at all.
 - Duplicate patterns for the same concern (two ways of calling the API = nuance); copy-pasted code is found with jscpd.
 
-**Mine past corrections** (detail in the next section), then group and sort them into candidates.
+**Mine past corrections** (detail in the next section), then group and sort them into proposed guardrails.
 
-**Output:** `assessment.md` in the setup branch (shown in the setup PR, then deleted after merge so it isn't unrequested markdown) and the first version of `candidates.json`.
+**Output:** `assessment.md` in the setup branch (shown in the setup PR, then deleted after merge so it isn't unrequested markdown) and the first proposed entries in `guardrails.yaml`.
 
 ## Correction mining in detail
 
@@ -80,17 +80,17 @@ The goal is to catch every past correction and turn the recurring ones into guar
 1. **Consent first.** The skill lists the agent sessions it found for this repo (date, harness, first message) and the user can exclude any before anything is read.
 2. **Redact** secrets from every transcript before analysis.
 3. **Extract** each correction with its source and a short quote.
-4. **Group** corrections into problem classes; 15 instances of the same correction become one candidate with 15 occurrences.
-5. **Sort** each candidate by the ordered check: API change → static rule → verification → context.
+4. **Group** corrections into problem classes; 15 instances of the same correction become one proposed guardrail with 15 occurrences.
+5. **Sort** each proposal by the ordered check: API change → static rule → verification → context.
 6. **Rank** by occurrences and recency, and show the user one list: problem class, occurrences, proposed fix, one example. The user accepts or rejects each in a single pass (accept-all is the default).
 
 A revert is a correction already. A sentence from a conventions file, a fix-commit subject, an applied review comment, a bug issue closed by a commit, and a soft chat turn are evidence. A classifier labels each one rule, one-off, or noise, and a rule is kept only when its quote is copied from that evidence. `bsf assess check` refuses a survey that skips a section or does not repeat the miner's summary sentence. It does not measure how long a section is. `bsf assess fundamentals` refuses a fundamentals file when half or more of its long lines are copied from the README or `AGENTS.md`.
 
 Teammates can later run `bsf contribute-corrections` on their own machines to add their sessions; after setup, the session hooks capture new corrections automatically for developers who opted in, wherever transcripts can be stored privately.
 
-`bsf contribute-corrections` is deliberately two steps, because a candidate carries the teammate's own words — `problem_class` is a sentence they typed at an agent. The first command mines and writes a file on their disk, prints exactly what would be shared, and submits nothing; they delete anything they would rather not share, then run it again with `--submit`, which opens a PR adding what is left. Consent to read a session is not consent to publish from it.
+`bsf contribute-corrections` is deliberately two steps, because a proposal carries the teammate's own words — `problem_class` is a sentence they typed at an agent. The first command mines and writes a file on their disk, prints exactly what would be shared, and submits nothing; they delete anything they would rather not share, then run it again with `--submit`, which opens a PR adding what is left. Consent to read a session is not consent to publish from it.
 
-The submitted PR merges rather than replaces. A problem already pending becomes more evidence for that one candidate instead of a second entry for the same thing; one that is already accepted, rejected or installed is left alone and reported as skipped, so nobody is asked to judge the same thing twice and a rejection is never quietly reopened. Each added candidate records `contributed_by`, because the quote came from someone's private session and they are the person to ask about it.
+The submitted PR merges rather than replaces. A problem already pending becomes more evidence for that one proposal instead of a second entry for the same thing; one that is already accepted, rejected or installed is left alone and reported as skipped, so nobody is asked to judge the same thing twice and a rejection is never quietly reopened. Each added proposal records `contributed_by`, because the quote came from someone's private session and they are the person to ask about it.
 
 ## Phase 2: Make it runnable
 
@@ -113,7 +113,7 @@ The skill builds static rules and verification from the assessment, extending wh
 1. **Universal rules** from the language rule pack, each configured on an existing tool: formatter, type strictness, dependency cycles (for example dependency-cruiser), suppression control (reason required, counted, capped).
 2. **Codebase rules** from the dominant patterns: for each recurring concern, ban the minority patterns and enforce the dominant one (for example "network calls only through `apiClient`").
 3. **Structure rules:** one folder per feature with dependency-graph checks between feature folders, where the codebase already leans that way.
-4. **Accepted correction candidates**, each turned into what the ordered check chose: an API change (queued as a cleanup PR), a static rule, a verification scenario added to the runbook and test suite, or a context line in `fundamentals.md` or `history.md`. Critical logic (money, permissions, concurrency) flagged in candidates gets a targeted formal check.
+4. **Accepted proposed guardrails**, each turned into what the ordered check chose: an API change (queued as a cleanup PR), a static rule, a verification scenario added to the runbook and test suite, or a context line in `fundamentals.md` or `history.md`. Critical logic (money, permissions, concurrency) flagged in the proposals gets a targeted formal check.
 5. **Coverage:** record the current total as the high mark and set the floor one point below it, set the diff-coverage minimum to 80% (the main check), and count existing skips.
 6. **Clean to zero:** apply the mechanical fixes, then fix what remains until every installed rule's count is zero. The formatter runs over the whole repo as one separate commit in the setup PR (exempt from the 20-file cap, and listed in `.git-blame-ignore-revs` so blame stays useful); linters' own autofixes run too. Setup is not finished while a count is above zero. Do not hide a violation in a baseline and leave it for later.
 7. **Verify every rule:** each rule must fail on a known-bad example and pass on the dominant pattern before it's installed.
@@ -136,10 +136,10 @@ The skill writes the factory definition and installs the workflows.
 1. **`factory.yaml`** with defaults: `harness: claude-code`, a model per step, all auto-merge toggles off, nightly gardening, review every 3 days, retry cap 3, concurrency 5, the budget and its shares from phase 6, and the repo's own test check (if any).
 2. **`policy.yaml`** with trust settings, guardrail paths (including existing tool configs found in phase 1) and per-pipeline path rules.
 3. **Seven role files** from templates, with the repo name, languages and conventions filled in.
-4. **Context files:** `feature-map.md` generated from the folder structure, `runbook.md` from phase 2, `fundamentals.md` from the dominant patterns and accepted context candidates, `history.md` seeded from mined corrections.
+4. **Context files:** `feature-map.md` generated from the folder structure, `runbook.md` from phase 2, `fundamentals.md` from the dominant patterns and accepted proposals, `history.md` seeded from mined corrections.
 5. **Rubrics** from templates (one per pipeline plus shared).
 6. **The workflows:** one gh-aw workflow per role (`factory-role-<role>.md`), compiled with `gh aw compile` into `.lock.yml` files (the skill installs the `gh aw` CLI extension locally if it's missing), and the trigger workflows under `.github/workflows/factory-*.yml`, pinned to the runner's commit SHA with the version in a trailing comment (`runner@<sha> # v0.1.0`). None of them runs on a polling timer except nightly gardening, the daily review check and the daily rollup sweep. The journey look runs on a merge, and again on that daily sweep. It does not add a timer of its own.
-7. **Runner upgrades:** a `.github/dependabot.yml` entry for the `github-actions` ecosystem, limited to `build-software-factory/runner` and with a 3-day cooldown after each release, plus the `factory-runner-pin.yml` workflow it watches. `install-factory.mjs` writes both, from `skill/RUNNER_PIN` (`<owner/repo> <sha> <version>`, cut by `scripts/pin-release.mjs` when a release is tagged). From then on GitHub's Dependabot opens an upgrade PR whenever a new runner is released; the user approves it with one click, and a second PR brings the vendored runner up to it ([Architecture](Architecture.md)). If the repo already has a `dependabot.yml`, the entry is appended without touching the others; if `updates:` is not its last section the file is left alone and the user is told. Before a release is pinned (`unreleased`), neither file is installed.
+7. **Runner upgrades:** the `factory-runner-pin.yml` workflow, one job that names the repository the factory's releases are trusted from (`FACTORY_REPOSITORY`) and nothing else. `install-factory.mjs` writes it from `skill/RUNNER_PIN` (`<owner/repo> <version>`, set in the same commit as the release it names, before the tag is made). From then on the daily upgrade finds each new release and opens one pull request for it; the user approves it with one click ([Architecture](Architecture.md)).
 8. **The local correction hook** for the coding agents on the setup user's computer (Claude Code, Cursor, Pi, Kilo Code, Hermes Agent, OpenAI Codex, Gemini CLI), only if they said yes to a question asked at the very start, next to the merge question. No answer means no hook, and a public repository never gets one. It sends one redacted message when they correct an agent; `bsf local-hook --sent` lists everything it sent. It also keeps every message they send in a private file on their own computer, never sent anywhere, which mining reads (`bsf local-hook --forget` deletes it). Codex runs a new hook only after the person trusts it in its `/hooks` screen, so setup tells them to.
 9. **Trigger sources:** if the GitHub app for Slack or Linear's GitHub integration is already installed, the skill notes it; otherwise it prints the two-minute steps to connect them (both free).
 
@@ -175,7 +175,7 @@ The skill is safe to run again: it detects an existing factory and switches to u
 
 **Re-run on a repo that already has a factory**
 
-- Reads `.factory/definition/factory.yaml` and the runner version, and offers two things: re-mine corrections (new candidates only), or repair (re-check the sandbox, App, secrets, workflows, the Dependabot entry and, with a private data repo, its collaborator list, and fix what's broken). Runner upgrades don't need the skill: Dependabot opens them.
+- Reads `.factory/definition/factory.yaml` and the runner version, and offers two things: re-mine corrections (new proposals only), or repair (re-check the sandbox, App, secrets, workflows and, with a private data repo, its collaborator list, and fix what's broken). Runner upgrades don't need the skill: the daily upgrade opens them.
 - Never overwrites edited context, roles or rubrics; changes arrive as a PR with a diff.
 
 **Failure handling during setup**

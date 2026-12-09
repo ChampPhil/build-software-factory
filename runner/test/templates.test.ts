@@ -41,7 +41,7 @@ const TEMPLATES = join(ROOT, "templates");
 const WORKFLOWS = join(TEMPLATES, "workflows");
 
 /** Every role with a workflow of its own. */
-const ROLES = ["triage", "spec", "builder", "verifier", "briefer", "gardener", "hardener", "scorer", "picture"] as const;
+const ROLES = ["triage", "spec", "builder", "verifier", "briefer", "hardener", "scorer", "picture", "guardrail-finder"] as const;
 
 /**
  * The roles a factory configures: a model in factory.yaml, a role file, a
@@ -85,7 +85,7 @@ describe("default factory.yaml", () => {
 
   it("names a model for every role a factory configures", () => {
     const models = (doc as { models: Record<string, string> }).models;
-    for (const r of CONFIGURED_ROLES) expect(models[r], `no model for ${r}`).toBeTruthy();
+    for (const r of CONFIGURED_ROLES) expect(models[r.replace("-", "_")], `no model for ${r}`).toBeTruthy();
   });
 
   it("starts with every auto-merge toggle off", () => {
@@ -139,11 +139,6 @@ describe("default policy.yaml", () => {
     expect(doc.pipelines["definition"]?.requires).toBe("trusted_human_approval");
   });
 
-  it("requires a trusted human for a runner upgrade, and scopes it to the pin", () => {
-    expect(doc.runner_upgrades?.requires).toBe("trusted_human_approval");
-    expect(doc.runner_upgrades?.may_change).toBe("runner_pin");
-  });
-
   it("detects all nine kinds of weakening", () => {
     expect(doc.weakening.detects).toHaveLength(9);
   });
@@ -171,11 +166,10 @@ describe("default policy.yaml", () => {
 });
 
 describe("default guardrail files", () => {
-  it("baselines.json, coverage.json and candidates.json are valid and empty", () => {
+  it("baselines.json and coverage.json are valid and empty", () => {
     const read = (f: string): unknown => JSON.parse(readFileSync(join(TEMPLATES, "guardrails", f), "utf8"));
     assertValid("baselines", read("baselines.json"));
     assertValid("coverage", read("coverage.json"));
-    assertValid("candidates", read("candidates.json"));
   });
 
   it("the coverage default makes diff coverage the main check", () => {
@@ -366,8 +360,10 @@ describe("role prompts are short statements of the job (fix 8)", () => {
   // A ceiling per role, in bytes of prompt. Before fix 8 the builder was 21 KB,
   // the verifier 18 KB, the spec 11 KB. A rule that code now enforces (the
   // promise check, code deciding pass or fail) is not a reason to grow it back.
+  // The hardener's is higher: it now chooses among four kinds of guardrail and
+  // proves each one, which is instructions the old prompt did not carry.
   const CEILING: Record<string, number> = {
-    builder: 11_000, verifier: 10_500, spec: 7_000, hardener: 7_000, briefer: 7_500, triage: 6_000, scorer: 4_000, gardener: 3_500,
+    builder: 11_000, verifier: 10_500, spec: 7_000, hardener: 9_500, briefer: 7_500, triage: 6_000, scorer: 4_000,
   };
   for (const [role, max] of Object.entries(CEILING)) {
     it(`${role} stays under ${max} bytes`, () => {
@@ -376,7 +372,7 @@ describe("role prompts are short statements of the job (fix 8)", () => {
   }
 
   it("every role that judges or plans from the repo reads the picture of it", () => {
-    for (const role of ["spec", "builder", "verifier", "gardener", "scorer", "hardener", "triage"]) {
+    for (const role of ["spec", "builder", "verifier", "scorer", "hardener", "triage"]) {
       // Roles that run bsf in their container ask it; the others are handed it as a file.
       expect(promptBody(role), role).toMatch(/bsf\/bin\/bsf picture show|agent\/bsf\/picture\.md/);
     }
@@ -452,7 +448,7 @@ describe("trigger workflows", () => {
       "factory-garden.yml", "factory-gates.yml", "factory-intake.yml", "factory-journeys.yml", "factory-merge.yml",
       "factory-policy.yml", "factory-recompile.yml", "factory-reverify.yml", "factory-review.yml", "factory-rollup.yml", "factory-run.yml",
       "factory-setup-boot.yml", "factory-setup-journeys.yml", "factory-setup-pr.yml", "factory-setup-recipe.yml",
-      "factory-setup-rules.yml", "factory-setup-trial.yml", "factory-setup.yml", "factory-sync.yml", "factory-talk.yml", "factory-upgrade.yml",
+      "factory-setup-trial.yml", "factory-setup.yml", "factory-sync.yml", "factory-talk.yml", "factory-upgrade.yml",
     ];
     expect(readdirSync(WORKFLOWS).filter((f) => f.endsWith(".yml")).sort()).toEqual(expected);
   });
@@ -569,9 +565,9 @@ describe("definition templates", () => {
     for (const t of tags) expect(t).toMatch(/^[a-z][a-z0-9_]*$/);
   });
 
-  it("the context templates exist, practices included, because roles read them", () => {
+  it("the context templates exist because roles read them", () => {
     const files = readdirSync(join(DEF, "context")).sort();
-    expect(files).toEqual(["feature-map.md", "fundamentals.md", "history.md", "practices.md", "runbook.md"]);
+    expect(files).toEqual(["feature-map.md", "fundamentals.md", "history.md", "runbook.md"]);
   });
 
   it("the runbook template warns that the sandbox reads no .env file", () => {
@@ -595,7 +591,7 @@ describe("factory-gates on the PR that installs the factory", () => {
   it("judges by default: only an explicit 'false' skips the gates, so an older runner without the output still judges", () => {
     const text = readFileSync(join(TEMPLATES, "workflows", "factory-gates.yml"), "utf8");
     expect(text).not.toContain("outputs.judge == 'true'");
-    expect(text.match(/outputs\.judge != 'false'/g)?.length).toBe(7);
+    expect(text.match(/outputs\.judge != 'false'/g)?.length).toBe(8);
   });
 });
 
@@ -606,7 +602,7 @@ describe("factory-gates on a PR that upgrades the factory", () => {
   const doc = parseYaml(text) as { jobs: { plan: { steps: { id?: string; run?: string }[] } } };
   const script = doc.jobs.plan.steps.find((st) => st.id === "trusted")!.run!;
 
-  function runPlanStep(change: (dir: string) => void, inBase: (dir: string) => void = () => {}): string {
+  function runPlanStep(change: (dir: string) => void, inBase: (dir: string) => void = () => {}, body = ""): string {
     const dir = mkdtempSync(join(tmpdir(), "bsf-upgrade-"));
     const git = (...a: string[]) => execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", ...a], { cwd: dir });
     git("init", "-q");
@@ -630,7 +626,7 @@ describe("factory-gates on a PR that upgrades the factory", () => {
     // The step reads these two from its env: block, as it does on GitHub.
     spawnSync("bash", ["-c", script], {
       cwd: dir,
-      env: { ...process.env, EVENT_NAME: "pull_request", BASE_SHA: base, GITHUB_OUTPUT: out, GITHUB_ENV: join(dir, "env"), GITHUB_PATH: join(dir, "path"), GITHUB_STEP_SUMMARY: join(dir, "sum"), RUNNER_TEMP: join(dir, "tmp") },
+      env: { ...process.env, EVENT_NAME: "pull_request", BASE_SHA: base, PR_BODY: body, GITHUB_OUTPUT: out, GITHUB_ENV: join(dir, "env"), GITHUB_PATH: join(dir, "path"), GITHUB_STEP_SUMMARY: join(dir, "sum"), RUNNER_TEMP: join(dir, "tmp") },
     });
     return readFileSync(out, "utf8");
   }
@@ -653,19 +649,24 @@ describe("factory-gates on a PR that upgrades the factory", () => {
     }
   });
 
-  it("names the release to check against only from the base branch's pin and a plain version", () => {
+  it("names the release to check against only from the base branch's pin, the pull request's commit and a plain version", () => {
     const pin = (d: string) => {
       mkdirSync(join(d, ".github/workflows"), { recursive: true });
-      writeFileSync(join(d, ".github/workflows/factory-runner-pin.yml"), `        uses: o/factory/runner@${"a".repeat(40)} # v0.1.0\n`);
+      writeFileSync(join(d, ".github/workflows/factory-runner-pin.yml"), "jobs:\n  trusted-source:\n    env:\n      FACTORY_REPOSITORY: o/factory\n");
     };
+    const sha = "b".repeat(40);
+    const body = `Some words.\n\nRelease commit: ${sha}\n`;
     const to = (version: string) => (d: string) => writeFileSync(join(d, ".factory/bin/VERSION"), `${version} bbb\n`);
-    expect(runPlanStep(to("0.2.0-rc.1"), pin)).toMatch(/^repo=o\/factory\r?\ntag=v0\.2\.0-rc\.1$/m);
-    // No pin on the base branch, or a version that is not one: nothing to check against.
-    expect(runPlanStep(to("0.2.0"))).not.toMatch(/^tag=/m);
-    expect(runPlanStep(to("main"), pin)).not.toMatch(/^tag=/m);
+    expect(runPlanStep(to("0.2.0-rc.1"), pin, body)).toMatch(new RegExp(`^repo=o/factory\\r?\\nsha=${sha}\\r?\\ntag=v0\\.2\\.0-rc\\.1$`, "m"));
+    // No pin on the base branch, no commit in the text (or one that is not a full hash), or a version that is not one: nothing to check against.
+    expect(runPlanStep(to("0.2.0"), () => {}, body)).not.toMatch(/^tag=/m);
+    expect(runPlanStep(to("0.2.0"), pin)).not.toMatch(/^tag=/m);
+    expect(runPlanStep(to("0.2.0"), pin, "Release commit: abc123\n")).not.toMatch(/^tag=/m);
+    expect(runPlanStep(to("0.2.0"), pin, `Release commit: ${sha} and more\n`)).not.toMatch(/^tag=/m);
+    expect(runPlanStep(to("main"), pin, body)).not.toMatch(/^tag=/m);
     const releaseSteps = (doc.jobs.plan.steps as { name?: string; if?: string; run?: string; with?: Record<string, unknown> }[]);
     const fetch = releaseSteps.find((st) => st.name === "Fetch the release this upgrade says it is")!;
-    expect(fetch.with).toMatchObject({ repository: "${{ steps.trusted.outputs.repo }}", ref: "${{ steps.trusted.outputs.tag }}", path: ".factory-release", "persist-credentials": false });
+    expect(fetch.with).toMatchObject({ repository: "${{ steps.trusted.outputs.repo }}", ref: "${{ steps.trusted.outputs.sha }}", path: ".factory-release", "persist-credentials": false });
     const report = releaseSteps.find((st) => st.name === "Report factory/gates for an upgrade")!;
     expect(report.run).toContain("node .factory-release/skill/scripts/verify-upgrade.mjs");
     expect(script).toContain('git show "$BASE_SHA:.github/workflows/factory-runner-pin.yml"');
@@ -1050,4 +1051,54 @@ describe("a later attempt continues on the work item's pull request", () => {
       expect(last.run).toContain("git checkout -q -B");
     });
   }
+});
+
+describe("every role that builds, plans, briefs or verifies is told what the code must keep", () => {
+  // The guardrail list is only worth having if the agent that changes code has read it. A trusted step
+  // writes the briefing before the agent starts, so no agent has to be trusted to go and look.
+  const front = (f: string): { "pre-agent-steps": { name: string; run?: string }[] } =>
+    parseYaml((readFileSync(join(ROOT, "templates/workflows", f), "utf8").replace(/\r\n/g, "\n").split("\n---")[0] ?? "").replace(/^---\n/, "")) as { "pre-agent-steps": { name: string; run?: string }[] };
+  const roles = [
+    ["factory-role-builder.md", "builder"],
+    ["factory-role-builder-host.md", "builder"],
+    ["factory-role-hardener.md", "hardener"],
+    ["factory-role-spec.md", "spec"],
+    ["factory-role-briefer.md", "briefer"],
+    ["factory-role-verifier.md", "verifier"],
+    ["factory-role-verifier-host.md", "verifier"],
+  ] as const;
+
+  for (const [file, role] of roles) {
+    it(`${file} writes the briefing for the ${role} before the agent starts`, () => {
+      const steps = front(file)["pre-agent-steps"];
+      const at = steps.findIndex((s) => new RegExp(`^bsf guardrails brief --role ${role}\\b`).test(s.run ?? ""));
+      expect(at, "no step writes the briefing").toBeGreaterThanOrEqual(0);
+      // The trusted runner is on the path by then, and nothing from a pull request's branch has run.
+      expect(steps.slice(0, at).some((s) => /bsf.*--version/.test(s.run ?? ""))).toBe(true);
+      // The agent's work item is fetched first where the briefing reads it.
+      if (/--work-item/.test(steps[at]!.run ?? "")) {
+        expect(steps.slice(0, at).some((s) => /bsf fetch-work-item/.test(s.run ?? ""))).toBe(true);
+      }
+    });
+
+    it(`${file}'s prompt tells the ${role} to read the briefing and comply`, () => {
+      const prompt = promptOf(file);
+      expect(prompt).toContain("/tmp/gh-aw/agent/bsf/guardrails.md");
+      expect(prompt).toMatch(/must (comply|respect|keep)|respect all of it|comply with all of it/);
+    });
+  }
+
+  it("the builder and the hardener are told to change a proof in the same pull request as the code it covers", () => {
+    for (const f of ["factory-role-builder.md", "factory-role-hardener.md"]) {
+      expect(promptOf(f)).toContain("change the proof in the same pull request");
+      expect(promptOf(f)).toContain("Proof still holds");
+    }
+  });
+
+  it("the verifier is told every guardrail check needs an answer with a reason", () => {
+    const prompt = promptOf("factory-role-verifier.md");
+    expect(prompt).toContain('start with "Guardrail check:"');
+    for (const word of ["`holds`", "`broken`", "`not_checked`"]) expect(prompt).toContain(word);
+    expect(prompt).toMatch(/Never leave one out/);
+  });
 });

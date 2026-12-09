@@ -23,27 +23,28 @@ describe("the skill's first message and human steps (fixes 9, 10, 11)", () => {
     const firstChore = skill.indexOf("1. **The Anthropic key.**");
     expect(q).toBeGreaterThan(0);
     expect(q).toBeLessThan(firstChore);
-    expect(skill).toContain("Setup will open a few pull requests that install the factory's workflows");
-    expect(skill).toContain("Merge them automatically once checks pass (recommended), or");
-    expect(skill).toContain("do you want to merge them yourself?");
+    expect(skill).toContain("Setup will make a few changes to your code on GitHub to install the factory.");
+    expect(skill).toContain("Each one is a pull request: a proposed change you can read before it joins your");
+    expect(skill).toContain("code. Shall I join them myself once their checks pass (recommended), or do you");
+    expect(skill).toContain("want to approve and join each one yourself?");
     // It is never a silent assumption, and it is not a fifth chore.
     expect(skill).toContain('Never treat "yes to setup" as the answer.');
     expect(skill).not.toContain("5. **One question.**");
   });
 
   it("asks the hook question second, in the agreed words, and never turns it on by default", () => {
-    const merge = skill.indexOf("do you want to merge them yourself?");
+    const merge = skill.indexOf("want to approve and join each one yourself?");
     const hook = skill.indexOf("**The second question, in the same message as the first.**");
     const firstChore = skill.indexOf("1. **The Anthropic key.**");
     expect(merge).toBeGreaterThan(0);
     expect(hook).toBeGreaterThan(merge);
     expect(hook).toBeLessThan(firstChore);
     for (const words of [
-      "Setup can also add a small hook to the coding agents you use on this",
-      "computer (<agents found>). When you correct an agent in a session (\"don't",
-      "mock the database\"), the hook sends that one message, with any secrets",
-      "removed, to this repository as a work item. The factory then turns it into",
-      "a check so agents stop making that mistake. Nothing else from your",
+      "Setup can also add a small add-on to the coding assistants you use on this",
+      "computer (<agents found>). When you correct an assistant in a session (\"don't",
+      "mock the database\"), the add-on sends only that one message, with any secrets",
+      "removed, to this repository as a note for the factory. The factory then turns",
+      "it into a rule, so assistants stop making that mistake. Nothing else from your",
       "sessions leaves this computer, and it never runs on a public repository.",
       "To spot corrections, it keeps a copy of what you type in a private file on",
       "this computer only; `bsf local-hook --forget` deletes it.",
@@ -57,7 +58,6 @@ describe("the skill's first message and human steps (fixes 9, 10, 11)", () => {
     // The pitch and every phase file agree: it is a choice, not a default.
     expect(skill).toContain("if you turn it on");
     expect(phase("phase-3-guardrails.md")).not.toMatch(/on by default, so a correction/);
-    expect(phase("phase-3-guardrails.md")).toContain("never on by default");
     expect(phase("phase-5-define.md")).toContain("No answer\n   means no hook");
     expect(phase("phase-6-instrument.md")).toContain("Do not ask again");
     expect(phase("phase-6-instrument.md")).not.toMatch(/Offer, and only with the user/);
@@ -95,9 +95,35 @@ describe("one setup, no baselines (fixes 12, 14, 15)", () => {
       expect(/baseline everything|Baseline everything|else is baselined|rest is baselined|baselined and\s+seeded/.test(text)).toBe(false);
     }
     // The counts are a record of what is left, never permission to leave it.
-    expect(phase("phase-3-guardrails.md")).toMatch(/It is not\s+permission to leave a violation in place/);
-    expect(phase("phase-3-guardrails.md")).toMatch(/Keep going\s+until every count is zero/);
-    expect(phase("phase-3-guardrails.md")).toContain("local correction hook");
+    expect(phase("phase-4-clean.md")).toMatch(/Keep going until every\s+count is zero/);
+    expect(phase("phase-3-guardrails.md")).toMatch(/Setup ends with it empty/);
+  });
+
+  it("builds one list of four kinds in one sequence, and makes the code comply before switch-on", () => {
+    const p3 = phase("phase-3-guardrails.md");
+    const p4 = phase("phase-4-clean.md");
+    // Read, static, formal, runtime, prose, in that order, in the list that holds all four.
+    const order = ["## 1. Read", "## 2. Static", "## 3. Formal", "## 4. Runtime", "## 5. Prose"].map((h) => p3.indexOf(h));
+    expect(order.every((i) => i > 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(p3).toContain(".factory/guardrails/guardrails.yaml");
+    expect(p3).toContain("bsf guardrails prove");
+    expect(p3).toContain("clash");
+    // The estimate, then compliance of each kind by its own means, then the audit record.
+    expect(p4).toContain("estimate-spend.mjs --repo <owner/name> --compliance");
+    expect(p4).toContain("bsf garden record-audit");
+    expect(p4).toMatch(/not finished until every runtime check holds/);
+    expect(skill).toContain("bsf garden record-audit");
+    expect(skill).toContain("**Show the estimate**");
+    expect(skill).toContain("Only then do phases 5 to 7 switch the factory on.");
+  });
+
+  it("no setup document sends the guardrails to a cloud run, and the standard-rules run is gone", () => {
+    for (const text of [skill, phase("phase-2-sandbox.md"), phase("phase-3-guardrails.md"), phase("phase-4-clean.md")]) {
+      expect(text).not.toContain("factory-setup-rules");
+      expect(text).not.toMatch(/standard rule pack|standard pack only/);
+    }
+    expect(skill).toContain("There is no cloud run for the guardrails at all.");
   });
 
   it("uses git rather than asking the person, and keeps the run that still has work to do", () => {

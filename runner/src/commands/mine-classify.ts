@@ -5,7 +5,7 @@
  * purpose: a fix subject, a review comment, and a soft chat turn are all
  * kept. This file is the judgment. A model, or a classes file a person
  * wrote, labels each one rule, one-off, or noise. Only a rule whose quote
- * is copied from the finding becomes a candidate. A quote the model
+ * is copied from the finding becomes a proposed guardrail. A quote the model
  * invented is refused, so a rule cannot appear that the evidence does not
  * say.
  *
@@ -19,7 +19,7 @@
  * Class: one label. `rule` is kept. `once` is a bug that was fixed and does
  * not state a rule. `noise` is dropped.
  * Quote: a contiguous span of the finding's own text, at least twelve
- * characters. It is the evidence the candidate will show.
+ * characters. It is the evidence the proposal will show.
  * Classes file: JSON the setup agent writes when this machine has no model
  * key. The same checks apply. The agent does not get a free pass.
  * Mining report: the file setup must keep. It says what was searched and
@@ -35,14 +35,14 @@
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { readLabels, unlabelled, withLabels, writeLabels } from "./mine-labels.js";
-import { assertValid } from "../lib/schema.js";
 import { untrustedBlock } from "../lib/untrusted.js";
 import { MAX_ATTEMPTS, fillShape, readJsonAnswer, shapeProblems, type Shape } from "../lib/structured.js";
-import type { CandidatesFile } from "../lib/types.js";
+import { listFromText, renderGuardrailsYaml } from "../lib/guardrails.js";
+import { loadRejected } from "./guardrails-decide.js";
 import { mergeContribution } from "./contribute.js";
 import type { Complete } from "./chief-of-staff.js";
 import {
-  candidatesFrom, clusterCorrections, type Correction, type MineReport,
+  proposalsFrom, clusterCorrections, type Correction, type MineReport,
 } from "./mine.js";
 import { noInstructionReason } from "./corrections.js";
 import { LIMITS, limit } from "../lib/limits.js";
@@ -407,7 +407,7 @@ export async function classifyWithModel(
 }
 
 /**
- * Write the mining report and the candidates, and say whether setup may continue.
+ * Write the mining report and the proposed guardrails, and say whether setup may continue.
  *
  * Returns 0 when every ambiguous finding is labelled. Returns 2 when some
  * are still pending: the report lists them, and setup is not finished.
@@ -418,10 +418,10 @@ export async function classifyWithModel(
  * counts: what was searched.
  * classesPath: a classes file, when the caller already labelled the findings.
  * complete: a model call, used only when there is no classes file.
- * out: where candidates are written.
+ * out: the guardrail list the proposals are added to.
  * reportPath: where the mining report is written.
- * mergeInto: an existing candidate list to merge into, when set.
- * now: the timestamp new candidate ids are derived from.
+ * root: the repository, where answers people already gave are remembered.
+ * now: when labels are written.
  */
 export async function assembleMine(opts: {
   readonly session: MineReport;
@@ -430,14 +430,14 @@ export async function assembleMine(opts: {
   readonly counts: SearchedCounts;
   readonly notes: readonly string[];
   readonly classesPath?: string;
-  /** Where labels are kept with their findings; beside the candidates by default. */
+  /** Where labels are kept with their findings; beside the guardrail list by default. */
   readonly labelsPath?: string;
   readonly complete?: Complete | null;
   readonly out: string;
   readonly reportPath: string;
-  readonly mergeInto?: string;
-  /** Replace `out` even when it holds decided candidates. Without it, they are never dropped. */
-  readonly force?: boolean;
+  /** The repository root, for the ideas people turned down before. */
+  readonly root?: string;
+  /** When the labels were written. */
   readonly now: string;
 }): Promise<{ readonly code: number; readonly lines: readonly string[] }> {
   const lines: string[] = [...opts.notes];
@@ -492,47 +492,19 @@ export async function assembleMine(opts: {
   writeReport(opts.reportPath, opts.counts, classified, pending, lines.join("\n"));
 
   const all = [...opts.clear, ...admitted];
-  const mined = candidatesFrom(clusterCorrections(all), opts.now);
-  let doc: CandidatesFile = { schema: "candidates/1", candidates: mined };
-  if (opts.mergeInto === undefined && existsSync(opts.out)) {
-    // Replacing the list would drop what a person already decided (accepted,
-    // rejected, installed): refuse unless told to, and say how to keep them.
-    let decided = 0;
-    try {
-      decided = (JSON.parse(readFileSync(opts.out, "utf8")) as CandidatesFile).candidates.filter((c) => c.status !== "pending").length;
-    } catch {
-      // An unreadable list holds no decisions to keep.
-    }
-    if (decided > 0 && opts.force !== true) {
-      lines.push(
-        `${opts.out} holds ${decided} decided candidate(s); replacing it would drop them. ` +
-          `Run again without --merge-into to merge (the default), or pass --force to replace it.`,
-      );
-      return { code: 1, lines };
-    }
-    if (decided > 0) lines.push(`--force: replacing ${opts.out} and dropping ${decided} decided candidate(s)`);
-  }
-  if (opts.mergeInto !== undefined) {
-    // Update mode. The existing list holds decisions — accepted, rejected,
-    // installed — and re-mining must not undo any of them, or re-offer
-    // something the user has already turned down.
-    const existing: CandidatesFile = existsSync(opts.mergeInto)
-      ? (JSON.parse(readFileSync(opts.mergeInto, "utf8")) as CandidatesFile)
-      : { schema: "candidates/1", candidates: [] };
-    const merge = mergeContribution(existing, mined, null);
-    doc = merge.merged;
-    lines.push(
-      `${merge.added.length} new, ${merge.folded.length} already pending (counts raised), ` +
-        `${merge.skipped.length} already decided and not re-offered`,
-    );
-    for (const c of merge.added.slice(0, 10)) {
-      lines.push(`  ${c.occurrences}x  ${c.problem_class.slice(0, 90)}`);
-    }
-  }
-  assertValid("candidates", doc);
+  const mined = proposalsFrom(clusterCorrections(all));
+  // Mining only ever adds: what is in the list stays, and an idea people turned
+  // down is not offered again.
+  const existing = listFromText(existsSync(opts.out) ? readFileSync(opts.out, "utf8") : null);
+  const merge = mergeContribution(existing, mined, loadRejected(opts.root ?? process.cwd()));
+  lines.push(
+    `${merge.added.length} new, ${merge.folded.length} already proposed, ` +
+      `${merge.skipped.length} already decided and not offered again`,
+  );
+  for (const g of merge.added.slice(0, 10)) lines.push(`  ${g.title.slice(0, 90)}`);
   mkdirSync(dirname(opts.out), { recursive: true });
-  writeFileSync(opts.out, `${JSON.stringify(doc, null, 2)}\n`);
-  lines.push(`${doc.candidates.length} candidate(s) in ${opts.out}`);
+  writeFileSync(opts.out, renderGuardrailsYaml(merge.merged));
+  lines.push(`${merge.merged.guardrails.length} guardrail(s) in ${opts.out}, ${merge.merged.guardrails.filter((g) => g.status === "proposed").length} waiting for a person`);
   if (!classified) lines.push("setup is not finished until the pending findings are labelled.");
   return { code: classified ? 0 : 2, lines };
 }

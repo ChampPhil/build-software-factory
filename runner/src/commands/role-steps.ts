@@ -1,18 +1,14 @@
-import { upgradeStoredReport } from "@bsf/shared";
-import { overlay, readDecisions, type CandidateLike } from "./candidate-decisions.js";
+import { loadGuardrails } from "../lib/guardrails.js";
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { GitHub } from "../lib/github.js";
 import { FactoryStore, json, runPath, workItemPath } from "../lib/store.js";
-import { baselinedDrift, untestedRecent, runGardenCommand, MAX_FILES_PER_PR, type DriftItem } from "./garden.js";
 import { readAll } from "./rollup-run.js";
 import { runReviewRoute, isReviewable, type ScoredFailure } from "./review.js";
-import type { Baselines, Policy } from "../lib/types.js";
-import { PROSE_EVIDENCE_MINIMUM } from "./repo-prose.js";
 import { ifBroken } from "../lib/factory-fault.js";
 
 /**
- * The gardener's, hardener's and scorer's own steps.
+ * The hardener's and scorer's own steps.
  *
  * Each follows the same shape: a `--out` step that hands the agent the
  * measured facts, and a `--from`/`--scores` step that takes what the agent
@@ -22,176 +18,7 @@ import { ifBroken } from "../lib/factory-fault.js";
  * compared against.
  */
 
-/* ------------------------------------------------------------------ gardener */
-
-export interface GardenScanReport {
-  readonly measured: readonly DriftItem[];
-  readonly alreadyFixing: readonly string[];
-  readonly wrote: string;
-}
-
-/**
- * `bsf garden-scan` — the measurable two of gardening's three kinds of drift
- * (doc 06), handed to the gardener so it spends its run on the third.
- */
-export async function gardenScan(opts: {
-  readonly gh: GitHub;
-  readonly now: string;
-  readonly root: string;
-  readonly baselines: Baselines;
-  readonly out: string;
-  readonly windowDays?: number;
-}): Promise<GardenScanReport> {
-  const store = new FactoryStore(opts.gh);
-  const ledger = await store.ledger(opts.now);
-  const alreadyFixing = [...new Set(ledger.open.flatMap((o) => o.fixes ?? []))];
-
-  const measured = [
-    ...baselinedDrift(opts.baselines),
-    ...(await untestedRecent(opts.root, opts.windowDays ?? 14)),
-  ].filter((i) => !alreadyFixing.includes(i.problem_class));
-
-  write(
-    opts.out,
-    json({
-      measured,
-      already_fixing: alreadyFixing,
-      note:
-        "These two kinds were counted, not judged — baselined rule violations and " +
-        "behaviour merged in the window with no test in the same commit. The third kind, " +
-        "principle drift no rule catches, is yours to find. Anything in already_fixing is " +
-        "covered by an open PR; filing it again would mean two PRs racing on the same files.",
-    }),
-  );
-  return { measured, alreadyFixing, wrote: opts.out };
-}
-
-export interface GardenPick {
-  readonly kind?: DriftItem["kind"];
-  readonly problem_class: string;
-  readonly occurrences?: number;
-  readonly files?: readonly string[];
-  readonly detail?: string;
-  /** Set when the same drift has been seen three nights running (doc 06). */
-  readonly hand_off_to_hardening?: boolean;
-}
-
-/**
- * What is wrong with the gardener's picks file, in plain words. None means `gardenFile` can read every pick.
- *
- * @param doc - the parsed picks.json: `{ "picks": [...] }` or a bare list
- * @param maxPrs - the most picks the night allows, when known
- */
-export function pickProblems(doc: unknown, maxPrs?: number): readonly string[] {
-  const list = Array.isArray(doc) ? doc : (doc as { picks?: unknown } | null)?.picks;
-  if (!Array.isArray(list)) return ['it must be { "picks": [ ... ] }, one entry per problem class to clean up'];
-  const out: string[] = [];
-  if (maxPrs !== undefined && list.length > maxPrs) out.push(`it has ${list.length} picks and tonight allows ${maxPrs}`);
-  list.forEach((p, i) => {
-    const n = `pick ${i + 1}`;
-    if (p === null || typeof p !== "object" || Array.isArray(p)) {
-      out.push(`${n} is not an object`);
-      return;
-    }
-    const o = p as Record<string, unknown>;
-    if (typeof o["problem_class"] !== "string" || o["problem_class"].trim() === "") out.push(`${n} names no "problem_class"`);
-    const kind = o["kind"];
-    if (kind !== undefined && (typeof kind !== "string" || !["baselined_violations", "untested_recent_behaviour", "principle_drift"].includes(kind))) {
-      out.push(`${n}: "kind" must be baselined_violations, untested_recent_behaviour or principle_drift`);
-    }
-    if (o["files"] !== undefined && (!Array.isArray(o["files"]) || !o["files"].every((f) => typeof f === "string"))) out.push(`${n}: "files" must be a list of paths`);
-    if (Array.isArray(o["files"]) && o["files"].length > MAX_FILES_PER_PR) out.push(`${n} lists ${o["files"].length} files and one pick may touch ${MAX_FILES_PER_PR}`);
-    if (o["occurrences"] !== undefined && typeof o["occurrences"] !== "number") out.push(`${n}: "occurrences" must be a number`);
-    if (o["detail"] !== undefined && typeof o["detail"] !== "string") out.push(`${n}: "detail" must be text`);
-    if (o["hand_off_to_hardening"] !== undefined && typeof o["hand_off_to_hardening"] !== "boolean") out.push(`${n}: "hand_off_to_hardening" must be true or false`);
-  });
-  return out;
-}
-
-export interface GardenFileReport {
-  readonly filed: readonly string[];
-  readonly dispatched: readonly string[];
-  readonly handedOff: readonly string[];
-  readonly rejected: readonly { readonly problem_class: string; readonly why: string }[];
-}
-
-/**
- * `bsf garden-file` — turn the gardener's picks into work items.
- *
- * The picks are checked rather than trusted: a pick whose problem class an
- * open PR already fixes is rejected here, because the agent saw the ledger at
- * scan time and the ledger may have moved since.
- */
-export async function gardenFile(opts: {
-  readonly gh: GitHub;
-  readonly now: string;
-  readonly root: string;
-  readonly from: string;
-  readonly maxPrs: number;
-  readonly freeSlots?: number;
-  readonly plan?: boolean;
-}): Promise<GardenFileReport> {
-  // A night with nothing worth cleaning ends in `noop` and writes no picks.
-  // That is the quiet outcome, not a failure: it used to turn the run red.
-  if (!existsSync(opts.from)) return { filed: [], dispatched: [], handedOff: [], rejected: [] };
-  const picks = JSON.parse(readFileSync(opts.from, "utf8")) as { picks?: GardenPick[] } | GardenPick[];
-  const list = Array.isArray(picks) ? picks : picks.picks ?? [];
-
-  const store = new FactoryStore(opts.gh);
-  const ledger = await store.ledger(opts.now);
-  const alreadyFixing = new Set(ledger.open.flatMap((o) => o.fixes ?? []));
-
-  const rejected: { problem_class: string; why: string }[] = [];
-  const accepted: DriftItem[] = [];
-  const handedOff: string[] = [];
-
-  for (const p of list) {
-    if (typeof p.problem_class !== "string" || p.problem_class.trim() === "") {
-      rejected.push({ problem_class: String(p.problem_class), why: "no problem class named" });
-      continue;
-    }
-    if (alreadyFixing.has(p.problem_class)) {
-      rejected.push({ problem_class: p.problem_class, why: "an open PR already fixes this" });
-      continue;
-    }
-    if (p.hand_off_to_hardening === true) {
-      // Found in three gardening runs: it becomes a rule, so gardening stops
-      // having to fix it (doc 06).
-      handedOff.push(p.problem_class);
-      continue;
-    }
-    accepted.push({
-      kind: p.kind ?? "principle_drift",
-      problem_class: p.problem_class,
-      occurrences: p.occurrences ?? 1,
-      files: p.files ?? [],
-      detail: p.detail ?? "found by the gardener",
-    });
-  }
-
-  const report = await runGardenCommand({
-    gh: opts.gh,
-    now: opts.now,
-    root: opts.root,
-    // The measured kinds were already handed to the agent; what comes back is
-    // its picks, so nothing is re-scanned here.
-    baselines: { schema: "baselines/1", rules: {} },
-    maxPrs: opts.maxPrs,
-    scan: false,
-    extra: accepted,
-    ...(opts.freeSlots === undefined ? {} : { freeSlots: opts.freeSlots }),
-    ...(opts.plan === true ? { plan: true } : {}),
-  });
-
-  for (const cls of handedOff) {
-    await fileHardeningItem(opts.gh, opts.now, cls, "a gardening hand-off: found in three runs");
-  }
-
-  for (const s of report.scan.skipped) rejected.push({ problem_class: s.problem_class, why: s.reason });
-  return { filed: report.filed, dispatched: report.dispatched, handedOff, rejected };
-}
-
-/** A hardening work item, for a gardening hand-off or a routed problem. */
+/** A hardening work item for a problem the review or a finder routed there. */
 export async function fileHardeningItem(
   gh: GitHub,
   now: string,
@@ -203,7 +30,7 @@ export async function fileHardeningItem(
     now,
     plan: true,
     failures: [
-      { run: "", role: "gardener", area: "", tag: problemClass, kind: "low_score", detail: why },
+      { run: "", role: "review", area: "", tag: problemClass, kind: "low_score", detail: why },
     ],
   });
   return r.filed.map((f) => f.work_item);
@@ -213,54 +40,23 @@ export async function fileHardeningItem(
 
 export interface HardenContextReport {
   readonly wrote: string;
-  readonly openRules: number;
-  readonly candidates: number;
+  readonly active: number;
+  readonly proposed: number;
 }
 
 /**
  * `bsf harden-context` — what the hardener must check before generalizing.
  *
- * Step 1 of hardening is "check the ledger and candidates.json for an existing
- * rule or candidate first" (doc 06). Handing it those lists is the difference
- * between that being an instruction and being a fact it has.
+ * Step 1 of hardening is "check the guardrail list for an existing guardrail
+ * or proposal first". Handing it that list is the difference between that
+ * being an instruction and being a fact it has.
  */
-/**
- * Whether this repo has granted hardening the written-practice lever, said
- * plainly so a run does not spend a model on a change the gate will refuse.
- *
- * It is off unless the policy says otherwise, and that is deliberate for a repo
- * that installed the factory before the lever existed: its policy predates the
- * choice, so nothing starts writing into its AGENTS.md on the strength of an
- * upgrade.
- */
-export function proseNote(policy: Policy | null | undefined): string {
-  const may = policy?.pipelines?.["hardening"]?.may_change ?? [];
-  if (!may.includes("prose")) {
-    return (
-      "This repository has not granted hardening the written-practice lever, so a change to " +
-      "AGENTS.md or any other conventions file will be refused at the gate. Use a static rule, " +
-      "a verification requirement or a refactor. If the correction genuinely has no mechanical " +
-      "home, say so in a comment on the work item and leave it to a person."
-    );
-  }
-  return (
-    "The conventions this repository keeps for agents are listed in " +
-    "/tmp/gh-aw/agent/bsf/repo-prose.md, and they are the only place a written practice may go. " +
-    `Writing one needs at least ${PROSE_EVIDENCE_MINIMUM} instances listed under a "## Why a practice" ` +
-    "heading in the pull request, and a file already at its budget has to have a line replaced " +
-    "rather than added. Nothing under .factory/ is ever a place to write prose."
-  );
-}
-
 export async function hardenContext(opts: {
   readonly gh: GitHub;
   readonly now: string;
   readonly id: string;
   readonly out: string;
-  readonly baselines: Baselines;
-  readonly candidatesPath?: string;
-  /** The policy, to say whether the written-practice lever is granted here. */
-  readonly policy?: Policy | null;
+  readonly root: string;
 }): Promise<HardenContextReport> {
   const store = new FactoryStore(opts.gh);
   const ledger = await store.ledger(opts.now);
@@ -268,16 +64,10 @@ export async function hardenContext(opts: {
     `work-items/${opts.id}.json`,
     "work-item",
   );
-
-  const stored =
-    opts.candidatesPath !== undefined && existsSync(opts.candidatesPath)
-      ? (JSON.parse(readFileSync(opts.candidatesPath, "utf8")) as { candidates?: CandidateLike[] }).candidates ?? []
-      : [];
-  // What people decided on the dashboard is laid over the file; a candidate
-  // someone rejected is not for the hardener to propose again.
-  const candidates = overlay(stored, await readDecisions(store).catch(ifBroken("what people decided on the dashboard", null, "Candidates they rejected may be proposed again."))).filter((c) => c.status !== "rejected");
-
-  const existingRules = Object.keys(opts.baselines.rules ?? {});
+  const list = loadGuardrails(opts.root);
+  const summary = (g: (typeof list.guardrails)[number]) => ({ id: g.id, kind: g.kind, title: g.title, rule: g.rule, scope: g.scope ?? [], status: g.status, origin: g.origin });
+  const active = list.guardrails.filter((g) => g.status === "active");
+  const proposed = list.guardrails.filter((g) => g.status === "proposed");
 
   write(
     opts.out,
@@ -285,19 +75,18 @@ export async function hardenContext(opts: {
       work_item: opts.id,
       title: item?.title ?? null,
       detail: item?.body ?? null,
-      existing_rules: existingRules,
-      existing_candidates: candidates,
+      existing_guardrails: active.map(summary),
+      proposed_guardrails: proposed.map(summary),
       open_work: ledger.open.map((o) => ({ work_item: o.work_item, fixes: o.fixes ?? [] })),
       note:
-        "Check existing_rules and existing_candidates before proposing anything: a second rule " +
-        "for a class already covered is a rule nobody can act on. The four ways to change the " +
-        "codebase (a static rule, a stronger verification requirement, a refactor, or writing the " +
-        "practice into the repo's own conventions) are in the role prompt, with what the fourth " +
-        "costs; the point of this file is that you are not guessing what already exists.",
-      prose: proseNote(opts.policy),
+        "Check existing_guardrails and proposed_guardrails before proposing anything: a second guardrail " +
+        "for a class already covered is one nobody can act on. If a proposal already says it, build that " +
+        "one. The ways to stop the class coming back (a static rule, a formal check, a runtime check, a " +
+        "written rule, or a refactor that makes the mistake unwritable) are in the role prompt; the point " +
+        "of this file is that you are not guessing what already exists.",
     }),
   );
-  return { wrote: opts.out, openRules: existingRules.length, candidates: candidates.length };
+  return { wrote: opts.out, active: active.length, proposed: proposed.length };
 }
 
 /* -------------------------------------------------------------------- scorer */
@@ -362,7 +151,7 @@ export async function reviewCollect(opts: {
     const reports: unknown[] = [];
     if (r.work_item !== undefined) {
       for (const p of (await store.data.list(`reports/${r.work_item}/`).catch(ifBroken("the stored reports of a request", [] as readonly string[], "It is scored without them."))).filter((x) => x.endsWith(".json")).slice(0, 6)) {
-        const rep = await store.data.readJson<{ role?: string; report?: unknown; problems?: unknown }>(p).then((r) => upgradeStoredReport(r)).catch(ifBroken("a stored report", null, "It is scored without it."));
+        const rep = await store.data.readJson<{ role?: string; report?: unknown; problems?: unknown }>(p).catch(ifBroken("a stored report", null, "It is scored without it."));
         if (rep !== null) reports.push({ role: rep.role ?? null, report: rep.report ?? null, problems: rep.problems ?? [] });
       }
     }

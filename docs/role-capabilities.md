@@ -16,7 +16,7 @@ does not declare, or declares anything it does not provide.
 | `factory-role-briefer` | · | · | · | · |
 | `factory-role-builder-host` | yes | yes | yes | · |
 | `factory-role-builder` | yes | yes | yes | · |
-| `factory-role-gardener` | · | · | · | · |
+| `factory-role-guardrail-finder` | · | · | · | · |
 | `factory-role-hardener` | · | yes | · | · |
 | `factory-role-picture` | · | · | · | · |
 | `factory-role-scorer` | · | · | · | · |

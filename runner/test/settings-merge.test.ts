@@ -60,8 +60,8 @@ describe("a setting that is still an old default follows the new one", () => {
 
   it("covers many settings, not one kind", () => {
     const groups = new Set(cases.map(([p]) => p.split(".")[0]));
-    expect(cases.length).toBeGreaterThanOrEqual(12);
-    expect([...groups]).toEqual(expect.arrayContaining(["models", "budget", "limits", "pipelines", "review"]));
+    expect(cases.length).toBeGreaterThanOrEqual(10);
+    expect([...groups]).toEqual(expect.arrayContaining(["models", "budget", "limits", "review"]));
   });
 
   it.each(cases)("%s: %j becomes %j", (path, old, now) => {

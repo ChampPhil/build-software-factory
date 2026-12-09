@@ -5,7 +5,8 @@ good and worth keeping, not only for what is missing.
 
 Output: `assessment.md` on the setup branch (shown in the setup PR, then
 deleted on merge so it is not unrequested markdown), and the first
-`candidates.json`.
+proposed entries in `guardrails.yaml`. Phase 3 turns what this phase finds into
+the guardrail list. Say the messages from `what-to-say.md`, never a phase name.
 
 ## Inventory what exists
 
@@ -96,7 +97,7 @@ reads only the rest. A turn whose session cannot be identified is dropped
 rather than kept, because it might be one they excluded.
 
 Secrets are redacted as each correction is kept, not on the way out: these
-candidates are committed and pushed, and people paste keys into agent chats.
+proposals are committed and pushed, and people paste keys into agent chats.
 
 **The repository's own history needs no consent and no memex,** so it is mined
 either way: reverts, fixes that landed within fourteen days of the code they
@@ -110,15 +111,16 @@ files: `next dev` maintains blocks in `AGENTS.md` marked with
 a framework's own instructions as the team's conventions.
 
 Then group corrections into problem classes — 15 instances of one correction
-is one candidate with 15 occurrences — sort each by the ordered check (API
+is one proposed guardrail with 15 occurrences — sort each by the ordered check (API
 change → static rule → verification → context), rank by occurrences and
 recency, and show the user **one list**: problem class, occurrences, proposed
 fix, one example. Accept-all is the default. One pass, not fifteen questions.
 
-Every do-not, must, never, and always, and every mined correction, is
-installed as a check later. A bad example fails and a good example passes.
-A candidate left pending means setup is not finished. An add-the-rule card
-is not the install path. Do not leave the list for them to click through.
+Every do-not, must, never, and always, and every mined correction that clears
+the promotion bar in phase 3, is written as a guardrail there. A bad example
+fails and a good example passes. One below the bar is written as a suggestion
+that waits for the person on the dashboard, and never keeps setup from finishing.
+Do not leave the list for them to click through.
 
 Run `bsf mine-corrections`. It writes `.factory/guardrails/mining-report.json`.
 A revert is already a correction. A sentence from a conventions file, a
@@ -156,8 +158,8 @@ sentence is enough. The check does not measure length.
 Then run `bsf assess check`. Setup is not finished while it fails. A survey
 that skips a heading, or that does not include the miner's summary sentence,
 fails. The file is still deleted after the setup pull request merges.
-`practices.md` and `fundamentals.md` stay short, because every later run
-re-reads them. `fundamentals.md` does not become a second copy of the README
+`fundamentals.md` stays short, because every later run
+re-reads it. `fundamentals.md` does not become a second copy of the README
 or `AGENTS.md`. `bsf assess fundamentals` refuses it when half or more of
 its long lines are copied from those files. A few shared sentences are not
 a failure.
@@ -165,7 +167,7 @@ a failure.
 ## What to watch for
 
 - **A convention in the docs that the code does not follow** is not the
-  dominant pattern. Say so in the assessment; it is often a candidate.
+  dominant pattern. Say so in the assessment; it is often worth proposing as a guardrail.
 - **A repo with no tests** is a normal case, not a failure. Record coverage
   floor 0%, because that is what was measured, and gardening seeded to add
   tests per feature folder. Note the consequence for the user — diff coverage

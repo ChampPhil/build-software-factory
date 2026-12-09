@@ -28,7 +28,7 @@ Write the factory definition and install the workflows.
    conventions filled in.
 4. **Context files**: `feature-map.md` from the folder structure, `runbook.md`
    from phase 2, `fundamentals.md` from the dominant patterns and accepted
-   context candidates, `history.md` seeded from the mined corrections.
+   proposed context rules, `history.md` seeded from the mined corrections.
 5. **Rubrics** from templates: one per pipeline plus shared.
 6. **The workflows.** One gh-aw workflow per role, compiled with
    `gh aw compile` into `.lock.yml` (install the `gh aw` extension locally if
@@ -37,13 +37,10 @@ Write the factory definition and install the workflows.
    (`runner@<sha> # v0.1.0`). Nothing runs on a polling timer except nightly
    gardening, the daily review check and the daily rollup sweep.
 7. **Runner upgrades**: `install-factory.mjs` has already written
-   `factory-runner-pin.yml` and a `.github/dependabot.yml` entry for the
-   `github-actions` ecosystem, limited to the runner, with a 3-day cooldown
-   (an existing `dependabot.yml` is added to without touching the other
-   entries). **Check, do not retype:** both files exist, the entry is present,
-   and the pin line names a real release. If the install printed that no
-   release is pinned, say so in the setup summary: upgrades will not open
-   themselves until the factory publishes one.
+   `factory-runner-pin.yml`, which names the one repository releases are
+   trusted from, and nothing else. The daily upgrade workflow reads it,
+   finds the newest release and opens one pull request. **Check, do not retype:** the pin file exists and its
+   `FACTORY_REPOSITORY` line names the factory's repository.
 8. **The local correction hook**, for the coding agents on this computer
    (Claude Code, Cursor, Pi, Kilo Code, Hermes Agent), and only if the person
    said yes to the second question at the start. It runs no factory step: it
@@ -82,6 +79,6 @@ name and fails later. Check the engine against the adapter list yourself.
   they are ready. Do not turn one on because the repository looks
   well-tested, and do not turn one on because setup pull requests merge
   themselves. Do not tell the person those switches are on.
-- **Do not overwrite an existing `dependabot.yml`.** Add to it.
+- **Do not touch an existing `dependabot.yml`.** The factory never writes to it.
 - **Do not turn on session capture for anyone but the setup user**, who answers
   for themselves during setup.
