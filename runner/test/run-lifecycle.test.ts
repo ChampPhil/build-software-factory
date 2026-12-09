@@ -41,7 +41,7 @@ vi.mock("../src/lib/store.js", async (orig) => {
   return { ...real, FactoryStore };
 });
 
-const { startRun, finishRun, gateVerdicts, gateFailuresPath, reapStaleRuns, prClosed, dropItems, clearHeldChange, advanceLiveFromSteps, furthestLiveStep, stepsFromRef, stepsForRecord, measuredCost, openedRunRecord, finishStalledRuns } = await import("../src/commands/run-lifecycle.js");
+const { startRun, finishRun, gateVerdicts, plannedGates, runRecord, gateFailuresPath, reapStaleRuns, prClosed, dropItems, clearHeldChange, advanceLiveFromSteps, furthestLiveStep, stepsFromRef, stepsForRecord, measuredCost, openedRunRecord, finishStalledRuns } = await import("../src/commands/run-lifecycle.js");
 
 const WI = "wi_01M7XHGA7F5CNWC3BD3BSP0WYW";
 const RUN = "run_01M7XHGA7F5CNWC3BD3BSP0WYX";
@@ -131,6 +131,44 @@ describe("gateVerdicts", () => {
       { name: "factory/gate-tests", status: "completed", conclusion: "success", title: null, summary: null, text: null },
     ]);
     expect(pass).toEqual({ staticGate: "passed", verificationGate: "passed" });
+  });
+});
+
+describe("gateVerdicts with proofs", () => {
+  const c = (name: string, conclusion: string | null) => ({ name, status: "completed", conclusion, title: null, summary: null, text: null });
+  it("counts a failed proof as a failed code check, so it goes back to the builder like a static rule", () => {
+    const v = gateVerdicts([c("factory/gate-static", "success"), c("factory/gate-formal", "failure"), c("factory/gate-tests", "success")]);
+    expect(v).toEqual({ staticGate: "failed", verificationGate: "passed" });
+  });
+
+  it("does not count a proof as one of the tests", () => {
+    const v = gateVerdicts([c("factory/gate-static", "success"), c("factory/gate-formal", "success")]);
+    expect(v).toEqual({ staticGate: "passed", verificationGate: "skipped" });
+  });
+
+  it("reads a proof the aggregate planned and that failed", () => {
+    const planned = plannedGates("static: planned, success\nformal: planned, failure \u2014 FAILED\nverification: planned, success");
+    expect(planned.get("formal")).toEqual({ passed: false, ran: true });
+    expect(planned.get("static")).toEqual({ passed: true, ran: true });
+  });
+});
+
+describe("the run record's code-check gate with proofs", () => {
+  const c = (name: string, conclusion: string) => ({ name, status: "completed", conclusion, title: null, summary: null, text: null });
+  const record = (checks: ReturnType<typeof c>[]) =>
+    (runRecord({
+      runId: RUN, workItem: WI, pipeline: "product_work", startedAt: "2026-11-20T00:00:00Z", endedAt: "2026-11-20T00:05:00Z", attempt: 1,
+      report: { next: "retry", reason: "the proofs failed", pr: 5, attempt: 2 }, itemStatus: "queued", steps: [], checks, commit: "abc1234",
+    }) as { gates: { gate: string; result: string }[] }).gates.map((g) => `${g.gate}:${g.result}`);
+
+  it("is one gate: a failed proof fails it even when the static rules passed", () => {
+    const gates = [c("factory/gate-static", "success"), c("factory/gate-formal", "failure"), c("factory/gate-tests", "success"), c("factory/gates", "failure")];
+    expect(record(gates)).toEqual(["static:fail", "verification:pass"]);
+  });
+
+  it("passes when the static rules and the proofs both passed", () => {
+    const gates = [c("factory/gate-static", "success"), c("factory/gate-formal", "success"), c("factory/gate-tests", "success")];
+    expect(record(gates)).toEqual(["static:pass", "verification:pass"]);
   });
 });
 

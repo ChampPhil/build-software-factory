@@ -94,6 +94,12 @@ describe("the reason a retry gives", () => {
     expect(afterGates({ staticGate: "passed", verificationGate: "failed", attempt: 1, ...why }).reason).toBe("the tests failed");
   });
 
+  it("names the proofs when a proof failed", () => {
+    const why = failedGateWhy("static: planned, success\nformal: planned, failure \u2014 FAILED\nverification: planned, success");
+    expect(why).toEqual({ failedGate: "formal" });
+    expect(afterGates({ staticGate: "failed", verificationGate: "passed", attempt: 1, ...why }).reason).toBe("the proofs failed");
+  });
+
   it("says nothing extra when the summary names no failed gate", () => {
     expect(failedGateWhy(null)).toEqual({});
   });

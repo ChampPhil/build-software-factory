@@ -333,6 +333,11 @@ describe("gate results are the commit's check runs", () => {
     ).toEqual(["verification"]);
   });
 
+  it("counts a proof as checked when its own check passed, and not when it only reported nothing to prove", () => {
+    expect(checkedFromCheckRuns([{ name: "factory/gate-formal", conclusion: "success" }])).toEqual(["formal"]);
+    expect(checkedFromCheckRuns([{ name: "factory/gate-formal", conclusion: "neutral" }])).toEqual([]);
+  });
+
   it("does not count a failed or unfinished gate as checked", () => {
     expect(
       checkedFromCheckRuns([
@@ -345,30 +350,43 @@ describe("gate results are the commit's check runs", () => {
 });
 
 describe("the factory/gates check branch protection requires", () => {
-  const all = { static: true, verification: true, agent: true };
+  const all = { static: true, formal: true, verification: true, agent: true };
   it("passes only when every planned gate succeeded", () => {
     expect(
-      summarizeGates({ planned: all, results: { static: "success", verification: "success", agent: "success" } }).conclusion,
+      summarizeGates({ planned: all, results: { static: "success", formal: "success", verification: "success", agent: "success" } }).conclusion,
     ).toBe("success");
     expect(
-      summarizeGates({ planned: all, results: { static: "success", verification: "failure", agent: "skipped" } }).conclusion,
+      summarizeGates({ planned: all, results: { static: "success", formal: "success", verification: "failure", agent: "skipped" } }).conclusion,
     ).toBe("failure");
   });
 
   it("treats an unplanned gate's skip as a pass and a planned gate's skip as a failure", () => {
     // A planned gate skipped because something before it failed is not a pass.
-    const notAgent = { static: true, verification: true, agent: false };
+    const notAgent = { static: true, formal: true, verification: true, agent: false };
     expect(
-      summarizeGates({ planned: notAgent, results: { static: "success", verification: "success", agent: "skipped" } }).conclusion,
+      summarizeGates({ planned: notAgent, results: { static: "success", formal: "success", verification: "success", agent: "skipped" } }).conclusion,
     ).toBe("success");
     expect(
-      summarizeGates({ planned: all, results: { static: "success", verification: "success", agent: "skipped" } }).conclusion,
+      summarizeGates({ planned: all, results: { static: "success", formal: "success", verification: "success", agent: "skipped" } }).conclusion,
     ).toBe("failure");
+  });
+
+  it("fails when a planned proof failed, and says so in the summary", () => {
+    const r = summarizeGates({ planned: all, results: { static: "success", formal: "failure", verification: "success", agent: "success" } });
+    expect(r.conclusion).toBe("failure");
+    expect(r.lines).toContain("formal: planned, failure \u2014 FAILED");
+  });
+
+  it("treats proofs that were not planned and did not run as a pass", () => {
+    const noFormal = { static: true, formal: false, verification: true, agent: false };
+    expect(
+      summarizeGates({ planned: noFormal, results: { static: "success", formal: "", verification: "success", agent: "skipped" } }).conclusion,
+    ).toBe("success");
   });
 
   it("fails a cancelled gate", () => {
     expect(
-      summarizeGates({ planned: all, results: { static: "cancelled", verification: "success", agent: "success" } }).conclusion,
+      summarizeGates({ planned: all, results: { static: "cancelled", formal: "success", verification: "success", agent: "success" } }).conclusion,
     ).toBe("failure");
   });
 });

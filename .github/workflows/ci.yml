@@ -219,7 +219,7 @@ jobs:
       - run: pip install ruff semgrep
       - name: the toolchains the rule packs need
         run: |
-          for t in ruff semgrep go javac cargo; do
+          for t in ruff semgrep go javac java cargo; do
             printf '%s: ' "$t"
             command -v "$t" || echo "MISSING"
           done
@@ -227,10 +227,23 @@ jobs:
       # Run with the JSON reporter so the next step can see whether anything
       # skipped. A skipped gate test looks the same as a passing one in the
       # summary line, which is how these went unrun in CI for weeks.
-      - name: the static gate and the coverage gate, against real tools
+      # The formal gate runs real proof checkers on the two formal fixtures:
+      # TLA+ (a pinned jar, about 4 MB) and Lean (elan and one pinned toolchain,
+      # about 250 MB the first time). Each fixture's own setup.sh installs its
+      # checker into this folder, by checksum, and only when it is missing, so
+      # the folder is all there is to cache. Java comes with the runner image.
+      - name: the proof checkers the formal fixtures install
+        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: ~/.cache/factory-formal
+          key: bsf-formal-fixtures-${{ hashFiles('fixtures/formal-*/.factory/guardrails/formal/*/setup.sh') }}
+
+      - name: the static gate, the formal gate and the coverage gate, against real tools
         working-directory: runner
+        env:
+          BSF_FORMAL_REAL: "1"
         run: |
-          npx vitest run test/gates-run.test.ts test/rulepack.test.ts \
+          npx vitest run test/gates-run.test.ts test/rulepack.test.ts test/formal-fixtures.test.ts \
             --reporter=default --reporter=json --outputFile=/tmp/gates.json
 
       - name: every gate test must have actually run

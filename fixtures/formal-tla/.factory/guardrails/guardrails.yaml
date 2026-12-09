@@ -1,0 +1,17 @@
+schema: guardrails/1
+guardrails:
+  - id: claim-limit
+    kind: formal
+    title: Never more than three workspaces are claimed
+    rule: However many people sign up at the same time, no more than three workspaces are ever claimed.
+    scope:
+      - src/**
+    why: Each claimed workspace costs real money, and the limit is what keeps the bill bounded.
+    origin: setup
+    status: active
+    spec: .factory/guardrails/formal/claim-limit
+    covers:
+      - src/**
+    command: sh check.sh
+    time_limit_s: 180
+    seeded_violation: seeded

@@ -190,6 +190,12 @@ export interface GateCheck {
   readonly text: string | null;
 }
 
+/**
+ * The checks that read the code without running the app: static rules and
+ * formal proofs. A failure of either goes back to the builder the same way.
+ */
+const CODE_CHECKS: readonly string[] = [...GATE_CHECKS.static, ...GATE_CHECKS.formal];
+
 /** The two gate verdicts afterGates decides on, from a commit's check runs. */
 export function gateVerdicts(checks: readonly GateCheck[]): {
   readonly staticGate: "passed" | "failed" | "skipped";
@@ -198,10 +204,8 @@ export function gateVerdicts(checks: readonly GateCheck[]): {
   const failed = (c: GateCheck) => c.conclusion === "failure" || c.conclusion === "timed_out" || c.conclusion === "cancelled";
   const of = (names: readonly string[]) => checks.filter((c) => names.includes(c.name));
   const agg = checks.find((c) => c.name === GATES_CHECK);
-  const staticChecks = of(GATE_CHECKS.static);
-  const verifyChecks = checks.filter(
-    (c) => c.name.startsWith("factory/gate-") && !GATE_CHECKS.static.includes(c.name as never),
-  );
+  const staticChecks = of(CODE_CHECKS);
+  const verifyChecks = checks.filter((c) => c.name.startsWith("factory/gate-") && !CODE_CHECKS.includes(c.name));
   // A policy failure the builder caused (an undeclared test edit, a path its
   // pipeline may not touch) is the builder's to fix, like a static rule. One
   // that only waits on a person's approval is in progress, not failed.
@@ -420,7 +424,7 @@ export interface AfterGatesReport {
 /**
  * Whether the agent gate is the only one that failed on this commit.
  *
- * `factory/gates` is the verdict over every gate; the static and test gates
+ * `factory/gates` is the verdict over every gate; the static, formal and test gates
  * also report on their own. If the aggregate failed and none of those did, the
  * failing gate is the verifier's, and its own report says whether it rejected
  * the change or never got to judge it.
@@ -2306,8 +2310,14 @@ export function runRecord(input: {
     result,
     ...(input.commit === null ? {} : { commit: input.commit }),
   });
+  // The code checks are one entry in the record: static rules and formal
+  // proofs are both the code being held to its guardrails.
+  const saidOf = (gates: readonly string[]): { readonly passed: boolean; readonly ran: boolean } | undefined => {
+    const parts = gates.map((g) => planned.get(g)).filter((g) => g !== undefined);
+    return parts.length === 0 ? undefined : { passed: parts.every((g) => g.passed), ran: parts.some((g) => g.ran) };
+  };
   const judged = (name: "static" | "verification", checks: readonly string[]) => {
-    const said = planned.get(name);
+    const said = saidOf(name === "static" ? ["static", "formal"] : ["verification"]);
     if (said?.passed === false) return entry(name, said.ran ? "fail" : gate(checks));
     const own = gate(checks);
     return entry(name, own === "skipped" && said?.passed === true ? "pass" : own);
@@ -2322,8 +2332,8 @@ export function runRecord(input: {
     input.checks.length === 0
       ? []
       : [
-          judged("static", GATE_CHECKS.static),
-          judged("verification", input.checks.map((c) => c.name).filter((n) => n.startsWith("factory/gate-") && !GATE_CHECKS.static.includes(n as never))),
+          judged("static", CODE_CHECKS),
+          judged("verification", input.checks.map((c) => c.name).filter((n) => n.startsWith("factory/gate-") && !CODE_CHECKS.includes(n))),
           ...agentEntry(),
         ];
   const cost = measuredCost(steps);
@@ -2356,7 +2366,7 @@ export function runRecord(input: {
 export function plannedGates(summary: string | null | undefined): ReadonlyMap<string, { readonly passed: boolean; readonly ran: boolean }> {
   const out = new Map<string, { passed: boolean; ran: boolean }>();
   for (const line of (summary ?? "").split("\n")) {
-    const m = /^(static|verification|agent): planned, (success|failure|cancelled|skipped|did not run)\b/.exec(line.trim());
+    const m = /^(static|formal|verification|agent): planned, (success|failure|cancelled|skipped|did not run)\b/.exec(line.trim());
     if (m !== null) out.set(m[1]!, { passed: m[2] === "success", ran: m[2] !== "skipped" && m[2] !== "did not run" });
   }
   return out;

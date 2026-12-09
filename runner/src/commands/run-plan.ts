@@ -116,7 +116,7 @@ export interface AfterGatesInput {
   readonly attempt: number;
   readonly maxAttempts?: number;
   readonly failureSummary?: string;
-  /** The gate the aggregate says failed (static, verification or agent), when it says. */
+  /** The gate the aggregate says failed (static, formal, verification or agent), when it says. */
   readonly failedGate?: string;
 }
 
@@ -136,7 +136,7 @@ export function afterGates(input: AfterGatesInput): AfterGates {
 
   if (input.staticGate === "failed" || input.verificationGate === "failed") {
     // Named by what a person sees, never by the gate's internal name.
-    const which = input.staticGate === "failed" ? "the code checks" : input.failedGate === "agent" ? "the review of what was made" : "the tests";
+    const which = input.failedGate === "formal" ? "the proofs" : input.staticGate === "failed" ? "the code checks" : input.failedGate === "agent" ? "the review of what was made" : "the tests";
     if (input.attempt >= max) {
       return {
         next: "escalate",

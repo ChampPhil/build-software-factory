@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import type { Baselines, Coverage, Policy } from "../lib/types.js";
-import type { GuardrailList } from "../lib/guardrails.js";
+import { GUARDRAILS_PATH, checkGuardrails, loadGuardrails, toolRulesOf, type GuardrailList } from "../lib/guardrails.js";
 import {
   scanProse, budgetVerdict, budgetBytes, alwaysLoaded, proseBaseSizes, prosePayload,
   type BudgetVerdict,
@@ -65,6 +65,8 @@ export interface StaticGateInput {
 export interface StaticGateResult {
   readonly conclusion: "success" | "failure" | "neutral";
   readonly ratchet: RatchetResult;
+  /** Where the guardrail list and the checkers' own rules disagree, in plain words. Empty when they agree. */
+  readonly guardrailProblems: readonly string[];
   readonly weakening: readonly WeakeningFinding[];
   /** Always-loaded prose this change grew past its budget. */
   readonly prose: BudgetVerdict;
@@ -359,6 +361,8 @@ export async function runStaticGate(input: StaticGateInput): Promise<StaticGateR
   );
   const ratchet = checkRatchet(before, measured);
 
+  const guardrailProblems = guardrailListProblems(root);
+
   const weakening = checkWeakening(
     {
       before: {
@@ -396,11 +400,12 @@ export async function runStaticGate(input: StaticGateInput): Promise<StaticGateR
   // gate: its rules were not checked, and a green tick would say they were.
   const missingConfigured = unavailable.filter((u) => u.configured);
   const conclusion: StaticGateResult["conclusion"] =
-    ratchet.ok && weakening.length === 0 && prose.ok && missingConfigured.length === 0 ? (nothingRan ? "neutral" : "success") : "failure";
+    ratchet.ok && weakening.length === 0 && guardrailProblems.length === 0 && prose.ok && missingConfigured.length === 0 ? (nothingRan ? "neutral" : "success") : "failure";
 
   return {
     conclusion,
     ratchet,
+    guardrailProblems,
     weakening,
     prose,
     findings: results.flatMap((r) => r.findings),
@@ -410,14 +415,30 @@ export async function runStaticGate(input: StaticGateInput): Promise<StaticGateR
       nothingRan && unavailable.length === 0
         ? "Not applicable: no static checker here applies to this repo's languages, so nothing was checked. " +
           "Declared practices that a pattern can check are written as semgrep rules under .factory/guardrails/semgrep, " +
-          "which run on any language.\n\n" + summarizeStatic({ ratchet, weakening, prose, results, unavailable })
-        : summarizeStatic({ ratchet, weakening, prose, results, unavailable }),
+          "which run on any language.\n\n" + summarizeStatic({ ratchet, weakening, guardrailProblems, prose, results, unavailable })
+        : summarizeStatic({ ratchet, weakening, guardrailProblems, prose, results, unavailable }),
   };
+}
+
+/**
+ * Problems with the guardrail list and the checkers' rules, in plain words.
+ *
+ * A repo with no list and no checker rules has nothing to disagree, so it has
+ * no problems; a checker rule with no list, or a list with no file, does.
+ */
+export function guardrailListProblems(root: string): readonly string[] {
+  if (!existsSync(join(root, GUARDRAILS_PATH)) && toolRulesOf(root).rules.size === 0) return [];
+  try {
+    return checkGuardrails(root, loadGuardrails(root));
+  } catch (e) {
+    return [`${GUARDRAILS_PATH} cannot be read: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`];
+  }
 }
 
 function summarizeStatic(args: {
   ratchet: RatchetResult;
   weakening: readonly WeakeningFinding[];
+  guardrailProblems?: readonly string[];
   prose?: BudgetVerdict;
   results: readonly ToolRunResult[];
   unavailable: readonly { tool: string; detail: string }[];
@@ -446,6 +467,18 @@ function summarizeStatic(args: {
     lines.push("");
   }
 
+  if (args.guardrailProblems !== undefined && args.guardrailProblems.length > 0) {
+    lines.push("## The guardrail list and the checkers disagree", "");
+    lines.push(
+      "The list of guardrails says what the code must keep, and the checkers hold it to that. " +
+        "Each line below is a place where the two do not match. Fix the list or the checker so they agree.",
+      "",
+    );
+    for (const p of args.guardrailProblems.slice(0, 50)) lines.push(`- ${p}`);
+    if (args.guardrailProblems.length > 50) lines.push(`- ...and ${args.guardrailProblems.length - 50} more`);
+    lines.push("");
+  }
+
   if (!args.ratchet.ok) {
     lines.push("## New violations", "");
     lines.push(
@@ -461,8 +494,8 @@ function summarizeStatic(args: {
     lines.push("");
   }
 
-  if (args.ratchet.ok && args.weakening.length === 0) {
-    lines.push("No rule's count rose in any file, and no guardrail got weaker.", "");
+  if (args.ratchet.ok && args.weakening.length === 0 && (args.guardrailProblems ?? []).length === 0) {
+    lines.push("No rule's count rose in any file, no guardrail got weaker, and the guardrail list matches the checkers.", "");
     if (args.ratchet.lowered.length > 0) {
       lines.push("Counts that fell:", "");
       for (const l of args.ratchet.lowered) lines.push(`- **${l.rule}** down by ${l.by}`);
@@ -637,6 +670,7 @@ export function repoHasTests(root: string, testCommand: string | null): boolean 
  */
 export const GATE_CHECKS = {
   static: ["factory/gate-static"],
+  formal: ["factory/gate-formal"],
   verification: ["factory/gate-tests", "factory/gate-coverage"],
 } as const;
 
@@ -649,11 +683,11 @@ export interface CheckRunSummary {
 }
 
 /** Gates that already passed on this commit, from its check runs. */
-export function checkedFromCheckRuns(runs: readonly CheckRunSummary[]): readonly ("static" | "verification")[] {
+export function checkedFromCheckRuns(runs: readonly CheckRunSummary[]): readonly ("static" | "formal" | "verification")[] {
   const passed = (name: string): boolean =>
     runs.some((r) => r.name === name && r.conclusion === "success");
-  const out: ("static" | "verification")[] = [];
-  for (const gate of ["static", "verification"] as const) {
+  const out: ("static" | "formal" | "verification")[] = [];
+  for (const gate of ["static", "formal", "verification"] as const) {
     if (GATE_CHECKS[gate].every(passed)) out.push(gate);
   }
   return out;
@@ -671,12 +705,12 @@ export type JobResult = "success" | "failure" | "cancelled" | "skipped" | "";
  * forever, which is why this one is always reported.
  */
 export function summarizeGates(input: {
-  readonly planned: { readonly static: boolean; readonly verification: boolean; readonly agent: boolean };
-  readonly results: { readonly static: JobResult; readonly verification: JobResult; readonly agent: JobResult };
+  readonly planned: { readonly static: boolean; readonly formal: boolean; readonly verification: boolean; readonly agent: boolean };
+  readonly results: { readonly static: JobResult; readonly formal: JobResult; readonly verification: JobResult; readonly agent: JobResult };
 }): { readonly conclusion: "success" | "failure"; readonly lines: readonly string[] } {
   const lines: string[] = [];
   let ok = true;
-  for (const gate of ["static", "verification", "agent"] as const) {
+  for (const gate of ["static", "formal", "verification", "agent"] as const) {
     const planned = input.planned[gate];
     const result = input.results[gate];
     const passed = result === "success" || (!planned && (result === "skipped" || result === ""));

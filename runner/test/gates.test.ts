@@ -270,6 +270,22 @@ describe("criterion: a human PR runs only the deterministic gates and spends not
     expect(plan.agentVerification).toBe(false);
   });
 
+  it("runs the proofs too, as it does for any change", () => {
+    expect(planGates({ ...baseReq, actor: "human" }).formal).toBe(true);
+    expect(planGates({ ...baseReq, actor: "agent" }).formal).toBe(true);
+    expect(planGates({ ...baseReq, actor: "setup" }).formal).toBe(true);
+  });
+
+  it("does not run the proofs again for a commit whose proofs held", () => {
+    const plan = planGates({ ...baseReq, actor: "human", alreadyChecked: { c1: ["static", "formal", "verification"] } });
+    expect(plan).toMatchObject({ static: false, formal: false, tests: false });
+  });
+
+  it("runs only the proofs when they are the one gate missing", () => {
+    const plan = planGates({ ...baseReq, actor: "human", alreadyChecked: { c1: ["static", "verification"] } });
+    expect(plan).toMatchObject({ static: false, formal: true, tests: false, coverage: false });
+  });
+
   it("runs agent verification once the verify label is added", () => {
     const plan = planGates({ ...baseReq, actor: "human", labels: ["factory:verify"] });
     expect(plan.agentVerification).toBe(true);

@@ -595,7 +595,7 @@ describe("factory-gates on the PR that installs the factory", () => {
   it("judges by default: only an explicit 'false' skips the gates, so an older runner without the output still judges", () => {
     const text = readFileSync(join(TEMPLATES, "workflows", "factory-gates.yml"), "utf8");
     expect(text).not.toContain("outputs.judge == 'true'");
-    expect(text.match(/outputs\.judge != 'false'/g)?.length).toBe(7);
+    expect(text.match(/outputs\.judge != 'false'/g)?.length).toBe(8);
   });
 });
 

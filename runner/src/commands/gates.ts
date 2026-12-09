@@ -364,6 +364,7 @@ export function isSetupChange(
  */
 export const SETUP_PR_CHECKS: Readonly<Record<string, string>> = {
   "factory/gate-static": "applies: setup records the baselines in the same PR, so the ratchet starts at no new findings",
+  "factory/gate-formal": "applies: the proofs setup wrote run in the same PR, and a proof that fails fails setup; with no proof to run it reports nothing checked",
   "factory/gate-tests": "applies: the recipe's own tests must pass",
   "factory/gate-coverage": "applies to the floor only: setup sets the floor from the boot's measure, and diff coverage is waived (pipeline setup)",
   "factory/gates": "applies: the verdict over the planned gates, and agent verification is not planned for setup",
@@ -390,13 +391,13 @@ export interface GateRunRequest {
   readonly commit: string;
   /**
    * A factory branch, a human's PR, or the factory's own setup PR. Setup is
-   * held to the static rules, the tests and the coverage floor, and to
+   * held to the static rules, the proofs, the tests and the coverage floor, and to
    * nothing that needs a spec or a work item.
    */
   readonly actor: "agent" | "human" | "setup";
   readonly labels: readonly string[];
   /** Commits whose gate results are already recorded. */
-  readonly alreadyChecked: Readonly<Record<string, readonly ("static" | "verification")[]>>;
+  readonly alreadyChecked: Readonly<Record<string, readonly ("static" | "formal" | "verification")[]>>;
   /** The verifier's own pass is already recorded on this commit. Passed tests do not imply it. */
   readonly agentVerified?: boolean;
   /** True when this commit only merges main into the branch (the queue's update). */
@@ -408,6 +409,8 @@ export interface GateRunRequest {
 
 export interface GatePlan {
   readonly static: boolean;
+  /** The formal proofs the change touches. Runs on every pull request, a person's included. */
+  readonly formal: boolean;
   readonly tests: boolean;
   readonly coverage: boolean;
   /** Agent runtime verification: the expensive one that spends on models. */
@@ -416,9 +419,10 @@ export interface GatePlan {
 }
 
 /**
- * A human PR runs only the deterministic gates and spends nothing on models,
+ * Static rules, formal proofs and tests run on every pull request. Only the
+ * agent's own checks wait for a factory change or the verify label. A human PR runs only the deterministic gates and spends nothing on models,
  * unless someone adds the verify label (doc 02). A commit already checked is
- * not checked again. A queue update re-runs static rules and tests, and agent
+ * not checked again. A queue update re-runs static rules, proofs and tests, and agent
  * verification only if main's incoming changes touch the PR's feature folders.
  */
 export function planGates(req: GateRunRequest): GatePlan {
@@ -426,6 +430,9 @@ export function planGates(req: GateRunRequest): GatePlan {
   const reasons: string[] = [];
 
   const unverified = req.agentVerified !== true;
+  // A proof that passed on this commit is not run again. One that reported
+  // nothing to check is cheap, so it is simply asked again.
+  const runFormal = !done.has("formal");
 
   if (done.has("static") && done.has("verification")) {
     const wanted =
@@ -434,10 +441,10 @@ export function planGates(req: GateRunRequest): GatePlan {
     const agentVerification = wanted && unverified;
     reasons.push(
       agentVerification
-        ? `commit ${req.commit} passed its static rules and tests, but the verifier has not passed it: agent verification runs`
+        ? `commit ${req.commit} passed its static rules, proofs and tests, but the verifier has not passed it: agent verification runs`
         : `commit ${req.commit} was already checked; results are keyed by commit`,
     );
-    return { static: false, tests: false, coverage: false, agentVerification, reasons };
+    return { static: false, formal: runFormal, tests: false, coverage: false, agentVerification, reasons };
   }
 
   const runStatic = !done.has("static");
@@ -448,8 +455,8 @@ export function planGates(req: GateRunRequest): GatePlan {
     // No spec exists to verify it against, and the verifier would fail it for
     // want of one, so its gates are the deterministic ones. A person approves
     // it under policy.
-    reasons.push("setup PR: static rules, tests and the coverage floor; no agent verification, because there is no spec to check it against");
-    return { static: runStatic, tests: !verificationDone, coverage: !verificationDone, agentVerification: false, reasons };
+    reasons.push("setup PR: static rules, proofs, tests and the coverage floor; no agent verification, because there is no spec to check it against");
+    return { static: runStatic, formal: runFormal, tests: !verificationDone, coverage: !verificationDone, agentVerification: false, reasons };
   }
 
   if (req.actor === "human") {
@@ -458,6 +465,7 @@ export function planGates(req: GateRunRequest): GatePlan {
     else reasons.push(`human PR carries ${req.verifyLabel}: agent verification runs too`);
     return {
       static: runStatic,
+      formal: runFormal,
       tests: !verificationDone,
       coverage: !verificationDone,
       agentVerification: labelled && unverified,
@@ -470,13 +478,14 @@ export function planGates(req: GateRunRequest): GatePlan {
     reasons.push(
       agentVerification
         ? "queue update, and main's changes touch this PR's feature folders: agent verification re-runs"
-        : "queue update: static rules and tests re-run, agent verification does not",
+        : "queue update: static rules, proofs and tests re-run, agent verification does not",
     );
-    return { static: runStatic, tests: true, coverage: true, agentVerification, reasons };
+    return { static: runStatic, formal: runFormal, tests: true, coverage: true, agentVerification, reasons };
   }
 
   return {
     static: runStatic,
+    formal: runFormal,
     tests: !verificationDone,
     coverage: !verificationDone,
     agentVerification: unverified,

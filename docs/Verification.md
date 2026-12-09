@@ -51,7 +51,7 @@ The factory runs both gates itself, so an agent's own "tests pass" never counts;
 
 ## The clear loop
 
-Every pipeline that produces code ends in the same loop: the builder writes, the factory runs two gates, and only code that passes both is cleared.
+Every pipeline that produces code ends in the same loop: the builder writes, the factory runs two gates, and only code that passes both is cleared. Static rules, proofs and tests run on every pull request, a person's included; the agent's own checks run on the factory's changes and on a person's with the verify label.
 
 1. **Builder writes code** in the sandbox, running the fast local checks as it goes. Each attempt reaches the work item's `factory/*` branch through gh-aw safe outputs: the first as a draft PR (`create-pull-request`, labelled `factory:in-progress`), later ones with `push-to-pull-request-branch`.
 2. **The push starts `factory-gates`**, a separate job with no builder in it. Results are recorded against the commit, so nothing re-runs for the same commit. The path and test-edit rules are checked by `factory/policy`, which runs from main's copy of its workflow so a PR can't change it.
@@ -61,10 +61,11 @@ Every pipeline that produces code ends in the same loop: the builder writes, the
    - ratchet: no rule's count may rise in any file, read from each linter's native baseline (for example ESLint's `eslint-suppressions.json`) or, for tools without one, from `baselines.json`
    - weakening check
    - suppression control
+   - the guardrail list and the checkers' own rules agree (`bsf guardrails check`): a rule in a checker that the list does not hold, or the other way round, fails the gate
+   - **proofs** (`factory/gate-formal`, `bsf gates formal`): the formal guardrails whose covered code or own folder this change touches, each run inside its `time_limit_s` with no secrets in the checker's environment. A proof whose own folder, command or limit changed is also shown to fail on its seeded violation, so a proof cannot be turned into a check that passes everything. A proof made weaker (removed, narrower `covers`, a longer limit) needs a person. When nothing applies, the gate reports nothing checked. A checker a proof needs is installed by that proof folder's own `setup.sh` into `$FACTORY_FORMAL_CACHE`, which the job caches
 4. **Gate 2 — verification** (in a fresh sandbox):
    - full test suite (or, where the repo already has a CI test check that runs on factory branches, that check's result on the same commit; if it hasn't reported within 15 minutes, the gate runs the tests itself)
    - coverage, from the report the sandbox's `commands.coverage` writes at `coverage_report` (the tests gate runs that command instead of `commands.test`, once): diff coverage ≥ 80% (the main check), over the changed executable lines where the report records per-line hits (lcov, Cobertura), else over the changed files, total ≥ floor (one point below the highest total reached), skips within cap
-   - formal checks where installed
    - mutation testing on changed lines (from v0.2), with each language's existing tool (StrykerJS, Stryker.NET, cargo-mutants, Infection and the rule pack's equivalents)
    - **agent runtime verification**: the verifier starts the app per the runbook, exercises the change with real dev tools (a browser through Playwright MCP, console, network, database), and records one screen video of the whole verification (a chapter per acceptance check) plus screenshots and traces
 5. **Fail** at either gate → the failure output goes back to the builder, which fixes and resubmits. Each gate allows **3 attempts per work item**; the third failure escalates.

@@ -220,7 +220,7 @@ describe("agentGate", () => {
     const g = agentGate("success", outcome(null));
     expect(g.result).toBe("failure");
     expect(g.note).toContain("could not verify");
-    expect(summarizeGates({ planned: { static: true, verification: true, agent: true }, results: { static: "success", verification: "success", agent: g.result } }).conclusion).toBe("failure");
+    expect(summarizeGates({ planned: { static: true, formal: true, verification: true, agent: true }, results: { static: "success", formal: "success", verification: "success", agent: g.result } }).conclusion).toBe("failure");
   });
 
   it("never turns a failed job into a pass", () => {

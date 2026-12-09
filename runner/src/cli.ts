@@ -105,7 +105,13 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
 
   bsf gates static [--base REF] [--report-check NAME]
       Gate 1. Runs the repo's own linters, compares every rule's count per
-      file against the baselines on the base ref, and checks for weakening.
+      file against the baselines on the base ref, checks for weakening, and
+      checks that the guardrail list and the checkers' own rules agree.
+
+  bsf gates formal [--base REF] [--report-check NAME]
+      Gate 1's proofs. Runs the formal guardrails whose covered code or own
+      folder this change touches, each inside its time limit; reports nothing
+      checked when none apply.
 
   bsf gates coverage [--base REF] [--pr N] [--report-check NAME]
       Gate 2's coverage half. Diff coverage of the changed files is the main
@@ -115,7 +121,7 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       Gate 2's test half. Reads the repo's own test check for this commit when
       it has one; runs the tests itself if that check does not report in time.
 
-  bsf gates record --plan-static B --plan-verification B --plan-agent B --static R --verification R --agent R [--commit SHA] [--work-item ID] [--pr N]
+  bsf gates record --plan-static B --plan-formal B --plan-verification B --plan-agent B --static R --formal R --verification R --agent R [--commit SHA] [--work-item ID] [--pr N]
       Report factory/gates: the verdict over every gate the plan called for.
       Record a gate's result against the head commit, so the same commit is
       never checked twice.
@@ -1071,6 +1077,7 @@ async function main(argv: readonly string[]): Promise<number> {
 
     case "gates": {
       if (second === "static") return await gatesStatic(args);
+      if (second === "formal") return await gatesFormal(args);
       if (second === "coverage") return await gatesCoverage(args);
       if (second === "record") return gatesRecord(args);
       if (second === "tests") return await gatesTests(args);
@@ -1084,7 +1091,7 @@ async function main(argv: readonly string[]): Promise<number> {
         process.stdout.write(`${said}\n`);
         return 0;
       }
-      if (second !== "plan") die("usage: bsf gates plan|static|coverage|tests|record|reverify");
+      if (second !== "plan") die("usage: bsf gates plan|static|formal|coverage|tests|record|reverify");
       const ev = gateEvent();
       const commit = typeof args["commit"] === "string" ? args["commit"] : ev.sha;
       // A label is a reason to judge only when it is the one that asks for
@@ -1115,7 +1122,7 @@ async function main(argv: readonly string[]): Promise<number> {
       // A gate that already passed on this commit — its check runs say so —
       // re-runs nothing. Read from GitHub, which keeps them; a file in the
       // checkout would be gone when the job ended.
-      const checked: readonly ("static" | "verification")[] = await readOrSay(
+      const checked: readonly ("static" | "formal" | "verification")[] = await readOrSay(
         "the check runs already on this commit",
         async () => checkedFromCheckRuns(await new GitHub({ repo: requireRepo() }).checkRunsFor(commit)),
         [],
@@ -1148,6 +1155,10 @@ async function main(argv: readonly string[]): Promise<number> {
       });
 
       setOutput("static", String(plan.static));
+      // The proofs job costs a checkout and a cache restore, so it starts only
+      // when a proof can apply to this change. A list that cannot be read, or
+      // a change that cannot be compared, starts it too: it says why.
+      setOutput("formal", String(plan.formal && (await formalCanApply(args))));
       setOutput("tests", String(plan.tests));
       setOutput("coverage", String(plan.coverage));
       setOutput("commit", commit);
@@ -1346,6 +1357,63 @@ async function gatesStatic(args: Args): Promise<number> {
   return result.conclusion === "failure" ? 1 : 0;
 }
 
+async function formalCanApply(args: Args): Promise<boolean> {
+  try {
+    const root = process.cwd();
+    const base = baseRef(args);
+    const { anyFormalApplies } = await import("./commands/gates-formal.js");
+    return anyFormalApplies(
+      listFromText(await new DiskLoader(root).read(GUARDRAILS_PATH)),
+      listFromText(await new RefLoader(base).read(GUARDRAILS_PATH)),
+      changedFilesSince(base),
+    );
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * `bsf gates formal`: run the proofs this change can affect, each inside its
+ * time limit, with no secrets in the checker's environment.
+ */
+async function gatesFormal(args: Args): Promise<number> {
+  const root = process.cwd();
+  const base = baseRef(args);
+  const disk = new DiskLoader(root);
+  const beforeLoader = new RefLoader(base);
+  const { runFormalGate, closedRun, formalEnv, FORMAL_CACHE_ENV } = await import("./commands/gates-formal.js");
+  const { homedir } = await import("node:os");
+  const { parseGuardrails } = await import("./lib/guardrails.js");
+  // A list that cannot be read is a failure here, not "nothing to prove".
+  const text = await disk.read(GUARDRAILS_PATH);
+  try {
+    if (text !== null) parseGuardrails(text);
+  } catch (e) {
+    const said = `${GUARDRAILS_PATH} cannot be read, so no proof could run: ${e instanceof Error ? (e.message.split("\n")[0] ?? "") : String(e)}`;
+    process.stdout.write(`${said}\n`);
+    await maybeReportCheck(args, "failure", "A proof failed", said, "factory/gate-formal");
+    return 1;
+  }
+  const cache = process.env[FORMAL_CACHE_ENV] ?? join(homedir(), ".cache", "factory-formal");
+  const result = await runFormalGate({
+    root,
+    list: listFromText(await disk.read(GUARDRAILS_PATH)),
+    before: listFromText(await beforeLoader.read(GUARDRAILS_PATH)),
+    changedFiles: changedFilesSince(base),
+    run: closedRun(formalEnv(cache)),
+  });
+  process.stdout.write(`${result.summary}\n`);
+  await maybeReportCheck(
+    args,
+    result.conclusion,
+    result.conclusion === "success" ? "Every proof held" : result.conclusion === "neutral" ? "Nothing to prove" : "A proof failed",
+    result.summary,
+    "factory/gate-formal",
+  );
+  setOutput("conclusion", result.conclusion);
+  return result.conclusion === "failure" ? 1 : 0;
+}
+
 async function gatesCoverage(args: Args): Promise<number> {
   const root = process.cwd();
   const base = baseRef(args);
@@ -1491,8 +1559,8 @@ async function gatesRecord(args: Args): Promise<number> {
     }
   }
   const verdict = summarizeGates({
-    planned: { static: planned("plan-static"), verification: planned("plan-verification"), agent: planned("plan-agent") },
-    results: { static: result("static"), verification: result("verification"), agent },
+    planned: { static: planned("plan-static"), formal: planned("plan-formal"), verification: planned("plan-verification"), agent: planned("plan-agent") },
+    results: { static: result("static"), formal: result("formal"), verification: result("verification"), agent },
   });
   const lines = agentNote === null ? verdict.lines : [...verdict.lines, agentNote];
   process.stdout.write(`${GATES_CHECK}: ${verdict.conclusion}\n${lines.map((l) => `  ${l}`).join("\n")}\n`);
