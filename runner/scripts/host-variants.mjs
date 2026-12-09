@@ -32,7 +32,7 @@ export const ROLES = ["builder", "verifier"];
 export const BROWSER_PORT = 8794;
 /** The restart endpoint on the runner (`bsf sandbox control`), which `bsf sandbox restart --set` calls. */
 export const CONTROL_PORT = 8795;
-const START = "    run: bsf sandbox start --serve\n";
+const START = /    run: bsf sandbox start --serve(?: --app-may-be-down)?\n/;
 const BROWSER_STEP = [
   "  # Host-access variant: the browser runs on the runner too, beside the app",
   "  # and outside the agent's firewall, so it reaches whatever the app calls",
@@ -64,8 +64,8 @@ export function hostVariant(source, role) {
     "    runtime: docker-sudo-iptables\n" +
     `    allow-host-ports: [${[...HOST_PORTS, BROWSER_PORT, CONTROL_PORT].join(", ")}]\n`;
   fm = fm.replace("\nsandbox:\n  agent:\n", insert);
-  if (fm.split(START).length !== 2) throw new Error(`${role}: expected one "bsf sandbox start --serve" step`);
-  fm = fm.replace(START, START + BROWSER_STEP);
+  if (fm.split(new RegExp(START.source, "g")).length !== 2) throw new Error(`${role}: expected one "bsf sandbox start --serve" step`);
+  fm = fm.replace(START, (line) => line + BROWSER_STEP);
   // playwright-cli reads its browser settings from the folder it is run in.
   // An agent that changes folder (to keep its recordings together, say) would
   // get the container's own browser, with the app's origin not secure. The
