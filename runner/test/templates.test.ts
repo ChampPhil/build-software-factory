@@ -1112,3 +1112,15 @@ describe("every role that builds, plans, briefs or verifies is told what the cod
     expect(prompt).toMatch(/Never leave one out/);
   });
 });
+
+describe("the write token", () => {
+  it("is minted even after an earlier step failed, so the steps that record why do not fail on an empty token", () => {
+    const dir = join(repoRoot(), "templates", "workflows");
+    for (const f of readdirSync(dir).filter((n) => /^factory-role-.*\.md$/.test(n))) {
+      const text = readFileSync(join(dir, f), "utf8");
+      const at = text.indexOf("id: write-token");
+      if (at < 0) continue;
+      expect(text.slice(at, at + 400), f).toMatch(/if: always\(\)/);
+    }
+  });
+});

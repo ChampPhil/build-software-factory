@@ -40385,6 +40385,13 @@ function applyUpgrade(opts) {
 function whatToDoByHand(why2) {
   return `**What to do: press Approve, then press Merge once the checks pass.** ${why2}`;
 }
+function githubSaid(e) {
+  const text2 = e instanceof Error ? e.message : String(e);
+  const quoted = [...text2.matchAll(/"message"\s*:\s*"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1] ?? "");
+  const last = text2.split("\n").map((l) => l.replace(/^gh:\s*/, "").trim()).filter((l) => l !== "").pop();
+  const said3 = quoted.pop() ?? last ?? text2;
+  return /protected branch rules not configured/i.test(said3) ? NO_BRANCH_RULE : said3;
+}
 function upgradeBody(r, notes) {
   const to = r.to ?? "the new release";
   const out = [
@@ -40478,12 +40485,12 @@ async function openOrUpdateUpgradePr(opts) {
       why2 = err;
       if (!/merge method/i.test(err)) break;
     } catch (e) {
-      why2 = e instanceof Error ? e.message.split("\n")[0] ?? String(e) : String(e);
+      why2 = githubSaid(e);
       break;
     }
   }
   if (!on) {
-    const reason = why2 === AUTO_MERGE_OFF ? AUTO_MERGE_OFF : `GitHub would not set it to merge by itself (${why2 ?? "it gave no reason"}).`;
+    const reason = why2 === AUTO_MERGE_OFF || why2 === NO_BRANCH_RULE ? why2 : `GitHub would not set it to merge by itself (${why2 ?? "it gave no reason"}).`;
     const body = opts.body.includes(WHAT_TO_DO_AUTO) ? opts.body.replace(WHAT_TO_DO_AUTO, whatToDoByHand(reason)) : `${opts.body}
 
 ${whatToDoByHand(reason)}
@@ -40498,7 +40505,7 @@ async function closeUpgradePr(gh, number, installed) {
   });
   await gh.send("PATCH", `repos/${gh.repo}/pulls/${number}`, { state: "closed" });
 }
-var UPGRADE_BRANCH, UPGRADE_TITLE, RUNNER_DIR, PROMPT_DIR, WORKFLOW_DIR, PIN_WORKFLOW, RELEASE_COMMIT_LABEL, MAJOR_JUMP_SAY, EMPTY_WORKFLOWS, lf, WHAT_TO_DO_AUTO, AUTO_MERGE_OFF, SKILL_UPDATE_COMMAND;
+var UPGRADE_BRANCH, UPGRADE_TITLE, RUNNER_DIR, PROMPT_DIR, WORKFLOW_DIR, PIN_WORKFLOW, RELEASE_COMMIT_LABEL, MAJOR_JUMP_SAY, EMPTY_WORKFLOWS, lf, WHAT_TO_DO_AUTO, AUTO_MERGE_OFF, NO_BRANCH_RULE, SKILL_UPDATE_COMMAND;
 var init_upgrade = __esm({
   "src/commands/upgrade.ts"() {
     "use strict";
@@ -40516,6 +40523,7 @@ var init_upgrade = __esm({
     lf = (s) => s.replace(/\r\n/g, "\n");
     WHAT_TO_DO_AUTO = "**What to do: press Approve. That is all.** When your repository's usual checks pass, it merges by itself. It skips no rule your repository already has.";
     AUTO_MERGE_OFF = "It cannot merge by itself because this repository has auto-merge turned off. To let these pull requests merge by themselves from now on, turn on Settings \u2192 General \u2192 Allow auto-merge.";
+    NO_BRANCH_RULE = "It cannot merge by itself because the main branch has no rule that asks for checks, and GitHub only merges by itself when there is one. To turn it on, add a branch rule for the main branch that requires the factory's checks (Settings \u2192 Branches).";
     SKILL_UPDATE_COMMAND = "npx skills update -g";
   }
 });
@@ -41792,6 +41800,19 @@ ${last.trim()}`);
 // src/commands/setup-pr.ts
 import { cpSync as cpSync3, existsSync as existsSync49, mkdirSync as mkdirSync28, readFileSync as readFileSync55, readdirSync as readdirSync27, rmSync as rmSync9, writeFileSync as writeFileSync28 } from "node:fs";
 import { basename as basename3, join as join56 } from "node:path";
+function reachLine(tier) {
+  if (tier === "static") return "The private copy could not be started on this computer, so nothing was tried in it yet. The checks that read your code still work.";
+  if (tier === "boots") return "The private copy started, but its pages did not show anything yet. The checks that read your code still work.";
+  return "The private copy started and its pages showed up when the boot clicked through your main journeys.";
+}
+function guardrailsLine(kinds, rules, breaks) {
+  const total = kinds.reduce((a, [, n]) => a + n, 0);
+  const counted = breaks === 0 ? "Your code already follows every rule, so nothing existing needed to be written down." : `${breaks} existing break${breaks === 1 ? "" : "s"} found across ${rules} rule${rules === 1 ? "" : "s"}, and each is written down so only new ones are blocked.`;
+  if (total === 0) return `No guardrails are in place yet. A guardrail is a rule the factory checks on every change. ${counted} The first guardrails are written when setup runs on your own computer, or you can ask for one.`;
+  const plainKind = { static: "code rule", formal: "worked-out rule", runtime: "check made while the app runs", prose: "written rule" };
+  const by = kinds.filter(([, n]) => n > 0).map(([k, n]) => `${n} ${plainKind[k] ?? "rule"}${n === 1 ? "" : "s"}`).join(", ");
+  return `${total} guardrail${total === 1 ? " is" : "s are"} in place (${by}), and each was shown to catch a bad example and pass a good one. ${counted}`;
+}
 function coverageAfterSetup(current, measured) {
   if (measured === null || !(measured > 0)) return null;
   const tolerance = typeof current["tolerance_pts"] === "number" ? current["tolerance_pts"] : 1;
@@ -41893,7 +41914,7 @@ ${ending(ran.out)}`, retry);
   if (!amending) {
     if ((await world.bsf(["sandbox", "start"])).code !== 0) world.say("the private copy did not start; the counts are still recorded");
     const recorded = await need(["guardrails", "record"], "guardrails-not-recorded");
-    guard = recorded.out.trim().split(/\r?\n/).find((l) => l.startsWith("baselined")) ?? recorded.out.trim().split(/\r?\n/)[0] ?? "";
+    void recorded;
     await need(["guardrails", "require-zero"], "guardrail-counts-not-zero");
     await need(["guardrails", "check"], "guardrails-out-of-step");
     await need(["guardrails", "prove"], "guardrails-not-proven");
@@ -41910,8 +41931,15 @@ ${ending(ran.out)}`, retry);
     } catch {
     }
     const kept = loadGuardrails(root).guardrails.filter((g) => g.status === "active");
-    const kinds = GUARDRAIL_KINDS.map((k) => `${kept.filter((g) => g.kind === k).length} ${k}`).join(", ");
-    guard = `${guard}. Guardrails kept and proven: ${kept.length} (${kinds})`;
+    let known = 0;
+    let found = 0;
+    try {
+      const rules = JSON.parse(readFileSync55(join56(root, ".factory/guardrails/baselines.json"), "utf8")).rules ?? {};
+      known = Object.keys(rules).length;
+      found = Object.values(rules).reduce((a, r) => a + r.count, 0);
+    } catch {
+    }
+    guard = guardrailsLine(GUARDRAIL_KINDS.map((k) => [k, kept.filter((g) => g.kind === k).length]), known, found);
   }
   await need(["sandbox", "dry-run"], "checker-could-not-start", "recipe");
   const existing = amending ? null : await world.findSetupPull();
@@ -41945,7 +41973,7 @@ ${ending(pushed.out)}`, "recipe", "pr");
       ...summaryLine2 === null ? [] : [summaryLine2],
       {
         title: "What the private copy can exercise",
-        detail: `It reached ${tier} when this computer booted it and clicked the journeys. .factory/sandbox/manifest.json says what it runs.`
+        detail: reachLine(tier)
       },
       { title: "No credential of yours is in it", detail: "A secret is a name. The value stays in the GitHub secret FACTORY_SANDBOX_ENV." },
       ...guard === "" ? [] : [{ title: "Guardrails", detail: guard }]
@@ -85744,6 +85772,7 @@ init_sandbox();
 init_store();
 init_picture();
 var ROLES = ["triage", "spec", "builder", "verifier", "hardener", "scorer"];
+var ADDED_ROLES = ["briefer", "picture", "guardrail-finder"];
 var UPDATE_INSTALL = "run the update install: `node scripts/install-factory.mjs --into <checkout>` from the skill folder (it restores missing files and keeps yours; see references/re-running.md)";
 var CONTEXT = ["feature-map.md", "runbook.md", "fundamentals.md", "history.md"];
 var TRIGGERS = [
@@ -86075,9 +86104,9 @@ function lockFinding(f) {
 }
 function rolesOf(config) {
   const models = config?.models;
-  if (models === void 0 || models === null) return ROLES;
+  if (models === void 0 || models === null) return [...ROLES, ...ADDED_ROLES];
   const named2 = ROLES.filter((r) => models[r] !== void 0);
-  return named2.length === 0 ? ROLES : named2;
+  return [...named2.length === 0 ? ROLES : named2, ...ADDED_ROLES];
 }
 var SCORED_PIPELINES = ["product_work", "gardening", "hardening"];
 function rubricsOf(config) {
@@ -87923,6 +87952,11 @@ async function writeSpec(gh, id, from, now, gate) {
   const store = new FactoryStore(gh);
   const item = await store.get(workItemPath(id), "work-item");
   if (item === null) throw new Error(`${id} is not on the data ref`);
+  if (!existsSync36(from)) {
+    throw new Error(
+      "the spec writer finished without writing a plan, so there is nothing to store. Its own words are in its job log, and the work item can be sent again once its request is clearer"
+    );
+  }
   const spec = JSON.parse(readFileSync40(from, "utf8"));
   if (typeof spec.plan !== "string" || spec.plan.trim() === "") {
     throw new Error(`${from} has no plan`);

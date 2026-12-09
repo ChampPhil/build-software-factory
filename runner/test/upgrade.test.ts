@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { parse } from "yaml";
 import {
-  AUTO_MERGE_OFF, UPGRADE_BRANCH, WHAT_TO_DO_AUTO, closeUpgradePr, compareVersions, installedVersion, latestRelease, openOrUpdateUpgradePr, parseManifest, parseVersion, trustedRepository,
+  AUTO_MERGE_OFF, NO_BRANCH_RULE, githubSaid, UPGRADE_BRANCH, WHAT_TO_DO_AUTO, closeUpgradePr, compareVersions, installedVersion, latestRelease, openOrUpdateUpgradePr, parseManifest, parseVersion, trustedRepository,
   MAJOR_JUMP_SAY, RELEASE_COMMIT_LABEL, applyUpgrade, planUpgrade, releaseCommitFromBody, upgradeBody, workflowChanges, type GitHubReader, type GitHubWriter, type UpgradeResult,
 } from "../src/commands/upgrade.js";
 import { COMMAND_NEEDS } from "../src/lib/command-needs.js";
@@ -289,6 +289,17 @@ describe("opening the pull request", () => {
     expect(String(note?.body["body"])).not.toContain(WHAT_TO_DO_AUTO);
     // Only the pull request and its own auto-merge were touched: no merge call, no branch rule change.
     expect(gh.sent.every((s) => s.path === "graphql" || /\/pulls(\/\d+)?$/.test(s.path))).toBe(true);
+  });
+
+  // Seen live: a repository with no branch rule made GitHub refuse, and the page said only "graphql".
+  it("gives GitHub's real reason, in plain words, when the branch has no rule", async () => {
+    const err = new Error('GitHub request failed: graphql\n{"errors":[{"message":"Pull request Protected branch rules not configured for this branch"}]}\ngh: Pull request Protected branch rules not configured for this branch');
+    const gh = fakeWriter({ graphql: () => err });
+    const r = await openOrUpdateUpgradePr({ gh, base: "main", body: ["intro", WHAT_TO_DO_AUTO].join("\n\n") });
+    expect(r.autoMerge).toBe(false);
+    expect(r.autoMergeWhy).toBe(NO_BRANCH_RULE);
+    expect(String(gh.sent.find((s) => s.method === "PATCH")?.body["body"])).toContain("has no rule");
+    expect(githubSaid(new Error("GitHub request failed: graphql\ngh: boom"))).toBe("boom");
   });
 
   // Seen on a real upgrade: the repository had auto-merge off, and the page said both "that is all" and "merge it yourself", with "graphql" as the reason.
