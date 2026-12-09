@@ -273,6 +273,16 @@ describe("opening the pull request", () => {
     expect(gh.sent.filter((s) => s.path === "graphql")).toHaveLength(2);
   });
 
+  // Seen live: an approved pull request with every check done is "clean", and GitHub refuses to wait for it.
+  it("merges a pull request that is already ready, because GitHub will not wait for one", async () => {
+    const gh = fakeWriter({ graphql: () => ({ errors: [{ message: "Pull request Pull request is in clean status" }] }) });
+    const r = await openOrUpdateUpgradePr({ gh, base: "main", body: "B" });
+    expect(r.autoMerge).toBe(true);
+    const merge = gh.sent.find((s) => s.method === "PUT");
+    expect(merge?.path).toMatch(/\/pulls\/\d+\/merge$/);
+    expect(merge?.body["merge_method"]).toBe("squash");
+  });
+
   it("counts auto-merge already on as on", async () => {
     const gh = fakeWriter({ graphql: () => ({ errors: [{ message: "Pull request Auto merge is already enabled" }] }) });
     expect((await openOrUpdateUpgradePr({ gh, base: "main", body: "B" })).autoMerge).toBe(true);

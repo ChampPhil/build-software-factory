@@ -40509,6 +40509,18 @@ async function openOrUpdateUpgradePr(opts) {
         why2 = null;
         break;
       }
+      if (/clean status/i.test(err)) {
+        try {
+          await gh.send("PUT", `repos/${gh.repo}/pulls/${pull.number}/merge`, { merge_method: method.toLowerCase() });
+          on = true;
+          why2 = null;
+          break;
+        } catch (e) {
+          why2 = githubSaid(e);
+          if (!/merge method/i.test(why2)) break;
+          continue;
+        }
+      }
       why2 = err;
       if (!/merge method/i.test(err)) break;
     } catch (e) {
