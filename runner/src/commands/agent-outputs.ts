@@ -315,14 +315,14 @@ export const REGISTRY: readonly OutputSpec[] = [
   },
   {
     id: "setup-round",
-    about: "the setup round's other files: the journey list, the standard rules, one new journey, the recipe's journeys",
-    spots: { setup: { path: "setup/journeys.json", also: ["setup/guardrails.json", "setup/new-journey.json", "setup/recipe-journeys.json"], own: true } },
-    shape: "the file the amend's focus asks for: journeys.json, guardrails.json, new-journey.json or recipe-journeys.json",
+    about: "the setup round's other files: the journey list, one new journey, the recipe's journeys",
+    spots: { setup: { path: "setup/journeys.json", also: ["setup/new-journey.json", "setup/recipe-journeys.json"], own: true } },
+    shape: "the file the amend's focus asks for: journeys.json, new-journey.json or recipe-journeys.json",
     rules: setupRules,
   },
   {
     id: "walkthrough",
-    about: "the account of every journey clicked through in the running app",
+    about: "the account of every journey clicked through, and every runtime check answered, in the running app",
     spots: { walkthrough: { path: "walkthrough/report.json" } },
     shape: "the skeleton `bsf sandbox walkthrough-check --template` writes, with every FILL IN replaced",
     rules: (_doc, ctx) => {

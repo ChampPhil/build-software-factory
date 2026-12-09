@@ -76,10 +76,11 @@ commit the checkers.
 ## When the GitHub boot starts (local-first setup)
 
 During initial interactive setup, **you** (the local setup agent) author
-the journeys, standard rules, and sandbox recipe (`.factory/sandbox/manifest.json`
+the journeys and the sandbox recipe (`.factory/sandbox/manifest.json`
 plus seed/sign-in/probes) directly on the setup branch (`factory/setup`).
+The guardrails come next (`phase-3-guardrails.md`), also written by you.
 Do not dispatch cloud `factory-setup.yml`, `factory-setup-journeys.yml`,
-`factory-setup-rules.yml`, or `factory-setup-recipe.yml` for initial setup —
+or `factory-setup-recipe.yml` for initial setup —
 `factory-setup-recipe.yml` is kept only for post-setup unattended amendments.
 
 The deterministic GitHub boot (`factory-setup-boot.yml`) starts only after

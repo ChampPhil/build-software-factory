@@ -2,8 +2,8 @@
  * setup-every-step.test.ts — one pass of every setup step, on a real tiny app.
  *
  * Purpose:
- *     Setup is a chain: ready, start, plan, finish (journeys, then rules,
- *     then the recipe), boot, and the pull request. A green run of this
+ *     Setup is a chain: ready, start, plan, finish (journeys, then
+ *     the recipe), boot, and the pull request. A green run of this
  *     file is that chain, both the refusals and the save, exercised on the
  *     synthetic status page in `tests/live/setup/fixture`. The writer is
  *     not a model. Its rounds are files a careful writer would have
@@ -18,7 +18,7 @@
  *     - Setup step: ready, start, plan, finish, boot, pr, or status.
  *       Each one is a function the workflow runs.
  *     - Round: the folder of files one writer step left behind.
- *     - Focus: which job that writer had (journeys, standards, recipe,
+ *     - Focus: which job that writer had (journeys, recipe,
  *       one-journey, amendment).
  *     - Synthetic status page: a one-route app. It reads
  *       NEXT_PUBLIC_SOME_KEY and PORT, serves `<h1>Status</h1>`, and its
@@ -505,7 +505,7 @@ describe("every setup step, on the synthetic status page", () => {
     expect(box.dispatches).toEqual([]);
   });
 
-  it("holds the start while a setting has no answer, then starts both writers", async () => {
+  it("holds the start while a setting has no answer, then starts the journey writer", async () => {
     const { work, git: gitClient } = appRepo();
     const box = harness(work, gitClient);
     box.hold = true;
@@ -517,8 +517,8 @@ describe("every setup step, on the synthetic status page", () => {
     box.hold = false;
     expect(await startStep(box.world, "")).toBe(0);
     expect(box.outputs["ready"]).toBe("true");
-    expect(box.dispatches).toEqual(["factory-setup-journeys.yml", "factory-setup-rules.yml"]);
-    expect(record(box).stage).toBe("journeys-and-rules");
+    expect(box.dispatches).toEqual(["factory-setup-journeys.yml"]);
+    expect(record(box).stage).toBe("journeys");
   });
 
   it("clears what an earlier setup saved, so a second setup does not read the old app", async () => {
@@ -673,8 +673,6 @@ describe("every setup step, on the synthetic status page", () => {
     expect(await planStep(box.world, "journeys", "")).toBe(0);
     expect(brief(box)["focus"]).toBe("journeys");
     expect(brief(box)["skipped_sign_in"]).toEqual([]);
-    expect(await planStep(box.world, "rules", "")).toBe(0);
-    expect(brief(box)["focus"]).toBe("standards");
 
     const journeysDir = join(work, "rounds", "journeys");
     const twice = { schema: "journeys/1", journeys: [journey(), journey()] };
@@ -688,28 +686,8 @@ describe("every setup step, on the synthetic status page", () => {
 
     writeRound(journeysDir, { "journeys.json": `${JSON.stringify({ schema: "journeys/1", journeys: [journey()] }, null, 2)}\n` });
     expect(await finishStep(box.world, "journeys", journeysDir, "", "success")).toBe(0);
-    expect(box.dispatches.filter((d) => d === "factory-setup-recipe.yml")).toHaveLength(0);
-    expect(saved(gitClient, "journeys.json")).toMatch(/See the status page/);
-
-    const rulesDir = join(work, "rounds", "rules");
-    writeRound(rulesDir, {
-      "guardrails.json": JSON.stringify({
-        installed: [{ rule: "eslint", tool: "eslint", file: "eslint.config.js" }],
-        skipped: [],
-      }),
-    });
-    expect(await finishStep(box.world, "rules", rulesDir, "", "success")).toBe(1);
-    expect(record(box).last_failure?.detail ?? "").toMatch(/guardrails.patch is missing or empty/);
-
-    expect(await finishStep(box.world, "rules", join(work, "rounds", "rules-missing"), "", "failure")).toBe(1);
-    expect(record(box).last_failure?.code).toBe("no-output");
-    expect(record(box).last_failure?.detail ?? "").toMatch(/ended as: failure/);
-
-    writeRound(rulesDir, {
-      "guardrails.json": JSON.stringify({ installed: [], skipped: [{ rule: "eslint", why: "this status page has no linter yet" }] }),
-    });
-    expect(await finishStep(box.world, "rules", rulesDir, "", "success")).toBe(0);
     expect(box.dispatches.at(-1)).toBe("factory-setup-recipe.yml");
+    expect(saved(gitClient, "journeys.json")).toMatch(/See the status page/);
 
     expect(await planStep(box.world, "recipe", "")).toBe(0);
     const planned = brief(box);
@@ -752,10 +730,6 @@ describe("every setup step, on the synthetic status page", () => {
     expect(await startStep(box.world, "")).toBe(0);
     writeRound(journeysDir, { "journeys.json": `${JSON.stringify({ schema: "journeys/1", journeys: [journey()] }, null, 2)}\n` });
     expect(await finishStep(box.world, "journeys", journeysDir, "", "success")).toBe(0);
-    writeRound(rulesDir, {
-      "guardrails.json": JSON.stringify({ installed: [], skipped: [{ rule: "eslint", why: "this status page has no linter yet" }] }),
-    });
-    expect(await finishStep(box.world, "rules", rulesDir, "", "success")).toBe(0);
 
     const missingKey = manifest(port, { env: [{ name: "PORT", kind: "self", value: String(port), why: "the listen port" }] });
     writeRound(recipeDir, { "manifest.json": JSON.stringify(missingKey), "recipe-journeys.json": JSON.stringify(recipeJourneys()) });
@@ -935,11 +909,6 @@ describe("every setup step, on the synthetic status page", () => {
     const journeysDir = join(work, "rounds", "journeys");
     writeRound(journeysDir, { "journeys.json": `${JSON.stringify({ schema: "journeys/1", journeys: [journey()] }, null, 2)}\n` });
     expect(await finishStep(box.world, "journeys", journeysDir, "", "success")).toBe(0);
-    const rulesDir = join(work, "rounds", "rules");
-    writeRound(rulesDir, {
-      "guardrails.json": JSON.stringify({ installed: [], skipped: [{ rule: "eslint", why: "this status page has no linter yet" }] }),
-    });
-    expect(await finishStep(box.world, "rules", rulesDir, "", "success")).toBe(0);
 
     const miss = manifest(port, {
       dependencies: [{
@@ -987,7 +956,6 @@ describe("every setup step, on the synthetic status page", () => {
     const owned: Record<string, string> = {
       "factory-setup.yml": "bsf setup ready --trusted .factory-trusted",
       "factory-setup-journeys.yml": "bsf setup plan --step journeys",
-      "factory-setup-rules.yml": "bsf setup plan --step rules",
       "factory-setup-recipe.yml": "bsf setup plan --step recipe",
       "factory-setup-boot.yml": "bsf setup boot",
       "factory-setup-pr.yml": "bsf setup pr",
@@ -997,8 +965,8 @@ describe("every setup step, on the synthetic status page", () => {
       expect(text, file).toContain(command);
     }
     expect(readFileSync(join(dir, "factory-setup.yml"), "utf8")).toContain("bsf setup start");
-    for (const file of ["factory-setup-journeys.yml", "factory-setup-rules.yml", "factory-setup-recipe.yml"]) {
-      expect(readFileSync(join(dir, file), "utf8"), file).toContain(`bsf setup finish --step ${file.includes("journeys") ? "journeys" : file.includes("rules") ? "rules" : "recipe"}`);
+    for (const file of ["factory-setup-journeys.yml", "factory-setup-recipe.yml"]) {
+      expect(readFileSync(join(dir, file), "utf8"), file).toContain(`bsf setup finish --step ${file.includes("journeys") ? "journeys" : "recipe"}`);
     }
   });
 });

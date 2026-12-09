@@ -35,7 +35,8 @@ import {
   type BootRecord,
   type BootStage,
 } from "./setup-state.js";
-import { checkWalkthroughFile, readRequestLog, type WalkthroughCheckResult } from "./walkthrough.js";
+import { loadGuardrails } from "../lib/guardrails.js";
+import { checkWalkthroughFile, expectedRuntimeChecks, readRequestLog, type WalkthroughCheckResult } from "./walkthrough.js";
 
 /** The workflow a boot dispatches. */
 export const BOOT_WORKFLOW = "factory-setup-boot.yml";
@@ -230,6 +231,7 @@ export function readBootFiles(dir: string, root: string): BootFiles {
       // Open network: the browser is outside the agent's firewall, so its log is not the app's.
       ...(egress === null || openNetworkAt(root) ? {} : { egress, egressAllowed: manifest.egress, egressRefused: manifest.egressRefused }),
       notExercised: manifest.notExercised,
+      runtimeChecks: expectedRuntimeChecks(loadGuardrails(root)),
     });
   }
   return { trial, walkthrough, egressLines: egress === null || openNetworkAt(root) ? [] : formatEgress(egress, manifest.egress) };

@@ -4,8 +4,9 @@ Build a picture of the codebase and its tooling. You are looking for what is
 good and worth keeping, not only for what is missing.
 
 Output: `assessment.md` on the setup branch (shown in the setup PR, then
-deleted on merge so it is not unrequested markdown), and the first
-`candidates.json`.
+deleted on merge so it is not unrequested markdown), and the mining report. Phase 3
+turns what this phase finds into the guardrail list. Say the messages from
+`what-to-say.md`, never a phase name.
 
 ## Inventory what exists
 
@@ -115,10 +116,11 @@ change → static rule → verification → context), rank by occurrences and
 recency, and show the user **one list**: problem class, occurrences, proposed
 fix, one example. Accept-all is the default. One pass, not fifteen questions.
 
-Every do-not, must, never, and always, and every mined correction, is
-installed as a check later. A bad example fails and a good example passes.
-A candidate left pending means setup is not finished. An add-the-rule card
-is not the install path. Do not leave the list for them to click through.
+Every do-not, must, never, and always, and every mined correction that clears
+the promotion bar in phase 3, is written as a guardrail there. A bad example
+fails and a good example passes. One below the bar is written as a suggestion
+that waits for the person on the dashboard, and never keeps setup from finishing.
+Do not leave the list for them to click through.
 
 Run `bsf mine-corrections`. It writes `.factory/guardrails/mining-report.json`.
 A revert is already a correction. A sentence from a conventions file, a

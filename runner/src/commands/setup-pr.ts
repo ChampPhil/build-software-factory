@@ -17,9 +17,10 @@
  *   2. Refuses a recipe with a password pasted into it.
  *   3. Copies the recipe, the stand-ins, the journey list and the context
  *      files into `.factory/` in the checkout.
- *   4. On a first setup, applies the standard rules and records how many
- *      times each rule is broken today. Setup is not finished while any of
- *      those counts is above zero.
+ *   4. On a first setup, records how many times each rule is broken today
+ *      (setup is not finished while any count is above zero), checks that the
+ *      guardrail list and the tools' own configs agree, and proves each
+ *      guardrail does what it says.
  *   5. Starts the sandbox the way the checker will, to be sure it can.
  *   6. Commits, pushes the branch, and opens or updates the pull request,
  *      with a body rendered from the setup report.
@@ -30,10 +31,8 @@
  *   - Recipe: `manifest.json`, the sandbox definition.
  *   - First setup / amendment: when the default branch already has a recipe,
  *     this run changes an existing factory (an amendment) and leaves the
- *     context files and the standard rules alone.
+ *     context files and the guardrail list alone.
  *   - Stand-ins: local fakes of outside services, under `stubs/`.
- *   - Standard rules patch: `guardrails.patch`, the linter configuration the
- *     rules step produced.
  *   - Tier: how far the boot got (`static`, `boots`, `renders`).
  *
  * EXPORTS
@@ -43,8 +42,9 @@
  */
 
 import { SETUP_TRAILER } from "./mine-repo.js";
+import { GUARDRAIL_KINDS, loadGuardrails } from "../lib/guardrails.js";
 import { SANDBOX_LABEL } from "../lib/pr-kind.js";
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { SetupStep } from "./setup-record.js";
 import { STEP_WORKFLOW } from "./setup-record.js";
@@ -221,20 +221,12 @@ async function openPull(world: SetupWorld): Promise<number> {
     if (typeof reached === "string" && reached !== "") tier = reached;
   } catch { /* no boot log: the report says static */ }
   if (!amending) {
-    const patch = join(design, "guardrails.patch");
-    if (existsSync(patch) && statSync(patch).size > 0) {
-      if (/^(\+\+\+|---) [ab]\/(\.github|\.factory)\//m.test(readFileSync(patch, "utf8"))) {
-        world.say("::warning::the standard rules patch touches .github/ or .factory/; it is left out");
-      } else if (world.git.try(["apply", "--index", patch]).code === 0) {
-        world.say("applied the standard rules");
-      } else {
-        world.say("::warning::the standard rules patch did not apply; it is left out");
-      }
-    }
     if ((await world.bsf(["sandbox", "start"])).code !== 0) world.say("the private copy did not start; the counts are still recorded");
     const recorded = await need(["guardrails", "record"], "guardrails-not-recorded");
     guard = recorded.out.trim().split(/\r?\n/).find((l) => l.startsWith("baselined")) ?? recorded.out.trim().split(/\r?\n/)[0] ?? "";
     await need(["guardrails", "require-zero"], "guardrail-counts-not-zero");
+    await need(["guardrails", "check"], "guardrails-out-of-step");
+    await need(["guardrails", "prove"], "guardrails-not-proven");
     // The floor is what the boot's coverage run measured, not the installed 0.
     try {
       const trialFile = JSON.parse(readFileSync(join(design, "trial.json"), "utf8")) as { checks?: { kind?: string; total_pct?: number }[] };
@@ -246,10 +238,9 @@ async function openPull(world: SetupWorld): Promise<number> {
         world.say(`the coverage floor is now ${String(next["floor_pct"])}% (the boot measured ${String(measured)}%)`);
       }
     } catch { /* no boot log or no coverage file: the floor stays as installed */ }
-    try {
-      const decided = JSON.parse(readFileSync(join(design, "guardrails.json"), "utf8")) as { installed?: unknown[]; skipped?: unknown[] };
-      guard = `${guard}. Rules: ${(decided.installed ?? []).length} installed, ${(decided.skipped ?? []).length} left out`;
-    } catch { /* the rules step left no list */ }
+    const kept = loadGuardrails(root).guardrails.filter((g) => g.status === "active");
+    const kinds = GUARDRAIL_KINDS.map((k) => `${kept.filter((g) => g.kind === k).length} ${k}`).join(", ");
+    guard = `${guard}. Guardrails kept and proven: ${kept.length} (${kinds})`;
   }
   // Start the sandbox exactly as the checker will. A recipe the checker
   // cannot use is the recipe step's to fix, and a changed recipe is booted.

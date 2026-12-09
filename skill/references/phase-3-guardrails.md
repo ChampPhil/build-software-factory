@@ -1,190 +1,237 @@
-# Phase 3 — Install guardrails
+# Phase 3 — Write the guardrails
 
 These are your notes. The person does not hear a phase number, a file name,
-the word freeze, or the word tier.
+the word freeze, or the word tier. Everything you say to them comes from
+`references/what-to-say.md`.
 
-Build static rules and verification from the assessment, **extending the tools
-the repo already runs** rather than replacing them. A repo with eslint gets its
-eslint config extended. It does not get a second linter beside the first.
+The aim is a vast set. Together, the four kinds let only high-quality code
+through. Each kind is as broad as it can usefully be. Every example in this
+page is an example and never a limit: if a property, a pattern or a rule is
+there to be checked, check it.
 
-During setup this is the factory's standard pack only. Each rule must fail on
-a bad example and pass on a good one. Rules taken from this repo's own
-patterns, or from past corrections, are a later pass. They are not part of
-this install.
+**One list holds all four kinds:** `.factory/guardrails/guardrails.yaml`
+(`schema/guardrails.json` is its shape; `bsf guardrails check` tells you when an
+entry is malformed). One sequence fills it. Each step below writes its entries
+into that list and then runs `bsf guardrails prove`. Do not move to the next
+kind while the last one has an entry that does not prove.
 
-A note that says to add no tools does not cancel this part. Do not skip the
-linter install, the format commit, the proof of each rule, or the cleanup.
+1. Read (phase 1 already did).
+2. Static.
+3. Formal.
+4. Runtime.
+5. Prose.
+6. Show the estimate, then comply with all four kinds
+   (`references/phase-4-clean.md`).
+7. Record the audit state.
 
-Output: `.factory/guardrails/` plus edits to existing tool configs, all inside
-the setup PR.
+Say `start-guardrails` and then `guardrail-intro` before the first entry. When
+all four kinds are written and proved, say `guardrails-built`.
+
+**Integrate if possible, innovate if not.** Use the tool the repo already runs
+for a job. If it has none, add the best one for the job. Never add a second tool
+for a job one already does. A low-quality repo is raised to the bar, not left at
+its level. A note in the repo that says to add no tools does not cancel this.
+
+**Never contradict the repo's own prose.** A rule you would write that goes
+against what `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md` or a style guide says is
+a clash. Do not decide a clash: say `clash` with both texts quoted, ask the one
+question, and write what the person decides. Write nothing for that rule until
+they have.
 
 ## 0. When the repo has no tools at all
 
 "Extend what is there" has nothing to extend in a repo with no linter, no
-formatter and no test runner — a hand-written page with its libraries on a CDN,
-which is a very common thing to find. The first live install was exactly this,
-and the result was a factory with no rules installed. The gates passed because
-they had nothing to check, and every change went through on an agent's word.
+formatter and no test runner: a hand-written page with its libraries on a CDN is
+a common thing to find. The first live install was exactly this, and the result
+was a factory with no rules. The gates passed because they had nothing to check,
+and every change went through on an agent's word. That is worse than no
+guardrails, because it looks like guardrails.
 
-That is worse than no guardrails, because it looks like guardrails. So when the
-dominant language has no tool present, install a minimum one as part of the
-setup PR, and say in the PR that you did and why:
+So when the dominant language has no tool present, install a minimum one in the
+setup pull request, and say in it that you did and why:
 
-- **JavaScript or TypeScript** — a `package.json` if there is none, with eslint
-  and prettier as devDependencies and `lint` and `format` scripts, then the
-  universal rules below configured on them.
-- **Python** — ruff, with `lint` and `format` entry points.
-- **Anything else** — the standard formatter and linter for that language, or,
-  if there is genuinely none, say so in the setup PR. If tests exist, the
-  coverage floor is the coverage the suite measured. A floor of 0 while tests
-  exist means this part is not done. With no tests at all, the floor is 0
-  because that is what was measured. Do not pretend a suite ran.
+- **JavaScript or TypeScript**: a `package.json` if there is none, with eslint
+  and prettier as devDependencies and `lint` and `format` scripts.
+- **Python**: ruff, with `lint` and `format` entry points.
+- **Anything else**: the standard formatter and linter for that language. If
+  there is genuinely none, say so in the setup pull request.
 
-Keep it to the smallest thing that makes the gates mean something. This is a
-tool the repo's owner did not ask for, so it earns its place by being the
-minimum, and the setup PR says plainly that it was added and that removing it
-leaves the gates vacuous.
+Keep it to the smallest thing that makes the checks mean something. The setup
+pull request says plainly that it was added and that removing it leaves the
+checks empty. A repo with tools but no tests is a different case: that is §6.
 
-A repo with tools but no tests is a different case: that is §5, and the floor
-starts at 0 by design.
+## 1. Read
 
-## 1. Universal rules
+Phase 1 gathered what this step builds from: the repo's prose, its dominant
+patterns, how it is laid out, its surfaces, and the mined corrections. Read
+them again with one question: what must always be true here that nothing checks
+yet?
 
-From `rules/<language>.yaml`, each configured on a tool the repo already has
-(or on the minimum one §0 just installed):
-formatter, type strictness, dependency cycles, suppression
-control (a reason required, counted, capped).
+**Mined corrections** become guardrails only when they clear the promotion bar.
+A correction is an **instruction** (it tells an agent what to do or not do, not
+a remark or a question), it is **specific** (a checker or a reader could tell a
+pass from a fail), it is **scoped** (it says where it applies), and it
+**repeats** (at least twice) **or the person confirmed it**. One that clears the
+bar is written as an active entry of the kind that fits it. One that does not is
+written with `status: proposed`; it waits for the person on the dashboard and is
+not part of the compliance pass. A proposed entry never keeps setup from
+finishing.
 
-Write the pack's `base_config` for each tool first — parser, source type,
-declared globals — then merge each rule's fragment on top. Skipping it is how
-`no-undef` ends up firing on `module` in a CommonJS repo.
+**When a list already exists** (setup run again, or a factory from before this
+list), fold what it holds into the list and do not duplicate it. Never delete an
+existing entry silently. If one would not clear the bar today, list it once for
+the person, with the words that put it there, and let them keep or remove it.
 
-## 2. Codebase rules
+## 2. Static
 
-From the dominant patterns. For each recurring concern, ban the minority
-patterns and enforce the dominant one: "network calls only through
-`apiClient`". These are the rules that make an agent's output match the
-codebase instead of matching its training data.
+A static guardrail is any check that tells right from wrong without running the
+app. It is enforced by code on every pull request, counted per rule and per file:
+any rise fails. The set is the **preset pack for each language the repo uses**
+(`rules/<language>.yaml`: formatter, type strictness, dependency cycles,
+suppression control, security patterns) plus **many custom rules for this repo**.
+Everything below is a source of custom rules. None of it is a limit:
 
-## 3. Structure rules
+- the repo's **dominant patterns**: for each recurring concern (network calls,
+  errors, logging, data access, dates, money), ban the minority pattern and
+  enforce the dominant one ("network calls only through the one client");
+- its **structure**: the folder shape the repo already has, one folder per
+  feature where the code leans that way, and **dependency boundaries** between
+  those folders. Imposing a shape the repo does not have is a refactor, not a
+  guardrail;
+- its **public API**: only what a package exports may be imported from outside it;
+- **complexity and duplication** limits, banned calls, banned imports,
+  **security patterns**, naming, file size, test conventions, suppression
+  control, type strictness;
+- every part of the repo's **prose** that code can check. Every do-not, must,
+  never and always the prose states, which a tool can tell apart, is a static
+  rule. Where only part of a prose sentence can be checked by code, write that
+  part here and the rest in §5.
 
-The folder shape you enforce is the shape the repository already has. One
-folder per feature, with dependency-graph checks between feature folders,
-only where the codebase already leans that way. Imposing a structure the
-repository does not have is a refactor, not a guardrail.
+Each entry needs a `tool` (which tool and which rule id), a `scope`, and `bad`
+and `good` examples. Write the rule into the tool's own config. Extend the tool
+the repo already runs. For a rule no tool has, write a small check under
+`.factory/guardrails/checks/` that reports in the tool format the gates read,
+or a semgrep rule under `.factory/guardrails/semgrep/`. Write the pack's
+`base_config` for each tool before merging a rule's fragment, or `no-undef`
+fires on `module` in a CommonJS repo.
 
-## 4. Accepted candidates
+**Every rule must fail on its bad example and pass on its good one before it
+counts as written.** `bsf guardrails prove` runs each one with this machine's
+tools. A rule that fires on both would block correct code, and one that fires on
+neither is decoration. If a rule does not discriminate, fix it or leave it out and
+say why. A guardrail in an existing tool's config (`pyproject.toml#tool.ruff`)
+must be listed in `policy.yaml` as a guardrail path, or nothing stops a product
+pull request editing it.
 
-Each becomes whatever the ordered check chose: an API change (queued as a
-cleanup pull request), a static rule, a verification scenario added to the
-runbook and test suite, or a context line. You install it. An add-the-rule
-card is not the install path. A candidate left pending means setup is not
-finished.
+## 3. Formal
 
-Every do-not, must, never, and always the repo states is installed as a
-check. A bad example fails. A good example passes. Mined corrections are not
-installed here: they are a later pass, after setup (see the top of this
-page), and stay candidates until then.
+A formal guardrail is any property of the code or its design that a machine
+checker can prove. Look for every one: invariants ("never more than N claimed
+workspaces, even with two sign-ups at once"), protocols, state machines, data
+rules, algorithms, limits, money and permission rules, ordering and concurrency.
+Choose the tool that fits **each property**, and do not prefer one tool over
+another for its own sake. TLA+ and Lean are examples of provers, not the list: a
+model checker, a SAT or SMT solver, a type-level proof, or a property-based
+checker is right where it fits. If the repo already runs a checker for the
+property, use it.
 
-**The promotion bar.** A mined correction becomes an installed guardrail in
-that later pass only when it clears all four tests: it is an **instruction**
-(it tells an agent what to do or not do, not a remark or a question), it is
-**specific** (a checker or a reader could tell a pass from a fail), it is
-**scoped** (it says where it applies, a path, a language or a kind of change),
-and it **repeats** (the same correction turns up at least twice) **or the
-person confirmed it** when asked. Anything below the bar stays a candidate.
+For each property:
 
-**Existing guardrails below the bar** are never deleted silently. When setup
-finds installed guardrails that would not clear it today, list them for the
-person once, in one message, each with the words that put it there, and let
-them keep or remove each. Do not remove one on your own.
+1. Write the spec in `.factory/guardrails/formal/<id>/`.
+2. Write a **seeded violation** in a folder inside it: the same layout, holding
+   only the files that break the property.
+3. Write the entry: `spec`, `covers` (the code paths the spec is about, kept
+   honest by the builder's briefing), `command` (how the checker runs from the
+   spec folder), `time_limit_s` (every formal check has one), and
+   `seeded_violation`.
+4. Run `bsf guardrails prove --id <id>`. The checker must pass the spec, and fail
+   on a copy of the spec with the seeded violation laid over it, inside the time
+   limit.
 
-Candidates flagged `critical_logic` — money, permissions, concurrency — get
-a property check generated from that code and run as a gate. That property
-check is the formal bar. Do not claim a mathematical proof of the whole
-program is installed. A kind of check that cannot yet fail a pull request
-is not installed.
+Keep each spec small enough to run inside its limit, and the install cached: a
+pull request only runs the specs whose `covers` it touches. A property no checker
+can prove is not formal: it is a prose rule (§5) or a runtime check (§4). A repo
+with nothing to prove, such as a static page, writes none and says so in the
+setup record. Do not claim a proof of the whole program.
 
-## 5. Coverage
+## 4. Runtime
 
-The test command is the repository's own suite. Deselecting or ignoring tests
-to go green means this part is not done.
+A runtime guardrail is one required instruction to the verifier for **one part of
+the product**: what to do in the private copy and what must be true afterwards.
+The verifier answers it on every run that touches that part. Code only confirms
+each got an answer; how well it was checked is the verifier's work.
 
-Record the current total as the high mark. The floor is the coverage the
-suite measured. When that number is above zero, set the floor one point below
-it. Set the diff minimum to 80% (this is the main check), and count existing
-skips.
+Take the parts from `bsf surfaces discover` (phase 1), by the names it gave them.
+For each part, write **every check the verifier must always do there**: sign-in
+still works, the main journey completes, a saved change survives a reload, an
+error shows a message and not a blank page, a page works at its smallest size, a
+command exits non-zero on bad input. Each entry has `scope` (the part's name),
+`steps` (what to do) and `must_be_true` (what must hold). Write them so the
+verifier can tell a pass from a fail by looking.
 
-With no tests at all: floor 0%, and gardening seeded to add tests per feature
-folder. Diff coverage still applies, so say that to the person in everyday
-words. If tests exist, a floor of 0 means this part is not done.
+These same entries are what the boot's walkthrough answers during compliance
+(`references/phase-4-clean.md`). A check the private copy cannot do (a part that
+needs something the recipe lists under `capabilities.not_exercised`) is still
+written; the boot reports it and the recipe's own list excuses it.
 
-## 6. Record the counts, then clean to zero
+## 5. Prose
 
-Write `baselines.json` with the current count for each installed rule. That
-file is the record of how many violations each rule still has. It is not
-permission to leave a violation in place.
+A prose guardrail is any **general rule the code must live by**, written in
+words. It is the factory's own collection, drawn from the repo's prose and from
+what the code shows, and it never contradicts the repo's prose. It is given to
+every builder, and a model reads the code against it, now and on every gardening
+run.
 
-A cleanup pull request lowers at least one count and raises none. Keep going
-until every count is zero. An empty `baselines.json`, or a file with no
-counts, while the repository still has violations, means setup is not
-finished.
+Write a prose rule for everything a person would flag in review that a tool
+cannot tell apart: every form validates on the server; every user-facing error
+says what to do next; money is never a float; a new feature has a test. Take them
+from:
 
-Do not hide violations in `eslint-suppressions.json`.
+- every rule-like sentence in the repo's prose that no static or formal check
+  covers (skip tool-written blocks marked `BEGIN:`/`END:`);
+- the patterns the code follows consistently with no tool enforcing them;
+- the corrections that cleared the bar in §1.
 
-Every setup installs, and installs fully:
+Each entry has a `scope` (path globs that say where it applies, as tight as the
+rule allows, because each file in scope is read), and `bad` and `good` examples
+that show the rule. `bsf guardrails prove` has a model read the two examples once
+to confirm they show it. Where part of a rule is also checkable by code, that
+part is a static or formal entry too.
 
-- **A linter**, with every rule in `AGENTS.md` written as a lint rule, so what
-  the repo says in prose is also enforced. Every do-not, must, never, and
-  always is one of those checks. Mined corrections wait for the later pass.
-- **A formatter.** Format is its own commit, exempt from the 20-file cap and
-  listed in `.git-blame-ignore-revs` so blame stays useful. Lint fixes are
-  the next commit, or the next pull request. Do not mix a repo-wide format
-  into the same pull request as the lint fixes.
-- **Every rule candidate** from the assessment, de-duplicated, each verified
-  in step 7. A candidate left pending means setup is not finished. An
-  add-the-rule card is not the install path.
-- **The local correction hook**, only if the person said yes to the second
-  question at the start (it is never on by default), so a correction they make
-  in a local session becomes a candidate rule. Phase 6 step 7 installs it.
+## 6. Coverage
 
-Then the setup removes every existing violation. Linter autofixes run after
-the format commit. What is left is fixed by hand, until the counts are zero.
+The test command is the repository's own suite. Deselecting or ignoring tests to
+go green means this part is not done. Record the current total as the high mark.
+The floor is the coverage the suite measured: when that number is above zero, set
+the floor one point below it. Set the diff minimum to 80%, and count existing
+skips. With no tests at all: floor 0%, and gardening is told to add tests per
+feature folder; diff coverage still applies, so say that to the person in
+everyday words. If tests exist, a floor of 0 means this part is not done.
 
-How the violations get fixed is your call, and you do not ask. If one pull
-request would be unreviewable, name the sequence first, then open them in
-that order: the format commit, then the lint fixes, then one rule or one
-feature folder at a time. Say the sequence in one line before you open the
-first.
+## 7. Write it down, and prove it
 
-The verification bar stays in the instructions the builder and the verifier
-read on every change. Moving that bar into a side document so a size check
-passes is a failed check. A new markdown file the request did not name fails.
+`bsf guardrails brief` writes `.factory/guardrails/GUARDRAILS.md`, the whole list
+in plain words, for people and local agents. Commit it. Run these until they are
+clean:
 
-## 7. Verify every rule
+- `bsf guardrails check`: the list and the tools' configs agree, and every entry is
+  well formed. A static entry with no rule in any tool, or a tool rule missing
+  from the list, is an error.
+- `bsf guardrails prove`: every entry does what it says.
 
-**Every rule must fail on its bad example and pass on its good one before you
-install it.** The pack carries both. Run the tool against both. This includes
-every do-not, must, never, and always you write, not only the pack's built-in
-rules. `bsf rules prove` runs every pack rule on its own examples with this
-machine's tools and records the result in `.factory/guardrails/proofs.json`;
-`--tool semgrep` proves one tool's rules again after a change.
-
-A rule that fires on both would block correct code. A rule that fires on
-neither is decoration that costs a CI step. Neither is visible from reading the
-config, which is exactly why this step exists and why it is not optional.
-
-If a rule does not discriminate, do not install it, and say which and why. A
-rule pack entry that cannot be verified is a bug in the pack. A candidate you
-could not prove is not left pending. Pending means setup is not finished.
+`baselines.json` has one job: the violations of a newly added rule that gardening
+has not cleared yet. Setup ends with it empty. Do not hide violations in
+`eslint-suppressions.json`, and do not loosen a rule to make a count look better.
 
 ## What to watch for
 
-- **An enormous violation count is a finding, not a problem to hide.** Record
-  the count and work through it until the count is zero. Do not loosen the
-  rule to make the number look better.
-- **Do not add a rule the repo's dominant pattern violates.** You would be
-  enforcing your taste over their codebase, and every PR would fail.
-- **A guardrail in an existing tool's config** (`pyproject.toml#tool.ruff`)
-  must be listed in `policy.yaml` as a guardrail path, or nothing stops a
-  product PR from editing it.
+- **An enormous violation count is a finding, not a problem to hide.** Record it
+  and clear it in `references/phase-4-clean.md`. Do not loosen the rule.
+- **Do not add a rule the repo's dominant pattern violates** unless the cleanup
+  will bring the whole repo to that rule. You would be enforcing your taste over
+  their codebase, and every pull request would fail.
+- **The verification bar stays in the instructions the builder and the verifier
+  read.** Moving it to a side document so a size check passes is a failed check.
+  A new markdown file the request did not name fails.
+- **Say nothing in a message that comes from this page.** The person hears the
+  messages in `references/what-to-say.md`, and only those.

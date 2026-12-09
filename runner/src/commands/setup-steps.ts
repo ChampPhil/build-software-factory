@@ -16,9 +16,8 @@
  *
  * THE CHAIN
  *
- *   start      checks the settings, then starts the journey list and the
- *              standard rules side by side (or, for a request against a
- *              finished setup, the recipe).
+ *   start      checks the settings, then starts the journey list (or, for a
+ *              request against a finished setup, the recipe).
  *   plan       runs before each writer: holds the step while a setting is
  *              unanswered, and writes the writer's brief.
  *   finish     runs after each writer: checks what it wrote, saves it, and
@@ -87,8 +86,7 @@ async function writerWasRefused(world: SetupWorld): Promise<boolean> {
 /** The stage setup is in while a given step runs. */
 const STAGE_OF: Readonly<Record<SetupStep, SetupStage>> = {
   start: "settings",
-  journeys: "journeys-and-rules",
-  rules: "journeys-and-rules",
+  journeys: "journeys",
   recipe: "recipe",
   boot: "boot",
   pr: "pr",
@@ -346,7 +344,6 @@ export async function startStep(world: SetupWorld, request: string): Promise<num
     () => ({ next: { ...readRecord(null, now), request: asked }, result: true }),
     "A new setup starts",
   );
-  await world.updateJson("env/recipe-started.json", () => ({ next: { token: "" }, result: true }), "A new setup can start the recipe");
   await world.updateJson<SetupNext, true>(NEXT_PATH, () => ({ next: { after_recipe: "boot" }, result: true }), "A new setup boots its recipe");
   const dropped = world.git.dropState();
   if (dropped.outcome === "dropped") world.say("cleared what the last setup saved");
@@ -370,12 +367,11 @@ export async function startStep(world: SetupWorld, request: string): Promise<num
     return 0;
   }
   await world.dispatch(STEP_WORKFLOW.journeys);
-  await world.dispatch(STEP_WORKFLOW.rules);
   await passStep(world, null, {
-    stage: "journeys-and-rules",
-    waiting_on: `the writer, writing the journey list and the standard rules (${STEP_WORKFLOW.journeys}, ${STEP_WORKFLOW.rules})`,
+    stage: "journeys",
+    waiting_on: `the writer, writing the journey list (${STEP_WORKFLOW.journeys})`,
   });
-  world.say(`started ${STEP_WORKFLOW.journeys} and ${STEP_WORKFLOW.rules}`);
+  world.say(`started ${STEP_WORKFLOW.journeys}`);
   return 0;
 }
 
@@ -405,13 +401,13 @@ function lastBootFor(trial: TrialReport | null): Record<string, unknown> | null 
  * the writer is handed.
  *
  * world: the outside world.
- * step: journeys, rules, or recipe.
+ * step: journeys or recipe.
  * input: the request this workflow run was started with. Empty on a first
  * setup and on a retry; the recorded request is used then.
  * Returns 0. Sets the outputs `ready` (true or false) and, when ready,
  * `amend` (the brief, as JSON).
  */
-export async function planStep(world: SetupWorld, step: "journeys" | "rules" | "recipe", input: string): Promise<number> {
+export async function planStep(world: SetupWorld, step: "journeys" | "recipe", input: string): Promise<number> {
   const inputs: Record<string, string> = step === "recipe" ? { amend: input } : {};
   if (!(await settingsAnswered(world, STEP_WORKFLOW[step], inputs))) {
     world.output("ready", "false");
@@ -489,7 +485,7 @@ export async function planStep(world: SetupWorld, step: "journeys" | "rules" | "
  * recorded reason.
  *
  * world: the outside world.
- * step: journeys, rules, or recipe.
+ * step: journeys or recipe.
  * from: the round the writer uploaded. It may not exist when the writer's
  * job died before uploading anything.
  * input: the request this workflow run was started with, as in `planStep`.
@@ -529,7 +525,7 @@ export function detectTerminalApiError(from: string): string | null {
 
 export async function finishStep(
   world: SetupWorld,
-  step: "journeys" | "rules" | "recipe",
+  step: "journeys" | "recipe",
   from: string,
   input: string,
   writer: string,
@@ -608,33 +604,7 @@ ${BUDGET_REMEDY}.` }, null);
     return 0;
   }
 
-  const other: SetupStep = step === "journeys" ? "rules" : "journeys";
-  if (!existsSync(join(stateDir, "journeys.done")) || !existsSync(join(stateDir, "rules.done"))) {
-    await passStep(world, step, {
-      stage: "journeys-and-rules",
-      waiting_on: `the writer, still on the ${other === "rules" ? "standard rules" : "journey list"} (${STEP_WORKFLOW[other]})`,
-    });
-    world.say("waiting for the other step");
-    return 0;
-  }
-  // Both are saved. Whichever of the two jobs gets here first starts the
-  // recipe; the mark below stops the other from starting it a second time.
-  const hash = createHash("sha256");
-  for (const name of ["journeys.json", "guardrails.json", "guardrails.patch"]) {
-    const path = join(stateDir, name);
-    hash.update(existsSync(path) ? readFileSync(path) : "");
-  }
-  const token = hash.digest("hex");
-  const first = await world.updateJson<{ token?: string }, boolean>(
-    "env/recipe-started.json",
-    (current) => (current?.token === token ? { next: current, result: false } : { next: { token }, result: true }),
-    "The recipe can start",
-  );
-  if (!first) {
-    await passStep(world, step, { stage: "recipe", waiting_on: `the writer, writing the recipe (${STEP_WORKFLOW.recipe})` });
-    world.say("the recipe is already starting");
-    return 0;
-  }
+  // The journey list is saved. The recipe is written next, from it.
   await world.dispatch(STEP_WORKFLOW.recipe);
   await passStep(world, step, { stage: "recipe", waiting_on: `the writer, writing the recipe (${STEP_WORKFLOW.recipe})` });
   world.say(`started ${STEP_WORKFLOW.recipe}`);

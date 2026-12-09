@@ -59,9 +59,9 @@ const USAGE = [
   "  bsf setup reset [--root DIR]",
   "  bsf setup ready --trusted DIR",
   "  bsf setup start [--amend TEXT]",
-  "  bsf setup plan --step journeys|rules|recipe [--amend TEXT]",
+  "  bsf setup plan --step journeys|recipe [--amend TEXT]",
   "  bsf setup submit --dir DIR",
-  "  bsf setup finish --step journeys|rules|recipe --from DIR [--amend TEXT] [--writer RESULT]",
+  "  bsf setup finish --step journeys|recipe --from DIR [--amend TEXT] [--writer RESULT]",
   "  bsf setup boot [--until STAGE] [--stage auto|boot|walkthrough]   (from your machine: dispatch, wait, download, record)",
   "  bsf setup boot                                                    (inside the boot workflow, cloud setup)",
   "  bsf setup pr",
@@ -166,7 +166,7 @@ export async function setupCommand(
   // because text a person typed must not be pasted into a shell command.
   const amend = text("amend") !== "" ? text("amend") : process.env["AMEND"] ?? "";
   const step = text("step");
-  const writerStep = step === "journeys" || step === "rules" || step === "recipe" ? step : null;
+  const writerStep = step === "journeys" || step === "recipe" ? step : null;
 
   if (second === "ready") {
     if (text("trusted") === "") return usage();

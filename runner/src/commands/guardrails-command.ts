@@ -5,6 +5,7 @@ import {
 } from "../lib/guardrails.js";
 import type { Complete } from "./chief-of-staff.js";
 import { formatProofs, proveGuardrails, type ProseReader } from "./guardrails-prove.js";
+import { repoFiles, summarize } from "./guardrails-summary.js";
 
 export const BRIEF_PATH = "/tmp/gh-aw/agent/bsf/guardrails.md";
 
@@ -26,7 +27,7 @@ export function proseReader(complete: Complete): ProseReader {
 }
 
 export async function guardrailsListCommand(
-  sub: "check" | "prove" | "brief",
+  sub: "check" | "prove" | "brief" | "summary",
   args: Readonly<Record<string, string | boolean | undefined>>,
   deps: { readonly root: string; readonly complete: Complete | null },
 ): Promise<number> {
@@ -40,6 +41,10 @@ export async function guardrailsListCommand(
     }
     for (const p of problems) process.stdout.write(`${p}\n`);
     return 1;
+  }
+  if (sub === "summary") {
+    process.stdout.write(`${JSON.stringify(summarize(guardrails, repoFiles(root)), null, 2)}\n`);
+    return 0;
   }
   if (sub === "prove") {
     const id = typeof args["id"] === "string" ? args["id"] : undefined;

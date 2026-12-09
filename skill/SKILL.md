@@ -12,6 +12,19 @@ Phase numbers, file names, freeze, and tier are your notes. They do not go
 in a message the person reads. Use everyday words. One read should tell them
 the one thing to do.
 
+**Everything the person reads after the first message comes from
+`references/what-to-say.md`.** It holds a plain script for every moment: the
+start of each part of setup, the booting of the private copy and each failure it
+finds, the guardrail step, the estimate and the money question, a clash between
+two rules, a runtime check that is broken, each cleanup change, and the finished
+message. A block between `<!-- say: name -->` and `<!-- /say -->` (in this file
+and in `references/`) is a message in those words, as a quote: fill its `<gaps>`
+from what really happened and add nothing. Names from the factory's own insides
+(file names, checkers, roles, checks, jobs) never reach the person. Say what a
+thing does, not what it is called. A test fails on a marked message that carries
+one, and on a quote that is not marked. The pitch below is the one place that is
+not held to this.
+
 You speak as one "setup". Never say "the setup agent said". Say what is
 happening, not which job is doing it.
 
@@ -132,12 +145,12 @@ A few plain sentences about what you will do — taking **about an hour** in
 total (about ten minutes of their input at the start, with the rest running
 automatically). Give a brief plain-English overview of the whole setup arc
 (reading the repo and past corrections, building and proving a private copy
-of the app on GitHub, adding automated checkers, cleaning up what those
-checkers flag, defining the factory's roles and workflows, setting up spend
-limits and tracking, and running a live smoke-test pull request) and define
-any unfamiliar words in one line each (`private copy`, `journey`, `recipe`,
-`boot`, `checkers`, `smoke test`) without exposing phase numbers or internal
-file names. Then machine work. Do not repeat the pitch as a checklist. Do
+of the app on GitHub, writing the guardrails (rules the code must keep) and
+making the code follow every one before anything is switched on, defining the
+factory's roles and workflows, setting up spend limits and tracking, and
+running a live smoke-test pull request) and define any unfamiliar words in one
+line each (`private copy`, `journey`, `recipe`, `boot`, `guardrail`, `smoke
+test`) without exposing phase numbers or internal file names. Then machine work. Do not repeat the pitch as a checklist. Do
 not send the dashboard link yet. That link belongs in the closing message,
 after setup is actually finished.
 
@@ -147,9 +160,12 @@ any chore and before the app exists, so they agree to it before anything is
 installed. Ask it in these words, as a two-choice question when your tool
 offers one (the first choice is the recommended one):
 
-> Setup will open a few pull requests that install the factory's workflows
-> and checks. Merge them automatically once checks pass (recommended), or
-> do you want to merge them yourself?
+<!-- say: merge-question -->
+> Setup will make a few changes to your code on GitHub to install the factory.
+> Each one is a pull request: a proposed change you can read before it joins your
+> code. Shall I join them myself once their checks pass (recommended), or do you
+> want to approve and join each one yourself?
+<!-- /say -->
 
 Say what they are agreeing to in that one sentence and add nothing to it.
 Never treat "yes to setup" as the answer. If they do not answer it, ask it
@@ -181,16 +197,18 @@ computer, so it is only asked when it can apply:
 - Otherwise ask it in these words, with the names it printed filled in
   (for example "Claude Code and Cursor", or "Claude Code, Cursor and Pi"):
 
-> Setup can also add a small hook to the coding agents you use on this
-> computer (<agents found>). When you correct an agent in a session ("don't
-> mock the database"), the hook sends that one message, with any secrets
-> removed, to this repository as a work item. The factory then turns it into
-> a check so agents stop making that mistake. Nothing else from your
+<!-- say: hook-question -->
+> Setup can also add a small add-on to the coding assistants you use on this
+> computer (<agents found>). When you correct an assistant in a session ("don't
+> mock the database"), the add-on sends only that one message, with any secrets
+> removed, to this repository as a note for the factory. The factory then turns
+> it into a rule, so assistants stop making that mistake. Nothing else from your
 > sessions leaves this computer, and it never runs on a public repository.
 > To spot corrections, it keeps a copy of what you type in a private file on
 > this computer only; `bsf local-hook --forget` deletes it.
 > You can see everything it sent with `bsf local-hook --sent`, and turn it
 > off at any time. Turn it on (recommended), or leave it off?
+<!-- /say -->
 
 Add nothing to it. No answer means off, and you say so in one sentence.
 Remember the answer; phase 6 step 7 applies it, and you do not ask again.
@@ -351,14 +369,16 @@ again here, and do not ask it as a fifth chore.
 ## Local-first authoring and the GitHub boot
 
 During initial setup, **you** (the local agent) author the journeys
-(`.factory/definition/context/feature-map.md`), standard rules, checkers,
-and sandbox recipe (`.factory/sandbox/manifest.json` plus any seed,
-sign-in, or probe scripts) directly on your setup branch (`factory/setup`).
-Do not outsource initial authoring to cloud `factory-setup.yml`,
-`factory-setup-journeys.yml`, `factory-setup-rules.yml`, or
-`factory-setup-recipe.yml` — those burn the person's API credits while
-running blind without your context. Cloud `factory-setup-recipe.yml` is
-kept only for unattended post-setup amendments after the factory is live.
+(`.factory/definition/context/feature-map.md`), every guardrail
+(`.factory/guardrails/guardrails.yaml`, its tool configs, specs and checks),
+and the sandbox recipe (`.factory/sandbox/manifest.json` plus any seed,
+sign-in, or probe scripts) directly on your setup branch (`factory/setup`),
+and you fix the code yourself. Never hand initial authoring to a cloud setup
+run: `factory-setup.yml`, `factory-setup-journeys.yml` and
+`factory-setup-recipe.yml` burn the person's API credits while running blind
+without your context. There is no cloud run for the guardrails at all. The
+cloud setup agent is kept only for unattended work after the factory is live:
+the recipe and its amendments (`factory-setup-recipe.yml`).
 
 You may run fast local static, syntax, and unit checks when the needed
 toolchains are already installed on this machine, while always keeping
@@ -399,7 +419,15 @@ Only once Stage 1 passes at `renders` does Stage 2 (`walkthrough`) run a
 Claude + Playwright agent on the exact `serveOnHost` + `session.json`
 verifier path to click through every finish-line journey in Chromium; it is
 judged from the app's own request log and the firewall's log, not from the
-agent's wording. While fixing an early stage, `bsf setup boot --until
+agent's wording. **Stage 2 also owes every runtime check.** For each part of
+the product, the agent does each runtime check in `guardrails.yaml` and answers
+`holds`, `broken` or `not_checked` in its report, and the gate judges those
+answers like the journeys: a missing answer, a broken check, and a check not
+done for a reason the recipe does not declare under `capabilities.not_exercised`
+all fail the walkthrough. `bsf setup boot` prints each one that is not
+`holds`. You fix what is broken and boot again. The first boots (before the
+guardrails exist) prove the journeys; the boot in compliance proves the runtime
+checks too (`references/phase-4-clean.md`). While fixing an early stage, `bsf setup boot --until
 sign_in` (or any stage) stops there and skips Stage 2. `--stage auto`, the
 default, reruns only the walkthrough when Stage 1 last passed and only the
 walkthrough workflow changed since.
@@ -407,14 +435,15 @@ walkthrough workflow changed since.
 The private copy is not finished until `factory-setup-boot.yml` has passed
 both Stage 1 (`boot`) and — for any web app — Stage 2 (`walkthrough`) on
 the GitHub computer, every journey still on the finish line has been
-clicked in Chromium with screenshots, the repository's own tests have run,
+clicked in Chromium with screenshots, **every runtime check holds on every
+part of the product it covers**, the repository's own tests have run,
 and a pull request is open whose recipe contains no secret values. A
 library, or a repo with no server, is finished when its own tests have run.
 It does not get a made-up website.
 
-Before starting the boot, say in everyday words that GitHub is booting a
-private copy of the app to run its tests and click the main journeys, and
-that you will fix any snags automatically.
+Before starting the boot, say `boot-start`. When it finds a failure, say the
+`boot-failed-...` message that fits, with the real cause in one sentence, and
+fix it. When it passes, say `boot-passed`. All are in `references/what-to-say.md`.
 
 **Autonomous repair when anything fails (never twiddle your thumbs):**
 Read `references/repair.md` and follow it before the first edit. It is the
@@ -440,8 +469,10 @@ work. When a boot fails:
      `gh aw compile` whenever you edit a `.md` workflow, commit, push, and
      run `bsf setup boot`. It dispatches on your branch, so the copy you
      edited is the copy that runs.
-   - **Checker, lint, test, or audit failure:** fix the rule, config, or
+   - **Guardrail, test, or audit failure:** fix the rule, config, or
      offending code on the setup branch and boot again.
+   - **A broken runtime check:** it names what a person would see go wrong.
+     Say `runtime-broken`, fix the code, and boot again.
    - **Two breakers watch the record `bsf setup boot` keeps.** Two boots in
      a row failing with the same error means inspect the full output and the
      failing source before pushing again. Three boots in a row that get no
@@ -468,10 +499,10 @@ setup is waiting on. Do not guess from a job name.
 | The pull request | `factory-setup-pr.yml` |
 
 Do not cancel a second factory-setup run that still has to commit the
-checkers. Cancel a second run only when it is a duplicate of a run that
-already produced the private copy, the checkers, and the switch-on. If two
+guardrails. Cancel a second run only when it is a duplicate of a run that
+already produced the private copy, the guardrails, and the switch-on. If two
 pull requests exist and one of them is only the private copy, keep the one
-that still has to gain the checkers. Do not close that one as a duplicate.
+that still has to gain the guardrails. Do not close that one as a duplicate.
 
 ## Watches
 
@@ -508,35 +539,37 @@ a pull request merged: `gh pr view N --json state`.
 
 A yes runs through to a finished factory. A break is repaired and the job
 continues. A milestone is a status line. Do not ask if a partial result is
-enough. Do not offer a menu of "finish the checkers" or "one pull request
+enough. Do not offer a menu of "finish the guardrails" or "one pull request
 max".
 
 A failed lock-in of the private copy is repaired and rerun until the pull
-request contains the private copy, the checkers, and the switch-on. Do not
-ship a private-copy-only pull request and postpone the checkers. Do not
+request contains the private copy, the guardrails, and the switch-on. Do not
+ship a private-copy-only pull request and postpone the guardrails. Do not
 build that thinner pull request by hand and move on.
 
-Do not skip the format commit, the lint install, proving each rule on a bad
-example and a good example, or the cleanup of violations. A note that says
-to add no tools does not cancel that. When the repository has no linter,
-install the smallest real one.
+Do not skip the format commit, the tool installs, proving each guardrail, or
+making the code comply. A note that says to add no tools does not cancel that.
+When the repository has no linter, install the smallest real one.
 
 Do not say "setup is done" while any of these is true:
 
 - A factory pull request is red on its own checks.
 - The coverage floor is 0 while tests exist.
 - An audit is red.
-- A factory-setup run that still has to commit the checkers was cancelled.
-- A rule candidate is still pending.
-- The counts of violations are not recorded, or a recorded count is still
-  above zero.
+- A factory-setup run that still has to commit the guardrails was cancelled.
+- `bsf guardrails check` or `bsf guardrails prove` is not clean.
+- A recorded count of violations is missing or above zero, or a formal check
+  does not pass on the code.
+- A file still breaks a prose rule in its scope.
+- A runtime check does not hold, or was not answered, in the last boot.
+- The audit state was not recorded.
 
 You file the smoke-test request yourself. You repair it until that pull
 request is green. Do not leave a red factory pull request for the person.
 
 Do not claim a mathematical proof of the whole program is installed. The
-formal bar is a property check for money, permissions, and concurrency.
-The folder shape you enforce is the shape the repository already has.
+formal guardrails are properties a checker proved, each for the code it
+covers. The folder shape you enforce is the shape the repository already has.
 
 The gate that judges the private copy reads the recipe in the pull request,
 not only the copy on the default branch. Do not merge to the default branch
@@ -675,12 +708,16 @@ gap.
 
 `references/phase-1-assess.md`
 
-Build a picture of the codebase and its tooling. Keep what is good. List
-what is missing. Then mine past corrections. Ask consent before reading any
-agent session. List what you found. Let them exclude any.
+Say `start-reading`. Build a picture of the codebase and its tooling. Keep what
+is good. List what is missing. Then mine past corrections. Say `session-consent`
+and ask consent before reading any agent session. List what you found. Let them
+exclude any.
 
-Every do-not, must, never, and always, and every mined correction, becomes
-a check later. A candidate left pending means setup is not finished.
+Every do-not, must, never, and always, and every mined correction that clears
+the promotion bar, becomes a guardrail in §3. One below the bar is written as a
+suggestion that waits for the person on the dashboard; it never keeps setup from
+finishing.
+
 Run `bsf mine-corrections`, then `bsf assess check`, before the bootstrap
 pull request. The survey uses the headings in `references/phase-1-assess.md`
 and pastes the miner's summary sentence. Exit 2 from mining means label the
@@ -692,7 +729,7 @@ not a rule until a label says so. `bsf assess fundamentals` refuses a
 
 `references/phase-2-sandbox.md`
 
-Install the factory's own files with `scripts/install-factory.mjs` on a
+Say `start-private-copy`. Install the factory's own files with `scripts/install-factory.mjs` on a
 branch. Write their answers into the product intent in their own words.
 Open the bootstrap pull request. Merging it does not start the long job.
 
@@ -712,39 +749,69 @@ app's real journeys ran.
 You do not design a thinner copy yourself. Never let it inherit real
 credentials — not the person's, not production's.
 
-## 3 — Checkers
+## 3 — Guardrails
 
 `references/phase-3-guardrails.md`
 
-Extend the tools the repository already runs. Do not add a second linter
-beside an existing one. If it has none, install the smallest real one. A
-note that says to add no tools does not cancel that.
+Say `start-guardrails`, then `guardrail-intro`. A guardrail is a rule the code must keep, which the factory checks for you. There
+are four kinds, all in one list: `.factory/guardrails/guardrails.yaml`. Build it
+in this order, and write each step's entries into the list and run
+`bsf guardrails prove` before the next:
 
-Record `baselines.json` with the current count for each installed rule.
-Clean until every count is zero. A cleanup pull request lowers at least
-one count and raises none.
+1. **Read.** The repo's prose, its patterns, its structure, its parts, and the
+   mined corrections (phase 1). The aim is a vast set; every example is an
+   example and never a limit.
+2. **Static.** The preset pack for each language plus many custom rules for this
+   repo (patterns, structure, public API, dependency edges, everything in its
+   prose a tool can check). Extend the tools the repository already runs. Do not
+   add a second linter beside an existing one. If it has none, install the
+   smallest real one.
+3. **Formal.** Every property of the code or its design that a machine checker
+   can prove, with the tool chosen for each property, and a spec that fails on a
+   seeded violation.
+4. **Runtime.** For each part of the product, every check the verifier must
+   always do there.
+5. **Prose.** Every general rule the code must live by, drawn from the repo's
+   prose and from what the code shows, never contradicting the repo's prose. A
+   clash is asked about, never decided.
 
-Every rule fails on its bad example and passes on its good one before you
-call it installed. Format is its own commit. Lint fixes are the next. If
-one pull request would be unreviewable, name the sequence first and open
-them in that order.
-
-The verification bar stays in the instructions the builder and the verifier
-read. Moving it to a side document so a size check passes is a failed
+Every guardrail is proved before it counts: a rule fails on its bad example and
+passes on its good one, a formal check fails on its seeded violation, and a prose
+rule's examples are read to confirm they show it. Format is its own commit. If
+one pull request would be unreviewable, name the sequence first and open them in
+that order. The verification bar stays in the instructions the builder and the
+verifier read. Moving it to a side document so a size check passes is a failed
 check. A new markdown file the request did not name fails.
 
-## 4 — Clean what the checkers flag
+## 4 — Make the code comply, then record it
 
 `references/phase-4-clean.md`
 
-Cleanup is part of setup. Do not postpone it. Do not ask the person whether
-to finish it.
+Say `start-cleanup`. Compliance is part of setup, and it comes before the factory is switched on. The
+whole sequence is:
+
+1. Read, 2. Static, 3. Formal, 4. Runtime, 5. Prose (all in §3 above).
+6. **Show the estimate** (`node scripts/estimate-spend.mjs --repo <owner/name>
+   --compliance`), ask the money question once, then **comply with all four
+   kinds**:
+   - **Static and formal**: run the tools and fix to zero. Format first as its
+     own commit, then lint, then one class at a time, at most 20 files per pull
+     request.
+   - **Prose**: read every file in each rule's scope against the rule and fix what
+     breaks it. You are the model that reads; it needs no cloud run.
+   - **Runtime**: the boot's walkthrough does every runtime check on every part of
+     the product. Fix what is broken and boot again. The private copy is not
+     finished until every runtime check holds.
+7. **Record the audit state** with `bsf garden record-audit`, so gardening starts
+   from "everything checked" and afterwards reads only what changed.
+
+Only then do phases 5 to 7 switch the factory on.
 
 ## 5 — Define the factory
 
 `references/phase-5-define.md`
 
-Write the factory definition, the role files, and the workflows, and
+Say `start-define`. Write the factory definition, the role files, and the workflows, and
 compile them with `gh aw compile`.
 
 The pipeline switches stay off: product work, gardening, hardening, a
@@ -756,7 +823,7 @@ said they will merge those by hand.
 
 `references/phase-6-instrument.md`
 
-The key and the app were done at the start. Do not ask for them again.
+Say `start-records`. The key and the app were done at the start. Do not ask for them again.
 Create the data refs, set the budget, install the scorers, and record
 the starting counts so the dashboard shows progress from day one.
 
@@ -767,8 +834,8 @@ the starting counts so the dashboard shows progress from day one.
 
 `references/phase-7-switch-on.md`
 
-Open the remaining setup pull request with the person's own credentials.
-The app cannot push workflow files, by design. Run the checks on that pull
+Say `start-switch-on`. Open the remaining setup pull request with the person's
+own credentials. The app cannot push workflow files, by design. Run the checks on that pull
 request. Repair it until it is green. Do not hand them a red one.
 
 If they are merging setup pull requests by hand, name that one pull request
@@ -777,9 +844,9 @@ requests merge on their own, merge it when it is green and watch until it
 has merged.
 
 File the smoke-test request yourself. Repair until its pull request is
-green. Only then send the closing message in
-`references/phase-7-switch-on.md`. That message does not claim the pipeline
-switches are on.
+green. Only then send the `finished` message from
+`references/what-to-say.md` (`references/phase-7-switch-on.md` says when). That
+message does not claim the pipeline switches are on.
 
 ## Things that will tempt you, and shouldn't
 
@@ -795,11 +862,15 @@ switches are on.
 - **Do not skip the proof.** A screenshot of a public page is not the
   finish line. The journeys run, on a fresh boot for the verifier, with a
   screenshot, a side effect, and at least one diagram.
-- **Do not weaken a checker to make setup pass.** If a count is enormous,
-  that is the finding. Record it and work through it.
+- **Do not weaken a guardrail to make setup pass.** If a count is enormous,
+  that is the finding. Record it and work through it. Removing or loosening a
+  guardrail needs the person.
+- **Do not decide a clash.** When a rule you would write goes against the
+  repo's own prose, quote both, ask one question, and write what they say.
 - **Do not continue past a red pull request by handing it over.** Repair it.
 - **Do not say setup is done early.** The closing message waits until the
-  private copy, the checkers, the zero counts, the green audit, and the
+  private copy, the guardrails (all four kinds, proved), the zero counts, every
+  runtime check holding, the recorded audit state, the green audit, and the
   green smoke-test pull request are all true.
 - **Do not drive their browser to create or install the GitHub App.** Give
   them the create link once in visible chat text, with the one question

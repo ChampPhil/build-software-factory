@@ -39,7 +39,7 @@
  *
  *   - Journey, JourneysFile: the saved list.
  *   - JOURNEY_LIST_SHAPE, recipeJourneysShape, NEW_JOURNEY_SHAPE,
- *     GUARDRAILS_SHAPE, SURVEY_SHAPE: the shapes.
+ *     SURVEY_SHAPE: the shapes.
  *   - SURVEY_FIELDS: the survey's sections, in order, with their field names.
  *   - duplicateNames, withSandboxTests, renderJourneys, journeysFromMarkdown,
  *     renderSurvey: what the program does with accepted answers.
@@ -151,30 +151,6 @@ export const NEW_JOURNEY_SHAPE: Shape = {
       required: ["name", "how_a_person_gets_there", "what_proves_it", "signed_in", "how_the_sandbox_tests_it", "check"],
       additionalProperties: false,
       properties: { ...JOURNEY_FIELDS, ...SANDBOX_TEST_FIELDS },
-    },
-  },
-};
-
-/** `guardrails.json`: which standard rules were installed and which were left out. */
-export const GUARDRAILS_SHAPE: Shape = {
-  type: "object",
-  required: ["installed", "skipped"],
-  properties: {
-    installed: {
-      type: "array",
-      items: {
-        type: "object",
-        required: ["rule", "tool", "file"],
-        properties: { rule: { type: "string", minLength: 1 }, tool: { type: "string", minLength: 1 }, file: { type: "string", minLength: 1 } },
-      },
-    },
-    skipped: {
-      type: "array",
-      items: {
-        type: "object",
-        required: ["rule", "why"],
-        properties: { rule: { type: "string", minLength: 1 }, why: { type: "string", minLength: 1 } },
-      },
     },
   },
 };

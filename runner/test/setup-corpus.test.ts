@@ -18,7 +18,7 @@
  *
  * Key terms:
  *     - Round: the folder one writer run produced.
- *     - Focus: which job that was — journeys, standards, recipe,
+ *     - Focus: which job that was — journeys, recipe,
  *       one-journey, or amendment.
  *     - no-output: the writer left no files. Finish records that, retries
  *       once with the full reason, and stops if the same miss happens again.
@@ -410,25 +410,6 @@ describe("checkRound for every focus, including a writer that left nothing", () 
     if (!check.ok) expect(check.code).toBe("no-output");
   });
 
-  it("refuses installed rules with no patch, and accepts a list that installed none", () => {
-    const { dir, state } = round();
-    writeFileSync(join(dir, "guardrails.json"), JSON.stringify({
-      installed: [{ rule: "no-explicit-any", tool: "eslint", file: ".eslintrc" }],
-      skipped: [],
-    }));
-    const refused = checkRound("standards", dir, { root: dir, saved: [], skippedSignIn: [] });
-    expect(refused.ok).toBe(false);
-    if (!refused.ok) expect(refused.problems.join("\n")).toMatch(/guardrails\.patch/);
-
-    writeFileSync(join(dir, "guardrails.json"), JSON.stringify({
-      installed: [],
-      skipped: [{ rule: "none", why: "this repo has no linter yet" }],
-    }));
-    const accepted = acceptRound("standards", dir, state, { root: dir, saved: [], skippedSignIn: [] });
-    expect(accepted.ok).toBe(true);
-    expect(existsSync(join(state, "rules.done"))).toBe(true);
-  });
-
   it("accepts an amendment whose recipe is ready, and does not copy an env file", () => {
     const { dir, state } = round();
     writeFileSync(join(dir, "manifest.json"), JSON.stringify(manifest()));
@@ -619,7 +600,6 @@ describe("setup workflow graphs", () => {
   it("finish needs only the writer, and the recipe artifact is setup-round-1 as a number", () => {
     const writers: Record<string, { round: number; artifact: string }> = {
       "factory-setup-journeys.yml": { round: 8, artifact: "setup-round-8" },
-      "factory-setup-rules.yml": { round: 9, artifact: "setup-round-9" },
       "factory-setup-recipe.yml": { round: 1, artifact: "setup-round-1" },
     };
     for (const [file, expectRound] of Object.entries(writers)) {
