@@ -468,6 +468,19 @@ export function applyUpgrade(opts: { readonly root: string; readonly release: st
 
 /* ----------------------------------------------------------------- the words */
 
+/** The line that tells the owner what to do, when GitHub will merge the pull request by itself. */
+export const WHAT_TO_DO_AUTO =
+  "**What to do: press Approve. That is all.** When your repository's usual checks pass, it merges by itself. It skips no rule your repository already has.";
+
+/** The same line when the owner has to press Merge too, saying why in plain words. */
+export function whatToDoByHand(why: string): string {
+  return `**What to do: press Approve, then press Merge once the checks pass.** ${why}`;
+}
+
+/** Why GitHub will not merge it by itself, when the repository has auto-merge turned off. */
+export const AUTO_MERGE_OFF =
+  "It cannot merge by itself because this repository has auto-merge turned off. To let these pull requests merge by themselves from now on, turn on Settings → General → Allow auto-merge.";
+
 /** The command that updates the skill, as the project's own README gives it. */
 export const SKILL_UPDATE_COMMAND = "npx skills update -g";
 
@@ -482,7 +495,7 @@ export function upgradeBody(r: UpgradeResult, notes: readonly string[]): string 
     "",
     `The factory is the set of files in your repository that run your agents. This repository has ${r.from ?? "an older release"}. A newer copy has been published, and this pull request brings yours up to date.`,
     "",
-    "**What to do: press Approve. That is all.** When your repository's usual checks pass, it merges by itself. It skips no rule your repository already has.",
+    WHAT_TO_DO_AUTO,
     "",
     "### What changes in your files",
     "",
@@ -569,7 +582,10 @@ export async function openOrUpdateUpgradePr(opts: { readonly gh: GitHubWriter; r
   }
   let why: string | null = null;
   let on = false;
-  for (const method of ["SQUASH", "MERGE", "REBASE"]) {
+  // The repository's own setting is the usual reason, so it is read first and said as it is.
+  const allowed = await gh.get<{ allow_auto_merge?: boolean }>(`repos/${gh.repo}`).then((x) => x.allow_auto_merge, () => undefined);
+  if (allowed === false) why = AUTO_MERGE_OFF;
+  for (const method of allowed === false ? [] : ["SQUASH", "MERGE", "REBASE"]) {
     try {
       const res = await gh.send<{ errors?: { message?: string }[] }>("POST", "graphql", {
         query: "mutation($id: ID!, $m: PullRequestMergeMethod!) { enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: $m }) { pullRequest { number } } }",
@@ -595,8 +611,10 @@ export async function openOrUpdateUpgradePr(opts: { readonly gh: GitHubWriter; r
     }
   }
   if (!on) {
-    const note = `\n\n**Merge it yourself.** The factory could not switch on merge-when-ready for this pull request (${why ?? "GitHub said no"}). After you approve and the checks pass, press Merge.\n`;
-    await gh.send("PATCH", `repos/${gh.repo}/pulls/${pull.number}`, { body: opts.body + note });
+    // The top line is the one the owner acts on, so it is the one that changes.
+    const reason = why === AUTO_MERGE_OFF ? AUTO_MERGE_OFF : `GitHub would not set it to merge by itself (${why ?? "it gave no reason"}).`;
+    const body = opts.body.includes(WHAT_TO_DO_AUTO) ? opts.body.replace(WHAT_TO_DO_AUTO, whatToDoByHand(reason)) : `${opts.body}\n\n${whatToDoByHand(reason)}\n`;
+    await gh.send("PATCH", `repos/${gh.repo}/pulls/${pull.number}`, { body });
   }
   return { number: pull.number, url: pull.html_url, created, autoMerge: on, autoMergeWhy: on ? null : why };
 }

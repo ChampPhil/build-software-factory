@@ -40673,6 +40673,9 @@ function applyUpgrade(opts) {
   };
   return { ...result, body: upgradeBody(result, notes) };
 }
+function whatToDoByHand(why2) {
+  return `**What to do: press Approve, then press Merge once the checks pass.** ${why2}`;
+}
 function upgradeBody(r, notes) {
   const to = r.to ?? "the new release";
   const out = [
@@ -40680,7 +40683,7 @@ function upgradeBody(r, notes) {
     "",
     `The factory is the set of files in your repository that run your agents. This repository has ${r.from ?? "an older release"}. A newer copy has been published, and this pull request brings yours up to date.`,
     "",
-    "**What to do: press Approve. That is all.** When your repository's usual checks pass, it merges by itself. It skips no rule your repository already has.",
+    WHAT_TO_DO_AUTO,
     "",
     "### What changes in your files",
     "",
@@ -40735,7 +40738,9 @@ async function openOrUpdateUpgradePr(opts) {
   }
   let why2 = null;
   let on = false;
-  for (const method of ["SQUASH", "MERGE", "REBASE"]) {
+  const allowed2 = await gh.get(`repos/${gh.repo}`).then((x) => x.allow_auto_merge, () => void 0);
+  if (allowed2 === false) why2 = AUTO_MERGE_OFF;
+  for (const method of allowed2 === false ? [] : ["SQUASH", "MERGE", "REBASE"]) {
     try {
       const res = await gh.send("POST", "graphql", {
         query: "mutation($id: ID!, $m: PullRequestMergeMethod!) { enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: $m }) { pullRequest { number } } }",
@@ -40759,11 +40764,12 @@ async function openOrUpdateUpgradePr(opts) {
     }
   }
   if (!on) {
-    const note = `
+    const reason = why2 === AUTO_MERGE_OFF ? AUTO_MERGE_OFF : `GitHub would not set it to merge by itself (${why2 ?? "it gave no reason"}).`;
+    const body = opts.body.includes(WHAT_TO_DO_AUTO) ? opts.body.replace(WHAT_TO_DO_AUTO, whatToDoByHand(reason)) : `${opts.body}
 
-**Merge it yourself.** The factory could not switch on merge-when-ready for this pull request (${why2 ?? "GitHub said no"}). After you approve and the checks pass, press Merge.
+${whatToDoByHand(reason)}
 `;
-    await gh.send("PATCH", `repos/${gh.repo}/pulls/${pull.number}`, { body: opts.body + note });
+    await gh.send("PATCH", `repos/${gh.repo}/pulls/${pull.number}`, { body });
   }
   return { number: pull.number, url: pull.html_url, created, autoMerge: on, autoMergeWhy: on ? null : why2 };
 }
@@ -40773,7 +40779,7 @@ async function closeUpgradePr(gh, number, installed) {
   });
   await gh.send("PATCH", `repos/${gh.repo}/pulls/${number}`, { state: "closed" });
 }
-var UPGRADE_BRANCH, UPGRADE_TITLE, RUNNER_DIR, PROMPT_DIR, WORKFLOW_DIR, PIN_WORKFLOW, EMPTY_WORKFLOWS, lf, SKILL_UPDATE_COMMAND;
+var UPGRADE_BRANCH, UPGRADE_TITLE, RUNNER_DIR, PROMPT_DIR, WORKFLOW_DIR, PIN_WORKFLOW, EMPTY_WORKFLOWS, lf, WHAT_TO_DO_AUTO, AUTO_MERGE_OFF, SKILL_UPDATE_COMMAND;
 var init_upgrade = __esm({
   "src/commands/upgrade.ts"() {
     "use strict";
@@ -40787,6 +40793,8 @@ var init_upgrade = __esm({
     PIN_WORKFLOW = ".github/workflows/factory-runner-pin.yml";
     EMPTY_WORKFLOWS = { known: true, changed: [], added: [], removed: [] };
     lf = (s) => s.replace(/\r\n/g, "\n");
+    WHAT_TO_DO_AUTO = "**What to do: press Approve. That is all.** When your repository's usual checks pass, it merges by itself. It skips no rule your repository already has.";
+    AUTO_MERGE_OFF = "It cannot merge by itself because this repository has auto-merge turned off. To let these pull requests merge by themselves from now on, turn on Settings \u2192 General \u2192 Allow auto-merge.";
     SKILL_UPDATE_COMMAND = "npx skills update -g";
   }
 });
