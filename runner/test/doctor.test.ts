@@ -449,3 +449,38 @@ describe("exec-bits", () => {
     expect((await runDoctor({ root })).findings.some((f) => f.check === "exec-bits")).toBe(false);
   });
 });
+
+describe("the public repository event policy", () => {
+  const allowing = { policies: [{ enforcement: "active", rules: [{ type: "restrict_action_events", parameters: { allowed_events: ["pull_request_target"] } }] }] };
+  function gh(repo: unknown, policies: unknown) {
+    return {
+      repo: "owner/repo",
+      get: async (path: string) => {
+        if (path.endsWith("/actions/policies")) {
+          if (policies === "denied") throw new Error("Forbidden");
+          return policies;
+        }
+        if (path === "repos/owner/repo") {
+          if (repo === "denied") throw new Error("Forbidden");
+          return repo;
+        }
+        throw new Error("Not Found");
+      },
+    };
+  }
+  const run = async (g: unknown) => (await runDoctor({ root, gh: g as never })).findings.filter((f) => f.check === "event policy");
+
+  it("reports a public repository with no policy, and tells the owner what to do", async () => {
+    const f = await run(gh({ private: false }, { policies: [] }));
+    expect(f).toHaveLength(1);
+    expect(f[0]!.severity).toBe("broken");
+    expect(f[0]!.repair).toContain("the repository owner");
+    expect(f[0]!.repair).toContain("actions/policies");
+  });
+  it("is clean when a policy allows it", async () => expect(await run(gh({ private: false }, allowing))).toEqual([]));
+  it("is clean for a private repository", async () => expect(await run(gh({ private: true }, { policies: [] }))).toEqual([]));
+  it("is clean when the answer cannot be read", async () => {
+    expect(await run(gh({ private: false }, "denied"))).toEqual([]);
+    expect(await run(gh("denied", { policies: [] }))).toEqual([]);
+  });
+});

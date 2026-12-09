@@ -86090,9 +86090,33 @@ async function runDoctor(opts) {
     const f = pictureFinding(read === null ? void 0 : read.text, refreshDaysOf(config), (opts.now ?? /* @__PURE__ */ new Date()).toISOString());
     if (f !== null) add2("picture", f.severity, f.detail, f.repair);
   }
+  did("event policy");
+  const policy = await eventPolicyFinding(opts.gh);
+  if (policy !== null) add2("event policy", "broken", policy.detail, policy.repair);
   did("enforcement");
   const enforcement = await measuredEnforcement(opts.gh, GATES_CHECK);
   return { installed: true, findings, checked, ...enforcement === null ? {} : { enforcement } };
+}
+var POLICY_BODY = `{"name":"factory: allow pull_request_target","enforcement":"active","conditions":{"workflow_path":{"include":[".github/workflows/factory-*.yml"],"exclude":[]}},"rules":[{"type":"restrict_action_events","parameters":{"allowed_events":["pull_request_target","pull_request_review","pull_request_review_comment","check_suite","issues","issue_comment","workflow_run","workflow_dispatch"]}}]}`;
+async function eventPolicyFinding(gh) {
+  let policies;
+  try {
+    const repo = await gh.get(`repos/${gh.repo}`);
+    if (repo.private !== false) return null;
+    policies = await gh.get(`repos/${gh.repo}/actions/policies`);
+  } catch {
+    return null;
+  }
+  const list2 = Array.isArray(policies) ? policies : policies?.policies ?? [];
+  if (!Array.isArray(list2)) return null;
+  const allows = list2.some(
+    (p) => p?.enforcement === "active" && (p.rules ?? []).some((r) => r.type === "restrict_action_events" && Array.isArray(r.parameters?.allowed_events) && r.parameters.allowed_events.includes("pull_request_target"))
+  );
+  if (allows) return null;
+  return {
+    detail: "this repository is public, and GitHub does not let a public repository start workflows that run on a pull request until its owner allows it. Right now the factory's checks stop the moment they start, so nothing it does will work",
+    repair: `the repository owner adds one Actions policy (Settings, then Actions, then Policies), or makes this call: \`gh api -X POST repos/${gh.repo}/actions/policies --input -\` with the body ${POLICY_BODY}. The factory does not add it for you, because it widens what a workflow may do`
+  };
 }
 function refreshDaysOf(config) {
   const n = config?.context?.refresh_days;

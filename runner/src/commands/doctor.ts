@@ -469,10 +469,54 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
     if (f !== null) add("picture", f.severity, f.detail, f.repair);
   }
 
+  did("event policy");
+  const policy = await eventPolicyFinding(opts.gh);
+  if (policy !== null) add("event policy", "broken", policy.detail, policy.repair);
+
   did("enforcement");
   const enforcement = await measuredEnforcement(opts.gh, GATES_CHECK);
 
   return { installed: true, findings, checked, ...(enforcement === null ? {} : { enforcement }) };
+}
+
+/** The policy the owner adds: lets the factory's own workflows run on pull requests. */
+const POLICY_BODY = `{"name":"factory: allow pull_request_target","enforcement":"active","conditions":{"workflow_path":{"include":[".github/workflows/factory-*.yml"],"exclude":[]}},"rules":[{"type":"restrict_action_events","parameters":{"allowed_events":["pull_request_target","pull_request_review","pull_request_review_comment","check_suite","issues","issue_comment","workflow_run","workflow_dispatch"]}}]}`;
+
+/**
+ * On a public repository, GitHub refuses to start a workflow that runs on a
+ * pull request unless the owner has added an Actions policy that allows it.
+ * Without one, the factory's checks fail the moment they start and nothing
+ * says why. Private repositories are not held to this, and a repository whose
+ * answer cannot be read is not called broken, because we cannot tell.
+ *
+ * The factory never adds the policy itself: it widens what a trigger may do,
+ * so the owner decides.
+ *
+ * gh: the repository's API.
+ * Returns the finding, or null when there is nothing to say.
+ */
+export async function eventPolicyFinding(gh: GitHub): Promise<{ detail: string; repair: string } | null> {
+  let policies: unknown;
+  try {
+    const repo = await gh.get<{ private?: boolean }>(`repos/${gh.repo}`);
+    if (repo.private !== false) return null;
+    policies = await gh.get<unknown>(`repos/${gh.repo}/actions/policies`);
+  } catch {
+    return null;
+  }
+  const list = Array.isArray(policies) ? policies : ((policies as { policies?: unknown } | null)?.policies ?? []);
+  if (!Array.isArray(list)) return null;
+  const allows = list.some((p: { enforcement?: string; rules?: { type?: string; parameters?: { allowed_events?: unknown } }[] }) =>
+    p?.enforcement === "active" &&
+    (p.rules ?? []).some((r) => r.type === "restrict_action_events" && Array.isArray(r.parameters?.allowed_events) && r.parameters.allowed_events.includes("pull_request_target")),
+  );
+  if (allows) return null;
+  return {
+    detail:
+      "this repository is public, and GitHub does not let a public repository start workflows that run on a pull request until its owner allows it. Right now the factory's checks stop the moment they start, so nothing it does will work",
+    repair:
+      `the repository owner adds one Actions policy (Settings, then Actions, then Policies), or makes this call: \`gh api -X POST repos/${gh.repo}/actions/policies --input -\` with the body ${POLICY_BODY}. The factory does not add it for you, because it widens what a workflow may do`,
+  };
 }
 
 /** How often factory.yaml says the picture of the repo is rebuilt. */
