@@ -12,6 +12,8 @@ upgrading by itself. Schemas: `guardrails/1` and `garden-audit/1` are new;
 `candidates` and the old report migrations are gone, and the schemas are
 frozen again at this release.
 
+- **A pull request now owes every running-app check, even one worded differently from the picture.** Gardening already ran such a check; a pull request skipped it, so a change to the home page was never asked to prove the home-page check. One shared rule now picks the checks for the nightly audit, the verifier's promises and the builder's briefing.
+
 - **One list of guardrails, in four kinds.** Static rules, formal checks,
   runtime checks and written rules live in one list. Setup builds all four and
   makes the code comply before the factory is switched on.

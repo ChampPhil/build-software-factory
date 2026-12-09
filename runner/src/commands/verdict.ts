@@ -1,9 +1,8 @@
 import { decide, unexplainedEvidence, type Decision, type Problem } from "@bsf/shared";
 import { ACCEPTANCE_ROLE, type StoredAcceptance } from "../lib/acceptance.js";
-import { touchedSurfaces } from "../lib/acceptance.js";
 import { recordedNotHolding } from "../lib/evidence-manifest.js";
 import { factoryBroke, ifBroken } from "../lib/factory-fault.js";
-import { GUARDRAILS_PATH, activeOf, guardrailChecks, listFromText, type GuardrailList } from "../lib/guardrails.js";
+import { GUARDRAILS_PATH, activeOf, guardrailChecks, listFromText, touchedPartNames, type GuardrailList } from "../lib/guardrails.js";
 import { OVERRIDE_PROFILE, loadContext } from "../lib/picture.js";
 import type { FactoryStore } from "../lib/store.js";
 import { workItemPath } from "../lib/store.js";
@@ -90,7 +89,7 @@ async function guardrailChecksOf(store: FactoryStore, item: { readonly pr?: numb
     const profile = await gh.fileAtRef(OVERRIDE_PROFILE, branch);
     const changed = (await gh.pullFiles(item.pr)).map((f) => f.filename);
     const ctx = await loadContext({ data: (p) => store.data.read(p), repo: (p) => (p === OVERRIDE_PROFILE ? profile : null) }, new Date().toISOString());
-    return guardrailChecks(list, touchedSurfaces(ctx.lookAt, changed).map((x) => x.name));
+    return guardrailChecks(list, touchedPartNames(list, ctx.lookAt, changed));
   } catch (err) {
     return ifBroken("the repository's guardrail checks for the parts this change touches", [], "The change is held to its other promises only.")(err);
   }
