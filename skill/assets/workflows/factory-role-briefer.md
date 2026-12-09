@@ -315,6 +315,11 @@ pre-agent-steps:
         printf '%s\n' "$FEEDBACK"
       } > /tmp/gh-aw/agent/bsf/brief-context/feedback.md
 
+  # Every guardrail that touches the change, written for the agent: the briefing it writes must respect them.
+  - name: Write what this change must keep, for the agent to read
+    shell: bash
+    run: bsf guardrails brief --role briefer
+
 post-steps:
   # First, so the check and the status comment say the step ended before
   # anything slower runs.

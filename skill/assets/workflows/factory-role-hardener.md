@@ -317,12 +317,16 @@ pre-agent-steps:
     with:
       path: .factory/sandbox/command-cache
       key: bsf-command-cache-${{ hashFiles('.factory/sandbox/command-cache/record.json') }}
-  - name: Fetch the correction or failure, the candidates and the ledger
+  - name: Fetch the correction or failure, the guardrail list and the ledger
     shell: bash
     env:
       GH_TOKEN: ${{ steps.read-token.outputs.token }}
       WORK_ITEM: ${{ inputs.work_item }}
     run: bsf harden-context "$WORK_ITEM" --out /tmp/gh-aw/agent/bsf/harden.json
+  # Every guardrail, written for the agent: a hardening change must comply with all of them.
+  - name: Write what this change must keep, for the agent to read
+    shell: bash
+    run: bsf guardrails brief --role hardener
 
 post-steps:
   # First, so the check and the status comment say the step ended before

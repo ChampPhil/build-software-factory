@@ -175,15 +175,15 @@ describe("compareSurface — additive and widening", () => {
   });
 });
 
-describe("the frozen 1.0 surface", () => {
+describe("the frozen 2.0 surface", () => {
   const frozenPath = join(SCHEMA_DIR, "SURFACE.json");
 
   it("is committed", () => {
     expect(existsSync(frozenPath)).toBe(true);
   });
 
-  it("records major 1", () => {
-    expect(readFrozen(frozenPath).schema_major).toBe(1);
+  it("records major 2", () => {
+    expect(readFrozen(frozenPath).schema_major).toBe(2);
   });
 
   it("matches the live schemas with no breaking drift", () => {

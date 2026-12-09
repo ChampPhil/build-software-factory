@@ -83,7 +83,7 @@ import { fileURLToPath } from "node:url";
  * and can be tested without a model.
  */
 
-const VERSION = "1.0.3";
+const VERSION = "2.0.0";
 
 const USAGE = `bsf ${VERSION} — Build Software Factory runner
 
@@ -300,7 +300,7 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf browser serve [--port N]
       Run the browser on the runner, outside the agent's firewall, and point
       the agent's playwright-cli at it (factory.yaml sandbox.open_network).
-  bsf schema-surface [--check] [--freeze]
+  bsf schema-surface [--check] [--freeze [--new-major N]]
       Compare the schemas against the frozen shape in schema/SURFACE.json.
       An additive change is reported and allowed; a change that would stop
       already-written data validating fails, because that needs a new major
@@ -5020,6 +5020,20 @@ function schemaSurfaceCommand(args: Args): number {
   if (args["freeze"] === true) {
     // Re-freezing is how a breaking change would get past CI, so it is refused
     // unless the schema's major was raised.
+    // A new major release of the whole factory may start from a clean freeze:
+    // `--new-major N` says so, and the earlier shape is no longer promised.
+    const newMajor = typeof args["new-major"] === "string" ? Number(args["new-major"]) : null;
+    if (newMajor !== null) {
+      const was = existsSync(frozenPath) ? readFrozen(frozenPath).schema_major : 0;
+      if (!Number.isInteger(newMajor) || newMajor <= was) {
+        process.stderr.write(`--new-major must be a whole number above the frozen ${was}\n`);
+        return 1;
+      }
+      const at = new Date().toISOString().slice(0, 10);
+      writeFrozen(frozenPath, live, at, newMajor);
+      process.stdout.write(`froze ${Object.keys(live).length} schema files at ${at} as major ${newMajor}\n`);
+      return 0;
+    }
     if (existsSync(frozenPath)) {
       const drift = compareSurface(readFrozen(frozenPath).surface, live);
       const uncovered = uncoveredBreaking(readFrozen(frozenPath).surface, live, drift);

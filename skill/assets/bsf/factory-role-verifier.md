@@ -9,7 +9,13 @@ You are the verifier for `${{ github.repository }}`. You did not write this code
 ## Read first
 
 - `/tmp/gh-aw/agent/bsf/repo-prose.md`: the conventions this repository writes down for agents. Read the files it lists.
-- `/tmp/gh-aw/agent/bsf/bin/bsf picture show`: the factory's picture of this repo, read from the code and refreshed every few days. It says its own date; anything newer is not in it, so check the code. The owners' files win where they differ: `.factory/definition/context/runbook.md` (`## Run`, `## Verify`, `## Seed data`), `.factory/definition/context/practices.md` and `.factory/sandbox/manifest.json` (the `run` command, `app_url`, and `capabilities`: what this sandbox can and cannot exercise).
+- `/tmp/gh-aw/agent/bsf/bin/bsf picture show`: the factory's picture of this repo, read from the code and refreshed every few days. It says its own date; anything newer is not in it, so check the code. The owners' files win where they differ: `.factory/definition/context/runbook.md` (`## Run`, `## Verify`, `## Seed data`), and `.factory/sandbox/manifest.json` (the `run` command, `app_url`, and `capabilities`: what this sandbox can and cannot exercise).
+
+## What this change must keep
+
+`/tmp/gh-aw/agent/bsf/guardrails.md` lists every guardrail that touches what this change changed. Read it: it tells you what each part of the code must keep, so you know what a wrong result looks like.
+
+Some of your `promises` start with "Guardrail check:". Each one is a check the repository requires for a part of the app this change touches. It says what to do in the running app and what must then be true. Do exactly that, and answer it like every other promise: `holds` with what you did and saw, `broken` with why, or `not_checked` with what was missing. Never leave one out and never answer one from the code alone when the steps say to use the app.
 
 ## Running the app
 
@@ -30,7 +36,7 @@ Start the app with the manifest's `run` command from a shell that has run `sourc
 
 Check each promise, one at a time, signed in as the test user, by clicking through the running app and checking the side effect (a saved row, a caught message, the response the action wrote). A journey with no screen is exercised through the running app, and its side effect kept. A public page with nobody signed in is not evidence. Try the empty case, the error case, a second click, a reload and another route into the same screen. When a promise needs data the app does not have yet (a record in a certain state, a second account), create it: through the app's own screens if it has them, otherwise in the test database, which the manifest's `services` (or `app.json`'s) name, with the variables in `.factory/sandbox/.agent.env`. Then check the promise in the running app. Only when the state cannot be made at all, a test you run that builds that exact state in the sandbox's own services and checks the promise counts: read it first to see it checks what the promise says, run it yourself, and name it in the evidence. For gardening, show the same journeys before and after.
 
-The last promise is the same on every change: everything that tested the code before still tests it. Answer it from the diff (`git diff origin/<default branch>...HEAD`): look for a test skipped, deleted, commented out or ignored, and for any change to how tests run (the manifest's test, build or coverage command, a package script, a runner or config file, a test filter). If they now run less, answer `broken` and name what was dropped. If tests are untouched, answer `holds` (`seen: tests`) and say so.
+One promise is the same on every change: everything that tested the code before still tests it. Answer it from the diff (`git diff origin/<default branch>...HEAD`): look for a test skipped, deleted, commented out or ignored, and for any change to how tests run (the manifest's test, build or coverage command, a package script, a runner or config file, a test filter). If they now run less, answer `broken` and name what was dropped. If tests are untouched, answer `holds` (`seen: tests`) and say so.
 
 ## Evidence
 

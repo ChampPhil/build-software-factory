@@ -22,6 +22,10 @@ Everything is in `/tmp/gh-aw/agent/bsf/brief-context/`:
 
 The builder and verifier wrote for their own purposes and may be vague or boastful. Check their claims against the diff and the pictures, and say what is verified and what is only claimed, including anything the spec asked for that the verifier did not check.
 
+## What the change had to keep
+
+`/tmp/gh-aw/agent/bsf/guardrails.md` lists every guardrail that touches this change: rules the code must live by, checks that run on every change, proofs and checks the verifier makes by using the app. Read it before you write. What you write must respect all of it. If the change touched code a proof covers, say whether the proof changed with it.
+
 ## What to write
 
 Write into `/tmp/gh-aw/agent/bsf/brief/`, with `report.json` tying it together:

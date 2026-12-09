@@ -1,11 +1,16 @@
 ---
-name: Gardener
-# The prompt this workflow follows is not in this file. It is .github/bsf/factory-role-gardener.md,
+name: Guardrail finder
+# The prompt this workflow follows is not in this file. It is .github/bsf/factory-role-guardrail-finder.md,
 # which gh-aw reads when the run starts, so a new release can change what the
 # agent is told without changing this file (the factory's App may not write here).
-# The source is templates/bsf/factory-role-gardener.md in the factory's repository.
-# Gardener role. Compiled by `gh aw compile` into factory-role-gardener.lock.yml.
-# A workflow_call reusable workflow called as a job by factory-garden, once a night.
+# The source is templates/bsf/factory-role-guardrail-finder.md in the factory's repository.
+# Guardrail finder role. Compiled by `gh aw compile` into factory-role-guardrail-finder.lock.yml.
+#
+# Reads the freshly rebuilt picture of the repo, the guardrail list and the last
+# changes, and says which parts of the product have no guardrail. Called by
+# factory-review.yml, right after the picture, and only when the picture was
+# rebuilt. It writes a proposals file; `bsf guardrail-finder file` turns it into
+# ONE hardening request after the agent has exited. It never writes a guardrail.
 on:
   # Who may start this: decided upstream, not here. This workflow's only
   # trigger is workflow_call, so only this repo's own workflows can start it, and
@@ -25,17 +30,12 @@ on:
         required: false
         default: ''
         type: string
-      max_prs:
-        description: PRs this run may open, from factory.yaml's pipelines.gardening.max_prs_per_run
-        required: false
-        default: 5
-        type: number
       work_item:
         required: true
         type: string
       pipeline:
         required: false
-        default: gardening
+        default: definition
         type: string
       attempt:
         required: false
@@ -106,7 +106,7 @@ sandbox:
     mounts:
       - ${{ github.workspace }}:/workspace:rw
 
-timeout-minutes: 45
+timeout-minutes: 60
 # The step's cap is the allowance the budget hands it just before the agent
 # starts (engine.env below); gh-aw's proxy enforces it. A frontmatter
 # `max-ai-credits` expression is dropped by the compiler, so it is not used.
@@ -197,7 +197,7 @@ pre-agent-steps:
       chmod +x /tmp/gh-aw/agent/bsf/bin/*
       # The agent's last step is a check of every file it wrote: a Stop hook
       # runs `bsf check`, and a wrong file sends the agent back to fix it.
-      printf '%s\n' '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"/tmp/gh-aw/agent/bsf/bin/bsf check --role gardener --hook"}]}]}}' > /tmp/gh-aw/agent/bsf/claude-settings.json
+      printf '%s\n' '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"/tmp/gh-aw/agent/bsf/bin/bsf check --role guardrail-finder --hook"}]}]}}' > /tmp/gh-aw/agent/bsf/claude-settings.json
   # The conventions this repository writes down for agents: AGENTS.md,
   # CLAUDE.md, .claude/skills/ and anything policy.yaml declares. Resolved on
   # every run rather than recorded at setup, so a file the owners added today
@@ -222,11 +222,11 @@ pre-agent-steps:
     shell: bash
     env:
       GH_TOKEN: ${{ steps.budget-token.outputs.token }}
-      BUDGET_KEY: ${{ inputs.budget_key || format('{0}-{1}-gardener-{2}', github.run_id, github.run_attempt, inputs.attempt) }}
+      BUDGET_KEY: ${{ inputs.budget_key || format('{0}-{1}-guardrail-finder-{2}', github.run_id, github.run_attempt, inputs.attempt) }}
       PIPELINE: ${{ inputs.pipeline }}
       MODEL: ${{ inputs.model }}
       BSF_MAX_DAILY_AI_CREDITS: ${{ vars.GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS || '5000' }}
-    run: bsf budget reserve --key "$BUDGET_KEY" --pipeline "$PIPELINE" --role gardener --model "$MODEL" --detection-model claude-haiku-5-5 --detection-cap 50
+    run: bsf budget reserve --key "$BUDGET_KEY" --pipeline "$PIPELINE" --role guardrail-finder --model "$MODEL" --detection-model claude-haiku-5-5 --detection-cap 50
   # What the agent is doing and what it has spent, published while it works:
   # the factory/live check run and the request's status comment. It runs on
   # the runner beside the agent; the App key reaches it on stdin and never
@@ -238,47 +238,10 @@ pre-agent-steps:
       FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
       WORK_ITEM: ${{ inputs.work_item }}
       ATTEMPT: ${{ inputs.attempt }}
-    run: bsf live start --role gardener --cap-credits "$BSF_ALLOWANCE_CREDITS" --work-item "$WORK_ITEM" --attempt "$ATTEMPT"
-  # Read-only, for the steps that fetch this item's data before the agent
-  # starts. Minted here rather than handed to the agent: step outputs never
-  # reach the agent's sandbox.
-  - name: Mint a read-only token for the factory's data
-    id: read-token
-    uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
-    with:
-      app-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
-      private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
-      permission-contents: read
-      permission-actions: read
-      # Scoped to this repository: an App token otherwise reaches every repo
-      # the installation covers.
-      owner: ${{ github.repository_owner }}
-      repositories: ${{ github.event.repository.name }}
-  # The repo picture, read before the agent starts: this role reads it and
-  # has no other use for the factory's command inside its container.
-  - name: Read the factory's picture of this repository
+    run: bsf live start --role guardrail-finder --cap-credits "$BSF_ALLOWANCE_CREDITS" --work-item "$WORK_ITEM" --attempt "$ATTEMPT"
+  - name: Collect what the guardrail finder reads
     shell: bash
-    env:
-      GH_TOKEN: ${{ steps.read-token.outputs.token }}
-    run: |
-      bsf picture show > /tmp/gh-aw/agent/bsf/picture.md \
-        || echo "There is no picture of this repository yet: read the code." > /tmp/gh-aw/agent/bsf/picture.md
-  # gh-aw allows only a fixed set of expressions in a prompt, so the budget
-  # reaches the agent as a file. Validated as a number because it lands in
-  # JSON the agent parses.
-  - name: Record this run's PR budget
-    shell: bash
-    env:
-      MAX_PRS: ${{ inputs.max_prs }}
-    run: |
-      mkdir -p /tmp/gh-aw/agent/bsf
-      [[ "$MAX_PRS" =~ ^[0-9]+$ ]] || MAX_PRS=3
-      printf '{"max_prs": %s}\n' "$MAX_PRS" > /tmp/gh-aw/agent/bsf/garden-budget.json
-  - name: Read the baselines, the ledger and recent merges
-    shell: bash
-    env:
-      GH_TOKEN: ${{ steps.read-token.outputs.token }}
-    run: bsf garden-scan --out /tmp/gh-aw/agent/bsf/drift.json
+    run: bsf guardrail-finder collect --out /tmp/gh-aw/agent/bsf/finder-context
 
 post-steps:
   # First, so the check and the status comment say the step ended before
@@ -296,7 +259,7 @@ post-steps:
     if: always()
     shell: bash
     env:
-      BUDGET_KEY: ${{ inputs.budget_key || format('{0}-{1}-gardener-{2}', github.run_id, github.run_attempt, inputs.attempt) }}
+      BUDGET_KEY: ${{ inputs.budget_key || format('{0}-{1}-guardrail-finder-{2}', github.run_id, github.run_attempt, inputs.attempt) }}
       MODEL: ${{ inputs.model }}
       DETECTION_ARTIFACT: ${{ needs.activation.outputs.artifact_prefix }}detection
       PIPELINE: ${{ inputs.pipeline }}
@@ -318,6 +281,7 @@ post-steps:
       app-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
       private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
       permission-contents: write
+      # Write, because filing the request starts its hardening run.
       permission-actions: write
       # Scoped to this repository: an App token otherwise reaches every repo
       # the installation covers.
@@ -331,12 +295,12 @@ post-steps:
     shell: bash
     env:
       GH_TOKEN: ${{ steps.write-token.outputs.token }}
-    run: bsf run record-incomplete --step gardener
+    run: bsf run record-incomplete --step guardrail-finder
   - name: Write the StepReport with memex
     shell: bash
     env:
       GH_TOKEN: ${{ steps.write-token.outputs.token }}
-      ROLE: gardener
+      ROLE: guardrail-finder
       ATTEMPT: ${{ inputs.attempt }}
       MODEL: ${{ inputs.model }}
     run: bsf step-report --role "$ROLE" --attempt "$ATTEMPT" --model "$MODEL" --out /tmp/gh-aw/agent/bsf/step-report.json
@@ -345,14 +309,15 @@ post-steps:
     if: always()
     uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
     with:
-      name: step-report-gardener
+      name: step-report-guardrail-finder
       path: /tmp/gh-aw/agent/bsf/step-report.json
       if-no-files-found: ignore
-  - name: File the chosen items as work items
+  - name: File the proposals as one hardening request
     shell: bash
     env:
       GH_TOKEN: ${{ steps.write-token.outputs.token }}
-    run: bsf garden-file --from /tmp/gh-aw/agent/bsf/picks.json
+    run: bsf guardrail-finder file --from /tmp/gh-aw/agent/bsf/finder/proposals.json
+
 ---
 
-{{#runtime-import .github/bsf/factory-role-gardener.md}}
+{{#runtime-import .github/bsf/factory-role-guardrail-finder.md}}

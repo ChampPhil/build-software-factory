@@ -200,7 +200,7 @@
         "coverage_floor_pct": {
           "$ref": "_common.json#/$defs/pct"
         },
-        "candidates_pending": {
+        "proposals_pending": {
           "type": "integer",
           "minimum": 0
         }

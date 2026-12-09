@@ -72,7 +72,6 @@ Write these files beside `draft.json`, in `/tmp/gh-aw/agent/bsf/picture/`. Plain
 
 - `feature-map.md`: what exists and where. One heading per area, the folders and files, and what each does for a person using the product.
 - `fundamentals.md`: conventions no check enforces, which you can see in the code (naming, layering, how errors and data are handled). Only what a change here must follow.
-- `practices.md`: how work is done here, from the repo's own files (contributing notes, CI, scripts). Only what you read. Leave out practices you cannot find.
 - `history.md`: the shape of how the repo got here, from its commits: big changes, things removed, repeated fixes. Short.
 - `journeys.md`: the paths a person takes through the product, as short numbered steps, each naming the routes or screens it crosses.
 - `runbook.md`: how to install, build, run, test and seed the app, with the commands you proved.
