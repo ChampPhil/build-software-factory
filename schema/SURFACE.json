@@ -1984,6 +1984,12 @@
         "const": "\"static\""
       },
       "/properties/guardrails/items/allOf/0/then": {
+        "properties": [
+          "bad",
+          "good",
+          "scope",
+          "tool"
+        ],
         "required": [
           "bad",
           "good",
@@ -2000,6 +2006,14 @@
         "const": "\"formal\""
       },
       "/properties/guardrails/items/allOf/1/then": {
+        "properties": [
+          "command",
+          "covers",
+          "scope",
+          "seeded_violation",
+          "spec",
+          "time_limit_s"
+        ],
         "required": [
           "command",
           "covers",
@@ -2018,6 +2032,11 @@
         "const": "\"runtime\""
       },
       "/properties/guardrails/items/allOf/2/then": {
+        "properties": [
+          "must_be_true",
+          "scope",
+          "steps"
+        ],
         "required": [
           "must_be_true",
           "scope",
@@ -2033,6 +2052,11 @@
         "const": "\"prose\""
       },
       "/properties/guardrails/items/allOf/3/then": {
+        "properties": [
+          "bad",
+          "good",
+          "scope"
+        ],
         "required": [
           "bad",
           "good",
