@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
+import { branchPoint } from "./lib/branch-point.js";
 import { runSettings } from "./commands/settings-run.js";
 import * as settingsLib from "./lib/settings.js";
 import { dashboardLink } from "./lib/dashboard-link.js";
@@ -1202,11 +1203,10 @@ async function main(argv: readonly string[]): Promise<number> {
 /* ------------------------------------------------------------- gate commands */
 
 function baseRef(args: Args): string {
-  if (typeof args["base"] === "string") return args["base"];
-  const envBase = process.env["GITHUB_BASE_REF"];
-  if (envBase !== undefined && envBase !== "") return `origin/${envBase}`;
-  return "origin/HEAD";
+  const named = typeof args["base"] === "string" ? args["base"] : process.env["GITHUB_BASE_REF"] ? `origin/${process.env["GITHUB_BASE_REF"]}` : "origin/HEAD";
+  return branchPoint(named);
 }
+
 
 interface GateEvent {
   /** The commit a verdict belongs to: a PR's head, not the merge commit Actions checks out. */
