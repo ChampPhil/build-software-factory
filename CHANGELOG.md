@@ -13,6 +13,9 @@ Fixes found by running 2.0.0 live on a real repository. No schema changes.
 - **The setup pull request opens.** Its step now has the model key its report
   needs, and its text is plain: no factory words, and it says why a repository
   has no guardrails yet.
+- **A pull request is judged from where it branched off.** If the main branch
+  moved on after the branch was made, the checks blamed the pull request for
+  changes it never made, such as a guardrail added since.
 - **The guardrail check no longer asks for every language pack's rules** to be
   listed, only the rules the repository wrote itself.
 - **The runtime audit can run.** A runtime check named for a part the picture
