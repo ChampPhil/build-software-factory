@@ -87366,7 +87366,7 @@ This run did not start: ${check.reason}. The item stays queued and starts when t
     }
     setOutput("budget_wait", String(budgetWait));
     let baseRed = false;
-    if (!plan.escalate && !budgetWait && plan.attempt === 1 && roles.includes("builder") && typeof workItemId2 === "string" && args["reason"] !== "conflict") {
+    if (pipeline !== "gardening" && pipeline !== "hardening" && !plan.escalate && !budgetWait && plan.attempt === 1 && roles.includes("builder") && typeof workItemId2 === "string" && args["reason"] !== "conflict") {
       const { FactoryStore: FactoryStore4, workItemPath: workItemPath2 } = await Promise.resolve().then(() => (init_store(), store_exports));
       const gh = new GitHub({ repo: requireRepo() });
       const current = await new FactoryStore4(gh).get(workItemPath2(workItemId2), "work-item").catch(ifBroken("the request's record", null, "The check that the base is red is skipped."));

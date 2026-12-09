@@ -2068,8 +2068,11 @@ async function runCommand(second: string | undefined, args: Args, third?: string
     setOutput("budget_wait", String(budgetWait));
     // The base already failing is not the change's fault, and building on it
     // fails every attempt the same way. Say so before any model is paid.
+    // Cleanup and hardening are the exception: they exist to bring the code
+    // under a guardrail it breaks, and that break is often what makes the
+    // base red. Holding them would hold the only change that can fix it.
     let baseRed = false;
-    if (!plan.escalate && !budgetWait && plan.attempt === 1 && roles.includes("builder") && typeof workItemId === "string" && args["reason"] !== "conflict") {
+    if (pipeline !== "gardening" && pipeline !== "hardening" && !plan.escalate && !budgetWait && plan.attempt === 1 && roles.includes("builder") && typeof workItemId === "string" && args["reason"] !== "conflict") {
       const { FactoryStore, workItemPath } = await import("./lib/store.js");
       const gh = new GitHub({ repo: requireRepo() });
       const current = await new FactoryStore(gh).get<{ build_anyway?: boolean }>(workItemPath(workItemId), "work-item").catch(ifBroken("the request's record", null, "The check that the base is red is skipped."));
