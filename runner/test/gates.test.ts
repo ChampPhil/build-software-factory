@@ -14,7 +14,7 @@ const policy: Policy = {
   tests: { declared_edits: "required" },
   weakening: {
     requires: "trusted_human_approval",
-    detects: ["rule_removed", "rule_loosened", "baseline_raised", "native_suppressions_added", "unpruned_suppressions_allowed", "coverage_floor_lowered", "skip_without_reason"],
+    detects: ["rule_removed", "rule_loosened", "guardrail_removed", "guardrail_loosened", "baseline_raised", "native_suppressions_added", "unpruned_suppressions_allowed", "coverage_floor_lowered", "skip_without_reason"],
   },
 };
 
