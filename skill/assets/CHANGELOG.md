@@ -23,7 +23,14 @@ Fixes found by running 2.0.0 live on a real repository. No schema changes.
   minutes, and the builder starts even when the app is down.
 - **Failures show their real reason** and not an empty-token error.
 - **Upgrade pull request** says in plain words when auto-merge needs a branch
-  rule. Doctor checks every role file. Preflight gives up on a slow network.
+  rule, and is merged straight away when it is already ready (GitHub will not
+  wait for one). Doctor checks every role file, and tells the owner when a
+  public repository has no Actions policy that lets the factory's workflows
+  start. Preflight gives up on a slow network.
+- **Installing the release a repository already has** no longer moves the
+  owner's settings.
+- **A pull request owes every running-app check,** even one worded
+  differently from the picture, and the rollup keeps what a request is fixing.
 
 ## v2.0.0
 

@@ -4,6 +4,34 @@ Dates are the day the work landed on `main`. Each release lists the schema
 versions the runner reads and writes, because that changelog is what a user
 sees in their upgrade pull request.
 
+## v2.0.1
+
+Fixes found by running 2.0.0 live on a real repository. No schema changes.
+
+- **Setup can start.** The check before setup could not see the agents'
+  prompt files and called every one missing.
+- **The setup pull request opens.** Its step now has the model key its report
+  needs, and its text is plain: no factory words, and it says why a repository
+  has no guardrails yet.
+- **The guardrail check no longer asks for every language pack's rules** to be
+  listed, only the rules the repository wrote itself.
+- **The runtime audit can run.** A runtime check named for a part the picture
+  does not know is now checked whenever any file changes, not never.
+- **Cleanup and hardening are not held by the very break they fix.**
+- **Acceptance judge** only sends back what the change made or what was agreed.
+- **A failed first build** no longer makes the builder wait nearly nine
+  minutes, and the builder starts even when the app is down.
+- **Failures show their real reason** and not an empty-token error.
+- **Upgrade pull request** says in plain words when auto-merge needs a branch
+  rule, and is merged straight away when it is already ready (GitHub will not
+  wait for one). Doctor checks every role file, and tells the owner when a
+  public repository has no Actions policy that lets the factory's workflows
+  start. Preflight gives up on a slow network.
+- **Installing the release a repository already has** no longer moves the
+  owner's settings.
+- **A pull request owes every running-app check,** even one worded
+  differently from the picture, and the rollup keeps what a request is fixing.
+
 ## v2.0.0
 
 Guardrails now work one way. This release changes how they are kept, so an
