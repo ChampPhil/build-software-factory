@@ -1,6 +1,6 @@
 {
   "frozen_at": "2026-12-09",
-  "schema_major": 2,
+  "schema_major": 1,
   "note": "The shape of every schema at the frozen major. `bsf schema-surface --check` compares the live schemas against this and fails on a breaking change. Regenerate with `bsf schema-surface --freeze` only alongside an additive change, or alongside a major bump of the factory.",
   "surface": {
     "_common.json": {
@@ -1822,6 +1822,7 @@
         "enum": [
           "\"guardrail_finder\"",
           "\"hardening\"",
+          "\"mining\"",
           "\"practice\"",
           "\"setup\""
         ]
