@@ -199,6 +199,14 @@ describe("agentGate", () => {
     expect(g.note).toContain("rejected it (1 finding)");
   });
 
+  it("says the acceptance judge said no, not the verifier, when only the judge did", () => {
+    const acceptance = { status: "judged" as const, commit: "c", attempt: 1, result: { schema: "acceptance/1" as const, commit: "c", attempt: 1, surfaces: [{ surface: "web", kind: "web_page", accept: false, problems: [] }] } };
+    const g = agentGate("success", { verdict: "fail", findings: [], stored: null, acceptance } as never);
+    expect(g.result).toBe("failure");
+    expect(g.note).toContain("the acceptance judge");
+    expect(g.note).not.toContain("the verifier");
+  });
+
   it("does not count a verifier that could not run its checks as a pass", () => {
     expect(agentGate("success", outcome("could_not_verify")).result).toBe("failure");
   });

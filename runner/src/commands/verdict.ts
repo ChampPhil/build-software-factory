@@ -269,7 +269,16 @@ export function agentGate(job: AgentGate["result"], outcome: VerifierOutcome): A
   if (outcome.verdict === "pass") return { result: "success", note: AGENT_PASS_LINE };
   if (outcome.verdict === "fail") {
     const n = outcome.findings.length;
-    return { result: "failure", note: `agent: the verifier judged this commit and rejected it${n === 0 ? "" : ` (${n} finding${n === 1 ? "" : "s"})`}` };
+    // Say who said no: the verifier, the acceptance judge, or both. A person reading the gate
+    // must learn the real cause, not the nearest role.
+    const judgeSaidNo = outcome.acceptance?.status === "judged" && (outcome.acceptance.result?.surfaces ?? []).some((s) => !s.accept);
+    const judgeOnly = judgeSaidNo && n === 0;
+    const who = judgeOnly
+      ? "the acceptance judge looked at what was made and said the person who asked would not accept it as finished"
+      : judgeSaidNo
+        ? "the verifier rejected this commit, and the acceptance judge also said the person who asked would not accept it"
+        : "the verifier judged this commit and rejected it";
+    return { result: "failure", note: `agent: ${who}${n === 0 ? "" : ` (${n} finding${n === 1 ? "" : "s"})`}` };
   }
   if (outcome.verdict === "could_not_verify") {
     const needs = outcome.needs ?? [];

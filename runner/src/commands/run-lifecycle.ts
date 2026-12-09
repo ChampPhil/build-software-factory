@@ -670,7 +670,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
     } else if (agg === undefined || agg.status !== "completed") {
       report = { next: "timed_out", reason: `${GATES_CHECK} did not report on ${head.slice(0, 7)} in ${Math.round(opts.waitMs / 60000)} min`, pr, attempt: opts.attempt };
     } else {
-      const d = afterGates({ ...gateVerdicts(checks), attempt: opts.attempt, maxAttempts: opts.maxAttempts });
+      const d = afterGates({ ...gateVerdicts(checks), attempt: opts.attempt, maxAttempts: opts.maxAttempts, ...failedGateWhy(agg.summary) });
       report = { next: d.next, reason: d.reason, pr, attempt: "attempt" in d ? d.attempt : opts.attempt };
       if (d.next === "retry" || d.next === "escalate") {
         // A verification the sandbox could not give is not the change's
@@ -2339,6 +2339,18 @@ export function plannedGates(summary: string | null | undefined): ReadonlyMap<st
     if (m !== null) out.set(m[1]!, { passed: m[2] === "success", ran: m[2] !== "skipped" && m[2] !== "did not run" });
   }
   return out;
+}
+
+/**
+ * Which planned gate failed, and the reason line the gates wrote for it, so a retry or a
+ * hand-off names the real cause (the agent's "no", say) rather than the nearest gate.
+ */
+export function failedGateWhy(summary: string | null | undefined): { failedGate?: string; failureSummary?: string } {
+  const failed = [...plannedGates(summary)].find(([, g]) => g.ran && !g.passed)?.[0];
+  if (failed === undefined) return {};
+  const lines = (summary ?? "").split("\n").map((l) => l.trim());
+  const why = lines.find((l) => l.startsWith(`${failed}: `) && !/: (not )?planned,/.test(l));
+  return { failedGate: failed, ...(why === undefined ? {} : { failureSummary: why.slice(failed.length + 2) }) };
 }
 
 /** Why the agent gate did not pass: what the aggregate wrote, or else what the verifier's report says. */

@@ -28800,17 +28800,17 @@ function planRun(input) {
 function afterGates(input) {
   const max = input.maxAttempts ?? 3;
   if (input.staticGate === "failed" || input.verificationGate === "failed") {
-    const which = input.staticGate === "failed" ? "static" : "verification";
+    const which = input.staticGate === "failed" ? "the code checks" : input.failedGate === "agent" ? "the review of what was made" : "the tests";
     if (input.attempt >= max) {
       return {
         next: "escalate",
-        reason: `the ${which} gate failed on attempt ${input.attempt} of ${max}: a human takes it from here`
+        reason: `${which} failed on attempt ${input.attempt} of ${max}: a human takes it from here`
       };
     }
     return {
       next: "retry",
       attempt: input.attempt + 1,
-      reason: `the ${which} gate failed${input.failureSummary === void 0 ? "" : `: ${input.failureSummary}`}`
+      reason: `${which} failed${input.failureSummary === void 0 ? "" : `: ${input.failureSummary}`}`
     };
   }
   if (input.staticGate === "passed" && input.verificationGate === "not_run") {
@@ -31842,7 +31842,10 @@ function agentGate(job, outcome2) {
   if (outcome2.verdict === "pass") return { result: "success", note: AGENT_PASS_LINE };
   if (outcome2.verdict === "fail") {
     const n = outcome2.findings.length;
-    return { result: "failure", note: `agent: the verifier judged this commit and rejected it${n === 0 ? "" : ` (${n} finding${n === 1 ? "" : "s"})`}` };
+    const judgeSaidNo = outcome2.acceptance?.status === "judged" && (outcome2.acceptance.result?.surfaces ?? []).some((s) => !s.accept);
+    const judgeOnly = judgeSaidNo && n === 0;
+    const who = judgeOnly ? "the acceptance judge looked at what was made and said the person who asked would not accept it as finished" : judgeSaidNo ? "the verifier rejected this commit, and the acceptance judge also said the person who asked would not accept it" : "the verifier judged this commit and rejected it";
+    return { result: "failure", note: `agent: ${who}${n === 0 ? "" : ` (${n} finding${n === 1 ? "" : "s"})`}` };
   }
   if (outcome2.verdict === "could_not_verify") {
     const needs = outcome2.needs ?? [];
@@ -31968,6 +31971,7 @@ __export(run_lifecycle_exports, {
   endLive: () => endLive,
   factoryFault: () => factoryFault,
   failStep: () => failStep,
+  failedGateWhy: () => failedGateWhy,
   failureEntry: () => failureEntry,
   finishRun: () => finishRun,
   finishStalledRuns: () => finishStalledRuns,
@@ -32331,7 +32335,7 @@ async function finishRun(opts) {
     } else if (agg === void 0 || agg.status !== "completed") {
       report = { next: "timed_out", reason: `${GATES_CHECK} did not report on ${head.slice(0, 7)} in ${Math.round(opts.waitMs / 6e4)} min`, pr, attempt: opts.attempt };
     } else {
-      const d = afterGates({ ...gateVerdicts(checks), attempt: opts.attempt, maxAttempts: opts.maxAttempts });
+      const d = afterGates({ ...gateVerdicts(checks), attempt: opts.attempt, maxAttempts: opts.maxAttempts, ...failedGateWhy(agg.summary) });
       report = { next: d.next, reason: d.reason, pr, attempt: "attempt" in d ? d.attempt : opts.attempt };
       if (d.next === "retry" || d.next === "escalate") {
         const untested = checks.some((c) => c.name === "factory/gate-coverage" && c.conclusion === "failure") && checks.some((c) => c.name === "factory/gate-tests" && c.conclusion === "success");
@@ -33289,6 +33293,13 @@ function plannedGates(summary2) {
     if (m !== null) out.set(m[1], { passed: m[2] === "success", ran: m[2] !== "skipped" && m[2] !== "did not run" });
   }
   return out;
+}
+function failedGateWhy(summary2) {
+  const failed = [...plannedGates(summary2)].find(([, g]) => g.ran && !g.passed)?.[0];
+  if (failed === void 0) return {};
+  const lines = (summary2 ?? "").split("\n").map((l) => l.trim());
+  const why2 = lines.find((l) => l.startsWith(`${failed}: `) && !/: (not )?planned,/.test(l));
+  return { failedGate: failed, ...why2 === void 0 ? {} : { failureSummary: why2.slice(failed.length + 2) } };
 }
 function agentFailure(summary2, verifier) {
   const outcome2 = verifier ?? { verdict: null, findings: [], stored: null };

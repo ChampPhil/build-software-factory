@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { planRun, afterGates, ROLE_SEQUENCE } from "../src/commands/run-plan.js";
+import { failedGateWhy } from "../src/commands/run-lifecycle.js";
 
 describe("planRun", () => {
   it("runs the full sequence on the first attempt", () => {
@@ -68,5 +69,32 @@ describe("afterGates", () => {
   it("counts the cap per work item, not per gate", () => {
     // Otherwise a run gets six attempts by failing each gate three times.
     expect(afterGates({ staticGate: "passed", verificationGate: "failed", attempt: 3 }).next).toBe("escalate");
+  });
+});
+
+// Seen on a real run: tests and coverage passed, the acceptance judge said no, and the retry
+// still said "the verification gate failed". The reason must name what really failed.
+describe("the reason a retry gives", () => {
+  const summary = [
+    "static: planned, success",
+    "verification: planned, success",
+    "agent: planned, failure — FAILED",
+    "agent: the acceptance judge looked at what was made and said the person who asked would not accept it as finished",
+  ].join("\n");
+
+  it("names the review, and quotes why, when only the review said no", () => {
+    const d = afterGates({ staticGate: "passed", verificationGate: "failed", attempt: 1, ...failedGateWhy(summary) });
+    expect(d.next).toBe("retry");
+    expect(d.reason).toBe("the review of what was made failed: the acceptance judge looked at what was made and said the person who asked would not accept it as finished");
+  });
+
+  it("names the tests when the tests failed", () => {
+    const why = failedGateWhy("static: planned, success\nverification: planned, failure — FAILED");
+    expect(why).toEqual({ failedGate: "verification" });
+    expect(afterGates({ staticGate: "passed", verificationGate: "failed", attempt: 1, ...why }).reason).toBe("the tests failed");
+  });
+
+  it("says nothing extra when the summary names no failed gate", () => {
+    expect(failedGateWhy(null)).toEqual({});
   });
 });
