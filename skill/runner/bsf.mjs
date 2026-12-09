@@ -17237,7 +17237,9 @@ __export(guardrails_exports, {
   runtimePromises: () => runtimePromises,
   selectGuardrails: () => selectGuardrails,
   toolRulesOf: () => toolRulesOf,
+  touchedPartNames: () => touchedPartNames,
   unsyncedProofs: () => unsyncedProofs,
+  withUnplacedChecks: () => withUnplacedChecks,
   writeGuardrails: () => writeGuardrails,
   writeGuardrailsWithCopy: () => writeGuardrailsWithCopy
 });
@@ -17276,6 +17278,23 @@ function appliesTo(g, sel) {
 }
 function selectGuardrails(list2, sel = {}) {
   return activeOf(list2).filter((g) => (sel.kinds === void 0 || sel.kinds.includes(g.kind)) && appliesTo(g, sel));
+}
+function withUnplacedChecks(list2, surfaces) {
+  const known = new Set(surfaces.map((s) => s.name));
+  const extra = [];
+  for (const g of activeOf(list2)) {
+    if (g.kind !== "runtime") continue;
+    for (const name of g.scope ?? []) {
+      if (known.has(name)) continue;
+      known.add(name);
+      extra.push({ name, paths: ["**"] });
+    }
+  }
+  return [...surfaces, ...extra];
+}
+function touchedPartNames(list2, lookAt, changed) {
+  const files2 = changed.map((f) => f.replace(/\\/g, "/"));
+  return withUnplacedChecks(list2, lookAt.filter((s) => s.kind !== "none")).filter((p) => files2.some((f) => matchesAny(f, [...p.paths]))).map((p) => p.name);
 }
 function runtimePromises(list2, surfaces) {
   return selectGuardrails(list2, { surfaces, kinds: ["runtime"] }).map((g) => ({
@@ -32197,7 +32216,7 @@ async function guardrailChecksOf(store, item) {
     const profile = await gh.fileAtRef(OVERRIDE_PROFILE, branch);
     const changed = (await gh.pullFiles(item.pr)).map((f) => f.filename);
     const ctx = await loadContext({ data: (p) => store.data.read(p), repo: (p) => p === OVERRIDE_PROFILE ? profile : null }, (/* @__PURE__ */ new Date()).toISOString());
-    return guardrailChecks(list2, touchedSurfaces(ctx.lookAt, changed).map((x) => x.name));
+    return guardrailChecks(list2, touchedPartNames(list2, ctx.lookAt, changed));
   } catch (err) {
     return ifBroken("the repository's guardrail checks for the parts this change touches", [], "The change is held to its other promises only.")(err);
   }
@@ -32339,7 +32358,6 @@ var init_verdict = __esm({
   "src/commands/verdict.ts"() {
     "use strict";
     init_dist();
-    init_acceptance();
     init_acceptance();
     init_evidence_manifest();
     init_factory_fault();
@@ -36931,17 +36949,21 @@ async function runRollupCommand(opts) {
   const nextLedger = {
     schema: "ledger/1",
     updated_at: opts.now,
-    open: result.openItems.map((i) => ({
-      work_item: i.id,
-      pipeline: i.pipeline,
-      status: i.status,
-      priority: i.priority,
-      created_at: i.created_at,
-      ...i.fingerprint === void 0 ? {} : { fingerprint: i.fingerprint },
-      ...i.pr == null ? {} : { pr: i.pr },
-      ...i.fixes === void 0 ? {} : { fixes: [...i.fixes] },
-      ...i.source_ref == null ? {} : { source_ref: i.source_ref }
-    })),
+    open: result.openItems.map((i) => {
+      const before = ledger.open.find((o) => o.work_item === i.id);
+      const fixes = i.fixes ?? before?.fixes;
+      return {
+        work_item: i.id,
+        pipeline: i.pipeline,
+        status: i.status,
+        priority: i.priority,
+        created_at: i.created_at,
+        ...i.fingerprint === void 0 ? {} : { fingerprint: i.fingerprint },
+        ...i.pr == null ? {} : { pr: i.pr },
+        ...fixes === void 0 ? {} : { fixes: [...fixes] },
+        ...i.source_ref == null ? {} : { source_ref: i.source_ref }
+      };
+    }),
     recent: result.recentItems.map((i) => ({
       work_item: i.id,
       status: i.status,
@@ -45600,7 +45622,7 @@ async function briefingSelection(args, deps) {
   if (files2.length === 0 || data === null) return {};
   const ctx = await loadContext({ data, repo: diskRepo(deps.root) }, (/* @__PURE__ */ new Date()).toISOString()).catch(() => null);
   if (ctx === null) return {};
-  return { files: files2, surfaces: touchedSurfaces(ctx.lookAt, files2).map((s) => s.name) };
+  return { files: files2, surfaces: touchedPartNames(loadGuardrails(deps.root), ctx.lookAt, files2) };
 }
 async function guardrailsListCommand(sub, args, deps) {
   const { root } = deps;
@@ -45654,7 +45676,7 @@ var init_guardrails_command = __esm({
   "src/commands/guardrails-command.ts"() {
     "use strict";
     init_guardrails();
-    init_acceptance();
+    init_guardrails();
     init_picture();
     init_breakdown();
     init_guardrails_prove();
@@ -46986,19 +47008,6 @@ function itemBody(item) {
   return `${out.join("\n")}
 `;
 }
-function withUnplacedChecks(list2, surfaces) {
-  const known = new Set(surfaces.map((s) => s.name));
-  const extra = [];
-  for (const g of activeOf(list2)) {
-    if (g.kind !== "runtime") continue;
-    for (const name of g.scope ?? []) {
-      if (known.has(name)) continue;
-      known.add(name);
-      extra.push({ name, paths: ["**"] });
-    }
-  }
-  return [...surfaces, ...extra];
-}
 function partsDue(list2, surfaces, audit, changedSince2, skip = /* @__PURE__ */ new Set()) {
   return partsWithChecks(list2, surfaces).filter((s) => {
     const checks = selectGuardrails(list2, { surfaces: [s.name], kinds: ["runtime"] });
@@ -47345,6 +47354,7 @@ var init_garden = __esm({
     init_ids();
     init_limits();
     init_factory_fault();
+    init_guardrails();
     init_scope();
     init_guardrails();
     init_garden_audit();

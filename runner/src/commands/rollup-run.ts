@@ -144,7 +144,12 @@ export async function runRollupCommand(opts: RollupOptions): Promise<RollupRepor
   const nextLedger = {
     schema: "ledger/1" as const,
     updated_at: opts.now,
-    open: result.openItems.map((i) => ({
+    open: result.openItems.map((i) => {
+      // A work item file does not carry what the ledger entry holds about it (which rule it is fixing). Rebuilding from the file alone erased that, so the next night filed
+      // the same fix again while the first fix's pull request was still waiting for review.
+      const before = ledger.open.find((o) => o.work_item === i.id);
+      const fixes = i.fixes ?? before?.fixes;
+      return {
       work_item: i.id,
       pipeline: i.pipeline,
       status: i.status,
@@ -152,9 +157,10 @@ export async function runRollupCommand(opts: RollupOptions): Promise<RollupRepor
       created_at: i.created_at,
       ...(i.fingerprint === undefined ? {} : { fingerprint: i.fingerprint }),
       ...(i.pr == null ? {} : { pr: i.pr }),
-      ...(i.fixes === undefined ? {} : { fixes: [...i.fixes] }),
+      ...(fixes === undefined ? {} : { fixes: [...fixes] }),
       ...(i.source_ref == null ? {} : { source_ref: i.source_ref }),
-    })),
+      };
+    }),
     recent: result.recentItems.map((i) => ({
       work_item: i.id,
       status: i.status,
