@@ -973,6 +973,11 @@ describe("the budget in the workflows", () => {
     expect(wf).toContain("bsf setup ready --trusted .factory-trusted");
     expect(wf).not.toMatch(/if: github\.event_name == 'push'/);
   });
+  it("the pull request step is given the model key its report needs, and checks for it first", () => {
+    const wf = readFileSync(join(TEMPLATES, "workflows/factory-setup-pr.yml"), "utf8");
+    expect(wf).toContain("bsf credentials check --need app,model");
+    expect(wf).toMatch(/ANTHROPIC_API_KEY: \$\{\{ secrets\.ANTHROPIC_API_KEY \}\}/);
+  });
   it("the ready check sees the agents' prompt files, which the doctor looks for beside the workflows", () => {
     const wf = readFileSync(join(TEMPLATES, "workflows/factory-setup.yml"), "utf8").replace(/\r\n/g, "\n");
     const ready = wf.slice(wf.indexOf("  ready:"), wf.indexOf("    needs: ready"));
