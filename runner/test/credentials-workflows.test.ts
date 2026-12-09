@@ -97,7 +97,7 @@ describe("missing credentials are caught before a job mints a token or starts a 
     // A quoted string here is a workflow_call type: number mismatch. GitHub
     // then reports startup_failure with no jobs, and setup status still says
     // it is waiting on the writer.
-    const callers = ["factory-setup-journeys.yml", "factory-setup-rules.yml", "factory-setup-recipe.yml"];
+    const callers = ["factory-setup-journeys.yml", "factory-setup-recipe.yml"];
     for (const file of callers) {
       const text = readFileSync(join(WORKFLOWS, file), "utf8");
       expect(text, file).toMatch(/^ {6}round: \d+$/m);

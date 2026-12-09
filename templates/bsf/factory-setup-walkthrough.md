@@ -65,6 +65,33 @@ beside the verdict and never decides it.
   never use it to excuse something that broke.
 - Do **not** invent or skip a journey. If a journey breaks (blank screen, auth bounce to any login screen, broken button, 500 API response, hydration crash), still save a screenshot of the broken state so the setup agent can see it, mark that journey `"ok": false` with the exact diagnosis in `"error"`, and set the overall `"verdict"` to `"fail"`.
 
+## 3b. Answer every runtime check, on every part of the product
+
+The repository keeps a list of runtime checks: things that must always be done
+and must always hold on one part of the product. The report skeleton from
+section 1 already has one row in `runtime_checks` for each check on each part,
+with `do` (what to do in the running app) and `must_be_true` (what must hold
+afterwards). It has no rows when the repository has no runtime check; then skip
+this section.
+
+For every row, do exactly what `do` says on that part, in the running app, then
+look at what happened. Answer with one word in `answer`:
+- `holds`: you did it and every item in `must_be_true` was true. In `seen`,
+  say in plain words what you did and what you saw.
+- `broken`: you did it and something in `must_be_true` was false. In `seen`,
+  say what a person using the app would see go wrong. Save a screenshot of the
+  broken state and give its path in `screenshot`.
+- `not_checked`: you could not do it. In `seen`, say the real reason. If the
+  manifest lists the thing that stopped you under `capabilities.not_exercised`,
+  also set `"not_exercised"` to that item's `what`, word for word. Any other
+  reason fails the walkthrough.
+
+Never answer `holds` without doing the steps. Never leave a row out, and never
+change `id` or `part`. A row that is `broken` or `not_checked` for a reason the
+recipe does not declare fails the walkthrough, because the private copy is not
+finished until every runtime check holds. Do not edit the repository to make a
+check pass.
+
 ## 4. Write the structured report
 
 Write `/tmp/gh-aw/agent/bsf/walkthrough/report.json` with **exactly** this JSON shape:
@@ -78,6 +105,15 @@ Write `/tmp/gh-aw/agent/bsf/walkthrough/report.json` with **exactly** this JSON 
   "failed_requests": [],
   "accounted": [
     { "what": "GET /api/me 401", "seen_by_person": "nothing: the signed-out home page asks the user to sign in" }
+  ],
+  "runtime_checks": [
+    {
+      "id": "the-check-id-from-the-skeleton",
+      "part": "the part of the product from the skeleton",
+      "answer": "holds",
+      "seen": "Opened the page, did what the check says, and every item that must be true was true.",
+      "screenshot": "screenshots/checkout-runtime.png"
+    }
   ],
   "fidelity_audit": {
     "services_verified": ["postgres", "inngest"],
@@ -107,6 +143,7 @@ Rules for `report.json`:
 - Every list is a list of **strings**. `console_errors` holds each message exactly as the console printed it; `failed_requests` holds lines like `"GET /api/me 401"`, never objects.
 - Every request the app answered with 400 or more, every console error, and every host the firewall refused needs one line in `accounted`: `{"what": "<the exact key>", "seen_by_person": "<what a person using the page sees because of it>"}`. The key is `METHOD PATH STATUS` for a request (query values dropped, as in `/tmp/gh-aw/agent/bsf/requests.jsonl`), the message itself for a console error, and `denied host HOST` for a refused host. A handled 401 on a signed-out page is fine once it is accounted for; you do not need to argue it.
 - What is fatal: a 5xx from the app, or a script or stylesheet that failed to load. Accounting for those does not make the walkthrough pass; set the journey `"ok": false` and say what broke.
+- `runtime_checks` has one row for every row in the skeleton, answered as section 3b says. `screenshot` is optional on a row; when given it must exist and be non-empty.
 - A journey may carry `"not_exercised": "<the manifest's what>"` (see section 3); leave the key out otherwise.
 - Do not repeat in `defeatist_gaps` what `capabilities.not_exercised` in the manifest already declares. That list says what the sandbox does not cover; the gaps list is for what you found broken or hollow.
 - Before you finish, run the same check the gate runs and fix the report until it prints no error:
@@ -117,6 +154,6 @@ Rules for `report.json`:
 
   It reads the app's request log the runner mirrors into `/tmp/gh-aw/agent/bsf/requests.jsonl` every few seconds, so run it again after your last click.
 - `screenshot` must be a path **relative** to `/tmp/gh-aw/agent/bsf/walkthrough/` (for example `"screenshots/create-item.png"`), and the file must actually exist and be non-empty on disk.
-- `verdict` may be `"pass"` **only** when every journey has `"ok": true`, the app genuinely rendered without fatal browser console errors, and every UI journey saved a real screenshot. Otherwise set `"verdict": "fail"`.
+- `verdict` may be `"pass"` **only** when every journey has `"ok": true`, every runtime check `holds` (or is declared not exercised), the app genuinely rendered without fatal browser console errors, and every UI journey saved a real screenshot. Otherwise set `"verdict": "fail"`.
 - Never print raw secret values into `report.json` or logs.
-- End your run with one `noop` safe output summarizing the verdict and number of journeys checked.
+- End your run with one `noop` safe output summarizing the verdict, the number of journeys checked and the number of runtime checks that hold.

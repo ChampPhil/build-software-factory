@@ -12,9 +12,12 @@ Setup is still open while any of these is true:
 - The private copy has not driven the journeys in the feature map. A public
   page, or an unclaimed-workspace token, is not enough unless the map has
   no further journey.
-- The checkers are missing, a rule was not proved on a bad example and a
-  good example, or a candidate is still pending.
-- The violation counts are missing, or any count is still above zero.
+- The guardrail list is missing a kind it should have, or `bsf guardrails
+  check` or `bsf guardrails prove` is not clean.
+- The violation counts are missing, or any count is still above zero; a
+  formal check does not pass; a file still breaks a prose rule in its scope.
+- A runtime check does not hold in the last boot, or the audit state was not
+  recorded.
 - Tests exist and the coverage floor is 0. The floor is the coverage the
   suite measured. Deselected or ignored tests do not count as green.
 - A factory pull request is red on its own checks. Repair it. Do not leave
@@ -27,13 +30,13 @@ Setup is still open while any of these is true:
 
 1. **Open the setup pull request** from the setup branch, pushed with the
    person's own credentials. The app cannot push workflow files, by design.
-   It holds the checkers, the format as its own commit, the lint fixes
+   It holds the guardrails, the format as its own commit, the cleanup
    after that, the factory definition, the workflows, and the hooks — and
    **deletes root `assessment.md`** (which the user already reviewed on the
    bootstrap PR) so unrequested markdown does not stay on the default branch.
    If one pull request would be unreviewable, you already named
    the sequence and opened them in order. This is the last of that sequence,
-   not a sandbox-only pull request with the checkers postponed.
+   not a sandbox-only pull request with the guardrails postponed.
 2. **Run the checks on the setup pull request itself.** If a check is red,
    repair it and run it again. The factory does not hand the person a pull
    request that is red on its own checks. The check that judges the private
@@ -114,7 +117,9 @@ Setup is still open while any of these is true:
 
 ## The closing message
 
-End setup with one formal message, in this order, and nothing after it:
+End setup with one formal message, in this order, and nothing after it. Its
+words are the `finished` message in `what-to-say.md`; the list below says what
+each part is for and what must be true first:
 
 1. **"Setup is done. Your factory is running."** as the first line. Send this
    only after "Not done yet" is clear. If a factory pull request is red, the

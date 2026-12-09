@@ -1,7 +1,6 @@
 # Setup starts here and hands each step its own workflow.
 #
-# The journey list and the standard rules run beside each other. The recipe
-# starts when both are saved. A failed step is started again on its own,
+# The journey list is written first. The recipe starts when it is saved. A failed step is started again on its own,
 # with the full reason. The same failure twice, or three failures in a row,
 # stops. This file does not write the recipe.
 name: factory-setup

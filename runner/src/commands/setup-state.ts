@@ -3,7 +3,7 @@
  *
  * WHY THIS EXISTS
  *
- * Factory setup is a 12-step, ~30-minute multi-chore workflow spanning local
+ * Factory setup is a multi-step, ~1-hour multi-chore workflow spanning local
  * scripts, human approvals, and GitHub Actions boots. Relying on prose memory
  * across dozens of tool calls and context compactions causes weaker models to
  * execute steps out of order, skip the grouped environment-key review,
@@ -34,7 +34,15 @@ export const LOCAL_SETUP_STEPS = [
   "bootstrap_pr",
   "sandbox_boot_stage1",
   "sandbox_boot_stage2",
-  "guardrails_and_cleanup",
+  "guardrails_static",
+  "guardrails_formal",
+  "guardrails_runtime",
+  "guardrails_prose",
+  "compliance_estimate",
+  "comply_static_formal",
+  "comply_prose",
+  "comply_runtime",
+  "record_audit",
   "define_and_instrument",
   "switch_on_and_smoke",
 ] as const;
@@ -213,6 +221,16 @@ export interface LocalSetupState {
   readonly completedAt?: string;
 }
 
+/**
+ * The money question, word for word. `references/what-to-say.md` carries the same
+ * words as its `money-question` message, and a test keeps the two equal.
+ * The parts in angle brackets are filled in from the estimate before it is said.
+ */
+export const MONEY_QUESTION =
+  "Making your code follow every rule will use your Anthropic account on GitHub: at most <most the boots can cost> in dollars, " +
+  "which is part of the <monthly limit> you can spend each month. <what is already spent> of it is spent so far. " +
+  "Shall I go ahead, or would you like to change the monthly limit first?";
+
 /** Static step catalog in exact execution order. */
 export const STEP_SPECS: readonly LocalStepSpec[] = [
   {
@@ -288,16 +306,81 @@ export const STEP_SPECS: readonly LocalStepSpec[] = [
     humanGate: false,
   },
   {
-    id: "guardrails_and_cleanup",
+    id: "guardrails_static",
     number: 10,
-    title: "Prove guardrails & zero baselines",
+    title: "Static guardrails: the preset pack plus many of this repo's own",
     instruction:
-      "Prove rules on bad/good examples, run format/lint cleanup so baseline counts reach 0, verify `bsf gates static`, then run `bsf setup complete guardrails_and_cleanup`.",
+      "Say the `start-guardrails` and `guardrail-intro` messages from `references/what-to-say.md`. Then follow `references/phase-3-guardrails.md` §1 and §2: write every static guardrail into `.factory/guardrails/guardrails.yaml` (the language's preset pack, plus every custom rule the repo's patterns, structure, public API, dependency edges and prose let a tool check), configure each on the tool the repo already runs, and run `bsf guardrails prove` until every one fails on its bad example and passes on its good one. Then run `bsf setup complete guardrails_static`.",
+    humanGate: false,
+  },
+  {
+    id: "guardrails_formal",
+    number: 11,
+    title: "Formal guardrails: every property a checker can prove",
+    instruction:
+      "Follow `references/phase-3-guardrails.md` §3: for each property of the code or its design that a machine checker can prove (invariants, protocols, state machines, data rules, algorithms, limits), choose the tool that fits that property, write the spec under `.factory/guardrails/formal/<id>/` with a seeded violation, add the entry to `guardrails.yaml`, and run `bsf guardrails prove --id <id>` until the checker passes the spec and fails the seeded violation inside its time limit. A repo with no such property writes none and says so in the setup record. Then run `bsf setup complete guardrails_formal`.",
+    humanGate: false,
+  },
+  {
+    id: "guardrails_runtime",
+    number: 12,
+    title: "Runtime guardrails: what must always be checked, per part of the product",
+    instruction:
+      "Follow `references/phase-3-guardrails.md` §4: for each part of the product (as `bsf surfaces discover` named them), write every check the verifier must always do there, as a runtime entry in `guardrails.yaml` with `steps` and `must_be_true`, scoped to the part's name. Then run `bsf guardrails check` and `bsf guardrails prove`. Then run `bsf setup complete guardrails_runtime`.",
+    humanGate: false,
+  },
+  {
+    id: "guardrails_prose",
+    number: 13,
+    title: "Prose guardrails: every general rule the code must live by",
+    instruction:
+      "Follow `references/phase-3-guardrails.md` §5: write every general rule the code must live by, drawn from the repo's own prose and from what the code shows, as prose entries in `guardrails.yaml` with a scope and a bad and a good example. Never contradict the repo's prose. If a proposed rule clashes with one the repo already states, quote both to the person with the `clash` message from `references/what-to-say.md`, ask the one question, and write what they decide. Run `bsf guardrails check` and `bsf guardrails prove`. Then run `bsf setup complete guardrails_prose`.",
+    humanGate: false,
+  },
+  {
+    id: "compliance_estimate",
+    number: 14,
+    title: "Show the estimate for making the code comply, and ask the money question",
+    instruction:
+      "Run `node <skill>/scripts/estimate-spend.mjs --repo <owner>/<repo> --compliance`. Say the `estimate` message from `references/what-to-say.md` with the real numbers it printed (dollars next to what they buy; never a figure the script did not give). Then ask the money question below and wait for the answer. If they want a different monthly limit, change it with `bsf settings --set` as phase 6 describes. Then run `bsf setup complete compliance_estimate`.",
+    humanGate: true,
+    gateQuestion: () => MONEY_QUESTION,
+  },
+  {
+    id: "comply_static_formal",
+    number: 15,
+    title: "Make the code comply: static and formal, to zero",
+    instruction:
+      "Follow `references/phase-4-clean.md` \"Static and formal\": format first as its own commit, then lint fixes, then one rule at a time, at most 20 files per pull request, each saying what changes and that nothing behaves differently (the `cleanup-pr` message). Run the tools until every count is zero: `bsf guardrails require-zero`, `bsf guardrails check`, `bsf gates static`. Then run `bsf setup complete comply_static_formal`.",
+    humanGate: false,
+  },
+  {
+    id: "comply_prose",
+    number: 16,
+    title: "Make the code comply: prose rules, read and fixed by you",
+    instruction:
+      "Follow `references/phase-4-clean.md` \"Prose\": for each prose rule, read every file in its scope against the rule and fix what breaks it, in pull requests of one rule and at most 20 files, with the same behaviour as before unless the rule requires otherwise (then say in plain words what now behaves differently, and ask if two ways of complying give different results). Keep a list of every file you read and the rule list version for the audit record. Then run `bsf setup complete comply_prose`.",
+    humanGate: false,
+  },
+  {
+    id: "comply_runtime",
+    number: 17,
+    title: "Make the code comply: runtime checks, through the boot",
+    instruction:
+      "Bring the setup branch up to date with the default branch (the cleanup is merged there), push it, and run `bsf setup boot`. Its walkthrough does every runtime check on every part of the product and answers holds, broken or not checked, judged like the journeys. For each broken one, say the `runtime-broken` message from `references/what-to-say.md`, fix the code, and boot again. This step is done only when the boot passes through the walkthrough with every runtime check holding (or declared not exercised in the recipe). A repo with no runtime check completes this step at once. Then run `bsf setup complete comply_runtime`.",
+    humanGate: false,
+  },
+  {
+    id: "record_audit",
+    number: 18,
+    title: "Record what was checked, so gardening starts from \"everything checked\"",
+    instruction:
+      "Make sure the data refs exist (`node <skill>/scripts/init-data-refs.mjs`; it leaves ones that exist alone). Then run `bsf garden record-audit`: it writes the audit record on the data ref (the commit checked, the guardrail list version, a hash for every file read, and the commit each part of the product was last checked at). Then run `bsf guardrails check` once more. Then run `bsf setup complete record_audit`.",
     humanGate: false,
   },
   {
     id: "define_and_instrument",
-    number: 11,
+    number: 19,
     title: "Compile roles, init data refs & instrument",
     instruction:
       "Compile any modified `factory-*.md` workflows (`gh aw compile`), initialize `refs/factory/data`, run spend estimate + optional local hook, verify `bsf audit`, then run `bsf setup complete define_and_instrument`.",
@@ -305,7 +388,7 @@ export const STEP_SPECS: readonly LocalStepSpec[] = [
   },
   {
     id: "switch_on_and_smoke",
-    number: 12,
+    number: 20,
     title: "Merge setup PR, green audit & smoke-test PR",
     instruction:
       "Open and merge the `factory/setup` PR, confirm `factory-audit` is green on the default branch, run the smoke-test PR, then run `bsf setup complete switch_on_and_smoke`.",
@@ -314,11 +397,12 @@ export const STEP_SPECS: readonly LocalStepSpec[] = [
     // with auto-merge on there is no merge left for them to approve.
     gateQuestion: (choices) =>
       choices.autoMerge === "on"
-        ? "The setup pull request merges itself once its checks pass. When factory-audit is green on the default branch, " +
-          "I will open a small smoke-test issue and let the factory build and merge it on its own. Is there anything you want " +
-          "to look at before the factory starts taking work, or shall I go ahead?"
-        : "The setup pull request is open with its checks green. Will you merge it (or shall I)? Once factory-audit is green " +
-          "on the default branch I will open a small smoke-test issue, and its pull request will wait for your review like every other.",
+        ? "The last change setup made to your code is checked, and it joins your code by itself once its checks pass. " +
+          "After that I will file one small test request, to watch the factory do a real piece of work from start to finish. " +
+          "Is there anything you want to look at before the factory starts taking work, or shall I go ahead?"
+        : "The last change setup made to your code is ready, and its checks pass. Will you approve it and join it to your code yourself, or shall I? " +
+          "After that I will file one small test request, to watch the factory do a real piece of work. " +
+          "What it builds will wait for your review, like all later work.",
   },
 ];
 
@@ -326,7 +410,7 @@ export const STEP_SPECS: readonly LocalStepSpec[] = [
  * Type guard verifying that a string is a valid `LocalSetupStep`.
  *
  * @param value - Candidate step string from CLI input.
- * @returns True when `value` is one of the 12 canonical step IDs.
+ * @returns True when `value` is one of the canonical step IDs.
  */
 export function isLocalSetupStep(value: string): value is LocalSetupStep {
   return (LOCAL_SETUP_STEPS as readonly string[]).includes(value);
@@ -456,7 +540,7 @@ export function removeLocalSetupState(root: string): void {
 }
 
 /**
- * Return the first uncompleted step specification, or null when all 12 steps are done.
+ * Return the first uncompleted step specification, or null when every step is done.
  *
  * @param state - Current local setup state.
  * @returns The next `LocalStepSpec` to execute, or null when complete.
@@ -510,7 +594,7 @@ export interface LocalSetupResult {
 /**
  * Evaluate and report the single next step for `bsf setup next`.
  *
- * When all 12 steps are complete, prints `SETUP_COMPLETE` and records the
+ * When every step is complete, prints `SETUP_COMPLETE` and records the
  * completion in `.factory/setup-state.json`, so every later call says so too. Otherwise prints exact next instructions, any
  * resurrection or circuit-breaker alerts, and `SETUP NOT COMPLETE — DO NOT END TURN`.
  *
@@ -772,7 +856,7 @@ export function runSetupRecordBoot(
 }
 
 /**
- * Render a concise status summary of all 12 local setup steps.
+ * Render a concise status summary of every local setup step.
  *
  * @param root - Repository root directory.
  * @returns Exit code `0` and formatted progress lines.

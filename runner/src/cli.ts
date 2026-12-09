@@ -331,6 +331,9 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf guardrails prove [--id ID]
       Each guardrail does what it says: static fails its bad example and passes its good one; a formal check passes
       and fails on its seeded violation inside its time limit; a prose rule's examples show it.
+  bsf guardrails summary
+      Count the work of making the code comply: guardrails per kind, formal
+      time limits, files each prose rule covers, runtime answers owed. JSON.
   bsf guardrails brief [--role R] [--work-item FILE] [--files F] [--surfaces S]
       Writes GUARDRAILS.md; with --role it writes only the briefing an agent reads before it works.
   bsf guardrails record [--out PATH]
@@ -452,9 +455,9 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf guardrails require-zero [--file PATH]
   bsf setup ready --trusted DIR
   bsf setup start [--amend TEXT]
-  bsf setup plan --step journeys|rules|recipe [--amend TEXT]
+  bsf setup plan --step journeys|recipe [--amend TEXT]
   bsf setup submit --dir DIR
-  bsf setup finish --step journeys|rules|recipe --from DIR [--amend TEXT] [--writer RESULT]
+  bsf setup finish --step journeys|recipe --from DIR [--amend TEXT] [--writer RESULT]
   bsf setup boot
   bsf setup pr
   bsf setup status [--repo OWNER/NAME] [--json]
@@ -970,7 +973,7 @@ async function main(argv: readonly string[]): Promise<number> {
       // `bsf guardrails require-zero [--file PATH]`: setup is not finished
       // while any recorded count is above zero.
       if (second === "require-zero") return guardrailsRequireZero(typeof args["file"] === "string" ? args["file"] : ".factory/guardrails/baselines.json");
-      if (second === "check" || second === "prove" || second === "brief") {
+      if (second === "check" || second === "prove" || second === "brief" || second === "summary") {
         const { guardrailsListCommand } = await import("./commands/guardrails-command.js");
         const { anthropicComplete } = await import("./commands/chief-of-staff.js");
         const key = process.env["ANTHROPIC_API_KEY"] ?? "";
@@ -978,7 +981,7 @@ async function main(argv: readonly string[]): Promise<number> {
         if (second === "prove" && key !== "") complete = anthropicComplete(key, modelFor(await factoryConfig(), "judge"));
         return guardrailsListCommand(second, args, { root: process.cwd(), complete });
       }
-      if (second !== "record") die("usage: bsf guardrails check | prove [--id ID] | brief [--role R --work-item FILE --files F --surfaces S] | record [--out PATH] | require-zero [--file PATH]");
+      if (second !== "record") die("usage: bsf guardrails check | prove [--id ID] | brief [--role R --work-item FILE --files F --surfaces S] | summary | record [--out PATH] | require-zero [--file PATH]");
       const { runStaticTools, baselinesFrom, measuredCounts } = await import("./commands/gates-run.js");
       const out = typeof args["out"] === "string" ? args["out"] : ".factory/guardrails/baselines.json";
       // Setup records this from its own candidate sandbox, in the checkout:

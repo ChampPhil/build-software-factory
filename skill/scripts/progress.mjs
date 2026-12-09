@@ -60,8 +60,6 @@ export const JOB_LINES = {
   "seed-round": "Getting setup ready to start",
   "computer-0": "Reading the product to list the top journeys",
   "Computer 0. Reading the product for the top journeys": "Reading the product to list the top journeys",
-  "computer-b": "Checking the standard rules against the code",
-  "Computer B. Proving the standard rules": "Checking the standard rules against the code",
   "publish-journeys": "Passing the journey list on so the private copy can be built",
   "design-1": "Writing how the app starts and how each journey is tested",
   "Computer A. Writing the launch and how each journey is tested": "Writing how the app starts and how each journey is tested",
@@ -81,7 +79,6 @@ export const JOB_LINES = {
   start: "Checking the settings",
   "Checking the settings": "Checking the settings",
   "Write the journey list": "Reading the product to list the journeys a person takes",
-  "Write the standard rules": "Checking the standard rules against the code",
   "Write the recipe": "Writing how the private copy starts and how each journey is tested",
   "Boot the saved recipe": "Starting the boot of the saved recipe",
   "Boot the private copy and click the journeys": "Starting a private copy and clicking through the journeys",
@@ -90,15 +87,13 @@ export const JOB_LINES = {
   walkthrough: "Clicking through user journeys in Playwright (Stage 2)",
   "Click through journeys with Playwright AI agent (Stage 2)": "Clicking through user journeys in Playwright (Stage 2)",
   "Open the setup pull request": "Opening the setup pull request",
-  "Keep the journey list and start the recipe when the rules are saved too": "Saving the journey list",
-  "Keep the standard rules and start the recipe when the journeys are saved too": "Saving the standard rules",
+  "Keep the journey list and start the recipe": "Saving the journey list",
 };
 
 /** The setup workflows, in the order a run of setup walks them. */
 export const SETUP_WORKFLOWS = [
   "factory-setup.yml",
   "factory-setup-journeys.yml",
-  "factory-setup-rules.yml",
   "factory-setup-recipe.yml",
   "factory-setup-boot.yml",
   "factory-setup-pr.yml",

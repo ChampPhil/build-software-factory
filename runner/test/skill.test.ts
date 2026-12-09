@@ -246,6 +246,34 @@ describe("estimate-spend.mjs", () => {
   });
 
 
+  it("sizes the compliance pass kind by kind, and gives no boot cost nobody measured", () => {
+    const dir = mkdtempSync(join(tmpdir(), "bsf-compliance-"));
+    const summary = join(dir, "summary.json");
+    writeFileSync(summary, JSON.stringify({
+      guardrails: { static: 3, formal: 1, runtime: 2, prose: 4 },
+      formal: [{ id: "claims", time_limit_s: 300 }],
+      formal_ceiling_minutes: 5,
+      prose: { rules: 4, files: 20, reads: 55 },
+      runtime: { checks: 2, parts: ["web"], answers: 2 },
+    }));
+    const { out } = node("estimate-spend.mjs", [...FIXED_REPO, "--compliance", "--summary", summary, "--root", dir, "--json"], { noGh: true });
+    const c = (JSON.parse(out) as { compliance: {
+      static_and_formal: { actions_minutes_ceiling: number; model_usd: number };
+      prose: { files_to_read: number; reads: number; factory_budget_usd: number };
+      runtime: { answers_owed_per_boot: number; boots_planned: number; usd: number | null; seconds_per_boot_at_least: number | null };
+    } }).compliance;
+    expect(c.static_and_formal).toMatchObject({ actions_minutes_ceiling: 5, model_usd: 0 });
+    expect(c.prose).toMatchObject({ files_to_read: 20, reads: 55, factory_budget_usd: 0 });
+    expect(c.runtime).toMatchObject({ answers_owed_per_boot: 2, boots_planned: 3, usd: null, seconds_per_boot_at_least: null });
+    const measured = node("estimate-spend.mjs", [...FIXED_REPO, "--compliance", "--summary", summary, "--root", dir, "--boot-usd", "0.5", "--json"], { noGh: true });
+    expect((JSON.parse(measured.out) as { compliance: { runtime: { usd: number } } }).compliance.runtime.usd).toBe(1.5);
+    // The most a boot may spend is the cap its own workflow declares: 200 credits is two dollars.
+    mkdirSync(join(dir, ".github", "workflows"), { recursive: true });
+    writeFileSync(join(dir, ".github", "workflows", "factory-setup-walkthrough.md"), "timeout-minutes: 30\nmax-ai-credits: 200\n");
+    const capped = node("estimate-spend.mjs", [...FIXED_REPO, "--compliance", "--summary", summary, "--root", dir, "--json"], { noGh: true });
+    expect((JSON.parse(capped.out) as { compliance: { runtime: { usd_at_most: number } } }).compliance.runtime.usd_at_most).toBe(6);
+  });
+
   it("gives no cost figure before the first run, rather than a guess", () => {
     const { out } = node("estimate-spend.mjs", [...FIXED_REPO, "--json"], { noGh: true });
     const r = JSON.parse(out) as { model_usd_per_month: number | null; actions_minutes_per_month: number | null; notes: string[] };
