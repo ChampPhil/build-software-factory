@@ -15,10 +15,10 @@ import type { Summary } from "./talk";
 import { GitHubClient, GitHubHttpError, type Auth, type PullSummary, type IssueSummary, type PullDetail, type PullFile, type CheckRunSummary, type WorkflowSummary, type WorkflowRunSummary } from "./github";
 import type { IssueComment } from "./questions";
 import { demoFetch, isDemo } from "./demo";
-import { overlayDecisions, correctionCandidates, correctionsOf } from "./corrections";
+import { parseAudit, parseGuardrailList, type GardenAudit, type GuardrailEntry } from "./guardrails";
 import type {
-  IndexFile, LedgerFile, LiveFile, ActivityDoc, RunFile, BaselinesFile, CoverageFile, CandidatesFile,
-  ReviewFile, StoredRoleReport, DecisionsFile, WorkItemDoc, StandingGoalsFile, LedgerOpenItem, RepoBlock,
+  IndexFile, LedgerFile, LiveFile, ActivityDoc, RunFile, BaselinesFile, CoverageFile,
+  ReviewFile, StoredRoleReport, WorkItemDoc, StandingGoalsFile, LedgerOpenItem, RepoBlock,
 } from "./types";
 
 /**
@@ -203,43 +203,28 @@ export function useLive(client: GitHubClient | null, version = 0): Loaded<readon
 }
 
 export function useGuardrails(client: GitHubClient | null): Loaded<{
+  /** The list, or null when the repository has none yet. */
+  readonly list: readonly GuardrailEntry[] | null;
   readonly baselines: BaselinesFile | null;
   readonly coverage: CoverageFile | null;
-  readonly candidates: CandidatesFile | null;
+  /** The last whole-codebase check, or null when none has run. */
+  readonly audit: GardenAudit | null;
 }> {
   const load =
     client === null
       ? null
       : async () => {
-          // The rules, baselines and candidates are files in the repo, changed by
-          // reviewed PRs; only what people decided about candidates is on the data ref.
-          const [baselines, coverage, candidates, decisions] = await Promise.all([
+          // The list, the old cases and the coverage floor are files in the repo, changed by reviewed
+          // PRs. The last audit is the factory's own record, on the data ref.
+          const [listFile, baselines, coverage, audit] = await Promise.all([
+            client.textFromRepo(".factory/guardrails/guardrails.yaml"),
             client.fileFromRepo<BaselinesFile>(".factory/guardrails/baselines.json"),
             client.fileFromRepo<CoverageFile>(".factory/guardrails/coverage.json"),
-            client.fileFromRepo<CandidatesFile>(".factory/guardrails/candidates.json"),
-            client.fileFromRef<DecisionsFile>("guardrails/candidate-decisions.json"),
+            client.fileFromRef<unknown>("garden/audit.json"),
           ]);
-          return { baselines, coverage, candidates: overlayDecisions(candidates, decisions) };
+          return { list: parseGuardrailList(listFile?.text ?? null), baselines, coverage, audit: parseAudit(audit) };
         };
   return usePolled(load, 60_000, [client?.repo]);
-}
-
-/**
- * The corrections the factory has hardened against, newest first, each with the
- * words that started it. Reads the hardening work items the ledger knows
- * about; a merged item's pipeline is only in its own file, so the most recent
- * few are opened.
- */
-export function useCorrections(client: GitHubClient | null, ledger: LedgerFile | null): Loaded<readonly WorkItemDoc[]> {
-  const ids = ledger === null ? null : correctionCandidates(ledger.open, ledger.recent);
-  const load =
-    client === null || ids === null
-      ? null
-      : async () => {
-          const docs = await Promise.all(ids.map((id) => client.fileFromRef<WorkItemDoc>(`work-items/${id}.json`)));
-          return correctionsOf(docs.filter((d): d is WorkItemDoc => d !== null));
-        };
-  return usePolled(load, 60_000, [client?.repo, ids?.join(",")]);
 }
 
 /**

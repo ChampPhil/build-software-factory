@@ -100,31 +100,29 @@ Home is the review queue: everything that needs this user, oldest first, grouped
 | Group | Item | Actions |
 | --- | --- | --- |
 | **PRs to approve** | Draft PRs in pipelines with auto-merge off, any PR the weakening check flagged, and runner upgrade PRs (with the release notes) | Open review · Approve · Request changes |
-| **Hardened from corrections / Guardrail candidates** | Guardrails lists each hardening change with the correction that created it; Home shows pending candidates with Accept/Reject (sent through the intake workflow, since the browser can't write the data ref) | Accept · Reject |
+| **Guardrails waiting for you** | Proposed guardrails (status `proposed` in `.factory/guardrails/guardrails.yaml`): the rule, why, and where it came from. Sent through the intake workflow, since the browser can't write the data ref | Turn it on · Not a guardrail |
 | **Practices to approve** | Definition PRs from `/practice` comments: the practice a person declared, and the comment it came from | Approve · Reject |
 | **Escalations** | Work the factory couldn't finish, with its best guess at the blocker | Give guidance · Take over · Close |
 | **Questions** | The one question triage asked before starting, quoted from the issue, with how long it has waited. Questions never time out | Answer box (posts the comment as the signed-in person, which restarts the item) |
-| **Guardrail candidates** | New candidates from local sessions or `bsf contribute-corrections` | Accept · Reject |
 | **Outside requests** | Issues from untrusted authors, and issues created by an integration's bot (Linear, Sentry), waiting for `factory:accept` | Accept · Ignore |
 
 **PR review view** (opened from Home or a run): the PR body's evidence first (screenshots, clips, before/after), then gate results, the spec, and only then a collapsed diff. Approve and Request changes sit at the top and bottom.
 
 **Work items** (`/work`): every work item with source, pipeline, status, cost and links to its runs and PR; for each open item the chief of staff's decision and reason (or "moved by a person"), its goal and what it will be checked against, and a one-click **Change pipeline** while work has not started; a line showing how many routed requests a person moved; filters by status and source; duplicates shown linked to their original.
 
-**Factory** (`/factory`) also has **Standing goals**: what to lean toward for a while, added with an optional lane and removed with one click. Both this and Change pipeline go through the factory's intake workflow, like candidate decisions, so only people with write access can use them.
+**Factory** (`/factory`) also has **Standing goals**: what to lean toward for a while, added with an optional lane and removed with one click. Both this and Change pipeline go through the factory's intake workflow, like guardrail decisions, so only people with write access can use them.
 
 **Sessions** (`/sessions`): captured local agent sessions with harness, author, branch, linked PR, and the corrections extracted from each. When capture is off (a public repo without the private data repo), the page says why and links to the setting.
 
 ## Guardrails
 
-One page showing how strict the codebase is and how cleanup is going.
+One page for the rules the code must keep. It reads the one list, `.factory/guardrails/guardrails.yaml`, from the default branch, and says everything by effect, never by internal name.
 
-- **Summary row:** number of rules by base kind, rules still baselined, coverage floor, skips used vs. cap, candidates pending.
-- **Rules table:** rule name, plain-language description, base kind, source (universal, codebase pattern, mined correction, hardening), date added, current violations, and the PR that added it. Clicking a rule shows its proof (bad example caught, good example passed) and the corrections it came from.
-- **Cleanup progress:** for each baselined rule, a bar from the count at setup to zero, with the gardening PRs that brought it down.
-- **Coverage:** total coverage over time against the floor, and coverage per feature folder (lowest first).
-- **Candidates:** pending candidates with occurrences, sources, an example quote and the proposed fix; accept or reject in place.
-- **Hardening history:** every hardening PR, newest first, with the problem class it eliminated.
+- **Waiting for you:** proposed guardrails with the rule, why, where it came from and where it applies. Turn it on or turn it down in place.
+- **In force:** the active guardrails in four groups: "Checked on every change" (static), "Proven by a checker" (formal), "Checked by using the app" (runtime) and "Rules the code must live by" (prose). Each row shows the rule, where it applies, where it came from, and how many old cases are left for it. Remove asks the factory for a change to review.
+- **Old cases to clear:** what `baselines.json` still holds, by rule. The number can only go down.
+- **Last check of the whole codebase:** read from `garden/audit.json` on the data ref (`garden-audit/1`): how many files were checked against the current list and how many parts of the app were tried. It says "Not yet audited" when the file is absent or unreadable.
+- **Coverage** and the factory's **self-review** (the scheduled reviews, with Run a review now).
 
 ## Improvement: scheduled reviews
 
@@ -193,7 +191,7 @@ Every change the dashboard makes is a normal GitHub action taken as the signed-i
 | Approve / request changes | Submits a PR review as the user |
 | Answer a triage question, give guidance | Posts a comment on the issue or PR |
 | Accept an outside request | Adds the `factory:accept` label |
-| Accept / reject a guardrail candidate | Opens a PR updating `candidates.json` (hardening then installs accepted ones) |
+| Turn on / turn down a proposed guardrail | Dispatches the intake workflow with `kind` `guardrail_accept` or `guardrail_reject` and the guardrail's id as the title |
 | Change a setting (budget, shares, merge by itself, cleanup PRs and time) | Opens a pull request labelled `factory:settings` with the change (and, for the cleanup time, the one cron line of the cleanup workflow), waits for the `factory/policy` check, merges it as the user, and deletes the branch |
 | Ask the factory | Creates an issue labelled `factory:ask` |
 | Add or remove a standing goal, change a request's pipeline | Dispatches the intake workflow with a `kind` |

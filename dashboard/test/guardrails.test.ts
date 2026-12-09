@@ -1,78 +1,112 @@
 import { describe, expect, it } from "vitest";
-import { belowPromotionBar, enforcedOutright, guardrailTitle, needsReview, sourceCaption, sourceSentence } from "../lib/guardrails";
-import { failedAttempts, hardeningOutcomes, paceSentence } from "../lib/spend";
+import { auditSummary, groupByKind, oldCasesFor, oldCasesTotal, originWords, parseAudit, parseGuardrailList, proposedOf, scopeWords } from "../lib/guardrails";
+import type { BaselinesFile } from "../lib/types";
 
-type C = Parameters<typeof belowPromotionBar>[0] & { proposed_fix: "context" | "static_rule" | "verification" | "api_change" };
-const cand = (over: Partial<C> = {}): C => ({ problem_class: "Always use apiClient instead of fetch in src/api.", sources: [{ kind: "review_comment", quote: "Please always use apiClient instead of fetch in src/api/." }], occurrences: 3, proposed_fix: "static_rule", ...over });
+const LIST = [
+  "schema: guardrails/1",
+  "guardrails:",
+  "  - id: no-raw-rounding",
+  "    kind: static",
+  "    title: Money is rounded in one place",
+  "    rule: Round money only through the helper.",
+  "    scope: [src/**]",
+  "    why: Totals once differed.",
+  "    origin: hardening",
+  "    status: active",
+  "    tool: { id: eslint, rule: money/no-raw-rounding }",
+  "  - id: cart-matches",
+  "    kind: runtime",
+  "    title: Cart matches receipt",
+  "    rule: The totals agree.",
+  "    scope: [Checkout]",
+  "    why: A gap was seen.",
+  "    origin: setup",
+  "    status: proposed",
+  "  - id: plain-words",
+  "    kind: prose",
+  "    title: Plain words",
+  "    rule: Short words.",
+  "    why: Asked for.",
+  "    origin: practice",
+  "    status: active",
+  "  - kind: static",
+  "    title: no id, skipped",
+  "  - id: odd-kind",
+  "    kind: mystery",
+  "  - just a string",
+].join("\n");
 
-describe("the rule leads, the person's words are its source", () => {
-  it("shows the rule, not the quote, when the record has one", () => {
-    const c = cand({ problem_class: "this is jargon", sources: [{ kind: "agent_chat", quote: "this is jargon", at: "2026-12-01T09:00:00Z" }] });
-    expect(guardrailTitle({ ...c, rule: "Plain English in anything a person reads" })).toBe("Plain English in anything a person reads.");
-    expect(guardrailTitle({ ...c, rule: "  " })).not.toBe("");
-    expect(sourceCaption(c)).toBe("from your chat on Dec 1");
+describe("reading the guardrail list", () => {
+  it("keeps the entries it understands and skips the rest", () => {
+    const list = parseGuardrailList(LIST)!;
+    expect(list.map((g) => g.id)).toEqual(["no-raw-rounding", "cart-matches", "plain-words"]);
+    expect(list[0]?.toolRule).toBe("money/no-raw-rounding");
+    expect(list[1]?.toolRule).toBeNull();
+    expect(list[2]?.scope).toEqual([]);
   });
-  it("says where other kinds of rule came from, and nothing when it cannot", () => {
-    expect(sourceCaption({ sources: [{ kind: "review_comment", pr: 52 }] })).toBe("from a review comment on pull request 52");
-    expect(sourceCaption({ sources: [{ kind: "revert" }], first_seen: "2026-11-30T00:00:00Z" })).toBe("from a change that was undone on Nov 30");
-    expect(sourceCaption({ sources: [{ kind: "prose_rule" }] })).toBe("from a rule written in the repository");
-    expect(sourceCaption({ sources: [] })).toBeNull();
-    expect(sourceCaption({ sources: [{ kind: "mystery" }] })).toBeNull();
+
+  it("returns null when there is no readable list", () => {
+    expect(parseGuardrailList(null)).toBeNull();
+    expect(parseGuardrailList("guardrails: [unclosed")).toBeNull();
+    expect(parseGuardrailList("something: else")).toBeNull();
+    expect(parseGuardrailList("")).toBeNull();
+  });
+
+  it("puts active entries in their kind and proposed ones aside", () => {
+    const list = parseGuardrailList(LIST)!;
+    expect(groupByKind(list).map((g) => [g.kind.id, g.items.length])).toEqual([["static", 1], ["prose", 1]]);
+    expect(proposedOf(list).map((g) => g.id)).toEqual(["cart-matches"]);
+  });
+
+  it("names each kind by its effect, with no internal words", () => {
+    const labels = groupByKind(parseGuardrailList(LIST)!).map((g) => g.kind.label);
+    expect(labels).toEqual(["Checked on every change", "Rules the code must live by"]);
+  });
+
+  it("says where an entry came from and where it applies", () => {
+    expect(originWords("hardening")).toBe("Added after a mistake was corrected");
+    expect(originWords("nonsense")).toBe("");
+    expect(scopeWords({ kind: "static", scope: [] })).toBe("Everywhere");
+    expect(scopeWords({ kind: "runtime", scope: ["Checkout"] })).toBe("Parts of the app: Checkout");
+    expect(scopeWords({ kind: "static", scope: ["a", "b", "c", "d", "e"] })).toBe("Files: a, b, c and 2 more");
   });
 });
 
-describe("guardrail rows", () => {
-  it("never shows a cut-off fragment as a title", () => {
-    expect(guardrailTitle(cand({ problem_class: "must reflect **real** tenant data and" }))).toBe("Static check from 3 remarks");
-    expect(guardrailTitle(cand({ problem_class: "and the", occurrences: 1, proposed_fix: "context" }))).toBe("Written practice from one remark");
-    expect(guardrailTitle(cand())).toBe("Always use apiClient instead of fetch in src/api.");
-    expect(guardrailTitle(cand({ problem_class: "x ".repeat(100) }))).toMatch(/^Static check/);
+describe("old cases left", () => {
+  const baselines: BaselinesFile = {
+    schema: "baselines/1",
+    rules: { "money/no-raw-rounding": { count: 3 }, done: { count: 0, retired: true }, "also-retired": { count: 5, retired: true }, other: { count: 4 } },
+  };
+  it("ties a rule to its count by the tool's rule name", () => {
+    expect(oldCasesFor({ toolRule: "money/no-raw-rounding" }, baselines)).toBe(3);
+    expect(oldCasesFor({ toolRule: "also-retired" }, baselines)).toBe(0);
+    expect(oldCasesFor({ toolRule: "unknown" }, baselines)).toBeNull();
+    expect(oldCasesFor({ toolRule: null }, baselines)).toBeNull();
+    expect(oldCasesFor({ toolRule: "x" }, null)).toBeNull();
   });
-  it("shows the source sentence whole, masked, or not at all", () => {
-    expect(sourceSentence(cand())).toBe("Please always use apiClient instead of fetch in src/api/.");
-    expect(sourceSentence(cand({ sources: [{ kind: "x", quote: "this is shit and you must never do that again." }] }))).toContain("s***");
-    expect(sourceSentence(cand({ sources: [{ kind: "x", quote: "use the" }] }))).toBeNull();
-    expect(sourceSentence(cand({ sources: [{ kind: "x" }] }))).toBeNull();
-    const long = `Always run the formatter before committing. ${"More detail follows here. ".repeat(20)}`;
-    expect(sourceSentence(cand({ sources: [{ kind: "x", quote: long }] }))).toBe("Always run the formatter before committing.");
-  });
-  it("states per row whether it is enforced outright", () => {
-    expect(enforcedOutright({ proposed_fix: "static_rule" })).toBe(true);
-    expect(enforcedOutright({ proposed_fix: "api_change" })).toBe(true);
-    expect(enforcedOutright({ proposed_fix: "context" })).toBe(false);
+  it("adds up what is left, ignoring rules with none left", () => {
+    expect(oldCasesTotal(baselines)).toBe(7);
+    expect(oldCasesTotal(null)).toBe(0);
   });
 });
 
-describe("the promotion bar for the review list", () => {
-  it("passes an instruction that is specific, scoped and repeated", () => {
-    expect(belowPromotionBar(cand())).toEqual([]);
-    expect(needsReview(cand())).toBe(false);
+describe("the last audit", () => {
+  const raw = { schema: "garden-audit/1", commit: "abcdef1234567", list_version: 4, files: { "a.ts": { hash: "h", list_version: 4 }, "b.ts": { hash: "h", list_version: 3 } }, parts: { Cart: "abcdef1" } };
+  it("says it has not run when there is no record, or the record is not an audit", () => {
+    expect(auditSummary(null).said).toMatch(/^Not yet audited/);
+    expect(parseAudit(null)).toBeNull();
+    expect(parseAudit("text")).toBeNull();
+    expect(parseAudit({ schema: "other/1" })).toBeNull();
   });
-  it("names what a weak one lacks, and treats missing data as needing review", () => {
-    const weak = cand({ problem_class: "that looks off?", sources: [], occurrences: 1 });
-    expect(belowPromotionBar(weak)).toEqual(["instruction", "specific", "scoped", "repeated"]);
-    expect(belowPromotionBar(weak, true)).not.toContain("repeated");
-    expect(needsReview(cand({ sources: [], problem_class: "" }))).toBe(true);
+  it("counts files checked against the current list", () => {
+    const s = auditSummary(parseAudit(raw));
+    expect([s.files, s.current, s.parts]).toEqual([2, 1, 1]);
+    expect(s.said).toBe("1 of 2 files were checked against today's list at change abcdef1. 1 is waiting for the next pass.");
   });
-});
-
-describe("spend wording", () => {
-  it("says when the budget runs out and what happens", () => {
-    expect(paceSentence(true, 14, "$82.00")).toBe("At this pace the budget runs out around day 14, and runs stop until the next month.");
-    expect(paceSentence(false, null, "$20.00")).toBe("At this pace the month ends near $20.00.");
-  });
-  it("finds the failed attempts that explain the pace, costliest first", () => {
-    const f = failedAttempts([{ id: "a", outcome: "failed", cost_usd: 1 }, { id: "b", outcome: "merged", cost_usd: 9 }, { id: "c", outcome: "stalled", cost_usd: 3 }, { id: "d", outcome: "failed", cost_usd: 2.26 }, { id: "e", outcome: "failed", cost_usd: 0 }], 2);
-    expect(f.top.map((r) => r.id)).toEqual(["c", "d"]);
-    expect(f.count).toBe(3);
-    expect(f.lostUsd).toBe(6.26);
-  });
-  it("puts each hardening item's outcome next to its cost", () => {
-    const o = hardeningOutcomes([
-      { id: "r1", work_item: "w1", pipeline: "hardening", outcome: "merged", cost_usd: 0.5, pr: 9 },
-      { id: "r2", work_item: "w2", pipeline: "hardening", outcome: "failed", cost_usd: 0.49 },
-      { id: "r3", work_item: "w3", pipeline: "product_work", outcome: "merged", cost_usd: 2 },
-    ] as never);
-    expect(o.map((x) => [x.id, x.outcome])).toEqual([["r1", "merged in #9"], ["r2", "failed, no change merged"]]);
+  it("copes with missing or odd fields", () => {
+    const a = parseAudit({ schema: "garden-audit/1", files: [1, 2], parts: { A: 5 } })!;
+    expect(a.files).toEqual({});
+    expect(a.parts).toEqual({ A: "" });
+    expect(auditSummary(a).said).toBe("The whole codebase was last checked.");
   });
 });

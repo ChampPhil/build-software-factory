@@ -65,7 +65,7 @@ describe("a block that covers the repo", () => {
       { work_item: "wi_b", pipeline: "gardening", status: "running", priority: "normal", created_at: "x" },
     ],
   } as never;
-  const base = { ledger, pulls: [], issues: [], candidates: [] };
+  const base = { ledger, pulls: [], issues: [], proposed: [] };
 
   it("lists every request waiting to start under Waiting on you, as held by the account", () => {
     const needs = needsFrom({ ...base, repoBlock: repo });
