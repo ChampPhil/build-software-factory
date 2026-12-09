@@ -1051,3 +1051,53 @@ describe("a later attempt continues on the work item's pull request", () => {
     });
   }
 });
+
+describe("every role that builds, plans, briefs or verifies is told what the code must keep", () => {
+  // The guardrail list is only worth having if the agent that changes code has read it. A trusted step
+  // writes the briefing before the agent starts, so no agent has to be trusted to go and look.
+  const front = (f: string): { "pre-agent-steps": { name: string; run?: string }[] } =>
+    parseYaml((readFileSync(join(ROOT, "templates/workflows", f), "utf8").replace(/\r\n/g, "\n").split("\n---")[0] ?? "").replace(/^---\n/, "")) as { "pre-agent-steps": { name: string; run?: string }[] };
+  const roles = [
+    ["factory-role-builder.md", "builder"],
+    ["factory-role-builder-host.md", "builder"],
+    ["factory-role-hardener.md", "hardener"],
+    ["factory-role-spec.md", "spec"],
+    ["factory-role-briefer.md", "briefer"],
+    ["factory-role-verifier.md", "verifier"],
+    ["factory-role-verifier-host.md", "verifier"],
+  ] as const;
+
+  for (const [file, role] of roles) {
+    it(`${file} writes the briefing for the ${role} before the agent starts`, () => {
+      const steps = front(file)["pre-agent-steps"];
+      const at = steps.findIndex((s) => new RegExp(`^bsf guardrails brief --role ${role}\\b`).test(s.run ?? ""));
+      expect(at, "no step writes the briefing").toBeGreaterThanOrEqual(0);
+      // The trusted runner is on the path by then, and nothing from a pull request's branch has run.
+      expect(steps.slice(0, at).some((s) => /bsf.*--version/.test(s.run ?? ""))).toBe(true);
+      // The agent's work item is fetched first where the briefing reads it.
+      if (/--work-item/.test(steps[at]!.run ?? "")) {
+        expect(steps.slice(0, at).some((s) => /bsf fetch-work-item/.test(s.run ?? ""))).toBe(true);
+      }
+    });
+
+    it(`${file}'s prompt tells the ${role} to read the briefing and comply`, () => {
+      const prompt = promptOf(file);
+      expect(prompt).toContain("/tmp/gh-aw/agent/bsf/guardrails.md");
+      expect(prompt).toMatch(/must (comply|respect|keep)|respect all of it|comply with all of it/);
+    });
+  }
+
+  it("the builder and the hardener are told to change a proof in the same pull request as the code it covers", () => {
+    for (const f of ["factory-role-builder.md", "factory-role-hardener.md"]) {
+      expect(promptOf(f)).toContain("change the proof in the same pull request");
+      expect(promptOf(f)).toContain("Proof still holds");
+    }
+  });
+
+  it("the verifier is told every guardrail check needs an answer with a reason", () => {
+    const prompt = promptOf("factory-role-verifier.md");
+    expect(prompt).toContain('start with "Guardrail check:"');
+    for (const word of ["`holds`", "`broken`", "`not_checked`"]) expect(prompt).toContain(word);
+    expect(prompt).toMatch(/Never leave one out/);
+  });
+});

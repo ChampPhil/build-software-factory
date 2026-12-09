@@ -7,6 +7,8 @@ import { OUTPUT_ROLES, REGISTRY, checkRole, formatFaults, registeredPaths, type 
 import { MAX_BLOCKS, checkCommand, hookAnswer } from "../src/commands/check-command.js";
 import { keepValidParts, fitReport } from "../src/commands/pr-report.js";
 import { SCHEMA_DIR, type SchemaName } from "../src/lib/schema.js";
+import { parseGuardrails } from "../src/lib/guardrails.js";
+import { GUARDRAIL_CHECK_PREFIX } from "@bsf/shared";
 import { roleText } from "./helpers/role-text.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -349,5 +351,58 @@ describe("a text that cannot be made to fit is not kept silently", () => {
     expect(r.unresolved).toEqual([]);
     expect(r.rewritten.join(" ")).toContain("Problem 1's what");
     expect((r.report.problems![0] as { what: string }).what).toHaveLength(1499);
+  });
+});
+
+describe("bsf check and the guardrail list", () => {
+  const list = parseGuardrails(`schema: guardrails/1
+guardrails:
+  - id: claim-limit
+    kind: formal
+    title: Claim limit
+    rule: Never more than N claims.
+    scope: ["src/claims/**"]
+    why: Money.
+    origin: setup
+    status: active
+    spec: .factory/guardrails/formal/claim-limit
+    covers: ["src/claims/**"]
+    command: node check.mjs
+    time_limit_s: 20
+    seeded_violation: seeded
+`);
+  const deps = (changed: string[] | null) => ({ guardrails: () => list, changed: () => changed });
+
+  it("lists a covered file whose proof did not change, for the builder to confirm or fix", async () => {
+    put("report/report.json", goodReport);
+    const what = (await checkRole("builder", root, deps(["src/claims/x.ts"]))).map((f) => f.what).join("\n");
+    expect(what).toContain('src/claims/x.ts is covered by the proof "Claim limit"');
+    expect(what).toContain("Proof still holds");
+  });
+
+  it("is satisfied when the proof changed too, or when the report says the proof still holds and why", async () => {
+    put("report/report.json", goodReport);
+    const withProof = (await checkRole("builder", root, deps(["src/claims/x.ts", ".factory/guardrails/formal/claim-limit/model.tla"]))).map((f) => f.what).join("\n");
+    expect(withProof).not.toContain("is covered by the proof");
+    put("report/report.json", { ...goodReport, focus: [{ title: "Proof still holds: Claim limit", detail: "Only a log line changed; the count is untouched." }] });
+    const said = (await checkRole("builder", root, deps(["src/claims/x.ts"]))).map((f) => f.what).join("\n");
+    expect(said).not.toContain("is covered by the proof");
+  });
+
+  it("asks nothing when no formal guardrail covers the change, or the changed files cannot be told", async () => {
+    put("report/report.json", goodReport);
+    expect((await checkRole("builder", root, deps(["src/other.ts"]))).map((f) => f.what).join("\n")).not.toContain("is covered by the proof");
+    expect((await checkRole("builder", root, deps(null))).map((f) => f.what).join("\n")).not.toContain("is covered by the proof");
+  });
+
+  it("holds the verifier to an answer for every guardrail check, like any promise", async () => {
+    const check = `${GUARDRAIL_CHECK_PREFIX}Sign-up works. Do: Open sign-up. Then this must be true: Welcome page shows.`;
+    put("spec.json", { promises: ["It works", check] });
+    put("media/report.json", goodReport);
+    const what = (await checkRole("verifier", root)).map((f) => f.what).join("\n");
+    expect(what).toContain("Guardrail check: Sign-up works");
+    expect(what).toContain("has no answer");
+    put("media/report.json", { ...goodReport, answers: [...goodReport.answers, { promise: check, answer: "not_checked", why: "the sign-up page would not load" }] });
+    expect((await checkRole("verifier", root)).map((f) => f.what).join("\n")).not.toContain("has no answer");
   });
 });

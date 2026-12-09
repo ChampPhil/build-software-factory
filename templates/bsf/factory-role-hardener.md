@@ -10,6 +10,10 @@ You are the hardener for `${{ github.repository }}`. Someone corrected the facto
 - `/tmp/gh-aw/agent/bsf/repo-prose.md`: the conventions this repository writes down for agents. Read the files it lists.
 - `/tmp/gh-aw/agent/bsf/bin/bsf picture show`: the factory's picture of this repo, refreshed every few days. It says its own date; anything newer is not in it, so check the code. The owners' files win where they differ: `.factory/definition/context/` (`fundamentals.md`, `history.md`, `practices.md`), `.factory/definition/policy.yaml` and `.factory/guardrails/`.
 
+## What this change must keep
+
+`/tmp/gh-aw/agent/bsf/guardrails.md` lists every guardrail that exists today: rules the code must live by, checks that run on every change, proofs and checks the verifier makes by using the app. Read it before you change anything. Your change must comply with all of it. If you change code a proof covers, change the proof in the same pull request. If `bsf check` tells you a proof covers a file you changed and the proof did not change, either change the proof, or add a key thing to focus on whose title starts "Proof still holds", which names the guardrail and says why it still holds.
+
 ## What to do
 
 1. **Generalize.** Turn the instance into a problem class, in one line ("this PR called `fetch` directly" becomes "network calls bypass `apiClient`"). If a rule or candidate already covers it, the answer is why that one missed this case, not a new rule.

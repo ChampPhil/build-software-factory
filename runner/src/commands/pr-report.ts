@@ -772,6 +772,7 @@ export function renderReport(input: RenderInput): Rendered {
   if (overview.failed.length > 0) head.push(`### Failed (${overview.failed.length})`, "", ...overview.failed.map((l) => `- ${l}`), "");
   if (overview.notChecked.length > 0) head.push(`### Not checked (${overview.notChecked.length})`, "", ...overview.notChecked.map((l) => `- ${l}`), "");
   if (overview.count !== null) head.push(`**${overview.count}.**`, "");
+  if (overview.guardrailCount !== null) head.push(`**${overview.guardrailCount}.**`, "");
   // Said once when nothing the change made was looked at, so a reader is not left wondering.
   for (const r of input.reports) if (r.acceptance?.status === "skipped" && r.acceptance.note !== undefined) head.push(r.acceptance.note, "");
 
@@ -849,6 +850,7 @@ export function renderReport(input: RenderInput): Rendered {
 
   const folded = ["<details>", "<summary>Everything else: each promise, the proof, what to focus on and the longer breakdowns</summary>", ""];
   if (overview.details.length > 0) folded.push("### Each promise", "", ...overview.details, "");
+  if (overview.guardrailDetails.length > 0) folded.push("### Each guardrail check", "", ...overview.guardrailDetails, "");
   const headText = head.join("\n");
   const tailText = `${tail.join("\n")}\n</details>`;
   const foldedHead = folded.join("\n");

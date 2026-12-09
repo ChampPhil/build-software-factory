@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { GUARDRAIL_CHECK_PREFIX } from "@bsf/shared";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { assertValid } from "./schema.js";
 import { matchesAny } from "./ui-paths.js";
@@ -97,6 +98,40 @@ export function runtimePromises(list: GuardrailList, surfaces: readonly string[]
       `${g.title}. Do: ${(g.steps ?? []).join("; ")}. ` +
       `Then this must be true: ${(g.must_be_true ?? []).join("; ")}.`,
   }));
+}
+
+/**
+ * The runtime checks for these parts of the product, as the promises the verifier must answer.
+ *
+ * Each is a promise like any other, marked as a guardrail check, so the same
+ * code that asks for an answer to every promise asks for an answer to these.
+ */
+export function guardrailChecks(list: GuardrailList, surfaces: readonly string[]): readonly string[] {
+  return runtimePromises(list, surfaces).map((p) => `${GUARDRAIL_CHECK_PREFIX}${p.text}`);
+}
+
+/** A formal check whose covered code changed while its proof did not. */
+export interface UnsyncedProof {
+  readonly guardrail: Guardrail;
+  /** The changed files the proof covers. */
+  readonly files: readonly string[];
+}
+
+/**
+ * The formal checks a change may have left behind: some code a proof covers
+ * changed, and nothing in that proof's folder did. Whether the proof still
+ * holds is for the one who made the change to say; this only finds the cases.
+ */
+export function unsyncedProofs(list: GuardrailList, changed: readonly string[]): readonly UnsyncedProof[] {
+  const out: UnsyncedProof[] = [];
+  for (const g of activeOf(list)) {
+    if (g.kind !== "formal" || g.spec === undefined) continue;
+    const folder = `${g.spec.replace(/\/+$/, "")}/`;
+    if (changed.some((f) => f.startsWith(folder))) continue;
+    const files = changed.filter((f) => !f.startsWith(folder) && matchesAny(f, [...(g.scope ?? []), ...(g.covers ?? [])]));
+    if (files.length > 0) out.push({ guardrail: g, files });
+  }
+  return out;
 }
 
 const KIND_HEADS: Readonly<Record<GuardrailKind, string>> = {

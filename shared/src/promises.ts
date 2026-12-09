@@ -199,16 +199,36 @@ export function unexplainedEvidence(
     }));
 }
 
+/**
+ * What every check that comes from the repository's guardrail list starts with.
+ *
+ * A guardrail check is a promise like any other (the verifier must answer it,
+ * and code decides from the answer), but it is told apart so a person sees it
+ * as its own short list, and so the acceptance judge, which asks whether the
+ * request was met, leaves it out.
+ */
+export const GUARDRAIL_CHECK_PREFIX = "Guardrail check: ";
+
+/** Whether a promise is a guardrail check. */
+export const isGuardrailCheck = (promise: string): boolean => promise.startsWith(GUARDRAIL_CHECK_PREFIX);
+
+/** A guardrail check as a person reads it: without the label that marks it. */
+const plainCheck = (promise: string): string => (isGuardrailCheck(promise) ? promise.slice(GUARDRAIL_CHECK_PREFIX.length) : promise);
+
 /** The reports' own account of what was promised and what became of it. */
 export interface PromiseOverview {
   /** One line per failed item: a broken promise, or a blocking problem a retry can fix. */
   readonly failed: readonly string[];
   /** One line per promise not checked, or blocking problem that needs a person, each with why. */
   readonly notChecked: readonly string[];
-  /** "N of M promises hold: X observed directly, Y from tests only", or null when nothing was answered. */
+  /** "N of M promises hold: X observed directly, Y from tests only", or null when nothing was answered. Guardrail checks are not counted here. */
   readonly count: string | null;
-  /** Every promise with its answer, passes included, as Markdown checklist lines. */
+  /** Every promise with its answer, passes included, as Markdown checklist lines. Guardrail checks are not listed here. */
   readonly details: readonly string[];
+  /** "Guardrail checks: N of M hold", or null when the change had none. */
+  readonly guardrailCount: string | null;
+  /** Every guardrail check with its answer, as Markdown checklist lines. */
+  readonly guardrailDetails: readonly string[];
 }
 
 type OverviewReport = { readonly answers?: readonly PromiseAnswer[] | undefined; readonly problems?: readonly Problem[] | undefined };
@@ -225,9 +245,12 @@ export function promiseOverview(reports: readonly { readonly role: string; reado
   const failed: string[] = [];
   const notChecked: string[] = [];
   const details: string[] = [];
+  const guardrailDetails: string[] = [];
   let holds = 0;
   let directly = 0;
   let total = 0;
+  let guardHolds = 0;
+  let guardTotal = 0;
   // One answer per promise, whoever gave it: the worst one counts.
   const byPromise = new Map<string, { role: string; answer: PromiseAnswer }>();
   for (const r of reports) {
@@ -240,17 +263,24 @@ export function promiseOverview(reports: readonly { readonly role: string; reado
   const answered = [...byPromise.values()].map((x) => x.answer);
   for (const r of reports) {
     for (const a of answered.filter((x) => (r.report?.answers ?? []).includes(x))) {
-      total++;
+      const guard = isGuardrailCheck(a.promise);
+      const into = guard ? guardrailDetails : details;
+      const name = one(plainCheck(a.promise));
+      if (guard) guardTotal++;
+      else total++;
       if (a.answer === "holds") {
-        holds++;
-        if (a.seen === "directly") directly++;
-        details.push(`- [x] ${one(a.promise)}${said(a.evidence) ? ` — ${one(a.evidence)}` : ""} (${a.seen === "directly" ? "seen directly" : "from tests only"})`);
+        if (guard) guardHolds++;
+        else {
+          holds++;
+          if (a.seen === "directly") directly++;
+        }
+        into.push(`- [x] ${name}${said(a.evidence) ? ` — ${one(a.evidence)}` : ""} (${a.seen === "directly" ? "seen directly" : "from tests only"})`);
       } else if (a.answer === "broken") {
         failed.push(`${one(a.promise)} — ${said(a.why) ? one(a.why) : "it was found not done"}`);
-        details.push(`- [ ] ${one(a.promise)} — **Broken:** ${said(a.why) ? one(a.why) : "it was found not done"}`);
+        into.push(`- [ ] ${name} — **Broken:** ${said(a.why) ? one(a.why) : "it was found not done"}`);
       } else {
         notChecked.push(`${one(a.promise)} — ${said(a.why) ? one(a.why) : "nothing was said about why"}`);
-        details.push(`- [ ] ${one(a.promise)} — **Not checked:** ${said(a.why) ? one(a.why) : "nothing was said about why"}`);
+        into.push(`- [ ] ${name} — **Not checked:** ${said(a.why) ? one(a.why) : "nothing was said about why"}`);
       }
     }
     for (const p of r.report?.problems ?? []) {
@@ -272,5 +302,7 @@ export function promiseOverview(reports: readonly { readonly role: string; reado
     notChecked,
     count: total === 0 ? null : `${holds} of ${total} ${total === 1 ? "promise holds" : "promises hold"}: ${directly} observed directly, ${tests} from tests only`,
     details,
+    guardrailCount: guardTotal === 0 ? null : `Guardrail checks: ${guardHolds} of ${guardTotal} hold`,
+    guardrailDetails,
   };
 }

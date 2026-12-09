@@ -1,7 +1,10 @@
 import { decide, unexplainedEvidence, upgradeStoredReport, type Decision, type Problem } from "@bsf/shared";
 import { ACCEPTANCE_ROLE, type StoredAcceptance } from "../lib/acceptance.js";
+import { touchedSurfaces } from "../lib/acceptance.js";
 import { recordedNotHolding } from "../lib/evidence-manifest.js";
-import { factoryBroke } from "../lib/factory-fault.js";
+import { factoryBroke, ifBroken } from "../lib/factory-fault.js";
+import { GUARDRAILS_PATH, activeOf, guardrailChecks, listFromText, type GuardrailList } from "../lib/guardrails.js";
+import { OVERRIDE_PROFILE, loadContext } from "../lib/picture.js";
 import type { FactoryStore } from "../lib/store.js";
 import { workItemPath } from "../lib/store.js";
 import { reportPath, type Finding, type StoredReport, type Verdict } from "./pr-report.js";
@@ -52,6 +55,11 @@ export interface VerifierOutcome {
  * held to the ones of the request whose PR it rebuilds, so the old promises
  * must still hold after the rebase.
  *
+ * After those come two kinds that every piece of work gets: the standing one
+ * about tests, and the guardrail checks (the repository's runtime checks) for
+ * each part of the product the change touches. All of them are answered and
+ * decided the same way.
+ *
  * @param store - the factory's data store
  * @param item - the work item
  */
@@ -60,7 +68,49 @@ export async function promisesOf(
   item: { readonly id: string; readonly pipeline?: string; readonly pr?: number | null; readonly promises?: readonly string[] },
 ): Promise<readonly string[]> {
   const own = await ownPromises(store, item);
-  return own.length === 0 ? own : [...own, TESTS_STILL_RUN];
+  return own.length === 0 ? own : [...own, TESTS_STILL_RUN, ...(await guardrailChecksOf(store, item))];
+}
+
+/**
+ * The guardrail checks for the parts of the product a work item's pull request touches.
+ *
+ * The list is read from the default branch, so a change cannot drop a check
+ * from the list it is held to. The parts are the picture's surfaces whose
+ * files the pull request changed. When there is no pull request yet, or the
+ * list has no runtime check, there are none. A read that fails says so and
+ * adds none: the other promises are still held to.
+ */
+async function guardrailChecksOf(store: FactoryStore, item: { readonly pr?: number | null }): Promise<readonly string[]> {
+  if (typeof item.pr !== "number") return [];
+  try {
+    const gh = store.gh;
+    const branch = await gh.defaultBranch();
+    const list = listFromText(await gh.fileAtRef(GUARDRAILS_PATH, branch));
+    if (!activeOf(list).some((g) => g.kind === "runtime")) return [];
+    const profile = await gh.fileAtRef(OVERRIDE_PROFILE, branch);
+    const changed = (await gh.pullFiles(item.pr)).map((f) => f.filename);
+    const ctx = await loadContext({ data: (p) => store.data.read(p), repo: (p) => (p === OVERRIDE_PROFILE ? profile : null) }, new Date().toISOString());
+    return guardrailChecks(list, touchedSurfaces(ctx.lookAt, changed).map((x) => x.name));
+  } catch (err) {
+    return ifBroken("the repository's guardrail checks for the parts this change touches", [], "The change is held to its other promises only.")(err);
+  }
+}
+
+/**
+ * Audit mode: the checks the verifier must answer for a set of parts of the
+ * product, from the guardrail list alone. There is no work item, no pull
+ * request and no diff, so there is no promise about tests; there are only the
+ * repository's runtime checks.
+ *
+ * Gardening uses this to check the product as it stands: it writes the result
+ * as the verifier's `promises` and reads the answers back like any other run.
+ *
+ * @param list - the guardrail list
+ * @param surfaces - the names of the parts to check, as the picture names them; leave out for every part any runtime check covers
+ */
+export function auditPromises(list: GuardrailList, surfaces?: readonly string[]): readonly string[] {
+  const all = [...new Set(activeOf(list).flatMap((g) => (g.kind === "runtime" ? g.scope ?? [] : [])))];
+  return guardrailChecks(list, surfaces ?? all);
 }
 
 /**

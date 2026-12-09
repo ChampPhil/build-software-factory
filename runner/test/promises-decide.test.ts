@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contradictions, decide, promiseOverview, unexplainedEvidence, type PromiseAnswer } from "@bsf/shared";
+import { GUARDRAIL_CHECK_PREFIX, contradictions, decide, promiseOverview, unexplainedEvidence, type PromiseAnswer } from "@bsf/shared";
 import { failureKind, judged } from "../src/commands/verdict.js";
 import type { StoredReport } from "../src/commands/pr-report.js";
 
@@ -152,6 +152,35 @@ describe("promiseOverview", () => {
     expect(o.failed).toEqual(["c — nope", "cap skipped"]);
     expect(o.notChecked).toEqual(["d — no sandbox"]);
     expect(o.details).toHaveLength(5);
+  });
+});
+
+describe("guardrail checks in the overview", () => {
+  const g1 = `${GUARDRAIL_CHECK_PREFIX}Sign-up works. Do: open it. Then this must be true: it welcomes.`;
+  const g2 = `${GUARDRAIL_CHECK_PREFIX}Export works. Do: export. Then this must be true: a file.`;
+
+  it("counts them as their own list and keeps them out of the promise count", () => {
+    const o = promiseOverview([{ role: "verifier", report: { answers: [holds("a"), holds(g1), { promise: g2, answer: "broken", why: "no file" }] } }]);
+    expect(o.count).toBe("1 of 1 promise holds: 1 observed directly, 0 from tests only");
+    expect(o.guardrailCount).toBe("Guardrail checks: 1 of 2 hold");
+    expect(o.details).toHaveLength(1);
+    expect(o.guardrailDetails).toHaveLength(2);
+    expect(o.guardrailDetails[0]).toContain("Sign-up works");
+    expect(o.guardrailDetails[0]).not.toContain(GUARDRAIL_CHECK_PREFIX);
+    // A broken one still fails the change, and is still said at the top.
+    expect(o.failed).toEqual([`${g2} — no file`]);
+  });
+
+  it("has no guardrail line when the change had no guardrail check", () => {
+    const o = promiseOverview([{ role: "verifier", report: { answers: [holds("a")] } }]);
+    expect(o.guardrailCount).toBeNull();
+    expect(o.guardrailDetails).toEqual([]);
+  });
+
+  it("decides on them like any promise: an unanswered one is not a pass, a broken one fails", () => {
+    expect(decide({ promises: ["a", g1], answers: [holds("a")] }).verdict).toBe("could_not_verify");
+    expect(decide({ promises: ["a", g1], answers: [holds("a"), { promise: g1, answer: "broken", why: "w" }] }).verdict).toBe("fail");
+    expect(decide({ promises: ["a", g1], answers: [holds("a"), holds(g1)] }).verdict).toBe("pass");
   });
 });
 
