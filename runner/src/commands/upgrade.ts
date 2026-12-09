@@ -28,7 +28,11 @@ import { keptLine, mergePolicyPaths, mergeSettings, movedLine, showValue, type A
  *   pr     Open or update the one pull request, and switch on auto-merge.
  *
  * Nothing here chooses a repository's name: the place releases come from is
- * the one the installed pin workflow already names.
+ * the one the pin workflow names, and only a person can change that file. The
+ * newest release and its commit are looked up at upgrade time. The commit goes
+ * into the pull request's text, and the checks on the pull request compare
+ * every file with exactly that commit, so a tag that moves later changes
+ * nothing.
  */
 
 export const UPGRADE_BRANCH = "factory/upgrade";
@@ -73,17 +77,33 @@ export function installedVersion(root: string): string | null {
   return first === undefined || first === "" ? null : first;
 }
 
-/** Where this repository's factory was released from, read from the pin workflow the installer wrote. */
-export function pinnedSource(root: string): { readonly repo: string; readonly sha: string; readonly version: string } | null {
+/** The one repository this checkout trusts for releases, read from the pin workflow. Null when the file is missing or names none. */
+export function trustedRepository(root: string): string | null {
   const file = join(root, PIN_WORKFLOW);
   if (!existsSync(file)) return null;
-  const m = /uses:\s*([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/runner@([0-9a-f]{40})\s*#\s*(v\S+)/.exec(readFileSync(file, "utf8"));
-  return m === null ? null : { repo: m[1]!, sha: m[2]!, version: m[3]! };
+  const m = /^\s*FACTORY_REPOSITORY:\s*([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\s*$/m.exec(readFileSync(file, "utf8"));
+  return m === null ? null : m[1]!;
 }
+
+/**
+ * The line in the pull request's text that names the commit the release was
+ * taken at. The checks on the pull request read it back with the same words.
+ */
+export const RELEASE_COMMIT_LABEL = "Release commit: ";
+
+/** The commit a pull request's text names, or null. Only a full 40-letter hash counts. */
+export function releaseCommitFromBody(body: string): string | null {
+  const m = new RegExp(`^${RELEASE_COMMIT_LABEL}([0-9a-f]{40})$`, "m").exec(body.replace(/\r/g, ""));
+  return m === null ? null : m[1]!;
+}
+
+/** Said when a release is a whole number ahead: the daily upgrade does not take that step. */
+export const MAJOR_JUMP_SAY =
+  'This release changes how guardrails work, so the setup skill runs its guardrail step again: ask your coding agent to "update the software factory".';
 
 /* ---------------------------------------------------------------------- plan */
 
-export type PlanState = "no-factory" | "no-source" | "no-release" | "current" | "newer";
+export type PlanState = "no-factory" | "no-source" | "no-release" | "current" | "newer" | "major";
 
 export interface UpgradePlan {
   readonly state: PlanState;
@@ -132,27 +152,30 @@ export async function planUpgrade(opts: { readonly root: string; readonly gh: Gi
   const base = { installed, repo: null, tag: null, sha: null, openPull: null } as const;
   if (installed === null) return { ...base, state: "no-factory", say: "No factory is installed here (there is no .factory/bin/VERSION), so there is nothing to upgrade." };
   const have = parseVersion(installed);
-  const source = pinnedSource(opts.root);
+  const source = trustedRepository(opts.root);
   if (source === null || have === null) {
     return {
       ...base,
       state: "no-source",
-      say: "The factory cannot tell where its releases come from: the file .github/workflows/factory-runner-pin.yml is missing or unreadable. Run the setup skill once to put it back.",
+      say: "The factory cannot tell where its releases come from: the file .github/workflows/factory-runner-pin.yml is missing, or it does not name a repository. Run the setup skill once to put it back.",
     };
   }
   const openPull = await openUpgradePull(opts.gh);
-  const latest = await latestRelease(opts.gh, source.repo);
+  const latest = await latestRelease(opts.gh, source);
   if (latest === null) {
-    return { ...base, state: "no-release", repo: source.repo, openPull, say: `${source.repo} has no published release to upgrade to.` };
+    return { ...base, state: "no-release", repo: source, openPull, say: `${source} has no published release to upgrade to.` };
   }
   const newest = parseVersion(latest.tag)!;
   if (compareVersions(newest, have) <= 0) {
-    return { ...base, state: "current", repo: source.repo, tag: latest.tag, sha: latest.sha, openPull, say: `The factory is up to date: ${installed} is the newest release.` };
+    return { ...base, state: "current", repo: source, tag: latest.tag, sha: latest.sha, openPull, say: `The factory is up to date: ${installed} is the newest release.` };
+  }
+  if (newest.core[0] > have.core[0]) {
+    return { ...base, state: "major", repo: source, tag: latest.tag, sha: latest.sha, openPull, say: MAJOR_JUMP_SAY };
   }
   return {
     ...base,
     state: "newer",
-    repo: source.repo,
+    repo: source,
     tag: latest.tag,
     sha: latest.sha,
     openPull,
@@ -187,13 +210,15 @@ export interface UpgradeResult {
   readonly policyAdded: readonly { readonly list: string; readonly path: string }[];
   readonly workflows: WorkflowChanges;
   readonly problems: readonly string[];
+  /** The commit of the release the files came from; null when nothing was written. */
+  readonly sha: string | null;
   readonly body: string;
 }
 
 const EMPTY_WORKFLOWS: WorkflowChanges = { known: true, changed: [], added: [], removed: [] };
 
 function refuse(say: string, from: string | null, to: string | null = null): UpgradeResult {
-  return { status: "refused", say, from, to, written: [], removed: [], executable: [], moved: [], kept: [], added: [], policyAdded: [], workflows: EMPTY_WORKFLOWS, problems: [], body: "" };
+  return { status: "refused", say, from, to, written: [], removed: [], executable: [], moved: [], kept: [], added: [], policyAdded: [], workflows: EMPTY_WORKFLOWS, problems: [], sha: null, body: "" };
 }
 
 const lf = (s: string): string => s.replace(/\r\n/g, "\n");
@@ -344,14 +369,15 @@ export function settingsSection(r: Pick<DefinitionMerge, "moved" | "kept" | "add
  *
  * root: the repository's checkout.
  * release: a checkout of the factory's repository at the release (it holds `skill/`).
+ * sha: the commit that checkout is at. It goes into the pull request's text, where the checks read it.
  * dryRun: work out and report everything, write nothing.
  *
  * It writes only where the App may: never under `.github/workflows/`. A
  * release that changes a workflow file gets that said in the result (and in
  * the pull request), and the file is left for a person.
  */
-export function applyUpgrade(opts: { readonly root: string; readonly release: string; readonly dryRun?: boolean }): UpgradeResult {
-  const { root, release } = opts;
+export function applyUpgrade(opts: { readonly root: string; readonly release: string; readonly sha: string; readonly dryRun?: boolean }): UpgradeResult {
+  const { root, release, sha } = opts;
   const dry = opts.dryRun === true;
   const runnerSrc = join(release, "skill/runner");
   const assets = join(release, "skill/assets");
@@ -365,9 +391,11 @@ export function applyUpgrade(opts: { readonly root: string; readonly release: st
   const next = parseVersion(to);
   const have = parseVersion(from);
   if (next === null || have === null) return refuse(`The versions could not be read (${from} installed, ${to === "" ? "none" : to} in the release), so nothing was changed.`, from, to);
+  if (!/^[0-9a-f]{40}$/.test(sha)) return refuse("The release's commit is not a full commit hash, so nothing was changed.", from, to);
   if (compareVersions(next, have) <= 0) {
     return { ...refuse(`This repository already has ${from}; the release holds ${to}, which is not newer.`, from, to), status: "nothing" };
   }
+  if (next.core[0] > have.core[0]) return refuse(MAJOR_JUMP_SAY, from, to);
   // The runner is checked against the fingerprint its own VERSION records, so a release
   // that was cut half-way, or altered, stops here and is never packed into the repository.
   const recorded = versionLine.split(/\s+/)[1];
@@ -461,6 +489,7 @@ export function applyUpgrade(opts: { readonly root: string; readonly release: st
     policyAdded,
     workflows,
     problems,
+    sha,
     body: "",
   };
   return { ...result, body: upgradeBody(result, notes) };
@@ -529,6 +558,16 @@ export function upgradeBody(r: UpgradeResult, notes: readonly string[]): string 
       "### One thing this pull request cannot do",
       "",
       `This release also changes workflow files (${shown}${all.length > 8 ? `, and ${all.length - 8} more` : ""}). GitHub does not let the factory's App change those, so they are not in this pull request. After you merge it, run \`${SKILL_UPDATE_COMMAND}\` once on your computer, then tell your coding agent: "update the software factory". Until you do, those workflow files stay as they are.`,
+    );
+  }
+  if (r.sha !== null) {
+    out.push(
+      "",
+      "### How this pull request is checked",
+      "",
+      "The checks on this pull request fetch the release from the repository your default branch trusts, at exactly this commit, and compare every changed file with it. Do not edit this line.",
+      "",
+      `${RELEASE_COMMIT_LABEL}${r.sha}`,
     );
   }
   if (notes.length > 0) out.push("", "### What the release says", "", ...notes);

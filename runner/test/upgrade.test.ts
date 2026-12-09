@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { parse } from "yaml";
 import {
-  AUTO_MERGE_OFF, UPGRADE_BRANCH, WHAT_TO_DO_AUTO, closeUpgradePr, compareVersions, installedVersion, latestRelease, openOrUpdateUpgradePr, parseManifest, parseVersion, pinnedSource,
-  planUpgrade, upgradeBody, workflowChanges, type GitHubReader, type GitHubWriter, type UpgradeResult,
+  AUTO_MERGE_OFF, UPGRADE_BRANCH, WHAT_TO_DO_AUTO, closeUpgradePr, compareVersions, installedVersion, latestRelease, openOrUpdateUpgradePr, parseManifest, parseVersion, trustedRepository,
+  MAJOR_JUMP_SAY, RELEASE_COMMIT_LABEL, applyUpgrade, planUpgrade, releaseCommitFromBody, upgradeBody, workflowChanges, type GitHubReader, type GitHubWriter, type UpgradeResult,
 } from "../src/commands/upgrade.js";
 import { COMMAND_NEEDS } from "../src/lib/command-needs.js";
 import { REPO_ROOT } from "./helpers/role-text.js";
@@ -16,7 +16,6 @@ import { REPO_ROOT } from "./helpers/role-text.js";
  * through one `get` and one `send`.
  */
 
-const SHA = "a".repeat(40);
 const NEW_SHA = "b".repeat(40);
 
 let root: string;
@@ -30,10 +29,10 @@ function put(rel: string, text: string): void {
   writeFileSync(join(root, rel), text);
 }
 
-/** A repository with the factory installed at a version and pinned to a source. */
+/** A repository with the factory installed at a version, and the pin workflow naming the repository it trusts. */
 function installed(version: string): void {
   put(".factory/bin/VERSION", `${version} deadbeef\n`);
-  put(".github/workflows/factory-runner-pin.yml", `jobs:\n  x:\n    steps:\n      - uses: acme/factory/runner@${SHA} # v${version}\n`);
+  put(".github/workflows/factory-runner-pin.yml", "jobs:\n  trusted-source:\n    env:\n      FACTORY_REPOSITORY: acme/factory\n");
 }
 
 /** GitHub as the plan sees it: the latest release's tag, and what that tag points at. */
@@ -74,12 +73,17 @@ describe("versions", () => {
     expect(compareVersions(v("1.0.3"), v("1.0.3"))).toBe(0);
   });
 
-  it("takes the installed version from the first word of VERSION, and the source from the pin", () => {
+  it("takes the installed version from the first word of VERSION, and the repository from the pin", () => {
     expect(installedVersion(root)).toBeNull();
-    expect(pinnedSource(root)).toBeNull();
+    expect(trustedRepository(root)).toBeNull();
     installed("1.0.2");
     expect(installedVersion(root)).toBe("1.0.2");
-    expect(pinnedSource(root)).toEqual({ repo: "acme/factory", sha: SHA, version: "v1.0.2" });
+    expect(trustedRepository(root)).toBe("acme/factory");
+  });
+
+  it("reads no repository from a pin file that does not name one, or names something else", () => {
+    put(".github/workflows/factory-runner-pin.yml", "env:\n  FACTORY_REPOSITORY: not a repo\n  OTHER: acme/factory\n");
+    expect(trustedRepository(root)).toBeNull();
   });
 });
 
@@ -94,6 +98,19 @@ describe("the plan", () => {
     const plan = await planUpgrade({ root, gh: fakeGitHub({ latest: "v9.9.9" }) });
     expect(plan.state).toBe("no-source");
     expect(plan.say).toContain("factory-runner-pin.yml");
+    put(".github/workflows/factory-runner-pin.yml", "jobs: {}\n");
+    expect((await planUpgrade({ root, gh: fakeGitHub({ latest: "v9.9.9" }) })).state).toBe("no-source");
+  });
+
+  it("does not take a major jump: it says, in one line, that the setup skill runs its guardrail step again", async () => {
+    installed("1.0.3");
+    const plan = await planUpgrade({ root, gh: fakeGitHub({ latest: "v2.0.0" }) });
+    expect(plan.state).toBe("major");
+    expect(plan.say).toBe(MAJOR_JUMP_SAY);
+    expect(plan.say).toContain("changes how guardrails work");
+    expect(plan.say).not.toContain("\n");
+    // A minor or a patch step is still taken.
+    expect((await planUpgrade({ root, gh: fakeGitHub({ latest: "v1.1.0" }) })).state).toBe("newer");
   });
 
   it("does nothing when the newest release is the one installed, or older", async () => {
@@ -162,7 +179,7 @@ describe("which workflow files a release changes", () => {
 describe("the pull request text", () => {
   const result = (workflows: UpgradeResult["workflows"]): UpgradeResult => ({
     status: "applied", say: "", from: "1.0.2", to: "1.0.3", written: [".github/bsf/factory-role-spec.md", ".factory/bin/VERSION"], removed: [], executable: [],
-    moved: [], kept: [{ path: "models.verifier", label: "verifier model", value: "mine", newDefault: "theirs" }], added: [], policyAdded: [], workflows, problems: [], body: "",
+    moved: [], kept: [{ path: "models.verifier", label: "verifier model", value: "mine", newDefault: "theirs" }], added: [], policyAdded: [], workflows, problems: [], sha: NEW_SHA, body: "",
   });
 
   it("asks for one thing, Approve, and lists a setting it kept", () => {
@@ -170,6 +187,31 @@ describe("the pull request text", () => {
     expect(body).toContain("press Approve");
     expect(body).toContain("ept your choice: verifier model = mine; the new default is theirs");
     expect(body).not.toContain("npx skills update");
+  });
+
+  it("names the exact commit the checks compare with, on a line of its own that reads back", () => {
+    const body = upgradeBody(result({ known: true, changed: [], added: [], removed: [] }), []);
+    expect(body).toContain(`${RELEASE_COMMIT_LABEL}${NEW_SHA}`);
+    expect(releaseCommitFromBody(body)).toBe(NEW_SHA);
+    expect(releaseCommitFromBody(body.replace(NEW_SHA, "abc"))).toBeNull();
+    expect(releaseCommitFromBody(`see Release commit: ${NEW_SHA} here`)).toBeNull();
+    expect(upgradeBody({ ...result({ known: true, changed: [], added: [], removed: [] }), sha: null }, [])).not.toContain(RELEASE_COMMIT_LABEL);
+  });
+
+  it("is refused for a major jump and for a commit that is not a full hash, and writes nothing", () => {
+    installed("1.0.3");
+    const release = join(root, "release");
+    const put2 = (rel: string, text: string): void => {
+      mkdirSync(dirname(join(release, rel)), { recursive: true });
+      writeFileSync(join(release, rel), text);
+    };
+    put2("skill/runner/VERSION", "2.0.0 abc\n");
+    put2("skill/runner/bsf.mjs", "x\n");
+    put2("skill/assets/MANIFEST", "");
+    const major = applyUpgrade({ root, release, sha: NEW_SHA, dryRun: true });
+    expect(major).toMatchObject({ status: "refused", say: MAJOR_JUMP_SAY, written: [] });
+    put2("skill/runner/VERSION", "1.0.4 abc\n");
+    expect(applyUpgrade({ root, release, sha: "abc", dryRun: true }).status).toBe("refused");
   });
 
   it("gives one line with the exact command when workflow files changed, and never says they were updated", () => {
@@ -309,6 +351,12 @@ describe("the upgrade workflow", () => {
 
   it("pins every action to a full commit", () => {
     for (const s of steps) if (s.uses !== undefined && !s.uses.startsWith("./")) expect(s.uses, s.uses).toMatch(/@[0-9a-f]{40}\b/);
+  });
+
+  it("hands the apply step the commit the plan found, as data, so the pull request can name it", () => {
+    const apply = steps.find((s) => /bsf upgrade apply/.test(s.run ?? ""))!;
+    expect(apply.run).toContain('--sha "$SHA"');
+    expect(apply.env?.["SHA"]).toBe("${{ steps.plan.outputs.sha }}");
   });
 
   it("puts nothing a person typed into a shell command", () => {

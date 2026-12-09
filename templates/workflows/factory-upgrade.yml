@@ -76,7 +76,9 @@ jobs:
       - name: Write the new release's files into the checkout
         id: apply
         if: steps.plan.outputs.newer == 'true'
-        run: bsf upgrade apply --release .factory-release --body-file "$RUNNER_TEMP/upgrade-body.md"
+        env:
+          SHA: ${{ steps.plan.outputs.sha }}
+        run: bsf upgrade apply --release .factory-release --sha "$SHA" --body-file "$RUNNER_TEMP/upgrade-body.md"
       - name: Mint a token to open the pull request
         id: token
         if: steps.apply.outputs.changed == 'true' || steps.plan.outputs.stale_pull == 'true'

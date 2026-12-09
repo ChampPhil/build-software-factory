@@ -67,5 +67,5 @@ diff -r skill/runner /tmp/rebuilt
 
 No output from `diff` means the shipped runner is exactly the source at that
 commit. The repository's CI runs this same comparison on every pull request
-and fails if they differ. `skill/RUNNER_PIN` names the commit and tag of the
-released runner that upgrade pull requests move a repository to.
+and fails if they differ. `skill/RUNNER_PIN` holds the repository and the
+version of this release, written in the same commit as the release itself.

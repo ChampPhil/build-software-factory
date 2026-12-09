@@ -37,13 +37,12 @@ Write the factory definition and install the workflows.
    (`runner@<sha> # v0.1.0`). Nothing runs on a polling timer except nightly
    gardening, the daily review check and the daily rollup sweep.
 7. **Runner upgrades**: `install-factory.mjs` has already written
-   `factory-runner-pin.yml` and a `.github/dependabot.yml` entry for the
-   `github-actions` ecosystem, limited to the runner, with a 3-day cooldown
-   (an existing `dependabot.yml` is added to without touching the other
-   entries). **Check, do not retype:** both files exist, the entry is present,
-   and the pin line names a real release. If the install printed that no
-   release is pinned, say so in the setup summary: upgrades will not open
-   themselves until the factory publishes one.
+   `factory-runner-pin.yml`, which names the one repository releases are
+   trusted from, and nothing else. The daily upgrade workflow reads it,
+   finds the newest release and opens one pull request. An older Dependabot
+   entry for the runner is taken out of `.github/dependabot.yml` if it is
+   there. **Check, do not retype:** the pin file exists and its
+   `FACTORY_REPOSITORY` line names the factory's repository.
 8. **The local correction hook**, for the coding agents on this computer
    (Claude Code, Cursor, Pi, Kilo Code, Hermes Agent), and only if the person
    said yes to the second question at the start. It runs no factory step: it
@@ -82,6 +81,6 @@ name and fails later. Check the engine against the adapter list yourself.
   they are ready. Do not turn one on because the repository looks
   well-tested, and do not turn one on because setup pull requests merge
   themselves. Do not tell the person those switches are on.
-- **Do not overwrite an existing `dependabot.yml`.** Add to it.
+- **Do not rewrite an existing `dependabot.yml`.** The installer only takes the old runner entry out of it.
 - **Do not turn on session capture for anyone but the setup user**, who answers
   for themselves during setup.

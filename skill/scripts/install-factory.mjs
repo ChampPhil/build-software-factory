@@ -260,18 +260,22 @@ const OWNED = [
   { dir: ".github/bsf", match: () => true },
 ];
 
-// The runner upgrade path's pin (see below). skill/RUNNER_PIN holds
-// "<owner/repo> <40-hex sha> <version>" once a release is cut.
+// Where this factory's releases come from (see below). skill/RUNNER_PIN holds
+// "<owner/repo> <version>", written in the same commit as the release it names.
 const pinFile = arg("pin-file") ?? join(skill, "RUNNER_PIN");
 const PIN_WORKFLOW = ".github/workflows/factory-runner-pin.yml";
 const pinWorkflow = join(into, PIN_WORKFLOW);
-const pinText = existsSync(pinFile) ? readFileSync(pinFile, "utf8").trim() : "unreleased";
-const pin = /^([\w.-]+\/[\w.-]+) ([0-9a-f]{40}) (v\d+\.\d+\.\d+\S*)$/.exec(pinText);
+const pinText = existsSync(pinFile) ? readFileSync(pinFile, "utf8").trim() : "";
+const pin = /^([\w.-]+\/[\w.-]+) (v\d+\.\d+\.\d+\S*)$/.exec(pinText);
+if (pin === null) {
+  console.error(`${pinFile} must hold "<owner/repo> <version>", the repository this factory's releases come from. Without it the factory cannot tell where its upgrades come from.`);
+  process.exit(1);
+}
 // The release's list of what it installs, which the upgrade pull request is checked against.
 const MANIFEST = "MANIFEST";
 
 const shipped = new Set([...RUNNER_LOOSE, "runner.tgz", MANIFEST].map((f) => join(RUNNER_DEST, f)));
-if (pin !== null) shipped.add(join(PIN_WORKFLOW));
+shipped.add(join(PIN_WORKFLOW));
 for (const [src, dest] of PLAN) {
   if (!existsSync(src)) continue;
   for (const file of files(src)) shipped.add(join(dest, relative(src, file)));
@@ -431,23 +435,17 @@ else {
 }
 for (const f of RUNNER_LOOSE) put(`${RUNNER_DEST}/${f}`, readFileSync(join(runnerSrc, f)));
 if (existsSync(join(assets, MANIFEST))) put(`${RUNNER_DEST}/${MANIFEST}`, readFileSync(join(assets, MANIFEST)));
-// The runner upgrade path (docs/Architecture.md, "Upgrades open themselves"). The pin
-// workflow and the Dependabot entry exist only for a published release: a pin
-// has to name a commit that is on GitHub, and one that is not would fail every
-// run. skill/RUNNER_PIN holds "<owner/repo> <40-hex sha> <version>" once a
-// release has been cut (scripts/pin-release.mjs), and "unreleased" before.
-if (pin === null) {
-  if (!dryRun && existsSync(pinWorkflow)) rmSync(pinWorkflow);
-  console.log(
-    "no runner release is pinned yet (skill/RUNNER_PIN says \"unreleased\"), so the runner upgrade path " +
-      "(factory-runner-pin.yml and a Dependabot entry) was not installed",
-  );
-} else if (!dryRun) {
-  const [, repo, sha, version] = pin;
+// The one place the factory's releases come from (docs/Architecture.md, "Upgrades
+// open themselves"). The pin workflow names the trusted repository and nothing
+// else: the daily upgrade finds the newest release and its commit at upgrade
+// time. Only a person can change this file, because GitHub refuses the
+// factory's App anything under .github/workflows/.
+if (!dryRun) {
+  const [, repo] = pin;
   const tmpl = readFileSync(join(assets, "runner-pin/factory-runner-pin.yml"), "utf8");
-  put(PIN_WORKFLOW, withBranch(Buffer.from(tmpl.replaceAll("__RUNNER_REPO__", repo).replaceAll("__RUNNER_SHA__", sha).replaceAll("__RUNNER_VERSION__", version))));
-  console.log(`pinned the runner at ${repo}@${sha.slice(0, 12)} (${version}) in ${relative(into, pinWorkflow)}`);
-  console.log(addDependabotEntry(join(into, ".github/dependabot.yml"), repo));
+  put(PIN_WORKFLOW, withBranch(Buffer.from(tmpl.replaceAll("__RUNNER_REPO__", repo))));
+  console.log(`releases come from ${repo} (named in ${relative(into, pinWorkflow)})`);
+  console.log(removeOldDependabotEntry(join(into, ".github/dependabot.yml")));
 }
 
 // The compiled locks and the prompts they were compiled from are checked by a
@@ -470,46 +468,34 @@ if (!dryRun) {
 }
 
 /**
- * Dependabot's half: a github-actions entry limited to the runner, with a
- * cooldown so a bad or compromised release has time to be caught and pulled.
- * An existing file is added to and never rewritten: the entry is appended to
- * the end of `updates:`, and if `updates:` is not the last top-level key the
- * file is left alone and the person is told, because guessing where to put it
- * in someone else's configuration is worse than asking.
+ * An earlier release added a Dependabot entry for the runner. Upgrades now
+ * arrive through the daily upgrade pull request only, so the entry is taken out
+ * of the file. Every other entry stays, and the file is deleted only when that
+ * entry was all it held. Nothing is touched when the entry is not there.
  */
-function addDependabotEntry(path, repo) {
-  const entry = [
-    "  # Added by the factory: opens a pull request when a new runner release is",
-    "  # published. Only the runner; your other dependencies are not touched.",
-    "  - package-ecosystem: github-actions",
-    "    directory: /",
-    "    allow:",
-    `      - dependency-name: "${repo}*"`,
-    "    schedule:",
-    "      interval: daily",
-    "    cooldown:",
-    "      default-days: 3",
-    "    labels:",
-    "      - factory-runner-upgrade",
-    "    commit-message:",
-    '      prefix: "Upgrade the factory runner"',
-    "",
-  ].join("\n");
-  if (!existsSync(path)) {
-    writeFileSync(path, `version: 2\nupdates:\n${entry}`);
-    return "wrote .github/dependabot.yml";
-  }
+function removeOldDependabotEntry(path) {
+  if (!existsSync(path)) return "no old Dependabot entry to remove";
   const text = readFileSync(path, "utf8");
-  if (text.includes(`"${repo}*"`)) return ".github/dependabot.yml already has the runner entry";
-  const tops = text.split("\n").filter((l) => /^[A-Za-z_][\w-]*:/.test(l));
-  if (tops.length === 0 || !tops[tops.length - 1].startsWith("updates:")) {
-    return (
-      "left .github/dependabot.yml alone: `updates:` is not its last section, so the entry has to be added by hand. " +
-      "Copy the entry from templates/runner-pin/dependabot-entry.md in the factory's repository."
-    );
+  if (!text.includes("factory-runner-upgrade") && !text.includes("Added by the factory")) return "no old Dependabot entry to remove";
+  const nl = text.includes("\r\n") ? "\r\n" : "\n";
+  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  let start = lines.findIndex((l) => l.includes("Added by the factory"));
+  if (start < 0) {
+    start = lines.findIndex((l) => l.includes("factory-runner-upgrade"));
+    while (start > 0 && !/^ {2}- /.test(lines[start])) start--;
   }
-  writeFileSync(path, `${text.endsWith("\n") ? text : `${text}\n`}${entry}`);
-  return "added the runner entry to the existing .github/dependabot.yml (the other entries are untouched)";
+  // The entry is its comment lines, its dash line, and the lines indented under it.
+  let end = start;
+  while (end < lines.length && /^ {2}#/.test(lines[end])) end++;
+  while (end + 1 < lines.length && (lines[end + 1] === "" || /^ {4}/.test(lines[end + 1]))) end++;
+  const rest = [...lines.slice(0, start), ...lines.slice(end + 1)].join("\n");
+  const entries = rest.split("\n").filter((l) => /^ {2}- /.test(l));
+  if (entries.length === 0) {
+    rmSync(path);
+    return "removed .github/dependabot.yml, which only tracked the old runner entry";
+  }
+  writeFileSync(path, `${rest.endsWith("\n") ? rest : `${rest}\n`}`.replace(/\n/g, nl));
+  return "removed the old runner entry from .github/dependabot.yml (the other entries are untouched)";
 }
 
 // The launcher has to be executable on GitHub's Linux runners, where every

@@ -606,7 +606,7 @@ describe("factory-gates on a PR that upgrades the factory", () => {
   const doc = parseYaml(text) as { jobs: { plan: { steps: { id?: string; run?: string }[] } } };
   const script = doc.jobs.plan.steps.find((st) => st.id === "trusted")!.run!;
 
-  function runPlanStep(change: (dir: string) => void, inBase: (dir: string) => void = () => {}): string {
+  function runPlanStep(change: (dir: string) => void, inBase: (dir: string) => void = () => {}, body = ""): string {
     const dir = mkdtempSync(join(tmpdir(), "bsf-upgrade-"));
     const git = (...a: string[]) => execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", ...a], { cwd: dir });
     git("init", "-q");
@@ -630,7 +630,7 @@ describe("factory-gates on a PR that upgrades the factory", () => {
     // The step reads these two from its env: block, as it does on GitHub.
     spawnSync("bash", ["-c", script], {
       cwd: dir,
-      env: { ...process.env, EVENT_NAME: "pull_request", BASE_SHA: base, GITHUB_OUTPUT: out, GITHUB_ENV: join(dir, "env"), GITHUB_PATH: join(dir, "path"), GITHUB_STEP_SUMMARY: join(dir, "sum"), RUNNER_TEMP: join(dir, "tmp") },
+      env: { ...process.env, EVENT_NAME: "pull_request", BASE_SHA: base, PR_BODY: body, GITHUB_OUTPUT: out, GITHUB_ENV: join(dir, "env"), GITHUB_PATH: join(dir, "path"), GITHUB_STEP_SUMMARY: join(dir, "sum"), RUNNER_TEMP: join(dir, "tmp") },
     });
     return readFileSync(out, "utf8");
   }
@@ -653,19 +653,24 @@ describe("factory-gates on a PR that upgrades the factory", () => {
     }
   });
 
-  it("names the release to check against only from the base branch's pin and a plain version", () => {
+  it("names the release to check against only from the base branch's pin, the pull request's commit and a plain version", () => {
     const pin = (d: string) => {
       mkdirSync(join(d, ".github/workflows"), { recursive: true });
-      writeFileSync(join(d, ".github/workflows/factory-runner-pin.yml"), `        uses: o/factory/runner@${"a".repeat(40)} # v0.1.0\n`);
+      writeFileSync(join(d, ".github/workflows/factory-runner-pin.yml"), "jobs:\n  trusted-source:\n    env:\n      FACTORY_REPOSITORY: o/factory\n");
     };
+    const sha = "b".repeat(40);
+    const body = `Some words.\n\nRelease commit: ${sha}\n`;
     const to = (version: string) => (d: string) => writeFileSync(join(d, ".factory/bin/VERSION"), `${version} bbb\n`);
-    expect(runPlanStep(to("0.2.0-rc.1"), pin)).toMatch(/^repo=o\/factory\r?\ntag=v0\.2\.0-rc\.1$/m);
-    // No pin on the base branch, or a version that is not one: nothing to check against.
-    expect(runPlanStep(to("0.2.0"))).not.toMatch(/^tag=/m);
-    expect(runPlanStep(to("main"), pin)).not.toMatch(/^tag=/m);
+    expect(runPlanStep(to("0.2.0-rc.1"), pin, body)).toMatch(new RegExp(`^repo=o/factory\\r?\\nsha=${sha}\\r?\\ntag=v0\\.2\\.0-rc\\.1$`, "m"));
+    // No pin on the base branch, no commit in the text (or one that is not a full hash), or a version that is not one: nothing to check against.
+    expect(runPlanStep(to("0.2.0"), () => {}, body)).not.toMatch(/^tag=/m);
+    expect(runPlanStep(to("0.2.0"), pin)).not.toMatch(/^tag=/m);
+    expect(runPlanStep(to("0.2.0"), pin, "Release commit: abc123\n")).not.toMatch(/^tag=/m);
+    expect(runPlanStep(to("0.2.0"), pin, `Release commit: ${sha} and more\n`)).not.toMatch(/^tag=/m);
+    expect(runPlanStep(to("main"), pin, body)).not.toMatch(/^tag=/m);
     const releaseSteps = (doc.jobs.plan.steps as { name?: string; if?: string; run?: string; with?: Record<string, unknown> }[]);
     const fetch = releaseSteps.find((st) => st.name === "Fetch the release this upgrade says it is")!;
-    expect(fetch.with).toMatchObject({ repository: "${{ steps.trusted.outputs.repo }}", ref: "${{ steps.trusted.outputs.tag }}", path: ".factory-release", "persist-credentials": false });
+    expect(fetch.with).toMatchObject({ repository: "${{ steps.trusted.outputs.repo }}", ref: "${{ steps.trusted.outputs.sha }}", path: ".factory-release", "persist-credentials": false });
     const report = releaseSteps.find((st) => st.name === "Report factory/gates for an upgrade")!;
     expect(report.run).toContain("node .factory-release/skill/scripts/verify-upgrade.mjs");
     expect(script).toContain('git show "$BASE_SHA:.github/workflows/factory-runner-pin.yml"');
