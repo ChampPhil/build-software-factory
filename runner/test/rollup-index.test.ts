@@ -67,4 +67,27 @@ describe("the rollup on a factory that has runs", () => {
     expect(index.metrics.spend_usd).toBe(13.75);
     expect(index.recent_runs).toEqual([]);
   });
+  it("keeps what an open request is fixing, so the next night does not file the same fix again", async () => {
+    files.clear();
+    const id = "wi_01M9E9HJA30M3DKWYFNKB2R2KF";
+    files.set(`work-items/${id}.json`, JSON.stringify({
+      schema: "work-item/1", id, created_at: "2026-11-20T23:00:00Z",
+      source: { kind: "schedule_gardening", ref: null, actor: "factory", via: null }, trigger_class: "scheduled",
+      pipeline: "gardening", title: "t", body: "b", priority: "normal", fingerprint: `sha256:${"0".repeat(64)}`,
+      status: "in_review", runs: [], pr: 258, parent: null, related: [], spec: null,
+    }));
+    files.set("ledger.json", JSON.stringify({
+      schema: "ledger/1", updated_at: "2026-11-20T23:30:00Z", recent: [], merge_queue: [],
+      open: [{ work_item: id, pipeline: "gardening", status: "in_review", pr: 258, fixes: ["health-reports-ok-when-db-up"] }],
+    }));
+    const gh = { repo: "o/r", dispatchWorkflow: vi.fn(async () => undefined), get: vi.fn(async () => ({ total_count: 0 })) } as never;
+    await runRollupCommand({
+      gh, now: "2026-11-21T01:00:00Z", windowDays: 30, maxRuns: 3, runnerPin: "x", harness: "claude-code",
+      budget: { limitUsd: 100, limitMinutes: null, shares: { product_work: 0.7, gardening: 0.2, review_and_benchmarks: 0.1 }, spentUsd: {}, spentMinutes: {}, productHardStopPct: 100 },
+      guardrails: { rules: 0, baselined: 0, coverage_floor_pct: 0, proposals_pending: 0 },
+      health: {},
+    });
+    const ledger = JSON.parse(files.get("ledger.json")!);
+    expect(ledger.open[0].fixes).toEqual(["health-reports-ok-when-db-up"]);
+  });
 });
