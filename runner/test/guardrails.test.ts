@@ -118,6 +118,14 @@ describe("guardrail list", () => {
     expect(problems.join("\n")).toContain(GUARDRAILS_MD_PATH);
   });
 
+  it("a copy checked out with Windows line endings is not out of date", () => {
+    const root = mkdtempSync(join(tmpdir(), "bsf-g-"));
+    const list = { schema: "guardrails/1" as const, guardrails: [{ id: "a-rule", kind: "prose" as const, status: "active" as const, origin: "setup" as const, title: "A rule", why: "- 2026-01-01 here\n- 2026-02-02 there", rule: "Say it plainly.", files: ["README.md"] }] };
+    mkdirSync(join(root, ".factory/guardrails"), { recursive: true });
+    writeFileSync(join(root, ".factory/guardrails/GUARDRAILS.md"), renderGuardrailsMd(list as never).replace(/\n/g, "\r\n"));
+    expect(checkGuardrails(root, list as never).filter((p) => p.includes("out of date"))).toEqual([]);
+  });
+
   it("installed language packs are a catalogue: they need no list entry, and an empty list needs no copy", () => {
     const root = mkdtempSync(join(tmpdir(), "bsf-g-"));
     mkdirSync(join(root, ".factory/rules"), { recursive: true });

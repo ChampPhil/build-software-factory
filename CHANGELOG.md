@@ -27,6 +27,8 @@ Fixes found by running 2.0.0 live on a real repository. No schema changes.
   wait for one). Doctor checks every role file, and tells the owner when a
   public repository has no Actions policy that lets the factory's workflows
   start. Preflight gives up on a slow network.
+- **A guardrail copy checked out with Windows line endings** is no longer called
+  out of date.
 - **Installing the release a repository already has** no longer moves the
   owner's settings.
 - **A pull request owes every running-app check,** even one worded

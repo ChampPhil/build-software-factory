@@ -352,7 +352,7 @@ export function checkGuardrails(root: string, list: GuardrailList): readonly str
   }
   const md = join(root, GUARDRAILS_MD_PATH);
   // With no list yet there is nothing to render.
-  if (list.guardrails.length > 0 && (!existsSync(md) || readFileSync(md, "utf8") !== renderGuardrailsMd(list))) {
+  if (list.guardrails.length > 0 && (!existsSync(md) || readFileSync(md, "utf8").replace(/\r\n/g, "\n") !== renderGuardrailsMd(list))) {
     problems.push(`${GUARDRAILS_MD_PATH} is out of date; run bsf guardrails brief`);
   }
   return problems;

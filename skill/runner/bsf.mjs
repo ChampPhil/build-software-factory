@@ -17441,7 +17441,7 @@ function checkGuardrails(root, list2) {
     if (!listed.has(key)) problems.push(`${key} is configured in a tool but is not in the guardrail list`);
   }
   const md = join6(root, GUARDRAILS_MD_PATH);
-  if (list2.guardrails.length > 0 && (!existsSync2(md) || readFileSync5(md, "utf8") !== renderGuardrailsMd(list2))) {
+  if (list2.guardrails.length > 0 && (!existsSync2(md) || readFileSync5(md, "utf8").replace(/\r\n/g, "\n") !== renderGuardrailsMd(list2))) {
     problems.push(`${GUARDRAILS_MD_PATH} is out of date; run bsf guardrails brief`);
   }
   return problems;
