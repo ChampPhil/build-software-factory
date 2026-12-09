@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import type { Guardrail, GuardrailList } from "../src/lib/guardrails.js";
 import type { ToolRunResult } from "../src/lib/tools.js";
 import {
-  auditAtCommit, fixItems, formalToRun, formalViolations, itemBody, partsDue, partsThatFit, runFormal, staticViolations, waitingNote,
+  auditAtCommit, withUnplacedChecks, fixItems, formalToRun, formalViolations, itemBody, partsDue, partsThatFit, runFormal, staticViolations, waitingNote,
   EMPTY_TREE, type PartRef, type Violation,
 } from "../src/commands/garden.js";
 import type { GardenAudit } from "../src/lib/garden-audit.js";
@@ -134,6 +134,14 @@ const auditAt = (p: Record<string, string>): GardenAudit => ({ schema: "garden-a
 
 describe("which parts of the product are audited", () => {
   const withApi: GuardrailList = { ...list, guardrails: [...list.guardrails, { ...runtime, id: "api-up", title: "API answers", scope: ["api"] }] };
+
+  it("still audits a runtime check whose scope names a part the picture does not know", () => {
+    const odd: GuardrailList = { ...list, guardrails: [...list.guardrails, { ...runtime, id: "odd", scope: ["health endpoint"] }] };
+    const placed = withUnplacedChecks(odd, parts);
+    expect(partsDue(odd, placed, null, () => []).map((p) => p.name)).toContain("health endpoint");
+    expect(partsDue(odd, placed, auditAt({ "health endpoint": "x" }), () => ["app/a.ts"]).map((p) => p.name)).toContain("health endpoint");
+    expect(partsDue(odd, placed, auditAt({ "health endpoint": "x" }), () => []).map((p) => p.name)).not.toContain("health endpoint");
+  });
 
   it("audits a part never audited, and only parts that have runtime checks", () => {
     expect(partsDue(list, parts, null, () => []).map((p) => p.name)).toEqual(["web"]);

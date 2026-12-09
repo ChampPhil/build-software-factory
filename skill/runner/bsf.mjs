@@ -49,9 +49,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   mod
 ));
 
-// ../node_modules/yaml/dist/nodes/identity.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/nodes/identity.js
 var require_identity = __commonJS({
-  "../node_modules/yaml/dist/nodes/identity.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/nodes/identity.js"(exports) {
     "use strict";
     var ALIAS = /* @__PURE__ */ Symbol.for("yaml.alias");
     var DOC = /* @__PURE__ */ Symbol.for("yaml.document");
@@ -64,7 +64,7 @@ var require_identity = __commonJS({
     var isDocument = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === DOC;
     var isMap4 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === MAP;
     var isPair = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === PAIR;
-    var isScalar4 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === SCALAR;
+    var isScalar3 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === SCALAR;
     var isSeq3 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === SEQ;
     function isCollection(node) {
       if (node && typeof node === "object")
@@ -86,7 +86,7 @@ var require_identity = __commonJS({
         }
       return false;
     }
-    var hasAnchor = (node) => (isScalar4(node) || isCollection(node)) && !!node.anchor;
+    var hasAnchor = (node) => (isScalar3(node) || isCollection(node)) && !!node.anchor;
     exports.ALIAS = ALIAS;
     exports.DOC = DOC;
     exports.MAP = MAP;
@@ -101,14 +101,14 @@ var require_identity = __commonJS({
     exports.isMap = isMap4;
     exports.isNode = isNode;
     exports.isPair = isPair;
-    exports.isScalar = isScalar4;
+    exports.isScalar = isScalar3;
     exports.isSeq = isSeq3;
   }
 });
 
-// ../node_modules/yaml/dist/visit.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/visit.js
 var require_visit = __commonJS({
-  "../node_modules/yaml/dist/visit.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/visit.js"(exports) {
     "use strict";
     var identity = require_identity();
     var BREAK = /* @__PURE__ */ Symbol("break visit");
@@ -264,9 +264,9 @@ var require_visit = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/doc/directives.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/doc/directives.js
 var require_directives = __commonJS({
-  "../node_modules/yaml/dist/doc/directives.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/doc/directives.js"(exports) {
     "use strict";
     var identity = require_identity();
     var visit = require_visit();
@@ -435,9 +435,9 @@ var require_directives = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/doc/anchors.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/doc/anchors.js
 var require_anchors = __commonJS({
-  "../node_modules/yaml/dist/doc/anchors.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/doc/anchors.js"(exports) {
     "use strict";
     var identity = require_identity();
     var visit = require_visit();
@@ -505,9 +505,9 @@ var require_anchors = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/doc/applyReviver.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/doc/applyReviver.js
 var require_applyReviver = __commonJS({
-  "../node_modules/yaml/dist/doc/applyReviver.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/doc/applyReviver.js"(exports) {
     "use strict";
     function applyReviver(reviver, obj, key, val) {
       if (val && typeof val === "object") {
@@ -555,9 +555,9 @@ var require_applyReviver = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/nodes/toJS.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/nodes/toJS.js
 var require_toJS = __commonJS({
-  "../node_modules/yaml/dist/nodes/toJS.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/nodes/toJS.js"(exports) {
     "use strict";
     var identity = require_identity();
     function toJS(value, arg, ctx) {
@@ -585,9 +585,9 @@ var require_toJS = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/nodes/Node.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/nodes/Node.js
 var require_Node = __commonJS({
-  "../node_modules/yaml/dist/nodes/Node.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/nodes/Node.js"(exports) {
     "use strict";
     var applyReviver = require_applyReviver();
     var identity = require_identity();
@@ -626,9 +626,9 @@ var require_Node = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/nodes/Alias.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/nodes/Alias.js
 var require_Alias = __commonJS({
-  "../node_modules/yaml/dist/nodes/Alias.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/nodes/Alias.js"(exports) {
     "use strict";
     var anchors = require_anchors();
     var visit = require_visit();
@@ -744,9 +744,9 @@ var require_Alias = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/nodes/Scalar.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/nodes/Scalar.js
 var require_Scalar = __commonJS({
-  "../node_modules/yaml/dist/nodes/Scalar.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/nodes/Scalar.js"(exports) {
     "use strict";
     var identity = require_identity();
     var Node = require_Node();
@@ -774,9 +774,9 @@ var require_Scalar = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/doc/createNode.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/doc/createNode.js
 var require_createNode = __commonJS({
-  "../node_modules/yaml/dist/doc/createNode.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/doc/createNode.js"(exports) {
     "use strict";
     var Alias = require_Alias();
     var identity = require_identity();
@@ -849,9 +849,9 @@ var require_createNode = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/nodes/Collection.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/nodes/Collection.js
 var require_Collection = __commonJS({
-  "../node_modules/yaml/dist/nodes/Collection.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/nodes/Collection.js"(exports) {
     "use strict";
     var createNode = require_createNode();
     var identity = require_identity();
@@ -992,9 +992,9 @@ var require_Collection = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/stringify/stringifyComment.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/stringify/stringifyComment.js
 var require_stringifyComment = __commonJS({
-  "../node_modules/yaml/dist/stringify/stringifyComment.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/stringify/stringifyComment.js"(exports) {
     "use strict";
     var stringifyComment = (str4) => str4.replace(/^(?!$)(?: $)?/gm, "#");
     function indentComment(comment, indent) {
@@ -1009,9 +1009,9 @@ var require_stringifyComment = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/stringify/foldFlowLines.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/stringify/foldFlowLines.js
 var require_foldFlowLines = __commonJS({
-  "../node_modules/yaml/dist/stringify/foldFlowLines.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/stringify/foldFlowLines.js"(exports) {
     "use strict";
     var FOLD_FLOW = "flow";
     var FOLD_BLOCK = "block";
@@ -1145,9 +1145,9 @@ ${indent}${text2.slice(fold + 1, end2)}`;
   }
 });
 
-// ../node_modules/yaml/dist/stringify/stringifyString.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/stringify/stringifyString.js
 var require_stringifyString = __commonJS({
-  "../node_modules/yaml/dist/stringify/stringifyString.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/stringify/stringifyString.js"(exports) {
     "use strict";
     var Scalar = require_Scalar();
     var foldFlowLines = require_foldFlowLines();
@@ -1428,9 +1428,9 @@ ${indent}`);
   }
 });
 
-// ../node_modules/yaml/dist/stringify/stringify.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/stringify/stringify.js
 var require_stringify = __commonJS({
-  "../node_modules/yaml/dist/stringify/stringify.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/stringify/stringify.js"(exports) {
     "use strict";
     var anchors = require_anchors();
     var identity = require_identity();
@@ -1552,9 +1552,9 @@ ${ctx.indent}${str4}`;
   }
 });
 
-// ../node_modules/yaml/dist/stringify/stringifyPair.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/stringify/stringifyPair.js
 var require_stringifyPair = __commonJS({
-  "../node_modules/yaml/dist/stringify/stringifyPair.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/stringify/stringifyPair.js"(exports) {
     "use strict";
     var identity = require_identity();
     var Scalar = require_Scalar();
@@ -1685,9 +1685,9 @@ ${ctx.indent}`;
   }
 });
 
-// ../node_modules/yaml/dist/log.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/log.js
 var require_log = __commonJS({
-  "../node_modules/yaml/dist/log.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/log.js"(exports) {
     "use strict";
     var node_process = __require("process");
     function debug(logLevel, ...messages) {
@@ -1707,9 +1707,9 @@ var require_log = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/schema/yaml-1.1/merge.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/schema/yaml-1.1/merge.js
 var require_merge = __commonJS({
-  "../node_modules/yaml/dist/schema/yaml-1.1/merge.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/schema/yaml-1.1/merge.js"(exports) {
     "use strict";
     var identity = require_identity();
     var Scalar = require_Scalar();
@@ -1767,9 +1767,9 @@ var require_merge = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/nodes/addPairToJSMap.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/nodes/addPairToJSMap.js
 var require_addPairToJSMap = __commonJS({
-  "../node_modules/yaml/dist/nodes/addPairToJSMap.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/nodes/addPairToJSMap.js"(exports) {
     "use strict";
     var log = require_log();
     var merge = require_merge();
@@ -1831,9 +1831,9 @@ var require_addPairToJSMap = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/nodes/Pair.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/nodes/Pair.js
 var require_Pair = __commonJS({
-  "../node_modules/yaml/dist/nodes/Pair.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/nodes/Pair.js"(exports) {
     "use strict";
     var createNode = require_createNode();
     var stringifyPair = require_stringifyPair();
@@ -1871,9 +1871,9 @@ var require_Pair = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/stringify/stringifyCollection.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/stringify/stringifyCollection.js
 var require_stringifyCollection = __commonJS({
-  "../node_modules/yaml/dist/stringify/stringifyCollection.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/stringify/stringifyCollection.js"(exports) {
     "use strict";
     var identity = require_identity();
     var stringify2 = require_stringify();
@@ -2022,9 +2022,9 @@ ${indent}${end}`;
   }
 });
 
-// ../node_modules/yaml/dist/nodes/YAMLMap.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/nodes/YAMLMap.js
 var require_YAMLMap = __commonJS({
-  "../node_modules/yaml/dist/nodes/YAMLMap.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/nodes/YAMLMap.js"(exports) {
     "use strict";
     var stringifyCollection = require_stringifyCollection();
     var addPairToJSMap = require_addPairToJSMap();
@@ -2166,9 +2166,9 @@ var require_YAMLMap = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/schema/common/map.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/schema/common/map.js
 var require_map = __commonJS({
-  "../node_modules/yaml/dist/schema/common/map.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/schema/common/map.js"(exports) {
     "use strict";
     var identity = require_identity();
     var YAMLMap = require_YAMLMap();
@@ -2188,9 +2188,9 @@ var require_map = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/nodes/YAMLSeq.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/nodes/YAMLSeq.js
 var require_YAMLSeq = __commonJS({
-  "../node_modules/yaml/dist/nodes/YAMLSeq.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/nodes/YAMLSeq.js"(exports) {
     "use strict";
     var createNode = require_createNode();
     var stringifyCollection = require_stringifyCollection();
@@ -2304,9 +2304,9 @@ var require_YAMLSeq = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/schema/common/seq.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/schema/common/seq.js
 var require_seq = __commonJS({
-  "../node_modules/yaml/dist/schema/common/seq.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/schema/common/seq.js"(exports) {
     "use strict";
     var identity = require_identity();
     var YAMLSeq = require_YAMLSeq();
@@ -2326,9 +2326,9 @@ var require_seq = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/schema/common/string.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/schema/common/string.js
 var require_string = __commonJS({
-  "../node_modules/yaml/dist/schema/common/string.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/schema/common/string.js"(exports) {
     "use strict";
     var stringifyString = require_stringifyString();
     var string = {
@@ -2345,9 +2345,9 @@ var require_string = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/schema/common/null.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/schema/common/null.js
 var require_null = __commonJS({
-  "../node_modules/yaml/dist/schema/common/null.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/schema/common/null.js"(exports) {
     "use strict";
     var Scalar = require_Scalar();
     var nullTag = {
@@ -2363,9 +2363,9 @@ var require_null = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/schema/core/bool.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/schema/core/bool.js
 var require_bool = __commonJS({
-  "../node_modules/yaml/dist/schema/core/bool.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/schema/core/bool.js"(exports) {
     "use strict";
     var Scalar = require_Scalar();
     var boolTag = {
@@ -2387,9 +2387,9 @@ var require_bool = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/stringify/stringifyNumber.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/stringify/stringifyNumber.js
 var require_stringifyNumber = __commonJS({
-  "../node_modules/yaml/dist/stringify/stringifyNumber.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/stringify/stringifyNumber.js"(exports) {
     "use strict";
     function stringifyNumber({ format: format2, minFractionDigits, tag, value }) {
       if (typeof value === "bigint")
@@ -2414,9 +2414,9 @@ var require_stringifyNumber = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/schema/core/float.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/schema/core/float.js
 var require_float = __commonJS({
-  "../node_modules/yaml/dist/schema/core/float.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/schema/core/float.js"(exports) {
     "use strict";
     var Scalar = require_Scalar();
     var stringifyNumber = require_stringifyNumber();
@@ -2460,9 +2460,9 @@ var require_float = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/schema/core/int.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/schema/core/int.js
 var require_int = __commonJS({
-  "../node_modules/yaml/dist/schema/core/int.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/schema/core/int.js"(exports) {
     "use strict";
     var stringifyNumber = require_stringifyNumber();
     var intIdentify = (value) => typeof value === "bigint" || Number.isInteger(value);
@@ -2505,9 +2505,9 @@ var require_int = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/schema/core/schema.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/schema/core/schema.js
 var require_schema = __commonJS({
-  "../node_modules/yaml/dist/schema/core/schema.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/schema/core/schema.js"(exports) {
     "use strict";
     var map = require_map();
     var _null = require_null();
@@ -2533,9 +2533,9 @@ var require_schema = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/schema/json/schema.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/schema/json/schema.js
 var require_schema2 = __commonJS({
-  "../node_modules/yaml/dist/schema/json/schema.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/schema/json/schema.js"(exports) {
     "use strict";
     var Scalar = require_Scalar();
     var map = require_map();
@@ -2600,9 +2600,9 @@ var require_schema2 = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/schema/yaml-1.1/binary.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/schema/yaml-1.1/binary.js
 var require_binary = __commonJS({
-  "../node_modules/yaml/dist/schema/yaml-1.1/binary.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/schema/yaml-1.1/binary.js"(exports) {
     "use strict";
     var node_buffer = __require("buffer");
     var Scalar = require_Scalar();
@@ -2666,9 +2666,9 @@ var require_binary = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/schema/yaml-1.1/pairs.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/schema/yaml-1.1/pairs.js
 var require_pairs = __commonJS({
-  "../node_modules/yaml/dist/schema/yaml-1.1/pairs.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/schema/yaml-1.1/pairs.js"(exports) {
     "use strict";
     var identity = require_identity();
     var Pair = require_Pair();
@@ -2744,9 +2744,9 @@ ${cn.comment}` : item.comment;
   }
 });
 
-// ../node_modules/yaml/dist/schema/yaml-1.1/omap.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/schema/yaml-1.1/omap.js
 var require_omap = __commonJS({
-  "../node_modules/yaml/dist/schema/yaml-1.1/omap.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/schema/yaml-1.1/omap.js"(exports) {
     "use strict";
     var identity = require_identity();
     var toJS = require_toJS();
@@ -2822,9 +2822,9 @@ var require_omap = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/schema/yaml-1.1/bool.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/schema/yaml-1.1/bool.js
 var require_bool2 = __commonJS({
-  "../node_modules/yaml/dist/schema/yaml-1.1/bool.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/schema/yaml-1.1/bool.js"(exports) {
     "use strict";
     var Scalar = require_Scalar();
     function boolStringify({ value, source }, ctx) {
@@ -2854,9 +2854,9 @@ var require_bool2 = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/schema/yaml-1.1/float.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/schema/yaml-1.1/float.js
 var require_float2 = __commonJS({
-  "../node_modules/yaml/dist/schema/yaml-1.1/float.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/schema/yaml-1.1/float.js"(exports) {
     "use strict";
     var Scalar = require_Scalar();
     var stringifyNumber = require_stringifyNumber();
@@ -2903,9 +2903,9 @@ var require_float2 = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/schema/yaml-1.1/int.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/schema/yaml-1.1/int.js
 var require_int2 = __commonJS({
-  "../node_modules/yaml/dist/schema/yaml-1.1/int.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/schema/yaml-1.1/int.js"(exports) {
     "use strict";
     var stringifyNumber = require_stringifyNumber();
     var intIdentify = (value) => typeof value === "bigint" || Number.isInteger(value);
@@ -2982,9 +2982,9 @@ var require_int2 = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/schema/yaml-1.1/set.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/schema/yaml-1.1/set.js
 var require_set = __commonJS({
-  "../node_modules/yaml/dist/schema/yaml-1.1/set.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/schema/yaml-1.1/set.js"(exports) {
     "use strict";
     var identity = require_identity();
     var Pair = require_Pair();
@@ -3071,9 +3071,9 @@ var require_set = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/schema/yaml-1.1/timestamp.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/schema/yaml-1.1/timestamp.js
 var require_timestamp = __commonJS({
-  "../node_modules/yaml/dist/schema/yaml-1.1/timestamp.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/schema/yaml-1.1/timestamp.js"(exports) {
     "use strict";
     var stringifyNumber = require_stringifyNumber();
     function parseSexagesimal(str4, asBigInt) {
@@ -3159,9 +3159,9 @@ var require_timestamp = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/schema/yaml-1.1/schema.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/schema/yaml-1.1/schema.js
 var require_schema3 = __commonJS({
-  "../node_modules/yaml/dist/schema/yaml-1.1/schema.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/schema/yaml-1.1/schema.js"(exports) {
     "use strict";
     var map = require_map();
     var _null = require_null();
@@ -3203,9 +3203,9 @@ var require_schema3 = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/schema/tags.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/schema/tags.js
 var require_tags = __commonJS({
-  "../node_modules/yaml/dist/schema/tags.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/schema/tags.js"(exports) {
     "use strict";
     var map = require_map();
     var _null = require_null();
@@ -3297,9 +3297,9 @@ var require_tags = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/schema/Schema.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/schema/Schema.js
 var require_Schema = __commonJS({
-  "../node_modules/yaml/dist/schema/Schema.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/schema/Schema.js"(exports) {
     "use strict";
     var identity = require_identity();
     var map = require_map();
@@ -3329,9 +3329,9 @@ var require_Schema = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/stringify/stringifyDocument.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/stringify/stringifyDocument.js
 var require_stringifyDocument = __commonJS({
-  "../node_modules/yaml/dist/stringify/stringifyDocument.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/stringify/stringifyDocument.js"(exports) {
     "use strict";
     var identity = require_identity();
     var stringify2 = require_stringify();
@@ -3409,9 +3409,9 @@ var require_stringifyDocument = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/doc/Document.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/doc/Document.js
 var require_Document = __commonJS({
-  "../node_modules/yaml/dist/doc/Document.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/doc/Document.js"(exports) {
     "use strict";
     var Alias = require_Alias();
     var Collection = require_Collection();
@@ -3718,9 +3718,9 @@ var require_Document = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/errors.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/errors.js
 var require_errors = __commonJS({
-  "../node_modules/yaml/dist/errors.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/errors.js"(exports) {
     "use strict";
     var YAMLError = class extends Error {
       constructor(name, pos, code, message) {
@@ -3783,9 +3783,9 @@ ${pointer}
   }
 });
 
-// ../node_modules/yaml/dist/compose/resolve-props.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/compose/resolve-props.js
 var require_resolve_props = __commonJS({
-  "../node_modules/yaml/dist/compose/resolve-props.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/compose/resolve-props.js"(exports) {
     "use strict";
     function resolveProps(tokens, { flow, indicator, next, offset, onError, parentIndent, startOnNewline }) {
       let spaceBefore = false;
@@ -3917,9 +3917,9 @@ var require_resolve_props = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/compose/util-contains-newline.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/compose/util-contains-newline.js
 var require_util_contains_newline = __commonJS({
-  "../node_modules/yaml/dist/compose/util-contains-newline.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/compose/util-contains-newline.js"(exports) {
     "use strict";
     function containsNewline(key) {
       if (!key)
@@ -3959,9 +3959,9 @@ var require_util_contains_newline = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/compose/util-flow-indent-check.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/compose/util-flow-indent-check.js
 var require_util_flow_indent_check = __commonJS({
-  "../node_modules/yaml/dist/compose/util-flow-indent-check.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/compose/util-flow-indent-check.js"(exports) {
     "use strict";
     var utilContainsNewline = require_util_contains_newline();
     function flowIndentCheck(indent, fc, onError) {
@@ -3977,9 +3977,9 @@ var require_util_flow_indent_check = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/compose/util-map-includes.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/compose/util-map-includes.js
 var require_util_map_includes = __commonJS({
-  "../node_modules/yaml/dist/compose/util-map-includes.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/compose/util-map-includes.js"(exports) {
     "use strict";
     var identity = require_identity();
     function mapIncludes(ctx, items, search) {
@@ -3993,9 +3993,9 @@ var require_util_map_includes = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/compose/resolve-block-map.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/compose/resolve-block-map.js
 var require_resolve_block_map = __commonJS({
-  "../node_modules/yaml/dist/compose/resolve-block-map.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/compose/resolve-block-map.js"(exports) {
     "use strict";
     var Pair = require_Pair();
     var YAMLMap = require_YAMLMap();
@@ -4101,9 +4101,9 @@ var require_resolve_block_map = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/compose/resolve-block-seq.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/compose/resolve-block-seq.js
 var require_resolve_block_seq = __commonJS({
-  "../node_modules/yaml/dist/compose/resolve-block-seq.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/compose/resolve-block-seq.js"(exports) {
     "use strict";
     var YAMLSeq = require_YAMLSeq();
     var resolveProps = require_resolve_props();
@@ -4152,9 +4152,9 @@ var require_resolve_block_seq = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/compose/resolve-end.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/compose/resolve-end.js
 var require_resolve_end = __commonJS({
-  "../node_modules/yaml/dist/compose/resolve-end.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/compose/resolve-end.js"(exports) {
     "use strict";
     function resolveEnd(end, offset, reqSpace, onError) {
       let comment = "";
@@ -4195,9 +4195,9 @@ var require_resolve_end = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/compose/resolve-flow-collection.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/compose/resolve-flow-collection.js
 var require_resolve_flow_collection = __commonJS({
-  "../node_modules/yaml/dist/compose/resolve-flow-collection.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/compose/resolve-flow-collection.js"(exports) {
     "use strict";
     var identity = require_identity();
     var Pair = require_Pair();
@@ -4389,9 +4389,9 @@ var require_resolve_flow_collection = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/compose/compose-collection.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/compose/compose-collection.js
 var require_compose_collection = __commonJS({
-  "../node_modules/yaml/dist/compose/compose-collection.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/compose/compose-collection.js"(exports) {
     "use strict";
     var identity = require_identity();
     var Scalar = require_Scalar();
@@ -4454,9 +4454,9 @@ var require_compose_collection = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/compose/resolve-block-scalar.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/compose/resolve-block-scalar.js
 var require_resolve_block_scalar = __commonJS({
-  "../node_modules/yaml/dist/compose/resolve-block-scalar.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/compose/resolve-block-scalar.js"(exports) {
     "use strict";
     var Scalar = require_Scalar();
     function resolveBlockScalar(ctx, scalar, onError) {
@@ -4637,9 +4637,9 @@ var require_resolve_block_scalar = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/compose/resolve-flow-scalar.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/compose/resolve-flow-scalar.js
 var require_resolve_flow_scalar = __commonJS({
-  "../node_modules/yaml/dist/compose/resolve-flow-scalar.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/compose/resolve-flow-scalar.js"(exports) {
     "use strict";
     var Scalar = require_Scalar();
     var resolveEnd = require_resolve_end();
@@ -4858,9 +4858,9 @@ var require_resolve_flow_scalar = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/compose/compose-scalar.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/compose/compose-scalar.js
 var require_compose_scalar = __commonJS({
-  "../node_modules/yaml/dist/compose/compose-scalar.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/compose/compose-scalar.js"(exports) {
     "use strict";
     var identity = require_identity();
     var Scalar = require_Scalar();
@@ -4939,9 +4939,9 @@ var require_compose_scalar = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/compose/util-empty-scalar-position.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/compose/util-empty-scalar-position.js
 var require_util_empty_scalar_position = __commonJS({
-  "../node_modules/yaml/dist/compose/util-empty-scalar-position.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/compose/util-empty-scalar-position.js"(exports) {
     "use strict";
     function emptyScalarPosition(offset, before, pos) {
       if (before) {
@@ -4969,9 +4969,9 @@ var require_util_empty_scalar_position = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/compose/compose-node.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/compose/compose-node.js
 var require_compose_node = __commonJS({
-  "../node_modules/yaml/dist/compose/compose-node.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/compose/compose-node.js"(exports) {
     "use strict";
     var Alias = require_Alias();
     var identity = require_identity();
@@ -5075,9 +5075,9 @@ var require_compose_node = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/compose/compose-doc.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/compose/compose-doc.js
 var require_compose_doc = __commonJS({
-  "../node_modules/yaml/dist/compose/compose-doc.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/compose/compose-doc.js"(exports) {
     "use strict";
     var Document = require_Document();
     var composeNode = require_compose_node();
@@ -5118,9 +5118,9 @@ var require_compose_doc = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/compose/composer.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/compose/composer.js
 var require_composer = __commonJS({
-  "../node_modules/yaml/dist/compose/composer.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/compose/composer.js"(exports) {
     "use strict";
     var node_process = __require("process");
     var directives = require_directives();
@@ -5326,9 +5326,9 @@ ${end.comment}` : end.comment;
   }
 });
 
-// ../node_modules/yaml/dist/parse/cst-scalar.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/parse/cst-scalar.js
 var require_cst_scalar = __commonJS({
-  "../node_modules/yaml/dist/parse/cst-scalar.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/parse/cst-scalar.js"(exports) {
     "use strict";
     var resolveBlockScalar = require_resolve_block_scalar();
     var resolveFlowScalar = require_resolve_flow_scalar();
@@ -5511,9 +5511,9 @@ var require_cst_scalar = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/parse/cst-stringify.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/parse/cst-stringify.js
 var require_cst_stringify = __commonJS({
-  "../node_modules/yaml/dist/parse/cst-stringify.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/parse/cst-stringify.js"(exports) {
     "use strict";
     var stringify2 = (cst) => "type" in cst ? stringifyToken(cst) : stringifyItem(cst);
     function stringifyToken(token) {
@@ -5572,9 +5572,9 @@ var require_cst_stringify = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/parse/cst-visit.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/parse/cst-visit.js
 var require_cst_visit = __commonJS({
-  "../node_modules/yaml/dist/parse/cst-visit.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/parse/cst-visit.js"(exports) {
     "use strict";
     var BREAK = /* @__PURE__ */ Symbol("break visit");
     var SKIP3 = /* @__PURE__ */ Symbol("skip children");
@@ -5634,9 +5634,9 @@ var require_cst_visit = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/parse/cst.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/parse/cst.js
 var require_cst = __commonJS({
-  "../node_modules/yaml/dist/parse/cst.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/parse/cst.js"(exports) {
     "use strict";
     var cstScalar = require_cst_scalar();
     var cstStringify = require_cst_stringify();
@@ -5646,7 +5646,7 @@ var require_cst = __commonJS({
     var FLOW_END = "";
     var SCALAR = "";
     var isCollection = (token) => !!token && "items" in token;
-    var isScalar4 = (token) => !!token && (token.type === "scalar" || token.type === "single-quoted-scalar" || token.type === "double-quoted-scalar" || token.type === "block-scalar");
+    var isScalar3 = (token) => !!token && (token.type === "scalar" || token.type === "single-quoted-scalar" || token.type === "double-quoted-scalar" || token.type === "block-scalar");
     function prettyToken(token) {
       switch (token) {
         case BOM:
@@ -5730,15 +5730,15 @@ var require_cst = __commonJS({
     exports.FLOW_END = FLOW_END;
     exports.SCALAR = SCALAR;
     exports.isCollection = isCollection;
-    exports.isScalar = isScalar4;
+    exports.isScalar = isScalar3;
     exports.prettyToken = prettyToken;
     exports.tokenType = tokenType;
   }
 });
 
-// ../node_modules/yaml/dist/parse/lexer.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/parse/lexer.js
 var require_lexer = __commonJS({
-  "../node_modules/yaml/dist/parse/lexer.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/parse/lexer.js"(exports) {
     "use strict";
     var cst = require_cst();
     function isEmpty(ch) {
@@ -6325,9 +6325,9 @@ var require_lexer = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/parse/line-counter.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/parse/line-counter.js
 var require_line_counter = __commonJS({
-  "../node_modules/yaml/dist/parse/line-counter.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/parse/line-counter.js"(exports) {
     "use strict";
     var LineCounter = class {
       constructor() {
@@ -6356,9 +6356,9 @@ var require_line_counter = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/parse/parser.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/parse/parser.js
 var require_parser = __commonJS({
-  "../node_modules/yaml/dist/parse/parser.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/parse/parser.js"(exports) {
     "use strict";
     var node_process = __require("process");
     var cst = require_cst();
@@ -7230,9 +7230,9 @@ var require_parser = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/public-api.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/public-api.js
 var require_public_api = __commonJS({
-  "../node_modules/yaml/dist/public-api.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/public-api.js"(exports) {
     "use strict";
     var composer = require_composer();
     var Document = require_Document();
@@ -7327,9 +7327,9 @@ var require_public_api = __commonJS({
   }
 });
 
-// ../node_modules/yaml/dist/index.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/index.js
 var require_dist = __commonJS({
-  "../node_modules/yaml/dist/index.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/yaml/dist/index.js"(exports) {
     "use strict";
     var composer = require_composer();
     var Document = require_Document();
@@ -8197,7 +8197,7 @@ ${detail}`);
   }
 });
 
-// ../shared/dist/summary.js
+// ../../../Users/pgv20/Documents/build-software-factory/shared/dist/summary.js
 function summaryComment(workItem, s, marker2) {
   const { comment: _, ...data } = s;
   const lines = s.duplicate_of !== void 0 ? [`### This looks like work already open (v${s.version})`, "", s.build, "", `Reply to close this as a duplicate of \`${s.duplicate_of}\`, or tell me why it is different.`] : [
@@ -8245,7 +8245,7 @@ function promiseProblems(promises) {
 }
 var SUMMARY_MARK_START, SUMMARY_DATA_OPEN, SUMMARY_MARK, CLOSE, embed, DETAILS_ON_GITHUB, PROMISE_MAX_CHARS, TALK_LIMIT_USD;
 var init_summary = __esm({
-  "../shared/dist/summary.js"() {
+  "../../../Users/pgv20/Documents/build-software-factory/shared/dist/summary.js"() {
     "use strict";
     SUMMARY_MARK_START = "<!-- bsf:summary:";
     SUMMARY_DATA_OPEN = "<!-- bsf:summary-data ";
@@ -8258,7 +8258,7 @@ var init_summary = __esm({
   }
 });
 
-// ../shared/dist/report.js
+// ../../../Users/pgv20/Documents/build-software-factory/shared/dist/report.js
 function reportSummary(reports) {
   const briefer = reports.find((r) => r.role === "briefer")?.report?.summary ?? [];
   if (briefer.length > 0)
@@ -8268,13 +8268,13 @@ function reportSummary(reports) {
 }
 var AUTHOR_ROLES;
 var init_report = __esm({
-  "../shared/dist/report.js"() {
+  "../../../Users/pgv20/Documents/build-software-factory/shared/dist/report.js"() {
     "use strict";
     AUTHOR_ROLES = ["builder", "hardener", "setup"];
   }
 });
 
-// ../shared/dist/spend.js
+// ../../../Users/pgv20/Documents/build-software-factory/shared/dist/spend.js
 function daysWindow(now, days) {
   const to = new Date(Date.parse(now) + 1).toISOString();
   return { from: new Date(Date.parse(now) - days * 864e5).toISOString(), to, words: `the last ${days} days` };
@@ -8289,12 +8289,12 @@ function spentIn(charges, w) {
   return Math.round(total * 100) / 100;
 }
 var init_spend = __esm({
-  "../shared/dist/spend.js"() {
+  "../../../Users/pgv20/Documents/build-software-factory/shared/dist/spend.js"() {
     "use strict";
   }
 });
 
-// ../shared/dist/promises.js
+// ../../../Users/pgv20/Documents/build-software-factory/shared/dist/promises.js
 function worstOf(answers) {
   return [...answers].sort((a, b) => RANK[a.answer] - RANK[b.answer])[0];
 }
@@ -8439,7 +8439,7 @@ function promiseOverview(reports) {
 }
 var said, norm, RANK, GUARDRAIL_CHECK_PREFIX, isGuardrailCheck, plainCheck;
 var init_promises = __esm({
-  "../shared/dist/promises.js"() {
+  "../../../Users/pgv20/Documents/build-software-factory/shared/dist/promises.js"() {
     "use strict";
     said = (s) => typeof s === "string" && s.trim() !== "";
     norm = (s) => s.trim().replace(/\s+/g, " ").toLowerCase();
@@ -8450,7 +8450,7 @@ var init_promises = __esm({
   }
 });
 
-// ../shared/dist/job-facts.js
+// ../../../Users/pgv20/Documents/build-software-factory/shared/dist/job-facts.js
 function neverStarted(j) {
   return j.conclusion === "failure" && Array.isArray(j.steps) && j.steps.length === 0 && j.runner_id === 0 && j.runner_name === "";
 }
@@ -8462,14 +8462,14 @@ function checkRunId(url2) {
   return m === null ? null : Number(m[1]);
 }
 var init_job_facts = __esm({
-  "../shared/dist/job-facts.js"() {
+  "../../../Users/pgv20/Documents/build-software-factory/shared/dist/job-facts.js"() {
     "use strict";
   }
 });
 
-// ../shared/dist/index.js
+// ../../../Users/pgv20/Documents/build-software-factory/shared/dist/index.js
 var init_dist = __esm({
-  "../shared/dist/index.js"() {
+  "../../../Users/pgv20/Documents/build-software-factory/shared/dist/index.js"() {
     "use strict";
     init_summary();
     init_report();
@@ -8479,9 +8479,9 @@ var init_dist = __esm({
   }
 });
 
-// ../node_modules/ajv/dist/compile/codegen/code.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/compile/codegen/code.js
 var require_code = __commonJS({
-  "../node_modules/ajv/dist/compile/codegen/code.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/compile/codegen/code.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.regexpCode = exports.getEsmExportName = exports.getProperty = exports.safeStringify = exports.stringify = exports.strConcat = exports.addCodeArg = exports.str = exports._ = exports.nil = exports._Code = exports.Name = exports.IDENTIFIER = exports._CodeOrName = void 0;
@@ -8633,9 +8633,9 @@ var require_code = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/compile/codegen/scope.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/compile/codegen/scope.js
 var require_scope = __commonJS({
-  "../node_modules/ajv/dist/compile/codegen/scope.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/compile/codegen/scope.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.ValueScope = exports.ValueScopeName = exports.Scope = exports.varKinds = exports.UsedValueState = void 0;
@@ -8778,9 +8778,9 @@ var require_scope = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/compile/codegen/index.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/compile/codegen/index.js
 var require_codegen = __commonJS({
-  "../node_modules/ajv/dist/compile/codegen/index.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/compile/codegen/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.or = exports.and = exports.not = exports.CodeGen = exports.operators = exports.varKinds = exports.ValueScopeName = exports.ValueScope = exports.Scope = exports.Name = exports.regexpCode = exports.stringify = exports.getProperty = exports.nil = exports.strConcat = exports.str = exports._ = void 0;
@@ -8856,11 +8856,11 @@ var require_codegen = __commonJS({
         const rhs = this.rhs === void 0 ? "" : ` = ${this.rhs}`;
         return `${varKind} ${this.name}${rhs};` + _n;
       }
-      optimizeNames(names2, constants) {
+      optimizeNames(names2, constants2) {
         if (!names2[this.name.str])
           return;
         if (this.rhs)
-          this.rhs = optimizeExpr(this.rhs, names2, constants);
+          this.rhs = optimizeExpr(this.rhs, names2, constants2);
         return this;
       }
       get names() {
@@ -8877,10 +8877,10 @@ var require_codegen = __commonJS({
       render({ _n }) {
         return `${this.lhs} = ${this.rhs};` + _n;
       }
-      optimizeNames(names2, constants) {
+      optimizeNames(names2, constants2) {
         if (this.lhs instanceof code_1.Name && !names2[this.lhs.str] && !this.sideEffects)
           return;
-        this.rhs = optimizeExpr(this.rhs, names2, constants);
+        this.rhs = optimizeExpr(this.rhs, names2, constants2);
         return this;
       }
       get names() {
@@ -8941,8 +8941,8 @@ var require_codegen = __commonJS({
       optimizeNodes() {
         return `${this.code}` ? this : void 0;
       }
-      optimizeNames(names2, constants) {
-        this.code = optimizeExpr(this.code, names2, constants);
+      optimizeNames(names2, constants2) {
+        this.code = optimizeExpr(this.code, names2, constants2);
         return this;
       }
       get names() {
@@ -8971,12 +8971,12 @@ var require_codegen = __commonJS({
         }
         return nodes.length > 0 ? this : void 0;
       }
-      optimizeNames(names2, constants) {
+      optimizeNames(names2, constants2) {
         const { nodes } = this;
         let i = nodes.length;
         while (i--) {
           const n = nodes[i];
-          if (n.optimizeNames(names2, constants))
+          if (n.optimizeNames(names2, constants2))
             continue;
           subtractNames(names2, n.names);
           nodes.splice(i, 1);
@@ -9029,12 +9029,12 @@ var require_codegen = __commonJS({
           return void 0;
         return this;
       }
-      optimizeNames(names2, constants) {
+      optimizeNames(names2, constants2) {
         var _a2;
-        this.else = (_a2 = this.else) === null || _a2 === void 0 ? void 0 : _a2.optimizeNames(names2, constants);
-        if (!(super.optimizeNames(names2, constants) || this.else))
+        this.else = (_a2 = this.else) === null || _a2 === void 0 ? void 0 : _a2.optimizeNames(names2, constants2);
+        if (!(super.optimizeNames(names2, constants2) || this.else))
           return;
-        this.condition = optimizeExpr(this.condition, names2, constants);
+        this.condition = optimizeExpr(this.condition, names2, constants2);
         return this;
       }
       get names() {
@@ -9057,10 +9057,10 @@ var require_codegen = __commonJS({
       render(opts) {
         return `for(${this.iteration})` + super.render(opts);
       }
-      optimizeNames(names2, constants) {
-        if (!super.optimizeNames(names2, constants))
+      optimizeNames(names2, constants2) {
+        if (!super.optimizeNames(names2, constants2))
           return;
-        this.iteration = optimizeExpr(this.iteration, names2, constants);
+        this.iteration = optimizeExpr(this.iteration, names2, constants2);
         return this;
       }
       get names() {
@@ -9096,10 +9096,10 @@ var require_codegen = __commonJS({
       render(opts) {
         return `for(${this.varKind} ${this.name} ${this.loop} ${this.iterable})` + super.render(opts);
       }
-      optimizeNames(names2, constants) {
-        if (!super.optimizeNames(names2, constants))
+      optimizeNames(names2, constants2) {
+        if (!super.optimizeNames(names2, constants2))
           return;
-        this.iterable = optimizeExpr(this.iterable, names2, constants);
+        this.iterable = optimizeExpr(this.iterable, names2, constants2);
         return this;
       }
       get names() {
@@ -9141,11 +9141,11 @@ var require_codegen = __commonJS({
         (_b = this.finally) === null || _b === void 0 ? void 0 : _b.optimizeNodes();
         return this;
       }
-      optimizeNames(names2, constants) {
+      optimizeNames(names2, constants2) {
         var _a2, _b;
-        super.optimizeNames(names2, constants);
-        (_a2 = this.catch) === null || _a2 === void 0 ? void 0 : _a2.optimizeNames(names2, constants);
-        (_b = this.finally) === null || _b === void 0 ? void 0 : _b.optimizeNames(names2, constants);
+        super.optimizeNames(names2, constants2);
+        (_a2 = this.catch) === null || _a2 === void 0 ? void 0 : _a2.optimizeNames(names2, constants2);
+        (_b = this.finally) === null || _b === void 0 ? void 0 : _b.optimizeNames(names2, constants2);
         return this;
       }
       get names() {
@@ -9446,7 +9446,7 @@ var require_codegen = __commonJS({
     function addExprNames(names2, from) {
       return from instanceof code_1._CodeOrName ? addNames(names2, from.names) : names2;
     }
-    function optimizeExpr(expr, names2, constants) {
+    function optimizeExpr(expr, names2, constants2) {
       if (expr instanceof code_1.Name)
         return replaceName(expr);
       if (!canOptimize(expr))
@@ -9461,14 +9461,14 @@ var require_codegen = __commonJS({
         return items;
       }, []));
       function replaceName(n) {
-        const c = constants[n.str];
+        const c = constants2[n.str];
         if (c === void 0 || names2[n.str] !== 1)
           return n;
         delete names2[n.str];
         return c;
       }
       function canOptimize(e) {
-        return e instanceof code_1._Code && e._items.some((c) => c instanceof code_1.Name && names2[c.str] === 1 && constants[c.str] !== void 0);
+        return e instanceof code_1._Code && e._items.some((c) => c instanceof code_1.Name && names2[c.str] === 1 && constants2[c.str] !== void 0);
       }
     }
     function subtractNames(names2, from) {
@@ -9498,9 +9498,9 @@ var require_codegen = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/compile/util.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/compile/util.js
 var require_util = __commonJS({
-  "../node_modules/ajv/dist/compile/util.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/compile/util.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.checkStrictMode = exports.getErrorPath = exports.Type = exports.useFunc = exports.setEvaluated = exports.evaluatedPropsToName = exports.mergeEvaluated = exports.eachItem = exports.unescapeJsonPointer = exports.escapeJsonPointer = exports.escapeFragment = exports.unescapeFragment = exports.schemaRefOrVal = exports.schemaHasRulesButRef = exports.schemaHasRules = exports.checkUnknownRules = exports.alwaysValidSchema = exports.toHash = void 0;
@@ -9665,9 +9665,9 @@ var require_util = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/compile/names.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/compile/names.js
 var require_names = __commonJS({
-  "../node_modules/ajv/dist/compile/names.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/compile/names.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -9704,9 +9704,9 @@ var require_names = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/compile/errors.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/compile/errors.js
 var require_errors2 = __commonJS({
-  "../node_modules/ajv/dist/compile/errors.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/compile/errors.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.extendErrors = exports.resetErrorsCount = exports.reportExtraError = exports.reportError = exports.keyword$DataError = exports.keywordError = void 0;
@@ -9826,9 +9826,9 @@ var require_errors2 = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/compile/validate/boolSchema.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/compile/validate/boolSchema.js
 var require_boolSchema = __commonJS({
-  "../node_modules/ajv/dist/compile/validate/boolSchema.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/compile/validate/boolSchema.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.boolOrEmptySchema = exports.topBoolOrEmptySchema = void 0;
@@ -9877,9 +9877,9 @@ var require_boolSchema = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/compile/rules.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/compile/rules.js
 var require_rules = __commonJS({
-  "../node_modules/ajv/dist/compile/rules.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/compile/rules.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.getRules = exports.isJSONType = void 0;
@@ -9908,9 +9908,9 @@ var require_rules = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/compile/validate/applicability.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/compile/validate/applicability.js
 var require_applicability = __commonJS({
-  "../node_modules/ajv/dist/compile/validate/applicability.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/compile/validate/applicability.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.shouldUseRule = exports.shouldUseGroup = exports.schemaHasRulesForType = void 0;
@@ -9931,9 +9931,9 @@ var require_applicability = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/compile/validate/dataType.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/compile/validate/dataType.js
 var require_dataType = __commonJS({
-  "../node_modules/ajv/dist/compile/validate/dataType.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/compile/validate/dataType.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.reportTypeError = exports.checkDataTypes = exports.checkDataType = exports.coerceAndCheckDataType = exports.getJSONTypes = exports.getSchemaTypes = exports.DataType = void 0;
@@ -10115,9 +10115,9 @@ var require_dataType = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/compile/validate/defaults.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/compile/validate/defaults.js
 var require_defaults = __commonJS({
-  "../node_modules/ajv/dist/compile/validate/defaults.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/compile/validate/defaults.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.assignDefaults = void 0;
@@ -10152,9 +10152,9 @@ var require_defaults = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/code.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/code.js
 var require_code2 = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/code.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/code.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.validateUnion = exports.validateArray = exports.usePattern = exports.callValidateCode = exports.schemaProperties = exports.allSchemaProperties = exports.noPropertyInData = exports.propertyInData = exports.isOwnProperty = exports.hasPropFunc = exports.reportMissingProp = exports.checkMissingProp = exports.checkReportMissingProp = void 0;
@@ -10285,9 +10285,9 @@ var require_code2 = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/compile/validate/keyword.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/compile/validate/keyword.js
 var require_keyword = __commonJS({
-  "../node_modules/ajv/dist/compile/validate/keyword.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/compile/validate/keyword.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.validateKeywordUsage = exports.validSchemaType = exports.funcKeywordCode = exports.macroKeywordCode = void 0;
@@ -10403,9 +10403,9 @@ var require_keyword = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/compile/validate/subschema.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/compile/validate/subschema.js
 var require_subschema = __commonJS({
-  "../node_modules/ajv/dist/compile/validate/subschema.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/compile/validate/subschema.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.extendSubschemaMode = exports.extendSubschemaData = exports.getSubschema = void 0;
@@ -10486,9 +10486,9 @@ var require_subschema = __commonJS({
   }
 });
 
-// ../node_modules/fast-deep-equal/index.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/fast-deep-equal/index.js
 var require_fast_deep_equal = __commonJS({
-  "../node_modules/fast-deep-equal/index.js"(exports, module) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/fast-deep-equal/index.js"(exports, module) {
     "use strict";
     module.exports = function equal(a, b) {
       if (a === b) return true;
@@ -10521,9 +10521,9 @@ var require_fast_deep_equal = __commonJS({
   }
 });
 
-// ../node_modules/json-schema-traverse/index.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/json-schema-traverse/index.js
 var require_json_schema_traverse = __commonJS({
-  "../node_modules/json-schema-traverse/index.js"(exports, module) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/json-schema-traverse/index.js"(exports, module) {
     "use strict";
     var traverse = module.exports = function(schema, opts, cb) {
       if (typeof opts == "function") {
@@ -10609,9 +10609,9 @@ var require_json_schema_traverse = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/compile/resolve.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/compile/resolve.js
 var require_resolve = __commonJS({
-  "../node_modules/ajv/dist/compile/resolve.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/compile/resolve.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.getSchemaRefs = exports.resolveUrl = exports.normalizeId = exports._getFullPath = exports.getFullPath = exports.inlineRef = void 0;
@@ -10765,9 +10765,9 @@ var require_resolve = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/compile/validate/index.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/compile/validate/index.js
 var require_validate = __commonJS({
-  "../node_modules/ajv/dist/compile/validate/index.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/compile/validate/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.getData = exports.KeywordCxt = exports.validateFunctionCode = void 0;
@@ -11273,9 +11273,9 @@ var require_validate = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/runtime/validation_error.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/runtime/validation_error.js
 var require_validation_error = __commonJS({
-  "../node_modules/ajv/dist/runtime/validation_error.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/runtime/validation_error.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var ValidationError = class extends Error {
@@ -11289,9 +11289,9 @@ var require_validation_error = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/compile/ref_error.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/compile/ref_error.js
 var require_ref_error = __commonJS({
-  "../node_modules/ajv/dist/compile/ref_error.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/compile/ref_error.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var resolve_1 = require_resolve();
@@ -11306,9 +11306,9 @@ var require_ref_error = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/compile/index.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/compile/index.js
 var require_compile = __commonJS({
-  "../node_modules/ajv/dist/compile/index.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/compile/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.resolveSchema = exports.getCompilingSchema = exports.resolveRef = exports.compileSchema = exports.SchemaEnv = void 0;
@@ -11530,9 +11530,9 @@ var require_compile = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/refs/data.json
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/refs/data.json
 var require_data = __commonJS({
-  "../node_modules/ajv/dist/refs/data.json"(exports, module) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/refs/data.json"(exports, module) {
     module.exports = {
       $id: "https://raw.githubusercontent.com/ajv-validator/ajv/master/lib/refs/data.json#",
       description: "Meta-schema for $data reference (JSON AnySchema extension proposal)",
@@ -11549,9 +11549,9 @@ var require_data = __commonJS({
   }
 });
 
-// ../node_modules/fast-uri/lib/utils.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/fast-uri/lib/utils.js
 var require_utils = __commonJS({
-  "../node_modules/fast-uri/lib/utils.js"(exports, module) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/fast-uri/lib/utils.js"(exports, module) {
     "use strict";
     var isUUID = RegExp.prototype.test.bind(/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/iu);
     var isIPv4 = RegExp.prototype.test.bind(/^(?:(?:25[0-5]|2[0-4]\d|1\d{2}|[1-9]\d|\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d{2}|[1-9]\d|\d)$/u);
@@ -12083,9 +12083,9 @@ var require_utils = __commonJS({
   }
 });
 
-// ../node_modules/fast-uri/lib/schemes.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/fast-uri/lib/schemes.js
 var require_schemes = __commonJS({
-  "../node_modules/fast-uri/lib/schemes.js"(exports, module) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/fast-uri/lib/schemes.js"(exports, module) {
     "use strict";
     var { isUUID } = require_utils();
     var URN_REG = /^([\da-z][\d\-a-z]{0,31}):((?:[\w!$'()*+,\-./:;=@]|%[\da-f]{2})+)$/iu;
@@ -12294,9 +12294,9 @@ var require_schemes = __commonJS({
   }
 });
 
-// ../node_modules/fast-uri/index.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/fast-uri/index.js
 var require_fast_uri = __commonJS({
-  "../node_modules/fast-uri/index.js"(exports, module) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/fast-uri/index.js"(exports, module) {
     "use strict";
     var { normalizeIPv6, removeDotSegments, removeDotSegmentsRelative, recomposeAuthority, normalizePercentEncoding, normalizePathEncoding, serializePathEncoding, normalizeQueryFragmentEncoding, encodeQuery, encodeFragment, reescapeHostDelimiters, isIPv4, nonSimpleDomain } = require_utils();
     var { SCHEMES, getSchemeHandler } = require_schemes();
@@ -12724,9 +12724,9 @@ var require_fast_uri = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/runtime/uri.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/runtime/uri.js
 var require_uri = __commonJS({
-  "../node_modules/ajv/dist/runtime/uri.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/runtime/uri.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var uri = require_fast_uri();
@@ -12735,9 +12735,9 @@ var require_uri = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/core.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/core.js
 var require_core = __commonJS({
-  "../node_modules/ajv/dist/core.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/core.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.CodeGen = exports.Name = exports.nil = exports.stringify = exports.str = exports._ = exports.KeywordCxt = void 0;
@@ -13346,9 +13346,9 @@ var require_core = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/core/id.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/core/id.js
 var require_id = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/core/id.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/core/id.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var def = {
@@ -13361,9 +13361,9 @@ var require_id = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/core/ref.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/core/ref.js
 var require_ref = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/core/ref.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/core/ref.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.callRef = exports.getValidate = void 0;
@@ -13483,9 +13483,9 @@ var require_ref = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/core/index.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/core/index.js
 var require_core2 = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/core/index.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/core/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var id_1 = require_id();
@@ -13504,9 +13504,9 @@ var require_core2 = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/validation/limitNumber.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/validation/limitNumber.js
 var require_limitNumber = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/validation/limitNumber.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/validation/limitNumber.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -13536,9 +13536,9 @@ var require_limitNumber = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/validation/multipleOf.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/validation/multipleOf.js
 var require_multipleOf = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/validation/multipleOf.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/validation/multipleOf.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -13564,9 +13564,9 @@ var require_multipleOf = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/runtime/ucs2length.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/runtime/ucs2length.js
 var require_ucs2length = __commonJS({
-  "../node_modules/ajv/dist/runtime/ucs2length.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/runtime/ucs2length.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     function ucs2length(str4) {
@@ -13590,9 +13590,9 @@ var require_ucs2length = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/validation/limitLength.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/validation/limitLength.js
 var require_limitLength = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/validation/limitLength.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/validation/limitLength.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -13622,9 +13622,9 @@ var require_limitLength = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/validation/pattern.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/validation/pattern.js
 var require_pattern = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/validation/pattern.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/validation/pattern.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var code_1 = require_code2();
@@ -13659,9 +13659,9 @@ var require_pattern = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/validation/limitProperties.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/validation/limitProperties.js
 var require_limitProperties = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/validation/limitProperties.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/validation/limitProperties.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -13688,9 +13688,9 @@ var require_limitProperties = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/validation/required.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/validation/required.js
 var require_required = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/validation/required.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/validation/required.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var code_1 = require_code2();
@@ -13770,9 +13770,9 @@ var require_required = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/validation/limitItems.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/validation/limitItems.js
 var require_limitItems = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/validation/limitItems.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/validation/limitItems.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -13799,9 +13799,9 @@ var require_limitItems = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/runtime/equal.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/runtime/equal.js
 var require_equal = __commonJS({
-  "../node_modules/ajv/dist/runtime/equal.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/runtime/equal.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var equal = require_fast_deep_equal();
@@ -13810,9 +13810,9 @@ var require_equal = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/validation/uniqueItems.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/validation/uniqueItems.js
 var require_uniqueItems = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/validation/uniqueItems.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/validation/uniqueItems.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var dataType_1 = require_dataType();
@@ -13877,9 +13877,9 @@ var require_uniqueItems = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/validation/const.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/validation/const.js
 var require_const = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/validation/const.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/validation/const.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -13906,9 +13906,9 @@ var require_const = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/validation/enum.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/validation/enum.js
 var require_enum = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/validation/enum.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/validation/enum.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -13955,9 +13955,9 @@ var require_enum = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/validation/index.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/validation/index.js
 var require_validation = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/validation/index.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/validation/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var limitNumber_1 = require_limitNumber();
@@ -13993,9 +13993,9 @@ var require_validation = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/applicator/additionalItems.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/applicator/additionalItems.js
 var require_additionalItems = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/applicator/additionalItems.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/applicator/additionalItems.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.validateAdditionalItems = void 0;
@@ -14046,9 +14046,9 @@ var require_additionalItems = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/applicator/items.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/applicator/items.js
 var require_items = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/applicator/items.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/applicator/items.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.validateTuple = void 0;
@@ -14103,9 +14103,9 @@ var require_items = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/applicator/prefixItems.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/applicator/prefixItems.js
 var require_prefixItems = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/applicator/prefixItems.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/applicator/prefixItems.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var items_1 = require_items();
@@ -14120,9 +14120,9 @@ var require_prefixItems = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/applicator/items2020.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/applicator/items2020.js
 var require_items2020 = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/applicator/items2020.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/applicator/items2020.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -14155,9 +14155,9 @@ var require_items2020 = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/applicator/contains.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/applicator/contains.js
 var require_contains = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/applicator/contains.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/applicator/contains.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -14249,9 +14249,9 @@ var require_contains = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/applicator/dependencies.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/applicator/dependencies.js
 var require_dependencies = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/applicator/dependencies.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/applicator/dependencies.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.validateSchemaDeps = exports.validatePropertyDeps = exports.error = void 0;
@@ -14343,9 +14343,9 @@ var require_dependencies = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/applicator/propertyNames.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/applicator/propertyNames.js
 var require_propertyNames = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/applicator/propertyNames.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/applicator/propertyNames.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -14386,9 +14386,9 @@ var require_propertyNames = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/applicator/additionalProperties.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/applicator/additionalProperties.js
 var require_additionalProperties = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/applicator/additionalProperties.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/applicator/additionalProperties.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var code_1 = require_code2();
@@ -14492,9 +14492,9 @@ var require_additionalProperties = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/applicator/properties.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/applicator/properties.js
 var require_properties = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/applicator/properties.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/applicator/properties.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var validate_1 = require_validate();
@@ -14550,9 +14550,9 @@ var require_properties = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/applicator/patternProperties.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/applicator/patternProperties.js
 var require_patternProperties = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/applicator/patternProperties.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/applicator/patternProperties.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var code_1 = require_code2();
@@ -14624,9 +14624,9 @@ var require_patternProperties = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/applicator/not.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/applicator/not.js
 var require_not = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/applicator/not.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/applicator/not.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var util_1 = require_util();
@@ -14655,9 +14655,9 @@ var require_not = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/applicator/anyOf.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/applicator/anyOf.js
 var require_anyOf = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/applicator/anyOf.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/applicator/anyOf.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var code_1 = require_code2();
@@ -14672,9 +14672,9 @@ var require_anyOf = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/applicator/oneOf.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/applicator/oneOf.js
 var require_oneOf = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/applicator/oneOf.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/applicator/oneOf.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -14730,9 +14730,9 @@ var require_oneOf = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/applicator/allOf.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/applicator/allOf.js
 var require_allOf = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/applicator/allOf.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/applicator/allOf.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var util_1 = require_util();
@@ -14757,9 +14757,9 @@ var require_allOf = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/applicator/if.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/applicator/if.js
 var require_if = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/applicator/if.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/applicator/if.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -14826,9 +14826,9 @@ var require_if = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/applicator/thenElse.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/applicator/thenElse.js
 var require_thenElse = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/applicator/thenElse.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/applicator/thenElse.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var util_1 = require_util();
@@ -14844,9 +14844,9 @@ var require_thenElse = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/applicator/index.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/applicator/index.js
 var require_applicator = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/applicator/index.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/applicator/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var additionalItems_1 = require_additionalItems();
@@ -14892,9 +14892,9 @@ var require_applicator = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/dynamic/dynamicAnchor.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/dynamic/dynamicAnchor.js
 var require_dynamicAnchor = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/dynamic/dynamicAnchor.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/dynamic/dynamicAnchor.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.dynamicAnchor = void 0;
@@ -14927,9 +14927,9 @@ var require_dynamicAnchor = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/dynamic/dynamicRef.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/dynamic/dynamicRef.js
 var require_dynamicRef = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/dynamic/dynamicRef.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/dynamic/dynamicRef.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.dynamicRef = void 0;
@@ -14973,9 +14973,9 @@ var require_dynamicRef = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/dynamic/recursiveAnchor.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/dynamic/recursiveAnchor.js
 var require_recursiveAnchor = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/dynamic/recursiveAnchor.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/dynamic/recursiveAnchor.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var dynamicAnchor_1 = require_dynamicAnchor();
@@ -14994,9 +14994,9 @@ var require_recursiveAnchor = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/dynamic/recursiveRef.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/dynamic/recursiveRef.js
 var require_recursiveRef = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/dynamic/recursiveRef.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/dynamic/recursiveRef.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var dynamicRef_1 = require_dynamicRef();
@@ -15009,9 +15009,9 @@ var require_recursiveRef = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/dynamic/index.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/dynamic/index.js
 var require_dynamic = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/dynamic/index.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/dynamic/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var dynamicAnchor_1 = require_dynamicAnchor();
@@ -15023,9 +15023,9 @@ var require_dynamic = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/validation/dependentRequired.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/validation/dependentRequired.js
 var require_dependentRequired = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/validation/dependentRequired.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/validation/dependentRequired.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var dependencies_1 = require_dependencies();
@@ -15040,9 +15040,9 @@ var require_dependentRequired = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/applicator/dependentSchemas.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/applicator/dependentSchemas.js
 var require_dependentSchemas = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/applicator/dependentSchemas.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/applicator/dependentSchemas.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var dependencies_1 = require_dependencies();
@@ -15056,9 +15056,9 @@ var require_dependentSchemas = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/validation/limitContains.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/validation/limitContains.js
 var require_limitContains = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/validation/limitContains.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/validation/limitContains.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var util_1 = require_util();
@@ -15076,9 +15076,9 @@ var require_limitContains = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/next.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/next.js
 var require_next = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/next.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/next.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var dependentRequired_1 = require_dependentRequired();
@@ -15089,9 +15089,9 @@ var require_next = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/unevaluated/unevaluatedProperties.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/unevaluated/unevaluatedProperties.js
 var require_unevaluatedProperties = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/unevaluated/unevaluatedProperties.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/unevaluated/unevaluatedProperties.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -15155,9 +15155,9 @@ var require_unevaluatedProperties = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/unevaluated/unevaluatedItems.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/unevaluated/unevaluatedItems.js
 var require_unevaluatedItems = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/unevaluated/unevaluatedItems.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/unevaluated/unevaluatedItems.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -15199,9 +15199,9 @@ var require_unevaluatedItems = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/unevaluated/index.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/unevaluated/index.js
 var require_unevaluated = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/unevaluated/index.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/unevaluated/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var unevaluatedProperties_1 = require_unevaluatedProperties();
@@ -15211,9 +15211,9 @@ var require_unevaluated = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/format/format.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/format/format.js
 var require_format = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/format/format.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/format/format.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -15301,9 +15301,9 @@ var require_format = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/format/index.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/format/index.js
 var require_format2 = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/format/index.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/format/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var format_1 = require_format();
@@ -15312,9 +15312,9 @@ var require_format2 = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/metadata.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/metadata.js
 var require_metadata = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/metadata.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/metadata.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.contentVocabulary = exports.metadataVocabulary = void 0;
@@ -15335,9 +15335,9 @@ var require_metadata = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/draft2020.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/draft2020.js
 var require_draft2020 = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/draft2020.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/draft2020.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var core_1 = require_core2();
@@ -15363,9 +15363,9 @@ var require_draft2020 = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/discriminator/types.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/discriminator/types.js
 var require_types = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/discriminator/types.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/discriminator/types.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.DiscrError = void 0;
@@ -15377,9 +15377,9 @@ var require_types = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/discriminator/index.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/discriminator/index.js
 var require_discriminator = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/discriminator/index.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/discriminator/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -15482,9 +15482,9 @@ var require_discriminator = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/refs/json-schema-2020-12/schema.json
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/refs/json-schema-2020-12/schema.json
 var require_schema4 = __commonJS({
-  "../node_modules/ajv/dist/refs/json-schema-2020-12/schema.json"(exports, module) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/refs/json-schema-2020-12/schema.json"(exports, module) {
     module.exports = {
       $schema: "https://json-schema.org/draft/2020-12/schema",
       $id: "https://json-schema.org/draft/2020-12/schema",
@@ -15542,9 +15542,9 @@ var require_schema4 = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/refs/json-schema-2020-12/meta/applicator.json
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/refs/json-schema-2020-12/meta/applicator.json
 var require_applicator2 = __commonJS({
-  "../node_modules/ajv/dist/refs/json-schema-2020-12/meta/applicator.json"(exports, module) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/refs/json-schema-2020-12/meta/applicator.json"(exports, module) {
     module.exports = {
       $schema: "https://json-schema.org/draft/2020-12/schema",
       $id: "https://json-schema.org/draft/2020-12/meta/applicator",
@@ -15595,9 +15595,9 @@ var require_applicator2 = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/refs/json-schema-2020-12/meta/unevaluated.json
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/refs/json-schema-2020-12/meta/unevaluated.json
 var require_unevaluated2 = __commonJS({
-  "../node_modules/ajv/dist/refs/json-schema-2020-12/meta/unevaluated.json"(exports, module) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/refs/json-schema-2020-12/meta/unevaluated.json"(exports, module) {
     module.exports = {
       $schema: "https://json-schema.org/draft/2020-12/schema",
       $id: "https://json-schema.org/draft/2020-12/meta/unevaluated",
@@ -15615,9 +15615,9 @@ var require_unevaluated2 = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/refs/json-schema-2020-12/meta/content.json
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/refs/json-schema-2020-12/meta/content.json
 var require_content = __commonJS({
-  "../node_modules/ajv/dist/refs/json-schema-2020-12/meta/content.json"(exports, module) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/refs/json-schema-2020-12/meta/content.json"(exports, module) {
     module.exports = {
       $schema: "https://json-schema.org/draft/2020-12/schema",
       $id: "https://json-schema.org/draft/2020-12/meta/content",
@@ -15636,9 +15636,9 @@ var require_content = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/refs/json-schema-2020-12/meta/core.json
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/refs/json-schema-2020-12/meta/core.json
 var require_core3 = __commonJS({
-  "../node_modules/ajv/dist/refs/json-schema-2020-12/meta/core.json"(exports, module) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/refs/json-schema-2020-12/meta/core.json"(exports, module) {
     module.exports = {
       $schema: "https://json-schema.org/draft/2020-12/schema",
       $id: "https://json-schema.org/draft/2020-12/meta/core",
@@ -15692,9 +15692,9 @@ var require_core3 = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/refs/json-schema-2020-12/meta/format-annotation.json
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/refs/json-schema-2020-12/meta/format-annotation.json
 var require_format_annotation = __commonJS({
-  "../node_modules/ajv/dist/refs/json-schema-2020-12/meta/format-annotation.json"(exports, module) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/refs/json-schema-2020-12/meta/format-annotation.json"(exports, module) {
     module.exports = {
       $schema: "https://json-schema.org/draft/2020-12/schema",
       $id: "https://json-schema.org/draft/2020-12/meta/format-annotation",
@@ -15711,9 +15711,9 @@ var require_format_annotation = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/refs/json-schema-2020-12/meta/meta-data.json
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/refs/json-schema-2020-12/meta/meta-data.json
 var require_meta_data = __commonJS({
-  "../node_modules/ajv/dist/refs/json-schema-2020-12/meta/meta-data.json"(exports, module) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/refs/json-schema-2020-12/meta/meta-data.json"(exports, module) {
     module.exports = {
       $schema: "https://json-schema.org/draft/2020-12/schema",
       $id: "https://json-schema.org/draft/2020-12/meta/meta-data",
@@ -15752,9 +15752,9 @@ var require_meta_data = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/refs/json-schema-2020-12/meta/validation.json
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/refs/json-schema-2020-12/meta/validation.json
 var require_validation2 = __commonJS({
-  "../node_modules/ajv/dist/refs/json-schema-2020-12/meta/validation.json"(exports, module) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/refs/json-schema-2020-12/meta/validation.json"(exports, module) {
     module.exports = {
       $schema: "https://json-schema.org/draft/2020-12/schema",
       $id: "https://json-schema.org/draft/2020-12/meta/validation",
@@ -15847,9 +15847,9 @@ var require_validation2 = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/refs/json-schema-2020-12/index.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/refs/json-schema-2020-12/index.js
 var require_json_schema_2020_12 = __commonJS({
-  "../node_modules/ajv/dist/refs/json-schema-2020-12/index.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/refs/json-schema-2020-12/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var metaSchema = require_schema4();
@@ -15882,9 +15882,9 @@ var require_json_schema_2020_12 = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/2020.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/2020.js
 var require__ = __commonJS({
-  "../node_modules/ajv/dist/2020.js"(exports, module) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/2020.js"(exports, module) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.MissingRefError = exports.ValidationError = exports.CodeGen = exports.Name = exports.nil = exports.stringify = exports.str = exports._ = exports.KeywordCxt = exports.Ajv2020 = void 0;
@@ -15959,9 +15959,9 @@ var require__ = __commonJS({
   }
 });
 
-// ../node_modules/ajv-formats/dist/formats.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv-formats/dist/formats.js
 var require_formats = __commonJS({
-  "../node_modules/ajv-formats/dist/formats.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv-formats/dist/formats.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.formatNames = exports.fastFormats = exports.fullFormats = void 0;
@@ -16162,9 +16162,9 @@ var require_formats = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/vocabularies/draft7.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/draft7.js
 var require_draft7 = __commonJS({
-  "../node_modules/ajv/dist/vocabularies/draft7.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/vocabularies/draft7.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var core_1 = require_core2();
@@ -16184,9 +16184,9 @@ var require_draft7 = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/refs/json-schema-draft-07.json
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/refs/json-schema-draft-07.json
 var require_json_schema_draft_07 = __commonJS({
-  "../node_modules/ajv/dist/refs/json-schema-draft-07.json"(exports, module) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/refs/json-schema-draft-07.json"(exports, module) {
     module.exports = {
       $schema: "http://json-schema.org/draft-07/schema#",
       $id: "http://json-schema.org/draft-07/schema#",
@@ -16341,9 +16341,9 @@ var require_json_schema_draft_07 = __commonJS({
   }
 });
 
-// ../node_modules/ajv/dist/ajv.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/ajv.js
 var require_ajv = __commonJS({
-  "../node_modules/ajv/dist/ajv.js"(exports, module) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv/dist/ajv.js"(exports, module) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.MissingRefError = exports.ValidationError = exports.CodeGen = exports.Name = exports.nil = exports.stringify = exports.str = exports._ = exports.KeywordCxt = exports.Ajv = void 0;
@@ -16411,9 +16411,9 @@ var require_ajv = __commonJS({
   }
 });
 
-// ../node_modules/ajv-formats/dist/limit.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv-formats/dist/limit.js
 var require_limit = __commonJS({
-  "../node_modules/ajv-formats/dist/limit.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv-formats/dist/limit.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.formatLimitDefinition = void 0;
@@ -16483,9 +16483,9 @@ var require_limit = __commonJS({
   }
 });
 
-// ../node_modules/ajv-formats/dist/index.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv-formats/dist/index.js
 var require_dist2 = __commonJS({
-  "../node_modules/ajv-formats/dist/index.js"(exports, module) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/ajv-formats/dist/index.js"(exports, module) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var formats_1 = require_formats();
@@ -18238,7 +18238,7 @@ function quoteForCmd(arg, doubleEscape) {
 }
 function resolveOnPath(cmd, env, exists = existsSync4) {
   const exts = (env["PATHEXT"] ?? ".COM;.EXE;.BAT;.CMD").split(";").filter((e) => e !== "");
-  const { delimiter: delimiter2 } = win32;
+  const { delimiter: delimiter3 } = win32;
   const extname10 = (p) => win32.extname(p);
   const isAbsolute7 = (p) => win32.isAbsolute(p);
   const join83 = (...p) => win32.join(...p);
@@ -18246,7 +18246,7 @@ function resolveOnPath(cmd, env, exists = existsSync4) {
   if (isAbsolute7(cmd) || cmd.includes("/") || cmd.includes("\\")) {
     return withExt.find(exists) ?? (exists(cmd) ? cmd : null);
   }
-  const dirs = (env["PATH"] ?? env["Path"] ?? "").split(delimiter2).filter((d) => d !== "");
+  const dirs = (env["PATH"] ?? env["Path"] ?? "").split(delimiter3).filter((d) => d !== "");
   for (const d of dirs) {
     for (const name of withExt) {
       const p = join83(d, name);
@@ -19905,10 +19905,10 @@ var init_pr_kind = __esm({
   }
 });
 
-// ../node_modules/balanced-match/dist/esm/index.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/balanced-match/dist/esm/index.js
 var range;
 var init_esm = __esm({
-  "../node_modules/balanced-match/dist/esm/index.js"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/balanced-match/dist/esm/index.js"() {
     range = (a, b, str4) => {
       let begs, beg, left, right = void 0, result;
       let ai = str4.indexOf(a);
@@ -19947,7 +19947,7 @@ var init_esm = __esm({
   }
 });
 
-// ../node_modules/brace-expansion/dist/esm/index.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/brace-expansion/dist/esm/index.js
 function numeric(str4) {
   return !isNaN(str4) ? parseInt(str4, 10) : str4.charCodeAt(0);
 }
@@ -19982,19 +19982,19 @@ function balancedWithBudget(str4, masked, budget) {
 }
 function maskUnmatchedOpens(masked, budget) {
   budget.remaining -= masked.length;
-  const open2 = [];
+  const open = [];
   for (let i = 0; i < masked.length; i++) {
     const c = masked.charCodeAt(i);
     if (c === 123) {
-      open2.push(i);
-    } else if (c === 125 && open2.length) {
-      open2.pop();
+      open.push(i);
+    } else if (c === 125 && open.length) {
+      open.pop();
     }
   }
   let out = "";
   let last = 0;
-  for (let i = 0; i < open2.length; i++) {
-    const at = open2[i];
+  for (let i = 0; i < open.length; i++) {
+    const at = open[i];
     out += masked.slice(last, at) + "\0";
     last = at + 1;
   }
@@ -20265,7 +20265,7 @@ function expand_(str4, max, maxLength, maxDepth, depth, maxRewrites, budget, isT
 }
 var escSlash, escOpen, escClose, escComma, escPeriod, escSlashPattern, escOpenPattern, escClosePattern, escCommaPattern, escPeriodPattern, slashPattern, openPattern, closePattern, commaPattern, periodPattern, EXPANSION_MAX, EXPANSION_MAX_LENGTH, EXPANSION_MAX_DEPTH, EXPANSION_MAX_REWRITES, EXPANSION_MAX_STEPS, CALL_STEPS;
 var init_esm2 = __esm({
-  "../node_modules/brace-expansion/dist/esm/index.js"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/brace-expansion/dist/esm/index.js"() {
     init_esm();
     escSlash = "\0SLASH" + Math.random().toFixed(16) + "\0";
     escOpen = "\0OPEN" + Math.random().toFixed(16) + "\0";
@@ -20291,10 +20291,10 @@ var init_esm2 = __esm({
   }
 });
 
-// ../node_modules/@isaacs/nonrecursive-glob-match/dist/esm/numeric-range.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@isaacs/nonrecursive-glob-match/dist/esm/numeric-range.js
 var digit, prefix, fixed, nonneg, numericRange;
 var init_numeric_range = __esm({
-  "../node_modules/@isaacs/nonrecursive-glob-match/dist/esm/numeric-range.js"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@isaacs/nonrecursive-glob-match/dist/esm/numeric-range.js"() {
     digit = (a, b) => a === b ? { t: "lit", ch: String(a) } : { t: "class", re: new RegExp(`^[${a}-${b}]$`) };
     prefix = (d, alts) => alts.map((s) => [digit(d, d), ...s]);
     fixed = (a, b) => {
@@ -20351,10 +20351,10 @@ var init_numeric_range = __esm({
   }
 });
 
-// ../node_modules/@isaacs/nonrecursive-glob-match/dist/esm/parse-class.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@isaacs/nonrecursive-glob-match/dist/esm/parse-class.js
 var posixClasses, braceEscape, noMatch, parseClass;
 var init_parse_class = __esm({
-  "../node_modules/@isaacs/nonrecursive-glob-match/dist/esm/parse-class.js"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@isaacs/nonrecursive-glob-match/dist/esm/parse-class.js"() {
     posixClasses = {
       "[:alnum:]": ["\\p{L}\\p{Nl}\\p{Nd}"],
       "[:alpha:]": ["\\p{L}\\p{Nl}"],
@@ -20463,10 +20463,10 @@ var init_parse_class = __esm({
   }
 });
 
-// ../node_modules/@isaacs/nonrecursive-glob-match/dist/esm/index.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@isaacs/nonrecursive-glob-match/dist/esm/index.js
 var MATCH, extTypes, lit, reEscape, newFoldRe, foldCache, foldRe, litMatch, tokenize, pair, build, normalize, compile, show2, State, sameState, marks, Sim, stateKey, DFA_BUDGET, Dfa, linear, testLinear, lengths, itemLengths, hasAffix, slashOrSurrogate, surrogate, codePoints, noSlash, Matcher;
 var init_esm3 = __esm({
-  "../node_modules/@isaacs/nonrecursive-glob-match/dist/esm/index.js"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@isaacs/nonrecursive-glob-match/dist/esm/index.js"() {
     init_numeric_range();
     init_parse_class();
     MATCH = { t: "match", id: 0 };
@@ -21144,10 +21144,10 @@ var init_esm3 = __esm({
   }
 });
 
-// ../node_modules/minimatch/dist/esm/assert-valid-pattern.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/minimatch/dist/esm/assert-valid-pattern.js
 var MAX_PATTERN_LENGTH, assertValidPattern;
 var init_assert_valid_pattern = __esm({
-  "../node_modules/minimatch/dist/esm/assert-valid-pattern.js"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/minimatch/dist/esm/assert-valid-pattern.js"() {
     MAX_PATTERN_LENGTH = 1024 * 64;
     assertValidPattern = (pattern) => {
       if (typeof pattern !== "string") {
@@ -21160,10 +21160,10 @@ var init_assert_valid_pattern = __esm({
   }
 });
 
-// ../node_modules/minimatch/dist/esm/escape.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/minimatch/dist/esm/escape.js
 var escape2;
 var init_escape = __esm({
-  "../node_modules/minimatch/dist/esm/escape.js"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/minimatch/dist/esm/escape.js"() {
     escape2 = (s, { windowsPathsNoEscape = false, magicalBraces = false } = {}) => {
       const e = magicalBraces ? windowsPathsNoEscape ? s.replace(/[?*()[\]{}]/g, "[$&]") : s.replace(/[?*()[\]\\{}]/g, "\\$&") : windowsPathsNoEscape ? s.replace(/[?*()[\]]/g, "[$&]") : s.replace(/[?*()[\]\\]/g, "\\$&");
       const c = e.charAt(0);
@@ -21178,10 +21178,10 @@ var init_escape = __esm({
   }
 });
 
-// ../node_modules/minimatch/dist/esm/unescape.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/minimatch/dist/esm/unescape.js
 var unescape2;
 var init_unescape = __esm({
-  "../node_modules/minimatch/dist/esm/unescape.js"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/minimatch/dist/esm/unescape.js"() {
     unescape2 = (s, { windowsPathsNoEscape = false, magicalBraces = true } = {}) => {
       if (windowsPathsNoEscape && s.startsWith("@(!)")) {
         return "!" + unescape2(s.slice(4), { windowsPathsNoEscape, magicalBraces });
@@ -21194,10 +21194,10 @@ var init_unescape = __esm({
   }
 });
 
-// ../node_modules/minimatch/dist/esm/index.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/minimatch/dist/esm/index.js
 var DEFAULT_BRACE_EXPAND_MAX, DEFAULT_GLOB_STAR_RECURSION_MAX, AWE_KEY, minimatch, cache, oldCache, cacheSize, cacheTotalWeight, cacheMax, cacheMaxWeight, cacheMaxEntryWeight, cacheWeight, tri, booleanWeights, optionsKey, copyOptions, cachedMinimatch, defaultPlatform, path, sep2, GLOBSTAR, filter, ext, defaults, braceExpand, RANGE_MIN, rangeRe, inRepeatOrNegExt, match, globMagic, classEnd, literal, MAX_EXTGLOBS, extglobCount, assertValidExtglobs, extSafe, lastSplit, lastChecked, portionMatch, endIndex, isDots, isDrive, isLongUNC, uncHost, walkable, dotPortion, isSep, nextSep, lastSep, PENDING, Minimatch;
 var init_esm4 = __esm({
-  "../node_modules/minimatch/dist/esm/index.js"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/minimatch/dist/esm/index.js"() {
     init_esm2();
     init_esm3();
     init_assert_valid_pattern();
@@ -25580,7 +25580,7 @@ function describeFetchError(err) {
   return parts2.join(": ");
 }
 async function httpProbe(url2, timeoutMs = 5e3) {
-  const once2 = async (target, limitMs) => {
+  const once = async (target, limitMs) => {
     const t0 = Date.now();
     try {
       const r = await fetch(target, { redirect: "manual", signal: AbortSignal.timeout(Math.max(100, limitMs)) });
@@ -25589,11 +25589,11 @@ async function httpProbe(url2, timeoutMs = 5e3) {
       return { status: null, url: target, elapsedMs: Date.now() - t0, error: describeFetchError(err) };
     }
   };
-  const first = await once2(url2, timeoutMs);
+  const first = await once(url2, timeoutMs);
   if (first.status !== null) return first;
   const alt = loopbackAlternate(url2);
   if (alt === null) return first;
-  const second = await once2(alt, timeoutMs);
+  const second = await once(alt, timeoutMs);
   if (second.status !== null) return second;
   return {
     status: null,
@@ -26914,9 +26914,9 @@ function sameChange(approved, current) {
 }
 async function carriedApprovals(gh, carry, trusted) {
   const ledger = await new FactoryStore(gh).ledger((/* @__PURE__ */ new Date()).toISOString());
-  const open2 = ledger.open.find((o) => o.pr === carry.pr);
-  if (open2 === void 0) return [];
-  const item = await new FactoryStore(gh).get(`work-items/${open2.work_item}.json`, "work-item");
+  const open = ledger.open.find((o) => o.pr === carry.pr);
+  if (open === void 0) return [];
+  const item = await new FactoryStore(gh).get(`work-items/${open.work_item}.json`, "work-item");
   const previous = item?.previous_prs ?? [];
   if (previous.length === 0) return [];
   const current = await gh.get(`repos/${gh.repo}/compare/${carry.base}...${carry.headSha}`);
@@ -27281,19 +27281,19 @@ function budgetStopFrom(logs) {
 }
 function readBudgetStop(dir = process.env["BSF_AGENT_LOG_DIR"] ?? AGENT_LOG_DIR) {
   const read = (name) => existsSync15(join19(dir, name)) ? readFileSync17(join19(dir, name), "utf8") : "";
-  const stop2 = budgetStopFrom({ stdio: read("agent-stdio.log"), errors: read("agent-errors.jsonl") });
-  if (stop2 === null) return null;
+  const stop = budgetStopFrom({ stdio: read("agent-stdio.log"), errors: read("agent-errors.jsonl") });
+  if (stop === null) return null;
   const allowance = Number(process.env["BSF_ALLOWANCE_CREDITS"] ?? "");
   return {
-    spent_usd: stop2.spent_usd ?? readAwfCost([dir])?.usd ?? null,
-    cap_usd: stop2.cap_usd ?? (allowance > 0 ? round6(allowance * USD_PER_CREDIT) : null)
+    spent_usd: stop.spent_usd ?? readAwfCost([dir])?.usd ?? null,
+    cap_usd: stop.cap_usd ?? (allowance > 0 ? round6(allowance * USD_PER_CREDIT) : null)
   };
 }
 function dollars(n) {
   return n === null ? "an unread amount" : `$${n.toFixed(4).replace(/0{1,2}$/, "")}`;
 }
-function budgetReason(role, stop2) {
-  return `${BUDGET_REASON}: the ${role} step spent ${dollars(stop2.spent_usd)} and reached its cap of ${dollars(stop2.cap_usd)}, so it did not finish`;
+function budgetReason(role, stop) {
+  return `${BUDGET_REASON}: the ${role} step spent ${dollars(stop.spent_usd)} and reached its cap of ${dollars(stop.cap_usd)}, so it did not finish`;
 }
 function budgetComment(reason, pr) {
   const unfinished = pr === null ? "Nothing from this step counts as done." : `PR #${pr} holds **unfinished** work: it is not ready for review and the factory will not merge it.`;
@@ -27305,8 +27305,8 @@ function budgetComment(reason, pr) {
     `What to change: ${BUDGET_REMEDY}.`
   ].join("\n");
 }
-function budgetGateLine(stop2) {
-  return `agent: ${budgetReason("verifier", stop2)}`;
+function budgetGateLine(stop) {
+  return `agent: ${budgetReason("verifier", stop)}`;
 }
 function budgetGateReason(summary2) {
   const line = (summary2 ?? "").split("\n").map((l) => l.trim()).find((l) => l.startsWith(`agent: ${BUDGET_REASON}`));
@@ -28623,10 +28623,10 @@ __export(live_exports, {
   withProgressLine: () => withProgressLine
 });
 function withProgressLine(body, line) {
-  const open2 = body.indexOf(PR_LINE_OPEN);
-  const close = body.indexOf(PR_LINE_CLOSE, open2);
+  const open = body.indexOf(PR_LINE_OPEN);
+  const close = body.indexOf(PR_LINE_CLOSE, open);
   let rest = body;
-  if (open2 >= 0 && close >= 0) rest = (body.slice(0, open2) + body.slice(close + PR_LINE_CLOSE.length)).replace(/^\n+/, "").replace(/\n{3,}/g, "\n\n");
+  if (open >= 0 && close >= 0) rest = (body.slice(0, open) + body.slice(close + PR_LINE_CLOSE.length)).replace(/^\n+/, "").replace(/\n{3,}/g, "\n\n");
   if (line === null) return rest;
   const block2 = `${PR_LINE_OPEN}
 > **In progress.** ${line}
@@ -29105,18 +29105,18 @@ __export(phase_exports, {
 });
 function appendPhase(list2, name, at) {
   const prior = list2 ?? [];
-  const open2 = prior.at(-1);
-  if (open2 !== void 0 && open2.ended_at === null && open2.name === name) return [...prior];
+  const open = prior.at(-1);
+  if (open !== void 0 && open.ended_at === null && open.name === name) return [...prior];
   const closed = prior.map((p, i) => i === prior.length - 1 && p.ended_at === null ? { ...p, ended_at: at } : p);
   return [...closed, { name, at, ended_at: null }].slice(-MAX_PHASES);
 }
 function closePhases(list2, at) {
   return (list2 ?? []).map((p) => p.ended_at === null ? { ...p, ended_at: at } : p);
 }
-function finalPhases(list2, steps2, endedAt, open2 = false) {
+function finalPhases(list2, steps2, endedAt, open = false) {
   let out = [...list2 ?? []];
   for (const s of steps2) out = appendPhase(out, s.name, s.at);
-  return open2 ? out : closePhases(out, endedAt);
+  return open ? out : closePhases(out, endedAt);
 }
 function withPhase(live, name, at, extras = {}) {
   const now = live.phase;
@@ -29323,7 +29323,7 @@ async function updateBrainstorm(gh, workItem, change, message) {
     8
   );
 }
-async function appendTurn(gh, workItem, turn, understood, open2, extra) {
+async function appendTurn(gh, workItem, turn, understood, open, extra) {
   return updateBrainstorm(
     gh,
     workItem,
@@ -29333,7 +29333,7 @@ async function appendTurn(gh, workItem, turn, understood, open2, extra) {
         ...current,
         turns: [...current.turns, turn],
         understood: understood === void 0 ? current.understood : understood,
-        open: open2 === void 0 ? current.open : [...open2],
+        open: open === void 0 ? current.open : [...open],
         ...extra?.frame === void 0 ? {} : { frame: extra.frame },
         ...extra?.now === void 0 ? {} : { heartbeat_at: extra.now },
         ...extra?.lastCommentId === void 0 ? {} : { last_comment_id: extra.lastCommentId }
@@ -32498,13 +32498,13 @@ function withStatus(ledger, item, status, pr, now) {
     ...typeof item.requeues === "number" ? { requeues: item.requeues } : {},
     ...item.last_error !== void 0 ? { last_error: item.last_error } : {}
   };
-  const open2 = ledger.open.some((o) => o.work_item === item.id) ? ledger.open.map(
+  const open = ledger.open.some((o) => o.work_item === item.id) ? ledger.open.map(
     (o) => o.work_item === item.id ? { ...o, status, ...pr === null ? {} : { pr }, ...extra } : o
   ) : [
     ...ledger.open,
     { work_item: item.id, pipeline: item.pipeline, status, ...pr === null ? {} : { pr }, ...extra }
   ];
-  return { ...ledger, updated_at: now, open: open2 };
+  return { ...ledger, updated_at: now, open };
 }
 async function startRun(opts) {
   const store = new FactoryStore(opts.gh);
@@ -33042,10 +33042,10 @@ async function clearHeldChange(opts) {
   const store = new FactoryStore(opts.gh);
   const now = opts.now();
   const ledger = await store.ledger(now);
-  const open2 = ledger.open.find((o) => o.pr === opts.pr);
-  if (open2 === void 0) return notOurChange(opts.pr);
-  if (open2.status !== "in_review" && open2.status !== "escalated") return notStopped(open2.work_item, open2.status);
-  const last = (await store.get(workItemPath(open2.work_item), "work-item"))?.runs?.at(-1);
+  const open = ledger.open.find((o) => o.pr === opts.pr);
+  if (open === void 0) return notOurChange(opts.pr);
+  if (open.status !== "in_review" && open.status !== "escalated") return notStopped(open.work_item, open.status);
+  const last = (await store.get(workItemPath(open.work_item), "work-item"))?.runs?.at(-1);
   const summary2 = last === void 0 ? "" : (await store.data.readJson(runPath(last)).catch(ifBroken("the last run's record", null, "Its summary is left out.")))?.summary ?? "";
   if (summary2.toLowerCase().startsWith(BUDGET_REASON) && !summary2.includes("the verifier step")) {
     return stoppedOnMoney(opts.pr);
@@ -33066,17 +33066,17 @@ async function clearHeldChange(opts) {
   if (!names2.has("factory:cleared")) {
     await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${opts.pr}/labels`, { labels: ["factory:cleared"] }).catch(() => void 0);
   }
-  const doc = await store.get(workItemPath(open2.work_item), "work-item");
-  if (doc !== null && open2.status === "escalated") {
+  const doc = await store.get(workItemPath(open.work_item), "work-item");
+  if (doc !== null && open.status === "escalated") {
     await store.put(
       [
-        { path: workItemPath(open2.work_item), content: json({ ...doc, status: "in_review" }) },
+        { path: workItemPath(open.work_item), content: json({ ...doc, status: "in_review" }) },
         { path: LEDGER, content: json(withStatus(ledger, doc, "in_review", opts.pr, now)) }
       ],
-      `${open2.work_item} cleared: its gates passed after a sandbox repair`
+      `${open.work_item} cleared: its gates passed after a sandbox repair`
     );
   }
-  return cleared(open2.work_item, opts.pr);
+  return cleared(open.work_item, opts.pr);
 }
 async function retryReviewedItem(opts) {
   const store = new FactoryStore(opts.gh);
@@ -33291,11 +33291,11 @@ async function actionsRunStatus(gh, run5) {
   return status;
 }
 async function pullOfActionsRun(gh, actionsRun) {
-  const open2 = await gh.get(
+  const open = await gh.get(
     `repos/${gh.repo}/pulls?state=open&per_page=100`
   );
   const marker2 = new RegExp(`<!-- gh-aw-agentic-workflow:[^\\n]*?[ ,]id: ${actionsRun}[ ,]`);
-  const found = (Array.isArray(open2) ? open2 : []).find(
+  const found = (Array.isArray(open) ? open : []).find(
     (p) => p.user?.type === "Bot" && p.head?.repo?.full_name === gh.repo && (p.head.ref ?? "").startsWith("factory/") && marker2.test(p.body ?? "")
   );
   return found?.number ?? null;
@@ -33968,10 +33968,10 @@ async function recordStepRejection(gh, runId2, step, detail, now, kind = "reject
     `step-error: ${runId2} ${step}`
   );
 }
-async function recordBudgetStop(gh, runId2, step, stop2, now) {
+async function recordBudgetStop(gh, runId2, step, stop, now) {
   if (runId2.trim() === "") return;
   await new FactoryStore(gh).put(
-    [{ path: stepErrorPath(runId2, step), content: `${JSON.stringify({ step, detail: budgetReason(step, stop2), kind: "budget", ...stop2, at: now }, null, 2)}
+    [{ path: stepErrorPath(runId2, step), content: `${JSON.stringify({ step, detail: budgetReason(step, stop), kind: "budget", ...stop, at: now }, null, 2)}
 ` }],
     `step-error: ${runId2} ${step} stopped on budget`
   );
@@ -34525,14 +34525,14 @@ function decide2(incoming, ctx) {
     };
   }
   if (event.kind === "correction" && incoming.kind !== "correction" && event.ref != null) {
-    const open2 = ctx.openItems.find((o) => o.source_ref === event.ref && o.pipeline === "hardening");
-    if (open2 !== void 0) {
+    const open = ctx.openItems.find((o) => o.source_ref === event.ref && o.pipeline === "hardening");
+    if (open !== void 0) {
       return {
         event,
         workItem: null,
         outcome: "context_for_open_item",
-        openItem: open2.work_item,
-        reason: `${event.ref} already has ${open2.work_item} (${open2.status})`,
+        openItem: open.work_item,
+        reason: `${event.ref} already has ${open.work_item} (${open.status})`,
         duplicateShortlist: []
       };
     }
@@ -34570,10 +34570,10 @@ function decide2(incoming, ctx) {
       return { event, workItem: null, outcome: "ignored_untrusted_retry", reason: `${event.actor} is not trusted to retry work`, duplicateShortlist: [] };
     }
     const prNum = /^#(\d+)$/.exec(event.ref ?? "")?.[1];
-    const open2 = ctx.openItems.find(
+    const open = ctx.openItems.find(
       (o) => event.target_item !== void 0 && o.work_item === event.target_item || event.ref != null && o.source_ref === event.ref || prNum !== void 0 && o.pr === Number(prNum)
     );
-    if (open2 === void 0) {
+    if (open === void 0) {
       const issue = event.retry_issue;
       if (issue !== void 0 && issue.state !== "closed" && event.pr === void 0) {
         const { retry_issue: _, ...rest } = event;
@@ -34583,23 +34583,23 @@ function decide2(incoming, ctx) {
       const why2 = issue?.state === "closed" ? "its issue is closed: reopen it to start again" : "no open work item names it";
       return { event, workItem: null, outcome: "retry_refused", reason: why2, duplicateShortlist: [] };
     }
-    if (open2.status === "in_conversation") {
+    if (open.status === "in_conversation") {
       return {
         event,
         workItem: null,
         outcome: "conversation_in_progress",
-        openItem: open2.work_item,
-        reason: `${open2.work_item} is being talked through, and the conversation carries on`,
+        openItem: open.work_item,
+        reason: `${open.work_item} is being talked through, and the conversation carries on`,
         duplicateShortlist: []
       };
     }
-    if (open2.status !== "escalated" && open2.status !== "needs_info" && open2.status !== "in_review") {
+    if (open.status !== "escalated" && open.status !== "needs_info" && open.status !== "in_review") {
       return {
         event,
         workItem: null,
         outcome: "retry_refused",
-        openItem: open2.work_item,
-        reason: `${open2.work_item} is ${open2.status}, not stopped, so there is nothing to retry`,
+        openItem: open.work_item,
+        reason: `${open.work_item} is ${open.status}, not stopped, so there is nothing to retry`,
         duplicateShortlist: []
       };
     }
@@ -34607,66 +34607,66 @@ function decide2(incoming, ctx) {
       event,
       workItem: null,
       outcome: "retries_open_item",
-      openItem: open2.work_item,
-      reason: `${event.actor} asked to retry ${open2.work_item}`,
+      openItem: open.work_item,
+      reason: `${event.actor} asked to retry ${open.work_item}`,
       duplicateShortlist: []
     };
   }
   if (event.kind === "issue_closed") {
-    const open2 = event.ref == null ? void 0 : ctx.openItems.find((o) => o.source_ref === event.ref);
-    const merging = open2 !== void 0 && open2.status === "in_review" && event.state_reason !== "not_planned";
-    if (open2 === void 0 || merging) {
+    const open = event.ref == null ? void 0 : ctx.openItems.find((o) => o.source_ref === event.ref);
+    const merging = open !== void 0 && open.status === "in_review" && event.state_reason !== "not_planned";
+    if (open === void 0 || merging) {
       return { event, workItem: null, outcome: "ignored_closed_issue", reason: `${event.ref ?? "an issue"} was closed with nothing to stop`, duplicateShortlist: [] };
     }
     return {
       event,
       workItem: null,
       outcome: "stops_open_item",
-      openItem: open2.work_item,
-      reason: `${event.actor} closed ${event.ref ?? "the issue"}, so the work on ${open2.work_item} stops`,
+      openItem: open.work_item,
+      reason: `${event.actor} closed ${event.ref ?? "the issue"}, so the work on ${open.work_item} stops`,
       duplicateShortlist: []
     };
   }
   if ((event.kind === "issue_comment" || event.kind === "issue_labeled" || event.kind === "issue_opened") && event.ref != null) {
-    const open2 = ctx.openItems.find((o) => o.source_ref === event.ref);
-    if (open2 !== void 0) {
-      if (event.kind === "issue_comment" && open2.status === "in_conversation" && trusted) {
+    const open = ctx.openItems.find((o) => o.source_ref === event.ref);
+    if (open !== void 0) {
+      if (event.kind === "issue_comment" && open.status === "in_conversation" && trusted) {
         return {
           event,
           workItem: null,
           outcome: "conversation_in_progress",
-          openItem: open2.work_item,
-          reason: `${open2.work_item} is being talked through; the conversation answers this`,
+          openItem: open.work_item,
+          reason: `${open.work_item} is being talked through; the conversation answers this`,
           duplicateShortlist: []
         };
       }
-      if (event.kind === "issue_comment" && open2.status === "needs_info" && trusted) {
+      if (event.kind === "issue_comment" && open.status === "needs_info" && trusted) {
         return {
           event,
           workItem: null,
           outcome: "answers_open_item",
-          openItem: open2.work_item,
-          reason: `${event.actor} answered the question on ${open2.work_item}, so it goes back in the queue`,
+          openItem: open.work_item,
+          reason: `${event.actor} answered the question on ${open.work_item}, so it goes back in the queue`,
           duplicateShortlist: []
         };
       }
-      if (event.kind === "issue_labeled" && event.label_added === TIDY_LABEL && (open2.status === "queued" || open2.status === "needs_info" || open2.status === "in_conversation")) {
+      if (event.kind === "issue_labeled" && event.label_added === TIDY_LABEL && (open.status === "queued" || open.status === "needs_info" || open.status === "in_conversation")) {
         return {
           event,
           workItem: null,
           outcome: "retidies_open_item",
-          openItem: open2.work_item,
-          reason: `${TIDY_LABEL} moves ${open2.work_item} to the tidy pipeline`,
+          openItem: open.work_item,
+          reason: `${TIDY_LABEL} moves ${open.work_item} to the tidy pipeline`,
           duplicateShortlist: []
         };
       }
-      if (event.kind === "issue_labeled" && open2.status === "waiting_trust" && accepted) {
+      if (event.kind === "issue_labeled" && open.status === "waiting_trust" && accepted) {
         return {
           event,
           workItem: null,
           outcome: "admits_open_item",
-          openItem: open2.work_item,
-          reason: `${ctx.policy.trust.accept_label} admits ${open2.work_item}`,
+          openItem: open.work_item,
+          reason: `${ctx.policy.trust.accept_label} admits ${open.work_item}`,
           duplicateShortlist: []
         };
       }
@@ -34674,8 +34674,8 @@ function decide2(incoming, ctx) {
         event,
         workItem: null,
         outcome: "context_for_open_item",
-        openItem: open2.work_item,
-        reason: `${event.ref} already has ${open2.work_item} (${open2.status})`,
+        openItem: open.work_item,
+        reason: `${event.ref} already has ${open.work_item} (${open.status})`,
         duplicateShortlist: []
       };
     }
@@ -36604,9 +36604,9 @@ Reply here and the factory picks the request up again. Nothing times out, so tak
       if (d.openItem !== void 0 && (stopping.has(d.openItem) || askingBack.has(d.openItem))) continue;
       const ack = acknowledgement(d, opts.policy.trust.accept_label);
       if (ack === null) continue;
-      const once2 = `${d.openItem ?? d.workItem?.id ?? ""}|${d.outcome}|${ack.issue}`;
-      if (d.openItem !== void 0 && said3.has(once2)) continue;
-      said3.add(once2);
+      const once = `${d.openItem ?? d.workItem?.id ?? ""}|${d.outcome}|${ack.issue}`;
+      if (d.openItem !== void 0 && said3.has(once)) continue;
+      said3.add(once);
       try {
         await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${ack.issue}/comments`, { body: ack.body });
         acknowledged.push(ack.issue);
@@ -36670,9 +36670,9 @@ async function prItemsFor(store, ledger, pending) {
   const out = {};
   for (const e of pending) {
     if (e.pr === void 0 || out[String(e.pr)] !== void 0) continue;
-    const open2 = ledger.open.find((o) => o.pr === e.pr);
-    if (open2 !== void 0) {
-      out[String(e.pr)] = { work_item: open2.work_item, pipeline: open2.pipeline };
+    const open = ledger.open.find((o) => o.pr === e.pr);
+    if (open !== void 0) {
+      out[String(e.pr)] = { work_item: open.work_item, pipeline: open.pipeline };
       continue;
     }
     const recent = ledger.recent.find((r) => r.pr === e.pr);
@@ -37812,7 +37812,7 @@ async function runReviewRoute(opts) {
   });
   const changes = [];
   const filed = [];
-  const open2 = [...ledger.open];
+  const open = [...ledger.open];
   const openBodies = /* @__PURE__ */ new Map();
   if (problems.length > 0) {
     for (const o of ledger.open) {
@@ -37859,7 +37859,7 @@ ${p.runs.map((r) => `- ${r}`).join("\n")}`,
       spec: null
     };
     changes.push({ path: workItemPath(id), content: json(item) });
-    open2.push({
+    open.push({
       work_item: id,
       pipeline,
       status: "queued",
@@ -37874,7 +37874,7 @@ ${p.runs.map((r) => `- ${r}`).join("\n")}`,
     const tags = [...new Set(factoryFindings.map((f) => f.tag))].sort();
     const runs = [...new Set(factoryFindings.map((f) => f.run))].sort();
     const fp = fingerprint({ title: "factory_health", body: tags.join(",") });
-    if (!open2.some((o) => o.fingerprint === fp && o.status === "queued")) {
+    if (!open.some((o) => o.fingerprint === fp && o.status === "queued")) {
       const id = workItemId((Date.parse(opts.now) || Date.now()) + 1);
       const doc = {
         schema: "work-item/1",
@@ -37898,12 +37898,12 @@ ${runs.map((r) => `- ${r}`).join("\n")}`,
         spec: null
       };
       changes.push({ path: workItemPath(id), content: json(doc) });
-      open2.push({ work_item: id, pipeline: "factory_health", status: "queued", fingerprint: fp, priority: "high", created_at: opts.now, fixes: tags });
+      open.push({ work_item: id, pipeline: "factory_health", status: "queued", fingerprint: fp, priority: "high", created_at: opts.now, fixes: tags });
     }
   }
   const recorded = opts.allScores ?? opts.failures;
   if (changes.length > 0 || recorded.length > 0) {
-    if (changes.length > 0) changes.push({ path: LEDGER, content: json({ ...ledger, updated_at: opts.now, open: open2 }) });
+    if (changes.length > 0) changes.push({ path: LEDGER, content: json({ ...ledger, updated_at: opts.now, open }) });
     changes.push({
       path: reviewPath(opts.now.slice(0, 10)),
       content: json({
@@ -40136,8 +40136,8 @@ async function latestRelease(gh, repo) {
 }
 async function openUpgradePull(gh) {
   const owner = gh.repo.split("/")[0] ?? "";
-  const open2 = await gh.get(`repos/${gh.repo}/pulls?state=open&head=${owner}:${UPGRADE_BRANCH}`);
-  return open2[0]?.number ?? null;
+  const open = await gh.get(`repos/${gh.repo}/pulls?state=open&head=${owner}:${UPGRADE_BRANCH}`);
+  return open[0]?.number ?? null;
 }
 async function planUpgrade(opts) {
   const installed = installedVersion(opts.root);
@@ -40452,14 +40452,14 @@ async function openOrUpdateUpgradePr(opts) {
   const { gh } = opts;
   const owner = gh.repo.split("/")[0] ?? "";
   const title = opts.title ?? UPGRADE_TITLE;
-  const open2 = await gh.get(`repos/${gh.repo}/pulls?state=open&head=${owner}:${UPGRADE_BRANCH}`);
+  const open = await gh.get(`repos/${gh.repo}/pulls?state=open&head=${owner}:${UPGRADE_BRANCH}`);
   let pull;
   let created = false;
-  if (open2[0] === void 0) {
+  if (open[0] === void 0) {
     pull = await gh.send("POST", `repos/${gh.repo}/pulls`, { title, head: UPGRADE_BRANCH, base: opts.base, body: opts.body });
     created = true;
   } else {
-    pull = open2[0];
+    pull = open[0];
     await gh.send("PATCH", `repos/${gh.repo}/pulls/${pull.number}`, { title, body: opts.body });
   }
   let why2 = null;
@@ -40606,8 +40606,8 @@ async function upgradeCommand(sub, args, env = process.env) {
     }
     const gh = new GitHub({ repo });
     if (args["close"] === true) {
-      const open2 = await gh.get(`repos/${repo}/pulls?state=open&head=${repo.split("/")[0]}:${UPGRADE_BRANCH}`);
-      const number = open2[0]?.number;
+      const open = await gh.get(`repos/${repo}/pulls?state=open&head=${repo.split("/")[0]}:${UPGRADE_BRANCH}`);
+      const number = open[0]?.number;
       if (number === void 0) {
         say("There is no open upgrade pull request to close.");
         return 0;
@@ -40678,9 +40678,9 @@ function noteFailure(record, failure) {
   const before = record.failures[failure.step] ?? [];
   const previous = before[before.length - 1];
   const row = [...before, kept];
-  let stop2 = null;
-  if (previous !== void 0 && sameReason(previous, kept)) stop2 = "same";
-  else if (row.length >= MAX_FAILURES) stop2 = "limit";
+  let stop = null;
+  if (previous !== void 0 && sameReason(previous, kept)) stop = "same";
+  else if (row.length >= MAX_FAILURES) stop = "limit";
   return {
     record: {
       ...record,
@@ -40688,7 +40688,7 @@ function noteFailure(record, failure) {
       last_failure: kept,
       updated_at: failure.at
     },
-    stop: stop2
+    stop
   };
 }
 function noteSuccess(record, step, now) {
@@ -41069,7 +41069,7 @@ async function writerWasRefused(world) {
 async function failStep2(world, failure, retry, then = "boot") {
   const now = world.now();
   const noted = { ...failure, at: now, run: world.runUrl };
-  const stop2 = await world.updateJson(
+  const stop = await world.updateJson(
     SETUP_RECORD_PATH,
     (current) => {
       const before = readRecord(current, now);
@@ -41096,14 +41096,14 @@ async function failStep2(world, failure, retry, then = "boot") {
   );
   world.say(`The ${failure.step} step failed (${failure.code}):`);
   for (const line of noted.detail.split("\n")) world.say(`  ${line}`);
-  if (stop2 !== null || retry === null) {
+  if (stop !== null || retry === null) {
     await world.openIssueOnce(
       "Setup stopped",
       [
         "Setup stopped and did not start the step again.",
         "",
         `**Step:** ${failure.step}`,
-        `**Why it stopped:** ${STOP_REASON[stop2 ?? "no-retry"]}`,
+        `**Why it stopped:** ${STOP_REASON[stop ?? "no-retry"]}`,
         "",
         "**What went wrong**",
         "",
@@ -41584,8 +41584,8 @@ function githubWorld(root) {
     updateJson: (path5, step, message) => store.updateJson(path5, step, message),
     dispatch: (workflow, inputs = {}) => gh.dispatchWorkflow(workflow, void 0, { ...inputs }),
     openIssueOnce: async (title, body) => {
-      const open2 = await gh.get(`repos/${repo}/issues?state=open&per_page=100`);
-      if (open2.some((issue) => issue.title === title)) return;
+      const open = await gh.get(`repos/${repo}/issues?state=open&per_page=100`);
+      if (open.some((issue) => issue.title === title)) return;
       await gh.send("POST", `repos/${repo}/issues`, { title, body });
     },
     bsf: (args, env = {}) => new Promise((resolve11) => {
@@ -41603,8 +41603,8 @@ function githubWorld(root) {
       child.on("close", (code) => resolve11({ code: code ?? 1, out }));
     }),
     findSetupPull: async () => {
-      const open2 = await gh.get(`repos/${repo}/pulls?state=open&per_page=100`);
-      const ours = open2.filter((p) => p.head.ref.startsWith("factory/setup-")).sort((a, b) => a.number - b.number)[0];
+      const open = await gh.get(`repos/${repo}/pulls?state=open&per_page=100`);
+      const ours = open.filter((p) => p.head.ref.startsWith("factory/setup-")).sort((a, b) => a.number - b.number)[0];
       return ours === void 0 ? null : { number: ours.number, branch: ours.head.ref };
     },
     createPull: async ({ labels, ...opts }) => {
@@ -43081,15 +43081,15 @@ function walkthroughCheckCommand(args, write3) {
   const manifest = manifestEvidence(flag(args, "manifest", MANIFEST_PATH));
   const requests = readRequestLog(requestsPath);
   const egress = readDeniedHostsFile(firewallPath);
-  const open2 = openNetworkAt();
+  const open = openNetworkAt();
   const evidence = {
     requests,
-    ...open2 ? {} : { egress, egressAllowed: manifest.egress, egressRefused: manifest.egressRefused },
+    ...open ? {} : { egress, egressAllowed: manifest.egress, egressRefused: manifest.egressRefused },
     notExercised: manifest.notExercised,
     runtimeChecks: expectedRuntimeChecks(loadGuardrails(process.cwd()))
   };
   write3(requests === null ? `no request log at ${requestsPath}: the app's responses were not recorded` : `request log: ${requests.length} response(s) from ${requestsPath}`, false);
-  if (open2) write3("open network: the browser ran on the runner, so the agent firewall's log is not the app's and is not read", false);
+  if (open) write3("open network: the browser ran on the runner, so the agent firewall's log is not the app's and is not read", false);
   else if (egress !== null) for (const line of formatEgress(egress, manifest.egress)) write3(line, false);
   else write3(`no firewall log at ${firewallPath}`, false);
   if (!draft) {
@@ -43226,9 +43226,9 @@ function trialReading(t) {
   const test = step("test");
   passed.set("test", test === void 0 ? t.until === void 0 : test.ok);
   if (test !== void 0 && !test.ok) failing.push({ stage: "test", tail: test.tail });
-  const stop2 = t.until === void 0 ? BOOT_STAGES.indexOf("test") : BOOT_STAGES.indexOf(t.until);
+  const stop = t.until === void 0 ? BOOT_STAGES.indexOf("test") : BOOT_STAGES.indexOf(t.until);
   let furthest = null;
-  for (const stage of BOOT_STAGES.slice(0, stop2 + 1)) {
+  for (const stage of BOOT_STAGES.slice(0, stop + 1)) {
     if (passed.get(stage) !== true) break;
     furthest = stage;
   }
@@ -45702,7 +45702,7 @@ function closedRun(env) {
     };
     child.stdout?.on("data", keep);
     child.stderr?.on("data", keep);
-    const stop2 = () => {
+    const stop = () => {
       try {
         if (process.platform === "win32" || child.pid === void 0) child.kill("SIGKILL");
         else process.kill(-child.pid, "SIGKILL");
@@ -45711,7 +45711,7 @@ function closedRun(env) {
     };
     const timer = setTimeout(() => {
       timedOut = true;
-      stop2();
+      stop();
       resolve11({ code: null, timedOut: true, output: output2.slice(-2e3) });
     }, limitS * 1e3);
     child.on("error", (e) => {
@@ -46243,8 +46243,8 @@ The factory is still waiting for an answer to its question above before it can s
       done.push(`${item.id}: reminded that it waits on a person`);
     }
   }
-  const open2 = await gh.get(`repos/${gh.repo}/pulls?state=open&per_page=50`).catch(ifBroken("the open pull requests", [], "No setup pull request is looked at this time."));
-  for (const p of open2) {
+  const open = await gh.get(`repos/${gh.repo}/pulls?state=open&per_page=50`).catch(ifBroken("the open pull requests", [], "No setup pull request is looked at this time."));
+  for (const p of open) {
     if (!(p.head.ref ?? "").startsWith("factory/setup") || held(p)) continue;
     if (now - Date.parse(p.updated_at) < NUDGE_AFTER_MS || await alreadyNudged(gh, p.number)) continue;
     await say2(gh, p.number, `${NUDGE_MARKER}
@@ -46861,7 +46861,8 @@ __export(garden_exports, {
   runGarden: () => runGarden,
   runtimeResult: () => runtimeResult,
   staticViolations: () => staticViolations,
-  waitingNote: () => waitingNote
+  waitingNote: () => waitingNote,
+  withUnplacedChecks: () => withUnplacedChecks
 });
 import { readFileSync as readFileSync72 } from "node:fs";
 import { join as join72 } from "node:path";
@@ -46980,6 +46981,19 @@ function itemBody(item) {
   return `${out.join("\n")}
 `;
 }
+function withUnplacedChecks(list2, surfaces) {
+  const known = new Set(surfaces.map((s) => s.name));
+  const extra = [];
+  for (const g of activeOf(list2)) {
+    if (g.kind !== "runtime") continue;
+    for (const name of g.scope ?? []) {
+      if (known.has(name)) continue;
+      known.add(name);
+      extra.push({ name, paths: ["**"] });
+    }
+  }
+  return [...surfaces, ...extra];
+}
 function partsDue(list2, surfaces, audit, changedSince2, skip = /* @__PURE__ */ new Set()) {
   return partsWithChecks(list2, surfaces).filter((s) => {
     const checks = selectGuardrails(list2, { surfaces: [s.name], kinds: ["runtime"] });
@@ -47029,7 +47043,7 @@ async function fileFixItems(o) {
   const changes = [];
   const filed = [];
   const held2 = [];
-  const open2 = [...o.ledger.open];
+  const open = [...o.ledger.open];
   for (const item of o.items) {
     const scope = scopeOf(item.files);
     if (scope !== null && taken.some((t) => knownScopesOverlap(t, scope))) {
@@ -47061,7 +47075,7 @@ async function fileFixItems(o) {
       spec: null
     };
     changes.push({ path: workItemPath(id), content: json(workItem) });
-    open2.push({
+    open.push({
       work_item: id,
       pipeline: "gardening",
       status: "queued",
@@ -47075,7 +47089,7 @@ async function fileFixItems(o) {
   }
   let ledger = o.ledger;
   if (changes.length > 0) {
-    ledger = { ...o.ledger, updated_at: o.now, open: open2 };
+    ledger = { ...o.ledger, updated_at: o.now, open };
     changes.push({ path: LEDGER, content: json(ledger) });
     await o.store.put(changes, `garden: file ${filed.length} item(s)`);
   }
@@ -47375,7 +47389,7 @@ var init_garden = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/internal/tslib.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/tslib.mjs
 function __classPrivateFieldSet(receiver, state, value, kind, f) {
   if (kind === "m")
     throw new TypeError("Private method is not writable");
@@ -47393,19 +47407,19 @@ function __classPrivateFieldGet(receiver, state, kind, f) {
   return kind === "m" ? f : kind === "a" ? f.call(receiver) : f ? f.value : state.get(receiver);
 }
 var init_tslib = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/tslib.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/tslib.mjs"() {
   }
 });
 
-// node_modules/@anthropic-ai/sdk/internal/errors.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/errors.mjs
 function isAbortError(err) {
   return typeof err === "object" && err !== null && // Spec-compliant fetch implementations
   ("name" in err && err.name === "AbortError" || // Expo fetch
   "message" in err && String(err.message).includes("FetchRequestCanceledException"));
 }
-var castToError, describeFetchFailure;
+var castToError;
 var init_errors = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/errors.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/errors.mjs"() {
     castToError = (err) => {
       if (err instanceof Error)
         return err;
@@ -47431,36 +47445,13 @@ var init_errors = __esm({
       }
       return new Error(err);
     };
-    describeFetchFailure = (err) => {
-      let innermost = err;
-      const seen = /* @__PURE__ */ new Set();
-      while (typeof innermost.cause === "object" && innermost.cause !== null && !seen.has(innermost.cause)) {
-        seen.add(innermost);
-        innermost = innermost.cause;
-      }
-      const { code, name } = innermost;
-      return typeof code === "string" ? code : typeof name === "string" ? name : "Error";
-    };
   }
 });
 
-// node_modules/@anthropic-ai/sdk/core/error.mjs
-function withoutCredentials(request3) {
-  if (!request3)
-    return void 0;
-  try {
-    const url2 = new URL(request3.url);
-    url2.username = "";
-    url2.password = "";
-    return { method: request3.method, url: url2.href };
-  } catch {
-    return void 0;
-  }
-}
-var _APIError_request, AnthropicError, CredentialsError, APIError, APIUserAbortError, APIConnectionError, APIConnectionTimeoutError, RetryableError, BadRequestError, AuthenticationError, PaymentRequiredError, PermissionDeniedError, NotFoundError, RequestTimeoutError, ConflictError, PreconditionFailedError, ContentTooLargeError, UnprocessableEntityError, RateLimitError, RequestHeaderFieldsTooLargeError, ClientClosedRequestError, InternalServerError, NotImplementedError, ServiceUnavailableError, GatewayTimeoutError, OverloadedError, STATUS_ERROR_CLASSES;
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/core/error.mjs
+var AnthropicError, APIError, APIUserAbortError, APIConnectionError, APIConnectionTimeoutError, RetryableError, BadRequestError, AuthenticationError, PermissionDeniedError, NotFoundError, RequestTimeoutError, ConflictError, PreconditionFailedError, ContentTooLargeError, UnprocessableEntityError, RateLimitError, RequestHeaderFieldsTooLargeError, ClientClosedRequestError, InternalServerError, NotImplementedError, ServiceUnavailableError, GatewayTimeoutError, OverloadedError, STATUS_ERROR_CLASSES;
 var init_error = __esm({
-  "node_modules/@anthropic-ai/sdk/core/error.mjs"() {
-    init_tslib();
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/core/error.mjs"() {
     init_errors();
     AnthropicError = /* @__PURE__ */ (() => {
       class AnthropicError2 extends Error {
@@ -47473,24 +47464,15 @@ var init_error = __esm({
       AnthropicError2._errorName = "AnthropicError";
       return AnthropicError2;
     })();
-    CredentialsError = /* @__PURE__ */ (() => {
-      class CredentialsError2 extends AnthropicError {
-      }
-      CredentialsError2._errorName = "CredentialsError";
-      return CredentialsError2;
-    })();
     APIError = /* @__PURE__ */ (() => {
       class APIError2 extends AnthropicError {
-        constructor(status, error, message, headers, type, options) {
-          const request3 = withoutCredentials(options?.request);
-          super(`${APIError2.makeMessage(status, error, message, headers, request3)}`);
-          _APIError_request.set(this, void 0);
+        constructor(status, error, message, headers, type) {
+          super(`${APIError2.makeMessage(status, error, message)}`);
           this.status = status;
           this.headers = headers;
           this.requestID = headers?.get("request-id");
           this.workspaceID = headers?.get("anthropic-workspace-id");
           this.error = error;
-          __classPrivateFieldSet(this, _APIError_request, request3, "f");
           const body = error ?? {};
           this.apiMessage = body.error?.message ?? null;
           this.type = type ?? body.error?.type ?? null;
@@ -47498,59 +47480,34 @@ var init_error = __esm({
           this.errorCode = typeof errorCode === "string" ? errorCode : null;
           this.details = body.error?.details ?? null;
         }
-        /**
-         * The method and URL of the request that caused the error. The client built
-         * them, except that the URL's origin and path come from `Response.url` if it is
-         * set, which shows where a redirect or a rewritten URL led. The URL has no
-         * username or password. `undefined` if the error was given no request, or one
-         * whose URL isn't absolute.
-         */
-        get request() {
-          return __classPrivateFieldGet(this, _APIError_request, "f");
-        }
-        static makeMessage(status, error, message, headers, request3) {
-          const body = error ?? {};
-          const apiMessage = body.error?.message;
-          const msg = typeof apiMessage === "string" && apiMessage ? apiMessage : error?.message ? typeof error.message === "string" ? error.message : JSON.stringify(error.message) : error ? JSON.stringify(error) : message;
-          const values = [
-            ["error_code", body.error?.details?.error_code],
-            ["request_id", headers?.get("request-id") || body.request_id],
-            ["path", request3 && new URL(request3.url).pathname],
-            ["type", body.error?.type]
-          ].flatMap(([label, value]) => typeof value === "string" && value ? [`${label}: ${value}`] : []);
-          const brackets = values.length ? ` (${values.join(", ")})` : "";
-          const details = body.error?.details;
-          const hasMoreThanCode = details != null && (typeof details !== "object" || Array.isArray(details) || Object.keys(details).some((key) => key !== "error_code"));
-          const suffix = msg === apiMessage && hasMoreThanCode ? `${brackets}
-
-${JSON.stringify(details, null, 2)}` : brackets;
+        static makeMessage(status, error, message) {
+          const msg = error?.message ? typeof error.message === "string" ? error.message : JSON.stringify(error.message) : error ? JSON.stringify(error) : message;
           if (status && msg) {
-            return `${status} ${msg}${suffix}`;
+            return `${status} ${msg}`;
           }
           if (status) {
-            return `${status} status code (no body)${suffix}`;
+            return `${status} status code (no body)`;
           }
           if (msg) {
-            return `${msg}${suffix}`;
+            return msg;
           }
-          return `(no status code or body)${suffix}`;
+          return "(no status code or body)";
         }
-        static generate(status, errorResponse, message, headers, options) {
+        static generate(status, errorResponse, message, headers) {
           if (!status || !headers) {
             return new APIConnectionError({ message, cause: castToError(errorResponse) });
           }
           const error = errorResponse;
           const errorClass = STATUS_ERROR_CLASSES.get(status);
           if (errorClass) {
-            return new errorClass(status, error, message, headers, void 0, options);
+            return new errorClass(status, error, message, headers);
           }
           if (status >= 500) {
-            return new InternalServerError(status, error, message, headers, void 0, options);
+            return new InternalServerError(status, error, message, headers);
           }
-          return new APIError2(status, error, message, headers, void 0, options);
+          return new APIError2(status, error, message, headers);
         }
       }
-      _APIError_request = /* @__PURE__ */ new WeakMap();
       APIError2._errorName = "APIError";
       return APIError2;
     })();
@@ -47605,12 +47562,6 @@ ${JSON.stringify(details, null, 2)}` : brackets;
       }
       AuthenticationError2._errorName = "AuthenticationError";
       return AuthenticationError2;
-    })();
-    PaymentRequiredError = /* @__PURE__ */ (() => {
-      class PaymentRequiredError2 extends APIError {
-      }
-      PaymentRequiredError2._errorName = "PaymentRequiredError";
-      return PaymentRequiredError2;
     })();
     PermissionDeniedError = /* @__PURE__ */ (() => {
       class PermissionDeniedError2 extends APIError {
@@ -47705,7 +47656,6 @@ ${JSON.stringify(details, null, 2)}` : brackets;
     STATUS_ERROR_CLASSES = /* @__PURE__ */ new Map([
       [400, BadRequestError],
       [401, AuthenticationError],
-      [402, PaymentRequiredError],
       [403, PermissionDeniedError],
       [404, NotFoundError],
       [408, RequestTimeoutError],
@@ -47724,7 +47674,7 @@ ${JSON.stringify(details, null, 2)}` : brackets;
   }
 });
 
-// node_modules/@anthropic-ai/sdk/internal/utils/values.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/utils/values.mjs
 function maybeObj(x) {
   if (typeof x !== "object") {
     return {};
@@ -47748,7 +47698,7 @@ function checkNever(_value) {
 }
 var startsWithSchemeRegexp, isAbsoluteURL, isArray, isReadonlyArray, validatePositiveInteger, CREDENTIAL_OPTIONS, safeJSON;
 var init_values = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/utils/values.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/utils/values.mjs"() {
     init_error();
     startsWithSchemeRegexp = /^[a-z][a-z0-9+.-]*:/i;
     isAbsoluteURL = (url2) => {
@@ -47776,10 +47726,10 @@ var init_values = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/internal/utils/sleep.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/utils/sleep.mjs
 var sleep;
 var init_sleep = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/utils/sleep.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/utils/sleep.mjs"() {
     sleep = (ms, signal) => new Promise((resolve11) => {
       if (signal?.aborted)
         return resolve11();
@@ -47796,15 +47746,15 @@ var init_sleep = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/version.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/version.mjs
 var VERSION;
 var init_version = __esm({
-  "node_modules/@anthropic-ai/sdk/version.mjs"() {
-    VERSION = "1.17.0";
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/version.mjs"() {
+    VERSION = "1.6.0";
   }
 });
 
-// node_modules/@anthropic-ai/sdk/internal/detect-platform.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/detect-platform.mjs
 function getDetectedPlatform() {
   if (typeof Deno !== "undefined" && Deno.build != null) {
     return "deno";
@@ -47842,7 +47792,7 @@ function getBrowserInfo() {
 }
 var isRunningInBrowser, getPlatformProperties, normalizeArch, normalizePlatform, _platformHeaders, getPlatformHeaders;
 var init_detect_platform = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/detect-platform.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/detect-platform.mjs"() {
     init_version();
     isRunningInBrowser = () => {
       return (
@@ -47943,7 +47893,7 @@ var init_detect_platform = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/internal/request-signal.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/request-signal.mjs
 function makeCleanup(signal, listener) {
   return () => signal.removeEventListener("abort", listener);
 }
@@ -47964,13 +47914,13 @@ function releaseRequestSignal(controller) {
 }
 var cleanups, registry2;
 var init_request_signal = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/request-signal.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/request-signal.mjs"() {
     cleanups = /* @__PURE__ */ new WeakMap();
     registry2 = typeof globalThis.FinalizationRegistry === "function" ? new globalThis.FinalizationRegistry((controller) => releaseRequestSignal(controller)) : null;
   }
 });
 
-// node_modules/@anthropic-ai/sdk/internal/shims.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/shims.mjs
 function getDefaultFetch() {
   if (typeof fetch !== "undefined") {
     return fetch;
@@ -48037,17 +47987,6 @@ async function* ReadableStreamToAsyncIterable(stream2) {
     droppedReaders?.unregister(reader);
   }
 }
-async function* iterBody(body) {
-  const locked = body.locked;
-  try {
-    yield* ReadableStreamToAsyncIterable(body);
-  } catch (err) {
-    const error = castToError(err);
-    if (!locked && error.name === "TypeError")
-      throw new APIConnectionError({ cause: error });
-    throw err;
-  }
-}
 async function CancelReadableStream(stream2) {
   if (stream2 === null || typeof stream2 !== "object")
     return;
@@ -48062,9 +48001,7 @@ async function CancelReadableStream(stream2) {
 }
 var droppedReaders;
 var init_shims = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/shims.mjs"() {
-    init_error();
-    init_errors();
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/shims.mjs"() {
     droppedReaders = typeof FinalizationRegistry === "undefined" ? void 0 : /* @__PURE__ */ new FinalizationRegistry(async (iter) => {
       try {
         await iter.return?.();
@@ -48074,10 +48011,10 @@ var init_shims = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/internal/request-options.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/request-options.mjs
 var FallbackEncoder;
 var init_request_options = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/request-options.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/request-options.mjs"() {
     FallbackEncoder = ({ headers, body }) => {
       return {
         bodyHeaders: {
@@ -48089,15 +48026,15 @@ var init_request_options = __esm({
   }
 });
 
-// ../node_modules/@opentelemetry/api/dist/version.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/version.mjs
 var VERSION2;
 var init_version2 = __esm({
-  "../node_modules/@opentelemetry/api/dist/version.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/version.mjs"() {
     VERSION2 = "1.10.0";
   }
 });
 
-// ../node_modules/@opentelemetry/api/dist/internal/semver.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/internal/semver.mjs
 function _makeCompatibilityCheck(ownVersion) {
   const acceptedVersions = /* @__PURE__ */ new Set([ownVersion]);
   const rejectedVersions = /* @__PURE__ */ new Set();
@@ -48143,14 +48080,14 @@ function _makeCompatibilityCheck(ownVersion) {
 }
 var re, isCompatible;
 var init_semver = __esm({
-  "../node_modules/@opentelemetry/api/dist/internal/semver.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/internal/semver.mjs"() {
     init_version2();
     re = /^(\d+)\.(\d+)\.(\d+)(-(.+))?$/;
     isCompatible = _makeCompatibilityCheck(VERSION2);
   }
 });
 
-// ../node_modules/@opentelemetry/api/dist/internal/global-utils.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/internal/global-utils.mjs
 function _makeGlobalApi() {
   return Object.defineProperty({}, "version", {
     value: VERSION2,
@@ -48192,7 +48129,7 @@ function unregisterGlobal(type, diag2) {
 }
 var major, GLOBAL_OPENTELEMETRY_API_KEY, _global, _compatibleGlobalApi;
 var init_global_utils = __esm({
-  "../node_modules/@opentelemetry/api/dist/internal/global-utils.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/internal/global-utils.mjs"() {
     init_version2();
     init_semver();
     major = VERSION2.split(".")[0];
@@ -48201,7 +48138,7 @@ var init_global_utils = __esm({
   }
 });
 
-// ../node_modules/@opentelemetry/api/dist/diag/ComponentLogger.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/diag/ComponentLogger.mjs
 function logProxy(funcName, namespace, args) {
   const logger = getGlobal("diag");
   if (!logger) return;
@@ -48209,7 +48146,7 @@ function logProxy(funcName, namespace, args) {
 }
 var DiagComponentLogger;
 var init_ComponentLogger = __esm({
-  "../node_modules/@opentelemetry/api/dist/diag/ComponentLogger.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/diag/ComponentLogger.mjs"() {
     init_global_utils();
     DiagComponentLogger = class {
       constructor(props) {
@@ -48234,7 +48171,7 @@ var init_ComponentLogger = __esm({
   }
 });
 
-// ../node_modules/@opentelemetry/api/dist/diag/internal/logLevelLogger.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/diag/internal/logLevelLogger.mjs
 function createLogLevelDiagLogger(maxLevel, logger) {
   if (maxLevel < 0) maxLevel = 0;
   else if (maxLevel > 9999) maxLevel = 9999;
@@ -48254,14 +48191,14 @@ function createLogLevelDiagLogger(maxLevel, logger) {
   };
 }
 var init_logLevelLogger = __esm({
-  "../node_modules/@opentelemetry/api/dist/diag/internal/logLevelLogger.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/diag/internal/logLevelLogger.mjs"() {
   }
 });
 
-// ../node_modules/@opentelemetry/api/dist/api/diag.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/api/diag.mjs
 var API_NAME, DiagAPI;
 var init_diag = __esm({
-  "../node_modules/@opentelemetry/api/dist/api/diag.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/api/diag.mjs"() {
     init_global_utils();
     init_ComponentLogger();
     init_logLevelLogger();
@@ -48321,10 +48258,10 @@ var init_diag = __esm({
   }
 });
 
-// ../node_modules/@opentelemetry/api/dist/baggage/internal/baggage-impl.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/baggage/internal/baggage-impl.mjs
 var BaggageImpl;
 var init_baggage_impl = __esm({
-  "../node_modules/@opentelemetry/api/dist/baggage/internal/baggage-impl.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/baggage/internal/baggage-impl.mjs"() {
     BaggageImpl = class BaggageImpl2 {
       constructor(entries) {
         this._entries = entries ? new Map(entries) : /* @__PURE__ */ new Map();
@@ -48359,26 +48296,26 @@ var init_baggage_impl = __esm({
   }
 });
 
-// ../node_modules/@opentelemetry/api/dist/baggage/utils.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/baggage/utils.mjs
 function createBaggage(entries = {}) {
   return new BaggageImpl(new Map(Object.entries(entries)));
 }
 var diag;
 var init_utils = __esm({
-  "../node_modules/@opentelemetry/api/dist/baggage/utils.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/baggage/utils.mjs"() {
     init_diag();
     init_baggage_impl();
     diag = DiagAPI.instance();
   }
 });
 
-// ../node_modules/@opentelemetry/api/dist/context/context.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/context/context.mjs
 function createContextKey(description) {
   return Symbol.for(description);
 }
 var ROOT_CONTEXT;
 var init_context = __esm({
-  "../node_modules/@opentelemetry/api/dist/context/context.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/context/context.mjs"() {
     ROOT_CONTEXT = new class BaseContext {
       /**
       * Construct a new context which inherits values from an optional parent context.
@@ -48404,10 +48341,10 @@ var init_context = __esm({
   }
 });
 
-// ../node_modules/@opentelemetry/api/dist/propagation/TextMapPropagator.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/propagation/TextMapPropagator.mjs
 var defaultTextMapGetter, defaultTextMapSetter;
 var init_TextMapPropagator = __esm({
-  "../node_modules/@opentelemetry/api/dist/propagation/TextMapPropagator.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/propagation/TextMapPropagator.mjs"() {
     defaultTextMapGetter = {
       get(carrier, key) {
         if (carrier == null) return;
@@ -48425,10 +48362,10 @@ var init_TextMapPropagator = __esm({
   }
 });
 
-// ../node_modules/@opentelemetry/api/dist/trace/invalid-span-constants.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/trace/invalid-span-constants.mjs
 var INVALID_SPANID, INVALID_TRACEID, INVALID_SPAN_CONTEXT;
 var init_invalid_span_constants = __esm({
-  "../node_modules/@opentelemetry/api/dist/trace/invalid-span-constants.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/trace/invalid-span-constants.mjs"() {
     INVALID_SPANID = "0000000000000000";
     INVALID_TRACEID = "00000000000000000000000000000000";
     INVALID_SPAN_CONTEXT = {
@@ -48439,10 +48376,10 @@ var init_invalid_span_constants = __esm({
   }
 });
 
-// ../node_modules/@opentelemetry/api/dist/trace/NonRecordingSpan.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/trace/NonRecordingSpan.mjs
 var NonRecordingSpan;
 var init_NonRecordingSpan = __esm({
-  "../node_modules/@opentelemetry/api/dist/trace/NonRecordingSpan.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/trace/NonRecordingSpan.mjs"() {
     init_invalid_span_constants();
     NonRecordingSpan = class {
       constructor(spanContext = INVALID_SPAN_CONTEXT) {
@@ -48483,7 +48420,7 @@ var init_NonRecordingSpan = __esm({
   }
 });
 
-// ../node_modules/@opentelemetry/api/dist/trace/spancontext-utils.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/trace/spancontext-utils.mjs
 function isValidHex(id, length) {
   if (typeof id !== "string" || id.length !== length) return false;
   let r = 0;
@@ -48504,7 +48441,7 @@ function wrapSpanContext(spanContext) {
 }
 var isHex;
 var init_spancontext_utils = __esm({
-  "../node_modules/@opentelemetry/api/dist/trace/spancontext-utils.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/trace/spancontext-utils.mjs"() {
     init_NonRecordingSpan();
     isHex = new Uint8Array([
       0,
@@ -48614,10 +48551,10 @@ var init_spancontext_utils = __esm({
   }
 });
 
-// ../node_modules/@opentelemetry/api/dist/context/NoopContextManager.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/context/NoopContextManager.mjs
 var NoopContextManager;
 var init_NoopContextManager = __esm({
-  "../node_modules/@opentelemetry/api/dist/context/NoopContextManager.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/context/NoopContextManager.mjs"() {
     init_context();
     NoopContextManager = class {
       active() {
@@ -48644,10 +48581,10 @@ var init_NoopContextManager = __esm({
   }
 });
 
-// ../node_modules/@opentelemetry/api/dist/api/context.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/api/context.mjs
 var API_NAME2, NOOP_CONTEXT_MANAGER, NOOP_TOKEN, ContextAPI;
 var init_context2 = __esm({
-  "../node_modules/@opentelemetry/api/dist/api/context.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/api/context.mjs"() {
     init_global_utils();
     init_diag();
     init_NoopContextManager();
@@ -48742,7 +48679,7 @@ var init_context2 = __esm({
   }
 });
 
-// ../node_modules/@opentelemetry/api/dist/trace/context-utils.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/trace/context-utils.mjs
 function getSpan(context2) {
   return context2.getValue(SPAN_KEY) || void 0;
 }
@@ -48764,7 +48701,7 @@ function getSpanContext(context2) {
 }
 var SPAN_KEY;
 var init_context_utils = __esm({
-  "../node_modules/@opentelemetry/api/dist/trace/context-utils.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/trace/context-utils.mjs"() {
     init_context();
     init_context2();
     init_NonRecordingSpan();
@@ -48772,13 +48709,13 @@ var init_context_utils = __esm({
   }
 });
 
-// ../node_modules/@opentelemetry/api/dist/trace/NoopTracer.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/trace/NoopTracer.mjs
 function isSpanContext(spanContext) {
   return spanContext !== null && typeof spanContext === "object" && "spanId" in spanContext && typeof spanContext["spanId"] === "string" && "traceId" in spanContext && typeof spanContext["traceId"] === "string" && "traceFlags" in spanContext && typeof spanContext["traceFlags"] === "number";
 }
 var contextApi, NoopTracer;
 var init_NoopTracer = __esm({
-  "../node_modules/@opentelemetry/api/dist/trace/NoopTracer.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/trace/NoopTracer.mjs"() {
     init_context2();
     init_NonRecordingSpan();
     init_context_utils();
@@ -48815,10 +48752,10 @@ var init_NoopTracer = __esm({
   }
 });
 
-// ../node_modules/@opentelemetry/api/dist/trace/ProxyTracer.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/trace/ProxyTracer.mjs
 var NOOP_TRACER, ProxyTracer;
 var init_ProxyTracer = __esm({
-  "../node_modules/@opentelemetry/api/dist/trace/ProxyTracer.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/trace/ProxyTracer.mjs"() {
     init_NoopTracer();
     NOOP_TRACER = new NoopTracer();
     ProxyTracer = class {
@@ -48850,10 +48787,10 @@ var init_ProxyTracer = __esm({
   }
 });
 
-// ../node_modules/@opentelemetry/api/dist/trace/span_kind.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/trace/span_kind.mjs
 var SpanKind;
 var init_span_kind = __esm({
-  "../node_modules/@opentelemetry/api/dist/trace/span_kind.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/trace/span_kind.mjs"() {
     SpanKind = /* @__PURE__ */ (function(SpanKind2) {
       SpanKind2[SpanKind2["INTERNAL"] = 0] = "INTERNAL";
       SpanKind2[SpanKind2["SERVER"] = 1] = "SERVER";
@@ -48865,10 +48802,10 @@ var init_span_kind = __esm({
   }
 });
 
-// ../node_modules/@opentelemetry/api/dist/trace/status.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/trace/status.mjs
 var SpanStatusCode;
 var init_status = __esm({
-  "../node_modules/@opentelemetry/api/dist/trace/status.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/trace/status.mjs"() {
     SpanStatusCode = /* @__PURE__ */ (function(SpanStatusCode2) {
       SpanStatusCode2[SpanStatusCode2["UNSET"] = 0] = "UNSET";
       SpanStatusCode2[SpanStatusCode2["OK"] = 1] = "OK";
@@ -48878,10 +48815,10 @@ var init_status = __esm({
   }
 });
 
-// ../node_modules/@opentelemetry/api/dist/trace/NoopTracerProvider.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/trace/NoopTracerProvider.mjs
 var NoopTracerProvider;
 var init_NoopTracerProvider = __esm({
-  "../node_modules/@opentelemetry/api/dist/trace/NoopTracerProvider.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/trace/NoopTracerProvider.mjs"() {
     init_NoopTracer();
     NoopTracerProvider = class {
       getTracer(_name, _version, _options) {
@@ -48891,10 +48828,10 @@ var init_NoopTracerProvider = __esm({
   }
 });
 
-// ../node_modules/@opentelemetry/api/dist/trace/ProxyTracerProvider.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/trace/ProxyTracerProvider.mjs
 var NOOP_TRACER_PROVIDER, ProxyTracerProvider;
 var init_ProxyTracerProvider = __esm({
-  "../node_modules/@opentelemetry/api/dist/trace/ProxyTracerProvider.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/trace/ProxyTracerProvider.mjs"() {
     init_ProxyTracer();
     init_NoopTracerProvider();
     NOOP_TRACER_PROVIDER = new NoopTracerProvider();
@@ -48924,19 +48861,19 @@ var init_ProxyTracerProvider = __esm({
   }
 });
 
-// ../node_modules/@opentelemetry/api/dist/context-api.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/context-api.mjs
 var context;
 var init_context_api = __esm({
-  "../node_modules/@opentelemetry/api/dist/context-api.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/context-api.mjs"() {
     init_context2();
     context = ContextAPI.getInstance();
   }
 });
 
-// ../node_modules/@opentelemetry/api/dist/propagation/NoopTextMapPropagator.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/propagation/NoopTextMapPropagator.mjs
 var NoopTextMapPropagator;
 var init_NoopTextMapPropagator = __esm({
-  "../node_modules/@opentelemetry/api/dist/propagation/NoopTextMapPropagator.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/propagation/NoopTextMapPropagator.mjs"() {
     NoopTextMapPropagator = class {
       /** Noop inject function does nothing */
       inject(_context, _carrier) {
@@ -48952,7 +48889,7 @@ var init_NoopTextMapPropagator = __esm({
   }
 });
 
-// ../node_modules/@opentelemetry/api/dist/baggage/context-helpers.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/baggage/context-helpers.mjs
 function getBaggage(context2) {
   return context2.getValue(BAGGAGE_KEY) || void 0;
 }
@@ -48967,17 +48904,17 @@ function deleteBaggage(context2) {
 }
 var BAGGAGE_KEY;
 var init_context_helpers = __esm({
-  "../node_modules/@opentelemetry/api/dist/baggage/context-helpers.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/baggage/context-helpers.mjs"() {
     init_context();
     init_context2();
     BAGGAGE_KEY = createContextKey("OpenTelemetry Baggage Key");
   }
 });
 
-// ../node_modules/@opentelemetry/api/dist/api/propagation.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/api/propagation.mjs
 var API_NAME3, NOOP_TEXT_MAP_PROPAGATOR, PropagationAPI;
 var init_propagation = __esm({
-  "../node_modules/@opentelemetry/api/dist/api/propagation.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/api/propagation.mjs"() {
     init_global_utils();
     init_diag();
     init_utils();
@@ -49045,19 +48982,19 @@ var init_propagation = __esm({
   }
 });
 
-// ../node_modules/@opentelemetry/api/dist/propagation-api.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/propagation-api.mjs
 var propagation;
 var init_propagation_api = __esm({
-  "../node_modules/@opentelemetry/api/dist/propagation-api.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/propagation-api.mjs"() {
     init_propagation();
     propagation = PropagationAPI.getInstance();
   }
 });
 
-// ../node_modules/@opentelemetry/api/dist/api/trace.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/api/trace.mjs
 var API_NAME4, TraceAPI;
 var init_trace = __esm({
-  "../node_modules/@opentelemetry/api/dist/api/trace.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/api/trace.mjs"() {
     init_global_utils();
     init_diag();
     init_context_utils();
@@ -49113,18 +49050,18 @@ var init_trace = __esm({
   }
 });
 
-// ../node_modules/@opentelemetry/api/dist/trace-api.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/trace-api.mjs
 var trace;
 var init_trace_api = __esm({
-  "../node_modules/@opentelemetry/api/dist/trace-api.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/trace-api.mjs"() {
     init_trace();
     trace = TraceAPI.getInstance();
   }
 });
 
-// ../node_modules/@opentelemetry/api/dist/index.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/index.mjs
 var init_dist2 = __esm({
-  "../node_modules/@opentelemetry/api/dist/index.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@opentelemetry/api/dist/index.mjs"() {
     init_span_kind();
     init_status();
     init_context_api();
@@ -49133,7 +49070,7 @@ var init_dist2 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/internal/utils/bytes.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/utils/bytes.mjs
 function concatBytes(buffers) {
   let length = 0;
   for (const buffer of buffers) {
@@ -49157,18 +49094,14 @@ function decodeUTF8(bytes) {
 }
 var encodeUTF8_, decodeUTF8_;
 var init_bytes = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/utils/bytes.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/utils/bytes.mjs"() {
   }
 });
 
-// node_modules/@anthropic-ai/sdk/internal/decoders/line.mjs
-function findNewlineIndex(buffer, startIndex, hasCarriage) {
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/decoders/line.mjs
+function findNewlineIndex(buffer, startIndex) {
   const newline = 10;
   const carriage = 13;
-  if (!hasCarriage) {
-    const i = buffer.indexOf(newline, startIndex ?? 0);
-    return i === -1 ? null : { preceding: i, index: i + 1, carriage: false };
-  }
   for (let i = startIndex ?? 0; i < buffer.length; i++) {
     if (buffer[i] === newline) {
       return { preceding: i, index: i + 1, carriage: false };
@@ -49179,9 +49112,9 @@ function findNewlineIndex(buffer, startIndex, hasCarriage) {
   }
   return null;
 }
-var _LineDecoder_buffer, _LineDecoder_carriageReturnIndex, _LineDecoder_hasCarriage, LineDecoder;
+var _LineDecoder_buffer, _LineDecoder_carriageReturnIndex, LineDecoder;
 var init_line = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/decoders/line.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/decoders/line.mjs"() {
     init_tslib();
     init_bytes();
     LineDecoder = /* @__PURE__ */ (() => {
@@ -49189,22 +49122,18 @@ var init_line = __esm({
         constructor() {
           _LineDecoder_buffer.set(this, void 0);
           _LineDecoder_carriageReturnIndex.set(this, void 0);
-          _LineDecoder_hasCarriage.set(this, void 0);
           __classPrivateFieldSet(this, _LineDecoder_buffer, new Uint8Array(), "f");
           __classPrivateFieldSet(this, _LineDecoder_carriageReturnIndex, null, "f");
-          __classPrivateFieldSet(this, _LineDecoder_hasCarriage, false, "f");
         }
         decode(chunk) {
           if (chunk == null) {
             return [];
           }
           const binaryChunk = chunk instanceof ArrayBuffer ? new Uint8Array(chunk) : typeof chunk === "string" ? encodeUTF8(chunk) : chunk;
-          const pendingLength = __classPrivateFieldGet(this, _LineDecoder_buffer, "f").length;
           __classPrivateFieldSet(this, _LineDecoder_buffer, concatBytes([__classPrivateFieldGet(this, _LineDecoder_buffer, "f"), binaryChunk]), "f");
-          const hasCarriage = __classPrivateFieldSet(this, _LineDecoder_hasCarriage, __classPrivateFieldGet(this, _LineDecoder_hasCarriage, "f") || __classPrivateFieldGet(this, _LineDecoder_buffer, "f").includes(13, pendingLength), "f");
           const lines = [];
           let patternIndex;
-          while ((patternIndex = findNewlineIndex(__classPrivateFieldGet(this, _LineDecoder_buffer, "f"), __classPrivateFieldGet(this, _LineDecoder_carriageReturnIndex, "f"), hasCarriage)) != null) {
+          while ((patternIndex = findNewlineIndex(__classPrivateFieldGet(this, _LineDecoder_buffer, "f"), __classPrivateFieldGet(this, _LineDecoder_carriageReturnIndex, "f"))) != null) {
             if (patternIndex.carriage && __classPrivateFieldGet(this, _LineDecoder_carriageReturnIndex, "f") == null) {
               __classPrivateFieldSet(this, _LineDecoder_carriageReturnIndex, patternIndex.index, "f");
               continue;
@@ -49230,7 +49159,7 @@ var init_line = __esm({
           return this.decode("\n");
         }
       }
-      _LineDecoder_buffer = /* @__PURE__ */ new WeakMap(), _LineDecoder_carriageReturnIndex = /* @__PURE__ */ new WeakMap(), _LineDecoder_hasCarriage = /* @__PURE__ */ new WeakMap();
+      _LineDecoder_buffer = /* @__PURE__ */ new WeakMap(), _LineDecoder_carriageReturnIndex = /* @__PURE__ */ new WeakMap();
       LineDecoder2.NEWLINE_CHARS = /* @__PURE__ */ new Set(["\n", "\r"]);
       LineDecoder2.NEWLINE_REGEXP = /\r\n|[\n\r]/g;
       return LineDecoder2;
@@ -49238,10 +49167,10 @@ var init_line = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/internal/utils/env.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/utils/env.mjs
 var readEnv;
 var init_env = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/utils/env.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/utils/env.mjs"() {
     readEnv = (env) => {
       if (typeof globalThis.process !== "undefined") {
         return globalThis.process.env?.[env]?.trim() || void 0;
@@ -49254,7 +49183,7 @@ var init_env = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/internal/utils/log.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/utils/log.mjs
 function noop() {
 }
 function makeLogFn(fnLevel, logger, logLevel) {
@@ -49302,7 +49231,7 @@ function debugLogRequestDetails(logger, message, details) {
 }
 var defaultLogLevel, levelNumbers, parseLogLevel, noopLogger, cachedLoggers, lastEnvLevel, cachedDefaultLogger, formatRequestDetails;
 var init_log = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/utils/log.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/utils/log.mjs"() {
     init_values();
     init_env();
     defaultLogLevel = "warn";
@@ -49353,7 +49282,7 @@ var init_log = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/core/streaming.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/core/streaming.mjs
 async function* _iterSSEMessages(response, controller) {
   if (!response.body) {
     controller.abort();
@@ -49364,7 +49293,6 @@ async function* _iterSSEMessages(response, controller) {
   }
   const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
   let text2 = "";
-  let endsWithCR = false;
   let event = null;
   let data = [];
   let raw = [];
@@ -49394,13 +49322,10 @@ async function* _iterSSEMessages(response, controller) {
       data.push(value);
     return null;
   };
-  for await (const chunk of iterBody(response.body)) {
+  for await (const chunk of ReadableStreamToAsyncIterable(response.body)) {
     if (chunk == null)
       continue;
-    const decoded = decoder.decode(typeof chunk === "string" ? encodeUTF8(chunk) : chunk, { stream: true });
-    text2 += decoded;
-    if (!endsWithCR && !decoded.includes("\n") && !decoded.includes("\r"))
-      continue;
+    text2 += decoder.decode(typeof chunk === "string" ? encodeUTF8(chunk) : chunk, { stream: true });
     let start = 0;
     if (!text2.includes("\r")) {
       let end;
@@ -49426,7 +49351,6 @@ async function* _iterSSEMessages(response, controller) {
       }
     }
     text2 = text2.slice(start);
-    endsWithCR = text2.endsWith("\r");
   }
   text2 += decoder.decode();
   if (text2) {
@@ -49439,7 +49363,7 @@ async function* _iterSSEMessages(response, controller) {
 }
 var _Stream_client, Stream;
 var init_streaming = __esm({
-  "node_modules/@anthropic-ai/sdk/core/streaming.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/core/streaming.mjs"() {
     init_tslib();
     init_error();
     init_shims();
@@ -49470,7 +49394,7 @@ var init_streaming = __esm({
         static rawEvents(response, controller = new AbortController()) {
           return _iterSSEMessages(response, controller);
         }
-        static fromSSEResponse(response, controller, client, errorOptions) {
+        static fromSSEResponse(response, controller, client) {
           let consumed = false;
           const logger = client ? loggerFor(client) : console;
           async function* iterator() {
@@ -49490,7 +49414,7 @@ var init_streaming = __esm({
                 if (sse.event === "error") {
                   const body = safeJSON(sse.data) ?? sse.data;
                   const type = body?.error?.type;
-                  throw new APIError(void 0, body, void 0, response.headers, type, errorOptions);
+                  throw new APIError(void 0, body, void 0, response.headers, type);
                 } else {
                   if (!sse.data)
                     continue;
@@ -49622,7 +49546,7 @@ var init_streaming = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/internal/headers.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/headers.mjs
 function* iterateHeaders(headers) {
   if (!headers)
     return;
@@ -49663,7 +49587,7 @@ function* iterateHeaders(headers) {
 }
 var brand_privateNullableHeaders, clearSentinel, APPEND_HEADERS, appendHeaderValue, buildHeaders;
 var init_headers = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/headers.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/headers.mjs"() {
     init_values();
     brand_privateNullableHeaders = /* @__PURE__ */ Symbol.for("brand.privateNullableHeaders");
     clearSentinel = /* @__PURE__ */ Symbol("clear");
@@ -49715,7 +49639,7 @@ var init_headers = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/internal/tracing.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/tracing.mjs
 function resolveOpenTelemetryOptions(option) {
   const { tracerProvider, propagation: propagation2, traces } = option === false ? { traces: false } : option ?? optionFromEnv();
   const { enabled, contentMode, maxContentBytes } = typeof traces === "boolean" ? { enabled: traces } : traces ?? {};
@@ -50085,7 +50009,7 @@ function errorType(error) {
 }
 var INSTRUMENTATION_SCOPE, ATTR_ERROR_TYPE, ATTR_GEN_AI_CONVERSATION_ID, ATTR_GEN_AI_PROVIDER_NAME, ATTR_HTTP_REQUEST_METHOD, ATTR_HTTP_REQUEST_RESEND_COUNT, ATTR_HTTP_RESPONSE_STATUS_CODE, ATTR_HTTP_ROUTE, ATTR_SERVER_ADDRESS, ATTR_SERVER_PORT, ATTR_URL_FULL, ATTR_URL_PATH, ATTR_URL_QUERY, ATTR_URL_SCHEME, ATTR_ANTHROPIC_SESSION_THREAD_ID, DEFAULT_MAX_CONTENT_BYTES, SPAN_ATTRIBUTES, CONTENT_QUERY_PARAMS, RESPONSE_HEADER_ATTRIBUTES;
 var init_tracing = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/tracing.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/tracing.mjs"() {
     init_dist2();
     init_error();
     init_streaming();
@@ -50168,10 +50092,10 @@ var init_tracing = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/internal/qs/formats.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/qs/formats.mjs
 var default_format, default_formatter, formatters, RFC1738;
 var init_formats = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/qs/formats.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/qs/formats.mjs"() {
     default_format = "RFC3986";
     default_formatter = (v) => String(v);
     formatters = {
@@ -50182,7 +50106,7 @@ var init_formats = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/internal/qs/utils.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/qs/utils.mjs
 function is_buffer(obj) {
   if (!obj || typeof obj !== "object") {
     return false;
@@ -50201,7 +50125,7 @@ function maybe_map(val, fn) {
 }
 var has, hex_table, limit2, encode;
 var init_utils2 = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/qs/utils.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/qs/utils.mjs"() {
     init_formats();
     init_values();
     has = (obj, key) => (has = Object.hasOwn ?? Function.prototype.call.bind(Object.prototype.hasOwnProperty), has(obj, key));
@@ -50268,7 +50192,7 @@ var init_utils2 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/internal/qs/stringify.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/qs/stringify.mjs
 function is_non_nullish_primitive(v) {
   return typeof v === "string" || typeof v === "number" || typeof v === "boolean" || typeof v === "symbol" || typeof v === "bigint";
 }
@@ -50508,7 +50432,7 @@ function stringify(object, opts = {}) {
 }
 var array_prefix_generators, push_to_array, toISOString, defaults2, sentinel;
 var init_stringify = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/qs/stringify.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/qs/stringify.mjs"() {
     init_utils2();
     init_formats();
     init_values();
@@ -50553,20 +50477,20 @@ var init_stringify = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/internal/utils/query.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/utils/query.mjs
 function stringifyQuery(query) {
   return stringify(query, { arrayFormat: "brackets" });
 }
 var init_query = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/utils/query.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/utils/query.mjs"() {
     init_stringify();
   }
 });
 
-// node_modules/@anthropic-ai/sdk/core/resource.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/core/resource.mjs
 var APIResource;
 var init_resource = __esm({
-  "node_modules/@anthropic-ai/sdk/core/resource.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/core/resource.mjs"() {
     APIResource = class {
       constructor(client) {
         this._client = client;
@@ -50575,13 +50499,13 @@ var init_resource = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/internal/parse.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/parse.mjs
 async function defaultParseResponse(client, props) {
   const { response, requestLogID, retryOfRequestLogID, startTime } = props;
   const body = await (async () => {
     if (props.options.stream) {
       loggerFor(client).debug("response", response.status, response.url, response.headers, response.body);
-      return Stream.fromSSEResponse(response, props.controller, client, props.errorOptions);
+      return Stream.fromSSEResponse(response, props.controller, client);
     }
     if (response.status === 204) {
       return null;
@@ -50597,10 +50521,10 @@ async function defaultParseResponse(client, props) {
       if (contentLength === "0") {
         return void 0;
       }
-      const json2 = await readBody(response, () => response.json());
+      const json2 = await response.json();
       return addResponseIDs(json2, response);
     }
-    const text2 = await readBody(response, () => response.text());
+    const text2 = await response.text();
     return text2;
   })().finally(() => {
     if (!props.options.stream && !props.options.__binaryResponse) {
@@ -50616,17 +50540,6 @@ async function defaultParseResponse(client, props) {
   });
   return body;
 }
-async function readBody(response, read) {
-  const unread = !response.bodyUsed && !response.body?.locked;
-  try {
-    return await read();
-  } catch (err) {
-    const error = castToError(err);
-    if (unread && error.name === "TypeError")
-      throw new APIConnectionError({ cause: error });
-    throw err;
-  }
-}
 function addResponseIDs(value, response) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return value;
@@ -50637,16 +50550,14 @@ function addResponseIDs(value, response) {
   });
 }
 var init_parse = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/parse.mjs"() {
-    init_error();
-    init_errors();
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/parse.mjs"() {
     init_streaming();
     init_log();
     init_request_signal();
   }
 });
 
-// node_modules/@anthropic-ai/sdk/internal/uploads.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/uploads.mjs
 function makeFile(fileBits, fileName, options) {
   checkFileSupport();
   return new File(fileBits, fileName ?? "", options);
@@ -50677,7 +50588,7 @@ function supportsFormData(fetchObject) {
 }
 var checkFileSupport, isAsyncIterable, multipartFormRequestOptions, supportsFormDataMap, createForm, addFormValue;
 var init_uploads = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/uploads.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/uploads.mjs"() {
     init_shims();
     init_tracing();
     checkFileSupport = () => {
@@ -50744,10 +50655,10 @@ var init_uploads = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/lib/internal/tracing/attributes.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/internal/tracing/attributes.mjs
 var ATTR_GEN_AI_AGENT_ID, ATTR_GEN_AI_INPUT_MESSAGES, ATTR_GEN_AI_OPERATION_NAME, ATTR_GEN_AI_OUTPUT_MESSAGES, ATTR_GEN_AI_OUTPUT_TYPE, ATTR_GEN_AI_REQUEST_MODEL, ATTR_GEN_AI_REQUEST_STOP_SEQUENCES, ATTR_GEN_AI_RESPONSE_TIME_TO_FIRST_CHUNK, ATTR_GEN_AI_SYSTEM_INSTRUCTIONS, ATTR_GEN_AI_TOOL_CALL_ARGUMENTS, ATTR_GEN_AI_TOOL_CALL_ID, ATTR_GEN_AI_TOOL_DESCRIPTION, ATTR_GEN_AI_TOOL_NAME, ATTR_GEN_AI_TOOL_TYPE, ATTR_GEN_AI_USAGE_INPUT_TOKENS, GEN_AI_OPERATION_NAME_VALUE_EXECUTE_TOOL, GEN_AI_OPERATION_NAME_VALUE_INVOKE_AGENT, GEN_AI_OUTPUT_TYPE_VALUE_JSON, GEN_AI_TOOL_TYPE_VALUE_FUNCTION, ATTR_ANTHROPIC_CONTENT_TRUNCATED, ATTR_ANTHROPIC_TOOL_RESULT_CONTENT, ATTR_ANTHROPIC_TOOLSET_NAME, ATTR_ANTHROPIC_USAGE_COMPACTION_INPUT_TOKENS, ATTR_ANTHROPIC_USAGE_COMPACTION_OUTPUT_TOKENS;
 var init_attributes = __esm({
-  "node_modules/@anthropic-ai/sdk/lib/internal/tracing/attributes.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/internal/tracing/attributes.mjs"() {
     init_tracing();
     init_tracing();
     ATTR_GEN_AI_AGENT_ID = "gen_ai.agent.id";
@@ -50777,7 +50688,7 @@ var init_attributes = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/lib/internal/tracing/content.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/internal/tracing/content.mjs
 function setMessageContentAttributes(call, body, output2, limit3) {
   const span = call.span;
   const requestSize = call.requestContentSize;
@@ -51048,12 +50959,12 @@ function utf8Length(text2) {
   return size2;
 }
 var init_content = __esm({
-  "node_modules/@anthropic-ai/sdk/lib/internal/tracing/content.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/internal/tracing/content.mjs"() {
     init_attributes();
   }
 });
 
-// node_modules/@anthropic-ai/sdk/lib/internal/tracing/response.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/internal/tracing/response.mjs
 function setUsageSumAttributes(span, usage3, complete) {
   if (!isObj(usage3)) {
     return;
@@ -51080,7 +50991,7 @@ function count(usage3, name) {
 }
 var INPUT_TOKEN_COUNTS;
 var init_response = __esm({
-  "node_modules/@anthropic-ai/sdk/lib/internal/tracing/response.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/internal/tracing/response.mjs"() {
     init_values();
     init_attributes();
     INPUT_TOKEN_COUNTS = [
@@ -51091,7 +51002,7 @@ var init_response = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/lib/internal/tracing/api-call.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/internal/tracing/api-call.mjs
 function messagesCreateSpanSettings(client, request3) {
   const attributes = guardTracing(client, () => {
     const outputConfig = isObj(request3.body) ? request3.body["output_config"] : void 0;
@@ -51136,7 +51047,7 @@ function recordMessagesCreateResponse(client, call, body, data) {
   }
 }
 var init_api_call = __esm({
-  "node_modules/@anthropic-ai/sdk/lib/internal/tracing/api-call.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/internal/tracing/api-call.mjs"() {
     init_streaming();
     init_tracing();
     init_log();
@@ -51147,7 +51058,7 @@ var init_api_call = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/internal/trace-headers.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/trace-headers.mjs
 function traceHeaderNames() {
   const names2 = /* @__PURE__ */ new Set(["traceparent", "tracestate", "baggage"]);
   try {
@@ -51160,13 +51071,13 @@ function traceHeaderNames() {
   return names2;
 }
 var init_trace_headers = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/trace-headers.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/trace-headers.mjs"() {
     init_dist2();
     init_log();
   }
 });
 
-// node_modules/@anthropic-ai/sdk/lib/internal/tracing/headers.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/internal/tracing/headers.mjs
 function takeTraceHeaders(headers) {
   const names2 = traceHeaderNames();
   const taken = Array.from(headers.entries()).filter(([name]) => names2.has(name));
@@ -51188,12 +51099,12 @@ function withoutTraceHeaders(middleware) {
   };
 }
 var init_headers2 = __esm({
-  "node_modules/@anthropic-ai/sdk/lib/internal/tracing/headers.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/internal/tracing/headers.mjs"() {
     init_trace_headers();
   }
 });
 
-// node_modules/@anthropic-ai/sdk/lib/internal/tracing/streaming.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/internal/tracing/streaming.mjs
 function recordStreamedMessageContent(client, call, body, message) {
   if (!call.span.isRecording() || client.openTelemetry.traces.contentMode !== "content") {
     return;
@@ -51328,7 +51239,7 @@ function without(data, path5) {
 }
 var FINAL_FROM_MESSAGE_DELTA, TOTALS_IN_MESSAGE_DELTA;
 var init_streaming2 = __esm({
-  "node_modules/@anthropic-ai/sdk/lib/internal/tracing/streaming.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/internal/tracing/streaming.mjs"() {
     init_dist2();
     init_error();
     init_streaming();
@@ -51353,7 +51264,7 @@ var init_streaming2 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/lib/internal/tracing/environments.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/internal/tracing/environments.mjs
 function startEnvironmentWorkSpan(client, work, parentContext) {
   return client._tracer?.startSpan("anthropic.environment.work", {
     kind: SpanKind.INTERNAL,
@@ -51383,12 +51294,12 @@ function failEnvironmentWorkSpan(span, signal, error) {
   }
   span.end();
 }
-function inEnvironmentWorkSpan(span, run5) {
-  return span ? context.with(trace.setSpan(context.active(), span), run5) : run5();
-}
 async function withEnvironmentWorkSpan(client, span, signal, handle) {
+  if (!span) {
+    return handle();
+  }
   try {
-    await inEnvironmentWorkSpan(span, handle);
+    await context.with(trace.setSpan(context.active(), span), handle);
   } catch (error) {
     guardTracing(client, () => failEnvironmentWorkSpan(span, signal, error));
     throw error;
@@ -51396,14 +51307,14 @@ async function withEnvironmentWorkSpan(client, span, signal, handle) {
   guardTracing(client, () => endEnvironmentWorkSpan(span, signal));
 }
 var init_environments = __esm({
-  "node_modules/@anthropic-ai/sdk/lib/internal/tracing/environments.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/internal/tracing/environments.mjs"() {
     init_dist2();
     init_tracing();
     init_attributes();
   }
 });
 
-// node_modules/@anthropic-ai/sdk/internal/stainless-helper-header.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/stainless-helper-header.mjs
 function helperHeader(value) {
   return { [STAINLESS_HELPER_HEADER]: value };
 }
@@ -51454,14 +51365,14 @@ function stainlessHelperHeaderFromFile(file) {
 }
 var STAINLESS_HELPER_HEADER, STAINLESS_HELPER_METHOD_HEADER, SDK_HELPER_SYMBOL;
 var init_stainless_helper_header = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/stainless-helper-header.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/stainless-helper-header.mjs"() {
     STAINLESS_HELPER_HEADER = "x-stainless-helper";
     STAINLESS_HELPER_METHOD_HEADER = "x-stainless-helper-method";
     SDK_HELPER_SYMBOL = /* @__PURE__ */ Symbol("anthropic.sdk.stainlessHelper");
   }
 });
 
-// node_modules/@anthropic-ai/sdk/lib/internal/tracing/tools.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/internal/tracing/tools.mjs
 function startToolRunnerSpan(client, params, conversationId) {
   if (!client._tracer)
     return void 0;
@@ -51530,7 +51441,7 @@ async function withToolUseSpan(client, tool3, toolUse, options, run5) {
   }
 }
 var init_tools2 = __esm({
-  "node_modules/@anthropic-ai/sdk/lib/internal/tracing/tools.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/internal/tracing/tools.mjs"() {
     init_dist2();
     init_stainless_helper_header();
     init_tracing();
@@ -51540,9 +51451,9 @@ var init_tools2 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/lib/internal/tracing.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/internal/tracing.mjs
 var init_tracing2 = __esm({
-  "node_modules/@anthropic-ai/sdk/lib/internal/tracing.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/internal/tracing.mjs"() {
     init_api_call();
     init_headers2();
     init_streaming2();
@@ -51551,12 +51462,11 @@ var init_tracing2 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/core/api-promise.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/core/api-promise.mjs
 var _APIPromise_client, APIPromise;
 var init_api_promise = __esm({
-  "node_modules/@anthropic-ai/sdk/core/api-promise.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/core/api-promise.mjs"() {
     init_tslib();
-    init_error();
     init_parse();
     init_tracing();
     init_uploads();
@@ -51592,7 +51502,6 @@ var init_api_promise = __esm({
          */
         asResponse() {
           return this.responsePromise.then((props) => {
-            props.retry = void 0;
             const span = props.options.__span?.span;
             if (span && !this.parsedPromise) {
               const result = { status: "success", ...props, data: void 0 };
@@ -51614,8 +51523,7 @@ var init_api_promise = __esm({
          * to your `tsconfig.json`.
          */
         async withResponse() {
-          const data = await this.parse();
-          const response = await this.asResponse();
+          const [data, response] = await Promise.all([this.parse(), this.asResponse()]);
           return {
             data,
             response,
@@ -51630,40 +51538,18 @@ var init_api_promise = __esm({
           return this.parsedPromise;
         }
         /**
-         * Parses the response, and sends the request again when its body fails to read on the transport.
-         *
-         * This is the only retry that happens here and not in the request loop. The request is sent when
-         * the method is called, but its body is read only once the caller awaits the promise, and
-         * `.asResponse()` has to return at the headers without reading it. The request loop has ended by
-         * then and cannot know which of the two the caller will pick. The request is never sent again from
-         * here once the caller has taken `.asResponse()`, for a stream or a binary response, whose bodies
-         * the caller reads, or when the response said `x-should-retry: false`. Every other retry, for a
-         * status or for a connection that fails before the headers, stays in the request loop.
-         */
-        async parseResponseRetrying(props) {
-          for (; ; ) {
-            try {
-              return await this.parseResponse(__classPrivateFieldGet(this, _APIPromise_client, "f"), props);
-            } catch (err) {
-              if (!(err instanceof APIConnectionError) || !props.retry)
-                throw err;
-              Object.assign(props, await props.retry());
-            }
-          }
-        }
-        /**
          * Parses the body of an API call. When the call has a span, the span ends with the parse, or,
          * when the parse returns a streamed body, when the application has read that stream.
          */
         async parseResponseTraced(props) {
           const call = props.options.__span;
           if (!call) {
-            return this.parseResponseRetrying(props);
+            return this.parseResponse(__classPrivateFieldGet(this, _APIPromise_client, "f"), props);
           }
           const { span } = call;
           let data;
           try {
-            data = await this.parseResponseRetrying(props);
+            data = await this.parseResponse(__classPrivateFieldGet(this, _APIPromise_client, "f"), props);
           } catch (error) {
             const result2 = { status: "error", ...props, error };
             guardTracing(__classPrivateFieldGet(this, _APIPromise_client, "f"), () => endApiCallSpan(span, result2));
@@ -51694,10 +51580,10 @@ var init_api_promise = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/core/pagination.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/core/pagination.mjs
 var _AbstractPage_client, AbstractPage, PagePromise, Page, PageCursor, BidirectionalPageCursor, ReportPageCursor;
 var init_pagination = __esm({
-  "node_modules/@anthropic-ai/sdk/core/pagination.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/core/pagination.mjs"() {
     init_tslib();
     init_error();
     init_parse();
@@ -51906,13 +51792,13 @@ var init_pagination = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/internal/utils/path.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/utils/path.mjs
 function encodeURIPath(str4) {
   return str4.replace(/[^A-Za-z0-9\-._~!$&'()*+,;=:@]+/g, encodeURIComponent);
 }
 var EMPTY, createPathTagFunction, path2;
 var init_path = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/utils/path.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/utils/path.mjs"() {
     init_error();
     EMPTY = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.create(null));
     createPathTagFunction = (pathEncoder = encodeURIPath) => function path5(statics, ...params) {
@@ -51974,10 +51860,10 @@ ${underline}`);
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/files.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/files.mjs
 var FileNotDownloadableError, StorageQuotaExceededError, FileExpiredError, Files;
 var init_files = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/files.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/files.mjs"() {
     init_resource();
     init_error();
     init_pagination();
@@ -52170,10 +52056,10 @@ var init_files = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/shared.mjs
-var ClaudeCodeKeyCreatorNotMemberError, ClaudeCodeVersionTooOldError, CMEKKeyDisabledError, CMEKKeyNetworkBlockedError, OrganizationOnHoldError, OrganizationTypeNotSupportedError, OrganizationURLFetchDisabledError, ParentOrganizationRequiredError, RequestBodyEncodingInvalidError, RequestBodyEncodingUnsupportedError, WorkspaceHumanReviewDisabledError, LinkedOrganizationBillingUnavailableError, LinkedOrganizationSpendLimitReachedError, SandboxEgressRestrictedError, RequestBodyTooLargeAfterDecodingError, ContractSpendLimitReachedError, EnforcedSpendLimitReachedError, RampLimitExceededError, CMEKContextUnavailableError, CMEKKeyUnreachableError, StorageNotReadyError;
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/shared.mjs
+var ClaudeCodeKeyCreatorNotMemberError, ClaudeCodeVersionTooOldError, CMEKKeyDisabledError, CMEKKeyNetworkBlockedError, OrganizationOnHoldError, OrganizationTypeNotSupportedError, RequestBodyEncodingInvalidError, RequestBodyEncodingUnsupportedError, RequestBodyTooLargeAfterDecodingError, EnforcedSpendLimitReachedError, RampLimitExceededError, CMEKContextUnavailableError, CMEKKeyUnreachableError;
 var init_shared = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/shared.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/shared.mjs"() {
     init_error();
     ClaudeCodeKeyCreatorNotMemberError = /* @__PURE__ */ (() => {
       class ClaudeCodeKeyCreatorNotMemberError2 extends BadRequestError {
@@ -52211,18 +52097,6 @@ var init_shared = __esm({
       OrganizationTypeNotSupportedError2._errorName = "OrganizationTypeNotSupportedError";
       return OrganizationTypeNotSupportedError2;
     })();
-    OrganizationURLFetchDisabledError = /* @__PURE__ */ (() => {
-      class OrganizationURLFetchDisabledError2 extends BadRequestError {
-      }
-      OrganizationURLFetchDisabledError2._errorName = "OrganizationURLFetchDisabledError";
-      return OrganizationURLFetchDisabledError2;
-    })();
-    ParentOrganizationRequiredError = /* @__PURE__ */ (() => {
-      class ParentOrganizationRequiredError2 extends BadRequestError {
-      }
-      ParentOrganizationRequiredError2._errorName = "ParentOrganizationRequiredError";
-      return ParentOrganizationRequiredError2;
-    })();
     RequestBodyEncodingInvalidError = /* @__PURE__ */ (() => {
       class RequestBodyEncodingInvalidError2 extends BadRequestError {
       }
@@ -52235,41 +52109,11 @@ var init_shared = __esm({
       RequestBodyEncodingUnsupportedError2._errorName = "RequestBodyEncodingUnsupportedError";
       return RequestBodyEncodingUnsupportedError2;
     })();
-    WorkspaceHumanReviewDisabledError = /* @__PURE__ */ (() => {
-      class WorkspaceHumanReviewDisabledError2 extends BadRequestError {
-      }
-      WorkspaceHumanReviewDisabledError2._errorName = "WorkspaceHumanReviewDisabledError";
-      return WorkspaceHumanReviewDisabledError2;
-    })();
-    LinkedOrganizationBillingUnavailableError = /* @__PURE__ */ (() => {
-      class LinkedOrganizationBillingUnavailableError2 extends PaymentRequiredError {
-      }
-      LinkedOrganizationBillingUnavailableError2._errorName = "LinkedOrganizationBillingUnavailableError";
-      return LinkedOrganizationBillingUnavailableError2;
-    })();
-    LinkedOrganizationSpendLimitReachedError = /* @__PURE__ */ (() => {
-      class LinkedOrganizationSpendLimitReachedError2 extends PaymentRequiredError {
-      }
-      LinkedOrganizationSpendLimitReachedError2._errorName = "LinkedOrganizationSpendLimitReachedError";
-      return LinkedOrganizationSpendLimitReachedError2;
-    })();
-    SandboxEgressRestrictedError = /* @__PURE__ */ (() => {
-      class SandboxEgressRestrictedError2 extends PermissionDeniedError {
-      }
-      SandboxEgressRestrictedError2._errorName = "SandboxEgressRestrictedError";
-      return SandboxEgressRestrictedError2;
-    })();
     RequestBodyTooLargeAfterDecodingError = /* @__PURE__ */ (() => {
       class RequestBodyTooLargeAfterDecodingError2 extends ContentTooLargeError {
       }
       RequestBodyTooLargeAfterDecodingError2._errorName = "RequestBodyTooLargeAfterDecodingError";
       return RequestBodyTooLargeAfterDecodingError2;
-    })();
-    ContractSpendLimitReachedError = /* @__PURE__ */ (() => {
-      class ContractSpendLimitReachedError2 extends RateLimitError {
-      }
-      ContractSpendLimitReachedError2._errorName = "ContractSpendLimitReachedError";
-      return ContractSpendLimitReachedError2;
     })();
     EnforcedSpendLimitReachedError = /* @__PURE__ */ (() => {
       class EnforcedSpendLimitReachedError2 extends RateLimitError {
@@ -52295,19 +52139,13 @@ var init_shared = __esm({
       CMEKKeyUnreachableError2._errorName = "CMEKKeyUnreachableError";
       return CMEKKeyUnreachableError2;
     })();
-    StorageNotReadyError = /* @__PURE__ */ (() => {
-      class StorageNotReadyError2 extends ServiceUnavailableError {
-      }
-      StorageNotReadyError2._errorName = "StorageNotReadyError";
-      return StorageNotReadyError2;
-    })();
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/deployment-runs.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/deployment-runs.mjs
 var DeploymentRuns;
 var init_deployment_runs = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/deployment-runs.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/deployment-runs.mjs"() {
     init_resource();
     init_pagination();
     init_headers();
@@ -52387,10 +52225,10 @@ var init_deployment_runs = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/deployments.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/deployments.mjs
 var Deployments;
 var init_deployments = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/deployments.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/deployments.mjs"() {
     init_resource();
     init_pagination();
     init_headers();
@@ -52404,23 +52242,20 @@ var init_deployments = __esm({
        * ```ts
        * const betaManagedAgentsDeployment =
        *   await client.beta.deployments.create({
-       *     agent: {
-       *       id: 'agent_011CZkYpogX7uDKUyvBTophP',
-       *       type: 'agent',
-       *     },
-       *     environment_id: 'env_011CZkZ9X2dpNyB7HsEFoRfW',
+       *     agent: 'string',
+       *     environment_id: 'x',
        *     initial_events: [
        *       {
        *         content: [
        *           {
-       *             text: "Compile yesterday's orders into report.md.",
+       *             text: 'Where is my order #1234?',
        *             type: 'text',
        *           },
        *         ],
        *         type: 'user.message',
        *       },
        *     ],
-       *     name: 'Daily order report',
+       *     name: 'x',
        *   });
        * ```
        */
@@ -52661,10 +52496,10 @@ var init_deployments = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/dreams.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/dreams.mjs
 var Dreams;
 var init_dreams = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/dreams.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/dreams.mjs"() {
     init_resource();
     init_pagination();
     init_headers();
@@ -52859,10 +52694,10 @@ var init_dreams = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/files.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/files.mjs
 var Files2;
 var init_files2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/files.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/files.mjs"() {
     init_resource();
     init_pagination();
     init_headers();
@@ -53051,10 +52886,10 @@ var init_files2 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/models.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/models.mjs
 var Models;
 var init_models2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/models.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/models.mjs"() {
     init_resource();
     init_pagination();
     init_headers();
@@ -53135,9 +52970,9 @@ var init_models2 = __esm({
   }
 });
 
-// ../node_modules/@stablelib/base64/lib/base64.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@stablelib/base64/lib/base64.js
 var require_base64 = __commonJS({
-  "../node_modules/@stablelib/base64/lib/base64.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@stablelib/base64/lib/base64.js"(exports) {
     "use strict";
     var __extends = exports && exports.__extends || /* @__PURE__ */ (function() {
       var extendStatics = function(d, b) {
@@ -53348,9 +53183,9 @@ var require_base64 = __commonJS({
   }
 });
 
-// ../node_modules/fast-sha256/sha256.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/fast-sha256/sha256.js
 var require_sha256 = __commonJS({
-  "../node_modules/fast-sha256/sha256.js"(exports, module) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/fast-sha256/sha256.js"(exports, module) {
     (function(root, factory) {
       var exports2 = {};
       factory(exports2);
@@ -53772,9 +53607,9 @@ var require_sha256 = __commonJS({
   }
 });
 
-// ../node_modules/standardwebhooks/dist/timing_safe_equal.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/standardwebhooks/dist/timing_safe_equal.js
 var require_timing_safe_equal = __commonJS({
-  "../node_modules/standardwebhooks/dist/timing_safe_equal.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/standardwebhooks/dist/timing_safe_equal.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.timingSafeEqual = timingSafeEqual;
@@ -53806,9 +53641,9 @@ var require_timing_safe_equal = __commonJS({
   }
 });
 
-// ../node_modules/standardwebhooks/dist/index.js
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/standardwebhooks/dist/index.js
 var require_dist3 = __commonJS({
-  "../node_modules/standardwebhooks/dist/index.js"(exports) {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/standardwebhooks/dist/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.Webhook = exports.WebhookVerificationError = void 0;
@@ -53938,10 +53773,10 @@ var require_dist3 = __commonJS({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/webhooks.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/webhooks.mjs
 var import_standardwebhooks, Webhooks;
 var init_webhooks = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/webhooks.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/webhooks.mjs"() {
     init_resource();
     import_standardwebhooks = __toESM(require_dist3(), 1);
     Webhooks = class extends APIResource {
@@ -53972,10 +53807,10 @@ var init_webhooks = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/agents/versions.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/agents/versions.mjs
 var Versions;
 var init_versions = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/agents/versions.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/agents/versions.mjs"() {
     init_resource();
     init_pagination();
     init_headers();
@@ -54019,10 +53854,10 @@ var init_versions = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/agents/agents.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/agents/agents.mjs
 var Agents;
 var init_agents = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/agents/agents.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/agents/agents.mjs"() {
     init_resource();
     init_versions();
     init_versions();
@@ -54043,11 +53878,7 @@ var init_agents = __esm({
          * ```ts
          * const betaManagedAgentsAgent =
          *   await client.beta.agents.create({
-         *     model: {
-         *       id: 'claude-opus-5-5',
-         *       effort: 'high',
-         *       speed: 'standard',
-         *     },
+         *     model: 'claude-opus-5-5',
          *     name: 'My First Agent',
          *   });
          * ```
@@ -54199,314 +54030,10 @@ var init_agents = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/compliance/review/cases.mjs
-var Cases;
-var init_cases = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/compliance/review/cases.mjs"() {
-    init_resource();
-    init_pagination();
-    init_headers();
-    init_tracing();
-    init_path();
-    Cases = class extends APIResource {
-      /**
-       * Read one review case.
-       *
-       * A case that the API key can't reach, or that Anthropic hasn't sent, returns the
-       * same 404 as a case that doesn't exist.
-       *
-       * An Admin API key with the `read:compliance_review_cases` scope can call this
-       * endpoint.
-       *
-       * @example
-       * ```ts
-       * const betaComplianceReviewCase =
-       *   await client.beta.compliance.review.cases.retrieve(
-       *     'case_id',
-       *   );
-       * ```
-       */
-      retrieve(caseID, params = {}, options) {
-        const { betas } = params ?? {};
-        return this._client.get(path2`/v1/compliance/review/cases/${caseID}`, {
-          ...options,
-          headers: buildHeaders([
-            { ...betas?.toString() != null ? { "anthropic-beta": betas?.toString() } : void 0 },
-            options?.headers
-          ]),
-          __qualifiers: { beta: "true" },
-          __span: startApiCallSpan(this._client, "anthropic.compliance.review.cases.retrieve", options, {
-            route: "/v1/compliance/review/cases/{case_id}",
-            attributes: { "anthropic.compliance.review.case.id": caseID }
-          })
-        });
-      }
-      /**
-       * List the review cases of every organization that the API key can reach, newest
-       * first by default. Both open and closed cases are returned unless `status` is
-       * set.
-       *
-       * To sync, store the largest `updated_at` you have read, and send it as the
-       * at-or-after filter on `updated_at`, sorted by `updated_at` ascending. That finds
-       * new cases, newly closed cases, and cases with a new notice. Read every page,
-       * match results by `id`, and store the new largest value after the last page.
-       *
-       * A request with the `anthropic-user-profile-id` header and no `user_profile_id`
-       * parameter returns a 400 error.
-       *
-       * An Admin API key with the `read:compliance_review_cases` scope can call this
-       * endpoint.
-       *
-       * @example
-       * ```ts
-       * // Automatically fetches more pages as needed.
-       * for await (const betaComplianceReviewCase of client.beta.compliance.review.cases.list()) {
-       *   // ...
-       * }
-       * ```
-       */
-      list(params = {}, options) {
-        const { betas, ...query } = params ?? {};
-        return this._client.getAPIList("/v1/compliance/review/cases", PageCursor, {
-          query,
-          ...options,
-          headers: buildHeaders([
-            { ...betas?.toString() != null ? { "anthropic-beta": betas?.toString() } : void 0 },
-            options?.headers
-          ]),
-          __qualifiers: { beta: "true" },
-          __span: startApiCallSpan(this._client, "anthropic.compliance.review.cases.list", options, {
-            route: "/v1/compliance/review/cases",
-            queryParams: [
-              "created_at[gt]",
-              "created_at[gte]",
-              "created_at[lt]",
-              "created_at[lte]",
-              "limit",
-              "order",
-              "order_by",
-              "page",
-              "status",
-              "updated_at[gt]",
-              "updated_at[gte]",
-              "updated_at[lt]",
-              "updated_at[lte]",
-              "user_profile_id"
-            ]
-          })
-        });
-      }
-      /**
-       * Send your conclusion on a review case. A response closes the case, and a closed
-       * case can't be reopened.
-       *
-       * Only the first response counts. A request is safe to send again: if the closed
-       * case has a response with the same field values, in any list order, the API
-       * returns 200 and changes nothing. If the closed case has a different response, or
-       * none, the API returns a 400 with `case_closed` in `error.details.error_code`.
-       *
-       * If your end customer reviews this case instead of you, the API returns a 403
-       * with `case_reviewed_by_end_customer` in `error.details.error_code`.
-       *
-       * An Admin API key with the `write:compliance_review_cases` scope can call this
-       * endpoint.
-       *
-       * @example
-       * ```ts
-       * const betaComplianceReviewCase =
-       *   await client.beta.compliance.review.cases.respond(
-       *     'case_id',
-       *     { determination: 'no_violation' },
-       *   );
-       * ```
-       */
-      respond(caseID, params, options) {
-        const { betas, ...body } = params;
-        return this._client.post(path2`/v1/compliance/review/cases/${caseID}/respond`, {
-          body,
-          ...options,
-          headers: buildHeaders([
-            { ...betas?.toString() != null ? { "anthropic-beta": betas?.toString() } : void 0 },
-            options?.headers
-          ]),
-          __qualifiers: { beta: "true" },
-          __span: startApiCallSpan(this._client, "anthropic.compliance.review.cases.respond", options, {
-            route: "/v1/compliance/review/cases/{case_id}/respond",
-            attributes: { "anthropic.compliance.review.case.id": caseID }
-          })
-        });
-      }
-    };
-  }
-});
-
-// node_modules/@anthropic-ai/sdk/resources/beta/compliance/review/items.mjs
-var Items;
-var init_items = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/compliance/review/items.mjs"() {
-    init_resource();
-    init_headers();
-    init_tracing();
-    init_path();
-    Items = class extends APIResource {
-      /**
-       * Read one message that Anthropic flagged for your organization to review, with
-       * its request and response.
-       *
-       * A message that the API key can't read, or that isn't flagged, returns the same
-       * 404 as one that doesn't exist. For a message recorded with a user profile, send
-       * that profile's ID in the `anthropic-user-profile-id` header. A flagged message
-       * can also return 404 if it belongs to another organization than the key's own, or
-       * to your end customer's user profile or Workspace.
-       *
-       * If your encryption key or storage bucket refuses the read, the API returns a 400
-       * with `cmek_key_disabled`, `storage_bucket_unreadable` or
-       * `customer_storage_refusal_unattributed` in `error.details.error_code`.
-       *
-       * The API key must have the `read:compliance_review_items`,
-       * `read:compliance_user_data` or `read:org_audit` scope. A key of an organization
-       * with no parent organization must have `read:compliance_review_items`.
-       *
-       * @example
-       * ```ts
-       * const betaComplianceReviewItem =
-       *   await client.beta.compliance.review.items.retrieve(
-       *     'item_id',
-       *   );
-       * ```
-       */
-      retrieve(itemID, params = {}, options) {
-        const { betas, user_profile_id } = params ?? {};
-        return this._client.get(path2`/v1/compliance/review/items/${itemID}`, {
-          ...options,
-          headers: buildHeaders([
-            {
-              ...betas?.toString() != null ? { "anthropic-beta": betas?.toString() } : void 0,
-              ...user_profile_id != null ? { "anthropic-user-profile-id": user_profile_id } : void 0
-            },
-            options?.headers
-          ]),
-          __qualifiers: { beta: "true" },
-          __span: startApiCallSpan(this._client, "anthropic.compliance.review.items.retrieve", options, {
-            route: "/v1/compliance/review/items/{item_id}",
-            attributes: { "anthropic.compliance.review.item.id": itemID }
-          })
-        });
-      }
-    };
-  }
-});
-
-// node_modules/@anthropic-ai/sdk/resources/beta/compliance/review/notices.mjs
-var Notices;
-var init_notices = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/compliance/review/notices.mjs"() {
-    init_resource();
-    init_pagination();
-    init_headers();
-    init_tracing();
-    Notices = class extends APIResource {
-      /**
-       * List Anthropic's notices to the organizations that the API key can reach, newest
-       * first by default. A notice is returned only if the API key can read every case
-       * in its `case_ids`.
-       *
-       * To poll, store the largest `created_at` you have read, and send it as the
-       * at-or-after filter on `created_at`. Read every page, match results by `id`, and
-       * store the new largest value after the last page.
-       *
-       * An Admin API key with the `read:compliance_review_cases` scope can call this
-       * endpoint.
-       *
-       * @example
-       * ```ts
-       * // Automatically fetches more pages as needed.
-       * for await (const betaComplianceReviewNotice of client.beta.compliance.review.notices.list()) {
-       *   // ...
-       * }
-       * ```
-       */
-      list(params = {}, options) {
-        const { betas, ...query } = params ?? {};
-        return this._client.getAPIList("/v1/compliance/review/notices", PageCursor, {
-          query,
-          ...options,
-          headers: buildHeaders([
-            { ...betas?.toString() != null ? { "anthropic-beta": betas?.toString() } : void 0 },
-            options?.headers
-          ]),
-          __qualifiers: { beta: "true" },
-          __span: startApiCallSpan(this._client, "anthropic.compliance.review.notices.list", options, {
-            route: "/v1/compliance/review/notices",
-            queryParams: [
-              "case_id",
-              "created_at[gt]",
-              "created_at[gte]",
-              "created_at[lt]",
-              "created_at[lte]",
-              "limit",
-              "order",
-              "page"
-            ]
-          })
-        });
-      }
-    };
-  }
-});
-
-// node_modules/@anthropic-ai/sdk/resources/beta/compliance/review/review.mjs
-var Review;
-var init_review2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/compliance/review/review.mjs"() {
-    init_resource();
-    init_cases();
-    init_cases();
-    init_items();
-    init_items();
-    init_notices();
-    init_notices();
-    Review = /* @__PURE__ */ (() => {
-      class Review2 extends APIResource {
-        constructor() {
-          super(...arguments);
-          this.cases = new Cases(this._client);
-          this.notices = new Notices(this._client);
-          this.items = new Items(this._client);
-        }
-      }
-      Review2.Cases = Cases;
-      Review2.Notices = Notices;
-      Review2.Items = Items;
-      return Review2;
-    })();
-  }
-});
-
-// node_modules/@anthropic-ai/sdk/resources/beta/compliance/compliance.mjs
-var Compliance;
-var init_compliance = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/compliance/compliance.mjs"() {
-    init_resource();
-    init_review2();
-    init_review2();
-    Compliance = /* @__PURE__ */ (() => {
-      class Compliance2 extends APIResource {
-        constructor() {
-          super(...arguments);
-          this.review = new Review(this._client);
-        }
-      }
-      Compliance2.Review = Review;
-      return Compliance2;
-    })();
-  }
-});
-
-// node_modules/@anthropic-ai/sdk/internal/utils/uuid.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/utils/uuid.mjs
 var uuid4;
 var init_uuid = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/utils/uuid.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/utils/uuid.mjs"() {
     uuid4 = function() {
       const { crypto: crypto3 } = globalThis;
       if (crypto3?.randomUUID) {
@@ -54520,41 +54047,26 @@ var init_uuid = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/internal/utils/abort.mjs
-function linkAbort(external, controller, afterMs) {
-  let timer;
-  const onAbort = () => {
-    if (afterMs === void 0)
-      controller.abort();
-    else
-      timer = setTimeout(() => controller.abort(), afterMs);
-  };
-  if (external?.aborted)
-    onAbort();
-  else
-    external?.addEventListener("abort", onAbort);
-  return () => {
-    clearTimeout(timer);
-    external?.removeEventListener("abort", onAbort);
-  };
-}
-async function withDeadline(ms, run5, external) {
-  const controller = new AbortController();
-  const detach = linkAbort(external, controller);
-  const timer = setTimeout(() => controller.abort(), ms);
-  try {
-    return await run5(controller.signal);
-  } finally {
-    clearTimeout(timer);
-    detach();
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/utils/abort.mjs
+function linkAbort(external, controller) {
+  if (!external)
+    return () => {
+    };
+  if (external.aborted) {
+    controller.abort();
+    return () => {
+    };
   }
+  const onAbort = () => controller.abort();
+  external.addEventListener("abort", onAbort);
+  return () => external.removeEventListener("abort", onAbort);
 }
 var init_abort = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/utils/abort.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/utils/abort.mjs"() {
   }
 });
 
-// node_modules/@anthropic-ai/sdk/internal/utils/backoff.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/utils/backoff.mjs
 function isStatus(e, code) {
   return e instanceof APIError && e.status === code;
 }
@@ -54570,13 +54082,16 @@ function backoff(attempt, baseMs, capMs) {
 function jitter(lowMs, highMs) {
   return lowMs + Math.random() * (highMs - lowMs);
 }
+function applyJitter(ms) {
+  return ms * (1 - Math.random() * 0.25);
+}
 var init_backoff = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/utils/backoff.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/utils/backoff.mjs"() {
     init_error();
   }
 });
 
-// node_modules/@anthropic-ai/sdk/lib/helper-client.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/helper-client.mjs
 function copyClientForHelper(client, { authToken, helper }) {
   if (!authToken) {
     throw new AnthropicError(`copyClientForHelper: expected a non-empty authToken but received ${JSON.stringify(authToken)}`);
@@ -54602,121 +54117,36 @@ function copyClientForHelper(client, { authToken, helper }) {
   });
 }
 var init_helper_client = __esm({
-  "node_modules/@anthropic-ai/sdk/lib/helper-client.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/helper-client.mjs"() {
     init_error();
     init_headers();
     init_stainless_helper_header();
   }
 });
 
-// node_modules/@anthropic-ai/sdk/lib/internal/check-json.mjs
-function checkJSON(body) {
-  if (typeof body === "string")
-    throw new AnthropicError("the response is not JSON");
-  return body;
-}
-var init_check_json = __esm({
-  "node_modules/@anthropic-ai/sdk/lib/internal/check-json.mjs"() {
-    init_error();
-  }
-});
-
-// node_modules/@anthropic-ai/sdk/internal/utils/base64.mjs
-var fromBase64;
-var init_base64 = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/utils/base64.mjs"() {
-    init_error();
-    fromBase64 = (str4) => {
-      if (typeof globalThis.Buffer !== "undefined") {
-        const buf = globalThis.Buffer.from(str4, "base64");
-        return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
-      }
-      if (typeof atob !== "undefined") {
-        const bstr = atob(str4);
-        const buf = new Uint8Array(bstr.length);
-        for (let i = 0; i < bstr.length; i++) {
-          buf[i] = bstr.charCodeAt(i);
-        }
-        return buf;
-      }
-      throw new AnthropicError("Cannot decode base64 string; Expected `Buffer` or `atob` to be defined");
-    };
-  }
-});
-
-// node_modules/@anthropic-ai/sdk/lib/internal/environments/sessions-token.mjs
-function sessionsTokenFromSecret(secret) {
-  if (!secret)
-    return null;
-  let parsed;
-  try {
-    const normalized = secret.replace(/-/g, "+").replace(/_/g, "/");
-    const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "=");
-    parsed = JSON.parse(decodeUTF8(fromBase64(padded)));
-  } catch {
-    return null;
-  }
-  const token = isObj(parsed) ? parsed.sessions_token : void 0;
-  return typeof token === "string" && token !== "" ? token : null;
-}
-var init_sessions_token = __esm({
-  "node_modules/@anthropic-ai/sdk/lib/internal/environments/sessions-token.mjs"() {
-    init_base64();
-    init_bytes();
-    init_values();
-  }
-});
-
-// node_modules/@anthropic-ai/sdk/lib/internal/environments/stop.mjs
-async function stop(client, work, requestOptions, { force }) {
-  try {
-    await withDeadline(STOP_TIMEOUT_MS, (signal) => client.beta.environments.work.stop(work.id, { environment_id: work.environment_id, force }, { ...requestOptions, maxRetries: STOP_RETRIES, timeout: STOP_ATTEMPT_TIMEOUT_MS, signal }));
-  } catch (e) {
-    if (isStatus(e, 409))
-      return void 0;
-    loggerFor(client).error("stop failed", { work_id: work.id, error: String(e) });
-    return e;
-  }
-  return void 0;
-}
-var WORK_REQUEST_TIMEOUT_MS, STOP_RETRIES, STOP_ATTEMPT_TIMEOUT_MS, STOP_TIMEOUT_MS;
-var init_stop2 = __esm({
-  "node_modules/@anthropic-ai/sdk/lib/internal/environments/stop.mjs"() {
-    init_abort();
-    init_backoff();
-    init_log();
-    WORK_REQUEST_TIMEOUT_MS = 3e4;
-    STOP_RETRIES = 5;
-    STOP_ATTEMPT_TIMEOUT_MS = 1e4;
-    STOP_TIMEOUT_MS = 6e4;
-  }
-});
-
-// node_modules/@anthropic-ai/sdk/lib/environments/poller.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/environments/poller.mjs
 function backoff2(attempt) {
   return backoff(attempt, POLL_BACKOFF_BASE_MS, POLL_BACKOFF_CAP_MS);
 }
 function defaultWorkerId() {
-  const host = readEnv("HOSTNAME");
+  const env = globalThis.process?.env;
+  const host = env?.["HOSTNAME"];
   return host ? `${host}-${uuid4()}` : uuid4();
 }
-var _WorkPoller_instances, _WorkPoller_runnerClient, _WorkPoller_consumed, _WorkPoller_controller, _WorkPoller_detachExternal, _WorkPoller_autoStop, _WorkPoller_drain, _WorkPoller_blockMs, _WorkPoller_reclaimOlderThanMs, _WorkPoller_requestOpts, _WorkPoller_poll, _WorkPoller_ack, _WorkPoller_stop, _PollDelays_log, _PollDelays_environmentId, _PollDelays_failures, _PollDelays_idle, POLL_BLOCK_MS, POLL_BACKOFF_BASE_MS, POLL_BACKOFF_CAP_MS, IDLE_REPORT_INTERVAL_MS, WorkPoller, PollDelays;
+var _WorkPoller_runnerClient, _WorkPoller_consumed, _WorkPoller_controller, _WorkPoller_detachExternal, _WorkPoller_autoStop, _WorkPoller_drain, _WorkPoller_blockMs, _WorkPoller_reclaimOlderThanMs, _WorkPoller_requestOpts, _IdleLog_log, _IdleLog_environmentId, _IdleLog_idleSince, _IdleLog_lastReport, POLL_BLOCK_MS, POLL_BACKOFF_BASE_MS, POLL_BACKOFF_CAP_MS, IDLE_REPORT_INTERVAL_MS, WorkPoller, IdleLog;
 var init_poller = __esm({
-  "node_modules/@anthropic-ai/sdk/lib/environments/poller.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/environments/poller.mjs"() {
     init_tslib();
     init_dist2();
     init_error();
     init_log();
     init_sleep();
-    init_env();
     init_uuid();
     init_abort();
+    init_headers();
     init_tracing();
     init_backoff();
     init_helper_client();
-    init_check_json();
-    init_sessions_token();
-    init_stop2();
     init_tracing2();
     POLL_BLOCK_MS = 999;
     POLL_BACKOFF_BASE_MS = 1e3;
@@ -54725,7 +54155,6 @@ var init_poller = __esm({
     WorkPoller = /* @__PURE__ */ (() => {
       class WorkPoller2 {
         constructor(opts) {
-          _WorkPoller_instances.add(this);
           _WorkPoller_runnerClient.set(this, void 0);
           _WorkPoller_consumed.set(this, false);
           _WorkPoller_controller.set(this, void 0);
@@ -54738,7 +54167,7 @@ var init_poller = __esm({
           this.client = opts.client;
           this.environmentId = opts.environmentId;
           this.environmentKey = opts.environmentKey;
-          this.workerId = opts.workerId || defaultWorkerId();
+          this.workerId = opts.workerId ?? defaultWorkerId();
           __classPrivateFieldSet(this, _WorkPoller_runnerClient, copyClientForHelper(opts.client, {
             authToken: opts.environmentKey,
             helper: "environments-work-poller"
@@ -54759,7 +54188,7 @@ var init_poller = __esm({
         abort() {
           __classPrivateFieldGet(this, _WorkPoller_controller, "f").abort();
         }
-        async *[(_WorkPoller_runnerClient = /* @__PURE__ */ new WeakMap(), _WorkPoller_consumed = /* @__PURE__ */ new WeakMap(), _WorkPoller_controller = /* @__PURE__ */ new WeakMap(), _WorkPoller_detachExternal = /* @__PURE__ */ new WeakMap(), _WorkPoller_autoStop = /* @__PURE__ */ new WeakMap(), _WorkPoller_drain = /* @__PURE__ */ new WeakMap(), _WorkPoller_blockMs = /* @__PURE__ */ new WeakMap(), _WorkPoller_reclaimOlderThanMs = /* @__PURE__ */ new WeakMap(), _WorkPoller_requestOpts = /* @__PURE__ */ new WeakMap(), _WorkPoller_instances = /* @__PURE__ */ new WeakSet(), Symbol.asyncIterator)]() {
+        async *[(_WorkPoller_runnerClient = /* @__PURE__ */ new WeakMap(), _WorkPoller_consumed = /* @__PURE__ */ new WeakMap(), _WorkPoller_controller = /* @__PURE__ */ new WeakMap(), _WorkPoller_detachExternal = /* @__PURE__ */ new WeakMap(), _WorkPoller_autoStop = /* @__PURE__ */ new WeakMap(), _WorkPoller_drain = /* @__PURE__ */ new WeakMap(), _WorkPoller_blockMs = /* @__PURE__ */ new WeakMap(), _WorkPoller_reclaimOlderThanMs = /* @__PURE__ */ new WeakMap(), _WorkPoller_requestOpts = /* @__PURE__ */ new WeakMap(), Symbol.asyncIterator)]() {
           if (__classPrivateFieldGet(this, _WorkPoller_consumed, "f")) {
             throw new AnthropicError("Cannot iterate over a consumed WorkPoller");
           }
@@ -54768,42 +54197,42 @@ var init_poller = __esm({
           const log = loggerFor(this.client);
           log.info("poller starting", {
             component: "work-poller",
-            environment_id: this.environmentId,
-            drain: __classPrivateFieldGet(this, _WorkPoller_drain, "f"),
-            auto_stop: __classPrivateFieldGet(this, _WorkPoller_autoStop, "f")
+            environment_id: this.environmentId
           });
-          const delays = new PollDelays(log, this.environmentId);
+          const idle = new IdleLog(log, this.environmentId);
           try {
+            let attempt = 0;
             while (!__classPrivateFieldGet(this, _WorkPoller_controller, "f").signal.aborted) {
               let work;
               try {
-                work = checkJSON(await __classPrivateFieldGet(this, _WorkPoller_instances, "m", _WorkPoller_poll).call(this));
+                work = await __classPrivateFieldGet(this, _WorkPoller_runnerClient, "f").beta.environments.work.poll(this.environmentId, {
+                  "Anthropic-Worker-ID": this.workerId,
+                  ...__classPrivateFieldGet(this, _WorkPoller_blockMs, "f") !== null ? { block_ms: __classPrivateFieldGet(this, _WorkPoller_blockMs, "f") } : {},
+                  ...__classPrivateFieldGet(this, _WorkPoller_reclaimOlderThanMs, "f") !== null ? { reclaim_older_than_ms: __classPrivateFieldGet(this, _WorkPoller_reclaimOlderThanMs, "f") } : {}
+                }, { headers: buildHeaders([__classPrivateFieldGet(this, _WorkPoller_requestOpts, "f")?.headers]), signal: __classPrivateFieldGet(this, _WorkPoller_controller, "f").signal });
               } catch (e) {
                 if (__classPrivateFieldGet(this, _WorkPoller_controller, "f").signal.aborted)
                   return;
-                await sleep(delays.afterFailedPoll(e), __classPrivateFieldGet(this, _WorkPoller_controller, "f").signal);
+                if (isFatal4xx(e)) {
+                  log.error("poll failed permanently, stopping poller", { error: String(e) });
+                  throw e;
+                }
+                const wait = applyJitter(backoff2(attempt));
+                log.warn("poll failed, backing off", { error: String(e), backoff_ms: wait });
+                attempt++;
+                await sleep(wait, __classPrivateFieldGet(this, _WorkPoller_controller, "f").signal);
                 continue;
               }
+              attempt = 0;
               if (work == null) {
-                if (__classPrivateFieldGet(this, _WorkPoller_drain, "f")) {
-                  log.info("queue drained", { component: "work-poller", environment_id: this.environmentId });
+                if (__classPrivateFieldGet(this, _WorkPoller_drain, "f"))
                   return;
-                }
-                await sleep(delays.afterEmptyPoll(), __classPrivateFieldGet(this, _WorkPoller_controller, "f").signal);
+                idle.onEmptyPoll();
+                await sleep(jitter(1e3, 3e3), __classPrivateFieldGet(this, _WorkPoller_controller, "f").signal);
                 continue;
               }
+              idle.onClaim();
               this._workSpan = guardTracing(this.client, () => startEnvironmentWorkSpan(this.client, work, callerOtelContext));
-              try {
-                checkJSON(await inEnvironmentWorkSpan(this._workSpan, () => __classPrivateFieldGet(this, _WorkPoller_instances, "m", _WorkPoller_ack).call(this, work)));
-              } catch (e) {
-                if (!__classPrivateFieldGet(this, _WorkPoller_controller, "f").signal.aborted) {
-                  log.warn("ack failed", { work_id: work.id, error: String(e) });
-                }
-                guardTracing(this.client, () => failEnvironmentWorkSpan(this._workSpan, __classPrivateFieldGet(this, _WorkPoller_controller, "f").signal, e));
-                await sleep(delays.afterFailure(), __classPrivateFieldGet(this, _WorkPoller_controller, "f").signal);
-                continue;
-              }
-              delays.reset();
               log.info("claimed work", {
                 component: "work-poller",
                 environment_id: this.environmentId,
@@ -54811,11 +54240,24 @@ var init_poller = __esm({
                 work_type: work.data.type
               });
               try {
+                await __classPrivateFieldGet(this, _WorkPoller_runnerClient, "f").beta.environments.work.ack(work.id, { environment_id: work.environment_id }, { headers: buildHeaders([__classPrivateFieldGet(this, _WorkPoller_requestOpts, "f")?.headers]), signal: __classPrivateFieldGet(this, _WorkPoller_controller, "f").signal });
+              } catch (e) {
+                log.error("ack failed", { work_id: work.id, error: String(e) });
+                guardTracing(this.client, () => failEnvironmentWorkSpan(this._workSpan, __classPrivateFieldGet(this, _WorkPoller_controller, "f").signal, e));
+                continue;
+              }
+              try {
                 yield work;
                 callerOtelContext = context.active();
               } finally {
-                if (__classPrivateFieldGet(this, _WorkPoller_autoStop, "f"))
-                  await inEnvironmentWorkSpan(this._workSpan, () => __classPrivateFieldGet(this, _WorkPoller_instances, "m", _WorkPoller_stop).call(this, work));
+                if (__classPrivateFieldGet(this, _WorkPoller_autoStop, "f")) {
+                  try {
+                    await __classPrivateFieldGet(this, _WorkPoller_runnerClient, "f").beta.environments.work.stop(work.id, { environment_id: work.environment_id }, { headers: buildHeaders([__classPrivateFieldGet(this, _WorkPoller_requestOpts, "f")?.headers]) });
+                  } catch (e) {
+                    if (!isStatus(e, 409))
+                      log.warn("stop failed", { work_id: work.id, error: String(e) });
+                  }
+                }
                 guardTracing(this.client, () => endEnvironmentWorkSpan(this._workSpan, __classPrivateFieldGet(this, _WorkPoller_controller, "f").signal));
               }
             }
@@ -54824,83 +54266,68 @@ var init_poller = __esm({
           }
         }
       }
-      _WorkPoller_poll = function _WorkPoller_poll2() {
-        return __classPrivateFieldGet(this, _WorkPoller_runnerClient, "f").beta.environments.work.poll(this.environmentId, {
-          "Anthropic-Worker-ID": this.workerId,
-          ...__classPrivateFieldGet(this, _WorkPoller_blockMs, "f") !== null ? { block_ms: __classPrivateFieldGet(this, _WorkPoller_blockMs, "f") } : {},
-          ...__classPrivateFieldGet(this, _WorkPoller_reclaimOlderThanMs, "f") !== null ? { reclaim_older_than_ms: __classPrivateFieldGet(this, _WorkPoller_reclaimOlderThanMs, "f") } : {}
-        }, { headers: __classPrivateFieldGet(this, _WorkPoller_requestOpts, "f")?.headers, signal: __classPrivateFieldGet(this, _WorkPoller_controller, "f").signal });
-      }, _WorkPoller_ack = function _WorkPoller_ack2(work) {
-        return __classPrivateFieldGet(this, _WorkPoller_runnerClient, "f").beta.environments.work.ack(work.id, { environment_id: work.environment_id }, {
-          headers: __classPrivateFieldGet(this, _WorkPoller_requestOpts, "f")?.headers,
-          timeout: WORK_REQUEST_TIMEOUT_MS,
-          signal: __classPrivateFieldGet(this, _WorkPoller_controller, "f").signal
-        });
-      }, _WorkPoller_stop = async function _WorkPoller_stop2(work) {
-        const itemClient = copyClientForHelper(this.client, {
-          authToken: sessionsTokenFromSecret(work.secret) ?? this.environmentKey,
-          helper: "environments-work-poller"
-        });
-        const options = { headers: __classPrivateFieldGet(this, _WorkPoller_requestOpts, "f")?.headers };
-        const error = await stop(itemClient, work, options, { force: true });
-        if (error instanceof AuthenticationError)
-          await stop(__classPrivateFieldGet(this, _WorkPoller_runnerClient, "f"), work, options, { force: false });
-      };
       return WorkPoller2;
     })();
-    PollDelays = /* @__PURE__ */ (() => {
-      class PollDelays2 {
+    IdleLog = /* @__PURE__ */ (() => {
+      class IdleLog2 {
         constructor(log, environmentId) {
-          _PollDelays_log.set(this, void 0);
-          _PollDelays_environmentId.set(this, void 0);
-          _PollDelays_failures.set(this, 0);
-          _PollDelays_idle.set(this, void 0);
-          __classPrivateFieldSet(this, _PollDelays_log, log, "f");
-          __classPrivateFieldSet(this, _PollDelays_environmentId, environmentId, "f");
+          _IdleLog_log.set(this, void 0);
+          _IdleLog_environmentId.set(this, void 0);
+          _IdleLog_idleSince.set(this, void 0);
+          _IdleLog_lastReport.set(this, 0);
+          __classPrivateFieldSet(this, _IdleLog_log, log, "f");
+          __classPrivateFieldSet(this, _IdleLog_environmentId, environmentId, "f");
         }
-        afterFailedPoll(error) {
-          if (isFatal4xx(error)) {
-            __classPrivateFieldGet(this, _PollDelays_log, "f").error("poll failed permanently", { error: String(error) });
-            throw error;
-          }
-          const delayMs = this.afterFailure();
-          __classPrivateFieldGet(this, _PollDelays_log, "f").warn("poll failed, backing off", { error: String(error), backoff_ms: delayMs });
-          return delayMs;
-        }
-        afterFailure() {
-          var _a2;
-          return backoff2(__classPrivateFieldSet(this, _PollDelays_failures, (_a2 = __classPrivateFieldGet(this, _PollDelays_failures, "f"), ++_a2), "f")) + jitter(0, 1e3);
-        }
-        afterEmptyPoll() {
-          __classPrivateFieldSet(this, _PollDelays_failures, 0, "f");
-          const now = performance.now();
-          const fields = { component: "work-poller", environment_id: __classPrivateFieldGet(this, _PollDelays_environmentId, "f") };
-          if (!__classPrivateFieldGet(this, _PollDelays_idle, "f")) {
-            __classPrivateFieldSet(this, _PollDelays_idle, { since: now, reportedAt: now }, "f");
-            __classPrivateFieldGet(this, _PollDelays_log, "f").info("idle; polling for work", fields);
-          } else if (now - __classPrivateFieldGet(this, _PollDelays_idle, "f").reportedAt >= IDLE_REPORT_INTERVAL_MS) {
-            __classPrivateFieldGet(this, _PollDelays_idle, "f").reportedAt = now;
-            __classPrivateFieldGet(this, _PollDelays_log, "f").info(`still polling; idle for ${Math.round((now - __classPrivateFieldGet(this, _PollDelays_idle, "f").since) / 1e3)}s`, fields);
+        onEmptyPoll() {
+          const now = Date.now();
+          const fields = { component: "work-poller", environment_id: __classPrivateFieldGet(this, _IdleLog_environmentId, "f") };
+          if (__classPrivateFieldGet(this, _IdleLog_idleSince, "f") === void 0) {
+            __classPrivateFieldSet(this, _IdleLog_idleSince, __classPrivateFieldSet(this, _IdleLog_lastReport, now, "f"), "f");
+            __classPrivateFieldGet(this, _IdleLog_log, "f").info("idle; polling for work", fields);
+          } else if (now - __classPrivateFieldGet(this, _IdleLog_lastReport, "f") >= IDLE_REPORT_INTERVAL_MS) {
+            __classPrivateFieldSet(this, _IdleLog_lastReport, now, "f");
+            __classPrivateFieldGet(this, _IdleLog_log, "f").info(`still polling; idle for ${Math.round((now - __classPrivateFieldGet(this, _IdleLog_idleSince, "f")) / 1e3)}s`, fields);
           } else {
-            __classPrivateFieldGet(this, _PollDelays_log, "f").debug("poll returned no work", fields);
+            __classPrivateFieldGet(this, _IdleLog_log, "f").debug("poll returned no work", fields);
           }
-          return jitter(1e3, 3e3);
         }
-        reset() {
-          __classPrivateFieldSet(this, _PollDelays_failures, 0, "f");
-          __classPrivateFieldSet(this, _PollDelays_idle, void 0, "f");
+        onClaim() {
+          __classPrivateFieldSet(this, _IdleLog_idleSince, void 0, "f");
         }
       }
-      _PollDelays_log = /* @__PURE__ */ new WeakMap(), _PollDelays_environmentId = /* @__PURE__ */ new WeakMap(), _PollDelays_failures = /* @__PURE__ */ new WeakMap(), _PollDelays_idle = /* @__PURE__ */ new WeakMap();
-      return PollDelays2;
+      _IdleLog_log = /* @__PURE__ */ new WeakMap(), _IdleLog_environmentId = /* @__PURE__ */ new WeakMap(), _IdleLog_idleSince = /* @__PURE__ */ new WeakMap(), _IdleLog_lastReport = /* @__PURE__ */ new WeakMap();
+      return IdleLog2;
     })();
   }
 });
 
-// node_modules/@anthropic-ai/sdk/internal/utils/async-queue.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/utils/base64.mjs
+var fromBase64;
+var init_base64 = __esm({
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/utils/base64.mjs"() {
+    init_error();
+    fromBase64 = (str4) => {
+      if (typeof globalThis.Buffer !== "undefined") {
+        const buf = globalThis.Buffer.from(str4, "base64");
+        return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+      }
+      if (typeof atob !== "undefined") {
+        const bstr = atob(str4);
+        const buf = new Uint8Array(bstr.length);
+        for (let i = 0; i < bstr.length; i++) {
+          buf[i] = bstr.charCodeAt(i);
+        }
+        return buf;
+      }
+      throw new AnthropicError("Cannot decode base64 string; Expected `Buffer` or `atob` to be defined");
+    };
+  }
+});
+
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/utils/async-queue.mjs
 var _AsyncQueue_items, _AsyncQueue_waiters, _AsyncQueue_closed, AsyncQueue;
 var init_async_queue = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/utils/async-queue.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/utils/async-queue.mjs"() {
     init_tslib();
     AsyncQueue = /* @__PURE__ */ (() => {
       class AsyncQueue2 {
@@ -54958,6 +54385,10 @@ var init_async_queue = __esm({
             signal?.addEventListener("abort", onAbort, { once: true });
           });
         }
+        /** Synchronously remove and return the next buffered item, or `undefined` if empty. */
+        tryShift() {
+          return __classPrivateFieldGet(this, _AsyncQueue_items, "f").shift();
+        }
       }
       _AsyncQueue_items = /* @__PURE__ */ new WeakMap(), _AsyncQueue_waiters = /* @__PURE__ */ new WeakMap(), _AsyncQueue_closed = /* @__PURE__ */ new WeakMap();
       return AsyncQueue2;
@@ -54965,10 +54396,10 @@ var init_async_queue = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/lib/tools/ToolError.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/tools/ToolError.mjs
 var ToolError;
 var init_ToolError = __esm({
-  "node_modules/@anthropic-ai/sdk/lib/tools/ToolError.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/tools/ToolError.mjs"() {
     ToolError = /* @__PURE__ */ (() => {
       class ToolError2 extends Error {
         constructor(content) {
@@ -54987,7 +54418,7 @@ var init_ToolError = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/lib/internal/toolsets/sanitize.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/internal/toolsets/sanitize.mjs
 function wellFormed(text2) {
   return text2.replace(LONE_SURROGATE_RE, "\uFFFD");
 }
@@ -55026,7 +54457,7 @@ function errorTextContent(content) {
 }
 var LINE_UNSAFE, CONTROL_RE, LONE_SURROGATE_RE, FIELD_MAX, LOG_MAX;
 var init_sanitize = __esm({
-  "node_modules/@anthropic-ai/sdk/lib/internal/toolsets/sanitize.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/internal/toolsets/sanitize.mjs"() {
     LINE_UNSAFE = "\\x00-\\x1f\\x7f-\\x9f\\u061c\\u200e\\u200f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069";
     CONTROL_RE = /* @__PURE__ */ (() => new RegExp(`[${LINE_UNSAFE}]+`, "g"))();
     LONE_SURROGATE_RE = /[\uD800-\uDFFF]/gu;
@@ -55035,7 +54466,7 @@ var init_sanitize = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/lib/tools/BetaRunnableTool.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/tools/BetaRunnableTool.mjs
 function toolName(tool3) {
   return "name" in tool3 ? tool3.name : "mcp_server_name" in tool3 ? tool3.mcp_server_name : tool3.type;
 }
@@ -55052,46 +54483,23 @@ async function runRunnableTool(tool3, rawInput, context2) {
   }
 }
 var init_BetaRunnableTool = __esm({
-  "node_modules/@anthropic-ai/sdk/lib/tools/BetaRunnableTool.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/tools/BetaRunnableTool.mjs"() {
     init_ToolError();
     init_sanitize();
   }
 });
 
-// node_modules/@anthropic-ai/sdk/lib/internal/max-concurrent-calls.mjs
-function checkMaxConcurrentCalls(value) {
-  if (value != null && !(value >= 1)) {
-    throw new RangeError(`maxConcurrentCalls must be at least 1, or null for no limit (got ${value})`);
-  }
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/tools/SessionToolRunner.mjs
+function endsTurn(ev) {
+  if (ev.type !== "session.status_idle")
+    return false;
+  return ev.stop_reason?.type !== "requires_action";
 }
-var init_max_concurrent_calls = __esm({
-  "node_modules/@anthropic-ai/sdk/lib/internal/max-concurrent-calls.mjs"() {
-  }
-});
-
-// node_modules/@anthropic-ai/sdk/lib/tools/SessionToolRunner.mjs
-function threadOf(call) {
-  return call.session_thread_id || void 0;
-}
-function evaluatedPermission(call) {
-  return "evaluated_permission" in call ? call.evaluated_permission : void 0;
-}
-function buildResultEvent(ev, content, isError) {
+function buildResultEvent(ev, isError, content) {
   if (ev.type === "agent.custom_tool_use") {
     return { type: "user.custom_tool_result", custom_tool_use_id: ev.id, is_error: isError, content };
   }
   return { type: "user.tool_result", tool_use_id: ev.id, is_error: isError, content };
-}
-function toSendable(call, outcome2) {
-  const content = outcome2.content ?? "";
-  try {
-    const sent = toSessionContent(content);
-    JSON.stringify(sent);
-    return { ...outcome2, content, sent };
-  } catch {
-    const text2 = `tool '${call.name}' returned neither a string nor content blocks`;
-    return { content: text2, isError: true, sent: toSessionContent(text2) };
-  }
 }
 function toSessionContent(content) {
   if (typeof content === "string")
@@ -55114,17 +54522,12 @@ function toSessionContent(content) {
   });
   return out.length > 0 ? out : [{ type: "text", text: "(no output)" }];
 }
-function sessionLog({ client, sessionId }) {
-  const logger = loggerFor(client);
-  return (level, message, fields) => logger[level](message, { component: "session-tool-runner", session_id: sessionId, ...fields });
-}
-var _SessionToolRunner_instances, _SessionToolRunner_consumed, _SessionToolRunner_maxConcurrentCalls, _SessionToolRunner_controller, _SessionToolRunner_detachExternal, _SessionToolRunner_requestOptions, _SessionToolRunner_closeTools, _SessionRun_instances, _SessionRun_options, _SessionRun_log, _SessionRun_tools, _SessionRun_running, _SessionRun_countdown, _SessionRun_threadSignals, _SessionRun_stopping, _SessionRun_view, _SessionRun_connected, _SessionRun_reconnectDelayMs, _SessionRun_readAttempts, _SessionRun_handled, _SessionRun_held, _SessionRun_otelContext, _SessionRun_readConnection, _SessionRun_readStream, _SessionRun_reportIdle, _SessionRun_stop, _SessionRun_actOnView, _SessionRun_runCall, _SessionRun_execute, _SessionRun_callTool, _SessionRun_post, _SessionRun_yield, _SessionRun_requestOptions, _SessionView_instances, _SessionView_terminated, _SessionView_seenBefore, _SessionView_seenAt, _SessionView_calls, _SessionView_applyCall, _SessionView_applyResult, _SessionView_applySessionIdle, _SessionView_applyThreadStatus, _SessionView_applyThreadIdleOrTerminated, _SessionView_applyListed, _SessionView_callsAmong, _RunningCalls_limit, _RunningCalls_hooks, _RunningCalls_byThread, _ThreadSignals_byThread, _IdleCountdown_maxIdleMs, _IdleCountdown_activeAt, _IdleCountdown_endsAt, _IdleCountdown_timer, _IdleCountdown_connection, _ResultPoster_instances, _ResultPoster_options, _ResultPoster_beganAt, _ResultPoster_attempts, _ResultPoster_send, _ResultPoster_waitToRetry, STREAM_BACKOFF_START_MS, STREAM_BACKOFF_CAP_MS, TOOL_TIMEOUT_MS, TOOL_RETURN_TIMEOUT_MS, STOPPED_TOOL_TIMEOUT_MS, REQUEST_TIMEOUT_MS, REQUEST_TIMEOUT_CAP_MS, SEND_BACKOFF_START_MS, SEND_BACKOFF_CAP_MS, SEND_RETRY_WINDOW_MS, DRAIN_TIMEOUT_MS, HISTORY_EVENT_TYPES, DEFAULT_MAX_IDLE_MS, SessionToolRunner, SessionRun, SessionView, TrackedCall, RunningCalls, ThreadSignals, IdleCountdown, ResultPoster;
+var _IdleClock_maxIdleMs, _IdleClock_onExpire, _IdleClock_blockers, _IdleClock_armPending, _IdleClock_timer, _SessionToolRunner_instances, _SessionToolRunner_consumed, _SessionToolRunner_controller, _SessionToolRunner_detachExternal, _SessionToolRunner_requestOpts, _SessionToolRunner_toolByName, _SessionToolRunner_logger, _SessionToolRunner_seen, _SessionToolRunner_answered, _SessionToolRunner_confirmationVerdicts, _SessionToolRunner_awaitingConfirmation, _SessionToolRunner_results, _SessionToolRunner_inFlightCount, _SessionToolRunner_sendRetryWindowMs, _SessionToolRunner_onIdle, _SessionToolRunner_idleClock, _SessionToolRunner_otelContext, _SessionToolRunner_primaryThreadId, _SessionToolRunner_historyRead, _SessionToolRunner_requestOptions, _SessionToolRunner_streamLoop, _SessionToolRunner_reconcile, _SessionToolRunner_ingestHistory, _SessionToolRunner_notePrimaryThread, _SessionToolRunner_handleStreamEvent, _SessionToolRunner_routeToolEvent, _SessionToolRunner_noteConfirmation, _SessionToolRunner_applyVerdict, _SessionToolRunner_surfaceCall, _SessionToolRunner_execute, _SessionToolRunner_sendResult, _SessionToolRunner_drain, STREAM_BACKOFF_START_MS, STREAM_BACKOFF_CAP_MS, TOOL_TIMEOUT_MS, DRAIN_TIMEOUT_MS, SEND_BACKOFF_START_MS, SEND_BACKOFF_CAP_MS, SEND_RETRY_WINDOW_MS, DEFAULT_MAX_IDLE_MS, IdleClock, SessionToolRunner;
 var init_SessionToolRunner = __esm({
-  "node_modules/@anthropic-ai/sdk/lib/tools/SessionToolRunner.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/tools/SessionToolRunner.mjs"() {
     init_tslib();
     init_dist2();
     init_error();
-    init_errors();
     init_log();
     init_sleep();
     init_backoff();
@@ -55133,824 +54536,539 @@ var init_SessionToolRunner = __esm({
     init_headers();
     init_stainless_helper_header();
     init_BetaRunnableTool();
-    init_check_json();
-    init_max_concurrent_calls();
     init_tracing2();
     STREAM_BACKOFF_START_MS = 500;
     STREAM_BACKOFF_CAP_MS = 1e4;
-    TOOL_TIMEOUT_MS = 325e3;
-    TOOL_RETURN_TIMEOUT_MS = 5e3;
-    STOPPED_TOOL_TIMEOUT_MS = 15e4;
-    REQUEST_TIMEOUT_MS = 15e3;
-    REQUEST_TIMEOUT_CAP_MS = 24e4;
+    TOOL_TIMEOUT_MS = 12e4;
+    DRAIN_TIMEOUT_MS = 3e4;
     SEND_BACKOFF_START_MS = 1e3;
     SEND_BACKOFF_CAP_MS = 3e4;
     SEND_RETRY_WINDOW_MS = 5 * 6e4;
-    DRAIN_TIMEOUT_MS = 3e4;
-    HISTORY_EVENT_TYPES = [
-      "agent.tool_use",
-      "agent.custom_tool_use",
-      "agent.tool_result",
-      "user.tool_result",
-      "user.custom_tool_result",
-      "user.tool_confirmation",
-      "session.status_idle",
-      "session.status_running",
-      "session.status_rescheduled",
-      "session.status_terminated",
-      "session.thread_status_running",
-      "session.thread_status_rescheduled",
-      "session.thread_status_idle",
-      "session.thread_status_terminated"
-    ];
     DEFAULT_MAX_IDLE_MS = 6e4;
+    IdleClock = /* @__PURE__ */ (() => {
+      class IdleClock2 {
+        constructor(maxIdleMs, onExpire) {
+          _IdleClock_maxIdleMs.set(this, void 0);
+          _IdleClock_onExpire.set(this, void 0);
+          _IdleClock_blockers.set(this, /* @__PURE__ */ new Set());
+          _IdleClock_armPending.set(this, false);
+          _IdleClock_timer.set(this, void 0);
+          __classPrivateFieldSet(this, _IdleClock_maxIdleMs, maxIdleMs, "f");
+          __classPrivateFieldSet(this, _IdleClock_onExpire, onExpire, "f");
+        }
+        /**
+         * Arm on an idle that ends the turn; disarm otherwise. `user.tool_confirmation`
+         * is neutral: it signals neither agent activity nor an idle, and its effect
+         * on the clock flows through {@link block} / {@link unblock} instead —
+         * disarming here would discard the pending arm the verdict is about to
+         * settle.
+         */
+        noteEvent(ev) {
+          if (ev.type === "user.tool_confirmation")
+            return;
+          if (endsTurn(ev))
+            this.arm();
+          else
+            this.disarm();
+        }
+        /** Register gated work that must resolve before an idle countdown starts. */
+        block(toolUseId) {
+          __classPrivateFieldGet(this, _IdleClock_blockers, "f").add(toolUseId);
+          if (__classPrivateFieldGet(this, _IdleClock_timer, "f") !== void 0) {
+            __classPrivateFieldSet(this, _IdleClock_armPending, true, "f");
+            clearTimeout(__classPrivateFieldGet(this, _IdleClock_timer, "f"));
+            __classPrivateFieldSet(this, _IdleClock_timer, void 0, "f");
+          }
+        }
+        /**
+         * Retire gated work (a no-op for ids never blocked); applies a pending arm —
+         * with a fresh full `maxIdleMs` window — once the last blocker retires.
+         */
+        unblock(toolUseId) {
+          __classPrivateFieldGet(this, _IdleClock_blockers, "f").delete(toolUseId);
+          if (__classPrivateFieldGet(this, _IdleClock_blockers, "f").size === 0 && __classPrivateFieldGet(this, _IdleClock_armPending, "f"))
+            this.arm();
+        }
+        /**
+         * (Re)start the idle countdown — or, while blockers are outstanding, hold
+         * the arm pending instead. Stopping then would drop a held call when its
+         * verdict later arrives, or cut the runner off before a released call's
+         * result can drive the next turn.
+         */
+        arm() {
+          if (__classPrivateFieldGet(this, _IdleClock_maxIdleMs, "f") <= 0)
+            return;
+          if (__classPrivateFieldGet(this, _IdleClock_blockers, "f").size > 0) {
+            __classPrivateFieldSet(this, _IdleClock_armPending, true, "f");
+            return;
+          }
+          __classPrivateFieldSet(this, _IdleClock_armPending, false, "f");
+          if (__classPrivateFieldGet(this, _IdleClock_timer, "f") !== void 0)
+            clearTimeout(__classPrivateFieldGet(this, _IdleClock_timer, "f"));
+          __classPrivateFieldSet(this, _IdleClock_timer, setTimeout(__classPrivateFieldGet(this, _IdleClock_onExpire, "f"), __classPrivateFieldGet(this, _IdleClock_maxIdleMs, "f")), "f");
+        }
+        /**
+         * Cancel the idle countdown and any pending arm. Blockers persist — they
+         * track real outstanding work, retired only by {@link unblock}.
+         */
+        disarm() {
+          __classPrivateFieldSet(this, _IdleClock_armPending, false, "f");
+          if (__classPrivateFieldGet(this, _IdleClock_timer, "f") !== void 0) {
+            clearTimeout(__classPrivateFieldGet(this, _IdleClock_timer, "f"));
+            __classPrivateFieldSet(this, _IdleClock_timer, void 0, "f");
+          }
+        }
+      }
+      _IdleClock_maxIdleMs = /* @__PURE__ */ new WeakMap(), _IdleClock_onExpire = /* @__PURE__ */ new WeakMap(), _IdleClock_blockers = /* @__PURE__ */ new WeakMap(), _IdleClock_armPending = /* @__PURE__ */ new WeakMap(), _IdleClock_timer = /* @__PURE__ */ new WeakMap();
+      return IdleClock2;
+    })();
     SessionToolRunner = /* @__PURE__ */ (() => {
       class SessionToolRunner2 {
         constructor(sessionId, opts) {
           _SessionToolRunner_instances.add(this);
           _SessionToolRunner_consumed.set(this, false);
-          _SessionToolRunner_maxConcurrentCalls.set(this, void 0);
-          _SessionToolRunner_controller.set(this, new AbortController());
+          _SessionToolRunner_controller.set(this, void 0);
           _SessionToolRunner_detachExternal.set(this, void 0);
-          _SessionToolRunner_requestOptions.set(this, void 0);
-          const { maxConcurrentCalls = 1 } = opts;
-          checkMaxConcurrentCalls(maxConcurrentCalls);
+          _SessionToolRunner_requestOpts.set(this, void 0);
+          _SessionToolRunner_toolByName.set(this, void 0);
+          _SessionToolRunner_logger.set(this, void 0);
+          _SessionToolRunner_seen.set(this, /* @__PURE__ */ new Set());
+          _SessionToolRunner_answered.set(this, /* @__PURE__ */ new Set());
+          _SessionToolRunner_confirmationVerdicts.set(this, /* @__PURE__ */ new Map());
+          _SessionToolRunner_awaitingConfirmation.set(this, /* @__PURE__ */ new Map());
+          _SessionToolRunner_results.set(this, new AsyncQueue());
+          _SessionToolRunner_inFlightCount.set(this, 0);
+          _SessionToolRunner_sendRetryWindowMs.set(this, SEND_RETRY_WINDOW_MS);
+          _SessionToolRunner_onIdle.set(this, null);
+          _SessionToolRunner_idleClock.set(this, void 0);
+          _SessionToolRunner_otelContext.set(this, void 0);
+          _SessionToolRunner_primaryThreadId.set(this, void 0);
+          _SessionToolRunner_historyRead.set(this, false);
           this.client = opts.client;
           this.sessionId = sessionId;
           this.tools = opts.tools;
           this.maxIdleMs = opts.maxIdleMs ?? DEFAULT_MAX_IDLE_MS;
-          __classPrivateFieldSet(this, _SessionToolRunner_maxConcurrentCalls, maxConcurrentCalls ?? Infinity, "f");
+          __classPrivateFieldSet(this, _SessionToolRunner_logger, loggerFor(opts.client), "f");
+          __classPrivateFieldSet(this, _SessionToolRunner_toolByName, new Map(opts.tools.map((t) => [toolName(t), t])), "f");
+          __classPrivateFieldSet(this, _SessionToolRunner_controller, new AbortController(), "f");
           __classPrivateFieldSet(this, _SessionToolRunner_detachExternal, linkAbort(opts.signal, __classPrivateFieldGet(this, _SessionToolRunner_controller, "f")), "f");
-          __classPrivateFieldSet(this, _SessionToolRunner_requestOptions, opts.requestOptions, "f");
+          __classPrivateFieldSet(this, _SessionToolRunner_requestOpts, opts.requestOptions, "f");
+          __classPrivateFieldSet(this, _SessionToolRunner_idleClock, new IdleClock(this.maxIdleMs, () => {
+            __classPrivateFieldGet(this, _SessionToolRunner_logger, "f").info("session idle after its turn ended; stopping", {
+              component: "session-tool-runner",
+              session_id: this.sessionId,
+              max_idle_ms: this.maxIdleMs
+            });
+            __classPrivateFieldGet(this, _SessionToolRunner_controller, "f").abort();
+          }), "f");
         }
-        /** Read-only view of this runner's abort signal. It is also aborted when iteration ends. */
+        /** Read-only view of this runner's abort signal. */
         get signal() {
           return __classPrivateFieldGet(this, _SessionToolRunner_controller, "f").signal;
         }
-        /**
-         * Stop the runner, and abort the `signal` of running tools. `for await` waits up to 150 seconds for them,
-         * then exits cleanly.
-         */
+        /** Abort the runner. Background tasks will wind down and `for await` will exit cleanly. */
         abort() {
           __classPrivateFieldGet(this, _SessionToolRunner_controller, "f").abort();
         }
-        async *[(_SessionToolRunner_consumed = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_maxConcurrentCalls = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_controller = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_detachExternal = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_requestOptions = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_instances = /* @__PURE__ */ new WeakSet(), Symbol.asyncIterator)]() {
+        /**
+         * @internal
+         * `EnvironmentWorker` keeps this equal to the lease TTL each heartbeat
+         * reports; applies to a send already retrying.
+         */
+        _setSendRetryWindow(ms) {
+          __classPrivateFieldSet(this, _SessionToolRunner_sendRetryWindowMs, ms, "f");
+        }
+        async *[(_SessionToolRunner_consumed = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_controller = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_detachExternal = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_requestOpts = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_toolByName = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_logger = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_seen = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_answered = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_confirmationVerdicts = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_awaitingConfirmation = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_results = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_inFlightCount = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_sendRetryWindowMs = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_onIdle = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_idleClock = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_otelContext = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_primaryThreadId = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_historyRead = /* @__PURE__ */ new WeakMap(), _SessionToolRunner_instances = /* @__PURE__ */ new WeakSet(), Symbol.asyncIterator)]() {
           if (__classPrivateFieldGet(this, _SessionToolRunner_consumed, "f")) {
             throw new AnthropicError("Cannot iterate over a consumed SessionToolRunner");
           }
           __classPrivateFieldSet(this, _SessionToolRunner_consumed, true, "f");
-          const results = new AsyncQueue();
-          const run5 = new SessionRun({
-            runner: this,
-            maxConcurrentCalls: __classPrivateFieldGet(this, _SessionToolRunner_maxConcurrentCalls, "f"),
-            requestOptions: __classPrivateFieldGet(this, _SessionToolRunner_requestOptions, "f"),
-            results
+          __classPrivateFieldSet(this, _SessionToolRunner_otelContext, this.client._tracer ? context.active() : void 0, "f");
+          __classPrivateFieldGet(this, _SessionToolRunner_logger, "f").info("session tool runner starting", {
+            component: "session-tool-runner",
+            session_id: this.sessionId
           });
-          const finished = run5.readUntilStop().finally(() => results.close());
-          finished.catch(() => {
+          const streamPromise = __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_streamLoop).call(this).catch((e) => {
+            if (!__classPrivateFieldGet(this, _SessionToolRunner_controller, "f").signal.aborted) {
+              __classPrivateFieldGet(this, _SessionToolRunner_logger, "f").error("stream loop failed", { error: String(e) });
+            }
+            __classPrivateFieldGet(this, _SessionToolRunner_controller, "f").abort();
           });
           try {
-            for (let next = await results.next(); !next.done && !this.signal.aborted; next = await results.next()) {
+            while (true) {
+              const next = await __classPrivateFieldGet(this, _SessionToolRunner_results, "f").next(__classPrivateFieldGet(this, _SessionToolRunner_controller, "f").signal);
+              if (next.done)
+                break;
               yield next.value;
             }
-            if (run5.refusal && !this.signal.aborted)
-              throw run5.refusal;
+            await streamPromise;
+            let pending;
+            while ((pending = __classPrivateFieldGet(this, _SessionToolRunner_results, "f").tryShift()) !== void 0) {
+              yield pending;
+            }
           } finally {
             __classPrivateFieldGet(this, _SessionToolRunner_controller, "f").abort();
+            __classPrivateFieldGet(this, _SessionToolRunner_idleClock, "f").disarm();
+            await streamPromise;
+            try {
+              await __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_drain).call(this);
+            } catch (e) {
+              __classPrivateFieldGet(this, _SessionToolRunner_logger, "f").warn("drain failed", { error: String(e) });
+            }
+            __classPrivateFieldGet(this, _SessionToolRunner_results, "f").close();
+            for (const t of this.tools) {
+              try {
+                await t.close?.();
+              } catch (e) {
+                __classPrivateFieldGet(this, _SessionToolRunner_logger, "f").warn("tool.close failed", { tool: toolName(t), error: String(e) });
+              }
+            }
             __classPrivateFieldGet(this, _SessionToolRunner_detachExternal, "f").call(this);
-            await finished.finally(() => __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_closeTools).call(this));
           }
         }
       }
-      _SessionToolRunner_closeTools = async function _SessionToolRunner_closeTools2() {
-        for (const tool3 of this.tools) {
+      _SessionToolRunner_requestOptions = function _SessionToolRunner_requestOptions2() {
+        return {
+          ...__classPrivateFieldGet(this, _SessionToolRunner_requestOpts, "f"),
+          headers: buildHeaders([helperHeader("session-tool-runner"), __classPrivateFieldGet(this, _SessionToolRunner_requestOpts, "f")?.headers]),
+          signal: __classPrivateFieldGet(this, _SessionToolRunner_controller, "f").signal
+        };
+      }, _SessionToolRunner_streamLoop = // ===== event stream =====
+      async function _SessionToolRunner_streamLoop2() {
+        const ctrl = __classPrivateFieldGet(this, _SessionToolRunner_controller, "f");
+        let backoff3 = STREAM_BACKOFF_START_MS;
+        while (!ctrl.signal.aborted) {
           try {
-            await tool3.close?.();
+            const stream2 = await this.client.beta.sessions.events.stream(this.sessionId, {}, __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_requestOptions).call(this));
+            await __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_reconcile).call(this);
+            for await (const ev of stream2) {
+              backoff3 = STREAM_BACKOFF_START_MS;
+              if (await __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_handleStreamEvent).call(this, ev))
+                return;
+            }
           } catch (e) {
-            sessionLog(this)("warn", "tool.close failed", { tool: toolName(tool3), error: String(e) });
+            ctrl.signal.throwIfAborted();
+            if (isFatal4xx(e)) {
+              __classPrivateFieldGet(this, _SessionToolRunner_logger, "f").error("permanent stream failure, shutting down", { error: String(e) });
+              ctrl.abort();
+              throw e;
+            }
+            __classPrivateFieldGet(this, _SessionToolRunner_logger, "f").warn("stream disconnected, reconnecting", {
+              error: String(e),
+              backoff_ms: backoff3
+            });
           }
+          ctrl.signal.throwIfAborted();
+          await sleep(backoff3, ctrl.signal);
+          backoff3 = Math.min(backoff3 * 2, STREAM_BACKOFF_CAP_MS);
+        }
+      }, _SessionToolRunner_reconcile = /**
+       * Read full history before dispatching so a `tool_use` whose result appears
+       * later in the same history is not re-executed. Runs after the live stream is
+       * already attached (see {@link SessionToolRunner.#streamLoop}).
+       */
+      async function _SessionToolRunner_reconcile2() {
+        const ctrl = __classPrivateFieldGet(this, _SessionToolRunner_controller, "f");
+        const pending = [];
+        let lastEndedTurn = false;
+        __classPrivateFieldSet(this, _SessionToolRunner_historyRead, false, "f");
+        try {
+          for await (const ev of this.client.beta.sessions.events.list(this.sessionId, { limit: 1e3 }, __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_requestOptions).call(this))) {
+            __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_ingestHistory).call(this, ev, pending);
+            if (ev.type !== "user.tool_confirmation")
+              lastEndedTurn = endsTurn(ev);
+          }
+        } catch (e) {
+          ctrl.signal.throwIfAborted();
+          __classPrivateFieldGet(this, _SessionToolRunner_logger, "f").warn("reconcile list failed", { error: String(e) });
+          for (const ev of pending)
+            __classPrivateFieldGet(this, _SessionToolRunner_seen, "f").delete(ev.id);
+          return;
+        }
+        __classPrivateFieldSet(this, _SessionToolRunner_historyRead, true, "f");
+        const unanswered = pending.filter((ev) => !__classPrivateFieldGet(this, _SessionToolRunner_answered, "f").has(ev.id));
+        __classPrivateFieldGet(this, _SessionToolRunner_idleClock, "f").disarm();
+        for (const ev of unanswered)
+          await __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_routeToolEvent).call(this, ev);
+        for (const held2 of [...__classPrivateFieldGet(this, _SessionToolRunner_awaitingConfirmation, "f").values()]) {
+          const verdict = __classPrivateFieldGet(this, _SessionToolRunner_confirmationVerdicts, "f").get(held2.id);
+          if (verdict !== void 0)
+            await __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_applyVerdict).call(this, held2, verdict);
+        }
+        const outstanding = unanswered.filter((ev) => !__classPrivateFieldGet(this, _SessionToolRunner_answered, "f").has(ev.id) && !__classPrivateFieldGet(this, _SessionToolRunner_awaitingConfirmation, "f").has(ev.id));
+        if (lastEndedTurn && outstanding.length === 0)
+          __classPrivateFieldGet(this, _SessionToolRunner_idleClock, "f").arm();
+        else
+          __classPrivateFieldGet(this, _SessionToolRunner_idleClock, "f").disarm();
+      }, _SessionToolRunner_ingestHistory = function _SessionToolRunner_ingestHistory2(ev, pending) {
+        __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_notePrimaryThread).call(this, ev);
+        if (ev.type === "agent.tool_use" || ev.type === "agent.custom_tool_use") {
+          __classPrivateFieldGet(this, _SessionToolRunner_seen, "f").add(ev.id);
+          if (!__classPrivateFieldGet(this, _SessionToolRunner_answered, "f").has(ev.id))
+            pending.push(ev);
+        } else if (ev.type === "user.tool_result") {
+          __classPrivateFieldGet(this, _SessionToolRunner_answered, "f").add(ev.tool_use_id);
+        } else if (ev.type === "user.custom_tool_result") {
+          __classPrivateFieldGet(this, _SessionToolRunner_answered, "f").add(ev.custom_tool_use_id);
+        } else if (ev.type === "user.tool_confirmation") {
+          if (!__classPrivateFieldGet(this, _SessionToolRunner_answered, "f").has(ev.tool_use_id))
+            __classPrivateFieldGet(this, _SessionToolRunner_confirmationVerdicts, "f").set(ev.tool_use_id, ev.result);
+        }
+      }, _SessionToolRunner_notePrimaryThread = function _SessionToolRunner_notePrimaryThread2(ev) {
+        if (!this.client._tracer || __classPrivateFieldGet(this, _SessionToolRunner_primaryThreadId, "f") !== void 0)
+          return;
+        switch (ev.type) {
+          case "session.thread_status_running":
+          case "session.thread_status_idle":
+          case "session.thread_status_rescheduled":
+          case "session.thread_status_terminated":
+            __classPrivateFieldSet(this, _SessionToolRunner_primaryThreadId, ev.session_thread_id, "f");
+        }
+      }, _SessionToolRunner_handleStreamEvent = /** Returns true when the runner should exit. */
+      async function _SessionToolRunner_handleStreamEvent2(ev) {
+        __classPrivateFieldGet(this, _SessionToolRunner_idleClock, "f").noteEvent(ev);
+        if (__classPrivateFieldGet(this, _SessionToolRunner_historyRead, "f"))
+          __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_notePrimaryThread).call(this, ev);
+        switch (ev.type) {
+          case "agent.tool_use":
+          case "agent.custom_tool_use":
+            if (!__classPrivateFieldGet(this, _SessionToolRunner_seen, "f").has(ev.id)) {
+              __classPrivateFieldGet(this, _SessionToolRunner_seen, "f").add(ev.id);
+              await __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_routeToolEvent).call(this, ev);
+            }
+            return false;
+          case "user.tool_confirmation":
+            await __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_noteConfirmation).call(this, ev);
+            return false;
+          case "user.tool_result":
+            __classPrivateFieldGet(this, _SessionToolRunner_answered, "f").add(ev.tool_use_id);
+            return false;
+          case "user.custom_tool_result":
+            __classPrivateFieldGet(this, _SessionToolRunner_answered, "f").add(ev.custom_tool_use_id);
+            return false;
+          case "session.status_terminated":
+          case "session.deleted":
+            __classPrivateFieldGet(this, _SessionToolRunner_logger, "f").info("session terminated", {
+              component: "session-tool-runner",
+              session_id: this.sessionId
+            });
+            __classPrivateFieldGet(this, _SessionToolRunner_controller, "f").abort();
+            return true;
+          default:
+            return false;
+        }
+      }, _SessionToolRunner_routeToolEvent = // ===== confirmation gating (always_ask tools) =====
+      /**
+       * Dispatch `ev`, honoring its evaluated permission. A call the server gated
+       * (`evaluated_permission == "ask"`) is held until its `user.tool_confirmation`
+       * arrives. Fails closed: only an explicit `allow` verdict releases a gated
+       * call; a server-side `deny` overrides any recorded verdict; an unrecognized
+       * permission is held like `ask` and an unrecognized verdict is denied.
+       */
+      async function _SessionToolRunner_routeToolEvent2(ev) {
+        const permission = ev.evaluated_permission;
+        const verdict = permission === "deny" ? "deny" : __classPrivateFieldGet(this, _SessionToolRunner_confirmationVerdicts, "f").get(ev.id);
+        if (verdict === void 0) {
+          if (permission === void 0 || permission === "allow") {
+            await __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_execute).call(this, ev, void 0);
+          } else if (!__classPrivateFieldGet(this, _SessionToolRunner_awaitingConfirmation, "f").has(ev.id)) {
+            __classPrivateFieldGet(this, _SessionToolRunner_logger, "f").info("tool call awaiting confirmation; holding", {
+              component: "session-tool-runner",
+              session_id: this.sessionId,
+              tool: ev.name,
+              tool_use_id: ev.id
+            });
+            __classPrivateFieldGet(this, _SessionToolRunner_awaitingConfirmation, "f").set(ev.id, ev);
+            __classPrivateFieldGet(this, _SessionToolRunner_idleClock, "f").block(ev.id);
+          }
+          return;
+        }
+        await __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_applyVerdict).call(this, ev, verdict);
+      }, _SessionToolRunner_noteConfirmation = /** Record an allow/deny verdict and release the held call it gates, if any. */
+      async function _SessionToolRunner_noteConfirmation2(ev) {
+        __classPrivateFieldGet(this, _SessionToolRunner_confirmationVerdicts, "f").set(ev.tool_use_id, ev.result);
+        const held2 = __classPrivateFieldGet(this, _SessionToolRunner_awaitingConfirmation, "f").get(ev.tool_use_id);
+        if (held2 === void 0)
+          return;
+        await __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_applyVerdict).call(this, held2, ev.result);
+      }, _SessionToolRunner_applyVerdict = /**
+       * Dispatch or resolve a gated call according to its verdict.
+       *
+       * The idle-clock blocker accounting lives here: a denial retires the held
+       * call's blocker, while an allow keeps one on the call — taking it now if the
+       * verdict was already known when the call was routed, so it was never held —
+       * until `#execute` has finished with it. The countdown must not run over
+       * gated work that is still in flight.
+       */
+      async function _SessionToolRunner_applyVerdict2(ev, verdict) {
+        const wasHeld = __classPrivateFieldGet(this, _SessionToolRunner_awaitingConfirmation, "f").delete(ev.id);
+        if (verdict === "allow") {
+          __classPrivateFieldGet(this, _SessionToolRunner_logger, "f").info("tool call confirmed", {
+            component: "session-tool-runner",
+            session_id: this.sessionId,
+            tool: ev.name,
+            tool_use_id: ev.id
+          });
+          if (!wasHeld)
+            __classPrivateFieldGet(this, _SessionToolRunner_idleClock, "f").block(ev.id);
+          try {
+            await __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_execute).call(this, ev, "allow");
+          } finally {
+            __classPrivateFieldGet(this, _SessionToolRunner_idleClock, "f").unblock(ev.id);
+          }
+          return;
+        }
+        if (wasHeld)
+          __classPrivateFieldGet(this, _SessionToolRunner_idleClock, "f").unblock(ev.id);
+        __classPrivateFieldGet(this, _SessionToolRunner_answered, "f").add(ev.id);
+        __classPrivateFieldGet(this, _SessionToolRunner_logger, "f").info("tool call denied; not executing", {
+          component: "session-tool-runner",
+          session_id: this.sessionId,
+          tool: ev.name,
+          tool_use_id: ev.id
+        });
+        __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_surfaceCall).call(this, {
+          event: ev,
+          toolUseId: ev.id,
+          name: ev.name,
+          isError: false,
+          posted: false,
+          confirmation: "deny"
+        });
+      }, _SessionToolRunner_surfaceCall = function _SessionToolRunner_surfaceCall2(call) {
+        __classPrivateFieldGet(this, _SessionToolRunner_results, "f").push(call);
+      }, _SessionToolRunner_execute = // ===== tool execution =====
+      async function _SessionToolRunner_execute2(ev, confirmation) {
+        var _a2, _b;
+        if (__classPrivateFieldGet(this, _SessionToolRunner_answered, "f").has(ev.id))
+          return;
+        __classPrivateFieldGet(this, _SessionToolRunner_logger, "f").info("executing tool", {
+          component: "session-tool-runner",
+          session_id: this.sessionId,
+          tool: ev.name,
+          tool_use_id: ev.id
+        });
+        __classPrivateFieldSet(this, _SessionToolRunner_inFlightCount, (_a2 = __classPrivateFieldGet(this, _SessionToolRunner_inFlightCount, "f"), _a2++, _a2), "f");
+        try {
+          const tool3 = __classPrivateFieldGet(this, _SessionToolRunner_toolByName, "f").get(ev.name);
+          if (!tool3) {
+            __classPrivateFieldGet(this, _SessionToolRunner_logger, "f").info("tool not owned by this runner; leaving the tool_use_id pending for its owner", {
+              component: "session-tool-runner",
+              session_id: this.sessionId,
+              tool: ev.name,
+              tool_use_id: ev.id
+            });
+            if (confirmation === "allow")
+              __classPrivateFieldGet(this, _SessionToolRunner_idleClock, "f").disarm();
+            __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_surfaceCall).call(this, {
+              event: ev,
+              toolUseId: ev.id,
+              name: ev.name,
+              isError: false,
+              posted: false,
+              confirmation
+            });
+            return;
+          }
+          let content;
+          let isError;
+          const conversationId = __classPrivateFieldGet(this, _SessionToolRunner_requestOpts, "f")?.openTelemetry?.conversationId ?? (ev.session_thread_id || __classPrivateFieldGet(this, _SessionToolRunner_primaryThreadId, "f"));
+          const toolCtrl = new AbortController();
+          const detachTool = linkAbort(__classPrivateFieldGet(this, _SessionToolRunner_controller, "f").signal, toolCtrl);
+          const timer = setTimeout(() => toolCtrl.abort(), TOOL_TIMEOUT_MS);
+          try {
+            const spanOptions = {
+              signal: __classPrivateFieldGet(this, _SessionToolRunner_controller, "f").signal,
+              conversationId,
+              sessionID: this.sessionId,
+              parentContext: __classPrivateFieldGet(this, _SessionToolRunner_otelContext, "f")
+            };
+            const outcome2 = await withToolUseSpan(this.client, tool3, ev, spanOptions, async () => {
+              const toolOutcome = await runRunnableTool(tool3, ev.input, {
+                toolUse: ev,
+                toolUseBlock: ev,
+                signal: toolCtrl.signal
+              });
+              const sent = toSessionContent(toolOutcome.content);
+              const recorded = !this.client._tracer ? sent : sent.map((block2, i) => {
+                const original = typeof toolOutcome.content === "string" ? void 0 : toolOutcome.content[i];
+                return original && original.type !== "text" && block2.type === "text" ? original : block2;
+              });
+              return { sent, content: recorded, isError: toolOutcome.isError };
+            });
+            content = outcome2.sent;
+            isError = outcome2.isError;
+          } finally {
+            clearTimeout(timer);
+            detachTool();
+          }
+          const result = buildResultEvent(ev, isError, content);
+          const posted = await __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_sendResult).call(this, result, ev.id, conversationId);
+          __classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_surfaceCall).call(this, {
+            event: ev,
+            result,
+            toolUseId: ev.id,
+            name: ev.name,
+            isError,
+            posted,
+            confirmation
+          });
+        } finally {
+          __classPrivateFieldSet(this, _SessionToolRunner_inFlightCount, (_b = __classPrivateFieldGet(this, _SessionToolRunner_inFlightCount, "f"), _b--, _b), "f");
+          if (__classPrivateFieldGet(this, _SessionToolRunner_inFlightCount, "f") === 0)
+            __classPrivateFieldGet(this, _SessionToolRunner_onIdle, "f")?.call(this);
+        }
+      }, _SessionToolRunner_sendResult = async function _SessionToolRunner_sendResult2(result, toolUseId, conversationId) {
+        const ctrl = __classPrivateFieldGet(this, _SessionToolRunner_controller, "f");
+        const start = Date.now();
+        let lastErr;
+        let attempt = 0;
+        while (true) {
+          attempt++;
+          ctrl.signal.throwIfAborted();
+          try {
+            await this.client.beta.sessions.events.send(this.sessionId, { events: [result] }, { ...__classPrivateFieldGet(this, _SessionToolRunner_instances, "m", _SessionToolRunner_requestOptions).call(this), openTelemetry: { conversationId } });
+            __classPrivateFieldGet(this, _SessionToolRunner_answered, "f").add(toolUseId);
+            return true;
+          } catch (e) {
+            lastErr = e;
+            if (isFatal4xx(e))
+              break;
+            const remainingMs = __classPrivateFieldGet(this, _SessionToolRunner_sendRetryWindowMs, "f") - (Date.now() - start);
+            if (remainingMs <= 0)
+              break;
+            const waitMs = Math.min(applyJitter(backoff(attempt - 1, SEND_BACKOFF_START_MS, SEND_BACKOFF_CAP_MS)), remainingMs);
+            __classPrivateFieldGet(this, _SessionToolRunner_logger, "f").warn("tool result send failed; retrying", {
+              tool_use_id: toolUseId,
+              attempt,
+              backoff_ms: waitMs,
+              error: String(e)
+            });
+            await sleep(waitMs, ctrl.signal);
+          }
+        }
+        __classPrivateFieldGet(this, _SessionToolRunner_logger, "f").error("failed to send tool result", {
+          tool_use_id: toolUseId,
+          attempts: attempt,
+          error: String(lastErr)
+        });
+        return false;
+      }, _SessionToolRunner_drain = /** Wait (bounded) for in-flight tool executions to finish during teardown. */
+      async function _SessionToolRunner_drain2() {
+        if (__classPrivateFieldGet(this, _SessionToolRunner_inFlightCount, "f") === 0)
+          return;
+        await Promise.race([new Promise((r) => __classPrivateFieldSet(this, _SessionToolRunner_onIdle, r, "f")), sleep(DRAIN_TIMEOUT_MS)]);
+        __classPrivateFieldSet(this, _SessionToolRunner_onIdle, null, "f");
+        if (__classPrivateFieldGet(this, _SessionToolRunner_inFlightCount, "f") > 0) {
+          __classPrivateFieldGet(this, _SessionToolRunner_logger, "f").warn("drain timeout exceeded");
         }
       };
       return SessionToolRunner2;
     })();
-    SessionRun = /* @__PURE__ */ (() => {
-      class SessionRun2 {
-        constructor(options) {
-          _SessionRun_instances.add(this);
-          _SessionRun_options.set(this, void 0);
-          _SessionRun_log.set(this, void 0);
-          _SessionRun_tools.set(this, void 0);
-          _SessionRun_running.set(this, void 0);
-          _SessionRun_countdown.set(this, void 0);
-          _SessionRun_threadSignals.set(this, new ThreadSignals());
-          _SessionRun_stopping.set(this, new AbortController());
-          _SessionRun_view.set(this, new SessionView());
-          _SessionRun_connected.set(this, false);
-          _SessionRun_reconnectDelayMs.set(this, STREAM_BACKOFF_START_MS);
-          _SessionRun_readAttempts.set(this, 0);
-          _SessionRun_handled.set(this, /* @__PURE__ */ new Set());
-          _SessionRun_held.set(this, /* @__PURE__ */ new Set());
-          _SessionRun_otelContext.set(this, void 0);
-          const { runner } = options;
-          __classPrivateFieldSet(this, _SessionRun_options, options, "f");
-          __classPrivateFieldSet(this, _SessionRun_log, sessionLog(runner), "f");
-          __classPrivateFieldSet(this, _SessionRun_tools, new Map(runner.tools.map((tool3) => [toolName(tool3), tool3])), "f");
-          __classPrivateFieldSet(this, _SessionRun_running, new RunningCalls(options.maxConcurrentCalls, __classPrivateFieldGet(this, _SessionRun_stopping, "f").signal, {
-            afterEach: () => __classPrivateFieldGet(this, _SessionRun_instances, "m", _SessionRun_actOnView).call(this),
-            onCrash: () => __classPrivateFieldGet(this, _SessionRun_stopping, "f").abort()
-          }), "f");
-          __classPrivateFieldSet(this, _SessionRun_countdown, new IdleCountdown(runner.maxIdleMs), "f");
-          __classPrivateFieldSet(this, _SessionRun_otelContext, runner.client._tracer ? context.active() : void 0, "f");
-        }
-        async readUntilStop() {
-          __classPrivateFieldGet(this, _SessionRun_log, "f").call(this, "info", "session tool runner starting");
-          linkAbort(__classPrivateFieldGet(this, _SessionRun_options, "f").runner.signal, __classPrivateFieldGet(this, _SessionRun_stopping, "f"));
-          try {
-            while (!__classPrivateFieldGet(this, _SessionRun_stopping, "f").signal.aborted) {
-              await __classPrivateFieldGet(this, _SessionRun_instances, "m", _SessionRun_readConnection).call(this);
-              await sleep(jitter(__classPrivateFieldGet(this, _SessionRun_reconnectDelayMs, "f") / 2, __classPrivateFieldGet(this, _SessionRun_reconnectDelayMs, "f")), __classPrivateFieldGet(this, _SessionRun_stopping, "f").signal);
-              __classPrivateFieldSet(this, _SessionRun_reconnectDelayMs, Math.min(__classPrivateFieldGet(this, _SessionRun_reconnectDelayMs, "f") * 2, STREAM_BACKOFF_CAP_MS), "f");
-            }
-          } finally {
-            __classPrivateFieldGet(this, _SessionRun_countdown, "f").countFrom(void 0);
-            await __classPrivateFieldGet(this, _SessionRun_running, "f").waitForAll().finally(() => __classPrivateFieldGet(this, _SessionRun_threadSignals, "f").abortIf(() => true));
-          }
-        }
-      }
-      _SessionRun_options = /* @__PURE__ */ new WeakMap(), _SessionRun_log = /* @__PURE__ */ new WeakMap(), _SessionRun_tools = /* @__PURE__ */ new WeakMap(), _SessionRun_running = /* @__PURE__ */ new WeakMap(), _SessionRun_countdown = /* @__PURE__ */ new WeakMap(), _SessionRun_threadSignals = /* @__PURE__ */ new WeakMap(), _SessionRun_stopping = /* @__PURE__ */ new WeakMap(), _SessionRun_view = /* @__PURE__ */ new WeakMap(), _SessionRun_connected = /* @__PURE__ */ new WeakMap(), _SessionRun_reconnectDelayMs = /* @__PURE__ */ new WeakMap(), _SessionRun_readAttempts = /* @__PURE__ */ new WeakMap(), _SessionRun_handled = /* @__PURE__ */ new WeakMap(), _SessionRun_held = /* @__PURE__ */ new WeakMap(), _SessionRun_otelContext = /* @__PURE__ */ new WeakMap(), _SessionRun_instances = /* @__PURE__ */ new WeakSet(), _SessionRun_readConnection = async function _SessionRun_readConnection2() {
-        var _a2, _b;
-        const { client, sessionId } = __classPrivateFieldGet(this, _SessionRun_options, "f").runner;
-        const { sessions } = client.beta;
-        const connection = new AbortController();
-        const detach = linkAbort(__classPrivateFieldGet(this, _SessionRun_stopping, "f").signal, connection);
-        const options = __classPrivateFieldGet(this, _SessionRun_instances, "m", _SessionRun_requestOptions).call(this, connection.signal);
-        const timeoutMs = backoff((__classPrivateFieldSet(this, _SessionRun_readAttempts, (_b = __classPrivateFieldGet(this, _SessionRun_readAttempts, "f"), _a2 = _b++, _b), "f"), _a2), REQUEST_TIMEOUT_MS, REQUEST_TIMEOUT_CAP_MS);
-        const inTime = (read) => {
-          const timer = setTimeout(() => connection.abort(), timeoutMs);
-          return read.finally(() => clearTimeout(timer));
-        };
-        try {
-          const stream2 = await inTime(sessions.events.stream(sessionId, {}, options));
-          const readsBegan = performance.now();
-          const session = checkJSON(await inTime(sessions.retrieve(sessionId, {}, options)));
-          const view = __classPrivateFieldGet(this, _SessionRun_view, "f").withoutEvents();
-          let page = await inTime(sessions.events.list(sessionId, { limit: 1e3, types: HISTORY_EVENT_TYPES }, options));
-          while (page) {
-            checkJSON(page["body"]);
-            for (const ev of page.data)
-              view.apply(ev);
-            page = page.hasNextPage() ? await inTime(page.getNextPage()) : void 0;
-          }
-          __classPrivateFieldSet(this, _SessionRun_readAttempts, 0, "f");
-          if (view.ended || session.status === "terminated")
-            return __classPrivateFieldGet(this, _SessionRun_instances, "m", _SessionRun_stop).call(this, "session terminated");
-          if (session.status !== "idle")
-            __classPrivateFieldGet(this, _SessionRun_countdown, "f").recordActivity();
-          __classPrivateFieldSet(this, _SessionRun_view, view, "f");
-          __classPrivateFieldSet(this, _SessionRun_connected, true, "f");
-          __classPrivateFieldGet(this, _SessionRun_countdown, "f").abortAtEnd(connection);
-          await __classPrivateFieldGet(this, _SessionRun_instances, "m", _SessionRun_readStream).call(this, stream2, readsBegan, session.status === "idle");
-        } catch (e) {
-          if (isFatal4xx(e)) {
-            __classPrivateFieldGet(this, _SessionRun_log, "f").call(this, "error", "reading the session failed permanently", { error: String(e) });
-            this.refusal = e;
-            __classPrivateFieldGet(this, _SessionRun_stopping, "f").abort();
-          } else if (!__classPrivateFieldGet(this, _SessionRun_stopping, "f").signal.aborted) {
-            __classPrivateFieldGet(this, _SessionRun_log, "f").call(this, "warn", "reading the session failed, reconnecting", {
-              error: String(e),
-              backoff_ms: __classPrivateFieldGet(this, _SessionRun_reconnectDelayMs, "f")
-            });
-          }
-        } finally {
-          __classPrivateFieldSet(this, _SessionRun_connected, false, "f");
-          detach();
-          connection.abort();
-        }
-      }, _SessionRun_readStream = async function _SessionRun_readStream2(stream2, readsBegan, idleWhenRead) {
-        __classPrivateFieldGet(this, _SessionRun_instances, "m", _SessionRun_actOnView).call(this);
-        if (__classPrivateFieldGet(this, _SessionRun_countdown, "f").endedBy(readsBegan)) {
-          const fields = { max_idle_ms: __classPrivateFieldGet(this, _SessionRun_options, "f").runner.maxIdleMs };
-          return __classPrivateFieldGet(this, _SessionRun_instances, "m", _SessionRun_stop).call(this, "session idle after its turn ended; stopping", fields);
-        }
-        if (idleWhenRead)
-          __classPrivateFieldGet(this, _SessionRun_instances, "m", _SessionRun_reportIdle).call(this);
-        for await (const ev of stream2) {
-          __classPrivateFieldSet(this, _SessionRun_reconnectDelayMs, STREAM_BACKOFF_START_MS, "f");
-          __classPrivateFieldGet(this, _SessionRun_view, "f").apply(ev);
-          if (__classPrivateFieldGet(this, _SessionRun_view, "f").ended)
-            return __classPrivateFieldGet(this, _SessionRun_instances, "m", _SessionRun_stop).call(this, "session terminated");
-          __classPrivateFieldGet(this, _SessionRun_instances, "m", _SessionRun_actOnView).call(this);
-          if (ev.type === "session.status_idle")
-            __classPrivateFieldGet(this, _SessionRun_instances, "m", _SessionRun_reportIdle).call(this);
-        }
-      }, _SessionRun_reportIdle = function _SessionRun_reportIdle2() {
-        if (__classPrivateFieldGet(this, _SessionRun_running, "f").size === 0)
-          __classPrivateFieldGet(this, _SessionRun_options, "f").runner._worker?.onIdle();
-      }, _SessionRun_stop = function _SessionRun_stop2(reason, fields) {
-        __classPrivateFieldGet(this, _SessionRun_log, "f").call(this, "info", reason, fields);
-        __classPrivateFieldGet(this, _SessionRun_stopping, "f").abort();
-      }, _SessionRun_actOnView = function _SessionRun_actOnView2() {
-        if (__classPrivateFieldGet(this, _SessionRun_stopping, "f").signal.aborted)
-          return;
-        for (const { id, name } of __classPrivateFieldGet(this, _SessionRun_view, "f").unconfirmedCalls()) {
-          if (__classPrivateFieldGet(this, _SessionRun_held, "f").has(id))
-            continue;
-          __classPrivateFieldGet(this, _SessionRun_held, "f").add(id);
-          __classPrivateFieldGet(this, _SessionRun_log, "f").call(this, "info", "tool call awaiting confirmation; holding", { tool: name, tool_use_id: id });
-        }
-        for (const { event, confirmation } of __classPrivateFieldGet(this, _SessionRun_view, "f").allowedOrDeniedCalls()) {
-          if (__classPrivateFieldGet(this, _SessionRun_handled, "f").has(event.id))
-            continue;
-          const tool3 = __classPrivateFieldGet(this, _SessionRun_tools, "f").get(event.name);
-          if (confirmation === "deny" || !tool3) {
-            __classPrivateFieldGet(this, _SessionRun_log, "f").call(this, "info", "not executing tool", { tool: event.name, tool_use_id: event.id, confirmation });
-            __classPrivateFieldGet(this, _SessionRun_handled, "f").add(event.id);
-            __classPrivateFieldGet(this, _SessionRun_instances, "m", _SessionRun_yield).call(this, event, confirmation, void 0);
-          } else if (__classPrivateFieldGet(this, _SessionRun_connected, "f") && !__classPrivateFieldGet(this, _SessionRun_view, "f").isBehindUnansweredCall(event, __classPrivateFieldGet(this, _SessionRun_tools, "f"))) {
-            __classPrivateFieldGet(this, _SessionRun_running, "f").tryStart(event, (signal) => __classPrivateFieldGet(this, _SessionRun_instances, "m", _SessionRun_runCall).call(this, event, tool3, confirmation, signal));
-          }
-        }
-        __classPrivateFieldGet(this, _SessionRun_running, "f").abortToolsIf((callId) => __classPrivateFieldGet(this, _SessionRun_view, "f").isResolved(callId));
-        __classPrivateFieldGet(this, _SessionRun_threadSignals, "f").abortIf((thread) => __classPrivateFieldGet(this, _SessionRun_view, "f").hasTerminated(thread) && !__classPrivateFieldGet(this, _SessionRun_running, "f").has(thread));
-        __classPrivateFieldGet(this, _SessionRun_countdown, "f").countFrom(__classPrivateFieldGet(this, _SessionRun_running, "f").size === 0 ? __classPrivateFieldGet(this, _SessionRun_view, "f").idleSince : void 0);
-      }, _SessionRun_runCall = async function _SessionRun_runCall2(call, tool3, confirmation, signal) {
-        await sleep(0);
-        if (__classPrivateFieldGet(this, _SessionRun_stopping, "f").signal.aborted || signal.aborted)
-          return;
-        if (__classPrivateFieldGet(this, _SessionRun_handled, "f").has(call.id) || !__classPrivateFieldGet(this, _SessionRun_view, "f").isWaitingOn(call.id))
-          return;
-        __classPrivateFieldGet(this, _SessionRun_handled, "f").add(call.id);
-        const conversationId = __classPrivateFieldGet(this, _SessionRun_options, "f").requestOptions?.openTelemetry?.conversationId ?? threadOf(call) ?? __classPrivateFieldGet(this, _SessionRun_view, "f").primaryThreadId;
-        const result = await __classPrivateFieldGet(this, _SessionRun_instances, "m", _SessionRun_execute).call(this, call, tool3, conversationId, signal);
-        if (__classPrivateFieldGet(this, _SessionRun_view, "f").hasTerminated(threadOf(call))) {
-          __classPrivateFieldGet(this, _SessionRun_log, "f").call(this, "info", "thread terminated; not posting the result", { tool_use_id: call.id });
-          __classPrivateFieldGet(this, _SessionRun_instances, "m", _SessionRun_yield).call(this, call, confirmation, { result, posted: false });
-        } else {
-          __classPrivateFieldGet(this, _SessionRun_instances, "m", _SessionRun_yield).call(this, call, confirmation, await __classPrivateFieldGet(this, _SessionRun_instances, "m", _SessionRun_post).call(this, call, result, conversationId));
-        }
-        __classPrivateFieldGet(this, _SessionRun_countdown, "f").recordActivity();
-      }, _SessionRun_execute = async function _SessionRun_execute2(call, tool3, conversationId, signal) {
-        const { runner } = __classPrivateFieldGet(this, _SessionRun_options, "f");
-        __classPrivateFieldGet(this, _SessionRun_log, "f").call(this, "info", "executing tool", { tool: call.name, tool_use_id: call.id });
-        const spanOptions = {
-          signal,
-          conversationId,
-          sessionID: runner.sessionId,
-          parentContext: __classPrivateFieldGet(this, _SessionRun_otelContext, "f")
-        };
-        const { sent, isError } = await withToolUseSpan(runner.client, tool3, call, spanOptions, async () => {
-          const { content, sent: sent2, isError: isError2 } = toSendable(call, await __classPrivateFieldGet(this, _SessionRun_instances, "m", _SessionRun_callTool).call(this, tool3, call, signal));
-          const recorded = !runner.client._tracer ? sent2 : sent2.map((block2, i) => {
-            const original = typeof content === "string" ? void 0 : content[i];
-            return original && original.type !== "text" && block2.type === "text" ? original : block2;
-          });
-          return { sent: sent2, content: recorded, isError: isError2 };
-        });
-        return buildResultEvent(call, sent, isError);
-      }, _SessionRun_callTool = async function _SessionRun_callTool2(tool3, call, signal) {
-        const toolCtrl = new AbortController();
-        const waiting = new AbortController();
-        const unlink = [
-          linkAbort(signal, toolCtrl),
-          linkAbort(__classPrivateFieldGet(this, _SessionRun_stopping, "f").signal, waiting, STOPPED_TOOL_TIMEOUT_MS)
-        ];
-        let timedOut = false;
-        const timer = setTimeout(() => {
-          timedOut = !signal.aborted;
-          toolCtrl.abort();
-        }, TOOL_TIMEOUT_MS);
-        const { sessionId, _worker: worker } = __classPrivateFieldGet(this, _SessionRun_options, "f").runner;
-        const thread = threadOf(call);
-        try {
-          const runContext = {
-            toolUse: call,
-            toolUseBlock: call,
-            signal: toolCtrl.signal,
-            _sessionThread: { key: `${sessionId}/${thread ?? ""}`, signal: __classPrivateFieldGet(this, _SessionRun_threadSignals, "f").of(thread) }
-          };
-          const outcome2 = await Promise.race([
-            runRunnableTool(tool3, { ...call.input }, runContext),
-            sleep(TOOL_TIMEOUT_MS + TOOL_RETURN_TIMEOUT_MS, waiting.signal).then(() => void 0)
-          ]);
-          if (!timedOut && outcome2 && !(outcome2.isError && toolCtrl.signal.aborted))
-            return outcome2;
-          await worker?.onCallStopped();
-          if (timedOut)
-            return { content: `tool '${call.name}' timed out`, isError: true };
-          const content = `tool '${call.name}' was stopped, and may have already done some or all of its work`;
-          return { content, isError: true };
-        } finally {
-          clearTimeout(timer);
-          waiting.abort();
-          unlink.forEach((cleanup) => cleanup());
-        }
-      }, _SessionRun_post = function _SessionRun_post2(call, result, conversationId) {
-        const { runner } = __classPrivateFieldGet(this, _SessionRun_options, "f");
-        const abandoned = new AbortController();
-        const unlink = [
-          linkAbort(runner.signal, abandoned, DRAIN_TIMEOUT_MS),
-          linkAbort(runner._worker?.leaseLost, abandoned)
-        ];
-        const poster = new ResultPoster({
-          call,
-          send: (event, signal) => {
-            const options = { ...__classPrivateFieldGet(this, _SessionRun_instances, "m", _SessionRun_requestOptions).call(this, signal), openTelemetry: { conversationId } };
-            return runner.client.beta.sessions.events.send(runner.sessionId, { events: [event] }, options);
-          },
-          retryWindowMs: () => runner._worker?.sendRetryWindowMs() ?? SEND_RETRY_WINDOW_MS,
-          stopping: __classPrivateFieldGet(this, _SessionRun_stopping, "f").signal,
-          abandoned: abandoned.signal,
-          log: __classPrivateFieldGet(this, _SessionRun_log, "f")
-        });
-        return poster.post(result).finally(() => unlink.forEach((cleanup) => cleanup()));
-      }, _SessionRun_yield = function _SessionRun_yield2(event, confirmation, sent) {
-        __classPrivateFieldGet(this, _SessionRun_options, "f").results.push({
-          event,
-          toolUseId: event.id,
-          name: event.name,
-          isError: sent?.result.is_error === true,
-          posted: false,
-          confirmation,
-          ...sent
-        });
-      }, _SessionRun_requestOptions = function _SessionRun_requestOptions2(signal) {
-        const { requestOptions } = __classPrivateFieldGet(this, _SessionRun_options, "f");
-        return {
-          ...requestOptions,
-          headers: buildHeaders([helperHeader("session-tool-runner"), requestOptions?.headers]),
-          signal
-        };
-      };
-      return SessionRun2;
-    })();
-    SessionView = /* @__PURE__ */ (() => {
-      class SessionView2 {
-        constructor(seenBefore = /* @__PURE__ */ new Map()) {
-          _SessionView_instances.add(this);
-          this.ended = false;
-          _SessionView_terminated.set(this, /* @__PURE__ */ new Map());
-          _SessionView_seenBefore.set(this, void 0);
-          _SessionView_seenAt.set(this, /* @__PURE__ */ new Map());
-          _SessionView_calls.set(this, /* @__PURE__ */ new Map());
-          __classPrivateFieldSet(this, _SessionView_seenBefore, seenBefore, "f");
-        }
-        withoutEvents() {
-          return new SessionView2(__classPrivateFieldGet(this, _SessionView_seenAt, "f"));
-        }
-        isWaitingOn(callId) {
-          return __classPrivateFieldGet(this, _SessionView_calls, "f").get(callId)?.isWaitedOn() === true;
-        }
-        /** Whether the session no longer accepts a result for a call that was read. */
-        isResolved(callId) {
-          const call = __classPrivateFieldGet(this, _SessionView_calls, "f").get(callId);
-          return !call || !!call.threadStopReason && call.threadStopReason !== "retries_exhausted";
-        }
-        /** Late input can make a terminated thread run again. */
-        hasTerminated(thread) {
-          return __classPrivateFieldGet(this, _SessionView_terminated, "f").get(thread) ?? false;
-        }
-        isBehindUnansweredCall(event, tools) {
-          const thread = threadOf(event);
-          if (thread && !__classPrivateFieldGet(this, _SessionView_terminated, "f").has(thread))
-            return false;
-          const call = __classPrivateFieldGet(this, _SessionView_calls, "f").get(event.id);
-          for (const earlier of __classPrivateFieldGet(this, _SessionView_calls, "f").values()) {
-            if (earlier === call)
-              break;
-            if (earlier.isUnanswered(thread, tools) && earlier.listedAt >= call.listedAt)
-              return true;
-          }
-          return false;
-        }
-        /** Oldest first. */
-        *allowedOrDeniedCalls() {
-          for (const call of __classPrivateFieldGet(this, _SessionView_calls, "f").values()) {
-            const { event, confirmation } = call;
-            if (!event || this.hasTerminated(threadOf(event)))
-              continue;
-            if (call.isDenied()) {
-              yield { event, confirmation: "deny" };
-            } else if (call.isWaitedOn() && !call.isUnconfirmed()) {
-              yield { event, confirmation };
-            }
-          }
-        }
-        *unconfirmedCalls() {
-          for (const call of __classPrivateFieldGet(this, _SessionView_calls, "f").values()) {
-            if (call.event && call.isWaitedOn() && call.isUnconfirmed())
-              yield call.event;
-          }
-        }
-        apply(ev) {
-          if (ev.type === "event_start" || ev.type === "event_delta" || __classPrivateFieldGet(this, _SessionView_seenAt, "f").has(ev.id))
-            return;
-          const seenAt = __classPrivateFieldGet(this, _SessionView_seenBefore, "f").get(ev.id) ?? performance.now();
-          __classPrivateFieldGet(this, _SessionView_seenAt, "f").set(ev.id, seenAt);
-          switch (ev.type) {
-            case "agent.tool_use":
-            case "agent.custom_tool_use":
-              return __classPrivateFieldGet(this, _SessionView_instances, "m", _SessionView_applyCall).call(this, ev);
-            case "user.tool_result":
-            case "agent.tool_result":
-              return __classPrivateFieldGet(this, _SessionView_instances, "m", _SessionView_applyResult).call(this, ev.tool_use_id);
-            case "user.custom_tool_result":
-              return __classPrivateFieldGet(this, _SessionView_instances, "m", _SessionView_applyResult).call(this, ev.custom_tool_use_id);
-            case "user.tool_confirmation":
-              for (const call of __classPrivateFieldGet(this, _SessionView_instances, "m", _SessionView_callsAmong).call(this, [ev.tool_use_id])) {
-                call.confirmation ?? (call.confirmation = ev.result === "allow" ? "allow" : "deny");
-              }
-              return;
-            case "session.status_terminated":
-            case "session.deleted":
-              this.ended = true;
-              return;
-            case "session.status_idle":
-              return __classPrivateFieldGet(this, _SessionView_instances, "m", _SessionView_applySessionIdle).call(this, ev, seenAt);
-            case "session.thread_status_running":
-            case "session.thread_status_rescheduled":
-              return __classPrivateFieldGet(this, _SessionView_instances, "m", _SessionView_applyThreadStatus).call(this, ev.session_thread_id, false);
-            case "session.thread_status_idle":
-            case "session.thread_status_terminated":
-              __classPrivateFieldGet(this, _SessionView_instances, "m", _SessionView_applyThreadStatus).call(this, ev.session_thread_id, ev.type === "session.thread_status_terminated");
-              return __classPrivateFieldGet(this, _SessionView_instances, "m", _SessionView_applyThreadIdleOrTerminated).call(this, ev, seenAt);
-            default:
-              if (ev.type.startsWith("session.status_"))
-                this.idleSince = void 0;
-          }
-        }
-      }
-      _SessionView_terminated = /* @__PURE__ */ new WeakMap(), _SessionView_seenBefore = /* @__PURE__ */ new WeakMap(), _SessionView_seenAt = /* @__PURE__ */ new WeakMap(), _SessionView_calls = /* @__PURE__ */ new WeakMap(), _SessionView_instances = /* @__PURE__ */ new WeakSet(), _SessionView_applyCall = function _SessionView_applyCall2(ev) {
-        const call = __classPrivateFieldGet(this, _SessionView_calls, "f").get(ev.id) ?? new TrackedCall();
-        __classPrivateFieldGet(this, _SessionView_calls, "f").delete(ev.id);
-        __classPrivateFieldGet(this, _SessionView_calls, "f").set(ev.id, call);
-        call.event = ev;
-        if (threadOf(ev) || evaluatedPermission(ev))
-          call.sessionWaits = true;
-      }, _SessionView_applyResult = function _SessionView_applyResult2(callId) {
-        if (!__classPrivateFieldGet(this, _SessionView_calls, "f").get(callId)?.isDenied())
-          __classPrivateFieldGet(this, _SessionView_calls, "f").delete(callId);
-      }, _SessionView_applySessionIdle = function _SessionView_applySessionIdle2(ev, seenAt) {
-        if (ev.stop_reason.type === "requires_action") {
-          this.idleSince = void 0;
-          __classPrivateFieldGet(this, _SessionView_instances, "m", _SessionView_applyListed).call(this, ev.stop_reason.event_ids);
-          return;
-        }
-        this.idleSince = seenAt;
-        for (const call of __classPrivateFieldGet(this, _SessionView_calls, "f").values()) {
-          call.sessionWaits = ev.stop_reason.type === "retries_exhausted" && call.sessionWaits === true;
-        }
-      }, _SessionView_applyThreadStatus = function _SessionView_applyThreadStatus2(thread, terminated) {
-        this.primaryThreadId ?? (this.primaryThreadId = thread);
-        __classPrivateFieldGet(this, _SessionView_terminated, "f").set(thread, terminated);
-      }, _SessionView_applyThreadIdleOrTerminated = function _SessionView_applyThreadIdleOrTerminated2(ev, seenAt) {
-        if (this.idleSince !== void 0)
-          this.idleSince = Math.max(this.idleSince, seenAt);
-        const stopReason2 = ev.type === "session.thread_status_idle" ? ev.stop_reason.type : ev.type;
-        for (const call of __classPrivateFieldGet(this, _SessionView_calls, "f").values()) {
-          if (call.event?.session_thread_id === ev.session_thread_id)
-            call.threadStopReason = stopReason2;
-        }
-        if (ev.type === "session.thread_status_idle" && ev.stop_reason.type === "requires_action") {
-          for (const call of __classPrivateFieldGet(this, _SessionView_instances, "m", _SessionView_applyListed).call(this, ev.stop_reason.event_ids))
-            call.threadStopReason = void 0;
-        }
-      }, _SessionView_applyListed = function _SessionView_applyListed2(ids) {
-        const calls = [...__classPrivateFieldGet(this, _SessionView_instances, "m", _SessionView_callsAmong).call(this, ids)];
-        for (const call of calls) {
-          call.sessionWaits = true;
-          call.listedAt = __classPrivateFieldGet(this, _SessionView_seenAt, "f").size;
-        }
-        return calls;
-      }, _SessionView_callsAmong = function* _SessionView_callsAmong2(ids) {
-        for (const id of ids) {
-          let call = __classPrivateFieldGet(this, _SessionView_calls, "f").get(id);
-          if (!call && !__classPrivateFieldGet(this, _SessionView_seenAt, "f").has(id))
-            __classPrivateFieldGet(this, _SessionView_calls, "f").set(id, call = new TrackedCall());
-          if (call)
-            yield call;
-        }
-      };
-      return SessionView2;
-    })();
-    TrackedCall = class {
-      constructor() {
-        this.listedAt = 0;
-      }
-      isWaitedOn() {
-        return this.sessionWaits === true && !this.threadStopReason;
-      }
-      isDenied() {
-        return !!this.event && (evaluatedPermission(this.event) === "deny" || this.confirmation === "deny");
-      }
-      isUnconfirmed() {
-        const permission = (this.event && evaluatedPermission(this.event)) ?? "allow";
-        return !this.confirmation && permission !== "allow" && permission !== "deny";
-      }
-      /** The session can hold back the result of any other call until the later calls have theirs. */
-      isUnanswered(thread, tools) {
-        if (!this.event || threadOf(this.event) !== thread || !tools.has(this.event.name))
-          return false;
-        return !this.isDenied() && (this.sessionWaits === void 0 || this.isWaitedOn() && this.isUnconfirmed());
-      }
-    };
-    RunningCalls = /* @__PURE__ */ (() => {
-      class RunningCalls2 {
-        constructor(limit3, abortAll, hooks) {
-          _RunningCalls_limit.set(this, void 0);
-          _RunningCalls_hooks.set(this, void 0);
-          _RunningCalls_byThread.set(this, /* @__PURE__ */ new Map());
-          __classPrivateFieldSet(this, _RunningCalls_limit, limit3, "f");
-          __classPrivateFieldSet(this, _RunningCalls_hooks, hooks, "f");
-          abortAll.addEventListener("abort", () => this.abortToolsIf(() => true), { once: true });
-        }
-        get size() {
-          return __classPrivateFieldGet(this, _RunningCalls_byThread, "f").size;
-        }
-        has(thread) {
-          return __classPrivateFieldGet(this, _RunningCalls_byThread, "f").has(thread);
-        }
-        tryStart(call, run5) {
-          const thread = threadOf(call);
-          if (this.size >= __classPrivateFieldGet(this, _RunningCalls_limit, "f") || this.has(thread))
-            return;
-          const controller = new AbortController();
-          const finished = run5(controller.signal).then(() => {
-            __classPrivateFieldGet(this, _RunningCalls_byThread, "f").delete(thread);
-            __classPrivateFieldGet(this, _RunningCalls_hooks, "f").afterEach();
-          });
-          finished.catch(__classPrivateFieldGet(this, _RunningCalls_hooks, "f").onCrash);
-          __classPrivateFieldGet(this, _RunningCalls_byThread, "f").set(thread, { callId: call.id, controller, finished });
-        }
-        abortToolsIf(condition) {
-          for (const { callId, controller } of __classPrivateFieldGet(this, _RunningCalls_byThread, "f").values()) {
-            if (condition(callId))
-              controller.abort();
-          }
-        }
-        /** Rejects with the error of a call that crashed, once no call is running. */
-        async waitForAll() {
-          const running = [...__classPrivateFieldGet(this, _RunningCalls_byThread, "f").values()].map(({ finished }) => finished);
-          await Promise.allSettled(running);
-          await Promise.all(running);
-        }
-      }
-      _RunningCalls_limit = /* @__PURE__ */ new WeakMap(), _RunningCalls_hooks = /* @__PURE__ */ new WeakMap(), _RunningCalls_byThread = /* @__PURE__ */ new WeakMap();
-      return RunningCalls2;
-    })();
-    ThreadSignals = /* @__PURE__ */ (() => {
-      class ThreadSignals2 {
-        constructor() {
-          _ThreadSignals_byThread.set(this, /* @__PURE__ */ new Map());
-        }
-        of(thread) {
-          let controller = __classPrivateFieldGet(this, _ThreadSignals_byThread, "f").get(thread);
-          if (!controller)
-            __classPrivateFieldGet(this, _ThreadSignals_byThread, "f").set(thread, controller = new AbortController());
-          return controller.signal;
-        }
-        abortIf(condition) {
-          for (const [thread, controller] of __classPrivateFieldGet(this, _ThreadSignals_byThread, "f")) {
-            if (!condition(thread))
-              continue;
-            controller.abort();
-            __classPrivateFieldGet(this, _ThreadSignals_byThread, "f").delete(thread);
-          }
-        }
-      }
-      _ThreadSignals_byThread = /* @__PURE__ */ new WeakMap();
-      return ThreadSignals2;
-    })();
-    IdleCountdown = /* @__PURE__ */ (() => {
-      class IdleCountdown2 {
-        constructor(maxIdleMs) {
-          _IdleCountdown_maxIdleMs.set(this, void 0);
-          _IdleCountdown_activeAt.set(this, performance.now());
-          _IdleCountdown_endsAt.set(this, Infinity);
-          _IdleCountdown_timer.set(this, void 0);
-          _IdleCountdown_connection.set(this, void 0);
-          __classPrivateFieldSet(this, _IdleCountdown_maxIdleMs, maxIdleMs > 0 ? maxIdleMs : Infinity, "f");
-        }
-        abortAtEnd(connection) {
-          __classPrivateFieldSet(this, _IdleCountdown_connection, connection, "f");
-        }
-        recordActivity() {
-          __classPrivateFieldSet(this, _IdleCountdown_activeAt, performance.now(), "f");
-        }
-        countFrom(idleSince) {
-          clearTimeout(__classPrivateFieldGet(this, _IdleCountdown_timer, "f"));
-          __classPrivateFieldSet(this, _IdleCountdown_endsAt, Math.max(idleSince ?? Infinity, __classPrivateFieldGet(this, _IdleCountdown_activeAt, "f")) + __classPrivateFieldGet(this, _IdleCountdown_maxIdleMs, "f"), "f");
-          if (__classPrivateFieldGet(this, _IdleCountdown_endsAt, "f") === Infinity)
-            return;
-          __classPrivateFieldSet(this, _IdleCountdown_timer, setTimeout(() => __classPrivateFieldGet(this, _IdleCountdown_connection, "f")?.abort(), Math.max(0, __classPrivateFieldGet(this, _IdleCountdown_endsAt, "f") - performance.now())), "f");
-        }
-        endedBy(time) {
-          return __classPrivateFieldGet(this, _IdleCountdown_endsAt, "f") <= time;
-        }
-      }
-      _IdleCountdown_maxIdleMs = /* @__PURE__ */ new WeakMap(), _IdleCountdown_activeAt = /* @__PURE__ */ new WeakMap(), _IdleCountdown_endsAt = /* @__PURE__ */ new WeakMap(), _IdleCountdown_timer = /* @__PURE__ */ new WeakMap(), _IdleCountdown_connection = /* @__PURE__ */ new WeakMap();
-      return IdleCountdown2;
-    })();
-    ResultPoster = /* @__PURE__ */ (() => {
-      class ResultPoster2 {
-        constructor(options) {
-          _ResultPoster_instances.add(this);
-          _ResultPoster_options.set(this, void 0);
-          _ResultPoster_beganAt.set(this, performance.now());
-          _ResultPoster_attempts.set(this, 0);
-          __classPrivateFieldSet(this, _ResultPoster_options, options, "f");
-        }
-        async post(result) {
-          const { call, log } = __classPrivateFieldGet(this, _ResultPoster_options, "f");
-          const failure = await __classPrivateFieldGet(this, _ResultPoster_instances, "m", _ResultPoster_send).call(this, result);
-          if (!failure)
-            return { result, posted: true };
-          if (failure instanceof APIError && (failure.status === 400 || failure.status === 413)) {
-            const text2 = `The API refused the result of tool '${call.name}': ${failure.message}`;
-            const errorResult = buildResultEvent(call, [{ type: "text", text: text2 }], true);
-            if (!await __classPrivateFieldGet(this, _ResultPoster_instances, "m", _ResultPoster_send).call(this, errorResult))
-              return { result: errorResult, posted: true };
-          }
-          log("error", "failed to send tool result", { tool_use_id: call.id });
-          return { result, posted: false };
-        }
-      }
-      _ResultPoster_options = /* @__PURE__ */ new WeakMap(), _ResultPoster_beganAt = /* @__PURE__ */ new WeakMap(), _ResultPoster_attempts = /* @__PURE__ */ new WeakMap(), _ResultPoster_instances = /* @__PURE__ */ new WeakSet(), _ResultPoster_send = async function _ResultPoster_send2(result) {
-        var _a2, _b;
-        const { call, send, abandoned, log } = __classPrivateFieldGet(this, _ResultPoster_options, "f");
-        while (true) {
-          const attempt = (__classPrivateFieldSet(this, _ResultPoster_attempts, (_b = __classPrivateFieldGet(this, _ResultPoster_attempts, "f"), _a2 = _b++, _b), "f"), _a2);
-          try {
-            const timeoutMs = backoff(attempt, REQUEST_TIMEOUT_MS, REQUEST_TIMEOUT_CAP_MS);
-            checkJSON(await withDeadline(timeoutMs, (signal) => send(result, signal), abandoned));
-            return void 0;
-          } catch (e) {
-            log("warn", "tool result send failed", { tool_use_id: call.id, error: String(e) });
-            if (isFatal4xx(e) || !await __classPrivateFieldGet(this, _ResultPoster_instances, "m", _ResultPoster_waitToRetry).call(this, attempt))
-              return castToError(e);
-          }
-        }
-      }, _ResultPoster_waitToRetry = async function _ResultPoster_waitToRetry2(attempt) {
-        const { retryWindowMs, stopping, abandoned } = __classPrivateFieldGet(this, _ResultPoster_options, "f");
-        const backoffMs = backoff(attempt, SEND_BACKOFF_START_MS, SEND_BACKOFF_CAP_MS);
-        const delayMs = jitter(backoffMs / 2, backoffMs);
-        const retryAt = performance.now() + delayMs;
-        await sleep(delayMs, stopping);
-        if (!stopping.aborted)
-          return true;
-        const windowEnd = __classPrivateFieldGet(this, _ResultPoster_beganAt, "f") + retryWindowMs();
-        if (performance.now() >= windowEnd)
-          return false;
-        await sleep(Math.max(0, Math.min(retryAt, windowEnd) - performance.now()), abandoned);
-        return !abandoned.aborted;
-      };
-      return ResultPoster2;
-    })();
   }
 });
 
-// node_modules/@anthropic-ai/sdk/lib/internal/environments/lease.mjs
-var _Lease_instances, _Lease_client, _Lease_work, _Lease_requestOptions, _Lease_logger, _Lease_lost, _Lease_heartbeats, _Lease_expiry, _Lease_shutdown, _Lease_lastHeartbeat, _Lease_ttlMs, _Lease_heartbeatDueAt, _Lease_expiresAt, _Lease_heartbeatUntilEnd, _Lease_extendWhenDue, _Lease_stopIfHeld, _Lease_extend, _Lease_sendHeartbeat, _Lease_recordResponse, NO_HEARTBEAT, HEARTBEAT_INTERVAL_MS, HEARTBEAT_BACKOFF_START_MS, CLAIM_TIMEOUT_MS, LAST_HEARTBEAT_TIMEOUT_MS, Lease;
-var init_lease = __esm({
-  "node_modules/@anthropic-ai/sdk/lib/internal/environments/lease.mjs"() {
-    init_tslib();
-    init_error();
-    init_abort();
-    init_backoff();
-    init_log();
-    init_sleep();
-    init_work();
-    init_check_json();
-    init_stop2();
-    NO_HEARTBEAT = "NO_HEARTBEAT";
-    HEARTBEAT_INTERVAL_MS = 3e4;
-    HEARTBEAT_BACKOFF_START_MS = 1e3;
-    CLAIM_TIMEOUT_MS = 3e5;
-    LAST_HEARTBEAT_TIMEOUT_MS = 5e3;
-    Lease = /* @__PURE__ */ (() => {
-      class Lease2 {
-        constructor(client, work, requestOptions) {
-          _Lease_instances.add(this);
-          _Lease_client.set(this, void 0);
-          _Lease_work.set(this, void 0);
-          _Lease_requestOptions.set(this, void 0);
-          _Lease_logger.set(this, void 0);
-          _Lease_lost.set(this, new AbortController());
-          this.lost = __classPrivateFieldGet(this, _Lease_lost, "f").signal;
-          _Lease_heartbeats.set(this, new AbortController());
-          _Lease_expiry.set(this, void 0);
-          _Lease_shutdown.set(this, false);
-          _Lease_lastHeartbeat.set(this, NO_HEARTBEAT);
-          _Lease_ttlMs.set(this, CLAIM_TIMEOUT_MS);
-          _Lease_heartbeatDueAt.set(this, performance.now());
-          _Lease_expiresAt.set(this, __classPrivateFieldGet(this, _Lease_heartbeatDueAt, "f") + __classPrivateFieldGet(this, _Lease_ttlMs, "f"));
-          __classPrivateFieldSet(this, _Lease_client, client, "f");
-          __classPrivateFieldSet(this, _Lease_work, work, "f");
-          __classPrivateFieldSet(this, _Lease_requestOptions, requestOptions, "f");
-          __classPrivateFieldSet(this, _Lease_logger, loggerFor(client), "f");
-        }
-        get ttlMs() {
-          return __classPrivateFieldGet(this, _Lease_ttlMs, "f");
-        }
-        /** The signal that `serve` gets is aborted when the lease ends or `signal` is aborted. */
-        async holdDuring(serve, signal) {
-          const serving = new AbortController();
-          const endGrace = linkAbort(serving.signal, __classPrivateFieldGet(this, _Lease_heartbeats, "f"), LAST_HEARTBEAT_TIMEOUT_MS);
-          const detach = linkAbort(signal, serving);
-          let failure;
-          try {
-            await __classPrivateFieldGet(this, _Lease_instances, "m", _Lease_extendWhenDue).call(this, serving.signal);
-            if (__classPrivateFieldGet(this, _Lease_shutdown, "f") || this.lost.aborted || serving.signal.aborted)
-              return;
-            const running = [__classPrivateFieldGet(this, _Lease_instances, "m", _Lease_heartbeatUntilEnd).call(this, serving.signal), serve(serving.signal)].map((promise) => promise.finally(() => serving.abort()));
-            failure = (await Promise.allSettled(running)).find((result) => result.status === "rejected");
-          } finally {
-            detach();
-            endGrace();
-            clearTimeout(__classPrivateFieldGet(this, _Lease_expiry, "f"));
-            await __classPrivateFieldGet(this, _Lease_instances, "m", _Lease_stopIfHeld).call(this);
-          }
-          if (failure && this.lost.aborted) {
-            const fields = { work_id: __classPrivateFieldGet(this, _Lease_work, "f").id, error: String(failure.reason) };
-            __classPrivateFieldGet(this, _Lease_logger, "f").error("work item failed after its lease was lost", fields);
-          } else if (failure) {
-            throw failure.reason;
-          }
-        }
-      }
-      _Lease_client = /* @__PURE__ */ new WeakMap(), _Lease_work = /* @__PURE__ */ new WeakMap(), _Lease_requestOptions = /* @__PURE__ */ new WeakMap(), _Lease_logger = /* @__PURE__ */ new WeakMap(), _Lease_lost = /* @__PURE__ */ new WeakMap(), _Lease_heartbeats = /* @__PURE__ */ new WeakMap(), _Lease_expiry = /* @__PURE__ */ new WeakMap(), _Lease_shutdown = /* @__PURE__ */ new WeakMap(), _Lease_lastHeartbeat = /* @__PURE__ */ new WeakMap(), _Lease_ttlMs = /* @__PURE__ */ new WeakMap(), _Lease_heartbeatDueAt = /* @__PURE__ */ new WeakMap(), _Lease_expiresAt = /* @__PURE__ */ new WeakMap(), _Lease_instances = /* @__PURE__ */ new WeakSet(), _Lease_heartbeatUntilEnd = async function _Lease_heartbeatUntilEnd2(signal) {
-        while (!__classPrivateFieldGet(this, _Lease_shutdown, "f") && !this.lost.aborted && !signal.aborted)
-          await __classPrivateFieldGet(this, _Lease_instances, "m", _Lease_extendWhenDue).call(this, signal);
-        const ttlLeft = Math.max(0, __classPrivateFieldGet(this, _Lease_expiresAt, "f") - performance.now());
-        if (!__classPrivateFieldGet(this, _Lease_shutdown, "f"))
-          __classPrivateFieldSet(this, _Lease_expiry, setTimeout(() => __classPrivateFieldGet(this, _Lease_lost, "f").abort(), ttlLeft), "f");
-      }, _Lease_extendWhenDue = async function _Lease_extendWhenDue2(signal) {
-        await sleep(Math.max(0, __classPrivateFieldGet(this, _Lease_heartbeatDueAt, "f") - performance.now()), signal);
-        if (!signal.aborted)
-          await __classPrivateFieldGet(this, _Lease_instances, "m", _Lease_extend).call(this, signal);
-      }, _Lease_stopIfHeld = async function _Lease_stopIfHeld2() {
-        if (this.lost.aborted) {
-          __classPrivateFieldGet(this, _Lease_logger, "f").info("lease lost; not stopping the work item", { work_id: __classPrivateFieldGet(this, _Lease_work, "f").id });
-          return;
-        }
-        const error = await stop(__classPrivateFieldGet(this, _Lease_client, "f"), __classPrivateFieldGet(this, _Lease_work, "f"), __classPrivateFieldGet(this, _Lease_requestOptions, "f"), { force: true });
-        if (error instanceof AuthenticationError)
-          __classPrivateFieldGet(this, _Lease_lost, "f").abort();
-      }, _Lease_extend = async function _Lease_extend2(signal) {
-        for (let attempt = 0; ; attempt++) {
-          try {
-            return await __classPrivateFieldGet(this, _Lease_instances, "m", _Lease_sendHeartbeat).call(this);
-          } catch (e) {
-            const fields = { work_id: __classPrivateFieldGet(this, _Lease_work, "f").id, error: String(e) };
-            if (e instanceof BetaHeartbeatPreconditionFailedError) {
-              __classPrivateFieldGet(this, _Lease_logger, "f").error("lease lost: heartbeat precondition failed", fields);
-              __classPrivateFieldGet(this, _Lease_lost, "f").abort();
-              return;
-            }
-            if (isFatal4xx(e)) {
-              __classPrivateFieldGet(this, _Lease_logger, "f").error("permanent heartbeat failure", fields);
-              __classPrivateFieldGet(this, _Lease_lost, "f").abort();
-              if (__classPrivateFieldGet(this, _Lease_lastHeartbeat, "f") === NO_HEARTBEAT)
-                throw e;
-              return;
-            }
-            __classPrivateFieldGet(this, _Lease_logger, "f").warn("transient heartbeat failure", fields);
-          }
-          const delayMs = backoff(attempt, HEARTBEAT_BACKOFF_START_MS, HEARTBEAT_INTERVAL_MS);
-          const retryAt = performance.now() + jitter(delayMs / 2, delayMs);
-          await sleep(Math.max(0, Math.min(retryAt, __classPrivateFieldGet(this, _Lease_expiresAt, "f")) - performance.now()), signal);
-          if (signal.aborted)
-            return;
-          if (retryAt >= __classPrivateFieldGet(this, _Lease_expiresAt, "f")) {
-            __classPrivateFieldGet(this, _Lease_logger, "f").error("lease assumed lost: no heartbeat succeeded in time", { work_id: __classPrivateFieldGet(this, _Lease_work, "f").id });
-            __classPrivateFieldGet(this, _Lease_lost, "f").abort();
-            return;
-          }
-        }
-      }, _Lease_sendHeartbeat = async function _Lease_sendHeartbeat2() {
-        const sentAt = performance.now();
-        const send = (signal) => __classPrivateFieldGet(this, _Lease_client, "f").beta.environments.work.heartbeat(__classPrivateFieldGet(this, _Lease_work, "f").id, {
-          environment_id: __classPrivateFieldGet(this, _Lease_work, "f").environment_id,
-          expected_last_heartbeat: __classPrivateFieldGet(this, _Lease_lastHeartbeat, "f")
-        }, { ...__classPrivateFieldGet(this, _Lease_requestOptions, "f"), maxRetries: 0, signal });
-        const heartbeat = await withDeadline(WORK_REQUEST_TIMEOUT_MS, send, __classPrivateFieldGet(this, _Lease_heartbeats, "f").signal);
-        __classPrivateFieldGet(this, _Lease_instances, "m", _Lease_recordResponse).call(this, checkJSON(heartbeat), sentAt);
-      }, _Lease_recordResponse = function _Lease_recordResponse2(heartbeat, sentAt) {
-        if (!heartbeat.lease_extended) {
-          __classPrivateFieldGet(this, _Lease_logger, "f").info("heartbeat signals shutdown", { work_id: __classPrivateFieldGet(this, _Lease_work, "f").id, state: heartbeat.state });
-          __classPrivateFieldSet(this, _Lease_shutdown, true, "f");
-          return;
-        }
-        __classPrivateFieldSet(this, _Lease_ttlMs, heartbeat.ttl_seconds * 1e3, "f");
-        __classPrivateFieldSet(this, _Lease_heartbeatDueAt, sentAt + Math.min(__classPrivateFieldGet(this, _Lease_ttlMs, "f") / 2, HEARTBEAT_INTERVAL_MS), "f");
-        __classPrivateFieldSet(this, _Lease_expiresAt, sentAt + __classPrivateFieldGet(this, _Lease_ttlMs, "f"), "f");
-        __classPrivateFieldSet(this, _Lease_lastHeartbeat, heartbeat.last_heartbeat, "f");
-      };
-      return Lease2;
-    })();
-  }
-});
-
-// node_modules/@anthropic-ai/sdk/tools/agent-toolset/sync-interval.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/tools/agent-toolset/sync-interval.mjs
 function checkMemorySyncInterval(ms, option) {
   if (!(ms >= MIN_MEMORY_SYNC_INTERVAL_MS)) {
     throw new AnthropicError(`${option} must be at least ${MIN_MEMORY_SYNC_INTERVAL_MS}ms (got ${ms}); to run without memory sync, pass \`memorySyncIntervalMs: null\` to the worker instead`);
@@ -55958,16 +55076,16 @@ function checkMemorySyncInterval(ms, option) {
 }
 var DEFAULT_MEMORY_SYNC_INTERVAL_MS, MIN_MEMORY_SYNC_INTERVAL_MS;
 var init_sync_interval = __esm({
-  "node_modules/@anthropic-ai/sdk/tools/agent-toolset/sync-interval.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/tools/agent-toolset/sync-interval.mjs"() {
     init_error();
     DEFAULT_MEMORY_SYNC_INTERVAL_MS = 15e3;
     MIN_MEMORY_SYNC_INTERVAL_MS = 5e3;
   }
 });
 
-// node_modules/@anthropic-ai/sdk/internal/utils.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/utils.mjs
 var init_utils3 = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/utils.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/utils.mjs"() {
     init_values();
     init_base64();
     init_env();
@@ -55978,7 +55096,7 @@ var init_utils3 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/helpers/beta/json-schema.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/helpers/beta/json-schema.mjs
 function betaTool(options) {
   const { name, inputSchema, description, run: run5, ...extraProps } = options;
   if (inputSchema.type !== "object") {
@@ -55995,11 +55113,11 @@ function betaTool(options) {
   };
 }
 var init_json_schema = __esm({
-  "node_modules/@anthropic-ai/sdk/helpers/beta/json-schema.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/helpers/beta/json-schema.mjs"() {
   }
 });
 
-// node_modules/@anthropic-ai/sdk/internal/utils/promise.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/utils/promise.mjs
 function promiseWithResolvers() {
   let resolve11;
   let reject;
@@ -56010,11 +55128,11 @@ function promiseWithResolvers() {
   return { promise, resolve: resolve11, reject };
 }
 var init_promise = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/utils/promise.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/utils/promise.mjs"() {
   }
 });
 
-// node_modules/@anthropic-ai/sdk/internal/node.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/node.mjs
 var node_exports = {};
 __export(node_exports, {
   child_process: () => child_process,
@@ -56033,26 +55151,18 @@ import * as path3 from "node:path";
 import * as stream from "node:stream";
 import * as util from "node:util";
 var init_node = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/node.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/node.mjs"() {
   }
 });
 
-// node_modules/@anthropic-ai/sdk/tools/agent-toolset/fs-util.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/tools/agent-toolset/fs-util.mjs
 function isWithin(root, p) {
-  const from = path3.resolve(root);
-  const to = path3.resolve(p);
-  return to === from || to.startsWith(from.endsWith(path3.sep) ? from : from + path3.sep);
-}
-function isWithinAnyCase(root, p) {
   const rel2 = path3.relative(root, p);
   return rel2 === "" || !rel2.startsWith(".." + path3.sep) && rel2 !== ".." && !path3.isAbsolute(rel2);
 }
-function isWithinFolded(root, p) {
-  return isWithin(root.toLowerCase().normalize("NFC"), p.toLowerCase().normalize("NFC"));
-}
-async function containingRoot(roots, target, contains = isWithin) {
+async function containingRoot(roots, target) {
   for (const root of roots) {
-    if (contains(await canonicalize(path3.resolve(root)), target))
+    if (isWithin(await canonicalize(path3.resolve(root)), target))
       return root;
   }
   return void 0;
@@ -56077,11 +55187,11 @@ async function canonicalize(abs) {
         const code = errnoCode(lstatErr);
         if (code !== "ENOENT" && code !== "ENOTDIR")
           throw lstatErr;
-        const parent2 = path3.dirname(prefix2);
-        if (parent2 === prefix2)
+        const parent = path3.dirname(prefix2);
+        if (parent === prefix2)
           throw lstatErr;
         tail2.push(path3.basename(prefix2));
-        prefix2 = parent2;
+        prefix2 = parent;
         continue;
       }
       if (!isLink)
@@ -56089,8 +55199,7 @@ async function canonicalize(abs) {
       if (++hops > MAX_SYMLINK_HOPS) {
         throw Object.assign(new Error("too many levels of symbolic links"), { code: "ELOOP" });
       }
-      const parent = await fs2.realpath(path3.dirname(prefix2));
-      prefix2 = path3.resolve(parent, await fs2.readlink(prefix2), ...tail2.splice(0).reverse());
+      prefix2 = path3.resolve(path3.dirname(prefix2), await fs2.readlink(prefix2));
       continue;
     }
     return tail2.length ? path3.join(real, ...tail2.reverse()) : real;
@@ -56159,60 +55268,10 @@ function fsErrorMessage(err, file) {
       return `${file}: ${code !== void 0 ? `i/o error (${code})` : "i/o error"}`;
   }
 }
-async function findExecutable(name, notInside = [], searchPath = readEnv("PATH") ?? "") {
-  for (const dir of absolutePathEntries(searchPath)) {
-    const candidate = path3.join(dir, name);
-    try {
-      await fs2.access(candidate, fs.constants.X_OK);
-      if (!(await fs2.stat(candidate)).isFile())
-        continue;
-      if (notInside.length === 0)
-        return candidate;
-      const real = await fs2.realpath(candidate);
-      if (await containingRoot(notInside, real, isWithinFolded) === void 0)
-        return real;
-    } catch {
-    }
-  }
-  return null;
-}
-async function searchPathOutside(notInside, helpers) {
-  const resolve11 = (p) => fs2.realpath(p).catch(() => void 0);
-  const isInside2 = async (real) => await containingRoot(notInside, real, isWithinFolded) !== void 0;
-  let outside = null;
-  nextEntry: for (const dir of absolutePathEntries(readEnv("PATH") ?? "")) {
-    const real = await resolve11(dir);
-    if (await isInside2(real ?? await canonicalize(dir).catch(() => dir)))
-      continue;
-    outside ?? (outside = []);
-    if (real === void 0 || real.includes(path3.delimiter))
-      continue;
-    for (const name of helpers) {
-      const helper = await resolve11(path3.join(real, name));
-      if (helper !== void 0 && await isInside2(helper))
-        continue nextEntry;
-    }
-    outside.push(real);
-  }
-  return outside && outside.join(path3.delimiter);
-}
-function absolutePathEntries(searchPath) {
-  return searchPath.split(path3.delimiter).filter((dir) => path3.isAbsolute(dir) && path3.resolve(dir) === path3.join(dir, "."));
-}
-function scrubbedShellEnv() {
-  const env = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (key.toUpperCase().startsWith("ANTHROPIC_"))
-      continue;
-    env[key] = value;
-  }
-  return env;
-}
 var fs2, DIR_CREATE_MODE, FILE_CREATE_MODE, MAX_SYMLINK_HOPS;
 var init_fs_util = __esm({
-  "node_modules/@anthropic-ai/sdk/tools/agent-toolset/fs-util.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/tools/agent-toolset/fs-util.mjs"() {
     init_node();
-    init_env();
     init_ToolError();
     fs2 = fs.promises;
     DIR_CREATE_MODE = 448;
@@ -56221,8 +55280,8 @@ var init_fs_util = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/tools/agent-toolset/skills.mjs
-async function setupSkills(ctx, signal) {
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/tools/agent-toolset/skills.mjs
+async function setupSkills(ctx) {
   const { client, sessionId } = ctx;
   if (!client)
     return async () => {
@@ -56238,10 +55297,9 @@ async function setupSkills(ctx, signal) {
   }
   const skillsRoot = path3.resolve(ctx.workdir, "skills");
   const created = [];
-  for (const skill of skillsWithSubagents(session.agent)) {
+  for (const skill of session.agent.skills) {
     try {
-      const params = { skill_id: skill.skill_id };
-      const version = await client.beta.skills.versions.retrieve(skill.version, params, { signal });
+      const version = await client.beta.skills.versions.retrieve(skill.version, { skill_id: skill.skill_id });
       let dirname34 = path3.basename(version.name.trim());
       if (dirname34 === "" || dirname34 === "." || dirname34 === "..")
         dirname34 = skill.skill_id;
@@ -56253,16 +55311,11 @@ async function setupSkills(ctx, signal) {
         });
         continue;
       }
-      if (await isAmong(dest, created)) {
-        log.warn(`an earlier skill has the name ${JSON.stringify(version.name)}; skipping`, {
-          component: "agent-tool-context",
-          skill_id: skill.skill_id
-        });
-        continue;
-      }
-      const resp = await client.beta.skills.versions.download(version.id, params, { signal });
-      await extractAndReplace(resp, dest, [ctx.workdir, ...ctx.allowedRoots ?? []]);
+      const resp = await client.beta.skills.versions.download(version.id, { skill_id: skill.skill_id });
+      await fs3.rm(dest, { recursive: true, force: true });
+      await fs3.mkdir(dest, { recursive: true, mode: DIR_CREATE_MODE });
       created.push(dest);
+      await extractSkillArchive(resp, dest);
       log.info("downloaded skill", {
         component: "agent-tool-context",
         skill_id: skill.skill_id,
@@ -56270,8 +55323,6 @@ async function setupSkills(ctx, signal) {
         dest
       });
     } catch (e) {
-      if (signal?.aborted)
-        break;
       log.warn("failed to download skill", {
         component: "agent-tool-context",
         skill_id: skill.skill_id,
@@ -56286,42 +55337,6 @@ async function setupSkills(ctx, signal) {
       });
     }
   };
-}
-function skillsWithSubagents({ skills, multiagent }) {
-  const subagents = multiagent?.type === "coordinator" ? multiagent.agents : multiagent?.type === "multiagent_20261001" ? [multiagent.subagents, multiagent.workflows].flatMap((member) => member.type === "enabled" ? member.predefined_agents : []) : [];
-  const all = [...skills, ...subagents.flatMap((agent) => agent.type === "agent" ? agent.skills : [])];
-  return all.filter((skill, i) => all.findIndex(({ skill_id }) => skill_id === skill.skill_id) === i);
-}
-async function isAmong(file, others) {
-  for (const other of others) {
-    try {
-      const [a, b] = [await fs3.lstat(file, { bigint: true }), await fs3.lstat(other, { bigint: true })];
-      if (a.dev === b.dev && a.ino === b.ino)
-        return true;
-    } catch (e) {
-      if (errnoCode(e) !== "ENOENT")
-        throw e;
-    }
-  }
-  return false;
-}
-async function extractAndReplace(resp, dest, toolsNotInside) {
-  await fs3.mkdir(path3.dirname(dest), { recursive: true, mode: DIR_CREATE_MODE });
-  const work = await fs3.mkdtemp(path3.join(path3.dirname(dest), ".skill-"));
-  try {
-    const stage = path3.join(work, "stage");
-    await fs3.mkdir(stage, { mode: DIR_CREATE_MODE });
-    await extractArchive(resp, stage, toolsNotInside);
-    await fs3.rename(dest, path3.join(work, "replaced")).catch(async (e) => {
-      if (errnoCode(e) === "EXDEV")
-        await fs3.rm(dest, { recursive: true, force: true });
-      else if (errnoCode(e) !== "ENOENT")
-        throw e;
-    });
-    await fs3.rename(stage, dest);
-  } finally {
-    await fs3.rm(work, { recursive: true, force: true });
-  }
 }
 function assertSafeMemberNames(names2) {
   for (const raw of names2) {
@@ -56369,64 +55384,16 @@ async function assertOnlyPlainEntries(dir) {
       throw new AnthropicError(INCONSISTENT_LISTING);
   }
 }
-async function normalizeEntryModes(dir) {
-  await fs3.chmod(dir, DIR_CREATE_MODE);
-  for (const entry of await fs3.readdir(dir, { withFileTypes: true })) {
-    const entryPath = path3.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      await normalizeEntryModes(entryPath);
-    } else if (entry.isFile()) {
-      const { mode, nlink } = await fs3.lstat(entryPath);
-      if (nlink > 1)
-        throw new AnthropicError(INCONSISTENT_LISTING);
-      await fs3.chmod(entryPath, mode & 73 ? 493 : 420);
+async function runArchiveTool(cmd, args) {
+  try {
+    const { stdout } = await execFileAsync2(cmd, args);
+    return stdout;
+  } catch (e) {
+    if (errnoCode(e) === "ENOENT") {
+      throw new AnthropicError(`skill extraction requires the \`${cmd}\` command, but it was not found on PATH`);
     }
+    throw e;
   }
-}
-async function runArchiveTool(cmd, args, notInside) {
-  const onWindows = process.platform === "win32";
-  const name = onWindows ? `${cmd}.exe` : cmd;
-  const helpers = ARCHIVE_TOOL_HELPERS.flatMap((helper) => onWindows ? [helper, `${helper}.exe`] : [helper]);
-  const searchPath = notInside.length > 0 ? await searchPathOutside(notInside, helpers) : null;
-  const file = searchPath === null ? await findExecutable(name) : await findExecutable(name, notInside, searchPath);
-  if (!file) {
-    throw new AnthropicError(`skill extraction requires the \`${cmd}\` command, but it was not found on PATH` + (searchPath === null ? "" : " outside `workdir` and `allowedRoots`"));
-  }
-  const env = scrubbedShellEnv();
-  if (searchPath !== null)
-    env["PATH"] = searchPath;
-  return new Promise((resolve11, reject) => {
-    const proc = child_process.spawn(file, args, {
-      // A link called `tar` may lead to a program that goes by the name it was started under.
-      argv0: cmd,
-      // Windows looks in the current directory first, for a program and for a helper it starts.
-      cwd: path3.dirname(file),
-      env
-    });
-    proc.on("error", reject);
-    if (proc.pid === void 0)
-      return;
-    const output2 = { stdout: "", stderr: "" };
-    let overLimit2 = false;
-    for (const pipe of ["stdout", "stderr"]) {
-      proc[pipe].setEncoding("utf8").on("data", (chunk) => {
-        output2[pipe] += chunk;
-        if (output2[pipe].length <= ARCHIVE_TOOL_OUTPUT_LIMIT)
-          return;
-        overLimit2 = true;
-        proc.kill();
-      });
-    }
-    proc.on("close", (code, signal) => {
-      if (overLimit2) {
-        reject(new AnthropicError(`skill archive lists too many members: \`${cmd}\` printed more than ${ARCHIVE_TOOL_OUTPUT_LIMIT} characters`));
-      } else if (code !== 0) {
-        reject(new AnthropicError(`\`${cmd}\` failed (${signal ?? `exit ${code}`}): ${output2.stderr.trim()}`));
-      } else {
-        resolve11(output2.stdout);
-      }
-    });
-  });
 }
 function archiveTopDir(names2) {
   let top;
@@ -56446,32 +55413,27 @@ function archiveTopDir(names2) {
   return top !== void 0 && nested ? top : "";
 }
 async function extractSkillArchive(resp, dest) {
-  await extractArchive(resp, dest, []);
-}
-async function extractArchive(resp, dest, toolsNotInside) {
-  dest = path3.resolve(dest);
+  const tmp = path3.join(dest, `.skill-archive-${process.pid}-${Date.now()}`);
   if (!resp.body) {
     throw new AnthropicError("skill download response had no body");
   }
-  const work = await fs3.mkdtemp(path3.join(path3.dirname(dest), ".skill-stage-"));
+  await stream.promises.pipeline(stream.Readable.fromWeb(resp.body), fs.createWriteStream(tmp));
+  const stage = path3.join(path3.dirname(dest), `.skill-stage-${process.pid}-${Date.now()}`);
+  const excludeFile = path3.join(path3.dirname(dest), `.skill-exclude-${process.pid}-${Date.now()}`);
   try {
-    const tmp = path3.join(work, "archive");
-    const stage = path3.join(work, "stage");
-    await stream.promises.pipeline(stream.Readable.fromWeb(resp.body), fs.createWriteStream(tmp, { flags: "wx", mode: FILE_CREATE_MODE }));
     const head = await readHead(tmp, 4);
     const isZip = head.length >= 4 && head[0] === 80 && head[1] === 75 && head[2] === 3 && head[3] === 4;
     const archiveCmd = isZip ? "unzip" : "tar";
-    const names2 = await runArchiveTool(archiveCmd, isZip ? ["-Z1", tmp] : ["-tf", tmp], toolsNotInside);
-    const typed = await runArchiveTool(archiveCmd, isZip ? ["-Z", "--h", "--t", tmp] : ["-tvf", tmp], toolsNotInside);
+    const names2 = await runArchiveTool(archiveCmd, isZip ? ["-Z1", tmp] : ["-tf", tmp]);
+    const typed = await runArchiveTool(archiveCmd, isZip ? ["-Z", "--h", "--t", tmp] : ["-tvf", tmp]);
     const { plain, special } = classifyArchiveListing(archiveCmd, names2, typed);
     assertSafeMemberNames([...plain, ...special]);
     const top = archiveTopDir(plain);
-    await fs3.mkdir(stage, { mode: DIR_CREATE_MODE });
+    await fs3.mkdir(stage, { recursive: true, mode: DIR_CREATE_MODE });
     if (plain.length > 0) {
-      await runArchiveTool(archiveCmd, await extractArgs(archiveCmd, tmp, stage, special, path3.join(work, "exclude")), toolsNotInside);
+      await runArchiveTool(archiveCmd, await extractArgs(archiveCmd, tmp, stage, special, excludeFile));
     }
     await assertOnlyPlainEntries(stage);
-    await normalizeEntryModes(stage);
     const srcRoot = top ? path3.join(stage, top) : stage;
     const entries = await fs3.readdir(srcRoot).catch((e) => {
       throw errnoCode(e) === "ENOENT" ? new AnthropicError(INCONSISTENT_LISTING) : e;
@@ -56480,7 +55442,9 @@ async function extractArchive(resp, dest, toolsNotInside) {
       await fs3.rename(path3.join(srcRoot, entry), path3.join(dest, entry));
     }
   } finally {
-    await fs3.rm(work, { recursive: true, force: true });
+    await fs3.rm(tmp, { force: true });
+    await fs3.rm(excludeFile, { force: true });
+    await fs3.rm(stage, { recursive: true, force: true });
   }
 }
 async function extractArgs(cmd, archive, stage, special, excludeFile) {
@@ -56488,11 +55452,10 @@ async function extractArgs(cmd, archive, stage, special, excludeFile) {
   if (cmd === "unzip") {
     return ["-oq", archive, "-d", stage, ...patterns.length > 0 ? ["-x", ...patterns] : []];
   }
-  const args = ["-xf", archive, "-C", stage, "--no-same-owner", "--no-same-permissions"];
   if (patterns.length === 0)
-    return args;
+    return ["-xf", archive, "-C", stage];
   await fs3.writeFile(excludeFile, patterns.join("\n") + "\n", { flag: "wx", mode: 384 });
-  return [...args, "-X", excludeFile];
+  return ["-xf", archive, "-C", stage, "-X", excludeFile];
 }
 async function readHead(file, n) {
   const handle = await fs3.open(file, "r");
@@ -56504,34 +55467,21 @@ async function readHead(file, n) {
     await handle.close();
   }
 }
-var fs3, INCONSISTENT_LISTING, PLAIN_TYPE_CHARS, ARCHIVE_TOOL_OUTPUT_LIMIT, ARCHIVE_TOOL_HELPERS;
+var fs3, execFileAsync2, INCONSISTENT_LISTING, PLAIN_TYPE_CHARS;
 var init_skills = __esm({
-  "node_modules/@anthropic-ai/sdk/tools/agent-toolset/skills.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/tools/agent-toolset/skills.mjs"() {
     init_node();
     init_error();
     init_log();
     init_fs_util();
     fs3 = fs.promises;
+    execFileAsync2 = util.promisify(child_process.execFile);
     INCONSISTENT_LISTING = "skill archive listing is inconsistent; refusing to extract";
     PLAIN_TYPE_CHARS = { unzip: /* @__PURE__ */ new Set(["-", "d", "?"]), tar: /* @__PURE__ */ new Set(["-", "d", "C"]) };
-    ARCHIVE_TOOL_OUTPUT_LIMIT = 1024 * 1024;
-    ARCHIVE_TOOL_HELPERS = [
-      "bzip2",
-      "compress",
-      "grzip",
-      "gzip",
-      "lrzip",
-      "lz4",
-      "lzip",
-      "lzma",
-      "lzop",
-      "xz",
-      "zstd"
-    ];
   }
 });
 
-// node_modules/@anthropic-ai/sdk/internal/file-store.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/file-store.mjs
 function isPathLegal(p) {
   return p.startsWith("/") && !p.split("/").includes("..");
 }
@@ -56713,7 +55663,7 @@ function oldEnoughToCache(st, walkStartNs) {
 }
 var fsp, C, OWNER_ONLY_DIR_MODE, OWNER_ONLY_FILE_MODE, OWNER_ONLY_EXEC_MODE, O_NOFOLLOW, O_NONBLOCK, FileStoreError, FileStore, TIMESTAMP_TRUST_MARGIN_NS, _internals, LocalFileStore, asyncDispose;
 var init_file_store = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/file-store.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/file-store.mjs"() {
     init_node();
     init_bytes();
     fsp = fs.promises;
@@ -56979,7 +55929,7 @@ var init_file_store = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/tools/agent-toolset/memories.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/tools/agent-toolset/memories.mjs
 function markerSha(memoryStoreId) {
   return crypto.createHash("sha256").update(`version ${MARKER_VERSION}
 ${memoryStoreId}`, "utf-8").digest("hex");
@@ -57007,16 +55957,14 @@ async function settledOrAborted(p, signal) {
 }
 var _SessionMemoryStores_instances, _SessionMemoryStores_client, _SessionMemoryStores_workdir, _SessionMemoryStores_syncIntervalMs, _SessionMemoryStores_syncDeletions, _SessionMemoryStores_log, _SessionMemoryStores_lastSyncAt, _SessionMemoryStores_finished, _SessionMemoryStores_stores, _SessionMemoryStores_storeRoot, _SessionMemoryStores_scanMarker, _SessionMemoryStores_syncStore, _SessionMemoryStores_flushStore, _SessionMemoryStores_recover, _SessionMemoryStores_settleSent, _SessionMemoryStores_stampAndPull, _SessionMemoryStores_syncPath, _SessionMemoryStores_removeLocal, _SessionMemoryStores_write, _SessionMemoryStores_pullAll, _SessionMemoryStores_uploadAll, _SessionMemoryStores_listMemories, _SessionMemoryStores_upload, _SessionMemoryStores_corroboratedDelete, _SessionMemoryStores_deleteRemote, MEMORY_FLUSH_TIMEOUT_MS, MARKER_PATH, MARKER_VERSION, DELETE_CORROBORATION_MS, LIST_PAGE_SIZE, FULL_LIST_PAGE_SIZE, FETCH_CONCURRENCY, UPLOAD_CONCURRENCY, DELETE_CAP_FLOOR, DELETE_CAP_CEILING, SessionMemoryError, DeletePass, SessionMemoryStores;
 var init_memories = __esm({
-  "node_modules/@anthropic-ai/sdk/tools/agent-toolset/memories.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/tools/agent-toolset/memories.mjs"() {
     init_tslib();
     init_node();
     init_error();
     init_log();
-    init_abort();
     init_bytes();
     init_backoff();
     init_file_store();
-    init_check_json();
     init_sync_interval();
     init_sync_interval();
     MEMORY_FLUSH_TIMEOUT_MS = 3e4;
@@ -57029,17 +55977,14 @@ var init_memories = __esm({
     UPLOAD_CONCURRENCY = 32;
     DELETE_CAP_FLOOR = 8;
     DELETE_CAP_CEILING = 50;
-    SessionMemoryError = /* @__PURE__ */ (() => {
-      class SessionMemoryError2 extends AnthropicError {
-        constructor(message, cause) {
-          super(message);
-          if (cause !== void 0)
-            this.cause = cause;
-        }
+    SessionMemoryError = class extends AnthropicError {
+      constructor(message, cause) {
+        super(message);
+        this.name = "SessionMemoryError";
+        if (cause !== void 0)
+          this.cause = cause;
       }
-      SessionMemoryError2._errorName = "SessionMemoryError";
-      return SessionMemoryError2;
-    })();
+    };
     DeletePass = class {
       constructor(mode, cap2, waiveWindow) {
         this.mode = mode;
@@ -57076,7 +56021,7 @@ var init_memories = __esm({
           checkMemorySyncInterval(__classPrivateFieldGet(this, _SessionMemoryStores_syncIntervalMs, "f"), "syncIntervalMs");
           __classPrivateFieldSet(this, _SessionMemoryStores_syncDeletions, opts.syncDeletions ?? "enabled", "f");
           __classPrivateFieldSet(this, _SessionMemoryStores_log, loggerFor(client), "f");
-          __classPrivateFieldSet(this, _SessionMemoryStores_lastSyncAt, performance.now(), "f");
+          __classPrivateFieldSet(this, _SessionMemoryStores_lastSyncAt, Date.now(), "f");
         }
         /**
          * Every attached store's root directory.
@@ -57095,7 +56040,13 @@ var init_memories = __esm({
         get readOnlyRoots() {
           return __classPrivateFieldGet(this, _SessionMemoryStores_stores, "f").filter((s) => s.readOnly).map((s) => s.files.root().path);
         }
-        async download(session, signal) {
+        /**
+         * Download every attached store's memories to disk.
+         *
+         * `session` arrives already fetched — one snapshot shared with the skills
+         * download, so the two cannot disagree about the resources.
+         */
+        async download(session) {
           for (const resource of session.resources) {
             if (resource.type !== "memory_store")
               continue;
@@ -57110,7 +56061,6 @@ var init_memories = __esm({
                 baseline: /* @__PURE__ */ new Map(),
                 refusedShas: /* @__PURE__ */ new Map(),
                 pendingDeletes: /* @__PURE__ */ new Map(),
-                toRestore: /* @__PURE__ */ new Map(),
                 sentShas: /* @__PURE__ */ new Map()
               };
               if (!store.files.root().removedOnDispose) {
@@ -57123,7 +56073,7 @@ var init_memories = __esm({
                   throw e;
                 throw new SessionMemoryError(`cannot create the memory store's folder: ${root} (memory_store_id=${resource.memory_store_id}): ${e}; the worker host must make this mount path writable`, e);
               }
-              await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_stampAndPull).call(this, store, signal);
+              await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_stampAndPull).call(this, store);
               __classPrivateFieldGet(this, _SessionMemoryStores_log, "f").info("downloaded memories", {
                 count: store.baseline.size,
                 memory_store_id: store.memoryStoreId,
@@ -57139,37 +56089,44 @@ var init_memories = __esm({
               throw new SessionMemoryError(`failed to download memory store memory_store_id=${resource.memory_store_id}: ${e}`, e);
             }
           }
-          __classPrivateFieldSet(this, _SessionMemoryStores_lastSyncAt, performance.now(), "f");
+          __classPrivateFieldSet(this, _SessionMemoryStores_lastSyncAt, Date.now(), "f");
         }
-        async finish(signal) {
+        /**
+         * The session's last sync — skips the delete wait, so calling it twice
+         * would undo the protection; it throws instead.
+         */
+        async finish() {
           if (__classPrivateFieldGet(this, _SessionMemoryStores_finished, "f")) {
             throw new AnthropicError("finish() was already called: it is the session's last sync and runs once");
           }
           __classPrivateFieldSet(this, _SessionMemoryStores_finished, true, "f");
-          await this.syncAll(true, signal);
+          await this.syncAll(true);
         }
         /** @internal — reconcile every store once; the tests' deterministic driver */
-        async syncAll(final, signal) {
-          await Promise.all(__classPrivateFieldGet(this, _SessionMemoryStores_stores, "f").map((store) => __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_syncStore).call(this, store, final, signal)));
-          __classPrivateFieldSet(this, _SessionMemoryStores_lastSyncAt, performance.now(), "f");
+        async syncAll(final) {
+          await Promise.all(__classPrivateFieldGet(this, _SessionMemoryStores_stores, "f").map((store) => __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_syncStore).call(this, store, final)));
+          __classPrivateFieldSet(this, _SessionMemoryStores_lastSyncAt, Date.now(), "f");
         }
-        /** @internal — the files that are missing now get pulled again instead of deleted; never throws */
-        async restoreMissing() {
-          for (const store of __classPrivateFieldGet(this, _SessionMemoryStores_stores, "f")) {
-            const local = await store.files.ls().catch(() => /* @__PURE__ */ new Set());
-            for (const rel2 of [...store.baseline.keys(), ...store.sentShas.keys()]) {
-              if (!local.has(rel2))
-                store.toRestore.set(rel2, performance.now());
-            }
-          }
-        }
-        async syncIfDue(signal) {
-          if (performance.now() - __classPrivateFieldGet(this, _SessionMemoryStores_lastSyncAt, "f") < __classPrivateFieldGet(this, _SessionMemoryStores_syncIntervalMs, "f"))
+        /** Sync when `syncIntervalMs` has elapsed since the last one. Never throws. */
+        async syncIfDue() {
+          if (Date.now() - __classPrivateFieldGet(this, _SessionMemoryStores_lastSyncAt, "f") < __classPrivateFieldGet(this, _SessionMemoryStores_syncIntervalMs, "f"))
             return;
-          await this.syncAll(false, signal);
+          await this.syncAll(false);
         }
-        async flushWrites(signal, deadline = signal) {
-          await Promise.all(__classPrivateFieldGet(this, _SessionMemoryStores_stores, "f").map((store) => __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_flushStore).call(this, store, signal, deadline)));
+        /**
+         * Upload new and changed files; send no deletes and pull nothing.
+         *
+         * The push-only rescue pass for a session ending on an error or
+         * cancel — best-effort, bounded by the caller: once `signal` aborts no
+         * further upload starts, each store cut off part-way logs how many
+         * changed files it had not finished uploading, and this resolves without
+         * waiting for requests already in flight. Each store uploads up to
+         * {@link UPLOAD_CONCURRENCY} files at a time. Skips read-only stores,
+         * refused files, files the server already holds, and folders that fail
+         * the marker check. Never throws.
+         */
+        async flushWrites(signal) {
+          await Promise.all(__classPrivateFieldGet(this, _SessionMemoryStores_stores, "f").map((store) => __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_flushStore).call(this, store, signal)));
         }
         /**
          * Remove every store directory that {@link SessionMemoryStores.download}
@@ -57218,12 +56175,7 @@ var init_memories = __esm({
         }
         return path3.join(__classPrivateFieldGet(this, _SessionMemoryStores_workdir, "f"), "memory", resource.name || resource.memory_store_id);
       }, _SessionMemoryStores_scanMarker = async function _SessionMemoryStores_scanMarker2(store) {
-        const startedAt = performance.now();
         const local = await store.files.hashtree();
-        for (const [rel2, missingAt] of store.toRestore) {
-          if (missingAt < startedAt && rel2 in local)
-            store.toRestore.delete(rel2);
-        }
         const marker2 = local[MARKER_PATH];
         delete local[MARKER_PATH];
         if (marker2 === markerSha(store.memoryStoreId)) {
@@ -57234,7 +56186,7 @@ var init_memories = __esm({
           markerOk: false,
           distrustReason: marker2 !== void 0 ? "the marker file does not match this store" : "the marker file is gone"
         };
-      }, _SessionMemoryStores_syncStore = async function _SessionMemoryStores_syncStore2(store, final, signal) {
+      }, _SessionMemoryStores_syncStore = async function _SessionMemoryStores_syncStore2(store, final) {
         try {
           const scan = await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_scanMarker).call(this, store);
           const local = scan.files;
@@ -57246,30 +56198,37 @@ var init_memories = __esm({
               });
               return;
             }
-            await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_recover).call(this, store, "the folder or its marker is gone", signal);
+            await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_recover).call(this, store, "the folder or its marker is gone");
             return;
           }
           const remote = /* @__PURE__ */ new Map();
-          for await (const [rel2, item] of __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_listMemories).call(this, store.memoryStoreId, "basic", signal)) {
+          for await (const [rel2, item] of __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_listMemories).call(this, store.memoryStoreId)) {
             remote.set(rel2, item);
           }
           __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_settleSent).call(this, store, remote);
           if (Object.keys(local).length === 0 && store.baseline.size > 1) {
-            await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_recover).call(this, store, "every memory file is gone at once", signal);
+            await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_recover).call(this, store, "every memory file is gone at once");
             return;
           }
           const deletes = new DeletePass(__classPrivateFieldGet(this, _SessionMemoryStores_syncDeletions, "f"), Math.max(DELETE_CAP_FLOOR, Math.min(DELETE_CAP_CEILING, Math.floor(store.baseline.size / 4))), final);
           const pulls = [];
+          const baseline = /* @__PURE__ */ new Map();
           const paths = [.../* @__PURE__ */ new Set([...remote.keys(), ...Object.keys(local), ...store.baseline.keys()])].sort();
           for (const rel2 of paths) {
-            signal?.throwIfAborted();
-            const sha = await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_syncPath).call(this, store, rel2, remote.get(rel2), local[rel2], pulls, deletes, signal);
+            const remoteItem = remote.get(rel2);
+            const localSha = local[rel2];
+            const baseSha = store.baseline.get(rel2);
+            let sha;
+            if (localSha === void 0 && baseSha !== void 0 && remoteItem !== void 0 && remoteItem.content_sha256 === baseSha && !store.readOnly) {
+              sha = await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_corroboratedDelete).call(this, store, rel2, remoteItem, baseSha, deletes);
+            } else {
+              sha = await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_syncPath).call(this, store, rel2, remoteItem, localSha, pulls);
+            }
             if (sha !== void 0)
-              store.baseline.set(rel2, sha);
-            else
-              store.baseline.delete(rel2);
+              baseline.set(rel2, sha);
           }
-          await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_pullAll).call(this, store, pulls, signal);
+          store.baseline = baseline;
+          await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_pullAll).call(this, store, pulls);
           if (deletes.suppressed > 0) {
             __classPrivateFieldGet(this, _SessionMemoryStores_log, "f").debug("remote deletes are disabled; locally deleted memories stay on the server", {
               count: deletes.suppressed,
@@ -57280,11 +56239,9 @@ var init_memories = __esm({
             __classPrivateFieldGet(this, _SessionMemoryStores_log, "f").warn(`delete cap reached: ${deletes.mode === "log_only" ? "would send" : "sent"} ${deletes.attempted} deletes, held ${deletes.capped} for later syncs`, { memory_store_id: store.memoryStoreId });
           }
         } catch (e) {
-          if (signal?.aborted)
-            return;
           __classPrivateFieldGet(this, _SessionMemoryStores_log, "f").warn("memory sync failed", { memory_store_id: store.memoryStoreId, error: String(e) });
         }
-      }, _SessionMemoryStores_flushStore = async function _SessionMemoryStores_flushStore2(store, signal, deadline) {
+      }, _SessionMemoryStores_flushStore = async function _SessionMemoryStores_flushStore2(store, signal) {
         const dirty = /* @__PURE__ */ new Map();
         const unsent = /* @__PURE__ */ new Set();
         const push = async () => {
@@ -57308,7 +56265,7 @@ var init_memories = __esm({
           if (dirty.size === 0 || signal?.aborted)
             return;
           const remote = /* @__PURE__ */ new Map();
-          for await (const [rel2, item] of __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_listMemories).call(this, store.memoryStoreId, "basic", signal)) {
+          for await (const [rel2, item] of __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_listMemories).call(this, store.memoryStoreId)) {
             if (signal?.aborted)
               return;
             remote.set(rel2, item);
@@ -57338,10 +56295,10 @@ var init_memories = __esm({
             }
             uploads.push([rel2, localSha, existing]);
           }
-          await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_uploadAll).call(this, store, uploads, unsent, signal, deadline);
+          await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_uploadAll).call(this, store, uploads, unsent, signal);
         };
         try {
-          await settledOrAborted(push(), deadline);
+          await settledOrAborted(push(), signal);
           if (signal?.aborted && unsent.size > 0) {
             __classPrivateFieldGet(this, _SessionMemoryStores_log, "f").warn(`memory flush cut off part-way; ${unsent.size} of ${dirty.size} changed files had not finished uploading`, { memory_store_id: store.memoryStoreId });
           }
@@ -57349,13 +56306,13 @@ var init_memories = __esm({
           __classPrivateFieldGet(this, _SessionMemoryStores_log, "f").warn("memory flush failed", { memory_store_id: store.memoryStoreId, error: String(e) });
         }
       }, _SessionMemoryStores_recover = /** Rebuild a destroyed folder from the server; sends no deletes, no uploads. */
-      async function _SessionMemoryStores_recover2(store, reason, signal) {
+      async function _SessionMemoryStores_recover2(store, reason) {
         __classPrivateFieldGet(this, _SessionMemoryStores_log, "f").warn(`${reason}; re-downloading the memory store folder instead of syncing`, {
           root: store.files.root().path,
           memory_store_id: store.memoryStoreId
         });
         await store.files.createRoot();
-        await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_stampAndPull).call(this, store, signal);
+        await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_stampAndPull).call(this, store);
       }, _SessionMemoryStores_settleSent = function _SessionMemoryStores_settleSent2(store, remote) {
         for (const [rel2, sha] of store.sentShas) {
           if (remote.get(rel2)?.content_sha256 === sha)
@@ -57368,14 +56325,13 @@ var init_memories = __esm({
        * Every memory is needed here, so the listing carries the content — pages
        * cost far fewer round-trips than a request per memory.
        */
-      async function _SessionMemoryStores_stampAndPull2(store, signal) {
+      async function _SessionMemoryStores_stampAndPull2(store) {
         store.baseline = /* @__PURE__ */ new Map();
         store.sentShas.clear();
         store.pendingDeletes.clear();
-        store.toRestore.clear();
         await store.files.put(MARKER_PATH, `version ${MARKER_VERSION}
 ${store.memoryStoreId}`);
-        for await (const [rel2, item] of __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_listMemories).call(this, store.memoryStoreId, "full", signal)) {
+        for await (const [rel2, item] of __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_listMemories).call(this, store.memoryStoreId, "full")) {
           if (await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_write).call(this, store, rel2, item.content ?? "")) {
             store.baseline.set(rel2, item.content_sha256);
           }
@@ -57389,11 +56345,11 @@ ${store.memoryStoreId}`);
        * file to write, `remote` the listed memory whose content `#pullAll` will
        * fetch and write there.
        */
-      async function _SessionMemoryStores_syncPath2(store, rel2, remote, localSha, pulls, deletes, signal) {
-        const deadline = deletes.waiveWindow ? signal : void 0;
+      async function _SessionMemoryStores_syncPath2(store, rel2, remote, localSha, pulls) {
         const baseSha = store.baseline.get(rel2);
-        if (localSha !== void 0)
+        if (localSha !== void 0) {
           store.pendingDeletes.delete(rel2);
+        }
         if (!remote) {
           if (localSha === void 0) {
             store.pendingDeletes.delete(rel2);
@@ -57421,7 +56377,7 @@ ${store.memoryStoreId}`);
             return void 0;
           if (store.refusedShas.get(rel2) === localSha)
             return void 0;
-          return await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_upload).call(this, store, rel2, localSha, void 0, deadline);
+          return await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_upload).call(this, store, rel2, localSha, void 0);
         }
         const remoteSha = remote.content_sha256;
         const remoteChanged = remoteSha !== baseSha;
@@ -57433,12 +56389,8 @@ ${store.memoryStoreId}`);
               path: rel2,
               memory_store_id: store.memoryStoreId
             });
-          }
-          if (remoteChanged || store.toRestore.has(rel2)) {
             store.pendingDeletes.delete(rel2);
             pulls.push([rel2, remote]);
-          } else if (!store.readOnly) {
-            return await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_corroboratedDelete).call(this, store, rel2, remote, baseSha, deletes, signal);
           }
           return baseSha;
         }
@@ -57457,7 +56409,7 @@ ${store.memoryStoreId}`);
         if (localChanged) {
           if (store.refusedShas.get(rel2) === localSha)
             return remoteSha;
-          return await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_upload).call(this, store, rel2, localSha, remote, deadline) ?? remoteSha;
+          return await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_upload).call(this, store, rel2, localSha, remote) ?? remoteSha;
         }
         return remoteSha;
       }, _SessionMemoryStores_removeLocal = /**
@@ -57521,13 +56473,16 @@ ${store.memoryStoreId}`);
        * next sync retries. A 404 means the memory was deleted after the listing —
        * the next sync reconciles it.
        */
-      async function _SessionMemoryStores_pullAll2(store, pulls, signal) {
+      async function _SessionMemoryStores_pullAll2(store, pulls) {
         if (pulls.length === 0)
           return;
         const pullOne = async (rel2, listed) => {
           let item;
           try {
-            item = checkJSON(await __classPrivateFieldGet(this, _SessionMemoryStores_client, "f").beta.memoryStores.memories.retrieve(listed.id, { memory_store_id: store.memoryStoreId, view: "full" }, { signal }));
+            item = await __classPrivateFieldGet(this, _SessionMemoryStores_client, "f").beta.memoryStores.memories.retrieve(listed.id, {
+              memory_store_id: store.memoryStoreId,
+              view: "full"
+            });
           } catch (e) {
             if (isStatus(e, 404))
               return;
@@ -57540,7 +56495,6 @@ ${store.memoryStoreId}`);
           }
           if (await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_write).call(this, store, rel2, item.content ?? "")) {
             store.baseline.set(rel2, item.content_sha256);
-            store.toRestore.delete(rel2);
           }
         };
         const queue = pulls[Symbol.iterator]();
@@ -57551,19 +56505,19 @@ ${store.memoryStoreId}`);
         await Promise.all(Array.from({ length: Math.min(FETCH_CONCURRENCY, pulls.length) }, worker));
       }, _SessionMemoryStores_uploadAll = /**
        * Upload the given files, {@link UPLOAD_CONCURRENCY} at a time, taking each
-       * path off `unsent` as its upload returns, until `signal` aborts.
+       * path off `unsent` as its upload returns. No upload starts once `signal`
+       * aborts; the ones already in flight run to completion.
        */
-      async function _SessionMemoryStores_uploadAll2(store, uploads, unsent, signal, deadline) {
+      async function _SessionMemoryStores_uploadAll2(store, uploads, unsent, signal) {
         const queue = uploads[Symbol.iterator]();
         const worker = async () => {
           for (const [rel2, localSha, existing] of queue) {
             if (signal?.aborted)
               return;
-            const sha = await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_upload).call(this, store, rel2, localSha, existing, deadline);
+            const sha = await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_upload).call(this, store, rel2, localSha, existing);
+            unsent.delete(rel2);
             if (sha !== void 0)
               store.baseline.set(rel2, sha);
-            if (!deadline?.aborted)
-              unsent.delete(rel2);
           }
         };
         await Promise.all(Array.from({ length: Math.min(UPLOAD_CONCURRENCY, uploads.length) }, worker));
@@ -57573,55 +56527,48 @@ ${store.memoryStoreId}`);
        * {@link LIST_PAGE_SIZE} per page unless the caller needs `full` pages.
        * `memory_prefix` rollups and the reserved marker path are skipped.
        */
-      async function* _SessionMemoryStores_listMemories2(memoryStoreId, view, signal) {
+      async function* _SessionMemoryStores_listMemories2(memoryStoreId, view = "basic") {
         const limit3 = view === "basic" ? LIST_PAGE_SIZE : FULL_LIST_PAGE_SIZE;
-        const { memories } = __classPrivateFieldGet(this, _SessionMemoryStores_client, "f").beta.memoryStores;
-        const firstPage = await memories.list(memoryStoreId, { view, limit: limit3 }, { signal });
-        for await (const page of firstPage.iterPages()) {
-          checkJSON(page["body"]);
-          for (const item of page.data) {
-            if (item.type !== "memory")
-              continue;
-            const rel2 = item.path.replace(/^\/+/, "");
-            if (rel2 === MARKER_PATH) {
-              __classPrivateFieldGet(this, _SessionMemoryStores_log, "f").warn("the server listed the reserved marker path; skipping", {
-                path: item.path,
-                memory_store_id: memoryStoreId
-              });
-              continue;
-            }
-            yield [rel2, item];
+        for await (const item of __classPrivateFieldGet(this, _SessionMemoryStores_client, "f").beta.memoryStores.memories.list(memoryStoreId, { view, limit: limit3 })) {
+          if (item.type !== "memory")
+            continue;
+          const rel2 = item.path.replace(/^\/+/, "");
+          if (rel2 === MARKER_PATH) {
+            __classPrivateFieldGet(this, _SessionMemoryStores_log, "f").warn("the server listed the reserved marker path; skipping", {
+              path: item.path,
+              memory_store_id: memoryStoreId
+            });
+            continue;
           }
+          yield [rel2, item];
         }
       }, _SessionMemoryStores_upload = /**
        * Push one local file; `undefined` keeps the old baseline so the next pass retries.
        *
        * A refusal the server would repeat (400/413, the utf-8 gate) enters
        * `refusedShas`: warned once, retried only after the file changes.
-       *
-       * Only time aborts the request, because the server can still save an aborted
-       * one after the next pass has listed the store.
        */
-      async function _SessionMemoryStores_upload2(store, rel2, localSha, existing, deadline) {
+      async function _SessionMemoryStores_upload2(store, rel2, localSha, existing) {
         try {
           const data = await store.files.get(rel2);
           if (data === null)
             return void 0;
           const content = decodeUTF8(data);
           store.sentShas.set(rel2, crypto.createHash("sha256").update(content, "utf-8").digest("hex"));
-          const { memories } = __classPrivateFieldGet(this, _SessionMemoryStores_client, "f").beta.memoryStores;
-          const send = (signal) => existing ? memories.update(existing.id, {
+          const item = existing ? await __classPrivateFieldGet(this, _SessionMemoryStores_client, "f").beta.memoryStores.memories.update(existing.id, {
             memory_store_id: store.memoryStoreId,
             content,
             precondition: { type: "content_sha256", content_sha256: existing.content_sha256 }
-          }, { signal }) : memories.create(store.memoryStoreId, { path: "/" + rel2, content }, { signal });
-          const item = checkJSON(await withDeadline(MEMORY_FLUSH_TIMEOUT_MS, send, deadline));
+          }) : await __classPrivateFieldGet(this, _SessionMemoryStores_client, "f").beta.memoryStores.memories.create(store.memoryStoreId, {
+            path: "/" + rel2,
+            content
+          });
           store.refusedShas.delete(rel2);
           store.sentShas.delete(rel2);
           return item.content_sha256;
         } catch (e) {
           if (existing && isStatus(e, 404)) {
-            return await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_upload2).call(this, store, rel2, localSha, void 0, deadline);
+            return await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_upload2).call(this, store, rel2, localSha, void 0);
           }
           const permanent = e instanceof FileStoreError || isStatus(e, 400) || isStatus(e, 413);
           if (existing && isStatus(e, 409)) {
@@ -57642,17 +56589,17 @@ ${store.memoryStoreId}`);
           return void 0;
         }
       }, _SessionMemoryStores_corroboratedDelete = /** Send the server delete only after the wait, the cap, and a fresh re-check all clear. */
-      async function _SessionMemoryStores_corroboratedDelete2(store, rel2, remote, baseSha, deletes, signal) {
+      async function _SessionMemoryStores_corroboratedDelete2(store, rel2, remote, baseSha, deletes) {
         if (deletes.mode === "disabled") {
           deletes.suppressed++;
           return baseSha;
         }
         let firstAbsent = store.pendingDeletes.get(rel2);
         if (firstAbsent === void 0) {
-          firstAbsent = performance.now();
+          firstAbsent = Date.now();
           store.pendingDeletes.set(rel2, firstAbsent);
         }
-        if (!deletes.waiveWindow && performance.now() - firstAbsent < DELETE_CORROBORATION_MS) {
+        if (!deletes.waiveWindow && Date.now() - firstAbsent < DELETE_CORROBORATION_MS) {
           return baseSha;
         }
         let markerOk;
@@ -57680,14 +56627,17 @@ ${store.memoryStoreId}`);
           });
           return baseSha;
         }
-        const sha = await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_deleteRemote).call(this, store, rel2, remote, baseSha, signal);
+        const sha = await __classPrivateFieldGet(this, _SessionMemoryStores_instances, "m", _SessionMemoryStores_deleteRemote).call(this, store, rel2, remote, baseSha);
         if (sha === void 0) {
           store.pendingDeletes.delete(rel2);
         }
         return sha;
-      }, _SessionMemoryStores_deleteRemote = async function _SessionMemoryStores_deleteRemote2(store, rel2, remote, baseSha, signal) {
+      }, _SessionMemoryStores_deleteRemote = async function _SessionMemoryStores_deleteRemote2(store, rel2, remote, baseSha) {
         try {
-          await __classPrivateFieldGet(this, _SessionMemoryStores_client, "f").beta.memoryStores.memories.delete(remote.id, { memory_store_id: store.memoryStoreId, expected_content_sha256: baseSha }, { signal });
+          await __classPrivateFieldGet(this, _SessionMemoryStores_client, "f").beta.memoryStores.memories.delete(remote.id, {
+            memory_store_id: store.memoryStoreId,
+            expected_content_sha256: baseSha
+          });
         } catch (e) {
           if (isStatus(e, 404))
             return void 0;
@@ -57713,7 +56663,7 @@ ${store.memoryStoreId}`);
   }
 });
 
-// node_modules/@anthropic-ai/sdk/tools/agent-toolset/node.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/tools/agent-toolset/node.mjs
 var node_exports2 = {};
 __export(node_exports2, {
   BashSession: () => BashSession,
@@ -57737,13 +56687,13 @@ __export(node_exports2, {
 });
 import * as fs4 from "node:fs/promises";
 import * as fssync from "node:fs";
-import * as os2 from "node:os";
 import * as path4 from "node:path";
 import * as cp from "node:child_process";
 import * as crypto2 from "node:crypto";
 import * as readline from "node:readline";
-import { once } from "node:events";
-import { Worker } from "node:worker_threads";
+function resolveMaxBytes(configured) {
+  return configured === void 0 ? DEFAULT_MAX_FILE_BYTES : configured;
+}
 function rejectUnrestrictedPaths(value) {
   if (value === void 0)
     return;
@@ -57763,53 +56713,22 @@ async function resolvePath(ctx, p) {
   rejectUnrestrictedPaths(ctx.unrestrictedPaths);
   return confineToRoot(ctx.workdir, p, { allowedRoots: ctx.allowedRoots ?? [] });
 }
-async function readOnlyRootFor(ctx, target) {
-  const savedOutputDir = [...savedOutputDirs(ctx)].find((dir) => isWithinAnyCase(dir, target));
-  return savedOutputDir ?? containingRoot(ctx.readOnlyRoots ?? [], target, isWithinAnyCase);
+function readOnlyRootFor(ctx, target) {
+  return containingRoot(ctx.readOnlyRoots ?? [], target);
 }
-async function resolveReadablePath(ctx, p) {
-  const real = await canonicalize(path4.resolve(ctx.workdir, p)).catch(() => void 0);
-  if (real !== void 0 && [...savedOutputDirs(ctx)].some((dir) => isWithin(dir, real)))
-    return real;
-  return resolvePath(ctx, p);
-}
-function refusedBy(tool3, resolved) {
-  return resolved.catch((e) => {
-    throw e instanceof ToolError ? new ToolError(`${tool3}: ${e.message}`) : e;
-  });
-}
-function savedOutputDirs(ctx) {
-  let dirs = savedOutputDirsByContext.get(ctx);
-  if (!dirs)
-    savedOutputDirsByContext.set(ctx, dirs = /* @__PURE__ */ new Set());
-  return dirs;
-}
-async function openNamelessFile() {
-  const name = path4.join(os2.tmpdir(), `bash-output-${crypto2.randomUUID()}`);
-  const file = await fs4.open(name, "wx+", FILE_CREATE_MODE);
-  await fs4.rm(name, { force: true }).catch(() => {
-  });
-  return file;
-}
-function countLineBreaks(text2) {
-  let count2 = 0;
-  for (let at = text2.indexOf("\n"); at >= 0; at = text2.indexOf("\n", at + 1))
-    count2++;
-  return count2;
-}
-function startOf(text2, length) {
-  return text2.slice(0, Math.max(0, length)).replace(/[\ud800-\udbff]$/, "");
+function scrubbedShellEnv() {
+  const env = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (key.startsWith("ANTHROPIC_"))
+      continue;
+    env[key] = value;
+  }
+  return env;
 }
 function betaBashTool(ctx) {
   rejectUnrestrictedPaths(ctx.unrestrictedPaths);
-  const shells = /* @__PURE__ */ new Map();
-  const shellOf = (thread) => {
-    let shell = shells.get(thread?.key);
-    if (!shell)
-      shells.set(thread?.key, shell = new Shell(ctx));
-    thread?.signal.addEventListener("abort", shell.kill, { once: true });
-    return shell;
-  };
+  let session;
+  let tail2 = Promise.resolve();
   return betaTool({
     name: "bash",
     description: "Run a bash command in a persistent shell. State (cwd, env vars) persists across calls.",
@@ -57822,37 +56741,46 @@ function betaBashTool(ctx) {
       }
     },
     run: async ({ command, restart, timeout_ms }, context2) => {
-      const shell = shellOf(context2?._sessionThread);
-      const prev = shell.tail;
+      const prev = tail2;
       const gate = promiseWithResolvers();
-      shell.tail = gate.promise;
+      tail2 = gate.promise;
       try {
         await prev;
       } catch {
       }
       try {
-        context2?.signal?.throwIfAborted();
-        if (restart)
-          await shell.restart();
+        if (restart) {
+          session?.close();
+          session = void 0;
+        }
         if (!command) {
           if (restart)
             return "bash session restarted";
           throw new ToolError("bash: command is required");
         }
-        const timeoutMs = timeout_ms && timeout_ms > 0 ? Math.min(timeout_ms, BASH_TIMEOUT_MS) : BASH_TIMEOUT_MS;
-        return await shell.run(command, timeoutMs, context2?.signal);
-      } catch (e) {
-        if (e instanceof ToolError)
-          throw e;
-        throw new ToolError(`bash: ${e instanceof Error ? e.message : String(e)}`);
+        session ?? (session = new BashSession(ctx.workdir, ctx.env));
+        try {
+          const { output: output2, exitCode } = await session.exec(command, {
+            timeoutMs: timeout_ms ?? BASH_DEFAULT_TIMEOUT_MS,
+            signal: context2?.signal
+          });
+          if (exitCode !== 0)
+            throw new ToolError(output2 || `exit ${exitCode}`);
+          return output2;
+        } catch (e) {
+          if (e instanceof ToolError)
+            throw e;
+          session.close();
+          session = void 0;
+          throw new ToolError(`bash: ${e instanceof Error ? e.message : String(e)}`);
+        }
       } finally {
         gate.resolve();
       }
     },
-    close: async () => {
-      const killed = [...shells.values()].map((shell) => shell.kill());
-      shells.delete(void 0);
-      await Promise.all(killed);
+    close: () => {
+      session?.close();
+      session = void 0;
     }
   });
 }
@@ -57876,7 +56804,7 @@ function betaReadTool(ctx) {
     run: async ({ file_path, view_range }) => {
       if (!file_path)
         throw new ToolError("read: file_path is required");
-      const abs = await refusedBy("read", resolveReadablePath(ctx, file_path));
+      const abs = await resolvePath(ctx, file_path);
       if (view_range?.length && view_range.length !== 2) {
         throw new ToolError("read: view_range must be [start_line, end_line]");
       }
@@ -57886,7 +56814,7 @@ function betaReadTool(ctx) {
         if (!st.isFile()) {
           throw new ToolError(`read: ${file_path} is not a regular file`);
         }
-        const { maxFileBytes: limit3 = DEFAULT_MAX_READ_BYTES } = ctx;
+        const limit3 = resolveMaxBytes(ctx.maxFileBytes);
         if (limit3 !== null && st.size > limit3) {
           if (!view_range?.length) {
             throw new ToolError(`read: ${file_path} is ${st.size} bytes, exceeds ${limit3}-byte limit. Use the view_range parameter to read specific line ranges, e.g. view_range: [1, 500].`);
@@ -57939,7 +56867,7 @@ function betaWriteTool(ctx) {
     run: async ({ file_path, content }) => {
       if (!file_path)
         throw new ToolError("write: file_path is required");
-      const abs = await refusedBy("write", resolvePath(ctx, file_path));
+      const abs = await resolvePath(ctx, file_path);
       const ro = await readOnlyRootFor(ctx, abs);
       if (ro !== void 0) {
         throw new ToolError(`write: ${file_path} is inside read-only directory ${ro}`);
@@ -57974,18 +56902,18 @@ function betaEditTool(ctx) {
         throw new ToolError("edit: file_path is required");
       if (!old_string)
         throw new ToolError("edit: old_string is required");
-      const abs = await refusedBy("edit", resolvePath(ctx, file_path));
+      const abs = await resolvePath(ctx, file_path);
       const ro = await readOnlyRootFor(ctx, abs);
       if (ro !== void 0) {
         throw new ToolError(`edit: ${file_path} is inside read-only directory ${ro}`);
       }
-      const { maxFileBytes: limit3 = DEFAULT_MAX_FILE_BYTES } = ctx;
       let data;
       try {
         const st = await fs4.stat(abs);
         if (!st.isFile()) {
           throw new ToolError(`edit: ${file_path} is not a regular file`);
         }
+        const limit3 = resolveMaxBytes(ctx.maxFileBytes);
         if (limit3 !== null && st.size > limit3) {
           throw new ToolError(`edit: ${file_path} is ${st.size} bytes, exceeds ${limit3}-byte limit. The edit tool loads the whole file and cannot modify a file this large.`);
         }
@@ -57998,12 +56926,6 @@ function betaEditTool(ctx) {
       const count2 = data.split(old_string).length - 1;
       if (count2 === 0)
         throw new ToolError(`edit: old_string not found in ${file_path}`);
-      if (replace_all && count2 > 1 && limit3 !== null) {
-        const size2 = Buffer.byteLength(data) + count2 * (Buffer.byteLength(new_string) - Buffer.byteLength(old_string));
-        if (size2 > limit3) {
-          throw new ToolError(`edit: ${count2} replacements would make ${file_path} ${size2} bytes, exceeds ${limit3}-byte limit.`);
-        }
-      }
       let updated;
       if (replace_all) {
         updated = data.split(old_string).join(new_string);
@@ -58046,7 +56968,7 @@ function betaGlobTool(ctx) {
       if (patternCanAscend(pattern)) {
         throw new ToolError('glob: ".." is not permitted in the pattern');
       }
-      const root = searchPath ? await refusedBy("glob", resolvePath(ctx, searchPath)) : path4.resolve(ctx.workdir);
+      const root = searchPath ? await resolvePath(ctx, searchPath) : path4.resolve(ctx.workdir);
       const realRoot = searchPath ? root : await canonicalize(root);
       const matches = [];
       let remaining = WALK_MAX_ENTRIES;
@@ -58101,27 +57023,17 @@ function betaGrepTool(ctx) {
         throw new ToolError("grep: pattern is required");
       let searchPath = path4.resolve(ctx.workdir);
       if (p)
-        searchPath = await refusedBy("grep", resolveReadablePath(ctx, p));
-      const rg = await findExecutable("rg", [ctx.workdir, ...ctx.allowedRoots ?? []]);
+        searchPath = await resolvePath(ctx, p);
+      const rg = await findRg();
       return rg ? runRipgrep(rg, pattern, searchPath, context2?.signal) : runWalkGrep(pattern, searchPath, context2?.signal);
     }
   });
 }
 function runRipgrep(rg, pattern, searchPath, signal) {
   return new Promise((resolve11, reject) => {
-    const proc = cp.spawn(rg, ["--no-config", "-n", "--no-heading", "-e", pattern, "--", searchPath], {
-      // A link called `rg` may lead to a program that goes by the name it was started under.
-      argv0: "rg",
-      env: scrubbedShellEnv(),
+    const proc = cp.spawn(rg, ["-n", "--no-heading", "-e", pattern, "--", searchPath], {
       ...signal ? { signal } : {}
     });
-    proc.on("error", (e) => {
-      if (signal?.aborted)
-        return reject(new ToolError("grep: aborted"));
-      reject(new ToolError(`grep: rg failed: ${e.message}`));
-    });
-    if (proc.pid === void 0)
-      return;
     let out = "";
     let errOut = "";
     let truncated = false;
@@ -58148,6 +57060,11 @@ function runRipgrep(rg, pattern, searchPath, signal) {
         return resolve11("no matches");
       reject(new ToolError(`grep: rg failed: ${errOut || `exit ${code}`}`));
     });
+    proc.on("error", (e) => {
+      if (signal?.aborted)
+        return reject(new ToolError("grep: aborted"));
+      reject(new ToolError(`grep: rg failed: ${e.message}`));
+    });
   });
 }
 async function runWalkGrep(pattern, root, signal) {
@@ -58157,11 +57074,6 @@ async function runWalkGrep(pattern, root, signal) {
   } catch (e) {
     throw new ToolError(`grep: invalid regex: ${e instanceof Error ? e.message : String(e)}`);
   }
-  if (signal?.aborted)
-    throw new ToolError("grep: aborted");
-  const { done } = await grepSlots.next(signal ?? void 0);
-  if (done)
-    throw new ToolError("grep: aborted");
   const hits = [];
   let budget = GREP_OUTPUT_LIMIT;
   const push = (line) => {
@@ -58173,133 +57085,35 @@ async function runWalkGrep(pattern, root, signal) {
     hits.push(line);
     return true;
   };
-  const stop2 = new AbortController();
-  const unlink = linkAbort(signal, stop2);
-  const timer = setTimeout(() => stop2.abort(), GREP_TIMEOUT_MS);
-  const match2 = lineMatcher(re2, stop2.signal);
-  const grepPath = (rel2) => grepFile(path4.join(root, rel2), match2, push, stop2.signal);
-  const search = async () => {
-    const stat3 = await fs4.stat(root).catch(() => null);
-    return stat3?.isFile() ? grepPath("") : walk4(root, "", grepPath, stop2.signal);
-  };
-  try {
-    await Promise.race([search(), once(stop2.signal, "abort")]);
-    if (signal?.aborted)
-      throw new ToolError("grep: aborted");
-    if (stop2.signal.aborted) {
-      if (hits.length === 0)
-        throw new ToolError(`grep: timed out after ${GREP_TIMEOUT_MS / 1e3}s`);
-      hits.push(`[the search was cut short after ${GREP_TIMEOUT_MS} ms]`);
-    }
-  } finally {
-    clearTimeout(timer);
-    unlink();
-    stop2.abort();
-    grepSlots.push();
+  const stat3 = await fs4.stat(root).catch(() => null);
+  if (stat3?.isFile()) {
+    await grepFile(root, re2, push);
+  } else {
+    await walk4(root, "", (rel2) => grepFile(path4.join(root, rel2), re2, push), signal);
   }
+  if (signal?.aborted)
+    throw new ToolError("grep: aborted");
   if (hits.length === 0)
     return "no matches";
   return hits.join("\n");
 }
-async function grepFile(file, match2, push, signal) {
+async function grepFile(file, re2, push) {
   const stream2 = fssync.createReadStream(file, { encoding: "utf8" });
-  stream2.on("error", () => {
-  });
-  const rl = readline.createInterface({ input: stream2, crlfDelay: Infinity, signal });
-  stream2.on("data", (chunk) => {
-    if (chunk.includes("\0"))
-      rl.close();
-  });
-  try {
-    for await (const { numbers, lines } of lineBatches(rl)) {
-      const matched = await match2(lines);
-      for (const [i, line] of lines.entries()) {
-        if (matched[i] && !push(`${file}:${numbers[i]}:${line}`))
-          return false;
-      }
-      if (matched.length < lines.length)
-        break;
-    }
-  } finally {
-    rl.close();
-    stream2.destroy();
-  }
-  return true;
-}
-async function* lineBatches(input) {
+  const rl = readline.createInterface({ input: stream2, crlfDelay: Infinity });
   let i = 0;
-  let numbers = [];
-  let lines = [];
   try {
-    for await (const line of input) {
+    for await (const line of rl) {
       i++;
       if (line.length > GREP_MAX_LINE_LENGTH)
         continue;
-      numbers.push(i);
-      if (lines.push(line) < GREP_BATCH_LINES)
-        continue;
-      yield { numbers, lines };
-      numbers = [];
-      lines = [];
+      if (re2.test(line) && !push(`${file}:${i}:${line}`))
+        return false;
     }
   } catch {
+  } finally {
+    stream2.destroy();
   }
-  if (lines.length > 0)
-    yield { numbers, lines };
-}
-function lineMatcher(re2, signal) {
-  let reply = promiseWithResolvers();
-  const fail = (cause) => {
-    reply.promise.catch(() => {
-    });
-    reply.reject(Object.assign(new ToolError(`grep: search failed: ${cause.message}`), { cause }));
-  };
-  const start = async () => {
-    try {
-      const worker = new Worker(GREP_WORKER_SOURCE, {
-        eval: true,
-        workerData: re2.source,
-        // keep this process's credentials and preloads out of the thread
-        env: {},
-        execArgv: [],
-        // otherwise a thread that can't start leaks listeners on this process's streams
-        stdout: true,
-        stderr: true,
-        // the default stack is smaller than the main thread's, and V8 crashes compiling a deeply nested regex on it
-        resourceLimits: { stackSizeMb: 8 }
-      });
-      signal.addEventListener("abort", () => void worker.terminate(), { once: true });
-      worker.on("message", (matched) => {
-        reply.resolve(matched);
-        reply = promiseWithResolvers();
-      });
-      worker.on("error", fail);
-      worker.on("exit", (code) => fail(new AnthropicError(`worker exited with code ${code}`)));
-      await reply.promise;
-      return worker;
-    } catch {
-      return null;
-    }
-  };
-  let starting;
-  return async (lines) => {
-    if (signal.aborted)
-      return [];
-    const worker = await (starting ?? (starting = start()));
-    if (signal.aborted)
-      return [];
-    if (worker) {
-      worker.postMessage(lines);
-      return reply.promise;
-    }
-    const matched = [];
-    try {
-      for (const line of lines)
-        matched.push(re2.test(line));
-    } catch {
-    }
-    return matched;
-  };
+  return true;
 }
 async function walk4(root, rel2, fn, signal) {
   let remaining = WALK_MAX_ENTRIES;
@@ -58334,396 +57148,167 @@ async function walk4(root, rel2, fn, signal) {
   }
   await inner(rel2, 0);
 }
-var _BashSession_process, _BashSession_savedOutput, _BashProcess_instances, _BashProcess_proc, _BashProcess_group, _BashProcess_watchdog, _BashProcess_state, _BashProcess_running, _BashProcess_onExit, _BashProcess_killGroup, _RunningCommand_sentinel, _RunningCommand_streams, _CommandStream_instances, _CommandStream_sentinel, _CommandStream_held, _CommandStream_rest, _CommandStream_keep, _SavedOutput_liveDirs, _SavedOutput_dir, _SavedOutput_pending, _Shell_ctx, _Shell_savedOutput, _Shell_process, _LineRangeCollector_instances, _LineRangeCollector_filePath, _LineRangeCollector_startLine, _LineRangeCollector_endLine, _LineRangeCollector_start, _LineRangeCollector_end, _LineRangeCollector_limit, _LineRangeCollector_line, _LineRangeCollector_collected, _LineRangeCollector_collectedBytes, _LineRangeCollector_collect, _LineRangeCollector_overLimitError, BASH_OUTPUT_LIMIT, BASH_SAVED_OUTPUT_BYTES, BASH_TIMEOUT_MS, BASH_EXIT_DRAIN_MS, DEFAULT_MAX_FILE_BYTES, DEFAULT_MAX_READ_BYTES, READ_STREAM_CHUNK_BYTES, NEWLINE, GREP_OUTPUT_LIMIT, GREP_TIMEOUT_MS, GREP_MAX_LINE_LENGTH, GREP_BATCH_LINES, GREP_MAX_SEARCHES, GLOB_RESULT_LIMIT, BashTimeoutError, ANSI_RE, fsGlob, savedOutputDirsByContext, BashSession, BASH_SETUP, BashProcess, RunningCommand, CommandStream, SavedOutput, BASH_HOW_TO_RESTART, BASH_SHELL_GONE, BASH_COMMAND_NOT_RUN, Shell, LineRangeCollector, grepSlots, GREP_WORKER_SOURCE, WALK_MAX_DEPTH, WALK_MAX_ENTRIES;
+async function findRg() {
+  const dirs = (process.env["PATH"] ?? "").split(path4.delimiter);
+  for (const d of dirs) {
+    const candidate = path4.join(d, "rg");
+    try {
+      await fs4.access(candidate, fssync.constants.X_OK);
+      return candidate;
+    } catch {
+    }
+  }
+  return null;
+}
+var _BashSession_instances, _BashSession_proc, _BashSession_buf, _BashSession_truncated, _BashSession_closed, _BashSession_waiting, _BashSession_append, _LineRangeCollector_instances, _LineRangeCollector_filePath, _LineRangeCollector_startLine, _LineRangeCollector_endLine, _LineRangeCollector_start, _LineRangeCollector_end, _LineRangeCollector_limit, _LineRangeCollector_line, _LineRangeCollector_collected, _LineRangeCollector_collectedBytes, _LineRangeCollector_collect, _LineRangeCollector_overLimitError, BASH_OUTPUT_LIMIT, BASH_DEFAULT_TIMEOUT_MS, DEFAULT_MAX_FILE_BYTES, READ_STREAM_CHUNK_BYTES, NEWLINE, GREP_OUTPUT_LIMIT, GREP_MAX_LINE_LENGTH, GLOB_RESULT_LIMIT, BashTimeoutError, ANSI_RE, fsGlob, BashSession, LineRangeCollector, WALK_MAX_DEPTH, WALK_MAX_ENTRIES;
 var init_node2 = __esm({
-  "node_modules/@anthropic-ai/sdk/tools/agent-toolset/node.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/tools/agent-toolset/node.mjs"() {
     init_tslib();
     init_error();
     init_ToolError();
     init_json_schema();
-    init_abort();
-    init_async_queue();
     init_promise();
-    init_sleep();
     init_fs_util();
     init_skills();
     init_memories();
-    BASH_OUTPUT_LIMIT = 3e4;
-    BASH_SAVED_OUTPUT_BYTES = 32 * 1024 * 1024;
-    BASH_TIMEOUT_MS = 295e3;
-    BASH_EXIT_DRAIN_MS = 200;
+    BASH_OUTPUT_LIMIT = 100 * 1024;
+    BASH_DEFAULT_TIMEOUT_MS = 12e4;
     DEFAULT_MAX_FILE_BYTES = 256 * 1024;
-    DEFAULT_MAX_READ_BYTES = 11e4;
     READ_STREAM_CHUNK_BYTES = 64 * 1024;
     NEWLINE = Buffer.from("\n");
     GREP_OUTPUT_LIMIT = 100 * 1024;
-    GREP_TIMEOUT_MS = 6e4;
     GREP_MAX_LINE_LENGTH = 2e3;
-    GREP_BATCH_LINES = 1e3;
-    GREP_MAX_SEARCHES = 4;
     GLOB_RESULT_LIMIT = 200;
-    BashTimeoutError = /* @__PURE__ */ (() => {
-      class BashTimeoutError2 extends AnthropicError {
-        constructor(timeoutMs) {
-          super(`bash command timed out after ${timeoutMs}ms`);
-          this.timeoutMs = timeoutMs;
-        }
+    BashTimeoutError = class extends AnthropicError {
+      constructor(timeoutMs) {
+        super(`bash command timed out after ${timeoutMs}ms`);
+        this.name = "BashTimeoutError";
+        this.timeoutMs = timeoutMs;
       }
-      BashTimeoutError2._errorName = "BashTimeoutError";
-      return BashTimeoutError2;
-    })();
+    };
     ANSI_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
     fsGlob = fs4.glob;
-    savedOutputDirsByContext = /* @__PURE__ */ new WeakMap();
     BashSession = /* @__PURE__ */ (() => {
       class BashSession2 {
-        constructor(dir, env) {
-          _BashSession_process.set(this, void 0);
-          _BashSession_savedOutput.set(this, new SavedOutput(/* @__PURE__ */ new Set()));
-          __classPrivateFieldSet(this, _BashSession_process, new BashProcess(dir, env), "f");
-        }
-        /** Whether the underlying shell process has exited. */
-        get closed() {
-          return __classPrivateFieldGet(this, _BashSession_process, "f").closed;
-        }
-        /**
-         * Runs `command`, for at most 295 seconds by default. A timeout or an abort kills the shell and its
-         * background jobs. Output over 30,000 characters is cut, and ends with the path of a file that has the rest.
-         */
-        async exec(command, opts = {}) {
-          const { timeoutMs = BASH_TIMEOUT_MS, signal } = opts;
-          const { output: output2, exitCode, timedOut } = await __classPrivateFieldGet(this, _BashSession_process, "f").run(command, {
-            timeoutMs,
-            signal,
-            savedOutput: __classPrivateFieldGet(this, _BashSession_savedOutput, "f")
-          });
-          if (timedOut)
-            throw new BashTimeoutError(timeoutMs);
-          return { output: output2, exitCode };
-        }
-        /** Kills the shell and its background jobs. */
-        close() {
-          __classPrivateFieldGet(this, _BashSession_process, "f").close();
-          void __classPrivateFieldGet(this, _BashSession_savedOutput, "f").remove();
-        }
-      }
-      _BashSession_process = /* @__PURE__ */ new WeakMap(), _BashSession_savedOutput = /* @__PURE__ */ new WeakMap();
-      return BashSession2;
-    })();
-    BASH_SETUP = "exec 10>&- 11>&-; { exec 30>&10 31>&11; } >/dev/null 2>&1; exec >/dev/null 2>&1; command printf '\\0' >&31\n";
-    BashProcess = /* @__PURE__ */ (() => {
-      class BashProcess2 {
         constructor(dir, env = scrubbedShellEnv()) {
-          _BashProcess_instances.add(this);
-          _BashProcess_proc.set(this, void 0);
-          _BashProcess_group.set(this, void 0);
-          _BashProcess_watchdog.set(this, void 0);
-          _BashProcess_state.set(this, "live");
-          _BashProcess_running.set(this, void 0);
-          __classPrivateFieldSet(this, _BashProcess_proc, cp.spawn("/bin/bash", ["--noprofile", "--norc"], {
+          _BashSession_instances.add(this);
+          _BashSession_proc.set(this, void 0);
+          _BashSession_buf.set(this, "");
+          _BashSession_truncated.set(this, false);
+          _BashSession_closed.set(this, false);
+          _BashSession_waiting.set(this, null);
+          __classPrivateFieldSet(this, _BashSession_proc, cp.spawn("/bin/bash", ["--noprofile", "--norc"], {
             cwd: dir,
             // `env` is the full base environment (the scrubbed process env by
             // default, or the verbatim replacement from `AgentToolContext.env`).
-            // PS1/PS2/TERM are shell-control settings that are always applied so
+            // PS1/PS2/TERM are shell-control settings BashSession always applies so
             // the pipe-based sentinel exec parsing works — not part of the
-            // user-facing environment. HISTFILE keeps a nested shell off the user's history.
-            env: { ...env, PS1: "", PS2: "", TERM: "dumb", HISTFILE: "" },
-            stdio: "pipe",
+            // user-facing environment.
+            env: { ...env, PS1: "", PS2: "", TERM: "dumb" },
+            stdio: ["pipe", "pipe", "pipe"],
             detached: true
           }), "f");
-          __classPrivateFieldGet(this, _BashProcess_proc, "f").on("error", () => {
+          __classPrivateFieldGet(this, _BashSession_proc, "f").stdout.setEncoding("utf8");
+          __classPrivateFieldGet(this, _BashSession_proc, "f").stderr.setEncoding("utf8");
+          __classPrivateFieldGet(this, _BashSession_proc, "f").stdout.on("data", (d) => __classPrivateFieldGet(this, _BashSession_instances, "m", _BashSession_append).call(this, d));
+          __classPrivateFieldGet(this, _BashSession_proc, "f").stderr.on("data", (d) => __classPrivateFieldGet(this, _BashSession_instances, "m", _BashSession_append).call(this, d));
+          __classPrivateFieldGet(this, _BashSession_proc, "f").once("close", () => {
+            __classPrivateFieldSet(this, _BashSession_closed, true, "f");
+            const w = __classPrivateFieldGet(this, _BashSession_waiting, "f");
+            __classPrivateFieldSet(this, _BashSession_waiting, null, "f");
+            w?.resolve();
           });
-          __classPrivateFieldSet(this, _BashProcess_group, __classPrivateFieldGet(this, _BashProcess_proc, "f").pid, "f");
-          if (__classPrivateFieldGet(this, _BashProcess_group, "f") === void 0)
-            throw new AnthropicError(`could not start /bin/bash in ${dir}`);
-          __classPrivateFieldSet(this, _BashProcess_watchdog, cp.spawn("/bin/bash", ["--noprofile", "--norc", "-c", `read; kill -KILL -- -${__classPrivateFieldGet(this, _BashProcess_group, "f")}`], {
-            cwd: "/",
-            env: {},
-            stdio: ["pipe", "ignore", "ignore"],
-            detached: true
-          }).on("error", () => {
-          }), "f");
-          __classPrivateFieldGet(this, _BashProcess_proc, "f").stdout.setEncoding("utf8").on("data", (d) => __classPrivateFieldGet(this, _BashProcess_running, "f")?.append("stdout", d));
-          let isSetUp = false;
-          __classPrivateFieldGet(this, _BashProcess_proc, "f").stderr.setEncoding("utf8").on("data", (d) => {
-            const start = isSetUp ? 0 : d.indexOf("\0") + 1;
-            isSetUp || (isSetUp = start > 0);
-            if (isSetUp)
-              __classPrivateFieldGet(this, _BashProcess_running, "f")?.append("stderr", d.slice(start));
-          });
-          __classPrivateFieldGet(this, _BashProcess_proc, "f").stdin.on("error", () => {
-          });
-          __classPrivateFieldGet(this, _BashProcess_proc, "f").stdin.write(BASH_SETUP);
-          __classPrivateFieldGet(this, _BashProcess_proc, "f").once("exit", () => void __classPrivateFieldGet(this, _BashProcess_instances, "m", _BashProcess_onExit).call(this));
         }
+        /** Whether the underlying shell process has exited. */
         get closed() {
-          return __classPrivateFieldGet(this, _BashProcess_state, "f") !== "live";
+          return __classPrivateFieldGet(this, _BashSession_closed, "f");
         }
-        async run(command, opts) {
-          const { timeoutMs, signal } = opts;
-          if (this.closed)
+        async exec(command, opts = {}) {
+          if (__classPrivateFieldGet(this, _BashSession_closed, "f")) {
             throw new AnthropicError("bash session terminated");
+          }
+          const timeoutMs = opts.timeoutMs ?? BASH_DEFAULT_TIMEOUT_MS;
+          const signal = opts.signal;
           signal?.throwIfAborted();
-          const running = __classPrivateFieldSet(this, _BashProcess_running, new RunningCommand(), "f");
-          __classPrivateFieldGet(this, _BashProcess_proc, "f").stdin.write(running.script(command));
-          const wake = new AbortController();
-          const unlink = [linkAbort(signal, wake), linkAbort(running.done.signal, wake)];
-          await sleep(timeoutMs, wake.signal);
-          for (const cleanup of unlink)
-            cleanup();
-          await new Promise((resolve11) => setImmediate(resolve11));
-          const interrupted = !running.done.signal.aborted;
-          const aborted = interrupted && wake.signal.aborted;
-          if (interrupted) {
-            __classPrivateFieldGet(this, _BashProcess_instances, "m", _BashProcess_killGroup).call(this);
-            await sleep(BASH_EXIT_DRAIN_MS, running.done.signal);
-          }
-          __classPrivateFieldSet(this, _BashProcess_running, void 0, "f");
-          try {
-            if (__classPrivateFieldGet(this, _BashProcess_state, "f") === "closed")
-              throw new AnthropicError("bash session terminated");
-            if (interrupted)
-              this.close();
-            if (aborted)
-              throw signal.reason;
-            const exitCode = interrupted ? -1 : running.exitCode ?? __classPrivateFieldGet(this, _BashProcess_proc, "f").exitCode ?? -1;
-            const stderrEnd = interrupted ? `
-command timed out after ${timeoutMs / 1e3}s
-` : "";
-            const output2 = await running.output(exitCode, stderrEnd, opts.savedOutput);
-            return { output: output2, exitCode, timedOut: interrupted };
-          } finally {
-            await running.close();
-          }
-        }
-        close() {
-          if (__classPrivateFieldGet(this, _BashProcess_state, "f") === "closed")
-            return;
-          __classPrivateFieldSet(this, _BashProcess_state, "closed", "f");
-          __classPrivateFieldGet(this, _BashProcess_running, "f")?.done.abort();
-          __classPrivateFieldGet(this, _BashProcess_instances, "m", _BashProcess_killGroup).call(this);
-          for (const output2 of [__classPrivateFieldGet(this, _BashProcess_proc, "f").stdout, __classPrivateFieldGet(this, _BashProcess_proc, "f").stderr])
-            output2.unref();
-          __classPrivateFieldGet(this, _BashProcess_proc, "f").stdin.destroy();
-          __classPrivateFieldGet(this, _BashProcess_proc, "f").unref();
-        }
-      }
-      _BashProcess_proc = /* @__PURE__ */ new WeakMap(), _BashProcess_group = /* @__PURE__ */ new WeakMap(), _BashProcess_watchdog = /* @__PURE__ */ new WeakMap(), _BashProcess_state = /* @__PURE__ */ new WeakMap(), _BashProcess_running = /* @__PURE__ */ new WeakMap(), _BashProcess_instances = /* @__PURE__ */ new WeakSet(), _BashProcess_onExit = async function _BashProcess_onExit2() {
-        if (this.closed)
-          return;
-        __classPrivateFieldSet(this, _BashProcess_state, "exited", "f");
-        await Promise.race([once(__classPrivateFieldGet(this, _BashProcess_proc, "f"), "close").catch(() => {
-        }), sleep(BASH_EXIT_DRAIN_MS)]);
-        __classPrivateFieldGet(this, _BashProcess_instances, "m", _BashProcess_killGroup).call(this);
-        __classPrivateFieldGet(this, _BashProcess_running, "f")?.done.abort();
-      }, _BashProcess_killGroup = function _BashProcess_killGroup2() {
-        try {
-          if (__classPrivateFieldGet(this, _BashProcess_group, "f") !== void 0)
-            process.kill(-__classPrivateFieldGet(this, _BashProcess_group, "f"), "SIGKILL");
-        } catch {
-        }
-        __classPrivateFieldSet(this, _BashProcess_group, void 0, "f");
-        if (__classPrivateFieldGet(this, _BashProcess_watchdog, "f").pid !== void 0)
-          __classPrivateFieldGet(this, _BashProcess_watchdog, "f").kill("SIGKILL");
-      };
-      return BashProcess2;
-    })();
-    RunningCommand = /* @__PURE__ */ (() => {
-      class RunningCommand2 {
-        constructor() {
-          this.done = new AbortController();
-          _RunningCommand_sentinel.set(this, `__ANT_CMD_${crypto2.randomUUID()}_DONE__`);
-          _RunningCommand_streams.set(this, {
-            stdout: new CommandStream(__classPrivateFieldGet(this, _RunningCommand_sentinel, "f")),
-            stderr: new CommandStream(__classPrivateFieldGet(this, _RunningCommand_sentinel, "f"))
-          });
-        }
-        get exitCode() {
-          return __classPrivateFieldGet(this, _RunningCommand_streams, "f").stdout.status === void 0 ? void 0 : __classPrivateFieldGet(this, _RunningCommand_streams, "f").stderr.status;
-        }
-        script(command) {
-          const quoted = command.replace(/'/g, `'\\''`);
-          const evaluate = `\\builtin unset __ant_status; { \\builtin eval '{ :
-${quoted}
-
-}
-__ant_status=$?'; }`;
-          const run5 = `${evaluate} </dev/null >&30 2>&31; ! \\builtin : "\${__ant_status=$?}"`;
-          const status = "__ant_status=${__ant_status-$?}";
-          const report = `\\builtin printf '\\n%s%s%d\\n' ${__classPrivateFieldGet(this, _RunningCommand_sentinel, "f").slice(0, 8)} ${__classPrivateFieldGet(this, _RunningCommand_sentinel, "f").slice(8)}`;
-          return `${run5}
-${status} && ${report} "$__ant_status" >&31 && ${report} 0 >&30 || \\builtin exit
+          __classPrivateFieldSet(this, _BashSession_buf, "", "f");
+          __classPrivateFieldSet(this, _BashSession_truncated, false, "f");
+          const sentinel2 = `__ANT_CMD_${crypto2.randomUUID()}_DONE__`;
+          const sentinelSplit = `${sentinel2.slice(0, 8)}''${sentinel2.slice(8)}`;
+          const wrapped = `{ ${command}
+} </dev/null 2>&1; printf '\\n${sentinelSplit}%d\\n' $?
 `;
-        }
-        append(stream2, chunk) {
-          __classPrivateFieldGet(this, _RunningCommand_streams, "f")[stream2].append(chunk);
-          if (this.exitCode !== void 0)
-            this.done.abort();
-        }
-        async output(exitCode, stderrEnd, savedOutput) {
-          const { stdout, stderr } = __classPrivateFieldGet(this, _RunningCommand_streams, "f");
-          stdout.end();
-          stderr.end(stderrEnd);
-          const [first, second] = exitCode === 0 ? [stdout, stderr] : [stderr, stdout];
-          const separator = stderr.start ? "\n" : "";
-          const start = first.start + separator + second.start;
-          if (start.length <= BASH_OUTPUT_LIMIT)
-            return start.replace(ANSI_RE, "").replace(/\n+$/, "");
-          const kept = startOf(start, BASH_OUTPUT_LIMIT);
-          const cutLines = 1 + first.lineBreaks + separator.length + second.lineBreaks - countLineBreaks(kept);
-          const saved = await savedOutput.replace([first.texts(), [separator], second.texts()]);
-          return `${kept.replace(ANSI_RE, "")}
-
-... [${cutLines} lines truncated] ${saved}...`;
-        }
-        async close() {
-          await Promise.all([__classPrivateFieldGet(this, _RunningCommand_streams, "f").stdout.close(), __classPrivateFieldGet(this, _RunningCommand_streams, "f").stderr.close()]);
-        }
-      }
-      _RunningCommand_sentinel = /* @__PURE__ */ new WeakMap(), _RunningCommand_streams = /* @__PURE__ */ new WeakMap();
-      return RunningCommand2;
-    })();
-    CommandStream = /* @__PURE__ */ (() => {
-      class CommandStream2 {
-        constructor(sentinel2) {
-          _CommandStream_instances.add(this);
-          this.start = "";
-          this.lineBreaks = 0;
-          _CommandStream_sentinel.set(this, void 0);
-          _CommandStream_held.set(this, "");
-          _CommandStream_rest.set(this, void 0);
-          __classPrivateFieldSet(this, _CommandStream_sentinel, sentinel2, "f");
-        }
-        append(chunk) {
-          if (this.status !== void 0)
-            return;
-          const text2 = __classPrivateFieldGet(this, _CommandStream_held, "f") + chunk;
-          const match2 = new RegExp(`
-?${__classPrivateFieldGet(this, _CommandStream_sentinel, "f")}(\\d+)
-`).exec(text2);
-          const output2 = startOf(text2, match2?.index ?? text2.length - `
-${__classPrivateFieldGet(this, _CommandStream_sentinel, "f")}255`.length);
-          __classPrivateFieldGet(this, _CommandStream_instances, "m", _CommandStream_keep).call(this, output2);
-          __classPrivateFieldSet(this, _CommandStream_held, match2 ? "" : text2.slice(output2.length), "f");
-          if (match2)
-            this.status = Number(match2[1]);
-        }
-        end(last = "") {
-          __classPrivateFieldGet(this, _CommandStream_instances, "m", _CommandStream_keep).call(this, __classPrivateFieldGet(this, _CommandStream_held, "f") + last);
-        }
-        async *texts() {
-          yield this.start;
-          if (!__classPrivateFieldGet(this, _CommandStream_rest, "f"))
-            return;
-          await __classPrivateFieldGet(this, _CommandStream_rest, "f").written;
-          yield* (await __classPrivateFieldGet(this, _CommandStream_rest, "f").file).createReadStream({ start: 0, encoding: "utf8" });
-        }
-        async close() {
-          const rest = __classPrivateFieldGet(this, _CommandStream_rest, "f");
-          await rest?.written.finally(async () => (await rest.file).close()).catch(() => {
-          });
-        }
-      }
-      _CommandStream_sentinel = /* @__PURE__ */ new WeakMap(), _CommandStream_held = /* @__PURE__ */ new WeakMap(), _CommandStream_rest = /* @__PURE__ */ new WeakMap(), _CommandStream_instances = /* @__PURE__ */ new WeakSet(), _CommandStream_keep = function _CommandStream_keep2(text2) {
-        this.lineBreaks += countLineBreaks(text2);
-        if (this.start.length <= BASH_OUTPUT_LIMIT) {
-          this.start += text2;
-          return;
-        }
-        const rest = __classPrivateFieldSet(this, _CommandStream_rest, __classPrivateFieldGet(this, _CommandStream_rest, "f") ?? { file: openNamelessFile(), written: Promise.resolve(), bytes: 0 }, "f");
-        if (rest.bytes >= BASH_SAVED_OUTPUT_BYTES)
-          return;
-        rest.bytes += Buffer.byteLength(text2);
-        rest.written = rest.written.then(async () => (await rest.file).appendFile(text2));
-        rest.written.catch(() => this.close());
-      };
-      return CommandStream2;
-    })();
-    SavedOutput = /* @__PURE__ */ (() => {
-      class SavedOutput2 {
-        constructor(liveDirs) {
-          _SavedOutput_liveDirs.set(this, void 0);
-          _SavedOutput_dir.set(this, void 0);
-          _SavedOutput_pending.set(this, Promise.resolve());
-          __classPrivateFieldSet(this, _SavedOutput_liveDirs, liveDirs, "f");
-        }
-        /** Resolves with the sentence that names the file, which is empty if it could not be written. */
-        replace(parts2) {
-          let bytesLeft = BASH_SAVED_OUTPUT_BYTES;
-          async function* bytesThatFit() {
-            for (const part of parts2) {
-              for await (const text2 of part) {
-                const size2 = Buffer.byteLength(text2);
-                const room = Buffer.alloc(Math.min(size2, bytesLeft));
-                yield room.subarray(0, room.write(text2));
-                if ((bytesLeft -= size2) < 0)
-                  return;
-              }
+          __classPrivateFieldGet(this, _BashSession_proc, "f").stdin.write(wrapped);
+          if (__classPrivateFieldGet(this, _BashSession_buf, "f").indexOf(sentinel2) < 0) {
+            const { promise: sentinelSeen, resolve: resolve11 } = promiseWithResolvers();
+            __classPrivateFieldSet(this, _BashSession_waiting, { sentinel: sentinel2, resolve: resolve11 }, "f");
+            let timer;
+            let onAbort;
+            try {
+              await Promise.race([
+                sentinelSeen,
+                new Promise((_, reject) => {
+                  timer = setTimeout(() => reject(new BashTimeoutError(timeoutMs)), timeoutMs);
+                }),
+                new Promise((_, reject) => {
+                  if (!signal)
+                    return;
+                  onAbort = () => reject(signal.reason);
+                  signal.addEventListener("abort", onAbort, { once: true });
+                })
+              ]);
+            } finally {
+              if (timer)
+                clearTimeout(timer);
+              if (onAbort && signal)
+                signal.removeEventListener("abort", onAbort);
+              __classPrivateFieldSet(this, _BashSession_waiting, null, "f");
             }
           }
-          const saved = this.remove().then(async () => {
-            __classPrivateFieldSet(this, _SavedOutput_dir, await fs4.mkdtemp(path4.join(await fs4.realpath(os2.tmpdir()), "bash-output-")), "f");
-            __classPrivateFieldGet(this, _SavedOutput_liveDirs, "f").add(__classPrivateFieldGet(this, _SavedOutput_dir, "f"));
-            const file = path4.join(__classPrivateFieldGet(this, _SavedOutput_dir, "f"), `${crypto2.randomUUID()}.txt`);
-            await fs4.writeFile(file, bytesThatFit(), { flag: "wx", mode: FILE_CREATE_MODE });
-            const what = bytesLeft < 0 ? `First ${BASH_SAVED_OUTPUT_BYTES >> 20} MiB of output` : "Full output";
-            return `${what} saved to: ${file} \u2014 use read with view_range to read specific portions. `;
-          });
-          __classPrivateFieldSet(this, _SavedOutput_pending, saved.catch(() => {
-          }), "f");
-          return saved.catch(() => this.remove().then(() => ""));
+          const idx = __classPrivateFieldGet(this, _BashSession_buf, "f").indexOf(sentinel2);
+          if (idx < 0) {
+            throw new AnthropicError("bash session terminated");
+          }
+          const tail2 = __classPrivateFieldGet(this, _BashSession_buf, "f").slice(idx + sentinel2.length);
+          const m = tail2.match(/^(-?\d+)/);
+          const exitCode = m ? parseInt(m[1], 10) : -1;
+          let out = __classPrivateFieldGet(this, _BashSession_buf, "f").slice(0, idx).replace(ANSI_RE, "").replace(/\n+$/, "");
+          if (__classPrivateFieldGet(this, _BashSession_truncated, "f")) {
+            out = `[output truncated]
+${out}`;
+          }
+          return { output: out, exitCode };
         }
-        remove() {
-          const removed = __classPrivateFieldGet(this, _SavedOutput_pending, "f").then(async () => {
-            if (__classPrivateFieldGet(this, _SavedOutput_dir, "f") === void 0)
-              return;
-            __classPrivateFieldGet(this, _SavedOutput_liveDirs, "f").delete(__classPrivateFieldGet(this, _SavedOutput_dir, "f"));
-            await fs4.rm(__classPrivateFieldGet(this, _SavedOutput_dir, "f"), { recursive: true, force: true }).catch(() => {
-            });
-            __classPrivateFieldSet(this, _SavedOutput_dir, void 0, "f");
-          });
-          return __classPrivateFieldSet(this, _SavedOutput_pending, removed, "f");
-        }
-      }
-      _SavedOutput_liveDirs = /* @__PURE__ */ new WeakMap(), _SavedOutput_dir = /* @__PURE__ */ new WeakMap(), _SavedOutput_pending = /* @__PURE__ */ new WeakMap();
-      return SavedOutput2;
-    })();
-    BASH_HOW_TO_RESTART = "Call bash with restart set to true to start a new one. It starts in the original working directory, without the old shell's variables, activated environments and background jobs.";
-    BASH_SHELL_GONE = `[The shell is gone. ${BASH_HOW_TO_RESTART}]`;
-    BASH_COMMAND_NOT_RUN = `[This command did not run, because the shell is gone. ${BASH_HOW_TO_RESTART}]`;
-    Shell = /* @__PURE__ */ (() => {
-      class Shell2 {
-        constructor(ctx) {
-          this.tail = Promise.resolve();
-          _Shell_ctx.set(this, void 0);
-          _Shell_savedOutput.set(this, void 0);
-          _Shell_process.set(this, void 0);
-          this.kill = () => {
-            __classPrivateFieldGet(this, _Shell_process, "f")?.close();
-            return __classPrivateFieldGet(this, _Shell_savedOutput, "f").remove();
-          };
-          __classPrivateFieldSet(this, _Shell_ctx, ctx, "f");
-          __classPrivateFieldSet(this, _Shell_savedOutput, new SavedOutput(savedOutputDirs(ctx)), "f");
-        }
-        async run(command, timeoutMs, signal) {
-          const bash = __classPrivateFieldSet(this, _Shell_process, __classPrivateFieldGet(this, _Shell_process, "f") ?? new BashProcess(__classPrivateFieldGet(this, _Shell_ctx, "f").workdir, __classPrivateFieldGet(this, _Shell_ctx, "f").env), "f");
-          if (bash.closed)
-            throw new ToolError(BASH_COMMAND_NOT_RUN);
-          const savedOutput = __classPrivateFieldGet(this, _Shell_savedOutput, "f");
-          const { output: output2, exitCode } = await bash.run(command, { timeoutMs, signal, savedOutput });
-          const text2 = bash.closed ? `${output2 || "(no output)"}
-${BASH_SHELL_GONE}` : output2;
-          if (exitCode !== 0)
-            throw new ToolError(text2 || "(no output)");
-          return text2;
-        }
-        async restart() {
-          await this.kill();
-          __classPrivateFieldSet(this, _Shell_process, void 0, "f");
+        close() {
+          if (__classPrivateFieldGet(this, _BashSession_closed, "f"))
+            return;
+          __classPrivateFieldSet(this, _BashSession_closed, true, "f");
+          const w = __classPrivateFieldGet(this, _BashSession_waiting, "f");
+          __classPrivateFieldSet(this, _BashSession_waiting, null, "f");
+          w?.resolve();
+          __classPrivateFieldGet(this, _BashSession_proc, "f").stdout.destroy();
+          __classPrivateFieldGet(this, _BashSession_proc, "f").stderr.destroy();
+          __classPrivateFieldGet(this, _BashSession_proc, "f").stdin.destroy();
+          try {
+            process.kill(-__classPrivateFieldGet(this, _BashSession_proc, "f").pid, "SIGKILL");
+          } catch {
+            __classPrivateFieldGet(this, _BashSession_proc, "f").kill("SIGKILL");
+          }
+          __classPrivateFieldGet(this, _BashSession_proc, "f").unref();
         }
       }
-      _Shell_ctx = /* @__PURE__ */ new WeakMap(), _Shell_savedOutput = /* @__PURE__ */ new WeakMap(), _Shell_process = /* @__PURE__ */ new WeakMap();
-      return Shell2;
+      _BashSession_proc = /* @__PURE__ */ new WeakMap(), _BashSession_buf = /* @__PURE__ */ new WeakMap(), _BashSession_truncated = /* @__PURE__ */ new WeakMap(), _BashSession_closed = /* @__PURE__ */ new WeakMap(), _BashSession_waiting = /* @__PURE__ */ new WeakMap(), _BashSession_instances = /* @__PURE__ */ new WeakSet(), _BashSession_append = function _BashSession_append2(d) {
+        __classPrivateFieldSet(this, _BashSession_buf, __classPrivateFieldGet(this, _BashSession_buf, "f") + d, "f");
+        if (__classPrivateFieldGet(this, _BashSession_buf, "f").length > BASH_OUTPUT_LIMIT) {
+          __classPrivateFieldSet(this, _BashSession_buf, __classPrivateFieldGet(this, _BashSession_buf, "f").slice(__classPrivateFieldGet(this, _BashSession_buf, "f").length - BASH_OUTPUT_LIMIT), "f");
+          __classPrivateFieldSet(this, _BashSession_truncated, true, "f");
+        }
+        if (__classPrivateFieldGet(this, _BashSession_waiting, "f") && __classPrivateFieldGet(this, _BashSession_buf, "f").indexOf(__classPrivateFieldGet(this, _BashSession_waiting, "f").sentinel) >= 0) {
+          const w = __classPrivateFieldGet(this, _BashSession_waiting, "f");
+          __classPrivateFieldSet(this, _BashSession_waiting, null, "f");
+          w.resolve();
+        }
+      };
+      return BashSession2;
     })();
     LineRangeCollector = /* @__PURE__ */ (() => {
       class LineRangeCollector2 {
@@ -58787,58 +57372,163 @@ ${BASH_SHELL_GONE}` : output2;
       };
       return LineRangeCollector2;
     })();
-    grepSlots = new AsyncQueue();
-    for (let i = 0; i < GREP_MAX_SEARCHES; i++)
-      grepSlots.push();
-    GREP_WORKER_SOURCE = `
-const { parentPort, workerData } = require('node:worker_threads');
-let re;
-parentPort.on('message', (lines) => {
-  re ??= new RegExp(workerData);
-  const matched = [];
-  try {
-    for (const line of lines) matched.push(re.test(line));
-  } catch {}
-  parentPort.postMessage(matched);
-});
-parentPort.postMessage([]);
-`;
     WALK_MAX_DEPTH = 40;
     WALK_MAX_ENTRIES = 5e4;
   }
 });
 
-// node_modules/@anthropic-ai/sdk/lib/environments/worker.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/environments/worker.mjs
 function hasMemoryStore(session) {
   return session.resources.some((r) => r.type === "memory_store");
 }
-var _EnvironmentWorker_instances, _EnvironmentWorker_maxConcurrentCalls, _EnvironmentWorker_signal, _EnvironmentWorker_handlePolled, _WorkItemRun_instances, _WorkItemRun_options, _WorkItemRun_sessionId, _WorkItemRun_hasSessionsToken, _WorkItemRun_client, _WorkItemRun_logger, _WorkItemRun_logFields, _WorkItemRun_serveSession, _WorkItemRun_readSession, _WorkItemRun_memoryStoresFor, _WorkItemRun_runTools, _WorkItemRun_saveAndRemoveMemory, _WorkItemRun_saveWithinTimeout, _BackgroundSaves_controller, _BackgroundSaves_waiting, _BackgroundSaves_last, EnvironmentWorker, READ_BACKOFF_START_MS, READ_BACKOFF_CAP_MS, WorkItemRun, BackgroundSaves;
+function sessionsTokenFromSecret(secret) {
+  if (!secret)
+    return null;
+  let parsed;
+  try {
+    const normalized = secret.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "=");
+    parsed = JSON.parse(decodeUTF8(fromBase64(padded)));
+  } catch {
+    return null;
+  }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed))
+    return null;
+  const token = parsed.sessions_token;
+  return typeof token === "string" && token !== "" ? token : null;
+}
+async function withTimeout(p, ms) {
+  let timer;
+  try {
+    return await Promise.race([
+      p.then(() => false, () => false),
+      new Promise((resolve11) => {
+        timer = setTimeout(() => resolve11(true), ms);
+      })
+    ]);
+  } finally {
+    if (timer !== void 0)
+      clearTimeout(timer);
+  }
+}
+async function forceStop(client, work, log, requestOptions) {
+  try {
+    await client.beta.environments.work.stop(
+      work.id,
+      { environment_id: work.environment_id, force: true },
+      // Caller's headers pass through; the helper-tag header is on the scoped
+      // sub-client's default_headers via copyClientForHelper, so no per-call
+      // re-stamping needed.
+      { ...requestOptions, headers: buildHeaders([requestOptions?.headers]) }
+    );
+  } catch (e) {
+    if (!isStatus(e, 409)) {
+      log.error("force-stop on exit failed", { work_id: work.id, error: String(e) });
+    }
+  }
+}
+function serverLeaseState(e) {
+  let node = e instanceof APIError ? e.error : void 0;
+  for (const key of ["error", "details", "current_state"]) {
+    if (!isObj(node))
+      return {};
+    node = node[key];
+  }
+  return isObj(node) ? node : {};
+}
+async function heartbeatLoop(client, work, lease, logger, requestOptions, onLeaseTtl) {
+  let intervalMs = HEARTBEAT_DEFAULT_MS;
+  let ttlMs = HEARTBEAT_TTL_DEFAULT_MS;
+  let lastSuccessMs = Date.now();
+  let last = NO_HEARTBEAT_SENTINEL;
+  const beat = async () => {
+    const beatCtrl = new AbortController();
+    const detach = linkAbort(lease.signal, beatCtrl);
+    const cutoff = setTimeout(() => beatCtrl.abort(), intervalMs);
+    try {
+      const resp = await client.beta.environments.work.heartbeat(work.id, { environment_id: work.environment_id, expected_last_heartbeat: last }, { ...requestOptions, headers: buildHeaders([requestOptions?.headers]), signal: beatCtrl.signal });
+      lastSuccessMs = Date.now();
+      last = resp.last_heartbeat;
+      if (resp.ttl_seconds > 0) {
+        ttlMs = resp.ttl_seconds * 1e3;
+        intervalMs = Math.max(1e3, Math.min(ttlMs / 2, HEARTBEAT_DEFAULT_MS));
+        onLeaseTtl?.(ttlMs);
+      }
+      if (resp.state === "stopping" || resp.state === "stopped") {
+        logger.info("heartbeat signals shutdown", { work_id: work.id, state: resp.state });
+        lease.finish("heartbeat_stop");
+      }
+      if (!resp.lease_extended) {
+        logger.warn("lease not extended, shutting down", { work_id: work.id });
+        lease.finish("heartbeat_stop");
+      }
+    } catch (e) {
+      lease.signal.throwIfAborted();
+      if (isStatus(e, 412)) {
+        const server = serverLeaseState(e);
+        logger.error("lease lost: heartbeat precondition failed", {
+          work_id: work.id,
+          server_state: server["state"],
+          server_ttl_seconds: server["ttl_seconds"],
+          server_last_heartbeat: server["last_heartbeat"]
+        });
+        lease.finish("lease_lost");
+        return;
+      }
+      if (isFatal4xx(e)) {
+        logger.error("permanent heartbeat failure", { work_id: work.id, error: String(e) });
+        lease.finish("heartbeat_rejected");
+        throw e;
+      }
+      if (Date.now() - lastSuccessMs > ttlMs) {
+        logger.error("lease assumed lost: no successful heartbeat in ttl", {
+          work_id: work.id,
+          ttl_ms: ttlMs,
+          error: String(e)
+        });
+        lease.finish("assumed_lost");
+        return;
+      }
+      logger.warn("transient heartbeat failure", { work_id: work.id, error: String(e) });
+    } finally {
+      clearTimeout(cutoff);
+      detach();
+    }
+  };
+  await beat();
+  while (!lease.signal.aborted) {
+    await sleep(intervalMs, lease.signal);
+    lease.signal.throwIfAborted();
+    await beat();
+  }
+}
+var _EnvironmentWorker_instances, _EnvironmentWorker_signal, _EnvironmentWorker_handleItem, _Lease_ctrl, _Lease_endReason, HEARTBEAT_DEFAULT_MS, HEARTBEAT_TTL_DEFAULT_MS, NO_HEARTBEAT_SENTINEL, EnvironmentWorker, Lease;
 var init_worker = __esm({
-  "node_modules/@anthropic-ai/sdk/lib/environments/worker.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/environments/worker.mjs"() {
     init_tslib();
     init_error();
     init_log();
+    init_base64();
+    init_bytes();
     init_env();
     init_sleep();
     init_backoff();
     init_abort();
+    init_values();
     init_headers();
     init_tracing();
     init_SessionToolRunner();
     init_poller();
     init_helper_client();
-    init_check_json();
-    init_lease();
-    init_sessions_token();
-    init_stop2();
-    init_max_concurrent_calls();
     init_tracing2();
     init_sync_interval();
+    HEARTBEAT_DEFAULT_MS = 3e4;
+    HEARTBEAT_TTL_DEFAULT_MS = 9e4;
+    NO_HEARTBEAT_SENTINEL = "NO_HEARTBEAT";
     EnvironmentWorker = /* @__PURE__ */ (() => {
       class EnvironmentWorker2 {
         constructor(opts) {
           _EnvironmentWorker_instances.add(this);
-          _EnvironmentWorker_maxConcurrentCalls.set(this, void 0);
           _EnvironmentWorker_signal.set(this, void 0);
           if (opts.unrestrictedPaths !== void 0) {
             throw new AnthropicError("The `unrestrictedPaths` option you passed to EnvironmentWorker (or client.beta.environments.work.worker()) is no longer supported. The worker's file tools (read, write, edit, glob, grep) are now always confined to `workdir` plus the session's memory folders. Remove `unrestrictedPaths` from your options; to let the file tools reach any other directory, add it to `AgentToolContext.allowedRoots` from a `tools` factory.");
@@ -58850,8 +57540,6 @@ var init_worker = __esm({
           this.workdir = opts.workdir ?? process.cwd();
           this.maxFileBytes = opts.maxFileBytes;
           this.maxIdleMs = opts.maxIdleMs;
-          checkMaxConcurrentCalls(opts.maxConcurrentCalls);
-          __classPrivateFieldSet(this, _EnvironmentWorker_maxConcurrentCalls, opts.maxConcurrentCalls, "f");
           if (opts.memorySyncIntervalMs != null) {
             checkMemorySyncInterval(opts.memorySyncIntervalMs, "memorySyncIntervalMs");
           }
@@ -58879,27 +57567,33 @@ var init_worker = __esm({
             ...this.workerId !== void 0 ? { workerId: this.workerId } : {},
             ...externalSignal ? { signal: externalSignal } : {},
             ...this.requestOptions !== void 0 ? { requestOptions: this.requestOptions } : {},
+            // The per-item handler stops or releases every work item on exit; let it
+            // be the single owner of `work.stop` rather than double-posting from the
+            // poller.
             autoStop: false
           });
           for await (const work of poller) {
             const workSpan = poller._workSpan;
             try {
-              await withEnvironmentWorkSpan(this.client, workSpan, poller.signal, () => __classPrivateFieldGet(this, _EnvironmentWorker_instances, "m", _EnvironmentWorker_handlePolled).call(this, work, poller));
+              await withEnvironmentWorkSpan(this.client, workSpan, poller.signal, () => __classPrivateFieldGet(this, _EnvironmentWorker_instances, "m", _EnvironmentWorker_handleItem).call(this, work, environmentKey, poller.signal, workSpan));
             } catch (e) {
+              if (poller.signal?.aborted)
+                throw e;
               loggerFor(this.client).error("work item failed", { work_id: work.id, error: String(e) });
             }
           }
         }
         /**
-         * Service a single, already-claimed work item without the poll loop: claim the
-         * item with a first heartbeat, build the per-session {@link AgentToolContext}
-         * (workdir from this worker's options), download the skills of the agent and its
-         * subagents (`setupSkills`), run a {@link SessionToolRunner} for the session while
-         * keeping the lease, and force-stop the work item on exit (whether the runner finishes
-         * normally, throws, or the API signals shutdown), unless the lease was lost.
-         * A failure after the lease was lost is logged and not thrown.
+         * Service a single, already-claimed work item without the poll loop: build the
+         * per-session {@link AgentToolContext} (workdir from this worker's options),
+         * download the session agent's skills (`setupSkills`), run a
+         * {@link SessionToolRunner} for the session while heartbeating the work-item
+         * lease, and force-stop the work item on exit (whether the runner finishes
+         * normally, throws, or the API signals shutdown). The one
+         * exception is a lost lease: the item then belongs to the queue or another
+         * worker and is left alone.
          *
-         * Use this when something else does the claiming — e.g. an `ant beta:worker poll
+         * Use this when something else does the claiming — e.g. a `worker poll
          * --on-work` script that hands an already-claimed item to a fresh process. The
          * work id / environment id / session id each fall back to `ANTHROPIC_WORK_ID` /
          * `ANTHROPIC_ENVIRONMENT_ID` / `ANTHROPIC_SESSION_ID` (the env vars that
@@ -58914,10 +57608,7 @@ var init_worker = __esm({
          * environment key resolved. Throws `SessionMemoryError` when the
          * session has memory stores attached but they cannot be mounted — the work
          * item carried no sessions token (unless `memorySyncIntervalMs` turned
-         * memory off), or a store failed to download. When the session has already
-         * terminated, which includes an archived one, nothing is downloaded, no tools
-         * run, and `SessionMemoryError` is not thrown. Throws an `APIError` when the
-         * API refuses the first heartbeat or a read of the session permanently.
+         * memory off), or a store failed to download.
          *
          * `workSecret` is the work item's per-item `secret` payload from the poll
          * response, falling back to `ANTHROPIC_WORK_SECRET`; unlike the others it is
@@ -58926,10 +57617,10 @@ var init_worker = __esm({
          * calls; when absent (or undecodable) those calls use the environment key.
          */
         async handleItem(opts) {
-          const workId = opts?.workId || readEnv("ANTHROPIC_WORK_ID");
-          const environmentId = opts?.environmentId || readEnv("ANTHROPIC_ENVIRONMENT_ID");
-          const sessionId = opts?.sessionId || readEnv("ANTHROPIC_SESSION_ID");
-          const environmentKey = opts?.environmentKey || this.environmentKey || readEnv("ANTHROPIC_ENVIRONMENT_KEY");
+          const workId = opts?.workId ?? readEnv("ANTHROPIC_WORK_ID");
+          const environmentId = opts?.environmentId ?? readEnv("ANTHROPIC_ENVIRONMENT_ID");
+          const sessionId = opts?.sessionId ?? readEnv("ANTHROPIC_SESSION_ID");
+          const environmentKey = (opts?.environmentKey ?? this.environmentKey ?? readEnv("ANTHROPIC_ENVIRONMENT_KEY")) || void 0;
           const workSecret = opts?.workSecret || readEnv("ANTHROPIC_WORK_SECRET") || null;
           if (!workId) {
             throw new AnthropicError("handleItem: workId is required \u2014 pass it or set ANTHROPIC_WORK_ID");
@@ -58949,235 +57640,180 @@ var init_worker = __esm({
             secret: workSecret,
             data: { type: "session", id: sessionId }
           };
-          const itemRun = new WorkItemRun({
-            worker: this,
-            maxConcurrentCalls: __classPrivateFieldGet(this, _EnvironmentWorker_maxConcurrentCalls, "f"),
-            work,
-            environmentKey,
-            signal: opts?.signal ?? __classPrivateFieldGet(this, _EnvironmentWorker_signal, "f")
-          });
-          await itemRun.handle();
+          await __classPrivateFieldGet(this, _EnvironmentWorker_instances, "m", _EnvironmentWorker_handleItem).call(this, work, environmentKey, opts?.signal ?? __classPrivateFieldGet(this, _EnvironmentWorker_signal, "f"));
         }
       }
-      _EnvironmentWorker_maxConcurrentCalls = /* @__PURE__ */ new WeakMap(), _EnvironmentWorker_signal = /* @__PURE__ */ new WeakMap(), _EnvironmentWorker_instances = /* @__PURE__ */ new WeakSet(), _EnvironmentWorker_handlePolled = async function _EnvironmentWorker_handlePolled2(work, poller) {
-        const itemRun = new WorkItemRun({
-          worker: this,
-          maxConcurrentCalls: __classPrivateFieldGet(this, _EnvironmentWorker_maxConcurrentCalls, "f"),
-          work,
-          environmentKey: poller.environmentKey,
-          signal: poller.signal
+      _EnvironmentWorker_signal = /* @__PURE__ */ new WeakMap(), _EnvironmentWorker_instances = /* @__PURE__ */ new WeakSet(), _EnvironmentWorker_handleItem = /**
+       * The per-item body shared by {@link EnvironmentWorker.run}'s poll loop and
+       * {@link EnvironmentWorker.handleItem}: run a {@link SessionToolRunner} for the
+       * work item's session while heartbeating its lease, force-stopping on exit
+       * unless the lease was lost. Non-session work items are ignored.
+       *
+       * When the poll response carried a per-item `secret` (a short-lived payload
+       * scoped to this work item), the sessions token extracted from it is
+       * preferred over `environmentKey` as the Bearer credential for those
+       * per-item calls; a missing/undecodable secret falls back to
+       * `environmentKey` unchanged.
+       */
+      async function _EnvironmentWorker_handleItem2(work, environmentKey, externalSignal, workSpan) {
+        const log = loggerFor(this.client);
+        const sessionsToken = sessionsTokenFromSecret(work.secret);
+        const itemCredential = sessionsToken ?? environmentKey;
+        if (itemCredential === void 0) {
+          throw new AnthropicError("handleItem: the work item carried a secret payload but no sessions token could be extracted, and there is no environment key to fall back to; the poller must issue a secret whose payload carries `sessions_token`, or provide the environment key (pass it, construct the worker with it, or set ANTHROPIC_ENVIRONMENT_KEY)");
+        }
+        if (work.secret && sessionsToken === null) {
+          log.warn("work item carried a secret payload but no sessions token could be extracted; falling back to the environment key", { work_id: work.id });
+        }
+        const sessionClient = copyClientForHelper(this.client, {
+          authToken: itemCredential,
+          helper: "environments-worker"
         });
+        const sessionId = work.data.id;
+        const ctrl = new AbortController();
+        const detachExternal = linkAbort(externalSignal, ctrl);
+        const lease = new Lease(ctrl);
+        const agentToolset = await Promise.resolve().then(() => (init_node2(), node_exports2));
+        let leaseTtlMs;
+        let runner;
+        const heartbeatPromise = heartbeatLoop(sessionClient, work, lease, log, this.requestOptions, (ttlMs) => {
+          leaseTtlMs = ttlMs;
+          runner?._setSendRetryWindow(ttlMs);
+        }).catch((e) => {
+          if (!ctrl.signal.aborted)
+            log.error("heartbeat loop failed", { work_id: work.id, error: String(e) });
+          ctrl.abort();
+        });
+        let cleanupSkills = async () => {
+        };
+        let stores;
+        let cleanEnd = false;
         try {
-          await itemRun.handle();
+          if (work.data.type !== "session") {
+            log.debug("skipping non-session work item", { work_id: work.id, type: work.data.type });
+            return;
+          }
+          const session = await sessionClient.beta.sessions.retrieve(sessionId);
+          if (sessionsToken === null && this.memorySyncIntervalMs !== null && hasMemoryStore(session)) {
+            throw new agentToolset.SessionMemoryError(`cannot mount the session's memories: the work item carried no sessions token (work_id=${work.id}, session_id=${sessionId}); the memory endpoints reject the environment key, so the poller must issue a per-item \`secret\` carrying \`sessions_token\`, or set \`memorySyncIntervalMs: null\` to run without memory`);
+          }
+          const ctx = {
+            workdir: this.workdir,
+            // The scoped sub-client, not the parent: the skill download
+            // `setupSkills` performs for this session rides the same per-item
+            // credential as every other per-item call.
+            client: sessionClient,
+            session,
+            ...this.maxFileBytes !== void 0 ? { maxFileBytes: this.maxFileBytes } : {}
+          };
+          try {
+            cleanupSkills = await agentToolset.setupSkills(ctx);
+          } catch (e) {
+            log.warn("skill setup failed", { session_id: sessionId, work_id: work.id, error: String(e) });
+          }
+          if (sessionsToken !== null && this.memorySyncIntervalMs !== null) {
+            stores = new agentToolset.SessionMemoryStores(sessionClient, {
+              workdir: this.workdir,
+              ...this.memorySyncIntervalMs !== void 0 ? { syncIntervalMs: this.memorySyncIntervalMs } : {},
+              syncDeletions: this.memorySyncDeletions
+            });
+            await stores.download(session);
+            ctx.allowedRoots = stores.roots;
+            ctx.readOnlyRoots = stores.readOnlyRoots;
+          } else {
+            log.debug("memory stores disabled for this item", { work_id: work.id });
+          }
+          const tools = typeof this.tools === "function" ? this.tools(ctx) : this.tools ?? agentToolset.betaAgentToolset20260401(ctx);
+          runner = new SessionToolRunner(sessionId, {
+            client: sessionClient,
+            tools,
+            ...this.maxIdleMs !== void 0 ? { maxIdleMs: this.maxIdleMs } : {},
+            ...this.requestOptions !== void 0 ? { requestOptions: this.requestOptions } : {},
+            signal: ctrl.signal
+          });
+          if (leaseTtlMs !== void 0)
+            runner._setSendRetryWindow(leaseTtlMs);
+          for await (const _ of runner) {
+            if (stores)
+              await stores.syncIfDue();
+          }
+          cleanEnd = !ctrl.signal.aborted;
         } finally {
-          if (itemRun.lease.lost.aborted)
-            guardTracing(this.client, () => poller._workSpan?.end());
+          try {
+            await cleanupSkills().catch((e) => {
+              log.warn("skill cleanup failed", { session_id: sessionId, work_id: work.id, error: String(e) });
+            });
+          } finally {
+            if (stores) {
+              const boundMs = agentToolset.MEMORY_FLUSH_TIMEOUT_MS;
+              if (cleanEnd) {
+                const finishCutOff = await withTimeout(stores.finish(), boundMs);
+                if (finishCutOff) {
+                  log.warn(`final memory sync cut off after ${boundMs}ms; the flush that follows still uploads changed files`, { session_id: sessionId, work_id: work.id });
+                }
+              }
+              const flushBound = new AbortController();
+              const flushCutOff = await withTimeout(stores.flushWrites(flushBound.signal), boundMs);
+              if (flushCutOff) {
+                flushBound.abort();
+                log.warn(`memory flush cut off after ${boundMs}ms; changed files it had not uploaded yet are not saved`, { session_id: sessionId, work_id: work.id });
+              }
+              await stores.dispose().catch((e) => {
+                log.warn("memory store cleanup failed", {
+                  session_id: sessionId,
+                  work_id: work.id,
+                  error: String(e)
+                });
+              });
+            }
+          }
+          lease.finish("runner_done");
+          detachExternal();
+          await heartbeatPromise;
+          if (lease.lost) {
+            log.info("lease lost; released without stopping it", { session_id: sessionId, work_id: work.id });
+          } else {
+            await forceStop(sessionClient, work, log, this.requestOptions);
+          }
+          if (lease.lost || lease.rejected)
+            guardTracing(this.client, () => workSpan?.end());
         }
       };
       return EnvironmentWorker2;
     })();
-    READ_BACKOFF_START_MS = 1e3;
-    READ_BACKOFF_CAP_MS = 8e3;
-    WorkItemRun = /* @__PURE__ */ (() => {
-      class WorkItemRun2 {
-        constructor(options) {
-          _WorkItemRun_instances.add(this);
-          _WorkItemRun_options.set(this, void 0);
-          _WorkItemRun_sessionId.set(this, void 0);
-          _WorkItemRun_hasSessionsToken.set(this, void 0);
-          _WorkItemRun_client.set(this, void 0);
-          _WorkItemRun_logger.set(this, void 0);
-          _WorkItemRun_logFields.set(this, void 0);
-          const { worker, work, environmentKey } = options;
-          const sessionsToken = sessionsTokenFromSecret(work.secret);
-          const itemCredential = sessionsToken ?? environmentKey;
-          if (itemCredential === void 0) {
-            throw new AnthropicError("the work secret carries no sessions token and no environment key is set \u2014 provide a work secret whose payload carries a sessions token, or provide the environment key");
-          }
-          __classPrivateFieldSet(this, _WorkItemRun_logger, loggerFor(worker.client), "f");
-          if (work.secret && sessionsToken === null) {
-            __classPrivateFieldGet(this, _WorkItemRun_logger, "f").warn("work item carried a secret payload but no sessions token could be extracted; falling back to the environment key", { work_id: work.id });
-          }
-          __classPrivateFieldSet(this, _WorkItemRun_options, options, "f");
-          __classPrivateFieldSet(this, _WorkItemRun_sessionId, work.data.type === "session" ? work.data.id : void 0, "f");
-          __classPrivateFieldSet(this, _WorkItemRun_hasSessionsToken, sessionsToken !== null, "f");
-          const scoped = copyClientForHelper(worker.client, {
-            authToken: itemCredential,
-            helper: "environments-worker"
-          });
-          __classPrivateFieldSet(this, _WorkItemRun_client, scoped.withOptions({
-            defaultHeaders: buildHeaders([scoped._options.defaultHeaders, worker.requestOptions?.headers])
-          }), "f");
-          __classPrivateFieldSet(this, _WorkItemRun_logFields, { session_id: __classPrivateFieldGet(this, _WorkItemRun_sessionId, "f"), work_id: work.id }, "f");
-          this.lease = new Lease(__classPrivateFieldGet(this, _WorkItemRun_client, "f"), work, worker.requestOptions);
+    Lease = /* @__PURE__ */ (() => {
+      class Lease2 {
+        constructor(ctrl) {
+          _Lease_ctrl.set(this, void 0);
+          _Lease_endReason.set(this, void 0);
+          __classPrivateFieldSet(this, _Lease_ctrl, ctrl, "f");
         }
-        async handle() {
-          await this.lease.holdDuring((stopSignal) => __classPrivateFieldGet(this, _WorkItemRun_instances, "m", _WorkItemRun_serveSession).call(this, stopSignal), __classPrivateFieldGet(this, _WorkItemRun_options, "f").signal);
+        get signal() {
+          return __classPrivateFieldGet(this, _Lease_ctrl, "f").signal;
+        }
+        finish(reason) {
+          __classPrivateFieldSet(this, _Lease_endReason, __classPrivateFieldGet(this, _Lease_endReason, "f") ?? reason, "f");
+          __classPrivateFieldGet(this, _Lease_ctrl, "f").abort();
+        }
+        /** True once the item belongs to the queue or another worker. */
+        get lost() {
+          return __classPrivateFieldGet(this, _Lease_endReason, "f") === "lease_lost" || __classPrivateFieldGet(this, _Lease_endReason, "f") === "assumed_lost";
+        }
+        /** True once the API rejected a heartbeat for good, so the worker cannot keep the lease. */
+        get rejected() {
+          return __classPrivateFieldGet(this, _Lease_endReason, "f") === "heartbeat_rejected";
         }
       }
-      _WorkItemRun_options = /* @__PURE__ */ new WeakMap(), _WorkItemRun_sessionId = /* @__PURE__ */ new WeakMap(), _WorkItemRun_hasSessionsToken = /* @__PURE__ */ new WeakMap(), _WorkItemRun_client = /* @__PURE__ */ new WeakMap(), _WorkItemRun_logger = /* @__PURE__ */ new WeakMap(), _WorkItemRun_logFields = /* @__PURE__ */ new WeakMap(), _WorkItemRun_instances = /* @__PURE__ */ new WeakSet(), _WorkItemRun_serveSession = async function _WorkItemRun_serveSession2(stopSignal) {
-        const { worker } = __classPrivateFieldGet(this, _WorkItemRun_options, "f");
-        const sessionId = __classPrivateFieldGet(this, _WorkItemRun_sessionId, "f");
-        if (sessionId === void 0) {
-          __classPrivateFieldGet(this, _WorkItemRun_logger, "f").info("skipping a work item that is not for a session", __classPrivateFieldGet(this, _WorkItemRun_logFields, "f"));
-          return;
-        }
-        const toolset = await Promise.resolve().then(() => (init_node2(), node_exports2));
-        let cleanupSkills = async () => {
-        };
-        let memory;
-        let cleanEnd = false;
-        try {
-          const session = await __classPrivateFieldGet(this, _WorkItemRun_instances, "m", _WorkItemRun_readSession).call(this, sessionId, stopSignal);
-          if (session.status === "terminated") {
-            __classPrivateFieldGet(this, _WorkItemRun_logger, "f").info("skipping the work item of a terminated session", __classPrivateFieldGet(this, _WorkItemRun_logFields, "f"));
-            return;
-          }
-          const ctx = {
-            workdir: worker.workdir,
-            client: __classPrivateFieldGet(this, _WorkItemRun_client, "f"),
-            session,
-            ...worker.maxFileBytes !== void 0 ? { maxFileBytes: worker.maxFileBytes } : {}
-          };
-          memory = __classPrivateFieldGet(this, _WorkItemRun_instances, "m", _WorkItemRun_memoryStoresFor).call(this, session, toolset);
-          if (memory) {
-            await memory.download(session, stopSignal);
-            ctx.allowedRoots = memory.roots;
-            ctx.readOnlyRoots = memory.readOnlyRoots;
-          }
-          try {
-            cleanupSkills = await toolset.setupSkills(ctx, stopSignal);
-          } catch (e) {
-            __classPrivateFieldGet(this, _WorkItemRun_logger, "f").warn("skill setup failed", { ...__classPrivateFieldGet(this, _WorkItemRun_logFields, "f"), error: String(e) });
-          }
-          if (stopSignal.aborted)
-            return;
-          const tools = worker.tools ?? toolset.betaAgentToolset20260401;
-          const itemTools = typeof tools === "function" ? tools(ctx) : tools;
-          await __classPrivateFieldGet(this, _WorkItemRun_instances, "m", _WorkItemRun_runTools).call(this, sessionId, itemTools, memory, toolset, stopSignal);
-          cleanEnd = !stopSignal.aborted;
-        } catch (e) {
-          if (!stopSignal.aborted)
-            throw e;
-          __classPrivateFieldGet(this, _WorkItemRun_logger, "f").info("work item interrupted", { ...__classPrivateFieldGet(this, _WorkItemRun_logFields, "f"), error: String(e) });
-        } finally {
-          await cleanupSkills();
-          if (memory)
-            await __classPrivateFieldGet(this, _WorkItemRun_instances, "m", _WorkItemRun_saveAndRemoveMemory).call(this, memory, cleanEnd, toolset);
-        }
-      }, _WorkItemRun_readSession = async function _WorkItemRun_readSession2(sessionId, signal) {
-        const read = (signal2) => __classPrivateFieldGet(this, _WorkItemRun_client, "f").beta.sessions.retrieve(sessionId, {}, { ...__classPrivateFieldGet(this, _WorkItemRun_options, "f").worker.requestOptions, signal: signal2 });
-        for (let attempt = 0; ; attempt++) {
-          try {
-            return checkJSON(await withDeadline(WORK_REQUEST_TIMEOUT_MS, read, signal));
-          } catch (e) {
-            if (isFatal4xx(e) || signal.aborted)
-              throw e;
-          }
-          const delayMs = backoff(attempt, READ_BACKOFF_START_MS, READ_BACKOFF_CAP_MS);
-          await sleep(jitter(delayMs / 2, delayMs), signal);
-        }
-      }, _WorkItemRun_memoryStoresFor = function _WorkItemRun_memoryStoresFor2(session, toolset) {
-        const { worker, work } = __classPrivateFieldGet(this, _WorkItemRun_options, "f");
-        if (worker.memorySyncIntervalMs === null)
-          return void 0;
-        if (!__classPrivateFieldGet(this, _WorkItemRun_hasSessionsToken, "f")) {
-          if (!hasMemoryStore(session))
-            return void 0;
-          throw new toolset.SessionMemoryError(`cannot mount the session's memories: the work item carried no sessions token (work_id=${work.id}, session_id=${__classPrivateFieldGet(this, _WorkItemRun_sessionId, "f")}); the memory endpoints reject the environment key, so the poller must issue a per-item \`secret\` carrying \`sessions_token\`, or set \`memorySyncIntervalMs: null\` to run without memory`);
-        }
-        return new toolset.SessionMemoryStores(__classPrivateFieldGet(this, _WorkItemRun_client, "f"), {
-          workdir: worker.workdir,
-          ...worker.memorySyncIntervalMs !== void 0 ? { syncIntervalMs: worker.memorySyncIntervalMs } : {},
-          syncDeletions: worker.memorySyncDeletions
-        });
-      }, _WorkItemRun_runTools = async function _WorkItemRun_runTools2(sessionId, tools, memory, { MEMORY_FLUSH_TIMEOUT_MS: MEMORY_FLUSH_TIMEOUT_MS2 }, stopSignal) {
-        const { worker, maxConcurrentCalls } = __classPrivateFieldGet(this, _WorkItemRun_options, "f");
-        const runner = new SessionToolRunner(sessionId, {
-          client: __classPrivateFieldGet(this, _WorkItemRun_client, "f"),
-          tools,
-          ...worker.maxIdleMs !== void 0 ? { maxIdleMs: worker.maxIdleMs } : {},
-          ...maxConcurrentCalls !== void 0 ? { maxConcurrentCalls } : {},
-          ...worker.requestOptions !== void 0 ? { requestOptions: worker.requestOptions } : {},
-          signal: stopSignal
-        });
-        const saves = new BackgroundSaves(stopSignal);
-        const sync = async (serving) => memory?.syncIfDue(serving);
-        const flush = (serving) => withDeadline(MEMORY_FLUSH_TIMEOUT_MS2, async (deadline) => {
-          const stop2 = new AbortController();
-          const unlink = [linkAbort(serving, stop2), linkAbort(deadline, stop2)];
-          await memory?.flushWrites(stop2.signal, deadline);
-          for (const cleanup of unlink)
-            cleanup();
-        });
-        runner._worker = {
-          sendRetryWindowMs: () => this.lease.ttlMs,
-          leaseLost: this.lease.lost,
-          onIdle: () => saves.add(flush),
-          // A stopped call can have moved memory files away and not put them back.
-          onCallStopped: async () => memory?.restoreMissing()
-        };
-        try {
-          for await (const _ of runner)
-            saves.add(sync);
-        } finally {
-          await saves.interrupt();
-        }
-      }, _WorkItemRun_saveAndRemoveMemory = async function _WorkItemRun_saveAndRemoveMemory2(memory, cleanEnd, { MEMORY_FLUSH_TIMEOUT_MS: MEMORY_FLUSH_TIMEOUT_MS2 }) {
-        if (cleanEnd) {
-          await __classPrivateFieldGet(this, _WorkItemRun_instances, "m", _WorkItemRun_saveWithinTimeout).call(this, (signal) => memory.finish(signal), MEMORY_FLUSH_TIMEOUT_MS2, {
-            name: "final memory sync",
-            ifCutOff: "the flush that follows still uploads changed files"
-          });
-        }
-        await __classPrivateFieldGet(this, _WorkItemRun_instances, "m", _WorkItemRun_saveWithinTimeout).call(this, (signal) => memory.flushWrites(signal), MEMORY_FLUSH_TIMEOUT_MS2, {
-          name: "memory flush",
-          ifCutOff: "changed files it had not uploaded yet are not saved"
-        });
-        await memory.dispose();
-      }, _WorkItemRun_saveWithinTimeout = async function _WorkItemRun_saveWithinTimeout2(save, timeoutMs, { name, ifCutOff }) {
-        await withDeadline(timeoutMs, async (signal) => {
-          await save(signal);
-          if (signal.aborted) {
-            __classPrivateFieldGet(this, _WorkItemRun_logger, "f").warn(`${name} cut off after ${timeoutMs}ms; ${ifCutOff}`, __classPrivateFieldGet(this, _WorkItemRun_logFields, "f"));
-          }
-        });
-      };
-      return WorkItemRun2;
-    })();
-    BackgroundSaves = /* @__PURE__ */ (() => {
-      class BackgroundSaves2 {
-        constructor(stopSignal) {
-          _BackgroundSaves_controller.set(this, new AbortController());
-          _BackgroundSaves_waiting.set(this, /* @__PURE__ */ new Set());
-          _BackgroundSaves_last.set(this, Promise.resolve());
-          linkAbort(stopSignal, __classPrivateFieldGet(this, _BackgroundSaves_controller, "f"));
-        }
-        add(save) {
-          if (__classPrivateFieldGet(this, _BackgroundSaves_waiting, "f").has(save))
-            return;
-          __classPrivateFieldGet(this, _BackgroundSaves_waiting, "f").add(save);
-          __classPrivateFieldSet(this, _BackgroundSaves_last, __classPrivateFieldGet(this, _BackgroundSaves_last, "f").then(async () => {
-            __classPrivateFieldGet(this, _BackgroundSaves_waiting, "f").delete(save);
-            if (!__classPrivateFieldGet(this, _BackgroundSaves_controller, "f").signal.aborted)
-              await save(__classPrivateFieldGet(this, _BackgroundSaves_controller, "f").signal);
-          }), "f");
-        }
-        async interrupt() {
-          __classPrivateFieldGet(this, _BackgroundSaves_controller, "f").abort();
-          await __classPrivateFieldGet(this, _BackgroundSaves_last, "f");
-        }
-      }
-      _BackgroundSaves_controller = /* @__PURE__ */ new WeakMap(), _BackgroundSaves_waiting = /* @__PURE__ */ new WeakMap(), _BackgroundSaves_last = /* @__PURE__ */ new WeakMap();
-      return BackgroundSaves2;
+      _Lease_ctrl = /* @__PURE__ */ new WeakMap(), _Lease_endReason = /* @__PURE__ */ new WeakMap();
+      return Lease2;
     })();
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/environments/work.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/environments/work.mjs
 var BetaHeartbeatPreconditionFailedError, Work;
 var init_work = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/environments/work.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/environments/work.mjs"() {
     init_resource();
     init_error();
     init_pagination();
@@ -59195,14 +57831,12 @@ var init_work = __esm({
     Work = /* @__PURE__ */ (() => {
       class Work2 extends APIResource {
         /**
-         * Retrieve detailed information about a specific work item.
+         * Note: these endpoints are called automatically by the pre-built environment
+         * worker provided in the SDKs and CLI, for orchestrating sessions with self-hosted
+         * sandbox environments. They are included here as a reference; you do not need to
+         * invoke them directly.
          *
-         * This endpoint accepts a Claude API key. It rejects the environment key and the
-         * work item's `secret`. On
-         * [Claude Platform on AWS](https://platform.claude.com/docs/en/build-with-claude/claude-platform-on-aws)
-         * or
-         * [Claude Models on Google Cloud (Anthropic managed)](https://platform.claude.com/docs/en/build-with-claude/claude-models-on-google-cloud/anthropic-managed),
-         * use that platform's credentials instead.
+         * Retrieve detailed information about a specific work item.
          *
          * @throws {ClaudeCodeKeyCreatorNotMemberError}
          * @throws {OrganizationOnHoldError}
@@ -59234,14 +57868,12 @@ var init_work = __esm({
           });
         }
         /**
-         * Update work item metadata with merge semantics.
+         * Note: these endpoints are called automatically by the pre-built environment
+         * worker provided in the SDKs and CLI, for orchestrating sessions with self-hosted
+         * sandbox environments. They are included here as a reference; you do not need to
+         * invoke them directly.
          *
-         * This endpoint accepts a Claude API key. It rejects the environment key and the
-         * work item's `secret`. On
-         * [Claude Platform on AWS](https://platform.claude.com/docs/en/build-with-claude/claude-platform-on-aws)
-         * or
-         * [Claude Models on Google Cloud (Anthropic managed)](https://platform.claude.com/docs/en/build-with-claude/claude-models-on-google-cloud/anthropic-managed),
-         * use that platform's credentials instead.
+         * Update work item metadata with merge semantics.
          *
          * @throws {ClaudeCodeKeyCreatorNotMemberError}
          * @throws {BetaInvalidMetadataError}
@@ -59276,14 +57908,12 @@ var init_work = __esm({
           });
         }
         /**
-         * List work items in an environment.
+         * Note: these endpoints are called automatically by the pre-built environment
+         * worker provided in the SDKs and CLI, for orchestrating sessions with self-hosted
+         * sandbox environments. They are included here as a reference; you do not need to
+         * invoke them directly.
          *
-         * This endpoint accepts the environment key as a bearer token. It rejects a Claude
-         * API key. On
-         * [Claude Platform on AWS](https://platform.claude.com/docs/en/build-with-claude/claude-platform-on-aws)
-         * or
-         * [Claude Models on Google Cloud (Anthropic managed)](https://platform.claude.com/docs/en/build-with-claude/claude-models-on-google-cloud/anthropic-managed),
-         * use that platform's credentials instead.
+         * List work items in an environment.
          *
          * @example
          * ```ts
@@ -59448,6 +58078,11 @@ var init_work = __esm({
           });
         }
         /**
+         * Note: these endpoints are called automatically by the pre-built environment
+         * worker provided in the SDKs and CLI, for orchestrating sessions with self-hosted
+         * sandbox environments. They are included here as a reference; you do not need to
+         * invoke them directly.
+         *
          * Stop a work item, initiating graceful or forced shutdown.
          *
          * @throws {ClaudeCodeKeyCreatorNotMemberError}
@@ -59482,8 +58117,8 @@ var init_work = __esm({
         }
         /**
          * Continuously claim work from a self-hosted environment, ack each item,
-         * and yield it. Force-stops the item when the consumer's loop body returns
-         * or when iteration ends.
+         * and yield it. Posts `stop` automatically when the consumer's loop body
+         * returns or when iteration ends.
          *
          * @example
          * ```ts
@@ -59511,10 +58146,10 @@ var init_work = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/environments/environments.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/environments/environments.mjs
 var BetaEnvironmentArchivedError, BetaInvalidConfigTypeChangeError, BetaInvalidMetadataError, BetaEnvironmentCreateDisabledError, BetaEnvironmentUpdateDisabledError, BetaEnvironmentNotFoundError, Environments;
 var init_environments2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/environments/environments.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/environments/environments.mjs"() {
     init_resource();
     init_work();
     init_work();
@@ -59780,10 +58415,10 @@ var init_environments2 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/memory-stores/memories.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/memory-stores/memories.mjs
 var Memories;
 var init_memories2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/memory-stores/memories.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/memory-stores/memories.mjs"() {
     init_resource();
     init_pagination();
     init_headers();
@@ -59959,10 +58594,10 @@ var init_memories2 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/memory-stores/memory-versions.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/memory-stores/memory-versions.mjs
 var MemoryVersions;
 var init_memory_versions = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/memory-stores/memory-versions.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/memory-stores/memory-versions.mjs"() {
     init_resource();
     init_pagination();
     init_headers();
@@ -60085,10 +58720,10 @@ var init_memory_versions = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/memory-stores/memory-stores.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/memory-stores/memory-stores.mjs
 var MemoryStores;
 var init_memory_stores = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/memory-stores/memory-stores.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/memory-stores/memory-stores.mjs"() {
     init_resource();
     init_memories2();
     init_memories2();
@@ -60285,10 +58920,10 @@ var init_memory_stores = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/internal/decoders/jsonl.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/decoders/jsonl.mjs
 var JSONLDecoder;
 var init_jsonl = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/decoders/jsonl.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/decoders/jsonl.mjs"() {
     init_error();
     init_shims();
     init_line();
@@ -60326,7 +58961,7 @@ var init_jsonl = __esm({
             }
             throw new AnthropicError(`Attempted to iterate over a response with no body`);
           }
-          return new JSONLDecoder2(iterBody(response.body), controller, response);
+          return new JSONLDecoder2(ReadableStreamToAsyncIterable(response.body), controller, response);
         }
       }
       return JSONLDecoder2;
@@ -60334,17 +58969,17 @@ var init_jsonl = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/error.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/error.mjs
 var init_error2 = __esm({
-  "node_modules/@anthropic-ai/sdk/error.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/error.mjs"() {
     init_error();
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/messages/batches.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/messages/batches.mjs
 var Batches;
 var init_batches = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/messages/batches.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/messages/batches.mjs"() {
     init_resource();
     init_pagination();
     init_headers();
@@ -60366,7 +59001,6 @@ var init_batches = __esm({
        * @throws {ClaudeCodeKeyCreatorNotMemberError}
        * @throws {CMEKKeyDisabledError}
        * @throws {OrganizationOnHoldError}
-       * @throws {WorkspaceHumanReviewDisabledError}
        * @throws {EnforcedSpendLimitReachedError}
        *
        * @example
@@ -60395,7 +59029,7 @@ var init_batches = __esm({
           ...options,
           headers: buildHeaders([
             {
-              ...betas?.toString() != null ? { "anthropic-beta": betas?.toString() } : void 0,
+              "anthropic-beta": [...betas ?? [], "message-batches-2024-09-24"].toString(),
               ...user_profile_id != null ? { "anthropic-user-profile-id": user_profile_id } : void 0,
               ...workspace_id != null ? { "anthropic-workspace-id": workspace_id } : void 0
             },
@@ -60435,7 +59069,7 @@ var init_batches = __esm({
           ...options,
           headers: buildHeaders([
             {
-              ...betas?.toString() != null ? { "anthropic-beta": betas?.toString() } : void 0,
+              "anthropic-beta": [...betas ?? [], "message-batches-2024-09-24"].toString(),
               ...workspace_id != null ? { "anthropic-workspace-id": workspace_id } : void 0
             },
             options?.headers
@@ -60472,7 +59106,7 @@ var init_batches = __esm({
           ...options,
           headers: buildHeaders([
             {
-              ...betas?.toString() != null ? { "anthropic-beta": betas?.toString() } : void 0,
+              "anthropic-beta": [...betas ?? [], "message-batches-2024-09-24"].toString(),
               ...workspace_id != null ? { "anthropic-workspace-id": workspace_id } : void 0
             },
             options?.headers
@@ -60510,7 +59144,7 @@ var init_batches = __esm({
           ...options,
           headers: buildHeaders([
             {
-              ...betas?.toString() != null ? { "anthropic-beta": betas?.toString() } : void 0,
+              "anthropic-beta": [...betas ?? [], "message-batches-2024-09-24"].toString(),
               ...workspace_id != null ? { "anthropic-workspace-id": workspace_id } : void 0
             },
             options?.headers
@@ -60553,7 +59187,7 @@ var init_batches = __esm({
           ...options,
           headers: buildHeaders([
             {
-              ...betas?.toString() != null ? { "anthropic-beta": betas?.toString() } : void 0,
+              "anthropic-beta": [...betas ?? [], "message-batches-2024-09-24"].toString(),
               ...workspace_id != null ? { "anthropic-workspace-id": workspace_id } : void 0
             },
             options?.headers
@@ -60599,8 +59233,8 @@ var init_batches = __esm({
           ...options,
           headers: buildHeaders([
             {
+              "anthropic-beta": [...betas ?? [], "message-batches-2024-09-24"].toString(),
               Accept: "application/binary",
-              ...betas?.toString() != null ? { "anthropic-beta": betas?.toString() } : void 0,
               ...workspace_id != null ? { "anthropic-workspace-id": workspace_id } : void 0
             },
             options?.headers
@@ -60618,10 +59252,10 @@ var init_batches = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/internal/constants.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/constants.mjs
 var MODEL_NONSTREAMING_TOKENS;
 var init_constants = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/constants.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/constants.mjs"() {
     MODEL_NONSTREAMING_TOKENS = {
       "claude-opus-4@20250514": 8192,
       "anthropic.claude-opus-4-1-20250805-v1:0": 8192,
@@ -60630,38 +59264,7 @@ var init_constants = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/internal/data/deprecated-models.mjs
-var DEPRECATED_MODELS;
-var init_deprecated_models = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/data/deprecated-models.mjs"() {
-    DEPRECATED_MODELS = {
-      "claude-mythos-preview": "June 30th, 2026",
-      "claude-opus-4-5": "January 22nd, 2027",
-      "claude-opus-4-5-20251101": "January 22nd, 2027"
-    };
-  }
-});
-
-// node_modules/@anthropic-ai/sdk/internal/data/models-to-warn-with-thinking-enabled.mjs
-var MODELS_TO_WARN_WITH_THINKING_ENABLED;
-var init_models_to_warn_with_thinking_enabled = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/data/models-to-warn-with-thinking-enabled.mjs"() {
-    MODELS_TO_WARN_WITH_THINKING_ENABLED = [
-      "claude-opus-4-6",
-      "claude-mythos-preview"
-    ];
-  }
-});
-
-// node_modules/@anthropic-ai/sdk/internal/data.mjs
-var init_data = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/data.mjs"() {
-    init_deprecated_models();
-    init_models_to_warn_with_thinking_enabled();
-  }
-});
-
-// node_modules/@anthropic-ai/sdk/lib/beta-parser.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/beta-parser.mjs
 function getOutputFormat(params) {
   return params?.output_format ?? params?.output_config?.format;
 }
@@ -60734,19 +59337,19 @@ function parseBetaOutputFormat(params, content) {
   }
 }
 var init_beta_parser = __esm({
-  "node_modules/@anthropic-ai/sdk/lib/beta-parser.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/beta-parser.mjs"() {
     init_error();
   }
 });
 
-// node_modules/@anthropic-ai/sdk/streaming.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/streaming.mjs
 var init_streaming3 = __esm({
-  "node_modules/@anthropic-ai/sdk/streaming.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/streaming.mjs"() {
     init_streaming();
   }
 });
 
-// node_modules/@anthropic-ai/sdk/lib/internal/beta-messages-request.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/internal/beta-messages-request.mjs
 function messagesCreateHeaders(params, options) {
   const { betas, user_profile_id, workspace_id, tools, messages } = params;
   return buildHeaders([
@@ -60785,7 +59388,7 @@ function assertOneOutputFormat(params) {
   }
 }
 var init_beta_messages_request = __esm({
-  "node_modules/@anthropic-ai/sdk/lib/internal/beta-messages-request.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/internal/beta-messages-request.mjs"() {
     init_error2();
     init_headers();
     init_stainless_helper_header();
@@ -60794,18 +59397,19 @@ var init_beta_messages_request = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/_vendor/partial-json-parser/parser.mjs
-var LITERALS, isWhitespace, isTruncatedLiteral, tokenize2, strip, unstrip, isScalar3, generate, partialParse;
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/_vendor/partial-json-parser/parser.mjs
+var tokenize2, strip, unstrip, generate, partialParse;
 var init_parser = __esm({
-  "node_modules/@anthropic-ai/sdk/_vendor/partial-json-parser/parser.mjs"() {
-    LITERALS = ["true", "false", "null"];
-    isWhitespace = (char) => char === " " || char === "	" || char === "\n" || char === "\r";
-    isTruncatedLiteral = (word, rest) => LITERALS.some((literal2) => literal2 !== word && literal2.startsWith(word)) && [...rest].every(isWhitespace);
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/_vendor/partial-json-parser/parser.mjs"() {
     tokenize2 = (input) => {
       let current = 0;
       let tokens = [];
       while (current < input.length) {
         let char = input[current];
+        if (char === "\\") {
+          current++;
+          continue;
+        }
         if (char === "{") {
           tokens.push({
             type: "brace",
@@ -60885,7 +59489,8 @@ var init_parser = __esm({
           }
           continue;
         }
-        if (isWhitespace(char)) {
+        let WHITESPACE = /\s/;
+        if (char && WHITESPACE.test(char)) {
           current++;
           continue;
         }
@@ -60919,32 +59524,33 @@ var init_parser = __esm({
             value += char;
             char = input[++current];
           }
-          if (LITERALS.includes(value)) {
+          if (value == "true" || value == "false" || value === "null") {
             tokens.push({
               type: "name",
               value
             });
-          } else if (!isTruncatedLiteral(value, input.slice(current))) {
-            return null;
+          } else {
+            current++;
+            continue;
           }
           continue;
         }
-        return null;
+        current++;
       }
       return tokens;
     };
     strip = (tokens) => {
-      let open2 = [];
+      let open = [];
       for (const token of tokens) {
         if (token.type === "brace" || token.type === "paren") {
           if (token.value === "{" || token.value === "[") {
-            open2.push(token.value);
+            open.push(token.value);
           } else {
-            open2.pop();
+            open.pop();
           }
         }
       }
-      let innermostOpenBracket = open2[open2.length - 1];
+      let innermostOpenBracket = open[open.length - 1];
       let length = tokens.length;
       let JSON_NUMBER = /^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][-+]?[0-9]+)?$/;
       while (length > 0) {
@@ -60976,18 +59582,22 @@ var init_parser = __esm({
     };
     unstrip = (tokens) => {
       let tail2 = [];
-      for (const token of tokens) {
-        if (token.type !== "brace" && token.type !== "paren") {
-          continue;
+      tokens.map((token) => {
+        if (token.type === "brace") {
+          if (token.value === "{") {
+            tail2.push("}");
+          } else {
+            tail2.splice(tail2.lastIndexOf("}"), 1);
+          }
         }
-        if (token.value === "{") {
-          tail2.push("}");
-        } else if (token.value === "[") {
-          tail2.push("]");
-        } else if (tail2.pop() !== token.value) {
-          return null;
+        if (token.type === "paren") {
+          if (token.value === "[") {
+            tail2.push("]");
+          } else {
+            tail2.splice(tail2.lastIndexOf("]"), 1);
+          }
         }
-      }
+      });
       if (tail2.length > 0) {
         tail2.reverse().map((item) => {
           if (item === "}") {
@@ -61005,13 +59615,9 @@ var init_parser = __esm({
       }
       return tokens;
     };
-    isScalar3 = (token) => token?.type === "string" || token?.type === "number" || token?.type === "name";
     generate = (tokens) => {
       let output2 = "";
-      tokens.map((token, index) => {
-        if (isScalar3(tokens[index - 1]) && isScalar3(token)) {
-          output2 += " ";
-        }
+      tokens.map((token) => {
         switch (token.type) {
           case "string":
             output2 += '"' + token.value + '"';
@@ -61023,15 +59629,11 @@ var init_parser = __esm({
       });
       return output2;
     };
-    partialParse = (input) => {
-      const tokens = tokenize2(input);
-      const completed = tokens && unstrip(strip(tokens));
-      return JSON.parse(completed ? generate(completed) : input);
-    };
+    partialParse = (input) => JSON.parse(generate(unstrip(strip(tokenize2(input)))));
   }
 });
 
-// node_modules/@anthropic-ai/sdk/internal/message-stream-utils.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/message-stream-utils.mjs
 function withLazyInput(prev, jsonBuf) {
   const next = {};
   for (const key of Object.keys(prev)) {
@@ -61056,19 +59658,19 @@ function withLazyInput(prev, jsonBuf) {
 }
 var JSON_BUF_PROPERTY;
 var init_message_stream_utils = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/message-stream-utils.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/message-stream-utils.mjs"() {
     init_parser();
     JSON_BUF_PROPERTY = "__json_buf";
   }
 });
 
-// node_modules/@anthropic-ai/sdk/lib/BetaMessageStream.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/BetaMessageStream.mjs
 function tracksToolInput(content) {
   return content.type === "tool_use" || content.type === "server_tool_use" || content.type === "mcp_tool_use";
 }
 var _BetaMessageStream_instances, _BetaMessageStream_currentMessageSnapshot, _BetaMessageStream_params, _BetaMessageStream_connectedPromise, _BetaMessageStream_resolveConnectedPromise, _BetaMessageStream_rejectConnectedPromise, _BetaMessageStream_endPromise, _BetaMessageStream_resolveEndPromise, _BetaMessageStream_rejectEndPromise, _BetaMessageStream_listeners, _BetaMessageStream_ended, _BetaMessageStream_errored, _BetaMessageStream_aborted, _BetaMessageStream_catchingPromiseCreated, _BetaMessageStream_response, _BetaMessageStream_request_id, _BetaMessageStream_workspace_id, _BetaMessageStream_logger, _BetaMessageStream_client, _BetaMessageStream_span, _BetaMessageStream_spanBody, _BetaMessageStream_getFinalMessage, _BetaMessageStream_getFinalText, _BetaMessageStream_handleError, _BetaMessageStream_beginRequest, _BetaMessageStream_addStreamEvent, _BetaMessageStream_endRequest, _BetaMessageStream_accumulateMessage, _BetaMessageStream_toolInputParseError, BetaMessageStream;
 var init_BetaMessageStream = __esm({
-  "node_modules/@anthropic-ai/sdk/lib/BetaMessageStream.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/BetaMessageStream.mjs"() {
     init_tslib();
     init_stainless_helper_header();
     init_error2();
@@ -61763,7 +60365,7 @@ var init_BetaMessageStream = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/lib/internal/toolsets/family.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/internal/toolsets/family.mjs
 function toolsetFamily(toolset) {
   return TOOLSET_TYPE_TO_FAMILY[toolset.type];
 }
@@ -61772,7 +60374,7 @@ function isRunnableToolset(t) {
 }
 var TOOLSET_TYPE_TO_FAMILY;
 var init_family = __esm({
-  "node_modules/@anthropic-ai/sdk/lib/internal/toolsets/family.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/internal/toolsets/family.mjs"() {
     TOOLSET_TYPE_TO_FAMILY = {
       browser_toolset_20260801: "browser",
       computer_toolset_20260801: "computer"
@@ -61780,32 +60382,29 @@ var init_family = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/lib/internal/toolsets/errors.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/internal/toolsets/errors.mjs
 var ToolsetUsageError, ToolsetContractError;
 var init_errors2 = __esm({
-  "node_modules/@anthropic-ai/sdk/lib/internal/toolsets/errors.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/internal/toolsets/errors.mjs"() {
     init_error();
-    ToolsetUsageError = /* @__PURE__ */ (() => {
-      class ToolsetUsageError2 extends AnthropicError {
-        constructor(message, options) {
-          super(message);
-          if (options && "cause" in options)
-            this.cause = options.cause;
-        }
+    ToolsetUsageError = class extends AnthropicError {
+      constructor(message, options) {
+        super(message);
+        this.name = "ToolsetUsageError";
+        if (options && "cause" in options)
+          this.cause = options.cause;
       }
-      ToolsetUsageError2._errorName = "ToolsetUsageError";
-      return ToolsetUsageError2;
-    })();
-    ToolsetContractError = /* @__PURE__ */ (() => {
-      class ToolsetContractError2 extends ToolsetUsageError {
+    };
+    ToolsetContractError = class extends ToolsetUsageError {
+      constructor(message, options) {
+        super(message, options);
+        this.name = "ToolsetContractError";
       }
-      ToolsetContractError2._errorName = "ToolsetContractError";
-      return ToolsetContractError2;
-    })();
+    };
   }
 });
 
-// node_modules/@anthropic-ai/sdk/lib/internal/toolsets/run.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/internal/toolsets/run.mjs
 function notExecutedText(family) {
   return Object.prototype.hasOwnProperty.call(NOT_EXECUTED_BY_FAMILY, family) ? NOT_EXECUTED_BY_FAMILY[family] : NOT_EXECUTED;
 }
@@ -61845,7 +60444,7 @@ async function runToolsetMember(toolset, toolUse, options = {}) {
 }
 var NOT_EXECUTED, NOT_EXECUTED_BY_FAMILY;
 var init_run = __esm({
-  "node_modules/@anthropic-ai/sdk/lib/internal/toolsets/run.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/internal/toolsets/run.mjs"() {
     init_error();
     init_ToolError();
     init_errors2();
@@ -61859,17 +60458,17 @@ var init_run = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/messages/index.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/messages/index.mjs
 var init_messages2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/messages/index.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/messages/index.mjs"() {
     init_messages3();
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/api-keys.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/api-keys.mjs
 var APIKeys;
 var init_api_keys = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/api-keys.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/api-keys.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
@@ -61901,8 +60500,6 @@ var init_api_keys = __esm({
        *
        * @throws {OrgAPIKeyLimitExceededError}
        * @throws {WorkspaceAPIKeyLimitExceededError}
-       * @throws {APIKeyRequesterUnconfirmedError}
-       * @throws {SandboxEgressRestrictedError}
        *
        * @example
        * ```ts
@@ -61950,10 +60547,10 @@ var init_api_keys = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/artifacts.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/artifacts.mjs
 var Artifacts;
 var init_artifacts = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/artifacts.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/artifacts.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
@@ -61991,10 +60588,10 @@ var init_artifacts = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/connectors.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/connectors.mjs
 var Connectors;
 var init_connectors = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/connectors.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/connectors.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
@@ -62044,10 +60641,10 @@ var init_connectors = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/cost.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/cost.mjs
 var Cost;
 var init_cost = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/cost.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/cost.mjs"() {
     init_resource();
     init_pagination();
     init_headers();
@@ -62062,12 +60659,6 @@ var init_cost = __esm({
        * With no `group_by[]` and no `time_bucket_width`, a single row aggregates the
        * whole range. Includes all cost, whether or not it is attributable to a seat
        * user. Requires an API key with the `read:analytics` scope, or an Admin API key.
-       * This endpoint is in beta and is not available to organizations with HIPAA
-       * readiness enabled: their API requests return a 400 error. A parent
-       * organization's report across its child organizations leaves out the child
-       * organizations that have HIPAA readiness enabled. If the parent has child
-       * organizations and all of them have HIPAA readiness enabled, the request returns
-       * a 400 error.
        *
        * @example
        * ```ts
@@ -62109,7 +60700,6 @@ var init_cost = __esm({
               "models",
               "order",
               "order_by",
-              "organization_ids",
               "page",
               "products",
               "rbac_group_ids",
@@ -62129,10 +60719,10 @@ var init_cost = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/cost-report.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/cost-report.mjs
 var CostReport;
 var init_cost_report = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/cost-report.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/cost-report.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
@@ -62194,10 +60784,10 @@ var init_cost_report = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/plugins.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/plugins.mjs
 var Plugins;
 var init_plugins = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/plugins.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/plugins.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
@@ -62250,62 +60840,10 @@ var init_plugins = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/projects.mjs
-var Projects;
-var init_projects = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/projects.mjs"() {
-    init_resource();
-    init_pagination();
-    init_tracing();
-    Projects = class extends APIResource {
-      /**
-       * Get per-project activity for a given day, with cursor-based pagination.
-       *
-       * Returns activity metrics for each project in the new projects experience, sorted
-       * by project ID. Classic projects are reported by `/apps/chat/projects` instead.
-       * Use `group_by[]` to break projects out per member or per RBAC group, and
-       * `filter[]` to scope results; the parameter descriptions list the supported
-       * dimensions. Available to organizations on a Claude Enterprise plan that have
-       * these projects turned on; other organizations get a 404. Requires an API key
-       * with the `read:analytics` scope.
-       *
-       * @example
-       * ```ts
-       * // Automatically fetches more pages as needed.
-       * for await (const betaAnalyticsSessionProjectActivity of client.beta.organization.analytics.projects.list()) {
-       *   // ...
-       * }
-       * ```
-       */
-      list(query = {}, options) {
-        return this._client.getAPIList("/v1/organizations/analytics/projects", PageCursor, {
-          query,
-          ...options,
-          __qualifiers: { beta: "true" },
-          __span: startApiCallSpan(this._client, "anthropic.organization.analytics.projects.list", options, {
-            route: "/v1/organizations/analytics/projects",
-            queryParams: [
-              "date",
-              "ending_date",
-              "filter",
-              "group_by",
-              "limit",
-              "order",
-              "order_by",
-              "page",
-              "starting_date"
-            ]
-          })
-        });
-      }
-    };
-  }
-});
-
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/skills.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/skills.mjs
 var Skills;
 var init_skills2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/skills.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/skills.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
@@ -62353,10 +60891,10 @@ var init_skills2 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/summaries.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/summaries.mjs
 var Summaries;
 var init_summaries = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/summaries.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/summaries.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
@@ -62399,10 +60937,10 @@ var init_summaries = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/usage.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/usage.mjs
 var Usage;
 var init_usage = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/usage.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/usage.mjs"() {
     init_resource();
     init_pagination();
     init_headers();
@@ -62417,12 +60955,7 @@ var init_usage = __esm({
        * returned across pages. With no `group_by[]` and no `time_bucket_width`, a single
        * row aggregates the whole range. Includes all usage, whether or not it is
        * attributable to a seat user. Requires an API key with the `read:analytics`
-       * scope, or an Admin API key. This endpoint is in beta and is not available to
-       * organizations with HIPAA readiness enabled: their API requests return a 400
-       * error. A parent organization's report across its child organizations leaves out
-       * the child organizations that have HIPAA readiness enabled. If the parent has
-       * child organizations and all of them have HIPAA readiness enabled, the request
-       * returns a 400 error.
+       * scope, or an Admin API key.
        *
        * @example
        * ```ts
@@ -62464,7 +60997,6 @@ var init_usage = __esm({
               "models",
               "order",
               "order_by",
-              "organization_ids",
               "page",
               "products",
               "rbac_group_ids",
@@ -62484,10 +61016,10 @@ var init_usage = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/usage-report.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/usage-report.mjs
 var UsageReport;
 var init_usage_report = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/usage-report.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/usage-report.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
@@ -62549,10 +61081,10 @@ var init_usage_report = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/user-cost-report.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/user-cost-report.mjs
 var UserCostReport;
 var init_user_cost_report = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/user-cost-report.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/user-cost-report.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
@@ -62565,10 +61097,9 @@ var init_user_cost_report = __esm({
        * Only cost attributed to a user account is included, so cost with no user
        * account, such as Code Review usage and Claude Tag usage in Slack channels, is
        * left out. Claude Tag one-to-one direct messages are included, with product
-       * `claude-tag`, only for members who have connected a Claude account. To see all
-       * cost by product, call `GET /v1/organizations/analytics/cost_report` with
-       * `group_by[]=product`. Available to organizations on a Claude Enterprise plan.
-       * Requires an API key with the `read:analytics` scope.
+       * `claude-tag`, only for members who have connected a Claude account. Available to
+       * organizations on a Claude Enterprise plan. Requires an API key with the
+       * `read:analytics` scope.
        *
        * This endpoint is one of the legacy Claude Enterprise usage and cost reports. For
        * new integrations, use
@@ -62622,10 +61153,10 @@ var init_user_cost_report = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/user-usage-report.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/user-usage-report.mjs
 var UserUsageReport;
 var init_user_usage_report = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/user-usage-report.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/user-usage-report.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
@@ -62639,9 +61170,8 @@ var init_user_usage_report = __esm({
        * usage with no user account, such as Code Review usage and Claude Tag usage in
        * Slack channels, is left out. Claude Tag one-to-one direct messages are included,
        * with product `claude-tag`, only for members who have connected a Claude account.
-       * To see all usage by product, call `GET /v1/organizations/analytics/usage_report`
-       * with `group_by[]=product`. Available to organizations on a Claude Enterprise
-       * plan. Requires an API key with the `read:analytics` scope.
+       * Available to organizations on a Claude Enterprise plan. Requires an API key with
+       * the `read:analytics` scope.
        *
        * This endpoint is one of the legacy Claude Enterprise usage and cost reports. For
        * new integrations, use
@@ -62695,10 +61225,10 @@ var init_user_usage_report = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/users.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/users.mjs
 var Users;
 var init_users = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/users.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/users.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
@@ -62746,14 +61276,14 @@ var init_users = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/apps/chat/projects.mjs
-var Projects2;
-var init_projects2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/apps/chat/projects.mjs"() {
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/apps/chat/projects.mjs
+var Projects;
+var init_projects = __esm({
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/apps/chat/projects.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
-    Projects2 = class extends APIResource {
+    Projects = class extends APIResource {
       /**
        * Get per-project activity for a given day, with cursor-based pagination.
        *
@@ -62796,30 +61326,30 @@ var init_projects2 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/apps/chat/chat.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/apps/chat/chat.mjs
 var Chat;
 var init_chat = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/apps/chat/chat.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/apps/chat/chat.mjs"() {
     init_resource();
-    init_projects2();
-    init_projects2();
+    init_projects();
+    init_projects();
     Chat = /* @__PURE__ */ (() => {
       class Chat3 extends APIResource {
         constructor() {
           super(...arguments);
-          this.projects = new Projects2(this._client);
+          this.projects = new Projects(this._client);
         }
       }
-      Chat3.Projects = Projects2;
+      Chat3.Projects = Projects;
       return Chat3;
     })();
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/apps/apps.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/apps/apps.mjs
 var Apps;
 var init_apps = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/apps/apps.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/apps/apps.mjs"() {
     init_resource();
     init_chat();
     init_chat();
@@ -62836,10 +61366,10 @@ var init_apps = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/analytics.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/analytics.mjs
 var Analytics;
 var init_analytics = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/analytics.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/analytics.mjs"() {
     init_resource();
     init_artifacts();
     init_artifacts();
@@ -62851,8 +61381,6 @@ var init_analytics = __esm({
     init_cost_report();
     init_plugins();
     init_plugins();
-    init_projects();
-    init_projects();
     init_skills2();
     init_skills2();
     init_summaries();
@@ -62876,7 +61404,6 @@ var init_analytics = __esm({
           this.summaries = new Summaries(this._client);
           this.users = new Users(this._client);
           this.apps = new Apps(this._client);
-          this.projects = new Projects(this._client);
           this.connectors = new Connectors(this._client);
           this.plugins = new Plugins(this._client);
           this.skills = new Skills(this._client);
@@ -62892,7 +61419,6 @@ var init_analytics = __esm({
       Analytics3.Summaries = Summaries;
       Analytics3.Users = Users;
       Analytics3.Apps = Apps;
-      Analytics3.Projects = Projects;
       Analytics3.Connectors = Connectors;
       Analytics3.Plugins = Plugins;
       Analytics3.Skills = Skills;
@@ -62908,12 +61434,11 @@ var init_analytics = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/compliance-settings.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/compliance-settings.mjs
 var ComplianceSettings;
 var init_compliance_settings = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/compliance-settings.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/compliance-settings.mjs"() {
     init_resource();
-    init_headers();
     init_tracing();
     ComplianceSettings = class extends APIResource {
       /**
@@ -62930,14 +61455,9 @@ var init_compliance_settings = __esm({
        *   await client.beta.organization.complianceSettings.retrieve();
        * ```
        */
-      retrieve(params = {}, options) {
-        const { betas } = params ?? {};
+      retrieve(options) {
         return this._client.get("/v1/organizations/compliance_settings", {
           ...options,
-          headers: buildHeaders([
-            { ...betas?.toString() != null ? { "anthropic-beta": betas?.toString() } : void 0 },
-            options?.headers
-          ]),
           __qualifiers: { beta: "true" },
           __span: startApiCallSpan(this._client, "anthropic.organization.compliance_settings.retrieve", options, {
             route: "/v1/organizations/compliance_settings"
@@ -62962,8 +61482,6 @@ var init_compliance_settings = __esm({
        * re-enables the Compliance API even after a `disabled` request. Automated
        * provisioning never disables compliance settings.
        *
-       * @throws {SandboxEgressRestrictedError}
-       *
        * @example
        * ```ts
        * const betaComplianceSettings =
@@ -62972,15 +61490,10 @@ var init_compliance_settings = __esm({
        *   });
        * ```
        */
-      update(params, options) {
-        const { betas, ...body } = params;
+      update(body, options) {
         return this._client.post("/v1/organizations/compliance_settings", {
           body,
           ...options,
-          headers: buildHeaders([
-            { ...betas?.toString() != null ? { "anthropic-beta": betas?.toString() } : void 0 },
-            options?.headers
-          ]),
           __qualifiers: { beta: "true" },
           __span: startApiCallSpan(this._client, "anthropic.organization.compliance_settings.update", options, {
             route: "/v1/organizations/compliance_settings"
@@ -62991,10 +61504,10 @@ var init_compliance_settings = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/external-keys.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/external-keys.mjs
 var ExternalKeys;
 var init_external_keys = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/external-keys.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/external-keys.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
@@ -63004,7 +61517,6 @@ var init_external_keys = __esm({
        * Create an external key config owned by the caller's organization.
        *
        * @throws {UserProfileNotFoundError}
-       * @throws {SandboxEgressRestrictedError}
        *
        * @example
        * ```ts
@@ -63054,11 +61566,10 @@ var init_external_keys = __esm({
        * Partially update an external key config. Omitted fields are left unchanged.
        *
        * `display_name` is always editable. `geo` and `provider_config` cannot be changed
-       * once any workspace references this config, and a Google Cloud key's provider and
-       * `key_name` cannot be changed at all.
+       * once any workspace references this config, because previously encrypted data
+       * requires the original key identity to decrypt.
        *
        * @throws {ExternalKeyInWorkspacePolicyError}
-       * @throws {SandboxEgressRestrictedError}
        *
        * @example
        * ```ts
@@ -63111,7 +61622,6 @@ var init_external_keys = __esm({
        * The request is rejected if any workspace still references this config.
        *
        * @throws {ExternalKeyInWorkspacePolicyError}
-       * @throws {SandboxEgressRestrictedError}
        *
        * @example
        * ```ts
@@ -63139,8 +61649,6 @@ var init_external_keys = __esm({
        * the roundtrip succeeded, or `failure` with an error message if it failed or
        * timed out.
        *
-       * @throws {SandboxEgressRestrictedError}
-       *
        * @example
        * ```ts
        * const response =
@@ -63163,319 +61671,10 @@ var init_external_keys = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/external-storage.mjs
-var BetaExternalStorageInUseError, BetaExternalStorageInWorkspacePolicyError, BetaExternalStorageNotAvailableError, BetaGrantRequiredError, BetaInvalidStorageARNError, BetaProviderNotAllowedError, BetaStorageAttachLimitReachedError, BetaStorageNotAttachableError, BetaStorageProfileStillRequiredError, BetaStorageVerificationFailedError, BetaUnsupportedRegionError, BetaStorageAlreadyRegisteredError, BetaStorageChangedConcurrentlyError, ExternalStorage;
-var init_external_storage = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/external-storage.mjs"() {
-    init_resource();
-    init_error();
-    init_pagination();
-    init_headers();
-    init_tracing();
-    init_path();
-    BetaExternalStorageInUseError = /* @__PURE__ */ (() => {
-      class BetaExternalStorageInUseError2 extends BadRequestError {
-      }
-      BetaExternalStorageInUseError2._errorName = "BetaExternalStorageInUseError";
-      return BetaExternalStorageInUseError2;
-    })();
-    BetaExternalStorageInWorkspacePolicyError = /* @__PURE__ */ (() => {
-      class BetaExternalStorageInWorkspacePolicyError2 extends BadRequestError {
-      }
-      BetaExternalStorageInWorkspacePolicyError2._errorName = "BetaExternalStorageInWorkspacePolicyError";
-      return BetaExternalStorageInWorkspacePolicyError2;
-    })();
-    BetaExternalStorageNotAvailableError = /* @__PURE__ */ (() => {
-      class BetaExternalStorageNotAvailableError2 extends BadRequestError {
-      }
-      BetaExternalStorageNotAvailableError2._errorName = "BetaExternalStorageNotAvailableError";
-      return BetaExternalStorageNotAvailableError2;
-    })();
-    BetaGrantRequiredError = /* @__PURE__ */ (() => {
-      class BetaGrantRequiredError2 extends BadRequestError {
-      }
-      BetaGrantRequiredError2._errorName = "BetaGrantRequiredError";
-      return BetaGrantRequiredError2;
-    })();
-    BetaInvalidStorageARNError = /* @__PURE__ */ (() => {
-      class BetaInvalidStorageARNError2 extends BadRequestError {
-      }
-      BetaInvalidStorageARNError2._errorName = "BetaInvalidStorageARNError";
-      return BetaInvalidStorageARNError2;
-    })();
-    BetaProviderNotAllowedError = /* @__PURE__ */ (() => {
-      class BetaProviderNotAllowedError2 extends BadRequestError {
-      }
-      BetaProviderNotAllowedError2._errorName = "BetaProviderNotAllowedError";
-      return BetaProviderNotAllowedError2;
-    })();
-    BetaStorageAttachLimitReachedError = /* @__PURE__ */ (() => {
-      class BetaStorageAttachLimitReachedError2 extends BadRequestError {
-      }
-      BetaStorageAttachLimitReachedError2._errorName = "BetaStorageAttachLimitReachedError";
-      return BetaStorageAttachLimitReachedError2;
-    })();
-    BetaStorageNotAttachableError = /* @__PURE__ */ (() => {
-      class BetaStorageNotAttachableError2 extends BadRequestError {
-      }
-      BetaStorageNotAttachableError2._errorName = "BetaStorageNotAttachableError";
-      return BetaStorageNotAttachableError2;
-    })();
-    BetaStorageProfileStillRequiredError = /* @__PURE__ */ (() => {
-      class BetaStorageProfileStillRequiredError2 extends BadRequestError {
-      }
-      BetaStorageProfileStillRequiredError2._errorName = "BetaStorageProfileStillRequiredError";
-      return BetaStorageProfileStillRequiredError2;
-    })();
-    BetaStorageVerificationFailedError = /* @__PURE__ */ (() => {
-      class BetaStorageVerificationFailedError2 extends BadRequestError {
-      }
-      BetaStorageVerificationFailedError2._errorName = "BetaStorageVerificationFailedError";
-      return BetaStorageVerificationFailedError2;
-    })();
-    BetaUnsupportedRegionError = /* @__PURE__ */ (() => {
-      class BetaUnsupportedRegionError2 extends BadRequestError {
-      }
-      BetaUnsupportedRegionError2._errorName = "BetaUnsupportedRegionError";
-      return BetaUnsupportedRegionError2;
-    })();
-    BetaStorageAlreadyRegisteredError = /* @__PURE__ */ (() => {
-      class BetaStorageAlreadyRegisteredError2 extends ConflictError {
-      }
-      BetaStorageAlreadyRegisteredError2._errorName = "BetaStorageAlreadyRegisteredError";
-      return BetaStorageAlreadyRegisteredError2;
-    })();
-    BetaStorageChangedConcurrentlyError = /* @__PURE__ */ (() => {
-      class BetaStorageChangedConcurrentlyError2 extends ConflictError {
-      }
-      BetaStorageChangedConcurrentlyError2._errorName = "BetaStorageChangedConcurrentlyError";
-      return BetaStorageChangedConcurrentlyError2;
-    })();
-    ExternalStorage = /* @__PURE__ */ (() => {
-      class ExternalStorage2 extends APIResource {
-        /**
-         * Register a bucket in the organization's own cloud account. It is saved as
-         * `pending_configuration` and verified when activated.
-         *
-         * @throws {BetaGrantRequiredError}
-         * @throws {BetaOrganizationNotEligibleError}
-         * @throws {BetaProviderNotAllowedError}
-         * @throws {BetaUnsupportedRegionError}
-         * @throws {UserProfileNotFoundError}
-         * @throws {SandboxEgressRestrictedError}
-         * @throws {BetaStorageAlreadyRegisteredError}
-         * @throws {BetaAuthorizationCheckUnavailableError}
-         *
-         * @example
-         * ```ts
-         * const betaExternalStorage =
-         *   await client.beta.organization.externalStorage.create({
-         *     provider_config: {
-         *       account_id: '111122223333',
-         *       bucket_name: 'acme-safety-retention',
-         *       region: 'us-east-2',
-         *       type: 'aws',
-         *     },
-         *   });
-         * ```
-         */
-        create(params, options) {
-          const { betas, ...body } = params;
-          return this._client.post("/v1/organizations/external_storage", {
-            body,
-            ...options,
-            headers: buildHeaders([
-              { "anthropic-beta": [...betas ?? [], "efs-2026-10-01"].toString() },
-              options?.headers
-            ]),
-            __qualifiers: { beta: "true" },
-            __span: startApiCallSpan(this._client, "anthropic.organization.external_storage.create", options, {
-              route: "/v1/organizations/external_storage",
-              createdIDAttribute: "anthropic.organization.external_storage.id"
-            })
-          });
-        }
-        /**
-         * Get one External Storage in the organization.
-         *
-         * @throws {BetaInvalidStorageARNError}
-         *
-         * @example
-         * ```ts
-         * const betaExternalStorage =
-         *   await client.beta.organization.externalStorage.retrieve(
-         *     'external_storage_id',
-         *   );
-         * ```
-         */
-        retrieve(externalStorageID, params = {}, options) {
-          const { betas } = params ?? {};
-          return this._client.get(path2`/v1/organizations/external_storage/${externalStorageID}`, {
-            ...options,
-            headers: buildHeaders([
-              { "anthropic-beta": [...betas ?? [], "efs-2026-10-01"].toString() },
-              options?.headers
-            ]),
-            __qualifiers: { beta: "true" },
-            __span: startApiCallSpan(this._client, "anthropic.organization.external_storage.retrieve", options, {
-              route: "/v1/organizations/external_storage/{external_storage_id}",
-              attributes: { "anthropic.organization.external_storage.id": externalStorageID }
-            })
-          });
-        }
-        /**
-         * Rename External Storage or clear its name, in any status.
-         *
-         * @throws {BetaInvalidStorageARNError}
-         * @throws {SandboxEgressRestrictedError}
-         *
-         * @example
-         * ```ts
-         * const betaExternalStorage =
-         *   await client.beta.organization.externalStorage.update(
-         *     'external_storage_id',
-         *     { display_name: 'x' },
-         *   );
-         * ```
-         */
-        update(externalStorageID, params, options) {
-          const { betas, ...body } = params;
-          return this._client.post(path2`/v1/organizations/external_storage/${externalStorageID}`, {
-            body,
-            ...options,
-            headers: buildHeaders([
-              { "anthropic-beta": [...betas ?? [], "efs-2026-10-01"].toString() },
-              options?.headers
-            ]),
-            __qualifiers: { beta: "true" },
-            __span: startApiCallSpan(this._client, "anthropic.organization.external_storage.update", options, {
-              route: "/v1/organizations/external_storage/{external_storage_id}",
-              attributes: { "anthropic.organization.external_storage.id": externalStorageID }
-            })
-          });
-        }
-        /**
-         * List the organization's External Storage, newest first.
-         *
-         * @example
-         * ```ts
-         * // Automatically fetches more pages as needed.
-         * for await (const betaExternalStorage of client.beta.organization.externalStorage.list()) {
-         *   // ...
-         * }
-         * ```
-         */
-        list(params = {}, options) {
-          const { betas, ...query } = params ?? {};
-          return this._client.getAPIList("/v1/organizations/external_storage", PageCursor, {
-            query,
-            ...options,
-            headers: buildHeaders([
-              { "anthropic-beta": [...betas ?? [], "efs-2026-10-01"].toString() },
-              options?.headers
-            ]),
-            __qualifiers: { beta: "true" },
-            __span: startApiCallSpan(this._client, "anthropic.organization.external_storage.list", options, {
-              route: "/v1/organizations/external_storage",
-              queryParams: ["limit", "page", "user_profile_ids"]
-            })
-          });
-        }
-        /**
-         * Delete External Storage. Storage that is pending configuration, available, or
-         * active but never attached is deleted at once, unless an Enterprise Frontier
-         * Safeguards workspace policy lists it. Other storage gets a 400 that says what to
-         * do next. On `draining` storage that 400 can mean this delete started a removal
-         * that can't be undone. To check, get the storage: if `status.removal_started` is
-         * true, delete it again later to finish.
-         *
-         * @throws {BetaExternalStorageInUseError}
-         * @throws {BetaExternalStorageInWorkspacePolicyError}
-         * @throws {BetaInvalidStorageARNError}
-         * @throws {SandboxEgressRestrictedError}
-         *
-         * @example
-         * ```ts
-         * const betaDeletedExternalStorage =
-         *   await client.beta.organization.externalStorage.delete(
-         *     'external_storage_id',
-         *   );
-         * ```
-         */
-        delete(externalStorageID, params = {}, options) {
-          const { betas } = params ?? {};
-          return this._client.delete(path2`/v1/organizations/external_storage/${externalStorageID}`, {
-            ...options,
-            headers: buildHeaders([
-              { "anthropic-beta": [...betas ?? [], "efs-2026-10-01"].toString() },
-              options?.headers
-            ]),
-            __qualifiers: { beta: "true" },
-            __span: startApiCallSpan(this._client, "anthropic.organization.external_storage.delete", options, {
-              route: "/v1/organizations/external_storage/{external_storage_id}",
-              attributes: { "anthropic.organization.external_storage.id": externalStorageID }
-            })
-          });
-        }
-        /**
-         * Verify pending External Storage and make it available. Storage that is already
-         * available, active or draining comes back unchanged, without any check.
-         *
-         * @throws {BetaGrantRequiredError}
-         * @throws {BetaInvalidStorageARNError}
-         * @throws {BetaOrganizationNotEligibleError}
-         * @throws {BetaProviderNotAllowedError}
-         * @throws {BetaStorageVerificationFailedError}
-         * @throws {UserProfileNotFoundError}
-         * @throws {SandboxEgressRestrictedError}
-         * @throws {BetaAuthorizationCheckUnavailableError}
-         *
-         * @example
-         * ```ts
-         * const betaExternalStorage =
-         *   await client.beta.organization.externalStorage.activate(
-         *     'external_storage_id',
-         *   );
-         * ```
-         */
-        activate(externalStorageID, params = {}, options) {
-          const { betas } = params ?? {};
-          return this._client.post(path2`/v1/organizations/external_storage/${externalStorageID}/activate`, {
-            ...options,
-            headers: buildHeaders([
-              { "anthropic-beta": [...betas ?? [], "efs-2026-10-01"].toString() },
-              options?.headers
-            ]),
-            __qualifiers: { beta: "true" },
-            __span: startApiCallSpan(this._client, "anthropic.organization.external_storage.activate", options, {
-              route: "/v1/organizations/external_storage/{external_storage_id}/activate",
-              attributes: { "anthropic.organization.external_storage.id": externalStorageID }
-            })
-          });
-        }
-      }
-      ExternalStorage2.BetaExternalStorageInUseError = BetaExternalStorageInUseError;
-      ExternalStorage2.BetaExternalStorageInWorkspacePolicyError = BetaExternalStorageInWorkspacePolicyError;
-      ExternalStorage2.BetaExternalStorageNotAvailableError = BetaExternalStorageNotAvailableError;
-      ExternalStorage2.BetaGrantRequiredError = BetaGrantRequiredError;
-      ExternalStorage2.BetaInvalidStorageARNError = BetaInvalidStorageARNError;
-      ExternalStorage2.BetaProviderNotAllowedError = BetaProviderNotAllowedError;
-      ExternalStorage2.BetaStorageAttachLimitReachedError = BetaStorageAttachLimitReachedError;
-      ExternalStorage2.BetaStorageNotAttachableError = BetaStorageNotAttachableError;
-      ExternalStorage2.BetaStorageProfileStillRequiredError = BetaStorageProfileStillRequiredError;
-      ExternalStorage2.BetaStorageVerificationFailedError = BetaStorageVerificationFailedError;
-      ExternalStorage2.BetaUnsupportedRegionError = BetaUnsupportedRegionError;
-      ExternalStorage2.BetaStorageAlreadyRegisteredError = BetaStorageAlreadyRegisteredError;
-      ExternalStorage2.BetaStorageChangedConcurrentlyError = BetaStorageChangedConcurrentlyError;
-      return ExternalStorage2;
-    })();
-  }
-});
-
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/invites.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/invites.mjs
 var Invites;
 var init_invites = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/invites.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/invites.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
@@ -63496,13 +61695,12 @@ var init_invites = __esm({
        * @throws {OrgMemberLimitExceededError}
        * @throws {RBACGroupGrantsOwnerAccessError}
        * @throws {RBACGroupOwnerAccessUnconfirmedError}
-       * @throws {SandboxEgressRestrictedError}
        *
        * @example
        * ```ts
        * const betaOrganizationInvite =
        *   await client.beta.organization.invites.create({
-       *     email: 'user@example.com',
+       *     email: 'user@emaildomain.com',
        *     role: 'user',
        *   });
        * ```
@@ -63564,8 +61762,6 @@ var init_invites = __esm({
       /**
        * Delete a pending invite.
        *
-       * @throws {SandboxEgressRestrictedError}
-       *
        * @example
        * ```ts
        * const invite =
@@ -63588,10 +61784,10 @@ var init_invites = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/plugin-marketplaces.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/plugin-marketplaces.mjs
 var PluginMarketplaces;
 var init_plugin_marketplaces = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/plugin-marketplaces.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/plugin-marketplaces.mjs"() {
     init_resource();
     init_pagination();
     init_headers();
@@ -63654,8 +61850,6 @@ var init_plugin_marketplaces = __esm({
        * available to Claude Enterprise organizations only. It is not available to Claude
        * Platform (Claude Console) organizations, or to organizations with HIPAA
        * readiness enabled.
-       *
-       * @throws {SandboxEgressRestrictedError}
        *
        * @example
        * ```ts
@@ -63761,7 +61955,6 @@ var init_plugin_marketplaces = __esm({
        * readiness enabled.
        *
        * @throws {BetaUnsupportedCharsetError}
-       * @throws {SandboxEgressRestrictedError}
        *
        * @example
        * ```ts
@@ -63817,8 +62010,6 @@ var init_plugin_marketplaces = __esm({
        * Platform (Claude Console) organizations, or to organizations with HIPAA
        * readiness enabled.
        *
-       * @throws {SandboxEgressRestrictedError}
-       *
        * @example
        * ```ts
        * const betaPluginMarketplaceValidationReport =
@@ -63847,10 +62038,10 @@ var init_plugin_marketplaces = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/rate-limits.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/rate-limits.mjs
 var RateLimits;
 var init_rate_limits = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/rate-limits.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/rate-limits.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
@@ -63888,10 +62079,10 @@ var init_rate_limits = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/users.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/users.mjs
 var BetaCannotSignOutPrimaryOwnerError, BetaCannotSignOutSelfError, BetaCannotSignOutManagedMemberError, BetaCannotSignOutMembershipAdminError, BetaCannotSignOutOwnerError, BetaCannotSignOutPrivilegedMemberError, Users2;
 var init_users2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/users.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/users.mjs"() {
     init_resource();
     init_error();
     init_pagination();
@@ -63958,8 +62149,6 @@ var init_users2 = __esm({
         /**
          * Update a member's organization role.
          *
-         * @throws {SandboxEgressRestrictedError}
-         *
          * @example
          * ```ts
          * const betaOrganizationUser =
@@ -64005,8 +62194,6 @@ var init_users2 = __esm({
          * Remove a member from the organization.
          *
          * @throws {CannotRemoveLastMemberError}
-         * @throws {APIKeyRequesterUnconfirmedError}
-         * @throws {SandboxEgressRestrictedError}
          * @throws {ConcurrentMembershipChangeError}
          *
          * @example
@@ -64048,10 +62235,10 @@ var init_users2 = __esm({
          *
          * Every request must include the beta header
          * `anthropic-beta: admin-user-sign-out-2026-10-08`. A request without it returns
-         * `400`. Sign-out is in beta for Claude Enterprise organizations. In an
-         * organization where it is not enabled, a request returns `400` with `error_code`
-         * `organization_not_enrolled_in_beta`. In a Claude Enterprise organization, an API
-         * key needs the `write:members` scope; a key without it gets `403`.
+         * `400`. Sign-out is in beta. Anthropic turns it on for each organization and has
+         * turned it on for every Claude Enterprise organization; until yours is on,
+         * requests also return `400`. In a Claude Enterprise organization, an API key
+         * needs the `write:members` scope; a key without it gets `403`.
          *
          * @throws {BetaCannotSignOutPrimaryOwnerError}
          * @throws {BetaCannotSignOutSelfError}
@@ -64060,7 +62247,6 @@ var init_users2 = __esm({
          * @throws {BetaCannotSignOutMembershipAdminError}
          * @throws {BetaCannotSignOutOwnerError}
          * @throws {BetaCannotSignOutPrivilegedMemberError}
-         * @throws {SandboxEgressRestrictedError}
          *
          * @example
          * ```ts
@@ -64095,10 +62281,10 @@ var init_users2 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/webhooks.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/webhooks.mjs
 var Webhooks2;
 var init_webhooks2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/webhooks.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/webhooks.mjs"() {
     init_resource();
     init_pagination();
     init_headers();
@@ -64128,9 +62314,8 @@ var init_webhooks2 = __esm({
        *   await client.beta.organization.webhooks.create({
        *     enabled_events: [
        *       'user_profile.enforcement_action_opened',
-       *       'user_profile.enforcement_action_resolved',
        *     ],
-       *     url: 'https://example.com/anthropic-webhooks',
+       *     url: 'x',
        *   });
        * ```
        */
@@ -64266,8 +62451,6 @@ var init_webhooks2 = __esm({
        * `404`. Organization webhook endpoints are in beta and are not available to
        * organizations with HIPAA readiness enabled.
        *
-       * @throws {SandboxEgressRestrictedError}
-       *
        * @example
        * ```ts
        * const betaDeletedOrganizationWebhookEndpoint =
@@ -64302,8 +62485,6 @@ var init_webhooks2 = __esm({
        * `404`. Organization webhook endpoints are in beta and are not available to
        * organizations with HIPAA readiness enabled.
        *
-       * @throws {SandboxEgressRestrictedError}
-       *
        * @example
        * ```ts
        * const betaOrganizationWebhookEndpointSigningSecret =
@@ -64331,491 +62512,10 @@ var init_webhooks2 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-code/managed-settings/configuration.mjs
-var Configuration;
-var init_configuration = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-code/managed-settings/configuration.mjs"() {
-    init_resource();
-    init_headers();
-    init_tracing();
-    Configuration = class extends APIResource {
-      /**
-       * Retrieve the organization's Claude Code managed settings mode and RBAC Group
-       * order.
-       *
-       * **Accepted credentials:** an organization-level Admin API key with the
-       * `read:claude_code_managed_settings` scope.
-       *
-       * Every request must include the beta header
-       * `anthropic-beta: ce-claude-code-managed-settings-2026-10-06`. A request without
-       * it, or from an organization not enabled for this beta, returns `404`. The Claude
-       * Code Managed Settings API is in beta and is available to Claude Enterprise
-       * organizations only.
-       *
-       * @example
-       * ```ts
-       * const betaClaudeCodeManagedSettingsConfiguration =
-       *   await client.beta.organization.claudeCode.managedSettings.configuration.retrieve();
-       * ```
-       */
-      retrieve(params = {}, options) {
-        const { betas } = params ?? {};
-        return this._client.get("/v1/organizations/claude_code/managed_settings/configuration", {
-          ...options,
-          headers: buildHeaders([
-            { "anthropic-beta": [...betas ?? [], "ce-claude-code-managed-settings-2026-10-06"].toString() },
-            options?.headers
-          ]),
-          __qualifiers: { beta: "true" },
-          __span: startApiCallSpan(this._client, "anthropic.organization.claude_code.managed_settings.configuration.retrieve", options, { route: "/v1/organizations/claude_code/managed_settings/configuration" })
-        });
-      }
-      /**
-       * Change the organization's Claude Code managed settings mode, the RBAC Group
-       * order, or both, in one atomic write.
-       *
-       * To change the order, send `rbac_group_order` with the `rbac_group_order_version`
-       * from the read the change is based on. If the order has changed since that read,
-       * the request returns `409`: read it again and retry. To switch modes only if the
-       * order has not changed, send the current `rbac_group_order` and
-       * `rbac_group_order_version` with the new `mode`.
-       *
-       * A switch to `rbac_groups` mode with no RBAC Group settings and no default
-       * settings copies the organization settings into a new default, in the same write,
-       * so members keep the settings they had. The copy does not follow later changes to
-       * the organization settings. If the organization settings cannot be copied, the
-       * request returns `400` and changes nothing. If they cannot be read, are over 1
-       * MiB or are not valid, setting the default settings first avoids the copy.
-       *
-       * After a switch to `rbac_groups` mode, a member in no listed RBAC Group receives
-       * the default settings, or no settings if no default is set, not the organization
-       * settings.
-       *
-       * **Accepted credentials:** an organization-level Admin API key with the
-       * `write:claude_code_managed_settings` scope.
-       *
-       * Every request must include the beta header
-       * `anthropic-beta: ce-claude-code-managed-settings-2026-10-06`. A request without
-       * it, or from an organization not enabled for this beta, returns `404`. The Claude
-       * Code Managed Settings API is in beta and is available to Claude Enterprise
-       * organizations only.
-       *
-       * A write that returns `503` may have applied. Retrying it is safe.
-       *
-       * @throws {CMEKKeyDisabledError}
-       * @throws {BetaRequestBodyTimeoutError}
-       * @throws {BetaSettingsDocumentLimitExceededError}
-       * @throws {BetaSettingsHistoryLimitExceededError}
-       * @throws {SandboxEgressRestrictedError}
-       *
-       * @example
-       * ```ts
-       * const betaClaudeCodeManagedSettingsConfiguration =
-       *   await client.beta.organization.claudeCode.managedSettings.configuration.update(
-       *     {},
-       *   );
-       * ```
-       */
-      update(params, options) {
-        const { betas, ...body } = params;
-        return this._client.post("/v1/organizations/claude_code/managed_settings/configuration", {
-          body,
-          ...options,
-          headers: buildHeaders([
-            { "anthropic-beta": [...betas ?? [], "ce-claude-code-managed-settings-2026-10-06"].toString() },
-            options?.headers
-          ]),
-          __qualifiers: { beta: "true" },
-          __span: startApiCallSpan(this._client, "anthropic.organization.claude_code.managed_settings.configuration.update", options, { route: "/v1/organizations/claude_code/managed_settings/configuration" })
-        });
-      }
-    };
-  }
-});
-
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-code/managed-settings/rbac-group-default.mjs
-var RBACGroupDefault;
-var init_rbac_group_default = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-code/managed-settings/rbac-group-default.mjs"() {
-    init_resource();
-    init_headers();
-    init_tracing();
-    RBACGroupDefault = class extends APIResource {
-      /**
-       * Retrieve the default Claude Code managed settings, which members who belong to
-       * no RBAC Group in `rbac_group_order` receive in `rbac_groups` mode.
-       *
-       * **Accepted credentials:** an organization-level Admin API key with the
-       * `read:claude_code_managed_settings` scope.
-       *
-       * Every request must include the beta header
-       * `anthropic-beta: ce-claude-code-managed-settings-2026-10-06`. A request without
-       * it, or from an organization not enabled for this beta, returns `404`. The Claude
-       * Code Managed Settings API is in beta and is available to Claude Enterprise
-       * organizations only.
-       *
-       * @throws {BetaCMEKFeatureUnsupportedError}
-       * @throws {CMEKKeyDisabledError}
-       *
-       * @example
-       * ```ts
-       * const betaClaudeCodeRBACGroupDefaultManagedSettings =
-       *   await client.beta.organization.claudeCode.managedSettings.rbacGroupDefault.retrieve();
-       * ```
-       */
-      retrieve(params = {}, options) {
-        const { betas } = params ?? {};
-        return this._client.get("/v1/organizations/claude_code/managed_settings/rbac_group_default", {
-          ...options,
-          headers: buildHeaders([
-            { "anthropic-beta": [...betas ?? [], "ce-claude-code-managed-settings-2026-10-06"].toString() },
-            options?.headers
-          ]),
-          __qualifiers: { beta: "true" },
-          __span: startApiCallSpan(this._client, "anthropic.organization.claude_code.managed_settings.rbac_group_default.retrieve", options, { route: "/v1/organizations/claude_code/managed_settings/rbac_group_default" })
-        });
-      }
-      /**
-       * Set or replace the default Claude Code managed settings, or clear them with
-       * `null`.
-       *
-       * **Accepted credentials:** an organization-level Admin API key with the
-       * `write:claude_code_managed_settings` scope.
-       *
-       * Every request must include the beta header
-       * `anthropic-beta: ce-claude-code-managed-settings-2026-10-06`. A request without
-       * it, or from an organization not enabled for this beta, returns `404`. The Claude
-       * Code Managed Settings API is in beta and is available to Claude Enterprise
-       * organizations only.
-       *
-       * A write that returns `503` may have applied. Retrying it is safe.
-       *
-       * @throws {BetaCMEKFeatureUnsupportedError}
-       * @throws {CMEKKeyDisabledError}
-       * @throws {BetaRequestBodyTimeoutError}
-       * @throws {BetaSettingsDocumentLimitExceededError}
-       * @throws {BetaSettingsHistoryLimitExceededError}
-       * @throws {SandboxEgressRestrictedError}
-       *
-       * @example
-       * ```ts
-       * const betaClaudeCodeRBACGroupDefaultManagedSettings =
-       *   await client.beta.organization.claudeCode.managedSettings.rbacGroupDefault.update(
-       *     { settings: { foo: 'bar' } },
-       *   );
-       * ```
-       */
-      update(params, options) {
-        const { betas, ...body } = params;
-        return this._client.post("/v1/organizations/claude_code/managed_settings/rbac_group_default", {
-          body,
-          ...options,
-          headers: buildHeaders([
-            { "anthropic-beta": [...betas ?? [], "ce-claude-code-managed-settings-2026-10-06"].toString() },
-            options?.headers
-          ]),
-          __qualifiers: { beta: "true" },
-          __span: startApiCallSpan(this._client, "anthropic.organization.claude_code.managed_settings.rbac_group_default.update", options, { route: "/v1/organizations/claude_code/managed_settings/rbac_group_default" })
-        });
-      }
-    };
-  }
-});
-
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-code/managed-settings/rbac-groups.mjs
-var RBACGroups;
-var init_rbac_groups = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-code/managed-settings/rbac-groups.mjs"() {
-    init_resource();
-    init_pagination();
-    init_headers();
-    init_tracing();
-    init_path();
-    RBACGroups = class extends APIResource {
-      /**
-       * Retrieve an RBAC Group's Claude Code managed settings.
-       *
-       * **Accepted credentials:** an organization-level Admin API key with the
-       * `read:claude_code_managed_settings` scope.
-       *
-       * Every request must include the beta header
-       * `anthropic-beta: ce-claude-code-managed-settings-2026-10-06`. A request without
-       * it, or from an organization not enabled for this beta, returns `404`. The Claude
-       * Code Managed Settings API is in beta and is available to Claude Enterprise
-       * organizations only.
-       *
-       * @throws {BetaCMEKFeatureUnsupportedError}
-       * @throws {CMEKKeyDisabledError}
-       * @throws {BetaRBACGroupManagedSettingsNotFoundError}
-       *
-       * @example
-       * ```ts
-       * const betaClaudeCodeRBACGroupManagedSettings =
-       *   await client.beta.organization.claudeCode.managedSettings.rbacGroups.retrieve(
-       *     'rbac_group_id',
-       *   );
-       * ```
-       */
-      retrieve(rbacGroupID, params = {}, options) {
-        const { betas } = params ?? {};
-        return this._client.get(path2`/v1/organizations/claude_code/managed_settings/rbac_groups/${rbacGroupID}`, {
-          ...options,
-          headers: buildHeaders([
-            { "anthropic-beta": [...betas ?? [], "ce-claude-code-managed-settings-2026-10-06"].toString() },
-            options?.headers
-          ]),
-          __qualifiers: { beta: "true" },
-          __span: startApiCallSpan(this._client, "anthropic.organization.claude_code.managed_settings.rbac_groups.retrieve", options, {
-            route: "/v1/organizations/claude_code/managed_settings/rbac_groups/{rbac_group_id}",
-            attributes: { "anthropic.organization.claude_code.managed_setting.rbac_group.id": rbacGroupID }
-          })
-        });
-      }
-      /**
-       * List the RBAC Groups that have Claude Code managed settings, highest precedence
-       * first.
-       *
-       * Each entry gives the group's status and timestamps, not its settings. The list
-       * includes deleted groups that still have settings, and leaves out the default
-       * settings. If the order changes between pages, the request returns `409`: list
-       * again from the first page.
-       *
-       * **Accepted credentials:** an organization-level Admin API key with the
-       * `read:claude_code_managed_settings` scope.
-       *
-       * Every request must include the beta header
-       * `anthropic-beta: ce-claude-code-managed-settings-2026-10-06`. A request without
-       * it, or from an organization not enabled for this beta, returns `404`. The Claude
-       * Code Managed Settings API is in beta and is available to Claude Enterprise
-       * organizations only.
-       *
-       * @example
-       * ```ts
-       * // Automatically fetches more pages as needed.
-       * for await (const betaClaudeCodeRBACGroupManagedSettingsSummary of client.beta.organization.claudeCode.managedSettings.rbacGroups.list()) {
-       *   // ...
-       * }
-       * ```
-       */
-      list(params = {}, options) {
-        const { betas, ...query } = params ?? {};
-        return this._client.getAPIList("/v1/organizations/claude_code/managed_settings/rbac_groups", PageCursor, {
-          query,
-          ...options,
-          headers: buildHeaders([
-            { "anthropic-beta": [...betas ?? [], "ce-claude-code-managed-settings-2026-10-06"].toString() },
-            options?.headers
-          ]),
-          __qualifiers: { beta: "true" },
-          __span: startApiCallSpan(this._client, "anthropic.organization.claude_code.managed_settings.rbac_groups.list", options, {
-            route: "/v1/organizations/claude_code/managed_settings/rbac_groups",
-            queryParams: ["limit", "page"]
-          })
-        });
-      }
-      /**
-       * Delete an RBAC Group's Claude Code managed settings and remove the group from
-       * `rbac_group_order`.
-       *
-       * A group with no settings returns `404` with the error code
-       * `rbac_group_managed_settings_not_found`. That code on a retry of a delete that
-       * returned `503` means the settings are gone.
-       *
-       * **Accepted credentials:** an organization-level Admin API key with the
-       * `write:claude_code_managed_settings` scope.
-       *
-       * Every request must include the beta header
-       * `anthropic-beta: ce-claude-code-managed-settings-2026-10-06`. A request without
-       * it, or from an organization not enabled for this beta, returns `404`. The Claude
-       * Code Managed Settings API is in beta and is available to Claude Enterprise
-       * organizations only.
-       *
-       * A write that returns `503` may have applied. Retrying it is safe.
-       *
-       * @throws {CMEKKeyDisabledError}
-       * @throws {BetaSettingsHistoryLimitExceededError}
-       * @throws {SandboxEgressRestrictedError}
-       * @throws {BetaRBACGroupManagedSettingsNotFoundError}
-       *
-       * @example
-       * ```ts
-       * const betaDeletedClaudeCodeRBACGroupManagedSettings =
-       *   await client.beta.organization.claudeCode.managedSettings.rbacGroups.delete(
-       *     'rbac_group_id',
-       *   );
-       * ```
-       */
-      delete(rbacGroupID, params = {}, options) {
-        const { betas } = params ?? {};
-        return this._client.delete(path2`/v1/organizations/claude_code/managed_settings/rbac_groups/${rbacGroupID}`, {
-          ...options,
-          headers: buildHeaders([
-            { "anthropic-beta": [...betas ?? [], "ce-claude-code-managed-settings-2026-10-06"].toString() },
-            options?.headers
-          ]),
-          __qualifiers: { beta: "true" },
-          __span: startApiCallSpan(this._client, "anthropic.organization.claude_code.managed_settings.rbac_groups.delete", options, {
-            route: "/v1/organizations/claude_code/managed_settings/rbac_groups/{rbac_group_id}",
-            attributes: { "anthropic.organization.claude_code.managed_setting.rbac_group.id": rbacGroupID }
-          })
-        });
-      }
-      /**
-       * Create or replace an RBAC Group's Claude Code managed settings.
-       *
-       * New settings join the end of `rbac_group_order`, and existing settings keep
-       * their place. Until the group is moved up, its members who also belong to an
-       * earlier group keep that group's settings. In `organization` mode a write changes
-       * no member's settings until the organization switches to `rbac_groups` mode. Once
-       * a group has settings, that switch no longer copies the organization settings
-       * into default settings, so members in no RBAC Group in `rbac_group_order` receive
-       * no settings unless you set the default settings before the switch.
-       *
-       * Get the group's ID from the RBAC Groups API. One key can hold `read:rbac_groups`
-       * and `write:claude_code_managed_settings`.
-       *
-       * **Accepted credentials:** an organization-level Admin API key with the
-       * `write:claude_code_managed_settings` scope.
-       *
-       * Every request must include the beta header
-       * `anthropic-beta: ce-claude-code-managed-settings-2026-10-06`. A request without
-       * it, or from an organization not enabled for this beta, returns `404`. The Claude
-       * Code Managed Settings API is in beta and is available to Claude Enterprise
-       * organizations only.
-       *
-       * A write that returns `503` may have applied. Retrying it is safe.
-       *
-       * @throws {BetaCMEKFeatureUnsupportedError}
-       * @throws {CMEKKeyDisabledError}
-       * @throws {BetaRBACGroupOrderLimitExceededError}
-       * @throws {BetaRequestBodyTimeoutError}
-       * @throws {BetaSettingsDocumentLimitExceededError}
-       * @throws {BetaSettingsHistoryLimitExceededError}
-       * @throws {SandboxEgressRestrictedError}
-       * @throws {BetaRBACGroupNotFoundError}
-       *
-       * @example
-       * ```ts
-       * const betaClaudeCodeRBACGroupManagedSettings =
-       *   await client.beta.organization.claudeCode.managedSettings.rbacGroups.set(
-       *     'rbac_group_id',
-       *     { settings: { foo: 'bar' } },
-       *   );
-       * ```
-       */
-      set(rbacGroupID, params, options) {
-        const { betas, ...body } = params;
-        return this._client.post(path2`/v1/organizations/claude_code/managed_settings/rbac_groups/${rbacGroupID}`, {
-          body,
-          ...options,
-          headers: buildHeaders([
-            { "anthropic-beta": [...betas ?? [], "ce-claude-code-managed-settings-2026-10-06"].toString() },
-            options?.headers
-          ]),
-          __qualifiers: { beta: "true" },
-          __span: startApiCallSpan(this._client, "anthropic.organization.claude_code.managed_settings.rbac_groups.set", options, {
-            route: "/v1/organizations/claude_code/managed_settings/rbac_groups/{rbac_group_id}",
-            attributes: { "anthropic.organization.claude_code.managed_setting.rbac_group.id": rbacGroupID }
-          })
-        });
-      }
-    };
-  }
-});
-
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-code/managed-settings/managed-settings.mjs
-var BetaCMEKFeatureUnsupportedError, BetaRBACGroupOrderLimitExceededError, BetaSettingsDocumentLimitExceededError, BetaSettingsHistoryLimitExceededError, BetaRBACGroupManagedSettingsNotFoundError, ManagedSettings;
-var init_managed_settings = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-code/managed-settings/managed-settings.mjs"() {
-    init_resource();
-    init_configuration();
-    init_configuration();
-    init_rbac_group_default();
-    init_rbac_group_default();
-    init_rbac_groups();
-    init_rbac_groups();
-    init_error();
-    BetaCMEKFeatureUnsupportedError = /* @__PURE__ */ (() => {
-      class BetaCMEKFeatureUnsupportedError2 extends BadRequestError {
-      }
-      BetaCMEKFeatureUnsupportedError2._errorName = "BetaCMEKFeatureUnsupportedError";
-      return BetaCMEKFeatureUnsupportedError2;
-    })();
-    BetaRBACGroupOrderLimitExceededError = /* @__PURE__ */ (() => {
-      class BetaRBACGroupOrderLimitExceededError2 extends BadRequestError {
-      }
-      BetaRBACGroupOrderLimitExceededError2._errorName = "BetaRBACGroupOrderLimitExceededError";
-      return BetaRBACGroupOrderLimitExceededError2;
-    })();
-    BetaSettingsDocumentLimitExceededError = /* @__PURE__ */ (() => {
-      class BetaSettingsDocumentLimitExceededError2 extends BadRequestError {
-      }
-      BetaSettingsDocumentLimitExceededError2._errorName = "BetaSettingsDocumentLimitExceededError";
-      return BetaSettingsDocumentLimitExceededError2;
-    })();
-    BetaSettingsHistoryLimitExceededError = /* @__PURE__ */ (() => {
-      class BetaSettingsHistoryLimitExceededError2 extends BadRequestError {
-      }
-      BetaSettingsHistoryLimitExceededError2._errorName = "BetaSettingsHistoryLimitExceededError";
-      return BetaSettingsHistoryLimitExceededError2;
-    })();
-    BetaRBACGroupManagedSettingsNotFoundError = /* @__PURE__ */ (() => {
-      class BetaRBACGroupManagedSettingsNotFoundError2 extends NotFoundError {
-      }
-      BetaRBACGroupManagedSettingsNotFoundError2._errorName = "BetaRBACGroupManagedSettingsNotFoundError";
-      return BetaRBACGroupManagedSettingsNotFoundError2;
-    })();
-    ManagedSettings = /* @__PURE__ */ (() => {
-      class ManagedSettings2 extends APIResource {
-        constructor() {
-          super(...arguments);
-          this.configuration = new Configuration(this._client);
-          this.rbacGroups = new RBACGroups(this._client);
-          this.rbacGroupDefault = new RBACGroupDefault(this._client);
-        }
-      }
-      ManagedSettings2.BetaCMEKFeatureUnsupportedError = BetaCMEKFeatureUnsupportedError;
-      ManagedSettings2.BetaRBACGroupOrderLimitExceededError = BetaRBACGroupOrderLimitExceededError;
-      ManagedSettings2.BetaSettingsDocumentLimitExceededError = BetaSettingsDocumentLimitExceededError;
-      ManagedSettings2.BetaSettingsHistoryLimitExceededError = BetaSettingsHistoryLimitExceededError;
-      ManagedSettings2.BetaRBACGroupManagedSettingsNotFoundError = BetaRBACGroupManagedSettingsNotFoundError;
-      ManagedSettings2.Configuration = Configuration;
-      ManagedSettings2.RBACGroups = RBACGroups;
-      ManagedSettings2.RBACGroupDefault = RBACGroupDefault;
-      return ManagedSettings2;
-    })();
-  }
-});
-
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-code/claude-code.mjs
-var ClaudeCode;
-var init_claude_code = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-code/claude-code.mjs"() {
-    init_resource();
-    init_managed_settings();
-    init_managed_settings();
-    ClaudeCode = /* @__PURE__ */ (() => {
-      class ClaudeCode2 extends APIResource {
-        constructor() {
-          super(...arguments);
-          this.managedSettings = new ManagedSettings(this._client);
-        }
-      }
-      ClaudeCode2.ManagedSettings = ManagedSettings;
-      ClaudeCode2.BetaCMEKFeatureUnsupportedError = BetaCMEKFeatureUnsupportedError;
-      ClaudeCode2.BetaRBACGroupOrderLimitExceededError = BetaRBACGroupOrderLimitExceededError;
-      ClaudeCode2.BetaSettingsDocumentLimitExceededError = BetaSettingsDocumentLimitExceededError;
-      ClaudeCode2.BetaSettingsHistoryLimitExceededError = BetaSettingsHistoryLimitExceededError;
-      ClaudeCode2.BetaRBACGroupManagedSettingsNotFoundError = BetaRBACGroupManagedSettingsNotFoundError;
-      return ClaudeCode2;
-    })();
-  }
-});
-
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-tag/slack-channels.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-tag/slack-channels.mjs
 var SlackChannels;
 var init_slack_channels = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-tag/slack-channels.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-tag/slack-channels.mjs"() {
     init_resource();
     init_pagination();
     init_headers();
@@ -64847,16 +62547,7 @@ var init_slack_channels = __esm({
        * ```ts
        * const betaClaudeTagSlackChannel =
        *   await client.beta.organization.claudeTag.slackChannels.create(
-       *     {
-       *       slack: {
-       *         workspace_id: 'T0123ABCD',
-       *         channel_id: 'C0456EFGH',
-       *       },
-       *       settings: {
-       *         enabled: true,
-       *         instructions: 'Keep replies short.',
-       *       },
-       *     },
+       *     { slack: { channel_id: 'xx', workspace_id: 'xx' } },
        *   );
        * ```
        */
@@ -65047,10 +62738,10 @@ var init_slack_channels = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-tag/slack-workspaces.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-tag/slack-workspaces.mjs
 var SlackWorkspaces;
 var init_slack_workspaces = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-tag/slack-workspaces.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-tag/slack-workspaces.mjs"() {
     init_resource();
     init_pagination();
     init_headers();
@@ -65114,12 +62805,7 @@ var init_slack_workspaces = __esm({
        * const betaClaudeTagSlackWorkspace =
        *   await client.beta.organization.claudeTag.slackWorkspaces.update(
        *     'slws_01Hq8TzW5mKc2YbX7vNd4RfJ',
-       *     {
-       *       settings: {
-       *         enabled: true,
-       *         instructions: 'Keep replies short.',
-       *       },
-       *     },
+       *     { settings: {} },
        *   );
        * ```
        */
@@ -65182,10 +62868,10 @@ var init_slack_workspaces = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-tag/bundles/targets.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-tag/bundles/targets.mjs
 var Targets;
 var init_targets = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-tag/bundles/targets.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-tag/bundles/targets.mjs"() {
     init_resource();
     init_pagination();
     init_headers();
@@ -65211,7 +62897,7 @@ var init_targets = __esm({
        *     'capp_011CZkZjLP1cWxj5EtMmdgbq',
        *     {
        *       target: {
-       *         slack_channel_id: 'slch_01SvpyRQK3nN6eH9uhRA7n1q',
+       *         slack_channel_id: 'xxxxxxxx',
        *         type: 'slack_channel',
        *       },
        *     },
@@ -65347,10 +63033,10 @@ var init_targets = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-tag/bundles/bundles.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-tag/bundles/bundles.mjs
 var Bundles;
 var init_bundles = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-tag/bundles/bundles.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-tag/bundles/bundles.mjs"() {
     init_resource();
     init_targets();
     init_targets();
@@ -65397,46 +63083,6 @@ var init_bundles = __esm({
           });
         }
         /**
-         * Change a Bundle's instructions. The update is partial: a field left out is
-         * unchanged, and `instructions` sent as null or as an empty string clears them.
-         * The later of two updates wins. Sessions that start after the change use the new
-         * instructions; sessions already running keep the ones they started with. Some
-         * Bundles are managed in claude.ai, and an update of one returns 400.
-         *
-         * @throws {BetaBundleAttachmentNotSupportedError}
-         * @throws {BetaBundleOnCallError}
-         * @throws {BetaAPIKeyScopeMissingError}
-         * @throws {BetaClaudeTagWritesNotEnabledError}
-         * @throws {BetaComplianceConfigurationRestrictedError}
-         * @throws {BetaOrganizationLevelScopedAPIKeyRequiredError}
-         * @throws {BetaSlackChannelSetUpSettingsConflictError}
-         *
-         * @example
-         * ```ts
-         * const betaClaudeTagBundle =
-         *   await client.beta.organization.claudeTag.bundles.update(
-         *     'capp_011CZkZjLP1cWxj5EtMmdgbq',
-         *     {},
-         *   );
-         * ```
-         */
-        update(bundleID, params, options) {
-          const { betas, ...body } = params;
-          return this._client.post(path2`/v1/organizations/claude_tag/bundles/${bundleID}`, {
-            body,
-            ...options,
-            headers: buildHeaders([
-              { "anthropic-beta": [...betas ?? [], "experimental-claude-tag-2026-10-21"].toString() },
-              options?.headers
-            ]),
-            __qualifiers: { beta: "true" },
-            __span: startApiCallSpan(this._client, "anthropic.organization.claude_tag.bundles.update", options, {
-              route: "/v1/organizations/claude_tag/bundles/{bundle_id}",
-              attributes: { "anthropic.organization.claude_tag.bundle.id": bundleID }
-            })
-          });
-        }
-        /**
          * List the organization's Bundles, newest first by `created_at`. A Bundle that
          * Claude Tag manages for itself is not listed.
          *
@@ -65476,10 +63122,10 @@ var init_bundles = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-tag/claude-tag.mjs
-var BetaBundleAttachmentNotSupportedError, BetaBundleOnCallError, BetaSlackChannelSetUpSettingsRefusedError, BetaAPIKeyScopeMissingError, BetaClaudeTagWritesNotEnabledError, BetaComplianceConfigurationRestrictedError, BetaOrganizationLevelScopedAPIKeyRequiredError, BetaSlackChannelSetUpEnvironmentNotFoundError, BetaSlackChannelSetUpSettingsConflictError, ClaudeTag;
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-tag/claude-tag.mjs
+var BetaSlackChannelSetUpSettingsRefusedError, BetaAPIKeyScopeMissingError, BetaClaudeTagWritesNotEnabledError, BetaComplianceConfigurationRestrictedError, BetaOrganizationLevelScopedAPIKeyRequiredError, BetaSlackChannelSetUpEnvironmentNotFoundError, BetaSlackChannelSetUpSettingsConflictError, ClaudeTag;
 var init_claude_tag = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-tag/claude-tag.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/claude-tag/claude-tag.mjs"() {
     init_resource();
     init_slack_channels();
     init_slack_channels();
@@ -65488,18 +63134,6 @@ var init_claude_tag = __esm({
     init_bundles();
     init_bundles();
     init_error();
-    BetaBundleAttachmentNotSupportedError = /* @__PURE__ */ (() => {
-      class BetaBundleAttachmentNotSupportedError2 extends BadRequestError {
-      }
-      BetaBundleAttachmentNotSupportedError2._errorName = "BetaBundleAttachmentNotSupportedError";
-      return BetaBundleAttachmentNotSupportedError2;
-    })();
-    BetaBundleOnCallError = /* @__PURE__ */ (() => {
-      class BetaBundleOnCallError2 extends BadRequestError {
-      }
-      BetaBundleOnCallError2._errorName = "BetaBundleOnCallError";
-      return BetaBundleOnCallError2;
-    })();
     BetaSlackChannelSetUpSettingsRefusedError = /* @__PURE__ */ (() => {
       class BetaSlackChannelSetUpSettingsRefusedError2 extends BadRequestError {
       }
@@ -65551,8 +63185,6 @@ var init_claude_tag = __esm({
           this.bundles = new Bundles(this._client);
         }
       }
-      ClaudeTag2.BetaBundleAttachmentNotSupportedError = BetaBundleAttachmentNotSupportedError;
-      ClaudeTag2.BetaBundleOnCallError = BetaBundleOnCallError;
       ClaudeTag2.BetaSlackChannelSetUpSettingsRefusedError = BetaSlackChannelSetUpSettingsRefusedError;
       ClaudeTag2.BetaAPIKeyScopeMissingError = BetaAPIKeyScopeMissingError;
       ClaudeTag2.BetaClaudeTagWritesNotEnabledError = BetaClaudeTagWritesNotEnabledError;
@@ -65568,10 +63200,10 @@ var init_claude_tag = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/federation/issuers.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/federation/issuers.mjs
 var Issuers;
 var init_issuers = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/federation/issuers.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/federation/issuers.mjs"() {
     init_resource();
     init_pagination();
     init_headers();
@@ -65596,15 +63228,12 @@ var init_issuers = __esm({
        * modes the issuer URL is only matched as the JWT's `iss` claim and is not
        * fetched.
        *
-       * @throws {SandboxEgressRestrictedError}
-       *
        * @example
        * ```ts
        * const betaFederationIssuer =
        *   await client.beta.organization.federation.issuers.create({
-       *     issuer_url:
-       *       'https://token.actions.githubusercontent.com',
-       *     name: 'github-actions',
+       *     issuer_url: 'x',
+       *     name: 'x',
        *   });
        * ```
        */
@@ -65668,8 +63297,6 @@ var init_issuers = __esm({
        *
        * Updating an issuer that backs a rule with a scope outside `workspace:developer`
        * or `workspace:inference` requires a Console session.
-       *
-       * @throws {SandboxEgressRestrictedError}
        *
        * @example
        * ```ts
@@ -65743,8 +63370,6 @@ var init_issuers = __esm({
        * the issuer; archive those rules first (a rule's issuer cannot be changed), or
        * recreate them against another issuer.
        *
-       * @throws {SandboxEgressRestrictedError}
-       *
        * @example
        * ```ts
        * const betaFederationIssuer =
@@ -65772,10 +63397,10 @@ var init_issuers = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/federation/rules/workspaces.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/federation/rules/workspaces.mjs
 var Workspaces;
 var init_workspaces = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/federation/rules/workspaces.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/federation/rules/workspaces.mjs"() {
     init_resource();
     init_pagination();
     init_headers();
@@ -65839,14 +63464,12 @@ var init_workspaces = __esm({
        * may only manage rules whose `oauth_scope` is `workspace:developer` or
        * `workspace:inference`; other scopes require a Console session.
        *
-       * @throws {SandboxEgressRestrictedError}
-       *
        * @example
        * ```ts
        * const betaFederationRuleWorkspace =
        *   await client.beta.organization.federation.rules.workspaces.add(
        *     'federation_rule_id',
-       *     { workspace_id: 'wrkspc_01AbCdEfGhJkLmNpQrStUvWx' },
+       *     { workspace_id: 'workspace_id' },
        *   );
        * ```
        */
@@ -65880,8 +63503,6 @@ var init_workspaces = __esm({
        * may only manage rules whose `oauth_scope` is `workspace:developer` or
        * `workspace:inference`; other scopes require a Console session.
        *
-       * @throws {SandboxEgressRestrictedError}
-       *
        * @example
        * ```ts
        * const workspace =
@@ -65913,10 +63534,10 @@ var init_workspaces = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/federation/rules/rules.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/federation/rules/rules.mjs
 var Rules;
 var init_rules = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/federation/rules/rules.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/federation/rules/rules.mjs"() {
     init_resource();
     init_workspaces();
     init_workspaces();
@@ -65951,16 +63572,14 @@ var init_rules = __esm({
          * only manage rules whose `oauth_scope` is `workspace:developer` or
          * `workspace:inference`; other scopes require a Console session.
          *
-         * @throws {SandboxEgressRestrictedError}
-         *
          * @example
          * ```ts
          * const betaFederationRule =
          *   await client.beta.organization.federation.rules.create({
-         *     issuer_id: 'fdis_01SDCCSbTxrXDpWc1phhtcfK',
+         *     issuer_id: 'issuer_id',
          *     match: {},
-         *     name: 'prod-deploy-pipeline',
-         *     oauth_scope: 'workspace:developer',
+         *     name: 'x',
+         *     oauth_scope: 'x',
          *     target: {
          *       service_account_id: 'svac_01SDCCSbTxrXDpWc1phhtcfK',
          *       type: 'service_account',
@@ -66038,8 +63657,6 @@ var init_rules = __esm({
          * `workspace:developer` or `workspace:inference`; other scopes require a Console
          * session.
          *
-         * @throws {SandboxEgressRestrictedError}
-         *
          * @example
          * ```ts
          * const betaFederationRule =
@@ -66115,8 +63732,6 @@ var init_rules = __esm({
          * only manage rules whose `oauth_scope` is `workspace:developer` or
          * `workspace:inference`; other scopes require a Console session.
          *
-         * @throws {SandboxEgressRestrictedError}
-         *
          * @example
          * ```ts
          * const betaFederationRule =
@@ -66147,10 +63762,10 @@ var init_rules = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/federation/federation.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/federation/federation.mjs
 var Federation;
 var init_federation = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/federation/federation.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/federation/federation.mjs"() {
     init_resource();
     init_issuers();
     init_issuers();
@@ -66171,10 +63786,10 @@ var init_federation = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/plugins/installation-settings.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/plugins/installation-settings.mjs
 var InstallationSettings;
 var init_installation_settings = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/plugins/installation-settings.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/plugins/installation-settings.mjs"() {
     init_resource();
     init_pagination();
     init_headers();
@@ -66256,8 +63871,6 @@ var init_installation_settings = __esm({
        * Platform (Claude Console) organizations, or to organizations with HIPAA
        * readiness enabled.
        *
-       * @throws {SandboxEgressRestrictedError}
-       *
        * @example
        * ```ts
        * const betaDeletedPluginInstallationSetting =
@@ -66309,8 +63922,6 @@ var init_installation_settings = __esm({
        * Platform (Claude Console) organizations, or to organizations with HIPAA
        * readiness enabled.
        *
-       * @throws {SandboxEgressRestrictedError}
-       *
        * @example
        * ```ts
        * const betaPluginInstallationSetting =
@@ -66346,10 +63957,10 @@ var init_installation_settings = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/plugins/shares.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/plugins/shares.mjs
 var Shares;
 var init_shares = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/plugins/shares.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/plugins/shares.mjs"() {
     init_resource();
     init_pagination();
     init_headers();
@@ -66361,9 +63972,10 @@ var init_shares = __esm({
        * of the organization, to an RBAC Group, or to one member — most recently granted
        * first.
        *
-       * Shares are read-only in this API: members give and withdraw them in claude.ai.
-       * The Plugin's `owner` gave each share listed. An organization-owned Plugin has
-       * installation settings instead of shares, so this path returns 404 for one.
+       * Shares are read-only in this API: members give and withdraw them in claude.ai,
+       * and who gave a share is recorded on the Compliance API activity feed rather than
+       * on the share. An organization-owned Plugin has installation settings instead, so
+       * this path returns 404 for one.
        *
        * **Accepted credentials:** an Admin API key with the `read:plugins` or
        * `read:org_audit` scope, or a Compliance Access Key with the
@@ -66407,10 +64019,10 @@ var init_shares = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/plugins/versions.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/plugins/versions.mjs
 var Versions2;
 var init_versions2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/plugins/versions.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/plugins/versions.mjs"() {
     init_resource();
     init_pagination();
     init_headers();
@@ -66431,10 +64043,11 @@ var init_versions2 = __esm({
        * Only a Plugin in a `manual` marketplace takes uploads; a Plugin synchronized
        * from a repository gets its versions from the repository. When the Plugin is in
        * the organization's library marketplace, a version that adds a skill with the
-       * name of an organization skill that this API does not list is refused with a 409:
-       * `error_code` `skill_name_taken`, with that name in `details.skill_name`. A 503
-       * with `error_code` `registration_pending` means the version was stored but is not
-       * yet usable; a later version create on the Plugin completes it.
+       * name of an organization skill (a skill an administrator uploaded for the whole
+       * organization in claude.ai) is refused with a 409: `error_code`
+       * `skill_name_taken`, with that name in `details.skill_name`. A 503 with
+       * `error_code` `registration_pending` means the version was stored but is not yet
+       * usable; a later version create on the Plugin completes it.
        *
        * For a worked example, see
        * [Create a version](/docs/en/manage-claude/plugins-api#create-a-version) in the
@@ -66452,7 +64065,6 @@ var init_versions2 = __esm({
        * @throws {CMEKKeyDisabledError}
        * @throws {CMEKKeyNetworkBlockedError}
        * @throws {BetaUnsupportedCharsetError}
-       * @throws {SandboxEgressRestrictedError}
        * @throws {BetaSkillNameTakenError}
        * @throws {BetaRegistrationPendingError}
        *
@@ -66570,9 +64182,9 @@ var init_versions2 = __esm({
         });
       }
       /**
-       * Download one version's `.zip` archive, exactly as stored. Downloads of Plugins
-       * from members' personal plugin marketplaces can be recorded on the Compliance API
-       * activity feed.
+       * Download one version's `.zip` archive, exactly as stored. Each download of a
+       * Plugin from a member's personal plugin marketplace is recorded on the Compliance
+       * API activity feed.
        *
        * The response body is the archive (`Content-Type: application/zip`), sent as an
        * attachment whose filename is derived from the Plugin's name; name saved files
@@ -66588,12 +64200,9 @@ var init_versions2 = __esm({
        * show, and a `read:org_audit` or `read:compliance_org_data` key created for all
        * of your parent organization's linked organizations can do this in any
        * organization under it that has access to this API, by passing `organization_id`.
-       * The Compliance API activity feed can record such a download as a
-       * `claude_plugin_archive_accessed` event, which identifies the key, the plugin,
-       * the version, and the member. It does so only while activity events are captured
-       * for the plugin's organization, and a record is not guaranteed even then. The
-       * files are served whether or not the download is recorded. Downloads of
-       * organization-owned plugins are not recorded.
+       * Each such download records a `claude_plugin_archive_accessed` event on the
+       * Compliance API activity feed, identifying the key, the plugin, the version, and
+       * the member. Downloads of organization-owned plugins are not recorded.
        *
        * Every request must include the beta header
        * `anthropic-beta: ce-plugins-2026-09-01`. A request without it returns `404`,
@@ -66604,7 +64213,6 @@ var init_versions2 = __esm({
        *
        * @throws {CMEKKeyDisabledError}
        * @throws {CMEKKeyNetworkBlockedError}
-       * @throws {SandboxEgressRestrictedError}
        *
        * @example
        * ```ts
@@ -66646,10 +64254,10 @@ var init_versions2 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/plugins/plugins.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/plugins/plugins.mjs
 var BetaScanFailedError, BetaPluginNameTakenError, BetaScanPendingError, BetaSkillNameTakenError, BetaRegistrationPendingError, Plugins2;
 var init_plugins2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/plugins/plugins.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/plugins/plugins.mjs"() {
     init_resource();
     init_installation_settings();
     init_installation_settings();
@@ -66718,13 +64326,13 @@ var init_plugins2 = __esm({
          * 409 with `error_code` `plugin_name_taken` and, when a Plugin holds it, that
          * Plugin's ID in `details.plugin_id`. A Plugin going into the organization's
          * library marketplace is also refused with a 409 when one of its skills has the
-         * name of an organization skill that this API does not list: `error_code`
-         * `skill_name_taken`, with that name in `details.skill_name`; rename the skill, or
-         * remove the organization skill in claude.ai. A 503 with `error_code`
-         * `registration_pending` means the Plugin and its version were stored (their IDs
-         * are in `details`) but are not yet usable in claude.ai: do not retry the create
-         * (the retry would return `plugin_name_taken`); create a version on the stored
-         * Plugin instead, which completes it.
+         * name of an organization skill (a skill an administrator uploaded for the whole
+         * organization in claude.ai): `error_code` `skill_name_taken`, with that name in
+         * `details.skill_name`; rename the skill, or remove the organization skill in
+         * claude.ai. A 503 with `error_code` `registration_pending` means the Plugin and
+         * its version were stored (their IDs are in `details`) but are not yet usable in
+         * claude.ai: do not retry the create (the retry would return `plugin_name_taken`);
+         * create a version on the stored Plugin instead, which completes it.
          *
          * For a worked example, see
          * [Create a plugin](/docs/en/manage-claude/plugins-api#create-a-plugin) in the
@@ -66742,7 +64350,6 @@ var init_plugins2 = __esm({
          * @throws {CMEKKeyDisabledError}
          * @throws {CMEKKeyNetworkBlockedError}
          * @throws {BetaUnsupportedCharsetError}
-         * @throws {SandboxEgressRestrictedError}
          * @throws {BetaPluginNameTakenError}
          * @throws {BetaSkillNameTakenError}
          * @throws {BetaRegistrationPendingError}
@@ -66813,12 +64420,8 @@ var init_plugins2 = __esm({
         /**
          * Change which stored version of an organization-owned Plugin is served to
          * members, for example to roll back to an earlier one. This pins the served
-         * version: later uploads through this API are stored but no longer change what is
-         * served, and pinning cannot currently be undone, here or in claude.ai.
-         *
-         * A version from claude.ai might still change what is served: see
-         * [Versions and the served version](/docs/en/manage-claude/plugins-api#versions-and-the-served-version)
-         * in the Plugins API guide.
+         * version: later uploads are stored but no longer change what is served, and
+         * pinning cannot currently be undone, here or in claude.ai.
          *
          * Pass the version as `served_version_id`: an earlier one to roll back, a later
          * one to start serving a version that was stored without being served, or the one
@@ -66833,9 +64436,10 @@ var init_plugins2 = __esm({
          * accepted. If the scan outcome cannot be read at that moment, the request fails
          * with a retryable 503 instead. When the Plugin is in the organization's library
          * marketplace, a version other than the one served is also refused with a 409 when
-         * an organization skill that this API does not list has since taken the name of
-         * one of its skills: `error_code` `skill_name_taken`, with that name in
-         * `details.skill_name`. A member-owned Plugin cannot be updated here (403).
+         * one of its skills has a name that an organization skill (one an administrator
+         * uploaded for the whole organization in claude.ai) has since taken: `error_code`
+         * `skill_name_taken`, with that name in `details.skill_name`. A member-owned
+         * Plugin cannot be updated here (403).
          *
          * This endpoint does not write installation settings; they are written at
          * `/v1/organizations/plugins/{plugin_id}/installation_settings/{target}`.
@@ -66852,7 +64456,6 @@ var init_plugins2 = __esm({
          * @throws {CMEKKeyDisabledError}
          * @throws {CMEKKeyNetworkBlockedError}
          * @throws {BetaScanFailedError}
-         * @throws {SandboxEgressRestrictedError}
          * @throws {BetaScanPendingError}
          * @throws {BetaSkillNameTakenError}
          *
@@ -66891,8 +64494,8 @@ var init_plugins2 = __esm({
          *
          * Plugins in members' personal marketplaces are listed with the same detail as the
          * organization's own, and their files can be downloaded through the version
-         * archive endpoint. Those downloads can be recorded on the Compliance API activity
-         * feed; the version archive endpoint says when.
+         * archive endpoint, which records each such download on the Compliance API
+         * activity feed.
          *
          * **Accepted credentials:** an Admin API key with the `read:plugins` or
          * `read:org_audit` scope, or a Compliance Access Key with the
@@ -66943,9 +64546,7 @@ var init_plugins2 = __esm({
         /**
          * Permanently delete a Plugin and every version it holds, exactly as when an
          * administrator deletes it in claude.ai. The Plugin may belong to the organization
-         * or to a member, including a member who has since left the organization. Do not
-         * delete a Plugin only because your pipeline did not create it: a member or an
-         * administrator might have added it in claude.ai.
+         * or to a member, including a member who has since left the organization.
          *
          * An organization-owned Plugin's installation settings go with it; a member-owned
          * Plugin's shares are withdrawn and its owner no longer has it.
@@ -66966,7 +64567,6 @@ var init_plugins2 = __esm({
          * readiness enabled.
          *
          * @throws {CMEKKeyDisabledError}
-         * @throws {SandboxEgressRestrictedError}
          *
          * @example
          * ```ts
@@ -67005,163 +64605,10 @@ var init_plugins2 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/providers/google/projects/data-controls.mjs
-var DataControls;
-var init_data_controls = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/providers/google/projects/data-controls.mjs"() {
-    init_resource();
-    init_headers();
-    init_tracing();
-    init_path();
-    DataControls = class extends APIResource {
-      /**
-       * Get a Google Cloud project's encryption keys and storage buckets for Claude on
-       * Google Cloud's Agent Platform, with each region's status.
-       *
-       * Your organization must have proved that it owns the project.
-       *
-       * @example
-       * ```ts
-       * const betaGoogleManagedProjectDataControls =
-       *   await client.beta.organization.providers.google.projects.dataControls.retrieve(
-       *     '123456789012',
-       *   );
-       * ```
-       */
-      retrieve(projectNumber, params = {}, options) {
-        const { betas } = params ?? {};
-        return this._client.get(path2`/v1/organizations/providers/google/projects/${projectNumber}/data_controls`, {
-          ...options,
-          headers: buildHeaders([
-            { "anthropic-beta": [...betas ?? [], "google-managed-data-controls-2026-09-01"].toString() },
-            options?.headers
-          ]),
-          __qualifiers: { beta: "true" },
-          __span: startApiCallSpan(this._client, "anthropic.organization.providers.google.projects.data_controls.retrieve", options, {
-            route: "/v1/organizations/providers/google/projects/{project_number}/data_controls",
-            attributes: { "anthropic.organization.provider.google.project.id": projectNumber }
-          })
-        });
-      }
-      /**
-       * Turn a control on or off, or change the key or bucket set for a region. Controls
-       * and regions that you leave out stay as they are.
-       *
-       * Your organization must have proved that it owns the project. Only one
-       * organization at a time can have controls turned on for a project.
-       *
-       * **Requires a credential that identifies a user or a service account**: an OAuth
-       * access token with the `org:admin` scope, or an organization-scoped API key that
-       * belongs to a user or service account whose organization role can update these
-       * controls. The `admin`, `owner` and `primary_owner` roles can. An Admin API key
-       * gets a `403` error.
-       *
-       * @throws {BetaCMEKNotApprovedError}
-       * @throws {BetaExternalKeyNotFoundError}
-       * @throws {BetaExternalKeyProviderMismatchError}
-       * @throws {BetaGCPProjectNotVerifiedError}
-       * @throws {KeyProfileMismatchError}
-       * @throws {BetaOrganizationNotEligibleError}
-       * @throws {BetaRegionNotSupportedError}
-       * @throws {BetaStorageNotApprovedError}
-       * @throws {SandboxEgressRestrictedError}
-       * @throws {BetaGCPProjectControlledByAnotherOrganizationError}
-       * @throws {BetaStorageInUseError}
-       * @throws {BetaAuthorizationCheckUnavailableError}
-       *
-       * @example
-       * ```ts
-       * const betaGoogleManagedProjectDataControls =
-       *   await client.beta.organization.providers.google.projects.dataControls.update(
-       *     '123456789012',
-       *     {},
-       *   );
-       * ```
-       */
-      update(projectNumber, params, options) {
-        const { betas, ...body } = params;
-        return this._client.post(path2`/v1/organizations/providers/google/projects/${projectNumber}/data_controls`, {
-          body,
-          ...options,
-          headers: buildHeaders([
-            { "anthropic-beta": [...betas ?? [], "google-managed-data-controls-2026-09-01"].toString() },
-            options?.headers
-          ]),
-          __qualifiers: { beta: "true" },
-          __span: startApiCallSpan(this._client, "anthropic.organization.providers.google.projects.data_controls.update", options, {
-            route: "/v1/organizations/providers/google/projects/{project_number}/data_controls",
-            attributes: { "anthropic.organization.provider.google.project.id": projectNumber }
-          })
-        });
-      }
-    };
-  }
-});
-
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/providers/google/projects/projects.mjs
-var Projects3;
-var init_projects3 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/providers/google/projects/projects.mjs"() {
-    init_resource();
-    init_data_controls();
-    init_data_controls();
-    Projects3 = /* @__PURE__ */ (() => {
-      class Projects5 extends APIResource {
-        constructor() {
-          super(...arguments);
-          this.dataControls = new DataControls(this._client);
-        }
-      }
-      Projects5.DataControls = DataControls;
-      return Projects5;
-    })();
-  }
-});
-
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/providers/google/google.mjs
-var Google;
-var init_google = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/providers/google/google.mjs"() {
-    init_resource();
-    init_projects3();
-    init_projects3();
-    Google = /* @__PURE__ */ (() => {
-      class Google3 extends APIResource {
-        constructor() {
-          super(...arguments);
-          this.projects = new Projects3(this._client);
-        }
-      }
-      Google3.Projects = Projects3;
-      return Google3;
-    })();
-  }
-});
-
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/providers/providers.mjs
-var Providers;
-var init_providers = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/providers/providers.mjs"() {
-    init_resource();
-    init_google();
-    init_google();
-    Providers = /* @__PURE__ */ (() => {
-      class Providers3 extends APIResource {
-        constructor() {
-          super(...arguments);
-          this.google = new Google(this._client);
-        }
-      }
-      Providers3.Google = Google;
-      return Providers3;
-    })();
-  }
-});
-
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/rbac-groups/members.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/rbac-groups/members.mjs
 var Members;
 var init_members = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/rbac-groups/members.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/rbac-groups/members.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
@@ -67196,13 +64643,13 @@ var init_members = __esm({
       }
       /**
        * Add a User to an RBAC Group. Membership of groups provisioned by an identity
-       * provider (source type `"scim"`) cannot be modified via the API.
+       * provider (source type `"scim"`) cannot be modified via the API while an
+       * organization in the tenant uses SCIM provisioning.
        *
        * The RBAC Groups API is available to Claude Enterprise organizations only.
        *
        * @throws {RBACGroupGrantsOwnerAccessError}
        * @throws {RBACGroupOwnerAccessUnconfirmedError}
-       * @throws {SandboxEgressRestrictedError}
        *
        * @example
        * ```ts
@@ -67228,13 +64675,13 @@ var init_members = __esm({
       }
       /**
        * Remove a User from an RBAC Group. Membership of groups provisioned by an
-       * identity provider (source type `"scim"`) cannot be modified via the API.
+       * identity provider (source type `"scim"`) cannot be modified via the API while an
+       * organization in the tenant uses SCIM provisioning.
        *
        * The RBAC Groups API is available to Claude Enterprise organizations only.
        *
        * @throws {RBACGroupGrantsOwnerAccessError}
        * @throws {RBACGroupOwnerAccessUnconfirmedError}
-       * @throws {SandboxEgressRestrictedError}
        *
        * @example
        * ```ts
@@ -67263,25 +64710,18 @@ var init_members = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/rbac-groups/rbac-groups.mjs
-var BetaRBACGroupNotFoundError, RBACGroups2;
-var init_rbac_groups2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/rbac-groups/rbac-groups.mjs"() {
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/rbac-groups/rbac-groups.mjs
+var RBACGroups;
+var init_rbac_groups = __esm({
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/rbac-groups/rbac-groups.mjs"() {
     init_resource();
     init_members();
     init_members();
-    init_error();
     init_pagination();
     init_tracing();
     init_path();
-    BetaRBACGroupNotFoundError = /* @__PURE__ */ (() => {
-      class BetaRBACGroupNotFoundError2 extends NotFoundError {
-      }
-      BetaRBACGroupNotFoundError2._errorName = "BetaRBACGroupNotFoundError";
-      return BetaRBACGroupNotFoundError2;
-    })();
-    RBACGroups2 = /* @__PURE__ */ (() => {
-      class RBACGroups4 extends APIResource {
+    RBACGroups = /* @__PURE__ */ (() => {
+      class RBACGroups3 extends APIResource {
         constructor() {
           super(...arguments);
           this.members = new Members(this._client);
@@ -67291,8 +64731,6 @@ var init_rbac_groups2 = __esm({
          * have source type `"direct"`.
          *
          * The RBAC Groups API is available to Claude Enterprise organizations only.
-         *
-         * @throws {SandboxEgressRestrictedError}
          *
          * @example
          * ```ts
@@ -67338,11 +64776,10 @@ var init_rbac_groups2 = __esm({
         }
         /**
          * Update an RBAC Group's name. Groups provisioned by an identity provider (source
-         * type `"scim"`) cannot be modified via the API.
+         * type `"scim"`) cannot be modified via the API while an organization in the
+         * tenant uses SCIM provisioning.
          *
          * The RBAC Groups API is available to Claude Enterprise organizations only.
-         *
-         * @throws {SandboxEgressRestrictedError}
          *
          * @example
          * ```ts
@@ -67390,13 +64827,13 @@ var init_rbac_groups2 = __esm({
         }
         /**
          * Delete an RBAC Group. Groups provisioned by an identity provider (source type
-         * `"scim"`) cannot be deleted via the API while a directory is connected.
+         * `"scim"`) cannot be deleted via the API while an organization in the tenant uses
+         * SCIM provisioning.
          *
          * The RBAC Groups API is available to Claude Enterprise organizations only.
          *
          * @throws {RBACGroupGrantsOwnerAccessError}
          * @throws {RBACGroupOwnerAccessUnconfirmedError}
-         * @throws {SandboxEgressRestrictedError}
          *
          * @example
          * ```ts
@@ -67417,17 +64854,16 @@ var init_rbac_groups2 = __esm({
           });
         }
       }
-      RBACGroups4.BetaRBACGroupNotFoundError = BetaRBACGroupNotFoundError;
-      RBACGroups4.Members = Members;
-      return RBACGroups4;
+      RBACGroups3.Members = Members;
+      return RBACGroups3;
     })();
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/rbac-roles/permissions.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/rbac-roles/permissions.mjs
 var Permissions;
 var init_permissions = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/rbac-roles/permissions.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/rbac-roles/permissions.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
@@ -67437,10 +64873,6 @@ var init_permissions = __esm({
        * List the permissions an RBAC Role grants.
        *
        * The RBAC Roles API is available to Claude Enterprise organizations only.
-       *
-       * @throws {OrganizationTypeNotSupportedError}
-       * @throws {ParentOrganizationRequiredError}
-       * @throws {RBACRoleNotFoundError}
        *
        * @example
        * ```ts
@@ -67468,10 +64900,10 @@ var init_permissions = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/rbac-roles/rbac-roles.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/rbac-roles/rbac-roles.mjs
 var RBACRoles;
 var init_rbac_roles = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/rbac-roles/rbac-roles.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/rbac-roles/rbac-roles.mjs"() {
     init_resource();
     init_permissions();
     init_permissions();
@@ -67488,10 +64920,6 @@ var init_rbac_roles = __esm({
          * Retrieve an RBAC Role by ID.
          *
          * The RBAC Roles API is available to Claude Enterprise organizations only.
-         *
-         * @throws {OrganizationTypeNotSupportedError}
-         * @throws {ParentOrganizationRequiredError}
-         * @throws {RBACRoleNotFoundError}
          *
          * @example
          * ```ts
@@ -67515,9 +64943,6 @@ var init_rbac_roles = __esm({
          * List RBAC Roles in the organization.
          *
          * The RBAC Roles API is available to Claude Enterprise organizations only.
-         *
-         * @throws {OrganizationTypeNotSupportedError}
-         * @throws {ParentOrganizationRequiredError}
          *
          * @example
          * ```ts
@@ -67545,10 +64970,10 @@ var init_rbac_roles = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/service-accounts/workspaces.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/service-accounts/workspaces.mjs
 var Workspaces2;
 var init_workspaces2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/service-accounts/workspaces.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/service-accounts/workspaces.mjs"() {
     init_resource();
     init_pagination();
     init_headers();
@@ -67616,8 +65041,6 @@ var init_workspaces2 = __esm({
        * with the value supplied here. Archived workspaces return 400. Archived service
        * accounts cannot be added and are rejected.
        *
-       * @throws {SandboxEgressRestrictedError}
-       *
        * @example
        * ```ts
        * const betaServiceAccountWorkspaceMember =
@@ -67664,8 +65087,6 @@ var init_workspaces2 = __esm({
        * persists; deleting an explicit default-workspace row reverts to the implicit
        * `workspace_user` membership. Archived workspaces return 400.
        *
-       * @throws {SandboxEgressRestrictedError}
-       *
        * @example
        * ```ts
        * const workspace =
@@ -67697,10 +65118,10 @@ var init_workspaces2 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/service-accounts/service-accounts.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/service-accounts/service-accounts.mjs
 var ServiceAccounts;
 var init_service_accounts = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/service-accounts/service-accounts.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/service-accounts/service-accounts.mjs"() {
     init_resource();
     init_workspaces2();
     init_workspaces2();
@@ -67728,8 +65149,6 @@ var init_service_accounts = __esm({
          * `organization_role` is `admin`. Creating an `admin`-role service account
          * requires an interactive credential (a user OAuth token or a Console session) — a
          * workload may only create `developer`-role service accounts.
-         *
-         * @throws {SandboxEgressRestrictedError}
          *
          * @example
          * ```ts
@@ -67798,8 +65217,6 @@ var init_service_accounts = __esm({
          * changed. Archived service accounts cannot be updated; this returns 400. Setting
          * `organization_role` to `admin` (even when unchanged) requires an interactive
          * credential (a user OAuth token or a Console session).
-         *
-         * @throws {SandboxEgressRestrictedError}
          *
          * @example
          * ```ts
@@ -67875,9 +65292,6 @@ var init_service_accounts = __esm({
          * still targets this service account, same as issuer archival; archive those rules
          * first or change their target to another service account.
          *
-         * @throws {APIKeyRequesterUnconfirmedError}
-         * @throws {SandboxEgressRestrictedError}
-         *
          * @example
          * ```ts
          * const betaServiceAccount =
@@ -67908,10 +65322,10 @@ var init_service_accounts = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/spend-limits/effective.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/spend-limits/effective.mjs
 var Effective;
 var init_effective = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/spend-limits/effective.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/spend-limits/effective.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
@@ -67949,10 +65363,10 @@ var init_effective = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/spend-limits/increase-requests.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/spend-limits/increase-requests.mjs
 var IncreaseRequests;
 var init_increase_requests = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/spend-limits/increase-requests.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/spend-limits/increase-requests.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
@@ -68016,8 +65430,6 @@ var init_increase_requests = __esm({
        * request to `approved`. `period` defaults to the period the member was blocked
        * on. Anthropic emails the requester unless `suppress_notification` is set.
        *
-       * @throws {SandboxEgressRestrictedError}
-       *
        * @example
        * ```ts
        * const response =
@@ -68046,8 +65458,6 @@ var init_increase_requests = __esm({
        * Idempotent on `denied`; denying an already-`approved` request returns 400.
        * Anthropic emails the requester unless `suppress_notification` is set.
        *
-       * @throws {SandboxEgressRestrictedError}
-       *
        * @example
        * ```ts
        * const betaSpendLimitIncreaseRequest =
@@ -68074,10 +65484,10 @@ var init_increase_requests = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/spend-limits/spend-limits.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/spend-limits/spend-limits.mjs
 var BetaSpendLimitsAdminAPIWritesNotEnabledError, SpendLimits;
 var init_spend_limits = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/spend-limits/spend-limits.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/spend-limits/spend-limits.mjs"() {
     init_resource();
     init_effective();
     init_effective();
@@ -68170,7 +65580,7 @@ var init_spend_limits = __esm({
          * `usage_tier` limit. Deleting organization and workspace limits through the API
          * is in an early access preview.
          *
-         * @throws {SandboxEgressRestrictedError}
+         * @throws {BetaBillingFrozenError}
          * @throws {BetaSpendLimitsAdminAPIWritesNotEnabledError}
          *
          * @example
@@ -68201,7 +65611,7 @@ var init_spend_limits = __esm({
          * monthly and always carry an amount. Setting those limits is in an early access
          * preview. To request access, contact your Anthropic account team.
          *
-         * @throws {SandboxEgressRestrictedError}
+         * @throws {BetaBillingFrozenError}
          * @throws {BetaSpendLimitsAdminAPIWritesNotEnabledError}
          *
          * @example
@@ -68241,10 +65651,10 @@ var init_spend_limits = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/telemetry-destinations/workspaces.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/telemetry-destinations/workspaces.mjs
 var Workspaces3;
 var init_workspaces3 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/telemetry-destinations/workspaces.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/telemetry-destinations/workspaces.mjs"() {
     init_resource();
     init_pagination();
     init_headers();
@@ -68375,10 +65785,10 @@ var init_workspaces3 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/telemetry-destinations/telemetry-destinations.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/telemetry-destinations/telemetry-destinations.mjs
 var TelemetryDestinations;
 var init_telemetry_destinations = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/telemetry-destinations/telemetry-destinations.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/telemetry-destinations/telemetry-destinations.mjs"() {
     init_resource();
     init_workspaces3();
     init_workspaces3();
@@ -68407,7 +65817,7 @@ var init_telemetry_destinations = __esm({
          * const betaTelemetryDestination =
          *   await client.beta.organization.telemetryDestinations.create(
          *     {
-         *       endpoint_url: 'https://gateway.example.com',
+         *       endpoint_url: 'x',
          *       workspaces: { type: 'all' },
          *     },
          *   );
@@ -68607,10 +66017,10 @@ var init_telemetry_destinations = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/workspaces/members.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/workspaces/members.mjs
 var Members2;
 var init_members2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/workspaces/members.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/workspaces/members.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
@@ -68646,7 +66056,6 @@ var init_members2 = __esm({
        * Update Workspace Member
        *
        * @throws {WorkspaceMemberLimitExceededError}
-       * @throws {SandboxEgressRestrictedError}
        *
        * @example
        * ```ts
@@ -68704,7 +66113,6 @@ var init_members2 = __esm({
        * Create Workspace Member
        *
        * @throws {WorkspaceMemberLimitExceededError}
-       * @throws {SandboxEgressRestrictedError}
        *
        * @example
        * ```ts
@@ -68734,8 +66142,6 @@ var init_members2 = __esm({
       /**
        * Delete Workspace Member
        *
-       * @throws {SandboxEgressRestrictedError}
-       *
        * @example
        * ```ts
        * const member =
@@ -68763,10 +66169,10 @@ var init_members2 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/workspaces/rate-limits.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/workspaces/rate-limits.mjs
 var RateLimits2;
 var init_rate_limits2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/workspaces/rate-limits.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/workspaces/rate-limits.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
@@ -68783,8 +66189,6 @@ var init_rate_limits2 = __esm({
        * Returns the targeted group's entry with this request applied, in the shape
        * `GET /v1/organizations/workspaces/{workspace_id}/rate_limits` returns. Changes
        * take effect within about an hour.
-       *
-       * @throws {SandboxEgressRestrictedError}
        *
        * @example
        * ```ts
@@ -68851,10 +66255,10 @@ var init_rate_limits2 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/workspaces/service-accounts.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/workspaces/service-accounts.mjs
 var ServiceAccounts2;
 var init_service_accounts2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/workspaces/service-accounts.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/workspaces/service-accounts.mjs"() {
     init_resource();
     init_pagination();
     init_headers();
@@ -68915,8 +66319,6 @@ var init_service_accounts2 = __esm({
        * service account explicitly with
        * `POST /workspaces/{workspace_id}/service_accounts`. Archived workspaces
        * return 400. Archived service accounts cannot be updated and are rejected.
-       *
-       * @throws {SandboxEgressRestrictedError}
        *
        * @example
        * ```ts
@@ -69006,15 +66408,13 @@ var init_service_accounts2 = __esm({
        * `workspace_role` is replaced with the value supplied here. Archived workspaces
        * return 400. Archived service accounts cannot be added and are rejected.
        *
-       * @throws {SandboxEgressRestrictedError}
-       *
        * @example
        * ```ts
        * const betaServiceAccountWorkspaceMember =
        *   await client.beta.organization.workspaces.serviceAccounts.add(
        *     'workspace_id',
        *     {
-       *       service_account_id: 'svac_01SDCCSbTxrXDpWc1phhtcfK',
+       *       service_account_id: 'service_account_id',
        *       workspace_role: 'workspace_admin',
        *     },
        *   );
@@ -69052,8 +66452,6 @@ var init_service_accounts2 = __esm({
        * reverts to the implicit `workspace_user` membership. Archived workspaces
        * return 400.
        *
-       * @throws {SandboxEgressRestrictedError}
-       *
        * @example
        * ```ts
        * const serviceAccount =
@@ -69085,10 +66483,10 @@ var init_service_accounts2 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/workspaces/workspaces.mjs
-var BetaHumanReviewOnWithExternalStorageError, BetaTranscriptsStorageRequiredError, BetaWorkspaceChangedConcurrentlyError, Workspaces4;
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/workspaces/workspaces.mjs
+var Workspaces4;
 var init_workspaces4 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/workspaces/workspaces.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/workspaces/workspaces.mjs"() {
     init_resource();
     init_members2();
     init_members2();
@@ -69096,29 +66494,10 @@ var init_workspaces4 = __esm({
     init_rate_limits2();
     init_service_accounts2();
     init_service_accounts2();
-    init_error();
     init_pagination();
     init_headers();
     init_tracing();
     init_path();
-    BetaHumanReviewOnWithExternalStorageError = /* @__PURE__ */ (() => {
-      class BetaHumanReviewOnWithExternalStorageError2 extends BadRequestError {
-      }
-      BetaHumanReviewOnWithExternalStorageError2._errorName = "BetaHumanReviewOnWithExternalStorageError";
-      return BetaHumanReviewOnWithExternalStorageError2;
-    })();
-    BetaTranscriptsStorageRequiredError = /* @__PURE__ */ (() => {
-      class BetaTranscriptsStorageRequiredError2 extends BadRequestError {
-      }
-      BetaTranscriptsStorageRequiredError2._errorName = "BetaTranscriptsStorageRequiredError";
-      return BetaTranscriptsStorageRequiredError2;
-    })();
-    BetaWorkspaceChangedConcurrentlyError = /* @__PURE__ */ (() => {
-      class BetaWorkspaceChangedConcurrentlyError2 extends ConflictError {
-      }
-      BetaWorkspaceChangedConcurrentlyError2._errorName = "BetaWorkspaceChangedConcurrentlyError";
-      return BetaWorkspaceChangedConcurrentlyError2;
-    })();
     Workspaces4 = /* @__PURE__ */ (() => {
       class Workspaces8 extends APIResource {
         constructor() {
@@ -69130,32 +66509,18 @@ var init_workspaces4 = __esm({
         /**
          * Create Workspace
          *
-         * @throws {BetaApprovalRequiredError}
          * @throws {ExternalKeyValidationFailedError}
          * @throws {ExternalKeyValidationTimedOutError}
-         * @throws {BetaExternalStorageNotAvailableError}
-         * @throws {BetaGrantRequiredError}
-         * @throws {BetaHumanReviewNotAvailableError}
-         * @throws {BetaHumanReviewOnWithExternalStorageError}
-         * @throws {BetaInvalidStorageARNError}
          * @throws {KeyProfileMismatchError}
-         * @throws {BetaOrganizationNotEligibleError}
-         * @throws {BetaStorageNotAttachableError}
-         * @throws {StorageProfileMismatchError}
-         * @throws {BetaStorageVerificationFailedError}
-         * @throws {BetaTranscriptsStorageRequiredError}
          * @throws {UserProfileNotFoundError}
          * @throws {WorkspacePolicyViolationError}
-         * @throws {SandboxEgressRestrictedError}
          * @throws {ExternalKeyChangedError}
-         * @throws {BetaAuthorizationCheckUnavailableError}
-         * @throws {WorkspaceCreatedIncompleteError}
          *
          * @example
          * ```ts
          * const betaWorkspace =
          *   await client.beta.organization.workspaces.create({
-         *     name: 'Workspace Name',
+         *     name: 'x',
          *   });
          * ```
          */
@@ -69186,14 +66551,9 @@ var init_workspaces4 = __esm({
          *   );
          * ```
          */
-        retrieve(workspaceID, params = {}, options) {
-          const { betas } = params ?? {};
+        retrieve(workspaceID, options) {
           return this._client.get(path2`/v1/organizations/workspaces/${workspaceID}`, {
             ...options,
-            headers: buildHeaders([
-              { ...betas?.toString() != null ? { "anthropic-beta": betas?.toString() } : void 0 },
-              options?.headers
-            ]),
             __qualifiers: { beta: "true" },
             __span: startApiCallSpan(this._client, "anthropic.organization.workspaces.retrieve", options, {
               route: "/v1/organizations/workspaces/{workspace_id}",
@@ -69204,31 +66564,12 @@ var init_workspaces4 = __esm({
         /**
          * Update Workspace
          *
-         * @throws {BetaApprovalRequiredError}
          * @throws {ExternalKeyValidationFailedError}
          * @throws {ExternalKeyValidationTimedOutError}
-         * @throws {BetaExternalStorageNotAvailableError}
-         * @throws {BetaGrantRequiredError}
-         * @throws {BetaHumanReviewNotAvailableError}
-         * @throws {BetaHumanReviewOnWithExternalStorageError}
-         * @throws {BetaInvalidStorageARNError}
          * @throws {KeyProfileMismatchError}
-         * @throws {BetaOrganizationNotEligibleError}
-         * @throws {BetaStorageAttachLimitReachedError}
-         * @throws {BetaStorageNotAttachableError}
-         * @throws {StorageProfileMismatchError}
-         * @throws {BetaStorageProfileStillRequiredError}
-         * @throws {BetaStorageVerificationFailedError}
-         * @throws {BetaTranscriptsStorageRequiredError}
-         * @throws {UserProfileClearedError}
          * @throws {UserProfileNotFoundError}
          * @throws {WorkspacePolicyViolationError}
-         * @throws {SandboxEgressRestrictedError}
          * @throws {ExternalKeyChangedError}
-         * @throws {BetaStorageChangedConcurrentlyError}
-         * @throws {BetaWorkspaceChangedConcurrentlyError}
-         * @throws {BetaAuthorizationCheckUnavailableError}
-         * @throws {ChangeOutcomeUnknownError}
          *
          * @example
          * ```ts
@@ -69239,15 +66580,10 @@ var init_workspaces4 = __esm({
          *   );
          * ```
          */
-        update(workspaceID, params, options) {
-          const { betas, ...body } = params;
+        update(workspaceID, body, options) {
           return this._client.post(path2`/v1/organizations/workspaces/${workspaceID}`, {
             body,
             ...options,
-            headers: buildHeaders([
-              { ...betas?.toString() != null ? { "anthropic-beta": betas?.toString() } : void 0 },
-              options?.headers
-            ]),
             __qualifiers: { beta: "true" },
             __span: startApiCallSpan(this._client, "anthropic.organization.workspaces.update", options, {
               route: "/v1/organizations/workspaces/{workspace_id}",
@@ -69266,15 +66602,10 @@ var init_workspaces4 = __esm({
          * }
          * ```
          */
-        list(params = {}, options) {
-          const { betas, ...query } = params ?? {};
+        list(query = {}, options) {
           return this._client.getAPIList("/v1/organizations/workspaces", Page, {
             query,
             ...options,
-            headers: buildHeaders([
-              { ...betas?.toString() != null ? { "anthropic-beta": betas?.toString() } : void 0 },
-              options?.headers
-            ]),
             __qualifiers: { beta: "true" },
             __span: startApiCallSpan(this._client, "anthropic.organization.workspaces.list", options, {
               route: "/v1/organizations/workspaces",
@@ -69285,9 +66616,6 @@ var init_workspaces4 = __esm({
         /**
          * Archive Workspace
          *
-         * @throws {SandboxEgressRestrictedError}
-         * @throws {StorageAttachedDuringArchiveError}
-         *
          * @example
          * ```ts
          * const betaWorkspace =
@@ -69296,14 +66624,9 @@ var init_workspaces4 = __esm({
          *   );
          * ```
          */
-        archive(workspaceID, params = {}, options) {
-          const { betas } = params ?? {};
+        archive(workspaceID, options) {
           return this._client.post(path2`/v1/organizations/workspaces/${workspaceID}/archive`, {
             ...options,
-            headers: buildHeaders([
-              { ...betas?.toString() != null ? { "anthropic-beta": betas?.toString() } : void 0 },
-              options?.headers
-            ]),
             __qualifiers: { beta: "true" },
             __span: startApiCallSpan(this._client, "anthropic.organization.workspaces.archive", options, {
               route: "/v1/organizations/workspaces/{workspace_id}/archive",
@@ -69312,9 +66635,6 @@ var init_workspaces4 = __esm({
           });
         }
       }
-      Workspaces8.BetaHumanReviewOnWithExternalStorageError = BetaHumanReviewOnWithExternalStorageError;
-      Workspaces8.BetaTranscriptsStorageRequiredError = BetaTranscriptsStorageRequiredError;
-      Workspaces8.BetaWorkspaceChangedConcurrentlyError = BetaWorkspaceChangedConcurrentlyError;
       Workspaces8.RateLimits = RateLimits2;
       Workspaces8.Members = Members2;
       Workspaces8.ServiceAccounts = ServiceAccounts2;
@@ -69323,10 +66643,10 @@ var init_workspaces4 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/organization/organization.mjs
-var BetaApprovalRequiredError, BetaHumanReviewNotAvailableError, BetaOrganizationNotEligibleError, BetaReportPageTooLargeError, BetaTooManyReportGroupsError, BetaAuthorizationCheckUnavailableError, Organization;
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/organization.mjs
+var BetaBillingFrozenError, Organization;
 var init_organization = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/organization/organization.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/organization/organization.mjs"() {
     init_resource();
     init_api_keys();
     init_api_keys();
@@ -69334,8 +66654,6 @@ var init_organization = __esm({
     init_compliance_settings();
     init_external_keys();
     init_external_keys();
-    init_external_storage();
-    init_external_storage();
     init_invites();
     init_invites();
     init_plugin_marketplaces();
@@ -69348,18 +66666,14 @@ var init_organization = __esm({
     init_webhooks2();
     init_analytics();
     init_analytics();
-    init_claude_code();
-    init_claude_code();
     init_claude_tag();
     init_claude_tag();
     init_federation();
     init_federation();
     init_plugins2();
     init_plugins2();
-    init_providers();
-    init_providers();
-    init_rbac_groups2();
-    init_rbac_groups2();
+    init_rbac_groups();
+    init_rbac_groups();
     init_rbac_roles();
     init_rbac_roles();
     init_service_accounts();
@@ -69372,41 +66686,11 @@ var init_organization = __esm({
     init_workspaces4();
     init_error();
     init_tracing();
-    BetaApprovalRequiredError = /* @__PURE__ */ (() => {
-      class BetaApprovalRequiredError2 extends BadRequestError {
+    BetaBillingFrozenError = /* @__PURE__ */ (() => {
+      class BetaBillingFrozenError2 extends PermissionDeniedError {
       }
-      BetaApprovalRequiredError2._errorName = "BetaApprovalRequiredError";
-      return BetaApprovalRequiredError2;
-    })();
-    BetaHumanReviewNotAvailableError = /* @__PURE__ */ (() => {
-      class BetaHumanReviewNotAvailableError2 extends BadRequestError {
-      }
-      BetaHumanReviewNotAvailableError2._errorName = "BetaHumanReviewNotAvailableError";
-      return BetaHumanReviewNotAvailableError2;
-    })();
-    BetaOrganizationNotEligibleError = /* @__PURE__ */ (() => {
-      class BetaOrganizationNotEligibleError2 extends BadRequestError {
-      }
-      BetaOrganizationNotEligibleError2._errorName = "BetaOrganizationNotEligibleError";
-      return BetaOrganizationNotEligibleError2;
-    })();
-    BetaReportPageTooLargeError = /* @__PURE__ */ (() => {
-      class BetaReportPageTooLargeError2 extends BadRequestError {
-      }
-      BetaReportPageTooLargeError2._errorName = "BetaReportPageTooLargeError";
-      return BetaReportPageTooLargeError2;
-    })();
-    BetaTooManyReportGroupsError = /* @__PURE__ */ (() => {
-      class BetaTooManyReportGroupsError2 extends BadRequestError {
-      }
-      BetaTooManyReportGroupsError2._errorName = "BetaTooManyReportGroupsError";
-      return BetaTooManyReportGroupsError2;
-    })();
-    BetaAuthorizationCheckUnavailableError = /* @__PURE__ */ (() => {
-      class BetaAuthorizationCheckUnavailableError2 extends ServiceUnavailableError {
-      }
-      BetaAuthorizationCheckUnavailableError2._errorName = "BetaAuthorizationCheckUnavailableError";
-      return BetaAuthorizationCheckUnavailableError2;
+      BetaBillingFrozenError2._errorName = "BetaBillingFrozenError";
+      return BetaBillingFrozenError2;
     })();
     Organization = /* @__PURE__ */ (() => {
       class Organization3 extends APIResource {
@@ -69417,21 +66701,18 @@ var init_organization = __esm({
           this.federation = new Federation(this._client);
           this.invites = new Invites(this._client);
           this.serviceAccounts = new ServiceAccounts(this._client);
-          this.externalStorage = new ExternalStorage(this._client);
-          this.providers = new Providers(this._client);
           this.users = new Users2(this._client);
           this.workspaces = new Workspaces4(this._client);
           this.rateLimits = new RateLimits(this._client);
           this.complianceSettings = new ComplianceSettings(this._client);
           this.analytics = new Analytics(this._client);
           this.spendLimits = new SpendLimits(this._client);
-          this.rbacGroups = new RBACGroups2(this._client);
+          this.rbacGroups = new RBACGroups(this._client);
           this.rbacRoles = new RBACRoles(this._client);
           this.plugins = new Plugins2(this._client);
           this.pluginMarketplaces = new PluginMarketplaces(this._client);
           this.telemetryDestinations = new TelemetryDestinations(this._client);
           this.webhooks = new Webhooks2(this._client);
-          this.claudeCode = new ClaudeCode(this._client);
           this.claudeTag = new ClaudeTag(this._client);
         }
         /**
@@ -69454,32 +66735,12 @@ var init_organization = __esm({
           });
         }
       }
-      Organization3.BetaApprovalRequiredError = BetaApprovalRequiredError;
-      Organization3.BetaHumanReviewNotAvailableError = BetaHumanReviewNotAvailableError;
-      Organization3.BetaOrganizationNotEligibleError = BetaOrganizationNotEligibleError;
-      Organization3.BetaReportPageTooLargeError = BetaReportPageTooLargeError;
-      Organization3.BetaTooManyReportGroupsError = BetaTooManyReportGroupsError;
-      Organization3.BetaAuthorizationCheckUnavailableError = BetaAuthorizationCheckUnavailableError;
+      Organization3.BetaBillingFrozenError = BetaBillingFrozenError;
       Organization3.APIKeys = APIKeys;
       Organization3.ExternalKeys = ExternalKeys;
       Organization3.Federation = Federation;
       Organization3.Invites = Invites;
       Organization3.ServiceAccounts = ServiceAccounts;
-      Organization3.ExternalStorage = ExternalStorage;
-      Organization3.BetaExternalStorageInUseError = BetaExternalStorageInUseError;
-      Organization3.BetaExternalStorageInWorkspacePolicyError = BetaExternalStorageInWorkspacePolicyError;
-      Organization3.BetaExternalStorageNotAvailableError = BetaExternalStorageNotAvailableError;
-      Organization3.BetaGrantRequiredError = BetaGrantRequiredError;
-      Organization3.BetaInvalidStorageARNError = BetaInvalidStorageARNError;
-      Organization3.BetaProviderNotAllowedError = BetaProviderNotAllowedError;
-      Organization3.BetaStorageAttachLimitReachedError = BetaStorageAttachLimitReachedError;
-      Organization3.BetaStorageNotAttachableError = BetaStorageNotAttachableError;
-      Organization3.BetaStorageProfileStillRequiredError = BetaStorageProfileStillRequiredError;
-      Organization3.BetaStorageVerificationFailedError = BetaStorageVerificationFailedError;
-      Organization3.BetaUnsupportedRegionError = BetaUnsupportedRegionError;
-      Organization3.BetaStorageAlreadyRegisteredError = BetaStorageAlreadyRegisteredError;
-      Organization3.BetaStorageChangedConcurrentlyError = BetaStorageChangedConcurrentlyError;
-      Organization3.Providers = Providers;
       Organization3.Users = Users2;
       Organization3.BetaCannotSignOutPrimaryOwnerError = BetaCannotSignOutPrimaryOwnerError;
       Organization3.BetaCannotSignOutSelfError = BetaCannotSignOutSelfError;
@@ -69488,16 +66749,12 @@ var init_organization = __esm({
       Organization3.BetaCannotSignOutOwnerError = BetaCannotSignOutOwnerError;
       Organization3.BetaCannotSignOutPrivilegedMemberError = BetaCannotSignOutPrivilegedMemberError;
       Organization3.Workspaces = Workspaces4;
-      Organization3.BetaHumanReviewOnWithExternalStorageError = BetaHumanReviewOnWithExternalStorageError;
-      Organization3.BetaTranscriptsStorageRequiredError = BetaTranscriptsStorageRequiredError;
-      Organization3.BetaWorkspaceChangedConcurrentlyError = BetaWorkspaceChangedConcurrentlyError;
       Organization3.RateLimits = RateLimits;
       Organization3.ComplianceSettings = ComplianceSettings;
       Organization3.Analytics = Analytics;
       Organization3.SpendLimits = SpendLimits;
       Organization3.BetaSpendLimitsAdminAPIWritesNotEnabledError = BetaSpendLimitsAdminAPIWritesNotEnabledError;
-      Organization3.RBACGroups = RBACGroups2;
-      Organization3.BetaRBACGroupNotFoundError = BetaRBACGroupNotFoundError;
+      Organization3.RBACGroups = RBACGroups;
       Organization3.RBACRoles = RBACRoles;
       Organization3.Plugins = Plugins2;
       Organization3.BetaScanFailedError = BetaScanFailedError;
@@ -69508,10 +66765,7 @@ var init_organization = __esm({
       Organization3.PluginMarketplaces = PluginMarketplaces;
       Organization3.TelemetryDestinations = TelemetryDestinations;
       Organization3.Webhooks = Webhooks2;
-      Organization3.ClaudeCode = ClaudeCode;
       Organization3.ClaudeTag = ClaudeTag;
-      Organization3.BetaBundleAttachmentNotSupportedError = BetaBundleAttachmentNotSupportedError;
-      Organization3.BetaBundleOnCallError = BetaBundleOnCallError;
       Organization3.BetaSlackChannelSetUpSettingsRefusedError = BetaSlackChannelSetUpSettingsRefusedError;
       Organization3.BetaAPIKeyScopeMissingError = BetaAPIKeyScopeMissingError;
       Organization3.BetaClaudeTagWritesNotEnabledError = BetaClaudeTagWritesNotEnabledError;
@@ -69524,10 +66778,10 @@ var init_organization = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/sessions/events.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/sessions/events.mjs
 var Events;
 var init_events = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/sessions/events.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/sessions/events.mjs"() {
     init_resource();
     init_pagination();
     init_headers();
@@ -69656,11 +66910,11 @@ var init_events = __esm({
           });
         }
         /**
-         * Attach to a session and dispatch each `agent.tool_use` and
-         * `agent.custom_tool_use` call it is waiting on to a local tool registry, sending
-         * the matching result back (`user.tool_result` / `user.custom_tool_result`). The
+         * Attach to a session and dispatch every incoming `agent.tool_use` and
+         * `agent.custom_tool_use` event to a local tool registry, sending the matching
+         * result back (`user.tool_result` / `user.custom_tool_result`). The
          * sessions-side counterpart to `client.beta.messages.toolRunner`: yields one
-         * entry per tool call so callers can observe each dispatch (and
+         * entry per completed tool call so callers can observe each dispatch (and
          * `break` to abort cleanly).
          *
          * @example
@@ -69684,10 +66938,10 @@ var init_events = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/sessions/resources.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/sessions/resources.mjs
 var Resources;
 var init_resources = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/sessions/resources.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/sessions/resources.mjs"() {
     init_resource();
     init_pagination();
     init_headers();
@@ -69860,10 +67114,10 @@ var init_resources = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/sessions/threads/events.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/sessions/threads/events.mjs
 var Events2;
 var init_events2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/sessions/threads/events.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/sessions/threads/events.mjs"() {
     init_resource();
     init_pagination();
     init_headers();
@@ -69944,10 +67198,10 @@ var init_events2 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/sessions/threads/threads.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/sessions/threads/threads.mjs
 var Threads;
 var init_threads = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/sessions/threads/threads.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/sessions/threads/threads.mjs"() {
     init_resource();
     init_events2();
     init_events2();
@@ -70061,10 +67315,10 @@ var init_threads = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/sessions/sessions.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/sessions/sessions.mjs
 var Sessions;
 var init_sessions = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/sessions/sessions.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/sessions/sessions.mjs"() {
     init_resource();
     init_events();
     init_events();
@@ -70303,10 +67557,10 @@ var init_sessions = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/skills/versions.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/skills/versions.mjs
 var Versions3;
 var init_versions3 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/skills/versions.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/skills/versions.mjs"() {
     init_resource();
     init_pagination();
     init_headers();
@@ -70489,10 +67743,10 @@ var init_versions3 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/skills/skills.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/skills/skills.mjs
 var Skills2;
 var init_skills3 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/skills/skills.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/skills/skills.mjs"() {
     init_resource();
     init_versions3();
     init_versions3();
@@ -70644,10 +67898,10 @@ var init_skills3 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/tunnels/certificates.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/tunnels/certificates.mjs
 var Certificates;
 var init_certificates = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/tunnels/certificates.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/tunnels/certificates.mjs"() {
     init_resource();
     init_pagination();
     init_headers();
@@ -70809,10 +68063,10 @@ var init_certificates = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/tunnels/tunnels.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/tunnels/tunnels.mjs
 var Tunnels;
 var init_tunnels = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/tunnels/tunnels.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/tunnels/tunnels.mjs"() {
     init_resource();
     init_certificates();
     init_certificates();
@@ -70838,9 +68092,7 @@ var init_tunnels = __esm({
          *
          * @example
          * ```ts
-         * const betaTunnel = await client.beta.tunnels.create({
-         *   display_name: 'Internal MCP servers',
-         * });
+         * const betaTunnel = await client.beta.tunnels.create({});
          * ```
          */
         create(params, options) {
@@ -71044,21 +68296,17 @@ var init_tunnels = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/user-profiles/action-urls.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/user-profiles/action-urls.mjs
 var ActionURLs;
 var init_action_urls = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/user-profiles/action-urls.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/user-profiles/action-urls.mjs"() {
     init_resource();
     init_headers();
     init_tracing();
     init_path();
     ActionURLs = class extends APIResource {
       /**
-       * Create a link that sends the profile's end customer to the Verification Portal.
-       *
-       * See
-       * [Send an end customer a link to the Verification Portal](https://platform.claude.com/docs/en/manage-claude/user-profiles-verification-portal)
-       * for when to create the link and what the end customer sees.
+       * Create Action URL
        *
        * @example
        * ```ts
@@ -71092,136 +68340,13 @@ var init_action_urls = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/user-profiles/providers/google/data-controls.mjs
-var DataControls2;
-var init_data_controls2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/user-profiles/providers/google/data-controls.mjs"() {
-    init_resource();
-    init_headers();
-    init_tracing();
-    init_path();
-    DataControls2 = class extends APIResource {
-      /**
-       * Get the profile's encryption keys and storage buckets for Claude on Google
-       * Cloud's Agent Platform, with each region's status.
-       *
-       * @example
-       * ```ts
-       * const betaGoogleManagedDataControls =
-       *   await client.beta.userProfiles.providers.google.dataControls.retrieve(
-       *     'uprof_011CZkZCu8hGbp5mYRQgUmz9',
-       *   );
-       * ```
-       */
-      retrieve(userProfileID, params = {}, options) {
-        const { betas, workspace_id } = params ?? {};
-        return this._client.get(path2`/v1/user_profiles/${userProfileID}/providers/google/data_controls`, {
-          ...options,
-          headers: buildHeaders([
-            {
-              "anthropic-beta": [
-                ...betas ?? [],
-                "user-profiles-2026-09-04,google-managed-data-controls-2026-09-01"
-              ].toString(),
-              ...workspace_id != null ? { "anthropic-workspace-id": workspace_id } : void 0
-            },
-            options?.headers
-          ]),
-          __qualifiers: { beta: "true" },
-          __span: startApiCallSpan(this._client, "anthropic.user_profiles.providers.google.data_controls.retrieve", options, {
-            route: "/v1/user_profiles/{user_profile_id}/providers/google/data_controls",
-            attributes: { "anthropic.user_profile.id": userProfileID }
-          })
-        });
-      }
-      /**
-       * Turn a control on or off, or change the key or bucket set for a region. Controls
-       * and regions that you leave out stay as they are.
-       *
-       * @example
-       * ```ts
-       * const betaGoogleManagedDataControls =
-       *   await client.beta.userProfiles.providers.google.dataControls.update(
-       *     'uprof_011CZkZCu8hGbp5mYRQgUmz9',
-       *     {},
-       *   );
-       * ```
-       */
-      update(userProfileID, params, options) {
-        const { betas, workspace_id, ...body } = params;
-        return this._client.post(path2`/v1/user_profiles/${userProfileID}/providers/google/data_controls`, {
-          body,
-          ...options,
-          headers: buildHeaders([
-            {
-              "anthropic-beta": [
-                ...betas ?? [],
-                "user-profiles-2026-09-04,google-managed-data-controls-2026-09-01"
-              ].toString(),
-              ...workspace_id != null ? { "anthropic-workspace-id": workspace_id } : void 0
-            },
-            options?.headers
-          ]),
-          __qualifiers: { beta: "true" },
-          __span: startApiCallSpan(this._client, "anthropic.user_profiles.providers.google.data_controls.update", options, {
-            route: "/v1/user_profiles/{user_profile_id}/providers/google/data_controls",
-            attributes: { "anthropic.user_profile.id": userProfileID }
-          })
-        });
-      }
-    };
-  }
-});
-
-// node_modules/@anthropic-ai/sdk/resources/beta/user-profiles/providers/google/google.mjs
-var Google2;
-var init_google2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/user-profiles/providers/google/google.mjs"() {
-    init_resource();
-    init_data_controls2();
-    init_data_controls2();
-    Google2 = /* @__PURE__ */ (() => {
-      class Google3 extends APIResource {
-        constructor() {
-          super(...arguments);
-          this.dataControls = new DataControls2(this._client);
-        }
-      }
-      Google3.DataControls = DataControls2;
-      return Google3;
-    })();
-  }
-});
-
-// node_modules/@anthropic-ai/sdk/resources/beta/user-profiles/providers/providers.mjs
-var Providers2;
-var init_providers2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/user-profiles/providers/providers.mjs"() {
-    init_resource();
-    init_google2();
-    init_google2();
-    Providers2 = /* @__PURE__ */ (() => {
-      class Providers3 extends APIResource {
-        constructor() {
-          super(...arguments);
-          this.google = new Google2(this._client);
-        }
-      }
-      Providers3.Google = Google2;
-      return Providers3;
-    })();
-  }
-});
-
-// node_modules/@anthropic-ai/sdk/resources/beta/user-profiles/user-profiles.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/user-profiles/user-profiles.mjs
 var UserProfiles;
 var init_user_profiles = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/user-profiles/user-profiles.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/user-profiles/user-profiles.mjs"() {
     init_resource();
     init_action_urls();
     init_action_urls();
-    init_providers2();
-    init_providers2();
     init_pagination();
     init_headers();
     init_tracing();
@@ -71231,15 +68356,9 @@ var init_user_profiles = __esm({
         constructor() {
           super(...arguments);
           this.actionURLs = new ActionURLs(this._client);
-          this.providers = new Providers2(this._client);
         }
         /**
-         * Register one of your end customers and get the ID to send on the requests you
-         * make for them.
-         *
-         * See the
-         * [User profiles guide](https://platform.claude.com/docs/en/manage-claude/user-profiles#create-a-profile-for-each-end-customer)
-         * for what to send.
+         * Create User Profile
          *
          * @example
          * ```ts
@@ -71267,11 +68386,7 @@ var init_user_profiles = __esm({
           });
         }
         /**
-         * Get a user profile by ID to check the details stored for it.
-         *
-         * See the
-         * [User profiles guide](https://platform.claude.com/docs/en/manage-claude/user-profiles)
-         * for how to set up and manage profiles.
+         * Get User Profile
          *
          * @example
          * ```ts
@@ -71300,12 +68415,7 @@ var init_user_profiles = __esm({
           });
         }
         /**
-         * Change the details of a user profile, leaving the fields that you don't send as
-         * they are.
-         *
-         * See the
-         * [User profiles guide](https://platform.claude.com/docs/en/manage-claude/user-profiles#update-a-profile)
-         * for how each field is updated.
+         * Update User Profile
          *
          * @example
          * ```ts
@@ -71336,11 +68446,7 @@ var init_user_profiles = __esm({
           });
         }
         /**
-         * List the user profiles in your organization, newest first by default.
-         *
-         * See the
-         * [User profiles guide](https://platform.claude.com/docs/en/manage-claude/user-profiles)
-         * for how to set up and manage profiles.
+         * List User Profiles
          *
          * @example
          * ```ts
@@ -71370,11 +68476,7 @@ var init_user_profiles = __esm({
           });
         }
         /**
-         * Delete a user profile, for example when the end customer closes their account.
-         *
-         * Stop sending the profile's ID first. See the
-         * [User profiles guide](https://platform.claude.com/docs/en/manage-claude/user-profiles#delete-a-profile)
-         * for what happens after a delete.
+         * Delete User Profile
          *
          * @example
          * ```ts
@@ -71403,12 +68505,7 @@ var init_user_profiles = __esm({
           });
         }
         /**
-         * Create a link that sends the profile's end customer to the Verification Portal
-         * from Claude Platform on AWS.
-         *
-         * On the Claude API, create an action URL instead. See
-         * [Send an end customer a link to the Verification Portal](https://platform.claude.com/docs/en/manage-claude/user-profiles-verification-portal)
-         * for when to create the link and what the end customer sees.
+         * Create Enrollment URL
          *
          * @example
          * ```ts
@@ -71438,16 +68535,15 @@ var init_user_profiles = __esm({
         }
       }
       UserProfiles3.ActionURLs = ActionURLs;
-      UserProfiles3.Providers = Providers2;
       return UserProfiles3;
     })();
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/vaults/credentials.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/vaults/credentials.mjs
 var Credentials;
 var init_credentials2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/vaults/credentials.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/vaults/credentials.mjs"() {
     init_resource();
     init_pagination();
     init_headers();
@@ -71681,10 +68777,10 @@ var init_credentials2 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/vaults/vaults.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/vaults/vaults.mjs
 var Vaults;
 var init_vaults = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/vaults/vaults.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/vaults/vaults.mjs"() {
     init_resource();
     init_credentials2();
     init_credentials2();
@@ -71883,24 +68979,24 @@ var init_vaults = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/index.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/index.mjs
 var init_beta = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/index.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/index.mjs"() {
     init_messages2();
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta.mjs
 var init_beta2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta.mjs"() {
     init_beta();
   }
 });
 
-// node_modules/@anthropic-ai/sdk/lib/internal/BetaToolRunnerStream.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/internal/BetaToolRunnerStream.mjs
 var _BetaToolRunnerStream_instances, _BetaToolRunnerStream_onToolCall, _BetaToolRunnerStream_emitted, _BetaToolRunnerStream_readers, _BetaToolRunnerStream_toolCalls, _BetaToolRunnerStream_closed, _BetaToolRunnerStream_ready, _BetaToolRunnerStream_fallback, _BetaToolRunnerStream_track, _BetaToolRunnerStream_release, _BetaToolRunnerStream_removeReader, BetaToolRunnerStream;
 var init_BetaToolRunnerStream = __esm({
-  "node_modules/@anthropic-ai/sdk/lib/internal/BetaToolRunnerStream.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/internal/BetaToolRunnerStream.mjs"() {
     init_tslib();
     init_BetaMessageStream();
     BetaToolRunnerStream = /* @__PURE__ */ (() => {
@@ -72002,7 +69098,7 @@ var init_BetaToolRunnerStream = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/lib/internal/threads/ThreadState.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/internal/threads/ThreadState.mjs
 function isUnfinishedStopReason(stopReason2) {
   return UNFINISHED_STOP_REASONS.some((unfinished) => unfinished === stopReason2);
 }
@@ -72077,20 +69173,20 @@ function toMessageList(input) {
 }
 var _ThreadState_instances, _ThreadState_fields, _ThreadState_stored, _ThreadState_staged, _ThreadState_anchor, _ThreadState_turn, _ThreadState_logger, _ThreadState_lastReply_get, _ThreadState_repeatsLastReply, _ThreadState_startNewThread, _ThreadState_retryPartialTurn, _ThreadState_dropsRefusedTurn, _ThreadState_storeTurn, _ThreadState_adoptContainer, _ThreadState_checkCreateOnly, _ThreadState_requestOptions, Turn, ThreadState, UNFINISHED_STOP_REASONS, MESSAGE_THREADS_BETA, CREATE_ONLY_FIELDS, REPLAY_ERROR_CODES;
 var init_ThreadState = __esm({
-  "node_modules/@anthropic-ai/sdk/lib/internal/threads/ThreadState.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/internal/threads/ThreadState.mjs"() {
     init_tslib();
     init_error();
     init_headers();
     init_stainless_helper_header();
     init_values();
     Turn = class {
-      constructor(fields, ownMessages, ownCreateOnly, threading) {
+      constructor(fields, ownMessages, ownCreateOnly) {
         this.fields = fields;
         this.ownMessages = ownMessages;
         this.ownCreateOnly = ownCreateOnly;
         this.deferredMessages = [];
         this.replacementHistory = null;
-        this.createOnly = threading ? createOnlyJSON(fields) : null;
+        this.createOnly = createOnlyJSON(fields);
       }
     };
     ThreadState = /* @__PURE__ */ (() => {
@@ -72242,7 +69338,7 @@ var init_ThreadState = __esm({
             ownCreateOnly.system = fields.system;
           if (fields.tools !== void 0)
             ownCreateOnly.tools = fields.tools;
-          return __classPrivateFieldSet(this, _ThreadState_turn, new Turn({ ...__classPrivateFieldGet(this, _ThreadState_fields, "f"), ...definedEntries(fields) }, ownMessages, ownCreateOnly, this.threading), "f");
+          return __classPrivateFieldSet(this, _ThreadState_turn, new Turn({ ...__classPrivateFieldGet(this, _ThreadState_fields, "f"), ...definedEntries(fields) }, ownMessages, ownCreateOnly), "f");
         }
         /**
          * Mark `turn` finished, take back the messages its call staged if no reply to them started, and apply the history
@@ -72311,7 +69407,7 @@ var init_ThreadState = __esm({
           if (__classPrivateFieldGet(this, _ThreadState_anchor, "f").type === "create") {
             __classPrivateFieldSet(this, _ThreadState_fields, { ...__classPrivateFieldGet(this, _ThreadState_fields, "f"), ...turn.ownCreateOnly }, "f");
           }
-          if (this.threading && turn.createOnly) {
+          if (this.threading) {
             __classPrivateFieldSet(this, _ThreadState_anchor, {
               type: "continue",
               previousMessageId: message.id,
@@ -72356,8 +69452,6 @@ var init_ThreadState = __esm({
         }
         /** Throws if the thread refuses a turn with the overrides `fields`, as that turn would before it is sent. */
         checkNextTurn(fields) {
-          if (!this.threading)
-            return;
           __classPrivateFieldGet(this, _ThreadState_instances, "m", _ThreadState_checkCreateOnly).call(this, createOnlyJSON({ ...__classPrivateFieldGet(this, _ThreadState_fields, "f"), ...definedEntries(fields) }));
         }
       }
@@ -72407,7 +69501,7 @@ var init_ThreadState = __esm({
           __classPrivateFieldSet(this, _ThreadState_fields, { ...__classPrivateFieldGet(this, _ThreadState_fields, "f"), container: { ...container, id: containerId } }, "f");
         }
       }, _ThreadState_checkCreateOnly = function _ThreadState_checkCreateOnly2(createOnly) {
-        if (__classPrivateFieldGet(this, _ThreadState_anchor, "f").type !== "continue" || !createOnly)
+        if (__classPrivateFieldGet(this, _ThreadState_anchor, "f").type !== "continue")
           return;
         const { createdWith } = __classPrivateFieldGet(this, _ThreadState_anchor, "f");
         const changed = CREATE_ONLY_FIELDS.filter((field) => createOnly[field] !== createdWith[field]);
@@ -72441,7 +69535,7 @@ var init_ThreadState = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/lib/internal/threads/tool-runner-params.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/internal/threads/tool-runner-params.mjs
 function splitToolRunnerParams(params) {
   const { stream: stream2, max_iterations, runToolsEagerly, thread, ...threadParams } = params;
   if (thread !== void 0 && thread !== false) {
@@ -72450,11 +69544,11 @@ function splitToolRunnerParams(params) {
   return { settings: { stream: stream2, max_iterations, runToolsEagerly }, thread, threadParams };
 }
 var init_tool_runner_params = __esm({
-  "node_modules/@anthropic-ai/sdk/lib/internal/threads/tool-runner-params.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/internal/threads/tool-runner-params.mjs"() {
   }
 });
 
-// node_modules/@anthropic-ai/sdk/lib/tools/BetaToolRunner.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/tools/BetaToolRunner.mjs
 function sameMessages(a, b) {
   return a.length === b.length && a.every((message, i) => sameMessage(message, b[i]));
 }
@@ -72705,7 +69799,7 @@ function determineNextStepFromStopReason(stopReason2) {
 }
 var _BetaToolRunner_instances, _BetaToolRunner_consumed, _BetaToolRunner_mutated, _BetaToolRunner_thread, _BetaToolRunner_settings, _BetaToolRunner_options, _BetaToolRunner_helperHeader, _BetaToolRunner_messagesWithoutReply, _BetaToolRunner_message, _BetaToolRunner_stream, _BetaToolRunner_toolResponse, _BetaToolRunner_completion, _BetaToolRunner_iterationCount, _BetaToolRunner_toolRunnerOtelContext, _BetaToolRunner_compaction, _BetaToolRunner_calls, _BetaToolRunner_lastStopReason, _BetaToolRunner_toolOverrides, _BetaToolRunner_pendingToolChanges, _BetaToolRunner_withToolRunnerSpan, _BetaToolRunner_send, _BetaToolRunner_turnOptions, _BetaToolRunner_streamThatStartsTools, _BetaToolRunner_startedCallsSettled, _BetaToolRunner_compact, _BetaToolRunner_compactionThread, _BetaToolRunner_runnableTools, _BetaToolRunner_availableToolNames, _BetaToolRunner_recordRemovalsFromHistory, _BetaToolRunner_compactAfterFinalTurn, _BetaToolRunner_generateToolResponse, _BetaToolRunner_toolsetFamilies, _BetaToolRunner_toolsetParams, _BetaToolRunner_flushPendingToolChanges, _BetaToolRunner_pendingToolChangesMessage, USE_A_NEW_RUNNER, REMOVE_WITH_A_NEW_RUNNER, BetaToolRunner, MESSAGES_CHANGED_WHILE_COMPACTING;
 var init_BetaToolRunner = __esm({
-  "node_modules/@anthropic-ai/sdk/lib/tools/BetaToolRunner.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/tools/BetaToolRunner.mjs"() {
     init_tslib();
     init_dist2();
     init_BetaRunnableTool();
@@ -73332,10 +70426,10 @@ var init_BetaToolRunner = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/lib/threads/BetaMessageThread.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/threads/BetaMessageThread.mjs
 var BetaMessageThread;
 var init_BetaMessageThread = __esm({
-  "node_modules/@anthropic-ai/sdk/lib/threads/BetaMessageThread.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/threads/BetaMessageThread.mjs"() {
     init_api_promise();
     init_error();
     init_parse();
@@ -73484,10 +70578,7 @@ var init_BetaMessageThread = __esm({
           const { params, options } = this._state.buildCreateArguments(turn, turnOptions, { stream: stream2 });
           const request3 = this._client.beta.messages.create({ ...params, stream: stream2 }, options);
           try {
-            const props = await request3._responseProps();
-            if (!stream2)
-              await request3;
-            return { request: request3, props };
+            return { request: request3, props: await request3._responseProps() };
           } catch (error) {
             if (!this._state.recoversFrom(error))
               throw error;
@@ -73498,14 +70589,13 @@ var init_BetaMessageThread = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/messages/messages.mjs
-var Messages, BETA_CLIENT_TOOL_UNION_KEYS;
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/messages/messages.mjs
+var DEPRECATED_MODELS, MODELS_TO_WARN_WITH_THINKING_ENABLED, Messages, BETA_CLIENT_TOOL_UNION_KEYS;
 var init_messages3 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/messages/messages.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/messages/messages.mjs"() {
     init_batches();
     init_resource();
     init_constants();
-    init_data();
     init_headers();
     init_tracing();
     init_tracing2();
@@ -73519,6 +70609,11 @@ var init_messages3 = __esm({
     init_BetaToolRunner();
     init_ToolError();
     init_batches();
+    DEPRECATED_MODELS = {
+      "claude-sonnet-4-5": "November 30th, 2026",
+      "claude-sonnet-4-5-20250929": "November 30th, 2026"
+    };
+    MODELS_TO_WARN_WITH_THINKING_ENABLED = ["claude-mythos-preview", "claude-opus-4-6"];
     Messages = /* @__PURE__ */ (() => {
       class Messages3 extends APIResource {
         constructor() {
@@ -73609,7 +70704,6 @@ Please migrate to a newer model. Visit https://docs.anthropic.com/en/docs/resour
          * @throws {CompactionSignatureInvalidError}
          * @throws {CompactionToolChangesMismatchError}
          * @throws {OrganizationOnHoldError}
-         * @throws {OrganizationURLFetchDisabledError}
          * @throws {RequestBodyEncodingInvalidError}
          * @throws {RequestBodyEncodingUnsupportedError}
          * @throws {ToolNameConflictError}
@@ -73714,10 +70808,10 @@ Please migrate to a newer model. Visit https://docs.anthropic.com/en/docs/resour
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/beta/beta.mjs
-var BetaCMEKNotApprovedError, BetaExternalKeyNotFoundError, BetaExternalKeyProviderMismatchError, BetaGCPProjectNotVerifiedError, BetaOrganizationNotEnrolledInBetaError, BetaRegionNotSupportedError, BetaRequestBodyTimeoutError, BetaStorageNotApprovedError, BetaUnsupportedCharsetError, BetaGCPProjectControlledByAnotherOrganizationError, BetaStorageInUseError, Beta;
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/beta.mjs
+var BetaOrganizationNotEnrolledInBetaError, BetaUnsupportedCharsetError, Beta;
 var init_beta3 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/beta/beta.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/beta/beta.mjs"() {
     init_resource();
     init_deployment_runs();
     init_deployment_runs();
@@ -73733,8 +70827,6 @@ var init_beta3 = __esm({
     init_webhooks();
     init_agents();
     init_agents();
-    init_compliance();
-    init_compliance();
     init_environments2();
     init_environments2();
     init_memory_stores();
@@ -73754,71 +70846,17 @@ var init_beta3 = __esm({
     init_vaults();
     init_vaults();
     init_error();
-    BetaCMEKNotApprovedError = /* @__PURE__ */ (() => {
-      class BetaCMEKNotApprovedError2 extends BadRequestError {
-      }
-      BetaCMEKNotApprovedError2._errorName = "BetaCMEKNotApprovedError";
-      return BetaCMEKNotApprovedError2;
-    })();
-    BetaExternalKeyNotFoundError = /* @__PURE__ */ (() => {
-      class BetaExternalKeyNotFoundError2 extends BadRequestError {
-      }
-      BetaExternalKeyNotFoundError2._errorName = "BetaExternalKeyNotFoundError";
-      return BetaExternalKeyNotFoundError2;
-    })();
-    BetaExternalKeyProviderMismatchError = /* @__PURE__ */ (() => {
-      class BetaExternalKeyProviderMismatchError2 extends BadRequestError {
-      }
-      BetaExternalKeyProviderMismatchError2._errorName = "BetaExternalKeyProviderMismatchError";
-      return BetaExternalKeyProviderMismatchError2;
-    })();
-    BetaGCPProjectNotVerifiedError = /* @__PURE__ */ (() => {
-      class BetaGCPProjectNotVerifiedError2 extends BadRequestError {
-      }
-      BetaGCPProjectNotVerifiedError2._errorName = "BetaGCPProjectNotVerifiedError";
-      return BetaGCPProjectNotVerifiedError2;
-    })();
     BetaOrganizationNotEnrolledInBetaError = /* @__PURE__ */ (() => {
       class BetaOrganizationNotEnrolledInBetaError2 extends BadRequestError {
       }
       BetaOrganizationNotEnrolledInBetaError2._errorName = "BetaOrganizationNotEnrolledInBetaError";
       return BetaOrganizationNotEnrolledInBetaError2;
     })();
-    BetaRegionNotSupportedError = /* @__PURE__ */ (() => {
-      class BetaRegionNotSupportedError2 extends BadRequestError {
-      }
-      BetaRegionNotSupportedError2._errorName = "BetaRegionNotSupportedError";
-      return BetaRegionNotSupportedError2;
-    })();
-    BetaRequestBodyTimeoutError = /* @__PURE__ */ (() => {
-      class BetaRequestBodyTimeoutError2 extends BadRequestError {
-      }
-      BetaRequestBodyTimeoutError2._errorName = "BetaRequestBodyTimeoutError";
-      return BetaRequestBodyTimeoutError2;
-    })();
-    BetaStorageNotApprovedError = /* @__PURE__ */ (() => {
-      class BetaStorageNotApprovedError2 extends BadRequestError {
-      }
-      BetaStorageNotApprovedError2._errorName = "BetaStorageNotApprovedError";
-      return BetaStorageNotApprovedError2;
-    })();
     BetaUnsupportedCharsetError = /* @__PURE__ */ (() => {
       class BetaUnsupportedCharsetError2 extends BadRequestError {
       }
       BetaUnsupportedCharsetError2._errorName = "BetaUnsupportedCharsetError";
       return BetaUnsupportedCharsetError2;
-    })();
-    BetaGCPProjectControlledByAnotherOrganizationError = /* @__PURE__ */ (() => {
-      class BetaGCPProjectControlledByAnotherOrganizationError2 extends ConflictError {
-      }
-      BetaGCPProjectControlledByAnotherOrganizationError2._errorName = "BetaGCPProjectControlledByAnotherOrganizationError";
-      return BetaGCPProjectControlledByAnotherOrganizationError2;
-    })();
-    BetaStorageInUseError = /* @__PURE__ */ (() => {
-      class BetaStorageInUseError2 extends ConflictError {
-      }
-      BetaStorageInUseError2._errorName = "BetaStorageInUseError";
-      return BetaStorageInUseError2;
     })();
     Beta = /* @__PURE__ */ (() => {
       class Beta2 extends APIResource {
@@ -73839,21 +70877,11 @@ var init_beta3 = __esm({
           this.userProfiles = new UserProfiles(this._client);
           this.dreams = new Dreams(this._client);
           this.tunnels = new Tunnels(this._client);
-          this.compliance = new Compliance(this._client);
           this.organization = new Organization(this._client);
         }
       }
-      Beta2.BetaCMEKNotApprovedError = BetaCMEKNotApprovedError;
-      Beta2.BetaExternalKeyNotFoundError = BetaExternalKeyNotFoundError;
-      Beta2.BetaExternalKeyProviderMismatchError = BetaExternalKeyProviderMismatchError;
-      Beta2.BetaGCPProjectNotVerifiedError = BetaGCPProjectNotVerifiedError;
       Beta2.BetaOrganizationNotEnrolledInBetaError = BetaOrganizationNotEnrolledInBetaError;
-      Beta2.BetaRegionNotSupportedError = BetaRegionNotSupportedError;
-      Beta2.BetaRequestBodyTimeoutError = BetaRequestBodyTimeoutError;
-      Beta2.BetaStorageNotApprovedError = BetaStorageNotApprovedError;
       Beta2.BetaUnsupportedCharsetError = BetaUnsupportedCharsetError;
-      Beta2.BetaGCPProjectControlledByAnotherOrganizationError = BetaGCPProjectControlledByAnotherOrganizationError;
-      Beta2.BetaStorageInUseError = BetaStorageInUseError;
       Beta2.Models = Models;
       Beta2.Messages = Messages;
       Beta2.Agents = Agents;
@@ -73875,20 +70903,14 @@ var init_beta3 = __esm({
       Beta2.UserProfiles = UserProfiles;
       Beta2.Dreams = Dreams;
       Beta2.Tunnels = Tunnels;
-      Beta2.Compliance = Compliance;
       Beta2.Organization = Organization;
-      Beta2.BetaApprovalRequiredError = BetaApprovalRequiredError;
-      Beta2.BetaHumanReviewNotAvailableError = BetaHumanReviewNotAvailableError;
-      Beta2.BetaOrganizationNotEligibleError = BetaOrganizationNotEligibleError;
-      Beta2.BetaReportPageTooLargeError = BetaReportPageTooLargeError;
-      Beta2.BetaTooManyReportGroupsError = BetaTooManyReportGroupsError;
-      Beta2.BetaAuthorizationCheckUnavailableError = BetaAuthorizationCheckUnavailableError;
+      Beta2.BetaBillingFrozenError = BetaBillingFrozenError;
       return Beta2;
     })();
   }
 });
 
-// node_modules/@anthropic-ai/sdk/lib/internal/messages-request.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/internal/messages-request.mjs
 function messagesCreateHeaders2(params, options) {
   const { user_profile_id, workspace_id, tools, messages } = params;
   return buildHeaders([
@@ -73907,7 +70929,7 @@ function startMessagesStreamSpan2(client, body, options) {
   return startApiCallSpan(client, "anthropic.messages.create", options, messagesCreateSpanSettings(client, { body, headers, stream: true }));
 }
 var init_messages_request = __esm({
-  "node_modules/@anthropic-ai/sdk/lib/internal/messages-request.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/internal/messages-request.mjs"() {
     init_headers();
     init_stainless_helper_header();
     init_tracing();
@@ -73915,7 +70937,7 @@ var init_messages_request = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/lib/parser.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/parser.mjs
 function getOutputFormat2(params) {
   return params?.output_config?.format;
 }
@@ -73976,18 +70998,18 @@ function parseOutputFormat(params, content) {
   }
 }
 var init_parser2 = __esm({
-  "node_modules/@anthropic-ai/sdk/lib/parser.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/parser.mjs"() {
     init_error();
   }
 });
 
-// node_modules/@anthropic-ai/sdk/lib/MessageStream.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/MessageStream.mjs
 function tracksToolInput2(content) {
   return content.type === "tool_use" || content.type === "server_tool_use";
 }
 var _MessageStream_instances, _MessageStream_currentMessageSnapshot, _MessageStream_params, _MessageStream_connectedPromise, _MessageStream_resolveConnectedPromise, _MessageStream_rejectConnectedPromise, _MessageStream_endPromise, _MessageStream_resolveEndPromise, _MessageStream_rejectEndPromise, _MessageStream_listeners, _MessageStream_ended, _MessageStream_errored, _MessageStream_aborted, _MessageStream_catchingPromiseCreated, _MessageStream_response, _MessageStream_request_id, _MessageStream_workspace_id, _MessageStream_logger, _MessageStream_client, _MessageStream_span, _MessageStream_getFinalMessage, _MessageStream_getFinalText, _MessageStream_handleError, _MessageStream_beginRequest, _MessageStream_addStreamEvent, _MessageStream_endRequest, _MessageStream_accumulateMessage, MessageStream;
 var init_MessageStream = __esm({
-  "node_modules/@anthropic-ai/sdk/lib/MessageStream.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/MessageStream.mjs"() {
     init_tslib();
     init_stainless_helper_header();
     init_errors();
@@ -74607,10 +71629,10 @@ var init_MessageStream = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/messages/batches.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/messages/batches.mjs
 var Batches2;
 var init_batches2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/messages/batches.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/messages/batches.mjs"() {
     init_resource();
     init_pagination();
     init_headers();
@@ -74632,7 +71654,6 @@ var init_batches2 = __esm({
        * @throws {ClaudeCodeKeyCreatorNotMemberError}
        * @throws {CMEKKeyDisabledError}
        * @throws {OrganizationOnHoldError}
-       * @throws {WorkspaceHumanReviewDisabledError}
        * @throws {EnforcedSpendLimitReachedError}
        *
        * @example
@@ -74859,12 +71880,11 @@ var init_batches2 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/messages/messages.mjs
-var AvailableToolsLimitExceededError, CompactionBlockAmbiguousError, CompactionBlockMisplacedError, CompactionContentMismatchError, CompactionIncompleteTurnError, CompactionNothingToSummarizeError, CompactionSignatureInvalidError, CompactionTooManyToolReferencesError, CompactionToolChangesMismatchError, ImageDimensionsTooLargeError, ThreadAlreadyContinuedError, ThreadContinueInFlightError, ThreadFingerprintMismatchError, ThreadUnsupportedRequestError, ToolNameConflictError, ToolReferenceUnresolvedError, ThreadNotFoundError, CompactionUnavailableError, Messages2;
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/messages/messages.mjs
+var AvailableToolsLimitExceededError, CompactionBlockAmbiguousError, CompactionBlockMisplacedError, CompactionContentMismatchError, CompactionIncompleteTurnError, CompactionNothingToSummarizeError, CompactionSignatureInvalidError, CompactionTooManyToolReferencesError, CompactionToolChangesMismatchError, ThreadAlreadyContinuedError, ThreadContinueInFlightError, ThreadFingerprintMismatchError, ThreadUnsupportedRequestError, ToolNameConflictError, ToolReferenceUnresolvedError, ThreadNotFoundError, CompactionUnavailableError, Messages2, DEPRECATED_MODELS2, MODELS_TO_WARN_WITH_THINKING_ENABLED2;
 var init_messages4 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/messages/messages.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/messages/messages.mjs"() {
     init_resource();
-    init_data();
     init_headers();
     init_tracing();
     init_tracing2();
@@ -74929,12 +71949,6 @@ var init_messages4 = __esm({
       CompactionToolChangesMismatchError2._errorName = "CompactionToolChangesMismatchError";
       return CompactionToolChangesMismatchError2;
     })();
-    ImageDimensionsTooLargeError = /* @__PURE__ */ (() => {
-      class ImageDimensionsTooLargeError2 extends BadRequestError {
-      }
-      ImageDimensionsTooLargeError2._errorName = "ImageDimensionsTooLargeError";
-      return ImageDimensionsTooLargeError2;
-    })();
     ThreadAlreadyContinuedError = /* @__PURE__ */ (() => {
       class ThreadAlreadyContinuedError2 extends BadRequestError {
       }
@@ -74991,11 +72005,11 @@ var init_messages4 = __esm({
         }
         create(params, options) {
           const { user_profile_id, workspace_id, ...body } = params;
-          if (body.model in DEPRECATED_MODELS) {
-            console.warn(`The model '${body.model}' is deprecated and will reach end-of-life on ${DEPRECATED_MODELS[body.model]}
+          if (body.model in DEPRECATED_MODELS2) {
+            console.warn(`The model '${body.model}' is deprecated and will reach end-of-life on ${DEPRECATED_MODELS2[body.model]}
 Please migrate to a newer model. Visit https://docs.anthropic.com/en/docs/resources/model-deprecations for more information.`);
           }
-          if (MODELS_TO_WARN_WITH_THINKING_ENABLED.includes(body.model) && body.thinking && body.thinking.type === "enabled") {
+          if (MODELS_TO_WARN_WITH_THINKING_ENABLED2.includes(body.model) && body.thinking && body.thinking.type === "enabled") {
             console.warn(`Using Claude with ${body.model} and 'thinking.type=enabled' is deprecated. Use 'thinking.type=adaptive' instead which results in better model performance in our testing: https://platform.claude.com/docs/en/build-with-claude/adaptive-thinking`);
           }
           let timeout = options?.timeout ?? this._client._options.timeout;
@@ -75088,7 +72102,6 @@ Please migrate to a newer model. Visit https://docs.anthropic.com/en/docs/resour
          * @throws {CompactionSignatureInvalidError}
          * @throws {CompactionToolChangesMismatchError}
          * @throws {OrganizationOnHoldError}
-         * @throws {OrganizationURLFetchDisabledError}
          * @throws {RequestBodyEncodingInvalidError}
          * @throws {RequestBodyEncodingUnsupportedError}
          * @throws {ToolNameConflictError}
@@ -75137,7 +72150,6 @@ Please migrate to a newer model. Visit https://docs.anthropic.com/en/docs/resour
       Messages3.CompactionSignatureInvalidError = CompactionSignatureInvalidError;
       Messages3.CompactionTooManyToolReferencesError = CompactionTooManyToolReferencesError;
       Messages3.CompactionToolChangesMismatchError = CompactionToolChangesMismatchError;
-      Messages3.ImageDimensionsTooLargeError = ImageDimensionsTooLargeError;
       Messages3.ThreadAlreadyContinuedError = ThreadAlreadyContinuedError;
       Messages3.ThreadContinueInFlightError = ThreadContinueInFlightError;
       Messages3.ThreadFingerprintMismatchError = ThreadFingerprintMismatchError;
@@ -75149,13 +72161,18 @@ Please migrate to a newer model. Visit https://docs.anthropic.com/en/docs/resour
       Messages3.Batches = Batches2;
       return Messages3;
     })();
+    DEPRECATED_MODELS2 = {
+      "claude-sonnet-4-5": "November 30th, 2026",
+      "claude-sonnet-4-5-20250929": "November 30th, 2026"
+    };
+    MODELS_TO_WARN_WITH_THINKING_ENABLED2 = ["claude-mythos-preview", "claude-opus-4-6"];
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/organization/api-keys.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/api-keys.mjs
 var OrgAPIKeyLimitExceededError, WorkspaceAPIKeyLimitExceededError, APIKeys2;
 var init_api_keys2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/organization/api-keys.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/api-keys.mjs"() {
     init_resource();
     init_error();
     init_pagination();
@@ -75199,8 +72216,6 @@ var init_api_keys2 = __esm({
          *
          * @throws {OrgAPIKeyLimitExceededError}
          * @throws {WorkspaceAPIKeyLimitExceededError}
-         * @throws {APIKeyRequesterUnconfirmedError}
-         * @throws {SandboxEgressRestrictedError}
          *
          * @example
          * ```ts
@@ -75249,10 +72264,10 @@ var init_api_keys2 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/organization/external-keys.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/external-keys.mjs
 var ExternalKeyInWorkspacePolicyError, ExternalKeyValidationFailedError, ExternalKeyValidationTimedOutError, ExternalKeyChangedError, ExternalKeys2;
 var init_external_keys2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/organization/external-keys.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/external-keys.mjs"() {
     init_resource();
     init_error();
     init_pagination();
@@ -75288,7 +72303,6 @@ var init_external_keys2 = __esm({
          * Create an external key config owned by the caller's organization.
          *
          * @throws {UserProfileNotFoundError}
-         * @throws {SandboxEgressRestrictedError}
          *
          * @example
          * ```ts
@@ -75336,11 +72350,10 @@ var init_external_keys2 = __esm({
          * Partially update an external key config. Omitted fields are left unchanged.
          *
          * `display_name` is always editable. `geo` and `provider_config` cannot be changed
-         * once any workspace references this config, and a Google Cloud key's provider and
-         * `key_name` cannot be changed at all.
+         * once any workspace references this config, because previously encrypted data
+         * requires the original key identity to decrypt.
          *
          * @throws {ExternalKeyInWorkspacePolicyError}
-         * @throws {SandboxEgressRestrictedError}
          *
          * @example
          * ```ts
@@ -75391,7 +72404,6 @@ var init_external_keys2 = __esm({
          * The request is rejected if any workspace still references this config.
          *
          * @throws {ExternalKeyInWorkspacePolicyError}
-         * @throws {SandboxEgressRestrictedError}
          *
          * @example
          * ```ts
@@ -75417,8 +72429,6 @@ var init_external_keys2 = __esm({
          * and waits up to 30 seconds for the result. The response status is `success` if
          * the roundtrip succeeded, or `failure` with an error message if it failed or
          * timed out.
-         *
-         * @throws {SandboxEgressRestrictedError}
          *
          * @example
          * ```ts
@@ -75447,10 +72457,10 @@ var init_external_keys2 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/organization/invites.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/invites.mjs
 var AlreadyMemberError, CannotInviteEmailsWithUnverifiedDomainsError, EmailDomainNotAllowedError, InviteAlreadyExistsError, Invites2;
 var init_invites2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/organization/invites.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/invites.mjs"() {
     init_resource();
     init_error();
     init_pagination();
@@ -75497,13 +72507,12 @@ var init_invites2 = __esm({
          * @throws {OrgMemberLimitExceededError}
          * @throws {RBACGroupGrantsOwnerAccessError}
          * @throws {RBACGroupOwnerAccessUnconfirmedError}
-         * @throws {SandboxEgressRestrictedError}
          *
          * @example
          * ```ts
          * const organizationInvite =
          *   await client.organization.invites.create({
-         *     email: 'user@example.com',
+         *     email: 'user@emaildomain.com',
          *     role: 'user',
          *   });
          * ```
@@ -75560,8 +72569,6 @@ var init_invites2 = __esm({
         /**
          * Delete a pending invite.
          *
-         * @throws {SandboxEgressRestrictedError}
-         *
          * @example
          * ```ts
          * const invite = await client.organization.invites.delete(
@@ -75588,10 +72595,10 @@ var init_invites2 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/organization/compliance-settings.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/compliance-settings.mjs
 var ComplianceSettings2;
 var init_compliance_settings2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/organization/compliance-settings.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/compliance-settings.mjs"() {
     init_resource();
     init_tracing();
     ComplianceSettings2 = class extends APIResource {
@@ -75635,8 +72642,6 @@ var init_compliance_settings2 = __esm({
        * re-enables the Compliance API even after a `disabled` request. Automated
        * provisioning never disables compliance settings.
        *
-       * @throws {SandboxEgressRestrictedError}
-       *
        * @example
        * ```ts
        * const organizationComplianceSettings =
@@ -75658,10 +72663,10 @@ var init_compliance_settings2 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/organization/rate-limits.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/rate-limits.mjs
 var RateLimits3;
 var init_rate_limits3 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/organization/rate-limits.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/rate-limits.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
@@ -75698,10 +72703,10 @@ var init_rate_limits3 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/organization/users.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/users.mjs
 var CannotRemoveLastMemberError, Users3;
 var init_users3 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/organization/users.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/users.mjs"() {
     init_resource();
     init_error();
     init_pagination();
@@ -75735,8 +72740,6 @@ var init_users3 = __esm({
         }
         /**
          * Update a member's organization role.
-         *
-         * @throws {SandboxEgressRestrictedError}
          *
          * @example
          * ```ts
@@ -75781,8 +72784,6 @@ var init_users3 = __esm({
          * Remove a member from the organization.
          *
          * @throws {CannotRemoveLastMemberError}
-         * @throws {APIKeyRequesterUnconfirmedError}
-         * @throws {SandboxEgressRestrictedError}
          * @throws {ConcurrentMembershipChangeError}
          *
          * @example
@@ -75808,10 +72809,10 @@ var init_users3 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/organization/analytics/artifacts.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/analytics/artifacts.mjs
 var Artifacts2;
 var init_artifacts2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/organization/analytics/artifacts.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/analytics/artifacts.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
@@ -75848,10 +72849,10 @@ var init_artifacts2 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/organization/analytics/connectors.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/analytics/connectors.mjs
 var Connectors2;
 var init_connectors2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/organization/analytics/connectors.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/analytics/connectors.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
@@ -75900,10 +72901,10 @@ var init_connectors2 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/organization/analytics/plugins.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/analytics/plugins.mjs
 var Plugins3;
 var init_plugins3 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/organization/analytics/plugins.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/analytics/plugins.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
@@ -75955,10 +72956,10 @@ var init_plugins3 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/organization/analytics/skills.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/analytics/skills.mjs
 var Skills3;
 var init_skills4 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/organization/analytics/skills.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/analytics/skills.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
@@ -76005,10 +73006,10 @@ var init_skills4 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/organization/analytics/summaries.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/analytics/summaries.mjs
 var Summaries2;
 var init_summaries2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/organization/analytics/summaries.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/analytics/summaries.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
@@ -76050,10 +73051,10 @@ var init_summaries2 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/organization/analytics/users.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/analytics/users.mjs
 var Users4;
 var init_users4 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/organization/analytics/users.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/analytics/users.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
@@ -76100,14 +73101,14 @@ var init_users4 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/organization/analytics/apps/chat/projects.mjs
-var Projects4;
-var init_projects4 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/organization/analytics/apps/chat/projects.mjs"() {
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/analytics/apps/chat/projects.mjs
+var Projects2;
+var init_projects2 = __esm({
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/analytics/apps/chat/projects.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
-    Projects4 = class extends APIResource {
+    Projects2 = class extends APIResource {
       /**
        * Get per-project activity for a given day, with cursor-based pagination.
        *
@@ -76149,30 +73150,30 @@ var init_projects4 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/organization/analytics/apps/chat/chat.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/analytics/apps/chat/chat.mjs
 var Chat2;
 var init_chat2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/organization/analytics/apps/chat/chat.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/analytics/apps/chat/chat.mjs"() {
     init_resource();
-    init_projects4();
-    init_projects4();
+    init_projects2();
+    init_projects2();
     Chat2 = /* @__PURE__ */ (() => {
       class Chat3 extends APIResource {
         constructor() {
           super(...arguments);
-          this.projects = new Projects4(this._client);
+          this.projects = new Projects2(this._client);
         }
       }
-      Chat3.Projects = Projects4;
+      Chat3.Projects = Projects2;
       return Chat3;
     })();
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/organization/analytics/apps/apps.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/analytics/apps/apps.mjs
 var Apps2;
 var init_apps2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/organization/analytics/apps/apps.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/analytics/apps/apps.mjs"() {
     init_resource();
     init_chat2();
     init_chat2();
@@ -76189,10 +73190,10 @@ var init_apps2 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/organization/analytics/analytics.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/analytics/analytics.mjs
 var Analytics2;
 var init_analytics2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/organization/analytics/analytics.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/analytics/analytics.mjs"() {
     init_resource();
     init_artifacts2();
     init_artifacts2();
@@ -76233,10 +73234,10 @@ var init_analytics2 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/organization/federation/issuers.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/federation/issuers.mjs
 var Issuers2;
 var init_issuers2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/organization/federation/issuers.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/federation/issuers.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
@@ -76260,15 +73261,12 @@ var init_issuers2 = __esm({
        * modes the issuer URL is only matched as the JWT's `iss` claim and is not
        * fetched.
        *
-       * @throws {SandboxEgressRestrictedError}
-       *
        * @example
        * ```ts
        * const federationIssuer =
        *   await client.organization.federation.issuers.create({
-       *     issuer_url:
-       *       'https://token.actions.githubusercontent.com',
-       *     name: 'github-actions',
+       *     issuer_url: 'x',
+       *     name: 'x',
        *   });
        * ```
        */
@@ -76320,8 +73318,6 @@ var init_issuers2 = __esm({
        *
        * Updating an issuer that backs a rule with a scope outside `workspace:developer`
        * or `workspace:inference` requires a Console session.
-       *
-       * @throws {SandboxEgressRestrictedError}
        *
        * @example
        * ```ts
@@ -76383,8 +73379,6 @@ var init_issuers2 = __esm({
        * the issuer; archive those rules first (a rule's issuer cannot be changed), or
        * recreate them against another issuer.
        *
-       * @throws {SandboxEgressRestrictedError}
-       *
        * @example
        * ```ts
        * const federationIssuer =
@@ -76406,10 +73400,10 @@ var init_issuers2 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/organization/federation/rules/workspaces.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/federation/rules/workspaces.mjs
 var Workspaces5;
 var init_workspaces5 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/organization/federation/rules/workspaces.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/federation/rules/workspaces.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
@@ -76466,14 +73460,12 @@ var init_workspaces5 = __esm({
        * may only manage rules whose `oauth_scope` is `workspace:developer` or
        * `workspace:inference`; other scopes require a Console session.
        *
-       * @throws {SandboxEgressRestrictedError}
-       *
        * @example
        * ```ts
        * const federationRuleWorkspace =
        *   await client.organization.federation.rules.workspaces.add(
        *     'federation_rule_id',
-       *     { workspace_id: 'wrkspc_01AbCdEfGhJkLmNpQrStUvWx' },
+       *     { workspace_id: 'workspace_id' },
        *   );
        * ```
        */
@@ -76501,8 +73493,6 @@ var init_workspaces5 = __esm({
        * may only manage rules whose `oauth_scope` is `workspace:developer` or
        * `workspace:inference`; other scopes require a Console session.
        *
-       * @throws {SandboxEgressRestrictedError}
-       *
        * @example
        * ```ts
        * const workspace =
@@ -76529,10 +73519,10 @@ var init_workspaces5 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/organization/federation/rules/rules.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/federation/rules/rules.mjs
 var Rules2;
 var init_rules2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/organization/federation/rules/rules.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/federation/rules/rules.mjs"() {
     init_resource();
     init_workspaces5();
     init_workspaces5();
@@ -76566,16 +73556,14 @@ var init_rules2 = __esm({
          * only manage rules whose `oauth_scope` is `workspace:developer` or
          * `workspace:inference`; other scopes require a Console session.
          *
-         * @throws {SandboxEgressRestrictedError}
-         *
          * @example
          * ```ts
          * const federationRule =
          *   await client.organization.federation.rules.create({
-         *     issuer_id: 'fdis_01SDCCSbTxrXDpWc1phhtcfK',
+         *     issuer_id: 'issuer_id',
          *     match: {},
-         *     name: 'prod-deploy-pipeline',
-         *     oauth_scope: 'workspace:developer',
+         *     name: 'x',
+         *     oauth_scope: 'x',
          *     target: {
          *       service_account_id: 'svac_01SDCCSbTxrXDpWc1phhtcfK',
          *       type: 'service_account',
@@ -76641,8 +73629,6 @@ var init_rules2 = __esm({
          * `workspace:developer` or `workspace:inference`; other scopes require a Console
          * session.
          *
-         * @throws {SandboxEgressRestrictedError}
-         *
          * @example
          * ```ts
          * const federationRule =
@@ -76706,8 +73692,6 @@ var init_rules2 = __esm({
          * only manage rules whose `oauth_scope` is `workspace:developer` or
          * `workspace:inference`; other scopes require a Console session.
          *
-         * @throws {SandboxEgressRestrictedError}
-         *
          * @example
          * ```ts
          * const federationRule =
@@ -76732,10 +73716,10 @@ var init_rules2 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/organization/federation/federation.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/federation/federation.mjs
 var Federation2;
 var init_federation2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/organization/federation/federation.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/federation/federation.mjs"() {
     init_resource();
     init_issuers2();
     init_issuers2();
@@ -76756,10 +73740,10 @@ var init_federation2 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/organization/rbac-groups/members.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/rbac-groups/members.mjs
 var Members3;
 var init_members3 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/organization/rbac-groups/members.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/rbac-groups/members.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
@@ -76793,13 +73777,13 @@ var init_members3 = __esm({
       }
       /**
        * Add a User to an RBAC Group. Membership of groups provisioned by an identity
-       * provider (source type `"scim"`) cannot be modified via the API.
+       * provider (source type `"scim"`) cannot be modified via the API while an
+       * organization in the tenant uses SCIM provisioning.
        *
        * The RBAC Groups API is available to Claude Enterprise organizations only.
        *
        * @throws {RBACGroupGrantsOwnerAccessError}
        * @throws {RBACGroupOwnerAccessUnconfirmedError}
-       * @throws {SandboxEgressRestrictedError}
        *
        * @example
        * ```ts
@@ -76824,13 +73808,13 @@ var init_members3 = __esm({
       }
       /**
        * Remove a User from an RBAC Group. Membership of groups provisioned by an
-       * identity provider (source type `"scim"`) cannot be modified via the API.
+       * identity provider (source type `"scim"`) cannot be modified via the API while an
+       * organization in the tenant uses SCIM provisioning.
        *
        * The RBAC Groups API is available to Claude Enterprise organizations only.
        *
        * @throws {RBACGroupGrantsOwnerAccessError}
        * @throws {RBACGroupOwnerAccessUnconfirmedError}
-       * @throws {SandboxEgressRestrictedError}
        *
        * @example
        * ```ts
@@ -76858,10 +73842,10 @@ var init_members3 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/organization/rbac-groups/rbac-groups.mjs
-var RBACGroupGrantsOwnerAccessError, RBACGroupOwnerAccessUnconfirmedError, RBACGroups3;
-var init_rbac_groups3 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/organization/rbac-groups/rbac-groups.mjs"() {
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/rbac-groups/rbac-groups.mjs
+var RBACGroupGrantsOwnerAccessError, RBACGroupOwnerAccessUnconfirmedError, RBACGroups2;
+var init_rbac_groups2 = __esm({
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/rbac-groups/rbac-groups.mjs"() {
     init_resource();
     init_members3();
     init_members3();
@@ -76881,8 +73865,8 @@ var init_rbac_groups3 = __esm({
       RBACGroupOwnerAccessUnconfirmedError2._errorName = "RBACGroupOwnerAccessUnconfirmedError";
       return RBACGroupOwnerAccessUnconfirmedError2;
     })();
-    RBACGroups3 = /* @__PURE__ */ (() => {
-      class RBACGroups4 extends APIResource {
+    RBACGroups2 = /* @__PURE__ */ (() => {
+      class RBACGroups3 extends APIResource {
         constructor() {
           super(...arguments);
           this.members = new Members3(this._client);
@@ -76892,8 +73876,6 @@ var init_rbac_groups3 = __esm({
          * have source type `"direct"`.
          *
          * The RBAC Groups API is available to Claude Enterprise organizations only.
-         *
-         * @throws {SandboxEgressRestrictedError}
          *
          * @example
          * ```ts
@@ -76937,11 +73919,10 @@ var init_rbac_groups3 = __esm({
         }
         /**
          * Update an RBAC Group's name. Groups provisioned by an identity provider (source
-         * type `"scim"`) cannot be modified via the API.
+         * type `"scim"`) cannot be modified via the API while an organization in the
+         * tenant uses SCIM provisioning.
          *
          * The RBAC Groups API is available to Claude Enterprise organizations only.
-         *
-         * @throws {SandboxEgressRestrictedError}
          *
          * @example
          * ```ts
@@ -76987,13 +73968,13 @@ var init_rbac_groups3 = __esm({
         }
         /**
          * Delete an RBAC Group. Groups provisioned by an identity provider (source type
-         * `"scim"`) cannot be deleted via the API while a directory is connected.
+         * `"scim"`) cannot be deleted via the API while an organization in the tenant uses
+         * SCIM provisioning.
          *
          * The RBAC Groups API is available to Claude Enterprise organizations only.
          *
          * @throws {RBACGroupGrantsOwnerAccessError}
          * @throws {RBACGroupOwnerAccessUnconfirmedError}
-         * @throws {SandboxEgressRestrictedError}
          *
          * @example
          * ```ts
@@ -77013,18 +73994,18 @@ var init_rbac_groups3 = __esm({
           });
         }
       }
-      RBACGroups4.RBACGroupGrantsOwnerAccessError = RBACGroupGrantsOwnerAccessError;
-      RBACGroups4.RBACGroupOwnerAccessUnconfirmedError = RBACGroupOwnerAccessUnconfirmedError;
-      RBACGroups4.Members = Members3;
-      return RBACGroups4;
+      RBACGroups3.RBACGroupGrantsOwnerAccessError = RBACGroupGrantsOwnerAccessError;
+      RBACGroups3.RBACGroupOwnerAccessUnconfirmedError = RBACGroupOwnerAccessUnconfirmedError;
+      RBACGroups3.Members = Members3;
+      return RBACGroups3;
     })();
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/organization/rbac-roles/permissions.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/rbac-roles/permissions.mjs
 var Permissions2;
 var init_permissions2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/organization/rbac-roles/permissions.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/rbac-roles/permissions.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
@@ -77034,10 +74015,6 @@ var init_permissions2 = __esm({
        * List the permissions an RBAC Role grants.
        *
        * The RBAC Roles API is available to Claude Enterprise organizations only.
-       *
-       * @throws {OrganizationTypeNotSupportedError}
-       * @throws {ParentOrganizationRequiredError}
-       * @throws {RBACRoleNotFoundError}
        *
        * @example
        * ```ts
@@ -77064,10 +74041,10 @@ var init_permissions2 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/organization/rbac-roles/rbac-roles.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/rbac-roles/rbac-roles.mjs
 var RBACRoles2;
 var init_rbac_roles2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/organization/rbac-roles/rbac-roles.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/rbac-roles/rbac-roles.mjs"() {
     init_resource();
     init_permissions2();
     init_permissions2();
@@ -77084,10 +74061,6 @@ var init_rbac_roles2 = __esm({
          * Retrieve an RBAC Role by ID.
          *
          * The RBAC Roles API is available to Claude Enterprise organizations only.
-         *
-         * @throws {OrganizationTypeNotSupportedError}
-         * @throws {ParentOrganizationRequiredError}
-         * @throws {RBACRoleNotFoundError}
          *
          * @example
          * ```ts
@@ -77110,9 +74083,6 @@ var init_rbac_roles2 = __esm({
          * List RBAC Roles in the organization.
          *
          * The RBAC Roles API is available to Claude Enterprise organizations only.
-         *
-         * @throws {OrganizationTypeNotSupportedError}
-         * @throws {ParentOrganizationRequiredError}
          *
          * @example
          * ```ts
@@ -77139,10 +74109,10 @@ var init_rbac_roles2 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/organization/service-accounts/workspaces.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/service-accounts/workspaces.mjs
 var Workspaces6;
 var init_workspaces6 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/organization/service-accounts/workspaces.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/service-accounts/workspaces.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
@@ -77203,8 +74173,6 @@ var init_workspaces6 = __esm({
        * with the value supplied here. Archived workspaces return 400. Archived service
        * accounts cannot be added and are rejected.
        *
-       * @throws {SandboxEgressRestrictedError}
-       *
        * @example
        * ```ts
        * const serviceAccountWorkspaceMember =
@@ -77245,8 +74213,6 @@ var init_workspaces6 = __esm({
        * persists; deleting an explicit default-workspace row reverts to the implicit
        * `workspace_user` membership. Archived workspaces return 400.
        *
-       * @throws {SandboxEgressRestrictedError}
-       *
        * @example
        * ```ts
        * const workspace =
@@ -77273,10 +74239,10 @@ var init_workspaces6 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/organization/service-accounts/service-accounts.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/service-accounts/service-accounts.mjs
 var ServiceAccounts3;
 var init_service_accounts3 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/organization/service-accounts/service-accounts.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/service-accounts/service-accounts.mjs"() {
     init_resource();
     init_workspaces6();
     init_workspaces6();
@@ -77303,8 +74269,6 @@ var init_service_accounts3 = __esm({
          * `organization_role` is `admin`. Creating an `admin`-role service account
          * requires an interactive credential (a user OAuth token or a Console session) — a
          * workload may only create `developer`-role service accounts.
-         *
-         * @throws {SandboxEgressRestrictedError}
          *
          * @example
          * ```ts
@@ -77361,8 +74325,6 @@ var init_service_accounts3 = __esm({
          * changed. Archived service accounts cannot be updated; this returns 400. Setting
          * `organization_role` to `admin` (even when unchanged) requires an interactive
          * credential (a user OAuth token or a Console session).
-         *
-         * @throws {SandboxEgressRestrictedError}
          *
          * @example
          * ```ts
@@ -77426,9 +74388,6 @@ var init_service_accounts3 = __esm({
          * still targets this service account, same as issuer archival; archive those rules
          * first or change their target to another service account.
          *
-         * @throws {APIKeyRequesterUnconfirmedError}
-         * @throws {SandboxEgressRestrictedError}
-         *
          * @example
          * ```ts
          * const serviceAccount =
@@ -77453,10 +74412,10 @@ var init_service_accounts3 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/organization/spend-limits/effective.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/spend-limits/effective.mjs
 var Effective2;
 var init_effective2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/organization/spend-limits/effective.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/spend-limits/effective.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
@@ -77493,10 +74452,10 @@ var init_effective2 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/organization/spend-limits/increase-requests.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/spend-limits/increase-requests.mjs
 var IncreaseRequests2;
 var init_increase_requests2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/organization/spend-limits/increase-requests.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/spend-limits/increase-requests.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
@@ -77558,8 +74517,6 @@ var init_increase_requests2 = __esm({
        * request to `approved`. `period` defaults to the period the member was blocked
        * on. Anthropic emails the requester unless `suppress_notification` is set.
        *
-       * @throws {SandboxEgressRestrictedError}
-       *
        * @example
        * ```ts
        * const response =
@@ -77587,8 +74544,6 @@ var init_increase_requests2 = __esm({
        * Idempotent on `denied`; denying an already-`approved` request returns 400.
        * Anthropic emails the requester unless `suppress_notification` is set.
        *
-       * @throws {SandboxEgressRestrictedError}
-       *
        * @example
        * ```ts
        * const spendLimitIncreaseRequest =
@@ -77614,10 +74569,10 @@ var init_increase_requests2 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/organization/spend-limits/spend-limits.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/spend-limits/spend-limits.mjs
 var SpendLimits2;
 var init_spend_limits2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/organization/spend-limits/spend-limits.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/spend-limits/spend-limits.mjs"() {
     init_resource();
     init_effective2();
     init_effective2();
@@ -77638,10 +74593,10 @@ var init_spend_limits2 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/organization/workspaces/members.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/workspaces/members.mjs
 var Members4;
 var init_members4 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/organization/workspaces/members.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/workspaces/members.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
@@ -77676,7 +74631,6 @@ var init_members4 = __esm({
        * Update Workspace Member
        *
        * @throws {WorkspaceMemberLimitExceededError}
-       * @throws {SandboxEgressRestrictedError}
        *
        * @example
        * ```ts
@@ -77732,7 +74686,6 @@ var init_members4 = __esm({
        * Create Workspace Member
        *
        * @throws {WorkspaceMemberLimitExceededError}
-       * @throws {SandboxEgressRestrictedError}
        *
        * @example
        * ```ts
@@ -77761,8 +74714,6 @@ var init_members4 = __esm({
       /**
        * Delete Workspace Member
        *
-       * @throws {SandboxEgressRestrictedError}
-       *
        * @example
        * ```ts
        * const member =
@@ -77789,10 +74740,10 @@ var init_members4 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/organization/workspaces/rate-limits.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/workspaces/rate-limits.mjs
 var RateLimits4;
 var init_rate_limits4 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/organization/workspaces/rate-limits.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/workspaces/rate-limits.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
@@ -77809,8 +74760,6 @@ var init_rate_limits4 = __esm({
        * Returns the targeted group's entry with this request applied, in the shape
        * `GET /v1/organizations/workspaces/{workspace_id}/rate_limits` returns. Changes
        * take effect within about an hour.
-       *
-       * @throws {SandboxEgressRestrictedError}
        *
        * @example
        * ```ts
@@ -77875,10 +74824,10 @@ var init_rate_limits4 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/organization/workspaces/service-accounts.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/workspaces/service-accounts.mjs
 var ServiceAccounts4;
 var init_service_accounts4 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/organization/workspaces/service-accounts.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/workspaces/service-accounts.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
@@ -77933,8 +74882,6 @@ var init_service_accounts4 = __esm({
        * service account explicitly with
        * `POST /workspaces/{workspace_id}/service_accounts`. Archived workspaces
        * return 400. Archived service accounts cannot be updated and are rejected.
-       *
-       * @throws {SandboxEgressRestrictedError}
        *
        * @example
        * ```ts
@@ -78013,15 +74960,13 @@ var init_service_accounts4 = __esm({
        * `workspace_role` is replaced with the value supplied here. Archived workspaces
        * return 400. Archived service accounts cannot be added and are rejected.
        *
-       * @throws {SandboxEgressRestrictedError}
-       *
        * @example
        * ```ts
        * const serviceAccountWorkspaceMember =
        *   await client.organization.workspaces.serviceAccounts.add(
        *     'workspace_id',
        *     {
-       *       service_account_id: 'svac_01SDCCSbTxrXDpWc1phhtcfK',
+       *       service_account_id: 'service_account_id',
        *       workspace_role: 'workspace_admin',
        *     },
        *   );
@@ -78053,8 +74998,6 @@ var init_service_accounts4 = __esm({
        * reverts to the implicit `workspace_user` membership. Archived workspaces
        * return 400.
        *
-       * @throws {SandboxEgressRestrictedError}
-       *
        * @example
        * ```ts
        * const serviceAccount =
@@ -78081,10 +75024,10 @@ var init_service_accounts4 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/organization/workspaces/workspaces.mjs
-var KeyProfileMismatchError, StorageProfileMismatchError, UserProfileClearedError, WorkspaceMemberLimitExceededError, WorkspacePolicyViolationError, StorageAttachedDuringArchiveError, WorkspaceCreatedIncompleteError, Workspaces7;
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/workspaces/workspaces.mjs
+var KeyProfileMismatchError, WorkspaceMemberLimitExceededError, WorkspacePolicyViolationError, Workspaces7;
 var init_workspaces7 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/organization/workspaces/workspaces.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/workspaces/workspaces.mjs"() {
     init_resource();
     init_members4();
     init_members4();
@@ -78102,18 +75045,6 @@ var init_workspaces7 = __esm({
       KeyProfileMismatchError2._errorName = "KeyProfileMismatchError";
       return KeyProfileMismatchError2;
     })();
-    StorageProfileMismatchError = /* @__PURE__ */ (() => {
-      class StorageProfileMismatchError2 extends BadRequestError {
-      }
-      StorageProfileMismatchError2._errorName = "StorageProfileMismatchError";
-      return StorageProfileMismatchError2;
-    })();
-    UserProfileClearedError = /* @__PURE__ */ (() => {
-      class UserProfileClearedError2 extends BadRequestError {
-      }
-      UserProfileClearedError2._errorName = "UserProfileClearedError";
-      return UserProfileClearedError2;
-    })();
     WorkspaceMemberLimitExceededError = /* @__PURE__ */ (() => {
       class WorkspaceMemberLimitExceededError2 extends BadRequestError {
       }
@@ -78125,18 +75056,6 @@ var init_workspaces7 = __esm({
       }
       WorkspacePolicyViolationError2._errorName = "WorkspacePolicyViolationError";
       return WorkspacePolicyViolationError2;
-    })();
-    StorageAttachedDuringArchiveError = /* @__PURE__ */ (() => {
-      class StorageAttachedDuringArchiveError2 extends ConflictError {
-      }
-      StorageAttachedDuringArchiveError2._errorName = "StorageAttachedDuringArchiveError";
-      return StorageAttachedDuringArchiveError2;
-    })();
-    WorkspaceCreatedIncompleteError = /* @__PURE__ */ (() => {
-      class WorkspaceCreatedIncompleteError2 extends ServiceUnavailableError {
-      }
-      WorkspaceCreatedIncompleteError2._errorName = "WorkspaceCreatedIncompleteError";
-      return WorkspaceCreatedIncompleteError2;
     })();
     Workspaces7 = /* @__PURE__ */ (() => {
       class Workspaces8 extends APIResource {
@@ -78154,15 +75073,13 @@ var init_workspaces7 = __esm({
          * @throws {KeyProfileMismatchError}
          * @throws {UserProfileNotFoundError}
          * @throws {WorkspacePolicyViolationError}
-         * @throws {SandboxEgressRestrictedError}
          * @throws {ExternalKeyChangedError}
-         * @throws {WorkspaceCreatedIncompleteError}
          *
          * @example
          * ```ts
          * const workspace =
          *   await client.organization.workspaces.create({
-         *     name: 'Workspace Name',
+         *     name: 'x',
          *   });
          * ```
          */
@@ -78202,13 +75119,9 @@ var init_workspaces7 = __esm({
          * @throws {ExternalKeyValidationFailedError}
          * @throws {ExternalKeyValidationTimedOutError}
          * @throws {KeyProfileMismatchError}
-         * @throws {StorageProfileMismatchError}
-         * @throws {UserProfileClearedError}
          * @throws {UserProfileNotFoundError}
          * @throws {WorkspacePolicyViolationError}
-         * @throws {SandboxEgressRestrictedError}
          * @throws {ExternalKeyChangedError}
-         * @throws {ChangeOutcomeUnknownError}
          *
          * @example
          * ```ts
@@ -78253,9 +75166,6 @@ var init_workspaces7 = __esm({
         /**
          * Archive Workspace
          *
-         * @throws {SandboxEgressRestrictedError}
-         * @throws {StorageAttachedDuringArchiveError}
-         *
          * @example
          * ```ts
          * const workspace =
@@ -78275,12 +75185,8 @@ var init_workspaces7 = __esm({
         }
       }
       Workspaces8.KeyProfileMismatchError = KeyProfileMismatchError;
-      Workspaces8.StorageProfileMismatchError = StorageProfileMismatchError;
-      Workspaces8.UserProfileClearedError = UserProfileClearedError;
       Workspaces8.WorkspaceMemberLimitExceededError = WorkspaceMemberLimitExceededError;
       Workspaces8.WorkspacePolicyViolationError = WorkspacePolicyViolationError;
-      Workspaces8.StorageAttachedDuringArchiveError = StorageAttachedDuringArchiveError;
-      Workspaces8.WorkspaceCreatedIncompleteError = WorkspaceCreatedIncompleteError;
       Workspaces8.RateLimits = RateLimits4;
       Workspaces8.Members = Members4;
       Workspaces8.ServiceAccounts = ServiceAccounts4;
@@ -78289,10 +75195,10 @@ var init_workspaces7 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/organization/organization.mjs
-var OrgMemberLimitExceededError, APIKeyRequesterUnconfirmedError, RBACRoleNotFoundError, ConcurrentMembershipChangeError, ChangeOutcomeUnknownError, Organization2;
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/organization.mjs
+var OrgMemberLimitExceededError, ConcurrentMembershipChangeError, Organization2;
 var init_organization2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/organization/organization.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/organization/organization.mjs"() {
     init_resource();
     init_api_keys2();
     init_api_keys2();
@@ -78310,8 +75216,8 @@ var init_organization2 = __esm({
     init_analytics2();
     init_federation2();
     init_federation2();
-    init_rbac_groups3();
-    init_rbac_groups3();
+    init_rbac_groups2();
+    init_rbac_groups2();
     init_rbac_roles2();
     init_rbac_roles2();
     init_service_accounts3();
@@ -78328,29 +75234,11 @@ var init_organization2 = __esm({
       OrgMemberLimitExceededError2._errorName = "OrgMemberLimitExceededError";
       return OrgMemberLimitExceededError2;
     })();
-    APIKeyRequesterUnconfirmedError = /* @__PURE__ */ (() => {
-      class APIKeyRequesterUnconfirmedError2 extends PermissionDeniedError {
-      }
-      APIKeyRequesterUnconfirmedError2._errorName = "APIKeyRequesterUnconfirmedError";
-      return APIKeyRequesterUnconfirmedError2;
-    })();
-    RBACRoleNotFoundError = /* @__PURE__ */ (() => {
-      class RBACRoleNotFoundError2 extends NotFoundError {
-      }
-      RBACRoleNotFoundError2._errorName = "RBACRoleNotFoundError";
-      return RBACRoleNotFoundError2;
-    })();
     ConcurrentMembershipChangeError = /* @__PURE__ */ (() => {
       class ConcurrentMembershipChangeError2 extends ConflictError {
       }
       ConcurrentMembershipChangeError2._errorName = "ConcurrentMembershipChangeError";
       return ConcurrentMembershipChangeError2;
-    })();
-    ChangeOutcomeUnknownError = /* @__PURE__ */ (() => {
-      class ChangeOutcomeUnknownError2 extends ServiceUnavailableError {
-      }
-      ChangeOutcomeUnknownError2._errorName = "ChangeOutcomeUnknownError";
-      return ChangeOutcomeUnknownError2;
     })();
     Organization2 = /* @__PURE__ */ (() => {
       class Organization3 extends APIResource {
@@ -78367,7 +75255,7 @@ var init_organization2 = __esm({
           this.complianceSettings = new ComplianceSettings2(this._client);
           this.analytics = new Analytics2(this._client);
           this.spendLimits = new SpendLimits2(this._client);
-          this.rbacGroups = new RBACGroups3(this._client);
+          this.rbacGroups = new RBACGroups2(this._client);
           this.rbacRoles = new RBACRoles2(this._client);
         }
         /**
@@ -78390,10 +75278,7 @@ var init_organization2 = __esm({
         }
       }
       Organization3.OrgMemberLimitExceededError = OrgMemberLimitExceededError;
-      Organization3.APIKeyRequesterUnconfirmedError = APIKeyRequesterUnconfirmedError;
-      Organization3.RBACRoleNotFoundError = RBACRoleNotFoundError;
       Organization3.ConcurrentMembershipChangeError = ConcurrentMembershipChangeError;
-      Organization3.ChangeOutcomeUnknownError = ChangeOutcomeUnknownError;
       Organization3.APIKeys = APIKeys2;
       Organization3.OrgAPIKeyLimitExceededError = OrgAPIKeyLimitExceededError;
       Organization3.WorkspaceAPIKeyLimitExceededError = WorkspaceAPIKeyLimitExceededError;
@@ -78413,17 +75298,13 @@ var init_organization2 = __esm({
       Organization3.CannotRemoveLastMemberError = CannotRemoveLastMemberError;
       Organization3.Workspaces = Workspaces7;
       Organization3.KeyProfileMismatchError = KeyProfileMismatchError;
-      Organization3.StorageProfileMismatchError = StorageProfileMismatchError;
-      Organization3.UserProfileClearedError = UserProfileClearedError;
       Organization3.WorkspaceMemberLimitExceededError = WorkspaceMemberLimitExceededError;
       Organization3.WorkspacePolicyViolationError = WorkspacePolicyViolationError;
-      Organization3.StorageAttachedDuringArchiveError = StorageAttachedDuringArchiveError;
-      Organization3.WorkspaceCreatedIncompleteError = WorkspaceCreatedIncompleteError;
       Organization3.RateLimits = RateLimits3;
       Organization3.ComplianceSettings = ComplianceSettings2;
       Organization3.Analytics = Analytics2;
       Organization3.SpendLimits = SpendLimits2;
-      Organization3.RBACGroups = RBACGroups3;
+      Organization3.RBACGroups = RBACGroups2;
       Organization3.RBACGroupGrantsOwnerAccessError = RBACGroupGrantsOwnerAccessError;
       Organization3.RBACGroupOwnerAccessUnconfirmedError = RBACGroupOwnerAccessUnconfirmedError;
       Organization3.RBACRoles = RBACRoles2;
@@ -78432,10 +75313,10 @@ var init_organization2 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/skills/versions.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/skills/versions.mjs
 var Versions4;
 var init_versions4 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/skills/versions.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/skills/versions.mjs"() {
     init_resource();
     init_pagination();
     init_headers();
@@ -78568,10 +75449,10 @@ var init_versions4 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/skills/skills.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/skills/skills.mjs
 var SkillReadBlockedUndecryptableError, Skills4;
 var init_skills5 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/skills/skills.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/skills/skills.mjs"() {
     init_resource();
     init_versions4();
     init_versions4();
@@ -78711,21 +75592,17 @@ var init_skills5 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/user-profiles/action-urls.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/user-profiles/action-urls.mjs
 var ActionURLs2;
 var init_action_urls2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/user-profiles/action-urls.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/user-profiles/action-urls.mjs"() {
     init_resource();
     init_headers();
     init_tracing();
     init_path();
     ActionURLs2 = class extends APIResource {
       /**
-       * Create a link that sends the profile's end customer to the Verification Portal.
-       *
-       * See
-       * [Send an end customer a link to the Verification Portal](https://platform.claude.com/docs/en/manage-claude/user-profiles-verification-portal)
-       * for when to create the link and what the end customer sees.
+       * Create Action URL
        *
        * @example
        * ```ts
@@ -78755,10 +75632,10 @@ var init_action_urls2 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/user-profiles/user-profiles.mjs
-var UserProfileNotFoundError, UserProfileRequiredError, UserProfileBillingNotAuthorizedError, UserProfileNotBillableError, UserProfiles2;
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/user-profiles/user-profiles.mjs
+var UserProfileNotFoundError, UserProfiles2;
 var init_user_profiles2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/user-profiles/user-profiles.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/user-profiles/user-profiles.mjs"() {
     init_resource();
     init_action_urls2();
     init_action_urls2();
@@ -78773,24 +75650,6 @@ var init_user_profiles2 = __esm({
       UserProfileNotFoundError2._errorName = "UserProfileNotFoundError";
       return UserProfileNotFoundError2;
     })();
-    UserProfileRequiredError = /* @__PURE__ */ (() => {
-      class UserProfileRequiredError2 extends BadRequestError {
-      }
-      UserProfileRequiredError2._errorName = "UserProfileRequiredError";
-      return UserProfileRequiredError2;
-    })();
-    UserProfileBillingNotAuthorizedError = /* @__PURE__ */ (() => {
-      class UserProfileBillingNotAuthorizedError2 extends PermissionDeniedError {
-      }
-      UserProfileBillingNotAuthorizedError2._errorName = "UserProfileBillingNotAuthorizedError";
-      return UserProfileBillingNotAuthorizedError2;
-    })();
-    UserProfileNotBillableError = /* @__PURE__ */ (() => {
-      class UserProfileNotBillableError2 extends PermissionDeniedError {
-      }
-      UserProfileNotBillableError2._errorName = "UserProfileNotBillableError";
-      return UserProfileNotBillableError2;
-    })();
     UserProfiles2 = /* @__PURE__ */ (() => {
       class UserProfiles3 extends APIResource {
         constructor() {
@@ -78798,12 +75657,7 @@ var init_user_profiles2 = __esm({
           this.actionURLs = new ActionURLs2(this._client);
         }
         /**
-         * Register one of your end customers and get the ID to send on the requests you
-         * make for them.
-         *
-         * See the
-         * [User profiles guide](https://platform.claude.com/docs/en/manage-claude/user-profiles#create-a-profile-for-each-end-customer)
-         * for what to send.
+         * Create User Profile
          *
          * @example
          * ```ts
@@ -78826,11 +75680,7 @@ var init_user_profiles2 = __esm({
           });
         }
         /**
-         * Get a user profile by ID to check the details stored for it.
-         *
-         * See the
-         * [User profiles guide](https://platform.claude.com/docs/en/manage-claude/user-profiles)
-         * for how to set up and manage profiles.
+         * Get User Profile
          *
          * @example
          * ```ts
@@ -78854,12 +75704,7 @@ var init_user_profiles2 = __esm({
           });
         }
         /**
-         * Change the details of a user profile, leaving the fields that you don't send as
-         * they are.
-         *
-         * See the
-         * [User profiles guide](https://platform.claude.com/docs/en/manage-claude/user-profiles#update-a-profile)
-         * for how each field is updated.
+         * Update User Profile
          *
          * @example
          * ```ts
@@ -78885,11 +75730,7 @@ var init_user_profiles2 = __esm({
           });
         }
         /**
-         * List the user profiles in your organization, newest first by default.
-         *
-         * See the
-         * [User profiles guide](https://platform.claude.com/docs/en/manage-claude/user-profiles)
-         * for how to set up and manage profiles.
+         * List User Profiles
          *
          * @example
          * ```ts
@@ -78915,11 +75756,7 @@ var init_user_profiles2 = __esm({
           });
         }
         /**
-         * Delete a user profile, for example when the end customer closes their account.
-         *
-         * Stop sending the profile's ID first. See the
-         * [User profiles guide](https://platform.claude.com/docs/en/manage-claude/user-profiles#delete-a-profile)
-         * for what happens after a delete.
+         * Delete User Profile
          *
          * @example
          * ```ts
@@ -78944,19 +75781,16 @@ var init_user_profiles2 = __esm({
         }
       }
       UserProfiles3.UserProfileNotFoundError = UserProfileNotFoundError;
-      UserProfiles3.UserProfileRequiredError = UserProfileRequiredError;
-      UserProfiles3.UserProfileBillingNotAuthorizedError = UserProfileBillingNotAuthorizedError;
-      UserProfiles3.UserProfileNotBillableError = UserProfileNotBillableError;
       UserProfiles3.ActionURLs = ActionURLs2;
       return UserProfiles3;
     })();
   }
 });
 
-// node_modules/@anthropic-ai/sdk/core/error-classes.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/core/error-classes.mjs
 var ERROR_CODE_CLASSES;
 var init_error_classes = __esm({
-  "node_modules/@anthropic-ai/sdk/core/error-classes.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/core/error-classes.mjs"() {
     init_files();
     init_shared();
     init_beta3();
@@ -78970,33 +75804,24 @@ var init_error_classes = __esm({
     init_user_profiles2();
     init_environments2();
     init_work();
-    init_external_storage();
     init_organization();
     init_users2();
-    init_rbac_groups3();
+    init_rbac_groups2();
     init_workspaces7();
     init_claude_tag();
     init_plugins2();
-    init_rbac_groups2();
     init_spend_limits();
-    init_workspaces4();
-    init_managed_settings();
     ERROR_CODE_CLASSES = /* @__PURE__ */ new Map([
       ["400 already_member", AlreadyMemberError],
-      ["400 approval_required", BetaApprovalRequiredError],
       ["400 available_tools_limit_exceeded", AvailableToolsLimitExceededError],
-      ["400 bundle_attachment_not_supported", BetaBundleAttachmentNotSupportedError],
-      ["400 bundle_on_call", BetaBundleOnCallError],
       ["400 cannot_invite_emails_with_unverified_domains", CannotInviteEmailsWithUnverifiedDomainsError],
       ["400 cannot_remove_last_member", CannotRemoveLastMemberError],
       ["400 cannot_sign_out_primary_owner", BetaCannotSignOutPrimaryOwnerError],
       ["400 cannot_sign_out_self", BetaCannotSignOutSelfError],
       ["400 claude_code_key_creator_not_member", ClaudeCodeKeyCreatorNotMemberError],
       ["400 claude_code_version_too_old", ClaudeCodeVersionTooOldError],
-      ["400 cmek_feature_unsupported", BetaCMEKFeatureUnsupportedError],
       ["400 cmek_key_disabled", CMEKKeyDisabledError],
       ["400 cmek_key_network_blocked", CMEKKeyNetworkBlockedError],
-      ["400 cmek_not_approved", BetaCMEKNotApprovedError],
       ["400 compaction_block_ambiguous", CompactionBlockAmbiguousError],
       ["400 compaction_block_misplaced", CompactionBlockMisplacedError],
       ["400 compaction_content_mismatch", CompactionContentMismatchError],
@@ -79008,73 +75833,38 @@ var init_error_classes = __esm({
       ["400 email_domain_not_allowed", EmailDomainNotAllowedError],
       ["400 environment_archived", BetaEnvironmentArchivedError],
       ["400 external_key_in_workspace_policy", ExternalKeyInWorkspacePolicyError],
-      ["400 external_key_not_found", BetaExternalKeyNotFoundError],
-      ["400 external_key_provider_mismatch", BetaExternalKeyProviderMismatchError],
       ["400 external_key_validation_failed", ExternalKeyValidationFailedError],
       ["400 external_key_validation_timed_out", ExternalKeyValidationTimedOutError],
-      ["400 external_storage_in_use", BetaExternalStorageInUseError],
-      ["400 external_storage_in_workspace_policy", BetaExternalStorageInWorkspacePolicyError],
-      ["400 external_storage_not_available", BetaExternalStorageNotAvailableError],
       ["400 file_not_downloadable", FileNotDownloadableError],
-      ["400 gcp_project_not_verified", BetaGCPProjectNotVerifiedError],
-      ["400 grant_required", BetaGrantRequiredError],
-      ["400 human_review_not_available", BetaHumanReviewNotAvailableError],
-      ["400 human_review_on_with_external_storage", BetaHumanReviewOnWithExternalStorageError],
-      ["400 image_dimensions_too_large", ImageDimensionsTooLargeError],
       ["400 invalid_config_type_change", BetaInvalidConfigTypeChangeError],
       ["400 invalid_metadata", BetaInvalidMetadataError],
-      ["400 invalid_storage_arn", BetaInvalidStorageARNError],
       ["400 invite_already_exists", InviteAlreadyExistsError],
       ["400 key_profile_mismatch", KeyProfileMismatchError],
       ["400 org_api_key_limit_exceeded", OrgAPIKeyLimitExceededError],
       ["400 org_member_limit_exceeded", OrgMemberLimitExceededError],
-      ["400 organization_not_eligible", BetaOrganizationNotEligibleError],
       ["400 organization_not_enrolled_in_beta", BetaOrganizationNotEnrolledInBetaError],
       ["400 organization_on_hold", OrganizationOnHoldError],
       ["400 organization_type_not_supported", OrganizationTypeNotSupportedError],
-      ["400 organization_url_fetch_disabled", OrganizationURLFetchDisabledError],
-      ["400 parent_organization_required", ParentOrganizationRequiredError],
-      ["400 provider_not_allowed", BetaProviderNotAllowedError],
       ["400 rbac_group_grants_owner_access", RBACGroupGrantsOwnerAccessError],
-      ["400 rbac_group_order_limit_exceeded", BetaRBACGroupOrderLimitExceededError],
       ["400 rbac_group_owner_access_unconfirmed", RBACGroupOwnerAccessUnconfirmedError],
-      ["400 region_not_supported", BetaRegionNotSupportedError],
-      ["400 report_page_too_large", BetaReportPageTooLargeError],
       ["400 request_body_encoding_invalid", RequestBodyEncodingInvalidError],
       ["400 request_body_encoding_unsupported", RequestBodyEncodingUnsupportedError],
-      ["400 request_body_timeout", BetaRequestBodyTimeoutError],
       ["400 scan_failed", BetaScanFailedError],
-      ["400 settings_document_limit_exceeded", BetaSettingsDocumentLimitExceededError],
-      ["400 settings_history_limit_exceeded", BetaSettingsHistoryLimitExceededError],
       ["400 slack_channel_set_up_settings_refused", BetaSlackChannelSetUpSettingsRefusedError],
-      ["400 storage_attach_limit_reached", BetaStorageAttachLimitReachedError],
-      ["400 storage_not_approved", BetaStorageNotApprovedError],
-      ["400 storage_not_attachable", BetaStorageNotAttachableError],
-      ["400 storage_profile_mismatch", StorageProfileMismatchError],
-      ["400 storage_profile_still_required", BetaStorageProfileStillRequiredError],
       ["400 storage_quota_exceeded", StorageQuotaExceededError],
-      ["400 storage_verification_failed", BetaStorageVerificationFailedError],
       ["400 thread_already_continued", ThreadAlreadyContinuedError],
       ["400 thread_continue_in_flight", ThreadContinueInFlightError],
       ["400 thread_fingerprint_mismatch", ThreadFingerprintMismatchError],
       ["400 thread_unsupported_request", ThreadUnsupportedRequestError],
-      ["400 too_many_report_groups", BetaTooManyReportGroupsError],
       ["400 tool_name_conflict", ToolNameConflictError],
       ["400 tool_reference_unresolved", ToolReferenceUnresolvedError],
-      ["400 transcripts_storage_required", BetaTranscriptsStorageRequiredError],
       ["400 unsupported_charset", BetaUnsupportedCharsetError],
-      ["400 unsupported_region", BetaUnsupportedRegionError],
-      ["400 user_profile_cleared", UserProfileClearedError],
       ["400 user_profile_not_found", UserProfileNotFoundError],
-      ["400 user_profile_required", UserProfileRequiredError],
       ["400 workspace_api_key_limit_exceeded", WorkspaceAPIKeyLimitExceededError],
-      ["400 workspace_human_review_disabled", WorkspaceHumanReviewDisabledError],
       ["400 workspace_member_limit_exceeded", WorkspaceMemberLimitExceededError],
       ["400 workspace_policy_violation", WorkspacePolicyViolationError],
-      ["402 linked_organization_billing_unavailable", LinkedOrganizationBillingUnavailableError],
-      ["402 linked_organization_spend_limit_reached", LinkedOrganizationSpendLimitReachedError],
-      ["403 api_key_requester_unconfirmed", APIKeyRequesterUnconfirmedError],
       ["403 api_key_scope_missing", BetaAPIKeyScopeMissingError],
+      ["403 billing_frozen", BetaBillingFrozenError],
       ["403 cannot_sign_out_managed_member", BetaCannotSignOutManagedMemberError],
       ["403 cannot_sign_out_membership_admin", BetaCannotSignOutMembershipAdminError],
       ["403 cannot_sign_out_owner", BetaCannotSignOutOwnerError],
@@ -79084,48 +75874,31 @@ var init_error_classes = __esm({
       ["403 environment_create_disabled", BetaEnvironmentCreateDisabledError],
       ["403 environment_update_disabled", BetaEnvironmentUpdateDisabledError],
       ["403 organization_level_scoped_api_key_required", BetaOrganizationLevelScopedAPIKeyRequiredError],
-      ["403 sandbox_egress_restricted", SandboxEgressRestrictedError],
       ["403 spend_limits_admin_api_writes_not_enabled", BetaSpendLimitsAdminAPIWritesNotEnabledError],
-      ["403 user_profile_billing_not_authorized", UserProfileBillingNotAuthorizedError],
-      ["403 user_profile_not_billable", UserProfileNotBillableError],
       ["404 environment_not_found", BetaEnvironmentNotFoundError],
       ["404 file_expired", FileExpiredError],
-      ["404 rbac_group_managed_settings_not_found", BetaRBACGroupManagedSettingsNotFoundError],
-      ["404 rbac_group_not_found", BetaRBACGroupNotFoundError],
-      ["404 rbac_role_not_found", RBACRoleNotFoundError],
       ["404 slack_channel_set_up_environment_not_found", BetaSlackChannelSetUpEnvironmentNotFoundError],
       ["404 thread_not_found", ThreadNotFoundError],
       ["409 concurrent_membership_change", ConcurrentMembershipChangeError],
       ["409 external_key_changed", ExternalKeyChangedError],
-      ["409 gcp_project_controlled_by_another_organization", BetaGCPProjectControlledByAnotherOrganizationError],
       ["409 plugin_name_taken", BetaPluginNameTakenError],
       ["409 scan_pending", BetaScanPendingError],
       ["409 skill_name_taken", BetaSkillNameTakenError],
       ["409 skill_read_blocked_undecryptable", SkillReadBlockedUndecryptableError],
       ["409 slack_channel_set_up_settings_conflict", BetaSlackChannelSetUpSettingsConflictError],
-      ["409 storage_already_registered", BetaStorageAlreadyRegisteredError],
-      ["409 storage_attached_during_archive", StorageAttachedDuringArchiveError],
-      ["409 storage_changed_concurrently", BetaStorageChangedConcurrentlyError],
-      ["409 storage_in_use", BetaStorageInUseError],
-      ["409 workspace_changed_concurrently", BetaWorkspaceChangedConcurrentlyError],
       ["412 heartbeat_precondition_failed", BetaHeartbeatPreconditionFailedError],
       ["413 request_body_too_large_after_decoding", RequestBodyTooLargeAfterDecodingError],
-      ["429 contract_spend_limit_reached", ContractSpendLimitReachedError],
       ["429 enforced_spend_limit_reached", EnforcedSpendLimitReachedError],
       ["429 ramp_limit_exceeded", RampLimitExceededError],
-      ["503 authorization_check_unavailable", BetaAuthorizationCheckUnavailableError],
-      ["503 change_outcome_unknown", ChangeOutcomeUnknownError],
       ["503 cmek_context_unavailable", CMEKContextUnavailableError],
       ["503 cmek_key_unreachable", CMEKKeyUnreachableError],
       ["503 registration_pending", BetaRegistrationPendingError],
-      ["503 storage_not_ready", StorageNotReadyError],
-      ["503 workspace_created_incomplete", WorkspaceCreatedIncompleteError],
       ["529 compaction_unavailable", CompactionUnavailableError]
     ]);
   }
 });
 
-// node_modules/@anthropic-ai/sdk/lib/credentials/types.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/credentials/types.mjs
 function requireSecureTokenEndpoint(baseURL) {
   if (!baseURL)
     return;
@@ -79133,9 +75906,6 @@ function requireSecureTokenEndpoint(baseURL) {
   try {
     u = new URL(baseURL);
   } catch (err) {
-    if (baseURL.includes("@")) {
-      throw new WorkloadIdentityError("Invalid token endpoint base URL (the URL is left out because it may hold a password)");
-    }
     throw new WorkloadIdentityError(`Invalid token endpoint base URL "${baseURL}": ${err}`);
   }
   if (u.protocol === "https:")
@@ -79143,9 +75913,6 @@ function requireSecureTokenEndpoint(baseURL) {
   const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, "");
   if (u.protocol === "http:" && (host === "localhost" || host === "127.0.0.1" || host === "::1")) {
     return;
-  }
-  if (baseURL.includes("@")) {
-    throw new WorkloadIdentityError("Refusing to send credential over non-https token endpoint (the URL is left out because it may hold a password)");
   }
   throw new WorkloadIdentityError(`Refusing to send credential over non-https token endpoint "${baseURL}"`);
 }
@@ -79277,7 +76044,7 @@ async function readLimitedText(resp) {
 }
 var GRANT_TYPE_JWT_BEARER, GRANT_TYPE_REFRESH_TOKEN, TOKEN_ENDPOINT, OAUTH_API_BETA_HEADER, FEDERATION_BETA_HEADER, ADVISORY_REFRESH_THRESHOLD_IN_SECONDS, MANDATORY_REFRESH_THRESHOLD_IN_SECONDS, ADVISORY_REFRESH_BACKOFF_IN_SECONDS, MAX_TOKEN_RESPONSE_BYTES, MAX_ERROR_BODY_CHARS, SAFE_ERROR_KEYS, WorkloadIdentityError;
 var init_types2 = __esm({
-  "node_modules/@anthropic-ai/sdk/lib/credentials/types.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/credentials/types.mjs"() {
     init_error();
     GRANT_TYPE_JWT_BEARER = "urn:ietf:params:oauth:grant-type:jwt-bearer";
     GRANT_TYPE_REFRESH_TOKEN = "refresh_token";
@@ -79290,34 +76057,31 @@ var init_types2 = __esm({
     MAX_TOKEN_RESPONSE_BYTES = 1 << 20;
     MAX_ERROR_BODY_CHARS = 2e3;
     SAFE_ERROR_KEYS = /* @__PURE__ */ new Set(["error", "error_description", "error_uri"]);
-    WorkloadIdentityError = /* @__PURE__ */ (() => {
-      class WorkloadIdentityError2 extends AnthropicError {
-        constructor(message, statusCode = null, body = null, requestId = null) {
-          super(message);
-          this.statusCode = statusCode;
-          this.body = body;
-          this.requestId = requestId;
-        }
+    WorkloadIdentityError = class extends AnthropicError {
+      constructor(message, statusCode = null, body = null, requestId = null) {
+        super(message);
+        this.name = "WorkloadIdentityError";
+        this.statusCode = statusCode;
+        this.body = body;
+        this.requestId = requestId;
       }
-      WorkloadIdentityError2._errorName = "WorkloadIdentityError";
-      return WorkloadIdentityError2;
-    })();
+    };
   }
 });
 
-// node_modules/@anthropic-ai/sdk/internal/utils/time.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/utils/time.mjs
 function nowAsSeconds() {
   return Math.floor(Date.now() / 1e3);
 }
 var init_time = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/utils/time.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/utils/time.mjs"() {
   }
 });
 
-// node_modules/@anthropic-ai/sdk/lib/credentials/token-cache.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/credentials/token-cache.mjs
 var TokenCache;
 var init_token_cache = __esm({
-  "node_modules/@anthropic-ai/sdk/lib/credentials/token-cache.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/credentials/token-cache.mjs"() {
     init_types2();
     init_time();
     TokenCache = class {
@@ -79410,7 +76174,7 @@ var init_token_cache = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/core/credentials.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/core/credentials.mjs
 function validateProfileName(name) {
   if (!name) {
     throw new Error("profile name is empty");
@@ -79427,7 +76191,7 @@ function validateProfileName(name) {
 }
 var CREDENTIALS_FILE_VERSION, PROFILE_NAME_PATTERN, loadConfigWithSource, getCredentialsPath, getRootConfigPath, supportsLocalConfigFiles, getActiveProfileName;
 var init_credentials3 = __esm({
-  "node_modules/@anthropic-ai/sdk/core/credentials.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/core/credentials.mjs"() {
     init_error();
     init_detect_platform();
     init_utils3();
@@ -79548,8 +76312,8 @@ var init_credentials3 = __esm({
       if (configDir) {
         return configDir;
       }
-      const os3 = getPlatformHeaders()["X-Stainless-OS"];
-      if (os3 === "Windows") {
+      const os2 = getPlatformHeaders()["X-Stainless-OS"];
+      if (os2 === "Windows") {
         const appData = readEnv("APPDATA");
         if (appData) {
           return path5.join(appData, "Anthropic");
@@ -79597,7 +76361,7 @@ var init_credentials3 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/lib/credentials/identity-token.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/credentials/identity-token.mjs
 function identityTokenFromFile(path5) {
   if (!path5) {
     throw new AnthropicError("Identity token file path is empty");
@@ -79624,12 +76388,12 @@ function identityTokenFromValue(token) {
   return () => token;
 }
 var init_identity_token = __esm({
-  "node_modules/@anthropic-ai/sdk/lib/credentials/identity-token.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/credentials/identity-token.mjs"() {
     init_error();
   }
 });
 
-// node_modules/@anthropic-ai/sdk/lib/credentials/oidc-federation.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/credentials/oidc-federation.mjs
 function oidcFederationProvider(config) {
   return async () => {
     requireSecureTokenEndpoint(config.baseURL);
@@ -79663,9 +76427,6 @@ function oidcFederationProvider(config) {
         body: JSON.stringify(body)
       });
     } catch (err) {
-      if (config.baseURL.includes("@")) {
-        throw new WorkloadIdentityError("Failed to reach token endpoint (the URL and the reason are left out because the URL may hold a password)");
-      }
       throw new WorkloadIdentityError(`Failed to reach token endpoint ${url2}: ${err}`);
     }
     const requestId = resp.headers.get("Request-Id");
@@ -79691,14 +76452,14 @@ function oidcFederationProvider(config) {
   };
 }
 var init_oidc_federation = __esm({
-  "node_modules/@anthropic-ai/sdk/lib/credentials/oidc-federation.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/credentials/oidc-federation.mjs"() {
     init_types2();
     init_time();
     init_version();
   }
 });
 
-// node_modules/@anthropic-ai/sdk/lib/credentials/user-oauth.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/credentials/user-oauth.mjs
 function userOAuthProvider(config) {
   return async (opts) => {
     const { fs: fs5 } = await Promise.resolve().then(() => (init_node(), node_exports));
@@ -79747,9 +76508,6 @@ function userOAuthProvider(config) {
         body: JSON.stringify(body)
       });
     } catch (err) {
-      if (config.baseURL.includes("@")) {
-        throw new WorkloadIdentityError("User OAuth refresh failed to reach token endpoint (the reason is left out because the URL may hold a password)");
-      }
       throw new WorkloadIdentityError(`User OAuth refresh failed to reach token endpoint: ${err}`);
     }
     const requestId = resp.headers.get("Request-Id");
@@ -79776,7 +76534,7 @@ function userOAuthProvider(config) {
   };
 }
 var init_user_oauth = __esm({
-  "node_modules/@anthropic-ai/sdk/lib/credentials/user-oauth.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/credentials/user-oauth.mjs"() {
     init_credentials3();
     init_types2();
     init_time();
@@ -79784,7 +76542,7 @@ var init_user_oauth = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/lib/credentials/credential-chain.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/credentials/credential-chain.mjs
 function resolveCredentialsFromConfig(config, options) {
   const credentialsPath = config.authentication.credentials_path ?? null;
   const effectiveBaseURL = (config.base_url || options.baseURL).replace(/\/+$/, "");
@@ -79916,7 +76674,7 @@ function cachedExchangeProvider(exchange, credentialsPath, onCacheWriteError, on
   };
 }
 var init_credential_chain = __esm({
-  "node_modules/@anthropic-ai/sdk/lib/credentials/credential-chain.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/lib/credentials/credential-chain.mjs"() {
     init_env();
     init_credentials3();
     init_types2();
@@ -79927,7 +76685,7 @@ var init_credential_chain = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/core/middleware.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/core/middleware.mjs
 function isFetchOriginError(err) {
   return typeof err === "object" && err !== null && fetchOriginErrors.has(err);
 }
@@ -80023,7 +76781,7 @@ function applyMiddleware(fetchFn, middleware, options, client) {
 }
 var fetchOriginErrors;
 var init_middleware = __esm({
-  "node_modules/@anthropic-ai/sdk/core/middleware.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/core/middleware.mjs"() {
     init_errors();
     init_parse();
     init_log();
@@ -80033,7 +76791,7 @@ var init_middleware = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/internal/to-file.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/to-file.mjs
 async function toFile(value, name, options) {
   checkFileSupport();
   value = await value;
@@ -80087,7 +76845,7 @@ function propsForError(value) {
 }
 var isBlobLike, isFileLike, isResponseLike;
 var init_to_file = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/to-file.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/internal/to-file.mjs"() {
     init_uploads();
     init_uploads();
     isBlobLike = (value) => value != null && typeof value === "object" && typeof value.size === "number" && typeof value.type === "string" && typeof value.text === "function" && typeof value.slice === "function" && typeof value.arrayBuffer === "function";
@@ -80096,17 +76854,17 @@ var init_to_file = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/core/uploads.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/core/uploads.mjs
 var init_uploads2 = __esm({
-  "node_modules/@anthropic-ai/sdk/core/uploads.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/core/uploads.mjs"() {
     init_to_file();
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/models.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/models.mjs
 var Models2;
 var init_models3 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/models.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/models.mjs"() {
     init_resource();
     init_pagination();
     init_headers();
@@ -80177,9 +76935,9 @@ var init_models3 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/resources/index.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/index.mjs
 var init_resources2 = __esm({
-  "node_modules/@anthropic-ai/sdk/resources/index.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/resources/index.mjs"() {
     init_shared();
     init_messages4();
     init_beta3();
@@ -80191,10 +76949,10 @@ var init_resources2 = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/client.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/client.mjs
 var _BaseAnthropic_instances, _a, _BaseAnthropic_encoder, _BaseAnthropic_apiKeyFunction, _BaseAnthropic_openTelemetry, _BaseAnthropic_baseURLOverridden, warnedOfKeyAndTokenInEnv, BaseAnthropic, Anthropic;
 var init_client = __esm({
-  "node_modules/@anthropic-ai/sdk/client.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/client.mjs"() {
     init_tslib();
     init_values();
     init_sleep();
@@ -80349,7 +77107,7 @@ var init_client = __esm({
                 parsed[line.substring(0, colon).trim()] = line.substring(colon + 1).trim();
               }
             }
-            options.defaultHeaders = options.defaultHeaders instanceof Headers || Array.isArray(options.defaultHeaders) ? buildHeaders([parsed, options.defaultHeaders]) : { ...parsed, ...options.defaultHeaders };
+            options.defaultHeaders = { ...parsed, ...options.defaultHeaders };
           }
           const inherited = opts.__auth;
           delete options.__auth;
@@ -80556,7 +77314,7 @@ var init_client = __esm({
           if (nulls.has("authorization")) {
             return;
           }
-          throw new CredentialsError('Could not resolve authentication method. Expected one of apiKey, authToken, credentials, config, or profile to be set. Or for the "Authorization" header to be explicitly omitted');
+          throw new Error('Could not resolve authentication method. Expected one of apiKey, authToken, credentials, config, or profile to be set. Or for the "Authorization" header to be explicitly omitted');
         }
         _authFlags(opts) {
           let flags = this._requestAuthFlags.get(opts);
@@ -80612,14 +77370,14 @@ var init_client = __esm({
         getUserAgent() {
           return `Anthropic/JS ${VERSION}`;
         }
-        makeStatusError(status, error, message, headers, options) {
+        makeStatusError(status, error, message, headers) {
           const body = error ?? {};
           const errorCode = body.error?.details?.error_code;
           const errorClass = typeof errorCode === "string" ? ERROR_CODE_CLASSES.get(`${status} ${errorCode}`) : void 0;
           if (errorClass) {
-            return new errorClass(status, error, message, headers, void 0, options);
+            return new errorClass(status, error, message, headers);
           }
-          return APIError.generate(status, error, message, headers, options);
+          return APIError.generate(status, error, message, headers);
         }
         buildURL(path5, query, defaultBaseURL) {
           const baseURL = !__classPrivateFieldGet(this, _BaseAnthropic_instances, "m", _BaseAnthropic_baseURLOverridden).call(this) && defaultBaseURL || this.baseURL;
@@ -80736,15 +77494,8 @@ var init_client = __esm({
           if (!span) {
             return this.makeRequest(options, retriesRemaining, void 0);
           }
-          return this.insideCallSpan(span, options, () => this.makeRequest(options, retriesRemaining, void 0, span));
-        }
-        /**
-         * Runs `request`, which sends the API call made with `options`, inside `span`, its call span,
-         * and ends the span when `request` fails.
-         */
-        async insideCallSpan(span, options, request3) {
           try {
-            return await context.with(trace.setSpan(context.active(), span), request3);
+            return await context.with(trace.setSpan(context.active(), span), () => this.makeRequest(options, retriesRemaining, void 0, span));
           } catch (error) {
             const result = { status: "error", options, error };
             guardTracing(this, () => endApiCallSpan(span, result));
@@ -80768,8 +77519,7 @@ var init_client = __esm({
           const requestLogID = "log_" + (Math.random() * (1 << 24) | 0).toString(16).padStart(6, "0");
           const retryLogStr = retryOfRequestLogID === void 0 ? "" : `, retryOf: ${retryOfRequestLogID}`;
           if (span && this.openTelemetry.propagation) {
-            const { headers } = req;
-            req.headers = guardTracing(this, () => injectTraceHeaders(span, headers)) ?? headers;
+            req.headers = guardTracing(this, () => injectTraceHeaders(span, req.headers)) ?? req.headers;
           }
           const startTime = Date.now();
           if (options.signal?.aborted) {
@@ -80816,25 +77566,16 @@ var init_client = __esm({
               durationMs: headersTime - startTime,
               message: response.message
             });
-            const host = new URL(url2).host;
             if (isTimeout) {
-              const waited = controller.signal.aborted ? ` after ${timeout / 1e3}s` : "";
-              throw new APIConnectionTimeoutError({ message: `Request to ${host} timed out${waited}` });
+              throw new APIConnectionTimeoutError();
             }
             if (hasMiddleware && !isFetchOriginError(response)) {
               throw response;
             }
-            throw new APIConnectionError({
-              message: `Connection to ${host} failed: ${describeFetchFailure(response)}`,
-              cause: response
-            });
+            throw new APIConnectionError({ cause: response });
           }
           const specialHeaders = [...response.headers.entries()].filter(([name]) => name === "request-id" || name === "anthropic-workspace-id").map(([name, value]) => ", " + name + ": " + JSON.stringify(value)).join("");
           const responseInfo = `[${requestLogID}${retryLogStr}${specialHeaders}] ${req.method} ${url2} ${response.ok ? "succeeded" : "failed"} with status ${response.status} in ${headersTime - startTime}ms`;
-          const { origin, pathname } = new URL(response.url || url2, url2);
-          const errorOptions = {
-            request: { method: options.method, url: origin + pathname + new URL(url2).search }
-          };
           if (!response.ok) {
             const shouldRetry = await this.shouldRetry(response, options);
             if (retriesRemaining && shouldRetry) {
@@ -80861,11 +77602,11 @@ var init_client = __esm({
               url: response.url,
               status: response.status,
               headers: response.headers,
-              body: errJSON ?? errText2,
+              message: errMessage,
               durationMs: Date.now() - startTime
             });
             releaseRequestSignal(controller);
-            const err = this.makeStatusError(response.status, errJSON, errMessage, response.headers, errorOptions);
+            const err = this.makeStatusError(response.status, errJSON, errMessage, response.headers);
             throw err;
           }
           loggerFor(this).info(responseInfo);
@@ -80876,28 +77617,8 @@ var init_client = __esm({
             headers: response.headers,
             durationMs: headersTime - startTime
           });
-          const retries = retriesRemaining;
-          let resend;
-          const resent = new Promise((resolve11) => resend = resolve11).then(() => {
-            loggerFor(this).info(`[${requestLogID}] connection failed while reading the response - retrying, ${retries} attempts remaining`);
-            const request3 = () => this.retryRequest(options, retries, retryOfRequestLogID ?? requestLogID, span);
-            return span ? this.insideCallSpan(span, options, request3) : request3();
-          });
-          const retry = retries && response.headers.get("x-should-retry") !== "false" ? () => {
-            resend();
-            return resent;
-          } : void 0;
           armAbandonmentBackstop(response.body ?? response, controller);
-          return {
-            response,
-            options,
-            controller,
-            requestLogID,
-            retryOfRequestLogID,
-            startTime,
-            errorOptions,
-            retry
-          };
+          return { response, options, controller, requestLogID, retryOfRequestLogID, startTime };
         }
         getAPIList(path5, Page2, opts) {
           return this.requestAPIList(Page2, opts && "then" in opts ? opts.then((opts2) => ({ method: "get", path: path5, ...opts2 })) : { method: "get", path: path5, ...opts });
@@ -81129,7 +77850,6 @@ var init_client = __esm({
       BaseAnthropic2.Anthropic = _a;
       BaseAnthropic2.DEFAULT_TIMEOUT = 6e5;
       BaseAnthropic2.AnthropicError = AnthropicError;
-      BaseAnthropic2.CredentialsError = CredentialsError;
       BaseAnthropic2.APIError = APIError;
       BaseAnthropic2.APIConnectionError = APIConnectionError;
       BaseAnthropic2.APIConnectionTimeoutError = APIConnectionTimeoutError;
@@ -81144,7 +77864,6 @@ var init_client = __esm({
       BaseAnthropic2.InternalServerError = InternalServerError;
       BaseAnthropic2.NotImplementedError = NotImplementedError;
       BaseAnthropic2.GatewayTimeoutError = GatewayTimeoutError;
-      BaseAnthropic2.PaymentRequiredError = PaymentRequiredError;
       BaseAnthropic2.ContentTooLargeError = ContentTooLargeError;
       BaseAnthropic2.PermissionDeniedError = PermissionDeniedError;
       BaseAnthropic2.PreconditionFailedError = PreconditionFailedError;
@@ -81179,7 +77898,6 @@ var init_client = __esm({
       Anthropic2.CompactionSignatureInvalidError = CompactionSignatureInvalidError;
       Anthropic2.CompactionTooManyToolReferencesError = CompactionTooManyToolReferencesError;
       Anthropic2.CompactionToolChangesMismatchError = CompactionToolChangesMismatchError;
-      Anthropic2.ImageDimensionsTooLargeError = ImageDimensionsTooLargeError;
       Anthropic2.ThreadAlreadyContinuedError = ThreadAlreadyContinuedError;
       Anthropic2.ThreadContinueInFlightError = ThreadContinueInFlightError;
       Anthropic2.ThreadFingerprintMismatchError = ThreadFingerprintMismatchError;
@@ -81197,56 +77915,33 @@ var init_client = __esm({
       Anthropic2.SkillReadBlockedUndecryptableError = SkillReadBlockedUndecryptableError;
       Anthropic2.UserProfiles = UserProfiles2;
       Anthropic2.UserProfileNotFoundError = UserProfileNotFoundError;
-      Anthropic2.UserProfileRequiredError = UserProfileRequiredError;
-      Anthropic2.UserProfileBillingNotAuthorizedError = UserProfileBillingNotAuthorizedError;
-      Anthropic2.UserProfileNotBillableError = UserProfileNotBillableError;
       Anthropic2.Organization = Organization2;
       Anthropic2.OrgMemberLimitExceededError = OrgMemberLimitExceededError;
-      Anthropic2.APIKeyRequesterUnconfirmedError = APIKeyRequesterUnconfirmedError;
-      Anthropic2.RBACRoleNotFoundError = RBACRoleNotFoundError;
       Anthropic2.ConcurrentMembershipChangeError = ConcurrentMembershipChangeError;
-      Anthropic2.ChangeOutcomeUnknownError = ChangeOutcomeUnknownError;
       Anthropic2.Beta = Beta;
-      Anthropic2.BetaCMEKNotApprovedError = BetaCMEKNotApprovedError;
-      Anthropic2.BetaExternalKeyNotFoundError = BetaExternalKeyNotFoundError;
-      Anthropic2.BetaExternalKeyProviderMismatchError = BetaExternalKeyProviderMismatchError;
-      Anthropic2.BetaGCPProjectNotVerifiedError = BetaGCPProjectNotVerifiedError;
       Anthropic2.BetaOrganizationNotEnrolledInBetaError = BetaOrganizationNotEnrolledInBetaError;
-      Anthropic2.BetaRegionNotSupportedError = BetaRegionNotSupportedError;
-      Anthropic2.BetaRequestBodyTimeoutError = BetaRequestBodyTimeoutError;
-      Anthropic2.BetaStorageNotApprovedError = BetaStorageNotApprovedError;
       Anthropic2.BetaUnsupportedCharsetError = BetaUnsupportedCharsetError;
-      Anthropic2.BetaGCPProjectControlledByAnotherOrganizationError = BetaGCPProjectControlledByAnotherOrganizationError;
-      Anthropic2.BetaStorageInUseError = BetaStorageInUseError;
       Anthropic2.ClaudeCodeKeyCreatorNotMemberError = ClaudeCodeKeyCreatorNotMemberError;
       Anthropic2.ClaudeCodeVersionTooOldError = ClaudeCodeVersionTooOldError;
       Anthropic2.CMEKKeyDisabledError = CMEKKeyDisabledError;
       Anthropic2.CMEKKeyNetworkBlockedError = CMEKKeyNetworkBlockedError;
       Anthropic2.OrganizationOnHoldError = OrganizationOnHoldError;
       Anthropic2.OrganizationTypeNotSupportedError = OrganizationTypeNotSupportedError;
-      Anthropic2.OrganizationURLFetchDisabledError = OrganizationURLFetchDisabledError;
-      Anthropic2.ParentOrganizationRequiredError = ParentOrganizationRequiredError;
       Anthropic2.RequestBodyEncodingInvalidError = RequestBodyEncodingInvalidError;
       Anthropic2.RequestBodyEncodingUnsupportedError = RequestBodyEncodingUnsupportedError;
-      Anthropic2.WorkspaceHumanReviewDisabledError = WorkspaceHumanReviewDisabledError;
-      Anthropic2.LinkedOrganizationBillingUnavailableError = LinkedOrganizationBillingUnavailableError;
-      Anthropic2.LinkedOrganizationSpendLimitReachedError = LinkedOrganizationSpendLimitReachedError;
-      Anthropic2.SandboxEgressRestrictedError = SandboxEgressRestrictedError;
       Anthropic2.RequestBodyTooLargeAfterDecodingError = RequestBodyTooLargeAfterDecodingError;
-      Anthropic2.ContractSpendLimitReachedError = ContractSpendLimitReachedError;
       Anthropic2.EnforcedSpendLimitReachedError = EnforcedSpendLimitReachedError;
       Anthropic2.RampLimitExceededError = RampLimitExceededError;
       Anthropic2.CMEKContextUnavailableError = CMEKContextUnavailableError;
       Anthropic2.CMEKKeyUnreachableError = CMEKKeyUnreachableError;
-      Anthropic2.StorageNotReadyError = StorageNotReadyError;
       return Anthropic2;
     })();
   }
 });
 
-// node_modules/@anthropic-ai/sdk/index.mjs
+// ../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/index.mjs
 var init_sdk = __esm({
-  "node_modules/@anthropic-ai/sdk/index.mjs"() {
+  "../../../Users/pgv20/Documents/build-software-factory/node_modules/@anthropic-ai/sdk/index.mjs"() {
     init_client();
   }
 });
@@ -81321,11 +78016,11 @@ async function take(o) {
       ...of === void 0 ? {} : { related: [.../* @__PURE__ */ new Set([...item.related ?? [], of])], closed_at: o.now }
     };
     const ledger = await store.ledger(o.now);
-    const open2 = ledger.open.map((x) => x.work_item === o.workItem ? { ...x, status } : x);
-    const next = status === "queued" ? { ...ledger, updated_at: o.now, open: open2 } : {
+    const open = ledger.open.map((x) => x.work_item === o.workItem ? { ...x, status } : x);
+    const next = status === "queued" ? { ...ledger, updated_at: o.now, open } : {
       ...ledger,
       updated_at: o.now,
-      open: open2.filter((x) => x.work_item !== o.workItem),
+      open: open.filter((x) => x.work_item !== o.workItem),
       recent: [...ledger.recent.filter((r) => r.work_item !== o.workItem), { work_item: o.workItem, status }]
     };
     assertValid("work-item", moved);
@@ -82099,8 +78794,8 @@ ${t.text}`);
         const store = new FactoryStore(this.o.gh);
         const ledger = await store.ledger(this.o.now().toISOString());
         const issues = await this.o.gh.get(`repos/${this.o.gh.repo}/issues?state=open&per_page=100`).catch(ifBroken("the open issues", null, "Work whose issue was closed may be listed as open."));
-        const open2 = issues === null ? null : new Set(issues.map((i) => `#${i.number}`));
-        const others = ledger.open.filter((x) => x.source_ref !== `#${this.o.issue}`).filter((x) => open2 === null || !/^#\d+$/.test(x.source_ref ?? "") || open2.has(x.source_ref)).slice(-15);
+        const open = issues === null ? null : new Set(issues.map((i) => `#${i.number}`));
+        const others = ledger.open.filter((x) => x.source_ref !== `#${this.o.issue}`).filter((x) => open === null || !/^#\d+$/.test(x.source_ref ?? "") || open.has(x.source_ref)).slice(-15);
         const lines = await Promise.all(
           others.map(async (x) => {
             const doc = await store.get(workItemPath(x.work_item), "work-item").catch(ifBroken("an open request's record", null, "It is listed without its title or text."));
@@ -82296,7 +78991,7 @@ ${text2}`);
         let proposal = null;
         let proposalSentBack = false;
         let agreeing = null;
-        let stop2 = null;
+        let stop = null;
         let note = "";
         let notOurs = false;
         const claimed = this.claim(pending).then((left2) => {
@@ -82359,7 +79054,7 @@ ${text2}`);
               const kind = input["kind"] === "done" ? "done" : input["kind"] === "unwanted" ? "unwanted" : null;
               if (kind === null) [content, isError] = ["kind is done or unwanted", true];
               else {
-                stop2 = { kind, reason: typeof input["reason"] === "string" ? input["reason"] : "" };
+                stop = { kind, reason: typeof input["reason"] === "string" ? input["reason"] : "" };
                 content = "The request will be closed after your message. Say goodbye in one sentence, or nothing.";
               }
             } else if (call.name === "mark_duplicate") {
@@ -82393,7 +79088,7 @@ ${text2}`);
         }
         if (note !== "") comment.paragraph();
         if (note !== "") comment.write(note);
-        await comment.finish(proposal === null ? stop2 === null ? "I have nothing to add yet. Tell me more, or reply /retry." : "" : "Here is what I'd build, as promises.");
+        await comment.finish(proposal === null ? stop === null ? "I have nothing to add yet. Tell me more, or reply /retry." : "" : "Here is what I'd build, as promises.");
         const left = pending === null ? await claimed : await this.seenMeanwhile(claimed);
         if (left !== null) {
           await (this.queued === void 0 ? this.say(left.say) : this.take().finish(left.say));
@@ -82406,7 +79101,7 @@ ${text2}`);
           { at, who: "factory", text: comment.text, ...comment.id === null ? {} : { comment: comment.id }, ...steps2.length === 0 ? {} : { activity: steps2.slice(-60) } }
         ];
         this.last = comment.text.split("\n").find((l) => l.includes("?")) ?? comment.text.split("\n")[0] ?? null;
-        if (proposal !== null && stop2 === null) {
+        if (proposal !== null && stop === null) {
           const summary2 = { ...proposal, version: (this.convo?.summaries?.at(-1)?.version ?? 0) + 1, at };
           const posted = await postOnce(this.o.gh, this.o.issue, summaryComment(this.entry.work_item, sane(summary2), FACTORY_MARKER));
           this.last = `proposed v${summary2.version}: ${summary2.build}`;
@@ -82419,14 +79114,14 @@ ${summaryText(summary2)}`, comment: posted.id });
         const tail2 = this.messages.at(-1);
         if (tail2.role === "user") this.messages.push({ role: "assistant", content: note === "" ? "(Waiting for their reply.)" : note });
         else if (Array.isArray(tail2.content) && tail2.content.some((b) => b.type === "tool_use")) tail2.content = note === "" ? "(Waiting for their reply.)" : note;
-        if (stop2 !== null) {
+        if (stop !== null) {
           if (this.queued !== void 0) await this.take().finish("This request is being closed.");
           await this.release("stopped");
           await this.record((c) => ({ ...c, closed_at: at }), "closed");
           const by = [...this.convo?.turns ?? []].reverse().find((t) => t.who === "person")?.login ?? this.issue.user?.login ?? "someone";
-          await stopRequest({ gh: this.o.gh, workItem: this.entry.work_item, issue: this.o.issue, why: stop2.kind, actor: by, now: at, ...Number(this.o.holder) > 0 ? { keepRun: Number(this.o.holder) } : {} });
-          await this.status(stop2.kind === "done" ? "Stopped: it is already done." : "Stopped, as you asked.");
-          return this.report("stopped", stop2.reason);
+          await stopRequest({ gh: this.o.gh, workItem: this.entry.work_item, issue: this.o.issue, why: stop.kind, actor: by, now: at, ...Number(this.o.holder) > 0 ? { keepRun: Number(this.o.holder) } : {} });
+          await this.status(stop.kind === "done" ? "Stopped: it is already done." : "Stopped, as you asked.");
+          return this.report("stopped", stop.reason);
         }
         await this.status(
           this.spent >= this.allowance ? "Stopped: the conversation's allowance is spent." : proposal !== null ? "Waiting on you: agree to the summary, or say what's wrong." : "Waiting on you."
@@ -82889,13 +79584,13 @@ __export(local_hook_agents_exports, {
 import { spawn as spawn10 } from "node:child_process";
 import { existsSync as existsSync67, mkdirSync as mkdirSync40, readFileSync as readFileSync75, rmSync as rmSync13, writeFileSync as writeFileSync40 } from "node:fs";
 import { homedir as homedir5 } from "node:os";
-import { delimiter, dirname as dirname31, join as join76, posix as posix2, win32 as win322 } from "node:path";
+import { delimiter as delimiter2, dirname as dirname31, join as join76, posix as posix2, win32 as win322 } from "node:path";
 function isHookAgent(value) {
   return typeof value === "string" && HOOK_AGENTS.includes(value);
 }
 function commandOnPath(command, path5 = process.env["PATH"] ?? "", platform = process.platform) {
   const exts = platform === "win32" ? (process.env["PATHEXT"] ?? ".EXE;.CMD;.BAT").split(";") : [""];
-  for (const dir of path5.split(delimiter)) {
+  for (const dir of path5.split(delimiter2)) {
     if (dir === "") continue;
     for (const ext2 of exts) if (existsSync67(join76(dir, `${command}${ext2}`))) return true;
   }
@@ -83514,7 +80209,7 @@ __export(sandbox_run_exports, {
 });
 import { spawn as spawn11 } from "node:child_process";
 import { request } from "node:http";
-import { tmpdir as tmpdir11 } from "node:os";
+import { tmpdir as tmpdir10 } from "node:os";
 import { join as join78 } from "node:path";
 function commandFor(m, req) {
   const name = typeof req === "object" && req !== null ? req.name : void 0;
@@ -83540,7 +80235,7 @@ async function runManifestCommand(opts) {
   const secrets = [
     ...Object.values(opts.secretBlob === void 0 ? {} : parseDotenv(opts.secretBlob)),
     ...opts.manifest.env.filter((v) => v.secret !== void 0 || v.kind === "test_mode").map((v) => opts.env[v.name]).filter((v) => v !== void 0),
-    ...startedSecretValues(join78(process.env["RUNNER_TEMP"] ?? tmpdir11(), "bsf-app"))
+    ...startedSecretValues(join78(process.env["RUNNER_TEMP"] ?? tmpdir10(), "bsf-app"))
   ];
   return await new Promise((resolve11) => {
     const chunks = [];
@@ -83622,7 +80317,7 @@ __export(sandbox_settings_exports, {
 import { spawn as spawn12 } from "node:child_process";
 import { existsSync as existsSync69, mkdirSync as mkdirSync42, openSync as openSync5, readFileSync as readFileSync77, writeFileSync as writeFileSync42 } from "node:fs";
 import { request as request2 } from "node:http";
-import { tmpdir as tmpdir12 } from "node:os";
+import { tmpdir as tmpdir11 } from "node:os";
 import { join as join79 } from "node:path";
 import { createServer as createServer2 } from "node:http";
 function checkSettings(m, pairs, secretBlob) {
@@ -83662,7 +80357,7 @@ async function restartApp(opts) {
   if (m.commands.run === null || m.commands.run.trim() === "" || m.app_url == null) {
     return { ok: false, message: "not restarted: this sandbox has no app to run, so there is nothing to start again", names: [] };
   }
-  const logDir = join79(process.env["RUNNER_TEMP"] ?? tmpdir12(), "bsf-app");
+  const logDir = join79(process.env["RUNNER_TEMP"] ?? tmpdir11(), "bsf-app");
   mkdirSync42(logDir, { recursive: true });
   (opts.stop ?? stopApp)();
   const out = openSync5(join79(logDir, "app.log"), "a");
@@ -83736,7 +80431,7 @@ function appLogHandler(ctx) {
   return (body) => {
     const asked = typeof body === "object" && body !== null ? Number(body.lines) : NaN;
     const lines = Number.isFinite(asked) && asked > 0 ? Math.min(Math.floor(asked), 5e3) : 300;
-    const file = ctx.logFile ?? join79(process.env["RUNNER_TEMP"] ?? tmpdir12(), "bsf-app", "app.log");
+    const file = ctx.logFile ?? join79(process.env["RUNNER_TEMP"] ?? tmpdir11(), "bsf-app", "app.log");
     const text2 = appLogFor(file, ctx.secretBlob ?? "", lines);
     return { status: text2 === null ? 404 : 200, text: text2 };
   };
@@ -83799,7 +80494,7 @@ function serveControl(port, handle, run5, appLog) {
 function spawnControl(opts) {
   const cli = process.argv[1];
   if (cli === void 0) return;
-  const log = openSync5(join79(process.env["RUNNER_TEMP"] ?? tmpdir12(), "bsf-control.log"), "a");
+  const log = openSync5(join79(process.env["RUNNER_TEMP"] ?? tmpdir11(), "bsf-control.log"), "a");
   const child = spawn12(process.execPath, [cli, "sandbox", "control", "--port", String(opts.port ?? CONTROL_PORT), "--workspace", opts.workspace, "--info-file", opts.infoFile], {
     cwd: opts.workspace,
     detached: true,
@@ -83885,7 +80580,7 @@ __export(browser_session_exports, {
   runBrowserSession: () => runBrowserSession
 });
 import { existsSync as existsSync70, mkdirSync as mkdirSync43, mkdtempSync as mkdtempSync7, readFileSync as readFileSync78, writeFileSync as writeFileSync43 } from "node:fs";
-import { homedir as homedir6, tmpdir as tmpdir13 } from "node:os";
+import { homedir as homedir6, tmpdir as tmpdir12 } from "node:os";
 import { isAbsolute as isAbsolute6, join as join80, resolve as resolve10 } from "node:path";
 import { pathToFileURL } from "node:url";
 async function runBrowserSession(opts, launch) {
@@ -83934,9 +80629,9 @@ function playwrightHome() {
   return join80(homedir6(), ".cache", "bsf", "playwright-core");
 }
 async function browserCommand(sub, args, write3, launch = launchInstalledBrowser) {
-  const open2 = typeof args["open"] === "string" ? args["open"] : "";
+  const open = typeof args["open"] === "string" ? args["open"] : "";
   const waitUrl = typeof args["wait-url"] === "string" ? args["wait-url"] : "";
-  if (sub !== "session" || open2 === "" || waitUrl === "") {
+  if (sub !== "session" || open === "" || waitUrl === "") {
     write3("usage: bsf sandbox browser session --open PATH --wait-url GLOB [--script FILE] [--timeout SECONDS] [--base URL]", true);
     return 2;
   }
@@ -83953,11 +80648,11 @@ async function browserCommand(sub, args, write3, launch = launchInstalledBrowser
     return 2;
   }
   const timeout = Number(args["timeout"] ?? 60);
-  const dir = process.env["BSF_SIGN_IN_DIR"] ?? mkdtempSync7(join80(tmpdir13(), "bsf-sign-in-"));
+  const dir = process.env["BSF_SIGN_IN_DIR"] ?? mkdtempSync7(join80(tmpdir12(), "bsf-sign-in-"));
   const r = await runBrowserSession(
     {
       base,
-      open: open2,
+      open,
       waitUrl,
       ...typeof args["script"] === "string" ? { script: args["script"] } : {},
       timeoutSeconds: Number.isFinite(timeout) && timeout > 0 ? timeout : 60,
@@ -90828,17 +87523,17 @@ roles: ${roles.join(" -> ") || "(none)"}
     if (step === "") die("usage: bsf run record-incomplete --step ROLE [--from FILE]");
     const { incompleteFrom: incompleteFrom2, nothingFrom: nothingFrom2, recordStepRejection: recordStepRejection2, recordBudgetStop: recordBudgetStop2, forgetBudgetStop: forgetBudgetStop2 } = await Promise.resolve().then(() => (init_run_lifecycle(), run_lifecycle_exports));
     const { readBudgetStop: readBudgetStop2, budgetReason: budgetReason2, BUDGET_REMEDY: BUDGET_REMEDY2 } = await Promise.resolve().then(() => (init_budget_stop(), budget_stop_exports));
-    const stop2 = readBudgetStop2();
+    const stop = readBudgetStop2();
     const runId2 = process.env["GITHUB_RUN_ID"] ?? "";
-    if (stop2 !== null) {
-      const why2 = budgetReason2(step, stop2);
+    if (stop !== null) {
+      const why2 = budgetReason2(step, stop);
       process.stdout.write(`::warning::${why2}
 `);
       summary(`### Stopped on budget
 
 ${why2}. ${BUDGET_REMEDY2}.
 `);
-      await recordBudgetStop2(new GitHub({ repo: requireRepo() }), runId2, step, stop2, nowIso()).catch(
+      await recordBudgetStop2(new GitHub({ repo: requireRepo() }), runId2, step, stop, nowIso()).catch(
         (e) => process.stdout.write(`could not record it (${e instanceof Error ? e.message : String(e)})
 `)
       );
@@ -91639,10 +88334,10 @@ async function gardenCommand(second, args) {
       const { loadContext: loadContext2 } = await Promise.resolve().then(() => (init_picture(), picture_exports));
       const { contextSource: contextSource2 } = await Promise.resolve().then(() => (init_picture_command(), picture_command_exports));
       const ctx = await loadContext2(contextSource2(store, root), now);
-      return ctx.lookAt.filter((s) => s.kind !== "none").map((s) => ({ name: s.name, paths: s.paths }));
+      return garden.withUnplacedChecks(list2, ctx.lookAt.filter((s) => s.kind !== "none").map((s) => ({ name: s.name, paths: s.paths })));
     } catch (e) {
-      factoryBroke(`the picture of the product could not be read (${e instanceof Error ? e.message : String(e)}), so no part of the product could be audited tonight`);
-      return [];
+      factoryBroke(`the picture of the product could not be read (${e instanceof Error ? e.message : String(e)}), so the running-app checks are asked for everything`);
+      return garden.withUnplacedChecks(list2, []);
     }
   };
   if (second === "record-audit") {
@@ -92011,7 +88706,7 @@ Model cost: $${report.spentUsd.toFixed(4)}
 }
 async function liveCommand(second, args) {
   const pjoin = join82;
-  const { existsSync: exists, mkdirSync: mkdir2, readFileSync: read, writeFileSync: write3, rmSync: rm2, openSync: openSync6, readSync: readSync2, closeSync: closeSync2, statSync: statSync23, appendFileSync: appendFileSync11 } = await import("node:fs");
+  const { existsSync: exists, mkdirSync: mkdir2, readFileSync: read, writeFileSync: write3, rmSync: rm, openSync: openSync6, readSync: readSync2, closeSync: closeSync2, statSync: statSync23, appendFileSync: appendFileSync11 } = await import("node:fs");
   const dir = pjoin(process.env["RUNNER_TEMP"] ?? "/tmp", "bsf-live");
   const pidFile = pjoin(dir, "serve.pid");
   const stateFile = pjoin(dir, "state.json");
@@ -92222,7 +88917,7 @@ async function liveCommand(second, args) {
     die("the live reporter cannot start: it needs --role, FACTORY_APP_CLIENT_ID and FACTORY_APP_PRIVATE_KEY, and at least one is missing. The live reporter is how a person watches a run, so this step must be given all three.");
   }
   mkdir2(dir, { recursive: true });
-  for (const f of [pidFile, stopFile, doneFile, stateFile]) rm2(f, { force: true });
+  for (const f of [pidFile, stopFile, doneFile, stateFile]) rm(f, { force: true });
   const { spawn: spawn13 } = await import("node:child_process");
   const out = openSync6(pjoin(dir, "serve.log"), "a");
   const pass = ["role", "work-item", "cap-credits", "attempt", "pr"].flatMap((k) => typeof args[k] === "string" && args[k] !== "" ? [`--${k}`, String(args[k])] : []);
@@ -92687,9 +89382,9 @@ async function sandboxCommandCli(second, args, third, fourth) {
     const out = typeof args["out"] === "string" ? args["out"] : null;
     if (out === null) die("usage: bsf sandbox app-log --out FILE [--lines N]");
     const { appLogFor: appLogFor2 } = await Promise.resolve().then(() => (init_sandbox(), sandbox_exports));
-    const { tmpdir: tmpdir14 } = await import("node:os");
+    const { tmpdir: tmpdir13 } = await import("node:os");
     const lines = typeof args["lines"] === "string" ? Number(args["lines"]) : 300;
-    let text2 = appLogFor2(join82(process.env["RUNNER_TEMP"] ?? tmpdir14(), "bsf-app", "app.log"), process.env["FACTORY_SANDBOX_ENV"] ?? "", lines);
+    let text2 = appLogFor2(join82(process.env["RUNNER_TEMP"] ?? tmpdir13(), "bsf-app", "app.log"), process.env["FACTORY_SANDBOX_ENV"] ?? "", lines);
     if (text2 === null) {
       const { askAppLog: askAppLog2, controlUrl: controlUrl2 } = await Promise.resolve().then(() => (init_sandbox_settings(), sandbox_settings_exports));
       text2 = await askAppLog2(controlUrl2(), lines);
@@ -92754,12 +89449,12 @@ async function sandboxCommandCli(second, args, third, fourth) {
       keepSecretsOffWorkspace: needsHost(loaded.manifest)
     });
     const { mkdtempSync: mkdtempSync8 } = await import("node:fs");
-    const { tmpdir: tmpdir14 } = await import("node:os");
+    const { tmpdir: tmpdir13 } = await import("node:os");
     const served = await serveOnHost({
       manifest: loaded.manifest,
       workspace,
       env: started.resolvedEnv,
-      infoFile: join82(mkdtempSync8(join82(tmpdir14(), "bsf-dry-")), "app.json"),
+      infoFile: join82(mkdtempSync8(join82(tmpdir13(), "bsf-dry-")), "app.json"),
       log: (l) => process.stdout.write(`${l}
 `)
     });
@@ -93056,11 +89751,11 @@ async function dashboardCommand(args) {
 `);
   process.stdout.write("Serving the dashboard on this machine only. Ctrl-C to stop.\n");
   await new Promise((resolve11) => {
-    const stop2 = () => {
+    const stop = () => {
       void server.close().then(() => resolve11());
     };
-    process.once("SIGINT", stop2);
-    process.once("SIGTERM", stop2);
+    process.once("SIGINT", stop);
+    process.once("SIGTERM", stop);
   });
   return 0;
 }
@@ -93416,10 +90111,10 @@ async function specGate(args) {
 }
 async function stoppedOnBudget(role) {
   const { readBudgetStop: readBudgetStop2, budgetReason: budgetReason2 } = await Promise.resolve().then(() => (init_budget_stop(), budget_stop_exports));
-  const stop2 = readBudgetStop2();
-  if (stop2 !== null) process.stdout.write(`${budgetReason2(role, stop2)}; its output is not applied
+  const stop = readBudgetStop2();
+  if (stop !== null) process.stdout.write(`${budgetReason2(role, stop)}; its output is not applied
 `);
-  return stop2 !== null;
+  return stop !== null;
 }
 async function writeSpecCommand(id, args) {
   const from = args["from"];
@@ -93569,10 +90264,10 @@ async function reportCommand(second, args) {
       notes = checkBreakdownDir2(dir, null).map((p) => `the breakdowns fall short: ${p}`);
     }
     const { readBudgetStop: readBudgetStop2, budgetReason: budgetReason2, withdrawPass: withdrawPass2, BUDGET_REMEDY: BUDGET_REMEDY2 } = await Promise.resolve().then(() => (init_budget_stop(), budget_stop_exports));
-    const stop2 = readBudgetStop2();
-    if (stop2 !== null) {
+    const stop = readBudgetStop2();
+    if (stop !== null) {
       if (role === "verifier" && withdrawPass2(dir)) process.stdout.write("the verifier stopped on budget, so its pass is withdrawn\n");
-      notes = [`${budgetReason2(role, stop2)}. This report is unfinished. ${BUDGET_REMEDY2}.`, ...notes];
+      notes = [`${budgetReason2(role, stop)}. This report is unfinished. ${BUDGET_REMEDY2}.`, ...notes];
     }
     const r = await storeReport2({
       gh,

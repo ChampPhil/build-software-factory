@@ -3153,10 +3153,10 @@ async function gardenCommand(second: string | undefined, args: Args): Promise<nu
       const { loadContext } = await import("./lib/picture.js");
       const { contextSource } = await import("./commands/picture-command.js");
       const ctx = await loadContext(contextSource(store, root), now);
-      return ctx.lookAt.filter((s) => s.kind !== "none").map((s) => ({ name: s.name, paths: s.paths }));
+      return garden.withUnplacedChecks(list, ctx.lookAt.filter((s) => s.kind !== "none").map((s) => ({ name: s.name, paths: s.paths })));
     } catch (e) {
-      factoryBroke(`the picture of the product could not be read (${e instanceof Error ? e.message : String(e)}), so no part of the product could be audited tonight`);
-      return [];
+      factoryBroke(`the picture of the product could not be read (${e instanceof Error ? e.message : String(e)}), so the running-app checks are asked for everything`);
+      return garden.withUnplacedChecks(list, []);
     }
   };
   if (second === "record-audit") {
