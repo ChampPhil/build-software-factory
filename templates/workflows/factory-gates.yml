@@ -68,6 +68,8 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          # Text a person (or the factory's App) wrote: only ever read as data.
+          PR_BODY: ${{ github.event.pull_request.body }}
         run: |
           # The PR that installs the factory is the one PR with no judge on
           # the default branch yet. There is nothing trusted to judge it with,
@@ -98,13 +100,16 @@ jobs:
               echo "::notice title=factory-gates::$msg"
               echo "$msg" >> "$GITHUB_STEP_SUMMARY"
               echo "msg=$msg" >> "$GITHUB_OUTPUT"
-              # What the upgrade can be checked against: the release the PR
-              # says it is, from the repository the default branch pins.
+              # What the upgrade can be checked against: the repository the
+              # default branch trusts, and the exact commit the pull request
+              # names. The version is the one in the PR's VERSION file.
               version="$(v .factory/bin/VERSION | cut -d' ' -f1)"
               repo="$(git show "$BASE_SHA:.github/workflows/factory-runner-pin.yml" 2>/dev/null |
-                sed -nE 's|^ *uses: ([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/runner@[0-9a-f]{40}.*|\1|p' | head -n1)"
-              if [ -n "$repo" ] && printf '%s' "$version" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$'; then
+                sed -nE 's|^ *FACTORY_REPOSITORY: ([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+) *$|\1|p' | head -n1)"
+              sha="$(printf '%s\n' "$PR_BODY" | tr -d '\r' | sed -nE 's|^Release commit: ([0-9a-f]{40})$|\1|p' | head -n1)"
+              if [ -n "$repo" ] && [ -n "$sha" ] && printf '%s' "$version" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$'; then
                 echo "repo=$repo" >> "$GITHUB_OUTPUT"
+                echo "sha=$sha" >> "$GITHUB_OUTPUT"
                 echo "tag=v$version" >> "$GITHUB_OUTPUT"
               fi
               exit 0
@@ -131,15 +136,16 @@ jobs:
           HAS_APP_ID: ${{ vars.FACTORY_APP_CLIENT_ID != '' }}
           HAS_APP_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY != '' }}
         run: bsf credentials check --need app,model
-      # The release's own files and its own checking script, never the PR's copy.
+      # The release's own files and its own checking script, never the PR's copy,
+      # taken at the exact commit the pull request names.
       - name: Fetch the release this upgrade says it is
         id: release
-        if: steps.trusted.outputs.upgrade == 'true' && steps.trusted.outputs.tag != ''
+        if: steps.trusted.outputs.upgrade == 'true' && steps.trusted.outputs.sha != ''
         continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: ${{ steps.trusted.outputs.repo }}
-          ref: ${{ steps.trusted.outputs.tag }}
+          ref: ${{ steps.trusted.outputs.sha }}
           path: .factory-release
           sparse-checkout: skill
           sparse-checkout-cone-mode: false

@@ -3,10 +3,13 @@
 //
 //   node verify-upgrade.mjs --release PATH --into PATH --base SHA --repo OWNER/REPO --sha SHA --version vX.Y.Z
 //
-// factory-gates runs this from a checkout of the pinned factory repository at
-// the release's tag, never from the pull request, and compares every changed
-// file in the pull request with that release: the manifest of installed files,
-// the runner's tree digest, and the pin workflow rebuilt from its template.
+// factory-gates runs this from a checkout of the trusted factory repository at
+// the exact commit the pull request names, never from the pull request, and
+// compares every changed file in the pull request with that release: the
+// manifest of installed files, the runner's tree digest, and the pin workflow
+// rebuilt from its template. --repo is the one the default branch trusts, and
+// --version is the one in the pull request's VERSION file; the release at that
+// commit must say the same version.
 // It prints one JSON line: { "ok": true } or { "ok": false, "differs": [..] }.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -52,7 +55,8 @@ function packedMatches(file, versionLine) {
  * changed: [{ status: "A"|"M"|"D", path }] from the pull request.
  * release: a checkout of the factory's repository at the release.
  * into: the pull request's checkout.
- * pin: { repo, sha, version } the pin workflow must name.
+ * pin: { repo, sha, version } the repository the pin workflow must name, the
+ *   commit the release was taken at, and the version the pull request claims.
  */
 /**
  * The text as the release ships it: install fills each push filter with the
@@ -64,6 +68,9 @@ export function differences({ changed, release, into, pin }) {
   const listing = lf(readFileSync(join(release, "skill/assets/MANIFEST")));
   const manifest = new Map(listing.split("\n").filter(Boolean).map((l) => [l.slice(66), l.slice(0, 64)]));
   const out = [];
+  // The pull request says which version it is; the release it names must say the same.
+  const shipped = readFileSync(join(release, "skill/runner/VERSION"), "utf8").trim().split(/\s+/)[0];
+  if (shipped !== pin.version.replace(/^v/, "")) out.push(`.factory/bin/VERSION (the release at ${pin.sha.slice(0, 12)} is ${shipped}, not ${pin.version})`);
   for (const { status, path } of changed) {
     const file = join(into, path);
     if (status === "D") {
@@ -78,9 +85,7 @@ export function differences({ changed, release, into, pin }) {
       if (lf(readFileSync(file)) !== listing) out.push(path);
     } else if (path === PIN) {
       const want = lf(readFileSync(join(release, "skill/assets/runner-pin/factory-runner-pin.yml")))
-        .replaceAll("__RUNNER_REPO__", pin.repo)
-        .replaceAll("__RUNNER_SHA__", pin.sha)
-        .replaceAll("__RUNNER_VERSION__", pin.version);
+        .replaceAll("__RUNNER_REPO__", pin.repo);
       const have = lf(readFileSync(file));
       if (have !== want && unfilled(have) !== want) out.push(path);
     } else if (manifest.get(path) !== sha256(lf(readFileSync(file))) && manifest.get(path) !== sha256(unfilled(lf(readFileSync(file))))) {

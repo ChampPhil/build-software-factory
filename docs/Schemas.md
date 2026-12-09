@@ -95,7 +95,7 @@ tests:
   declared_edits: off             # kept so the file stays valid; nothing reads it
 runner_upgrades:
   author: "dependabot[bot]"
-  may_change: runner_pin          # only the `uses: <owner>/build-software-factory/runner@<sha> # vX` line in factory-runner-pin.yml
+  may_change: runner_pin          # a pull request by this author may change only workflow files; the factory's own daily upgrade does not use this
   requires: trusted_human_approval  # never auto-merged
 weakening:
   requires: trusted_human_approval
@@ -411,7 +411,7 @@ Schemas change only through versioned, additive steps, so a repo's data always s
 1. **Additive changes** (a new optional field) keep the major version. Readers ignore fields they don't know.
 2. **Breaking changes** bump the major version (`run/1` → `run/2`) and ship with a migration in `bsf migrate`.
 3. **Old data is never rewritten in place.** Migrations write new files next to old ones, and the dashboard reads both majors for at least 12 months.
-4. **Config migrations** (`factory.yaml`, `policy.yaml`) arrive as a definition PR opened by the factory after a runner upgrade, so a trusted human approves them. Runner upgrades themselves arrive as Dependabot PRs that change only the pinned SHA in the workflow files (see `runner_upgrades` in `policy.yaml`); the runner version a repo uses is read from those files, not from `factory.yaml`.
+4. **Config migrations** (`factory.yaml`, `policy.yaml`) arrive as a definition PR opened by the factory after a runner upgrade, so a trusted human approves them. Runner upgrades themselves arrive as the daily upgrade's one pull request (`factory/upgrade`), which changes only the factory's own files; the runner version a repo uses is in `.factory/bin/VERSION`, and the repository releases come from is the one `factory-runner-pin.yml` names, not `factory.yaml`.
 5. **Every runner release lists** the schema versions it reads and writes; the dashboard shows a warning when a repo's runner is older than the oldest version the dashboard supports.
 
 ### How this is enforced

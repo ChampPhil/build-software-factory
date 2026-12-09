@@ -5,13 +5,13 @@
  *
  *  - Repeated reads are conditional: an unchanged answer is a 304, which does
  *    not count against the limit.
- *  - The factory's records come over git, which is not counted at all.
+ *  - The factory's records are read through the same conditional requests, by
+ *    the commit the data ref points at. Cloning a bare mirror for each read
+ *    used up this computer's memory and stopped a live run twice; the API
+ *    holds nothing here.
  *  - A spent hour is waited out to its reset instead of crashing a scenario.
  */
 import { execFileSync } from "node:child_process";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 
 const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const run = (cmd, args, input) => execFileSync(cmd, args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, input, stdio: ["pipe", "pipe", "pipe"] });
@@ -70,38 +70,40 @@ export function api(path) {
   }
 }
 
-let mirror = null;
-let fetched = 0;
+/** The text a GitHub file answer carries (`content`, base64), or null when it carries none (a file over 1 MB). */
+export function decodeContents(answer) {
+  if (answer === null || typeof answer !== "object" || Array.isArray(answer)) return null;
+  if (answer.encoding !== "base64" || typeof answer.content !== "string" || answer.content === "") return null;
+  return Buffer.from(answer.content, "base64").toString("utf8");
+}
 
-/** A file on the factory's data ref, or null. */
+/** True when an error is GitHub saying the thing is not there. */
+const missing = (e) => /HTTP 404|Not Found/.test(String(e.message));
+
+/**
+ * A JSON file on the factory's data ref, or null when the ref or the file is not there.
+ *
+ * The ref is read first, then the file at the commit it names. A commit never
+ * changes, so reading a file at it again costs nothing; only the ref is asked
+ * about again, and an unchanged ref is a free 304.
+ */
 export function dataFile(repo, path) {
-  const auth = ["-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential"];
-  if (mirror === null) {
-    mirror = mkdtempSync(join(tmpdir(), "factory-data-"));
-    run("git", ["init", "-q", "--bare", mirror]);
-  }
-  if (Date.now() - fetched > 2000) {
-    // A shallow fetch into the same mirror while the ref moves under it can fail now and then.
-    // One such failure must not end a whole live stage: try again, from a fresh mirror after the first.
-    for (let tries = 1; ; tries++) {
-      try {
-        run("git", ["-C", mirror, ...auth, "fetch", "-q", "--depth=1", `https://github.com/${repo}.git`, "+refs/factory/data:refs/data"]);
-        break;
-      } catch (e) {
-        if (tries >= 4) throw e;
-        mirror = mkdtempSync(join(tmpdir(), "factory-data-"));
-        run("git", ["init", "-q", "--bare", mirror]);
-        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 3000 * tries);
-      }
-    }
-    fetched = Date.now();
-  }
-  let text;
+  let commit;
   try {
-    text = run("git", ["-C", mirror, ...auth, "show", `refs/data:${path}`]);
+    commit = api(`repos/${repo}/git/ref/factory/data`).object.sha;
   } catch (e) {
-    if (/does not exist|exists on disk, but not in/.test(String(e.stderr))) return null;
+    if (missing(e)) return null;
     throw e;
   }
-  return JSON.parse(text);
+  let answer;
+  try {
+    answer = api(`repos/${repo}/contents/${path}?ref=${commit}`);
+  } catch (e) {
+    if (missing(e)) return null;
+    throw e;
+  }
+  if (Array.isArray(answer)) return null;
+  // A file over 1 MB comes without its text; the blob has it.
+  const text = decodeContents(answer) ?? decodeContents(api(`repos/${repo}/git/blobs/${answer.sha}`));
+  return text === null ? null : JSON.parse(text);
 }

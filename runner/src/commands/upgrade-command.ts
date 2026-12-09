@@ -7,7 +7,7 @@ import { applyUpgrade, closeUpgradePr, installedVersion, mergeDefinitionInto, op
  * `bsf upgrade plan | apply | pr` — see upgrade.ts for what each does.
  *
  *   bsf upgrade plan                                  is a newer release out? Sets the step's outputs.
- *   bsf upgrade apply --release DIR --body-file FILE  write the release's files into this checkout.
+ *   bsf upgrade apply --release DIR --sha COMMIT --body-file FILE  write the release's files into this checkout; the pull request's text names the commit.
  *   bsf upgrade pr --body-file FILE                   open or update the pull request and ask for auto-merge.
  *   bsf upgrade pr --close                            close the pull request when nothing is left to upgrade.
  *   bsf upgrade merge --assets DIR                    move this checkout's settings to a release's defaults (the setup skill calls it).
@@ -31,7 +31,7 @@ const say = (text: string): void => {
 function usage(): number {
   process.stderr.write(
     "usage: bsf upgrade plan\n" +
-      "       bsf upgrade apply --release DIR --body-file FILE [--dry-run]\n" +
+      "       bsf upgrade apply --release DIR --sha COMMIT --body-file FILE [--dry-run]\n" +
       "       bsf upgrade pr --body-file FILE | --close\n" +
       "       bsf upgrade merge --assets DIR [--dry-run]\n",
   );
@@ -55,14 +55,15 @@ export async function upgradeCommand(sub: string | undefined, args: Args, env: N
     output("installed", plan.installed ?? "");
     output("open_pull", plan.openPull === null ? "" : String(plan.openPull));
     // A pull request open for a release that is no longer ahead is stale.
-    output("stale_pull", plan.openPull !== null && plan.state !== "newer" && plan.state !== "no-release" && plan.state !== "no-source" ? "true" : "false");
+    output("stale_pull", plan.openPull !== null && plan.state !== "newer" && plan.state !== "no-release" && plan.state !== "no-source" && plan.state !== "major" ? "true" : "false");
     return 0;
   }
   if (sub === "apply") {
     const release = args["release"];
     const bodyFile = args["body-file"];
-    if (typeof release !== "string" || typeof bodyFile !== "string") return usage();
-    const result = applyUpgrade({ root, release: resolve(release), dryRun: args["dry-run"] === true });
+    const sha = args["sha"];
+    if (typeof release !== "string" || typeof bodyFile !== "string" || typeof sha !== "string") return usage();
+    const result = applyUpgrade({ root, release: resolve(release), sha, dryRun: args["dry-run"] === true });
     say(result.say);
     if (result.status === "refused") return 1;
     if (result.status === "nothing") {

@@ -311,11 +311,15 @@ describe("an upgrade changes only what the release changed", { timeout: 60_000 }
     git(into, "add", "-A");
     git(into, "commit", "-q", "-m", "upgrade");
     const pinText = readFileSync(join(skill, "RUNNER_PIN"), "utf8").trim().split(/\s+/);
-    const pin = { repo: pinText[0], sha: pinText[1], version: pinText[2] };
+    // The repository the default branch trusts, the commit the pull request names, and the version it carries.
+    const pin = { repo: pinText[0], sha: "a".repeat(40), version: pinText[1] };
     const check = () => differences({ changed: changedFiles(into, base), release: root, into, pin }) as string[];
     expect(check()).toEqual([]);
     appendFileSync(join(into, ".github/workflows/factory-audit.yml"), "# slipped in\n");
     git(into, "commit", "-q", "-am", "tamper");
     expect(check()).toEqual([".github/workflows/factory-audit.yml"]);
+    // A release that says another version than the pull request does is not the release it names.
+    git(into, "reset", "-q", "--hard", "HEAD~1");
+    expect(differences({ changed: changedFiles(into, base), release: root, into, pin: { ...pin, version: "v9.9.9" } })).toEqual([expect.stringContaining(".factory/bin/VERSION")]);
   });
 });

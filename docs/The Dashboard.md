@@ -151,7 +151,7 @@ The settings a person may change are a fixed list (`bsf` keeps it in `lib/settin
 | **Models** | The model for each role, with cost per run | Not user-facing in v1.0 (the factory's own choice) |
 | **Roles and context** | Each role's prompt and the four context files, rendered, with the source id on each factory-added line | View only |
 | **Enforcement** | Plan detected, branch protection on/off, audit mode, private data storage, session capture on/off and why | Turn on audit revert PRs |
-| **Health** | Pinned runner version and latest release, any open upgrade PR, Dependabot entry present, both App installations (factory and recompiler), secrets present, schedules active, private data repo collaborators in sync, **lock files current** | Open the upgrade PR for review; start a recompile |
+| **Health** | Installed runner version and latest release, any open upgrade PR, the repository the pin trusts, both App installations (factory and recompiler), secrets present, schedules active, private data repo collaborators in sync, **lock files current** | Open the upgrade PR for review; start a recompile |
 
 ## Data access and auth
 
