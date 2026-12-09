@@ -50,3 +50,5 @@ One file, `/tmp/gh-aw/agent/bsf/finder/proposals.json`:
 - Never copy a secret, a token or a person's private data into a proposal.
 
 Run `/tmp/gh-aw/agent/bsf/bin/bsf check --role guardrail-finder` before you finish and fix what it lists; it also runs when you try to stop. After you finish, the proposals are filed as one hardening request. Nothing else happens in your step.
+
+The run must end with a safe output. With nothing to submit, call `noop` with one line saying what you did and why.

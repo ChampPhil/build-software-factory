@@ -98,7 +98,7 @@ describe("the registry of agent outputs", () => {
   it("wires the Stop hook into every role and setup workflow", () => {
     for (const p of prompts) {
       expect(p.text, p.name).toContain('args: ["--settings", "/tmp/gh-aw/agent/bsf/claude-settings.json"]');
-      expect(p.text, p.name).toMatch(/bsf check --role [a-z]+ --hook/);
+      expect(p.text, p.name).toMatch(/bsf check --role [a-z-]+ --hook/);
     }
   });
 });

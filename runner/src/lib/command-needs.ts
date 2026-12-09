@@ -114,7 +114,6 @@ export const COMMAND_NEEDS: Readonly<Record<string, CommandNeeds>> = {
   doctor: LOCAL("it is the check a developer runs to see what is missing, so it cannot require it"),
   context: LOCAL("it reads the checkout"),
   practice: LOCAL("it reads the checkout"),
-  migrate: LOCAL("it rewrites files in the checkout"),
   watch: LOCAL("it prints a live run's state on a developer's machine"),
   live: LOCAL("it starts and stops the live reporter on the machine it runs on, and mints its own token"),
   setup: LOCAL("it runs the setup agent's steps; each sub-command that talks to GitHub says so below"),

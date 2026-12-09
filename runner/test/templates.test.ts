@@ -360,8 +360,10 @@ describe("role prompts are short statements of the job (fix 8)", () => {
   // A ceiling per role, in bytes of prompt. Before fix 8 the builder was 21 KB,
   // the verifier 18 KB, the spec 11 KB. A rule that code now enforces (the
   // promise check, code deciding pass or fail) is not a reason to grow it back.
+  // The hardener's is higher: it now chooses among four kinds of guardrail and
+  // proves each one, which is instructions the old prompt did not carry.
   const CEILING: Record<string, number> = {
-    builder: 11_000, verifier: 10_500, spec: 7_000, hardener: 7_000, briefer: 7_500, triage: 6_000, scorer: 4_000,
+    builder: 11_000, verifier: 10_500, spec: 7_000, hardener: 9_500, briefer: 7_500, triage: 6_000, scorer: 4_000,
   };
   for (const [role, max] of Object.entries(CEILING)) {
     it(`${role} stays under ${max} bytes`, () => {

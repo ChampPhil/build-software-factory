@@ -201,7 +201,7 @@ jobs:
   # proposes guardrails for the parts nothing covers. `bsf guardrail-finder file`
   # files them as ONE hardening request. Skipped when the picture was not rebuilt.
   guardrail-finder:
-    needs: [due, picture]
+    needs: [due, picture, picture-budget]
     if: needs.picture.result == 'success'
     permissions:
       actions: read

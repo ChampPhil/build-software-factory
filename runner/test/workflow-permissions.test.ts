@@ -76,13 +76,15 @@ describe("every runner step that may call GitHub has a token", () => {
   // local files (the trusted copy fetched beside the runner).
   // `repo-prose` and `prose-budget` are local too: the repo's own conventions
   // are files in the checkout, and the budget is their size.
+  // `garden check` runs the repo's own tools, so it is given no token on purpose.
+  // `guardrails brief` and `guardrail-finder collect` only read the checkout and the picture's local copy.
   // `journeys look` compares the journey list with the pages in the checkout.
   // `live start` mints its own short-lived tokens from the App key, so the
   // reporter can outlive an hour-long token; `live stop` only signals it.
   // `talk run` mints its own too: a conversation can outlive a token.
   // `browser serve` starts Chromium on the runner; `media ensure-ffmpeg`
   // installs the encoder from the runner's packages or a pinned download.
-  const LOCAL_ONLY = /\bbsf (models|--version|browser serve|media ensure-ffmpeg|recompile-prepare|sandbox (start|trial|freeze|check|walkthrough-check|app-log|report --trial)|check|spec check|budget measure|repo-prose|prose-budget|journeys look|credentials check|upgrade (apply|merge)|setup (ready|submit|status)|talk run|live (start|stop))\b/;
+  const LOCAL_ONLY = /\bbsf (models|--version|browser serve|media ensure-ffmpeg|recompile-prepare|sandbox (start|trial|freeze|check|walkthrough-check|app-log|report --trial)|check|garden check|guardrails (brief|check|summary)|guardrail-finder collect|spec check|budget measure|repo-prose|prose-budget|journeys look|credentials check|upgrade (apply|merge)|setup (ready|submit|status)|talk run|live (start|stop))\b/;
   const files = readdirSync(WORKFLOWS).filter((f) => /^factory-.*\.(yml|md)$/.test(f));
   for (const file of files) {
     it(file, () => {

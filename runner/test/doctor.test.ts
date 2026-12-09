@@ -335,8 +335,8 @@ describe("rolesOf and rubricsOf", () => {
 
   it("check everything when the config says nothing, rather than nothing", () => {
     // Silence there would hide a missing role file behind a second mistake.
-    expect(rolesOf(null)).toHaveLength(7);
-    expect(rolesOf({ models: {} })).toHaveLength(7);
+    expect(rolesOf(null)).toHaveLength(6);
+    expect(rolesOf({ models: {} })).toHaveLength(6);
     expect(rubricsOf(null)).toContain("product_work.yaml");
   });
 });
