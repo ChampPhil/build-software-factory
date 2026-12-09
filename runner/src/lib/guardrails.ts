@@ -233,13 +233,20 @@ export function occasionsIn(text: string): number {
 export const PROSE_EVIDENCE_MINIMUM = 2;
 
 export interface ToolRuleSource {
-  /** Rule ids the installed packs and the repo's own checkers define, as `tool/rule`. */
+  /** Every rule an installed pack, a semgrep file or a check script defines, as `tool/rule`: what a list entry may point at. */
   readonly rules: ReadonlySet<string>;
+  /**
+   * The rules this repo wrote for itself (semgrep files and check scripts under
+   * .factory/guardrails). Installed packs are a catalogue of every language's
+   * presets, not rules the repo enforces, so only these must be in the list.
+   */
+  readonly own: ReadonlySet<string>;
 }
 
 /** Every static rule a tool config in this repo defines, as `tool/rule`. */
 export function toolRulesOf(root: string): ToolRuleSource {
   const rules = new Set<string>();
+  const own = new Set<string>();
   const packs = join(root, RULES_DIR);
   if (existsSync(packs)) {
     for (const f of readdirSync(packs).filter((n) => /\.ya?ml$/.test(n))) {
@@ -251,14 +258,21 @@ export function toolRulesOf(root: string): ToolRuleSource {
   if (existsSync(semgrep)) {
     for (const f of readdirSync(semgrep).filter((n) => /\.ya?ml$/.test(n))) {
       const doc = parseYaml(readFileSync(join(semgrep, f), "utf8")) as { rules?: { id: string }[] } | null;
-      for (const r of doc?.rules ?? []) rules.add(`semgrep/${r.id}`);
+      for (const r of doc?.rules ?? []) {
+        rules.add(`semgrep/${r.id}`);
+        own.add(`semgrep/${r.id}`);
+      }
     }
   }
   const checks = join(root, CHECKS_DIR);
   if (existsSync(checks)) {
-    for (const f of readdirSync(checks)) rules.add(`script/${f.replace(/\.[^.]+$/, "")}`);
+    for (const f of readdirSync(checks)) {
+      const key = `script/${f.replace(/\.[^.]+$/, "")}`;
+      rules.add(key);
+      own.add(key);
+    }
   }
-  return { rules };
+  return { rules, own };
 }
 
 /** Problems with the list, in plain words. Empty means the list is sound and in step with the tools. */
@@ -290,11 +304,12 @@ export function checkGuardrails(root: string, list: GuardrailList): readonly str
       else if (!existsSync(join(spec, g.seeded_violation ?? ""))) problems.push(`${g.id}: the seeded violation ${g.seeded_violation} is missing from ${g.spec}`);
     }
   }
-  for (const key of tools.rules) {
+  for (const key of tools.own) {
     if (!listed.has(key)) problems.push(`${key} is configured in a tool but is not in the guardrail list`);
   }
   const md = join(root, GUARDRAILS_MD_PATH);
-  if (!existsSync(md) || readFileSync(md, "utf8") !== renderGuardrailsMd(list)) {
+  // With no list yet there is nothing to render.
+  if (list.guardrails.length > 0 && (!existsSync(md) || readFileSync(md, "utf8") !== renderGuardrailsMd(list))) {
     problems.push(`${GUARDRAILS_MD_PATH} is out of date; run bsf guardrails brief`);
   }
   return problems;

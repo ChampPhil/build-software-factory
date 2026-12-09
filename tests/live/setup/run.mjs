@@ -256,7 +256,7 @@ function resetTree(checkout) {
   // (the owner's choice). Each parallel writer holds $12.15 of worst case on
   // top of what is spent, so the headroom matters more than the spend.
   const definition = join(checkout, ".factory/definition/factory.yaml");
-  writeFileSync(definition, readFileSync(definition, "utf8").replace(/^(\s*monthly_usd:\s*)\d+\b/m, (_all, lead) => `${lead}70`));
+  writeFileSync(definition, readFileSync(definition, "utf8").replace(/^(\s*monthly_usd:\s*)\d+\b/m, (_all, lead) => `${lead}${Number(process.env.BSF_HARNESS_MONTHLY_USD ?? 70)}`));
   run("git", ["checkout", "main"], { cwd: checkout, allowFail: true });
   run("git", ["add", "-A"], { cwd: checkout });
   const dirty = run("git", ["diff", "--cached", "--quiet"], { cwd: checkout, allowFail: true });

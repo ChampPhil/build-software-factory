@@ -17363,6 +17363,7 @@ function occasionsIn(text2) {
 }
 function toolRulesOf(root) {
   const rules = /* @__PURE__ */ new Set();
+  const own = /* @__PURE__ */ new Set();
   const packs = join6(root, RULES_DIR);
   if (existsSync2(packs)) {
     for (const f of readdirSync3(packs).filter((n) => /\.ya?ml$/.test(n))) {
@@ -17374,14 +17375,21 @@ function toolRulesOf(root) {
   if (existsSync2(semgrep)) {
     for (const f of readdirSync3(semgrep).filter((n) => /\.ya?ml$/.test(n))) {
       const doc = (0, import_yaml2.parse)(readFileSync5(join6(semgrep, f), "utf8"));
-      for (const r of doc?.rules ?? []) rules.add(`semgrep/${r.id}`);
+      for (const r of doc?.rules ?? []) {
+        rules.add(`semgrep/${r.id}`);
+        own.add(`semgrep/${r.id}`);
+      }
     }
   }
   const checks = join6(root, CHECKS_DIR);
   if (existsSync2(checks)) {
-    for (const f of readdirSync3(checks)) rules.add(`script/${f.replace(/\.[^.]+$/, "")}`);
+    for (const f of readdirSync3(checks)) {
+      const key = `script/${f.replace(/\.[^.]+$/, "")}`;
+      rules.add(key);
+      own.add(key);
+    }
   }
-  return { rules };
+  return { rules, own };
 }
 function checkGuardrails(root, list2) {
   const problems = [];
@@ -17410,11 +17418,11 @@ function checkGuardrails(root, list2) {
       else if (!existsSync2(join6(spec, g.seeded_violation ?? ""))) problems.push(`${g.id}: the seeded violation ${g.seeded_violation} is missing from ${g.spec}`);
     }
   }
-  for (const key of tools.rules) {
+  for (const key of tools.own) {
     if (!listed.has(key)) problems.push(`${key} is configured in a tool but is not in the guardrail list`);
   }
   const md = join6(root, GUARDRAILS_MD_PATH);
-  if (!existsSync2(md) || readFileSync5(md, "utf8") !== renderGuardrailsMd(list2)) {
+  if (list2.guardrails.length > 0 && (!existsSync2(md) || readFileSync5(md, "utf8") !== renderGuardrailsMd(list2))) {
     problems.push(`${GUARDRAILS_MD_PATH} is out of date; run bsf guardrails brief`);
   }
   return problems;
@@ -19059,7 +19067,7 @@ async function runStaticGate(input) {
   };
 }
 function guardrailListProblems(root) {
-  if (!existsSync6(join10(root, GUARDRAILS_PATH)) && toolRulesOf(root).rules.size === 0) return [];
+  if (!existsSync6(join10(root, GUARDRAILS_PATH)) && toolRulesOf(root).own.size === 0) return [];
   try {
     return checkGuardrails(root, loadGuardrails(root));
   } catch (e) {
