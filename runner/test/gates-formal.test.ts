@@ -20,7 +20,7 @@ const entry = (over: Record<string, string> = {}): string => `
     status: ${over["status"] ?? "active"}
     spec: ${over["spec"] ?? SPEC}
     covers: ["src/claims/**"]
-    command: ${over["command"] ?? "./check.sh"}
+    command: "${over["command"] ?? "./check.sh"}"
     time_limit_s: ${over["limit"] ?? "20"}
     seeded_violation: seeded
 `;

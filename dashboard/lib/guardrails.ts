@@ -100,6 +100,7 @@ export function originWords(origin: string): string {
     case "hardening": return "Added after a mistake was corrected";
     case "guardrail_finder": return "Spotted by the factory while reading the code";
     case "practice": return "Written by a person from their own session";
+    case "mining": return "Suggested from corrections people made to an agent";
     default: return "";
   }
 }

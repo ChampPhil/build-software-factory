@@ -666,7 +666,7 @@ export function proposalsFrom(clusters: readonly CorrectionCluster[]): readonly 
       why:
         `People corrected an agent about this ${cl.occurrences} time${cl.occurrences === 1 ? "" : "s"}${span} (${places.join("; ")}).` +
         (factorySide ? " It may be about the factory itself rather than this repository." : ""),
-      origin: "setup" as const,
+      origin: "mining" as const,
       status: "proposed" as const,
     };
   });
