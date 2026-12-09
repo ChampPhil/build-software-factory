@@ -1,6 +1,6 @@
 ---
 name: build-software-factory
-description: Turn an existing GitHub repo into a running software factory — guardrails, a sandbox agents can verify in, gh-aw role workflows, and a dashboard. Use when the user asks to set up, install or re-run the software factory on a repo, or to repair or update an existing one.
+description: Turn an existing GitHub repo into a running software factory — guardrails, a sandbox agents can verify in, gh-aw role workflows, and a dashboard. Use when the user asks to set up, install or re-run the software factory on a repo, or to repair or update an existing one. Also use before any software work (a feature, a fix, a tidy-up) in a repository that already has a software factory, one with a .factory folder or a note about the factory in its AGENTS.md or CLAUDE.md, to ask whether to do the work here or through the factory, and to drive the factory from here.
 ---
 
 # Build Software Factory — setup
@@ -615,6 +615,48 @@ delete anything beyond the factory machinery. Each defaults to no. The
 every local branch named `factory/`. Delete them, including files that
 were never committed. Do not wait to be asked. Deleting a branch on GitHub
 is a separate question, because that closes an open pull request.
+
+## Driving the factory from here
+
+This section is for a repository that already has a factory, when the person
+wants software work done in it. It is not setup. Skip the rest of this file
+unless the factory is broken.
+
+**First, ask.** Before you change any code, ask one question: "Do you want me
+to do this here, on your computer, or hand it to the factory?" Do not choose
+for them. If they say here, work as you normally would, and follow every rule
+in `.factory/guardrails/GUARDRAILS.md`. Read that file first. If they say the
+factory, do what follows.
+
+**File the request.** Run `bsf request --title "..." --body "..."`. The title
+is a few words for what they want. The body is everything they told you, in
+their words, plus what done looks like. Add `--kind feature`, `bug`, `tidy` or
+`harden` only when it is clear which one it is. It waits up to forty seconds
+for the factory to pick the request up, then says how to follow it. Tell the
+person it is filed, in one sentence.
+
+**Show what the factory says.** The factory writes its questions and updates on
+the pull request it opens for the request. Read them with `bsf watch`, and
+tell the person each one in plain words: what it is asking, and why it matters
+to them. Never paste the factory's text raw and never use its internal names.
+When the person answers, post their answer as a comment with
+`bsf comment <number> --body-file FILE`, using their own words. Say `/agree`
+only when they have said, in words, that they agree. Never agree for them.
+
+**Follow the run.** Run `bsf watch <number or request name>`. Leave it running
+until the work ends. Then tell the person how it ended: a pull request ready for
+them to look at, a question waiting for them, or a failure, with the real
+reason and the one thing they can do next. If it stopped, `bsf retry <number>`
+hands it back once the cause is fixed.
+
+**Other things they may ask for.**
+
+- Cleanup now: `gh workflow run factory-garden.yml -R OWNER/REPO`.
+- Make a kind of mistake impossible: `bsf request --kind harden --title "..."`.
+- A fresh picture of the repository: `gh workflow run factory-review.yml -R OWNER/REPO -f refresh_picture=true`.
+
+Say what each one will do before you start it, and where they will see the
+result.
 
 ## Running commands on their machine
 

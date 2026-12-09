@@ -276,6 +276,10 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       What this machine has sent, with when and to which repository. Kept in
       your own cache, never anywhere else.
 
+  bsf agent-block write --text FILE [--root DIR] [--create FILE] [--dry-run]
+      Put the factory's short note in every file your coding agent reads at the
+      start of a session (AGENTS.md, CLAUDE.md and the like), or create it in
+      one when there are none. Run again, it replaces the note and nothing else.
   bsf media ensure-ffmpeg --dir DIR
       Make sure the encoder the recordings need is installed, when DIR holds one.
   bsf rules prove [--tool T] [--dir .factory/rules]
@@ -284,6 +288,9 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf retry <n> [--why TEXT] [--repo owner/name]
       Say what a retry will do, then post /retry on the issue or PR through the
       API (safe from Git Bash's path rewriting).
+  bsf request --title TEXT [--body TEXT] [--kind feature|bug|tidy|harden] [--no-wait] [--repo owner/name]
+      File a request with the factory from your own computer, the way the
+      dashboard does. It says how to follow the request once it is sent.
   bsf dispatch <n> [--repo owner/name]
       Start a queued request now, without waiting for the factory to pick it up.
   bsf comment <n> (--body TEXT | --body-file FILE) [--repo owner/name]
@@ -786,6 +793,40 @@ async function main(argv: readonly string[]): Promise<number> {
       }
       const url = await postComment(gh, n, body);
       process.stdout.write(`${first === "retry" ? "asked the factory to retry" : "commented"}: ${url}\n`);
+      return 0;
+    }
+    case "request": {
+      const { requestInputs, fileRequest, openItems } = await import("./commands/request.js");
+      const { resolveRepo } = await import("./commands/post-comment.js");
+      const made = requestInputs(args["title"], args["body"], args["kind"]);
+      if ("why" in made) die(made.why);
+      const repo = resolveRepo(typeof args["repo"] === "string" ? args["repo"] : undefined);
+      if (repo === null) die("could not tell which repository: pass --repo owner/name");
+      const gh = new GitHub({ repo });
+      const { FactoryStore } = await import("./lib/store.js");
+      const store = new FactoryStore(new GitHub({ repo, ...(process.env["BSF_DATA_OVER_GIT"] === "0" ? {} : { gitRemote: `https://github.com/${repo}.git` }) }));
+      process.stdout.write(
+        `${await fileRequest(made.ok, {
+          gh,
+          open: async () => openItems(await store.ledger(nowIso())),
+          waitSeconds: args["no-wait"] === true ? 0 : 40,
+        })}\n`,
+      );
+      return 0;
+    }
+    case "agent-block": {
+      if (second !== "write") die("usage: bsf agent-block write --text FILE [--root DIR] [--create FILE] [--dry-run]");
+      const text = args["text"];
+      if (typeof text !== "string" || !existsSync(text)) die("usage: bsf agent-block write --text FILE [--root DIR] [--create FILE] [--dry-run]: --text names the file holding the note's words");
+      const { writeBlock, describeBlockWrite, fileForHarness } = await import("./commands/agent-block.js");
+      const dry = args["dry-run"] === true;
+      const done = writeBlock(
+        typeof args["root"] === "string" ? args["root"] : process.cwd(),
+        readFileSync(text, "utf8"),
+        typeof args["create"] === "string" ? args["create"] : fileForHarness(process.env),
+        dry,
+      );
+      process.stdout.write(`${describeBlockWrite(done, dry)}\n`);
       return 0;
     }
     case "dispatch": {

@@ -450,6 +450,30 @@ if (pin === null) {
   console.log(addDependabotEntry(join(into, ".github/dependabot.yml"), repo));
 }
 
+// The short note in the files a person's own coding agent reads first (AGENTS.md,
+// CLAUDE.md and the like): it tells that agent a factory is here, to load the
+// factory's skill, and to ask whether the work is done here or through the
+// factory. The runner writes it, so the list of files is the one the factory's
+// prose budget already uses; an upgrade replaces what is between the markers.
+{
+  const note = join(assets, "agent-block/always-read-block.md");
+  if (!existsSync(note)) {
+    console.error(`missing ${relative(skill, note)} in the skill folder; the skill is incomplete. Reinstall it with: npx skills add ChampPhil/build-software-factory -g`);
+    process.exit(1);
+  }
+  try {
+    const said = execFileSync(
+      process.execPath,
+      [join(runnerSrc, "bsf.mjs"), "agent-block", "write", "--text", note, "--root", into, ...(dryRun ? ["--dry-run"] : [])],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+    );
+    console.log(said.trim());
+  } catch (e) {
+    console.error(`could not write the factory's note for coding agents: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
+    process.exit(1);
+  }
+}
+
 // The compiled locks and the prompts they were compiled from are checked by a
 // hash of their bytes. A Windows checkout with core.autocrlf on rewrote them as
 // CRLF, so every lock looked stale and recompiling one changed every line.

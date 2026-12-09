@@ -52,6 +52,8 @@ import { FactoryStore } from "../lib/store.js";
 import { parseYaml } from "../lib/yaml.js";
 import { ASSESSMENT_SECTIONS } from "./assess-check.js";
 import { ifBroken } from "../lib/factory-fault.js";
+import { ALWAYS } from "./repo-prose.js";
+import { stripAgentBlock } from "./agent-block.js";
 
 /**
  * The factory's folder in a checkout.
@@ -111,8 +113,9 @@ export interface UninstallPlan {
   /**
    * Other files setup or gh-aw wrote into, rewritten without the factory's
    * part. `text` null means that part was the whole file, so it is deleted.
-   * Today: `.gitattributes` (gh-aw's lock-file line) and
-   * `.playwright/cli.config.json` (the browser settings the walkthrough adds).
+   * Today: `.gitattributes` (gh-aw's lock-file line),
+   * `.playwright/cli.config.json` (the browser settings the walkthrough adds)
+   * and the factory's note in AGENTS.md, CLAUDE.md and the like.
    */
   readonly rewrites: readonly { readonly path: string; readonly text: string | null }[];
   /** The factory's Actions caches (`bsf-command-cache-*`). Deleted with the machinery. */
@@ -794,6 +797,8 @@ export async function planUninstall(opts: UninstallOptions & { readonly files: r
   }
   rewrite(".gitattributes", stripFactoryLineEndings);
   rewrite(PLAYWRIGHT_CLI_CONFIG, stripFactoryPlaywrightConfig);
+  // The short note the factory left in the files a coding agent reads first.
+  for (const path of ALWAYS) rewrite(path, stripAgentBlock);
 
   const caches = await factoryCaches(opts.gh);
 
