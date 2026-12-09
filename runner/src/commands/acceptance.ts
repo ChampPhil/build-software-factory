@@ -160,7 +160,9 @@ async function capturesFor(
     }
   };
   await gather(mine);
-  if (captures.length === 0 && useUntagged) {
+  // Every capture of the commit that may show this surface is looked at, not only the tagged
+  // ones: one poor tagged recording must never hide another role's good screenshots.
+  if (useUntagged) {
     untagged = true;
     await gather(untaggedViewed);
   }

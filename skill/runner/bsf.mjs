@@ -82571,7 +82571,7 @@ async function capturesFor(env, surface, mine = (a) => a.surface !== void 0 && s
     }
   };
   await gather(mine);
-  if (captures.length === 0 && useUntagged) {
+  if (useUntagged) {
     untagged = true;
     await gather(untaggedViewed);
   }

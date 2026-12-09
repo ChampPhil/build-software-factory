@@ -172,14 +172,16 @@ describe("the judge looks at what was made", () => {
     expect(r.users[0]).toContain("did not say which surface it shows");
     expect(out.report.report.problems).toBeUndefined();
   });
-  it("prefers a capture tagged to the surface over untagged ones", async () => {
+  // Seen on a real run: the builder's one tagged recording was a frozen white screen, and the
+  // verifier's good, untagged screenshots were never shown to the judge.
+  it("shows the judge the untagged captures too, next to the tagged one", async () => {
     const r = recorder([reply([YES])]);
     const { surface: _gone, ...untagged } = artifact({ id: "loose", file: "loose.png" });
     const out = await runAcceptance(env({ reports: [stored("verifier", [untagged, artifact({ id: "tagged", file: "tagged.png" })])], complete: r.complete }));
     expect(out.stored.status).toBe("judged");
     expect(r.users[0]).toContain("tagged.png");
-    expect(r.users[0]).not.toContain("loose.png");
-    expect(r.users[0]).not.toContain("did not say which surface it shows");
+    expect(r.users[0]).toContain("loose.png");
+    expect(r.users[0]).toContain("did not say which surface it shows");
   });
   it("says nothing was captured only when no capture was looked at", async () => {
     const r = recorder([]);
