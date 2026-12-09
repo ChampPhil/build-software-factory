@@ -88,6 +88,12 @@ describe("promisesOf with guardrail checks", () => {
     expect((await promisesOf(store({ changed: ["README.md"] }), item)).filter(isGuardrailCheck)).toEqual([]);
   });
 
+  it("still owes a check worded differently from the picture's names, so a pull request cannot slip past it", async () => {
+    const odd = LIST.replace("scope: [web app]", "scope: [home page]");
+    const p = await promisesOf(store({ list: odd, changed: ["web/page.tsx"] }), item);
+    expect(p.filter(isGuardrailCheck).join("\n")).toContain("Sign-up works");
+  });
+
   it("adds none when the repository has no list, no runtime check, no pull request yet, or no promises at all", async () => {
     expect(await promisesOf(store({ list: null, changed: ["web/page.tsx"] }), item)).toEqual([...item.promises, TESTS_STILL_RUN]);
     expect(await promisesOf(store({ changed: ["web/page.tsx"] }), { ...item, pr: null })).toEqual([...item.promises, TESTS_STILL_RUN]);

@@ -103,6 +103,49 @@ export function selectGuardrails(
   return activeOf(list).filter((g) => (sel.kinds === undefined || sel.kinds.includes(g.kind)) && appliesTo(g, sel));
 }
 
+/** A part of the product the picture names: what it is called and which files make it up. */
+export interface PartRef {
+  readonly name: string;
+  readonly paths: readonly string[];
+}
+
+/**
+ * The parts of the product, plus one for every name a runtime check puts itself
+ * under that the picture does not know. A check must never sit unreachable
+ * because it was worded differently from the picture: such a part counts any
+ * changed file as a change to it, so the check still runs.
+ */
+export function withUnplacedChecks(list: GuardrailList, surfaces: readonly PartRef[]): readonly PartRef[] {
+  const known = new Set(surfaces.map((s) => s.name));
+  const extra: PartRef[] = [];
+  for (const g of activeOf(list)) {
+    if (g.kind !== "runtime") continue;
+    for (const name of g.scope ?? []) {
+      if (known.has(name)) continue;
+      known.add(name);
+      extra.push({ name, paths: ["**"] });
+    }
+  }
+  return [...surfaces, ...extra];
+}
+
+/**
+ * The names of the parts of the product a set of changed files touches, for
+ * choosing which runtime checks apply. Every caller that asks "which checks
+ * does this change owe?" comes here, so a check worded differently from the
+ * picture is owed by a pull request just as it is by the nightly audit.
+ */
+export function touchedPartNames(
+  list: GuardrailList,
+  lookAt: readonly { readonly name: string; readonly kind: string; readonly paths: readonly string[] }[],
+  changed: readonly string[],
+): readonly string[] {
+  const files = changed.map((f) => f.replace(/\\/g, "/"));
+  return withUnplacedChecks(list, lookAt.filter((s) => s.kind !== "none"))
+    .filter((p) => files.some((f) => matchesAny(f, [...p.paths])))
+    .map((p) => p.name);
+}
+
 /** The runtime checks for these parts of the product, as promise lines for the verifier. */
 export function runtimePromises(list: GuardrailList, surfaces: readonly string[]): readonly { readonly id: string; readonly text: string }[] {
   return selectGuardrails(list, { surfaces, kinds: ["runtime"] }).map((g) => ({
@@ -309,7 +352,7 @@ export function checkGuardrails(root: string, list: GuardrailList): readonly str
   }
   const md = join(root, GUARDRAILS_MD_PATH);
   // With no list yet there is nothing to render.
-  if (list.guardrails.length > 0 && (!existsSync(md) || readFileSync(md, "utf8") !== renderGuardrailsMd(list))) {
+  if (list.guardrails.length > 0 && (!existsSync(md) || readFileSync(md, "utf8").replace(/\r\n/g, "\n") !== renderGuardrailsMd(list))) {
     problems.push(`${GUARDRAILS_MD_PATH} is out of date; run bsf guardrails brief`);
   }
   return problems;

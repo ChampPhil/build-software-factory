@@ -17237,7 +17237,9 @@ __export(guardrails_exports, {
   runtimePromises: () => runtimePromises,
   selectGuardrails: () => selectGuardrails,
   toolRulesOf: () => toolRulesOf,
+  touchedPartNames: () => touchedPartNames,
   unsyncedProofs: () => unsyncedProofs,
+  withUnplacedChecks: () => withUnplacedChecks,
   writeGuardrails: () => writeGuardrails,
   writeGuardrailsWithCopy: () => writeGuardrailsWithCopy
 });
@@ -17276,6 +17278,23 @@ function appliesTo(g, sel) {
 }
 function selectGuardrails(list2, sel = {}) {
   return activeOf(list2).filter((g) => (sel.kinds === void 0 || sel.kinds.includes(g.kind)) && appliesTo(g, sel));
+}
+function withUnplacedChecks(list2, surfaces) {
+  const known = new Set(surfaces.map((s) => s.name));
+  const extra = [];
+  for (const g of activeOf(list2)) {
+    if (g.kind !== "runtime") continue;
+    for (const name of g.scope ?? []) {
+      if (known.has(name)) continue;
+      known.add(name);
+      extra.push({ name, paths: ["**"] });
+    }
+  }
+  return [...surfaces, ...extra];
+}
+function touchedPartNames(list2, lookAt, changed) {
+  const files2 = changed.map((f) => f.replace(/\\/g, "/"));
+  return withUnplacedChecks(list2, lookAt.filter((s) => s.kind !== "none")).filter((p) => files2.some((f) => matchesAny(f, [...p.paths]))).map((p) => p.name);
 }
 function runtimePromises(list2, surfaces) {
   return selectGuardrails(list2, { surfaces, kinds: ["runtime"] }).map((g) => ({
@@ -17422,7 +17441,7 @@ function checkGuardrails(root, list2) {
     if (!listed.has(key)) problems.push(`${key} is configured in a tool but is not in the guardrail list`);
   }
   const md = join6(root, GUARDRAILS_MD_PATH);
-  if (list2.guardrails.length > 0 && (!existsSync2(md) || readFileSync5(md, "utf8") !== renderGuardrailsMd(list2))) {
+  if (list2.guardrails.length > 0 && (!existsSync2(md) || readFileSync5(md, "utf8").replace(/\r\n/g, "\n") !== renderGuardrailsMd(list2))) {
     problems.push(`${GUARDRAILS_MD_PATH} is out of date; run bsf guardrails brief`);
   }
   return problems;
@@ -32197,7 +32216,7 @@ async function guardrailChecksOf(store, item) {
     const profile = await gh.fileAtRef(OVERRIDE_PROFILE, branch);
     const changed = (await gh.pullFiles(item.pr)).map((f) => f.filename);
     const ctx = await loadContext({ data: (p) => store.data.read(p), repo: (p) => p === OVERRIDE_PROFILE ? profile : null }, (/* @__PURE__ */ new Date()).toISOString());
-    return guardrailChecks(list2, touchedSurfaces(ctx.lookAt, changed).map((x) => x.name));
+    return guardrailChecks(list2, touchedPartNames(list2, ctx.lookAt, changed));
   } catch (err) {
     return ifBroken("the repository's guardrail checks for the parts this change touches", [], "The change is held to its other promises only.")(err);
   }
@@ -32339,7 +32358,6 @@ var init_verdict = __esm({
   "src/commands/verdict.ts"() {
     "use strict";
     init_dist();
-    init_acceptance();
     init_acceptance();
     init_evidence_manifest();
     init_factory_fault();
@@ -36931,17 +36949,21 @@ async function runRollupCommand(opts) {
   const nextLedger = {
     schema: "ledger/1",
     updated_at: opts.now,
-    open: result.openItems.map((i) => ({
-      work_item: i.id,
-      pipeline: i.pipeline,
-      status: i.status,
-      priority: i.priority,
-      created_at: i.created_at,
-      ...i.fingerprint === void 0 ? {} : { fingerprint: i.fingerprint },
-      ...i.pr == null ? {} : { pr: i.pr },
-      ...i.fixes === void 0 ? {} : { fixes: [...i.fixes] },
-      ...i.source_ref == null ? {} : { source_ref: i.source_ref }
-    })),
+    open: result.openItems.map((i) => {
+      const before = ledger.open.find((o) => o.work_item === i.id);
+      const fixes = i.fixes ?? before?.fixes;
+      return {
+        work_item: i.id,
+        pipeline: i.pipeline,
+        status: i.status,
+        priority: i.priority,
+        created_at: i.created_at,
+        ...i.fingerprint === void 0 ? {} : { fingerprint: i.fingerprint },
+        ...i.pr == null ? {} : { pr: i.pr },
+        ...fixes === void 0 ? {} : { fixes: [...fixes] },
+        ...i.source_ref == null ? {} : { source_ref: i.source_ref }
+      };
+    }),
     recent: result.recentItems.map((i) => ({
       work_item: i.id,
       status: i.status,
@@ -40486,6 +40508,18 @@ async function openOrUpdateUpgradePr(opts) {
         on = true;
         why2 = null;
         break;
+      }
+      if (/clean status/i.test(err)) {
+        try {
+          await gh.send("PUT", `repos/${gh.repo}/pulls/${pull.number}/merge`, { merge_method: method.toLowerCase() });
+          on = true;
+          why2 = null;
+          break;
+        } catch (e) {
+          why2 = githubSaid(e);
+          if (!/merge method/i.test(why2)) break;
+          continue;
+        }
       }
       why2 = err;
       if (!/merge method/i.test(err)) break;
@@ -45600,7 +45634,7 @@ async function briefingSelection(args, deps) {
   if (files2.length === 0 || data === null) return {};
   const ctx = await loadContext({ data, repo: diskRepo(deps.root) }, (/* @__PURE__ */ new Date()).toISOString()).catch(() => null);
   if (ctx === null) return {};
-  return { files: files2, surfaces: touchedSurfaces(ctx.lookAt, files2).map((s) => s.name) };
+  return { files: files2, surfaces: touchedPartNames(loadGuardrails(deps.root), ctx.lookAt, files2) };
 }
 async function guardrailsListCommand(sub, args, deps) {
   const { root } = deps;
@@ -45654,7 +45688,7 @@ var init_guardrails_command = __esm({
   "src/commands/guardrails-command.ts"() {
     "use strict";
     init_guardrails();
-    init_acceptance();
+    init_guardrails();
     init_picture();
     init_breakdown();
     init_guardrails_prove();
@@ -46986,19 +47020,6 @@ function itemBody(item) {
   return `${out.join("\n")}
 `;
 }
-function withUnplacedChecks(list2, surfaces) {
-  const known = new Set(surfaces.map((s) => s.name));
-  const extra = [];
-  for (const g of activeOf(list2)) {
-    if (g.kind !== "runtime") continue;
-    for (const name of g.scope ?? []) {
-      if (known.has(name)) continue;
-      known.add(name);
-      extra.push({ name, paths: ["**"] });
-    }
-  }
-  return [...surfaces, ...extra];
-}
 function partsDue(list2, surfaces, audit, changedSince2, skip = /* @__PURE__ */ new Set()) {
   return partsWithChecks(list2, surfaces).filter((s) => {
     const checks = selectGuardrails(list2, { surfaces: [s.name], kinds: ["runtime"] });
@@ -47345,6 +47366,7 @@ var init_garden = __esm({
     init_ids();
     init_limits();
     init_factory_fault();
+    init_guardrails();
     init_scope();
     init_guardrails();
     init_garden_audit();
@@ -86080,9 +86102,34 @@ async function runDoctor(opts) {
     const f = pictureFinding(read === null ? void 0 : read.text, refreshDaysOf(config), (opts.now ?? /* @__PURE__ */ new Date()).toISOString());
     if (f !== null) add2("picture", f.severity, f.detail, f.repair);
   }
+  did("event policy");
+  const policy = await eventPolicyFinding(opts.gh);
+  if (policy !== null) add2("event policy", "broken", policy.detail, policy.repair);
   did("enforcement");
   const enforcement = await measuredEnforcement(opts.gh, GATES_CHECK);
   return { installed: true, findings, checked, ...enforcement === null ? {} : { enforcement } };
+}
+var POLICY_EVENTS = ["pull_request_target", "pull_request", "pull_request_review", "pull_request_review_comment", "merge_group", "push", "schedule", "check_run", "check_suite", "issues", "issue_comment", "workflow_run", "workflow_call", "workflow_dispatch"];
+var POLICY_BODY = JSON.stringify({ name: "factory: allow its workflows", enforcement: "active", conditions: { workflow_path: { include: [".github/workflows/factory-*.yml"], exclude: [] } }, rules: [{ type: "restrict_action_events", parameters: { allowed_events: POLICY_EVENTS } }] });
+async function eventPolicyFinding(gh) {
+  let policies;
+  try {
+    const repo = await gh.get(`repos/${gh.repo}`);
+    if (repo.private !== false) return null;
+    policies = await gh.get(`repos/${gh.repo}/actions/policies`);
+  } catch {
+    return null;
+  }
+  const list2 = Array.isArray(policies) ? policies : policies?.policies ?? [];
+  if (!Array.isArray(list2)) return null;
+  const allows = list2.some(
+    (p) => p?.enforcement === "active" && (p.rules ?? []).some((r) => r.type === "restrict_action_events" && Array.isArray(r.parameters?.allowed_events) && ["pull_request_target", "pull_request"].every((e) => r.parameters.allowed_events.includes(e)))
+  );
+  if (allows) return null;
+  return {
+    detail: "this repository is public, and GitHub does not let a public repository start workflows that run on a pull request until its owner allows it. Right now the factory's checks stop the moment they start, so nothing it does will work",
+    repair: `the repository owner adds one Actions policy (Settings, then Actions, then Policies), or makes this call: \`gh api -X POST repos/${gh.repo}/actions/policies --input -\` with the body ${POLICY_BODY}. The factory does not add it for you, because it widens what a workflow may do`
+  };
 }
 function refreshDaysOf(config) {
   const n = config?.context?.refresh_days;

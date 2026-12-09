@@ -658,6 +658,21 @@ export async function openOrUpdateUpgradePr(opts: { readonly gh: GitHubWriter; r
         why = null;
         break;
       }
+      // GitHub only turns on "merge when ready" for a pull request that is not ready yet. One that
+      // already meets every rule has nothing to wait for, so it is merged now: the same result the
+      // owner asked for by allowing auto-merge, and the rules it met are the ones GitHub enforces.
+      if (/clean status/i.test(err)) {
+        try {
+          await gh.send("PUT", `repos/${gh.repo}/pulls/${pull.number}/merge`, { merge_method: method.toLowerCase() });
+          on = true;
+          why = null;
+          break;
+        } catch (e) {
+          why = githubSaid(e);
+          if (!/merge method/i.test(why)) break;
+          continue;
+        }
+      }
       why = err;
       // Another merge method may be the one the repository allows; any other answer will not change by trying again.
       if (!/merge method/i.test(err)) break;

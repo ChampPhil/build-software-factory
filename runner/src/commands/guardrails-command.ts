@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import {
   GUARDRAILS_MD_PATH, checkGuardrails, loadGuardrails, renderBrief, renderGuardrailsMd,
 } from "../lib/guardrails.js";
-import { touchedSurfaces } from "../lib/acceptance.js";
+import { touchedPartNames } from "../lib/guardrails.js";
 import { diskRepo, loadContext, snapshotReader } from "../lib/picture.js";
 import { changedSince } from "./breakdown.js";
 import type { Complete } from "./chief-of-staff.js";
@@ -63,7 +63,7 @@ export async function briefingSelection(
   if (files.length === 0 || data === null) return {};
   const ctx = await loadContext({ data, repo: diskRepo(deps.root) }, new Date().toISOString()).catch(() => null);
   if (ctx === null) return {};
-  return { files, surfaces: touchedSurfaces(ctx.lookAt, files).map((s) => s.name) };
+  return { files, surfaces: touchedPartNames(loadGuardrails(deps.root), ctx.lookAt, files) };
 }
 
 export async function guardrailsListCommand(

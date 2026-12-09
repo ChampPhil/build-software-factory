@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
-import { runDoctor, formatReport, rolesOf, rubricsOf, referencedInWorkflows, pictureFinding } from "../src/commands/doctor.js";
+import { runDoctor, formatReport, rolesOf, rubricsOf, referencedInWorkflows, pictureFinding, POLICY_EVENTS } from "../src/commands/doctor.js";
+import { parse as parseYamlText } from "yaml";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, "../..");
@@ -447,5 +448,56 @@ describe("exec-bits", () => {
 
   it("says nothing outside a git repo", async () => {
     expect((await runDoctor({ root })).findings.some((f) => f.check === "exec-bits")).toBe(false);
+  });
+});
+
+describe("the public repository event policy", () => {
+  const allowing = { policies: [{ enforcement: "active", rules: [{ type: "restrict_action_events", parameters: { allowed_events: [...POLICY_EVENTS] } }] }] };
+  function gh(repo: unknown, policies: unknown) {
+    return {
+      repo: "owner/repo",
+      get: async (path: string) => {
+        if (path.endsWith("/actions/policies")) {
+          if (policies === "denied") throw new Error("Forbidden");
+          return policies;
+        }
+        if (path === "repos/owner/repo") {
+          if (repo === "denied") throw new Error("Forbidden");
+          return repo;
+        }
+        throw new Error("Not Found");
+      },
+    };
+  }
+  const run = async (g: unknown) => (await runDoctor({ root, gh: g as never })).findings.filter((f) => f.check === "event policy");
+
+  it("reports a public repository with no policy, and tells the owner what to do", async () => {
+    const f = await run(gh({ private: false }, { policies: [] }));
+    expect(f).toHaveLength(1);
+    expect(f[0]!.severity).toBe("broken");
+    expect(f[0]!.repair).toContain("the repository owner");
+    expect(f[0]!.repair).toContain("actions/policies");
+  });
+  it("is clean when a policy allows it", async () => expect(await run(gh({ private: false }, allowing))).toEqual([]));
+  it("is clean for a private repository", async () => expect(await run(gh({ private: true }, { policies: [] }))).toEqual([]));
+  it("is clean when the answer cannot be read", async () => {
+    expect(await run(gh({ private: false }, "denied"))).toEqual([]);
+    expect(await run(gh("denied", { policies: [] }))).toEqual([]);
+  });
+});
+
+describe("the event policy the owner is told to add", () => {
+  // Seen live: a policy that listed only some events stopped the gates from starting at all.
+  it("allows every event any of the factory's own workflows starts on", () => {
+    const dir = join(HERE, "../../templates/workflows");
+    const used = new Set<string>();
+    for (const f of readdirSync(dir).filter((n) => /^factory-.*\.ya?ml$/.test(n))) {
+      const on = (parseYamlText(readFileSync(join(dir, f), "utf8")) as { on?: unknown }).on;
+      if (typeof on === "string") used.add(on);
+      else if (Array.isArray(on)) for (const e of on) used.add(String(e));
+      else if (on !== null && typeof on === "object") for (const e of Object.keys(on)) used.add(e);
+    }
+    const missing = [...used].filter((e) => !(POLICY_EVENTS as readonly string[]).includes(e));
+    expect(missing).toEqual([]);
   });
 });
