@@ -15,7 +15,7 @@ const report = (role: string, commit?: string): StoredReport => ({
   role,
   attempt: 1,
   ...(commit === undefined ? {} : { commit }),
-  report: { schema: "pr-report/1", summary: ["s"], blocks: [{ type: "file", file: "a.png", caption: "c" }] },
+  report: { schema: "pr-report/2", summary: ["s"], blocks: [{ type: "file", file: "a.png", caption: "c" }] },
   media_commit: "m",
   media_prefix: "p",
   inline: {},
@@ -55,12 +55,12 @@ describe("the PR report asks only for planned proof, and waits for planned roles
 
   it("names the missing author role as a crash, never as 'no proof'", () => {
     const r = renderReport({ repo: "o/r", kind: "change", reports: [], authorRole: "hardener" });
-    expect(r.problems.join(" ")).toMatch(/hardener's report was never written/);
+    expect(r.problems.join(" ")).toMatch(/hardener's report was not stored/);
     expect(r.problems.join(" ")).not.toMatch(/there is no proof/);
   });
 
   it("counts the boot that validated a setup or amendment PR as its proof", () => {
-    const setup = { ...report("setup"), report: { schema: "pr-report/1", summary: ["Amend the sandbox"], blocks: [] } } as unknown as StoredReport;
+    const setup = { ...report("setup"), report: { schema: "pr-report/2", summary: ["Amend the sandbox"], blocks: [] } } as unknown as StoredReport;
     const r = renderReport({ repo: "o/r", kind: "setup", reports: [setup], links: [{ label: "The boot, and its logs", url: "https://x" }] });
     expect(r.problems.join(" ")).not.toMatch(/there is no proof/);
     const unlinked = renderReport({ repo: "o/r", kind: "setup", reports: [setup] });

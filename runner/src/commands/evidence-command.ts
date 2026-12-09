@@ -11,10 +11,18 @@ import {
   type ArtifactKind, type EvidenceManifest, type Observed,
 } from "../lib/evidence-manifest.js";
 
+import { REPORT_DIRS } from "../lib/agent-dirs.js";
+
 export const DEFAULT_MEDIA_DIR = "/tmp/gh-aw/agent/bsf/media";
 
+/** Where a role's evidence record goes by default: beside its report, which is where `bsf report store` reads it. */
+export function defaultEvidenceDir(role: string | undefined): string {
+  const dir = role === "builder" || role === "verifier" || role === "hardener" ? REPORT_DIRS[role] : undefined;
+  return dir === undefined ? DEFAULT_MEDIA_DIR : `/tmp/gh-aw/agent/bsf/${dir}`;
+}
+
 export const EVIDENCE_USAGE =
-  "usage: bsf evidence add --role verifier|builder --kind screenshot|recording|capture|query_result|log|report --file REL --observed holds|does_not_hold|informational|not_viewed --line \"one factual sentence\" [--check TEXT] [--route R] [--viewport WxH] [--id ID] [--commit SHA] [--dir MEDIA_DIR]";
+  "usage: bsf evidence add --role verifier|builder|hardener --kind screenshot|recording|capture|query_result|log|report --file REL --observed holds|does_not_hold|informational|not_viewed --line \"one factual sentence\" [--check TEXT] [--route R] [--viewport WxH] [--id ID] [--surface NAME] [--compare ID] [--commit SHA] [--dir REPORT_DIR]";
 
 function str(v: unknown): string | undefined {
   return typeof v === "string" && v !== "" ? v : undefined;
@@ -37,7 +45,7 @@ export function addToManifestFile(dir: string, a: Record<string, unknown>): { ok
   const file = str(a["file"]);
   const observed = str(a["observed"]);
   const line = str(a["line"]);
-  if (role !== "verifier" && role !== "builder") return { ok: false, error: "--role must be verifier or builder" };
+  if (role !== "verifier" && role !== "builder" && role !== "hardener") return { ok: false, error: "--role must be verifier, builder or hardener" };
   if (kind === undefined || !(ARTIFACT_KINDS as readonly string[]).includes(kind)) return { ok: false, error: `--kind must be one of ${ARTIFACT_KINDS.join(", ")}` };
   if (file === undefined) return { ok: false, error: "--file is required" };
   if (observed === undefined || !(OBSERVED as readonly string[]).includes(observed)) return { ok: false, error: `--observed must be one of ${OBSERVED.join(", ")} (use not_viewed when you could not look at it)` };
@@ -55,10 +63,16 @@ export function addToManifestFile(dir: string, a: Record<string, unknown>): { ok
     manifest = parsed.manifest;
   }
   const id = str(a["id"]) ?? file;
+  const compare = str(a["compare"]);
+  if (compare !== undefined && !manifest.artifacts.some((x) => x.role === role && x.id === compare)) {
+    return { ok: false, error: `--compare names ${compare}, which is not recorded yet. Record the capture of the existing output first, then name its id here` };
+  }
   manifest = addArtifact(manifest, {
     id, kind: kind as ArtifactKind, file, commit: str(a["commit"]) ?? headCommit(), check: str(a["check"]) ?? null,
     observed: observed as Observed, route: str(a["route"]) ?? null, viewport: str(a["viewport"]) ?? null, line, role: role,
     ...(str(a["poster"]) === undefined ? {} : { poster: str(a["poster"])! }),
+    ...(compare === undefined ? {} : { compare }),
+    ...(str(a["surface"]) === undefined ? {} : { surface: str(a["surface"])! }),
   });
   const checked = parseManifest(JSON.stringify(manifest));
   if (!checked.ok) return { ok: false, error: checked.errors.join("; ") };
@@ -72,7 +86,7 @@ export function evidenceCommand(second: string | undefined, args: Record<string,
     process.stderr.write(`${EVIDENCE_USAGE}\n`);
     return 2;
   }
-  const dir = str(args["dir"]) ?? DEFAULT_MEDIA_DIR;
+  const dir = str(args["dir"]) ?? defaultEvidenceDir(str(args["role"]));
   const r = addToManifestFile(dir, args);
   if (!r.ok) {
     process.stderr.write(`bsf evidence add: ${r.error}\n${EVIDENCE_USAGE}\n`);

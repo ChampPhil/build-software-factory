@@ -45,6 +45,8 @@ function copyOfOneRole(): string {
   mkdirSync(join(dir, "templates/compiled"), { recursive: true });
   cpSync(join(ROOT, `templates/workflows/${ROLE}.md`), join(dir, `templates/workflows/${ROLE}.md`));
   cpSync(join(ROOT, `templates/compiled/${ROLE}.lock.yml`), join(dir, `templates/compiled/${ROLE}.lock.yml`));
+  // The prompts the workflow imports: gh-aw folds their expressions into the settings fingerprint.
+  cpSync(join(ROOT, "templates/bsf"), join(dir, "templates/bsf"), { recursive: true });
   return dir;
 }
 

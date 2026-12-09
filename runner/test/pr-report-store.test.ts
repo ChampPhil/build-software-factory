@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -20,6 +20,7 @@ vi.mock("../src/lib/store.js", async (orig) => {
 
 const { storeReport } = await import("../src/commands/pr-report.js");
 
+
 describe("storing a role's report", () => {
   it("stores the files it names as bytes, keeps text inline, and says what it named but did not write", async () => {
     const dir = mkdtempSync(join(tmpdir(), "bsf-report-"));
@@ -29,7 +30,7 @@ describe("storing a role's report", () => {
     writeFileSync(join(dir, "api.json"), '{"ok":true}');
     writeFileSync(join(dir, "technical.md"), "# How");
     writeFileSync(join(dir, "report.json"), JSON.stringify({
-      schema: "pr-report/1",
+      schema: "pr-report/2",
       summary: ["One."],
       blocks: [
         { type: "file", file: "files/after.png", caption: "after" },
@@ -52,48 +53,41 @@ describe("storing a role's report", () => {
 
   const tooLong = (): string => {
     const dir = mkdtempSync(join(tmpdir(), "bsf-report-"));
-    writeFileSync(join(dir, "report.json"), JSON.stringify({ schema: "pr-report/1", summary: ["x".repeat(230)], blocks: [], technical: "t.md" }));
+    writeFileSync(join(dir, "report.json"), JSON.stringify({ schema: "pr-report/2", summary: ["x".repeat(230)], blocks: [], technical: "t.md" }));
     writeFileSync(join(dir, "t.md"), "# How");
     return dir;
   };
 
-  it("never cuts a summary line and never fails the step: with no model it is stored whole, with a note", async () => {
+  it("never cuts a summary line: it is stored whole and the factory records the fault", async () => {
     const r = await storeReport({ gh: { repo: "o/r" } as never, dir: tooLong(), role: "builder", workItem: "wi_X", attempt: 1, now: "2026-11-21T00:00:00Z" });
     expect(r!.report.summary).toEqual(["x".repeat(230)]);
     expect(r!.problems).toEqual([]);
-    expect(r!.degraded).toContain("Summary line 1 is 230 characters, over the 200 the PR shows in its first view. It is kept whole.");
+    expect(r!.faults).toContain("the factory could not fit the builder's report: Summary line 1 is 230 characters, over the 200 allowed, and it could not be made shorter.");
   });
 
-  it("keeps every focus item and finding past the counts, and says so", async () => {
+  it("keeps every focus item past the count and records the fault, because the limit is for the writer to meet", async () => {
     const dir = mkdtempSync(join(tmpdir(), "bsf-report-"));
     const focus = Array.from({ length: 8 }, (_, i) => ({ title: `T${i}`, detail: "d" }));
-    writeFileSync(join(dir, "report.json"), JSON.stringify({ schema: "pr-report/1", summary: ["a"], blocks: [], focus }));
+    writeFileSync(join(dir, "report.json"), JSON.stringify({ schema: "pr-report/2", summary: ["a"], blocks: [], focus }));
     const r = await storeReport({ gh: { repo: "o/r" } as never, dir, role: "builder", workItem: "wi_X", attempt: 1, now: "2026-11-21T00:00:00Z" });
     expect(r!.report.focus).toHaveLength(8);
-    expect((r!.degraded ?? []).join(" ")).toMatch(/has 8 lines, over the 6/);
+    expect((r!.faults ?? []).join(" ")).toMatch(/has 8 lines, over the 6 allowed/);
   });
 
-  it("writes a long line again, judges the summary for the reader, and says both on the report", async () => {
-    const calls: string[] = [];
-    // One fake model: judges the first reading "no", then accepts, and shortens when asked to.
-    let judged = 0;
-    const complete = async (system: string) => {
-      calls.push(system.split("\n")[0]!);
-      if (system.startsWith("You rewrite one text so it is shorter")) return { text: "Adds a CSV export button to the reports page.", tokensIn: 1, tokensOut: 1 };
-      if (system.startsWith("You rewrite lines")) return { text: JSON.stringify({ lines: ["Adds a CSV export button to the reports page."] }), tokensIn: 1, tokensOut: 1 };
-      judged += 1;
-      return { text: judged === 1 ? '{"ok": false, "reason": "it starts from a setting name."}' : '{"ok": true, "reason": ""}', tokensIn: 1, tokensOut: 1 };
-    };
-    const r = await storeReport({ gh: { repo: "o/r" } as never, dir: tooLong(), role: "builder", workItem: "wi_X", attempt: 1, now: "2026-11-21T00:00:00Z", complete });
-    expect(r!.report.summary).toEqual(["Adds a CSV export button to the reports page."]);
-    expect((r!.degraded ?? []).join(" ")).toMatch(/Summary line 1 was too long, so it was written again/);
-    expect((r!.degraded ?? []).join(" ")).toMatch(/The summary was hard to read on first sight/);
+  it("asks no model: it runs in an agent job's post-steps, where no secret is allowed", () => {
+    const text = readFileSync(new URL("../src/commands/pr-report.ts", import.meta.url), "utf8");
+    const store = text.slice(text.indexOf("export async function storeReport"), text.indexOf("export async function renderSetupReport"));
+    // A model call, not the word: comments may say "complete".
+    expect(store).not.toMatch(/\bcomplete\s*[:(?]|opts\.complete|modelRewriter|readableLines|judgeReadable/);
   });
 
-  it("refuses a report whose shape is wrong, which shortening cannot fix", async () => {
+  it("keeps the rest of a report whose one part has the wrong shape, and says what it dropped", async () => {
     const dir = mkdtempSync(join(tmpdir(), "bsf-report-"));
     // A path that climbs out of the report directory is never accepted.
-    writeFileSync(join(dir, "report.json"), JSON.stringify({ schema: "pr-report/1", summary: ["a"], blocks: [], technical: "../secrets.md" }));
-    await expect(storeReport({ gh: { repo: "o/r" } as never, dir, role: "builder", workItem: "wi_X", attempt: 1, now: "x" })).rejects.toThrow();
+    writeFileSync(join(dir, "report.json"), JSON.stringify({ schema: "pr-report/2", summary: ["a"], blocks: [], technical: "../secrets.md" }));
+    const r = await storeReport({ gh: { repo: "o/r" } as never, dir, role: "builder", workItem: "wi_X", attempt: 1, now: "2026-11-21T00:00:00Z" });
+    expect(r!.report.summary).toEqual(["a"]);
+    expect(r!.report.technical).toBeUndefined();
+    expect((r!.faults ?? []).join(" ")).toMatch(/the factory dropped .* from the builder's report/);
   });
 });

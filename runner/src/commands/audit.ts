@@ -2,6 +2,7 @@ import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { createRequire } from "node:module";
 import type { GitHub } from "../lib/github.js";
+import { ifBroken } from "../lib/factory-fault.js";
 
 /**
  * Post-merge gate audit (`bsf audit`) for commits reaching the default branch.
@@ -377,7 +378,7 @@ export function auditOutcome(report: AuditReport): AuditOutcome {
 
 /** The merged pull requests whose head is this commit: what a finished gates run on that head lets the audit settle. */
 export async function mergedPrsForHead(gh: GitHub, head: string): Promise<readonly AssociatedPr[]> {
-  const prs = await gh.get<readonly AssociatedPr[]>(`repos/${gh.repo}/commits/${head}/pulls?per_page=20`).catch(() => [] as readonly AssociatedPr[]);
+  const prs = await gh.get<readonly AssociatedPr[]>(`repos/${gh.repo}/commits/${head}/pulls?per_page=20`).catch(ifBroken("the pull requests of a commit", [] as readonly AssociatedPr[], "None is settled from it."));
   const list: readonly AssociatedPr[] = Array.isArray(prs) ? (prs as readonly AssociatedPr[]) : [];
   return list.filter((p) => p.merged_at !== null && p.merge_commit_sha !== null && p.head.sha === head);
 }
@@ -434,7 +435,7 @@ async function isCheckRequiredOnDefaultBranch(gh: GitHub, checkName: string): Pr
           readonly checks?: readonly { readonly context: string }[];
         } | null;
       }>(`repos/${gh.repo}/branches/${encodeURIComponent(branchName)}/protection`)
-      .catch(() => null);
+      .catch(ifBroken("the branch's protection rules", null, "The check is treated as required."));
     if (full === null) return true;
     if (full.required_status_checks == null) return false;
     const names = new Set([

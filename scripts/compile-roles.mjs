@@ -52,6 +52,12 @@ try {
   const wfDir = join(scratch, ".github", "workflows");
   mkdirSync(wfDir, { recursive: true });
   const sources = join(repo, "templates", "workflows");
+  // The prompts the role workflows import when a run starts.
+  const bsfDir = join(scratch, ".github", "bsf");
+  mkdirSync(bsfDir, { recursive: true });
+  for (const f of readdirSync(join(repo, "templates", "bsf")).filter((n) => n.endsWith(".md"))) {
+    writeFileSync(join(bsfDir, f), readFileSync(join(repo, "templates", "bsf", f), "utf8").replace(/\r\n/g, "\n"));
+  }
   for (const f of readdirSync(sources).filter((n) => n.endsWith(".md"))) {
     writeFileSync(join(wfDir, f), readFileSync(join(sources, f), "utf8").replace(/\r\n/g, "\n"));
   }

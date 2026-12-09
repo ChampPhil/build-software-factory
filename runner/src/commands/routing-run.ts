@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { factoryBroke } from "../lib/factory-fault.js";
 import { FactoryStore, LEDGER, json, workItemPath } from "../lib/store.js";
 import { activeGoals, addGoal, parseFocus, parseGoalText, readGoals, removeGoal, writeGoals, LANES, type Lane } from "./standing-goals.js";
 import { patchFor, route, routable, tableRouting, ROUTABLE, type Complete, type Routing } from "./chief-of-staff.js";
@@ -125,8 +126,19 @@ export async function routeRequest<T extends RoutableDoc>(store: FactoryStore, r
   if (!routable(item)) return null;
   // One question is all it gets: a request already waiting on an answer is decided, not asked about again.
   const mayAsk = item.routing?.pending !== true;
-  const goals = activeGoals(await readGoals(store).catch(() => null), now, undefined);
-  const ctx = await router.context().catch(() => ({ featureMap: "", history: "" }));
+  // Routing on an empty picture of the product, or without the standing goals, would give a
+  // confident answer built from nothing. When either cannot be read the factory says so, and
+  // the table's route stands, with the reason kept on the request.
+  let goals: ReturnType<typeof activeGoals>;
+  let ctx: { readonly featureMap: string; readonly history: string };
+  try {
+    goals = activeGoals(await readGoals(store), now, undefined);
+    ctx = await router.context();
+  } catch (err) {
+    const why = (err instanceof Error ? err.message : String(err)).split("\n")[0]!.trim().slice(0, 200);
+    factoryBroke(`could not read what the request is routed from (${why}). The request was not routed; the table's route stands.`);
+    return { item: { ...item, routing: tableRouting(`the factory broke: could not read what the request is routed from (${why})`, now) }, question: null };
+  }
   const out = await route(
     {
       title: item.title,

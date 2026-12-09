@@ -548,7 +548,7 @@ try {
       "reports/wi-80/verifier.json": {
         role: "verifier", attempt: 1, media_prefix: "reports/wi-80/media", inline: {},
         videos: [{ file: "clip.mp4", seconds: 1, bytes: 5389 }],
-        report: { schema: "pr-report/1", summary: ["s"], blocks: [
+        report: { schema: "pr-report/2", summary: ["s"], blocks: [
           { type: "file", file: "clip.mp4", caption: "PASS: the count shows in the heading", poster: "poster.png" },
           { type: "file", file: "clip.webm", caption: "The same journey as WebM" },
         ] },
@@ -604,12 +604,37 @@ try {
     check(/Waits for you/.test(home) && /Approve and merge/.test(home), "the Briefing shows an amendment waiting on the owner, with its actions");
 
     await page.goto(`${base}/request/?id=wi-80&tab=pr`);
-    await page.locator(".film .play").first().waitFor({ timeout: 15000 });
-    check((await page.locator(".film").count()) === 2, "both recordings are drawn as players");
-    const plays = page.locator(".film .play");
-    for (let i = (await plays.count()) - 1; i >= 0; i--) await plays.nth(i).click();
-    await page.waitForFunction(() => document.querySelectorAll("video").length >= 2 && [...document.querySelectorAll("video")].every((v) => v.readyState >= 1 || v.error !== null), null, { timeout: 15000 }).catch(() => undefined);
-    const vids = await page.evaluate(() => [...document.querySelectorAll(".film video")].map((v) => ({ src: v.currentSrc, ready: v.readyState, error: v.error?.code ?? null, h264: v.canPlayType('video/mp4; codecs="avc1.42E01E"') })));
+    await page.locator(".film-preview").first().waitFor({ timeout: 15000 });
+    check((await page.locator(".proof-thumb.video").count()) === 2, "both recordings are drawn as small previews, not full-width players");
+    const widths = await page.evaluate(() => [...document.querySelectorAll(".proof-thumb.video")].map((t) => t.getBoundingClientRect().width));
+    check(widths.every((w) => w <= 290), `a recording preview stays small ${JSON.stringify(widths)}`);
+    // One viewer opens at a time: click a preview, read the video it plays, close it with Escape.
+    const vids = [];
+    const count = await page.locator(".proof-thumb.video").count();
+    for (let i = 0; i < count; i++) {
+      const thumb = page.locator(".proof-thumb.video").nth(i);
+      // Later proof groups start folded; a person opens the group first.
+      await thumb.evaluate((el) => { for (let d = el.closest("details"); d !== null; d = d.parentElement?.closest("details") ?? null) d.open = true; });
+      if (!(await thumb.isVisible())) {
+        const why = await thumb.evaluate((el) => {
+          const out = [];
+          for (let n = el; n !== null && n !== document.body; n = n.parentElement) {
+            const s = getComputedStyle(n);
+            const r = n.getBoundingClientRect();
+            out.push(`${n.tagName.toLowerCase()}.${[...n.classList].join(".")} display=${s.display} vis=${s.visibility} ${Math.round(r.width)}x${Math.round(r.height)}${n.tagName === "DETAILS" ? ` open=${n.open}` : ""}`);
+          }
+          return out.join(" < ");
+        });
+        console.log(`recording preview ${i} is not visible: ${why}`);
+      }
+      await thumb.click();
+      await page.locator('[role="dialog"] video').waitFor({ timeout: 15000 });
+      await page.waitForFunction(() => { const v = document.querySelector('[role="dialog"] video'); return v !== null && (v.readyState >= 1 || v.error !== null); }, null, { timeout: 15000 }).catch(() => undefined);
+      vids.push(await page.evaluate(() => { const v = document.querySelector('[role="dialog"] video'); return { src: v.currentSrc, ready: v.readyState, error: v.error?.code ?? null, h264: v.canPlayType('video/mp4; codecs="avc1.42E01E"') }; }));
+      await page.keyboard.press("Escape");
+      await page.locator('[role="dialog"]').waitFor({ state: "detached", timeout: 5000 });
+      check(await thumb.evaluate((el) => el === document.activeElement), "closing the viewer puts focus back on the preview");
+    }
     const playable = vids.find((v) => v.h264 !== undefined && v.src.startsWith("blob:") && v.error === null && v.ready >= 1);
     check(vids.length === 2 && vids.every((v) => v.src.startsWith("blob:")), `both recordings load as signed-in blobs ${JSON.stringify(vids)}`);
     check(playable !== undefined, `a recording plays in the browser ${JSON.stringify(vids)}`);
@@ -620,8 +645,8 @@ try {
     await page.locator(".prose details").first().waitFor({ state: "attached", timeout: 15000 });
     check((await page.locator(".prose details summary", { hasText: "Raw gate log" }).count()) === 1, "a <details> block in factory text renders as one, with its summary");
     check((await page.locator(".prose sub").count()) >= 1 && (await page.locator(".prose kbd").count()) >= 1, "<sub> and <kbd> render as elements");
-    await page.waitForFunction(() => [...document.querySelectorAll(".prose img.prose-media")].some((i) => i.naturalWidth > 0), null, { timeout: 15000 }).catch(() => undefined);
-    check(await page.evaluate(() => [...document.querySelectorAll(".prose img.prose-media")].some((i) => i.naturalWidth > 0)), "a same-repository image in the PR body loads through the signed-in loader");
+    await page.waitForFunction(() => [...document.querySelectorAll(".prose .proof-thumb img")].some((i) => i.naturalWidth > 0), null, { timeout: 15000 }).catch(() => undefined);
+    check(await page.evaluate(() => [...document.querySelectorAll(".prose .proof-thumb img")].some((i) => i.naturalWidth > 0)), "a same-repository image in the PR body loads through the signed-in loader");
     check(await page.evaluate(() => window.__owned === undefined && document.querySelectorAll(".prose script").length === 0), "a <script> in factory text stays text");
     const checksText = await page.locator("main").innerText();
     check(/check does not apply to this pull request/.test(checksText), "a check that does not apply is folded away as not applicable");

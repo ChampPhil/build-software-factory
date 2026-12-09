@@ -68,7 +68,7 @@ describe("the breakdown standard", () => {
 
   it("reads the breakdowns a report names from its directory", () => {
     const dir = mkdtempSync(join(tmpdir(), "bsf-breakdown-"));
-    writeFileSync(join(dir, "report.json"), JSON.stringify({ schema: "pr-report/1", summary: ["x"], blocks: [], technical: "technical.md", conceptual: "conceptual.md" }));
+    writeFileSync(join(dir, "report.json"), JSON.stringify({ schema: "pr-report/2", summary: ["x"], blocks: [], technical: "technical.md", conceptual: "conceptual.md" }));
     writeFileSync(join(dir, "technical.md"), technical(["x.ts"]));
     writeFileSync(join(dir, "conceptual.md"), conceptual());
     expect(checkBreakdownDir(dir, null)).toEqual([]);
@@ -81,7 +81,7 @@ describe("a PR without a briefing", () => {
   it("says what the builder's breakdowns still lack", () => {
     const builder: StoredReport = {
       role: "builder", attempt: 1, media_commit: null, media_prefix: "reports/x/builder-1", inline: {}, problems: [], stored_at: "t",
-      report: { schema: "pr-report/1", summary: ["Tabs show the brand mark."], blocks: [], technical: "technical.md", conceptual: "conceptual.md" },
+      report: { schema: "pr-report/2", summary: ["Tabs show the brand mark."], blocks: [], technical: "technical.md", conceptual: "conceptual.md" },
       degraded: ["the breakdowns fall short: the conceptual breakdown is 30 words; it needs at least 400"],
     };
     const r = renderReport({ repo: "o/r", kind: "change", reports: [builder] });
@@ -131,7 +131,7 @@ describe("a briefing that falls short is written again, at most three times", ()
 describe("the setup writer's breakdowns get their own three retries", () => {
   it("sends them back with the list, then lets the round stand after the third", () => {
     const dir = mkdtempSync(join(tmpdir(), "bsf-setup-breakdown-"));
-    writeFileSync(join(dir, "report.json"), JSON.stringify({ schema: "pr-report/1", summary: ["x"], blocks: [], technical: "technical.md", conceptual: "conceptual.md" }));
+    writeFileSync(join(dir, "report.json"), JSON.stringify({ schema: "pr-report/2", summary: ["x"], blocks: [], technical: "technical.md", conceptual: "conceptual.md" }));
     writeFileSync(join(dir, "technical.md"), "Thin.");
     writeFileSync(join(dir, "conceptual.md"), "Thin.");
     const log = join(dir, "breakdowns.json");
@@ -148,7 +148,7 @@ describe("the setup writer's breakdowns get their own three retries", () => {
 
   it("accepts at once when they meet the standard", () => {
     const dir = mkdtempSync(join(tmpdir(), "bsf-setup-breakdown-"));
-    writeFileSync(join(dir, "report.json"), JSON.stringify({ schema: "pr-report/1", summary: ["x"], blocks: [], technical: "technical.md", conceptual: "conceptual.md" }));
+    writeFileSync(join(dir, "report.json"), JSON.stringify({ schema: "pr-report/2", summary: ["x"], blocks: [], technical: "technical.md", conceptual: "conceptual.md" }));
     writeFileSync(join(dir, "technical.md"), technical(["x.ts"]));
     writeFileSync(join(dir, "conceptual.md"), conceptual());
     expect(breakdownAnswer(dir, join(dir, "breakdowns.json"))).toEqual({ code: 0, lines: ["accepted"] });

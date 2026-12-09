@@ -96,7 +96,7 @@ describe("a failed triage (fix 22)", () => {
     proto["ledger"] = async () => ({ schema: "ledger/1", updated_at: "t", open: [{ work_item: "wi_1", pipeline: "product_work", status: "running" }], recent: [], merge_queue: [] });
     proto["put"] = async (c: { path: string; content: string }[]) => { for (const x of c) files.set(x.path, JSON.parse(x.content)); return "sha"; };
     try {
-      const r = await failStep({ gh, workItem: "wi_1", step: "triage", runId: "1", now: "2026-11-25T10:00:00Z", jobs: [{ name: "triage / agent", conclusion: "failure" }] });
+      const r = await failStep({ gh, workItem: "wi_1", step: "triage", runId: "1", now: "2026-11-25T10:00:00Z", jobs: [{ name: "triage / agent", conclusion: "failure" }], complete: async () => null });
       expect(r.action).toBe("requeued");
       expect(sent.some((s) => s.includes("The triage step stopped before its agent finished. Trying again in 5 minutes."))).toBe(true);
       expect(sent.some((s) => s.includes("could not read this request"))).toBe(false);
@@ -140,7 +140,7 @@ describe("a failed triage (fix 22)", () => {
     proto["ledger"] = async () => ({ schema: "ledger/1", updated_at: "t", open: [{ work_item: "wi_1", pipeline: "product_work", status: "running" }], recent: [], merge_queue: [] });
     proto["put"] = async (c: { path: string; content: string | null }[]) => { for (const x of c) files.set(x.path, x.content === null ? null : JSON.parse(x.content)); return "sha"; };
     try {
-      const r = await failStep({ gh, workItem: "wi_1", step: "triage", runId: "2", now: "2026-11-25T10:00:00Z", jobs: [{ name: "triage / agent", conclusion: "failure" }] });
+      const r = await failStep({ gh, workItem: "wi_1", step: "triage", runId: "2", now: "2026-11-25T10:00:00Z", jobs: [{ name: "triage / agent", conclusion: "failure" }], complete: async () => null });
       expect(r.action).toBe("requeued");
       expect(sent.some((s) => s.includes("output file was rejected (needs_info names the one question"))).toBe(true);
       expect(sent.some((s) => s.includes("could not read this request"))).toBe(false);
@@ -191,7 +191,7 @@ describe("an agent that says it could not finish is not a recovery", () => {
       { name: "brainstorm / conclusion", conclusion: "failure" },
     ];
     try {
-      const r = await failStep({ gh, workItem: "wi_1", step: "brainstorm", runId: "7", now: "2026-12-03T10:00:00Z", jobs: clean });
+      const r = await failStep({ gh, workItem: "wi_1", step: "brainstorm", runId: "7", now: "2026-12-03T10:00:00Z", jobs: clean, complete: async () => null });
       expect(r.recovered).toBe(false);
       expect(r.reason).toBe("the brainstorm agent could not finish: bsf: command not found");
       expect(sent.some((s) => s.includes("could not finish, and says why: bsf: command not found"))).toBe(true);
@@ -300,11 +300,11 @@ describe("PR reports (fix 28)", () => {
     const item = { id: "wi", title: "T", pipeline: "product_work", spec: { goal: "Make the list sortable" } };
     const fb = fallbackSummaryFor(item, ["server/a.js"]);
     expect(fb.length).toBeGreaterThan(0);
-    const reports = [{ role: "builder", report: { schema: "pr-report/1", summary: [], blocks: [] }, problems: [], degraded: [] }];
+    const reports = [{ role: "builder", report: { schema: "pr-report/2", summary: [], blocks: [] }, problems: [], degraded: [] }];
     const ok = renderReport({ repo: "o/r", kind: "change", reports, links: [], fallbackSummary: fb, footer: "f" } as never);
     expect(ok.body).toContain("Make the list sortable");
-    expect(ok.problems.some((p: string) => p.startsWith("no summary"))).toBe(false);
+    expect(ok.problems.some((p: string) => /no summary/.test(p))).toBe(false);
     const bad = renderReport({ repo: "o/r", kind: "change", reports, links: [], footer: "f" } as never);
-    expect(bad.problems.some((p: string) => p.startsWith("no summary"))).toBe(true);
+    expect(bad.problems.some((p: string) => /no summary/.test(p))).toBe(true);
   });
 });

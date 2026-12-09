@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
+import { upgradePrReportV1 } from "@bsf/shared";
 import { SCHEMA_NAMES, validate, checkSchemaTag, type SchemaName } from "../lib/schema.js";
 
 /**
@@ -32,15 +33,25 @@ export interface Migration {
 }
 
 /**
- * The registry. Empty at 1.0, which is the point: every schema is at major 1
- * and nothing has broken yet.
+ * The registry. A schema whose major was raised has its step here, and its old
+ * shape stays beside the new one as `schema/<name>-v<major>.json`.
  *
- * It is not dead code. It is the shape a migration has to take, with the
- * machinery around it tested, so the first breaking change is a function and
- * a test rather than a scramble — and so `bsf migrate` can say "nothing to
- * do" with authority rather than because nobody wrote it yet.
+ * Reading uses it too, not only `bsf migrate`: a record an earlier release
+ * stored is upgraded in memory when it is read (never rewritten), by the same
+ * function, so a release can be installed over work in flight.
+ * `bsf schema-surface --freeze` refuses a breaking change to a schema that has
+ * no step here.
  */
-export const MIGRATIONS: readonly Migration[] = [];
+export const MIGRATIONS: readonly Migration[] = [
+  {
+    schema: "pr-report",
+    from: 1,
+    to: 2,
+    summary:
+      "answers are holds, broken or not_checked; findings, obvious errors, things not done and the verdict word become problems",
+    up: upgradePrReportV1,
+  },
+];
 
 export interface PlanItem {
   readonly path: string;

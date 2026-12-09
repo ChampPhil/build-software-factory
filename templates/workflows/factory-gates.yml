@@ -87,7 +87,7 @@ jobs:
           if [ "$EVENT_NAME" = pull_request ] && [ -f .factory/bin/VERSION ] &&
              ! cmp -s .factory/bin/VERSION .factory-trusted/.factory/bin/VERSION; then
             others=$(git diff --name-only "$BASE_SHA...HEAD" |
-              grep -vE '^(\.factory/|\.github/workflows/factory-)' || true)
+              grep -vE '^(\.factory/|\.github/(workflows/factory-|bsf/|ISSUE_TEMPLATE/|aw/))' || true)
             if [ -z "$others" ]; then
               echo "installed=false" >> "$GITHUB_OUTPUT"
               echo "upgrade=true" >> "$GITHUB_OUTPUT"
@@ -435,8 +435,70 @@ jobs:
     secrets:
       FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
 
+  # What the change made, looked at by code. After the verifier has judged, this
+  # asks one model one question about each surface the change touched: would the
+  # person who asked accept this as finished? It runs no agent, so nothing can
+  # talk it round, and it is not the verifier's word: the picture alone can say
+  # no. Its answer is stored with the work item's reports, bound to the commit,
+  # and `record` and `decide` read it like any other report. A change that
+  # touches nothing a person sees is skipped, and the PR says so.
+  acceptance:
+    needs: [plan, agent-verification, agent-verification-host, agent-verification-budget, agent-verification-host-budget]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      needs.plan.outputs.judge != 'false' && needs.plan.outputs.agent_verification == 'true' &&
+      (needs.agent-verification.result == 'success' || needs.agent-verification-host.result == 'success') &&
+      github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      # The default branch's files only: the runner, the definition and the repo's
+      # own written rules are what judge the change, never the change's copy of them.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Put the trusted runner on PATH
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/bsf"
+          cp -R .factory/bin/. "$RUNNER_TEMP/bsf/"
+          chmod +x "$RUNNER_TEMP/bsf/"*
+          mkdir -p "$RUNNER_TEMP/bsf-trusted/.factory"
+          for d in definition sandbox; do
+            if [ -d ".factory/$d" ]; then cp -R ".factory/$d" "$RUNNER_TEMP/bsf-trusted/.factory/"; fi
+          done
+          echo "BSF_TRUSTED_ROOT=$RUNNER_TEMP/bsf-trusted" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/bsf" >> "$GITHUB_PATH"
+      - name: Stop if the credentials this job needs are missing
+        env:
+          HAS_MODEL: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+          HAS_APP_ID: ${{ vars.FACTORY_APP_CLIENT_ID != '' }}
+          HAS_APP_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY != '' }}
+        run: bsf credentials check --need app,model
+      - name: Mint a repo-scoped token
+        id: token
+        uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
+        with:
+          app-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: read
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+      - name: Look at what the change made
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          WORK_ITEM: ${{ needs.plan.outputs.work_item }}
+          COMMIT: ${{ needs.plan.outputs.commit }}
+          PR: ${{ github.event.pull_request.number }}
+        run: bsf acceptance --work-item "$WORK_ITEM" --commit "$COMMIT" --pr "$PR"
+
   record:
-    needs: [plan, static, verification, agent-verification, agent-verification-host, agent-verification-budget, agent-verification-host-budget]
+    needs: [plan, static, verification, agent-verification, agent-verification-host, agent-verification-budget, agent-verification-host-budget, acceptance]
     # A label that is not the verify label changes nothing about the change,
     # so it neither re-judges it nor records a second verdict on the commit.
     if: always() && needs.plan.outputs.judge != 'false'
@@ -495,6 +557,7 @@ jobs:
           STATIC: ${{ needs.static.result }}
           VERIFICATION: ${{ needs.verification.result }}
           AGENT: ${{ needs.agent-verification.result != 'skipped' && needs.agent-verification.result || needs.agent-verification-host.result }}
+          ACCEPTANCE: ${{ needs.acceptance.result }}
           WORK_ITEM: ${{ needs.plan.outputs.work_item }}
           PR: ${{ github.event.pull_request.number }}
         # --work-item names where the verdict is: only a pass the verifier stated
@@ -503,7 +566,7 @@ jobs:
         run: >-
           bsf gates record --commit "$COMMIT" --work-item "$WORK_ITEM" --pr "$PR"
           --plan-static "$PLAN_STATIC" --plan-verification "$PLAN_VERIFICATION" --plan-agent "$PLAN_AGENT"
-          --static "$STATIC" --verification "$VERIFICATION" --agent "$AGENT"
+          --static "$STATIC" --verification "$VERIFICATION" --agent "$AGENT" --acceptance "$ACCEPTANCE"
       # A verdict reported with the workflow token starts no workflow — GitHub
       # does not raise check_suite for it — so merge would wait for some other
       # event. Starting it here is what moves a passed PR on. Dispatch is the
@@ -515,15 +578,17 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: gh workflow run factory-merge.yml --repo "$GITHUB_REPOSITORY" --ref "$DEFAULT_BRANCH"
 
-  # The briefing: once the gates have passed, a third agent writes the one
+  # The briefing: once the verdict is recorded, a third agent writes the one
   # account a person reads before the diff, from the change, the spec and what
-  # the builder and the verifier stored. A change whose gates failed is not
-  # briefed, because it is about to be sent back to the builder. It never
-  # holds up the verdict: `decide` runs whether or not the briefing did, and
-  # the PR falls back to the builder's and verifier's own output.
+  # the builder and the verifier stored. It runs whether the gates passed or
+  # failed (`record` exits 1 on a failed gate), because a change that did not
+  # pass is the one a person most needs explained, and the briefer's own prompt
+  # says it runs then. Only a skipped `record` (nothing was judged) or a
+  # cancelled run stops it. It never holds up the verdict: `decide` runs
+  # whether or not the briefing did.
   briefer:
     needs: [plan, record]
-    if: always() && needs.record.result == 'success' && needs.plan.outputs.judge != 'false' && needs.plan.outputs.agent_verification == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    if: always() && (needs.record.result == 'success' || needs.record.result == 'failure') && needs.plan.outputs.judge != 'false' && needs.plan.outputs.agent_verification == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     # What the compiled role's own jobs request. A caller must grant at
     # least this, or GitHub refuses to start the run; derived from the lock
     # file and checked by a test, so a gh-aw upgrade cannot silently break it.

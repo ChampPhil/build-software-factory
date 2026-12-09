@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { createServer } from "node:http";
 import { readPortsRecord } from "../lib/ports.js";
 import { runManifestCommand, type RunReport } from "./sandbox-run.js";
-import { launchApp, hostAppCommand, parseDotenv, stopApp, type SandboxManifest } from "./sandbox.js";
+import { appLogFor, launchApp, hostAppCommand, parseDotenv, stopApp, type SandboxManifest } from "./sandbox.js";
 
 /**
  * `bsf sandbox restart --set KEY=VALUE`: start the app again with extra
@@ -199,15 +199,46 @@ export function runHandler(ctx: {
   };
 }
 
-/** Listen for restart and run requests until the process ends. */
-export function serveControl(port: number, handle: ReturnType<typeof controlHandler>, run?: ReturnType<typeof runHandler>): ReturnType<typeof createServer> {
+/**
+ * The runner's side of `bsf sandbox app-log`: the end of the app's log with
+ * every secret value replaced. The log is on the runner, in a folder the
+ * agent's container cannot open, so the agent asks for it here.
+ */
+export function appLogHandler(ctx: { readonly secretBlob?: string; readonly logFile?: string }): (body: unknown) => { readonly status: number; readonly text: string | null } {
+  return (body) => {
+    const asked = typeof body === "object" && body !== null ? Number((body as { lines?: unknown }).lines) : NaN;
+    const lines = Number.isFinite(asked) && asked > 0 ? Math.min(Math.floor(asked), 5000) : 300;
+    const file = ctx.logFile ?? join(process.env["RUNNER_TEMP"] ?? tmpdir(), "bsf-app", "app.log");
+    const text = appLogFor(file, ctx.secretBlob ?? "", lines);
+    return { status: text === null ? 404 : 200, text };
+  };
+}
+
+/** Ask the control server for the app's log. Null when it cannot be reached or there is no log. */
+export function askAppLog(url: string, lines: number, timeoutMs = 30_000): Promise<string | null> {
+  return new Promise((resolve) => {
+    const payload = JSON.stringify({ lines });
+    const req = request(`${url}/app-log`, { method: "POST", headers: { "content-type": "application/json", "content-length": Buffer.byteLength(payload) }, timeout: timeoutMs }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on("data", (c: Buffer) => chunks.push(c));
+      res.on("end", () => resolve(res.statusCode === 200 ? Buffer.concat(chunks).toString("utf8") : null));
+    });
+    req.on("timeout", () => { req.destroy(); resolve(null); });
+    req.on("error", () => resolve(null));
+    req.end(payload);
+  });
+}
+
+/** Listen for restart, run and app-log requests until the process ends. */
+export function serveControl(port: number, handle: ReturnType<typeof controlHandler>, run?: ReturnType<typeof runHandler>, appLog?: ReturnType<typeof appLogHandler>): ReturnType<typeof createServer> {
   const server = createServer((req, res) => {
     const send = (status: number, body: RestartReport | RunReport) => {
       res.writeHead(status, { "content-type": "application/json" });
       res.end(JSON.stringify(body));
     };
     const isRun = req.url === "/run" && run !== undefined;
-    if (req.method !== "POST" || (req.url !== "/restart" && !isRun)) return send(404, { ok: false, message: "only POST /restart and POST /run are served", names: [] });
+    const isLog = req.url === "/app-log" && appLog !== undefined;
+    if (req.method !== "POST" || (req.url !== "/restart" && !isRun && !isLog)) return send(404, { ok: false, message: "only POST /restart, POST /run and POST /app-log are served", names: [] });
     const chunks: Buffer[] = [];
     let size = 0;
     req.on("data", (c: Buffer) => {
@@ -221,6 +252,12 @@ export function serveControl(port: number, handle: ReturnType<typeof controlHand
         body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
       } catch {
         return send(400, { ok: false, message: "the request is not JSON", names: [] });
+      }
+      if (isLog) {
+        const r = appLog(body);
+        res.writeHead(r.status, { "content-type": "text/plain; charset=utf-8" });
+        res.end(r.text ?? "");
+        return;
       }
       if (isRun) {
         run(body).then((r) => send(r.status, r.body), () => send(500, { ok: false, exitCode: null, message: "the command could not be run on the runner", output: "" }));

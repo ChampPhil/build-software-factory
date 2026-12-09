@@ -21,6 +21,39 @@ interface Workflow {
   jobs: Record<string, Job>;
 }
 
+describe("a role whose agent reads the repo picture is handed a read-only copy, never a token", () => {
+  const BSF_DIR = join(ROOT, "templates/bsf");
+  const roles = readdirSync(WORKFLOWS).filter((f) => /^factory-(role|setup)-.*\.md$/.test(f) && !/-host\.md$/.test(f));
+  const front = (file: string): { "pre-agent-steps"?: { name?: string; run?: string; env?: Record<string, string> }[]; engine?: { env?: Record<string, string> } } =>
+    parse(readFileSync(join(WORKFLOWS, file), "utf8").replace(/\r\n/g, "\n").split("\n---\n")[0]!.replace(/^---\n/, "")) as ReturnType<typeof front>;
+  const readsPicture = (file: string): boolean => {
+    const prompt = join(BSF_DIR, file);
+    return existsSync(prompt) && /bsf picture show/.test(readFileSync(prompt, "utf8"));
+  };
+  const asking = roles.filter(readsPicture);
+
+  it("finds the roles that ask for the picture inside the sandbox", () => {
+    expect(asking.length).toBeGreaterThan(0);
+    for (const r of ["builder", "verifier", "hardener", "spec"]) expect(asking, r).toContain(`factory-role-${r}.md`);
+  });
+
+  for (const file of asking) {
+    it(`${file} snapshots the picture before the agent, with a token, into a folder the agent can see`, () => {
+      const step = (front(file)["pre-agent-steps"] ?? []).find((s) => /bsf picture snapshot/.test(s.run ?? ""));
+      expect(step, "no step runs bsf picture snapshot").toBeDefined();
+      expect(step?.env?.["GH_TOKEN"]).toMatch(/steps\.read-token\.outputs\.token/);
+      expect(step?.run).toContain("--out /tmp/gh-aw/agent/bsf/data");
+      // Best effort: a picture that cannot be read never fails the role.
+      expect(step?.run).toContain("||");
+    });
+
+    it(`${file} gives the agent's own environment no token`, () => {
+      const env = Object.keys(front(file).engine?.env ?? {});
+      expect(env.filter((k) => /^(GH_TOKEN|GITHUB_TOKEN)$/.test(k))).toEqual([]);
+    });
+  }
+});
+
 describe("missing credentials are caught before a job mints a token or starts a model", () => {
   const files = readdirSync(WORKFLOWS).filter((f) => /^factory-.*\.yml$/.test(f));
 

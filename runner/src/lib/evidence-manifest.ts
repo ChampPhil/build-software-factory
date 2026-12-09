@@ -5,15 +5,17 @@
  * A role writes it with `bsf evidence add`, one command per artifact. Roles
  * that write none (or runs from before it existed) get one derived from the
  * old `evidence/index.json`, so a ref like `@verifier/home.png` keeps
- * working. Nothing here requires an artifact or gates anything: a change with
- * nothing to watch has an empty manifest.
+ * working. Nothing here requires an artifact: a change with nothing to watch
+ * has an empty manifest. An artifact its author recorded as `does_not_hold` is
+ * a failed check, though: it counts as a blocking problem unless the same
+ * report names that file in a broken answer or a problem (`recordedNotHolding`).
  */
 import { extname } from "node:path";
 import { validate } from "./schema.js";
 
 export type ArtifactKind = "screenshot" | "recording" | "capture" | "query_result" | "log" | "report";
 export type Observed = "holds" | "does_not_hold" | "informational" | "not_viewed";
-export type EvidenceRole = "verifier" | "builder";
+export type EvidenceRole = "verifier" | "builder" | "hardener";
 
 export interface EvidenceArtifact {
   readonly id: string;
@@ -28,6 +30,10 @@ export interface EvidenceArtifact {
   readonly role: EvidenceRole;
   /** A preview image for a recording, relative to the same media directory. */
   readonly poster?: string;
+  /** The id of another artifact in the same record: a capture of the existing output, kept as extra context. Nothing is judged against it. */
+  readonly compare?: string;
+  /** The name of the picture surface this is a capture of, when it is one (see `bsf picture show`). */
+  readonly surface?: string;
 }
 
 export interface EvidenceManifest {
@@ -158,7 +164,8 @@ export function fromIndex(index: readonly IndexEntry[], opts: { readonly commit?
   let m = emptyManifest();
   for (const e of index) {
     const ref = /^@([a-z-]+)\/(.+)$/.exec(e.ref);
-    const role: EvidenceRole = (ref?.[1] ?? e.role) === "builder" ? "builder" : "verifier";
+    const named = ref?.[1] ?? e.role;
+    const role: EvidenceRole = named === "builder" ? "builder" : named === "hardener" ? "hardener" : "verifier";
     const file = ref?.[2] ?? e.ref;
     const kind: ArtifactKind = e.kind === "image" ? "screenshot" : e.kind === "video" ? "recording" : (TEXT_KIND.get(extname(file).toLowerCase()) ?? "capture");
     m = addArtifact(m, {
@@ -184,6 +191,19 @@ export function resolveRef(manifest: EvidenceManifest, ref: string): EvidenceArt
   return hits.find((a) => a.id === rest) ?? hits[0] ?? null;
 }
 
+/**
+ * The artifacts an author itself recorded (`bsf evidence add`) as not holding.
+ *
+ * These are failed checks, and `judged` counts each as a blocking problem unless
+ * the report explains it. Entries the factory derived from a caption (their id
+ * starts with `@role/`) are not the author's own statement and are left out.
+ */
+export function recordedNotHolding(manifest: EvidenceManifest | undefined): readonly { readonly file: string; readonly line: string; readonly route: string | null }[] {
+  return (manifest?.artifacts ?? [])
+    .filter((a) => a.observed === "does_not_hold" && !a.id.startsWith("@"))
+    .map((a) => ({ file: a.file, line: a.line, route: a.route }));
+}
+
 const POSITIVE = /\b(works?|working|holds?|passes|passed|passing|correct(ly)?|as expected|looks? (fine|good|right)|succe(ss|eds|eded)|fixed|resolved|confirms?|proves?)\b/i;
 const NEGATING = /\b(fail(s|ed|ing|ure)?|does ?n[o']t|do ?n[o']t|did ?n[o']t|not (hold|work|pass|fixed|shown)|broken|bug|wrong|missing|still|cut off|clipped|empty)\b/i;
 
@@ -200,7 +220,7 @@ export function captionContradicts(artifact: EvidenceArtifact, caption: string):
 /** What to print under a briefer's caption: the author's own line, and any flag. */
 export function noteFor(artifact: EvidenceArtifact, caption: string): string[] {
   const out: string[] = [];
-  const who = artifact.role === "verifier" ? "Verifier" : "Builder";
+  const who = artifact.role === "verifier" ? "Verifier" : artifact.role === "hardener" ? "Hardener" : "Builder";
   if (artifact.line.trim() !== "" && artifact.line.trim() !== caption.trim()) out.push(`${who}'s note: ${artifact.line.trim()}`);
   if (artifact.observed === "does_not_hold") {
     out.push(captionContradicts(artifact, caption)

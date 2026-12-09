@@ -4,11 +4,14 @@ import { activeGoals, goalLines, readGoals } from "./standing-goals.js";
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import type { GitHub } from "../lib/github.js";
-import { FactoryStore, json, workItemPath, runPath } from "../lib/store.js";
+import { FactoryStore, LEDGER, json, workItemPath, runPath } from "../lib/store.js";
 import { MEDIA_REF, type Change } from "../lib/dataref.js";
 import { stripUntrustedText } from "./intake.js";
 import { assertValid } from "../lib/schema.js";
-import { specProblems, type SpecGateInput } from "./spec-gate.js";
+import { planProblems, readConflicts, reviewFiles, specProblems, writtenPromiseProblems, type SpecGateInput } from "./spec-gate.js";
+import { askAboutConflicts, conflictHold } from "./spec-conflicts.js";
+import { issueNumber, withStatus } from "./run-lifecycle.js";
+import { ifBroken } from "../lib/factory-fault.js";
 
 /**
  * The steps that run around an agent, inside a role workflow.
@@ -69,6 +72,12 @@ export interface FetchWorkItemReport {
   readonly specOnly: boolean;
 }
 
+/** What the person agreed to leave out: every role is shown it, so none offers or promises it. */
+function leftOutOf(item: WorkItemFile): { left_out?: readonly string[] } {
+  const out = (item["agreed"] as { left_out?: readonly string[] } | undefined)?.left_out ?? [];
+  return out.length === 0 ? {} : { left_out: out };
+}
+
 export async function fetchWorkItem(opts: FetchWorkItemOptions): Promise<FetchWorkItemReport> {
   const store = new FactoryStore(opts.gh);
   const item = await store.get<WorkItemFile>(workItemPath(opts.id), "work-item");
@@ -80,12 +89,13 @@ export async function fetchWorkItem(opts: FetchWorkItemOptions): Promise<FetchWo
     // each promise; the request is there so it can see what a promise meant.
     const { body } = stripUntrustedText(typeof item.body === "string" ? item.body : undefined, item.status !== "waiting_trust");
     const promises = await promisesOf(store, item);
-    const earlier = earlierFailures(await readHistory(store, item).catch(() => ({ schema: "request-history/1" as const, request: "", entries: [] })));
+    const earlier = earlierFailures(await readHistory(store, item).catch(ifBroken("what earlier attempts at this request learned", ({ schema: "request-history/1" as const, request: "", entries: [] }), "The agent is told of none.")));
     const payload = {
       id: item.id,
       pipeline: item.pipeline,
       title: item.title,
       promises,
+      ...leftOutOf(item),
       // Promises that failed in earlier attempts at this request, to check first.
       // If one fails again for the same reason, stop there: the attempt has failed.
       ...(earlier.length === 0 ? {} : { check_first: earlier }),
@@ -105,12 +115,12 @@ export async function fetchWorkItem(opts: FetchWorkItemOptions): Promise<FetchWo
   );
 
   const lane = (["product_work", "gardening", "hardening"] as const).find((l) => l === item.pipeline);
-  const standing = goalLines(activeGoals(await readGoals(store).catch(() => null), new Date().toISOString(), lane));
+  const standing = goalLines(activeGoals(await readGoals(store).catch(ifBroken("the standing goals", null, "The agent is told of none.")), new Date().toISOString(), lane));
   const extra = item as unknown as { goal?: unknown; success_check?: unknown };
   const triage = opts.withTriage === true ? await readTriageNotes(store, item) : null;
   const shortlist = opts.withShortlist === true ? await duplicateShortlist(store, item) : null;
 
-  const history = condense(await readHistory(store, item).catch(() => ({ schema: "request-history/1" as const, request: "", entries: [] })));
+  const history = condense(await readHistory(store, item).catch(ifBroken("what earlier attempts at this request learned", ({ schema: "request-history/1" as const, request: "", entries: [] }), "The agent is told of none.")));
   const payload = {
     id: item.id,
     pipeline: item.pipeline,
@@ -128,6 +138,9 @@ export async function fetchWorkItem(opts: FetchWorkItemOptions): Promise<FetchWo
     // were not, so the agent had no issue to ask on.
     source: sourceForAgent(item.source),
     spec: item.spec,
+    ...leftOutOf(item),
+    // What an earlier plan could not do because of the repository's own rules, which the person was asked about. Their answer is in the conversation.
+    ...(Array.isArray(item["conflicts_raised"]) && item["conflicts_raised"].length > 0 ? { conflicts_raised: item["conflicts_raised"] } : {}),
     // What done means, as the person and the chief of staff wrote it. The spec
     // makes at least one acceptance check prove it.
     ...(typeof extra.goal === "string" ? { goal: extra.goal } : {}),
@@ -199,11 +212,17 @@ export interface Spec {
   feature_folders?: string[];
   tests_added?: string[];
   research?: { claim: string; source: string }[];
+  /** Where the repository's own rules ask for what the factory cannot do here; not empty, the build waits for the person. */
+  conflicts?: { file: string; rule: string; limit: string; instead: string }[];
+  /** Set by the factory from `files`: the ones a person must review. */
+  review_files?: string[];
 }
 
 export interface WriteSpecReport {
   readonly id: string;
   readonly commit: string;
+  /** The plan raised conflicts, so the work item waits for the person and nothing is built. */
+  readonly held?: boolean;
 }
 
 /**
@@ -216,7 +235,7 @@ export async function writeSpec(
   gh: GitHub,
   id: string,
   from: string,
-  _now: string,
+  now: string,
   gate?: Omit<SpecGateInput, "spec">,
 ): Promise<WriteSpecReport> {
   const store = new FactoryStore(gh);
@@ -239,17 +258,46 @@ export async function writeSpec(
       // spend an attempt on a plan that was going to fail.
       throw new Error(`the spec was rejected:\n  - ${problems.join("\n  - ")}`);
     }
+  } else {
+    // Without the repository's gate the plan's own length is still held: the stored schema only reads one.
+    const short = planProblems(spec.plan);
+    if (short.length > 0) throw new Error(`the spec was rejected:\n  - ${short.join("\n  - ")}`);
   }
 
   // Where no conversation agreed promises, the spec writes them (fix 1, Part
   // A): it already reads the request and the code. Agreed promises are never
   // replaced here: only the person can remove or weaken one.
-  const { promises: written, ...body } = spec as Spec & { promises?: unknown };
+  const { promises: written, conflicts: rawConflicts, ...plain } = spec as Spec & { promises?: unknown };
+  const { conflicts } = readConflicts(rawConflicts);
+  // Code decides which planned files need a person's review, from the policy, so the pull request can ask for it.
+  const review = gate === undefined ? [] : reviewFiles(spec.files, gate);
+  const body = review.length === 0 ? plain : { ...plain, review_files: [...review] };
   const agreed = (item as unknown as { promises?: readonly string[] }).promises ?? [];
   const fresh = Array.isArray(written) ? written.filter((p): p is string => typeof p === "string" && p.trim() !== "") : [];
   const own = agreed.length === 0 && item.pipeline !== "conflict";
   if (own && fresh.length === 0) {
     throw new Error(`${from} lists no promises: with no conversation to agree them, the spec writes what will be true when the work is done`);
+  }
+  // The limit is on writing a promise, not on the stored record (which reads what an earlier release wrote).
+  const tooLong = own ? writtenPromiseProblems(fresh) : [];
+  if (tooLong.length > 0) throw new Error(`the spec was rejected:\n  - ${tooLong.join("\n  - ")}`);
+  if (conflicts.length > 0) {
+    // The repository's own rules ask for something the factory cannot do. Nothing
+    // is built until the person answers: the plan is not kept, so the next one
+    // is written with their answer in front of it.
+    const ref = (item.source as { ref?: string | null } | undefined)?.ref ?? null;
+    const held = { ...item, spec: null, conflicts_raised: conflicts, status: "queued", blocked: conflictHold(conflicts, ref, now) };
+    assertValid("work-item", held);
+    const ledger = await store.ledger(now);
+    const commit = await store.put(
+      [
+        { path: workItemPath(id), content: json(held) },
+        { path: LEDGER, content: json(withStatus(ledger, held, "queued", null, now)) },
+      ],
+      `spec: ${id} raised ${conflicts.length} conflict(s); waiting for the person`,
+    );
+    await askAboutConflicts(gh, id, issueNumber(ref), conflicts, now).catch(() => false);
+    return { id, commit, held: true };
   }
   // No updated_at: the work-item schema sets additionalProperties false, and
   // the file's own history on the data ref is the record of when it changed.

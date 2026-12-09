@@ -129,7 +129,13 @@ export class GitHubClient {
       throw new Error("Refusing to send the token anywhere but GitHub's API.");
     }
     const url = path.startsWith("https://") ? path : `${API_ORIGIN}/${path.replace(/^\//, "")}`;
+    // GitHub answers reads with `Cache-Control: private, max-age=60`, so a browser may serve a copy up to
+    // a minute old, even right after the person acted. Every read opts out here, in the one place all
+    // requests pass through, so no read can forget. A 304 against a supplied ETag still works: the
+    // header goes to GitHub itself, past the browser's own copy.
+    const isRead = init.method === undefined || init.method === "GET";
     const res = await this.fetchImpl(url, {
+      ...(isRead ? { cache: "no-store" as const } : {}),
       ...init,
       headers: {
         accept: "application/vnd.github+json",
@@ -364,7 +370,7 @@ export class GitHubClient {
    */
   async issueCommentsSince(number: number, etag: string | null): Promise<{ readonly unchanged: true } | { readonly unchanged: false; readonly etag: string | null; readonly comments: readonly IssueComment[] }> {
     const path = `repos/${this.auth.repo}/issues/${number}/comments?per_page=100`;
-    const res = await this.request(path, { cache: "no-store", ...(etag === null ? {} : { headers: { "if-none-match": etag } }) });
+    const res = await this.request(path, etag === null ? {} : { headers: { "if-none-match": etag } });
     if (res.status === 304) return { unchanged: true };
     if (!res.ok) throw await GitHubHttpError.from(res, path, "GET");
     return { unchanged: false, etag: res.headers.get("etag"), comments: (await res.json()) as IssueComment[] };

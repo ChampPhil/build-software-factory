@@ -1,4 +1,7 @@
-import { decide, type Decision } from "@bsf/shared";
+import { decide, unexplainedEvidence, upgradeStoredReport, type Decision, type Problem } from "@bsf/shared";
+import { ACCEPTANCE_ROLE, type StoredAcceptance } from "../lib/acceptance.js";
+import { recordedNotHolding } from "../lib/evidence-manifest.js";
+import { factoryBroke } from "../lib/factory-fault.js";
 import type { FactoryStore } from "../lib/store.js";
 import { workItemPath } from "../lib/store.js";
 import { reportPath, type Finding, type StoredReport, type Verdict } from "./pr-report.js";
@@ -17,25 +20,28 @@ import { reportPath, type Finding, type StoredReport, type Verdict } from "./pr-
  * from an earlier attempt describes code that no longer exists, so it is
  * never applied to a newer head.
  *
- * The verifier does not decide the verdict. It answers each promise and names
- * any obvious error; `decide` (in @bsf/shared) turns those answers, and any
- * step's "I didn't do this", into pass, fail or could-not-verify. A verdict
- * word the verifier writes on its own is ignored.
+ * No role decides the verdict. Each answers its promises and lists its
+ * problems; `decide` (in @bsf/shared) turns those answers and problems into
+ * pass, fail or could-not-verify. A verdict word a role writes on its own is ignored.
  */
 
 /**
  * What is known about the verifier's judgment of one commit.
  *
  * verdict: what the verifier concluded, or null when it left no verdict for this commit.
- * findings: the failed checks it listed (empty unless it failed the change).
+ * findings: what failed, from broken promises and blocking problems (empty unless the change failed).
  * stored: the report the verdict came from, or null when there is none for this commit.
  */
 export interface VerifierOutcome {
   readonly verdict: Verdict | null;
   readonly findings: readonly Finding[];
   readonly stored: StoredReport | null;
-  /** What only a person can give: promises that could not be checked, steps that need a person. */
+  /** What only a person can give: promises not checked, blocking problems that need a person. */
   readonly needs?: readonly string[];
+  /** The acceptance check could not run for this commit: the factory's fault, in plain words. It is never a pass. */
+  readonly acceptanceFault?: string;
+  /** What the acceptance judge looked at and concluded for this commit, when it judged. */
+  readonly acceptance?: StoredAcceptance;
 }
 
 /**
@@ -80,37 +86,70 @@ async function ownPromises(
   return doc?.promises ?? [];
 }
 
-/** A report's "I didn't do this" counts for this commit, or when the role did not say which commit it worked on. */
+/** A report's problems count for this commit, or when the role did not say which commit it worked on. */
 const forCommit = (r: StoredReport | null, commit: string): boolean => r !== null && (r.commit === undefined || r.commit === commit);
+
+/**
+ * Every problem a stored report carries: the ones it wrote, and one for each
+ * piece of its own evidence recorded as not holding that nothing in the report explains.
+ */
+export function problemsOf(r: StoredReport): readonly Problem[] {
+  const own = r.report.problems ?? [];
+  return [...own, ...unexplainedEvidence(recordedNotHolding(r.manifest), r.report.answers ?? [], own)];
+}
 
 /**
  * The verdict, findings and needs for a commit, from the reports and the agreed promises.
  *
- * @param verifier - the verifier's stored report for this commit
+ * Every report counts the same way: whoever answered a promise or listed a
+ * problem, code reads it with one rule (`decide`). No role is trusted more or
+ * less than another.
+ *
+ * @param verifier - the verifier's stored report for this commit: it is the report whose arrival means a verdict can be made
  * @param promises - the work item's promises (empty for an item from before 1.0)
- * @param others - other roles' stored reports, for their "I didn't do this"
+ * @param others - other roles' stored reports, the acceptance judge's among them: each problem it found fails the change like any other
  */
 export function judged(verifier: StoredReport, promises: readonly string[], others: readonly StoredReport[]): VerifierOutcome & { readonly decision: Decision } {
-  const decision = decide({
-    promises,
-    answers: verifier.report.answers,
-    obviousErrors: verifier.report.obvious_errors,
-    notDone: [verifier, ...others].flatMap((r) => (r.report.not_done ?? []).map((notDone) => ({ role: r.role, notDone }))),
-    weak: [verifier, ...others].flatMap((r) => r.weak ?? []),
-  });
-  // What the builder reads on its next try: every failure, in the words that name it.
-  // A finding the verifier wrote for the same check carries the route and the measurement, so it is kept in its place.
-  const written = new Map((verifier.report.findings ?? []).map((f) => [f.check.trim().toLowerCase(), f]));
-  const fromDecision: Finding[] = decision.failed.map((f) => written.get(f.what.trim().toLowerCase()) ?? { check: f.what, expected: f.what, observed: f.why, ...(f.files === undefined ? {} : { evidence: f.files }) });
-  const named = new Set(fromDecision.map((f) => f.check));
-  const extra = decision.failed.length === 0 ? [] : (verifier.report.findings ?? []).filter((f) => !named.has(f.check));
+  const decideOf = (reports: readonly StoredReport[]): Decision =>
+    decide({
+      promises,
+      answers: reports.flatMap((r) => r.report.answers ?? []),
+      problems: reports.flatMap((r) => problemsOf(r).map((problem) => ({ role: r.role, problem }))),
+      weak: reports.flatMap((r) => r.weak ?? []),
+    });
+  const all = [verifier, ...others];
+  const decision = decideOf(all);
+  // What the builder reads on its next try: every failure, with where it was, what was expected and what was seen.
+  // The acceptance judge's problems have their own section there (with the capture itself), so they are not listed twice.
+  const acceptance = others.filter((r) => r.role === ACCEPTANCE_ROLE);
+  const fault = acceptance.find((r) => r.acceptance?.status === "fault")?.acceptance?.note;
+  const forBuilder = acceptance.length === 0 ? decision : decideOf(all.filter((r) => r.role !== ACCEPTANCE_ROLE));
+  const findings: Finding[] = forBuilder.failed.map((f) => ({
+    check: f.what,
+    ...(f.where === undefined ? {} : { route: f.where }),
+    expected: f.expected ?? f.what,
+    observed: f.observed ?? f.why,
+    ...(f.files === undefined ? {} : { evidence: f.files }),
+  }));
   return {
     verdict: decision.verdict,
-    findings: decision.verdict === "fail" ? [...fromDecision, ...extra] : [],
+    findings: decision.verdict === "fail" ? findings : [],
     stored: verifier,
     needs: decision.needs,
+    ...(fault === undefined ? {} : { acceptanceFault: fault }),
+    ...(acceptance[0]?.acceptance === undefined ? {} : { acceptance: acceptance[0].acceptance }),
     decision,
   };
+}
+
+/** A stored record: null when none is stored, and a thrown plain-words error when one is stored and cannot be read. */
+export async function readStoredOrBreak<T>(store: FactoryStore, path: string, what: string): Promise<T | null> {
+  try {
+    return await store.data.readJson<T>(path);
+  } catch (err) {
+    const why = (err instanceof Error ? err.message : String(err)).split("\n")[0]!.trim().slice(0, 200);
+    throw new Error(`the factory broke: ${what} is stored but could not be read (${why}), so no verdict was made from it`);
+  }
 }
 
 /**
@@ -121,18 +160,34 @@ export function judged(verifier: StoredReport, promises: readonly string[], othe
  * @param commit - the PR head commit being judged; a report for another commit is ignored
  */
 export async function verifierOutcome(store: FactoryStore, workItem: string, commit: string): Promise<VerifierOutcome> {
-  const stored = await store.data.readJson<StoredReport>(reportPath(workItem, "verifier")).catch(() => null);
+  // Absent is a real answer (the verifier has not judged yet). A record that is there and cannot be
+  // read is the factory's fault: it is said, and it stops the step instead of being judged again.
+  const stored = upgradeStoredReport(await readStoredOrBreak<StoredReport>(store, reportPath(workItem, "verifier"), "the verifier's report"));
   if (stored === null || stored.commit === undefined || stored.commit !== commit) {
     return { verdict: null, findings: [], stored: null };
   }
-  const item = await store.data.readJson<{ id: string; pipeline?: string; pr?: number | null; promises?: readonly string[] }>(workItemPath(workItem)).catch(() => null);
+  const item = await readStoredOrBreak<{ id: string; pipeline?: string; pr?: number | null; promises?: readonly string[] }>(store, workItemPath(workItem), "the work item");
   const others: StoredReport[] = [];
-  for (const role of ["builder", "hardener"]) {
-    const r = await store.data.readJson<StoredReport>(reportPath(workItem, role)).catch(() => null);
+  for (const role of ["builder", "hardener", ACCEPTANCE_ROLE]) {
+    const r = upgradeStoredReport(await readStoredOrBreak<StoredReport>(store, reportPath(workItem, role), role === ACCEPTANCE_ROLE ? "the acceptance check's result" : `the ${role}'s report`));
     if (r !== null && forCommit(r, commit)) others.push(r);
   }
   const { decision: _d, ...outcome } = judged(stored, item === null ? [] : await promisesOf(store, { ...item, id: workItem }), others);
   return outcome;
+}
+
+/**
+ * `verifierOutcome`, where a stored record that cannot be read comes back as `broke` (the plain
+ * sentence to say) rather than as "the verifier never judged". Callers must not re-verify on `broke`.
+ */
+export async function verifierOutcomeOrFault(store: FactoryStore, workItem: string, commit: string): Promise<{ readonly outcome: VerifierOutcome; readonly broke: string | null }> {
+  try {
+    return { outcome: await verifierOutcome(store, workItem, commit), broke: null };
+  } catch (err) {
+    const broke = err instanceof Error ? err.message : String(err);
+    factoryBroke(broke.replace(/^the factory broke: /, ""));
+    return { outcome: { verdict: null, findings: [], stored: null }, broke };
+  }
 }
 
 /**
@@ -173,7 +228,7 @@ export async function rerunFailedGates(opts: {
         .get<{ jobs?: { name: string; conclusion: string | null }[] }>(`repos/${opts.gh.repo}/actions/runs/${latest.id}/jobs?per_page=100`)
         .catch(() => ({ jobs: [] }));
       const verifierFailed = (listed.jobs ?? []).some(
-        (j) => /^agent-verification(-host)?( \/ |$)/.test(j.name) && j.conclusion !== "success" && j.conclusion !== "skipped",
+        (j) => /^(agent-verification(-host)?|acceptance)( \/ |$)/.test(j.name) && j.conclusion !== "success" && j.conclusion !== "skipped",
       );
       await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/runs/${latest.id}/${verifierFailed ? "rerun-failed-jobs" : "rerun"}`, {});
       return `ran ${verifierFailed ? "the failed jobs of " : ""}run ${latest.id} again for ${opts.sha.slice(0, 7)}`;
@@ -209,10 +264,21 @@ export const AGENT_PASS_LINE = "agent: the verifier passed this commit";
  */
 export function agentGate(job: AgentGate["result"], outcome: VerifierOutcome): AgentGate {
   if (job !== "success") return { result: job, note: null };
+  // The verifier passed it, but the check that looks at what it made could not run: not judged, so not passed.
+  if (outcome.verdict === "pass" && outcome.acceptanceFault !== undefined) return { result: "failure", note: `agent: the verifier passed this commit, but ${outcome.acceptanceFault}` };
   if (outcome.verdict === "pass") return { result: "success", note: AGENT_PASS_LINE };
   if (outcome.verdict === "fail") {
     const n = outcome.findings.length;
-    return { result: "failure", note: `agent: the verifier judged this commit and rejected it${n === 0 ? "" : ` (${n} finding${n === 1 ? "" : "s"})`}` };
+    // Say who said no: the verifier, the acceptance judge, or both. A person reading the gate
+    // must learn the real cause, not the nearest role.
+    const judgeSaidNo = outcome.acceptance?.status === "judged" && (outcome.acceptance.result?.surfaces ?? []).some((s) => !s.accept);
+    const judgeOnly = judgeSaidNo && n === 0;
+    const who = judgeOnly
+      ? "the acceptance judge looked at what was made and said the person who asked would not accept it as finished"
+      : judgeSaidNo
+        ? "the verifier rejected this commit, and the acceptance judge also said the person who asked would not accept it"
+        : "the verifier judged this commit and rejected it";
+    return { result: "failure", note: `agent: ${who}${n === 0 ? "" : ` (${n} finding${n === 1 ? "" : "s"})`}` };
   }
   if (outcome.verdict === "could_not_verify") {
     const needs = outcome.needs ?? [];

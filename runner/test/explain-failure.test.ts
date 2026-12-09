@@ -104,7 +104,7 @@ describe("the explanation", () => {
     expect(ex.parseExplanation("not json")).toBeNull();
   });
   it("falls back to the facts, quoting GitHub, when the model cannot be reached or answers badly", async () => {
-    for (const complete of [null, async () => null, async () => ({ text: "", tokensIn: 0, tokensOut: 0, error: "HTTP 500" }), async () => ({ text: "hm", tokensIn: 0, tokensOut: 0 })]) {
+    for (const complete of [async () => null, async () => ({ text: "", tokensIn: 0, tokensOut: 0, error: "HTTP 500" }), async () => ({ text: "hm", tokensIn: 0, tokensOut: 0 })]) {
       const x = await ex.explainFailure(evidence, complete);
       expect(x.source).toBe("facts");
       expect(x.who).toBe("you");

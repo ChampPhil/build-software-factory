@@ -16,7 +16,7 @@ import { settleLive, signalsFrom } from "@/lib/truth";
 import { needSignal, useAttentionSignals } from "@/lib/notify";
 import type { Blocked, LiveFile } from "@/lib/types";
 import { blockedIndicator } from "@/lib/blocked";
-import { runAction, sweep, type Held, type HeldData } from "@/lib/optimistic";
+import { oppositeKey, runAction, sweep, type Held, type HeldData } from "@/lib/optimistic";
 import { issueOf, needsFrom, requestsFrom, requestIds, statusName } from "@/lib/view";
 import type { FirstRequest, PendingRequest } from "@/lib/request";
 import { ACCOUNT_SETTINGS } from "@/lib/blocked";
@@ -353,7 +353,12 @@ function SignedIn({
               bump();
             });
           },
-          hold: (k) => setHeld((h) => ({ ...h, [k]: Date.now() })),
+          hold: (k) =>
+            setHeld((h) => {
+              const other = oppositeKey(k);
+              const { [other ?? ""]: _undone, ...rest } = h;
+              return { ...rest, [k]: Date.now() };
+            }),
           release: (k) =>
             setHeld((h) => {
               const { [k]: _gone, ...rest } = h;
@@ -365,11 +370,14 @@ function SignedIn({
       ),
     [toast, bump, client, demo],
   );
+  // When the page last finished loading fresh records: what settles an action no record names quickly.
+  const refreshedAt = [pulls, issues, ledger].flatMap((r) => (r.state === "ready" ? [r.at.getTime()] : [])).reduce<number | null>((m, t) => (m === null || t > m ? t : m), null);
   const heldData: HeldData = {
     pulls: pulls.state === "ready" ? pulls.data : null,
     issues: issues.state === "ready" ? issues.data : null,
     open: ledger.state === "ready" ? (ledger.data?.open ?? []) : null,
     pendingCandidates: guardrails.state === "ready" ? (guardrails.data.candidates?.candidates ?? []).filter((c) => c.status === "pending").map((c) => c.id) : null,
+    refreshedAt,
   };
   const heldNow = useRef(heldData);
   heldNow.current = heldData;
@@ -483,7 +491,7 @@ function SignedIn({
 
   const app: App = {
     repo: session.repo, demo, client, version, bump, index, ledger, live, stalled: settled?.stalled ?? [], needs: needsShown, signals, ready, pulls, issues, guardrails, settings, installed,
-    toast, act, held: (key) => key in held, ask, compose: (initial) => setComposing(initial ?? null),
+    toast, act, held: (key) => key in held, heldAll: held, ask, compose: (initial) => setComposing(initial ?? null),
     pendingRequests, recordSentRequest,
   };
 

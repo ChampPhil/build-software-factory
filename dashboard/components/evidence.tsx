@@ -5,6 +5,8 @@ import type { GitHubClient } from "@/lib/github";
 import { evidenceOf, shortLabel, unavailableWords, type EvidenceItem } from "@/lib/evidence";
 import type { StoredRoleReport } from "@/lib/types";
 import { Check, Cross, PlayIcon } from "@/components/ui";
+import { ProofFrame, ProofImage, ProofText } from "@/components/proof-viewer";
+import { Prose } from "@/components/prose";
 
 /**
  * The proof a verifier kept: the recording first, then stills. Files live on
@@ -84,64 +86,101 @@ function Caption({ text }: { text: string }) {
   );
 }
 
-/** A recording, with its poster and a play button until someone asks for it. */
+/** The recording itself, in the viewer: loaded when the viewer opens, with a Retry when it cannot load. */
+function FilmLarge({ client, item }: { client: GitHubClient; item: EvidenceItem }) {
+  const clip = useMedia(client, item.path);
+  if (clip.error !== null) return <Unavailable words={unavailableWords(item.file, item.caption)} onRetry={clip.retry} />;
+  if (clip.url === null) return <p className="muted">Loading the recording…</p>;
+  // A recording of an interface has no speech to caption; the caption below says what it shows.
+  return <video className="proof-large-video" src={clip.url} controls autoPlay playsInline />;
+}
+
+/** A recording: its first frame as a small preview with its length, and the whole recording in the viewer. */
 export function Film({ client, item }: { client: GitHubClient; item: EvidenceItem }) {
-  const [open, setOpen] = useState(false);
-  const clip = useMedia(client, open ? item.path : null);
   const poster = useMedia(client, item.posterPath);
   const length = clock(item.seconds);
-  if (open && clip.error !== null) {
-    return (
-      <figure className="film-fig">
-        <Unavailable words={unavailableWords(item.file, item.caption)} onRetry={clip.retry} />
-        <Caption text={item.caption} />
-      </figure>
-    );
-  }
+  const facts = [length, size(item.bytes)].filter((x) => x !== "").join(", ");
   return (
     <figure className="film-fig">
-      <div className={open ? "film playing" : "film"}>
-        {open && clip.url !== null ? (
-          // A recording of an interface has no speech to caption; the caption below says what it shows.
-          <video src={clip.url} controls autoPlay playsInline />
-        ) : (
-          <>
-            {poster.url !== null ? <img src={poster.url} alt="" /> : <div className="film-blank" />}
-            <button className="play" type="button" onClick={() => setOpen(true)} aria-label={`Play the recording${length === "" ? "" : `, ${length}`}: ${item.caption}`}>
-              <span className="disc">
-                <PlayIcon />
-              </span>
-            </button>
-            <div className="bar">
-              <span>{open ? (clip.error ?? "Loading the recording…") : "Recording"}</span>
-              <span className="track"><i /></span>
-              <span>{[length, size(item.bytes)].filter((x) => x !== "").join(", ")}</span>
-            </div>
-          </>
-        )}
-      </div>
+      <ProofFrame
+        label={`Recording${length === "" ? "" : `, ${length}`}: ${item.caption}`}
+        kind="video"
+        title="Play the recording large"
+        preview={
+          <span className="film-preview">
+            {poster.url !== null ? <img src={poster.url} alt="" /> : <span className="film-blank" />}
+            <span className="disc"><PlayIcon /></span>
+            <span className="film-facts">Recording{facts === "" ? "" : `, ${facts}`}</span>
+          </span>
+        }
+        large={() => <FilmLarge client={client} item={item} />}
+      />
       <Caption text={item.caption} />
     </figure>
   );
 }
 
+/** A screenshot: small in the page, never drawn past its own size, large in the viewer. */
 export function Still({ client, item }: { client: GitHubClient; item: EvidenceItem }) {
   const img = useMedia(client, item.path);
-  // Shown once, at the column's width; a click opens the file itself at full size. The caption sits below as a caption, and the alt text is a few words.
   return (
     <figure className="still">
       {img.error !== null ? (
         <Unavailable words={unavailableWords(item.file, item.caption)} onRetry={img.retry} />
+      ) : img.url !== null ? (
+        <ProofImage url={img.url} alt={shortLabel(item.caption)} label={`Screenshot: ${shortLabel(item.caption)}`} />
       ) : (
-        <div className="block-img">
-          {img.url !== null ? (
-            <a href={img.url} target="_blank" rel="noopener noreferrer" title="Open at full size">
-              <img src={img.url} alt={shortLabel(item.caption)} />
-            </a>
-          ) : (
-            <p className="muted small">Loading {shortLabel(item.caption).toLowerCase()}…</p>
-          )}
-        </div>
+        <p className="muted small">Loading {shortLabel(item.caption).toLowerCase()}…</p>
+      )}
+      <Caption text={item.caption} />
+    </figure>
+  );
+}
+
+/** A file's text from the media ref. */
+function useMediaText(client: GitHubClient, path: string | null): { text: string | null; error: string | null; retry: () => void } {
+  const [state, setState] = useState<{ text: string | null; error: string | null }>({ text: null, error: null });
+  const [tries, setTries] = useState(0);
+  useEffect(() => {
+    if (path === null) return;
+    let alive = true;
+    client.mediaFile(path).then(
+      async (blob) => {
+        const text = blob === null ? null : await blob.text();
+        if (alive) setState(text === null ? { text: null, error: "This file is no longer kept." } : { text, error: null });
+      },
+      (e: unknown) => {
+        if (alive) setState({ text: null, error: e instanceof Error ? e.message : String(e) });
+      },
+    );
+    return () => {
+      alive = false;
+    };
+  }, [client, path, tries]);
+  return {
+    ...state,
+    retry: () => {
+      setState({ text: null, error: null });
+      setTries((n) => n + 1);
+    },
+  };
+}
+
+const MARKDOWN = /\.(md|markdown)$/i;
+
+/** A log or a document: its first lines in the page, all of it in the viewer. A Markdown file is drawn as Markdown there. */
+export function Document({ client, item }: { client: GitHubClient; item: EvidenceItem }) {
+  const doc = useMediaText(client, item.path);
+  const markdown = MARKDOWN.test(item.file);
+  const words = `${markdown ? "Document" : "Text"}: ${item.file}`;
+  return (
+    <figure className="still">
+      {doc.error !== null ? (
+        <Unavailable words={`${words}, could not load`} onRetry={doc.retry} />
+      ) : doc.text !== null ? (
+        <ProofText text={doc.text} label={words} {...(markdown ? { whole: () => <Prose text={doc.text ?? ""} /> } : {})} />
+      ) : (
+        <p className="muted small">Loading {item.file}…</p>
       )}
       <Caption text={item.caption} />
     </figure>

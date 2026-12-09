@@ -81,7 +81,19 @@ export function dataFile(repo, path) {
     run("git", ["init", "-q", "--bare", mirror]);
   }
   if (Date.now() - fetched > 2000) {
-    run("git", ["-C", mirror, ...auth, "fetch", "-q", "--depth=1", `https://github.com/${repo}.git`, "+refs/factory/data:refs/data"]);
+    // A shallow fetch into the same mirror while the ref moves under it can fail now and then.
+    // One such failure must not end a whole live stage: try again, from a fresh mirror after the first.
+    for (let tries = 1; ; tries++) {
+      try {
+        run("git", ["-C", mirror, ...auth, "fetch", "-q", "--depth=1", `https://github.com/${repo}.git`, "+refs/factory/data:refs/data"]);
+        break;
+      } catch (e) {
+        if (tries >= 4) throw e;
+        mirror = mkdtempSync(join(tmpdir(), "factory-data-"));
+        run("git", ["init", "-q", "--bare", mirror]);
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 3000 * tries);
+      }
+    }
     fetched = Date.now();
   }
   let text;

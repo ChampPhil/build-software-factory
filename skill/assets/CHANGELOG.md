@@ -4,6 +4,69 @@ Dates are the day the work landed on `main`. Each release lists the schema
 versions the runner reads and writes, because that changelog is what a user
 sees in their upgrade pull request.
 
+## v1.0.3
+
+- **New releases reach an installed repository by themselves.** Once a day
+  the factory looks for a newer release. If there is one, it opens a single
+  pull request with the new runner, the agents' prompts and the new settings.
+  A person presses Approve; the rest is automatic.
+- **An agent's prompt is now a file you can read** in `.github/bsf/`. The
+  role's workflow imports it when a run starts, so a new prompt needs no
+  recompiled workflow.
+- **Settings follow the defaults unless you chose them.** A setting that still
+  holds an old default moves to the new one. A value you chose stays, and the
+  pull request lists it with the new default beside it.
+- **Workflow files still need one command.** The factory's App cannot change
+  `.github/workflows/`. When a release changes one, the pull request says so
+  and gives the command to run.
+- **An agent checks its own work before it may stop.** When an agent tries to
+  finish, the factory runs `bsf check` on every file it wrote. A wrong file
+  sends the agent back with the exact reason, and it fixes it there and then.
+- **A separate judge looks at what was made.** After the verifier, a second
+  model is shown the captures of every screen, terminal or document the change
+  touched, with the agreed promises and the repository's own rules for how
+  things should look. It answers one question: would the person who asked
+  accept this as finished? A "no" fails the change. The builder's next try is
+  given the judge's words and the capture itself. The judge then says, for
+  each earlier problem, whether it is fixed or still there.
+- **The agent that makes something must look at it.** The builder, hardener
+  and verifier cannot finish without a capture, viewed, of every surface
+  their change touched.
+- **A missing part is a factory error, never a stand-in.** When a record, a
+  report, a key or a setting the factory relies on cannot be read, it says
+  "the factory broke: …" and why, instead of quietly using something else.
+  A report is never shown as another role's, and a promise is never credited
+  by its position in a list.
+- **One kind of answer per promise.** Each promise is answered holds (with
+  what was seen), broken (with why) or not checked (with what was missing),
+  and every problem is one list with where, what was expected and what was
+  seen. The pull request leads with what changed, then what failed, then
+  what was not checked.
+- **Conflicts with the repository's rules are asked, not guessed.** When a
+  request would need a file the rules forbid or that needs review, the work
+  waits and the factory asks the owner in plain words.
+- **What was agreed reaches every role.** The decisions, what was left out
+  and the goal from the conversation travel with the work item.
+- **No limit on the number of promises.** Each promise is one short sentence.
+- **The agent sees only what it needs.** Its environment holds only the names
+  its manifest declares, and app logs come through the factory, not the files.
+- **The dashboard shows proof as small previews that open large**, never
+  shows stale data after an action, and keeps keyboard focus in its dialogs.
+
+### Found on a real repository and fixed before release
+
+- **Agents can read the picture of the repository.** Their sandbox has no
+  token, so they could not tell which parts of the product their change
+  touched. A read-only copy is now given to them before they start.
+- **The judge sees every capture of a part, not just one.** A single blank
+  recording had hidden the verifier's good screenshots from it.
+- **New proof on the same code is judged again.** When the builder's fix is a
+  better recording rather than new code, the commit stays the same. Its
+  checks are now run again to look at the new proof, instead of deciding
+  from the old one. No attempt is used.
+- **A retry says what really said no:** the tests, the code checks, or the
+  review of what was made, with the reason in its own words.
+
 ## v1.0.0
 
 - **Every request has promises, and code decides if they were kept.** The

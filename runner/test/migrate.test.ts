@@ -10,7 +10,7 @@ import {
   diskIo,
   type Migration,
 } from "../src/commands/migrate.js";
-import { SCHEMA_NAMES } from "../src/lib/schema.js";
+import { SCHEMA_NAMES, SCHEMA_MAJOR, SCHEMA_DIR } from "../src/lib/schema.js";
 import { mkdtempSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -117,12 +117,19 @@ describe("planMigration", () => {
     expect(plan.unknown[0]!.why).toMatch(/no schema by that name/);
   });
 
-  it("at schema 1.0 the shipped registry has nothing to do", () => {
-    const docs = SCHEMA_NAMES.map((n) => file(`${n}.json`, { schema: `${n}/1` }));
+  it("a document at the major this runner writes has nothing to do", () => {
+    const docs = SCHEMA_NAMES.map((n) => file(`${n}.json`, { schema: `${n}/${SCHEMA_MAJOR[n]}` }));
     const plan = planMigration(docs);
     expect(plan.items).toEqual([]);
     expect(plan.unknown).toEqual([]);
     expect(plan.current).toHaveLength(SCHEMA_NAMES.length);
+  });
+
+  it("plans the shipped step for a report written by an earlier release", () => {
+    const plan = planMigration([file("report.json", { schema: "pr-report/1", summary: ["x"], blocks: [] })]);
+    expect(plan.items).toHaveLength(1);
+    expect(plan.items[0]).toMatchObject({ schema: "pr-report", from: 1, to: 2 });
+    expect(plan.unknown).toEqual([]);
   });
 });
 
@@ -232,8 +239,10 @@ describe("schemaSupport", () => {
     const support = schemaSupport();
     expect(support.map((s) => s.schema)).toEqual([...SCHEMA_NAMES]);
     for (const s of support) {
-      expect(s.writes).toBe(1);
-      expect(s.reads).toEqual([1]);
+      const major = SCHEMA_MAJOR[s.schema as keyof typeof SCHEMA_MAJOR];
+      expect(s.writes).toBe(major);
+      // Every major it writes after the first is one it can still read, through a migration.
+      expect(s.reads).toEqual(Array.from({ length: major }, (_, i) => i + 1));
     }
   });
 
@@ -245,8 +254,17 @@ describe("schemaSupport", () => {
 });
 
 describe("the shipped registry", () => {
-  it("is empty at schema 1.0", () => {
-    expect(MIGRATIONS).toEqual([]);
+  it("has a step for every major a schema was raised past, and keeps the old shape", () => {
+    for (const name of SCHEMA_NAMES) {
+      for (let from = 1; from < SCHEMA_MAJOR[name]; from++) {
+        expect(MIGRATIONS.some((m) => m.schema === name && m.from === from && m.to === from + 1), `${name}/${from} has no migration`).toBe(true);
+        expect(existsSync(join(SCHEMA_DIR, `${name}-v${from}.json`)), `${name}-v${from}.json is not kept`).toBe(true);
+      }
+    }
+  });
+
+  it("registers nothing for a schema that was not raised", () => {
+    for (const m of MIGRATIONS) expect(SCHEMA_MAJOR[m.schema]).toBeGreaterThan(m.from);
   });
 
   it("would only ever step one major at a time", () => {

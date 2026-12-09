@@ -147,7 +147,15 @@ export class RefLoader implements Loader {
   }
 }
 
-/** Files changed between a ref and the working tree. */
+/**
+ * The error for a change that cannot be listed. An empty list would read as "this change touches
+ * nothing", and a gate would pass on it, so the step stops and says why.
+ */
+function diffBroke(ref: string, err: unknown): Error {
+  const why = (err instanceof Error ? err.message : String(err)).split("\n")[0]!.trim().slice(0, 200);
+  return new Error(`the factory broke: could not list what this change touches (git could not compare with ${ref}: ${why}), so no gate was run on an empty change`);
+}
+
 /**
  * The lines each changed file adds or changes, by number in the new file,
  * from `git diff -U0`: what line-level diff coverage measures.
@@ -160,8 +168,8 @@ export function changedLinesSince(ref: string): Readonly<Record<string, Readonly
       stdio: ["ignore", "pipe", "pipe"],
       maxBuffer: 256 * 1024 * 1024,
     });
-  } catch {
-    return {};
+  } catch (err) {
+    throw diffBroke(ref, err);
   }
   return parseChangedLines(out);
 }
@@ -193,7 +201,7 @@ export function changedFilesSince(ref: string): readonly string[] {
       stdio: ["ignore", "pipe", "pipe"],
     });
     return out.split("\n").map((s) => s.trim()).filter((s) => s !== "");
-  } catch {
-    return [];
+  } catch (err) {
+    throw diffBroke(ref, err);
   }
 }

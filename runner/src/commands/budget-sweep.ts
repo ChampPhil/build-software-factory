@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { GitHub } from "../lib/github.js";
 import { detectionUsd, DETECTION, type BudgetDoc, type BudgetMeasure } from "./budget.js";
+import { ifBroken } from "../lib/factory-fault.js";
 
 /**
  * Holds whose step has ended but never settled: settled from what the step
@@ -72,7 +73,7 @@ export async function staleHolds(doc: BudgetDoc, now: string, maxAgeSec: number,
     const ref = runOfKey(h.key);
     const age = Date.parse(now) - Date.parse(h.started_at);
     const tooOld = age > maxAgeSec * 1000;
-    const st = ref === null ? null : await deps.runStatus(ref.run, ref.attempt).catch(() => null);
+    const st = ref === null ? null : await deps.runStatus(ref.run, ref.attempt).catch(ifBroken("a run's status", null, "It is treated as unknown."));
     const ended = st !== null && st.status === "completed";
     const graced = st !== null && ended && Date.parse(now) - Date.parse(st.updated_at) > GRACE_MS;
     if (!ended && !tooOld && age <= SETTLE_DUE_MS) continue;

@@ -4,9 +4,12 @@ import {
   surfaceForDirectory,
   compareSurface,
   readFrozen,
+  uncoveredBreaking,
+  freezeRefusal,
   type Surface,
 } from "../src/commands/schema-freeze.js";
-import { SCHEMA_DIR } from "../src/lib/schema.js";
+import { SCHEMA_DIR, SCHEMA_MAJOR } from "../src/lib/schema.js";
+import { MIGRATIONS } from "../src/commands/migrate.js";
 import { join } from "node:path";
 import { existsSync } from "node:fs";
 
@@ -216,5 +219,78 @@ describe("the frozen 1.0 surface", () => {
     const frozen = readFrozen(frozenPath).surface;
     expect(Object.keys(frozen)).toContain("_common.json");
     expect(Object.keys(frozen)).not.toContain("SURFACE.json");
+  });
+});
+
+describe("a re-freeze over a breaking change", () => {
+  const major2 = {
+    ...base,
+    properties: { ...base.properties, schema: { const: "x/2" }, note: { type: "string", maxLength: 50 } },
+  };
+  const uncovered = (after: unknown, migrations: readonly { schema: string; from: number; to: number }[]) => {
+    const was = one(base);
+    const now = one(after);
+    return uncoveredBreaking(was, now, compareSurface(was, now), migrations);
+  };
+
+  it("is refused when the change is breaking and the major was not raised", () => {
+    const left = uncovered({ ...base, properties: { ...base.properties, note: { type: "string", maxLength: 50 } } }, [{ schema: "x", from: 1, to: 2 }]);
+    expect(left.map((d) => d.what)).toEqual(["maxLength was 100, is 50"]);
+  });
+
+  it("is refused when the major was raised and no migration was registered", () => {
+    expect(uncovered(major2, []).length).toBeGreaterThan(0);
+  });
+
+  it("is refused when the migration registered is for another schema, or another step", () => {
+    expect(uncovered(major2, [{ schema: "y", from: 1, to: 2 }]).length).toBeGreaterThan(0);
+    expect(uncovered(major2, [{ schema: "x", from: 2, to: 3 }]).length).toBeGreaterThan(0);
+  });
+
+  it("is refused when a major was skipped, so the chain has a gap", () => {
+    const major3 = { ...major2, properties: { ...major2.properties, schema: { const: "x/3" } } };
+    expect(uncovered(major3, [{ schema: "x", from: 2, to: 3 }]).length).toBeGreaterThan(0);
+  });
+
+  it("is accepted when the major was raised and the migration is registered", () => {
+    expect(uncovered(major2, [{ schema: "x", from: 1, to: 2 }])).toEqual([]);
+  });
+
+  it("is accepted when the change is only additive or widening", () => {
+    const after = {
+      ...base,
+      properties: {
+        ...base.properties,
+        extra: { type: "string" },
+        kind: { type: "string", enum: ["a", "b", "c"] },
+        note: { type: "string", maxLength: 200 },
+      },
+    };
+    expect(compareSurface(one(base), one(after)).length).toBeGreaterThan(0);
+    expect(uncovered(after, [])).toEqual([]);
+  });
+
+  it("says each change, and the two ways out, in plain words", () => {
+    const left = uncovered({ ...base, properties: { ...base.properties, note: { type: "string", maxLength: 50 } } }, []);
+    const text = freezeRefusal(left);
+    expect(text).toContain("x.json/properties/note: maxLength was 100, is 50");
+    expect(text).toContain("Undo the change");
+    expect(text).toContain("register a migration");
+    expect(text).toContain("Not frozen");
+  });
+
+  it("holds for this repository: nothing the live schemas changed is breaking and unmigrated", () => {
+    const frozen = readFrozen(join(SCHEMA_DIR, "SURFACE.json")).surface;
+    const live = surfaceForDirectory(SCHEMA_DIR);
+    expect(uncoveredBreaking(frozen, live, compareSurface(frozen, live), MIGRATIONS)).toEqual([]);
+  });
+
+  it("holds for every schema that was raised: it has a migration and keeps its old file", () => {
+    for (const [name, major] of Object.entries(SCHEMA_MAJOR)) {
+      for (let from = 1; from < major; from++) {
+        expect(MIGRATIONS.some((m) => m.schema === name && m.from === from && m.to === from + 1)).toBe(true);
+        expect(existsSync(join(SCHEMA_DIR, `${name}-v${from}.json`))).toBe(true);
+      }
+    }
   });
 });

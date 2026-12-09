@@ -3,6 +3,7 @@ import { withRetries, reportStall, errorLine } from "./stall.js";
 import type { GitHub } from "../lib/github.js";
 import { dropItems, gateChecks, finishRun, handoffPath, HOLD_LABEL, issueNumber, prClosed, withStatus, type Handoff } from "./run-lifecycle.js";
 import { GATES_CHECK } from "./gates-run.js";
+import { ifBroken } from "../lib/factory-fault.js";
 
 /**
  * The factory's sweep: the things nobody should have to remember to do.
@@ -141,7 +142,7 @@ const held = (p: PullState): boolean => p.labels.some((l) => l.name === HOLD_LAB
  */
 export async function sweep(opts: { readonly gh: GitHub; readonly now: string; readonly maxAttempts: number; readonly requestAttempts?: number; readonly force?: boolean }): Promise<SweepReport> {
   const store = new FactoryStore(opts.gh);
-  const state = await store.data.readJson<{ at?: string }>(SWEEP_STATE).catch(() => null);
+  const state = await store.data.readJson<{ at?: string }>(SWEEP_STATE).catch(ifBroken("when the last sweep ran", null, "It sweeps as if it had never run."));
   if (opts.force !== true && state?.at !== undefined && Date.parse(opts.now) - Date.parse(state.at) < SWEEP_EVERY_MS) {
     return { actions: [] };
   }
@@ -184,16 +185,16 @@ export async function sweepStalledGates(opts: { readonly gh: GitHub; readonly no
   const done: string[] = [];
   const paths = (await store.data.list("handoff/")).filter((p: string) => p.endsWith(".json"));
   for (const path of paths) {
-    const h = await store.data.readJson<Handoff>(path).catch(() => null);
+    const h = await store.data.readJson<Handoff>(path).catch(ifBroken("a parked run's hand-over record", null, "That run is left for the next sweep."));
     if (h === null) continue;
     const item = await store.get<WorkItem>(workItemPath(h.work_item), "work-item");
     if (item === null || item.status !== "in_review") continue;
-    const live = await store.data.readJson<{ started_at?: string }>(livePath(h.run)).catch(() => null);
+    const live = await store.data.readJson<{ started_at?: string }>(livePath(h.run)).catch(ifBroken("a parked run's live record", null, "Its start time is taken from the hand-over alone."));
     const parkedAt = h.parked_at ?? live?.started_at;
     if (parkedAt === undefined) continue;
     const ageMs = Date.parse(opts.now) - Date.parse(parkedAt);
     if (ageMs < GATE_DEADLINE_MS) continue;
-    const pull = await gh.get<PullState>(`repos/${gh.repo}/pulls/${h.pr}`).catch(() => null);
+    const pull = await gh.get<PullState>(`repos/${gh.repo}/pulls/${h.pr}`).catch(ifBroken("a pull request", null, "That item is left for the next sweep."));
     if (pull === null || pull.state !== "open" || held(pull)) continue;
 
     const checks = await gateChecks(gh, pull.head.sha);
@@ -202,7 +203,7 @@ export async function sweepStalledGates(opts: { readonly gh: GitHub; readonly no
       .get<{ workflow_runs: { id: number; status: string; conclusion: string | null }[] }>(
         `repos/${gh.repo}/actions/workflows/factory-gates.yml/runs?head_sha=${pull.head.sha}&per_page=5`,
       )
-      .catch(() => ({ workflow_runs: [] }));
+      .catch(ifBroken("the runs of the gates workflow", ({ workflow_runs: [] }), "No run is counted, so the gates may be run again."));
     const latest = runs.workflow_runs[0] ?? null;
     const action = stalledGatesAction({
       ageMs,
@@ -303,7 +304,7 @@ export async function sweepWaiting(opts: { readonly gh: GitHub; readonly now: st
     if (item.status === "needs_info" || item.status === "in_conversation") {
       const issue = issueNumber(item.source?.ref);
       if (issue === null) continue;
-      const found = await gh.get<{ state: string; updated_at: string; labels: { name: string }[] }>(`repos/${gh.repo}/issues/${issue}`).catch(() => null);
+      const found = await gh.get<{ state: string; updated_at: string; labels: { name: string }[] }>(`repos/${gh.repo}/issues/${issue}`).catch(ifBroken("a request", null, "That request is left for the next sweep."));
       if (found === null || found.state !== "open" || found.labels.some((l) => l.name === HOLD_LABEL)) continue;
       const idle = now - Date.parse(found.updated_at);
       if (idle >= NEEDS_INFO_CLOSE_MS) {
@@ -320,7 +321,7 @@ export async function sweepWaiting(opts: { readonly gh: GitHub; readonly now: st
     }
 
     if (typeof item.pr !== "number") continue;
-    const pull = await gh.get<PullState>(`repos/${gh.repo}/pulls/${item.pr}`).catch(() => null);
+    const pull = await gh.get<PullState>(`repos/${gh.repo}/pulls/${item.pr}`).catch(ifBroken("a pull request", null, "That item is left for the next sweep."));
     if (pull === null) continue;
     if (pull.state !== "open") {
       // The PR closed and nothing told the item; this is the same bookkeeping a close event does.
@@ -359,7 +360,7 @@ export async function sweepWaiting(opts: { readonly gh: GitHub; readonly now: st
   }
 
   // First-setup and sandbox-amendment PRs are not work items; they wait on a person by design.
-  const open = await gh.get<PullState[]>(`repos/${gh.repo}/pulls?state=open&per_page=50`).catch(() => []);
+  const open = await gh.get<PullState[]>(`repos/${gh.repo}/pulls?state=open&per_page=50`).catch(ifBroken("the open pull requests", [], "No setup pull request is looked at this time."));
   for (const p of open) {
     if (!(p.head.ref ?? "").startsWith("factory/setup") || held(p)) continue;
     if (now - Date.parse(p.updated_at) < NUDGE_AFTER_MS || (await alreadyNudged(gh, p.number))) continue;
@@ -371,7 +372,7 @@ export async function sweepWaiting(opts: { readonly gh: GitHub; readonly now: st
 
 /** Whether a comment carrying the marker is already on the issue or PR, read from the thread so it holds even if the item's own note was lost. */
 async function hasMarker(gh: GitHub, number: number, marker: string): Promise<boolean> {
-  const comments = await gh.get<{ body?: string }[]>(`repos/${gh.repo}/issues/${number}/comments?per_page=100`, { paginate: true }).catch(() => []);
+  const comments = await gh.get<{ body?: string }[]>(`repos/${gh.repo}/issues/${number}/comments?per_page=100`, { paginate: true }).catch(ifBroken("the comments on a pull request", [], "The note may be posted twice."));
   return comments.some((c) => (c.body ?? "").includes(marker));
 }
 
@@ -399,7 +400,7 @@ export async function sweepAwIssues(opts: { readonly gh: GitHub; readonly now: s
     .get<{ number: number; title: string; body?: string | null; created_at: string; pull_request?: unknown }[]>(
       `repos/${gh.repo}/issues?state=open&labels=agentic-workflows&per_page=50`,
     )
-    .catch(() => []);
+    .catch(ifBroken("the open workflow issues", [], "None is looked at this time."));
   for (const issue of issues) {
     if (issue.pull_request !== undefined || !issue.title.startsWith("[aw]")) continue;
     const body = issue.body ?? "";
@@ -408,13 +409,13 @@ export async function sweepAwIssues(opts: { readonly gh: GitHub; readonly now: s
 
     let later = false;
     if (runId !== undefined) {
-      const run = await gh.get<{ workflow_id: number; head_branch: string | null }>(`repos/${gh.repo}/actions/runs/${runId}`).catch(() => null);
+      const run = await gh.get<{ workflow_id: number; head_branch: string | null }>(`repos/${gh.repo}/actions/runs/${runId}`).catch(ifBroken("a workflow run", null, "That issue is left for the next sweep."));
       if (run !== null && run.head_branch !== null) {
         const ok = await gh
           .get<{ workflow_runs: { created_at: string }[] }>(
             `repos/${gh.repo}/actions/workflows/${run.workflow_id}/runs?branch=${encodeURIComponent(run.head_branch)}&status=success&per_page=1`,
           )
-          .catch(() => ({ workflow_runs: [] }));
+          .catch(ifBroken("the runs of a workflow", ({ workflow_runs: [] }), "That issue is left for the next sweep."));
         later = ok.workflow_runs.some((r) => Date.parse(r.created_at) > Date.parse(issue.created_at));
       }
     }
@@ -452,13 +453,13 @@ export async function sweepWaitingReports(opts: { readonly gh: GitHub; readonly 
   const done: string[] = [];
   for (const o of ledger.open) {
     if (typeof o.pr !== "number") continue;
-    const pull = await gh.get<PullState>(`repos/${gh.repo}/pulls/${o.pr}`).catch(() => null);
+    const pull = await gh.get<PullState>(`repos/${gh.repo}/pulls/${o.pr}`).catch(ifBroken("a pull request", null, "That item is left for the next sweep."));
     if (pull === null || pull.state !== "open") continue;
     const runs = await gh
       .get<{ check_runs: { name: string; status: string; started_at?: string | null }[] }>(
         `repos/${gh.repo}/commits/${pull.head.sha}/check-runs?check_name=${encodeURIComponent(REPORT_CHECK)}&per_page=10`,
       )
-      .catch(() => ({ check_runs: [] }));
+      .catch(ifBroken("the checks of a pull request", ({ check_runs: [] }), "No check is counted, so the change may be called stuck."));
     const waiting = runs.check_runs.find((c) => c.name === REPORT_CHECK && c.status !== "completed");
     if (waiting === undefined) continue;
     const since = Date.parse(waiting.started_at ?? opts.now);
@@ -487,14 +488,14 @@ export const CHECK_EXPIRY_MS = 6 * HOUR;
  */
 export async function sweepExpiredChecks(opts: { readonly gh: GitHub; readonly now: string }): Promise<readonly string[]> {
   const { gh } = opts;
-  const pulls = await gh.get<(PullState & { html_url?: string })[]>(`repos/${gh.repo}/pulls?state=open&per_page=50`).catch(() => []);
+  const pulls = await gh.get<(PullState & { html_url?: string })[]>(`repos/${gh.repo}/pulls?state=open&per_page=50`).catch(ifBroken("the open pull requests", [], "None is looked at this time."));
   const done: string[] = [];
   for (const pull of pulls) {
     const runs = await gh
       .get<{ check_runs: { id: number; name: string; status: string; started_at?: string | null; output?: { title?: string | null; summary?: string | null } }[] }>(
         `repos/${gh.repo}/commits/${pull.head.sha}/check-runs?per_page=100`,
       )
-      .catch(() => ({ check_runs: [] }));
+      .catch(ifBroken("the checks of a pull request", ({ check_runs: [] }), "No check is counted, so the change may be called stuck."));
     const newest = new Map<string, (typeof runs.check_runs)[number]>();
     for (const r of runs.check_runs) {
       const seen = newest.get(r.name);
@@ -559,15 +560,15 @@ export async function sweepUnneededAmendments(opts: { readonly gh: GitHub; reado
   const manifest = ".factory/sandbox/manifest.json";
   const pulls = await gh
     .get<(PullState & { user?: { login?: string; type?: string } })[]>(`repos/${gh.repo}/pulls?state=open&per_page=50`)
-    .catch(() => []);
+    .catch(ifBroken("the open pull requests", [], "None is looked at this time."));
   const done: string[] = [];
   let mainText: string | null | undefined;
   for (const pull of pulls) {
     const bot = pull.user?.type === "Bot" || /\[bot\]$/.test(pull.user?.login ?? "");
     if (prKind({ headRef: pull.head.ref ?? "", labels: pull.labels.map((l) => l.name), authorIsBot: bot }) !== "sandbox_amendment") continue;
-    if (mainText === undefined) mainText = await gh.fileAtRef(manifest, await gh.defaultBranch()).catch(() => null);
+    if (mainText === undefined) mainText = await gh.fileAtRef(manifest, await gh.defaultBranch()).catch(ifBroken("the sandbox record on the default branch", null, "The amendment is not compared with it."));
     if (mainText === null) return done;
-    const headText = await gh.fileAtRef(manifest, pull.head.sha).catch(() => null);
+    const headText = await gh.fileAtRef(manifest, pull.head.sha).catch(ifBroken("the sandbox record in an amendment", null, "The amendment is not compared with it."));
     if (headText === null) continue;
     let same = false;
     try {

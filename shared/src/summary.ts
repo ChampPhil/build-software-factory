@@ -51,7 +51,7 @@ export function summaryComment(workItem: string, s: Summary, marker: string): st
           "",
           s.build,
           "",
-          "**When it's done, all of this will be true.** Each one is checked on the running app before anything is called ready.",
+          "**When it's done, all of this will be true.** Each one is checked before anything is called ready.",
           ...s.promises.map((p) => `- [ ] ${p}`),
           ...(s.decisions.length === 0 ? [] : ["", "**Your decisions**", ...s.decisions.map((d) => `- ${d}`)]),
           ...(s.left_out.length === 0 ? [] : ["", "**Left out**", ...s.left_out.map((d) => `- ${d}`)]),
@@ -118,5 +118,59 @@ export function agreeCommand(body: string): { readonly version: number | null } 
   return m === null ? null : { version: m[1] === undefined ? null : Number(m[1]) };
 }
 
+/**
+ * Where each field of an agreed summary lands on the work item (a dotted path),
+ * or null for a field that is only the record of the conversation. Typed by the
+ * summary's own fields, so a field added to `Summary` does not compile until
+ * someone says where it goes; and a test fills every field of the summary's
+ * schema and checks it arrives. What a person agreed to is never left behind in
+ * the conversation, where the roles that build and check the work cannot see it.
+ */
+export const SUMMARY_ON_WORK_ITEM: Readonly<Record<keyof Summary, string | null>> = {
+  version: "agreed.version",
+  at: null, // when it was posted: the conversation keeps it
+  comment: null, // the issue comment it was posted as
+  build: "agreed.build",
+  promises: "promises",
+  decisions: "agreed.decisions",
+  left_out: "agreed.left_out",
+  details: "agreed.details",
+  duplicate_of: "related",
+  goal: "agreed.goal",
+};
+
+/** The part of an agreed summary that goes on the work item beside its promises. */
+export function summaryAgreed(s: Summary): {
+  readonly version: number;
+  readonly build: string;
+  readonly decisions: readonly string[];
+  readonly left_out: readonly string[];
+  readonly details?: string;
+  readonly goal?: string;
+} {
+  return {
+    version: s.version,
+    build: s.build,
+    decisions: s.decisions,
+    left_out: s.left_out,
+    ...(s.details === undefined || s.details.trim() === "" ? {} : { details: s.details }),
+    ...(s.goal === undefined || s.goal.trim() === "" ? {} : { goal: s.goal }),
+  };
+}
+
 /** The most one request's conversation may spend when `limits.brainstorm_usd` is not set. Its code search is part of it. */
+/** One promise is one outcome in one short sentence. There is no limit on how many there are. */
+export const PROMISE_MAX_CHARS = 160;
+
+/**
+ * Promises that are too long to be one outcome.
+ *
+ * The limit is on writing a promise, here and in the spec check, and not on
+ * the stored record: a promise an earlier release stored, at any length it
+ * allowed, must still be read.
+ */
+export function promiseProblems(promises: readonly string[]): readonly string[] {
+  return promises.flatMap((p, i) => (p.length > PROMISE_MAX_CHARS ? [`Promise ${i + 1} is ${p.length} characters; the most is ${PROMISE_MAX_CHARS}.`] : []));
+}
+
 export const TALK_LIMIT_USD = 3;

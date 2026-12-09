@@ -64,6 +64,10 @@
           "description": "Reads the code and builds the picture of the repo. Optional: a factory that names none uses the builder's model.",
           "type": "string"
         },
+        "acceptance": {
+          "description": "Looks at what a change made (pictures, output, files) and says whether the person who asked would accept it. Optional: a factory that names none uses the builder's model.",
+          "type": "string"
+        },
         "chief_of_staff": {
           "type": "string"
         },

@@ -26,6 +26,12 @@ The factory's own agents run on Claude Code, through GitHub Agentic Workflows. E
 | **Scorer** | Grades recent work against rubrics in the scheduled review | Self-improvement |
 
 - Every role reads the same four context files: feature map, runbook, fundamentals, history.
+- **The repository's own rules decide what a change must include.** The factory has no fixed rule about which files a repository may contain. A file the policy only sends for review is planned, and the pull request asks a person to review it. Only what no token can write (`.github/workflows/`) or the policy refuses is a conflict. The spec lists each conflict as `{file, rule, limit, instead}`; the build then does not start, the person who asked is asked on the issue, and their answer is used by the next plan. The conversation is told these limits, and what the sandbox can check, before the person agrees.
+
+- **What the person agreed to reaches every role.** Every field of the agreed summary is put on the work item (`promises`, `agreed.build`, `agreed.decisions`, `agreed.left_out`, ...). The builder and verifier are shown `left_out` and must not offer or promise it.
+
+- **Short on purpose.** A promise is one outcome in at most 160 characters (there is no limit on how many). A spec plan is at most 3 sentences and 400 characters; `bsf spec check` enforces it.
+
 - **The verifier never sees the builder's transcript,** only the spec and the result, so no agent grades its own work.
 - Each role's model comes from `factory.yaml`; prompts come from `roles/<role>.yaml`.
 - **No role sees untrusted text.** Issue bodies and comments from untrusted authors are stripped before a prompt is built; an accepted outside issue is passed in clearly marked as user-supplied.

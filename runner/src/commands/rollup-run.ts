@@ -9,6 +9,7 @@ import {
   type RunSummary, type WorkItemSummary, type Metrics, type BudgetState,
 } from "./rollup.js";
 import type { Pipeline } from "../lib/types.js";
+import { ifBroken } from "../lib/factory-fault.js";
 
 /**
  * `bsf rollup` — the last step of every factory workflow, and a daily sweep.
@@ -165,7 +166,7 @@ export async function runRollupCommand(opts: RollupOptions): Promise<RollupRepor
   };
 
   const changes: Change[] = [
-    ...(await oldReleases(store, opts.now).catch(() => [])),
+    ...(await oldReleases(store, opts.now).catch(ifBroken("the release markers", [], "None is cleaned up."))),
     { path: INDEX, content: json(index) },
     { path: LEDGER, content: json(nextLedger) },
     // budget.json is not written here: it is the reserve and settle steps'

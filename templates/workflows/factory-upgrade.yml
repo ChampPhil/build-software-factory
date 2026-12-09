@@ -1,0 +1,139 @@
+# factory-upgrade — brings this repository's factory up to date, once a day,
+# with one pull request that a person approves.
+#
+# A release of the factory used to reach a repository only when its owner ran
+# the setup skill again by hand. This workflow does the part GitHub lets it do.
+# It looks for a newer release, writes everything the factory's App may write
+# (the runner, the text each agent reads under .github/bsf/, the settings) onto
+# the branch factory/upgrade, and opens a pull request. The person approves
+# once. GitHub then merges it by itself when the repository's own checks pass,
+# so a branch rule the repository has is never skipped.
+#
+# What it cannot do: GitHub refuses the App any change to .github/workflows/.
+# If a release changes a workflow file, the pull request says so in one line and
+# names the one command that fixes it.
+#
+# The release is only ever read as files. No line of it runs here: the runner
+# that does the work is the copy already on this repository's default branch.
+name: factory-upgrade
+
+on:
+  schedule:
+    - cron: "41 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: factory-upgrade
+  cancel-in-progress: false
+
+jobs:
+  upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      # The runner is taken from the default branch and parked outside the
+      # workspace, because the upgrade replaces the one in the workspace.
+      - name: Put the factory runner on PATH
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/bsf"
+          cp -R .factory/bin/. "$RUNNER_TEMP/bsf/"
+          echo "$RUNNER_TEMP/bsf" >> "$GITHUB_PATH"
+          chmod +x "$RUNNER_TEMP/bsf/"*
+          "$RUNNER_TEMP/bsf/bsf" --version
+      - name: Stop if the credentials this job needs are missing
+        env:
+          HAS_APP_ID: ${{ vars.FACTORY_APP_CLIENT_ID != '' }}
+          HAS_APP_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY != '' }}
+        run: bsf credentials check --need app
+      # Public information about a release and about this repository's open pull
+      # requests: the workflow's own read-only token is enough.
+      - name: Look for a newer factory release
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bsf upgrade plan
+      - name: Fetch that release as files
+        if: steps.plan.outputs.newer == 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: ${{ steps.plan.outputs.source }}
+          ref: ${{ steps.plan.outputs.sha }}
+          path: .factory-release
+          sparse-checkout: skill
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      # No token and no secret reach this step: it reads the release and writes
+      # files in the checkout, and nothing else.
+      - name: Write the new release's files into the checkout
+        id: apply
+        if: steps.plan.outputs.newer == 'true'
+        run: bsf upgrade apply --release .factory-release --body-file "$RUNNER_TEMP/upgrade-body.md"
+      - name: Mint a token to open the pull request
+        id: token
+        if: steps.apply.outputs.changed == 'true' || steps.plan.outputs.stale_pull == 'true'
+        uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
+        with:
+          app-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          # Scoped to this repository: an App token otherwise reaches every repo
+          # the installation covers.
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+      - name: Put the new files on the branch factory/upgrade
+        if: steps.apply.outputs.changed == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          APP_SLUG: ${{ steps.token.outputs.app-slug }}
+          VERSION: ${{ steps.apply.outputs.version }}
+        run: |
+          set -euo pipefail
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${APP_SLUG}[bot]@users.noreply.github.com"
+          git checkout -q -B factory/upgrade
+          # Only the places the upgrade writes. The release's own folder is not one of them.
+          git add -A -- .factory .github/bsf .github/ISSUE_TEMPLATE .github/aw
+          # A launcher that is not executable fails on every run with exit 126.
+          git update-index --chmod=+x -- .factory/bin/bsf
+          # The App is refused this folder; stopping here says so plainly instead of in a failed push.
+          if git diff --cached --name-only | grep -q '^\.github/workflows/'; then
+            echo "::error::The upgrade would change a workflow file, which the factory's App may not do. Nothing was pushed."
+            exit 1
+          fi
+          if git diff --cached --quiet; then
+            echo "Nothing differs from the default branch, so there is nothing to push."
+            exit 0
+          fi
+          git commit -q -m "Upgrade the software factory to ${VERSION}"
+          url="https://x-access-token:${GH_TOKEN}@${GITHUB_SERVER_URL#https://}/${GITHUB_REPOSITORY}.git"
+          # When the branch already holds exactly these files, pushing again would
+          # only dismiss an approval that was already given.
+          if git fetch -q --depth=1 "$url" "+refs/heads/factory/upgrade:refs/remotes/upgrade-head" 2>/dev/null \
+             && [ "$(git rev-parse 'HEAD^{tree}')" = "$(git rev-parse 'refs/remotes/upgrade-head^{tree}')" ]; then
+            echo "The branch factory/upgrade already holds these files."
+            exit 0
+          fi
+          git push -q --force "$url" HEAD:refs/heads/factory/upgrade
+      - name: Open or update the pull request
+        if: steps.apply.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+        run: bsf upgrade pr --body-file "$RUNNER_TEMP/upgrade-body.md"
+      # The factory is on the newest release but an upgrade pull request is still
+      # open (it was merged another way, or the release was withdrawn).
+      - name: Close an upgrade pull request that is no longer needed
+        if: steps.plan.outputs.stale_pull == 'true'
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+        run: bsf upgrade pr --close

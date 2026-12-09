@@ -11,7 +11,8 @@ import { shownBefore } from "@/components/evidence";
 import { Proof } from "@/components/proof";
 import { mediaNames, repeatsProof } from "@/lib/evidence";
 import { Prose } from "@/components/prose";
-import { promiseChecklist, reportSummary } from "@bsf/shared";
+import { forgetSentReply, recordSentReply, useSentReplies } from "@/lib/sent-replies";
+import { promiseOverview, reportSummary } from "@bsf/shared";
 import { Check, Cross, Loading, Out, Pending, Problem, Spin, autoGrow } from "@/components/ui";
 
 type Method = "squash" | "merge" | "rebase";
@@ -27,6 +28,7 @@ const METHOD_WORDS: Record<Method, string> = { squash: "Squash and merge", merge
  */
 export function PullPane({ number, workItem }: { number: number; workItem: string | null }) {
   const { client, repo, act, ask, version, held } = useApp();
+  const sentHere = useSentReplies(number);
   const pr = usePull(client, number, version);
   const files = usePullFiles(client, number, version);
   const sha = pr.state === "ready" && pr.data !== null ? pr.data.head.sha : null;
@@ -45,8 +47,8 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
   // The PR's lead lines from the record the PR text was drawn from; a PR the factory did not write has only its text.
   const stored = proof.state === "ready" ? reportSummary(proof.data.map((q) => ({ role: q.role, report: q.report?.report ?? null }))) : [];
   const summary = stored.length > 0 ? stored : summaryOf(p.body);
-  // The same checklist the PR prints under its summary, from the same records.
-  const promised = proof.state === "ready" ? promiseChecklist(proof.data.map((q) => ({ role: q.role, report: q.report?.report ?? null }))) : [];
+  // The same failed, not-checked and count lines the PR prints under its summary, from the same records.
+  const promised = promiseOverview(proof.state === "ready" ? proof.data.map((q) => ({ role: q.role, report: q.report?.report ?? null })) : []);
   // The proof drawn once at the top; the description's own pictures and every comment repeating them are folded below.
   const seenProof = new Set<string>([...(proof.state === "ready" ? shownBefore(proof.data.map((q) => q.report)) : []), ...mediaNames(p.body)]);
   const open = p.state === "open";
@@ -58,14 +60,14 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
   };
   const requestChanges = async (): Promise<void> => {
     const words = await ask({ title: `Request changes on #${number}`, body: "Say what's wrong. The factory reads this as a correction and tries again; it also holds the pull request from merging itself.", placeholder: "What should change", confirm: "Request changes" });
-    if (words !== null) await act(() => client.requestChanges(number, words), "Changes requested. The factory picks it up within a few minutes.");
+    if (words !== null) await act(() => client.requestChanges(number, words), "Changes requested. The factory picks it up within a few minutes.", `changes-requested:${number}`);
   };
   const close = async (): Promise<void> => {
     const ok = await ask({ title: `Close #${number} without merging?`, body: "The branch stays, and you can reopen it on GitHub. The request goes back to the factory, which won't try this attempt again.", confirm: "Close it", noText: true, danger: true });
     if (ok !== null) await act(() => client.closePull(number), `Closed #${number} without merging.`, `pr-gone:${number}`);
   };
   const approve = async (): Promise<void> => {
-    await act(() => client.approvePull(number), `Approved #${number}.`);
+    await act(() => client.approvePull(number), `Approved #${number}.`, `approved:${number}`);
   };
   const commentOnLine = async (f: PullFile, line: number, side: "LEFT" | "RIGHT"): Promise<void> => {
     const words = await ask({ title: `Comment on ${f.filename}, line ${line}`, placeholder: "What's wrong with this line", confirm: "Comment" });
@@ -81,10 +83,27 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
           ))}
         </ul>
       )}
-      {promised.length > 0 && (
+      {(promised.failed.length > 0 || promised.notChecked.length > 0 || promised.count !== null) && (
         <section className="pr-promised" aria-label="What was promised">
-          <h3>What was promised</h3>
-          <Prose text={promised.join("\n")} breaks={false} />
+          {promised.failed.length > 0 && (
+            <>
+              <h3>Failed ({promised.failed.length})</h3>
+              <Prose text={promised.failed.map((l) => `- ${l}`).join("\n")} breaks={false} />
+            </>
+          )}
+          {promised.notChecked.length > 0 && (
+            <>
+              <h3>Not checked ({promised.notChecked.length})</h3>
+              <Prose text={promised.notChecked.map((l) => `- ${l}`).join("\n")} breaks={false} />
+            </>
+          )}
+          {promised.count !== null && <p>{promised.count}.</p>}
+          {promised.details.length > 0 && (
+            <details>
+              <summary>Each promise</summary>
+              <Prose text={promised.details.join("\n")} breaks={false} />
+            </details>
+          )}
         </section>
       )}
       {p.merged && (
@@ -201,13 +220,33 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
             );
           })}
       </div>
+      {sentHere
+        .filter((m) => comments.state !== "ready" || !comments.data.some((c) => c.body.trim() === m.text))
+        .map((m, i) => (
+          <div className="turn p sending" key={`sending-${i}`}>
+            <div className="who">
+              <span>You</span>
+            </div>
+            <Prose className="text" text={m.text} />
+          </div>
+        ))}
+      {held(`approved:${number}`) && <p className="muted small">You approved this.</p>}
+      {held(`changes-requested:${number}`) && <p className="muted small">You asked for changes. The factory is picking it up.</p>}
       <form
         className="compose"
         onSubmit={(e) => {
           e.preventDefault();
           const words = note.trim();
           if (words === "") return;
-          void act(() => client.comment(number, words), "Commented on the pull request.").then((ok) => ok && setNote(""));
+          // The comment shows in the thread at once, until GitHub returns it; a refusal takes it back and keeps the words.
+          recordSentReply(number, words);
+          setNote("");
+          void act(() => client.comment(number, words), "Commented on the pull request.").then((ok) => {
+            if (!ok) {
+              forgetSentReply(number, words);
+              setNote(words);
+            }
+          });
         }}
       >
         <textarea rows={1} value={note} aria-label="Comment on the pull request" placeholder={`Comment on #${number}`} onChange={(e) => { setNote(e.target.value); autoGrow(e.target); }} />

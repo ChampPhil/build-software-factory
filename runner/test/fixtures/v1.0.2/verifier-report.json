@@ -1,0 +1,26 @@
+{
+  "role": "verifier",
+  "attempt": 1,
+  "commit": "0123456789abcdef0123456789abcdef01234567",
+  "report": {
+    "schema": "pr-report/1",
+    "summary": ["The export button now downloads the invoices, but the page title is wrong."],
+    "blocks": [],
+    "verdict": "fail",
+    "findings": [
+      { "check": "Export lists every invoice", "route": "/invoices", "expected": "five rows after the header", "observed": "three rows after the header", "evidence": ["export.csv"] }
+    ],
+    "answers": [
+      { "promise": "Pressing Export downloads a file that lists every invoice the page shows", "answer": "fulfilled", "evidence": "Opened /invoices, pressed Export and read the file: five rows." },
+      { "promise": "A filter that shows no invoices downloads only the header line", "answer": "unfulfilled", "reason": "The file had one row of data in it." },
+      { "promise": "The export works for a customer with no email address", "answer": "could_not_check", "reason": "The sandbox has no customer without an email address." }
+    ],
+    "obvious_errors": [{ "what": "The page title says undefined", "where": "/invoices" }],
+    "not_done": [{ "what": "The help page was not updated", "next": "retry" }]
+  },
+  "media_commit": null,
+  "media_prefix": "reports/2026-11-19/wi_01JD8Z0000000000000000000A/verifier-1",
+  "inline": {},
+  "problems": [],
+  "stored_at": "2026-11-19T10:00:00Z"
+}

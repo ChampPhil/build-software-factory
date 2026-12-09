@@ -204,6 +204,8 @@ describe("the skill works with nothing of this repository beside it", () => {
       "templates/issue-forms": ".github/ISSUE_TEMPLATE",
       "templates/workflows": ".github/workflows",
       "templates/compiled": ".github/workflows",
+      // What each role is told, which its workflow imports when a run starts.
+      "templates/bsf": ".github/bsf",
     };
     // The push workflows are filled in with the repository's own default
     // branch; with no remote yet, that is the branch the install started on.

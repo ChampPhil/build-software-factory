@@ -37,6 +37,13 @@ The old addresses (`/dashboard`, `/live`, `/work`, `/improvement`, `/sessions`) 
 
 A **New request** button sits at the top of every page; it opens a short form (kind, title, what you want, and the goal: what should be true when it is done) that creates a GitHub issue shaped like the repo's issue forms, labelled for hardening or tidying where that is the kind, which the factory picks up like any other request and acknowledges with a comment. On a factory that has done nothing yet, Home offers one suggested first request, written by setup from the repo into `.factory/first-request.json`.
 
+### Fresh data, instant actions, one proof viewer
+
+- **Every read asks GitHub for fresh data.** GitHub tells browsers they may keep an answer for a minute. The dashboard's one request function (`lib/github.ts`) turns that off for every read, so nothing it shows is older than the last fetch, and the "did anything change?" check still uses the cheap not-modified answer.
+- **What you do shows at once.** Every button that changes something goes through one function (`act`, in `lib/optimistic.ts`). It marks the result as done on the page straight away (a label appears, a kind of work is picked, a comment shows as "Sending", a goal is listed, a button reads "Cancelling…"), then drops the mark when the factory's own records agree. If the action fails, the mark is taken back and a plain sentence says why. Time alone never takes a result back.
+- **The conversation fills the page.** The factory's words and yours share one column as wide as the page. Your messages are marked by a card and an accent edge, not a narrower right-hand column. Text inside keeps a readable line length. The title wraps instead of being cut off. The reply box says what it is for: before anything is proposed it asks what you want; it asks what is wrong only when a proposal is waiting.
+- **Proof is small until you ask.** Screenshots, recordings, logs and documents appear as small previews (never larger than the file itself). Clicking one, or pressing Enter on it, opens it large in one viewer (`components/proof-viewer.tsx`). Escape or Close closes it, Tab stays inside it, focus returns to the preview, and on a phone it fills the screen. It does not animate for people who ask for less motion.
+
 ## Dashboard page (metrics)
 
 The metrics landing page for a chosen date range (7, 30 or 90 days), comparing each number with the previous period.

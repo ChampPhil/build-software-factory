@@ -10,6 +10,7 @@ import { fingerprint, sourceKind } from "./intake.js";
 import { workItemId } from "../lib/ids.js";
 import { byFileOf } from "./gates.js";
 import { LIMITS, limit } from "../lib/limits.js";
+import { ifBroken } from "../lib/factory-fault.js";
 
 const exec = promisify(execFile);
 
@@ -298,7 +299,7 @@ async function openGardeningScopes(store: FactoryStore, ledger: Ledger): Promise
   const scopes: GardenScope[] = [];
   for (const o of ledger.open) {
     if (o.pipeline !== "gardening") continue;
-    const item = await store.get<{ body?: string }>(workItemPath(o.work_item), "work-item").catch(() => null);
+    const item = await store.get<{ body?: string }>(workItemPath(o.work_item), "work-item").catch(ifBroken("an open request's record", null, "Its text is not compared."));
     // An item that cannot be read claims nothing, so it cannot block gardening forever.
     scopes.push(item === null ? new Set<string>() : scopeOf(filesInBody(item.body ?? "")));
   }

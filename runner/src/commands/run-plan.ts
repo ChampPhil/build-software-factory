@@ -116,6 +116,8 @@ export interface AfterGatesInput {
   readonly attempt: number;
   readonly maxAttempts?: number;
   readonly failureSummary?: string;
+  /** The gate the aggregate says failed (static, verification or agent), when it says. */
+  readonly failedGate?: string;
 }
 
 export type AfterGates =
@@ -133,17 +135,18 @@ export function afterGates(input: AfterGatesInput): AfterGates {
   const max = input.maxAttempts ?? 3;
 
   if (input.staticGate === "failed" || input.verificationGate === "failed") {
-    const which = input.staticGate === "failed" ? "static" : "verification";
+    // Named by what a person sees, never by the gate's internal name.
+    const which = input.staticGate === "failed" ? "the code checks" : input.failedGate === "agent" ? "the review of what was made" : "the tests";
     if (input.attempt >= max) {
       return {
         next: "escalate",
-        reason: `the ${which} gate failed on attempt ${input.attempt} of ${max}: a human takes it from here`,
+        reason: `${which} failed on attempt ${input.attempt} of ${max}: a human takes it from here`,
       };
     }
     return {
       next: "retry",
       attempt: input.attempt + 1,
-      reason: `the ${which} gate failed${input.failureSummary === undefined ? "" : `: ${input.failureSummary}`}`,
+      reason: `${which} failed${input.failureSummary === undefined ? "" : `: ${input.failureSummary}`}`,
     };
   }
 

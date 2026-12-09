@@ -11,7 +11,7 @@ import {
 import { gateFailureTail, runStaticGate, runCoverageGate, repoHasTests, checkedFromCheckRuns, summarizeGates, GATES_CHECK, type JobResult } from "./commands/gates-run.js";
 import { runPolicyCommand } from "./commands/policy-run.js";
 import { isSetupChange, planGates, queuedPullNumber } from "./commands/gates.js";
-import { SCHEMA_NAMES, assertValid, type SchemaName, SCHEMA_DIR } from "./lib/schema.js";
+import { SCHEMA_NAMES, SCHEMA_MAJOR, assertValid, type SchemaName, SCHEMA_DIR } from "./lib/schema.js";
 import { runIntakeCommand, recordIntakeCommand } from "./commands/intake-run.js";
 import { runRollupCommand, squashMedia } from "./commands/rollup-run.js";
 import { runMergeCommand } from "./commands/merge-run.js";
@@ -39,6 +39,8 @@ import {
 import {
   surfaceForDirectory,
   compareSurface,
+  uncoveredBreaking,
+  freezeRefusal,
   readFrozen,
   writeFrozen,
 } from "./commands/schema-freeze.js";
@@ -73,8 +75,10 @@ import { assembleMine, splitFindings } from "./commands/mine-classify.js";
 import { assessCheck, writeSurvey } from "./commands/assess-check.js";
 import { runScorers, loadRubrics } from "./commands/score.js";
 import { readFileSync, appendFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync, rmSync } from "node:fs";
-import { specProblems, type SpecGateInput, type SpecLike } from "./commands/spec-gate.js";
+import type { SpecGateInput, SpecLike } from "./commands/spec-gate.js";
 import { dirname, join } from "node:path";
+import { unmetNeeds } from "./lib/command-needs.js";
+import { factoryBroke, ifBroken, readOrSay } from "./lib/factory-fault.js";
 import { fileURLToPath } from "node:url";
 
 /**
@@ -86,7 +90,7 @@ import { fileURLToPath } from "node:url";
  * and can be tested without a model.
  */
 
-const VERSION = "1.0.2";
+const VERSION = "1.0.3";
 
 const USAGE = `bsf ${VERSION} — Build Software Factory runner
 
@@ -308,7 +312,12 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       not in the prompt.
 
   bsf write-spec ID --from PATH [--pipeline P]
-  bsf fetch-gate-failures WORK_ITEM --out PATH
+  bsf fetch-gate-failures WORK_ITEM --out PATH [--files-dir DIR]
+      With --files-dir, the capture files the acceptance judge looked at are copied there too.
+  bsf acceptance --work-item W --commit C [--attempt N] [--pr N]
+      The acceptance judge, run by code: would the person who asked accept what
+      the change made? Looks at the captures of each surface the change touched
+      and stores its answer with the work item's reports.
   bsf write-triage WORK_ITEM --from PATH
   bsf guardrails record [--out PATH]
   bsf run status WORK_ITEM [--ran STEP]
@@ -393,9 +402,14 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf picture collect --out DIR [--since COMMIT]   (what the picture agent reads)
   bsf picture write --dir DIR   (check the agent's draft and store the picture on the data ref)
   bsf picture show [--part NAME] [--guidance]   (the picture every pipeline reads, with its date)
+  bsf picture snapshot --out DIR   (a read-only copy of the picture for an agent, whose sandbox has no token)
   bsf evidence add --role R --kind K --file REL --observed O --line "..." [--check T] [--route R] [--viewport WxH]
       Record one artifact you kept (screenshot, recording, capture, query_result, log, report) in your
       evidence manifest: what check it addresses, whether it holds, and one factual line.
+  bsf check --role R [--root DIR] [--hook]
+      Check every file role R has written against its shape and rules, before it finishes. Prints each
+      problem in plain words with the shape expected; exit 1 if any. --hook answers a Claude Code Stop
+      hook: it sends the agent back to fix its files, at most five times in one session.
   bsf practice add TEXT
       Declare a practice every agent follows from now on. Opens a PR adding it to
       practices.md, and a rule where one can enforce it. Same as commenting
@@ -409,6 +423,17 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf env resume [--root DIR]
   bsf env skipped [--root DIR]
   bsf credentials check [--need app,model]
+  bsf upgrade plan
+      Is a newer factory release out than the one installed? Sets the step outputs newer, tag, sha and source.
+  bsf upgrade apply --release DIR --body-file FILE [--dry-run]
+      Write the new release's files that the App may write (the runner, the agents' prompts, the settings) into this
+      checkout. It reads DIR as data, runs none of it, never touches .github/workflows/, and writes the pull request's text to FILE.
+  bsf upgrade pr --body-file FILE | --close
+      Open or update the one upgrade pull request on factory/upgrade and ask GitHub to merge it once it is approved and
+      its checks pass. --close closes it when nothing is left to upgrade.
+  bsf upgrade merge --assets DIR [--dry-run]
+      Move this checkout's settings to a release's defaults: a setting that is still an old default follows the new one,
+      a setting you chose stays. The setup skill's installer calls it on an update.
   bsf journeys look
   bsf guardrails require-zero [--file PATH]
   bsf setup ready --trusted DIR
@@ -596,13 +621,28 @@ async function main(argv: readonly string[]): Promise<number> {
     return 0;
   }
 
+  // A command whose needs are not met stops here and says what is missing. It
+  // never carries on in a smaller mode: that hid a missing model key for as
+  // long as the factory has run. The needs are written down in one table.
+  // Under the test runner the environment is the test's own, so it is skipped.
+  if (process.env["VITEST"] === undefined) {
+    const unmet = unmetNeeds(command, args, process.env, (p) => {
+      try {
+        return statSync(p).isDirectory() ? "dir" : "file";
+      } catch {
+        return null;
+      }
+    });
+    if (unmet.length > 0) die(unmet.join("\n"));
+  }
+
   switch (first) {
     case "version":
       process.stdout.write(`${VERSION}\n`);
       return 0;
 
     case "schemas": {
-      for (const n of SCHEMA_NAMES) process.stdout.write(`${n}/1\n`);
+      for (const n of SCHEMA_NAMES) process.stdout.write(`${n}/${SCHEMA_MAJOR[n]}\n`);
       return 0;
     }
 
@@ -791,6 +831,8 @@ async function main(argv: readonly string[]): Promise<number> {
       return (await import("./commands/env-command.js")).envCommand(second, args);
     case "credentials":
       return (await import("./commands/credentials.js")).credentialsCommand(second, args);
+    case "upgrade":
+      return (await import("./commands/upgrade-command.js")).upgradeCommand(second, args);
     case "setup":
       return (await import("./commands/setup-command.js")).setupCommand(second, args, command.slice(2));
     case "surfaces":
@@ -806,6 +848,8 @@ async function main(argv: readonly string[]): Promise<number> {
     }
     case "evidence":
       return (await import("./commands/evidence-command.js")).evidenceCommand(second, args);
+    case "check":
+      return (await import("./commands/check-command.js")).checkCommand(args);
     case "practice":
       return practiceCommand(second, command.slice(2));
     case "recompile-prepare":
@@ -944,6 +988,9 @@ async function main(argv: readonly string[]): Promise<number> {
     case "fetch-gate-failures":
       return fetchGateFailuresCommand(command[1], args);
 
+    case "acceptance":
+      return acceptanceCliCommand(args);
+
     case "fetch-artifact":
       return fetchArtifactCommand(command[1], args);
 
@@ -1046,32 +1093,33 @@ async function main(argv: readonly string[]): Promise<number> {
             : (await isSetupGate(ev)) ? "setup"
               : isFactoryChange ? "agent" : "human";
       const labels = typeof args["labels"] === "string" ? args["labels"].split(",") : ev.labels;
-      const policy = await loadPolicy(new DiskLoader()).catch(() => null);
       const verifyLabel =
         typeof args["verify-label"] === "string" ? args["verify-label"] : "factory:verify";
 
       // A gate that already passed on this commit — its check runs say so —
       // re-runs nothing. Read from GitHub, which keeps them; a file in the
       // checkout would be gone when the job ended.
-      let checked: readonly ("static" | "verification")[] = [];
-      try {
-        checked = checkedFromCheckRuns(await new GitHub({ repo: requireRepo() }).checkRunsFor(commit));
-      } catch {
-        /* unreadable: run everything rather than skip on a guess */
-      }
+      const checked: readonly ("static" | "verification")[] = await readOrSay(
+        "the check runs already on this commit",
+        async () => checkedFromCheckRuns(await new GitHub({ repo: requireRepo() }).checkRunsFor(commit)),
+        [],
+        "Every gate runs again rather than one being skipped on a guess.",
+      );
       // Verification is done only when an earlier run on this commit recorded
       // the verifier's own pass; passed tests do not stand in for it.
-      let agentVerified = false;
-      try {
-        const { agentVerifiedOn } = await import("./commands/verdict.js");
-        const gh = new GitHub({ repo: requireRepo() });
-        const r = await gh.get<{ check_runs: import("./commands/verdict.js").GatesCheckRun[] }>(
-          `repos/${gh.repo}/commits/${commit}/check-runs?check_name=${encodeURIComponent(GATES_CHECK)}&filter=all&per_page=100`,
-        );
-        agentVerified = agentVerifiedOn(r.check_runs);
-      } catch {
-        /* unreadable: verify rather than skip on a guess */
-      }
+      const agentVerified = await readOrSay(
+        "whether the verifier already passed this commit",
+        async () => {
+          const { agentVerifiedOn } = await import("./commands/verdict.js");
+          const gh = new GitHub({ repo: requireRepo() });
+          const r = await gh.get<{ check_runs: import("./commands/verdict.js").GatesCheckRun[] }>(
+            `repos/${gh.repo}/commits/${commit}/check-runs?check_name=${encodeURIComponent(GATES_CHECK)}&filter=all&per_page=100`,
+          );
+          return agentVerifiedOn(r.check_runs);
+        },
+        false,
+        "The verifier runs again rather than being skipped on a guess.",
+      );
       const plan = planGates({
         commit,
         agentVerified,
@@ -1104,12 +1152,13 @@ async function main(argv: readonly string[]): Promise<number> {
       // still merges it.
       let definitionOnly = false;
       if (plan.agentVerification && actor === "agent" && ev.pr > 0) {
-        const files = await new GitHub({ repo: requireRepo() }).pullFiles(ev.pr).catch(() => []);
+        const files = await readOrSay("the files this PR changes", () => new GitHub({ repo: requireRepo() }).pullFiles(ev.pr), [], "It is treated as a change to more than the factory's own files, so the verifier checks it.");
         if (files.length > 0 && files.every((f) => f.filename.startsWith(".factory/"))) {
           // One look, no waiting: setup's PR has no request, and waiting for one would only slow it.
           const { FactoryStore } = await import("./lib/store.js");
-          const ledger = await new FactoryStore(new GitHub({ repo: requireRepo() })).ledger(nowIso()).catch(() => null);
-          workItem = ledger?.open.find((o) => o.pr === ev.pr)?.work_item ?? "";
+          // No catch: a list that cannot be read must not look like "no request is linked", which skips the verifier.
+          const ledger = await new FactoryStore(new GitHub({ repo: requireRepo() })).ledger(nowIso());
+          workItem = ledger.open.find((o) => o.pr === ev.pr)?.work_item ?? "";
           definitionOnly = workItem === "";
           if (definitionOnly) {
             process.stdout.write("  this PR changes only .factory/ and no request is linked to it: not agent-verified; a person approves it under policy\n");
@@ -1120,7 +1169,7 @@ async function main(argv: readonly string[]): Promise<number> {
         const { FactoryStore } = await import("./lib/store.js");
         const store = new FactoryStore(new GitHub({ repo: requireRepo() }));
         for (let i = 0; i < 20 && workItem === ""; i++) {
-          const ledger = await store.ledger(nowIso()).catch(() => null);
+          const ledger = await readOrSay("the list of open requests", () => store.ledger(nowIso()), null, "Looking again.");
           workItem = ledger?.open.find((o) => o.pr === ev.pr)?.work_item ?? "";
           if (workItem === "") await new Promise((r) => setTimeout(r, 15_000));
         }
@@ -1133,7 +1182,6 @@ async function main(argv: readonly string[]): Promise<number> {
       // linked to an item, and is told otherwise.
       setOutput("agent_verification", String(plan.agentVerification && !definitionOnly && (actor === "agent" || workItem !== "")));
       for (const r of plan.reasons) process.stdout.write(`  ${r}\n`);
-      void policy;
       return 0;
     }
 
@@ -1207,7 +1255,7 @@ function gateEvent(): GateEvent {
 async function isSetupGate(ev: GateEvent): Promise<boolean> {
   const repo = process.env["GITHUB_REPOSITORY"];
   const gh = repo !== undefined && repo !== "" ? new GitHub({ repo }) : null;
-  const setupFinished = gh === null ? true : await gh.setupFinished().catch(() => true);
+  const setupFinished = gh === null ? true : await readOrSay("whether setup has finished", () => gh.setupFinished(), true, "It is taken as finished, so this change is held to every gate.");
   if (isSetupChange(ev.headRef, ev.authorIsBot, ev.pr, setupFinished)) return true;
   const queued = queuedPullNumber(ev.headRef);
   if (queued === null || gh === null) return false;
@@ -1406,6 +1454,13 @@ async function gatesRecord(args: Args): Promise<number> {
     } catch (e) {
       process.stdout.write(`could not read the verifier's verdict (${e instanceof Error ? e.message : String(e)})\n`);
     }
+    // The acceptance job looks at what the change made. It stores its own answer; a job that
+    // failed with none stored is the factory's fault, and never a pass.
+    const acceptanceJob = result("acceptance");
+    if (planned("plan-agent") && (acceptanceJob === "failure" || acceptanceJob === "cancelled") && outcome.acceptanceFault === undefined) {
+      const { faultSentence } = await import("./lib/acceptance.js");
+      outcome = { ...outcome, acceptanceFault: faultSentence("its job ended without storing an answer. The factory-gates run on this commit has its log") };
+    }
     const g = agentGate(agent, outcome);
     agent = g.result;
     agentNote = g.note;
@@ -1597,11 +1652,14 @@ async function factoryConfig(): Promise<FactoryConfig> {
 
 /**
  * The factory's one cheap model call, for judging and rewriting text a person
- * will read. Null when the step has no key, in which case text is shown as written.
+ * will read. There is no mode without it: a step with no key is a factory
+ * fault, and the command table stops such a step before it gets here. This
+ * check is the same rule for a caller that skipped the table.
  */
-async function cheapComplete(): Promise<import("./commands/chief-of-staff.js").Complete | null> {
+async function cheapComplete(): Promise<import("./commands/chief-of-staff.js").Complete> {
   const key = process.env["ANTHROPIC_API_KEY"] ?? "";
-  return key === "" ? null : (await import("./commands/chief-of-staff.js")).anthropicComplete(key, modelFor(await factoryConfig(), "judge"));
+  if (key === "") die("the model key (ANTHROPIC_API_KEY) is not set, and this command needs it to judge and shorten the text people read. This step was not given the key, which is a fault in the factory's workflow, not in your repository.");
+  return (await import("./commands/chief-of-staff.js")).anthropicComplete(key, modelFor(await factoryConfig(), "judge"));
 }
 
 function nowIso(): string {
@@ -1720,7 +1778,11 @@ async function budgetState(cfg: FactoryConfig, gh: GitHub): Promise<BudgetState>
  */
 async function chiefOfStaff(cfg: FactoryConfig, gh: GitHub): Promise<{ router?: import("./commands/routing-run.js").Router }> {
   const key = process.env["ANTHROPIC_API_KEY"];
-  if (key === undefined || key === "") return {};
+  if (key === undefined || key === "") {
+    // Only a developer's own machine may go without: inside Actions the command table has already stopped a step with no key.
+    if (process.env["GITHUB_ACTIONS"] === "true") die("the model key (ANTHROPIC_API_KEY) is not set, so requests cannot be routed. This step was not given the key, which is a fault in the factory's workflow.");
+    return {};
+  }
   if (pausedPipelines(await budgetState(cfg, gh)).includes("product_work")) return {};
   const { anthropicComplete } = await import("./commands/chief-of-staff.js");
   const model = modelFor(cfg, "chief_of_staff");
@@ -1739,7 +1801,7 @@ async function chiefOfStaff(cfg: FactoryConfig, gh: GitHub): Promise<{ router?: 
           data: (p) => store.data.read(p),
           repo: () => null,
         }, nowIso());
-        const owners = async (name: string): Promise<string | null> => gh.fileAtRef(`.factory/definition/context/${name}.md`, ref).catch(() => null);
+        const owners = async (name: string): Promise<string | null> => gh.fileAtRef(`.factory/definition/context/${name}.md`, ref).catch(ifBroken("the owners' notes on the product", null, "The note is left out."));
         const note = async (name: string): Promise<string> => {
           const person = await owners(name);
           const a = ctx.notes[name] ?? "";
@@ -1882,7 +1944,7 @@ async function runCommand(second: string | undefined, args: Args, third?: string
           hasTriageReason &&
           spec !== null && typeof spec === "object" && Object.keys(spec).length > 0;
         const { readBrainstorm, conversationSettled } = await import("./commands/brainstorm.js");
-        talked = conversationSettled("queued", await readBrainstorm(new GitHub({ repo: requireRepo() }), workItemId).catch(() => null));
+        talked = conversationSettled("queued", await readBrainstorm(new GitHub({ repo: requireRepo() }), workItemId).catch(ifBroken("the conversation about the request", null, "The request is not treated as already talked through.")));
       }
     }
     // A conflict rebuild: the same change, rebuilt on the current main by the
@@ -1890,7 +1952,7 @@ async function runCommand(second: string | undefined, args: Args, third?: string
     if (args["reason"] === "conflict") pipeline = "conflict";
     if (pipeline === undefined) die("usage: bsf run plan WORK_ITEM [--attempt N] | --pipeline P");
     const attempt = typeof args["attempt"] === "string" ? Number(args["attempt"]) : 1;
-    const cfg: FactoryConfig = await factoryConfig().catch((): FactoryConfig => ({}));
+    const cfg: FactoryConfig = await factoryConfig();
     const plan = planRun({
       pipeline: pipeline as Parameters<typeof planRun>[0]["pipeline"],
       attempt: Number.isInteger(attempt) && attempt > 0 ? attempt : 1,
@@ -1924,7 +1986,9 @@ async function runCommand(second: string | undefined, args: Args, third?: string
     let budgetWait = false;
     if (!plan.escalate && roles.length > 0 && typeof workItemId === "string") {
       const { FactoryStore } = await import("./lib/store.js");
-      const raw = await new FactoryStore(new GitHub({ repo: requireRepo() })).data.readJson<BudgetDoc>(BUDGET_PATH).catch(() => null);
+      // No budget record is a fresh budget. One that is there and cannot be read is not: the step stops
+      // with the error rather than starting with no limit to check against.
+      const raw = await new FactoryStore(new GitHub({ repo: requireRepo() })).data.readJson<BudgetDoc>(BUDGET_PATH);
       const doc = raw !== null && raw.schema === "budget/2" ? raw : null;
       const check = canStart(doc, budgetLimits(cfg), pipeline, nowIso());
       if (!check.ok) {
@@ -1940,7 +2004,7 @@ async function runCommand(second: string | undefined, args: Args, third?: string
     if (!plan.escalate && !budgetWait && plan.attempt === 1 && roles.includes("builder") && typeof workItemId === "string" && args["reason"] !== "conflict") {
       const { FactoryStore, workItemPath } = await import("./lib/store.js");
       const gh = new GitHub({ repo: requireRepo() });
-      const current = await new FactoryStore(gh).get<{ build_anyway?: boolean }>(workItemPath(workItemId), "work-item").catch(() => null);
+      const current = await new FactoryStore(gh).get<{ build_anyway?: boolean }>(workItemPath(workItemId), "work-item").catch(ifBroken("the request's record", null, "The check that the base is red is skipped."));
       if (current !== null && current.build_anyway !== true) {
         const { readBase, baseRedWords } = await import("./commands/base-check.js");
         const base = await readBase(gh);
@@ -1972,12 +2036,12 @@ ${words.reason}. ${words.action}.
       const gh = new GitHub({ repo: requireRepo() });
       const current = await new FactoryStore(gh)
         .get<{ source?: { kind?: string; ref?: string | null } }>(workItemPath(workItemId), "work-item")
-        .catch(() => null);
+        .catch(ifBroken("the request's record", null, "The issue is not told."));
       const issue = Number(/^#(\d+)$/.exec(current?.source?.ref ?? "")?.[1] ?? NaN);
       if (Number.isFinite(issue)) {
         const now = await gh
           .get<{ state?: string; closed_by?: { login?: string } | null }>(`repos/${gh.repo}/issues/${issue}`)
-          .catch(() => null);
+          .catch(ifBroken("the issue's state", null, "The issue is not told."));
         if (now?.state === "closed") {
           closed = true;
           const { stopRequest } = await import("./commands/stop.js");
@@ -2065,7 +2129,7 @@ ${words.reason}. ${words.action}.
     // Where each item came from, read before the drop rewrites it.
     const issues = new Map<string, number>();
     for (const id of items) {
-      const doc = await new FactoryStore(gh).data.readJson<{ source?: { ref?: string | null } }>(`work-items/${id}.json`).catch(() => null);
+      const doc = await new FactoryStore(gh).data.readJson<{ source?: { ref?: string | null } }>(`work-items/${id}.json`).catch(ifBroken("a request's record", null, "Its issue is not told it was dropped."));
       const n = /^#(\d+)$/.exec(doc?.source?.ref ?? "")?.[1];
       if (n !== undefined) issues.set(id, Number(n));
     }
@@ -2172,7 +2236,7 @@ ${words.reason}. ${words.action}.
     if (third === undefined || typeof args["step"] !== "string") die("usage: bsf run fail-step WORK_ITEM --step triage");
     const { failStep } = await import("./commands/run-lifecycle.js");
     const gh = new GitHub({ repo: requireRepo() });
-    // The explainer's one cheap model call; without the key the facts alone are used.
+    // The explainer's one cheap model call. There is no facts-only mode: a step with no key stops.
     const complete = await cheapComplete();
     const r = await failStep({ gh, workItem: third, step: args["step"], runId: process.env["GITHUB_RUN_ID"] ?? "", now: new Date().toISOString(), complete });
     process.stdout.write(`${r.action}: ${r.reason}\n`);
@@ -2204,7 +2268,7 @@ ${words.reason}. ${words.action}.
     if (status === "running" && proven) {
       const item = await new FactoryStore(gh)
         .get<{ request_kind?: string; triage_reason?: unknown }>(workItemPath(third), "work-item")
-        .catch(() => null);
+        .catch(ifBroken("the request's record", null, "The next stage is chosen as if it were not a bug."));
       const nextStage = step === "spec" ? "builder" : item?.request_kind === "bug" && typeof item.triage_reason !== "string" ? "triage" : "spec";
       await setLiveStepForItem(gh, third, nextStage).catch(() => undefined);
     }
@@ -2234,12 +2298,12 @@ ${words.reason}. ${words.action}.
     }
     const gh = new GitHub({ repo: requireRepo() });
     const { itemStatus, retryReviewedItem } = await import("./commands/run-lifecycle.js");
-    const status = await itemStatus(gh, third).catch(() => "");
+    const status = await readOrSay(`the state of ${third}`, () => itemStatus(gh, third), "", "It is not handed on.");
     if (status !== "in_review") {
       setOutput("handed_on", "false");
       return 0;
     }
-    const cfg: FactoryConfig = await factoryConfig().catch((): FactoryConfig => ({}));
+    const cfg: FactoryConfig = await factoryConfig();
     const r = await retryReviewedItem({ gh, workItem: third, maxAttempts: cfg.limits?.retry_cap ?? limit("retry_cap"), now: nowIso });
     process.stdout.write(`${r.kind}: ${r.reason}\n`);
     summary(`### Retry of ${third}\n\n${r.kind === "retried" ? `Started attempt ${String(r.attempt)}: ` : r.kind === "reverified" ? "Verifying again: " : "Nothing to retry: "}${r.reason}.\n`);
@@ -2314,7 +2378,7 @@ ${words.reason}. ${words.action}.
       return 0;
     }
     store.data.unpin();
-    const cfg: FactoryConfig = await factoryConfig().catch((): FactoryConfig => ({}));
+    const cfg: FactoryConfig = await factoryConfig();
     const { withRetries, reportStall, errorLine } = await import("./commands/stall.js");
     const waiting = handoff;
     let r: Awaited<ReturnType<typeof finishRun>>;
@@ -2376,7 +2440,7 @@ ${words.reason}. ${words.action}.
     const { finishRun, provenBuildResult } = await import("./commands/run-lifecycle.js");
     const runIdArg = args["run-id"];
     if (typeof runIdArg !== "string" || runIdArg === "") die("usage: bsf run after-gates WORK_ITEM --run-id R ...");
-    const cfg: FactoryConfig = await factoryConfig().catch((): FactoryConfig => ({}));
+    const cfg: FactoryConfig = await factoryConfig();
     const attempt = typeof args["attempt"] === "string" ? Number(args["attempt"]) : 1;
     const pr = typeof args["pr"] === "string" ? Number(args["pr"]) : 0;
     // 0 hands the run to the gates' own workflow instead of waiting here (fix 6).
@@ -2722,10 +2786,10 @@ async function rederiveMonth(gh: GitHub, store: import("./lib/store.js").Factory
   const found = await corrections(steps, month, async (run) => {
     const list = await gh
       .get<{ artifacts: { name: string; expired: boolean }[] }>(`repos/${gh.repo}/actions/runs/${run}/artifacts?per_page=100`)
-      .catch(() => ({ artifacts: [] }));
+      .catch(ifBroken("the usage artifacts of a run", ({ artifacts: [] }), "Its charges are left out."));
     const out = [];
     for (const a of list.artifacts.filter((x) => !x.expired && x.name.endsWith("-usage"))) {
-      const dir = await deps.artifact(Number(run), a.name).catch(() => null);
+      const dir = await deps.artifact(Number(run), a.name).catch(ifBroken("a run's usage artifact", null, "Its charges are left out."));
       const m = dir === null ? null : meteredFrom(dir);
       if (m !== null) out.push(m);
     }
@@ -2733,7 +2797,7 @@ async function rederiveMonth(gh: GitHub, store: import("./lib/store.js").Factory
   });
   const pipelines = new Map<string, string>();
   for (const c of found.changes) {
-    const dir = await deps.artifact(Number(c.key.split("-")[0]), `budget-${c.key}`).catch(() => null);
+    const dir = await deps.artifact(Number(c.key.split("-")[0]), `budget-${c.key}`).catch(ifBroken("a budget artifact", null, "Its pipeline is not corrected."));
     const file = dir === null ? null : join(dir, "measure.json");
     if (file === null || !existsSync(file)) continue;
     const m = JSON.parse(readFileSync(file, "utf8")) as { pipeline?: string };
@@ -2774,7 +2838,8 @@ async function rederiveMonth(gh: GitHub, store: import("./lib/store.js").Factory
 async function stepRecords<T extends { readonly at: string; readonly cost_usd: number }>(store: import("./lib/store.js").FactoryStore): Promise<(T & { readonly path: string })[]> {
   const out: (T & { path: string })[] = [];
   for (const path of (await store.data.list("steps/")).filter((n) => n.endsWith(".json"))) {
-    const d = await store.data.readJson<T>(path).catch(() => null);
+    // A record that cannot be read stops the step: leaving it out would understate what was spent.
+    const d = await store.data.readJson<T>(path);
     if (d !== null && typeof d.cost_usd === "number" && typeof d.at === "string") out.push({ ...d, path });
   }
   return out;
@@ -2836,7 +2901,8 @@ async function budgetMinutesCommand(): Promise<number> {
   let used = 0;
   await store.data.pin();
   for (const n of (await store.data.list("steps/")).filter((x) => x.endsWith(".json"))) {
-    const d = await store.data.readJson<{ at?: string; billed_minutes?: number }>(n).catch(() => null);
+    // A record that cannot be read stops this count: leaving it out would under-count the minutes used.
+    const d = await store.data.readJson<{ at?: string; billed_minutes?: number }>(n);
     if (d !== null && typeof d.at === "string" && d.at.startsWith(month) && typeof d.billed_minutes === "number") used += d.billed_minutes;
   }
   const limit = cfg.budget?.monthly_actions_minutes ?? null;
@@ -2886,7 +2952,8 @@ async function budgetStatusCommand(): Promise<number> {
 /** Whether the budget has room for a sandbox amendment's largest step: one setup round. */
 async function amendmentFits(gh: GitHub, cfg: Awaited<ReturnType<typeof factoryConfig>>): Promise<{ ok: boolean; reason: string }> {
   const { FactoryStore } = await import("./lib/store.js");
-  const raw = await new FactoryStore(gh).data.readJson<BudgetDoc>(BUDGET_PATH).catch(() => null);
+  // A budget record that is there and cannot be read stops the step; it is never read as "no spend yet".
+  const raw = await new FactoryStore(gh).data.readJson<BudgetDoc>(BUDGET_PATH);
   const doc = raw !== null && raw.schema === "budget/2" ? raw : null;
   return canStart(doc, budgetLimits(cfg), "setup", nowIso());
 }
@@ -3365,7 +3432,7 @@ async function liveCommand(second: string | undefined, args: Args): Promise<numb
     const workItem = typeof args["work-item"] === "string" && args["work-item"] !== "" ? args["work-item"] : null;
     const pr = typeof args["pr"] === "string" && /^\d+$/.test(args["pr"]) ? Number(args["pr"]) : null;
     let sha = live.liveCommit(process.env, (p) => read(p, "utf8"));
-    if (pr !== null) sha = (await (await gh()).get<{ head: { sha: string } }>(`repos/${repo}/pulls/${pr}`).catch(() => null))?.head.sha ?? sha;
+    if (pr !== null) sha = (await (await gh()).get<{ head: { sha: string } }>(`repos/${repo}/pulls/${pr}`).catch(ifBroken("the pull request's head commit", null, "The commit from the job's environment is used.")))?.head.sha ?? sha;
     // The reporter starts before the work item is fetched, so the issue is
     // looked up when it is first needed.
     const { issueOfWorkItem } = await import("./commands/brainstorm.js");
@@ -3452,7 +3519,7 @@ async function liveCommand(second: string | undefined, args: Args): Promise<numb
                   return id;
                 }
                 const mark = live.STATUS_MARK(workItem ?? "");
-                const existing = (await client.get<{ id: number; body?: string }[]>(`repos/${repo}/issues/${issue}/comments?per_page=100`).catch(() => [])).find((c) =>
+                const existing = (await client.get<{ id: number; body?: string }[]>(`repos/${repo}/issues/${issue}/comments?per_page=100`).catch(ifBroken("the comments on the issue", [], "A second status comment may be posted."))).find((c) =>
                   (c.body ?? "").startsWith(mark),
                 );
                 if (existing !== undefined) {
@@ -3544,8 +3611,8 @@ async function liveCommand(second: string | undefined, args: Args): Promise<numb
   if (second !== "start") die("usage: bsf live start --role R [--work-item WI] [--cap-credits N] [--attempt N] [--pr N] | bsf live stop [--outcome success|neutral]");
   const key = process.env["FACTORY_APP_PRIVATE_KEY"] ?? "";
   if (key === "" || (process.env["FACTORY_APP_CLIENT_ID"] ?? "") === "" || typeof args["role"] !== "string") {
-    say("the live reporter needs --role, FACTORY_APP_CLIENT_ID and FACTORY_APP_PRIVATE_KEY; this step runs without it");
-    return 0;
+    // No quiet carry-on: a run without its live reporter shows nobody what it is doing, and nobody would know why.
+    die("the live reporter cannot start: it needs --role, FACTORY_APP_CLIENT_ID and FACTORY_APP_PRIVATE_KEY, and at least one is missing. The live reporter is how a person watches a run, so this step must be given all three.");
   }
   mkdir(dir, { recursive: true });
   for (const f of [pidFile, stopFile, doneFile, stateFile]) rm(f, { force: true });
@@ -3613,7 +3680,7 @@ async function watchCommand(target: string | undefined, args: Args): Promise<num
     return all;
   };
   const waitsOnChecks = (at: Awaited<ReturnType<typeof where>>): boolean => at.pull?.state === "open" && (at.status === "in_review" || at.status === "escalated");
-  const latestRun = async (): Promise<string | undefined> => (await store.get<{ runs?: string[] }>(workItemPath(found), "work-item").catch(() => null))?.runs?.at(-1);
+  const latestRun = async (): Promise<string | undefined> => (await store.get<{ runs?: string[] }>(workItemPath(found), "work-item").catch(ifBroken("the request's record", null, "No run is shown for it.")))?.runs?.at(-1);
   const findItem = async (): Promise<string | null> => {
     if (target.startsWith("wi_")) return target;
     const n = Number(target.replace(/^#/, ""));
@@ -3622,12 +3689,12 @@ async function watchCommand(target: string | undefined, args: Args): Promise<num
     const byIssue = ledger.open.find((o) => o.source_ref === `#${n}`);
     if (byIssue !== undefined) return byIssue.work_item;
     // Not an open issue's number: an Actions run id, or a finished request.
-    for (const p of (await store.data.list("live/").catch(() => [] as readonly string[])).filter((x) => x.endsWith(".json"))) {
-      const rec = await store.data.readJson<Rec>(p).catch(() => null);
+    for (const p of (await store.data.list("live/").catch(ifBroken("the list of live runs", [] as readonly string[], "The run is not found by number."))).filter((x) => x.endsWith(".json"))) {
+      const rec = await store.data.readJson<Rec>(p).catch(ifBroken("a live run's record", null, "That run is skipped."));
       if (rec?.actions_run === n && rec.work_item !== undefined) return rec.work_item;
     }
     for (const r of [...ledger.recent].reverse()) {
-      const doc = await store.data.readJson<{ source?: { ref?: string } }>(workItemPath(r.work_item)).catch(() => null);
+      const doc = await store.data.readJson<{ source?: { ref?: string } }>(workItemPath(r.work_item)).catch(ifBroken("a request's record", null, "That request is skipped."));
       if (doc?.source?.ref === `#${n}`) return r.work_item;
     }
     return null;
@@ -3648,7 +3715,7 @@ async function watchCommand(target: string | undefined, args: Args): Promise<num
         // A run parked on the gates has finished its own steps: what is
         // happening now is on the pull request's checks.
         if (run === undefined || (await store.data.read(handoffPath(run))) !== null) return null;
-        return store.get<Rec>(livePath(run), "live").catch(() => null);
+        return store.get<Rec>(livePath(run), "live").catch(ifBroken("the run's live record", null, "No live state is shown."));
       },
       pullChecks: async () => {
         const at = await where();
@@ -3656,7 +3723,7 @@ async function watchCommand(target: string | undefined, args: Args): Promise<num
       },
       check: (id) => gh.get(`repos/${gh.repo}/check-runs/${id}`),
       conversation: async () => {
-        const item = await store.get<{ source?: { ref?: string | null }; pipeline?: string }>(workItemPath(found), "work-item").catch(() => null);
+        const item = await store.get<{ source?: { ref?: string | null }; pipeline?: string }>(workItemPath(found), "work-item").catch(ifBroken("the request's record", null, "No conversation is shown."));
         const n = /^#(\d+)$/.exec(item?.source?.ref ?? "")?.[1];
         if (n === undefined || item?.pipeline !== "product_work") return [];
         const { conversationFeed } = await import("./commands/talk-feed.js");
@@ -4050,7 +4117,7 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
     if (loaded.kind !== "ok") die("no usable sandbox here");
     const { readFileSync: readSync } = await import("node:fs");
     const env = JSON.parse(readSync(0, "utf8")) as Record<string, string>;
-    const { controlHandler, runHandler, serveControl, CONTROL_PORT } = await import("./commands/sandbox-settings.js");
+    const { appLogHandler, controlHandler, runHandler, serveControl, CONTROL_PORT } = await import("./commands/sandbox-settings.js");
     const workspace = typeof args["workspace"] === "string" ? args["workspace"] : process.cwd();
     const infoFile = typeof args["info-file"] === "string" ? args["info-file"] : "/tmp/gh-aw/agent/bsf/app.json";
     const blob = process.env["FACTORY_SANDBOX_ENV"];
@@ -4058,6 +4125,7 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
       typeof args["port"] === "string" ? Number(args["port"]) : CONTROL_PORT,
       controlHandler({ manifest: loaded.manifest, workspace, env, infoFile, ...(blob === undefined ? {} : { secretBlob: blob }) }),
       runHandler({ manifest: loaded.manifest, workspace, env, ...(blob === undefined ? {} : { secretBlob: blob }) }),
+      appLogHandler(blob === undefined ? {} : { secretBlob: blob }),
     );
     return await new Promise<number>(() => undefined);
   }
@@ -4088,7 +4156,12 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
     const { appLogFor } = await import("./commands/sandbox.js");
     const { tmpdir } = await import("node:os");
     const lines =typeof args["lines"] === "string" ? Number(args["lines"]) : 300;
-    const text = appLogFor(join(process.env["RUNNER_TEMP"] ?? tmpdir(), "bsf-app", "app.log"), process.env["FACTORY_SANDBOX_ENV"] ?? "", lines);
+    let text = appLogFor(join(process.env["RUNNER_TEMP"] ?? tmpdir(), "bsf-app", "app.log"), process.env["FACTORY_SANDBOX_ENV"] ?? "", lines);
+    if (text === null) {
+      // Inside the agent's container the log is not on this disk: it is on the runner. Ask the runner's controller for it.
+      const { askAppLog, controlUrl } = await import("./commands/sandbox-settings.js");
+      text = await askAppLog(controlUrl(), lines);
+    }
     if (text === null) {
       process.stdout.write("no app log on this runner\n");
       return 0;
@@ -4208,38 +4281,20 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
     return 0;
   }
   if (second === "check") {
-    const file = typeof args["file"] === "string" ? args["file"] : undefined;
-    const loaded = file === undefined ? loadManifest(process.cwd()) : loadManifestAt(file);
-    if (loaded.kind !== "ok") {
-      process.stderr.write(loaded.kind === "missing" ? "no sandbox manifest\n" : `invalid:\n  ${loaded.errors.join("\n  ")}\n`);
+    const { sandboxCheck } = await import("./commands/sandbox-check.js");
+    const checked = sandboxCheck({
+      file: typeof args["file"] === "string" ? args["file"] : undefined,
+      envNames: typeof args["env-names"] === "string" ? args["env-names"] : undefined,
+    });
+    if (checked.tier === undefined) {
+      process.stderr.write(checked.problems[0] === "there is no sandbox manifest" ? "no sandbox manifest\n" : `invalid:\n  ${checked.problems.join("\n  ")}\n`);
       return 1;
     }
-    const { bootProblems, staticRecipeProblems } = await import("./commands/boot-checks.js");
-    const { pastedSecrets } = await import("./lib/placeholders.js");
-    const { parseDotenv } = await import("./commands/sandbox.js");
-    const workspace = process.cwd();
-    const envNamesFile = typeof args["env-names"] === "string" ? args["env-names"] : undefined;
-    const secretMap: Record<string, string> = process.env["FACTORY_SANDBOX_ENV"]
-      ? parseDotenv(process.env["FACTORY_SANDBOX_ENV"])
-      : {};
-    if (envNamesFile !== undefined && existsSync(envNamesFile)) {
-      for (const line of readFileSync(envNamesFile, "utf8").split(/\r?\n/)) {
-        const name = line.trim();
-        if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && secretMap[name] === undefined) {
-          // Placeholder non-machine-only marker so local pre-flight can verify key utilization without secret values.
-          secretMap[name] = "__present_in_sandbox_env__";
-        }
-      }
-    }
-    const problems =
-      Object.keys(secretMap).length > 0
-        ? bootProblems(loaded.manifest, workspace, secretMap)
-        : [...pastedSecrets(loaded.manifest.env), ...staticRecipeProblems(loaded.manifest, workspace)];
-    if (problems.length > 0 && args["schema-only"] !== true) {
-      process.stderr.write(`sandbox manifest failed pre-flight checks (${problems.length}):\n  - ${problems.join("\n  - ")}\n`);
+    if (!checked.ok && args["schema-only"] !== true) {
+      process.stderr.write(`sandbox manifest failed pre-flight checks (${checked.problems.length}):\n  - ${checked.problems.join("\n  - ")}\n`);
       return 1;
     }
-    process.stdout.write(`valid sandbox manifest, tier ${loaded.manifest.tier}\n`);
+    process.stdout.write(`valid sandbox manifest, tier ${checked.tier}\n`);
     return 0;
   }
   if (second === "trial") {
@@ -4319,7 +4374,8 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
     const candidate = loadManifestAt(candidatePath);
     if (candidate.kind !== "ok") die(`the amended manifest is not valid: ${candidate.kind}`);
     const main = typeof mainPath === "string" ? loadManifestAt(mainPath) : ({ kind: "missing" } as const);
-    const policy = await loadPolicy(new DiskLoader(trustedRoot() ?? process.cwd())).catch(() => null);
+    // Without the policy the sandbox's repairs are reviewed by a person, never merged by themselves.
+    const policy = await loadPolicy(new DiskLoader(trustedRoot() ?? process.cwd())).catch(ifBroken("the repository's policy", null, "Sandbox repairs wait for a person to review them."));
     let amend: import("./commands/sandbox-land.js").AmendRequest;
     try {
       amend = JSON.parse(amendRaw) as import("./commands/sandbox-land.js").AmendRequest;
@@ -4348,7 +4404,7 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
           }
           const s = sandboxSettings(yaml);
           return {
-            mode: s.amendmentsAutoMerge ? (policy?.sandbox_repairs ?? "automatic") : ("reviewed" as const),
+            mode: s.amendmentsAutoMerge && policy !== null ? (policy.sandbox_repairs ?? "automatic") : ("reviewed" as const),
             openNetwork: s.openNetwork,
             secretsGuard: s.secretsGuard,
           };
@@ -4779,6 +4835,17 @@ function schemaSurfaceCommand(args: Args): number {
   const live = surfaceForDirectory(SCHEMA_DIR);
 
   if (args["freeze"] === true) {
+    // Re-freezing is how a breaking change would get past CI, so it is refused
+    // unless the schema's major was raised and a migration was registered.
+    if (existsSync(frozenPath)) {
+      const drift = compareSurface(readFrozen(frozenPath).surface, live);
+      const uncovered = uncoveredBreaking(readFrozen(frozenPath).surface, live, drift, MIGRATIONS);
+      if (uncovered.length > 0) {
+        process.stderr.write(freezeRefusal(uncovered));
+        setOutput("breaking", String(uncovered.length));
+        return 1;
+      }
+    }
     const at = new Date().toISOString().slice(0, 10);
     writeFrozen(frozenPath, live, at);
     const files = Object.keys(live).length;
@@ -4789,8 +4856,11 @@ function schemaSurfaceCommand(args: Args): number {
   if (!existsSync(frozenPath)) {
     die(`${frozenPath} does not exist; run bsf schema-surface --freeze once to record the frozen shape`);
   }
-  const drift = compareSurface(readFrozen(frozenPath).surface, live);
-  const breaking = drift.filter((d) => d.kind === "breaking");
+  const frozen = readFrozen(frozenPath).surface;
+  const drift = compareSurface(frozen, live);
+  const breaking = uncoveredBreaking(frozen, live, drift, MIGRATIONS);
+  const migrated = drift.filter((d) => d.kind === "breaking" && !breaking.includes(d));
+  for (const d of migrated) process.stdout.write(`migrated  ${d.file}${d.pointer} ${d.what} (major raised, migration registered)\n`);
   const widening = drift.filter((d) => d.kind === "widening");
   const additive = drift.filter((d) => d.kind === "additive");
 
@@ -4918,14 +4988,8 @@ async function fetchWorkItemCommand(id: string | undefined, args: Args): Promise
 
 /** What the spec gate checks against: the default branch's policy, and the checkout the spec was researched in. */
 async function specGate(args: Args): Promise<Omit<SpecGateInput, "spec">> {
-  const policy = await loadPolicy(new DiskLoader(process.cwd())).catch(() => null);
-  const pipeline = typeof args["pipeline"] === "string" ? args["pipeline"] : "product_work";
-  return {
-    root: process.env["GITHUB_WORKSPACE"] ?? process.cwd(),
-    protectedPaths: policy?.paths.protected ?? [".github/workflows/**"],
-    pipelineExclusions: policy?.protected_files?.exclude[pipeline] ?? [],
-    pipeline,
-  };
+  const { specGateFor } = await import("./commands/spec-check.js");
+  return specGateFor(typeof args["pipeline"] === "string" ? args["pipeline"] : undefined);
 }
 
 /** Whether this job's agent stopped on budget, in which case what it half wrote is not applied. */
@@ -4941,11 +5005,15 @@ async function writeSpecCommand(id: string | undefined, args: Args): Promise<num
   if (id === undefined || typeof from !== "string") die("usage: bsf write-spec ID --from PATH");
   if (await stoppedOnBudget("spec")) return 0;
   const r = await writeSpec(new GitHub({ repo: requireRepo() }), id, from, nowIso(), await specGate(args));
-  process.stdout.write(`spec stored on ${r.id}\n`);
+  process.stdout.write(
+    r.held === true
+      ? `${r.id} waits for the person: the plan raised conflicts with the repository's own rules, and they were asked about them\n`
+      : `spec stored on ${r.id}\n`,
+  );
   return 0;
 }
 
-/** The same gate write-spec applies, run by the spec agent on its own draft so it can fix what fails. */
+/** The same gate write-spec applies, run on a draft so what fails can be fixed. */
 async function specCheckCommand(args: Args): Promise<number> {
   const file = args["file"];
   if (typeof file !== "string") die("usage: bsf spec check --file PATH [--pipeline P]");
@@ -4956,33 +5024,15 @@ async function specCheckCommand(args: Args): Promise<number> {
     process.stderr.write(`${file} is not JSON: ${(e as Error).message}\n`);
     return 1;
   }
-  // The shape first: write-spec stores the spec on the work item, whose
-  // schema allows exactly the documented fields. An agent that passed the
-  // gate but added a field lost the run at the store step.
-  const { validate } = await import("./lib/schema.js");
-  const stub = {
-    schema: "work-item/1",
-    id: "wi_00000000000000000000000000",
-    created_at: "2000-01-01T00:00:00Z",
-    source: { kind: "dashboard", actor: "check" },
-    trigger_class: "request",
-    pipeline: "product_work",
-    title: "check",
-    body: "",
-    priority: "normal",
-    fingerprint: `sha256:${"0".repeat(64)}`,
-    status: "running",
-    runs: [],
-    pr: null,
-    parent: null,
-    related: [],
-    spec,
-  };
-  const shape = validate("work-item", stub);
-  const shapeProblems = shape.ok ? [] : shape.errors.filter((e) => e.path.startsWith("/spec") && !/must be null|must match exactly one schema/.test(e.message)).map((e) => `${e.path}: ${e.message}`);
-  const problems = [...shapeProblems, ...specProblems({ ...(await specGate(args)), spec })];
+  const { specCheckProblems } = await import("./commands/spec-check.js");
+  const problems = await specCheckProblems(spec, typeof args["pipeline"] === "string" ? args["pipeline"] : undefined);
   if (problems.length === 0) {
-    process.stdout.write("the spec passes the gate\n");
+    const raised = Array.isArray(spec.conflicts) ? spec.conflicts.length : 0;
+    process.stdout.write(
+      raised === 0
+        ? "the spec passes the gate\n"
+        : `the spec passes the gate. It raises ${raised} conflict(s), so the build will not start until the person who asked answers\n`,
+    );
     return 0;
   }
   process.stderr.write(`the spec would be rejected:\n  - ${problems.join("\n  - ")}\n`);
@@ -5017,8 +5067,8 @@ async function writeTriageCommand(id: string | undefined, args: Args): Promise<n
 
 /** The previous attempt's gate failures, which after-gates stored on the data ref. Writes nothing when there are none. */
 async function fetchGateFailuresCommand(id: string | undefined, args: Args): Promise<number> {
-  if (id === undefined) die("usage: bsf fetch-gate-failures WORK_ITEM --out PATH");
-  const out = requireOut(args, "usage: bsf fetch-gate-failures WORK_ITEM --out PATH");
+  if (id === undefined) die("usage: bsf fetch-gate-failures WORK_ITEM --out PATH [--files-dir DIR]");
+  const out = requireOut(args, "usage: bsf fetch-gate-failures WORK_ITEM --out PATH [--files-dir DIR]");
   const { FactoryStore } = await import("./lib/store.js");
   const { gateFailuresPath } = await import("./commands/run-lifecycle.js");
   const text = await new FactoryStore(new GitHub({ repo: requireRepo() })).data.read(gateFailuresPath(id));
@@ -5027,9 +5077,48 @@ async function fetchGateFailuresCommand(id: string | undefined, args: Args): Pro
     return 0;
   }
   mkdirSync(dirname(out), { recursive: true });
-  writeFileSync(out, text);
+  let record = text;
+  // The captures the acceptance judge said no to, so the builder can look at them.
+  if (typeof args["files-dir"] === "string" && args["files-dir"] !== "") {
+    const { withCaptureFiles } = await import("./commands/acceptance.js");
+    const { MEDIA_REF } = await import("./lib/dataref.js");
+    const media = new FactoryStore(new GitHub({ repo: requireRepo() }), MEDIA_REF);
+    const filesDir = args["files-dir"];
+    const made = await withCaptureFiles(
+      text,
+      filesDir,
+      async (commit, path) => {
+        const b64 = await media.data.readBase64At(commit, path);
+        return b64 === null ? null : Buffer.from(b64, "base64");
+      },
+      (path, bytes) => {
+        mkdirSync(dirname(path), { recursive: true });
+        writeFileSync(path, bytes);
+      },
+    );
+    record = made.text;
+    if (made.wrote.length > 0) process.stdout.write(`${made.wrote.length} capture file(s) -> ${filesDir}\n`);
+    if (made.missed.length > 0) process.stdout.write(`could not fetch: ${made.missed.join(", ")}\n`);
+  }
+  writeFileSync(out, record);
   process.stdout.write(`${id}'s gate failures -> ${out}\n`);
   return 0;
+}
+
+/** `bsf acceptance`: the judge for a work item's commit, with the factory's key and the acceptance model. */
+async function acceptanceCliCommand(args: Args): Promise<number> {
+  const { acceptanceCommand } = await import("./commands/acceptance.js");
+  const { anthropicComplete } = await import("./commands/chief-of-staff.js");
+  const cfg = await factoryConfig();
+  const model = modelFor(cfg, "acceptance");
+  const key = process.env["ANTHROPIC_API_KEY"] ?? "";
+  return acceptanceCommand(args, {
+    gh: new GitHub({ repo: requireRepo() }),
+    root: process.cwd(),
+    now: nowIso(),
+    model,
+    complete: key === "" ? null : anthropicComplete(key, model),
+  });
 }
 
 async function fetchArtifactCommand(name: string | undefined, args: Args): Promise<number> {
@@ -5072,9 +5161,10 @@ async function reportCommand(second: string | undefined, args: Args): Promise<nu
       gh, dir, role, workItem, attempt: Number.isInteger(attempt) && attempt > 0 ? attempt : 1, now: nowIso(),
       ...(typeof args["commit"] === "string" && args["commit"] !== "" ? { commit: args["commit"] } : {}),
       ...(notes.length === 0 ? {} : { notes }),
-      complete: await cheapComplete(),
     });
     if (r === null) {
+      // Not a silent skip: nothing is stored, so the PR will show nothing from this step, and the log says so.
+      factoryBroke(`the ${role} wrote no report in ${dir}, so the PR has nothing from it. Its instructions ask for a report every time it works; if it stopped on purpose (nothing to change, or its budget ran out) its own stop line says so.`);
       process.stdout.write(`the ${role} wrote no report\n`);
       return 0;
     }
@@ -5343,7 +5433,7 @@ async function gatesTests(args: Args): Promise<number> {
     // manifest is a real failure: a change would merge with no tests run.
     const { missingManifestTests } = await import("./commands/tests-gate.js");
     // Unknown counts as finished: a gate that cannot tell does not pass for want of a sandbox.
-    const setupDone = await gh.setupFinished().catch(() => true);
+    const setupDone = await readOrSay("whether setup has finished", () => gh.setupFinished(), true, "It is taken as finished, so a missing sandbox fails this gate.");
     const verdict = missingManifestTests(setupDone);
     process.stdout.write(`${verdict.summary}\n`);
     await maybeReportCheck(args, verdict.conclusion, verdict.title, verdict.summary, "factory/gate-tests");

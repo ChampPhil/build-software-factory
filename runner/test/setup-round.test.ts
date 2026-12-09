@@ -135,7 +135,7 @@ describe("checkRound", () => {
         why: "the home page",
       }],
     })));
-    writeReport(dir, { schema: "pr-report/1", summary: ["s"], blocks: [] });
+    writeReport(dir, { schema: "pr-report/2", summary: ["s"], blocks: [] });
     const clicked = checkRound("recipe", dir, { root: dir, saved: [journey], skippedSignIn: [] });
     expect(clicked.ok).toBe(true);
   });
@@ -163,7 +163,7 @@ describe("checkRound", () => {
 
     it("is refused when it does not match the schema, with what is wrong", () => {
       const dir = recipeRound();
-      writeReport(dir, { schema: "pr-report/1", summary: ["s"], blocks: "not a list" });
+      writeReport(dir, { schema: "pr-report/2", summary: ["s"], blocks: "not a list" });
       const result = check(dir);
       expect(result.ok).toBe(false);
       if (!result.ok) expect(result.problems.join("\n")).toMatch(/report\/report\.json cannot be used/);
@@ -171,7 +171,7 @@ describe("checkRound", () => {
 
     it("accepts a focus item written as one sentence, which a model sometimes does", () => {
       const dir = recipeRound();
-      writeReport(dir, { schema: "pr-report/1", summary: ["s"], blocks: [], focus: ["The Stripe stub fakes every charge. Nothing real is billed.", "Resend is inert."] });
+      writeReport(dir, { schema: "pr-report/2", summary: ["s"], blocks: [], focus: ["The Stripe stub fakes every charge. Nothing real is billed.", "Resend is inert."] });
       expect(check(dir).ok).toBe(true);
     });
 

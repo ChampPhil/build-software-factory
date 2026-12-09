@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isConfirmed, runAction, sweep, type HeldData } from "../lib/optimistic";
+import { isConfirmed, labelKey, labelsShown, oppositeKey, REFRESH_GRACE_MS, runAction, sweep, type HeldData } from "../lib/optimistic";
 
 const data = (over: Partial<HeldData> = {}): HeldData => ({ pulls: [], issues: [], open: [], pendingCandidates: [], ...over });
 
@@ -120,5 +120,50 @@ describe("every action on a request shows done at once", () => {
       });
     }
     expect(missing).toEqual([]);
+  });
+});
+
+describe("every action the dashboard offers has a held key the records can confirm", () => {
+  it("shows a label change at once, and confirms it when the issue agrees", () => {
+    const issue = (labels: string[]) => ({ number: 7, labels: labels.map((name) => ({ name })) });
+    expect(isConfirmed(labelKey("added", 7, "bug"), data({ issues: [issue([])] }))).toBe(false);
+    expect(isConfirmed(labelKey("added", 7, "bug"), data({ issues: [issue(["bug"])] }))).toBe(true);
+    expect(isConfirmed(labelKey("removed", 7, "factory:accept"), data({ issues: [issue(["factory:accept"])] }))).toBe(false);
+    expect(isConfirmed(labelKey("removed", 7, "factory:accept"), data({ issues: [issue([])] }))).toBe(true);
+    expect(isConfirmed(labelKey("added", 7, "bug"), data({ issues: null }))).toBe(false);
+  });
+  it("lays held label changes over the records, the later action winning", () => {
+    expect(labelsShown(["a", "b"], 7, { [labelKey("removed", 7, "a")]: 1 })).toEqual(["b"]);
+    expect(labelsShown(["a"], 7, { [labelKey("added", 7, "c")]: 1 })).toEqual(["a", "c"]);
+    expect(labelsShown(["a"], 7, { [labelKey("removed", 7, "a")]: 1, [labelKey("added", 7, "a")]: 2 })).toEqual(["a"]);
+    expect(labelsShown(["a"], 8, { [labelKey("removed", 7, "a")]: 1 })).toEqual(["a"]);
+  });
+  it("knows which key a new one cancels", () => {
+    expect(oppositeKey("label-added:7:bug")).toBe("label-removed:7:bug");
+    expect(oppositeKey("label-removed:7:bug")).toBe("label-added:7:bug");
+    expect(oppositeKey("pr-gone:3")).toBeNull();
+  });
+  it("confirms a move when the request sits in that kind of work", () => {
+    const open = (pipeline: string) => [{ work_item: "wi_1", status: "queued", pipeline }];
+    expect(isConfirmed("moved:wi_1:hardening", data({ open: open("product_work") }))).toBe(false);
+    expect(isConfirmed("moved:wi_1:hardening", data({ open: open("hardening") }))).toBe(true);
+    expect(isConfirmed("moved:wi_1:hardening", data({ open: [] }))).toBe(true);
+  });
+  it("holds an approval or a request for changes until the pull request is no longer open", () => {
+    expect(isConfirmed("approved:4", data({ pulls: [{ number: 4 }] }))).toBe(false);
+    expect(isConfirmed("approved:4", data({ pulls: [] }))).toBe(true);
+    expect(isConfirmed("changes-requested:4", data({ pulls: [{ number: 4 }] }))).toBe(false);
+  });
+  it("settles goals and runs on the first fresh read after they were sent, not before", () => {
+    const sent = 1_000_000;
+    for (const key of ["goal-added:lane:text: with colon", "goal-removed:g1", "run-cancel:9", "run-rerun:9", "run-start:x.yml"]) {
+      expect(isConfirmed(key, data({ refreshedAt: null }), sent)).toBe(false);
+      expect(isConfirmed(key, data({ refreshedAt: sent }), sent)).toBe(false);
+      expect(isConfirmed(key, data({ refreshedAt: sent + REFRESH_GRACE_MS }), sent)).toBe(true);
+    }
+  });
+  it("sweep drops settled keys and keeps the rest, never by time alone", () => {
+    const r = sweep({ "run-cancel:9": 1000, "pr-gone:5": 1000 }, 1000 + 60_000, data({ pulls: [{ number: 5 }], refreshedAt: 1000 + 5000 }));
+    expect(Object.keys(r.held)).toEqual(["pr-gone:5"]);
   });
 });

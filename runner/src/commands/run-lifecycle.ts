@@ -6,6 +6,7 @@ import { BUDGET_REASON, BUDGET_REMEDY, budgetComment, budgetGateReason, budgetRe
 import { closePullWithReason, notFound } from "../lib/github.js";
 import { runId as newRunId } from "../lib/ids.js";
 import { FactoryStore, LEDGER, json, livePath, runPath, workItemPath, type Ledger } from "../lib/store.js";
+import { readOrSay, ifBroken } from "../lib/factory-fault.js";
 import { appendTurn } from "./brainstorm.js";
 import { reportsHolding } from "./sandbox-reports.js";
 import type { GitHub } from "../lib/github.js";
@@ -17,8 +18,9 @@ import {
 import { GATE_CHECKS, GATES_CHECK } from "./gates-run.js";
 import { ulidTime } from "./intake-run.js";
 import { clearRepoBlockOnStart, coversRepo, explainFailure, gatherEvidence, kindOfWho, setRepoBlock, type Explanation, type FailureEvidence } from "./explain-failure.js";
+import { acceptanceSection, type AcceptanceSection } from "../lib/acceptance.js";
 import type { Complete } from "./chief-of-staff.js";
-import { agentGate, failureKind, verifierOutcome, type VerifierOutcome } from "./verdict.js";
+import { agentGate, failureKind, verifierOutcomeOrFault, type VerifierOutcome } from "./verdict.js";
 import { LIMITS, limit } from "../lib/limits.js";
 
 /**
@@ -239,6 +241,8 @@ export interface VerifierSection {
     readonly observed: string;
     readonly evidence?: readonly { readonly file: string; readonly url: string; readonly text?: string }[];
   }[];
+  /** What the acceptance judge said no to, with the captures; `gateFailures` writes it as a section of its own. */
+  readonly acceptance?: AcceptanceSection;
 }
 
 /**
@@ -253,12 +257,14 @@ export interface VerifierSection {
 export function verifierSection(repo: string, outcome: VerifierOutcome): VerifierSection | null {
   if (outcome.stored === null || outcome.verdict === null) return null;
   const stored = outcome.stored;
+  const acceptance = acceptanceSection(outcome.acceptance);
   const link = (file: string): string => {
     const path = `${stored.media_prefix}/${file}`.split("/").map(encodeURIComponent).join("/");
     return `https://github.com/${repo}/blob/${stored.media_commit ?? "HEAD"}/${path}?raw=true`;
   };
   return {
     verdict: outcome.verdict,
+    ...(acceptance === null ? {} : { acceptance }),
     findings: outcome.findings.map((f) => ({
       check: f.check,
       ...(f.route === undefined ? {} : { route: f.route }),
@@ -298,7 +304,11 @@ export function failureEntry(workItem: string, attempt: number, head: string, at
     gates: checks
       .filter((c) => c.name.startsWith("factory/") && c.conclusion !== "success" && c.conclusion !== "neutral" && c.conclusion !== "skipped")
       .map((c) => ({ check: c.name, title: c.title })),
-    findings: (verifier?.findings ?? []).map((f) => ({ check: f.check, ...(f.route === undefined ? {} : { route: f.route }), observed: f.observed })),
+    findings: [
+      ...(verifier?.findings ?? []).map((f) => ({ check: f.check, ...(f.route === undefined ? {} : { route: f.route }), observed: f.observed })),
+      // What the acceptance judge said no to counts like any finding, so the same one failing again is noticed.
+      ...(verifier?.acceptance?.items ?? []).map((i) => ({ check: `${i.surface === "" ? "" : `${i.surface}: `}${i.what}`, ...(i.where === undefined ? {} : { route: i.where }), observed: i.what })),
+    ],
   };
 }
 
@@ -327,11 +337,14 @@ export function gateFailures(
   now: string,
   extra: { readonly verifier?: VerifierSection | null; readonly history?: readonly FailureHistoryEntry[]; readonly finalAttempt?: boolean; readonly repeated?: readonly { readonly check: string; readonly route?: string; readonly observed: string }[] } = {},
 ): unknown {
+  // The acceptance section stands on its own in the file: the builder reads it apart from the verifier's findings.
+  const { acceptance, ...verifier } = extra.verifier ?? { acceptance: undefined };
   return {
     head_sha: headSha,
     attempt,
     recorded_at: now,
-    ...(extra.verifier == null ? {} : { verifier: extra.verifier }),
+    ...(extra.verifier == null ? {} : { verifier }),
+    ...(acceptance === undefined ? {} : { acceptance }),
     ...(extra.history === undefined || extra.history.length === 0 ? {} : { history: extra.history }),
     ...(extra.repeated === undefined || extra.repeated.length === 0
       ? {}
@@ -397,6 +410,11 @@ export interface AfterGatesReport {
   readonly reason: string;
   readonly pr: number | null;
   readonly attempt: number;
+  /**
+   * With `reverify`: the verifier did run, but its verdict is older than this attempt. The
+   * builder changed no code, only what it showed, so the same commit is judged again.
+   */
+  readonly rejudge?: true;
 }
 
 /**
@@ -468,10 +486,10 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
   // Finishing is the hand-over: settling cost, writing the record, starting the next step.
   const handedAt = opts.now();
   await setPhase(opts.gh, opts.runId, "handing_over", { at: handedAt }).catch(() => false);
-  const live = await store.data.readJson<{ started_at?: string; actions_run?: number; cost_usd_so_far?: number; phases?: PhaseEntry[] }>(livePath(opts.runId)).catch(() => null);
+  const live = await store.data.readJson<{ started_at?: string; actions_run?: number; cost_usd_so_far?: number; phases?: PhaseEntry[] }>(livePath(opts.runId)).catch(ifBroken("the run's live record", null, "Its start time and cost so far are left out of the run's record."));
   // A run that handed off to the gates' workflow comes back here once they
   // finish. Its item waits in review, not running.
-  const handed = await store.data.readJson<Handoff>(handoffPath(opts.runId)).catch(() => null);
+  const handed = await store.data.readJson<Handoff>(handoffPath(opts.runId)).catch(ifBroken("the run's hand-over record", null, "The steps it carried are left out of the run's record."));
   const startedAt = live?.started_at ?? handed?.started_at;
   const actionsRun = live?.actions_run ?? handed?.actions_run;
   // The data ref is the one place a step's cost is recorded: `bsf budget
@@ -490,7 +508,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
   const recorded = (role: string): boolean => raw.some((r) => r.role === role || (role === "triage" && r.role === "reproduce"));
   const steps = stepsForRecord([...raw, ...carried.filter((c) => !recorded(stepRole(c.role)))]);
   // Only to be shown: a record that cannot find it still ends the run.
-  const talked = await conversationOf(store, item).catch(() => null);
+  const talked = await conversationOf(store, item).catch(ifBroken("what was said in this request", null, "It is left out of the run's record."));
   const activity = [...(talked?.activity ?? []), ...(await activityFor(store, [actionsRun ?? "", opts.gatesRun ?? ""]))].sort();
   // What the verifier concluded, for a record whose agent gate failed.
   let agentWhy: VerifierOutcome | null = null;
@@ -596,7 +614,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
       item = linked;
       if (replaced !== null) {
         // Say the real cause: GitHub knows whether the old branch conflicts.
-        const old = await opts.gh.get<{ mergeable?: boolean | null }>(`repos/${opts.gh.repo}/pulls/${replaced}`).catch(() => null);
+        const old = await opts.gh.get<{ mergeable?: boolean | null }>(`repos/${opts.gh.repo}/pulls/${replaced}`).catch(ifBroken("the pull request this one replaces", null, "The comment says it was continued, not that it conflicted."));
         const conflicted = old?.mergeable === false;
         const why = conflicted ? "because this branch conflicted with main" : "where a later attempt of the same work continued";
         await opts.gh
@@ -639,7 +657,8 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
     finalHead = head;
     const agg = checks.find((c) => c.name === GATES_CHECK);
     if (plannedGates(agg?.summary).get("agent")?.passed === false) {
-      agentWhy = await verifierOutcome(store, item.id, head).catch((): VerifierOutcome => ({ verdict: null, findings: [], stored: null }));
+      // Only the explanation of the failure; an unreadable record is said by the read itself.
+      agentWhy = (await verifierOutcomeOrFault(store, item.id, head)).outcome;
     }
     // The verifier's own stop is on the gates' check for the commit.
     budget ??= budgetGateReason(agg?.summary);
@@ -655,8 +674,23 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
       report = { next: "awaiting_gates", reason: `${GATES_CHECK} has not reported on ${head.slice(0, 7)} yet`, pr, attempt: opts.attempt };
     } else if (agg === undefined || agg.status !== "completed") {
       report = { next: "timed_out", reason: `${GATES_CHECK} did not report on ${head.slice(0, 7)} in ${Math.round(opts.waitMs / 60000)} min`, pr, attempt: opts.attempt };
+    } else if (
+      agg.conclusion !== "success" &&
+      (item.reverifies ?? 0) < limit("reverifies") &&
+      (await judgedBeforeThisAttempt(store, item.id, head, opts.attempt, opts.buildResult))
+    ) {
+      // The builder ran and pushed no new commit: its fix was new proof, not new code. The
+      // gates on this commit judged the old proof, so deciding from them would throw the new
+      // proof away. The same commit is judged again; no attempt is used.
+      report = {
+        next: "reverify",
+        reason: `the builder changed no code on ${head.slice(0, 7)}, only what it showed, so the checks run again on the same commit to look at the new proof`,
+        pr,
+        attempt: opts.attempt,
+        rejudge: true,
+      };
     } else {
-      const d = afterGates({ ...gateVerdicts(checks), attempt: opts.attempt, maxAttempts: opts.maxAttempts });
+      const d = afterGates({ ...gateVerdicts(checks), attempt: opts.attempt, maxAttempts: opts.maxAttempts, ...failedGateWhy(agg.summary) });
       report = { next: d.next, reason: d.reason, pr, attempt: "attempt" in d ? d.attempt : opts.attempt };
       if (d.next === "retry" || d.next === "escalate") {
         // A verification the sandbox could not give is not the change's
@@ -667,15 +701,20 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
         const untested = checks.some((c) => c.name === "factory/gate-coverage" && c.conclusion === "failure") && checks.some((c) => c.name === "factory/gate-tests" && c.conclusion === "success");
         const stuck =
           gateVerdicts(checks).staticGate !== "failed" && !untested
-            ? await reportsHolding(store, item.id, startedAt ?? opts.now()).catch(() => [])
+            ? await reportsHolding(store, item.id, startedAt ?? opts.now()).catch(ifBroken("the sandbox reports filed during this run", [], "None are counted, so the change may go back to the builder for the sandbox's fault."))
             : [];
         // What the verifier itself concluded about this commit, if it did.
         // `fail` sends its findings to the builder; no verdict at all means
         // it never got to judge, which is not the change's fault.
-        const outcome = await verifierOutcome(store, item.id, head).catch((): VerifierOutcome => ({ verdict: null, findings: [], stored: null }));
+        const read = await verifierOutcomeOrFault(store, item.id, head);
+        const outcome = read.outcome;
         const kind = failureKind(agentOnlyFailure(checks), outcome);
         const reverifies = item.reverifies ?? 0;
-        if (stuck.length > 0) {
+        if (read.broke !== null) {
+          // A stored record that cannot be read is not "never judged": verifying again would hide it.
+          report = { next: "escalate", reason: read.broke, pr, attempt: opts.attempt };
+          failures = gateFailures(checks, head, opts.attempt, opts.now());
+        } else if (stuck.length > 0) {
           report = {
             next: "wait_sandbox",
             reason: `the sandbox could not judge this change (${stuck.length} report${stuck.length === 1 ? "" : "s"} filed); it is verified again once the repair lands`,
@@ -789,9 +828,9 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
         { path: LEDGER, content: json(withStatus(ledger, waiting, "in_review", pr, at)) },
         { path: sofar.path, content: json({ ...(JSON.parse(sofar.content) as object), outcome: "draft_pr", escalated: false }) },
       ],
-      `run ${opts.runId}: ${item.id} verifier did not run; verifying PR #${pr} again (${waiting.reverifies} of ${limit("reverifies")})`,
+      `run ${opts.runId}: ${item.id} ${report.rejudge === true ? "new proof on an unchanged commit" : "verifier did not run"}; verifying PR #${pr} again (${waiting.reverifies} of ${limit("reverifies")})`,
     );
-    await setPhase(opts.gh, opts.runId, "waiting_on_checks", { at, next: "the verifier, run again" }).catch(() => false);
+    await setPhase(opts.gh, opts.runId, "waiting_on_checks", { at, next: report.rejudge === true ? "the checks, run again on the new proof" : "the verifier, run again" }).catch(() => false);
     const asker = issueNumber(item.source?.ref);
     if (asker !== null) await setStatus(opts.gh, asker, item.id, withSpend(roundHeadline(report), steps), new Date(at));
     const head = finalHead ?? (await opts.gh.pull(pr)).head.sha;
@@ -808,9 +847,10 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
     });
     await opts.gh
       .send("POST", `repos/${opts.gh.repo}/issues/${pr}/comments`, {
-        body:
-          `**The verifier could not run its checks on this commit**, so nothing is known about the change yet. It is being run again (${waiting.reverifies} of ${limit("reverifies")}); no attempt has been used.\n\n` +
-          `Why it could not judge: ${report.reason}.`,
+        body: report.rejudge === true
+          ? `**The builder fixed what it showed, not the code.** This commit's checks ran before that, so they are running again to look at the new proof (${waiting.reverifies} of ${limit("reverifies")}); no attempt has been used.`
+          : `**The verifier could not run its checks on this commit**, so nothing is known about the change yet. It is being run again (${waiting.reverifies} of ${limit("reverifies")}); no attempt has been used.\n\n` +
+            `Why it could not judge: ${report.reason}.`,
       })
       .catch(() => undefined);
     return report;
@@ -916,7 +956,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
   // A reply or `/retry` can restart the item while this run is still ending;
   // saying afterwards that the factory stopped would then be false.
   const restarted = async (): Promise<boolean> => {
-    const now = await store.get<WorkItemDoc>(workItemPath(item.id), "work-item").catch(() => null);
+    const now = await store.get<WorkItemDoc>(workItemPath(item.id), "work-item").catch(ifBroken("the work item", null, "It is treated as not restarted."));
     return now !== null && (now.status !== "escalated" || (now.runs ?? []).at(-1) !== (item.runs ?? []).at(-1));
   };
   if (budget !== null && !(await restarted())) {
@@ -930,7 +970,7 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
     const target = pr ?? issueNumber(item.source?.ref);
     if (target !== null) {
       const body = await escalationBody(opts.gh, item.id, report.reason, failures, pr).catch(
-        () => `The factory stopped on this and needs a person: ${report.reason}.\n\n${whatNext(report.reason, pr)}`,
+        ifBroken("what the factory knows about this stop", `The factory stopped on this and needs a person: ${report.reason}.\n\n${whatNext(report.reason, pr)}`, "The comment gives the reason alone."),
       );
       await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${target}/comments`, { body }).catch(() => undefined);
     }
@@ -994,7 +1034,7 @@ export async function clearHeldChange(opts: {
   // Gates that pass on half-done work do not finish it. A verifier's own stop
   // is another matter: a later pass of the gates is the judgment it lacked.
   const last = (await store.get<WorkItemDoc>(workItemPath(open.work_item), "work-item"))?.runs?.at(-1);
-  const summary = last === undefined ? "" : (await store.data.readJson<{ summary?: string }>(runPath(last)).catch(() => null))?.summary ?? "";
+  const summary = last === undefined ? "" : (await store.data.readJson<{ summary?: string }>(runPath(last)).catch(ifBroken("the last run's record", null, "Its summary is left out.")))?.summary ?? "";
   if (summary.toLowerCase().startsWith(BUDGET_REASON) && !summary.includes("the verifier step")) {
     return say.stoppedOnMoney(opts.pr);
   }
@@ -1099,7 +1139,9 @@ export async function retryReviewedItem(opts: {
     return { kind: "nothing", reason: say.retryHeldByLabel(HOLD_LABEL) };
   }
 
-  const outcome = await verifierOutcome(store, item.id, head).catch((): VerifierOutcome => ({ verdict: null, findings: [], stored: null }));
+  const read = await verifierOutcomeOrFault(store, item.id, head);
+  if (read.broke !== null) return { kind: "nothing", reason: read.broke };
+  const outcome = read.outcome;
   if (asked === undefined && failureKind(agentOnlyFailure(checks), outcome) === "infrastructure") {
     // The verifier never judged it: run the verifier, not the builder.
     await opts.gh.dispatchWorkflow("factory-reverify.yml", undefined, { pr_number: String(pr), head_sha: head });
@@ -1110,13 +1152,13 @@ export async function retryReviewedItem(opts: {
   // A run still waiting on its gates left a handoff that says which attempt it
   // was. One that finished has a record, which carries the attempt on its
   // gates and steps rather than at the top.
-  const parked = lastRun === undefined ? null : await store.data.readJson<Handoff>(handoffPath(lastRun)).catch(() => null);
+  const parked = lastRun === undefined ? null : await store.data.readJson<Handoff>(handoffPath(lastRun)).catch(ifBroken("the hand-over record of the last run", null, "The attempt is counted from the run's own record instead."));
   const last =
     lastRun === undefined || parked !== null
       ? null
       : await store.data
           .readJson<{ steps?: { attempt?: number }[]; gates?: { attempt?: number }[] }>(runPath(lastRun))
-          .catch(() => null);
+          .catch(ifBroken("the last run's record", null, "The attempt is counted as the first."));
   const failedAttempt = Math.max(1, parked?.attempt ?? last?.gates?.[0]?.attempt ?? last?.steps?.[0]?.attempt ?? 1);
   const next = failedAttempt + 1 > opts.maxAttempts ? 2 : failedAttempt + 1;
   const at = opts.now();
@@ -1320,7 +1362,7 @@ export async function announceTriage(
   const marker = triageMarker(workItem);
   const existing = await gh
     .get<readonly { readonly body?: string }[]>(`repos/${gh.repo}/issues/${target}/comments?per_page=100`)
-    .catch(() => []);
+    .catch(ifBroken("the comments on the request", [], "The note may be posted twice."));
   if (existing.some((c) => (c.body ?? "").includes(marker))) return false;
   await gh.send("POST", `repos/${gh.repo}/issues/${target}/comments`, {
     body: `${triageMessage(result)}\n\n${marker}`,
@@ -1607,17 +1649,17 @@ export async function reapStaleRuns(gh: GitHub, now: string): Promise<ReapReport
     // finished (finishStalledRuns), so its record is kept for that.
     // After a day of failing to, it is queued again like any other.
     if (requeue && live.actions_run !== undefined && Date.parse(now) - Date.parse(live.started_at) < STALE_MS) {
-      const opened = item.pr ?? (await pullOfActionsRun(gh, live.actions_run).catch(() => "unknown" as const));
+      const opened = item.pr ?? (await pullOfActionsRun(gh, live.actions_run).catch(ifBroken("the pull request of a run that did not finish", "unknown" as const, "The run is kept as if it had opened one.")));
       if (opened !== null && opened !== undefined) continue;
       // Nor is one whose finishing step failed: it is finished late too.
-      if (await finishingFailed(gh, live.actions_run).catch(() => false)) continue;
+      if (await finishingFailed(gh, live.actions_run).catch(ifBroken("whether the run's finishing step failed", false, "The run is ended as if it had not."))) continue;
     }
     changes.push({ path: p, content: null });
     // A run that is ended here is still a run: what its steps did and spent is
     // recorded, or it vanishes from Runs.
     if (item !== null && (await store.data.read(runPath(live.run))) === null && (await store.data.read(handoffPath(live.run))) === null) {
       const actions = live.actions_run === undefined ? "" : String(live.actions_run);
-      const talked = await conversationOf(store, item).catch(() => null);
+      const talked = await conversationOf(store, item).catch(ifBroken("what was said in the request", null, "It is left out of the ended run's record."));
       const report: AfterGatesReport = { next: requeue ? "requeued" : "stood_down", reason: "the run ended without finishing", pr: item.pr ?? null, attempt: live.attempt ?? 1 };
       changes.push({
         path: runPath(live.run),
@@ -1688,7 +1730,7 @@ export function endLive(
 export async function oldReleases(store: FactoryStore, now: string): Promise<{ path: string; content: null }[]> {
   const out: { path: string; content: null }[] = [];
   for (const p of await store.data.list("released/")) {
-    const doc = await store.data.readJson<{ at?: string }>(p).catch(() => null);
+    const doc = await store.data.readJson<{ at?: string }>(p).catch(ifBroken("a release marker", null, "The marker is removed as if it were old."));
     if (doc?.at === undefined || Date.parse(now) - Date.parse(doc.at) > STALE_MS) out.push({ path: p, content: null });
   }
   return out;
@@ -1700,12 +1742,12 @@ export async function itemsWithLiveRuns(
   opts: { readonly selfRun?: number } = {},
 ): Promise<ReadonlySet<string>> {
   const store = new FactoryStore(gh);
-  const paths = (await store.data.list("live/").catch(() => [] as string[])).filter((p) => p.endsWith(".json"));
+  const paths = (await store.data.list("live/").catch(ifBroken("the list of live runs", [] as string[], "No run is counted as live."))).filter((p) => p.endsWith(".json"));
   const active = new Set<string>();
   for (const p of paths) {
     const live = await store.data
       .readJson<{ work_item?: string; started_at?: string; actions_run?: number }>(p)
-      .catch(() => null);
+      .catch(ifBroken("a live run's record", null, "That run is skipped."));
     if (live?.work_item === undefined) continue;
     if (live.actions_run !== undefined && live.actions_run === opts.selfRun) continue;
     if (live.actions_run !== undefined) {
@@ -1722,7 +1764,7 @@ export async function itemsWithLiveRuns(
   // A run that has released its item (or the caller's own run, whose end is
   // what this call is part of) no longer holds it: a new run for the item
   // waits in the item's concurrency group and starts the moment it exits.
-  const released = new Set((await store.data.list("released/").catch(() => [] as string[])).map((p) => Number(/(\d+)\.json$/.exec(p)?.[1])));
+  const released = new Set((await store.data.list("released/").catch(ifBroken("the list of released runs", [] as string[], "None is treated as released."))).map((p) => Number(/(\d+)\.json$/.exec(p)?.[1])));
   for (const status of ["queued", "in_progress", "waiting", "pending", "requested"]) {
     const runs = await gh
       .get<{ workflow_runs?: { id?: number; display_title?: string; name?: string }[] }>(
@@ -1830,7 +1872,7 @@ export async function conversationOf(
   const created = item["created_at"];
   const opened = typeof created === "string" ? Date.parse(created) : Number.NaN;
   const since = Number.isNaN(opened) ? 0 : opened - TALK_LEAD_MS;
-  const paths = (await store.data.list("runs/").catch(() => [] as readonly string[])).filter((p) => {
+  const paths = (await store.data.list("runs/").catch(ifBroken("the list of talk records", [] as readonly string[], "The conversation's cost is left out."))).filter((p) => {
     const at = ulidTime(p.slice("runs/".length).replace(/\.json$/, ""));
     return p.endsWith(".json") && at !== null && at >= since;
   });
@@ -1838,7 +1880,7 @@ export async function conversationOf(
   type Talk = { id: string; work_item: string; cost_usd?: number; duration_sec?: number; activity?: string[]; steps?: { role?: string }[] };
   const mine: Talk[] = [];
   for (const p of paths) {
-    const run = await store.data.readJson<Talk>(p).catch(() => null);
+    const run = await store.data.readJson<Talk>(p).catch(ifBroken("a talk record", null, "It is skipped."));
     if (run?.work_item === item.id && run.steps?.length === 1 && run.steps[0]!.role === "talk") mine.push(run);
   }
   if (mine.length === 0) return null;
@@ -1857,7 +1899,7 @@ export async function conversationOf(
 export async function activityFor(store: FactoryStore, actionsRuns: readonly (string | number)[]): Promise<string[]> {
   const out: string[] = [];
   for (const id of new Set(actionsRuns.map(String).filter((x) => /^\d+$/.test(x)))) {
-    out.push(...(await store.data.list(`activity/${id}/`).catch(() => [] as readonly string[])).filter((n) => n.endsWith(".json")));
+    out.push(...(await store.data.list(`activity/${id}/`).catch(ifBroken("the list of activity files", [] as readonly string[], "The activity is left out."))).filter((n) => n.endsWith(".json")));
   }
   return out.sort();
 }
@@ -1994,7 +2036,7 @@ async function ensureOpenedRun(
   if ((await store.data.read(path)) !== null) return null;
   const live = await store.data
     .readJson<{ started_at?: string; actions_run?: number; cost_usd_so_far?: number; phases?: PhaseEntry[] }>(livePath(runId))
-    .catch(() => null);
+    .catch(ifBroken("the run's live record", null, "Its start time is taken as now."));
   const startedAt = live?.started_at ?? now;
   const ids = [runId, live?.actions_run === undefined ? "" : String(live.actions_run)];
   const raw = await stepsForRun(store, ids);
@@ -2072,8 +2114,8 @@ export async function advanceLiveFromSteps(gh: GitHub, runId: string): Promise<s
     return null;
   }
   if (live === null || typeof live.step !== "string" || typeof live.pipeline !== "string") return null;
-  const budget = await store.data.list(`steps/${runId}/`).catch(() => [] as readonly string[]);
-  const reports = await store.data.list(`runs/${runId}/steps/`).catch(() => [] as readonly string[]);
+  const budget = await store.data.list(`steps/${runId}/`).catch(ifBroken("the steps the run recorded", [] as readonly string[], "The live step is not moved forward."));
+  const reports = await store.data.list(`runs/${runId}/steps/`).catch(ifBroken("the step reports of the run", [] as readonly string[], "The live step is not moved forward."));
   const next = furthestLiveStep(live.pipeline, live.step, rolesFromStepPaths([...budget, ...reports]));
   if (next === live.step) return live.step;
   await store.put([{ path: livePath(runId), content: json({ ...live, step: next }) }], `run ${runId}: live step ${next}`);
@@ -2114,7 +2156,7 @@ export async function setLiveStepForItem(gh: GitHub, workItem: string, step: str
   const item = await store.get<WorkItemDoc>(workItemPath(workItem), "work-item");
   const latestRun = item?.runs?.at(-1);
   if (latestRun === undefined) return;
-  const live = await store.get<{ step: string; [k: string]: unknown }>(livePath(latestRun), "live").catch(() => null);
+  const live = await store.get<{ step: string; [k: string]: unknown }>(livePath(latestRun), "live").catch(ifBroken("the run's live record", null, "The live step is not updated."));
   if (live === null || live.step === step) return;
   // A step starting is the run working again, after whatever hand-off came before.
   const at = new Date().toISOString();
@@ -2139,7 +2181,7 @@ export async function recordLiveProgress(
   const item = await store.get<WorkItemDoc>(workItemPath(workItem), "work-item");
   const latestRun = item?.runs?.at(-1);
   if (latestRun === undefined) return;
-  const live = await store.get<Record<string, unknown>>(livePath(latestRun), "live").catch(() => null);
+  const live = await store.get<Record<string, unknown>>(livePath(latestRun), "live").catch(ifBroken("the run's live record", null, "The live progress is not updated."));
   if (live === null) return;
   await store.put(
     [{ path: livePath(latestRun), content: json({ ...(withPhase({ ...live, progress, detail: null }, "working", now()) ?? { ...live, progress, detail: null }), updated_at: now() }) }],
@@ -2156,7 +2198,7 @@ export async function setLivePhaseForItem(gh: GitHub, workItem: string, phase: s
   const item = await store.get<WorkItemDoc>(workItemPath(workItem), "work-item");
   const latestRun = item?.runs?.at(-1);
   if (latestRun === undefined) return;
-  const live = await store.get<Record<string, unknown>>(livePath(latestRun), "live").catch(() => null);
+  const live = await store.get<Record<string, unknown>>(livePath(latestRun), "live").catch(ifBroken("the run's live record", null, "The live phase is not updated."));
   if (live === null || live["detail"] === phase) return;
   await store.put([{ path: livePath(latestRun), content: json({ ...live, detail: phase, updated_at: now() }) }], `run ${latestRun}: phase ${phase ?? "none"}`);
 }
@@ -2179,11 +2221,11 @@ export async function advanceLiveForActionsRun(
   const numeric = Number(actionsRunId);
   if (!Number.isFinite(numeric) || numeric <= 0) return;
   const store = new FactoryStore(gh);
-  const paths = (await store.data.list("live/").catch(() => [] as readonly string[])).filter((p) => p.endsWith(".json"));
+  const paths = (await store.data.list("live/").catch(ifBroken("the list of live runs", [] as readonly string[], "No live run is moved on."))).filter((p) => p.endsWith(".json"));
   for (const p of paths) {
     const live = await store
       .data.readJson<{ run: string; pipeline: string; step: string; actions_run?: number; cost_usd_so_far?: number; [k: string]: unknown }>(p)
-      .catch(() => null);
+      .catch(ifBroken("a live run's record", null, "That run is not moved on."));
     if (live === null || live.actions_run !== numeric) continue;
     const nextStep: Record<string, string> = {
       spec: "builder",
@@ -2320,6 +2362,28 @@ export function plannedGates(summary: string | null | undefined): ReadonlyMap<st
   return out;
 }
 
+/**
+ * Which planned gate failed, and the reason line the gates wrote for it, so a retry or a
+ * hand-off names the real cause (the agent's "no", say) rather than the nearest gate.
+ */
+export function failedGateWhy(summary: string | null | undefined): { failedGate?: string; failureSummary?: string } {
+  const failed = [...plannedGates(summary)].find(([, g]) => g.ran && !g.passed)?.[0];
+  if (failed === undefined) return {};
+  const lines = (summary ?? "").split("\n").map((l) => l.trim());
+  const why = lines.find((l) => l.startsWith(`${failed}: `) && !/: (not )?planned,/.test(l));
+  return { failedGate: failed, ...(why === undefined ? {} : { failureSummary: why.slice(failed.length + 2) }) };
+}
+
+/**
+ * Whether the gates on this commit judged an earlier attempt, not this one: the builder ran
+ * and pushed nothing, so the PR still points at the commit the last failure record names.
+ */
+export async function judgedBeforeThisAttempt(store: FactoryStore, workItem: string, head: string, attempt: number, buildResult: string): Promise<boolean> {
+  if (attempt <= 1 || buildResult !== "success") return false;
+  const before = await store.data.readJson<{ head_sha?: string; attempt?: number }>(gateFailuresPath(workItem)).catch(() => null);
+  return before !== null && before.head_sha === head && typeof before.attempt === "number" && before.attempt < attempt;
+}
+
 /** Why the agent gate did not pass: what the aggregate wrote, or else what the verifier's report says. */
 function agentFailure(summary: string | null | undefined, verifier: VerifierOutcome | undefined): { rule: string; message: string } {
   const outcome = verifier ?? { verdict: null, findings: [], stored: null };
@@ -2345,7 +2409,7 @@ export async function closedNote(gh: GitHub, pr: number, merged: boolean): Promi
   const issue = await gh.get<{ closed_by?: { login?: string; type?: string } | null }>(`repos/${gh.repo}/issues/${pr}`);
   const by = issue.closed_by ?? null;
   if (by === null || by.type === "Bot") return "closed by the factory";
-  const comments = await gh.get<{ user?: { login?: string; type?: string }; body?: string }[]>(`repos/${gh.repo}/issues/${pr}/comments?per_page=100`).catch(() => []);
+  const comments = await gh.get<{ user?: { login?: string; type?: string }; body?: string }[]>(`repos/${gh.repo}/issues/${pr}/comments?per_page=100`).catch(ifBroken("the comments on the closed pull request", [], "The note leaves out what the person wrote."));
   const theirs = [...comments].reverse().find((c) => c.user?.login === by.login && typeof c.body === "string" && c.body.trim() !== "");
   return `closed by ${by.login ?? "a person"}${theirs === undefined ? "" : `, who wrote: ${theirs.body!.trim().slice(0, 400)}`}`;
 }
@@ -2525,12 +2589,12 @@ function whatNext(reason: string, pr: number | null): string {
  * what to do next.
  */
 async function escalationBody(gh: GitHub, workItem: string, reason: string, failures: unknown, pr: number | null): Promise<string> {
-  const { renderReport, reportPath } = await import("./pr-report.js");
+  const { renderReport, readStoredReport } = await import("./pr-report.js");
   type Stored = import("./pr-report.js").StoredReport;
   const store = new FactoryStore(gh);
   const reports: Stored[] = [];
   for (const role of ["builder", "verifier"]) {
-    const r = await store.data.readJson<Stored>(reportPath(workItem, role));
+    const r = await readStoredReport(store, workItem, role);
     if (r !== null) reports.push(r);
   }
   const doc = failures as { items?: { check: string; title: string | null; summary: string | null }[]; verifier?: VerifierSection; history?: FailureHistoryEntry[] } | null;
@@ -2548,7 +2612,7 @@ async function escalationBody(gh: GitHub, workItem: string, reason: string, fail
   const failing: Stored = {
     role: "gates", attempt: 0, media_commit: null, media_prefix: "", inline: {}, problems: [], stored_at: "",
     report: {
-      schema: "pr-report/1",
+      schema: "pr-report/2",
       // "Failing checks" over a run whose build never ran, with no check
       // failing, told a person to look for something that was not there.
       summary: [seen.length + items.length > 0 ? "Failing checks" : `What stopped it: ${reason}`.slice(0, 200)],
@@ -2579,7 +2643,7 @@ async function escalationBody(gh: GitHub, workItem: string, reason: string, fail
 export async function strayHardeningFiles(gh: GitHub, pr: number, item: { readonly body?: string } | object): Promise<string[]> {
   const allowed = scopeOf(filesNamedIn((item as { body?: string }).body ?? ""));
   if (allowed === null) return [];
-  const changed = (await gh.pullFiles(pr).catch(() => [])).map((f) => f.filename);
+  const changed = (await gh.pullFiles(pr).catch(ifBroken("the files the pull request changes", [], "No stray file is reported."))).map((f) => f.filename);
   const isTest = (f: string) => /(^|\/)(tests?|__tests__|spec)\//.test(f) || /\.(test|spec)\.[a-z]+$/.test(f);
   return changed.filter((f) => !isTest(f) && !scopesOverlap(scopeOf([f]), allowed));
 }
@@ -2663,7 +2727,7 @@ export async function budgetStopOf(
 ): Promise<{ readonly role: string; readonly stop: BudgetStop } | null> {
   if (String(runId).trim() === "") return null;
   for (const step of new Set(steps.map((s) => (s === "reproduce" ? "triage" : s)))) {
-    const r = await store.data.readJson<{ kind?: StepErrorKind } & Partial<BudgetStop>>(stepErrorPath(String(runId), step)).catch(() => null);
+    const r = await store.data.readJson<{ kind?: StepErrorKind } & Partial<BudgetStop>>(stepErrorPath(String(runId), step)).catch(ifBroken("a step's stop record", null, "No budget stop is found for it."));
     if (r?.kind === "budget") return { role: step, stop: { spent_usd: r.spent_usd ?? null, cap_usd: r.cap_usd ?? null } };
   }
   return null;
@@ -2754,7 +2818,7 @@ export function nothingFrom(jsonl: string): string | null {
 /** The builder's word that there was nothing to change, kept from the run it said it in. */
 export async function saidNothing(store: FactoryStore, runId: string): Promise<string | null> {
   if (runId.trim() === "") return null;
-  const r = await store.data.readJson<{ detail?: string; kind?: StepErrorKind }>(stepErrorPath(runId, "builder")).catch(() => null);
+  const r = await store.data.readJson<{ detail?: string; kind?: StepErrorKind }>(stepErrorPath(runId, "builder")).catch(ifBroken("the builder's stop record", null, "It is taken that the builder did not say there was nothing to change."));
   return r?.kind === "nothing" && typeof r.detail === "string" && r.detail.trim() !== "" ? r.detail.trim() : null;
 }
 
@@ -2772,7 +2836,7 @@ export async function saidIncomplete(
 ): Promise<{ readonly step: string; readonly detail: string } | null> {
   if (runId.trim() === "") return null;
   for (const step of steps) {
-    const r = await store.data.readJson<{ detail?: string; kind?: StepErrorKind }>(stepErrorPath(runId, step)).catch(() => null);
+    const r = await store.data.readJson<{ detail?: string; kind?: StepErrorKind }>(stepErrorPath(runId, step)).catch(ifBroken("a step's stop record", null, "It is taken that the step did not say it could not finish."));
     if (r?.kind === "incomplete" && typeof r.detail === "string" && r.detail.trim() !== "") return { step, detail: r.detail.trim() };
   }
   return null;
@@ -2924,19 +2988,22 @@ export async function failStep(opts: {
   readonly runId: string;
   readonly now: string;
   readonly jobs?: readonly JobSummary[];
-  /** One cheap model call that explains a failure; without it the facts alone are used. */
-  readonly complete?: Complete | null;
+  /** One cheap model call that explains a failure. Required: a step with no model is stopped before it gets here. */
+  readonly complete: Complete;
 }): Promise<FailStepReport> {
   const jobs =
     opts.jobs ??
     (
-      await opts.gh
-        .get<{ jobs: JobSummary[] }>(`repos/${opts.gh.repo}/actions/runs/${opts.runId}/jobs?per_page=100`)
-        .catch(() => ({ jobs: [] as JobSummary[] }))
+      await readOrSay(
+        "the jobs of this run",
+        () => opts.gh.get<{ jobs: JobSummary[] }>(`repos/${opts.gh.repo}/actions/runs/${opts.runId}/jobs?per_page=100`),
+        { jobs: [] as JobSummary[] },
+        "With no jobs to look at, the step is taken as not finished, so the explanation below is built from the facts we have.",
+      )
     ).jobs;
   const store = new FactoryStore(opts.gh);
   const read = (step: string) =>
-    store.data.readJson<{ detail?: string; kind?: StepErrorKind }>(stepErrorPath(opts.runId, step)).catch(() => null);
+    store.data.readJson<{ detail?: string; kind?: StepErrorKind }>(stepErrorPath(opts.runId, step)).catch(ifBroken("a step's stop record", null, "It is taken that the step recorded no rejection."));
   // The reproduce step runs the triage role, which records under its own name.
   const recordedRejection =
     opts.runId.trim() === "" ? null : ((await read(opts.step)) ?? (opts.step === "reproduce" ? await read("triage") : null));
@@ -2963,7 +3030,7 @@ export async function failStep(opts: {
     capped === null && !saidIncomplete && rejectionDetail === null
       ? await gatherEvidence({ gh: opts.gh, step: opts.step, jobs, recorded: null })
       : null;
-  const explained: Explanation | null = evidence === null ? null : await explainFailure(evidence, opts.complete ?? null);
+  const explained: Explanation | null = evidence === null ? null : await explainFailure(evidence, opts.complete);
   // Only a person, the account owner or time can clear these. Trying again changes nothing.
   const holds = explained !== null && (explained.who === "you" || explained.who === "account" || explained.who === "wait");
 
@@ -3006,7 +3073,7 @@ export async function failStep(opts: {
   const live =
     latestRunId === undefined
       ? null
-      : await store.data.readJson<{ started_at?: string; actions_run?: number; phases?: PhaseEntry[] }>(livePath(latestRunId)).catch(() => null);
+      : await store.data.readJson<{ started_at?: string; actions_run?: number; phases?: PhaseEntry[] }>(livePath(latestRunId)).catch(ifBroken("the run's live record", null, "Its start time and phases are left out of the run's record."));
   const recordedSteps = opts.runId.trim() === "" ? [] : await stepsFromRef(store, opts.runId);
   const failReport: AfterGatesReport = escalate
     ? { next: "escalate", reason, pr: item.pr ?? null, attempt: 1 }
@@ -3112,10 +3179,10 @@ export async function stepsForRun(store: FactoryStore, ids: readonly string[]): 
 
 /** The steps `bsf budget settle` recorded for a run, from `steps/<run>/`. */
 export async function stepsFromRef(store: FactoryStore, runId: string): Promise<StepReportDoc[]> {
-  const names = await store.data.list(`steps/${runId}/`).catch(() => [] as readonly string[]);
+  const names = await store.data.list(`steps/${runId}/`).catch(ifBroken("the list of steps the run recorded", [] as readonly string[], "The run's record has none of them."));
   const out: StepReportDoc[] = [];
   for (const n of names.filter((x) => x.endsWith(".json"))) {
-    const d = await store.data.readJson<StepRecord>(n).catch(() => null);
+    const d = await store.data.readJson<StepRecord>(n).catch(ifBroken("a step's record", null, "It is left out of the run's record."));
     if (d === null) continue;
     // A step the settle command could not name or count is left without a
     // model or tokens. Writing "unknown" and zeros here made the dashboard

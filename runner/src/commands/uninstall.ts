@@ -51,6 +51,7 @@ import type { GitHub } from "../lib/github.js";
 import { FactoryStore } from "../lib/store.js";
 import { parseYaml } from "../lib/yaml.js";
 import { ASSESSMENT_SECTIONS } from "./assess-check.js";
+import { ifBroken } from "../lib/factory-fault.js";
 
 /**
  * The factory's folder in a checkout.
@@ -286,7 +287,8 @@ export const FACTORY_ISSUE_CONFIG_BODY = "blank_issues_enabled: true";
 
 /** Everything the factory installs as its own files, as path prefixes. */
 export function factoryPaths(files: readonly string[]): readonly string[] {
-  return files.filter((f) => f.startsWith(".factory/") || /^\.github\/workflows\/factory-[^/]+$/.test(f));
+  // `.github/bsf/` holds only the prompts the factory's role workflows import.
+  return files.filter((f) => f.startsWith(".factory/") || f.startsWith(".github/bsf/") || /^\.github\/workflows\/factory-[^/]+$/.test(f));
 }
 
 /**
@@ -510,7 +512,7 @@ export async function factoryCaches(gh: GitHub): Promise<readonly { readonly id:
   type Page = { readonly actions_caches?: readonly { readonly id: number; readonly key: string; readonly size_in_bytes?: number }[] };
   const pages = await gh
     .get<Page | readonly Page[]>(`repos/${gh.repo}/actions/caches?key=bsf-command-cache-&per_page=100`, { paginate: true })
-    .catch((): readonly Page[] => []);
+    .catch(ifBroken<readonly Page[]>("the factory's saved caches", [], "None is removed."));
   const list = (Array.isArray(pages) ? pages : [pages]) as readonly Page[];
   return list
     .flatMap((p) => p.actions_caches ?? [])
@@ -759,7 +761,7 @@ export function checksToDrop(record: InstallRecord | null, current: readonly str
 
 export async function planUninstall(opts: UninstallOptions & { readonly files: readonly string[] }): Promise<UninstallPlan> {
   const store = new FactoryStore(opts.gh);
-  const record = await store.get<InstallRecord>(INSTALL_RECORD, "install-record").catch(() => null);
+  const record = await store.get<InstallRecord>(INSTALL_RECORD, "install-record").catch(ifBroken("the record of what setup installed", null, "Uninstall works from what it can see in the repository instead."));
 
   const files = [...new Set([...factoryPaths(opts.files), ...factoryIssueForms(opts.root), ...factorySurveyFiles(opts.root)])];
   // The label gh-aw puts on its issues is only the factory's to delete when no
@@ -816,7 +818,7 @@ export async function planUninstall(opts: UninstallOptions & { readonly files: r
             (n === GHAW_LABEL && !keepGhAwLabel),
         ),
     )
-    .catch(() => []);
+    .catch(ifBroken("the repository's labels", [], "No label is removed."));
 
   let currentChecks: readonly string[] = [];
   let protectionExists = false;
@@ -848,7 +850,7 @@ export async function planUninstall(opts: UninstallOptions & { readonly files: r
   const installation = await opts.gh
     .get<{ readonly id: number }>(`repos/${opts.gh.repo}/installation`)
     .then((i) => i.id)
-    .catch(() => null);
+    .catch(ifBroken("whether the factory's GitHub App is installed", null, "The note that tells you to remove the App is left out."));
 
   const leftForYou: string[] = [];
   if (installation !== null) {
@@ -942,7 +944,7 @@ export async function applyUninstall(gh: GitHub, branch: string, plan: Uninstall
     done.push(`removed branch protection on ${branch}, which the factory had added`);
   } else if (plan.checksToDrop.length > 0) {
     const path = `repos/${gh.repo}/branches/${branch}/protection`;
-    const current = await gh.get<Record<string, unknown>>(path).catch(() => null);
+    const current = await gh.get<Record<string, unknown>>(path).catch(ifBroken("the branch's protection rules", null, "They are left as they are."));
     if (current !== null) {
       const checks = current["required_status_checks"] as
         | { readonly contexts?: readonly string[]; readonly checks?: readonly { readonly context: string }[]; readonly strict?: boolean }
@@ -1014,7 +1016,7 @@ async function deleteFactoryRefs(gh: GitHub, repo: string): Promise<void> {
   await drop("factory/media");
   const listed = await gh
     .get<readonly { readonly ref?: string }[]>(`repos/${repo}/git/matching-refs/factory/live`)
-    .catch((): readonly { readonly ref?: string }[] => []);
+    .catch(ifBroken<readonly { readonly ref?: string }[]>("the factory's live-run branches", [], "None is removed."));
   for (const item of listed) {
     const ref = typeof item.ref === "string" ? item.ref.replace(/^refs\//, "") : "";
     if (ref !== "") await drop(ref);

@@ -1,0 +1,353 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { OUTPUT_ROLES, REGISTRY, checkRole, formatFaults, registeredPaths, type OutputRole } from "../src/commands/agent-outputs.js";
+import { MAX_BLOCKS, checkCommand, hookAnswer } from "../src/commands/check-command.js";
+import { keepValidParts, fitReport } from "../src/commands/pr-report.js";
+import { SCHEMA_DIR, type SchemaName } from "../src/lib/schema.js";
+import { roleText } from "./helpers/role-text.js";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const repoRoot = join(here, "..", "..");
+
+let root: string;
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "bsf-check-"));
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+const put = (rel: string, doc: unknown): void => {
+  mkdirSync(dirname(join(root, rel)), { recursive: true });
+  writeFileSync(join(root, rel), typeof doc === "string" ? doc : JSON.stringify(doc));
+};
+
+const goodReport = {
+  schema: "pr-report/2",
+  summary: ["Did the thing."],
+  blocks: [],
+  answers: [{ promise: "It works", answer: "holds", seen: "directly", evidence: "clicked it and saw it" }],
+};
+
+describe("the registry of agent outputs", () => {
+  const prompts = readdirSync(join(repoRoot, "templates", "workflows"))
+    .filter((f) => /^factory-(role|setup)-.*\.md$/.test(f) && !f.endsWith("-host.md"))
+    .map((f) => ({ name: f, text: roleText(f) }));
+  const body = (text: string): string => text.replace(/^---[\s\S]*?\n---\n/, "");
+  const known = new Set(registeredPaths());
+  const knownNames = new Set(registeredPaths().map((p) => p.split("/").pop()));
+  const WRITES = /\b(write|writes|wrote|written)\b/i;
+
+  it("has every JSON file a prompt tells its agent to write", () => {
+    const missing: string[] = [];
+    for (const p of prompts) {
+      for (const line of body(p.text).split("\n")) {
+        if (!WRITES.test(line)) continue;
+        for (const m of line.matchAll(/\/tmp\/gh-aw\/agent\/bsf\/([A-Za-z0-9_./-]+\.json)/g)) {
+          const rel = m[1]!;
+          // Files the factory hands the agent to read, named on a line that also says what to write.
+          if (/^(work-item|spec|app|session|garden-budget|to-score|drift|harden|gate-failures|requests\.jsonl)/.test(rel) && !/Write `\/tmp\/gh-aw\/agent\/bsf\/(spec)\.json/.test(line)) continue;
+          if (/^step-report|^brief-context|^setup\/(amend|_agent)|^walkthrough\/(audit|previous)|^picture\/(brief|previous)/.test(rel)) continue;
+          if (!known.has(rel)) missing.push(`${p.name}: ${rel}`);
+        }
+        for (const m of line.matchAll(/[Ww]rite[^`\n]*`([A-Za-z0-9_-]+\.json)`/g)) {
+          if (!knownNames.has(m[1])) missing.push(`${p.name}: ${m[1]}`);
+        }
+      }
+    }
+    expect(missing).toEqual([]);
+  });
+
+  it("only lists files that the role's own prompt mentions", () => {
+    const promptsOf: Record<OutputRole, string[]> = {
+      builder: ["factory-role-builder.md"],
+      hardener: ["factory-role-hardener.md"],
+      verifier: ["factory-role-verifier.md"],
+      briefer: ["factory-role-briefer.md"],
+      spec: ["factory-role-spec.md"],
+      triage: ["factory-role-triage.md", "factory-role-triage-light.md"],
+      gardener: ["factory-role-gardener.md"],
+      scorer: ["factory-role-scorer.md"],
+      picture: ["factory-role-picture.md"],
+      setup: ["factory-setup-agent.md"],
+      walkthrough: ["factory-setup-walkthrough.md"],
+    };
+    const lost: string[] = [];
+    for (const spec of REGISTRY) {
+      for (const [role, spot] of Object.entries(spec.spots)) {
+        // The evidence record is written by a command the prompt names, not by name.
+        if (spec.id === "evidence-record") continue;
+        for (const path of [spot.path, ...(spot.also ?? [])]) {
+          const name = path.split("/").pop()!;
+          for (const file of promptsOf[role as OutputRole]) {
+            if (!prompts.find((p) => p.name === file)!.text.includes(name)) lost.push(`${role}: ${path} is not in ${file}`);
+          }
+        }
+      }
+    }
+    expect(lost).toEqual([]);
+  });
+
+  it("covers every role", () => {
+    for (const role of OUTPUT_ROLES) expect(REGISTRY.some((s) => s.spots[role] !== undefined)).toBe(true);
+  });
+
+  it("wires the Stop hook into every role and setup workflow", () => {
+    for (const p of prompts) {
+      expect(p.text, p.name).toContain('args: ["--settings", "/tmp/gh-aw/agent/bsf/claude-settings.json"]');
+      expect(p.text, p.name).toMatch(/bsf check --role [a-z]+ --hook/);
+    }
+  });
+});
+
+describe("every property of an agent-written schema is read by code", () => {
+  const names = (node: unknown, out: Set<string>): void => {
+    if (Array.isArray(node)) {
+      for (const x of node) names(x, out);
+    } else if (node !== null && typeof node === "object") {
+      for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
+        if (k === "properties" && v !== null && typeof v === "object" && !Array.isArray(v)) for (const p of Object.keys(v)) out.add(p);
+        names(v, out);
+      }
+    }
+  };
+  const sources = (dir: string): string => {
+    let text = "";
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      if (e.name === "node_modules" || e.name === "dist") continue;
+      const full = join(dir, e.name);
+      if (e.isDirectory()) text += sources(full);
+      else if (e.name.endsWith(".ts")) text += readFileSync(full, "utf8");
+    }
+    return text;
+  };
+  // Properties allowed to be unread, each with its reason. Ideally none.
+  const EXCEPTIONS: Readonly<Record<string, string>> = {
+    "sandbox.amended_by": "kept only so a manifest an earlier release wrote still reads",
+    "sandbox.captured_at": "kept only so a manifest an earlier release wrote still reads",
+    "sandbox.captured_from": "kept only so a manifest an earlier release wrote still reads",
+  };
+  const code = `${sources(join(repoRoot, "runner", "src"))}${sources(join(repoRoot, "shared", "src"))}`;
+
+  for (const schema of [...new Set(REGISTRY.flatMap((s) => (s.schema === undefined ? [] : [s.schema])))] as SchemaName[]) {
+    it(`${schema}: no field nobody reads`, () => {
+      const props = new Set<string>();
+      names(JSON.parse(readFileSync(join(SCHEMA_DIR, `${schema}.json`), "utf8")), props);
+      const unread = [...props].filter((p) => !code.includes(p) && EXCEPTIONS[`${schema}.${p}`] === undefined);
+      expect(unread).toEqual([]);
+    });
+  }
+});
+
+describe("bsf check", () => {
+  it("passes a good report and says nothing is wrong when nothing is written", async () => {
+    expect(await checkRole("builder", root)).toEqual([]);
+    put("report/report.json", goodReport);
+    expect(await checkRole("hardener", root).then((f) => f.filter((x) => !x.what.startsWith("the breakdowns")))).toEqual([]);
+  });
+
+  it("says plainly what is wrong, naming the file and the part, with the exact shape", async () => {
+    // The real failure: the builder wrote next as an object.
+    put("report/report.json", { ...goodReport, problems: [{ what: "x", blocks: true, next: { type: "needs_person" } }] });
+    const faults = (await checkRole("builder", root)).filter((f) => f.file === "report/report.json" && !f.what.startsWith("the breakdowns"));
+    expect(faults.map((f) => f.what).join("\n")).toContain("/problems/0/next");
+    const text = formatFaults(faults);
+    expect(text).toContain('"next" is just the word, never an object');
+  });
+
+  it("wants evidence for a holding answer and a why for a broken one", async () => {
+    put("report/report.json", {
+      ...goodReport,
+      answers: [
+        { promise: "a", answer: "holds", seen: "directly" },
+        { promise: "b", answer: "broken", evidence: "oops" },
+        { promise: "c", answer: "fulfilled", evidence: "old shape" },
+      ],
+    });
+    const what = (await checkRole("builder", root)).map((f) => f.what).join("\n");
+    expect(what).toContain('"evidence"');
+    expect(what).toContain('"why"');
+    expect(what).toContain("/answers/2/answer");
+  });
+
+  it("treats a length over the schema's limit as a hard error", async () => {
+    put("report/report.json", { ...goodReport, summary: ["x".repeat(201)] });
+    const what = (await checkRole("builder", root)).map((f) => f.what).join("\n");
+    expect(what).toContain("is too long (201 characters): the limit is 200");
+  });
+
+  it("reports a promise answered holds that a blocking problem names as a contradiction", async () => {
+    put("report/report.json", { ...goodReport, problems: [{ what: "it is blank", promise: "It works", blocks: true, next: "retry" }] });
+    const what = (await checkRole("builder", root)).map((f) => f.what).join("\n");
+    expect(what).toContain('answered "holds" and also named by a problem that blocks the change');
+  });
+
+  it("reports evidence recorded as not holding that nothing in the report explains", async () => {
+    put("report/report.json", { ...goodReport, blocks: [{ type: "file", file: "a.png", caption: "the page" }] });
+    put("report/a.png", "x");
+    const manifest = (extra: object) => ({
+      schema: "evidence-manifest/1",
+      artifacts: [{ id: "a.png", kind: "screenshot", file: "a.png", commit: "c", check: null, observed: "does_not_hold", route: "/", viewport: null, line: "the page is blank", role: "builder", ...extra }],
+    });
+    put("report/evidence/manifest.json", manifest({}));
+    expect((await checkRole("builder", root)).map((f) => f.what).join("\n")).toContain("a.png was recorded as not holding");
+    put("report/report.json", { ...goodReport, blocks: [{ type: "file", file: "a.png", caption: "the page" }], problems: [{ what: "blank", files: ["a.png"], blocks: false, next: "retry" }] });
+    expect((await checkRole("builder", root)).map((f) => f.what).join("\n")).not.toContain("recorded as not holding");
+  });
+
+  it("names a file the report points at but did not write", async () => {
+    put("report/report.json", { ...goodReport, blocks: [{ type: "file", file: "gone.png", caption: "x" }] });
+    expect((await checkRole("builder", root)).map((f) => f.what).join("\n")).toContain("gone.png, which is not in");
+  });
+
+  it("holds the verifier to answer every promise it was given", async () => {
+    put("spec.json", { promises: ["It works", "It is fast"] });
+    put("media/report.json", goodReport);
+    const what = (await checkRole("verifier", root)).map((f) => f.what).join("\n");
+    expect(what).toContain('the promise "It is fast" has no answer');
+    expect(what).not.toContain('"It works" has no answer');
+  });
+
+  it("checks the other roles' files with the rules their storing commands apply", async () => {
+    put("triage.json", { outcome: "needs_info" });
+    expect((await checkRole("triage", root)).map((f) => f.what).join("\n")).toContain("needs_info names the one question");
+    put("picks.json", { picks: [{ kind: "nonsense" }] });
+    const picks = (await checkRole("gardener", root)).map((f) => f.what).join("\n");
+    expect(picks).toContain('names no "problem_class"');
+    put("scores.json", { scores: [{ run: "r", score: 1 }] });
+    expect((await checkRole("scorer", root)).map((f) => f.what).join("\n")).toContain('needs a "tag"');
+    put("sandbox-report.json", { role: "verifier" });
+    expect((await checkRole("verifier", root)).map((f) => f.what).join("\n")).toContain("needs is required");
+    put("triage.json", "{nope");
+    expect((await checkRole("triage", root)).map((f) => f.what).join("\n")).toContain("not valid JSON");
+  });
+
+  it("prints problems and exits 1; exits 0 when every file is right", async () => {
+    let said = "";
+    put("triage.json", { outcome: "proceed" });
+    expect(await checkCommand({ role: "triage", root }, (t) => (said += t))).toBe(1);
+    expect(said).toContain("reason is required");
+    put("triage.json", { outcome: "proceed", reason: "clear" });
+    said = "";
+    expect(await checkCommand({ role: "triage", root }, (t) => (said += t))).toBe(0);
+    expect(await checkCommand({ role: "nobody" }, (t) => (said += t))).toBe(2);
+  });
+});
+
+describe("bsf check --hook", () => {
+  const run = async (session = "s1"): Promise<string> => {
+    let out = "";
+    const rc = await checkCommand({ role: "triage", root, hook: true }, (t) => (out += t), () => ({ session_id: session }));
+    expect(rc).toBe(0);
+    return out;
+  };
+
+  it("says nothing when every file is right", async () => {
+    put("triage.json", { outcome: "proceed", reason: "clear" });
+    expect(await run()).toBe("");
+  });
+
+  it("blocks with the problems and what to do, as the hook's JSON", async () => {
+    put("triage.json", { outcome: "proceed" });
+    const answer = JSON.parse(await run()) as { decision: string; reason: string };
+    expect(answer.decision).toBe("block");
+    expect(answer.reason).toContain("reason is required");
+    expect(answer.reason).toContain("Fix these in the files, then finish.");
+  });
+
+  it("stops blocking after five blocks in one session, so an agent never loops for ever", async () => {
+    put("triage.json", { outcome: "proceed" });
+    for (let i = 0; i < MAX_BLOCKS; i++) expect(JSON.parse(await run())).toMatchObject({ decision: "block" });
+    expect(await run()).toBe("");
+    expect(await run()).toBe("");
+    expect(JSON.parse(readFileSync(join(root, "check-hook.json"), "utf8"))).toEqual({ session: "s1", blocks: MAX_BLOCKS });
+  });
+
+  it("counts each session on its own", async () => {
+    put("triage.json", { outcome: "proceed" });
+    for (let i = 0; i < MAX_BLOCKS; i++) await run("a");
+    expect(await run("a")).toBe("");
+    expect(JSON.parse(await run("b"))).toMatchObject({ decision: "block" });
+  });
+
+  it("never traps the agent when the check itself breaks", async () => {
+    let out = "";
+    const rc = await checkCommand({ role: "triage", root, hook: true }, (t) => (out += t), () => {
+      throw new Error("boom");
+    });
+    expect(rc).toBe(0);
+    expect(out).toBe("");
+  });
+
+  it("hookAnswer lets it stop at once when there is nothing wrong", () => {
+    expect(hookAnswer("", "s", root)).toBeNull();
+    expect(existsSync(join(root, "check-hook.json"))).toBe(false);
+  });
+});
+
+describe("keeping the valid parts of a report", () => {
+  it("drops only the invalid answer and says why, in plain words", () => {
+    const kept = keepValidParts({
+      ...goodReport,
+      answers: [goodReport.answers[0], { promise: "Second thing", answer: "holds", seen: "directly" }],
+    });
+    expect(kept.report.answers).toHaveLength(1);
+    expect(kept.report.summary).toEqual(["Did the thing."]);
+    expect(kept.dropped).toHaveLength(1);
+    expect(kept.dropped[0]!.what).toContain('answer 2 ("Second thing")');
+    expect(kept.dropped[0]!.why).toContain("is missing");
+  });
+
+  it("drops the one field the builder got wrong and keeps the rest of its problems", () => {
+    const kept = keepValidParts({
+      ...goodReport,
+      problems: [
+        { what: "fine", blocks: false, next: "retry" },
+        { what: "wrong shape", blocks: true, next: { type: "needs_person" } },
+      ],
+    });
+    expect(kept.report.problems).toEqual([{ what: "fine", blocks: false, next: "retry" }]);
+    expect(kept.dropped.map((d) => d.what).join(" ")).toContain("problem 2");
+  });
+
+  it("drops a field the schema no longer has, such as the old verdict word", () => {
+    const kept = keepValidParts({ ...goodReport, verdict: "pass", not_done: [] });
+    expect("verdict" in kept.report).toBe(false);
+    expect(kept.dropped).toHaveLength(2);
+  });
+
+  it("keeps a report with nothing wrong whole", () => {
+    expect(keepValidParts(goodReport)).toEqual({ report: goodReport, dropped: [] });
+  });
+
+  it("does not drop a text for being too long: that is for the rewriter", () => {
+    const kept = keepValidParts({ ...goodReport, summary: ["x".repeat(300)] });
+    expect(kept.dropped).toEqual([]);
+    expect(kept.report.summary[0]).toHaveLength(300);
+  });
+
+  it("fills a missing summary and blocks with empty lists rather than losing the report", () => {
+    const kept = keepValidParts({ answers: goodReport.answers });
+    expect(kept.report.summary).toEqual([]);
+    expect(kept.report.answers).toHaveLength(1);
+  });
+});
+
+describe("a text that cannot be made to fit is not kept silently", () => {
+  it("is returned as unresolved, with the exact numbers, when no rewriter can shorten it", async () => {
+    const r = await fitReport({ ...goodReport, summary: ["x".repeat(260)] } as never, null);
+    expect(r.unresolved.join(" ")).toContain("260 characters");
+    expect(r.report.summary[0]).toBe("x".repeat(260));
+  });
+
+  it("covers the fields added later too, because the limits are read from the schema", async () => {
+    const r = await fitReport(
+      { ...goodReport, problems: [{ what: "y".repeat(1600), blocks: false, next: "retry" }] } as never,
+      { shorter: async (_t: string, max: number) => "z".repeat(max - 1), fewer: async () => null, clearer: async () => null },
+    );
+    expect(r.unresolved).toEqual([]);
+    expect(r.rewritten.join(" ")).toContain("Problem 1's what");
+    expect((r.report.problems![0] as { what: string }).what).toHaveLength(1499);
+  });
+});

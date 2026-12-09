@@ -191,7 +191,28 @@
           "properties": {
             "plan": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "description": "What changes, behavior before and after. The spec check holds a new plan to at most 3 sentences and 400 characters, so the limit is on writing one and not on reading one an earlier release stored."
+            },
+            "conflicts": {
+              "description": "Where the repository's own rules require something the factory cannot do here. Not empty means the build does not start: the person who asked is asked what to do first. Leave the file out of files.",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["file", "rule", "limit", "instead"],
+                "additionalProperties": false,
+                "properties": {
+                  "file": { "type": "string", "minLength": 1, "description": "The file the repository's rules require." },
+                  "rule": { "type": "string", "minLength": 1, "description": "Where the repository requires it: the file and heading of its own rule." },
+                  "limit": { "type": "string", "minLength": 1, "description": "What stops the factory from writing it." },
+                  "instead": { "type": "string", "minLength": 1, "description": "What the plan would do if the person says to go on without it." }
+                }
+              }
+            },
+            "review_files": {
+              "description": "Set by the factory, from the plan's files: the ones this pipeline may change only if a person reviews them. The pull request asks for that review.",
+              "type": "array",
+              "items": { "type": "string" }
             },
             "files": {
               "type": "array",
@@ -394,10 +415,39 @@
       }
     },
     "promises": {
-      "description": "What will be true when the work is done, as agreed in the conversation or written by the promise writer. The verifier answers each one; only the person can remove or weaken one.",
+      "description": "What will be true when the work is done, as agreed in the conversation or written by the promise writer. The verifier answers each one; only the person can remove or weaken one. The conversation holds a new promise to one outcome in at most 160 characters, so the limit is on writing one and not on reading one an earlier release stored.",
       "type": "array",
       "maxItems": 40,
       "items": { "type": "string", "minLength": 1, "maxLength": 1000 }
+    },
+    "agreed": {
+      "description": "The rest of what the person agreed to in the conversation, beside the promises: every field of the agreed summary reaches here, so no step builds without it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "build", "decisions", "left_out"],
+      "properties": {
+        "version": { "type": "integer", "minimum": 1 },
+        "build": { "type": "string", "description": "What the person will see or be able to do." },
+        "decisions": { "type": "array", "items": { "type": "string" } },
+        "left_out": { "type": "array", "description": "What was deliberately left out. The change must not offer or promise any of it.", "items": { "type": "string" } },
+        "details": { "type": "string" },
+        "goal": { "type": "string" }
+      }
+    },
+    "conflicts_raised": {
+      "description": "Conflicts the spec found between the repository's rules and what the factory can do, which the person was asked about. Kept so the next spec sees them and the answer.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["file", "rule", "limit", "instead"],
+        "additionalProperties": false,
+        "properties": {
+          "file": { "type": "string" },
+          "rule": { "type": "string" },
+          "limit": { "type": "string" },
+          "instead": { "type": "string" }
+        }
+      }
     }
   }
 }

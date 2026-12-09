@@ -107,7 +107,7 @@ function fakeGh(checks: Check[]) {
 }
 
 /** What the verifier stored for PR #72: a rejection with a measurement as evidence. */
-function storeVerifierReport(over: { commit?: string; verdict?: string } = {}): void {
+function storeVerifierReport(over: { commit?: string } = {}): void {
   files.set(
     `reports/${WI}/verifier.json`,
     JSON.stringify({
@@ -115,25 +115,18 @@ function storeVerifierReport(over: { commit?: string; verdict?: string } = {}): 
       attempt: 1,
       commit: over.commit ?? HEAD,
       report: {
-        schema: "pr-report/1",
+        schema: "pr-report/2",
         summary: ["Three routes fail."],
-        verdict: over.verdict ?? "fail",
-        // Code decides from the answers; the verdict word above is ignored (fix 1, Part D).
-        answers: [
+        // Code decides from the problems here; there is no verdict word in a report.
+        problems: [
           {
-            promise: "Loading state shows a skeleton header",
-            answer: "unfulfilled",
-            reason: "The three header placeholders measure 0 px wide",
-            files: ["analytics-header-probe.json"],
-          },
-        ],
-        findings: [
-          {
-            check: "Loading state shows a skeleton header",
-            route: "/analytics",
+            what: "Loading state shows a skeleton header",
+            where: "/analytics",
             expected: "The header placeholder is visible while data loads",
             observed: "The three header placeholders measure 0 px wide",
-            evidence: ["analytics-header-probe.json", "analytics-loading.png"],
+            files: ["analytics-header-probe.json", "analytics-loading.png"],
+            blocks: true,
+            next: "retry",
           },
         ],
         blocks: [],
@@ -204,6 +197,14 @@ describe("agentGate", () => {
     const g = agentGate("success", outcome("fail"));
     expect(g.result).toBe("failure");
     expect(g.note).toContain("rejected it (1 finding)");
+  });
+
+  it("says the acceptance judge said no, not the verifier, when only the judge did", () => {
+    const acceptance = { status: "judged" as const, commit: "c", attempt: 1, result: { schema: "acceptance/1" as const, commit: "c", attempt: 1, surfaces: [{ surface: "web", kind: "web_page", accept: false, problems: [] }] } };
+    const g = agentGate("success", { verdict: "fail", findings: [], stored: null, acceptance } as never);
+    expect(g.result).toBe("failure");
+    expect(g.note).toContain("the acceptance judge");
+    expect(g.note).not.toContain("the verifier");
   });
 
   it("does not count a verifier that could not run its checks as a pass", () => {
@@ -365,6 +366,30 @@ describe("a failed verification (the PR #72 case)", () => {
     storeVerifierReport({ commit: "an-earlier-commit" });
     const { gh } = fakeGh(gatesFailed);
     expect((await finishRun({ ...base, gh, attempt: 1, pr: 5 })).next).toBe("reverify");
+  });
+
+  // Seen on a real run: attempt 3's builder found the code right and only re-recorded its proof,
+  // so the PR kept the same commit. Its gates had judged the old proof, and the run escalated on them.
+  it("judges the same commit again, using no attempt, when the builder pushed only new proof", async () => {
+    files.set(`work-items/${WI}.json`, JSON.stringify(item("running")));
+    files.set(`gate-failures/${WI}.json`, JSON.stringify({ head_sha: HEAD, attempt: 2 }));
+    storeVerifierReport();
+    const { gh, dispatched, sent } = fakeGh(gatesFailed);
+    const r = await finishRun({ ...base, gh, attempt: 3, pr: 5 });
+
+    expect(r).toMatchObject({ next: "reverify", attempt: 3, rejudge: true });
+    expect(dispatched).toEqual([{ workflow: "factory-reverify.yml", inputs: { pr_number: "5", head_sha: HEAD } }]);
+    const comment = sent.find((s) => s.path.endsWith("/issues/5/comments"))!.body.body!;
+    expect(comment).toContain("fixed what it showed");
+    expect(comment).not.toContain("could not run its checks");
+  });
+
+  it("decides as usual when the builder pushed a new commit", async () => {
+    files.set(`work-items/${WI}.json`, JSON.stringify(item("running")));
+    files.set(`gate-failures/${WI}.json`, JSON.stringify({ head_sha: "previouscommit", attempt: 1 }));
+    storeVerifierReport();
+    const { gh } = fakeGh(gatesFailed);
+    expect(await finishRun({ ...base, gh, attempt: 2, pr: 5 })).toMatchObject({ next: "retry", attempt: 3 });
   });
 
   it("stops and says the factory is at fault after the verifier has failed to run three times", async () => {

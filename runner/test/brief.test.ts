@@ -34,7 +34,7 @@ function good(): { report: PrReport; files: Record<string, string> } {
     .join("\n\n");
   return {
     report: {
-      schema: "pr-report/1",
+      schema: "pr-report/2",
       summary: ["The analytics page shows a skeleton header while loading."],
       blocks: [
         diagram("Before: how the page loads"),
@@ -142,7 +142,7 @@ const stored = (role: string, report: PrReport, extra: Partial<StoredReport> = {
 
 describe("the PR with a briefing", () => {
   const raw = (file: string): PrReport => ({
-    schema: "pr-report/1",
+    schema: "pr-report/2",
     summary: ["builder line"],
     blocks: [{ type: "file", file, caption: `raw ${file}` }, { type: "diagram", title: "builder diagram", mermaid: "flowchart LR\n A-->B" }],
     focus: [{ title: "builder focus", detail: "d" }],

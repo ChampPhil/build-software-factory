@@ -1,14 +1,14 @@
 import type { Complete } from "../commands/chief-of-staff.js";
+import { factoryBroke } from "./factory-fault.js";
 import { hardToFollow, rewroteToRead } from "./messages.js";
 
 /**
  * Text a model wrote, judged for its reader before anyone sees it, and made to
  * fit its limit by being written again, never cut (fix 9, parts B and C).
  *
- * Two cheap model calls, both optional. With no model they do nothing: text is
- * shown as written, and text over a limit is reported to its writer with the
- * exact numbers, so it can say it again shorter. Nothing here ever shortens a
- * text by dropping words.
+ * Two cheap model calls. There is no mode without the model: a step that has
+ * none is stopped before it gets here. Nothing here ever shortens a text by
+ * dropping words.
  */
 
 /** The one question every model-written text is asked. */
@@ -52,15 +52,20 @@ export function parseJudged(text: string): Judged | null {
  * answers badly, the text is shown, because holding back a summary is worse
  * than showing one that is imperfect.
  *
- * @param complete - one model call, or null
+ * @param complete - one model call
  * @param kind - what the text is, for the judge ("the summary of a pull request")
  * @param text - the text
  */
-export async function judgeReadable(complete: Complete | null, kind: string, text: string): Promise<Judged> {
-  if (complete === null || text.trim() === "") return { ok: true, reason: "" };
-  const done = await complete(JUDGE_SYSTEM, `This is ${kind}:\n\n${text}`).catch(() => null);
-  if (done === null || done.error !== undefined) return { ok: true, reason: "" };
-  return parseJudged(done.text) ?? { ok: true, reason: "" };
+export async function judgeReadable(complete: Complete, kind: string, text: string): Promise<Judged> {
+  if (text.trim() === "") return { ok: true, reason: "" };
+  const done = await complete(JUDGE_SYSTEM, `This is ${kind}:\n\n${text}`).catch((e: unknown) => ({ text: "", error: e instanceof Error ? e.message : String(e) }));
+  if (done === null || done.error !== undefined) {
+    factoryBroke(`the check that ${kind} reads clearly could not run (${done?.error ?? "no answer from the model"}). It is shown as written.`);
+    return { ok: true, reason: "" };
+  }
+  const read = parseJudged(done.text);
+  if (read === null) factoryBroke(`the check that ${kind} reads clearly gave an answer the factory could not read. It is shown as written.`);
+  return read ?? { ok: true, reason: "" };
 }
 
 /** The sentence a writer is sent back with when its text did not pass. */
@@ -75,22 +80,22 @@ export function sendBack(what: string, reason: string): string {
  * or are still hard to read. Never blocks and never drops a word: when the
  * second try is no better, the first is kept and the note says so.
  *
- * @param complete - the judge's model call, or null
- * @param rewriter - writes the lines again, or null
+ * @param complete - the judge's model call
+ * @param rewriter - writes the lines again
  * @param kind - what the lines are, for the judge
  * @param what - the lines' name in a sentence, such as "The summary"
  * @param lines - the lines as written
  */
 export async function readableLines(
-  complete: Complete | null,
-  rewriter: Rewriter | null,
+  complete: Complete,
+  rewriter: Rewriter,
   kind: string,
   what: string,
   lines: readonly string[],
 ): Promise<{ readonly lines: readonly string[]; readonly note: string | null }> {
   const first = await judgeReadable(complete, kind, lines.join("\n"));
   if (first.ok) return { lines, note: null };
-  const again = rewriter === null ? null : await rewriter.clearer(lines, first.reason, what);
+  const again = await rewriter.clearer(lines, first.reason, what);
   if (again === null) return { lines, note: hardToFollow(what, first.reason) };
   const second = await judgeReadable(complete, kind, again.join("\n"));
   return second.ok ? { lines: again, note: rewroteToRead(what) } : { lines, note: hardToFollow(what, first.reason) };
@@ -140,12 +145,11 @@ const FEWER_SYSTEM = [
 const TRIES = 2;
 
 /**
- * A rewriter backed by one cheap model call, or null with no model.
+ * A rewriter backed by one cheap model call.
  *
  * @param complete - one model call
  */
-export function modelRewriter(complete: Complete | null): Rewriter | null {
-  if (complete === null) return null;
+export function modelRewriter(complete: Complete): Rewriter {
   return {
     async shorter(text, max, what) {
       let current = text;

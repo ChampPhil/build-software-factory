@@ -58,11 +58,11 @@ export const queueReadyToMerge = (): string => "The checks passed on the newest 
 
 /* ------------------------------------------------------------- the limits */
 
-/** The note on a report when a text is over its limit and could not be written shorter. It is kept whole, never cut. */
-export const overLimit = (what: string, size: number, limit: number): string => `${what} is ${size} characters, over the ${limit} the PR shows in its first view. It is kept whole.`;
+/** What is said when a text is over its limit and could not be written shorter. It is never cut, so it is the factory's fault. */
+export const overLimit = (what: string, size: number, limit: number): string => `${what} is ${size} characters, over the ${limit} allowed, and it could not be made shorter.`;
 
-/** The note on a report when there are more lines than the first view shows. All of them are kept. */
-export const tooManyLines = (what: string, count: number, limit: number): string => `${what} has ${count} lines, over the ${limit} the PR shows in its first view. All of them are kept.`;
+/** What is said when there are more lines than allowed and they could not be joined into fewer. */
+export const tooManyLines = (what: string, count: number, limit: number): string => `${what} has ${count} lines, over the ${limit} allowed, and they could not be joined into fewer.`;
 
 /** What the person is told when a text had to be rewritten to fit. */
 export const rewroteToFit = (what: string): string => `${what} was too long, so it was written again, shorter.`;

@@ -5,24 +5,26 @@
  *   bsf picture collect --out DIR     what the agent reads: the files, the hints, what was built last time and the commits since
  *   bsf picture write --dir DIR       check the agent's draft, then store the picture on the data ref (no pull request)
  *   bsf picture show [--part NAME]    the picture as every pipeline reads it, the owners' corrections applied
+ *   bsf picture snapshot --out DIR    a read-only copy of the picture and its notes, for the agent's sandbox (which has no token)
  *
  * The picture is an observation of the code. It is stored on the factory's
  * data ref, so a rebuild needs neither a pull request nor a person.
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { FactoryStore, json } from "../lib/store.js";
 import type { GitHub } from "../lib/github.js";
 import { assertValid } from "../lib/schema.js";
 import { discoverSurfaces, listFiles } from "../lib/surfaces.js";
 import { guidanceFor } from "../lib/surface-guidance.js";
 import {
-  DEFAULT_REFRESH_DAYS, PICTURE_PARTS, PICTURE_PATH, checkSurfaces, diskRepo, loadContext, pictureNotePath, refreshDue, renderContext, topDirs,
-  type ChangeSummary, type ContextSource, type DraftSurface, type Due, type LoadedContext, type Picture, type ProvenSurface,
+  DEFAULT_REFRESH_DAYS, PICTURE_PARTS, PICTURE_PATH, checkSurfaces, chooseDataReader, snapshotPaths, cleanUnproven, diskRepo, loadContext, pictureNotePath, refreshDue, renderContext, topDirs,
+  type ChangeSummary, type ContextSource, type DraftSurface, type Due, type LoadedContext, type Picture, type ProvenSurface, type Unproven,
 } from "../lib/picture.js";
 import { recordReport } from "./sandbox-reports.js";
 import { MANIFEST_PATH } from "./sandbox.js";
+import { factoryBroke, ifBroken } from "../lib/factory-fault.js";
 
 const git = (root: string, args: string[]): string | null => {
   try {
@@ -49,7 +51,7 @@ export async function pictureDue(o: {
   force?: boolean;
 }): Promise<Due & { head: string }> {
   const head = git(o.root, ["rev-parse", "HEAD"]) ?? "unknown";
-  const picture = await o.store.get<Picture>(PICTURE_PATH, "picture").catch(() => null);
+  const picture = await o.store.get<Picture>(PICTURE_PATH, "picture").catch(ifBroken("the saved picture of the product", null, "A new one is made."));
   const change = picture === null || picture.commit === head ? null : changeSince(o.root, picture.commit, listFiles(o.root));
   const due = refreshDue({ picture, now: o.now, refreshDays: o.refreshDays, head, change, ...(o.force === true ? { force: true } : {}) });
   return { ...due, head };
@@ -59,7 +61,7 @@ export async function pictureDue(o: {
 export async function collect(o: { store: FactoryStore; root: string; out: string; since: string | null }): Promise<void> {
   mkdirSync(o.out, { recursive: true });
   const files = listFiles(o.root);
-  const previous = await o.store.get<Picture>(PICTURE_PATH, "picture").catch(() => null);
+  const previous = await o.store.get<Picture>(PICTURE_PATH, "picture").catch(ifBroken("the saved picture of the product", null, "A new one is made from scratch."));
   const commits = o.since === null ? null : git(o.root, ["log", "--no-merges", "--format=%h %s", "--name-only", `${o.since}..HEAD`]);
   const brief = {
     head: git(o.root, ["rev-parse", "HEAD"]) ?? "unknown",
@@ -74,7 +76,7 @@ export async function collect(o: { store: FactoryStore; root: string; out: strin
   if (commits !== null) writeFileSync(join(o.out, "commits-since.txt"), `${commits}\n`);
   mkdirSync(join(o.out, "previous"), { recursive: true });
   for (const part of [...PICTURE_PARTS, "runbook"]) {
-    const text = await o.store.data.read(pictureNotePath(part)).catch(() => null);
+    const text = await o.store.data.read(pictureNotePath(part)).catch(ifBroken("the agent's note on a part of the product", null, "The note is left out."));
     if (text !== null) writeFileSync(join(o.out, "previous", `${part}.md`), text);
   }
 }
@@ -102,7 +104,7 @@ export async function writePicture(o: {
   if (!existsSync(draftFile)) throw new Error("the agent wrote no draft.json, so there is no picture to store");
   const draft = JSON.parse(readFileSync(draftFile, "utf8")) as {
     surfaces?: DraftSurface[];
-    unproven?: { name: string; evidence?: string; why: string }[];
+    unproven?: Unproven[];
     not_mapped?: { what: string; why: string }[];
   };
   const files = listFiles(o.root);
@@ -113,7 +115,7 @@ export async function writePicture(o: {
     commit: git(o.root, ["rev-parse", "HEAD"]) ?? "unknown",
     top_dirs: topDirs(files),
     surfaces: kept,
-    ...(rejected.length + (draft.unproven?.length ?? 0) === 0 ? {} : { unproven: [...(draft.unproven ?? []), ...rejected] }),
+    ...(rejected.length + (draft.unproven?.length ?? 0) === 0 ? {} : { unproven: [...(draft.unproven ?? []).map((u) => cleanUnproven(u, files)), ...rejected] }),
     ...((draft.not_mapped?.length ?? 0) === 0 ? {} : { not_mapped: draft.not_mapped as { what: string; why: string }[] }),
   };
   const parts: string[] = [];
@@ -162,12 +164,16 @@ async function proposeRepairs(store: FactoryStore, root: string, kept: readonly 
 /** The surfaces a builder or verifier looks at: sizes, the repo's own tools, and what is worth checking. */
 export function surfaceGuidance(ctx: LoadedContext): string {
   const out = [ctx.freshness];
-  if (ctx.surfaces.length === 0) out.push("No surface is mapped for this repo. If the change shows something a person sees, say so and read the code for how it starts.");
-  for (const s of ctx.surfaces) {
+  if (ctx.lookAt.length === 0) out.push("No surface is mapped for this repo. If the change shows something a person sees, say so and read the code for how it starts.");
+  for (const s of ctx.lookAt) {
     const sizes = s.sizes === null ? "sizes not stated by the repo" : s.sizes.map((z) => `${z.width} ${z.unit}`).join(", ");
     const ev = (s as { evidence?: string }).evidence;
     out.push(`${s.kind}  ${s.name}  [${s.paths.join(", ")}]  start: ${s.start ?? "unknown"}  ${sizes}`);
+    if (s.unstarted !== undefined) {
+      out.push(`  The picture agent could not start this one: ${s.unstarted.why}. It is still a surface a person sees, and a change to its files is looked at. Read the repo's own docs for how to run it, and use the sandbox's secrets and services if it has them.`);
+    }
     if (ev !== undefined) out.push(`  Evidence: ${ev}`);
+    else if (s.unstarted?.evidence !== undefined) out.push(`  Evidence: ${s.unstarted.evidence}`);
     if (s.repo_tools !== undefined && s.repo_tools.length > 0) out.push(`  The repo already runs: ${s.repo_tools.join(", ")}`);
     out.push(`  ${guidanceFor(s)}`);
   }
@@ -178,13 +184,48 @@ export function contextSource(store: FactoryStore, root: string): ContextSource 
   return { data: (p) => store.data.read(p), repo: diskRepo(root) };
 }
 
+/**
+ * Write the files `loadContext` reads from the data ref (the picture and the
+ * notes on its parts) into `out`, under their data-ref paths, and nothing else.
+ * Runs on the runner, with a token, before the agent starts: the agent's
+ * sandbox has no token and reads this copy instead. Returns what it wrote.
+ * With no picture it writes nothing and says so.
+ */
+export async function snapshotPicture(o: { store: FactoryStore; out: string }): Promise<string[]> {
+  mkdirSync(o.out, { recursive: true });
+  const picture = await o.store.data.read(PICTURE_PATH);
+  if (picture === null) return [];
+  const wrote: string[] = [];
+  for (const path of snapshotPaths()) {
+    const text = path === PICTURE_PATH ? picture : await o.store.data.read(path).catch(ifBroken("the agent's note on a part of the product", null, "The note is left out."));
+    if (text === null) continue;
+    mkdirSync(dirname(join(o.out, path)), { recursive: true });
+    writeFileSync(join(o.out, path), text);
+    wrote.push(path);
+  }
+  return wrote;
+}
+
 export async function pictureCommand(
   second: string | undefined,
   args: Record<string, unknown>,
-  deps: { gh: GitHub; refreshDays: number; now: string; setOutput: (k: string, v: string) => void },
+  deps: { gh: GitHub; refreshDays: number; now: string; setOutput: (k: string, v: string) => void; snapshotDir?: string },
 ): Promise<number> {
   const root = typeof args["root"] === "string" ? args["root"] : process.cwd();
   const store = new FactoryStore(deps.gh);
+  if (second === "snapshot") {
+    if (typeof args["out"] !== "string") {
+      process.stderr.write("usage: bsf picture snapshot --out DIR\n");
+      return 2;
+    }
+    const wrote = await snapshotPicture({ store, out: args["out"] });
+    process.stdout.write(
+      wrote.length === 0
+        ? "There is no picture of this repo yet, so the agent starts without one.\n"
+        : `Gave the agent a read-only copy of the picture: ${wrote.join(", ")}.\n`,
+    );
+    return 0;
+  }
   if (second === "due") {
     const r = await pictureDue({ store, root, now: deps.now, refreshDays: deps.refreshDays, ...(args["force"] === true || args["force"] === "true" ? { force: true } : {}) });
     process.stdout.write(`${r.due ? "due" : "not due"}: ${r.reason}\n`);
@@ -213,7 +254,13 @@ export async function pictureCommand(
     return 0;
   }
   if (second === "show") {
-    const ctx = await loadContext(contextSource(store, root), deps.now).catch(async () => loadContext({ data: async () => null, repo: diskRepo(root) }, deps.now));
+    // The factory's stored picture cannot be read: show what the checkout alone says, and say so.
+    // Inside the agent's sandbox there is no token: it reads the copy a trusted step left for it.
+    const source = { ...contextSource(store, root), data: chooseDataReader((p) => store.data.read(p), deps.snapshotDir) };
+    const ctx = await loadContext(source, deps.now).catch(async (err: unknown) => {
+      factoryBroke(`could not read the factory's stored picture (${err instanceof Error ? err.message.split("\n")[0]! : String(err)}). This shows only what the checkout says, without the owners' corrections.`);
+      return loadContext({ data: async () => null, repo: diskRepo(root) }, deps.now);
+    });
     if (args["guidance"] === true) {
       process.stdout.write(`${surfaceGuidance(ctx)}\n`);
       return 0;

@@ -5,7 +5,7 @@ import { useProofManifest } from "@/lib/data";
 import { currencyLabel, groupProof, NOT_VIEWED_WORDS, observedWords, proofArtifacts, type ProofArtifact } from "@/lib/proof";
 import type { EvidenceItem } from "@/lib/evidence";
 import type { StoredRoleReport } from "@/lib/types";
-import { Film, Still } from "@/components/evidence";
+import { Document, Film, Still } from "@/components/evidence";
 
 /**
  * The Proof view: every "verified" claim opens onto its evidence. Artifacts are grouped by the acceptance check
@@ -39,6 +39,8 @@ function Artifact({ client, a, head }: { client: GitHubClient; a: ProofArtifact;
         <Film client={client} item={item} />
       ) : item.kind === "image" ? (
         <Still client={client} item={item} />
+      ) : a.path !== "" ? (
+        <Document client={client} item={item} />
       ) : (
         <figure className="still">
           <figcaption className="caption">

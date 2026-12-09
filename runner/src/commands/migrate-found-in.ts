@@ -12,6 +12,7 @@
  */
 import type { GitHub } from "../lib/github.js";
 import { FactoryStore, json, runPath, workItemPath } from "../lib/store.js";
+import { ifBroken } from "../lib/factory-fault.js";
 
 export interface FoundInItem {
   readonly id: string;
@@ -51,7 +52,7 @@ export async function migrateFoundInRef(gh: GitHub, now: string): Promise<FoundI
   const owners = new Map<string, string | null>();
   const ownerOf = async (runId: string): Promise<string | null> => {
     if (!owners.has(runId)) {
-      const run = await store.data.readJson<{ work_item?: string }>(runPath(runId)).catch(() => null);
+      const run = await store.data.readJson<{ work_item?: string }>(runPath(runId)).catch(ifBroken("a run's record", null, "It is skipped."));
       owners.set(runId, typeof run?.work_item === "string" ? run.work_item : null);
     }
     return owners.get(runId) ?? null;
@@ -59,7 +60,7 @@ export async function migrateFoundInRef(gh: GitHub, now: string): Promise<FoundI
   const changes: { path: string; content: string }[] = [];
   const migrated: { work_item: string; moved: string[] }[] = [];
   for (const p of paths) {
-    const item = await store.data.readJson<FoundInItem>(p).catch(() => null);
+    const item = await store.data.readJson<FoundInItem>(p).catch(ifBroken("a request's record", null, "It is skipped."));
     if (item === null || (item.runs ?? []).length === 0) continue;
     for (const r of item.runs ?? []) await ownerOf(r);
     const next = migrateFoundIn(item, (r) => owners.get(r));

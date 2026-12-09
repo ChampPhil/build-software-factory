@@ -2,18 +2,28 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://build-software-factory.dev/schema/pr-report.json",
   "title": "PR report",
-  "description": "What a role shows a person about its change. The factory renders every factory PR, setup PR and escalation from these, in one layout: a three-line summary, an ordered mix of proof files and diagrams, the key things to focus on, and links to the spec and the longer breakdowns. Doc 07.",
+  "description": "What a role shows a person about its change. The factory renders every factory PR, setup PR and escalation from these, in one layout: what changed, what failed, what was not checked, a count of the promises that hold, and everything else folded away. Doc 07.",
   "type": "object",
-  "required": ["schema", "summary", "blocks"],
+  "required": [
+    "schema",
+    "summary",
+    "blocks"
+  ],
   "additionalProperties": false,
   "properties": {
-    "schema": { "const": "pr-report/1" },
+    "schema": {
+      "const": "pr-report/2"
+    },
     "summary": {
       "description": "At most three lines a person reads first: what changed, why, and what they would notice.",
       "type": "array",
       "minItems": 1,
       "maxItems": 3,
-      "items": { "type": "string", "minLength": 1, "maxLength": 200 }
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      }
     },
     "blocks": {
       "description": "Proof files and diagrams, in the order a person should see them. As many as the change needs.",
@@ -22,16 +32,26 @@
         "oneOf": [
           {
             "type": "object",
-            "required": ["type", "file", "caption"],
+            "required": [
+              "type",
+              "file",
+              "caption"
+            ],
             "additionalProperties": false,
             "properties": {
-              "type": { "const": "file" },
+              "type": {
+                "const": "file"
+              },
               "file": {
                 "description": "Path of a file the role wrote, relative to its report directory: a screenshot, GIF, video, log or API response. The briefer may instead name a file another role stored as `@role/path`, such as `@verifier/home.png`, so a picture is shown without being stored twice.",
                 "type": "string",
                 "pattern": "^(?!/)(?!.*\\.\\.)[^\\s]+$"
               },
-              "caption": { "type": "string", "minLength": 1, "maxLength": 300 },
+              "caption": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              },
               "poster": {
                 "description": "For a video: an image or GIF of it, shown inline and linking to the video, which GitHub does not play from a repository.",
                 "type": "string",
@@ -41,12 +61,27 @@
           },
           {
             "type": "object",
-            "required": ["type", "title", "mermaid"],
+            "required": [
+              "type",
+              "title",
+              "mermaid"
+            ],
             "additionalProperties": false,
             "properties": {
-              "type": { "const": "diagram" },
-              "title": { "type": "string", "minLength": 1, "maxLength": 200 },
-              "mermaid": { "description": "Mermaid source; GitHub draws it in place.", "type": "string", "minLength": 1, "maxLength": 20000 }
+              "type": {
+                "const": "diagram"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "mermaid": {
+                "description": "Mermaid source; GitHub draws it in place.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 20000
+              }
             }
           }
         ]
@@ -58,85 +93,244 @@
       "maxItems": 6,
       "items": {
         "type": "object",
-        "required": ["title", "detail"],
+        "required": [
+          "title",
+          "detail"
+        ],
         "additionalProperties": false,
         "properties": {
-          "title": { "type": "string", "minLength": 1, "maxLength": 120 },
-          "detail": { "type": "string", "minLength": 1, "maxLength": 1000 },
-          "files": { "type": "array", "items": { "type": "string" } }
-        }
-      }
-    },
-    "verdict": {
-      "description": "The verifier's judgment of the change: pass, fail (the change is wrong; the builder gets another attempt), or could_not_verify (the verifier could not run its checks, so nothing about the change is known). Only the verifier sets it.",
-      "enum": ["pass", "fail", "could_not_verify"]
-    },
-    "findings": {
-      "description": "For a fail: what the verifier found, one entry per failed check, in words the builder can act on without seeing anything else.",
-      "type": "array",
-      "maxItems": 20,
-      "items": {
-        "type": "object",
-        "required": ["check", "expected", "observed"],
-        "additionalProperties": false,
-        "properties": {
-          "check": { "description": "The acceptance check or journey that failed.", "type": "string", "minLength": 1, "maxLength": 300 },
-          "route": { "description": "The page, route or endpoint it failed on.", "type": "string", "maxLength": 300 },
-          "expected": { "description": "What the spec said should happen.", "type": "string", "minLength": 1, "maxLength": 1500 },
-          "observed": { "description": "What happened instead, with any measurement.", "type": "string", "minLength": 1, "maxLength": 1500 },
-          "evidence": {
-            "description": "Files in the report directory that show it (screenshots, probes).",
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "detail": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "files": {
             "type": "array",
-            "items": { "type": "string", "pattern": "^(?!/)(?!.*\\.\\.)[^\\s]+$" }
+            "items": {
+              "type": "string"
+            }
           }
         }
       }
     },
+    "problems": {
+      "description": "Anything wrong or not done, one entry each. This is the one place to say so. blocks says whether it stops the change; one that does not block is shown and never decides anything.",
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "required": [
+          "what",
+          "blocks",
+          "next"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "what": {
+            "description": "What is wrong or was not done, in words the person who asked would use.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1500
+          },
+          "where": {
+            "description": "The page, route, command or output it is on.",
+            "type": "string",
+            "maxLength": 300
+          },
+          "expected": {
+            "description": "What should happen.",
+            "type": "string",
+            "maxLength": 1500
+          },
+          "observed": {
+            "description": "What happened instead, with any measurement.",
+            "type": "string",
+            "maxLength": 1500
+          },
+          "promise": {
+            "description": "The promise it is about, copied as written, when it is about one.",
+            "type": "string",
+            "maxLength": 1000
+          },
+          "files": {
+            "description": "Files in the report directory that show it.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(?!/)(?!.*\\.\\.)[^\\s]+$"
+            }
+          },
+          "blocks": {
+            "description": "true if the change must not be accepted while this stands.",
+            "type": "boolean"
+          },
+          "next": {
+            "description": "retry: another try of the builder can fix it. needs_person: only a person can give what is missing.",
+            "enum": [
+              "retry",
+              "needs_person"
+            ]
+          },
+          "need": {
+            "description": "For needs_person: the one thing that is needed.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "next": {
+                  "const": "needs_person"
+                }
+              },
+              "required": [
+                "next"
+              ]
+            },
+            "then": {
+              "required": [
+                "need"
+              ],
+              "properties": {
+                "need": true
+              }
+            }
+          }
+        ]
+      }
+    },
     "answers": {
-      "description": "Only the verifier sets it: one answer per promise. The factory decides pass or fail from these; a verdict word alone is not a pass.",
+      "description": "One answer per promise you were given, in one of three shapes. The factory decides pass or fail from these; a verdict word alone is not a pass.",
       "type": "array",
       "maxItems": 40,
       "items": {
         "type": "object",
-        "required": ["promise", "answer"],
+        "required": [
+          "promise",
+          "answer"
+        ],
         "additionalProperties": false,
         "properties": {
-          "promise": { "description": "The promise, as written.", "type": "string", "minLength": 1, "maxLength": 1000 },
-          "answer": { "enum": ["fulfilled", "unfulfilled", "could_not_check"] },
-          "evidence": { "description": "For fulfilled: what you did and what you saw.", "type": "string", "maxLength": 1500 },
-          "reason": { "description": "For unfulfilled: why not. For could_not_check: what was missing.", "type": "string", "maxLength": 1500 },
-          "files": { "type": "array", "items": { "type": "string", "pattern": "^(?!/)(?!.*\\.\\.)[^\\s]+$" } }
-        }
-      }
-    },
-    "obvious_errors": {
-      "description": "Only the verifier sets it: what the person who asked would look at and see as obviously wrong. Each one fails the change.",
-      "type": "array",
-      "maxItems": 20,
-      "items": {
-        "type": "object",
-        "required": ["what"],
-        "additionalProperties": false,
-        "properties": {
-          "what": { "type": "string", "minLength": 1, "maxLength": 1500 },
-          "where": { "description": "The page, command or output it is on.", "type": "string", "maxLength": 300 },
-          "files": { "type": "array", "items": { "type": "string", "pattern": "^(?!/)(?!.*\\.\\.)[^\\s]+$" } }
-        }
-      }
-    },
-    "not_done": {
-      "description": "Any role: what it did not do. A filled entry always means the work is not done; it is never only a note.",
-      "type": "array",
-      "maxItems": 20,
-      "items": {
-        "type": "object",
-        "required": ["what", "next"],
-        "additionalProperties": false,
-        "properties": {
-          "what": { "description": "What was not done, in words the person who asked would use.", "type": "string", "minLength": 1, "maxLength": 1000 },
-          "next": { "description": "retry: another try of this step can do it. needs_person: only a person can give what is missing.", "enum": ["retry", "needs_person"] },
-          "need": { "description": "For needs_person: the one thing that is needed.", "type": "string", "maxLength": 500 }
-        }
+          "promise": {
+            "description": "The promise, copied as written.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "answer": {
+            "description": "holds: it is true, and you saw it. broken: it is not true. not_checked: you could not check it.",
+            "enum": [
+              "holds",
+              "broken",
+              "not_checked"
+            ]
+          },
+          "seen": {
+            "description": "For holds: directly if you saw it in the running app or its real output, tests if only the tests show it.",
+            "enum": [
+              "directly",
+              "tests"
+            ]
+          },
+          "evidence": {
+            "description": "For holds: what you did and what you saw.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1500
+          },
+          "why": {
+            "description": "For broken: why it is not true. For not_checked: what was missing.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1500
+          },
+          "files": {
+            "description": "Files in the report directory that show it.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(?!/)(?!.*\\.\\.)[^\\s]+$"
+            }
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "answer": {
+                  "const": "holds"
+                }
+              },
+              "required": [
+                "answer"
+              ]
+            },
+            "then": {
+              "required": [
+                "seen",
+                "evidence"
+              ],
+              "properties": {
+                "seen": true,
+                "evidence": true,
+                "why": false
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "answer": {
+                  "const": "broken"
+                }
+              },
+              "required": [
+                "answer"
+              ]
+            },
+            "then": {
+              "required": [
+                "why"
+              ],
+              "properties": {
+                "why": true,
+                "seen": false,
+                "evidence": false
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "answer": {
+                  "const": "not_checked"
+                }
+              },
+              "required": [
+                "answer"
+              ]
+            },
+            "then": {
+              "required": [
+                "why"
+              ],
+              "properties": {
+                "why": true,
+                "seen": false,
+                "evidence": false,
+                "files": false
+              }
+            }
+          }
+        ]
       }
     },
     "technical": {
@@ -155,12 +349,26 @@
       "maxItems": 8,
       "items": {
         "type": "object",
-        "required": ["title", "file"],
+        "required": [
+          "title",
+          "file"
+        ],
         "additionalProperties": false,
         "properties": {
-          "title": { "type": "string", "minLength": 1, "maxLength": 120 },
-          "file": { "type": "string", "pattern": "^(?!/)(?!.*\\.\\.)[^\\s]+\\.md$" },
-          "summary": { "description": "One line saying what the document is for.", "type": "string", "maxLength": 300 }
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "file": {
+            "type": "string",
+            "pattern": "^(?!/)(?!.*\\.\\.)[^\\s]+\\.md$"
+          },
+          "summary": {
+            "description": "One line saying what the document is for.",
+            "type": "string",
+            "maxLength": 300
+          }
         }
       }
     }

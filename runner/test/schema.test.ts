@@ -25,8 +25,18 @@ const valid: Record<SchemaName, unknown> = {
   "evidence-manifest": {
     schema: "evidence-manifest/1",
     artifacts: [
-      { id: "home-390", kind: "screenshot", file: "home-390.png", commit: "abc1234", check: "The page fits a phone", observed: "holds", route: "/", viewport: "390x844", line: "The home page at 390 wide shows the form with no horizontal scroll.", role: "verifier" },
+      { id: "home-390", kind: "screenshot", file: "home-390.png", commit: "abc1234", check: "The page fits a phone", observed: "holds", route: "/", viewport: "390x844", line: "The home page at 390 wide shows the form with no horizontal scroll.", role: "verifier", surface: "web" },
     ],
+  },
+  acceptance: {
+    schema: "acceptance/1",
+    commit: "abc1234",
+    attempt: 2,
+    surfaces: [
+      { surface: "web", kind: "web_page", accept: false, problems: [{ what: "Half of the page is empty below the form.", where: "/", file: "home-390.png" }] },
+      { surface: "cli", kind: "terminal_session", accept: true, problems: [] },
+    ],
+    earlier: [{ what: "The title is cut off.", status: "fixed" }],
   },
   "brainstorm": {
     schema: "brainstorm/1",
@@ -46,7 +56,7 @@ const valid: Record<SchemaName, unknown> = {
     recorded_at: "2026-11-24T16:00:00Z",
   },
   "pr-report": {
-    schema: "pr-report/1",
+    schema: "pr-report/2",
     summary: ["Invoices can be filtered by status.", "The filter is a row of chips above the table.", "Paid invoices stay bold."],
     blocks: [
       { type: "file", file: "files/filtered.png", caption: "Only sent invoices after choosing Sent" },

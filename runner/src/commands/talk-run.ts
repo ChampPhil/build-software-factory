@@ -13,6 +13,7 @@ import { activityPath, activityDir, type ActivityDoc } from "./live.js";
 import { itemsWithLiveRuns } from "./run-lifecycle.js";
 import { askAnthropic, runTalk, type AskModel, type TalkReport } from "./talk-agent.js";
 import { realClock } from "./talk-comment.js";
+import { ifBroken } from "../lib/factory-fault.js";
 
 /**
  * The conversation as the `factory-talk` workflow runs it: settings read from
@@ -100,7 +101,7 @@ export async function talkRun(o: TalkRunOptions): Promise<TalkReport> {
     clock: realClock,
     log: o.log,
     // Cents a plan: the one cheap call that asks whether the person would understand it.
-    judge: o.apiKey === undefined || o.apiKey === "" ? null : anthropicComplete(o.apiKey, modelFor(o.settings, "judge")),
+    judge: anthropicComplete(o.apiKey, modelFor(o.settings, "judge")),
   });
   await finish(o, s.model, key, startedAt, report);
   return report;
@@ -116,7 +117,7 @@ async function finish(o: TalkRunOptions, model: string, key: string, startedAt: 
   }
   if (report.workItem === null || report.activity.length === 0) return;
   const store = new FactoryStore(o.gh);
-  const existing = await store.data.list(activityDir(o.actionsRun)).catch(() => [] as string[]);
+  const existing = await store.data.list(activityDir(o.actionsRun)).catch(ifBroken("the activity already kept for this run", [] as string[], "The record may be named as the first."));
   const path = activityPath(o.actionsRun, "talk", o.attempt, existing);
   const activity: ActivityDoc = {
     schema: "activity/1",

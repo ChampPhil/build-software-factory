@@ -230,10 +230,23 @@ function MergeIt({ pr, onDone }: { pr: number; onDone: () => void }) {
 
 /** A focus the factory holds for a while. Added and removed through intake, so it is recorded like everything else. */
 export function Goals({ file }: { file: StandingGoalsFile | null }) {
-  const { client, act } = useApp();
+  const { client, act, heldAll } = useApp();
   const [text, setText] = useState("");
   const [lane, setLane] = useState("");
-  const goals = liveGoals(file);
+  // A goal just added or removed shows so at once, until the factory's record agrees.
+  const real = liveGoals(file);
+  const sentGoals = Object.keys(heldAll)
+    .filter((k) => k.startsWith("goal-added:"))
+    .map((k) => {
+      const rest = k.slice("goal-added:".length);
+      const cut = rest.indexOf(":");
+      return { lane: rest.slice(0, cut), text: rest.slice(cut + 1) };
+    })
+    .filter((g) => !real.some((r) => r.text === g.text));
+  const goals = [
+    ...real.filter((g) => !(`goal-removed:${g.id}` in heldAll)).map((g) => ({ ...g, sending: false })),
+    ...sentGoals.map((g, i) => ({ id: `sending-${i}`, text: g.text, lane: g.lane === "" ? null : g.lane, by: "you", at: new Date().toISOString(), until: null as string | null, sending: true })),
+  ];
   return (
     <>
       <ul className="goals">
@@ -243,11 +256,15 @@ export function Goals({ file }: { file: StandingGoalsFile | null }) {
             <span>
               <b>{g.text}</b>
               <small>
-                {g.lane === null ? "Any kind of work" : pipeName(g.lane)}, set by {g.by} {day(g.at)}
-                {g.until !== null ? `, until ${day(g.until)}` : ""}
+                {g.sending ? "Sending…" : (
+                  <>
+                    {g.lane === null ? "Any kind of work" : pipeName(g.lane)}, set by {g.by} {day(g.at)}
+                    {g.until !== null ? `, until ${day(g.until)}` : ""}
+                  </>
+                )}
               </small>
             </span>
-            <button className="btn small" type="button" onClick={() => void act(() => client.removeStandingGoal(g.id), "Removing the goal. It goes once the factory has recorded it.")}>
+            <button className="btn small" type="button" disabled={g.sending} onClick={() => void act(() => client.removeStandingGoal(g.id), "Removing the goal. It goes once the factory has recorded it.", `goal-removed:${g.id}`)}>
               Remove
             </button>
           </li>
@@ -259,7 +276,7 @@ export function Goals({ file }: { file: StandingGoalsFile | null }) {
           e.preventDefault();
           const words = text.trim();
           if (words === "") return;
-          void act(() => client.addStandingGoal(words, lane === "" ? null : lane), "Goal sent. It shows here once the factory has recorded it.").then((ok) => ok && setText(""));
+          void act(() => client.addStandingGoal(words, lane === "" ? null : lane), "Goal sent. It shows here once the factory has recorded it.", `goal-added:${lane}:${words}`).then((ok) => ok && setText(""));
         }}
       >
         <input className="field" value={text} maxLength={200} placeholder="For example: harden sign-in this month" aria-label="New goal" onChange={(e) => setText(e.target.value)} />

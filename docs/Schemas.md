@@ -397,6 +397,23 @@ Every adapter returns this report for every agent step; cost tracking, the run f
 - The normalized transcript is JSONL with one event per line: `{ "t": "…", "type": "user|assistant|tool_call|tool_result", "content": … }`.
 - **Nothing passes between roles as a job output, because gh-aw does not allow it.** gh-aw's `workflow_call` accepts `inputs` and `secrets` only — there is no `outputs` — so a role workflow cannot return a value to its caller at all. Results travel as workflow artifacts under deterministic names within the run (`step-report-<role>-<attempt>`, `verification-<attempt>`), which the next role's `pre-agent-steps` downloads, and anything durable goes to `factory-data`. This is stricter than a size limit: `factory-run` cannot read a role's result in an expression, so every decision that depends on one is made by a deterministic `bsf` step that fetches the artifact itself.
 
+## Role report (`pr-report.json`, `pr-report/2`)
+
+Each role that works on a change writes one report. Every idea has one place.
+
+- `summary` (at most three short lines) and `blocks` (files and Mermaid diagrams, in the order to read them).
+- `answers`: one per promise, as written. `answer` is `holds` (add `seen`: `directly` if it was seen in the running app or its real output, `tests` if only tests show it; and `evidence`), `broken` (add `why`) or `not_checked` (add `why`: what was missing).
+- `problems`: anything wrong or left undone. Each has `what`, `blocks` (true if the change must not be accepted while it stands) and `next` (only the word `retry` or `needs_person`; `needs_person` adds `need`). It may add `where`, `expected`, `observed`, `promise` and `files`.
+- `focus`, `technical` and `conceptual` as before.
+
+Code decides the outcome from these, with no case for any one role. A broken answer fails the change. A not-checked answer needs a person. A blocking problem fails the change (`retry`) or needs a person (`needs_person`). A problem that does not block is only shown. A `holds` answer that a blocking problem names contradicts itself, and `bsf check` says so. Evidence recorded as not holding counts as a blocking problem unless the report explains it.
+
+`bsf report store` keeps every valid part of a report and records each part it dropped as a fault of the factory, shown on the PR in plain words. Lengths are limits: a text that is too long is rewritten, and if that fails the failure is recorded as a fault.
+
+## Agent output checks (`bsf check`)
+
+Every JSON file a role or the setup agent writes under `/tmp/gh-aw/agent/bsf/` is listed in one registry (`runner/src/commands/agent-outputs.ts`): which roles write it, its schema, and the extra rules the storing command applies. `bsf check --role <role>` prints each problem (the file, the part, what is wrong, the exact shape expected) and exits 1 if there is any. With `--hook` it runs as a Claude Code Stop hook: a wrong file sends the agent back to fix it, at most 5 times a session. A test fails when a prompt tells an agent to write a file the registry does not list, and when a schema property is read by no code.
+
 ## Versioning and migration
 
 Schemas change only through versioned, additive steps, so a repo's data always stays readable by the dashboard.

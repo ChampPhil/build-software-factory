@@ -9,6 +9,7 @@ import { parse as parseYaml } from "yaml";
 import { execBitProblems } from "../src/commands/doctor.js";
 import { assertValid, validate } from "../src/lib/schema.js";
 import type { Policy } from "../src/lib/types.js";
+import { promptOf } from "./helpers/role-text.js";
 
 /**
  * The shipped defaults are validated here, so templates and schemas cannot
@@ -124,6 +125,10 @@ describe("default policy.yaml", () => {
   it("protects the workflows and the dependabot config", () => {
     expect(doc.paths.protected).toContain(".github/workflows/**");
     expect(doc.paths.protected).toContain(".github/dependabot.yml");
+  });
+
+  it("protects the prompts the role workflows import, which steer the agents as the workflows do", () => {
+    expect(doc.paths.protected).toContain(".github/bsf/**");
   });
 
   it("lets only hardening tighten guardrails, and only definition change the definition", () => {
@@ -309,9 +314,7 @@ describe("role workflows", () => {
   // conversation ended with none, and every one was reported as a failure.
   it("every role's prompt tells its agent to end with a safe output, noop when nothing else fits", () => {
     for (const role of ROLES) {
-      const text = readFileSync(join(WORKFLOWS, `factory-role-${role}.md`), "utf8");
-      const body = text.slice(text.indexOf("\n---", 4) + 4);
-      expect(body, `${role}'s prompt never names noop`).toMatch(/`noop`/);
+      expect(promptOf(role), `${role}'s prompt never names noop`).toMatch(/`noop`/);
     }
   });
 
@@ -354,11 +357,9 @@ describe("role workflows", () => {
   });
 });
 
-/** The prompt itself: everything after the last role heading, below the frontmatter. */
+/** The prompt itself: the file the role's workflow imports, which is all the agent is told. */
 function promptBody(role: string): string {
-  const text = readFileSync(join(WORKFLOWS, `factory-role-${role}.md`), "utf8");
-  const heading = `\n# ${role[0]!.toUpperCase()}${role.slice(1)}\n`;
-  return text.slice(text.lastIndexOf(heading));
+  return promptOf(role);
 }
 
 describe("role prompts are short statements of the job (fix 8)", () => {
@@ -432,15 +433,17 @@ describe("trigger workflows", () => {
     expect(on).not.toHaveProperty("push");
   });
 
-  it("only three workflows run on a timer, and they are the three doc 07 names", () => {
+  it("only four workflows run on a timer, and each is named here", () => {
     // An idle factory should cost almost nothing. Nightly gardening, the
-    // daily review check and the daily rollup sweep are the only schedules;
-    // anything else on a timer would burn minutes doing nothing.
+    // daily review check, the daily rollup sweep and the daily look for a newer
+    // factory release are the only schedules; anything else on a timer would
+    // burn minutes doing nothing. The upgrade look is one cheap job that ends
+    // after a single read of GitHub when there is nothing newer.
     const scheduled = readdirSync(WORKFLOWS)
       .filter((x) => x.endsWith(".yml"))
       .filter((f) => Object.prototype.hasOwnProperty.call(load(f)["on"] as object, "schedule"))
       .sort();
-    expect(scheduled).toEqual(["factory-garden.yml", "factory-review.yml", "factory-rollup.yml"]);
+    expect(scheduled).toEqual(["factory-garden.yml", "factory-review.yml", "factory-rollup.yml", "factory-upgrade.yml"]);
   });
 
   it("there is one trigger workflow per row of doc 07's table", () => {
@@ -449,7 +452,7 @@ describe("trigger workflows", () => {
       "factory-garden.yml", "factory-gates.yml", "factory-intake.yml", "factory-journeys.yml", "factory-merge.yml",
       "factory-policy.yml", "factory-recompile.yml", "factory-reverify.yml", "factory-review.yml", "factory-rollup.yml", "factory-run.yml",
       "factory-setup-boot.yml", "factory-setup-journeys.yml", "factory-setup-pr.yml", "factory-setup-recipe.yml",
-      "factory-setup-rules.yml", "factory-setup-trial.yml", "factory-setup.yml", "factory-sync.yml", "factory-talk.yml",
+      "factory-setup-rules.yml", "factory-setup-trial.yml", "factory-setup.yml", "factory-sync.yml", "factory-talk.yml", "factory-upgrade.yml",
     ];
     expect(readdirSync(WORKFLOWS).filter((f) => f.endsWith(".yml")).sort()).toEqual(expected);
   });
@@ -495,7 +498,7 @@ describe("trigger workflows", () => {
   });
 
   it("each scheduled workflow can also be started by hand, so nobody waits a day to test it", () => {
-    for (const f of ["factory-garden.yml", "factory-review.yml", "factory-rollup.yml"]) {
+    for (const f of ["factory-garden.yml", "factory-review.yml", "factory-rollup.yml", "factory-upgrade.yml"]) {
       expect(load(f)["on"]).toHaveProperty("workflow_dispatch");
     }
   });
@@ -592,7 +595,7 @@ describe("factory-gates on the PR that installs the factory", () => {
   it("judges by default: only an explicit 'false' skips the gates, so an older runner without the output still judges", () => {
     const text = readFileSync(join(TEMPLATES, "workflows", "factory-gates.yml"), "utf8");
     expect(text).not.toContain("outputs.judge == 'true'");
-    expect(text.match(/outputs\.judge != 'false'/g)?.length).toBe(6);
+    expect(text.match(/outputs\.judge != 'false'/g)?.length).toBe(7);
   });
 });
 
@@ -620,7 +623,7 @@ describe("factory-gates on a PR that upgrades the factory", () => {
     writeFileSync(join(dir, ".factory-trusted/.factory/bin/VERSION"), "0.1.0 aaa\n");
     writeFileSync(join(dir, ".factory-trusted/.factory/bin/bsf"), "#!/bin/sh\necho bsf\n", { mode: 0o755 });
     change(dir);
-    git("add", "src", ".factory/bin");
+    git("add", "-A", "--", ".", ":(exclude).factory-trusted");
     git("commit", "-qm", "change");
     const out = join(dir, "out");
     writeFileSync(out, "");
@@ -637,6 +640,17 @@ describe("factory-gates on a PR that upgrades the factory", () => {
     expect(out).toContain("installed=false");
     expect(out).toContain("upgrade=true");
     expect(out).toMatch(/upgrades the factory from 0\.1\.0 aaa to 0\.2\.0 bbb/);
+  });
+
+  it("also stands down when the upgrade carries the agents' prompts, the request forms or the action pins, which it writes", () => {
+    for (const file of [".github/bsf/factory-role-spec.md", ".github/ISSUE_TEMPLATE/new.yml", ".github/aw/actions-lock.json"]) {
+      const out = runPlanStep((d) => {
+        writeFileSync(join(d, ".factory/bin/VERSION"), "0.2.0 bbb\n");
+        mkdirSync(join(d, file, ".."), { recursive: true });
+        writeFileSync(join(d, file), "x\n");
+      });
+      expect(out, file).toContain("upgrade=true");
+    }
   });
 
   it("names the release to check against only from the base branch's pin and a plain version", () => {
@@ -705,7 +719,9 @@ describe("installer and the harness", () => {
     execFileSync("node", [join(root, "skill/scripts/install-factory.mjs"), "--into", dir], { encoding: "utf8" });
     const cfg = parseYaml(readFileSync(join(dir, ".factory/definition/factory.yaml"), "utf8")) as { harness: string; models: Record<string, string> };
     expect(cfg.harness).toBe("claude-code");
-    expect(cfg.models).toMatchObject({ spec: "claude-opus-5-5", builder: "claude-sonnet-5-5", verifier: "claude-haiku-5-5", triage: "claude-haiku-5-5" });
+    // Every "auto" goes back to the release's own default, whatever that default is today.
+    const defaults = (parseYaml(readFileSync(join(root, "templates/definition/factory.yaml"), "utf8")) as { models: Record<string, string> }).models;
+    for (const role of ["spec", "builder", "verifier", "triage"]) expect(cfg.models[role], role).toBe(defaults[role]);
     expect(readFileSync(join(dir, ".github/workflows/factory-role-builder.md"), "utf8")).toContain("id: claude");
   });
 
@@ -855,7 +871,7 @@ describe("the budget in the workflows", () => {
     // Live: a writer that saved its files and ended with no safe output made
     // gh-aw's conclusion job fail with `missing_terminal_safe_output`, so
     // the run was red and an [aw] issue opened, though setup had saved the step.
-    const prompt = readFileSync(join(WORKFLOWS, "factory-setup-agent.md"), "utf8");
+    const prompt = promptOf("factory-setup-agent");
     expect(prompt).toMatch(/call the `noop` safe output once/);
     const safe = fm("factory-setup-agent.md")["safe-outputs"] as { noop?: { "report-as-issue"?: boolean } };
     expect(safe.noop, "the noop output must stay allowed").toBeDefined();

@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { roleText } from "./helpers/role-text.js";
 import { chooseAttemptBranch, attemptPrNumber, type ExistingPr } from "../src/lib/attempt-branch.js";
 
 const item = { id: "wi_1", pr: 7 };
@@ -61,7 +60,7 @@ describe("attemptPrNumber", () => {
 describe("the builder prompt tells later attempts to push, not to open another PR", () => {
   for (const f of ["factory-role-builder.md", "factory-role-builder-host.md"]) {
     it(f, () => {
-      const t = readFileSync(resolve(__dirname, "../../templates/workflows", f), "utf8");
+      const t = roleText(f);
       expect(t).toContain("One work item has one pull request");
       expect(t).toContain("push_to_pull_request_branch");
       expect(t).toContain("git rebase origin/");

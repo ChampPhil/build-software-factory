@@ -187,7 +187,7 @@ describe("a run with a step stopped on budget", () => {
     seed();
     const f = fakeGh();
     await recordBudgetStop(f.gh, "47587850274", "triage", STOP, NOW);
-    const r = await failStep({ gh: f.gh, workItem: WI, step: "triage", runId: "47587850274", now: NOW });
+    const r = await failStep({ gh: f.gh, workItem: WI, step: "triage", runId: "47587850274", now: NOW, complete: async () => null });
     expect(r.action).toBe("escalated");
     expect(f.comments(145)).toContain("limits.max_step_usd");
     expect(stored(`runs/${RUN}.json`)["summary"]).toContain("Stopped on budget");

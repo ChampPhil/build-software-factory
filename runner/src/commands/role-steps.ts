@@ -1,13 +1,15 @@
+import { upgradeStoredReport } from "@bsf/shared";
 import { overlay, readDecisions, type CandidateLike } from "./candidate-decisions.js";
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { GitHub } from "../lib/github.js";
 import { FactoryStore, json, runPath, workItemPath } from "../lib/store.js";
-import { baselinedDrift, untestedRecent, runGardenCommand, type DriftItem } from "./garden.js";
+import { baselinedDrift, untestedRecent, runGardenCommand, MAX_FILES_PER_PR, type DriftItem } from "./garden.js";
 import { readAll } from "./rollup-run.js";
 import { runReviewRoute, isReviewable, type ScoredFailure } from "./review.js";
 import type { Baselines, Policy } from "../lib/types.js";
 import { PROSE_EVIDENCE_MINIMUM } from "./repo-prose.js";
+import { ifBroken } from "../lib/factory-fault.js";
 
 /**
  * The gardener's, hardener's and scorer's own steps.
@@ -72,6 +74,38 @@ export interface GardenPick {
   readonly detail?: string;
   /** Set when the same drift has been seen three nights running (doc 06). */
   readonly hand_off_to_hardening?: boolean;
+}
+
+/**
+ * What is wrong with the gardener's picks file, in plain words. None means `gardenFile` can read every pick.
+ *
+ * @param doc - the parsed picks.json: `{ "picks": [...] }` or a bare list
+ * @param maxPrs - the most picks the night allows, when known
+ */
+export function pickProblems(doc: unknown, maxPrs?: number): readonly string[] {
+  const list = Array.isArray(doc) ? doc : (doc as { picks?: unknown } | null)?.picks;
+  if (!Array.isArray(list)) return ['it must be { "picks": [ ... ] }, one entry per problem class to clean up'];
+  const out: string[] = [];
+  if (maxPrs !== undefined && list.length > maxPrs) out.push(`it has ${list.length} picks and tonight allows ${maxPrs}`);
+  list.forEach((p, i) => {
+    const n = `pick ${i + 1}`;
+    if (p === null || typeof p !== "object" || Array.isArray(p)) {
+      out.push(`${n} is not an object`);
+      return;
+    }
+    const o = p as Record<string, unknown>;
+    if (typeof o["problem_class"] !== "string" || o["problem_class"].trim() === "") out.push(`${n} names no "problem_class"`);
+    const kind = o["kind"];
+    if (kind !== undefined && (typeof kind !== "string" || !["baselined_violations", "untested_recent_behaviour", "principle_drift"].includes(kind))) {
+      out.push(`${n}: "kind" must be baselined_violations, untested_recent_behaviour or principle_drift`);
+    }
+    if (o["files"] !== undefined && (!Array.isArray(o["files"]) || !o["files"].every((f) => typeof f === "string"))) out.push(`${n}: "files" must be a list of paths`);
+    if (Array.isArray(o["files"]) && o["files"].length > MAX_FILES_PER_PR) out.push(`${n} lists ${o["files"].length} files and one pick may touch ${MAX_FILES_PER_PR}`);
+    if (o["occurrences"] !== undefined && typeof o["occurrences"] !== "number") out.push(`${n}: "occurrences" must be a number`);
+    if (o["detail"] !== undefined && typeof o["detail"] !== "string") out.push(`${n}: "detail" must be text`);
+    if (o["hand_off_to_hardening"] !== undefined && typeof o["hand_off_to_hardening"] !== "boolean") out.push(`${n}: "hand_off_to_hardening" must be true or false`);
+  });
+  return out;
 }
 
 export interface GardenFileReport {
@@ -241,7 +275,7 @@ export async function hardenContext(opts: {
       : [];
   // What people decided on the dashboard is laid over the file; a candidate
   // someone rejected is not for the hardener to propose again.
-  const candidates = overlay(stored, await readDecisions(store).catch(() => null)).filter((c) => c.status !== "rejected");
+  const candidates = overlay(stored, await readDecisions(store).catch(ifBroken("what people decided on the dashboard", null, "Candidates they rejected may be proposed again."))).filter((c) => c.status !== "rejected");
 
   const existingRules = Object.keys(opts.baselines.rules ?? {});
 
@@ -323,16 +357,16 @@ export async function reviewCollect(opts: {
         problems.push(`the diff of PR #${r.pr} could not be read: ${(e as Error).message}`);
       }
     }
-    const item = r.work_item === undefined ? null : await store.get<Record<string, unknown>>(workItemPath(r.work_item), "work-item").catch(() => null);
+    const item = r.work_item === undefined ? null : await store.get<Record<string, unknown>>(workItemPath(r.work_item), "work-item").catch(ifBroken("a request's record", null, "It is scored without it."));
     // The roles' PR reports: what each claimed and the proof it attached.
     const reports: unknown[] = [];
     if (r.work_item !== undefined) {
-      for (const p of (await store.data.list(`reports/${r.work_item}/`).catch(() => [] as readonly string[])).filter((x) => x.endsWith(".json")).slice(0, 6)) {
-        const rep = await store.data.readJson<{ role?: string; report?: unknown; problems?: unknown }>(p).catch(() => null);
+      for (const p of (await store.data.list(`reports/${r.work_item}/`).catch(ifBroken("the stored reports of a request", [] as readonly string[], "It is scored without them."))).filter((x) => x.endsWith(".json")).slice(0, 6)) {
+        const rep = await store.data.readJson<{ role?: string; report?: unknown; problems?: unknown }>(p).then((r) => upgradeStoredReport(r)).catch(ifBroken("a stored report", null, "It is scored without it."));
         if (rep !== null) reports.push({ role: rep.role ?? null, report: rep.report ?? null, problems: rep.problems ?? [] });
       }
     }
-    const run = await store.data.readJson<Record<string, unknown>>(runPath(r.id)).catch(() => null);
+    const run = await store.data.readJson<Record<string, unknown>>(runPath(r.id)).catch(ifBroken("a run's record", null, "It is scored without it."));
     toScore.push({
       id: r.id,
       pipeline: r.pipeline,
@@ -434,6 +468,39 @@ const num = (v: unknown): number | undefined => (typeof v === "number" && Number
  * because a review that silently finds nothing is the failure to avoid.
  */
 export function normalizeScores(doc: unknown): ScoredFailure[] {
+  return readScores(doc);
+}
+
+/**
+ * What is wrong with the scorer's scores file, in plain words. None means `review-write` can read every record.
+ *
+ * `normalizeScores` reads several shapes on purpose, because a review that
+ * silently finds nothing is the failure to avoid. This says which records it
+ * could not use, so the scorer fixes them in its own turn.
+ *
+ * @param doc - the parsed scores.json
+ */
+export function scoreProblems(doc: unknown): readonly string[] {
+  const top: unknown = Array.isArray(doc) ? doc : ((doc as Loose | null)?.["scores"] ?? (doc as Loose | null)?.["failures"] ?? (doc as Loose | null)?.["runs"]);
+  if (!Array.isArray(top)) return ['it must be { "scores": [ ... ] }, one record per run and criterion'];
+  const out: string[] = [];
+  top.forEach((e, i) => {
+    const n = `score ${i + 1}`;
+    if (e === null || typeof e !== "object") {
+      out.push(`${n} is not an object`);
+      return;
+    }
+    const o = e as Loose;
+    if (str(o["run"]) === undefined && str(o["run_id"]) === undefined && str(o["id"]) === undefined) out.push(`${n} names no "run"`);
+    if (o["score"] !== undefined && o["score"] !== null && (num(o["score"]) === undefined || (o["score"] as number) < 1 || (o["score"] as number) > 5)) out.push(`${n}: "score" must be a number from 1 to 5, or null`);
+    if (num(o["score"]) !== undefined && (o["score"] as number) <= 2 && str(o["tag"]) === undefined && str(o["failure_tag"]) === undefined) out.push(`${n}: a score of 1 or 2 needs a "tag" from the rubric's failure tags`);
+    if (o["score"] === null && str(o["detail"]) === undefined) out.push(`${n}: a "score" of null needs a "detail" saying what was missing`);
+  });
+  if (top.length > 0 && readScores(doc).length === 0) out.push("none of its records could be read as a score");
+  return out;
+}
+
+function readScores(doc: unknown): ScoredFailure[] {
   const top: unknown[] = Array.isArray(doc) ? doc : ((doc as Loose)?.["scores"] ?? (doc as Loose)?.["failures"] ?? (doc as Loose)?.["runs"] ?? []) as unknown[];
   const out: ScoredFailure[] = [];
   const push = (run: string, role: string, area: string, c: Loose, name?: string): void => {

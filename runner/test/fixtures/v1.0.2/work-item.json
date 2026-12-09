@@ -1,0 +1,26 @@
+{
+  "schema": "work-item/1",
+  "id": "wi_01JD8Z0000000000000000000A",
+  "created_at": "2026-11-18T23:40:00Z",
+  "source": { "kind": "issue", "ref": "#142", "actor": "philip", "via": "slack" },
+  "trigger_class": "request",
+  "pipeline": "product_work",
+  "title": "Export button downloads an empty file",
+  "body": "The export button on the invoices page gives me a file with nothing in it.",
+  "priority": "normal",
+  "fingerprint": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "status": "queued",
+  "runs": [],
+  "pr": null,
+  "parent": null,
+  "related": [],
+  "spec": {
+    "plan": "The export button on the invoices page reads the rows the page is showing, turns them into comma separated lines with a header, and offers them as a download named after the filter. Before this change the button built the file from an empty list, because it read the rows before the page had finished loading them, so the person got a file with only the header line in it. After this change the button waits for the rows, and the file holds every invoice the person can see on the page, in the order they see them. The header names stay the same, so anything that already reads the file keeps working. The date column is written the way the page shows it, because that is what the person who asked for the change expects to open in a spreadsheet. A filter that shows no invoices downloads a file with the header line only, and the button says so beside it instead of looking broken. The work touches the page component, the export helper and their two test files, and nothing else in the app.",
+    "files": ["app/invoices/page.tsx", "lib/export.ts"],
+    "acceptance_checks": ["Open /invoices, press Export, and the downloaded file lists every invoice on the page"]
+  },
+  "promises": [
+    "Pressing Export on the invoices page downloads a file that lists every invoice the page shows, in the order the page shows them, with a header line, and the file is not empty even when the page has been filtered by status, by date or by customer name before it was pressed.",
+    "A filter that shows no invoices downloads a file with only the header line, and the page says beside the button that there was nothing to export, so the person does not think the button is broken or that something went wrong while the file was being made."
+  ]
+}

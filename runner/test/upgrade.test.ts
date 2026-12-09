@@ -1,0 +1,301 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { parse } from "yaml";
+import {
+  UPGRADE_BRANCH, closeUpgradePr, compareVersions, installedVersion, latestRelease, openOrUpdateUpgradePr, parseManifest, parseVersion, pinnedSource,
+  planUpgrade, upgradeBody, workflowChanges, type GitHubReader, type GitHubWriter, type UpgradeResult,
+} from "../src/commands/upgrade.js";
+import { COMMAND_NEEDS } from "../src/lib/command-needs.js";
+import { REPO_ROOT } from "./helpers/role-text.js";
+
+/**
+ * The daily upgrade, with a fake GitHub. Nothing here reaches the network:
+ * the plan reads GitHub through one `get`, and the pull request is opened
+ * through one `get` and one `send`.
+ */
+
+const SHA = "a".repeat(40);
+const NEW_SHA = "b".repeat(40);
+
+let root: string;
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "bsf-upgrade-"));
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+function put(rel: string, text: string): void {
+  mkdirSync(dirname(join(root, rel)), { recursive: true });
+  writeFileSync(join(root, rel), text);
+}
+
+/** A repository with the factory installed at a version and pinned to a source. */
+function installed(version: string): void {
+  put(".factory/bin/VERSION", `${version} deadbeef\n`);
+  put(".github/workflows/factory-runner-pin.yml", `jobs:\n  x:\n    steps:\n      - uses: acme/factory/runner@${SHA} # v${version}\n`);
+}
+
+/** GitHub as the plan sees it: the latest release's tag, and what that tag points at. */
+function fakeGitHub(opts: { latest?: string | null; annotated?: boolean; open?: number[] }): GitHubReader & { calls: string[] } {
+  const calls: string[] = [];
+  return {
+    repo: "me/app",
+    calls,
+    async get<T>(path: string): Promise<T> {
+      calls.push(path);
+      if (path.endsWith("/releases/latest")) {
+        if (opts.latest === null || opts.latest === undefined) throw new Error("404");
+        return { tag_name: opts.latest } as T;
+      }
+      if (path.includes("/git/ref/tags/")) return { object: opts.annotated === true ? { sha: "c".repeat(40), type: "tag" } : { sha: NEW_SHA, type: "commit" } } as T;
+      if (path.includes("/git/tags/")) return { object: { sha: NEW_SHA } } as T;
+      if (path.includes("/pulls?")) return (opts.open ?? []).map((number) => ({ number })) as T;
+      throw new Error(`unexpected ${path}`);
+    },
+  };
+}
+
+describe("versions", () => {
+  it("reads plain versions and candidates, and nothing else", () => {
+    expect(parseVersion("1.0.3")).toEqual({ core: [1, 0, 3], rc: null });
+    expect(parseVersion("v1.0.3-rc.2")).toEqual({ core: [1, 0, 3], rc: 2 });
+    for (const bad of ["main", "1.0", "1.0.3-beta", "", "v1.0.3.1"]) expect(parseVersion(bad), bad).toBeNull();
+  });
+
+  it("orders them, a candidate before its release", () => {
+    const v = (s: string) => parseVersion(s)!;
+    expect(compareVersions(v("1.0.3"), v("1.0.2"))).toBeGreaterThan(0);
+    expect(compareVersions(v("1.0.2"), v("1.1.0"))).toBeLessThan(0);
+    expect(compareVersions(v("2.0.0"), v("1.9.9"))).toBeGreaterThan(0);
+    expect(compareVersions(v("1.0.3-rc.1"), v("1.0.3"))).toBeLessThan(0);
+    expect(compareVersions(v("1.0.3"), v("1.0.3-rc.9"))).toBeGreaterThan(0);
+    expect(compareVersions(v("1.0.3-rc.2"), v("1.0.3-rc.10"))).toBeLessThan(0);
+    expect(compareVersions(v("1.0.3"), v("1.0.3"))).toBe(0);
+  });
+
+  it("takes the installed version from the first word of VERSION, and the source from the pin", () => {
+    expect(installedVersion(root)).toBeNull();
+    expect(pinnedSource(root)).toBeNull();
+    installed("1.0.2");
+    expect(installedVersion(root)).toBe("1.0.2");
+    expect(pinnedSource(root)).toEqual({ repo: "acme/factory", sha: SHA, version: "v1.0.2" });
+  });
+});
+
+describe("the plan", () => {
+  it("does nothing when no factory is installed, and says why", async () => {
+    const plan = await planUpgrade({ root, gh: fakeGitHub({ latest: "v9.9.9" }) });
+    expect(plan.state).toBe("no-factory");
+  });
+
+  it("does nothing, and says where to look, when it cannot tell where releases come from", async () => {
+    put(".factory/bin/VERSION", "1.0.2 x\n");
+    const plan = await planUpgrade({ root, gh: fakeGitHub({ latest: "v9.9.9" }) });
+    expect(plan.state).toBe("no-source");
+    expect(plan.say).toContain("factory-runner-pin.yml");
+  });
+
+  it("does nothing when the newest release is the one installed, or older", async () => {
+    installed("1.0.3");
+    for (const latest of ["v1.0.3", "v1.0.2"]) {
+      expect((await planUpgrade({ root, gh: fakeGitHub({ latest }) })).state, latest).toBe("current");
+    }
+    expect((await planUpgrade({ root, gh: fakeGitHub({ latest: null }) })).state).toBe("no-release");
+  });
+
+  it("does not move to a candidate", async () => {
+    installed("1.0.2");
+    expect((await planUpgrade({ root, gh: fakeGitHub({ latest: "v1.0.3-rc.1" }) })).state).toBe("no-release");
+  });
+
+  it("names the newer release and the commit it points at, through an annotated tag too", async () => {
+    installed("1.0.2");
+    for (const annotated of [false, true]) {
+      const plan = await planUpgrade({ root, gh: fakeGitHub({ latest: "v1.0.3", annotated, open: [7] }) });
+      expect(plan).toMatchObject({ state: "newer", tag: "v1.0.3", sha: NEW_SHA, repo: "acme/factory", installed: "1.0.2", openPull: 7 });
+    }
+  });
+
+  it("reads the release from the source repository, the open pull request from this one", async () => {
+    installed("1.0.2");
+    const gh = fakeGitHub({ latest: "v1.0.3" });
+    await planUpgrade({ root, gh });
+    expect(gh.calls.find((c) => c.includes("releases/latest"))).toBe("repos/acme/factory/releases/latest");
+    expect(gh.calls.find((c) => c.includes("/pulls?"))).toContain(`repos/me/app/pulls?state=open&head=me:${UPGRADE_BRANCH}`);
+  });
+
+  it("refuses a commit that is not a full hash", async () => {
+    const gh: GitHubReader = {
+      repo: "me/app",
+      async get<T>(p: string): Promise<T> {
+        if (p.endsWith("/releases/latest")) return { tag_name: "v1.0.3" } as T;
+        return { object: { sha: "abc", type: "commit" } } as T;
+      },
+    };
+    expect(await latestRelease(gh, "acme/factory")).toBeNull();
+  });
+});
+
+describe("which workflow files a release changes", () => {
+  const line = (hash: string, path: string) => `${hash.repeat(64).slice(0, 64)}  ${path}`;
+  const manifest = (...rows: string[]) => `${rows.join("\n")}\n`;
+
+  it("reads a manifest", () => {
+    expect([...parseManifest(manifest(line("1", ".factory/bin/VERSION"), "not a line"))]).toEqual([[".factory/bin/VERSION", "1".repeat(64)]]);
+  });
+
+  it("lists changed, added and removed workflow files, and only those", () => {
+    const before = manifest(line("1", ".github/workflows/a.yml"), line("1", ".github/workflows/b.yml"), line("1", ".github/workflows/gone.yml"), line("1", ".github/bsf/p.md"));
+    const after = manifest(line("1", ".github/workflows/a.yml"), line("2", ".github/workflows/b.yml"), line("1", ".github/workflows/new.yml"), line("2", ".github/bsf/p.md"));
+    expect(workflowChanges(before, after)).toEqual({ known: true, changed: [".github/workflows/b.yml"], added: [".github/workflows/new.yml"], removed: [".github/workflows/gone.yml"] });
+  });
+
+  it("finds none when only prompts changed, and cannot tell without the old manifest", () => {
+    const before = manifest(line("1", ".github/workflows/a.yml"), line("1", ".github/bsf/p.md"));
+    const after = manifest(line("1", ".github/workflows/a.yml"), line("2", ".github/bsf/p.md"));
+    expect(workflowChanges(before, after)).toEqual({ known: true, changed: [], added: [], removed: [] });
+    expect(workflowChanges(null, after).known).toBe(false);
+  });
+});
+
+describe("the pull request text", () => {
+  const result = (workflows: UpgradeResult["workflows"]): UpgradeResult => ({
+    status: "applied", say: "", from: "1.0.2", to: "1.0.3", written: [".github/bsf/factory-role-spec.md", ".factory/bin/VERSION"], removed: [], executable: [],
+    moved: [], kept: [{ path: "models.verifier", label: "verifier model", value: "mine", newDefault: "theirs" }], added: [], policyAdded: [], workflows, problems: [], body: "",
+  });
+
+  it("asks for one thing, Approve, and lists a setting it kept", () => {
+    const body = upgradeBody(result({ known: true, changed: [], added: [], removed: [] }), []);
+    expect(body).toContain("press Approve");
+    expect(body).toContain("ept your choice: verifier model = mine; the new default is theirs");
+    expect(body).not.toContain("npx skills update");
+  });
+
+  it("gives one line with the exact command when workflow files changed, and never says they were updated", () => {
+    const body = upgradeBody(result({ known: true, changed: [".github/workflows/factory-gates.yml"], added: [], removed: [] }), []);
+    expect(body).toContain("npx skills update -g");
+    expect(body.split("\n").filter((l) => l.includes("npx skills update -g")).length).toBe(1);
+    expect(body).toMatch(/stay as they are/);
+  });
+
+  it("says the same when it cannot tell", () => {
+    expect(upgradeBody(result({ known: false, changed: [], added: [], removed: [] }), [])).toContain("npx skills update -g");
+  });
+});
+
+describe("opening the pull request", () => {
+  interface Sent { method: string; path: string; body: Record<string, unknown> }
+  function fakeWriter(opts: { open?: boolean; graphql?: (n: number) => unknown }): GitHubWriter & { sent: Sent[] } {
+    const sent: Sent[] = [];
+    let graphqlCalls = 0;
+    return {
+      repo: "me/app",
+      sent,
+      async get<T>(): Promise<T> {
+        return (opts.open === true ? [{ number: 5, html_url: "u5", node_id: "N5" }] : []) as T;
+      },
+      async send<T>(method: string, path: string, body: unknown): Promise<T> {
+        sent.push({ method, path, body: body as Record<string, unknown> });
+        if (path === "graphql") {
+          const r = opts.graphql?.(++graphqlCalls);
+          if (r instanceof Error) throw r;
+          return (r ?? {}) as T;
+        }
+        if (method === "POST" && path.endsWith("/pulls")) return { number: 9, html_url: "u9", node_id: "N9" } as T;
+        return {} as T;
+      },
+    };
+  }
+
+  it("opens one pull request from the fixed branch and turns on merge-when-ready", async () => {
+    const gh = fakeWriter({});
+    const r = await openOrUpdateUpgradePr({ gh, base: "main", body: "B" });
+    expect(r).toMatchObject({ number: 9, created: true, autoMerge: true });
+    expect(gh.sent[0]).toMatchObject({ method: "POST", path: "repos/me/app/pulls", body: { head: UPGRADE_BRANCH, base: "main", body: "B" } });
+    expect(gh.sent.filter((s) => s.path === "graphql")).toHaveLength(1);
+  });
+
+  it("updates the open one instead of opening another", async () => {
+    const gh = fakeWriter({ open: true });
+    const r = await openOrUpdateUpgradePr({ gh, base: "main", body: "B2" });
+    expect(r).toMatchObject({ number: 5, created: false });
+    expect(gh.sent.some((s) => s.method === "POST" && s.path.endsWith("/pulls"))).toBe(false);
+    expect(gh.sent[0]).toMatchObject({ method: "PATCH", path: "repos/me/app/pulls/5" });
+  });
+
+  it("tries another merge method when the repository refuses one", async () => {
+    const gh = fakeWriter({ graphql: (n) => (n === 1 ? { errors: [{ message: "Squash merge method is not allowed" }] } : {}) });
+    expect((await openOrUpdateUpgradePr({ gh, base: "main", body: "B" })).autoMerge).toBe(true);
+    expect(gh.sent.filter((s) => s.path === "graphql")).toHaveLength(2);
+  });
+
+  it("counts auto-merge already on as on", async () => {
+    const gh = fakeWriter({ graphql: () => ({ errors: [{ message: "Pull request Auto merge is already enabled" }] }) });
+    expect((await openOrUpdateUpgradePr({ gh, base: "main", body: "B" })).autoMerge).toBe(true);
+  });
+
+  it("tells the person to merge it themselves when auto-merge cannot be turned on, and does not bypass anything", async () => {
+    const gh = fakeWriter({ graphql: () => ({ errors: [{ message: "Auto merge is not allowed for this repository" }] }) });
+    const r = await openOrUpdateUpgradePr({ gh, base: "main", body: "B" });
+    expect(r.autoMerge).toBe(false);
+    expect(r.autoMergeWhy).toContain("not allowed");
+    const note = gh.sent.find((s) => s.method === "PATCH");
+    expect(String(note?.body["body"])).toContain("Merge it yourself");
+    // Only the pull request and its own auto-merge were touched: no merge call, no branch rule change.
+    expect(gh.sent.every((s) => s.path === "graphql" || /\/pulls(\/\d+)?$/.test(s.path))).toBe(true);
+  });
+
+  it("closes a pull request that is no longer needed, saying why", async () => {
+    const gh = fakeWriter({});
+    await closeUpgradePr(gh, 5, "1.0.3");
+    expect(gh.sent.map((s) => s.method + " " + s.path)).toEqual(["POST repos/me/app/issues/5/comments", "PATCH repos/me/app/pulls/5"]);
+    expect(String(gh.sent[0]!.body["body"])).toContain("1.0.3");
+  });
+});
+
+describe("the upgrade workflow", () => {
+  const text = readFileSync(join(REPO_ROOT, "templates/workflows/factory-upgrade.yml"), "utf8");
+  const doc = parse(text) as {
+    on: Record<string, unknown>;
+    permissions?: Record<string, string>;
+    jobs: Record<string, { steps: { name?: string; uses?: string; run?: string; env?: Record<string, string>; with?: Record<string, unknown> }[] }>;
+  };
+  const steps = Object.values(doc.jobs).flatMap((j) => j.steps);
+
+  it("runs once a day and on request, and reads only by default", () => {
+    expect(doc.on).toHaveProperty("schedule");
+    expect(doc.on).toHaveProperty("workflow_dispatch");
+    expect(doc.permissions).toEqual({ contents: "read", "pull-requests": "read" });
+  });
+
+  it("gives every bsf upgrade step the environment the needs table asks for, and the apply step no token", () => {
+    const upgrade = steps.filter((s) => /\bbsf upgrade\b/.test(s.run ?? ""));
+    expect(upgrade.length).toBeGreaterThanOrEqual(4);
+    expect(COMMAND_NEEDS["upgrade"]).toBeDefined();
+    for (const s of upgrade) {
+      const sub = /bsf upgrade (\w+)/.exec(s.run!)![1]!;
+      const local = sub === "apply" || sub === "merge";
+      if (local) {
+        expect(JSON.stringify(s.env ?? {}), `${sub} must hold no token`).not.toMatch(/TOKEN|secrets\./);
+      } else {
+        expect(s.env?.["GH_TOKEN"], `${sub} needs GH_TOKEN`).toBeDefined();
+      }
+    }
+  });
+
+  it("never stages a workflow file, and checks that it did not", () => {
+    const push = steps.find((s) => /git push/.test(s.run ?? ""))!;
+    expect(push.run).not.toMatch(/git add[^\n]*\.github(\/workflows)?(\s|$)/);
+    expect(push.run).toMatch(/\.github\/workflows\//);
+    expect(push.run).toContain("exit 1");
+  });
+
+  it("pins every action to a full commit", () => {
+    for (const s of steps) if (s.uses !== undefined && !s.uses.startsWith("./")) expect(s.uses, s.uses).toMatch(/@[0-9a-f]{40}\b/);
+  });
+
+  it("puts nothing a person typed into a shell command", () => {
+    expect(text).not.toMatch(/run:[^\n]*\$\{\{\s*(github\.event|inputs)\./);
+  });
+});

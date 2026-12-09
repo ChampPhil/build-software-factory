@@ -12,6 +12,7 @@ import {
   type WalkthroughReport,
 } from "../src/commands/walkthrough.js";
 import { HOST_APP_PORT, needsHost, serveOnHost, startSandbox, stopServing, type SandboxManifest } from "../src/commands/sandbox.js";
+import { roleText } from "./helpers/role-text.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const CLI = join(ROOT, "runner/dist/cli.js");
@@ -294,7 +295,7 @@ describe("Stage 2 always-host serveOnHost + session.json path on a synthetic app
 
 describe("Stage 2 workflow contracts (factory-setup-boot.yml + factory-setup-walkthrough.md)", () => {
   it("factory-setup-walkthrough.md uses full outbound egress, Playwright, always-host serve, and walkthrough-check", () => {
-    const md = readFileSync(join(ROOT, "templates/workflows/factory-setup-walkthrough.md"), "utf8");
+    const md = roleText("factory-setup-walkthrough");
     const fmRaw = /^---\r?\n([\s\S]*?)\r?\n---/.exec(md)?.[1] ?? "";
     const fm = parseYaml(fmRaw) as Record<string, unknown>;
 

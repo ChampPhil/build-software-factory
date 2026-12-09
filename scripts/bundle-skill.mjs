@@ -37,6 +37,7 @@ export const BUNDLE = [
   ["templates/issue-forms", "issue-forms"],
   ["templates/workflows", "workflows"],
   ["templates/compiled", "compiled"],
+  ["templates/bsf", "bsf"],
   ["templates/aw", "aw"],
   ["templates/runner-pin", "runner-pin"],
   ["rules", "rules"],
@@ -79,6 +80,7 @@ export const INSTALLED = [
   ["issue-forms", ".github/ISSUE_TEMPLATE"],
   ["workflows", ".github/workflows"],
   ["compiled", ".github/workflows"],
+  ["bsf", ".github/bsf"],
   ["aw", ".github/aw"],
 ];
 

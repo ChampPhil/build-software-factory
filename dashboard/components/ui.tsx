@@ -235,18 +235,45 @@ export function Dialog({
   title?: string;
   onClose: () => void;
   children: ReactNode;
-  size?: "small" | "sheet" | "pal" | "drawer";
+  size?: "small" | "sheet" | "pal" | "drawer" | "proof";
   label?: string;
 }) {
   const box = useRef<HTMLDivElement>(null);
+  // Kept in a ref so a parent that re-renders (the dashboard does, every few seconds) with a new
+  // `onClose` does not run this again, which would pull focus back to the first button.
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
+    const focusable = (): HTMLElement[] =>
+      Array.from(box.current?.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), summary, video[controls], [tabindex]:not([tabindex="-1"])') ?? []);
     const target = box.current?.querySelector<HTMLElement>("[data-autofocus]") ?? box.current?.querySelector<HTMLElement>("input, textarea, select, button");
     target?.focus();
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === "Escape") {
         e.stopPropagation();
-        onClose();
+        closeRef.current();
+        return;
+      }
+      // Tab stays inside the dialog: from the last control it goes to the first, and back.
+      if (e.key !== "Tab") return;
+      const items = focusable();
+      if (items.length === 0) {
+        e.preventDefault();
+        return;
+      }
+      const first = items[0]!;
+      const last = items[items.length - 1]!;
+      const at = document.activeElement;
+      if (!box.current?.contains(at)) {
+        e.preventDefault();
+        first.focus();
+      } else if (e.shiftKey && at === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && at === last) {
+        e.preventDefault();
+        first.focus();
       }
     };
     document.addEventListener("keydown", onKey);
@@ -254,10 +281,10 @@ export function Dialog({
       document.removeEventListener("keydown", onKey);
       before?.focus?.();
     };
-  }, [onClose]);
+  }, []);
   return (
     <>
-      <div className="scrim" onClick={onClose} aria-hidden="true" />
+      <div className="scrim" onClick={() => closeRef.current()} aria-hidden="true" />
       <div ref={box} className={`dialog${size === undefined ? "" : ` ${size}`}`} role="dialog" aria-modal="true" aria-label={label ?? title}>
         {title !== undefined && <h2>{title}</h2>}
         {children}

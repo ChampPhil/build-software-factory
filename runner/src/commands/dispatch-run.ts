@@ -5,6 +5,7 @@ import { itemsWithLiveRuns } from "./run-lifecycle.js";
 import { attemptPrNumber } from "../lib/attempt-branch.js";
 import { stillBlocked } from "./rollup.js";
 import { readRepoBlock } from "./explain-failure.js";
+import { ifBroken } from "../lib/factory-fault.js";
 
 /**
  * The one way a factory run is started.
@@ -88,7 +89,7 @@ export async function dispatchRun(o: DispatchRunInput): Promise<DispatchRunResul
   // rebuild names its PR itself and opens a new one on purpose.
   let inputs = o.inputs;
   if (inputs?.pr_number === undefined && inputs?.reason !== "conflict" && typeof item.pr === "number" && item.pr > 0) {
-    const { pr } = await attemptPrNumber(o.gh, { id: o.workItem, pr: item.pr }).catch(() => ({ pr: 0 }));
+    const { pr } = await attemptPrNumber(o.gh, { id: o.workItem, pr: item.pr }).catch(ifBroken("the pull request of this attempt", ({ pr: 0 }), "The run starts without naming one."));
     if (pr > 0) inputs = { ...(inputs ?? {}), pr_number: String(pr) };
   }
 
