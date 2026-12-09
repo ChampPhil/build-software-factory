@@ -368,6 +368,30 @@ describe("a failed verification (the PR #72 case)", () => {
     expect((await finishRun({ ...base, gh, attempt: 1, pr: 5 })).next).toBe("reverify");
   });
 
+  // Seen on a real run: attempt 3's builder found the code right and only re-recorded its proof,
+  // so the PR kept the same commit. Its gates had judged the old proof, and the run escalated on them.
+  it("judges the same commit again, using no attempt, when the builder pushed only new proof", async () => {
+    files.set(`work-items/${WI}.json`, JSON.stringify(item("running")));
+    files.set(`gate-failures/${WI}.json`, JSON.stringify({ head_sha: HEAD, attempt: 2 }));
+    storeVerifierReport();
+    const { gh, dispatched, sent } = fakeGh(gatesFailed);
+    const r = await finishRun({ ...base, gh, attempt: 3, pr: 5 });
+
+    expect(r).toMatchObject({ next: "reverify", attempt: 3, rejudge: true });
+    expect(dispatched).toEqual([{ workflow: "factory-reverify.yml", inputs: { pr_number: "5", head_sha: HEAD } }]);
+    const comment = sent.find((s) => s.path.endsWith("/issues/5/comments"))!.body.body!;
+    expect(comment).toContain("fixed what it showed");
+    expect(comment).not.toContain("could not run its checks");
+  });
+
+  it("decides as usual when the builder pushed a new commit", async () => {
+    files.set(`work-items/${WI}.json`, JSON.stringify(item("running")));
+    files.set(`gate-failures/${WI}.json`, JSON.stringify({ head_sha: "previouscommit", attempt: 1 }));
+    storeVerifierReport();
+    const { gh } = fakeGh(gatesFailed);
+    expect(await finishRun({ ...base, gh, attempt: 2, pr: 5 })).toMatchObject({ next: "retry", attempt: 3 });
+  });
+
   it("stops and says the factory is at fault after the verifier has failed to run three times", async () => {
     files.set(`work-items/${WI}.json`, JSON.stringify(item("running", { reverifies: 2 })));
     const { gh, dispatched, sent } = fakeGh(gatesFailed);

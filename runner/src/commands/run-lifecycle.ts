@@ -410,6 +410,11 @@ export interface AfterGatesReport {
   readonly reason: string;
   readonly pr: number | null;
   readonly attempt: number;
+  /**
+   * With `reverify`: the verifier did run, but its verdict is older than this attempt. The
+   * builder changed no code, only what it showed, so the same commit is judged again.
+   */
+  readonly rejudge?: true;
 }
 
 /**
@@ -669,6 +674,21 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
       report = { next: "awaiting_gates", reason: `${GATES_CHECK} has not reported on ${head.slice(0, 7)} yet`, pr, attempt: opts.attempt };
     } else if (agg === undefined || agg.status !== "completed") {
       report = { next: "timed_out", reason: `${GATES_CHECK} did not report on ${head.slice(0, 7)} in ${Math.round(opts.waitMs / 60000)} min`, pr, attempt: opts.attempt };
+    } else if (
+      agg.conclusion !== "success" &&
+      (item.reverifies ?? 0) < limit("reverifies") &&
+      (await judgedBeforeThisAttempt(store, item.id, head, opts.attempt, opts.buildResult))
+    ) {
+      // The builder ran and pushed no new commit: its fix was new proof, not new code. The
+      // gates on this commit judged the old proof, so deciding from them would throw the new
+      // proof away. The same commit is judged again; no attempt is used.
+      report = {
+        next: "reverify",
+        reason: `the builder changed no code on ${head.slice(0, 7)}, only what it showed, so the checks run again on the same commit to look at the new proof`,
+        pr,
+        attempt: opts.attempt,
+        rejudge: true,
+      };
     } else {
       const d = afterGates({ ...gateVerdicts(checks), attempt: opts.attempt, maxAttempts: opts.maxAttempts, ...failedGateWhy(agg.summary) });
       report = { next: d.next, reason: d.reason, pr, attempt: "attempt" in d ? d.attempt : opts.attempt };
@@ -808,9 +828,9 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
         { path: LEDGER, content: json(withStatus(ledger, waiting, "in_review", pr, at)) },
         { path: sofar.path, content: json({ ...(JSON.parse(sofar.content) as object), outcome: "draft_pr", escalated: false }) },
       ],
-      `run ${opts.runId}: ${item.id} verifier did not run; verifying PR #${pr} again (${waiting.reverifies} of ${limit("reverifies")})`,
+      `run ${opts.runId}: ${item.id} ${report.rejudge === true ? "new proof on an unchanged commit" : "verifier did not run"}; verifying PR #${pr} again (${waiting.reverifies} of ${limit("reverifies")})`,
     );
-    await setPhase(opts.gh, opts.runId, "waiting_on_checks", { at, next: "the verifier, run again" }).catch(() => false);
+    await setPhase(opts.gh, opts.runId, "waiting_on_checks", { at, next: report.rejudge === true ? "the checks, run again on the new proof" : "the verifier, run again" }).catch(() => false);
     const asker = issueNumber(item.source?.ref);
     if (asker !== null) await setStatus(opts.gh, asker, item.id, withSpend(roundHeadline(report), steps), new Date(at));
     const head = finalHead ?? (await opts.gh.pull(pr)).head.sha;
@@ -827,9 +847,10 @@ export async function finishRun(opts: FinishRunOptions): Promise<AfterGatesRepor
     });
     await opts.gh
       .send("POST", `repos/${opts.gh.repo}/issues/${pr}/comments`, {
-        body:
-          `**The verifier could not run its checks on this commit**, so nothing is known about the change yet. It is being run again (${waiting.reverifies} of ${limit("reverifies")}); no attempt has been used.\n\n` +
-          `Why it could not judge: ${report.reason}.`,
+        body: report.rejudge === true
+          ? `**The builder fixed what it showed, not the code.** This commit's checks ran before that, so they are running again to look at the new proof (${waiting.reverifies} of ${limit("reverifies")}); no attempt has been used.`
+          : `**The verifier could not run its checks on this commit**, so nothing is known about the change yet. It is being run again (${waiting.reverifies} of ${limit("reverifies")}); no attempt has been used.\n\n` +
+            `Why it could not judge: ${report.reason}.`,
       })
       .catch(() => undefined);
     return report;
@@ -2351,6 +2372,16 @@ export function failedGateWhy(summary: string | null | undefined): { failedGate?
   const lines = (summary ?? "").split("\n").map((l) => l.trim());
   const why = lines.find((l) => l.startsWith(`${failed}: `) && !/: (not )?planned,/.test(l));
   return { failedGate: failed, ...(why === undefined ? {} : { failureSummary: why.slice(failed.length + 2) }) };
+}
+
+/**
+ * Whether the gates on this commit judged an earlier attempt, not this one: the builder ran
+ * and pushed nothing, so the PR still points at the commit the last failure record names.
+ */
+export async function judgedBeforeThisAttempt(store: FactoryStore, workItem: string, head: string, attempt: number, buildResult: string): Promise<boolean> {
+  if (attempt <= 1 || buildResult !== "success") return false;
+  const before = await store.data.readJson<{ head_sha?: string; attempt?: number }>(gateFailuresPath(workItem)).catch(() => null);
+  return before !== null && before.head_sha === head && typeof before.attempt === "number" && before.attempt < attempt;
 }
 
 /** Why the agent gate did not pass: what the aggregate wrote, or else what the verifier's report says. */

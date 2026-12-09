@@ -53,6 +53,20 @@ sees in their upgrade pull request.
 - **The dashboard shows proof as small previews that open large**, never
   shows stale data after an action, and keeps keyboard focus in its dialogs.
 
+### Found on a real repository and fixed before release
+
+- **Agents can read the picture of the repository.** Their sandbox has no
+  token, so they could not tell which parts of the product their change
+  touched. A read-only copy is now given to them before they start.
+- **The judge sees every capture of a part, not just one.** A single blank
+  recording had hidden the verifier's good screenshots from it.
+- **New proof on the same code is judged again.** When the builder's fix is a
+  better recording rather than new code, the commit stays the same. Its
+  checks are now run again to look at the new proof, instead of deciding
+  from the old one. No attempt is used.
+- **A retry says what really said no:** the tests, the code checks, or the
+  review of what was made, with the reason in its own words.
+
 ## v1.0.0
 
 - **Every request has promises, and code decides if they were kept.** The

@@ -31986,6 +31986,7 @@ __export(run_lifecycle_exports, {
   issueNumber: () => issueNumber,
   itemStatus: () => itemStatus,
   itemsWithLiveRuns: () => itemsWithLiveRuns,
+  judgedBeforeThisAttempt: () => judgedBeforeThisAttempt,
   measuredCost: () => measuredCost,
   normalizeTriageResult: () => normalizeTriageResult,
   nothingFrom: () => nothingFrom,
@@ -32334,6 +32335,14 @@ async function finishRun(opts) {
       report = { next: "awaiting_gates", reason: `${GATES_CHECK} has not reported on ${head.slice(0, 7)} yet`, pr, attempt: opts.attempt };
     } else if (agg === void 0 || agg.status !== "completed") {
       report = { next: "timed_out", reason: `${GATES_CHECK} did not report on ${head.slice(0, 7)} in ${Math.round(opts.waitMs / 6e4)} min`, pr, attempt: opts.attempt };
+    } else if (agg.conclusion !== "success" && (item.reverifies ?? 0) < limit("reverifies") && await judgedBeforeThisAttempt(store, item.id, head, opts.attempt, opts.buildResult)) {
+      report = {
+        next: "reverify",
+        reason: `the builder changed no code on ${head.slice(0, 7)}, only what it showed, so the checks run again on the same commit to look at the new proof`,
+        pr,
+        attempt: opts.attempt,
+        rejudge: true
+      };
     } else {
       const d = afterGates({ ...gateVerdicts(checks), attempt: opts.attempt, maxAttempts: opts.maxAttempts, ...failedGateWhy(agg.summary) });
       report = { next: d.next, reason: d.reason, pr, attempt: "attempt" in d ? d.attempt : opts.attempt };
@@ -32440,9 +32449,9 @@ async function finishRun(opts) {
         { path: LEDGER, content: json(withStatus(ledger2, waiting, "in_review", pr, at)) },
         { path: sofar.path, content: json({ ...JSON.parse(sofar.content), outcome: "draft_pr", escalated: false }) }
       ],
-      `run ${opts.runId}: ${item.id} verifier did not run; verifying PR #${pr} again (${waiting.reverifies} of ${limit("reverifies")})`
+      `run ${opts.runId}: ${item.id} ${report.rejudge === true ? "new proof on an unchanged commit" : "verifier did not run"}; verifying PR #${pr} again (${waiting.reverifies} of ${limit("reverifies")})`
     );
-    await setPhase(opts.gh, opts.runId, "waiting_on_checks", { at, next: "the verifier, run again" }).catch(() => false);
+    await setPhase(opts.gh, opts.runId, "waiting_on_checks", { at, next: report.rejudge === true ? "the checks, run again on the new proof" : "the verifier, run again" }).catch(() => false);
     const asker = issueNumber(item.source?.ref);
     if (asker !== null) await setStatus(opts.gh, asker, item.id, withSpend(roundHeadline(report), steps2), new Date(at));
     const head = finalHead ?? (await opts.gh.pull(pr)).head.sha;
@@ -32452,7 +32461,7 @@ async function finishRun(opts) {
       }).catch(() => void 0);
     });
     await opts.gh.send("POST", `repos/${opts.gh.repo}/issues/${pr}/comments`, {
-      body: `**The verifier could not run its checks on this commit**, so nothing is known about the change yet. It is being run again (${waiting.reverifies} of ${limit("reverifies")}); no attempt has been used.
+      body: report.rejudge === true ? `**The builder fixed what it showed, not the code.** This commit's checks ran before that, so they are running again to look at the new proof (${waiting.reverifies} of ${limit("reverifies")}); no attempt has been used.` : `**The verifier could not run its checks on this commit**, so nothing is known about the change yet. It is being run again (${waiting.reverifies} of ${limit("reverifies")}); no attempt has been used.
 
 Why it could not judge: ${report.reason}.`
     }).catch(() => void 0);
@@ -33300,6 +33309,11 @@ function failedGateWhy(summary2) {
   const lines = (summary2 ?? "").split("\n").map((l) => l.trim());
   const why2 = lines.find((l) => l.startsWith(`${failed}: `) && !/: (not )?planned,/.test(l));
   return { failedGate: failed, ...why2 === void 0 ? {} : { failureSummary: why2.slice(failed.length + 2) } };
+}
+async function judgedBeforeThisAttempt(store, workItem, head, attempt, buildResult) {
+  if (attempt <= 1 || buildResult !== "success") return false;
+  const before = await store.data.readJson(gateFailuresPath(workItem)).catch(() => null);
+  return before !== null && before.head_sha === head && typeof before.attempt === "number" && before.attempt < attempt;
 }
 function agentFailure(summary2, verifier) {
   const outcome2 = verifier ?? { verdict: null, findings: [], stored: null };
