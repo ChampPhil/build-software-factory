@@ -30,7 +30,7 @@ export interface Guardrail {
   readonly rule: string;
   readonly scope?: readonly string[];
   readonly why: string;
-  readonly origin: "setup" | "hardening" | "guardrail_finder" | "practice";
+  readonly origin: "setup" | "hardening" | "guardrail_finder" | "practice" | "mining";
   readonly status: "active" | "proposed";
   readonly bad?: string;
   readonly good?: string;
