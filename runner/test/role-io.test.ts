@@ -256,6 +256,11 @@ describe("writeSpec", () => {
     expect(r.id).toBe(ID);
   });
 
+  it("says in plain words when the writer finished without writing a plan", async () => {
+    const { gh } = fakeStore({ [`work-items/${ID}.json`]: item({ pipeline: "gardening" }) });
+    await expect(writeSpec(gh, ID, "/no/such/spec.json", "t")).rejects.toThrow(/finished without writing a plan/);
+  });
+
   it("refuses a spec with no promises when nobody agreed any (fix 1)", async () => {
     const { gh } = fakeStore({ [`work-items/${ID}.json`]: item({ pipeline: "gardening" }) });
     await expect(writeSpec(gh, ID, specFile({ plan: "tidy", acceptance_checks: ["the page looks the same"] }), "t")).rejects.toThrow(/no promises/);
