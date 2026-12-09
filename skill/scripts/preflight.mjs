@@ -31,9 +31,12 @@ function parseArgs(argv) {
   return args;
 }
 
+// A check that waits on the network must give up, so one slow answer never stops the whole screen.
+const NETWORK_TIMEOUT_MS = 20_000;
+
 function run(cmd, cmdArgs) {
   try {
-    return execFileSync(cmd, cmdArgs, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+    return execFileSync(cmd, cmdArgs, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: NETWORK_TIMEOUT_MS }).trim();
   } catch {
     return null;
   }
@@ -205,6 +208,7 @@ function probePrivateBranchProtection(repo, defaultBranch) {
   // 403 ("Upgrade to GitHub Pro") => free plan; 200 or 404 ("Branch not protected") => paid plan.
   const r = spawnSync("gh", ["api", `repos/${repo}/branches/${encodeURIComponent(defaultBranch)}/protection`], {
     encoding: "utf8",
+    timeout: NETWORK_TIMEOUT_MS,
   });
   if (r.status === 0) return true;
   const errText = `${r.stdout ?? ""}${r.stderr ?? ""}`;
