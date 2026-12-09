@@ -71,6 +71,35 @@ class PrFailure extends Error {
 }
 
 /**
+ * What the private copy reached, in words a person reads.
+ *
+ * tier: how far the boot got (`static`, `boots`, `renders`, or a later one).
+ * Returns one or two plain sentences.
+ */
+export function reachLine(tier: string): string {
+  if (tier === "static") return "The private copy could not be started on this computer, so nothing was tried in it yet. The checks that read your code still work.";
+  if (tier === "boots") return "The private copy started, but its pages did not show anything yet. The checks that read your code still work.";
+  return "The private copy started and its pages showed up when the boot clicked through your main journeys.";
+}
+
+/**
+ * What setup says about guardrails, in words a person reads.
+ *
+ * kinds: how many kept guardrails there are of each kind.
+ * rules: how many rules had existing breaks counted.
+ * breaks: how many existing breaks were counted.
+ * Returns plain sentences.
+ */
+export function guardrailsLine(kinds: readonly (readonly [string, number])[], rules: number, breaks: number): string {
+  const total = kinds.reduce((a, [, n]) => a + n, 0);
+  const counted = breaks === 0 ? "Your code already follows every rule, so nothing existing needed to be written down." : `${breaks} existing break${breaks === 1 ? "" : "s"} found across ${rules} rule${rules === 1 ? "" : "s"}, and each is written down so only new ones are blocked.`;
+  if (total === 0) return `No guardrails are in place yet. A guardrail is a rule the factory checks on every change. ${counted} The first guardrails are written when setup runs on your own computer, or you can ask for one.`;
+  const plainKind: Record<string, string> = { static: "code rule", formal: "worked-out rule", runtime: "check made while the app runs", prose: "written rule" };
+  const by = kinds.filter(([, n]) => n > 0).map(([k, n]) => `${n} ${plainKind[k] ?? "rule"}${n === 1 ? "" : "s"}`).join(", ");
+  return `${total} guardrail${total === 1 ? " is" : "s are"} in place (${by}), and each was shown to catch a bad example and pass a good one. ${counted}`;
+}
+
+/**
  * The coverage file setup should leave, from what the boot measured.
  *
  * A repo that has tests must not start with a floor of 0, or the coverage
@@ -223,7 +252,7 @@ async function openPull(world: SetupWorld): Promise<number> {
   if (!amending) {
     if ((await world.bsf(["sandbox", "start"])).code !== 0) world.say("the private copy did not start; the counts are still recorded");
     const recorded = await need(["guardrails", "record"], "guardrails-not-recorded");
-    guard = recorded.out.trim().split(/\r?\n/).find((l) => l.startsWith("baselined")) ?? recorded.out.trim().split(/\r?\n/)[0] ?? "";
+    void recorded;
     await need(["guardrails", "require-zero"], "guardrail-counts-not-zero");
     await need(["guardrails", "check"], "guardrails-out-of-step");
     await need(["guardrails", "prove"], "guardrails-not-proven");
@@ -239,8 +268,14 @@ async function openPull(world: SetupWorld): Promise<number> {
       }
     } catch { /* no boot log or no coverage file: the floor stays as installed */ }
     const kept = loadGuardrails(root).guardrails.filter((g) => g.status === "active");
-    const kinds = GUARDRAIL_KINDS.map((k) => `${kept.filter((g) => g.kind === k).length} ${k}`).join(", ");
-    guard = `${guard}. Guardrails kept and proven: ${kept.length} (${kinds})`;
+    let known = 0;
+    let found = 0;
+    try {
+      const rules = (JSON.parse(readFileSync(join(root, ".factory/guardrails/baselines.json"), "utf8")) as { rules?: Record<string, { count: number }> }).rules ?? {};
+      known = Object.keys(rules).length;
+      found = Object.values(rules).reduce((a, r) => a + r.count, 0);
+    } catch { /* no counts file: nothing was counted */ }
+    guard = guardrailsLine(GUARDRAIL_KINDS.map((k) => [k, kept.filter((g) => g.kind === k).length] as const), known, found);
   }
   // Start the sandbox exactly as the checker will. A recipe the checker
   // cannot use is the recipe step's to fix, and a changed recipe is booted.
@@ -278,7 +313,7 @@ async function openPull(world: SetupWorld): Promise<number> {
       ...(summaryLine === null ? [] : [summaryLine]),
       {
         title: "What the private copy can exercise",
-        detail: `It reached ${tier} when this computer booted it and clicked the journeys. .factory/sandbox/manifest.json says what it runs.`,
+        detail: reachLine(tier),
       },
       { title: "No credential of yours is in it", detail: "A secret is a name. The value stays in the GitHub secret FACTORY_SANDBOX_ENV." },
       ...(guard === "" ? [] : [{ title: "Guardrails", detail: guard }]),
