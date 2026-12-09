@@ -1049,6 +1049,17 @@ describe("gh-aw files no repository issue about a factory run", () => {
   });
 });
 
+describe("the builder starts even when the code it must repair stops the app", () => {
+  it("the builders tolerate a down app and the verifiers do not", () => {
+    for (const f of ["factory-role-builder.md", "factory-role-builder-host.md"]) {
+      expect(readFileSync(join(ROOT, "templates/workflows", f), "utf8")).toContain("bsf sandbox start --serve --app-may-be-down");
+    }
+    for (const f of ["factory-role-verifier.md", "factory-role-verifier-host.md"]) {
+      expect(readFileSync(join(ROOT, "templates/workflows", f), "utf8")).not.toContain("--app-may-be-down");
+    }
+  });
+});
+
 describe("a later attempt continues on the work item's pull request", () => {
   for (const f of ["factory-role-builder.md", "factory-role-builder-host.md"]) {
     it(`${f} puts the agent on the PR's branch last, before the agent runs`, () => {
@@ -1110,5 +1121,17 @@ describe("every role that builds, plans, briefs or verifies is told what the cod
     expect(prompt).toContain('start with "Guardrail check:"');
     for (const word of ["`holds`", "`broken`", "`not_checked`"]) expect(prompt).toContain(word);
     expect(prompt).toMatch(/Never leave one out/);
+  });
+});
+
+describe("the write token", () => {
+  it("is minted even after an earlier step failed, so the steps that record why do not fail on an empty token", () => {
+    const dir = join(repoRoot(), "templates", "workflows");
+    for (const f of readdirSync(dir).filter((n) => /^factory-role-.*\.md$/.test(n))) {
+      const text = readFileSync(join(dir, f), "utf8");
+      const at = text.indexOf("id: write-token");
+      if (at < 0) continue;
+      expect(text.slice(at, at + 400), f).toMatch(/if: always\(\)/);
+    }
   });
 });

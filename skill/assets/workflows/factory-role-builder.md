@@ -337,7 +337,7 @@ pre-agent-steps:
     shell: bash
     env:
       FACTORY_SANDBOX_ENV: ${{ secrets.FACTORY_SANDBOX_ENV }}
-    run: bsf sandbox start --serve
+    run: bsf sandbox start --serve --app-may-be-down
   # Runs before the agent, from the default branch's manifest, so what it
   # saves is trusted; every later role run and the next setup boot read it.
   # The key is the record's hash: an unchanged cache is not saved twice.
@@ -423,6 +423,9 @@ post-steps:
   # what it produced on the factory's data ref.
   - name: Mint a token to store this step's results
     id: write-token
+    # Always: an earlier step that failed must not leave the steps that record
+    # why (which run always) with an empty token and a second, misleading error.
+    if: always()
     uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
     with:
       app-id: ${{ vars.FACTORY_APP_CLIENT_ID }}

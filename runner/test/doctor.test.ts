@@ -318,7 +318,7 @@ describe("the picture of the repo", () => {
 
 describe("rolesOf and rubricsOf", () => {
   it("follow the factory's own config", () => {
-    expect(rolesOf({ models: { triage: "a", builder: "b" } })).toEqual(["triage", "builder"]);
+    expect(rolesOf({ models: { triage: "a", builder: "b" } })).toEqual(["triage", "builder", "briefer", "picture", "guardrail-finder"]);
     expect(rubricsOf({ pipelines: { product_work: {}, gardening: {} } })).toEqual([
       "product_work.yaml",
       "gardening.yaml",
@@ -335,8 +335,8 @@ describe("rolesOf and rubricsOf", () => {
 
   it("check everything when the config says nothing, rather than nothing", () => {
     // Silence there would hide a missing role file behind a second mistake.
-    expect(rolesOf(null)).toHaveLength(6);
-    expect(rolesOf({ models: {} })).toHaveLength(6);
+    expect(rolesOf(null)).toHaveLength(9);
+    expect(rolesOf({ models: {} })).toHaveLength(9);
     expect(rubricsOf(null)).toContain("product_work.yaml");
   });
 });

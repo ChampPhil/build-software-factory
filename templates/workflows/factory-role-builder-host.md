@@ -344,7 +344,7 @@ pre-agent-steps:
     shell: bash
     env:
       FACTORY_SANDBOX_ENV: ${{ secrets.FACTORY_SANDBOX_ENV }}
-    run: bsf sandbox start --serve
+    run: bsf sandbox start --serve --app-may-be-down
   # Host-access variant: the browser runs on the runner too, beside the app
   # and outside the agent's firewall, so it reaches whatever the app calls
   # (factory.yaml sandbox.open_network; off, this leaves the browser alone).
@@ -436,6 +436,9 @@ post-steps:
   # what it produced on the factory's data ref.
   - name: Mint a token to store this step's results
     id: write-token
+    # Always: an earlier step that failed must not leave the steps that record
+    # why (which run always) with an empty token and a second, misleading error.
+    if: always()
     uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
     with:
       app-id: ${{ vars.FACTORY_APP_CLIENT_ID }}

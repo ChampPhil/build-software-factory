@@ -242,6 +242,13 @@ export async function writeSpec(
   const item = await store.get<WorkItemFile>(workItemPath(id), "work-item");
   if (item === null) throw new Error(`${id} is not on the data ref`);
 
+  // The writer can finish without a plan (it decided there was nothing to
+  // build and said so). Say that, not a file-system error code.
+  if (!existsSync(from)) {
+    throw new Error(
+      "the spec writer finished without writing a plan, so there is nothing to store. Its own words are in its job log, and the work item can be sent again once its request is clearer",
+    );
+  }
   const spec = JSON.parse(readFileSync(from, "utf8")) as Spec;
   if (typeof spec.plan !== "string" || spec.plan.trim() === "") {
     throw new Error(`${from} has no plan`);

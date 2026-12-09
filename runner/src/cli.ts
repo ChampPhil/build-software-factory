@@ -449,7 +449,7 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf setup pr
   bsf setup status [--repo OWNER/NAME] [--json]
   bsf sandbox dry-run   (start the sandbox and serve the app, as the checker will)
-  bsf sandbox start [--serve] [--always-host] [--info-file PATH]
+  bsf sandbox start [--serve] [--always-host] [--app-may-be-down] [--info-file PATH]
       Bring up the frozen sandbox: its services, its closed environment, its install.
   bsf sandbox restart [--set KEY=VALUE]... [--local]
       Start the app again with extra settings, for one check. Values are never printed or recorded.
@@ -4255,9 +4255,12 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
       // An app the manifest says to run that never answered is a failure of
       // this step, not a quiet note for the agent to trip over: the role
       // cannot verify anything without it (fix 1).
+      // The builder is the exception (`--app-may-be-down`): the code it was
+      // asked to repair may be what stops the app, and a builder that never
+      // starts cannot repair it. It is told in app.json, with the log.
       if (served.appExpected && served.url === null) {
         process.stdout.write(`${served.failure ?? "the app did not start"}; the last lines of its log are in app.json\n`);
-        return 1;
+        return args["app-may-be-down"] === true ? 0 : 1;
       }
     }
     return 0;

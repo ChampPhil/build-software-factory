@@ -51,7 +51,15 @@ export interface DoctorReport {
  * of its own (`models.brainstorm`) and nothing for a rubric to judge.
  */
 const ROLES = ["triage", "spec", "builder", "verifier", "hardener", "scorer"] as const;
-type RoleName = (typeof ROLES)[number];
+/**
+ * Roles added after the first release. They need no model line of their own
+ * (a stand-in model runs them), so a missing line says nothing about whether
+ * they are wanted. They are always checked. Named by their file, so the
+ * finder's model line (`guardrail_finder`) and its files (`guardrail-finder`)
+ * are never confused.
+ */
+const ADDED_ROLES = ["briefer", "picture", "guardrail-finder"] as const;
+type RoleName = (typeof ROLES)[number] | (typeof ADDED_ROLES)[number];
 /**
  * The fix for a missing file the factory itself ships: the update install
  * writes back exactly the files that are missing and keeps the user's own.
@@ -526,12 +534,12 @@ function lockFinding(f: { readonly kind: string; readonly detail: string }): Fin
 /** The roles this factory names a model for, in a stable order. */
 export function rolesOf(config: unknown): readonly RoleName[] {
   const models = (config as { models?: Record<string, unknown> } | null)?.models;
-  if (models === undefined || models === null) return ROLES;
+  if (models === undefined || models === null) return [...ROLES, ...ADDED_ROLES];
   const named = ROLES.filter((r) => models[r] !== undefined);
   // A factory with an empty or unrecognizable models block is checked against
   // every role rather than against none: silence here would hide a missing
   // role file behind a second mistake.
-  return named.length === 0 ? ROLES : named;
+  return [...(named.length === 0 ? ROLES : named), ...ADDED_ROLES];
 }
 
 /**
