@@ -14,7 +14,7 @@ const policy: Policy = {
   tests: { declared_edits: "required" },
   weakening: {
     requires: "trusted_human_approval",
-    detects: ["rule_removed", "rule_loosened", "baseline_raised", "native_suppressions_added", "unpruned_suppressions_allowed", "coverage_floor_lowered", "skip_without_reason"],
+    detects: ["rule_removed", "rule_loosened", "guardrail_removed", "guardrail_loosened", "baseline_raised", "native_suppressions_added", "unpruned_suppressions_allowed", "coverage_floor_lowered", "skip_without_reason"],
   },
 };
 
@@ -152,9 +152,22 @@ describe("criterion: a PR that raises a baseline or lowers the coverage floor fa
     expect(f.some((x) => x.kind === "rule_removed")).toBe(true);
   });
 
-  it("catches a loosened rule reported by the rule pack", () => {
-    const f = checkWeakening({ before: base, after: base, loosenedRules: ["r"] }, policy);
-    expect(f.some((x) => x.kind === "rule_loosened")).toBe(true);
+  it("catches a guardrail that got weaker, of any kind", () => {
+    const g = (extra: object) => ({ id: "x", title: "t", rule: "r", why: "w", origin: "setup", status: "active", ...extra });
+    const before = { schema: "guardrails/1" as const, guardrails: [
+      g({ id: "a", kind: "static", scope: ["src/**"], bad: "b", good: "g", tool: { id: "eslint", rule: "r1" } }),
+      g({ id: "b", kind: "formal", scope: ["src/**"], spec: ".factory/guardrails/formal/b", covers: ["src/**"], command: "c", time_limit_s: 10, seeded_violation: "s" }),
+      g({ id: "c", kind: "runtime", scope: ["web"], steps: ["one", "two"], must_be_true: ["ok"] }),
+    ] } as never;
+    const after = { schema: "guardrails/1" as const, guardrails: [
+      g({ id: "a", kind: "static", scope: ["lib/**"], bad: "b", good: "g", tool: { id: "eslint", rule: "r1" } }),
+      g({ id: "b", kind: "formal", scope: ["src/**"], spec: ".factory/guardrails/formal/b", covers: ["src/**"], command: "c", time_limit_s: 99, seeded_violation: "s" }),
+    ] } as never;
+    const kinds = checkWeakening({ before: base, after: base, guardrails: { before, after } }, policy).map((x) => x.kind);
+    expect(kinds).toContain("rule_loosened");
+    expect(kinds).toContain("guardrail_loosened");
+    expect(kinds).toContain("guardrail_removed");
+    expect(checkWeakening({ before: base, after: base, guardrails: { before, after: before } }, policy)).toEqual([]);
   });
 
   it("catches added native suppressions", () => {

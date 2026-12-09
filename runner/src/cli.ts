@@ -4,6 +4,7 @@ import { runSettings } from "./commands/settings-run.js";
 import * as settingsLib from "./lib/settings.js";
 import { dashboardLink } from "./lib/dashboard-link.js";
 import { GitHub, rateLimited } from "./lib/github.js";
+import { GUARDRAILS_PATH, listFromText } from "./lib/guardrails.js";
 import {
   DiskLoader, RefLoader, loadPolicy, loadBaselines, loadCoverage, changedFilesSince, changedLinesSince,
   POLICY_PATH, resolveRead,
@@ -319,6 +320,13 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       the change made? Looks at the captures of each surface the change touched
       and stores its answer with the work item's reports.
   bsf write-triage WORK_ITEM --from PATH
+  bsf guardrails check
+      The guardrail list and the tools' own configs agree, every entry is sound, and GUARDRAILS.md is current.
+  bsf guardrails prove [--id ID]
+      Each guardrail does what it says: static fails its bad example and passes its good one; a formal check passes
+      and fails on its seeded violation inside its time limit; a prose rule's examples show it.
+  bsf guardrails brief [--role R] [--files F] [--surfaces S]
+      Writes GUARDRAILS.md, and with --role the briefing an agent reads before it works.
   bsf guardrails record [--out PATH]
   bsf run status WORK_ITEM [--ran STEP]
   bsf run fail-step WORK_ITEM --step triage
@@ -956,7 +964,15 @@ async function main(argv: readonly string[]): Promise<number> {
       // `bsf guardrails require-zero [--file PATH]`: setup is not finished
       // while any recorded count is above zero.
       if (second === "require-zero") return guardrailsRequireZero(typeof args["file"] === "string" ? args["file"] : ".factory/guardrails/baselines.json");
-      if (second !== "record") die("usage: bsf guardrails record [--out PATH] | bsf guardrails require-zero [--file PATH]");
+      if (second === "check" || second === "prove" || second === "brief") {
+        const { guardrailsListCommand } = await import("./commands/guardrails-command.js");
+        const { anthropicComplete } = await import("./commands/chief-of-staff.js");
+        const key = process.env["ANTHROPIC_API_KEY"] ?? "";
+        let complete: import("./commands/chief-of-staff.js").Complete | null = null;
+        if (second === "prove" && key !== "") complete = anthropicComplete(key, modelFor(await factoryConfig(), "judge"));
+        return guardrailsListCommand(second, args, { root: process.cwd(), complete });
+      }
+      if (second !== "record") die("usage: bsf guardrails check | prove [--id ID] | brief [--role R --files F --surfaces S] | record [--out PATH] | require-zero [--file PATH]");
       const { runStaticTools, baselinesFrom, measuredCounts } = await import("./commands/gates-run.js");
       const out = typeof args["out"] === "string" ? args["out"] : ".factory/guardrails/baselines.json";
       // Setup records this from its own candidate sandbox, in the checkout:
@@ -1314,6 +1330,8 @@ async function gatesStatic(args: Args): Promise<number> {
     changedFiles: changedFilesSince(base),
     declared: await declaredChecks(),
     proseBase: base,
+    guardrailsBefore: listFromText(await beforeLoader.read(GUARDRAILS_PATH)),
+    guardrailsAfter: listFromText(await disk.read(GUARDRAILS_PATH)),
   });
 
   process.stdout.write(`${result.summary}\n`);

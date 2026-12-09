@@ -144,8 +144,8 @@ describe("default policy.yaml", () => {
     expect(doc.runner_upgrades?.may_change).toBe("runner_pin");
   });
 
-  it("detects all seven kinds of weakening", () => {
-    expect(doc.weakening.detects).toHaveLength(7);
+  it("detects all nine kinds of weakening", () => {
+    expect(doc.weakening.detects).toHaveLength(9);
   });
 
   it("treats integration bots as untrusted", () => {
