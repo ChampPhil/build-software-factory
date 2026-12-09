@@ -22,10 +22,11 @@ Dependencies are installed and services are running. In every shell you start th
 
 **If `/tmp/gh-aw/agent/bsf/app.json` exists, the app runs on the runner** and you do not start it or source `.runtime.env`:
 
-- Its `url` is the running app. It rebuilds by itself after you change a file and answers 502 meanwhile, often for a minute or two. Finish your edits, then wait: `for i in $(seq 60); do curl -sf -o /dev/null "<url>/" && break; sleep 5; done`. If it never answers, run the manifest's `build` to see why and fix it before reporting the app unavailable.
+- Its `url` is the running app. It rebuilds by itself after you change a file and answers 502 meanwhile, often for a minute or two. Then wait: `for i in $(seq 60); do curl -sf -o /dev/null "<url>/" && break; sleep 5; done`. If it never answers, run the manifest's `build` to see why and fix it.
+- If `app.json` has an `error`, the app is down (log: `bsf/app.log`); that may be the fault to fix.
 - Its `session_file`, when set, signs you in as the sandbox's test user: `playwright-cli state-load /tmp/gh-aw/agent/bsf/session.json`. Never type into a vendor login page. When `session_file` is null, `sign_in_problem` says why; pages behind sign-in cannot be checked, so say so.
 - Its `services` are reachable at the addresses it lists; source `.factory/sandbox/.agent.env` when you run scripts yourself.
-- Run tests and builds beside the app with `/tmp/gh-aw/agent/bsf/bin/bsf sandbox run test|build|coverage|check NAME`; they run only what the manifest names and hide secrets.
+- Run tests and builds beside the app with `/tmp/gh-aw/agent/bsf/bin/bsf sandbox run test|build|coverage|check NAME`, hiding secrets.
 - To see another setting of the app (a limit set low, a flag on), run `/tmp/gh-aw/agent/bsf/bin/bsf sandbox restart --set NAME=value` (repeat for more; no `--set` puts it back). Say which names you set and what the app did, never the values.
 
 ## How to work

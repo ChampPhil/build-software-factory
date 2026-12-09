@@ -337,7 +337,7 @@ pre-agent-steps:
     shell: bash
     env:
       FACTORY_SANDBOX_ENV: ${{ secrets.FACTORY_SANDBOX_ENV }}
-    run: bsf sandbox start --serve
+    run: bsf sandbox start --serve --app-may-be-down
   # Runs before the agent, from the default branch's manifest, so what it
   # saves is trusted; every later role run and the next setup boot read it.
   # The key is the record's hash: an unchanged cache is not saved twice.
