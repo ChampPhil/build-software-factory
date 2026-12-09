@@ -726,6 +726,18 @@ describe("installer and the harness", () => {
     expect(readFileSync(join(dir, ".github/workflows/factory-role-builder.md"), "utf8")).toContain("id: claude");
   });
 
+  it("keeps an owner's setting on a second install of the same release, even when it equals an old default", () => {
+    const root = repoRoot();
+    const dir = mkdtempSync(join(tmpdir(), "bsf-same-release-"));
+    execFileSync("git", ["init", "-q", dir]);
+    const script = join(root, "skill/scripts/install-factory.mjs");
+    execFileSync("node", [script, "--into", dir, "--no-branch"], { encoding: "utf8" });
+    const file = join(dir, ".factory/definition/factory.yaml");
+    writeFileSync(file, readFileSync(file, "utf8").replace(/^  monthly_usd: \d+/m, "  monthly_usd: 200"));
+    execFileSync("node", [script, "--into", dir, "--no-branch"], { encoding: "utf8" });
+    expect(readFileSync(file, "utf8")).toMatch(/^  monthly_usd: 200$/m);
+  }, 60_000);
+
   it("replaces the runner on a second install", () => {
     const root = repoRoot();
     const dir = mkdtempSync(join(tmpdir(), "bsf-reinstall-"));

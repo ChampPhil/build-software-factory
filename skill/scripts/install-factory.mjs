@@ -558,7 +558,11 @@ if (existsSync(cfgPath) && !dryRun) {
 // (bsf upgrade merge), so a repository brought up to date by hand and one
 // brought up to date by the factory end in the same place.
 let settingsReport = [];
-if (isUpdate && !dryRun) {
+// Installing the release a repository already has changes no default, so no
+// setting has an older default to follow: whatever the owner wrote stays, even
+// when it equals a value an earlier release once shipped.
+const newVersion = readFileSync(join(runnerSrc, "VERSION"), "utf8").trim().split(/\s+/)[0];
+if (isUpdate && !dryRun && had !== newVersion) {
   try {
     const said = execFileSync(process.execPath, [join(runnerSrc, "bsf.mjs"), "upgrade", "merge", "--assets", assets, "--root", into], {
       encoding: "utf8",
