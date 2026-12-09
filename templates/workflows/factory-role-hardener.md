@@ -323,6 +323,10 @@ pre-agent-steps:
       GH_TOKEN: ${{ steps.read-token.outputs.token }}
       WORK_ITEM: ${{ inputs.work_item }}
     run: bsf harden-context "$WORK_ITEM" --out /tmp/gh-aw/agent/bsf/harden.json
+  # Every guardrail, written for the agent: a hardening change must comply with all of them.
+  - name: Write what this change must keep, for the agent to read
+    shell: bash
+    run: bsf guardrails brief --role hardener
 
 post-steps:
   # First, so the check and the status comment say the step ended before

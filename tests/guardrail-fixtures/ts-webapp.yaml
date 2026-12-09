@@ -1,0 +1,18 @@
+# A runtime check for the ts-webapp fixture, used by the sandbox corpus test
+# "a runtime check the verifier must answer". It says what to do in the running
+# app and what must then be true; the verifier has to answer it.
+schema: guardrails/1
+guardrails:
+  - id: home-page-loads
+    kind: runtime
+    title: The home page loads
+    rule: The home page opens and shows the app's main heading.
+    scope: [web app]
+    why: If the home page does not open, nothing else can be reached.
+    origin: setup
+    status: active
+    steps:
+      - Open the home page in the running app
+    must_be_true:
+      - The page shows a main heading
+      - The browser console shows no failed loads for the app's own files

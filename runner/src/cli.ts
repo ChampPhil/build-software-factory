@@ -325,8 +325,8 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf guardrails prove [--id ID]
       Each guardrail does what it says: static fails its bad example and passes its good one; a formal check passes
       and fails on its seeded violation inside its time limit; a prose rule's examples show it.
-  bsf guardrails brief [--role R] [--files F] [--surfaces S]
-      Writes GUARDRAILS.md, and with --role the briefing an agent reads before it works.
+  bsf guardrails brief [--role R] [--work-item FILE] [--files F] [--surfaces S]
+      Writes GUARDRAILS.md; with --role it writes only the briefing an agent reads before it works.
   bsf guardrails record [--out PATH]
   bsf run status WORK_ITEM [--ran STEP]
   bsf run fail-step WORK_ITEM --step triage
@@ -972,7 +972,7 @@ async function main(argv: readonly string[]): Promise<number> {
         if (second === "prove" && key !== "") complete = anthropicComplete(key, modelFor(await factoryConfig(), "judge"));
         return guardrailsListCommand(second, args, { root: process.cwd(), complete });
       }
-      if (second !== "record") die("usage: bsf guardrails check | prove [--id ID] | brief [--role R --files F --surfaces S] | record [--out PATH] | require-zero [--file PATH]");
+      if (second !== "record") die("usage: bsf guardrails check | prove [--id ID] | brief [--role R --work-item FILE --files F --surfaces S] | record [--out PATH] | require-zero [--file PATH]");
       const { runStaticTools, baselinesFrom, measuredCounts } = await import("./commands/gates-run.js");
       const out = typeof args["out"] === "string" ? args["out"] : ".factory/guardrails/baselines.json";
       // Setup records this from its own candidate sandbox, in the checkout:

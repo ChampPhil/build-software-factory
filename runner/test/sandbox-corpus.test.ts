@@ -22,9 +22,12 @@ import { createServer, request, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+import { checkRole } from "../src/commands/agent-outputs.js";
 import { COMMAND_CACHE_DIR } from "../src/commands/command-cache.js";
 import { HTTP_FORWARD_SOURCE } from "../src/commands/http-forward-source.js";
 import { trialMet, trialSandbox, type TrialReport } from "../src/commands/sandbox.js";
+import { TESTS_STILL_RUN } from "../src/commands/verdict.js";
+import { guardrailChecks, parseGuardrails } from "../src/lib/guardrails.js";
 
 const ON = process.env["BSF_SANDBOX_CORPUS"] === "1";
 const REPO = resolve(__dirname, "..", "..");
@@ -328,4 +331,33 @@ describe.runIf(ON)("fault cases: the walkthrough gate, through the shipped CLI",
     expect(r.out).not.toContain("cdn.assets.example");
     expect(r.out).toContain("POST /api/invoices 500");
   }, LONG);
+});
+
+describe.runIf(ON)("a runtime check the verifier must answer", () => {
+  // The repository's list says what to do in the running app. The verifier is handed it as a promise,
+  // and the check that runs before the verifier may finish sends back a report that leaves it out.
+  const list = (): ReturnType<typeof parseGuardrails> => parseGuardrails(readFileSync(join(REPO, "tests", "guardrail-fixtures", "ts-webapp.yaml"), "utf8"));
+  const write = (dir: string, rel: string, doc: unknown): void => {
+    mkdirSync(join(dir, rel, ".."), { recursive: true });
+    writeFileSync(join(dir, rel), JSON.stringify(doc));
+  };
+
+  it("is a promise on the web app's touched part, and an unanswered one is named", async () => {
+    const ws = lay("ts-webapp");
+    const checks = guardrailChecks(list(), ["web app"]);
+    expect(checks).toHaveLength(1);
+    expect(checks[0]).toContain("Open the home page in the running app");
+    const dir = join(ws, "agent");
+    write(dir, "spec.json", { promises: ["The home page lists invoices", TESTS_STILL_RUN, ...checks] });
+    const report = (answers: unknown[]): unknown => ({ schema: "pr-report/2", summary: ["checked"], blocks: [], answers });
+    const answer = (promise: string, a: object): object => ({ promise, ...a });
+    const held = { answer: "holds", seen: "directly", evidence: "opened it and saw the heading" };
+    const rest = [answer("The home page lists invoices", held), answer(TESTS_STILL_RUN, { answer: "holds", seen: "tests", evidence: "no test was touched" })];
+    write(dir, "media/report.json", report(rest));
+    const said = (await checkRole("verifier", dir)).map((f) => f.what).join("\n");
+    expect(said).toContain("Guardrail check: The home page loads");
+    expect(said).toContain("has no answer");
+    write(dir, "media/report.json", report([...rest, answer(checks[0]!, held)]));
+    expect((await checkRole("verifier", dir)).map((f) => f.what).join("\n")).not.toContain("has no answer");
+  });
 });

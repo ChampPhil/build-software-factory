@@ -12,6 +12,10 @@ If the work item has `request_history`, earlier attempts at this request failed.
 - `/tmp/gh-aw/agent/bsf/bin/bsf picture show`: the factory's picture of this repo, read from the code and refreshed every few days (what exists and where, surfaces, fundamentals, practices, history, journeys). It says its own date; anything newer is not in it, so check the code. The owners' corrections below win where they differ.
 - `.factory/definition/context/` (`feature-map.md`, `runbook.md`, `fundamentals.md`, `practices.md`, `history.md`), `.factory/definition/policy.yaml` (which paths you may change), `.factory/guardrails/` (the rules your change is gated on) and `.factory/sandbox/manifest.json` (how the app runs here and what this sandbox cannot exercise).
 
+## What this change must keep
+
+`/tmp/gh-aw/agent/bsf/guardrails.md` lists every guardrail that touches the code you are about to change. Some are rules the code must live by. Some are checks that run on every change. Some are proofs of how the code must behave. Some are checks the verifier makes by using the app. Read it before you write code. Your change must comply with all of it. If you change code a proof covers, change the proof in the same pull request. If `bsf check` tells you a proof covers a file you changed and the proof did not change, either change the proof, or add a key thing to focus on whose title starts "Proof still holds", which names the guardrail and says why it still holds.
+
 ## The app is already set up
 
 Dependencies are installed and services are running. In every shell you start the app from, run `source .factory/sandbox/.runtime.env`: the app gets exactly those variables and no others. The manifest's `commands` say how to build, run and test; `app_url` says where the app answers.

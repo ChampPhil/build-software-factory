@@ -336,6 +336,10 @@ pre-agent-steps:
       GH_TOKEN: ${{ steps.read-token.outputs.token }}
       WORK_ITEM: ${{ inputs.work_item }}
     run: bsf fetch-work-item "$WORK_ITEM" --spec-only --out /tmp/gh-aw/agent/bsf/spec.json
+  # Every guardrail that touches what this change changed, written for the agent. The checks to answer are in spec.json; this says what each part of the code must keep.
+  - name: Write what this change must keep, for the agent to read
+    shell: bash
+    run: bsf guardrails brief --role verifier --work-item /tmp/gh-aw/agent/bsf/spec.json
 
 post-steps:
   # First, so the check and the status comment say the step ended before

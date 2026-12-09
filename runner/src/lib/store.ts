@@ -59,7 +59,11 @@ export const emptyLedger = (now: string): Ledger => ({
 export class FactoryStore {
   readonly data: DataRefStore;
 
-  constructor(gh: GitHub, ref?: string) {
+  constructor(
+    /** The repository this store belongs to, for the reads that are not about the data ref (its default branch, a pull request's files). */
+    readonly gh: GitHub,
+    ref?: string,
+  ) {
     this.data = new DataRefStore(gh, ref);
   }
 

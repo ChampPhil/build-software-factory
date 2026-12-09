@@ -83,7 +83,7 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
           ))}
         </ul>
       )}
-      {(promised.failed.length > 0 || promised.notChecked.length > 0 || promised.count !== null) && (
+      {(promised.failed.length > 0 || promised.notChecked.length > 0 || promised.count !== null || promised.guardrailCount !== null) && (
         <section className="pr-promised" aria-label="What was promised">
           {promised.failed.length > 0 && (
             <>
@@ -98,10 +98,17 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
             </>
           )}
           {promised.count !== null && <p>{promised.count}.</p>}
+          {promised.guardrailCount !== null && <p>{promised.guardrailCount}.</p>}
           {promised.details.length > 0 && (
             <details>
               <summary>Each promise</summary>
               <Prose text={promised.details.join("\n")} breaks={false} />
+            </details>
+          )}
+          {promised.guardrailDetails.length > 0 && (
+            <details>
+              <summary>Each guardrail check</summary>
+              <Prose text={promised.guardrailDetails.join("\n")} breaks={false} />
             </details>
           )}
         </section>

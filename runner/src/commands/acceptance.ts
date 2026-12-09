@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { extname, join } from "node:path";
-import type { Problem } from "@bsf/shared";
+import { isGuardrailCheck, type Problem } from "@bsf/shared";
 import {
   ACCEPTANCE_ROLE, MAX_RULES_TEXT, askJudge, asProblems, failedOf, faultSentence, judgeRequest, kindWords, openProblems, touchedSurfaces,
   type Ask, type CaptureBody, type CaptureLocation, type EarlierProblem, type LoadedCapture, type StoredAcceptance, type SurfaceInput,
@@ -382,7 +382,7 @@ export async function acceptanceCommand(args: Readonly<Record<string, string | b
   const changed = pr === null ? null : await deps.gh.pullFiles(pr).then((f) => f.map((x) => x.filename)).catch(() => null);
   const attemptArg = Number(args["attempt"]);
   const attempt = Number.isInteger(attemptArg) && attemptArg > 0 ? attemptArg : Math.max(1, (previous?.attempt ?? 0) + (previous !== null && previous.commit !== commit ? 1 : 0));
-  const promises = item === null ? [] : (await promisesOf(store, { ...item, id: workItem }).catch(() => item.promises ?? [])).filter((p) => p !== TESTS_STILL_RUN);
+  const promises = item === null ? [] : (await promisesOf(store, { ...item, id: workItem }).catch(() => item.promises ?? [])).filter((p) => p !== TESTS_STILL_RUN && !isGuardrailCheck(p));
   const outcome = await runAcceptance({
     workItem, commit, attempt, now: deps.now, item, surfaces: ctx?.lookAt ?? [], pictureUnreadable: ctx === null,
     couldNotPlace: (ctx?.picture?.unproven ?? []).filter((u) => u.kind === undefined || u.paths === undefined || u.paths.length === 0).map((u) => u.name), changed, reports, previous,
