@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
-import { runDoctor, formatReport, rolesOf, rubricsOf, referencedInWorkflows, pictureFinding } from "../src/commands/doctor.js";
+import { runDoctor, formatReport, rolesOf, rubricsOf, referencedInWorkflows, pictureFinding, POLICY_EVENTS } from "../src/commands/doctor.js";
+import { parse as parseYamlText } from "yaml";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, "../..");
@@ -451,7 +452,7 @@ describe("exec-bits", () => {
 });
 
 describe("the public repository event policy", () => {
-  const allowing = { policies: [{ enforcement: "active", rules: [{ type: "restrict_action_events", parameters: { allowed_events: ["pull_request_target"] } }] }] };
+  const allowing = { policies: [{ enforcement: "active", rules: [{ type: "restrict_action_events", parameters: { allowed_events: [...POLICY_EVENTS] } }] }] };
   function gh(repo: unknown, policies: unknown) {
     return {
       repo: "owner/repo",
@@ -482,5 +483,21 @@ describe("the public repository event policy", () => {
   it("is clean when the answer cannot be read", async () => {
     expect(await run(gh({ private: false }, "denied"))).toEqual([]);
     expect(await run(gh("denied", { policies: [] }))).toEqual([]);
+  });
+});
+
+describe("the event policy the owner is told to add", () => {
+  // Seen live: a policy that listed only some events stopped the gates from starting at all.
+  it("allows every event any of the factory's own workflows starts on", () => {
+    const dir = join(HERE, "../../templates/workflows");
+    const used = new Set<string>();
+    for (const f of readdirSync(dir).filter((n) => /^factory-.*\.ya?ml$/.test(n))) {
+      const on = (parseYamlText(readFileSync(join(dir, f), "utf8")) as { on?: unknown }).on;
+      if (typeof on === "string") used.add(on);
+      else if (Array.isArray(on)) for (const e of on) used.add(String(e));
+      else if (on !== null && typeof on === "object") for (const e of Object.keys(on)) used.add(e);
+    }
+    const missing = [...used].filter((e) => !(POLICY_EVENTS as readonly string[]).includes(e));
+    expect(missing).toEqual([]);
   });
 });

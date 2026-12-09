@@ -86109,7 +86109,8 @@ async function runDoctor(opts) {
   const enforcement = await measuredEnforcement(opts.gh, GATES_CHECK);
   return { installed: true, findings, checked, ...enforcement === null ? {} : { enforcement } };
 }
-var POLICY_BODY = `{"name":"factory: allow pull_request_target","enforcement":"active","conditions":{"workflow_path":{"include":[".github/workflows/factory-*.yml"],"exclude":[]}},"rules":[{"type":"restrict_action_events","parameters":{"allowed_events":["pull_request_target","pull_request_review","pull_request_review_comment","check_suite","issues","issue_comment","workflow_run","workflow_dispatch"]}}]}`;
+var POLICY_EVENTS = ["pull_request_target", "pull_request", "pull_request_review", "pull_request_review_comment", "merge_group", "push", "schedule", "check_run", "check_suite", "issues", "issue_comment", "workflow_run", "workflow_call", "workflow_dispatch"];
+var POLICY_BODY = JSON.stringify({ name: "factory: allow its workflows", enforcement: "active", conditions: { workflow_path: { include: [".github/workflows/factory-*.yml"], exclude: [] } }, rules: [{ type: "restrict_action_events", parameters: { allowed_events: POLICY_EVENTS } }] });
 async function eventPolicyFinding(gh) {
   let policies;
   try {
@@ -86122,7 +86123,7 @@ async function eventPolicyFinding(gh) {
   const list2 = Array.isArray(policies) ? policies : policies?.policies ?? [];
   if (!Array.isArray(list2)) return null;
   const allows = list2.some(
-    (p) => p?.enforcement === "active" && (p.rules ?? []).some((r) => r.type === "restrict_action_events" && Array.isArray(r.parameters?.allowed_events) && r.parameters.allowed_events.includes("pull_request_target"))
+    (p) => p?.enforcement === "active" && (p.rules ?? []).some((r) => r.type === "restrict_action_events" && Array.isArray(r.parameters?.allowed_events) && ["pull_request_target", "pull_request"].every((e) => r.parameters.allowed_events.includes(e)))
   );
   if (allows) return null;
   return {
