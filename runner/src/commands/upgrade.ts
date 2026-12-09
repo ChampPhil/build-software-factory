@@ -510,6 +510,23 @@ export function whatToDoByHand(why: string): string {
 export const AUTO_MERGE_OFF =
   "It cannot merge by itself because this repository has auto-merge turned off. To let these pull requests merge by themselves from now on, turn on Settings → General → Allow auto-merge.";
 
+/** GitHub's own words when it refuses to turn on auto-merge for a repository whose branch has no rule. */
+export const NO_BRANCH_RULE =
+  "It cannot merge by itself because the main branch has no rule that asks for checks, and GitHub only merges by itself when there is one. To turn it on, add a branch rule for the main branch that requires the factory's checks (Settings → Branches).";
+
+/**
+ * What GitHub said when a call failed, in its own words. The first line of an
+ * error only names the call, so the reason is read from the rest: a `message`
+ * in GitHub's JSON, or else the last line the command printed.
+ */
+export function githubSaid(e: unknown): string {
+  const text = e instanceof Error ? e.message : String(e);
+  const quoted = [...text.matchAll(/"message"\s*:\s*"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1] ?? "");
+  const last = text.split("\n").map((l) => l.replace(/^gh:\s*/, "").trim()).filter((l) => l !== "").pop();
+  const said = quoted.pop() ?? last ?? text;
+  return /protected branch rules not configured/i.test(said) ? NO_BRANCH_RULE : said;
+}
+
 /** The command that updates the skill, as the project's own README gives it. */
 export const SKILL_UPDATE_COMMAND = "npx skills update -g";
 
@@ -645,13 +662,13 @@ export async function openOrUpdateUpgradePr(opts: { readonly gh: GitHubWriter; r
       // Another merge method may be the one the repository allows; any other answer will not change by trying again.
       if (!/merge method/i.test(err)) break;
     } catch (e) {
-      why = e instanceof Error ? e.message.split("\n")[0] ?? String(e) : String(e);
+      why = githubSaid(e);
       break;
     }
   }
   if (!on) {
     // The top line is the one the owner acts on, so it is the one that changes.
-    const reason = why === AUTO_MERGE_OFF ? AUTO_MERGE_OFF : `GitHub would not set it to merge by itself (${why ?? "it gave no reason"}).`;
+    const reason = why === AUTO_MERGE_OFF || why === NO_BRANCH_RULE ? why : `GitHub would not set it to merge by itself (${why ?? "it gave no reason"}).`;
     const body = opts.body.includes(WHAT_TO_DO_AUTO) ? opts.body.replace(WHAT_TO_DO_AUTO, whatToDoByHand(reason)) : `${opts.body}\n\n${whatToDoByHand(reason)}\n`;
     await gh.send("PATCH", `repos/${gh.repo}/pulls/${pull.number}`, { body });
   }

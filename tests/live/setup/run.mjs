@@ -262,7 +262,7 @@ function resetTree(checkout) {
   const dirty = run("git", ["diff", "--cached", "--quiet"], { cwd: checkout, allowFail: true });
   if (dirty.code !== 0) {
     run("git", ["commit", "-m", "Reset the live harness to Ledgerly with a fresh factory install [skip ci]"], { cwd: checkout });
-    run("git", ["push", "origin", "main"], { cwd: checkout });
+    run("git", ["push", "origin", "HEAD:main"], { cwd: checkout });
   }
 }
 
@@ -283,7 +283,7 @@ function upgradeFactory(checkout) {
   const dirty = run("git", ["diff", "--cached", "--quiet"], { cwd: checkout, allowFail: true });
   if (dirty.code === 0) return false;
   run("git", ["commit", "-m", "Upgrade the harness's factory to this checkout [skip ci]"], { cwd: checkout });
-  run("git", ["push", "origin", "main"], { cwd: checkout });
+  run("git", ["push", "origin", "HEAD:main"], { cwd: checkout });
   return true;
 }
 
