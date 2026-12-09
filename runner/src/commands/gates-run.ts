@@ -427,7 +427,7 @@ export async function runStaticGate(input: StaticGateInput): Promise<StaticGateR
  * no problems; a checker rule with no list, or a list with no file, does.
  */
 export function guardrailListProblems(root: string): readonly string[] {
-  if (!existsSync(join(root, GUARDRAILS_PATH)) && toolRulesOf(root).rules.size === 0) return [];
+  if (!existsSync(join(root, GUARDRAILS_PATH)) && toolRulesOf(root).own.size === 0) return [];
   try {
     return checkGuardrails(root, loadGuardrails(root));
   } catch (e) {

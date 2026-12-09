@@ -118,6 +118,13 @@ describe("guardrail list", () => {
     expect(problems.join("\n")).toContain(GUARDRAILS_MD_PATH);
   });
 
+  it("installed language packs are a catalogue: they need no list entry, and an empty list needs no copy", () => {
+    const root = mkdtempSync(join(tmpdir(), "bsf-g-"));
+    mkdirSync(join(root, ".factory/rules"), { recursive: true });
+    writeFileSync(join(root, ".factory/rules/python.yaml"), "schema: rulepack/1\nlanguage: python\ntools: []\nrules:\n  - id: no-bare-except\n    tool: ruff\n");
+    expect(checkGuardrails(root, { schema: "guardrails/1", guardrails: [] })).toEqual([]);
+  });
+
   it("check finds a tool rule that is not in the list", () => {
     const root = mkdtempSync(join(tmpdir(), "bsf-g-"));
     mkdirSync(join(root, ".factory/guardrails/semgrep"), { recursive: true });
