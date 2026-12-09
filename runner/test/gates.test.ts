@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  checkRatchet, countsFromBaselines, checkGardeningLowersTarget,
+  checkRatchet, countsFromBaselines,
   checkWeakening, checkCoverage, zeroFloorWithTests, planGates,
   type RuleCounts, type WeakeningInput,
 } from "../src/commands/gates.js";
@@ -93,24 +93,6 @@ describe("baselines with no per-file detail", () => {
   it("reads per-file counts when they are present", () => {
     const c = countsFromBaselines(baselines({ r: { count: 5, by_file: { "a.ts": 3, "b.ts": 2 } } }));
     expect(c["r"]).toEqual({ "a.ts": 3, "b.ts": 2 });
-  });
-});
-
-describe("gardening must lower its target rule", () => {
-  it("rejects a gardening PR that raises nothing but lowers nothing either", () => {
-    const same: RuleCounts = { r: { "a.ts": 3 } };
-    const verdict = checkGardeningLowersTarget(checkRatchet(same, same), "r");
-    expect(verdict.ok).toBe(false);
-  });
-
-  it("accepts one that lowers its target", () => {
-    const r = checkRatchet({ r: { "a.ts": 3 } }, { r: { "a.ts": 1 } });
-    expect(checkGardeningLowersTarget(r, "r").ok).toBe(true);
-  });
-
-  it("rejects one that lowers a different rule than its target", () => {
-    const r = checkRatchet({ a: { "x.ts": 2 }, b: { "y.ts": 2 } }, { a: { "x.ts": 2 }, b: { "y.ts": 1 } });
-    expect(checkGardeningLowersTarget(r, "a").ok).toBe(false);
   });
 });
 

@@ -11,7 +11,6 @@ describe("the dashboard's settings logic matches the runner's", () => {
     { monthly_budget: 50 }, { monthly_budget: 0 }, { monthly_budget: 12.5 },
     { share_product_work: 50, share_gardening: 30, share_review: 20 }, { share_gardening: 40 },
     { auto_merge_product_work: true, auto_merge_hardening: true }, { auto_merge_gardening: 1 },
-    { gardening_prs: 3 }, { gardening_prs: 11 }, { gardening_prs: 1.5 },
     { gardening_hour: 0 }, { gardening_hour: 23 }, { gardening_hour: 24 },
     { models_spec: 1 }, {},
   ];
@@ -49,7 +48,7 @@ describe("the controls' view of settings", () => {
     expect(dash.describeValue(by("share_gardening"), 25)).toBe("25%");
     expect(dash.describeValue(by("auto_merge_gardening"), false)).toBe("off");
     expect(dash.describeValue(by("gardening_hour"), 6)).toBe("06:00 UTC");
-    expect(dash.describeValue(by("gardening_prs"), null)).toBe("not set");
+    expect(dash.describeValue(by("gardening_hour"), null)).toBe("not set");
   });
 });
 

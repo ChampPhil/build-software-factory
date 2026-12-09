@@ -21,7 +21,6 @@ The factory's own agents run on Claude Code, through GitHub Agentic Workflows. E
 | **Spec** | Writes a short, precise plan: what changes, where, acceptance checks, tests to add, and which existing tests will change | Product work, hardening |
 | **Builder** | Implements the plan with the smallest correct change, plus tests for new behavior | All pipelines, conflict resolution |
 | **Verifier** | Runs the app and checks the result independently; produces the verification artifacts | All pipelines |
-| **Gardener** | Finds drift and picks the night's cleanup items | Gardening |
 | **Hardener** | Generalizes a correction or failure into a problem class and chooses how the codebase changes: a static rule, a stronger verification requirement, or a refactor that removes the problem class | Hardening |
 | **Scorer** | Grades recent work against rubrics in the scheduled review | Self-improvement |
 

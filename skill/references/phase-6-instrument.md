@@ -133,8 +133,8 @@ this repo. Before the first run it says "no runs yet": do not put a figure of
 your own in its place.
 
 Minutes can bind before dollars: a private Free-plan repo gets 2,000 a month.
-Once there are runs to measure, the script lowers the nightly gardening cap
-rather than letting it overrun, and says so. Show the user that.
+Once there are runs to measure, the script says when gardening would overrun
+the limit. Show the user that.
 
 The user confirms or changes the budget, the minutes limit and the shares
 (default: $35 a month; product 60%, gardening 25%, reviews and practices 15%).

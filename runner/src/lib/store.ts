@@ -130,6 +130,7 @@ export function schemaFor(path: string): Parameters<typeof assertValid>[0] | nul
   if (path.startsWith("live/")) return "live";
   if (path.startsWith("reviews/")) return "review";
   if (path === "context/picture.json") return "picture";
+  if (path === "garden/audit.json") return "garden-audit";
   if (path === "install-record.json") return "install-record";
   if (path.startsWith("brainstorms/")) return "brainstorm";
   // Files the layout does not name — the event cursor, the budget note — have

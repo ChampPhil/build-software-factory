@@ -34,11 +34,12 @@ export const PAST_DEFAULTS: PastDefaults = {
   "models.builder": ["claude-opus-5", "claude-sonnet-5-5"],
   "models.verifier": ["claude-opus-5", "claude-haiku-5-5", "claude-sonnet-5-5"],
   "models.briefer": ["claude-sonnet-5-5"],
-  "models.gardener": ["claude-sonnet-5-5"],
   "models.hardener": ["claude-opus-5", "claude-sonnet-5-5"],
   "models.scorer": ["claude-sonnet-5-5", "claude-haiku-5-5"],
   "models.picture": ["claude-sonnet-5-5"],
   "models.acceptance": ["claude-sonnet-5-5"],
+  "models.garden_flag": ["claude-haiku-5-5"],
+  "models.garden_confirm": ["claude-sonnet-5-5"],
 
   // The conversation about a request.
   "brainstorm.effort": ["medium"],
@@ -48,7 +49,6 @@ export const PAST_DEFAULTS: PastDefaults = {
   "pipelines.product_work.auto_merge": [false],
   "pipelines.gardening.auto_merge": [false],
   "pipelines.gardening.schedule": ["0 6 * * *"],
-  "pipelines.gardening.max_prs_per_run": [5, 1],
   "pipelines.hardening.auto_merge": [false],
   "pipelines.definition_change.auto_merge": [false],
   "pipelines.conflict_fix.auto_merge": [false],

@@ -16,6 +16,13 @@ const valid: Record<SchemaName, unknown> = {
       { kind: "terminal_session", name: "cli", paths: ["cmd/**"], start: null, sizes: null },
     ],
   },
+  "garden-audit": {
+    schema: "garden-audit/1",
+    commit: "abc1234",
+    list_version: "v1",
+    files: { "src/a.ts": { hash: "h1", list_version: "v1" } },
+    parts: { web: "abc1234" },
+  },
   picture: {
     schema: "picture/1",
     built_at: "2026-12-07T08:00:00Z",
@@ -213,10 +220,10 @@ const valid: Record<SchemaName, unknown> = {
   },
   factory: {
     schema: "factory/1", harness: "claude-code",
-    models: { triage: "m", spec: "m", builder: "m", verifier: "m", gardener: "m", hardener: "m", scorer: "m" },
+    models: { triage: "m", spec: "m", builder: "m", verifier: "m", hardener: "m", scorer: "m" },
     pipelines: {
       product_work: { auto_merge: false },
-      gardening: { auto_merge: false, schedule: "0 6 * * *", max_prs_per_run: 5 },
+      gardening: { auto_merge: false, schedule: "0 6 * * *" },
       hardening: { auto_merge: false },
     },
     review: { every_days: 3, run_early_at_runs: 50, skip_below_runs: 5 },

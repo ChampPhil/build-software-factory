@@ -1788,9 +1788,9 @@ export async function itemsWithLiveRuns(
 /* -------------------------------------------------------------- run record */
 
 /** The roles a run record names (schema/_common.json). */
-const RECORD_ROLES = new Set(["triage", "spec", "builder", "verifier", "briefer", "gardener", "hardener", "scorer", "picture", "reproduce", "brainstorm", "talk", "setup", "other"]);
+const RECORD_ROLES = new Set(["triage", "spec", "builder", "verifier", "briefer", "garden", "hardener", "scorer", "picture", "reproduce", "brainstorm", "talk", "setup", "other"]);
 /** Budget job names that differ from their role's name. */
-const JOB_ROLE: Readonly<Record<string, string>> = { build: "builder", "agent-verification": "verifier", score: "scorer", writer: "setup" };
+const JOB_ROLE: Readonly<Record<string, string>> = { build: "builder", "agent-verification": "verifier", "runtime-audit": "verifier", score: "scorer", writer: "setup" };
 
 /**
  * The role a budget step's job name stands for. Host variants, light variants
@@ -1843,7 +1843,7 @@ export function stepsForRecord(steps: readonly StepReportDoc[]): StepReportDoc[]
 }
 
 /** The order roles work in, which is the order a run lists its steps. */
-const STEP_ORDER: readonly string[] = ["setup", "talk", "brainstorm", "triage", "reproduce", "spec", "builder", "gardener", "hardener", "verifier", "briefer", "scorer", "picture"];
+const STEP_ORDER: readonly string[] = ["setup", "garden", "talk", "brainstorm", "triage", "reproduce", "spec", "builder", "hardener", "verifier", "briefer", "scorer", "picture"];
 
 /** What the conversation about a request did and spent, as its own run records hold it. */
 export interface Conversation {
@@ -2233,7 +2233,6 @@ export async function advanceLiveForActionsRun(
       "build-host": "gate",
       builder: "gate",
       hardener: "spec",
-      gardener: "verifier",
     };
     const mapped = nextStep[completedRole];
     const step = mapped !== undefined ? furthestLiveStep(live.pipeline, live.step, [mapped]) : live.step;

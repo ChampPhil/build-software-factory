@@ -11,13 +11,13 @@ import type { Pipeline } from "../lib/types.js";
  * of spread across eleven YAML conditions.
  */
 
-export type Role = "triage" | "spec" | "builder" | "verifier" | "gardener" | "hardener" | "scorer";
+export type Role = "triage" | "spec" | "builder" | "verifier" | "hardener" | "scorer";
 
 /** The role sequence per pipeline. */
 const SEQUENCE: Readonly<Record<Pipeline, readonly Role[]>> = {
   product_work: ["triage", "spec", "builder", "verifier"],
-  // The gardener picks the work once a night, in factory-garden; each item it
-  // files is then specced (the spec writes its promises), built and verified like any other.
+  // The nightly run (`bsf garden`, in factory-garden) files the work; each item
+  // it files is then specced (the spec writes its promises), built and verified like any other.
   gardening: ["spec", "builder", "verifier"],
   hardening: ["hardener", "spec", "builder", "verifier"],
   // A conflict is a rebase and a re-clear: no new intent to triage or spec.

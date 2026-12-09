@@ -158,8 +158,6 @@ export const COMMAND_NEEDS: Readonly<Record<string, CommandNeeds>> = {
   "fetch-gate-failures": ON_GITHUB,
   "fetch-artifact": ON_GITHUB,
   "store-media": ON_GITHUB,
-  "garden-scan": ON_GITHUB,
-  "garden-file": ON_GITHUB,
   "harden-context": ON_GITHUB,
   "review-collect": ON_GITHUB,
   "review-write": ON_GITHUB,
@@ -167,6 +165,7 @@ export const COMMAND_NEEDS: Readonly<Record<string, CommandNeeds>> = {
 
   // ---- sub-commands that differ from their command
   "budget measure": LOCAL("it adds up the step's cost from files on the runner"),
+  "garden check": LOCAL("it runs the repo's own tools on the runner and holds no token"),
   // It mints its own token from the App's key, so it needs the App, not a token.
   "live start": {
     needs: [

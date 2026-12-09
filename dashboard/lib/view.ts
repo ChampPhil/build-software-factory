@@ -162,7 +162,7 @@ export const STEP: Readonly<Record<string, string>> = {
   briefer: "Writing the briefing",
   setup: "Setting up",
   other: "Other work",
-  gardener: "Tidying",
+  garden: "Nightly audit",
   hardener: "Hardening",
   scorer: "Scoring",
   gate: "At the gates",
@@ -209,7 +209,7 @@ export const stationName = (step: string, requestKind?: string | null): string =
 export const STEP_SHORT: Readonly<Record<string, string>> = {
   starting: "Start", queued: "Queue",
   talk: "Talk", triage: "Read", reproduce: "Reproduce", briefer: "Brief", brainstorm: "Talk", spec: "Spec", builder: "Build", verifier: "Verify", gate: "Gate",
-  gardener: "Tidy", hardener: "Harden", scorer: "Score", merge: "Merge",
+  garden: "Audit", hardener: "Harden", scorer: "Score", merge: "Merge",
 };
 /**
  * Returns the ordered stations a run passes through for its progress trail (`LiveRun` / `RunLine`).
@@ -220,7 +220,7 @@ export const STEP_SHORT: Readonly<Record<string, string>> = {
  * @returns Ordered step identifiers.
  */
 export function pathFor(pipeline: string, requestKind?: string | null): readonly string[] {
-  if (pipeline === "gardening") return ["gardener", "verifier", "gate"];
+  if (pipeline === "gardening") return ["spec", "builder", "verifier", "gate"];
   if (pipeline === "hardening") return ["triage", "hardener", "verifier", "gate"];
   // A bug is reproduced (the triage role) after the conversation about it.
   if (requestKind === "bug") return ["talk", "triage", "spec", "builder", "verifier", "gate"];
@@ -236,7 +236,6 @@ export const SOURCE: Readonly<Record<string, string>> = {
   ci_failure: "a CI failure on main",
   dashboard: "the dashboard",
   review: "the factory's self-review",
-  gardener: "gardening",
   conflict: "a merge conflict",
   correction: "a correction someone made",
   practice: "a practice",

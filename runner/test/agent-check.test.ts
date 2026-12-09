@@ -67,7 +67,6 @@ describe("the registry of agent outputs", () => {
       briefer: ["factory-role-briefer.md"],
       spec: ["factory-role-spec.md"],
       triage: ["factory-role-triage.md", "factory-role-triage-light.md"],
-      gardener: ["factory-role-gardener.md"],
       scorer: ["factory-role-scorer.md"],
       picture: ["factory-role-picture.md"],
       setup: ["factory-setup-agent.md"],
@@ -212,9 +211,6 @@ describe("bsf check", () => {
   it("checks the other roles' files with the rules their storing commands apply", async () => {
     put("triage.json", { outcome: "needs_info" });
     expect((await checkRole("triage", root)).map((f) => f.what).join("\n")).toContain("needs_info names the one question");
-    put("picks.json", { picks: [{ kind: "nonsense" }] });
-    const picks = (await checkRole("gardener", root)).map((f) => f.what).join("\n");
-    expect(picks).toContain('names no "problem_class"');
     put("scores.json", { scores: [{ run: "r", score: 1 }] });
     expect((await checkRole("scorer", root)).map((f) => f.what).join("\n")).toContain('needs a "tag"');
     put("sandbox-report.json", { role: "verifier" });

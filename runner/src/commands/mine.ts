@@ -144,7 +144,7 @@ export type CorrectionTarget = "repo" | "factory";
  */
 const FACTORY_SIGNALS: readonly RegExp[] = [
   /\bfactory\b/i,
-  /\b(the )?(builder|verifier|gardener|hardener|scorer|triage) (role|agent|keeps|should|is|did|never|always)\b/i,
+  /\b(the )?(builder|verifier|hardener|scorer|triage) (role|agent|keeps|should|is|did|never|always)\b/i,
   /\byou (keep|always|never) (open|opening|attach|attaching|file|filing) (a |the )?(pr|pull request|issue|screenshot|video|proof)\b/i,
   /\b(the )?(proof|screenshot|video|recording) (is|was|shows|never|just|only)\b/i,
   /\bstop (opening|filing|attaching|creating) (prs|pull requests|issues)\b/i,

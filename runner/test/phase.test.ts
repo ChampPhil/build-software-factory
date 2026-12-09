@@ -76,7 +76,7 @@ const gh = {
 const base = { workItem: WI, runId: RUN, maxAttempts: 3, buildResult: "skipped", now: () => "2026-11-20T01:00:00Z", waitMs: 0, pollMs: 1, sleep: async () => undefined };
  
 const live = (): any => JSON.parse(files.get(`live/${RUN}.json`)!);  
-const FIRST: Record<string, string> = { product_work: "spec", gardening: "gardener", hardening: "hardener", definition: "brainstorm" };
+const FIRST: Record<string, string> = { product_work: "spec", gardening: "garden", hardening: "hardener", definition: "brainstorm" };
 
 beforeEach(() => {
   files.clear();

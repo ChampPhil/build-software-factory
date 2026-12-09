@@ -16,7 +16,6 @@ import { SCHEMA_NAMES, SCHEMA_MAJOR, assertValid, type SchemaName, SCHEMA_DIR } 
 import { runIntakeCommand, recordIntakeCommand } from "./commands/intake-run.js";
 import { runRollupCommand, squashMedia } from "./commands/rollup-run.js";
 import { runMergeCommand } from "./commands/merge-run.js";
-import { runGardenCommand } from "./commands/garden.js";
 import { runConflictsCommand } from "./commands/conflicts.js";
 import { runSyncCommand } from "./commands/sync-settings.js";
 import { auditOutcome, auditVerdict, mergedPrsForHead, runAuditCommand } from "./commands/audit.js";
@@ -66,7 +65,7 @@ import { modelFor, modelOrStandIn, STAND_INS } from "./lib/models.js";
 import { reportApiCalls } from "./lib/apicalls.js";
 import { startSandbox, loadManifest, loadManifestAt, trialSandbox, freezeManifest, needsHost, servesOnHost, serveOnHost, closedEnv, trialMet } from "./commands/sandbox.js";
 import { fetchWorkItem, writeSpec, fetchArtifact, storeMedia } from "./commands/role-io.js";
-import { gardenScan, gardenFile, hardenContext, reviewCollect, reviewWrite } from "./commands/role-steps.js";
+import { hardenContext, reviewCollect, reviewWrite } from "./commands/role-steps.js";
 import { runTestsGate, bothWays, testChain, pickWays, type TestsGateResult } from "./commands/tests-gate.js";
 import { readCoverage } from "./lib/tools.js";
 import { mineCorrections, listSessions, clusterCorrections, candidatesFrom } from "./commands/mine.js";
@@ -178,8 +177,15 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf quota wait
       Work the queue: update the head PR from main, or merge it.
 
-  bsf garden [--max N] [--plan]
-      The nightly scan: file up to N gardening items and dispatch them.
+  bsf garden plan --out PATH
+  bsf garden check --plan PATH --out PATH
+  bsf garden [--plan] [--checked PATH]
+      The nightly run, in order: say which formal checks are due; run the static tools and those checks (no secrets);
+      read the written rules, file the cleanup every kind needs and dispatch it.
+  bsf garden runtime-result [--plan]
+      Read what the audit's verifier run said about each runtime check, record the parts that hold, file the ones that do not.
+  bsf garden record-audit [--commit SHA]
+      Record that everything was checked at this commit against the current guardrail list (setup's last step).
 
   bsf conflicts scan [--no-dispatch]
   bsf report store --role R --dir DIR --work-item WI [--attempt N] [--commit SHA] [--context DIR]
@@ -346,12 +352,6 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
 
   bsf store-media --run-dir DIR [--run-id ID]
       Put the verifier's screenshots and clips on the media ref.
-
-  bsf garden-scan --out PATH
-      The two measurable kinds of drift, for the gardener.
-
-  bsf garden-file --from PATH [--max N] [--plan]
-      Turn the gardener's picks into work items, re-checking the ledger.
 
   bsf harden-context ID --out PATH
       The existing rules, candidates and open work the hardener must check.
@@ -701,7 +701,7 @@ async function main(argv: readonly string[]): Promise<number> {
     }
 
     case "garden":
-      return gardenCommand(args);
+      return gardenCommand(second, args);
 
     case "conflicts":
       if (second !== "scan" && second !== "context" && second !== "button") {
@@ -1016,11 +1016,6 @@ async function main(argv: readonly string[]): Promise<number> {
     case "report":
       return reportCommand(second, args);
 
-    case "garden-scan":
-      return gardenScanCommand(args);
-
-    case "garden-file":
-      return gardenFileCommand(args);
 
     case "harden-context":
       return hardenContextCommand(command[1], args);
@@ -1582,7 +1577,7 @@ interface FactoryConfig {
   limits?: { retry_cap?: number; request_attempts?: number; max_step_usd?: number; step_time_budget_sec?: number; concurrency?: { max_runs?: number } };
   review?: { every_days?: number; run_early_at_runs?: number; skip_below_runs?: number };
   context?: { refresh_days?: number };
-  pipelines?: Record<string, { auto_merge?: boolean; max_prs_per_run?: number }>;
+  pipelines?: Record<string, { auto_merge?: boolean }>;
   enforcement?: { merge_queue?: "auto" | "native" | "fallback" };
   triggers?: Record<string, boolean>;
   sandbox?: { agent_runtime?: string };
@@ -1714,7 +1709,7 @@ async function measuredHealth(gh: GitHub, cfg: FactoryConfig): Promise<{
   if (enforcement !== null) out.enforcement = enforcement;
   try {
     const garden = readFileSync(join(process.env["GITHUB_WORKSPACE"] ?? process.cwd(), ".github/workflows/factory-garden.yml"), "utf8");
-    out.gardening_schedule_active = /^\s*schedule:/m.test(garden) && cfg.pipelines?.["gardening"]?.max_prs_per_run !== 0;
+    out.gardening_schedule_active = /^\s*schedule:/m.test(garden);
   } catch {
     /* no workflow in this checkout: leave it out */
   }
@@ -3046,36 +3041,158 @@ async function mergeCommand(args: Args): Promise<number> {
   return 0;
 }
 
-async function gardenCommand(args: Args): Promise<number> {
+/**
+ * `bsf garden`: the nightly run, in four commands the workflow calls in order.
+ *
+ * - `plan` reads the audit record and says which formal checks are due. It
+ *   reads the factory's data and runs nothing from the repo.
+ * - `check` runs the static tools and those formal checks. They run the
+ *   repo's own code, so this step is given no token and no key.
+ * - the bare command reads what `check` found, reads the written rules with a
+ *   model, files the cleanup, and says when the verifier must audit the
+ *   running app.
+ * - `runtime-result` reads that audit's answers once the verifier is done.
+ *
+ * Run by hand with none of the flags, it plans, checks and audits in one go.
+ */
+async function gardenCommand(second: string | undefined, args: Args): Promise<number> {
+  const root = process.cwd();
+  const { loadGuardrails } = await import("./lib/guardrails.js");
+  const list = loadGuardrails(root);
+  const garden = await import("./commands/garden.js");
+  const { AUDIT_PATH } = await import("./lib/garden-audit.js");
+  const usage = "usage: bsf garden [--plan] [--checked PATH] | plan --out PATH | check --plan PATH --out PATH | runtime-result [--plan] | record-audit [--commit SHA]";
+  const staticTools = async (): Promise<import("./commands/garden.js").GardenChecked["static"]> => {
+    const { runStaticTools } = await import("./commands/gates-run.js");
+    const r = await runStaticTools(root, await declaredChecks());
+    return { results: r.results, unavailable: r.unavailable };
+  };
+
+  if (second === "check") {
+    // No token, no key: the tools below run the repo's own code.
+    const planFile = args["plan"];
+    const out = args["out"];
+    if (typeof planFile !== "string" || typeof out !== "string") die(usage);
+    const plan = JSON.parse(readFileSync(planFile, "utf8")) as import("./commands/garden.js").GardenPlan;
+    const checked = await garden.checkGarden({ root, list, plan, staticTools });
+    writeFileSync(out, `${JSON.stringify(checked)}\n`);
+    process.stdout.write(`static tools: ${checked.static.results.reduce((n, r) => n + r.findings.length, 0)} finding(s); formal checks run: ${plan.formal.length}, failed: ${checked.formal.failed.length}\n`);
+    return 0;
+  }
+
   const cfg = await factoryConfig();
   const gh = new GitHub({ repo: requireRepo() });
-  const max = typeof args["max"] === "string" ? Number(args["max"]) : cfg.pipelines?.["gardening"]?.max_prs_per_run ?? 5;
+  const now = nowIso();
+  const { FactoryStore } = await import("./lib/store.js");
+  const store = new FactoryStore(gh);
+  if (second === "plan") {
+    const out = args["out"];
+    if (typeof out !== "string") die(usage);
+    const plan = garden.planGarden(list, await store.get(AUDIT_PATH, "garden-audit"), root);
+    writeFileSync(out, `${JSON.stringify(plan)}\n`);
+    process.stdout.write(`${plan.formal.length} formal check(s) due since ${plan.since.slice(0, 10)}\n`);
+    return 0;
+  }
+  const surfaces = async (): Promise<readonly import("./commands/garden.js").PartRef[]> => {
+    try {
+      const { loadContext } = await import("./lib/picture.js");
+      const { contextSource } = await import("./commands/picture-command.js");
+      const ctx = await loadContext(contextSource(store, root), now);
+      return ctx.lookAt.filter((s) => s.kind !== "none").map((s) => ({ name: s.name, paths: s.paths }));
+    } catch (e) {
+      factoryBroke(`the picture of the product could not be read (${e instanceof Error ? e.message : String(e)}), so no part of the product could be audited tonight`);
+      return [];
+    }
+  };
+  if (second === "record-audit") {
+    const commit = typeof args["commit"] === "string" && args["commit"] !== "" ? args["commit"] : undefined;
+    const audit = await garden.recordAudit({ gh, root, now, list, surfaces: await surfaces(), ...(commit === undefined ? {} : { commit }) });
+    process.stdout.write(`recorded: ${Object.keys(audit.files).length} file(s) and ${Object.keys(audit.parts).length} part(s) of the product checked at ${audit.commit.slice(0, 10)}\n`);
+    return 0;
+  }
   const state = await budgetState(cfg, gh);
   if (pausedPipelines(state).includes("gardening")) {
-    process.stdout.write("gardening is over its budget share; nothing filed tonight\n");
+    process.stdout.write("gardening is over its budget share; nothing audited tonight\n");
     return 0;
   }
   // Before setup merges there is no sandbox to build in, and nothing
   // gardening files could run; it would only queue up.
   if (!(await gh.setupFinished())) {
-    process.stdout.write("setup has not finished; nothing filed tonight\n");
+    process.stdout.write("setup has not finished; nothing audited tonight\n");
     return 0;
   }
   const running = await runningRuns(gh);
-  const report = await runGardenCommand({
-    gh,
-    now: nowIso(),
-    root: process.cwd(),
-    baselines: await loadBaselines(new DiskLoader(process.cwd())),
-    maxPrs: Number.isInteger(max) && max > 0 ? max : 5,
-    freeSlots: Math.max(0, (cfg.limits?.concurrency?.max_runs ?? 5) - running),
+  const freeSlots = Math.max(0, (cfg.limits?.concurrency?.max_runs ?? 5) - running);
+  if (second === "runtime-result") {
+    const r = await garden.runtimeResult({ gh, now, list, freeSlots, ...(args["plan"] === true ? { plan: true } : {}) });
+    if (r === null) {
+      process.stdout.write("no runtime audit was asked for\n");
+      return 0;
+    }
+    process.stdout.write(`runtime audit: ${r.held.length} check(s) hold, ${r.broken.length} broken, ${r.unanswered.length} not answered; filed ${r.filed.length}, dispatched ${r.dispatched.length}\n`);
+    return 0;
+  }
+  if (second !== undefined) die(usage);
+
+  const checked =
+    typeof args["checked"] === "string"
+      ? (JSON.parse(readFileSync(args["checked"], "utf8")) as import("./commands/garden.js").GardenChecked)
+      : await garden.checkGarden({ root, list, plan: garden.planGarden(list, await store.get(AUDIT_PATH, "garden-audit"), root), staticTools });
+  const key = process.env["ANTHROPIC_API_KEY"] ?? "";
+  const ai = key === "" ? null : await gardenAI(cfg, gh, key, now);
+  if (ai === null) process.stdout.write("no model key here, so the written rules are not read tonight\n");
+  const report = await garden.runGarden({
+    gh, now, root, list, ai, freeSlots, checked,
+    surfaces: await surfaces(),
     ...(args["plan"] === true ? { plan: true } : {}),
   });
+  const k = report.byKind;
   process.stdout.write(
-    `found ${report.scan.items.length} drift item(s); filed ${report.filed.length}; dispatched ${report.dispatched.length}\n`,
+    `found ${report.violations} violation(s) (${k.static} static, ${k.formal} formal, ${k.prose} written rule, ${k.runtime} runtime); ` +
+      `filed ${report.filed.length}; dispatched ${report.dispatched.length}\n`,
   );
-  for (const s of report.scan.skipped) process.stdout.write(`  skipped ${s.problem_class}: ${s.reason}\n`);
+  for (const c of report.held) process.stdout.write(`  held until tomorrow, its files overlap another cleanup: ${c}\n`);
+  for (const n of report.notes) process.stdout.write(`  ${n}\n`);
+  if (report.unread > 0) process.stdout.write(`  ${report.unread} file(s) not read tonight${report.proseStopped === null ? "" : `: ${report.proseStopped}`}; they go first next run\n`);
+  if (report.runtime !== null) {
+    process.stdout.write(`  runtime audit for: ${report.runtime.parts.join(", ")}\n`);
+    setOutput("audit_work_item", report.runtime.workItem);
+    setOutput("audit_commit", report.runtime.commit);
+    const loadedM = loadManifest(process.cwd());
+    setOutput("host_access", String(loadedM.kind === "ok" && servesOnHost(loadedM.manifest, trustedRoot() ?? process.cwd())));
+  }
   return 0;
+}
+
+/** The prose audit's two models and its money: held before the first call, charged after the last. */
+async function gardenAI(cfg: FactoryConfig, gh: GitHub, apiKey: string, now: string): Promise<import("./commands/garden.js").GardenAI> {
+  const { anthropicComplete } = await import("./commands/chief-of-staff.js");
+  const { PRICES } = await import("./lib/prices.js");
+  const flagModel = modelFor(cfg, "garden_flag");
+  const confirmModel = modelFor(cfg, "garden_confirm");
+  for (const m of [flagModel, confirmModel]) {
+    if (PRICES[m] === undefined) die(`there is no list price for ${m}, so its spend cannot be capped. Set models.garden_flag and models.garden_confirm to priced models.`);
+  }
+  const key = `${process.env["GITHUB_RUN_ID"] ?? Date.now()}-${process.env["GITHUB_RUN_ATTEMPT"] ?? "1"}-garden`;
+  return {
+    flag: anthropicComplete(apiKey, flagModel),
+    confirm: anthropicComplete(apiKey, confirmModel),
+    flagModel,
+    confirmModel,
+    reserve: async () => {
+      const { holdStep } = await import("./commands/budget-store.js");
+      const r = await holdStep(gh, { key, pipeline: "gardening", role: "garden", model: confirmModel, detectionCapCredits: 0 }, budgetLimits(cfg), now);
+      return r.ok ? { allowanceUsd: r.allowanceUsd } : { refused: r.reason };
+    },
+    settle: async (spent) => {
+      const { chargeStep } = await import("./commands/budget-store.js");
+      const r = await chargeStep(gh, {
+        key, agentUsd: spent.usd, detectionUsd: 0, pipeline: "gardening", model: confirmModel,
+        tokens: { in: spent.tokensIn, out: spent.tokensOut }, now: nowIso(),
+      });
+      process.stdout.write(`${key}: ${r.reason}\n`);
+    },
+  };
 }
 
 async function conflictsCommand(args: Args, second?: string, third?: string): Promise<number> {
@@ -4464,7 +4581,7 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
 async function modelsCommand(): Promise<number> {
   const cfg = await factoryConfig();
   const models = cfg.models ?? {};
-  const roles = ["triage", "spec", "builder", "verifier", "gardener", "hardener", "scorer"];
+  const roles = ["triage", "spec", "builder", "verifier", "hardener", "scorer"];
   const missing = roles.filter((r) => typeof models[r] !== "string" || models[r] === "");
   if (missing.length > 0) {
     process.stderr.write(`bsf: the factory's settings have no model for: ${missing.join(", ")}\n`);
@@ -4473,7 +4590,6 @@ async function modelsCommand(): Promise<number> {
   for (const r of roles) setOutput(`model_${r}`, models[r] ?? "");
   // A role a later release added borrows its stand-in's model until factory.yaml names one.
   for (const r of Object.keys(STAND_INS)) setOutput(`model_${r}`, modelOrStandIn(cfg, r) ?? "");
-  setOutput("garden_max_prs", String(cfg.pipelines?.["gardening"]?.max_prs_per_run ?? 5));
   for (const r of roles) process.stdout.write(`${r}: ${models[r] ?? ""}\n`);
   return 0;
 }
@@ -5330,44 +5446,6 @@ async function addStandingGoals(path: string, lane: "gardening" | "hardening"): 
   } catch {
     // Goals steer attention; a role runs fine without them.
   }
-}
-
-async function gardenScanCommand(args: Args): Promise<number> {
-  const out = requireOut(args, "usage: bsf garden-scan --out PATH");
-  const r = await gardenScan({
-    gh: new GitHub({ repo: requireRepo() }),
-    now: nowIso(),
-    root: process.cwd(),
-    baselines: await loadBaselines(new DiskLoader(process.cwd())),
-    out,
-  });
-  await addStandingGoals(r.wrote, "gardening");
-  process.stdout.write(`${r.measured.length} measured drift item(s) -> ${r.wrote}\n`);
-  if (r.alreadyFixing.length > 0) {
-    process.stdout.write(`  ${r.alreadyFixing.length} class(es) left out: an open PR already fixes them\n`);
-  }
-  return 0;
-}
-
-async function gardenFileCommand(args: Args): Promise<number> {
-  const from = args["from"];
-  if (typeof from !== "string") die("usage: bsf garden-file --from PATH [--max N] [--plan]");
-  const cfg = await factoryConfig();
-  const gh = new GitHub({ repo: requireRepo() });
-  const max = typeof args["max"] === "string" ? Number(args["max"]) : cfg.pipelines?.["gardening"]?.max_prs_per_run ?? 5;
-  const running = await runningRuns(gh);
-  const r = await gardenFile({
-    gh,
-    now: nowIso(),
-    root: process.cwd(),
-    from,
-    maxPrs: Number.isInteger(max) && max > 0 ? max : 5,
-    freeSlots: Math.max(0, (cfg.limits?.concurrency?.max_runs ?? 5) - running),
-    ...(args["plan"] === true ? { plan: true } : {}),
-  });
-  process.stdout.write(`filed ${r.filed.length}, dispatched ${r.dispatched.length}, handed to hardening ${r.handedOff.length}\n`);
-  for (const x of r.rejected) process.stdout.write(`  rejected ${x.problem_class}: ${x.why}\n`);
-  return 0;
 }
 
 async function hardenContextCommand(id: string | undefined, args: Args): Promise<number> {

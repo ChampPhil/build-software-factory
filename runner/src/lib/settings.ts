@@ -60,8 +60,6 @@ export const CATALOGUE: { readonly schema: "settings/1"; readonly settings: read
       label: "Merge sandbox repairs by themselves", help: "On: a repair to the sandbox merges itself when it cannot widen what an agent may reach and boots at least as well as before. Off: a person approves every sandbox repair." },
     { id: "sandbox_secrets_guard", path: "sandbox.secrets_guard", kind: "boolean",
       label: "Ask before a sandbox repair uses a new secret", help: "On: a repair that passes a secret the sandbox did not use before waits for a person. Off: it can merge by itself, and an agent's sandbox may receive any secret you stored for it." },
-    { id: "gardening_prs", path: "pipelines.gardening.max_prs_per_run", kind: "integer", min: 1, max: 10, unit: "prs",
-      label: "Cleanup PRs per night", help: "How many cleanup PRs the nightly gardening run may open." },
     { id: "gardening_hour", path: "pipelines.gardening.schedule", kind: "cron_hour", min: 0, max: 23, unit: "utc_hour",
       label: "Cleanup time", help: "The hour (UTC) the nightly cleanup starts. Changing it also changes the schedule in the cleanup workflow." },
   ],

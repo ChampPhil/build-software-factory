@@ -59,7 +59,7 @@ const ROLE_NAMES: Readonly<Record<string, string>> = {
   builder: "Builder",
   verifier: "Verifier",
   briefer: "Briefer",
-  gardener: "Gardener",
+  garden: "Nightly audit",
   hardener: "Hardener",
   scorer: "Scorer",
   setup: "Setup",

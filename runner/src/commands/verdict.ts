@@ -2,6 +2,7 @@ import { decide, unexplainedEvidence, upgradeStoredReport, type Decision, type P
 import { ACCEPTANCE_ROLE, type StoredAcceptance } from "../lib/acceptance.js";
 import { recordedNotHolding } from "../lib/evidence-manifest.js";
 import { factoryBroke } from "../lib/factory-fault.js";
+import { runtimePromises, type GuardrailList } from "../lib/guardrails.js";
 import type { FactoryStore } from "../lib/store.js";
 import { workItemPath } from "../lib/store.js";
 import { reportPath, type Finding, type StoredReport, type Verdict } from "./pr-report.js";
@@ -61,6 +62,15 @@ export async function promisesOf(
 ): Promise<readonly string[]> {
   const own = await ownPromises(store, item);
   return own.length === 0 ? own : [...own, TESTS_STILL_RUN];
+}
+
+/**
+ * The checks the verifier must answer in an audit of the running app, with no change under test:
+ * every runtime check the guardrail list holds for these parts of the product, and nothing else.
+ * The nightly gardening run files them as a work item's promises.
+ */
+export function auditPromises(list: GuardrailList, surfaces: readonly string[]): readonly string[] {
+  return runtimePromises(list, surfaces).map((p) => p.text);
 }
 
 /**

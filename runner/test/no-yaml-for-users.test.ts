@@ -45,7 +45,7 @@ const textFiles = [
 ];
 
 // An imperative aimed at a person, followed closely by a settings or policy file or key.
-const FILE = String.raw`(?<![A-Za-z_])(?:factory\.yaml|policy\.yaml|\.factory/definition|definition file|YAML|monthly_usd|auto_merge|max_prs_per_run|test_check|sandbox_repairs)`;
+const FILE = String.raw`(?<![A-Za-z_])(?:factory\.yaml|policy\.yaml|\.factory/definition|definition file|YAML|monthly_usd|auto_merge|test_check|sandbox_repairs)`;
 const INSTRUCTION = new RegExp(
   String.raw`\b(?:edit|open|change|set|raise|lower|update|modify|add to|put (?:it )?in)\b[^.\n\`]{0,50}${FILE}|${FILE}[^.\n]{0,40}\bis (?:raised|lowered|changed|edited)\b|\bin ${FILE}\b`,
   "i",

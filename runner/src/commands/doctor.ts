@@ -49,7 +49,7 @@ export interface DoctorReport {
  * The conversation is not one of them: it is a plain job with a model setting
  * of its own (`models.brainstorm`) and nothing for a rubric to judge.
  */
-const ROLES = ["triage", "spec", "builder", "verifier", "gardener", "hardener", "scorer"] as const;
+const ROLES = ["triage", "spec", "builder", "verifier", "hardener", "scorer"] as const;
 type RoleName = (typeof ROLES)[number];
 /**
  * The fix for a missing file the factory itself ships: the update install

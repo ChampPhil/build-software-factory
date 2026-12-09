@@ -565,7 +565,9 @@ if (existsSync(cfgPath) && !dryRun) {
       .replace(/^harness:\s*[\w-]+/m, "harness: claude-code")
       .replace(/^(  (triage|verifier|scorer): )(?!claude-)\S+$/gm, "$1claude-haiku-5-5")
       .replace(/^(  spec: )(?!claude-)\S+$/gm, "$1claude-opus-5-5")
-      .replace(/^(  (builder|gardener|hardener): )(?!claude-)\S+$/gm, "$1claude-sonnet-5-5");
+      .replace(/^(  (builder|hardener): )(?!claude-)\S+$/gm, "$1claude-sonnet-5-5")
+      .replace(/^(  garden_flag: )(?!claude-)\S+$/gm, "$1claude-haiku-5-5")
+      .replace(/^(  garden_confirm: )(?!claude-)\S+$/gm, "$1claude-sonnet-5-5");
     writeFileSync(cfgPath, next);
     console.log(`switched the harness from ${was} to claude-code: only Claude Code's spend can be capped`);
   }
