@@ -15,7 +15,7 @@
  *   issue-gone:<n>         an issue closed: it is no longer open
  *   issue-accepted:<n>     the factory:accept label landed
  *   answered:<work item>   the request is no longer waiting on an answer
- *   candidate-decided:<id> the proposed rule is no longer pending
+ *   guardrail-decided:<id> the proposed guardrail is no longer waiting
  *   retry:<work item>      the request is moving again, or finished
  *   dropped:<work item>    the request is no longer open
  *   issue-open:<n>         a closed issue is open again
@@ -37,7 +37,7 @@ export interface HeldData {
   readonly pulls: readonly { readonly number: number }[] | null;
   readonly issues: readonly { readonly number: number; readonly labels: readonly { readonly name: string }[] }[] | null;
   readonly open: readonly { readonly work_item: string; readonly status: string; readonly pipeline?: string }[] | null;
-  readonly pendingCandidates: readonly string[] | null;
+  readonly pendingGuardrails: readonly string[] | null;
   /** When the page last finished loading fresh records, in ms; null before the first time. */
   readonly refreshedAt?: number | null;
 }
@@ -128,8 +128,8 @@ export function isConfirmed(key: string, d: HeldData, at?: number): boolean {
       return d.issues !== null && d.issues.some((i) => String(i.number) === id);
     case "dropped":
       return d.open !== null && !d.open.some((o) => o.work_item === id);
-    case "candidate-decided":
-      return d.pendingCandidates !== null && !d.pendingCandidates.includes(id);
+    case "guardrail-decided":
+      return d.pendingGuardrails !== null && !d.pendingGuardrails.includes(id);
     default:
       return false;
   }

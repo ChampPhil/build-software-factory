@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isConfirmed, labelKey, labelsShown, oppositeKey, REFRESH_GRACE_MS, runAction, sweep, type HeldData } from "../lib/optimistic";
 
-const data = (over: Partial<HeldData> = {}): HeldData => ({ pulls: [], issues: [], open: [], pendingCandidates: [], ...over });
+const data = (over: Partial<HeldData> = {}): HeldData => ({ pulls: [], issues: [], open: [], pendingGuardrails: [], ...over });
 
 const deps = () => {
   const said: string[] = [];
@@ -65,8 +65,8 @@ describe("isConfirmed", () => {
     expect(isConfirmed("answered:wi_1", data({ open: [{ work_item: "wi_1", status: "queued" }] }))).toBe(true);
   });
   it("a decided rule is no longer pending", () => {
-    expect(isConfirmed("candidate-decided:c1", data({ pendingCandidates: ["c1"] }))).toBe(false);
-    expect(isConfirmed("candidate-decided:c1", data({ pendingCandidates: [] }))).toBe(true);
+    expect(isConfirmed("guardrail-decided:c1", data({ pendingGuardrails: ["c1"] }))).toBe(false);
+    expect(isConfirmed("guardrail-decided:c1", data({ pendingGuardrails: [] }))).toBe(true);
   });
 });
 
@@ -108,7 +108,7 @@ describe("every action on a request shows done at once", () => {
     };
     walk(join(root, "app"));
     walk(join(root, "components"));
-    const CHANGES = /act\(\(\) => client\.(retryRequest|dropRequests|mergePull|closePull|decideCandidate|setIssueState)\(/;
+    const CHANGES = /act\(\(\) => client\.(retryRequest|dropRequests|mergePull|closePull|decideGuardrail|setIssueState)\(/;
     const missing: string[] = [];
     for (const f of files) {
       const lines = readFileSync(f, "utf8").split("\n");

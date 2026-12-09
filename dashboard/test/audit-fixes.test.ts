@@ -1,13 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { settleLive, signalsFrom, verdictOf } from "../lib/truth";
 import { reasonText, routingSentence } from "../lib/reasons";
-import { groupInstalled, ruleName } from "../lib/rules";
 import { visibleRuns } from "../lib/run-list";
 import { REQUEST_FILTERS, STALL_MS, needsFrom, summaryOf, workflowName, type Request } from "../lib/view";
 import type { LedgerFile, LiveFile, StoredRoleReport } from "../lib/types";
 import type { PullSummary } from "../lib/github";
 
-/** The tests for the dashboard audit fixes: Markdown, which live run to believe, reasons, rule names, and the run list. */
+/** The tests for the dashboard audit fixes: Markdown, which live run to believe, reasons and the run list. */
 
 const NOW = new Date("2026-11-30T12:00:00Z");
 const ago = (ms: number): string => new Date(NOW.getTime() - ms).toISOString();
@@ -82,24 +81,24 @@ describe("one list of what needs a person", () => {
   const open = [{ work_item: "wi-1", pipeline: "product_work" as const, status: "in_review", pr: 72 }];
 
   it("adds a failed card for a draft whose verifier failed and nothing is running", () => {
-    const needs = needsFrom({ ledger: ledger({ open }), pulls: [pull(72, ["factory:product-work"], true)], issues: [], candidates: [], verdicts: { "wi-1": ["tests failed"] }, live: { active: [], stalled: [] }, now: NOW });
+    const needs = needsFrom({ ledger: ledger({ open }), pulls: [pull(72, ["factory:product-work"], true)], issues: [], proposed: [], verdicts: { "wi-1": ["tests failed"] }, live: { active: [], stalled: [] }, now: NOW });
     expect(needs.map((n) => n.kind)).toEqual(["failed"]);
   });
 
   it("does not call it failed while a run is working on it", () => {
-    const needs = needsFrom({ ledger: ledger({ open }), pulls: [pull(72, ["factory:product-work"], true)], issues: [], candidates: [], verdicts: { "wi-1": ["tests failed"] }, live: { active: [live("r", "wi-1", 1000)], stalled: [] }, now: NOW });
+    const needs = needsFrom({ ledger: ledger({ open }), pulls: [pull(72, ["factory:product-work"], true)], issues: [], proposed: [], verdicts: { "wi-1": ["tests failed"] }, live: { active: [live("r", "wi-1", 1000)], stalled: [] }, now: NOW });
     expect(needs).toEqual([]);
   });
 
   it("adds a stalled card for a stalled live run", () => {
     const l = live("r", "wi-2", STALL_MS + 1000);
-    const needs = needsFrom({ ledger: ledger({ open: [{ work_item: "wi-2", pipeline: "product_work", status: "running" }] }), pulls: [], issues: [], candidates: [], live: { active: [], stalled: [l] }, now: NOW });
+    const needs = needsFrom({ ledger: ledger({ open: [{ work_item: "wi-2", pipeline: "product_work", status: "running" }] }), pulls: [], issues: [], proposed: [], live: { active: [], stalled: [l] }, now: NOW });
     expect(needs.map((n) => n.kind)).toEqual(["stalled"]);
   });
 
   it("makes the Requests tabs agree with the Waiting on you list", () => {
     const l = live("r", "wi-2", STALL_MS + 1000);
-    const needs = needsFrom({ ledger: ledger({ open: [{ work_item: "wi-2", pipeline: "product_work", status: "running" }] }), pulls: [], issues: [], candidates: [], live: { active: [], stalled: [l] }, now: NOW });
+    const needs = needsFrom({ ledger: ledger({ open: [{ work_item: "wi-2", pipeline: "product_work", status: "running" }] }), pulls: [], issues: [], proposed: [], live: { active: [], stalled: [l] }, now: NOW });
     const signals = signalsFrom(needs, []);
     const request = { id: "wi-2", status: "running", open: true } as unknown as Request;
     const tab = (id: string) => REQUEST_FILTERS.find((f) => f.id === id)!.fits(request, signals);
@@ -129,18 +128,6 @@ describe("reasons in plain words", () => {
 
   it("is empty for no reason", () => {
     expect(reasonText(null)).toBe("");
-  });
-});
-
-describe("rule names", () => {
-  it("makes a quoted source sentence into a short name", () => {
-    expect(ruleName('"always run the linter before merge"')).toBe("Always run the linter before merge.");
-  });
-
-  it("groups installed rules by what kind of guard they are", () => {
-    const c = (id: string, fix: string) => ({ id, problem_class: id, occurrences: 2, sources: [], proposed_fix: fix, status: "installed" }) as never;
-    const groups = groupInstalled([c("a", "static_rule"), c("b", "verification"), c("c", "practice")]);
-    expect(groups.map((g) => [g.kind.id, g.items.length])).toEqual(expect.arrayContaining([["static", 1], ["runtime", 1]]));
   });
 });
 

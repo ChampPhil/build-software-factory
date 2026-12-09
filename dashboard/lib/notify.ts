@@ -131,7 +131,7 @@ export function needSignal(n: Need): { readonly id: string; readonly title: stri
     case "outside":
     case "ask":
       return { id: `${n.kind}:${n.issue.number}`, title: n.issue.title };
-    case "candidate":
-      return { id: `${n.kind}:${n.candidate.id}`, title: n.candidate.problem_class };
+    case "guardrail":
+      return { id: `${n.kind}:${n.guardrail.id}`, title: n.guardrail.title };
   }
 }

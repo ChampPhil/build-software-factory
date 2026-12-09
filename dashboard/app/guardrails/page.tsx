@@ -2,55 +2,36 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { useCorrections, useImprovement, useRunFiles } from "@/lib/data";
+import { useImprovement, useRunFiles } from "@/lib/data";
 import { reviewDueNow, reviewInputFrom } from "@/lib/review-due";
-import { quoteOf, sourceLink, whereOf } from "@/lib/corrections";
 import { day, pct, plural } from "@/lib/view";
-import { plainText } from "@/lib/markdown";
-import { groupInstalled } from "@/lib/rules";
-import { belowPromotionBar, enforcedOutright, guardrailTitle, needsReview, sourceCaption, sourceSentence } from "@/lib/guardrails";
-
-/** A caption starts a line, so its first letter is a capital. */
-const cap = (s: string | null): string => (s === null ? "" : s.charAt(0).toUpperCase() + s.slice(1));
+import { GUARD_KINDS, auditSummary, groupByKind, oldCasesFor, oldCasesTotal, originWords, proposedOf, scopeWords, type GuardrailEntry } from "@/lib/guardrails";
 import type { ReviewFile } from "@/lib/types";
 import { useApp } from "@/components/app";
-import { Bar, EmptyState, Loading, Out, Problem } from "@/components/ui";
+import { Bar, EmptyState, Loading, Problem } from "@/components/ui";
 import { EmptyFactoryNote } from "@/components/empty-factory";
 
-const FIX: Readonly<Record<string, string>> = {
-  static_rule: "a lint rule",
-  verification: "a check in verification",
-  api_change: "a change that makes the mistake impossible",
-  context: "whichever of those fits",
-};
-
 /**
- * The checks that stop the same mistake twice. Most come from corrections
- * people made; every count here moves one way only, and a change that would
- * loosen one needs a person to approve it.
+ * The rules the code must keep: what is waiting for a person, what is in force (in four kinds,
+ * each named by what it does), the old cases still to clear, and when the whole codebase was last
+ * checked. Below that, the factory's review of its own recent work.
  */
 export default function Guardrails() {
-  const { client, guardrails, ledger, act, installed, compose, demo, index, held } = useApp();
-  const corrections = useCorrections(client, ledger.state === "ready" ? ledger.data : null);
+  const { client, guardrails, act, installed, compose, demo, index, held } = useApp();
   const improvement = useImprovement(client);
   const recent = index.state === "ready" ? (index.data?.recent_runs ?? []) : [];
   const runFiles = useRunFiles(client, recent.slice(0, 60));
 
   if (guardrails.state === "loading") return <Page><Loading what="the guardrails" /></Page>;
   if (guardrails.state === "error") return <Page><Problem error={guardrails.error} retry={guardrails.retry} /></Page>;
-  const { baselines, coverage, candidates } = guardrails.data;
-  const nothing = baselines === null && coverage === null && candidates === null;
-  const all = candidates?.candidates ?? [];
-  const pending = all.filter((c) => c.status === "pending");
-  // Installed candidates are the factory's rules, so they sit with the installed list; only the rest were "decided earlier".
-  const decided = all.filter((c) => c.status !== "pending" && c.status !== "installed");
-  const groups = groupInstalled(all);
-  const toReview = groups
-    .flatMap((g) => g.items)
-    .filter((c) => !held(`candidate-decided:${c.id}`) && needsReview(c))
-    .map((c) => ({ c, why: belowPromotionBar(c) }));
-  const installedCount = groups.reduce((n, g) => n + g.items.length, 0);
-  const rules = Object.entries(baselines?.rules ?? {}).sort((a, b) => Number(a[1].retired === true) - Number(b[1].retired === true) || b[1].count - a[1].count);
+  const { list, baselines, coverage, audit } = guardrails.data;
+  const nothing = list === null && baselines === null && coverage === null;
+  const waiting = proposedOf(list ?? []).filter((g) => !held(`guardrail-decided:${g.id}`));
+  const groups = groupByKind(list ?? []);
+  const inForce = groups.reduce((n, g) => n + g.items.length, 0);
+  const oldRules = Object.entries(baselines?.rules ?? {}).sort((a, b) => Number(a[1].retired === true) - Number(b[1].retired === true) || b[1].count - a[1].count);
+  const oldLeft = oldCasesTotal(baselines);
+  const checked = auditSummary(audit);
   const reviews = improvement.state === "ready" ? improvement.data.reviews : [];
   const latest: ReviewFile | undefined = reviews[0];
   const due =
@@ -65,127 +46,107 @@ export default function Guardrails() {
         <div className="main-col">
           <section>
             <h2 className="sect">
-              Rules it could add {pending.length > 0 && <span className="count">{pending.length}</span>}
+              Waiting for you {waiting.length > 0 && <span className="count">{waiting.length}</span>}
             </h2>
-            {pending.length === 0 ? (
-              <EmptyState title="No rules are waiting.">A candidate appears when people correct the same kind of thing more than once.</EmptyState>
+            {waiting.length === 0 ? (
+              <EmptyState title="Nothing is waiting.">When the factory spots a rule worth keeping, it shows here for you to turn on or turn down.</EmptyState>
             ) : (
-              pending.filter((c) => !held(`candidate-decided:${c.id}`)).map((c) => (
-                <article className="cand" key={c.id}>
-                  <h3>{guardrailTitle(c)}</h3>
-                  <p>
-                    Seen {plural(c.occurrences, "time")}
-                    {c.first_seen !== undefined && c.last_seen !== undefined ? `, between ${day(c.first_seen)} and ${day(c.last_seen)}` : ""}.
-                    {c.critical_logic === true ? " It touches critical logic, so a slip here costs more." : ""}
+              waiting.map((g) => (
+                <article className="cand" key={g.id}>
+                  <h3>{g.title}</h3>
+                  {g.rule !== "" && <p>{g.rule}</p>}
+                  {g.why !== "" && <p className="muted small">Why: {g.why}</p>}
+                  <p className="muted small">
+                    {kindLabel(g)}. {scopeWords(g)}.{originWords(g.origin) !== "" ? ` ${originWords(g.origin)}.` : ""}
                   </p>
-                  {sourceSentence(c) !== null && <p className="voice small">{sourceCaption(c) !== null ? `${cap(sourceCaption(c))}: ` : ""}&ldquo;{sourceSentence(c)}&rdquo;</p>}
-                  <p className="muted small">Adding it starts a hardening run that writes {FIX[c.proposed_fix] ?? "a guardrail"}, with an example it must catch.</p>
+                  <p className="muted small">Turning it on asks the factory to open a change for you to review. Turning it down means it is not proposed again.</p>
                   <div className="acts">
-                    <button className="btn go" type="button" onClick={() => void act(() => client.decideCandidate(c.id, "accept"), "Accepted. Hardening starts shortly.", `candidate-decided:${c.id}`)}>
-                      Add the rule
+                    <button className="btn go" type="button" onClick={() => void act(() => client.decideGuardrail(g.id, "accept"), "Accepted. The factory turns it on in a change for you to review.", `guardrail-decided:${g.id}`)}>
+                      Turn it on
                     </button>
-                    <button className="btn" type="button" onClick={() => void act(() => client.decideCandidate(c.id, "reject"), "Noted. It won't be proposed again.", `candidate-decided:${c.id}`)}>
-                      Not a rule
+                    <button className="btn" type="button" onClick={() => void act(() => client.decideGuardrail(g.id, "reject"), "Noted. It won't be proposed again.", `guardrail-decided:${g.id}`)}>
+                      Not a guardrail
                     </button>
                   </div>
                 </article>
               ))
             )}
-            {decided.length > 0 && (
-              <details className="past">
-                <summary>{plural(decided.length, "decided earlier", "decided earlier")}</summary>
-                <ul className="plain-list">
-                  {decided.map((c) => (
-                    <li key={c.id} className="guard-row">
-                      <span className="guard-name">{guardrailTitle(c)}</span>
-                      <span className={c.status === "accepted" ? "badge busy" : "badge"}>{c.status === "accepted" ? "Accepted, being written" : "Turned down"}</span>
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            )}
           </section>
 
           <section>
             <h2 className="sect">
-              Installed <span className="muted">{plural(installedCount, "guardrail")}{rules.length > 0 ? `, and ${plural(rules.length, "check")} with old cases to clear` : ""}</span>
+              In force <span className="muted">{plural(inForce, "guardrail")}</span>
             </h2>
-            {installedCount + rules.length === 0 && (
-              <EmptyState title="Nothing is installed yet.">Setup installs the first guardrails from the repository&rsquo;s history.</EmptyState>
-            )}
+            {inForce === 0 && <EmptyState title="Nothing is in force yet.">Setup writes the first guardrails from what the repository already says.</EmptyState>}
             {groups.map((g) => (
               <div className="guard-group" key={g.kind.id}>
                 <h3 className="sub">
                   {g.kind.label} <span className="muted">{g.items.length}</span>
                 </h3>
-                <p className="muted small">{g.kind.note}</p>
+                <p className="muted small">
+                  {g.kind.note} {g.kind.guards}
+                </p>
                 <ul className="guard-list">
-                  {g.items.filter((c) => !held(`candidate-decided:${c.id}`)).map((c) => (
-                    <li key={c.id} className="guard-row">
-                      <span className="guard-name">{guardrailTitle(c)}</span>
-                      <span className="badge done">Installed</span>
-                      <span className={enforcedOutright(c) ? "badge done" : "badge"}>{enforcedOutright(c) ? "Enforced outright" : "Guidance, not enforced"}</span>
-                      {(sourceSentence(c) !== null || sourceCaption(c) !== null) && (
+                  {g.items.filter((e) => !held(`guardrail-decided:${e.id}`)).map((e) => {
+                    const old = oldCasesFor(e, baselines);
+                    return (
+                      <li key={e.id} className="guard-row">
+                        <span className="guard-name">{e.title}</span>
+                        <span className={old !== null && old > 0 ? "badge" : "badge done"}>{old !== null && old > 0 ? `${plural(old, "old case")} left` : "On"}</span>
+                        {e.rule !== "" && <span className="guard-source small">{e.rule}</span>}
                         <span className="guard-source muted small">
-                          {cap(sourceCaption(c) ?? "from")}
-                          {sourceSentence(c) !== null && <>: &ldquo;{sourceSentence(c)}&rdquo;</>}
+                          {scopeWords(e)}.{originWords(e.origin) !== "" ? ` ${originWords(e.origin)}.` : ""}
+                          {e.why !== "" ? ` Why: ${e.why}` : ""}
                         </span>
-                      )}
-                      <button className="btn small" type="button" onClick={() => void act(() => client.removeGuardrail(c.id), "Removal requested. The factory opens a change for you to review.", `candidate-decided:${c.id}`)}>
-                        Remove
-                      </button>
-                    </li>
-                  ))}
+                        <button className="btn small" type="button" onClick={() => void act(() => client.removeGuardrail(e.id), "Removal requested. The factory opens a change for you to review.", `guardrail-decided:${e.id}`)}>
+                          Remove
+                        </button>
+                      </li>
+                    );
+                  })}
                 </ul>
               </div>
             ))}
-            {toReview.length > 0 && (
-              <div className="guard-group review-list">
-                <h3 className="sub">
-                  To review <span className="muted">{toReview.length}</span>
-                </h3>
-                <p className="muted small">These were installed without clearing the bar a new rule has to: an instruction, specific, scoped, and repeated or confirmed. Nothing is removed for you. Keep the ones that are right and remove the rest.</p>
-                <ul className="guard-list">
-                  {toReview.map(({ c, why }) => (
-                    <li key={c.id} className="guard-row">
-                      <span className="guard-name">{guardrailTitle(c)}</span>
-                      <span className="muted small">Missing: {why.map((w) => (w === "repeated" ? "repeated or confirmed" : w)).join(", ")}.</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {rules.length > 0 && (
-              <>
-                <h3 className="sub">Checks with old cases to clear</h3>
-                <div className="table rules-t" role="table" aria-label="Rules">
-                  <div className="tr th" role="row">
-                    <span role="columnheader">Rule</span>
-                    <span role="columnheader">Where the old cases are</span>
-                    <span role="columnheader">Checked by</span>
-                    <span role="columnheader" className="r">Old cases left</span>
-                  </div>
-                  {rules.map(([id, r]) => (
-                    <div className="tr" role="row" key={id}>
-                      <span role="cell" className="t">
-                        <code>{id}</code>
-                        {r.recorded_at !== undefined && <small>since {day(r.recorded_at)}</small>}
-                      </span>
-                      <span role="cell">
-                        {r.retired === true || r.count === 0
-                          ? "None left: enforced outright."
-                          : Object.keys(r.by_file ?? {}).length > 0
-                            ? Object.entries(r.by_file ?? {}).map(([f, n]) => `${f} (${n})`).join(", ")
-                            : "Spread across the codebase."}
-                      </span>
-                      <span role="cell">{r.native ?? "the factory"}</span>
-                      <span role="cell" className="r">{r.count}</span>
-                    </div>
-                  ))}
+          </section>
+
+          {oldRules.length > 0 && (
+            <section>
+              <h2 className="sect">
+                Old cases to clear <span className="muted">{plural(oldLeft, "case")} left</span>
+              </h2>
+              <div className="table rules-t" role="table" aria-label="Old cases to clear">
+                <div className="tr th" role="row">
+                  <span role="columnheader">Rule</span>
+                  <span role="columnheader">Where they are</span>
+                  <span role="columnheader">Checked by</span>
+                  <span role="columnheader" className="r">Left</span>
                 </div>
-                <p className="muted small">Old cases are the violations that already existed when a rule went in. Gardening lowers them a little every night, and the number may only go down.</p>
-              </>
-            )}
+                {oldRules.map(([id, r]) => (
+                  <div className="tr" role="row" key={id}>
+                    <span role="cell" className="t">
+                      <code>{id}</code>
+                      {r.recorded_at !== undefined && <small>since {day(r.recorded_at)}</small>}
+                    </span>
+                    <span role="cell">
+                      {r.retired === true || r.count === 0
+                        ? "None left."
+                        : Object.keys(r.by_file ?? {}).length > 0
+                          ? Object.entries(r.by_file ?? {}).map(([f, n]) => `${f} (${n})`).join(", ")
+                          : "Spread across the codebase."}
+                    </span>
+                    <span role="cell">{r.native ?? "the factory"}</span>
+                    <span role="cell" className="r">{r.retired === true ? 0 : r.count}</span>
+                  </div>
+                ))}
+              </div>
+              <p className="muted small">Old cases are the places that already broke a rule when it went in. Nightly upkeep clears some, and the number can only go down.</p>
+            </section>
+          )}
+
+          <section>
+            <h2 className="sect">Last check of the whole codebase</h2>
+            <p className={audit === null ? "muted" : ""}>{checked.said}</p>
+            {audit !== null && checked.parts > 0 && <p className="muted small">{plural(checked.parts, "part")} of the app {checked.parts === 1 ? "was" : "were"} also tried by using it.</p>}
           </section>
 
           <section>
@@ -217,30 +178,6 @@ export default function Guardrails() {
               </details>
             )}
           </section>
-
-          <section>
-            <h2 className="sect">Corrections it learned from</h2>
-            <p className="muted">Each time a person corrects an agent (a review comment, a change request, a fix they pushed, or a word in a local session), the factory changes the codebase so the mistake doesn&rsquo;t come back.</p>
-            {corrections.state === "ready" && corrections.data.length === 0 && <EmptyState title="No corrections yet.">When someone corrects an agent, it shows here with their words.</EmptyState>}
-            {corrections.state === "ready" && corrections.data.length > 0 && (
-              <ul className="corrections">
-                {corrections.data.map((i) => {
-                  const link = sourceLink(i.body);
-                  const quote = quoteOf(i.body);
-                  return (
-                    <li key={i.id}>
-                      <p className="voice small">{quote === "" ? `A correction by ${i.source.actor}` : <>&ldquo;{plainText(quote, 240)}&rdquo;</>}</p>
-                      <p className="muted small">
-                        {i.source.actor} {whereOf(i)}. {i.status.replace(/_/g, " ")}.{" "}
-                        <Link href={`/request/?id=${encodeURIComponent(i.id)}`}>The hardening request</Link>
-                        {link !== null && <> <Out href={link}>Their words</Out></>}
-                      </p>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </section>
         </div>
 
         <aside className="rail">
@@ -263,7 +200,7 @@ export default function Guardrails() {
           <section>
             <h2 className="part">How strict it is</h2>
             <p className="muted">
-              {plural(installedCount + rules.length, "guardrail")}, {plural(rules.filter(([, r]) => r.retired === true || r.count === 0).length + groups.flatMap((g) => g.items).filter(enforcedOutright).length, "enforced outright", "enforced outright")}, {plural(rules.reduce((n, [, r]) => n + (r.retired === true ? 0 : r.count), 0), "old case")} left to clear.
+              {plural(inForce, "guardrail")} in force, {plural(oldLeft, "old case")} left to clear.
             </p>
           </section>
           {latest !== undefined && (
@@ -280,12 +217,14 @@ export default function Guardrails() {
   );
 }
 
+const kindLabel = (g: GuardrailEntry): string => GUARD_KINDS.find((k) => k.id === g.kind)?.label ?? "";
+
 function Page({ children }: { children: ReactNode }) {
   return (
     <main className="wrap">
       <header className="page-head">
         <h1>Guardrails</h1>
-        <p className="rest">The checks that stop the same mistake twice. Most come from corrections people made; each runs on every change before you see it.</p>
+        <p className="rest">The rules your code must keep. Every change is held to them before you see it.</p>
       </header>
       {children}
     </main>

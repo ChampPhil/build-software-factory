@@ -284,23 +284,6 @@ export interface CoverageFile {
   readonly skips: { readonly count: number; readonly cap: number };
 }
 
-export interface CandidatesFile {
-  readonly schema: string;
-  readonly candidates: readonly {
-    readonly id: string;
-    readonly problem_class: string;
-    readonly rule?: string;
-    readonly installed_as?: string | null;
-    readonly occurrences: number;
-    readonly first_seen?: string;
-    readonly last_seen?: string;
-    readonly sources: readonly { readonly kind: string; readonly quote?: string; readonly origin?: string; readonly pr?: number; readonly commit?: string; readonly at?: string }[];
-    readonly proposed_fix: "api_change" | "static_rule" | "verification" | "context";
-    readonly status: "pending" | "accepted" | "rejected" | "installed";
-    readonly critical_logic?: boolean;
-  }[];
-}
-
 /** A scheduled review, as the runner writes it. */
 export interface ReviewFile {
   readonly schema: "review/1";
@@ -351,13 +334,7 @@ export interface StoredRoleReport {
   readonly videos?: readonly { readonly file: string; readonly seconds: number | null; readonly bytes: number }[];
 }
 
-/** What people decided about candidates on the dashboard, kept on the data ref. */
-export interface DecisionsFile {
-  readonly schema: string;
-  readonly decisions: Readonly<Record<string, { readonly status: "accepted" | "rejected"; readonly by: string; readonly at: string }>>;
-}
-
-/** The part of a work item the corrections list and request view read. */
+/** The part of a work item the request view reads. */
 export interface WorkItemDoc {
   readonly id: string;
   readonly created_at: string;

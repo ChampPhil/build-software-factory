@@ -10,8 +10,7 @@ import { ago, dur, pipeName, statusLabel, stepName, summaryOf, usd } from "@/lib
 import type { Blocked, LiveFile } from "@/lib/types";
 import { blockWords } from "@/lib/blocked";
 import { splitShort } from "@/lib/short";
-import { plainText } from "@/lib/markdown";
-import { ruleName } from "@/lib/rules";
+import { originWords } from "@/lib/guardrails";
 import { Prose } from "@/components/prose";
 import { evidenceOf } from "@/lib/evidence";
 import type { IssueSummary } from "@/lib/github";
@@ -60,8 +59,8 @@ export function NeedCard({ need, title, cost, issues }: { need: Need; title: Tit
           </div>
         </article>
       );
-    case "candidate":
-      return <CandidateCard c={need.candidate} />;
+    case "guardrail":
+      return <GuardrailCard g={need.guardrail} />;
     case "blocked":
       return <BlockedCard id={need.item.work_item} title={title(need.item.work_item, need.item.work_item)} blocked={need.blocked} issue={issueFrom(need.item.source_ref)} />;
   }
@@ -566,27 +565,26 @@ function TrustCard({ id, number, title, who, since }: { id: string | null; numbe
   );
 }
 
-function CandidateCard({ c }: { c: Extract<Need, { kind: "candidate" }>["candidate"] }) {
+function GuardrailCard({ g }: { g: Extract<Need, { kind: "guardrail" }>["guardrail"] }) {
   const { client, act, held } = useApp();
-  const fix = c.proposed_fix === "static_rule" ? "a lint rule" : c.proposed_fix === "verification" ? "a check in verification" : c.proposed_fix === "api_change" ? "a change that makes the mistake impossible" : "whatever fits best";
-  if (held(`candidate-decided:${c.id}`)) return null;
+  if (held(`guardrail-decided:${g.id}`)) return null;
   return (
     <article className="item">
       <div className="where">
-        <span className="tag">A rule it could add</span>
-        <span>seen {c.occurrences} {c.occurrences === 1 ? "time" : "times"}</span>
+        <span className="tag">A guardrail it proposes</span>
+        {originWords(g.origin) !== "" && <span>{originWords(g.origin).toLowerCase()}</span>}
       </div>
       <h3>
-        <Link href="/guardrails/">{ruleName(c.problem_class)}</Link>
+        <Link href="/guardrails/">{g.title}</Link>
       </h3>
-      {c.sources[0]?.quote !== undefined && <Short className="voice small" text={`“${plainText(c.sources[0].quote)}”`} />}
-      <p className="muted small">Adding it starts a hardening run that writes {fix}, with an example it must catch.</p>
+      {g.rule !== "" && <Short className="small" text={g.rule} />}
+      {g.why !== "" && <Short className="muted small" text={g.why} />}
       <div className="acts">
-        <button className="btn" type="button" onClick={() => void act(() => client.decideCandidate(c.id, "accept"), "Accepted. Hardening starts shortly.", `candidate-decided:${c.id}`)}>
-          Add the rule
+        <button className="btn" type="button" onClick={() => void act(() => client.decideGuardrail(g.id, "accept"), "Accepted. The factory turns it on in a change for you to review.", `guardrail-decided:${g.id}`)}>
+          Turn it on
         </button>
-        <button className="btn quiet" type="button" onClick={() => void act(() => client.decideCandidate(c.id, "reject"), "Noted. It won't be proposed again.", `candidate-decided:${c.id}`)}>
-          Not a rule
+        <button className="btn quiet" type="button" onClick={() => void act(() => client.decideGuardrail(g.id, "reject"), "Noted. It won't be proposed again.", `guardrail-decided:${g.id}`)}>
+          Not a guardrail
         </button>
       </div>
     </article>
