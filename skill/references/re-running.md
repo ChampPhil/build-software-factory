@@ -76,7 +76,7 @@ So:
   already rejected is not offered again:
 
   ```
-  bsf mine-corrections --merge-into .factory/guardrails/candidates.json
+  bsf mine-corrections
   ```
 
   It keeps every existing candidate and its status, folds a problem that is

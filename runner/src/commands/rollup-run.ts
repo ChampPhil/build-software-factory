@@ -34,7 +34,7 @@ export interface RollupOptions {
     readonly rules: number;
     readonly baselined: number;
     readonly coverage_floor_pct: number;
-    readonly candidates_pending: number;
+    readonly proposals_pending: number;
   };
   /** Only what was measured: a field the rollup cannot know is left out, not guessed. */
   readonly health: {

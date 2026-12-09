@@ -45,7 +45,7 @@ on:
         required: false
         type: string
       kind:
-        description: What kind of request this is; the dashboard (candidate, guardrail_remove, standing_goal_add, standing_goal_remove, route_override) and a local session's correction hook set it
+        description: What kind of request this is; the dashboard (guardrail_accept, guardrail_reject, guardrail_remove, standing_goal_add, standing_goal_remove, route_override) and a local session's correction hook set it
         required: false
         type: string
 
@@ -113,7 +113,9 @@ jobs:
           private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
           permission-contents: write
           permission-issues: write
-          permission-pull-requests: read
+          # Write, so answering a proposed guardrail on the dashboard can open
+          # the change a person reviews. Nothing else here opens a pull request.
+          permission-pull-requests: write
           permission-actions: write
           # Scoped to this repository: an App token otherwise reaches every repo
           # the installation covers.

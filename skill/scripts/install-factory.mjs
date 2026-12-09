@@ -628,7 +628,7 @@ if (!dryRun) {
     "",
     "- `assessment.md` — what the factory found in this repository, and what it",
     "  concluded. Read it here; the final setup PR cleans it up on merge.",
-    "- `.factory/definition/context/practices.md` — the product answers, in your",
+    "- `.factory/definition/context/fundamentals.md` — the product answers, in your",
     "  words. Everything the factory builds is judged against these.",
     "- `.factory/definition/policy.yaml` — what the factory may change, and what",
     "  is protected from it.",

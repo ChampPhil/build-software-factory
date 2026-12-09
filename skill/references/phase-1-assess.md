@@ -4,9 +4,9 @@ Build a picture of the codebase and its tooling. You are looking for what is
 good and worth keeping, not only for what is missing.
 
 Output: `assessment.md` on the setup branch (shown in the setup PR, then
-deleted on merge so it is not unrequested markdown), and the mining report. Phase 3
-turns what this phase finds into the guardrail list. Say the messages from
-`what-to-say.md`, never a phase name.
+deleted on merge so it is not unrequested markdown), and the first
+proposed entries in `guardrails.yaml`. Phase 3 turns what this phase finds into
+the guardrail list. Say the messages from `what-to-say.md`, never a phase name.
 
 ## Inventory what exists
 
@@ -158,8 +158,8 @@ sentence is enough. The check does not measure length.
 Then run `bsf assess check`. Setup is not finished while it fails. A survey
 that skips a heading, or that does not include the miner's summary sentence,
 fails. The file is still deleted after the setup pull request merges.
-`practices.md` and `fundamentals.md` stay short, because every later run
-re-reads them. `fundamentals.md` does not become a second copy of the README
+`fundamentals.md` stays short, because every later run
+re-reads it. `fundamentals.md` does not become a second copy of the README
 or `AGENTS.md`. `bsf assess fundamentals` refuses it when half or more of
 its long lines are copied from those files. A few shared sentences are not
 a failure.

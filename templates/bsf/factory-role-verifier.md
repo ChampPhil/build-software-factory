@@ -9,7 +9,7 @@ You are the verifier for `${{ github.repository }}`. You did not write this code
 ## Read first
 
 - `/tmp/gh-aw/agent/bsf/repo-prose.md`: the conventions this repository writes down for agents. Read the files it lists.
-- `/tmp/gh-aw/agent/bsf/bin/bsf picture show`: the factory's picture of this repo, read from the code and refreshed every few days. It says its own date; anything newer is not in it, so check the code. The owners' files win where they differ: `.factory/definition/context/runbook.md` (`## Run`, `## Verify`, `## Seed data`), `.factory/definition/context/practices.md` and `.factory/sandbox/manifest.json` (the `run` command, `app_url`, and `capabilities`: what this sandbox can and cannot exercise).
+- `/tmp/gh-aw/agent/bsf/bin/bsf picture show`: the factory's picture of this repo, read from the code and refreshed every few days. It says its own date; anything newer is not in it, so check the code. The owners' files win where they differ: `.factory/definition/context/runbook.md` (`## Run`, `## Verify`, `## Seed data`), and `.factory/sandbox/manifest.json` (the `run` command, `app_url`, and `capabilities`: what this sandbox can and cannot exercise).
 
 ## What this change must keep
 

@@ -44,7 +44,7 @@ The factory reuses mature tools wherever one fits its constraints (free, nothing
 | Settings as code (org-wide) | **github/safe-settings** is the recommendation for organizations that want org-wide settings | A thin single-repo sync (safe-settings needs its own App and a central admin repo) |
 | Path-policy vocabulary | **Palantir policy-bot**'s YAML vocabulary (`changed_files`, approval rules) | A thin `pull_request_target` check, since policy-bot needs a hosted server |
 
-**Built custom because nothing fits:** correction mining into guardrail candidates; the hardening pipeline; the cross-tool weakening check; the path-policy check and single-repo settings sync; the merge-queue fallback; the git-ref data store, live status and static dashboard; budget shares; and the setup skill.
+**Built custom because nothing fits:** correction mining into proposed guardrails; the hardening pipeline; the cross-tool weakening check; the path-policy check and single-repo settings sync; the merge-queue fallback; the git-ref data store, live status and static dashboard; budget shares; and the setup skill.
 
 **Prior art.** Other software factories exist (for example addyosmani/factory, claude-software-factory, agent-factory, Elastic's AI software factory). None examined combines turning human corrections into static rules, a review that feeds hardening, a merge queue on free plans, and a dashboard with no backend. That combination is why this factory exists.
 
@@ -86,8 +86,8 @@ Setup adds four things to the user's repo: a `.factory/` folder, factory workflo
     rubrics/                  ← one scorer rubric per pipeline + shared.yaml
   guardrails/                 ← guardrails: hardening may add or tighten
     rules/                    ← custom static rules (Semgrep, AST, dependency graph)
+    guardrails.yaml           ← the guardrail list: static, formal, runtime and prose, active or proposed
     baselines.json            ← per-rule violation counts during cleanup
-    candidates.json           ← mined corrections awaiting a decision
     coverage.json             ← coverage ratchet floor and skip count
   sandbox/                    ← Dockerfile or devcontainer reference + start scripts
 .github/workflows/factory-*.yml   ← thin trigger files calling `bsf`

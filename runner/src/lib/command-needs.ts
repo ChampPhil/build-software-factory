@@ -95,8 +95,6 @@ export const COMMAND_NEEDS: Readonly<Record<string, CommandNeeds>> = {
   "scan-asset-hosts": LOCAL("it reads the checkout"),
   "prose-budget": LOCAL("it reads the checkout"),
   "schema-surface": LOCAL("it reads the runner's own schemas"),
-  "retitle-guardrails": LOCAL("it rewrites a file it is given"),
-  "strip-guardrail-quotes": LOCAL("it rewrites a file it is given"),
   guardrails: LOCAL("it reads the checkout and the files it is given"),
   "recompile-prepare": LOCAL("it prepares files in the checkout"),
   browser: LOCAL("it starts a browser on the machine it runs on"),
@@ -122,7 +120,6 @@ export const COMMAND_NEEDS: Readonly<Record<string, CommandNeeds>> = {
   sandbox: LOCAL("it works on the checkout and the machine; each sub-command that talks to GitHub says so below"),
   env: LOCAL("it reads the checkout; each sub-command that talks to GitHub says so below"),
   picture: LOCAL("it reads the picture files; each sub-command that talks to GitHub says so below"),
-  rules: LOCAL("it reads the checkout"),
   policy: ON_GITHUB,
   spec: LOCAL("it checks a spec file it is given"),
   "spec check": { needs: [], nothing: "the agent runs it in its sandbox on a draft it wrote", files: [{ flag: "file", kind: "file", why: "it checks the spec draft the agent wrote there" }] },
@@ -181,6 +178,9 @@ export const COMMAND_NEEDS: Readonly<Record<string, CommandNeeds>> = {
   "picture write": ON_GITHUB,
   "picture due": ON_GITHUB,
   "picture collect": ON_GITHUB,
+  "guardrail-finder": LOCAL("the agent and the runner both use it; each sub-command that talks to GitHub says so below"),
+  "guardrail-finder collect": LOCAL("it reads the checkout and the guardrail list"),
+  "guardrail-finder file": ON_GITHUB,
   // `--trial FILE` only prints where a trial's time went; without it the report goes to GitHub.
   // Planning reads GitHub (the newest release, the open pull request), and the pull request step writes to it.
   // Applying only reads a release folder and writes this checkout, so it is given no token at all.

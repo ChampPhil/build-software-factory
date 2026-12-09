@@ -225,7 +225,7 @@ const ROUTE: Readonly<Record<EventKind, { pipeline: Pipeline; cls: TriggerClass;
   pr_review: { pipeline: "hardening", cls: "self" },
   human_push: { pipeline: "hardening", cls: "self" },
   correction: { pipeline: "hardening", cls: "self" },
-  // A practice changes what every agent reads, which is the definition.
+  // A practice becomes a guardrail every agent is held to. It needs a person's approval, like the definition.
   practice_declared: { pipeline: "definition", cls: "request" },
   retry_requested: { pipeline: "product_work", cls: "request" },
   issue_closed: { pipeline: "product_work", cls: "request" },

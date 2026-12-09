@@ -41,7 +41,7 @@ const TEMPLATES = join(ROOT, "templates");
 const WORKFLOWS = join(TEMPLATES, "workflows");
 
 /** Every role with a workflow of its own. */
-const ROLES = ["triage", "spec", "builder", "verifier", "briefer", "hardener", "scorer", "picture"] as const;
+const ROLES = ["triage", "spec", "builder", "verifier", "briefer", "hardener", "scorer", "picture", "guardrail-finder"] as const;
 
 /**
  * The roles a factory configures: a model in factory.yaml, a role file, a
@@ -85,7 +85,7 @@ describe("default factory.yaml", () => {
 
   it("names a model for every role a factory configures", () => {
     const models = (doc as { models: Record<string, string> }).models;
-    for (const r of CONFIGURED_ROLES) expect(models[r], `no model for ${r}`).toBeTruthy();
+    for (const r of CONFIGURED_ROLES) expect(models[r.replace("-", "_")], `no model for ${r}`).toBeTruthy();
   });
 
   it("starts with every auto-merge toggle off", () => {
@@ -171,11 +171,10 @@ describe("default policy.yaml", () => {
 });
 
 describe("default guardrail files", () => {
-  it("baselines.json, coverage.json and candidates.json are valid and empty", () => {
+  it("baselines.json and coverage.json are valid and empty", () => {
     const read = (f: string): unknown => JSON.parse(readFileSync(join(TEMPLATES, "guardrails", f), "utf8"));
     assertValid("baselines", read("baselines.json"));
     assertValid("coverage", read("coverage.json"));
-    assertValid("candidates", read("candidates.json"));
   });
 
   it("the coverage default makes diff coverage the main check", () => {
@@ -569,9 +568,9 @@ describe("definition templates", () => {
     for (const t of tags) expect(t).toMatch(/^[a-z][a-z0-9_]*$/);
   });
 
-  it("the context templates exist, practices included, because roles read them", () => {
+  it("the context templates exist because roles read them", () => {
     const files = readdirSync(join(DEF, "context")).sort();
-    expect(files).toEqual(["feature-map.md", "fundamentals.md", "history.md", "practices.md", "runbook.md"]);
+    expect(files).toEqual(["feature-map.md", "fundamentals.md", "history.md", "runbook.md"]);
   });
 
   it("the runbook template warns that the sandbox reads no .env file", () => {

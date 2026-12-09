@@ -43,6 +43,9 @@ models:
   # a stronger one checks each flag before it counts as a violation.
   garden_flag: claude-haiku-5-5
   garden_confirm: claude-sonnet-5-5
+  # Reads the fresh picture and the guardrail list, and proposes guardrails for
+  # the parts of the product that have none. Runs only when the picture is rebuilt.
+  guardrail_finder: claude-sonnet-5-5
 
 # Product work, gardening, hardening, definition changes, and conflict
 # rebuilds start with auto-merge off. Setup pull requests are not these pipelines.
@@ -61,7 +64,7 @@ pipelines:
   conflict_fix:
     auto_merge: false
 
-# The picture of the repo (surfaces, feature map, fundamentals, practices,
+# The picture of the repo (surfaces, feature map, fundamentals,
 # history, journeys) is built by an agent that reads the code. It is rebuilt
 # when it is this old, or earlier after a big change such as a new top-level
 # folder. It lives in the factory's data, so a rebuild needs no pull request.

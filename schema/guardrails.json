@@ -76,7 +76,8 @@
             "enum": [
               "active",
               "proposed"
-            ]
+            ],
+            "description": "active: the factory holds the code to it. proposed: an idea waiting for a person to accept it; it needs only the common fields until it is built."
           },
           "bad": {
             "type": "string",
@@ -164,8 +165,15 @@
               "properties": {
                 "kind": {
                   "const": "static"
+                },
+                "status": {
+                  "const": "active"
                 }
-              }
+              },
+              "required": [
+                "kind",
+                "status"
+              ]
             },
             "then": {
               "required": [
@@ -187,8 +195,15 @@
               "properties": {
                 "kind": {
                   "const": "formal"
+                },
+                "status": {
+                  "const": "active"
                 }
-              }
+              },
+              "required": [
+                "kind",
+                "status"
+              ]
             },
             "then": {
               "required": [
@@ -214,8 +229,15 @@
               "properties": {
                 "kind": {
                   "const": "runtime"
+                },
+                "status": {
+                  "const": "active"
                 }
-              }
+              },
+              "required": [
+                "kind",
+                "status"
+              ]
             },
             "then": {
               "required": [
@@ -235,8 +257,15 @@
               "properties": {
                 "kind": {
                   "const": "prose"
+                },
+                "status": {
+                  "const": "active"
                 }
-              }
+              },
+              "required": [
+                "kind",
+                "status"
+              ]
             },
             "then": {
               "required": [

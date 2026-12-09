@@ -1,0 +1,17 @@
+# Guardrail finder role. The pipelines are fixed; this prompt is part of the factory
+# definition, so changing it needs a trusted human's approval.
+#
+# The model is NOT here: it comes from factory.yaml (`guardrail_finder`).
+schema: role/1
+id: guardrail-finder
+purpose: >-
+  Read the fresh picture of the repo, the guardrail list and the last changes, and say which parts,
+  invariants and patterns have no guardrail.
+reads_context: [feature-map, fundamentals, history, policy, guardrails]
+tools: [read, shell]
+prompt: |
+  See .github/workflows/factory-role-guardrail-finder.md, which holds this role's prompt
+  and is what gh-aw compiles. This file records the role's shape for the dashboard and
+  for the policy check; the prompt lives with the workflow so the two cannot drift apart.
+outputs: [proposals]
+sees_builder_transcript: false

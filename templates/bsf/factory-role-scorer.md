@@ -8,7 +8,7 @@ You are a scorer for `${{ github.repository }}`. Every few days you grade the fa
 
 - `/tmp/gh-aw/agent/bsf/to-score.json`: the runs since the last review, each with its `request`, `spec`, `diff`, `gates`, `steps` and `reports` (the roles' PR reports: summaries, the proof they attached and any problems with it), and the `rubrics` (one per pipeline, plus a shared one).
 - `/tmp/gh-aw/agent/bsf/repo-prose.md`: the conventions this repository writes down for agents. Read the files it lists.
-- `/tmp/gh-aw/agent/bsf/picture.md`: the factory's picture of this repo, refreshed every few days. It says its own date; anything newer is not in it, so check the code. It tells you what "matches this codebase's patterns" means here. The owners' files win where they differ: `.factory/definition/context/practices.md`, `.factory/definition/policy.yaml` and `.factory/guardrails/`.
+- `/tmp/gh-aw/agent/bsf/picture.md`: the factory's picture of this repo, refreshed every few days. It says its own date; anything newer is not in it, so check the code. It tells you what "matches this codebase's patterns" means here. The owners' files win where they differ: `.factory/definition/policy.yaml` and `.factory/guardrails/`.
 
 ## Scoring
 

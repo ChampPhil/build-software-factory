@@ -58,12 +58,15 @@ pipelines:
   gardening:
     may_change: [code, tests]
   hardening:
-    # `prose` is this repository's own conventions — AGENTS.md, CLAUDE.md and
-    # the rest. Remove it and hardening can still add rules, tests and
-    # refactors; it just cannot write a practice down in your own words.
-    may_change: [code, tests, "guardrails:tighten", prose]
+    # Hardening adds and tightens guardrails of every kind (the list, the
+    # tools' configs, formal specs), tests and refactors. Weakening one still
+    # needs a person. It never writes into this repository's own conventions
+    # (AGENTS.md, CLAUDE.md and the rest): its written rules live in the list.
+    may_change: [code, tests, "guardrails:tighten"]
   definition:
-    may_change: [definition]
+    # A practice a maintainer declares is written into the guardrail list, so
+    # this pipeline may add guardrails. It still needs a person's approval.
+    may_change: [definition, "guardrails:tighten"]
     requires: trusted_human_approval
   conflict:
     may_change: [code, tests]
@@ -126,4 +129,5 @@ protected_files:
       - ".factory/guardrails/"
     definition:
       - ".factory/definition/"
+      - ".factory/guardrails/"
     conflict: []

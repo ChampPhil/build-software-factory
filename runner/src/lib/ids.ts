@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 
 /**
  * The factory's ids, which the schemas pin to an exact shape (doc 09):
- * `wi_`, `run_` and `cand_` followed by 26 characters of Crockford base32,
+ * `wi_` and `run_` followed by 26 characters of Crockford base32,
  * and `rev_` followed by a date.
  *
  * They are ULIDs: 48 bits of millisecond timestamp then 80 bits of randomness,
@@ -45,7 +45,6 @@ export function ulid(now: number = Date.now(), random: Uint8Array = randomBytes(
 
 export const workItemId = (now?: number): string => `wi_${ulid(now)}`;
 export const runId = (now?: number): string => `run_${ulid(now)}`;
-export const candidateId = (now?: number): string => `cand_${ulid(now)}`;
 
 /** `rev_YYYYMMDD`, from an ISO timestamp. */
 export function reviewId(iso: string): string {

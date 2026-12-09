@@ -8,7 +8,7 @@ You are triage for `${{ github.repository }}`. You decide whether this work item
 
 - `/tmp/gh-aw/agent/bsf/brainstorm.txt`, first. It is the conversation so far. If it has turns in it, you are in the middle of a conversation: the person answered your last question and the item came back. Build on what they said.
 - `/tmp/gh-aw/agent/bsf/repo-prose.md`: the conventions this repository writes down for agents. Read the files it lists.
-- `/tmp/gh-aw/agent/bsf/picture.md`: the factory's picture of this repo (what exists and where, surfaces, fundamentals, history), refreshed every few days. It says its own date; anything newer is not in it, so check the code. The owners' files win where they differ: `.factory/definition/context/` (`feature-map.md`, `runbook.md`, `practices.md`), `.factory/definition/policy.yaml` and `.factory/guardrails/`.
+- `/tmp/gh-aw/agent/bsf/picture.md`: the factory's picture of this repo (what exists and where, surfaces, fundamentals, history), refreshed every few days. It says its own date; anything newer is not in it, so check the code. The owners' files win where they differ: `.factory/definition/context/` (`feature-map.md`, `runbook.md`), `.factory/definition/policy.yaml` and `.factory/guardrails/`.
 
 ## Talking to the person
 

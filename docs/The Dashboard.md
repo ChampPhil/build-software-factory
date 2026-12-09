@@ -100,11 +100,11 @@ Home is the review queue: everything that needs this user, oldest first, grouped
 | Group | Item | Actions |
 | --- | --- | --- |
 | **PRs to approve** | Draft PRs in pipelines with auto-merge off, any PR the weakening check flagged, and runner upgrade PRs (with the release notes) | Open review · Approve · Request changes |
-| **Hardened from corrections / Guardrail candidates** | Guardrails lists each hardening change with the correction that created it; Home shows pending candidates with Accept/Reject (sent through the intake workflow, since the browser can't write the data ref) | Accept · Reject |
+| **Hardened from corrections / Proposed guardrails** | Guardrails lists each hardening change with the correction that created it; Home shows pending proposals with Accept/Reject (sent through the intake workflow, since the browser can't write the data ref) | Accept · Reject |
 | **Practices to approve** | Definition PRs from `/practice` comments: the practice a person declared, and the comment it came from | Approve · Reject |
 | **Escalations** | Work the factory couldn't finish, with its best guess at the blocker | Give guidance · Take over · Close |
 | **Questions** | The one question triage asked before starting, quoted from the issue, with how long it has waited. Questions never time out | Answer box (posts the comment as the signed-in person, which restarts the item) |
-| **Guardrail candidates** | New candidates from local sessions or `bsf contribute-corrections` | Accept · Reject |
+| **Proposed guardrails** | New proposals from local sessions or `bsf contribute-corrections` | Accept · Reject |
 | **Outside requests** | Issues from untrusted authors, and issues created by an integration's bot (Linear, Sentry), waiting for `factory:accept` | Accept · Ignore |
 
 **PR review view** (opened from Home or a run): the PR body's evidence first (screenshots, clips, before/after), then gate results, the spec, and only then a collapsed diff. Approve and Request changes sit at the top and bottom.
@@ -119,11 +119,11 @@ Home is the review queue: everything that needs this user, oldest first, grouped
 
 One page showing how strict the codebase is and how cleanup is going.
 
-- **Summary row:** number of rules by base kind, rules still baselined, coverage floor, skips used vs. cap, candidates pending.
+- **Summary row:** number of rules by base kind, rules still baselined, coverage floor, skips used vs. cap, proposals pending.
 - **Rules table:** rule name, plain-language description, base kind, source (universal, codebase pattern, mined correction, hardening), date added, current violations, and the PR that added it. Clicking a rule shows its proof (bad example caught, good example passed) and the corrections it came from.
 - **Cleanup progress:** for each baselined rule, a bar from the count at setup to zero, with the gardening PRs that brought it down.
 - **Coverage:** total coverage over time against the floor, and coverage per feature folder (lowest first).
-- **Candidates:** pending candidates with occurrences, sources, an example quote and the proposed fix; accept or reject in place.
+- **Proposed guardrails:** pending proposals with occurrences, sources, an example quote and the proposed fix; accept or reject in place.
 - **Hardening history:** every hardening PR, newest first, with the problem class it eliminated.
 
 ## Improvement: scheduled reviews
@@ -193,7 +193,7 @@ Every change the dashboard makes is a normal GitHub action taken as the signed-i
 | Approve / request changes | Submits a PR review as the user |
 | Answer a triage question, give guidance | Posts a comment on the issue or PR |
 | Accept an outside request | Adds the `factory:accept` label |
-| Accept / reject a guardrail candidate | Opens a PR updating `candidates.json` (hardening then installs accepted ones) |
+| Accept / reject a guardrail candidate | Runs `bsf guardrails decide` through intake (`guardrail_accept` or `guardrail_reject`); accepting opens a PR for a person to review |
 | Change a setting (budget, shares, merge by itself, cleanup PRs and time) | Opens a pull request labelled `factory:settings` with the change (and, for the cleanup time, the one cron line of the cleanup workflow), waits for the `factory/policy` check, merges it as the user, and deletes the branch |
 | Ask the factory | Creates an issue labelled `factory:ask` |
 | Add or remove a standing goal, change a request's pipeline | Dispatches the intake workflow with a `kind` |

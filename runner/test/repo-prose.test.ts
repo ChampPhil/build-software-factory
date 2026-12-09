@@ -3,8 +3,6 @@ import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  proseEvidence,
-  PROSE_EVIDENCE_MINIMUM,
   scanProse,
   renderProse,
   isProsePath,
@@ -15,7 +13,6 @@ import {
   DEFAULT_BUDGET_BYTES,
 } from "../src/commands/repo-prose.js";
 import type { Policy } from "../src/lib/types.js";
-import { proseNote } from "../src/commands/role-steps.js";
 
 /**
  * Every role read `.factory/definition/context/` and nothing else, so a repo
@@ -254,85 +251,5 @@ describe("what a role is handed", () => {
     const text = renderProse(scanProse(root, policyWith({ targets: ["docs/gone.md"] })));
     expect(text).toContain("docs/gone.md");
     expect(text).toMatch(/something has moved/i);
-  });
-});
-
-describe("the evidence a written practice has to carry", () => {
-  const body = (...lines: string[]): string => lines.join("\n");
-
-  it("counts the instances under the heading", () => {
-    const text = body("## Why a practice", "", "- one", "- two", "- three");
-    expect(proseEvidence(text)).toEqual({ found: true, instances: 3 });
-  });
-
-  it("takes two as the bar", () => {
-    expect(PROSE_EVIDENCE_MINIMUM).toBe(2);
-  });
-
-  it("stops at the next heading, so a later list is not evidence", () => {
-    const text = body(
-      "## Why a practice",
-      "",
-      "- one",
-      "",
-      "## What changed",
-      "",
-      "- a line in AGENTS.md",
-      "- another line",
-    );
-    expect(proseEvidence(text).instances).toBe(1);
-  });
-
-  it("accepts any list marker and any heading depth", () => {
-    for (const marker of ["-", "*", "+", "1.", "2)"]) {
-      const text = body("#### Why a practice, and not a check", "", `${marker} one`, `${marker} two`);
-      expect(proseEvidence(text).instances, marker).toBe(2);
-    }
-  });
-
-  it("says when there is no such heading, which reads differently to zero instances", () => {
-    expect(proseEvidence("Tidied up the conventions.")).toEqual({ found: false, instances: 0 });
-    expect(proseEvidence(body("## Why a practice", "", "no list here"))).toEqual({ found: true, instances: 0 });
-  });
-
-  it("treats a missing or empty body as no evidence", () => {
-    expect(proseEvidence(null).found).toBe(false);
-    expect(proseEvidence(undefined).found).toBe(false);
-    expect(proseEvidence("   ").found).toBe(false);
-  });
-
-  it("does not care about case or trailing words in the heading", () => {
-    expect(proseEvidence(body("## WHY A PRACTICE AND NOT A RULE", "", "- a", "- b")).instances).toBe(2);
-  });
-});
-
-/**
- * A repo that installed the factory before this lever existed has a policy
- * that predates the choice, and `policy.yaml` is the owners' file — an upgrade
- * does not rewrite it. So the lever stays off there until someone grants it,
- * and the hardener is told that up front rather than spending a model on a
- * change the gate will refuse.
- */
-describe("telling the hardener whether the lever is available", () => {
-  it("says it is off when the policy has not granted it", () => {
-    const note = proseNote({
-      pipelines: { hardening: { may_change: ["code", "tests", "guardrails:tighten"] } },
-    } as unknown as Policy);
-    expect(note).toMatch(/has not granted/i);
-    expect(note).toMatch(/refused at the gate/i);
-  });
-
-  it("is off for a repo with no policy at all", () => {
-    expect(proseNote(null)).toMatch(/has not granted/i);
-    expect(proseNote(undefined)).toMatch(/has not granted/i);
-  });
-
-  it("states the bar when it is granted", () => {
-    const note = proseNote({
-      pipelines: { hardening: { may_change: ["code", "prose"] } },
-    } as unknown as Policy);
-    expect(note).toContain("repo-prose.md");
-    expect(note).toContain("Why a practice");
-    expect(note).toMatch(/\.factory\//);
   });
 });

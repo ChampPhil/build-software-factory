@@ -71,6 +71,7 @@ describe("the registry of agent outputs", () => {
       triage: ["factory-role-triage.md", "factory-role-triage-light.md"],
       scorer: ["factory-role-scorer.md"],
       picture: ["factory-role-picture.md"],
+      "guardrail-finder": ["factory-role-guardrail-finder.md"],
       setup: ["factory-setup-agent.md"],
       walkthrough: ["factory-setup-walkthrough.md"],
     };

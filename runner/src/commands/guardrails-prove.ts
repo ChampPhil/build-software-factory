@@ -6,8 +6,31 @@ import { parse as parseYaml } from "yaml";
 import {
   activeOf, RULES_DIR, SEMGREP_DIR, type Guardrail, type GuardrailList,
 } from "../lib/guardrails.js";
-import { runnerFor } from "./rules-prove.js";
-import { verifyRule, type RulePack, type RulePackRule, type RulePackTool } from "./rulepack.js";
+import {
+  ClippyRunner, EslintRunner, GoVetRunner, JavacLintRunner, RuffRunner, SemgrepRunner, verifyRule,
+  type RulePack, type RulePackRule, type RulePackTool, type ToolRunner,
+} from "./rulepack.js";
+
+/** The runner for a pack's tool, or null when this runner has none for it. */
+export function runnerFor(root: string, pack: RulePack, tool: RulePackTool): ToolRunner | null {
+  const ext = (pack.extensions?.[0] ?? ".ts").replace(/^\./, "");
+  switch (tool.id) {
+    case "eslint":
+      return new EslintRunner(root, ext, tool.base_config ?? {});
+    case "ruff":
+      return new RuffRunner();
+    case "semgrep":
+      return new SemgrepRunner(pack.language);
+    case "clippy":
+      return new ClippyRunner();
+    case "go-vet":
+      return new GoVetRunner();
+    case "javac-lint":
+      return new JavacLintRunner();
+    default:
+      return null;
+  }
+}
 
 /**
  * `bsf guardrails prove`: show that each guardrail does what it says.
