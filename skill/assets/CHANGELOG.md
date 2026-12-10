@@ -6,7 +6,7 @@ sees in their upgrade pull request.
 
 ## v2.0.12
 
-- The correction hook is written to `.claude/settings.local.json` so it stays one person's choice (it sends what they type). It said "yours alone, not the team's" even when the repository tracks that file, where a commit of everything would share it. The install now checks, and when git tracks the file it says so and tells the person not to commit it and how to stop tracking it.
+- The correction hook is one person's choice (it sends what they type), but Claude Code keeps it in `.claude/settings.local.json` inside the repository. If the repository tracks that file, a commit of everything would share the hook with the team. The install now tells git to keep that file out of their commits, on this computer only: a file git does not track goes in the checkout's own exclude list (`.git/info/exclude`), and a tracked one is marked so git ignores local edits. Nothing the team sees changes, and turning the hook off undoes it. The other agents already keep their hook in the person's home folder.
 
 ## v2.0.11
 

@@ -1,7 +1,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, dirname, join, posix, relative, win32 } from "node:path";
+import { delimiter, dirname, join, posix, resolve, win32 } from "node:path";
 import { isMap, isSeq, parseDocument } from "yaml";
 import { captureLocal, hookCommand, parseHookInput, readSettings, settingsPath, withHook, withoutHook, type HookInput, type LocalCapture, type SaidLine } from "./local-hook.js";
 
@@ -647,22 +647,61 @@ export interface AgentResult {
   readonly note: string;
 }
 
-/**
- * Whether git tracks a file in a checkout. The hook sends what a person types, so it is one person's choice; a settings
- * file the repository tracks would carry it to everyone on the next commit.
- */
-export function trackedByGit(repoPath: string, file: string): boolean {
+/** Claude Code's personal settings file, relative to the checkout. The only agent whose file lives inside the repository. */
+const PERSONAL_FILE = ".claude/settings.local.json";
+const EXCLUDE_MARK = "# software factory: personal correction hook (this computer only)";
+
+const git = (repoPath: string, args: readonly string[]): string | null => {
   try {
-    execFileSync("git", ["-C", repoPath, "ls-files", "--error-unmatch", "--", file], { stdio: "ignore" });
-    return true;
+    return execFileSync("git", ["-C", repoPath, ...args], { stdio: ["ignore", "pipe", "ignore"] }).toString("utf8");
   } catch {
-    return false;
+    return null;
   }
+};
+
+const excludeFile = (repoPath: string): string | null => {
+  const out = git(repoPath, ["rev-parse", "--git-path", "info/exclude"]);
+  return out === null ? null : resolve(repoPath, out.trim());
+};
+
+/**
+ * Keeps a personal settings file inside a checkout out of the team's commits, on this computer only.
+ *
+ * The hook sends what a person types, so it is one person's choice and must never reach the team. A file git does not
+ * track is added to the checkout's own exclude list (`.git/info/exclude`, never committed). A file the repository already
+ * tracks cannot be ignored that way, so git is told to leave its local edits out (`skip-worktree`). Neither changes
+ * anything the team sees. Does nothing outside a git checkout.
+ *
+ * repoPath: the checkout.
+ * file: the settings file, relative to it, with forward slashes.
+ * returns: how it was kept out: "hidden" (tracked), "ignored" (untracked), or "none" (not a git checkout).
+ */
+export function keepPersonal(repoPath: string, file: string): "hidden" | "ignored" | "none" {
+  if (git(repoPath, ["rev-parse", "--is-inside-work-tree"])?.trim() !== "true") return "none";
+  if (git(repoPath, ["ls-files", "--error-unmatch", "--", file]) !== null) {
+    return git(repoPath, ["update-index", "--skip-worktree", "--", file]) === null ? "none" : "hidden";
+  }
+  if (git(repoPath, ["check-ignore", "-q", "--", file]) !== null) return "ignored";
+  const path = excludeFile(repoPath);
+  if (path === null) return "none";
+  mkdirSync(dirname(path), { recursive: true });
+  const before = existsSync(path) ? readFileSync(path, "utf8") : "";
+  if (!before.includes(EXCLUDE_MARK)) writeFileSync(path, `${before}${before === "" || before.endsWith("\n") ? "" : "\n"}${EXCLUDE_MARK}\n/${file}\n`);
+  return "ignored";
 }
 
-/** What to say when the personal settings file is one the repository tracks. */
-export const TRACKED_NOTE = (file: string): string =>
-  ` This repository tracks ${file}, so git shows it as changed and a commit of everything would share your hook with the team. Do not commit it. To keep it yours: git rm --cached ${file}, add it to .gitignore, and commit that.`;
+/** Undoes {@link keepPersonal}: git sees local edits to the file again, and the exclude lines this added are removed. */
+export function releasePersonal(repoPath: string, file: string): void {
+  if (git(repoPath, ["rev-parse", "--is-inside-work-tree"])?.trim() !== "true") return;
+  if (git(repoPath, ["ls-files", "--error-unmatch", "--", file]) !== null) git(repoPath, ["update-index", "--no-skip-worktree", "--", file]);
+  const path = excludeFile(repoPath);
+  if (path === null || !existsSync(path)) return;
+  const lines = readFileSync(path, "utf8").split("\n");
+  const at = lines.indexOf(EXCLUDE_MARK);
+  if (at < 0 || lines[at + 1] !== `/${file}`) return;
+  lines.splice(at, 2);
+  writeFileSync(path, lines.join("\n"));
+}
 
 const dump = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
 
@@ -707,12 +746,12 @@ export function installAgent(agent: HookAgent, a: { readonly env: HookEnv; reado
         if (next === null) return { agent, changed: false, where, note: `${label}: already on here.` };
         mkdirSync(dirname(where), { recursive: true });
         writeFileSync(where, dump(next));
-        const tracked = trackedByGit(repoPath, relative(repoPath, where).split("\\").join("/"));
+        const kept = keepPersonal(repoPath, PERSONAL_FILE);
         return {
           agent,
           changed: true,
           where,
-          note: tracked ? `${label}: on, in ${where}.${TRACKED_NOTE(relative(repoPath, where).split("\\").join("/"))}` : `${label}: on, in ${where} (yours alone, not the team's).`,
+          note: `${label}: on, in ${where}. ${kept === "none" ? "It is yours alone, not the team's." : "Git is told to keep it out of your commits (on this computer only), so it stays yours alone."}`,
         };
       }
       case "cursor": {
@@ -816,6 +855,7 @@ export function uninstallAgent(agent: HookAgent, a: { readonly env: HookEnv; rea
         const next = withoutHook(readSettings(where));
         if (next === null) return { agent, changed: false, where, note: `${label}: not on here.` };
         writeFileSync(where, dump(next));
+        releasePersonal(repoPath, PERSONAL_FILE);
         return { agent, changed: true, where, note: `${label}: removed from ${where}.` };
       }
       case "cursor": {

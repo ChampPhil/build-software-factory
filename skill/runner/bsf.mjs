@@ -7696,9 +7696,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join as join3 } from "node:path";
 function run(args, env) {
-  return new Promise((resolve11, reject) => {
+  return new Promise((resolve12, reject) => {
     execFile("git", [...args], { env, maxBuffer: MAX_BUFFER, timeout: 12e4, encoding: "utf8" }, (err, stdout, stderr) => {
-      if (err === null) resolve11(stdout);
+      if (err === null) resolve12(stdout);
       else reject(new Error(`git ${args.find((a) => ["init", "fetch", "rev-parse", "ls-tree", "cat-file"].includes(a)) ?? ""} failed: ${stderr.trim() || err.message}`));
     });
   });
@@ -7808,7 +7808,7 @@ function apiCallCount() {
 }
 function execWithInput(file, args, opts) {
   if (file === "gh") apiCalls++;
-  return new Promise((resolve11, reject) => {
+  return new Promise((resolve12, reject) => {
     const child = spawn(file, [...args], { env: opts.env, stdio: ["pipe", "pipe", "pipe"] });
     let killed = false;
     const timer = setTimeout(
@@ -7839,7 +7839,7 @@ function execWithInput(file, args, opts) {
       clearTimeout(timer);
       if (killed) return;
       if (overflow) reject(new Error(`output exceeded ${opts.maxBuffer} bytes`));
-      else if (code === 0) resolve11({ stdout });
+      else if (code === 0) resolve12({ stdout });
       else reject(Object.assign(new Error(stderr.trim() || `${file} exited ${String(code)}`), { stderr, stdout }));
     });
     child.stdin.on("error", () => void 0);
@@ -11519,7 +11519,7 @@ var require_compile = __commonJS({
       const schOrFunc = root.refs[ref];
       if (schOrFunc)
         return schOrFunc;
-      let _sch = resolve11.call(this, root, ref);
+      let _sch = resolve12.call(this, root, ref);
       if (_sch === void 0) {
         const schema = (_a2 = root.localRefs) === null || _a2 === void 0 ? void 0 : _a2[ref];
         const { schemaId } = this.opts;
@@ -11546,7 +11546,7 @@ var require_compile = __commonJS({
     function sameSchemaEnv(s1, s2) {
       return s1.schema === s2.schema && s1.root === s2.root && s1.baseId === s2.baseId;
     }
-    function resolve11(root, ref) {
+    function resolve12(root, ref) {
       let sch;
       while (typeof (sch = this.refs[ref]) == "string")
         ref = sch;
@@ -12410,7 +12410,7 @@ var require_fast_uri = __commonJS({
       }
       return uri;
     }
-    function resolve11(baseURI, relativeURI, options) {
+    function resolve12(baseURI, relativeURI, options) {
       const schemelessOptions = options ? Object.assign({ scheme: "null" }, options) : { scheme: "null" };
       const {
         parsed: baseParsed,
@@ -12446,50 +12446,50 @@ var require_fast_uri = __commonJS({
       schemelessOptions.skipEscape = true;
       return serialize2(resolved, schemelessOptions);
     }
-    function resolveComponent(base, relative11, options, skipNormalization) {
+    function resolveComponent(base, relative10, options, skipNormalization) {
       const target = {};
       if (!skipNormalization) {
         base = parse3(serialize2(base, options), options);
-        relative11 = parse3(serialize2(relative11, options), options);
+        relative10 = parse3(serialize2(relative10, options), options);
       }
       options = options || {};
-      if (!options.tolerant && relative11.scheme) {
-        target.scheme = relative11.scheme;
-        target.userinfo = relative11.userinfo;
-        target.host = relative11.host;
-        target.port = relative11.port;
-        target.path = removeDotSegments(relative11.path || "");
-        target.query = relative11.query;
+      if (!options.tolerant && relative10.scheme) {
+        target.scheme = relative10.scheme;
+        target.userinfo = relative10.userinfo;
+        target.host = relative10.host;
+        target.port = relative10.port;
+        target.path = removeDotSegments(relative10.path || "");
+        target.query = relative10.query;
       } else {
-        if (relative11.userinfo !== void 0 || relative11.host !== void 0 || relative11.port !== void 0) {
-          target.userinfo = relative11.userinfo;
-          target.host = relative11.host;
-          target.port = relative11.port;
-          target.path = removeDotSegments(relative11.path || "");
-          target.query = relative11.query;
+        if (relative10.userinfo !== void 0 || relative10.host !== void 0 || relative10.port !== void 0) {
+          target.userinfo = relative10.userinfo;
+          target.host = relative10.host;
+          target.port = relative10.port;
+          target.path = removeDotSegments(relative10.path || "");
+          target.query = relative10.query;
         } else {
-          if (!relative11.path) {
+          if (!relative10.path) {
             target.path = base.path;
-            if (relative11.query !== void 0) {
-              target.query = relative11.query;
+            if (relative10.query !== void 0) {
+              target.query = relative10.query;
             } else {
               target.query = base.query;
             }
           } else {
-            if (relative11.path[0] === "/") {
-              target.path = removeDotSegments(relative11.path);
+            if (relative10.path[0] === "/") {
+              target.path = removeDotSegments(relative10.path);
             } else {
               const baseHasAuthority = base.userinfo !== void 0 || base.host !== void 0 || base.port !== void 0;
               if (baseHasAuthority && !base.path) {
-                target.path = "/" + relative11.path;
+                target.path = "/" + relative10.path;
               } else if (!base.path) {
-                target.path = relative11.path;
+                target.path = relative10.path;
               } else {
-                target.path = base.path.slice(0, base.path.lastIndexOf("/") + 1) + relative11.path;
+                target.path = base.path.slice(0, base.path.lastIndexOf("/") + 1) + relative10.path;
               }
               target.path = base.scheme === void 0 && !baseHasAuthority && target.path[0] !== "/" ? removeDotSegmentsRelative(target.path) : removeDotSegments(target.path);
             }
-            target.query = relative11.query;
+            target.query = relative10.query;
           }
           target.userinfo = base.userinfo;
           target.host = base.host;
@@ -12497,7 +12497,7 @@ var require_fast_uri = __commonJS({
         }
         target.scheme = base.scheme;
       }
-      target.fragment = relative11.fragment;
+      target.fragment = relative10.fragment;
       return target;
     }
     function equal(uriA, uriB, options) {
@@ -12801,7 +12801,7 @@ var require_fast_uri = __commonJS({
     var fastUri = {
       SCHEMES,
       normalize: normalize7,
-      resolve: resolve11,
+      resolve: resolve12,
       resolveComponent,
       equal,
       serialize: serialize2,
@@ -18618,7 +18618,7 @@ function fromCoberturaish(root, file) {
     const byFile = {};
     const lines = {};
     const sources = [...text2.matchAll(/<source>([^<]+)<\/source>/g)].map((m) => (m[1] ?? "").trim());
-    const resolve11 = (f) => {
+    const resolve12 = (f) => {
       if (isAbsolute(f)) return rel(root, f);
       for (const src of sources) {
         const abs = isAbsolute(src) ? join9(src, f) : join9(root, src, f);
@@ -18628,7 +18628,7 @@ function fromCoberturaish(root, file) {
     };
     const classRe = /<class[^>]*filename="([^"]+)"[\s\S]*?<\/class>/g;
     for (const m of text2.matchAll(classRe)) {
-      const path5 = resolve11(m[1] ?? "");
+      const path5 = resolve12(m[1] ?? "");
       const block2 = m[0];
       let covered = 0;
       let total = 0;
@@ -19357,12 +19357,12 @@ var init_guardrails_prove = __esm({
     import_yaml4 = __toESM(require_dist(), 1);
     init_guardrails();
     init_rulepack();
-    runCommand = (command, cwd, limitS) => new Promise((resolve11) => {
+    runCommand = (command, cwd, limitS) => new Promise((resolve12) => {
       execFile4(command, { cwd, shell: true, timeout: limitS * 1e3, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => {
         const e = err;
         const timedOut = e !== null && e.killed === true;
         const code = e === null ? 0 : typeof e.code === "number" ? e.code : 1;
-        resolve11({ code, timedOut, output: `${stdout}${stderr}`.slice(-2e5) });
+        resolve12({ code, timedOut, output: `${stdout}${stderr}`.slice(-2e5) });
       });
     });
   }
@@ -19925,10 +19925,10 @@ var init_dataref = __esm({
        * without a word.
        */
       async fetchHead() {
-        const git5 = this.git();
-        if (git5 !== null) {
+        const git6 = this.git();
+        if (git6 !== null) {
           try {
-            return await git5.head(this.ref);
+            return await git6.head(this.ref);
           } catch (e) {
             this.gh.dropGitData(e.message);
           }
@@ -23724,12 +23724,12 @@ async function startStubs(stubs, root, env, logDir, log) {
   }
 }
 function listening(port) {
-  return new Promise((resolve11) => {
+  return new Promise((resolve12) => {
     const sock = connect({ port, host: "127.0.0.1" }, () => {
       sock.destroy();
-      resolve11(true);
+      resolve12(true);
     });
-    sock.on("error", () => resolve11(false));
+    sock.on("error", () => resolve12(false));
   });
 }
 var HOST, SYSTEM_BUNDLE, FRONT_SOURCE;
@@ -26051,28 +26051,28 @@ function toEnvFile(env) {
   return Object.keys(env).sort().map((k) => `export ${k}=${q(env[k] ?? "")}`).join("\n") + "\n";
 }
 function portOpen(port) {
-  return new Promise((resolve11) => {
+  return new Promise((resolve12) => {
     const s = connect2({ host: "127.0.0.1", port });
     s.setTimeout(1e3);
     s.once("connect", () => {
       s.destroy();
-      resolve11(true);
+      resolve12(true);
     });
-    s.once("error", () => resolve11(false));
+    s.once("error", () => resolve12(false));
     s.once("timeout", () => {
       s.destroy();
-      resolve11(false);
+      resolve12(false);
     });
   });
 }
 function portHolds(port, holdMs = 500) {
-  return new Promise((resolve11) => {
+  return new Promise((resolve12) => {
     let done = false;
     const finish2 = (ok) => {
       if (done) return;
       done = true;
       s.destroy();
-      resolve11(ok);
+      resolve12(ok);
     };
     const s = connect2({ host: "127.0.0.1", port });
     s.setTimeout(holdMs + 1e3);
@@ -28709,7 +28709,7 @@ function findBinary(dir) {
   return null;
 }
 function run3(command, args) {
-  return new Promise((resolve11, reject) => {
+  return new Promise((resolve12, reject) => {
     const child = spawn5(command, args, { windowsHide: true });
     let out = "";
     let err = "";
@@ -28721,7 +28721,7 @@ function run3(command, args) {
     });
     child.on("error", reject);
     child.on("close", (code) => {
-      if (code === 0) resolve11(out);
+      if (code === 0) resolve12(out);
       else reject(new Error(err.trim() || `${command} exited ${code}`));
     });
   });
@@ -31495,10 +31495,10 @@ function checkBreakdownDir(dir, changed) {
   return breakdownProblems(read(report.technical), read(report.conceptual), changed);
 }
 function changedSince(base) {
-  const git5 = (...a) => execFileSync10("git", a, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  const git6 = (...a) => execFileSync10("git", a, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
   try {
-    const from = base ?? git5("merge-base", "HEAD", "origin/HEAD");
-    return git5("diff", "--name-only", `${from}...HEAD`).split("\n").filter((l) => l !== "");
+    const from = base ?? git6("merge-base", "HEAD", "origin/HEAD");
+    return git6("diff", "--name-only", `${from}...HEAD`).split("\n").filter((l) => l !== "");
   } catch {
     return null;
   }
@@ -42740,7 +42740,7 @@ function githubWorld(root) {
       if (open2.some((issue) => issue.title === title)) return;
       await gh.send("POST", `repos/${repo}/issues`, { title, body });
     },
-    bsf: (args, env = {}) => new Promise((resolve11) => {
+    bsf: (args, env = {}) => new Promise((resolve12) => {
       const child = spawn7(process.execPath, [cli, ...args], { cwd: root, env: { ...process.env, ...env } });
       let out = "";
       child.stdout.on("data", (chunk) => {
@@ -42751,8 +42751,8 @@ function githubWorld(root) {
         out += chunk.toString();
         process.stderr.write(chunk);
       });
-      child.on("error", (err) => resolve11({ code: 1, out: `${out}${err.message}` }));
-      child.on("close", (code) => resolve11({ code: code ?? 1, out }));
+      child.on("error", (err) => resolve12({ code: 1, out: `${out}${err.message}` }));
+      child.on("close", (code) => resolve12({ code: code ?? 1, out }));
     }),
     findSetupPull: async () => {
       const open2 = await gh.get(`repos/${repo}/pulls?state=open&per_page=100`);
@@ -44558,8 +44558,8 @@ function commitCommand(lines) {
   return `git add -A -- ${quoted.join(" ")} && git commit -m "Update the factory's sandbox files" && git push`;
 }
 async function runLocalBoot(root, opts, world) {
-  const git5 = (...args) => world.run("git", args);
-  const dirty = uncommittedForBoot(git5("status", "--porcelain", "--", ".factory").stdout);
+  const git6 = (...args) => world.run("git", args);
+  const dirty = uncommittedForBoot(git6("status", "--porcelain", "--", ".factory").stdout);
   if (dirty.length > 0) {
     world.log(
       `refusing to boot: .factory/ has changes that are not committed, so the run would not boot what is on disk:
@@ -44570,10 +44570,10 @@ Commit and push them first:
     );
     return 1;
   }
-  const branch = git5("rev-parse", "--abbrev-ref", "HEAD").stdout.trim();
-  const head = git5("rev-parse", "HEAD").stdout.trim();
-  git5("fetch", "--quiet", "origin", branch);
-  const remote = git5("rev-parse", `origin/${branch}`);
+  const branch = git6("rev-parse", "--abbrev-ref", "HEAD").stdout.trim();
+  const head = git6("rev-parse", "HEAD").stdout.trim();
+  git6("fetch", "--quiet", "origin", branch);
+  const remote = git6("rev-parse", `origin/${branch}`);
   if (remote.status !== 0 || remote.stdout.trim() !== head) {
     world.log(`refusing to boot: ${branch} at ${head.slice(0, 7)} is not what origin has; push it first (git push origin ${branch}).`, true);
     return 1;
@@ -44594,7 +44594,7 @@ ${(r.stdout + r.stderr).trim()}`, true);
   }
   const state = loadLocalSetupState(root);
   const stage = opts.stage === "auto" ? autoStage(state.boots ?? [], (from) => {
-    const r = git5("diff", "--name-only", from, "HEAD");
+    const r = git6("diff", "--name-only", from, "HEAD");
     return r.status === 0 ? r.stdout.split("\n").map((l) => l.trim()).filter((l) => l !== "") : null;
   }) : opts.stage;
   const dispatchedAt = world.now();
@@ -45952,7 +45952,7 @@ async function touchedHere(deps = {}) {
     }
     const ctx = await Promise.race([
       loadContext({ data, repo: diskRepo(process.cwd()) }, (/* @__PURE__ */ new Date()).toISOString()),
-      new Promise((resolve11) => setTimeout(() => resolve11(null), 2e4).unref())
+      new Promise((resolve12) => setTimeout(() => resolve12(null), 2e4).unref())
     ]);
     return ctx === null ? [] : touchedSurfaces(ctx.lookAt, changed);
   } catch (err) {
@@ -46517,7 +46517,7 @@ function anyFormalApplies(list2, before, changedFiles) {
   return selectFormal(list2, changedFiles, before).length > 0 || formalWeakening(before, list2).length > 0;
 }
 function closedRun(env) {
-  return (command, cwd, limitS) => new Promise((resolve11) => {
+  return (command, cwd, limitS) => new Promise((resolve12) => {
     const child = spawn8(command, { cwd, shell: true, env: { ...env }, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"] });
     let output2 = "";
     let timedOut = false;
@@ -46536,15 +46536,15 @@ function closedRun(env) {
     const timer = setTimeout(() => {
       timedOut = true;
       stop2();
-      resolve11({ code: null, timedOut: true, output: output2.slice(-2e3) });
+      resolve12({ code: null, timedOut: true, output: output2.slice(-2e3) });
     }, limitS * 1e3);
     child.on("error", (e) => {
       clearTimeout(timer);
-      resolve11({ code: 1, timedOut: false, output: `${output2}${e.message}`.slice(-2e3) });
+      resolve12({ code: 1, timedOut: false, output: `${output2}${e.message}`.slice(-2e3) });
     });
     child.on("close", (code) => {
       clearTimeout(timer);
-      if (!timedOut) resolve11({ code: code ?? 1, timedOut: false, output: output2.slice(-2e3) });
+      if (!timedOut) resolve12({ code: code ?? 1, timedOut: false, output: output2.slice(-2e3) });
     });
   });
 }
@@ -48615,16 +48615,16 @@ var init_values = __esm({
 var sleep;
 var init_sleep = __esm({
   "node_modules/@anthropic-ai/sdk/internal/utils/sleep.mjs"() {
-    sleep = (ms, signal) => new Promise((resolve11) => {
+    sleep = (ms, signal) => new Promise((resolve12) => {
       if (signal?.aborted)
-        return resolve11();
+        return resolve12();
       const onAbort = () => {
         clearTimeout(timer);
-        resolve11();
+        resolve12();
       };
       const timer = setTimeout(() => {
         signal?.removeEventListener("abort", onAbort);
-        resolve11();
+        resolve12();
       }, ms);
       signal?.addEventListener("abort", onAbort, { once: true });
     });
@@ -52399,8 +52399,8 @@ var init_api_promise = __esm({
     APIPromise = /* @__PURE__ */ (() => {
       class APIPromise2 extends Promise {
         constructor(client, responsePromise, parseResponse = defaultParseResponse) {
-          super((resolve11) => {
-            resolve11(null);
+          super((resolve12) => {
+            resolve12(null);
           });
           this.responsePromise = responsePromise;
           this.parseResponse = parseResponse;
@@ -55778,16 +55778,16 @@ var init_async_queue = __esm({
           if (__classPrivateFieldGet(this, _AsyncQueue_closed, "f") || signal?.aborted) {
             return Promise.resolve({ done: true, value: void 0 });
           }
-          return new Promise((resolve11) => {
+          return new Promise((resolve12) => {
             const waiter = (r) => {
               signal?.removeEventListener("abort", onAbort);
-              resolve11(r);
+              resolve12(r);
             };
             const onAbort = () => {
               const idx = __classPrivateFieldGet(this, _AsyncQueue_waiters, "f").indexOf(waiter);
               if (idx >= 0)
                 __classPrivateFieldGet(this, _AsyncQueue_waiters, "f").splice(idx, 1);
-              resolve11({ done: true, value: void 0 });
+              resolve12({ done: true, value: void 0 });
             };
             __classPrivateFieldGet(this, _AsyncQueue_waiters, "f").push(waiter);
             signal?.addEventListener("abort", onAbort, { once: true });
@@ -56836,13 +56836,13 @@ var init_json_schema = __esm({
 
 // node_modules/@anthropic-ai/sdk/internal/utils/promise.mjs
 function promiseWithResolvers() {
-  let resolve11;
+  let resolve12;
   let reject;
   const promise = new Promise((res, rej) => {
-    resolve11 = res;
+    resolve12 = res;
     reject = rej;
   });
-  return { promise, resolve: resolve11, reject };
+  return { promise, resolve: resolve12, reject };
 }
 var init_promise = __esm({
   "node_modules/@anthropic-ai/sdk/internal/utils/promise.mjs"() {
@@ -57012,18 +57012,18 @@ async function findExecutable(name, notInside = [], searchPath = readEnv("PATH")
   return null;
 }
 async function searchPathOutside(notInside, helpers) {
-  const resolve11 = (p) => fs2.realpath(p).catch(() => void 0);
+  const resolve12 = (p) => fs2.realpath(p).catch(() => void 0);
   const isInside2 = async (real) => await containingRoot(notInside, real, isWithinFolded) !== void 0;
   let outside = null;
   nextEntry: for (const dir of absolutePathEntries(readEnv("PATH") ?? "")) {
-    const real = await resolve11(dir);
+    const real = await resolve12(dir);
     if (await isInside2(real ?? await canonicalize(dir).catch(() => dir)))
       continue;
     outside ?? (outside = []);
     if (real === void 0 || real.includes(path3.delimiter))
       continue;
     for (const name of helpers) {
-      const helper = await resolve11(path3.join(real, name));
+      const helper = await resolve12(path3.join(real, name));
       if (helper !== void 0 && await isInside2(helper))
         continue nextEntry;
     }
@@ -57230,7 +57230,7 @@ async function runArchiveTool(cmd, args, notInside) {
   const env = scrubbedShellEnv();
   if (searchPath !== null)
     env["PATH"] = searchPath;
-  return new Promise((resolve11, reject) => {
+  return new Promise((resolve12, reject) => {
     const proc = child_process.spawn(file, args, {
       // A link called `tar` may lead to a program that goes by the name it was started under.
       argv0: cmd,
@@ -57258,7 +57258,7 @@ async function runArchiveTool(cmd, args, notInside) {
       } else if (code !== 0) {
         reject(new AnthropicError(`\`${cmd}\` failed (${signal ?? `exit ${code}`}): ${output2.stderr.trim()}`));
       } else {
-        resolve11(output2.stdout);
+        resolve12(output2.stdout);
       }
     });
   });
@@ -57318,7 +57318,7 @@ async function extractArchive(resp, dest, toolsNotInside) {
     await fs3.rm(work, { recursive: true, force: true });
   }
 }
-async function extractArgs(cmd, archive, stage, special, excludeFile) {
+async function extractArgs(cmd, archive, stage, special, excludeFile2) {
   const patterns = special.map((name) => name.replace(/[*?[\\]/g, "\\$&"));
   if (cmd === "unzip") {
     return ["-oq", archive, "-d", stage, ...patterns.length > 0 ? ["-x", ...patterns] : []];
@@ -57326,8 +57326,8 @@ async function extractArgs(cmd, archive, stage, special, excludeFile) {
   const args = ["-xf", archive, "-C", stage, "--no-same-owner", "--no-same-permissions"];
   if (patterns.length === 0)
     return args;
-  await fs3.writeFile(excludeFile, patterns.join("\n") + "\n", { flag: "wx", mode: 384 });
-  return [...args, "-X", excludeFile];
+  await fs3.writeFile(excludeFile2, patterns.join("\n") + "\n", { flag: "wx", mode: 384 });
+  return [...args, "-X", excludeFile2];
 }
 async function readHead(file, n) {
   const handle = await fs3.open(file, "r");
@@ -57828,10 +57828,10 @@ async function settledOrAborted(p, signal) {
     return;
   }
   let onAbort;
-  const aborted = new Promise((resolve11) => {
-    onAbort = resolve11;
+  const aborted = new Promise((resolve12) => {
+    onAbort = resolve12;
     if (signal.aborted)
-      resolve11();
+      resolve12();
   });
   signal.addEventListener("abort", onAbort, { once: true });
   try {
@@ -58943,7 +58943,7 @@ function betaGrepTool(ctx) {
   });
 }
 function runRipgrep(rg, pattern, searchPath, signal) {
-  return new Promise((resolve11, reject) => {
+  return new Promise((resolve12, reject) => {
     const proc = cp.spawn(rg, ["--no-config", "-n", "--no-heading", "-e", pattern, "--", searchPath], {
       // A link called `rg` may lead to a program that goes by the name it was started under.
       argv0: "rg",
@@ -58975,12 +58975,12 @@ function runRipgrep(rg, pattern, searchPath, signal) {
       if (signal?.aborted)
         return reject(new ToolError("grep: aborted"));
       if (truncated)
-        return resolve11(out + `
+        return resolve12(out + `
 [output truncated at ${GREP_OUTPUT_LIMIT} bytes]`);
       if (code === 0)
-        return resolve11(out);
+        return resolve12(out);
       if (code === 1)
-        return resolve11("no matches");
+        return resolve12("no matches");
       reject(new ToolError(`grep: rg failed: ${errOut || `exit ${code}`}`));
     });
   });
@@ -59306,7 +59306,7 @@ var init_node2 = __esm({
           await sleep(timeoutMs, wake.signal);
           for (const cleanup of unlink)
             cleanup();
-          await new Promise((resolve11) => setImmediate(resolve11));
+          await new Promise((resolve12) => setImmediate(resolve12));
           const interrupted = !running.done.signal.aborted;
           const aborted = interrupted && wake.signal.aborted;
           if (interrupted) {
@@ -61967,12 +61967,12 @@ var init_BetaMessageStream = __esm({
             }
             return this._emit("error", new AnthropicError(String(error)));
           });
-          __classPrivateFieldSet(this, _BetaMessageStream_connectedPromise, new Promise((resolve11, reject) => {
-            __classPrivateFieldSet(this, _BetaMessageStream_resolveConnectedPromise, resolve11, "f");
+          __classPrivateFieldSet(this, _BetaMessageStream_connectedPromise, new Promise((resolve12, reject) => {
+            __classPrivateFieldSet(this, _BetaMessageStream_resolveConnectedPromise, resolve12, "f");
             __classPrivateFieldSet(this, _BetaMessageStream_rejectConnectedPromise, reject, "f");
           }), "f");
-          __classPrivateFieldSet(this, _BetaMessageStream_endPromise, new Promise((resolve11, reject) => {
-            __classPrivateFieldSet(this, _BetaMessageStream_resolveEndPromise, resolve11, "f");
+          __classPrivateFieldSet(this, _BetaMessageStream_endPromise, new Promise((resolve12, reject) => {
+            __classPrivateFieldSet(this, _BetaMessageStream_resolveEndPromise, resolve12, "f");
             __classPrivateFieldSet(this, _BetaMessageStream_rejectEndPromise, reject, "f");
           }), "f");
           __classPrivateFieldGet(this, _BetaMessageStream_connectedPromise, "f").catch(() => {
@@ -62185,11 +62185,11 @@ var init_BetaMessageStream = __esm({
          *   const message = await stream.emitted('message') // rejects if the stream errors
          */
         emitted(event) {
-          return new Promise((resolve11, reject) => {
+          return new Promise((resolve12, reject) => {
             __classPrivateFieldSet(this, _BetaMessageStream_catchingPromiseCreated, true, "f");
             if (event !== "error")
               this.once("error", reject);
-            this.once(event, resolve11);
+            this.once(event, resolve12);
           });
         }
         async done() {
@@ -62577,7 +62577,7 @@ var init_BetaMessageStream = __esm({
                 if (done) {
                   return { value: void 0, done: true };
                 }
-                return new Promise((resolve11, reject) => readQueue.push({ resolve: resolve11, reject })).then((chunk2) => chunk2 ? { value: chunk2, done: false } : { value: void 0, done: true });
+                return new Promise((resolve12, reject) => readQueue.push({ resolve: resolve12, reject })).then((chunk2) => chunk2 ? { value: chunk2, done: false } : { value: void 0, done: true });
               }
               const chunk = pushQueue.shift();
               return { value: chunk, done: false };
@@ -74885,12 +74885,12 @@ var init_MessageStream = __esm({
             }
             return this._emit("error", new AnthropicError(String(error)));
           });
-          __classPrivateFieldSet(this, _MessageStream_connectedPromise, new Promise((resolve11, reject) => {
-            __classPrivateFieldSet(this, _MessageStream_resolveConnectedPromise, resolve11, "f");
+          __classPrivateFieldSet(this, _MessageStream_connectedPromise, new Promise((resolve12, reject) => {
+            __classPrivateFieldSet(this, _MessageStream_resolveConnectedPromise, resolve12, "f");
             __classPrivateFieldSet(this, _MessageStream_rejectConnectedPromise, reject, "f");
           }), "f");
-          __classPrivateFieldSet(this, _MessageStream_endPromise, new Promise((resolve11, reject) => {
-            __classPrivateFieldSet(this, _MessageStream_resolveEndPromise, resolve11, "f");
+          __classPrivateFieldSet(this, _MessageStream_endPromise, new Promise((resolve12, reject) => {
+            __classPrivateFieldSet(this, _MessageStream_resolveEndPromise, resolve12, "f");
             __classPrivateFieldSet(this, _MessageStream_rejectEndPromise, reject, "f");
           }), "f");
           __classPrivateFieldGet(this, _MessageStream_connectedPromise, "f").catch(() => {
@@ -75082,11 +75082,11 @@ var init_MessageStream = __esm({
          *   const message = await stream.emitted('message') // rejects if the stream errors
          */
         emitted(event) {
-          return new Promise((resolve11, reject) => {
+          return new Promise((resolve12, reject) => {
             __classPrivateFieldSet(this, _MessageStream_catchingPromiseCreated, true, "f");
             if (event !== "error")
               this.once("error", reject);
-            this.once(event, resolve11);
+            this.once(event, resolve12);
           });
         }
         async done() {
@@ -75421,7 +75421,7 @@ var init_MessageStream = __esm({
                 if (done) {
                   return { value: void 0, done: true };
                 }
-                return new Promise((resolve11, reject) => readQueue.push({ resolve: resolve11, reject })).then((chunk2) => chunk2 ? { value: chunk2, done: false } : { value: void 0, done: true });
+                return new Promise((resolve12, reject) => readQueue.push({ resolve: resolve12, reject })).then((chunk2) => chunk2 ? { value: chunk2, done: false } : { value: void 0, done: true });
               }
               const chunk = pushQueue.shift();
               return { value: chunk, done: false };
@@ -81713,7 +81713,7 @@ var init_client = __esm({
           });
           const retries = retriesRemaining;
           let resend;
-          const resent = new Promise((resolve11) => resend = resolve11).then(() => {
+          const resent = new Promise((resolve12) => resend = resolve12).then(() => {
             loggerFor(this).info(`[${requestLogID}] connection failed while reading the response - retrying, ${retries} attempts remaining`);
             const request3 = () => this.retryRequest(options, retries, retryOfRequestLogID ?? requestLogID, span);
             return span ? this.insideCallSpan(span, options, request3) : request3();
@@ -83699,7 +83699,6 @@ __export(local_hook_agents_exports, {
   HOOK_AGENTS: () => HOOK_AGENTS,
   KILO_PLUGIN_SOURCE: () => KILO_PLUGIN_SOURCE,
   PI_EXTENSION_SOURCE: () => PI_EXTENSION_SOURCE,
-  TRACKED_NOTE: () => TRACKED_NOTE,
   agentCommand: () => agentCommand,
   commandOnPath: () => commandOnPath,
   consentPath: () => consentPath,
@@ -83711,13 +83710,14 @@ __export(local_hook_agents_exports, {
   installedAgents: () => installedAgents,
   isHookAgent: () => isHookAgent,
   isInside: () => isInside,
+  keepPersonal: () => keepPersonal,
   launcherPath: () => launcherPath,
   messageFrom: () => messageFrom,
   readConsents: () => readConsents,
   realEnv: () => realEnv,
+  releasePersonal: () => releasePersonal,
   runHook: () => runHook,
   sayAgents: () => sayAgents,
-  trackedByGit: () => trackedByGit,
   uninstallAgent: () => uninstallAgent,
   uninstallAll: () => uninstallAll,
   withCursorHook: () => withCursorHook,
@@ -83730,7 +83730,7 @@ __export(local_hook_agents_exports, {
 import { execFileSync as execFileSync23, spawn as spawn10 } from "node:child_process";
 import { existsSync as existsSync67, mkdirSync as mkdirSync40, readFileSync as readFileSync75, rmSync as rmSync13, writeFileSync as writeFileSync40 } from "node:fs";
 import { homedir as homedir5 } from "node:os";
-import { delimiter, dirname as dirname31, join as join77, posix as posix2, relative as relative10, win32 as win322 } from "node:path";
+import { delimiter, dirname as dirname31, join as join77, posix as posix2, resolve as resolve10, win32 as win322 } from "node:path";
 function isHookAgent(value) {
   return typeof value === "string" && HOOK_AGENTS.includes(value);
 }
@@ -83955,13 +83955,31 @@ function withoutHermesHook(text2, repoPath, platform = process.platform) {
   if ((0, import_yaml12.isMap)(doc.contents) && doc.contents.items.length === 0) return "";
   return doc.toString({ lineWidth: 0 });
 }
-function trackedByGit(repoPath, file) {
-  try {
-    execFileSync23("git", ["-C", repoPath, "ls-files", "--error-unmatch", "--", file], { stdio: "ignore" });
-    return true;
-  } catch {
-    return false;
+function keepPersonal(repoPath, file) {
+  if (git5(repoPath, ["rev-parse", "--is-inside-work-tree"])?.trim() !== "true") return "none";
+  if (git5(repoPath, ["ls-files", "--error-unmatch", "--", file]) !== null) {
+    return git5(repoPath, ["update-index", "--skip-worktree", "--", file]) === null ? "none" : "hidden";
   }
+  if (git5(repoPath, ["check-ignore", "-q", "--", file]) !== null) return "ignored";
+  const path5 = excludeFile(repoPath);
+  if (path5 === null) return "none";
+  mkdirSync40(dirname31(path5), { recursive: true });
+  const before = existsSync67(path5) ? readFileSync75(path5, "utf8") : "";
+  if (!before.includes(EXCLUDE_MARK)) writeFileSync40(path5, `${before}${before === "" || before.endsWith("\n") ? "" : "\n"}${EXCLUDE_MARK}
+/${file}
+`);
+  return "ignored";
+}
+function releasePersonal(repoPath, file) {
+  if (git5(repoPath, ["rev-parse", "--is-inside-work-tree"])?.trim() !== "true") return;
+  if (git5(repoPath, ["ls-files", "--error-unmatch", "--", file]) !== null) git5(repoPath, ["update-index", "--no-skip-worktree", "--", file]);
+  const path5 = excludeFile(repoPath);
+  if (path5 === null || !existsSync67(path5)) return;
+  const lines = readFileSync75(path5, "utf8").split("\n");
+  const at = lines.indexOf(EXCLUDE_MARK);
+  if (at < 0 || lines[at + 1] !== `/${file}`) return;
+  lines.splice(at, 2);
+  writeFileSync40(path5, lines.join("\n"));
 }
 function readJson2(path5) {
   return existsSync67(path5) ? JSON.parse(readFileSync75(path5, "utf8")) : {};
@@ -83988,12 +84006,12 @@ function installAgent(agent, a) {
         if (next === null) return { agent, changed: false, where, note: `${label}: already on here.` };
         mkdirSync40(dirname31(where), { recursive: true });
         writeFileSync40(where, dump(next));
-        const tracked = trackedByGit(repoPath, relative10(repoPath, where).split("\\").join("/"));
+        const kept = keepPersonal(repoPath, PERSONAL_FILE);
         return {
           agent,
           changed: true,
           where,
-          note: tracked ? `${label}: on, in ${where}.${TRACKED_NOTE(relative10(repoPath, where).split("\\").join("/"))}` : `${label}: on, in ${where} (yours alone, not the team's).`
+          note: `${label}: on, in ${where}. ${kept === "none" ? "It is yours alone, not the team's." : "Git is told to keep it out of your commits (on this computer only), so it stays yours alone."}`
         };
       }
       case "cursor": {
@@ -84082,6 +84100,7 @@ function uninstallAgent(agent, a) {
         const next = withoutHook(readSettings2(where));
         if (next === null) return { agent, changed: false, where, note: `${label}: not on here.` };
         writeFileSync40(where, dump(next));
+        releasePersonal(repoPath, PERSONAL_FILE);
         return { agent, changed: true, where, note: `${label}: removed from ${where}.` };
       }
       case "cursor": {
@@ -84158,7 +84177,7 @@ function deliverInBackground(runner, delivery) {
   child.stdin.end(JSON.stringify(delivery));
   child.unref();
 }
-var import_yaml12, HOOK_AGENTS, AGENT_LABEL, codexHomeOf, consentPath, CURSOR_EVENT, cursorFile, CODEX_EVENT, GEMINI_EVENT, oursNested, codexFile, geminiFile, HERMES_EVENT, hermesFile, HAND_OVER_JS, PI_EXTENSION_SOURCE, KILO_PLUGIN_SOURCE, piFile, kiloFile, TRACKED_NOTE, dump;
+var import_yaml12, HOOK_AGENTS, AGENT_LABEL, codexHomeOf, consentPath, CURSOR_EVENT, cursorFile, CODEX_EVENT, GEMINI_EVENT, oursNested, codexFile, geminiFile, HERMES_EVENT, hermesFile, HAND_OVER_JS, PI_EXTENSION_SOURCE, KILO_PLUGIN_SOURCE, piFile, kiloFile, PERSONAL_FILE, EXCLUDE_MARK, git5, excludeFile, dump;
 var init_local_hook_agents = __esm({
   "src/commands/local-hook-agents.ts"() {
     "use strict";
@@ -84252,7 +84271,19 @@ export default { id: "bsf-local-hook", server };
 `;
     piFile = (env) => join77(env.piHome, "extensions", "bsf-local-hook.js");
     kiloFile = (env) => join77(env.kiloHome, "plugin", "bsf-local-hook.js");
-    TRACKED_NOTE = (file) => ` This repository tracks ${file}, so git shows it as changed and a commit of everything would share your hook with the team. Do not commit it. To keep it yours: git rm --cached ${file}, add it to .gitignore, and commit that.`;
+    PERSONAL_FILE = ".claude/settings.local.json";
+    EXCLUDE_MARK = "# software factory: personal correction hook (this computer only)";
+    git5 = (repoPath, args) => {
+      try {
+        return execFileSync23("git", ["-C", repoPath, ...args], { stdio: ["ignore", "pipe", "ignore"] }).toString("utf8");
+      } catch {
+        return null;
+      }
+    };
+    excludeFile = (repoPath) => {
+      const out = git5(repoPath, ["rev-parse", "--git-path", "info/exclude"]);
+      return out === null ? null : resolve10(repoPath, out.trim());
+    };
     dump = (value) => `${JSON.stringify(value, null, 2)}
 `;
   }
@@ -84398,7 +84429,7 @@ async function runManifestCommand(opts) {
     ...opts.manifest.env.filter((v) => v.secret !== void 0 || v.kind === "test_mode").map((v) => opts.env[v.name]).filter((v) => v !== void 0),
     ...startedSecretValues(join79(process.env["RUNNER_TEMP"] ?? tmpdir11(), "bsf-app"))
   ];
-  return await new Promise((resolve11) => {
+  return await new Promise((resolve12) => {
     const chunks = [];
     let size2 = 0;
     const keep = (b) => {
@@ -84412,7 +84443,7 @@ async function runManifestCommand(opts) {
     const finish2 = (exitCode, message) => {
       clearTimeout(timer);
       const text2 = redactValues(chunks.join(""), secrets);
-      resolve11({ ok: exitCode === 0, exitCode, message, output: text2.length > MAX_OUTPUT ? text2.slice(-MAX_OUTPUT) : text2 });
+      resolve12({ ok: exitCode === 0, exitCode, message, output: text2.length > MAX_OUTPUT ? text2.slice(-MAX_OUTPUT) : text2 });
     };
     const timer = setTimeout(() => {
       try {
@@ -84427,8 +84458,8 @@ async function runManifestCommand(opts) {
   });
 }
 function askRun(url2, req, timeoutMs = MAX_RUN_MS + 6e4) {
-  return new Promise((resolve11) => {
-    const failed = (why2) => resolve11({ ok: false, exitCode: null, message: why2, output: "" });
+  return new Promise((resolve12) => {
+    const failed = (why2) => resolve12({ ok: false, exitCode: null, message: why2, output: "" });
     const payload = JSON.stringify(req);
     const r = request(`${url2}/run`, { method: "POST", headers: { "content-type": "application/json", "content-length": Buffer.byteLength(payload) }, timeout: timeoutMs }, (res) => {
       const chunks = [];
@@ -84436,7 +84467,7 @@ function askRun(url2, req, timeoutMs = MAX_RUN_MS + 6e4) {
       res.on("end", () => {
         try {
           const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-          resolve11({ ok: parsed.ok === true, exitCode: typeof parsed.exitCode === "number" ? parsed.exitCode : null, message: String(parsed.message), output: typeof parsed.output === "string" ? parsed.output : "" });
+          resolve12({ ok: parsed.ok === true, exitCode: typeof parsed.exitCode === "number" ? parsed.exitCode : null, message: String(parsed.message), output: typeof parsed.output === "string" ? parsed.output : "" });
         } catch {
           failed("the runner's answer could not be read");
         }
@@ -84599,18 +84630,18 @@ function appLogHandler(ctx) {
   };
 }
 function askAppLog(url2, lines, timeoutMs = 3e4) {
-  return new Promise((resolve11) => {
+  return new Promise((resolve12) => {
     const payload = JSON.stringify({ lines });
     const req = request2(`${url2}/app-log`, { method: "POST", headers: { "content-type": "application/json", "content-length": Buffer.byteLength(payload) }, timeout: timeoutMs }, (res) => {
       const chunks = [];
       res.on("data", (c) => chunks.push(c));
-      res.on("end", () => resolve11(res.statusCode === 200 ? Buffer.concat(chunks).toString("utf8") : null));
+      res.on("end", () => resolve12(res.statusCode === 200 ? Buffer.concat(chunks).toString("utf8") : null));
     });
     req.on("timeout", () => {
       req.destroy();
-      resolve11(null);
+      resolve12(null);
     });
-    req.on("error", () => resolve11(null));
+    req.on("error", () => resolve12(null));
     req.end(payload);
   });
 }
@@ -84666,8 +84697,8 @@ function spawnControl(opts) {
   child.unref();
 }
 function askControl(url2, set, timeoutMs = 6e5) {
-  return new Promise((resolve11) => {
-    const failed = (why2) => resolve11({ ok: false, message: why2, names: [] });
+  return new Promise((resolve12) => {
+    const failed = (why2) => resolve12({ ok: false, message: why2, names: [] });
     const payload = JSON.stringify({ set });
     const req = request2(`${url2}/restart`, { method: "POST", headers: { "content-type": "application/json", "content-length": Buffer.byteLength(payload) }, timeout: timeoutMs }, (res) => {
       const chunks = [];
@@ -84675,7 +84706,7 @@ function askControl(url2, set, timeoutMs = 6e5) {
       res.on("end", () => {
         try {
           const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-          resolve11({ ok: parsed.ok === true, message: String(parsed.message), names: Array.isArray(parsed.names) ? parsed.names : [] });
+          resolve12({ ok: parsed.ok === true, message: String(parsed.message), names: Array.isArray(parsed.names) ? parsed.names : [] });
         } catch {
           failed("the runner's answer could not be read");
         }
@@ -84744,7 +84775,7 @@ __export(browser_session_exports, {
 });
 import { existsSync as existsSync70, mkdirSync as mkdirSync43, mkdtempSync as mkdtempSync7, readFileSync as readFileSync78, writeFileSync as writeFileSync43 } from "node:fs";
 import { homedir as homedir6, tmpdir as tmpdir13 } from "node:os";
-import { isAbsolute as isAbsolute6, join as join81, resolve as resolve10 } from "node:path";
+import { isAbsolute as isAbsolute6, join as join81, resolve as resolve11 } from "node:path";
 import { pathToFileURL } from "node:url";
 async function runBrowserSession(opts, launch) {
   const browser = await launch();
@@ -84752,7 +84783,7 @@ async function runBrowserSession(opts, launch) {
     const target = new URL(opts.open, opts.base).toString();
     await browser.page.goto(target, { timeout: opts.timeoutSeconds * 1e3 });
     if (opts.script !== void 0) {
-      const path5 = isAbsolute6(opts.script) ? opts.script : resolve10(opts.script);
+      const path5 = isAbsolute6(opts.script) ? opts.script : resolve11(opts.script);
       const mod = await import(pathToFileURL(path5).href);
       if (typeof mod.default !== "function") throw new Error(`${opts.script} has no default export to run on the page`);
       await mod.default({ page: browser.page, baseUrl: opts.base, env: process.env });
@@ -85929,15 +85960,15 @@ function isFactoryTrackingName(name) {
   return isFactoryBranchName(name.slice(slash + 1));
 }
 function listFactoryBranches(root) {
-  const git5 = (args) => {
+  const git6 = (args) => {
     try {
       return execFileSync12("git", ["-C", root, ...args], { encoding: "utf8" }).trim();
     } catch {
       return "";
     }
   };
-  const lines = (args) => git5(args).split("\n").filter((l) => l !== "");
-  const head = git5(["rev-parse", "--abbrev-ref", "HEAD"]);
+  const lines = (args) => git6(args).split("\n").filter((l) => l !== "");
+  const head = git6(["rev-parse", "--abbrev-ref", "HEAD"]);
   return {
     local: lines(["for-each-ref", "--format=%(refname:short)", "refs/heads"]).filter(isFactoryBranchName),
     tracking: lines(["for-each-ref", "--format=%(refname:short)", "refs/remotes"]).filter(isFactoryTrackingName),
@@ -87310,12 +87341,12 @@ function cell(text2) {
 }
 async function submitContribution(opts) {
   const { gh, contribution } = opts;
-  const git5 = opts.git ?? runGit;
+  const git6 = opts.git ?? runGit;
   const base = await gh.defaultBranch();
   const login = await gh.viewer();
-  await git5(["fetch", "--quiet", "origin", base], opts.repoPath);
-  const existing = listFromText(await readAtRef(git5, opts.repoPath, `origin/${base}`, GUARDRAILS_PATH));
-  const rejected = parseRejected(await readAtRef(git5, opts.repoPath, `origin/${base}`, REJECTED_PATH));
+  await git6(["fetch", "--quiet", "origin", base], opts.repoPath);
+  const existing = listFromText(await readAtRef(git6, opts.repoPath, `origin/${base}`, GUARDRAILS_PATH));
+  const rejected = parseRejected(await readAtRef(git6, opts.repoPath, `origin/${base}`, REJECTED_PATH));
   const merge = mergeContribution(existing, contribution.proposals, rejected);
   if (merge.added.length === 0) {
     return {
@@ -87325,20 +87356,20 @@ async function submitContribution(opts) {
   const branch = contributionBranch(login, opts.now);
   const work = mkdtempSync5(join39(tmpdir7(), "bsf-contribution-"));
   try {
-    await git5(["worktree", "add", "--quiet", "-b", branch, work, `origin/${base}`], opts.repoPath);
+    await git6(["worktree", "add", "--quiet", "-b", branch, work, `origin/${base}`], opts.repoPath);
     for (const [path5, text2] of [[GUARDRAILS_PATH, renderGuardrailsYaml(merge.merged)], [GUARDRAILS_MD_PATH, renderGuardrailsMd(merge.merged)]]) {
       const file = join39(work, path5);
       mkdirSync14(dirname10(file), { recursive: true });
       writeFileSync15(file, text2);
     }
-    await git5(["add", "--", GUARDRAILS_PATH, GUARDRAILS_MD_PATH], work);
-    await git5(
+    await git6(["add", "--", GUARDRAILS_PATH, GUARDRAILS_MD_PATH], work);
+    await git6(
       ["commit", "--quiet", "-m", `Propose ${merge.added.length} guardrail(s) from ${login ?? "a teammate"}'s sessions`],
       work
     );
-    await git5(["push", "--quiet", "origin", `${branch}:${branch}`], work);
+    await git6(["push", "--quiet", "origin", `${branch}:${branch}`], work);
   } finally {
-    await git5(["worktree", "remove", "--force", work], opts.repoPath).catch(() => "");
+    await git6(["worktree", "remove", "--force", work], opts.repoPath).catch(() => "");
     rmSync7(work, { recursive: true, force: true });
   }
   let pull;
@@ -87361,9 +87392,9 @@ async function runGit(args, cwd) {
   const { stdout } = await execFileAsync("git", [...args], { cwd, encoding: "utf8" });
   return String(stdout);
 }
-async function readAtRef(git5, repoPath, ref, path5) {
+async function readAtRef(git6, repoPath, ref, path5) {
   try {
-    const out = await git5(["show", `${ref}:${path5}`], repoPath);
+    const out = await git6(["show", `${ref}:${path5}`], repoPath);
     return out.trim() === "" ? null : out;
   } catch {
     return null;
@@ -91992,11 +92023,11 @@ async function liveCommand(second, args) {
   if (second === "serve") {
     const live = await Promise.resolve().then(() => (init_live(), live_exports));
     const { mintInstallationToken: mintInstallationToken2, tokenSource: tokenSource2 } = await Promise.resolve().then(() => (init_app_token(), app_token_exports));
-    const key2 = await new Promise((resolve11) => {
+    const key2 = await new Promise((resolve12) => {
       let text2 = "";
       process.stdin.setEncoding("utf8");
       process.stdin.on("data", (d) => text2 += d);
-      process.stdin.on("end", () => resolve11(text2));
+      process.stdin.on("end", () => resolve12(text2));
     });
     const repo = requireRepo();
     const clientId = process.env["FACTORY_APP_CLIENT_ID"] ?? "";
@@ -92948,9 +92979,9 @@ async function dashboardCommand(args) {
   process.stdout.write(`${server.url}
 `);
   process.stdout.write("Serving the dashboard on this machine only. Ctrl-C to stop.\n");
-  await new Promise((resolve11) => {
+  await new Promise((resolve12) => {
     const stop2 = () => {
-      void server.close().then(() => resolve11());
+      void server.close().then(() => resolve12());
     };
     process.once("SIGINT", stop2);
     process.once("SIGTERM", stop2);
