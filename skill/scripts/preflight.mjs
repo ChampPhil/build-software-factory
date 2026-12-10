@@ -12,7 +12,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { LANGUAGES, SUPPORTED_LANGUAGES_TEXT } from "./languages.mjs";
+import { LANGUAGES } from "./languages.mjs";
 
 function parseArgs(argv) {
   const args = { json: false, skipDocker: false };
@@ -327,17 +327,17 @@ function walk(dir, depth, counts, budget = { files: 4000 }) {
 }
 
 function checkLanguage() {
+  // The list of languages only chooses which ready-made rule packs to offer.
+  // A repository in any other language is set up the same way, so nothing
+  // here can fail preflight.
   const langs = detectLanguages();
-  if (langs.length === 0) {
-    record(
-      "language",
-      false,
-      "no supported language detected",
-      `supported: ${SUPPORTED_LANGUAGES_TEXT}`,
-    );
-    return [];
-  }
-  record("language", true, `detected: ${langs.join(", ")}`);
+  record(
+    "language",
+    true,
+    langs.length > 0
+      ? `detected: ${langs.join(", ")}`
+      : "no language with a ready-made rule pack was found; setup goes on and writes the rules from the repository itself",
+  );
   return langs;
 }
 

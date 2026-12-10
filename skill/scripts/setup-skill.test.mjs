@@ -24,7 +24,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { readdirSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { LANGUAGES, SUPPORTED_LANGUAGES_TEXT } from "./languages.mjs";
 import { APP_NAME_MAX, appName, repoShortLabel, waitForInstall } from "./create-app.mjs";
 import { JOB_LINES, nextLine, pickRun, SPEAK_EVERY_MS, stoppedIssueForThisRun } from "./progress.mjs";
@@ -205,4 +208,19 @@ test("preflight names a language for every rule pack, and nothing else", () => {
   for (const label of ["JavaScript", "TypeScript", "Python", "Go", "Rust", "Ruby", "Java", "C#", "PHP", "Kotlin", "Swift", "C", "C++", "Scala", "Elixir", "Dart", "shell"]) {
     assert.ok(SUPPORTED_LANGUAGES_TEXT.split(", ").includes(label), label);
   }
+});
+
+test("preflight does not refuse a repository whose language has no ready-made rule pack", () => {
+  const dir = mkdtempSync(join(tmpdir(), "bsf-lang-"));
+  writeFileSync(join(dir, "main.zig"), "pub fn main() void {}\n");
+  let out;
+  try {
+    out = execFileSync(process.execPath, [new URL("./preflight.mjs", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"), "--json", "--skip-docker"], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  } catch (err) {
+    out = err.stdout; // other checks may fail in a bare folder; only the language one matters here
+  }
+  const language = JSON.parse(out).checks.find((c) => c.id === "language");
+  assert.equal(language.ok, true);
+  assert.match(language.detail, /no language with a ready-made rule pack/);
+  assert.equal(language.fix, undefined);
 });
