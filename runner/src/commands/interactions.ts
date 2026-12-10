@@ -70,11 +70,18 @@ export function countInteractions(input: InteractionInput): Interactions {
 export async function fetchInteractions(opts: {
   readonly gh: GitHub;
   readonly pr: number;
-  readonly prAuthor: string;
+  /** The PR author's login when the caller knows it; otherwise it is read from the PR itself. */
+  readonly prAuthor?: unknown;
   readonly appLogins: readonly string[];
 }): Promise<Interactions | null> {
   const base = `repos/${opts.gh.repo}`;
   try {
+    // Callers once passed the run's `actor`, which is an object (kind, harness), not a login, so every
+    // merge failed here and showed "not measured". The PR says who opened it.
+    const prAuthor =
+      typeof opts.prAuthor === "string" && opts.prAuthor !== ""
+        ? opts.prAuthor
+        : ((await opts.gh.get<{ user?: { login?: string } | null }>(`${base}/pulls/${opts.pr}`)).user?.login ?? "");
     const [issueComments, reviewComments, reviews, commits] = await Promise.all([
       opts.gh.get<InteractionInput["issueComments"]>(`${base}/issues/${opts.pr}/comments?per_page=100`, {
         paginate: true,
@@ -94,7 +101,7 @@ export async function fetchInteractions(opts: {
       reviewComments,
       reviews,
       commits,
-      prAuthor: opts.prAuthor,
+      prAuthor,
       appLogins: opts.appLogins,
     });
   } catch {

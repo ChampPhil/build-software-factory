@@ -129,6 +129,19 @@ describe("fetchInteractions", () => {
     expect(asked).toHaveLength(4);
   });
 
+  it("reads the PR's author from the PR when the caller has only the run's actor object (a merge showed 'not measured' for this)", async () => {
+    const gh = {
+      repo: "owner/repo",
+      get: async (path: string) => {
+        if (/\/pulls\/4$/.test(path)) return { user: { login: "factory-app[bot]" } };
+        if (path.includes("/issues/")) return [user("factory-app[bot]")];
+        return [];
+      },
+    };
+    const r = await fetchInteractions({ gh: gh as never, pr: 4, prAuthor: { kind: "agent", harness: "claude-code" }, appLogins: [] });
+    expect(r).toEqual({ comments: 0, change_requests: 0, human_commits: 0, total: 0 });
+  });
+
   it("returns null rather than throwing, so a metric never fails a merge", async () => {
     const gh = {
       repo: "owner/repo",
