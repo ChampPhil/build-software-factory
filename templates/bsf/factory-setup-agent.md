@@ -425,8 +425,9 @@ report has something wrong or left undone, put it in `problems`: `what`,
 
 ## How a failed boot is repaired
 
-For a repair, first read `.factory/sandbox/research.md` and keep its findings.
-Then write `from_research` in the manifest: one entry for each finding in its
+Before you write the recipe, read the researcher's file: `/tmp/gh-aw/agent/bsf/setup/research.md`
+when it is there, else `.factory/sandbox/research.md`. Keep its findings and leave
+the file where it is: it is saved with your round. Then write `from_research` in the manifest: one entry for each finding in its
 sections 2 to 5, `{ "finding", "status", "why" }`. `status` is `followed` when
 the recipe does what the finding says, or `differs` when it does not, and `why`
 says why.
