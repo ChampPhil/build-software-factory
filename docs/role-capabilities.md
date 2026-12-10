@@ -26,6 +26,7 @@ does not declare, or declares anything it does not provide.
 | `factory-role-verifier-host` | yes | yes | yes | · |
 | `factory-role-verifier` | yes | yes | yes | · |
 | `factory-setup-agent` | · | · | · | · |
+| `factory-setup-researcher` | · | · | · | · |
 | `factory-setup-walkthrough` | yes | yes | · | · |
 
 Triage decides with no app or browser (`factory-role-triage-light`). The

@@ -82,7 +82,7 @@ import { fileURLToPath } from "node:url";
  * and can be tested without a model.
  */
 
-const VERSION = "2.0.3";
+const VERSION = "2.0.4";
 
 const USAGE = `bsf ${VERSION} — Build Software Factory runner
 

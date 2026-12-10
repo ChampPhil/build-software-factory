@@ -85,9 +85,45 @@ jobs:
         if: steps.go.outputs.ready == 'true'
         run: bsf models
 
+  # Before anything is written, one agent finds out how the product already
+  # runs and saves it as research.md. On a repair it researches only what the
+  # sandbox report names as missing, and adds to the research already kept.
+  research:
+    name: Research how the product runs
+    needs: plan
+    if: needs.plan.outputs.ready == 'true'
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      id-token: write
+      issues: write
+      pull-requests: write
+    uses: ./.github/workflows/factory-setup-researcher.lock.yml
+    with:
+      budget_key: ${{ github.run_id }}-${{ github.run_attempt }}-research
+      model: ${{ needs.plan.outputs.model_builder }}
+      amend: ${{ needs.plan.outputs.amend || needs.plan.outputs.amend_short }}
+    secrets:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+      COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+
+  research-budget:
+    needs: research
+    if: always()
+    permissions:
+      contents: read
+    uses: ./.github/workflows/factory-budget-settle.yml
+    with:
+      key: ${{ github.run_id }}-${{ github.run_attempt }}-research
+      ran: ${{ needs.research.result == 'skipped' && 'false' || 'true' }}
+    secrets:
+      FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+
   writer:
     name: Write the recipe
-    needs: plan
+    needs: [plan, research, research-budget]
     if: needs.plan.outputs.ready == 'true'
     permissions:
       actions: read
