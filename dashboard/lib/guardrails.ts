@@ -172,8 +172,8 @@ export function parseAudit(raw: unknown): GardenAudit | null {
 }
 
 /** The audit as one plain sentence and the numbers behind it. `null` audit means it has not run yet. */
-export function auditSummary(audit: GardenAudit | null): { readonly said: string; readonly files: number; readonly current: number; readonly parts: number } {
-  if (audit === null) return { said: "Not yet audited. The first check of the whole codebase runs with the next night's upkeep.", files: 0, current: 0, parts: 0 };
+export function auditSummary(audit: GardenAudit | null): { readonly said: string; readonly files: number; readonly current: number; readonly parts: number; readonly partNames: readonly string[] } {
+  if (audit === null) return { said: "Not yet audited. The first check of the whole codebase runs with the next night's upkeep.", files: 0, current: 0, parts: 0, partNames: [] };
   const paths = Object.keys(audit.files);
   // Each file's own list_version covers only the rules that apply to that file, so it is never equal to the whole list's. The run that wrote the record counted what is still waiting.
   const behind = Math.min(paths.length, audit.filesBehind ?? 0);
@@ -185,5 +185,5 @@ export function auditSummary(audit: GardenAudit | null): { readonly said: string
       : behind === 0
         ? `All ${paths.length} files were checked against today's list${at}.`
         : `${current} of ${paths.length} files were checked against today's list${at}. ${behind} ${behind === 1 ? "is" : "are"} waiting for the next pass.`;
-  return { said, files: paths.length, current, parts: Object.keys(audit.parts).length };
+  return { said, files: paths.length, current, parts: Object.keys(audit.parts).length, partNames: Object.keys(audit.parts) };
 }

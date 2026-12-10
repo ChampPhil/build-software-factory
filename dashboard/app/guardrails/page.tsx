@@ -146,7 +146,7 @@ export default function Guardrails() {
           <section>
             <h2 className="sect">Last check of the whole codebase</h2>
             <p className={audit === null ? "muted" : ""}>{checked.said}</p>
-            {audit !== null && checked.parts > 0 && <p className="muted small">{plural(checked.parts, "part")} of the app {checked.parts === 1 ? "was" : "were"} also tried by using it.</p>}
+            {audit !== null && checked.parts > 0 && <p className="muted small">Also tried by using the app, as the guardrails that need it describe: {checked.partNames.join(", ")}.</p>}
           </section>
 
           <section>
