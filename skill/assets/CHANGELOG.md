@@ -4,6 +4,11 @@ Dates are the day the work landed on `main`. Each release lists the schema
 versions the runner reads and writes, because that changelog is what a user
 sees in their upgrade pull request.
 
+## v2.0.11
+
+- A guardrail the hardener added with its own script was never run on changes. Only the checks declared in the sandbox ran, so the new rule passed every pull request, and the 40 old cases recorded for it showed up as "down by 40". Found by hardening a real repository. The static run (used by setup, the gate and the nightly check) now runs every active `script` rule's command on the files in its scope. A file it fails on is one violation. A `script` rule with no command is reported as unable to run instead of being skipped.
+- The hardener is told to record old cases with `bsf guardrails record`, so the gate and the record count the same way.
+
 ## v2.0.10
 
 - The Guardrails page said "1 part of the app was also tried by using it" without saying which part. It now names the parts the guardrails that need the app were tried on.

@@ -60,7 +60,7 @@ export const runCommand: Run = (command, cwd, limitS) =>
       const e = err as (NodeJS.ErrnoException & { killed?: boolean; code?: number | string }) | null;
       const timedOut = e !== null && e.killed === true;
       const code = e === null ? 0 : typeof e.code === "number" ? e.code : 1;
-      resolve({ code, timedOut, output: `${stdout}${stderr}`.slice(-2000) });
+      resolve({ code, timedOut, output: `${stdout}${stderr}`.slice(-200_000) });
     });
   });
 

@@ -112,7 +112,7 @@ and `good` examples. A rule a tool does not already have as a ready-made rule
 pack needs no pack: give the `tool` a `command` instead, with `{file}` for the
 example and `{root}` for the repository (the examples are proved in a scratch
 folder, so a command that needs the repository's own config uses `{root}`).
-The command must exit non-zero on the bad example and 0 on the good one. Write the rule into the tool's own config. Extend the tool
+The command must exit non-zero on the bad example and 0 on the good one. A rule no named tool runs has the tool `script`: the factory runs its command on every file in the rule's scope on every change, and a file it fails on counts as one violation. A `script` rule with no command is an error, because nothing would run it. Write the rule into the tool's own config. Extend the tool
 the repo already runs. For a rule no tool has, write a small check under
 `.factory/guardrails/checks/` that reports in the tool format the gates read,
 or a semgrep rule under `.factory/guardrails/semgrep/`. Write the pack's

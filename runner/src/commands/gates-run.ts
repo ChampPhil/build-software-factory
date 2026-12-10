@@ -23,6 +23,7 @@ import {
 } from "../lib/tools.js";
 import type { SandboxManifest, StaticCheck } from "./sandbox.js";
 import { comparisonRefs } from "../lib/default-branch.js";
+import { runDeclaredGuardrails } from "./guardrails-run.js";
 
 /**
  * Gate 1 (static) and Gate 2 (coverage), wired to the repo's own tools.
@@ -138,7 +139,8 @@ const SEMGREP_RULES_DIR = ".factory/guardrails/semgrep";
 
 /**
  * Every static check the sandbox record declares, run once: what the gate
- * judges and what setup baselines. Nothing is found by looking for a tool's
+ * judges and what setup baselines, plus the command each active static
+ * guardrail declares for itself. Nothing is found by looking for a tool's
  * files: a check that is not declared does not run.
  */
 export async function runStaticTools(
@@ -163,6 +165,10 @@ export async function runStaticTools(
     if (r.unavailable) unavailable.push({ tool: "semgrep", detail: r.detail, configured: true });
     else results.push(r);
   }
+  // A static guardrail that names its own command is run by that command, so a rule added after setup is enforced and not only written down.
+  const own = await runDeclaredGuardrails(root);
+  results.push(...own.results);
+  for (const u of own.unavailable) unavailable.push({ ...u, configured: true });
   return { results, unavailable };
 }
 
