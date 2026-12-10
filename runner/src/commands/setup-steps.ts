@@ -59,6 +59,7 @@ import {
   BUDGET_REFUSED, SETUP_RECORD_PATH, STEP_WORKFLOW, noteFailure, noteSuccess, readRecord, statusLines,
   type Failure, type SetupRecord, type SetupStage, type SetupStep,
 } from "./setup-record.js";
+import { checkResearch } from "./research-check.js";
 import { acceptRound, focusOf, savedJourneys, type Focus } from "./setup-round.js";
 import type { Journey } from "./setup-shapes.js";
 import type { SetupWorld } from "./setup-world.js";
@@ -692,6 +693,11 @@ export async function bootStep(world: SetupWorld): Promise<number> {
   const manifest = join(stateDir, "manifest.json");
   if (!existsSync(manifest)) {
     return failStep(world, { step: "boot", code: "missing-file", detail: "No recipe is saved on the setup branch, so there is nothing to boot." }, "recipe");
+  }
+  // No boot starts on research nobody has read.
+  const unread = checkResearch(join(stateDir, "research.md"), manifest);
+  if (unread.problems.length > 0) {
+    return failStep(world, { step: "boot", code: "research-unread", detail: unread.problems.join("\n") }, "recipe");
   }
   const sha = createHash("sha256").update(readFileSync(manifest)).digest("hex");
   const secrets = await world.bsf(["sandbox", "secrets", "--file", manifest]);

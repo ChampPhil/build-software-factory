@@ -21,6 +21,7 @@ import { spawnSyncPortable } from "../lib/portable-spawn.js";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createHash } from "node:crypto";
+import { checkResearch } from "./research-check.js";
 import { formatEgress, readDeniedHostsFile } from "./egress.js";
 import { formatPhases, type TrialReport } from "./sandbox.js";
 import { manifestEvidence } from "./sandbox-cli.js";
@@ -415,6 +416,12 @@ export async function runLocalBoot(root: string, opts: LocalBootOptions, world: 
   const remote = git("rev-parse", `origin/${branch}`);
   if (remote.status !== 0 || remote.stdout.trim() !== head) {
     world.log(`refusing to boot: ${branch} at ${head.slice(0, 7)} is not what origin has; push it first (git push origin ${branch}).`, true);
+    return 1;
+  }
+  // No boot starts on research nobody has read: the sandbox record must answer each finding.
+  const unread = checkResearch(join(root, ".factory/sandbox/research.md"), join(root, ".factory/sandbox/manifest.json"));
+  if (unread.problems.length > 0) {
+    world.log(`refusing to boot: the research is not ready to build on, so no boot was dispatched:\n${unread.problems.map((p) => `- ${p}`).join("\n")}`, true);
     return 1;
   }
   for (const args of [["sandbox", "check"], ["sandbox", "secrets", "--file", ".factory/sandbox/manifest.json"]]) {

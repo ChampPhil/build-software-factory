@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { withResearch } from "./helpers/research-fixture.js";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -169,8 +170,8 @@ function writeRound(dir: string, files: Record<string, string>): void {
   mkdirSync(dir, { recursive: true });
   // A recipe round carries the report the setup PR shows; the check refuses a round without one.
   const withReport = "manifest.json" in files && !("report/report.json" in files)
-    ? { ...files, "report/report.json": JSON.stringify({ schema: "pr-report/2", summary: ["s"], blocks: [] }) }
-    : files;
+    ? { ...withResearch(files), "report/report.json": JSON.stringify({ schema: "pr-report/2", summary: ["s"], blocks: [] }) }
+    : withResearch(files);
   for (const [name, body] of Object.entries(withReport)) {
     const path = join(dir, name);
     mkdirSync(join(path, ".."), { recursive: true });

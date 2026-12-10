@@ -102,6 +102,20 @@
         "null"
       ]
     },
+    "from_research": {
+      "description": "One line for each finding in the research file's sections 2 to 5: whether the builder followed it or differs, and why.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["finding", "status", "why"],
+        "additionalProperties": false,
+        "properties": {
+          "finding": { "type": "string", "minLength": 1 },
+          "status": { "enum": ["followed", "differs"] },
+          "why": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
     "app_ports": {
       "description": "Additional loopback ports started inside commands.run alongside app_url (for multi-process apps such as a web frontend on 3000 and an API server on 8000).",
       "type": "array",
