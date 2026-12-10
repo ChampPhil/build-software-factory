@@ -3,6 +3,15 @@ import { activeOf, type GuardrailList } from "../lib/guardrails.js";
 import { unallowed, type EgressReport } from "./egress.js";
 import { isAbsolute, relative, resolve } from "node:path";
 
+/** The kinds of proof file the evidence record knows. */
+export const PROOF_KINDS = ["screenshot", "recording", "capture", "query_result", "log", "report"] as const;
+
+/** One proof file a journey saved: what kind it is and where it is, relative to the walkthrough folder. */
+export interface JourneyProof {
+  readonly kind: (typeof PROOF_KINDS)[number];
+  readonly file: string;
+}
+
 /**
  * Outcome recorded for a single user journey exercised by the Stage 2
  * Playwright AI walkthrough during setup boot.
@@ -16,6 +25,7 @@ import { isAbsolute, relative, resolve } from "node:path";
  * @property steps_taken Ordered list of browser actions performed for this journey.
  * @property observed Plain-English description of the UI state and side effects seen.
  * @property screenshot Relative path (inside the walkthrough artifact dir) to a non-empty screenshot PNG, or null when a journey has no UI.
+ * @property proof One proof file of any kind the evidence record knows, for a way that is not proved by a screenshot.
  * @property error Failure diagnosis when `ok` is false, otherwise null.
  */
 export interface WalkthroughJourney {
@@ -25,6 +35,7 @@ export interface WalkthroughJourney {
   readonly steps_taken: readonly string[];
   readonly observed: string;
   readonly screenshot: string | null;
+  readonly proof?: JourneyProof | null;
   readonly error: string | null;
   /**
    * The manifest's `capabilities.not_exercised` item (its `what`, word for
@@ -178,6 +189,10 @@ export interface WalkthroughEvidence {
   readonly notExercised?: readonly string[];
   /** The runtime checks that must each have an answer. None when the list has no runtime check. */
   readonly runtimeChecks?: readonly ExpectedRuntimeCheck[];
+  /** False when no way of using the product is proved by a screenshot. Absent means true, as a website needs one. */
+  readonly screenshotRequired?: boolean;
+  /** False when no way of using the product has an address: the request log and the firewall log are then not read. Absent means true. */
+  readonly hasAddress?: boolean;
 }
 
 /**
@@ -289,6 +304,7 @@ export function walkthroughTemplate(journeys: readonly string[], runtimeChecks: 
       steps_taken: ["FILL IN"],
       observed: "FILL IN",
       screenshot: null,
+      proof: null,
       error: "FILL IN, or null when the journey passed",
     })),
   };
@@ -406,6 +422,13 @@ export function validateWalkthroughReport(raw: unknown, artifactDir: string, evi
       const observed = typeof j["observed"] === "string" ? j["observed"].trim() : null;
       const screenshot =
         j["screenshot"] === null || typeof j["screenshot"] === "string" ? j["screenshot"] : undefined;
+      const rawProof = j["proof"];
+      const proofOk =
+        rawProof === undefined || rawProof === null ||
+        (typeof rawProof === "object" && !Array.isArray(rawProof) &&
+          (PROOF_KINDS as readonly unknown[]).includes((rawProof as Record<string, unknown>)["kind"]) &&
+          typeof (rawProof as Record<string, unknown>)["file"] === "string" && ((rawProof as Record<string, unknown>)["file"] as string).trim() !== "");
+      const proof: JourneyProof | null = proofOk && rawProof !== undefined && rawProof !== null ? (rawProof as JourneyProof) : null;
       const error = j["error"] === null || typeof j["error"] === "string" ? j["error"] : undefined;
       const notExercised = j["not_exercised"];
       if (notExercised !== undefined && notExercised !== null && (typeof notExercised !== "string" || notExercised.trim() === "")) {
@@ -424,6 +447,9 @@ export function validateWalkthroughReport(raw: unknown, artifactDir: string, evi
       if (screenshot === undefined) {
         errors.push(`journeys[${index}].screenshot must be a relative path string or null`);
       }
+      if (!proofOk) {
+        errors.push(`journeys[${index}].proof must be null, or {"kind": one of ${PROOF_KINDS.join(", ")}, "file": a relative path}`);
+      }
       if (error === undefined) {
         errors.push(`journeys[${index}].error must be a string or null`);
       }
@@ -436,6 +462,7 @@ export function validateWalkthroughReport(raw: unknown, artifactDir: string, evi
         observed !== null &&
         observed !== "" &&
         screenshot !== undefined &&
+        proofOk &&
         error !== undefined
       ) {
         journeys.push({
@@ -445,6 +472,7 @@ export function validateWalkthroughReport(raw: unknown, artifactDir: string, evi
           steps_taken: stepsTaken,
           observed,
           screenshot,
+          ...(proof === null ? {} : { proof }),
           error,
           ...(typeof notExercised === "string" && notExercised.trim() !== "" ? { not_exercised: notExercised.trim() } : {}),
         });
@@ -556,7 +584,9 @@ export function validateWalkthroughReport(raw: unknown, artifactDir: string, evi
   // lists are checked against it. A console error is the agent's to report,
   // since only the browser sees it, and like a recorded failure it needs a
   // line saying what the person sees; it is not fatal by being listed.
-  const { fatal, toAccount } = recordedItems(evidence, report.console_errors);
+  // A product with no address has no request log and no firewall log to read.
+  const recorded = evidence.hasAddress === false ? { ...evidence, requests: null, egress: null } : evidence;
+  const { fatal, toAccount } = recordedItems(recorded, report.console_errors);
   for (const key of fatal) {
     errors.push(`the app failed a request the page needs (from the request log): ${key}`);
   }
@@ -570,6 +600,7 @@ export function validateWalkthroughReport(raw: unknown, artifactDir: string, evi
   const advisories: string[] = gaps.length > 0 ? [`fidelity audit found backend/sandbox gap(s) (${gaps.length}): ${gaps.join(" | ")}`] : [];
   const declaredWhat = new Map((evidence.notExercised ?? []).map((n) => [n.trim().toLowerCase(), n.trim()]));
   let validScreenshots = 0;
+  let validProofs = 0;
   for (const j of report.journeys) {
     if (j.not_exercised !== undefined) {
       // Only what the recipe declares: an agent cannot excuse a failure by naming its own reason.
@@ -584,6 +615,19 @@ export function validateWalkthroughReport(raw: unknown, artifactDir: string, evi
     } else if (!j.ok) {
       errors.push(`journey "${j.name}" failed: ${j.error ?? j.observed}`);
     }
+    if (j.proof !== undefined && j.proof !== null) {
+      const full = safeArtifactPath(artifactDir, j.proof.file);
+      if (full === null) {
+        errors.push(`journey "${j.name}" proof file path escapes the folder: ${j.proof.file}`);
+      } else if (!existsSync(full)) {
+        errors.push(`journey "${j.name}" proof file not found: ${j.proof.file}`);
+      } else if (!statSync(full).isFile() || statSync(full).size === 0) {
+        errors.push(`journey "${j.name}" proof file is empty: ${j.proof.file}`);
+      } else {
+        validProofs += 1;
+        if (j.proof.kind === "screenshot") validScreenshots += 1;
+      }
+    }
     if (j.screenshot !== null) {
       const full = safeArtifactPath(artifactDir, j.screenshot);
       if (full === null) {
@@ -596,6 +640,7 @@ export function validateWalkthroughReport(raw: unknown, artifactDir: string, evi
           errors.push(`journey "${j.name}" screenshot file is empty: ${j.screenshot}`);
         } else {
           validScreenshots += 1;
+          validProofs += 1;
         }
       }
     }
@@ -626,7 +671,9 @@ export function validateWalkthroughReport(raw: unknown, artifactDir: string, evi
       }
     }
   }
-  if (validScreenshots === 0) {
+  if (evidence.screenshotRequired === false) {
+    if (validProofs === 0) errors.push("walkthrough recorded no proof file on disk: save one file that shows what the product did (a screenshot, a recording, a capture, a query result, a log or a report)");
+  } else if (validScreenshots === 0) {
     errors.push("walkthrough recorded zero valid screenshot files on disk");
   }
   if (!report.journeys.some((j) => j.ok)) {
@@ -683,7 +730,7 @@ export function formatWalkthroughResult(result: WalkthroughCheckResult): string 
   if (result.ok && result.report !== null) {
     const lines = [
       `walkthrough passed: ${result.report.journeys.length} journey(s) verified — ${result.report.summary}`,
-      ...result.report.journeys.map((j) => `  [ok] ${j.name} (${j.screenshot ?? "no screenshot"}): ${j.observed}`),
+      ...result.report.journeys.map((j) => `  [ok] ${j.name} (${j.screenshot ?? j.proof?.file ?? "no proof file"}): ${j.observed}`),
       ...(result.report.runtime_checks ?? []).map((r) => `  [${r.answer}] runtime check ${r.id} on ${r.part}: ${r.seen}`),
       ...(result.advisories ?? []).map((a) => `  noticed (does not decide the verdict): ${a}`),
     ];

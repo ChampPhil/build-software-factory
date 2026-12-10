@@ -15,6 +15,7 @@
  * to the few lines that are about that app.
  */
 
+import { waysOf } from "../lib/ways.js";
 import { spawnSyncPortable } from "../lib/portable-spawn.js";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -193,14 +194,14 @@ export async function browserCommand(
   let base = typeof args["base"] === "string" ? args["base"] : (process.env["BSF_APP_URL"] ?? "");
   if (base === "") {
     try {
-      const m = JSON.parse(readFileSync(".factory/sandbox/manifest.json", "utf8")) as { app_url?: string | null };
-      base = m.app_url ?? "";
+      const m = JSON.parse(readFileSync(".factory/sandbox/manifest.json", "utf8")) as Parameters<typeof waysOf>[0];
+      base = m.app_url ?? waysOf(m).find((w) => w.address !== null)?.address ?? "";
     } catch {
       /* no manifest here */
     }
   }
   if (base === "") {
-    write("no --base, and no app_url in .factory/sandbox/manifest.json to open the path against", true);
+    write("no --base, and no web address in .factory/sandbox/manifest.json to open the path against", true);
     return 2;
   }
   const timeout = Number(args["timeout"] ?? 60);

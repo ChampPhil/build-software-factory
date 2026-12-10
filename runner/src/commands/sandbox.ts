@@ -17,6 +17,7 @@ import { SUPERVISOR_SOURCE } from "./supervisor-source.js";
 import { HTTP_FORWARD_SOURCE } from "./http-forward-source.js";
 import { bootProblems, namesFromBootLog } from "./boot-checks.js";
 import type { CachedStep } from "./command-cache.js";
+import { serverOf, waysOf } from "../lib/ways.js";
 import { plainRun, since, StepRunner, tailOf, type Phase, type StepName, type StepOutcome } from "./step-runner.js";
 
 export { tailOf, type StepAttempt, type StepOutcome, type Phase } from "./step-runner.js";
@@ -49,7 +50,14 @@ export interface SandboxManifest {
   };
   /** Globs for the UI's files; a product-work PR touching one needs a video (fix 28). */
   readonly ui_paths?: readonly string[];
-  readonly coverage_report?: { readonly path: string; readonly format: "lcov" | "cobertura" | "istanbul-summary" };
+  /** `convert`: a command that turns a tool's own report into one of the three formats, for a tool that writes none of them. */
+  readonly coverage_report?: { readonly path: string; readonly format: "lcov" | "cobertura" | "istanbul-summary"; readonly convert?: string };
+  /** How people or programs use the product, in a form that fits any product (2.0.4). A record with only `app_url` is read as one web way. */
+  readonly use?: SandboxUse;
+  /** One line per finding in the research file: followed, or differs and why (2.0.4). */
+  readonly from_research?: readonly { readonly finding: string; readonly status: "followed" | "differs"; readonly why: string }[];
+  /** Home-folder download caches, added to the built-in defaults (2.0.4). */
+  readonly download_caches?: readonly string[];
   readonly static_checks?: readonly StaticCheck[];
   readonly app_url?: string | null;
   readonly app_ports?: readonly number[];
@@ -118,13 +126,42 @@ export interface Probe {
   readonly expect_text?: string;
 }
 
-/** A checker the repo's own toolchain runs, declared by setup, writing SARIF. */
+/** A checker the repo's own toolchain runs, declared by setup, writing a report. */
 export interface StaticCheck {
   readonly name: string;
   readonly command: string;
+  /** Where the report is written. */
   readonly sarif: string;
+  /** How to read the report: "sarif" (the default) or the name of a built-in reader. */
+  readonly reader?: string;
+  /** The checker's own config files, so the policy protects them. */
+  readonly config?: readonly string[];
+  /** Where this checker's "ignore this" entries live: a file, or a pattern for in-code markers. */
+  readonly ignores?: { readonly file?: string; readonly pattern?: string };
   readonly why?: string;
 }
+
+/** One way the product is used: a command line, a web page, a desktop window, a job. */
+export interface SandboxWay {
+  readonly name: string;
+  /** Command that starts it, or null when nothing needs starting. */
+  readonly start: string | null;
+  /** Command that exits 0 once it can be used, or null when it is always ready. */
+  readonly ready_when: string | null;
+  /** What the agent uses: an address, a command, a file. */
+  readonly reach: string;
+  /** Commands the agent drives it with. */
+  readonly tools: readonly string[];
+  /** What to save as proof, and the command that saves it. */
+  readonly proof: string;
+}
+
+export interface SandboxUse {
+  readonly how_users_reach_it: string;
+  readonly ways: readonly SandboxWay[];
+}
+
+export { waysOf, serverOf, type ResolvedWay } from "../lib/ways.js";
 
 export const MANIFEST_PATH = ".factory/sandbox/manifest.json";
 
@@ -491,7 +528,7 @@ export async function startSandbox(opts: {
     // Nothing else from the runner's environment, so a missed variable is
     // absent rather than inherited. The last trial's install is restored
     // from the command cache when its inputs are unchanged.
-    const runner = opts.runner ?? new StepRunner(opts.workspace, { ...shellBase(), ...env }, log, undefined, 30 * 60 * 1000, opts.cache ?? true);
+    const runner = opts.runner ?? new StepRunner(opts.workspace, { ...shellBase(), ...env }, log, undefined, 30 * 60 * 1000, opts.cache ?? true, m.download_caches ?? []);
     livePhase("Sandbox: installing dependencies");
     const r = await runner.run("install", m.commands.install, { cacheable: true, retry: false });
     if (r.tail !== "") log(r.tail);
@@ -577,6 +614,18 @@ export interface TrialReport {
   readonly until?: string;
   /** With --until: the tier the stages that ran would support. reached stays below the claim. */
   readonly measured_before_stop?: Tier;
+  /** Whether each way the product is used could be used, in the order written. Only when the record says how it is used. */
+  readonly ways?: readonly WayOutcome[];
+}
+
+/** One way the product is used, and whether the trial found it ready. */
+export interface WayOutcome {
+  readonly name: string;
+  readonly ready: boolean;
+  /** What the trial saw, in plain words. */
+  readonly detail: string;
+  /** The status the address answered with, for a way that has one. */
+  readonly status?: number | null;
 }
 
 export interface CheckOutcome {
@@ -893,12 +942,15 @@ export async function trialSandbox(opts: {
   const signInDir = join(outDir, "sign-in");
 
   const tRead = Date.now();
+  const ways = waysOf(m);
+  // The first way with a web address: the one the screenshot, the sign-in and the probes use.
+  const webAddress = m.app_url ?? ways.find((w) => w.address !== null)?.address ?? null;
   const { env, missing } = sandboxEnv(m, opts.secretBlob);
   // The sign-in helper reads where to open pages and where to leave evidence from these.
-  const runEnv: Record<string, string> = { ...shellBase(), ...env, BSF_SIGN_IN_DIR: signInDir, ...(m.app_url === null ? {} : { BSF_APP_URL: m.app_url }) };
+  const runEnv: Record<string, string> = { ...shellBase(), ...env, BSF_SIGN_IN_DIR: signInDir, ...(webAddress === null ? {} : { BSF_APP_URL: webAddress }) };
   const problems = bootProblems(m, opts.workspace, parseDotenv(opts.secretBlob ?? ""), opts.fakeKeys ?? null);
   excludeFromGit(opts.workspace, ".factory/sandbox/command-cache/");
-  const runner = new StepRunner(opts.workspace, runEnv, (l) => log(`trial ${l}`), opts.traceReads, 30 * 60 * 1000, opts.cache ?? true);
+  const runner = new StepRunner(opts.workspace, runEnv, (l) => log(`trial ${l}`), opts.traceReads, 30 * 60 * 1000, opts.cache ?? true, m.download_caches ?? []);
   runner.mark("read the recipe and check it", tRead);
 
   // Static recipe problems (thinner tests, missing NEXT_PUBLIC names) used
@@ -914,6 +966,7 @@ export async function trialSandbox(opts: {
   let signIn: { ok: boolean; detail: string; diagnosis?: readonly PageLook[] } | undefined;
   let probes: readonly ProbeOutcome[] | undefined;
   let heard = false;
+  let wayOutcomes: WayOutcome[] = [];
   let stopped = false;
   let checks: CheckOutcome[] = [];
 
@@ -1021,7 +1074,10 @@ export async function trialSandbox(opts: {
     // A recipe with a process and a URL is heard after the seed and before
     // the suite. A failed build means there is nothing to serve, so the app
     // is not started; a failed seed still lets it start.
-    if (built && m.commands.run !== null && (m.app_url ?? null) !== null) {
+    if (built && m.use !== undefined && ways.length > 0) {
+      await hearWays(failed);
+      runner.invalidateSnapshot();
+    } else if (built && m.commands.run !== null && (m.app_url ?? null) !== null) {
       await hear(failed);
       runner.invalidateSnapshot();
     }
@@ -1110,6 +1166,126 @@ export async function trialSandbox(opts: {
   };
 
   /**
+   * With a web address answering: screenshot it, mint the session, run the
+   * probes. Returns false when `--until` ends the trial at one of these.
+   *
+   * address: where the app answers.
+   */
+  async function inspect(address: string, screenshotRequired = true): Promise<boolean> {
+    const file = join(outDir, "screenshot.png");
+    const took = await runner.time("screenshot", () => (opts.screenshot ?? defaultScreenshot)(address, file));
+    steps.push({ step: "screenshot", command: null, ok: took || !screenshotRequired, exit: null, seconds: 0,
+      tail: took ? file : screenshotRequired ? "the screenshot could not be taken" : "no screenshot was taken; this way is proved some other way" });
+    if (took) shot = file;
+    if (opts.until === "run") return false;
+    let cookies: readonly SessionCookie[] = [];
+    if (m.sign_in !== undefined) {
+      log(`trial sign_in: ${m.sign_in.command}`);
+      mkdirSync(signInDir, { recursive: true });
+      const minted = await runner.time("sign-in", () => mintSession(m, opts.workspace, runEnv));
+      signIn = { ok: minted.ok, detail: minted.detail };
+      cookies = minted.cookies;
+      log(`  ${minted.detail}`);
+      if (!minted.ok) {
+        const printed = minted.printed ?? [];
+        signIn = { ...signIn, diagnosis: await runner.time("look at the pages after a failed sign-in", () => (opts.look ?? lookAtPages)({ appUrl: address, paths: signedInPaths(m), cookies: printed, dir: signInDir, screenshot: opts.screenshot ?? defaultScreenshot })) };
+      }
+    }
+    if (opts.until === "sign_in") return false;
+    if ((m.dependencies ?? []).length > 0) {
+      probes = await runner.time("probes", () => runProbes(m, address, cookies));
+      for (const p of probes) log(`  probe ${p.dependency}: ${p.ok ? (p.status ?? "ok") : "failed"}: ${p.detail}`);
+      // A session that was minted but not accepted: look at what the signed-in pages showed.
+      const refused = probes.filter((p) => p.signed_in && !p.ok);
+      if (signIn?.ok === true && refused.length > 0) {
+        const paths = refused.map((p) => p.path).filter((p) => p.startsWith("/"));
+        signIn = { ...signIn, diagnosis: await runner.time("look at the pages a signed-in probe was refused", () => (opts.look ?? lookAtPages)({ appUrl: address, paths, cookies, dir: signInDir, screenshot: opts.screenshot ?? defaultScreenshot })) };
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Start every way that needs starting, wait for each to be ready, and
+   * record each one. A way with an address is ready when it answers under
+   * 500; a way with a `ready_when` command is ready when that exits 0; a way
+   * with neither is ready at once. A web way that answered is looked at like
+   * a web app. Every process started here is stopped before the suite.
+   *
+   * failedBefore: steps that had already failed, recorded on the run step.
+   */
+  async function hearWays(failedBefore: readonly StepName[]): Promise<void> {
+    if (heard) return;
+    heard = true;
+    const t0 = Date.now();
+    const started: { child: ReturnType<typeof spawn>; output: () => string }[] = [];
+    try {
+      const deadline = t0 + (opts.appWaitMs ?? 180_000);
+      const waiting = ways.map(async (w): Promise<WayOutcome & { child: ReturnType<typeof spawn> | null }> => {
+        let child: ReturnType<typeof spawn> | null = null;
+        let out = "";
+        if (w.start !== null && w.start.trim() !== "") {
+          log(`trial start ${w.name}: ${w.start}`);
+          child = spawn("bash", ["-c", w.start], { cwd: opts.workspace, env: runEnv, detached: process.platform !== "win32" });
+          child.stdout?.on("data", (d: Buffer) => { out += d.toString(); });
+          child.stderr?.on("data", (d: Buffer) => { out += d.toString(); });
+          started.push({ child, output: () => out });
+        }
+        let status: number | null = null;
+        let note = "";
+        for (;;) {
+          let ready = false;
+          if (w.ready_when !== null && w.ready_when.trim() !== "") {
+            const r = spawnSync("bash", ["-c", w.ready_when], { cwd: opts.workspace, env: runEnv, encoding: "utf8", timeout: 60_000 });
+            ready = r.status === 0;
+            note = ready ? "its ready check passed" : `its ready check did not pass (exit ${String(r.status)})`;
+            if (w.address !== null) {
+              const p = await httpProbe(w.address, 5000);
+              status = p.status;
+            }
+          } else if (w.address !== null) {
+            const p = await httpProbe(w.address, Math.min(5000, Math.max(250, deadline - Date.now())));
+            status = p.status;
+            ready = status !== null && status < 500;
+            note = status === null ? `${w.address} did not answer${p.error ? ` (last probe: ${p.error})` : ""}` : `${w.address} answered ${String(status)}`;
+          } else {
+            ready = true;
+            note = "nothing to wait for";
+          }
+          if (ready) return { name: w.name, ready: true, detail: note, ...(w.address === null ? {} : { status }), child };
+          if (Date.now() >= deadline || (child !== null && child.exitCode !== null)) {
+            return { name: w.name, ready: false, detail: child !== null && child.exitCode !== null ? `it stopped (exit ${String(child.exitCode)}); ${note}` : note, ...(w.address === null ? {} : { status }), child };
+          }
+          await new Promise((res) => setTimeout(res, Math.min(2000, Math.max(100, deadline - Date.now()))));
+        }
+      });
+      const done = await Promise.all(waiting);
+      runner.mark("run (waiting for each way to be ready)", t0);
+      wayOutcomes = done.map(({ child: _c, ...o }) => o);
+      const any = wayOutcomes.some((o) => o.ready);
+      const startedCmds = ways.filter((w) => w.start !== null && w.start.trim() !== "");
+      if (startedCmds.length > 0 || wayOutcomes.some((o) => !o.ready)) {
+        steps.push({ step: "run", command: startedCmds.map((w) => w.start).join(" && ") || null, ok: any, exit: null,
+          seconds: Math.round((Date.now() - t0) / 1000),
+          tail: tailOf(`${started.map((x) => x.output()).join("\n")}\n${wayOutcomes.map((o) => `${o.name}: ${o.ready ? "ready" : "not ready"}; ${o.detail}`).join("\n")}`),
+          ...(failedBefore.length > 0 ? { after_failed: [...failedBefore] } : {}) });
+      }
+      const firstWeb = ways.findIndex((w, i) => w.address !== null && wayOutcomes[i]?.ready === true);
+      if (any && firstWeb < 0 && (m.dependencies ?? []).length > 0 && opts.until !== "run" && opts.until !== "sign_in") {
+        // Nothing has a web address: only probes that name a local service address can run.
+        probes = await runner.time("probes", () => runProbes(m, "", []));
+        for (const p of probes) log(`  probe ${p.dependency}: ${p.ok ? (p.status ?? "ok") : "failed"}: ${p.detail}`);
+      }
+      if (!any || firstWeb < 0) return;
+      const web = ways[firstWeb] as (typeof ways)[number];
+      appStatus = wayOutcomes[firstWeb]?.status ?? null;
+      await inspect(web.address as string, web.needsScreenshot);
+    } finally {
+      for (const x of started) stopChild(x.child);
+    }
+  }
+
+  /**
    * Start the app, wait for it to answer, screenshot it, mint the session,
    * run the probes, then stop it so a suite that binds the same port can start.
    *
@@ -1153,35 +1329,7 @@ export async function trialSandbox(opts: {
         tail: tailOf(`${output}\n${listenNote}`),
         ...(failedBefore.length > 0 ? { after_failed: [...failedBefore] } : {}) });
       if (!answered) return;
-      const file = join(outDir, "screenshot.png");
-      const took = await runner.time("screenshot", () => (opts.screenshot ?? defaultScreenshot)(address, file));
-      steps.push({ step: "screenshot", command: null, ok: took, exit: null, seconds: 0, tail: took ? file : "the screenshot could not be taken" });
-      if (took) shot = file;
-      if (opts.until === "run") return;
-      let cookies: readonly SessionCookie[] = [];
-      if (m.sign_in !== undefined) {
-        log(`trial sign_in: ${m.sign_in.command}`);
-        mkdirSync(signInDir, { recursive: true });
-        const minted = await runner.time("sign-in", () => mintSession(m, opts.workspace, runEnv));
-        signIn = { ok: minted.ok, detail: minted.detail };
-        cookies = minted.cookies;
-        log(`  ${minted.detail}`);
-        if (!minted.ok) {
-          const printed = minted.printed ?? [];
-          signIn = { ...signIn, diagnosis: await runner.time("look at the pages after a failed sign-in", () => (opts.look ?? lookAtPages)({ appUrl: address, paths: signedInPaths(m), cookies: printed, dir: signInDir, screenshot: opts.screenshot ?? defaultScreenshot })) };
-        }
-      }
-      if (opts.until === "sign_in") return;
-      if ((m.dependencies ?? []).length > 0) {
-        probes = await runner.time("probes", () => runProbes(m, address, cookies));
-        for (const p of probes) log(`  probe ${p.dependency}: ${p.ok ? (p.status ?? "ok") : "failed"}: ${p.detail}`);
-        // A session that was minted but not accepted: look at what the signed-in pages showed.
-        const refused = probes.filter((p) => p.signed_in && !p.ok);
-        if (signIn?.ok === true && refused.length > 0) {
-          const paths = refused.map((p) => p.path).filter((p) => p.startsWith("/"));
-          signIn = { ...signIn, diagnosis: await runner.time("look at the pages a signed-in probe was refused", () => (opts.look ?? lookAtPages)({ appUrl: address, paths, cookies, dir: signInDir, screenshot: opts.screenshot ?? defaultScreenshot })) };
-        }
-      }
+      if (!(await inspect(address))) return;
     } finally {
       // Stop the process before the suite. A test that binds the same port
       // can then start. The answer above is already recorded.
@@ -1198,7 +1346,7 @@ export async function trialSandbox(opts: {
   const brokeAfterRestore =
     restoredSteps.length > 0 &&
     !skippedInstall &&
-    (steps.some((s) => !s.ok && s.step !== "control" && s.step !== "screenshot") || (heard && appStatus === null));
+    (steps.some((s) => !s.ok && s.step !== "control" && s.step !== "screenshot") || (heard && (m.use !== undefined ? !wayOutcomes.some((o) => o.ready) : appStatus === null)));
   let healed: CachedStep[] = [];
   if (brokeAfterRestore) {
     // The restore whose files changed since is the suspect; running it for
@@ -1213,6 +1361,7 @@ export async function trialSandbox(opts: {
     shot = null;
     signIn = undefined;
     probes = undefined;
+    wayOutcomes = [];
     heard = false;
     stopped = false;
     checks = [];
@@ -1223,7 +1372,7 @@ export async function trialSandbox(opts: {
   const listenBlocked =
     skippedInstall ||
     steps.some((s) => !s.ok && (s.step === "install" || s.step === "build"));
-  const url = m.app_url ?? null;
+  const url = webAddress;
   // Declared but never reached, because the app did not answer: not proven.
   // Skip this when install never ran or already failed, or the trial was
   // told to stop before: those sentences made the writer chase a dead server.
@@ -1238,7 +1387,13 @@ export async function trialSandbox(opts: {
 
   // renders still needs a page under 500 plus a screenshot. A 500 means the
   // process answered and the page failed, which is not a rendered screen.
-  const measured = reachedTier(steps, appStatus !== null && appStatus < 500, shot !== null);
+  // With a record that says how the product is used, the top level is reached
+  // when at least one way is ready, and a screenshot is owed only by a ready
+  // web way whose proof is one.
+  const readyWays = ways.filter((_, i) => wayOutcomes[i]?.ready === true);
+  const measured = m.use !== undefined
+    ? reachedTier(steps, readyWays.length > 0, shot !== null || !readyWays.some((w) => w.address !== null && w.needsScreenshot))
+    : reachedTier(steps, appStatus !== null && appStatus < 500, shot !== null);
   // A trial told to stop early never reports the claimed tier as reached,
   // so it cannot be recorded as a pass.
   const reached: Tier = opts.until === undefined ? measured : "static";
@@ -1266,6 +1421,7 @@ export async function trialSandbox(opts: {
       (failedChecks.length === 0 ? "" : `; ${failedChecks.map((c) => `${c.name} check failed`).join(", ")}`) +
       (unproven.length === 0 ? "" : `; not proven: ${unproven.join(", ")}`),
     ...(checks.length === 0 ? {} : { checks }),
+    ...(wayOutcomes.length === 0 ? {} : { ways: wayOutcomes }),
     ...(signIn === undefined ? {} : { sign_in: signIn }),
     ...(probes === undefined ? {} : { probes }),
     ...(named.missing.length === 0 ? {} : { return_to_screen: named.missing }),
@@ -1681,8 +1837,9 @@ export function agentEnv(m: SandboxManifest, env: Record<string, string>, plan?:
 
 /** Where the app listens, from the manifest's address. Null when the sandbox has no app to serve. */
 function appListenPort(m: SandboxManifest): number | null {
-  if (m.commands.run === null || m.app_url == null) return null;
-  const target = new URL(m.app_url);
+  const server = serverOf(m);
+  if (server === null) return null;
+  const target = new URL(server.address);
   return Number(target.port || (target.protocol === "https:" ? 443 : 80));
 }
 
@@ -1734,7 +1891,7 @@ export async function serveOnHost(opts: {
     const message = (e as Error).message;
     opts.log(message);
     writeInfo({ url: null, services: [], env_file: AGENT_ENV, error: message });
-    return { url: null, services: [], appExpected: m.commands.run !== null && m.app_url != null, failure: message };
+    return { url: null, services: [], appExpected: serverOf(m) !== null, failure: message };
   }
   const forwards: string[] = [];
   plan.services.forEach((svc) => {
@@ -1754,21 +1911,22 @@ export async function serveOnHost(opts: {
   let sessionFile: string | null = null;
   let signInNote: string | null = null;
   let requestLog: string | null = null;
-  if (m.commands.run !== null && m.app_url != null) {
-    const target = new URL(m.app_url);
+  const server = serverOf(m);
+  if (server !== null) {
+    const target = new URL(server.address);
     const appPort = Number(target.port || (target.protocol === "https:" ? 443 : 80));
     // An app whose run command serves a build (`next start`, a compiled
     // server) needs the build first, and again after every change. Each
     // half starts in the workspace, so a cd in the build cannot move the server.
-    const command = hostAppCommand(m.commands.build, m.commands.run);
-    const appUrl = m.app_url;
-    const run = m.commands.run;
+    const command = hostAppCommand(m.commands.build, server.command);
+    const appUrl = server.address;
+    const run = server.command;
     const build = m.commands.build;
     opts.log(`running the app on the runner, rebuilt and restarted on every change: ${command}`);
     // The first build goes through the command cache, so the build the last
     // trial made is restored instead of made again. Later rebuilds, on file
     // changes, are the supervisor's as before.
-    const runner = opts.runner ?? new StepRunner(opts.workspace, { ...shellBase(), ...opts.env }, opts.log, undefined, 30 * 60 * 1000, opts.cache ?? true);
+    const runner = opts.runner ?? new StepRunner(opts.workspace, { ...shellBase(), ...opts.env }, opts.log, undefined, 30 * 60 * 1000, opts.cache ?? true, m.download_caches ?? []);
     let firstOnly: string | null = null;
     let restoredBuild = false;
     let firstBuildFailed = false;
@@ -1804,7 +1962,7 @@ export async function serveOnHost(opts: {
       failure =
         supervisorExit === 3
           ? "the app restarted itself in a loop (see the log tail)"
-          : `the app did not answer at ${m.app_url}${probeDetail}`;
+          : `the app did not answer at ${server.address}${probeDetail}`;
       opts.log(`${failure} (see ${logDir}/app.log)`);
       logTail = tailOfFile(join(logDir, "app.log"), 200);
       // The agent can only read its own folder, so the log goes there too.
@@ -1836,8 +1994,8 @@ export async function serveOnHost(opts: {
       url = `${target.protocol}//host.docker.internal:${reach}${target.pathname}${target.search}`;
       opts.log(
         status >= 500
-          ? `the app answered ${status} at ${m.app_url}; the agent reaches it at ${url}`
-          : `the app answers at ${m.app_url}; the agent reaches it at ${url}`,
+          ? `the app answered ${status} at ${server.address}; the agent reaches it at ${url}`
+          : `the app answers at ${server.address}; the agent reaches it at ${url}`,
       );
       // A signed-in session, minted here in the sandbox's environment, so
       // the agent's browser never goes to the identity provider, whose
@@ -1872,7 +2030,7 @@ export async function serveOnHost(opts: {
     request_log: requestLog === null ? null : join(dirname(opts.infoFile), "requests.jsonl"),
     ...(signInNote === null ? {} : { sign_in_problem: signInNote }),
   });
-  return { url, services: forwards, appExpected: m.commands.run !== null && m.app_url != null, failure };
+  return { url, services: forwards, appExpected: serverOf(m) !== null, failure };
 }
 
 /**

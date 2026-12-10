@@ -4,6 +4,53 @@ Dates are the day the work landed on `main`. Each release lists the schema
 versions the runner reads and writes, because that changelog is what a user
 sees in their upgrade pull request.
 
+## v2.0.4
+
+Schemas: the sandbox record gains optional fields (`use`, `from_research`,
+`download_caches`, `coverage_report.convert`, and `reader`, `config` and
+`ignores` on a declared static check). Guardrails gain `tool.command` and
+`tool.ext`. The pull request report gains two answers. Nothing is removed or
+renamed.
+
+- **A rule the sandbox cannot test is not added.** A runtime check added after
+  setup was never done by anyone. Now a pull request that adds or changes one
+  is checked on that check first: the verifier does it, and if it cannot be
+  done the pull request fails and says why. A runtime check that setup could
+  not do for a declared reason is saved as proposed, not active.
+- **The verifier has two more honest answers.** "Not affected by this change"
+  (with the reason) and "could not be done here" (with what was missing). Neither
+  stops the change. The second one starts a sandbox repair by itself, so you are
+  asked only if the repair keeps failing. Every active check now goes to the
+  verifier on every change; it decides which ones the change can reach. This
+  replaces the v2.0.3 rule that every check is owed on every change.
+- **A second reader looks at every "not affected" answer.** After the verifier
+  has finished, one model call reads the change and the reasons. If it
+  disagrees, the pull request shows one note. It never stops the change and
+  never starts another run.
+- **A researcher runs before the sandbox is built.** It finds how the product
+  already starts and is checked, marks each finding adopt, repair or build new,
+  and writes `.factory/sandbox/research.md`. The sandbox record says for each
+  finding whether it followed it. `bsf setup research-check` runs before every
+  boot.
+- **Nothing favours one kind of repository.**
+  - The sandbox record says how the product is used (`use`), so a command-line
+    tool, a job or a library is used the same way a website is. A record with
+    only a web address still works as before.
+  - Setup no longer refuses a repository whose language has no ready-made rule
+    pack.
+  - The verifier's and the walkthrough's instructions no longer assume a
+    browser; the website steps live in one ready-made text.
+  - The static check, the coverage report and the files the policy protects now
+    come from what the repository declares, not from a built-in list of tools.
+    A static guardrail names its own checker command and is proven on a bad and
+    a good example. With nothing declared the gate says so plainly.
+  - The readme, lockfile and dangerous-command checks (`bsf consistency`) are
+    removed.
+  - Names of a web framework and a sign-in vendor are out of the setup
+    instructions.
+- **Uninstall finds everything 1.0.2 installed.** It now removes the factory's
+  entry in `.github/dependabot.yml` and both factory lines in `.gitattributes`.
+
 ## v2.0.3
 
 - **The verifier does every guardrail check.** With 45 minutes to work, it

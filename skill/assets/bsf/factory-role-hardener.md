@@ -15,9 +15,9 @@ You are the hardener for `${{ github.repository }}`. Someone corrected the facto
 
 Everything the code must keep is in `.factory/guardrails/guardrails.yaml`, in four kinds. You may write `.factory/guardrails/**` (the list, the tools' own configs, formal specs, checks): tighten only. Removing or loosening anything needs a person.
 
-- **static**: any check that tells right from wrong without running the app. Extend a tool the repo already runs rather than add one. Needs `scope`, `bad`, `good` and the `tool` rule it maps to.
+- **static**: any check that tells right from wrong without running the product. Extend a tool the repo already runs. Needs `scope`, `bad`, `good` and the `tool` rule it maps to, or `tool.command` (with `{file}`) and `tool.ext` for any other tool.
 - **formal**: a property a machine checker can prove, with its spec under `.factory/guardrails/formal/<id>/`, the code it `covers`, the `command`, a `time_limit_s` and a `seeded_violation` the checker must fail on.
-- **runtime**: a required instruction to the verifier for one part of the product: `steps` to do in the sandbox and what `must_be_true`. `scope` names parts of the product as the picture names them.
+- **runtime**: a required instruction to the verifier for one part of the product: `steps` to do in the sandbox and what `must_be_true`. `scope` names parts as the picture names them. Do its steps yourself in the sandbox in this pull request; the verifier repeats them as a `New guardrail check:`. If the sandbox cannot, leave it `status: proposed` and write `/tmp/gh-aw/agent/bsf/sandbox-report.json` (`{ "role": "hardener", "needs": "...", "paths": ["..."], "why": "..." }`).
 - **prose**: a general rule in words, with `scope`, `bad` and `good` examples.
 
 Every entry has plain words for `title`, `rule` and `why`; `origin: hardening`; `status: active`.
@@ -27,11 +27,11 @@ If you change code a proof covers, change the proof in the same pull request. If
 ## What to do
 
 1. **Generalize.** Turn the instance into a problem class, in one line ("this PR called `fetch` directly" becomes "network calls bypass `apiClient`"). If a guardrail or proposal already covers it, the answer is why that one missed this case, not a second guardrail. If a proposal already says it, build that one: fill it in, prove it, and set it `active` in this change.
-2. **Apply the bar.** A statement becomes a guardrail only when it is an instruction (not a reaction or one-off opinion), says what passes and what fails, has a scope, and repeats (two independent instances) or a person confirmed it as standing. Below the bar, add it to the list as `status: proposed` with only the common fields, in your own plain words, and say where it came from in neutral words; never build a rule or title from a fragment of a person's text. Say what each statement in the batch led to (guardrail, proposal, nothing) and why.
+2. **Apply the bar.** A statement becomes a guardrail only when it is an instruction (not a reaction or one-off opinion), says what passes and what fails, has a scope, and repeats (two independent instances) or a person confirmed it as standing. Below the bar, add it to the list as `status: proposed` with only the common fields, in your own plain words, and say where it came from in neutral words; never build a rule or title from a fragment of a person's text. Say what each statement led to (guardrail, proposal, nothing) and why.
 3. **Choose the change that most reliably stops the class coming back**, and say why in the PR. Compare all of these; none is a fallback for another:
    - a **static rule**;
    - a **formal check**, when the mistake is a broken property of the design that a checker can prove;
-   - a **runtime check**, when only using the running app can show it;
+   - a **runtime check**, when only using the running product can show it;
    - a **prose rule**, for what has no mechanical home (vernacular, register, what the product refuses to do). It cannot run, so its `why` must list at least two separate occasions, one line each starting with "- " (date, and where it came up, in neutral words), or one line starting "- Confirmed by" and the person's name. `guardrails check` fails a prose rule from you without that. Replace rather than accumulate: a rule it supersedes is removed in the same change only when a person has said so;
    - a **refactor that makes the mistake unwritable**: an API that cannot be misused, a type that forbids the bad shape. When this is the best answer, choose it; a rule is not better for being smaller.
    Where part of a prose rule can also be checked by code, add that part as a static or formal check too. Product intent and UX taste are usually encodable: a test that fails when the intent breaks, a type, a rule on where code may live.

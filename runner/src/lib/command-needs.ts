@@ -105,7 +105,6 @@ export const COMMAND_NEEDS: Readonly<Record<string, CommandNeeds>> = {
   score: LOCAL("it grades runs from files it is given, on a developer's machine"),
   settings: LOCAL("it reads and writes the checkout's settings"),
   credentials: LOCAL("it reports which credentials the step was given, so it cannot require them"),
-  consistency: LOCAL("it reads the checkout"),
   surfaces: LOCAL("it reads the checkout"),
   evidence: LOCAL("it adds to files in the run's own folder"),
   "step-report": ON_GITHUB,

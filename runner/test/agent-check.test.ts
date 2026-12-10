@@ -3,12 +3,12 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { OUTPUT_ROLES, REGISTRY, checkRole, formatFaults, registeredPaths, type OutputRole } from "../src/commands/agent-outputs.js";
+import { OUTPUT_ROLES, REGISTRY, checkRole, formatFaults, namesSameThing, registeredPaths, type OutputRole } from "../src/commands/agent-outputs.js";
 import { MAX_BLOCKS, checkCommand, hookAnswer } from "../src/commands/check-command.js";
 import { keepValidParts, fitReport } from "../src/commands/pr-report.js";
 import { SCHEMA_DIR, type SchemaName } from "../src/lib/schema.js";
 import { parseGuardrails } from "../src/lib/guardrails.js";
-import { GUARDRAIL_CHECK_PREFIX } from "@bsf/shared";
+import { GUARDRAIL_CHECK_PREFIX, NEW_GUARDRAIL_CHECK_PREFIX } from "@bsf/shared";
 import { roleText } from "./helpers/role-text.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -97,6 +97,8 @@ describe("the registry of agent outputs", () => {
 
   it("wires the Stop hook into every role and setup workflow", () => {
     for (const p of prompts) {
+      // The researcher writes one file that `bsf setup research-check` reads before every boot, so it has no output of its own to check.
+      if (p.name.includes("setup-researcher")) continue;
       expect(p.text, p.name).toContain('args: ["--settings", "/tmp/gh-aw/agent/bsf/claude-settings.json"]');
       expect(p.text, p.name).toMatch(/bsf check --role [a-z-]+ --hook/);
     }
@@ -399,7 +401,79 @@ guardrails:
     const what = (await checkRole("verifier", root)).map((f) => f.what).join("\n");
     expect(what).toContain("Guardrail check: Sign-up works");
     expect(what).toContain("has no answer");
-    put("media/report.json", { ...goodReport, answers: [...goodReport.answers, { promise: check, answer: "not_checked", why: "the sign-up page would not load" }] });
+    put("media/report.json", { ...goodReport, answers: [...goodReport.answers, { promise: check, answer: "holds", seen: "directly", evidence: "signed up and saw the welcome page" }] });
     expect((await checkRole("verifier", root)).map((f) => f.what).join("\n")).not.toContain("has no answer");
+  });
+});
+
+describe("bsf check and the answers for guardrail checks", () => {
+  const check = `${GUARDRAIL_CHECK_PREFIX}Sign-up works. Do: Open sign-up. Then this must be true: Welcome page shows.`;
+  const fresh = `${NEW_GUARDRAIL_CHECK_PREFIX}Refunds work. Do: Press refund. Then this must be true: Money returns.`;
+  const verifierSays = async (answers: unknown[], spec: Record<string, unknown> = {}): Promise<string> => {
+    put("spec.json", { promises: ["It works", check, fresh], ...spec });
+    put("media/report.json", { ...goodReport, answers: [...goodReport.answers, ...answers] });
+    return (await checkRole("verifier", root)).map((f) => f.what).join("\n");
+  };
+  const okFresh = { promise: fresh, answer: "holds", seen: "directly", evidence: "refunded, money came back" };
+  const okCheck = { promise: check, answer: "holds", seen: "directly", evidence: "signed up" };
+
+  it("refuses not_checked on a guardrail check, and says what to answer instead", async () => {
+    const what = await verifierSays([{ promise: check, answer: "not_checked", why: "did not get to it" }, okFresh]);
+    expect(what).toContain('answered "not_checked", which is not an answer for a guardrail check');
+    expect(what).toContain("not_affected");
+  });
+
+  it("takes not_affected with a reason on a guardrail check, and refuses it without one", async () => {
+    expect(await verifierSays([{ promise: check, answer: "not_affected", why: "the change only edits docs" }, okFresh])).toBe("");
+    expect(await verifierSays([{ promise: check, answer: "not_affected" }, okFresh])).toContain(`is missing "why"`);
+  });
+
+  it("refuses not_affected on a new guardrail check", async () => {
+    const what = await verifierSays([okCheck, { promise: fresh, answer: "not_affected", why: "unrelated" }]);
+    expect(what).toContain('answered "not_affected"');
+    expect(what).toContain("must be done here");
+  });
+
+  it("refuses not_affected and could_not_do on a promise of the change itself, and keeps not_checked for it", async () => {
+    const own = (answer: unknown): unknown => ({ promise: "It is fast", ...(answer as object) });
+    const base = [okCheck, okFresh];
+    const what = await verifierSays([...base, own({ answer: "not_affected", why: "w" })], { promises: ["It works", "It is fast", check, fresh] });
+    expect(what).toContain('"It is fast" is answered "not_affected", which only a guardrail check may be');
+    expect(await verifierSays([...base, own({ answer: "not_checked", why: "w" })], { promises: ["It works", "It is fast", check, fresh] })).toBe("");
+  });
+
+  it("refuses could_not_do with no sandbox report, and takes it when the report names the same missing thing", async () => {
+    const stuck = { promise: check, answer: "could_not_do", why: "tried to sign up and the mail service is missing", missing: "a test mail service" };
+    expect(await verifierSays([stuck, okFresh])).toContain("there is no sandbox-report.json");
+    put("sandbox-report.json", { role: "verifier", needs: "a test mail service the app can send to", paths: [".factory/sandbox/manifest.json"], why: "the sign-up check" });
+    expect(await verifierSays([stuck, okFresh])).toBe("");
+    put("sandbox-report.json", { role: "verifier", needs: "a browser that can print to pdf", paths: [], why: "another check" });
+    const what = await verifierSays([stuck, okFresh]);
+    expect(what).toContain("Say the same thing in both");
+  });
+
+  it("takes could_not_do on a new guardrail check (the verdict, not bsf check, fails it)", async () => {
+    put("sandbox-report.json", { role: "verifier", needs: "a test payment service", paths: [], why: "the refund check" });
+    expect(await verifierSays([okCheck, { promise: fresh, answer: "could_not_do", why: "no payments", missing: "a test payment service" }])).toBe("");
+  });
+
+  it("refuses not_affected in the nightly audit, which has no change to judge", async () => {
+    const audit = await verifierSays([{ promise: check, answer: "not_affected", why: "unrelated" }, okFresh], { audit: true });
+    expect(audit).toContain("nightly audit");
+  });
+
+  it("names the extra answers in the shape it prints", () => {
+    const shape = REGISTRY.find((r) => r.id === "pr-report")!.shape;
+    expect(shape).toContain("not_affected");
+    expect(shape).toContain("could_not_do");
+  });
+});
+
+describe("two descriptions of one missing thing", () => {
+  it("match when one holds the other or they share at least half their words, and not otherwise", () => {
+    expect(namesSameThing("a test mail service", "A test mail service the app can send to")).toBe(true);
+    expect(namesSameThing("a mail server for sign-up emails", "test mail server to receive sign-up emails")).toBe(true);
+    expect(namesSameThing("a test mail service", "a browser that prints pdf files")).toBe(false);
+    expect(namesSameThing("", "x")).toBe(false);
   });
 });

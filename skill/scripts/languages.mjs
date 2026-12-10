@@ -1,5 +1,5 @@
 /**
- * The languages preflight recognises: one entry for every rule pack in rules/.
+ * The languages that have a ready-made rule pack in rules/. Preflight uses them only to choose which packs to offer; a repository in another language is not refused.
  * Kept apart from preflight.mjs so a test can read it without running the checks.
  */
 export const LANGUAGES = {

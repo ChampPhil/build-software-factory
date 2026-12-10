@@ -107,7 +107,8 @@ export interface UninstallPlan {
   /**
    * Other files setup or gh-aw wrote into, rewritten without the factory's
    * part. `text` null means that part was the whole file, so it is deleted.
-   * Today: `.gitattributes` (gh-aw's lock-file line),
+   * Today: `.gitattributes` (gh-aw's lock-file line and the factory's line-ending block),
+   * `.github/dependabot.yml` (the runner entry release 1.x added),
    * `.playwright/cli.config.json` (the browser settings the walkthrough adds)
    * and the factory's note in AGENTS.md, CLAUDE.md and the like.
    */
@@ -335,6 +336,29 @@ export function stripFactoryLineEndings(text: string): { readonly text: string |
   if (m === null) return { text, removed: false };
   const rest = (flat.slice(0, m.index) + "\n" + flat.slice(m.index + m[0].length)).replace(/\n{3,}/g, "\n\n").replace(/^\n+/, "").replace(/\n+$/, "\n");
   if (rest.trim() === "") return { text: null, removed: true };
+  return { text: (rest.endsWith("\n") ? rest : `${rest}\n`).replace(/\n/g, newline), removed: true };
+}
+
+/**
+ * Take the factory's entry out of `.github/dependabot.yml`.
+ *
+ * Release 1.x installs added one `github-actions` entry, limited to the
+ * runner's repository, with a fixed shape and the label `factory-runner-upgrade`.
+ * Only that entry goes. The file is deleted when it held nothing else.
+ *
+ * text: the current `dependabot.yml`.
+ * Returns the rewritten text, null when the entry was the whole file, or
+ * `removed: false` when the entry is not there.
+ */
+export function stripFactoryDependabot(text: string): { readonly text: string | null; readonly removed: boolean } {
+  const newline = text.includes("\r\n") ? "\r\n" : "\n";
+  const flat = text.replace(/\r\n/g, "\n");
+  const entry =
+    /(?:  # Added by the factory:[^\n]*\n  # published\.[^\n]*\n)?  - package-ecosystem: github-actions\n    directory: \/\n    allow:\n      - dependency-name: "[^"\n]+\*"\n    schedule:\n      interval: daily\n    cooldown:\n      default-days: 3\n    labels:\n      - factory-runner-upgrade\n    commit-message:\n      prefix: "Upgrade the factory runner"\n?/;
+  const m = entry.exec(flat);
+  if (m === null) return { text, removed: false };
+  const rest = flat.slice(0, m.index) + flat.slice(m.index + m[0].length);
+  if (/^\s*version:\s*2\s*\n\s*updates:\s*$/.test(rest)) return { text: null, removed: true };
   return { text: (rest.endsWith("\n") ? rest : `${rest}\n`).replace(/\n/g, newline), removed: true };
 }
 
@@ -721,8 +745,14 @@ export async function planUninstall(opts: UninstallOptions & { readonly files: r
   const rewrites: { path: string; text: string | null }[] = [];
   const rewrite = (path: string, strip: (t: string) => { readonly text: string | null; readonly removed: boolean }): void => {
     try {
-      const r = strip(readFileSync(join(opts.root, path), "utf8"));
-      if (r.removed) rewrites.push({ path, text: r.text });
+      // A file with two parts of ours in it is rewritten once, from what the first strip left.
+      const pending = rewrites.findIndex((w) => w.path === path);
+      if (pending !== -1 && rewrites[pending]?.text === null) return;
+      const before = pending === -1 ? readFileSync(join(opts.root, path), "utf8") : (rewrites[pending]?.text ?? "");
+      const r = strip(before);
+      if (!r.removed) return;
+      if (pending === -1) rewrites.push({ path, text: r.text });
+      else rewrites[pending] = { path, text: r.text };
     } catch {
       // Not there: nothing to do.
     }
@@ -732,6 +762,7 @@ export async function planUninstall(opts: UninstallOptions & { readonly files: r
     if (existsSync(join(opts.root, GHAW_ACTIONS_LOCK))) files.push(GHAW_ACTIONS_LOCK);
   }
   rewrite(".gitattributes", stripFactoryLineEndings);
+  rewrite(".github/dependabot.yml", stripFactoryDependabot);
   rewrite(PLAYWRIGHT_CLI_CONFIG, stripFactoryPlaywrightConfig);
   // The short note the factory left in the files a coding agent reads first.
   for (const path of ALWAYS) rewrite(path, stripAgentBlock);

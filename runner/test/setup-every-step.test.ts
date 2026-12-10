@@ -34,6 +34,7 @@
  *     None. Vitest loads the file.
  */
 
+import { withResearch } from "./helpers/research-fixture.js";
 import { spawnSync } from "node:child_process";
 import { createServer } from "node:net";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -400,8 +401,8 @@ function writeRound(dir: string, files: Record<string, string>): void {
   // the check refuses to accept without. A test about something else gets a
   // good one; pass "report/report.json" to say otherwise.
   const withReport = "manifest.json" in files && !("report/report.json" in files)
-    ? { ...files, "report/report.json": JSON.stringify({ schema: "pr-report/2", summary: ["s"], blocks: [] }) }
-    : files;
+    ? { ...withResearch(files), "report/report.json": JSON.stringify({ schema: "pr-report/2", summary: ["s"], blocks: [] }) }
+    : withResearch(files);
   for (const [name, body] of Object.entries(withReport)) {
     const path = join(dir, name);
     mkdirSync(join(path, ".."), { recursive: true });
@@ -578,7 +579,7 @@ describe("every setup step, on the synthetic status page", () => {
     const box = harness(work, gitClient);
     expect(await startStep(box.world, "")).toBe(0);
     const state = gitClient.openState();
-    writeFileSync(join(state, "manifest.json"), `${JSON.stringify(manifest(0), null, 2)}\n`);
+    for (const [name, body] of Object.entries(withResearch({ "manifest.json": JSON.stringify(manifest(0)) }))) writeFileSync(join(state, name), body);
     mkdirSync(join(state, "stubs/sign-in"), { recursive: true });
     writeFileSync(join(state, "stubs/sign-in/mint.mjs"), "console.log('session');\n");
     gitClient.saveState("A recipe with a sign-in script");

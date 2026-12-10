@@ -1,0 +1,56 @@
+{
+  "schema": "sandbox/1",
+  "tier": "renders",
+  "tier_reason": null,
+  "egress": [],
+  "stubs": [],
+  "dropped": [],
+  "episode": [
+    {
+      "attempt": 1,
+      "tried": "corpus recipe written by hand for CI",
+      "observed": "the command line answers on ubuntu-latest",
+      "changed": null
+    }
+  ],
+  "frozen_at": "2026-12-10T00:00:00Z",
+  "env": [],
+  "services": [],
+  "commands": {
+    "install": null,
+    "build": null,
+    "run": null,
+    "test": "sh test/run.sh"
+  },
+  "app_url": null,
+  "use": {
+    "how_users_reach_it": "A person runs the greet command in a terminal.",
+    "ways": [
+      {
+        "name": "the command line",
+        "start": null,
+        "ready_when": "bin/greet --help",
+        "reach": "bin/greet",
+        "tools": ["bin/greet"],
+        "proof": "save the terminal output with `bin/greet world > proof.log`"
+      }
+    ]
+  },
+  "static_checks": [
+    {
+      "name": "shellcheck",
+      "command": "shellcheck -f gcc bin/greet lib/*.sh > shellcheck.txt || true",
+      "sarif": "shellcheck.txt",
+      "reader": "gcc",
+      "config": [".shellcheckrc"],
+      "ignores": { "pattern": "# shellcheck disable" },
+      "why": "the repository's own linter for shell scripts"
+    }
+  ],
+  "capabilities": {
+    "exercised": [
+      "greet"
+    ],
+    "not_exercised": []
+  }
+}

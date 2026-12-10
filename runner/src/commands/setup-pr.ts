@@ -211,6 +211,9 @@ async function openPull(world: SetupWorld): Promise<number> {
     rmSync(join(root, ".factory/sandbox/stubs"), { recursive: true, force: true });
     cpSync(join(design, "stubs"), join(root, ".factory/sandbox/stubs"), { recursive: true });
   }
+  if (existsSync(join(design, "research.md"))) {
+    cpSync(join(design, "research.md"), join(root, ".factory/sandbox/research.md"));
+  }
   if (existsSync(join(design, "research-domains.txt"))) {
     cpSync(join(design, "research-domains.txt"), join(root, ".factory/sandbox/research-domains.txt"));
   }

@@ -289,9 +289,17 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y strace
           fi
+      # sh-tool declares ShellCheck as its static check and proves a guardrail
+      # with it, so the corpus needs it on the machine.
+      - name: Install ShellCheck for the sh-tool fixture
+        run: |
+          if ! command -v shellcheck >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y shellcheck
+          fi
       - name: the toolchains the fixtures need
         run: |
-          for t in strace docker python3 go mvn ruby bundle cargo dotnet google-chrome; do
+          for t in strace docker python3 go mvn ruby bundle cargo dotnet google-chrome shellcheck; do
             printf '%s: ' "$t"
             command -v "$t" || echo "MISSING"
           done

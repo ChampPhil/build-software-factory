@@ -15,7 +15,7 @@ import { finishLineJourneys } from "./env-state.js";
 import { loadGuardrails } from "../lib/guardrails.js";
 import { openNetworkAt } from "../lib/settings.js";
 import { readJourneysFile } from "./journeys.js";
-import { formatPhases, MANIFEST_PATH, type TrialReport } from "./sandbox.js";
+import { formatPhases, MANIFEST_PATH, waysOf, type TrialReport } from "./sandbox.js";
 import {
   checkWalkthroughFile,
   formatWalkthroughResult,
@@ -48,20 +48,24 @@ function flag(args: Args, name: string, fallback: string): string {
  *
  * path: the manifest file.
  */
-export function manifestEvidence(path: string): { egress: string[]; egressRefused: string[]; notExercised: string[] } {
+export function manifestEvidence(path: string): { egress: string[]; egressRefused: string[]; notExercised: string[]; screenshotRequired: boolean; hasAddress: boolean } {
   try {
     const m = JSON.parse(readFileSync(path, "utf8")) as {
       egress?: unknown;
       egress_refused?: { host?: unknown }[];
       capabilities?: { not_exercised?: { what?: unknown }[] };
     };
+    const ways = waysOf(m as Parameters<typeof waysOf>[0]);
     return {
+      // A record that names no way is read as a website would be.
+      screenshotRequired: ways.length === 0 || ways.some((w) => w.needsScreenshot),
+      hasAddress: ways.length === 0 || ways.some((w) => w.address !== null),
       egress: Array.isArray(m.egress) ? m.egress.filter((h): h is string => typeof h === "string") : [],
       egressRefused: (Array.isArray(m.egress_refused) ? m.egress_refused : []).map((r) => r.host).filter((h): h is string => typeof h === "string"),
       notExercised: (m.capabilities?.not_exercised ?? []).map((n) => n.what).filter((w): w is string => typeof w === "string"),
     };
   } catch {
-    return { egress: [], egressRefused: [], notExercised: [] };
+    return { egress: [], egressRefused: [], notExercised: [], screenshotRequired: true, hasAddress: true };
   }
 }
 
@@ -106,9 +110,13 @@ export function walkthroughCheckCommand(args: Args, write: (line: string, err: b
     ...(open ? {} : { egress, egressAllowed: manifest.egress, egressRefused: manifest.egressRefused }),
     notExercised: manifest.notExercised,
     runtimeChecks: expectedRuntimeChecks(loadGuardrails(process.cwd())),
+    screenshotRequired: manifest.screenshotRequired,
+    hasAddress: manifest.hasAddress,
   };
-  write(requests === null ? `no request log at ${requestsPath}: the app's responses were not recorded` : `request log: ${requests.length} response(s) from ${requestsPath}`, false);
-  if (open) write("open network: the browser ran on the runner, so the agent firewall's log is not the app's and is not read", false);
+  if (!manifest.hasAddress) write("this product has no address, so no request log or firewall log is read", false);
+  else write(requests === null ? `no request log at ${requestsPath}: the app's responses were not recorded` : `request log: ${requests.length} response(s) from ${requestsPath}`, false);
+  if (!manifest.hasAddress) { /* said above */ }
+  else if (open) write("open network: the browser ran on the runner, so the agent firewall's log is not the app's and is not read", false);
   else if (egress !== null) for (const line of formatEgress(egress, manifest.egress)) write(line, false);
   else write(`no firewall log at ${firewallPath}`, false);
   if (!draft) {

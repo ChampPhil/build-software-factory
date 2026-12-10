@@ -1,0 +1,25 @@
+schema: guardrails/1
+guardrails:
+  - id: quote-variable-expansions
+    kind: static
+    title: Variable expansions in shell scripts are quoted
+    rule: Every variable expansion in a shell script is inside double quotes, so a value with a space or a star in it is not split or expanded.
+    scope:
+      - bin/**
+      - lib/**
+    why: An unquoted value that holds a space turns one argument into two, and the script then does something its author did not mean.
+    origin: setup
+    status: active
+    tool:
+      id: shellcheck
+      rule: SC2086
+      command: shellcheck {file}
+      ext: .sh
+    bad: |
+      #!/bin/sh
+      name=$1
+      echo $name
+    good: |
+      #!/bin/sh
+      name=$1
+      echo "$name"

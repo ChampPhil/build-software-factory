@@ -21,6 +21,7 @@ import { spawnSyncPortable } from "../lib/portable-spawn.js";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createHash } from "node:crypto";
+import { checkResearch } from "./research-check.js";
 import { formatEgress, readDeniedHostsFile } from "./egress.js";
 import { formatPhases, type TrialReport } from "./sandbox.js";
 import { manifestEvidence } from "./sandbox-cli.js";
@@ -135,8 +136,9 @@ export function trialReading(t: TrialReport): BootReading {
     passed.set(name, ok);
     if (s !== undefined && !s.ok) failing.push({ stage: name, tail: s.tail });
   }
-  const needsApp = t.app_url !== null;
-  const answered = t.app_status !== null;
+  // A trial that recorded its ways is read by them: at least one ready way is the run stage passed.
+  const needsApp = t.ways !== undefined ? t.ways.length > 0 : t.app_url !== null;
+  const answered = t.ways !== undefined ? t.ways.some((w) => w.ready) : t.app_status !== null;
   passed.set("run", !needsApp || answered);
   if (needsApp && !answered) failing.push({ stage: "run", tail: step("run")?.tail ?? t.summary });
   const signIn = t.sign_in;
@@ -232,6 +234,8 @@ export function readBootFiles(dir: string, root: string): BootFiles {
       ...(egress === null || openNetworkAt(root) ? {} : { egress, egressAllowed: manifest.egress, egressRefused: manifest.egressRefused }),
       notExercised: manifest.notExercised,
       runtimeChecks: expectedRuntimeChecks(loadGuardrails(root)),
+      screenshotRequired: manifest.screenshotRequired,
+      hasAddress: manifest.hasAddress,
     });
   }
   return { trial, walkthrough, egressLines: egress === null || openNetworkAt(root) ? [] : formatEgress(egress, manifest.egress) };
@@ -417,6 +421,12 @@ export async function runLocalBoot(root: string, opts: LocalBootOptions, world: 
     world.log(`refusing to boot: ${branch} at ${head.slice(0, 7)} is not what origin has; push it first (git push origin ${branch}).`, true);
     return 1;
   }
+  // No boot starts on research nobody has read: the sandbox record must answer each finding.
+  const unread = checkResearch(join(root, ".factory/sandbox/research.md"), join(root, ".factory/sandbox/manifest.json"));
+  if (unread.problems.length > 0) {
+    world.log(`refusing to boot: the research is not ready to build on, so no boot was dispatched:\n${unread.problems.map((p) => `- ${p}`).join("\n")}`, true);
+    return 1;
+  }
   for (const args of [["sandbox", "check"], ["sandbox", "secrets", "--file", ".factory/sandbox/manifest.json"]]) {
     const r = world.bsf(args);
     if (r.status !== 0) {
@@ -549,6 +559,10 @@ export function formatBoot(runId: string, conclusion: string, files: BootFiles, 
     if (w.ok) lines.push(`walkthrough passed: ${w.report?.journeys.length ?? 0} journey(s)`);
     else lines.push("walkthrough failed:", ...w.errors.map((e) => `  ${e}`));
     for (const a of w.advisories ?? []) lines.push(`walkthrough noticed (does not decide the verdict): ${a}`);
+    // A runtime check nobody could do here must not become a rule: setup writes it as proposed, not active.
+    if ((w.advisories ?? []).some((x) => / was not checked: the recipe declares /.test(x))) {
+      lines.push("A check that could not be done here is written to the guardrails list as status: proposed, not active. A rule nobody can test is not switched on.");
+    }
   }
   lines.push(...files.egressLines);
   return lines;

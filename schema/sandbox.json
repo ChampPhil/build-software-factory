@@ -102,6 +102,20 @@
         "null"
       ]
     },
+    "from_research": {
+      "description": "One line for each finding in the research file's sections 2 to 5: whether the builder followed it or differs, and why.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["finding", "status", "why"],
+        "additionalProperties": false,
+        "properties": {
+          "finding": { "type": "string", "minLength": 1 },
+          "status": { "enum": ["followed", "differs"] },
+          "why": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
     "app_ports": {
       "description": "Additional loopback ports started inside commands.run alongside app_url (for multi-process apps such as a web frontend on 3000 and an API server on 8000).",
       "type": "array",
@@ -310,7 +324,7 @@
             "type": "string",
             "minLength": 1
           },
-"captured_from": {
+          "captured_from": {
             "description": "Kept so a manifest written by an earlier release still reads. Nothing writes it now.",
             "type": "string",
             "minLength": 1
@@ -476,6 +490,11 @@
             "cobertura",
             "istanbul-summary"
           ]
+        },
+        "convert": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A command that turns a tool's own report into one of the three formats, for a tool that writes none of them."
         }
       }
     },
@@ -505,6 +524,32 @@
           },
           "why": {
             "type": "string"
+          },
+          "reader": {
+            "type": "string",
+            "minLength": 1,
+            "description": "How to read the report: sarif (the default) or the name of a built-in reader."
+          },
+          "config": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "The checker's own config files, so the policy protects them."
+          },
+          "ignores": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "file": {
+                "type": "string"
+              },
+              "pattern": {
+                "type": "string"
+              }
+            },
+            "description": "Where this checker's 'ignore this' entries live: a file, or a pattern for in-code markers."
           }
         }
       }
@@ -634,6 +679,106 @@
         "minLength": 1
       },
       "description": "Globs for the files that make up the UI. A product-work PR that changes one of them must carry a video; setup finds them by looking for the directories that depend on a UI framework."
+    },
+    "use": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "how_users_reach_it",
+        "ways"
+      ],
+      "description": "How people or programs use the product, in a form that fits any product. A record with an app_url and no use is read as one web way.",
+      "properties": {
+        "how_users_reach_it": {
+          "type": "string"
+        },
+        "ways": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "start",
+              "ready_when",
+              "reach",
+              "tools",
+              "proof"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Plain words, e.g. 'the command line'."
+              },
+              "start": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Command that starts it, or null when nothing needs starting."
+              },
+              "ready_when": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Command that exits 0 once it can be used, or null when it is always ready."
+              },
+              "reach": {
+                "type": "string",
+                "description": "What the agent uses: an address, a command, a file."
+              },
+              "tools": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Commands the agent drives it with."
+              },
+              "proof": {
+                "type": "string",
+                "description": "What to save as proof, and the command that saves it."
+              }
+            }
+          }
+        }
+      }
+    },
+    "from_research": {
+      "type": "array",
+      "description": "One line per finding in the research file: followed, or differs and why.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "finding",
+          "status",
+          "why"
+        ],
+        "properties": {
+          "finding": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "followed",
+              "differs"
+            ]
+          },
+          "why": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "download_caches": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Home-folder download caches, added to the built-in defaults."
     }
   }
 }

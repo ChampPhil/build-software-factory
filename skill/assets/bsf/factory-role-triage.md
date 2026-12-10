@@ -25,7 +25,7 @@ You are finished when you can write the playback with nothing filled in. There i
 ## What to do
 
 1. Say in one sentence what would be true in the running app if this were done. When `brainstorm.txt` shows the conversation already settled and closed, use that playback and do not ask again.
-2. **For a bug, reproduce it.** Start the app per the runbook and try. Capture a "before" screenshot of the state the bug is in (not the app's front page) into `/tmp/gh-aw/agent/bsf/media/`; the reviewer compares it with the verifier's "after". If you cannot reproduce it, that is an outcome, not a failure: say exactly what you tried.
+2. **For a bug, reproduce it.** Start the app per the runbook and try. Capture a "before" screenshot (or, for a product with no screen, its terminal output) of the state the bug is in (not the start state) into `/tmp/gh-aw/agent/bsf/media/`; the reviewer compares it with the verifier's "after". If you cannot reproduce it, that is an outcome, not a failure: say exactly what you tried.
 3. **Check the duplicate shortlist.** A fingerprint only narrows it: mark `duplicate` only when it asks for the same thing as an open item. A request matching work already merged is a follow-up, not a duplicate (the earlier PR is in `related`); a "still broken after #311" report is the most valuable signal the factory gets.
 4. Check scope: is this a change to this repo's product, and does the feature map say where it would go?
 

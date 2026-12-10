@@ -14,7 +14,14 @@
 /** How a holding promise was seen: with the running app (or its output), or only from the tests. */
 export type Seen = "directly" | "tests";
 
-/** The answer to one promise. One of three shapes; the report schema enforces them. */
+/**
+ * The answer to one promise. The report schema enforces the shapes.
+ *
+ * Every promise can be answered holds, broken or not_checked. Two more answers
+ * exist for a guardrail check only (a promise that starts "Guardrail check: " or
+ * "New guardrail check: "): not_affected (the change cannot touch what the check
+ * is about) and could_not_do (the sandbox lacks something the check needs).
+ */
 export type PromiseAnswer =
   | {
       readonly promise: string;
@@ -25,7 +32,9 @@ export type PromiseAnswer =
       readonly files?: readonly string[];
     }
   | { readonly promise: string; readonly answer: "broken"; readonly why: string; readonly files?: readonly string[] }
-  | { readonly promise: string; readonly answer: "not_checked"; readonly why: string };
+  | { readonly promise: string; readonly answer: "not_checked"; readonly why: string }
+  | { readonly promise: string; readonly answer: "not_affected"; readonly why: string }
+  | { readonly promise: string; readonly answer: "could_not_do"; readonly why: string; readonly missing: string };
 
 /**
  * One thing that is wrong or not done.
@@ -74,7 +83,7 @@ export interface Decision {
 const said = (s: string | undefined): s is string => typeof s === "string" && s.trim() !== "";
 const norm = (s: string): string => s.trim().replace(/\s+/g, " ").toLowerCase();
 
-const RANK = { broken: 0, not_checked: 1, holds: 2 } as const;
+const RANK = { broken: 0, not_checked: 1, could_not_do: 2, not_affected: 3, holds: 4 } as const;
 
 /**
  * The answer that counts when several roles answered the same promise: a broken one beats a
@@ -122,6 +131,19 @@ export function decide(o: {
     }
     if (a.answer === "not_checked") {
       needs.push(`"${p}": ${said(a.why) ? a.why : "it was not checked and nobody said what was missing"}`);
+      return;
+    }
+    if (a.answer === "not_affected" || a.answer === "could_not_do") {
+      // These two answers belong to guardrail checks. On a change's own promise, nobody checked it: it must not merge.
+      if (!isGuardrailCheck(p) && !isNewGuardrailCheck(p)) {
+        needs.push(`"${p}": it was answered "${a.answer}", which is only allowed for a guardrail check, so nobody checked it`);
+      } else if (isNewGuardrailCheck(p)) {
+        // A rule the sandbox cannot test is not added; and a new rule cannot be "not affected" by the change that adds it.
+        if (a.answer === "could_not_do") failed.push({ what: p, why: refusedNewCheck(p, a.missing) });
+        else needs.push(`"${p}": it is new in this change, so it cannot be "not affected" by it. Nobody checked it`);
+      } else if (!said(a.why)) {
+        needs.push(`"${p}": it was answered "${a.answer}" with no reason`);
+      }
       return;
     }
     if (!said(a.evidence)) {
@@ -212,8 +234,53 @@ export const GUARDRAIL_CHECK_PREFIX = "Guardrail check: ";
 /** Whether a promise is a guardrail check. */
 export const isGuardrailCheck = (promise: string): boolean => promise.startsWith(GUARDRAIL_CHECK_PREFIX);
 
+/**
+ * What a guardrail check starts with when the pull request being checked adds
+ * it or changes it. It is a guardrail check too, but it is held to a stricter
+ * rule: it must be done here, and a check the sandbox cannot do is refused.
+ */
+export const NEW_GUARDRAIL_CHECK_PREFIX = "New guardrail check: ";
+
+/** Whether a promise is a guardrail check that is new on this pull request. */
+export const isNewGuardrailCheck = (promise: string): boolean => promise.startsWith(NEW_GUARDRAIL_CHECK_PREFIX);
+
+/** Either kind of guardrail check. */
+export const isAnyGuardrailCheck = (promise: string): boolean => isGuardrailCheck(promise) || isNewGuardrailCheck(promise);
+
 /** A guardrail check as a person reads it: without the label that marks it. */
-const plainCheck = (promise: string): string => (isGuardrailCheck(promise) ? promise.slice(GUARDRAIL_CHECK_PREFIX.length) : promise);
+const plainCheck = (promise: string): string =>
+  isGuardrailCheck(promise) ? promise.slice(GUARDRAIL_CHECK_PREFIX.length) : isNewGuardrailCheck(promise) ? promise.slice(NEW_GUARDRAIL_CHECK_PREFIX.length) : promise;
+
+/** The name of a guardrail check: the words before its steps. */
+export function checkTitle(promise: string): string {
+  const plain = plainCheck(promise).replace(/\s+/g, " ").trim();
+  const cut = plain.indexOf(". Do: ");
+  return cut > 0 ? plain.slice(0, cut) : plain;
+}
+
+/** Why a new guardrail check is refused when the sandbox could not do it, in the words the builder reads. */
+export function refusedNewCheck(promise: string, missing: string): string {
+  return (
+    `The new check "${checkTitle(promise)}" was refused: a rule the sandbox cannot test is not added. ` +
+    `The sandbox was missing: ${said(missing) ? missing.trim() : "something, and nobody said what"}. ` +
+    "Take the check out of this pull request, set it to status: proposed, or change the sandbox in this same pull request so it can be done. " +
+    "The factory has been told what is missing and will repair its sandbox, so the check can be proposed again later"
+  );
+}
+
+/**
+ * The one line the pull request and the briefing carry when a second reader
+ * doubts a "not affected" answer, or could not be asked.
+ *
+ * @param check - the check, in words a person knows it by
+ * @param opinion - one sentence from the second reader saying why the change could affect it; null when it could not be reached
+ */
+export function secondReaderFlag(check: string, opinion: string | null): string {
+  const base = `The verifier said this change cannot affect '${check}'.`;
+  return opinion === null
+    ? `${base} The second reader could not be reached, so nobody has double-checked that answer. The nightly audit runs this check.`
+    : `${base} A second reader disagreed: ${opinion.replace(/\s+/g, " ").trim().replace(/[.\s]+$/, "")}. The nightly audit runs this check.`;
+}
 
 /** The reports' own account of what was promised and what became of it. */
 export interface PromiseOverview {
@@ -225,10 +292,21 @@ export interface PromiseOverview {
   readonly count: string | null;
   /** Every promise with its answer, passes included, as Markdown checklist lines. Guardrail checks are not listed here. */
   readonly details: readonly string[];
-  /** "Guardrail checks: N of M hold", or null when the change had none. */
+  /** "Guardrail checks: 2 hold. 2 are not affected by this change. ...", or null when the change had none. */
   readonly guardrailCount: string | null;
   /** Every guardrail check with its answer, as Markdown checklist lines. */
   readonly guardrailDetails: readonly string[];
+}
+
+/** "Guardrail checks: 2 hold. 2 are not affected by this change. 1 could not be run here; the factory is repairing its sandbox." No full stop at the end. */
+function guardrailLine(n: { readonly holds: number; readonly broken: number; readonly notAffected: number; readonly couldNot: number; readonly notChecked: number }): string {
+  const parts: string[] = [];
+  if (n.holds > 0) parts.push(`${n.holds} ${n.holds === 1 ? "holds" : "hold"}`);
+  if (n.broken > 0) parts.push(`${n.broken} ${n.broken === 1 ? "is" : "are"} broken`);
+  if (n.notAffected > 0) parts.push(`${n.notAffected} ${n.notAffected === 1 ? "is" : "are"} not affected by this change`);
+  if (n.couldNot > 0) parts.push(`${n.couldNot} could not be run here; the factory is repairing its sandbox`);
+  if (n.notChecked > 0) parts.push(`${n.notChecked} ${n.notChecked === 1 ? "was" : "were"} not checked`);
+  return `Guardrail checks: ${parts.join(". ")}`;
 }
 
 type OverviewReport = { readonly answers?: readonly PromiseAnswer[] | undefined; readonly problems?: readonly Problem[] | undefined };
@@ -250,6 +328,9 @@ export function promiseOverview(reports: readonly { readonly role: string; reado
   let directly = 0;
   let total = 0;
   let guardHolds = 0;
+  let guardBroken = 0;
+  let guardNotAffected = 0;
+  let guardCouldNot = 0;
   let guardTotal = 0;
   // One answer per promise, whoever gave it: the worst one counts.
   const byPromise = new Map<string, { role: string; answer: PromiseAnswer }>();
@@ -263,9 +344,10 @@ export function promiseOverview(reports: readonly { readonly role: string; reado
   const answered = [...byPromise.values()].map((x) => x.answer);
   for (const r of reports) {
     for (const a of answered.filter((x) => (r.report?.answers ?? []).includes(x))) {
-      const guard = isGuardrailCheck(a.promise);
+      const guard = isAnyGuardrailCheck(a.promise);
       const into = guard ? guardrailDetails : details;
-      const name = one(plainCheck(a.promise));
+      const fresh = isNewGuardrailCheck(a.promise);
+      const name = `${fresh ? "New check: " : ""}${one(plainCheck(a.promise))}`;
       if (guard) guardTotal++;
       else total++;
       if (a.answer === "holds") {
@@ -276,8 +358,31 @@ export function promiseOverview(reports: readonly { readonly role: string; reado
         }
         into.push(`- [x] ${name}${said(a.evidence) ? ` — ${one(a.evidence)}` : ""} (${a.seen === "directly" ? "seen directly" : "from tests only"})`);
       } else if (a.answer === "broken") {
+        if (guard) guardBroken++;
         failed.push(`${one(a.promise)} — ${said(a.why) ? one(a.why) : "it was found not done"}`);
         into.push(`- [ ] ${name} — **Broken:** ${said(a.why) ? one(a.why) : "it was found not done"}`);
+      } else if (a.answer === "not_affected") {
+        // Only a guardrail check can say this; on any other promise nobody checked it.
+        if (guard) {
+          guardNotAffected++;
+          into.push(`- [x] ${name} — **Not affected by this change:** ${said(a.why) ? one(a.why) : "no reason was given"}`);
+        } else {
+          notChecked.push(`${one(a.promise)} — answered "not affected", which only a guardrail check may say`);
+          into.push(`- [ ] ${name} — **Not checked:** answered "not affected", which only a guardrail check may say`);
+        }
+      } else if (a.answer === "could_not_do") {
+        const why = `${said(a.why) ? one(a.why) : "no reason was given"}${said(a.missing) ? ` The sandbox was missing: ${one(a.missing)}.` : ""}`;
+        if (guard && fresh) {
+          guardCouldNot++;
+          failed.push(`${one(a.promise)} — ${refusedNewCheck(a.promise, a.missing)}`);
+          into.push(`- [ ] ${name} — **Refused, the sandbox could not do it:** ${why}`);
+        } else if (guard) {
+          guardCouldNot++;
+          into.push(`- [ ] ${name} — **Could not be run here:** ${why} The factory is repairing its sandbox, and the nightly audit runs this check.`);
+        } else {
+          notChecked.push(`${one(a.promise)} — answered "could not do", which only a guardrail check may say`);
+          into.push(`- [ ] ${name} — **Not checked:** answered "could not do", which only a guardrail check may say`);
+        }
       } else {
         notChecked.push(`${one(a.promise)} — ${said(a.why) ? one(a.why) : "nothing was said about why"}`);
         into.push(`- [ ] ${name} — **Not checked:** ${said(a.why) ? one(a.why) : "nothing was said about why"}`);
@@ -302,7 +407,7 @@ export function promiseOverview(reports: readonly { readonly role: string; reado
     notChecked,
     count: total === 0 ? null : `${holds} of ${total} ${total === 1 ? "promise holds" : "promises hold"}: ${directly} observed directly, ${tests} from tests only`,
     details,
-    guardrailCount: guardTotal === 0 ? null : `Guardrail checks: ${guardHolds} of ${guardTotal} hold`,
+    guardrailCount: guardTotal === 0 ? null : guardrailLine({ holds: guardHolds, broken: guardBroken, notAffected: guardNotAffected, couldNot: guardCouldNot, notChecked: guardTotal - guardHolds - guardBroken - guardNotAffected - guardCouldNot }),
     guardrailDetails,
   };
 }

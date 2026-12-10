@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { promisify } from "node:util";
 import { invocation } from "./portable-spawn.js";
 import { existsSync, readFileSync } from "node:fs";
@@ -104,7 +104,12 @@ export async function runEslint(root: string, paths: readonly string[] = ["."]):
     }
   }
 
-  const results = JSON.parse(stdout) as EslintFileResult[];
+  return parseEslintReport(root, stdout);
+}
+
+/** Reads eslint's `--format json` output. */
+export function parseEslintReport(root: string, text: string): ToolRunResult {
+  const results = JSON.parse(text) as EslintFileResult[];
   const counts: Record<string, Record<string, number>> = {};
   const findings: Finding[] = [];
 
@@ -225,7 +230,12 @@ export async function runRuff(root: string, paths: readonly string[] = ["."]): P
     }
   }
 
-  const hits = JSON.parse(stdout) as RuffFinding[];
+  return parseRuffReport(root, stdout);
+}
+
+/** Reads ruff's `--output-format json` output. */
+export function parseRuffReport(root: string, text: string): ToolRunResult {
+  const hits = JSON.parse(text) as RuffFinding[];
   const counts: Record<string, Record<string, number>> = {};
   const findings: Finding[] = [];
   for (const h of hits) {
@@ -269,9 +279,14 @@ export async function runClippy(root: string): Promise<ToolRunResult> {
   const r = await capture("cargo", ["clippy", "--quiet", "--message-format=json", "--", "-W", "clippy::all"], root,
     (o) => o.includes('"reason"'));
   if ("unavailable" in r) return { tool: "clippy", counts: {}, findings: [], unavailable: true, detail: r.unavailable };
+  return parseClippyReport(root, r.stdout);
+}
+
+/** Reads cargo's `--message-format=json` output: one JSON message per line. */
+export function parseClippyReport(root: string, text: string): ToolRunResult {
   const counts: Record<string, Record<string, number>> = {};
   const findings: Finding[] = [];
-  for (const line of r.stdout.split("\n")) {
+  for (const line of text.split("\n")) {
     if (!line.startsWith("{")) continue;
     let msg: { reason?: string; message?: { code?: { code?: string } | null; message?: string; level?: string; spans?: { file_name?: string; line_start?: number; is_primary?: boolean }[] } };
     try { msg = JSON.parse(line) as typeof msg; } catch { continue; }
@@ -301,6 +316,11 @@ export async function runGoVet(root: string): Promise<ToolRunResult> {
     }
     out = text;
   }
+  return parseGoVetReport(root, out);
+}
+
+/** Reads go vet's text output: `file:line:col: message`. */
+export function parseGoVetReport(root: string, out: string): ToolRunResult {
   const counts: Record<string, Record<string, number>> = {};
   const findings: Finding[] = [];
   for (const line of out.split("\n")) {
@@ -327,7 +347,12 @@ export async function runRubocop(root: string): Promise<ToolRunResult> {
     (o) => o.trim().startsWith("{"),
   );
   if ("unavailable" in r) return { tool: "rubocop", counts: {}, findings: [], unavailable: true, detail: r.unavailable };
-  const doc = JSON.parse(r.stdout) as { files?: { path?: string; offenses?: { cop_name?: string; message?: string; location?: { line?: number } }[] }[] };
+  return parseRubocopReport(root, r.stdout);
+}
+
+/** Reads rubocop's `--format json` output. */
+export function parseRubocopReport(root: string, text: string): ToolRunResult {
+  const doc = JSON.parse(text) as { files?: { path?: string; offenses?: { cop_name?: string; message?: string; location?: { line?: number } }[] }[] };
   const counts: Record<string, Record<string, number>> = {};
   const findings: Finding[] = [];
   for (const f of doc.files ?? []) {
@@ -350,7 +375,12 @@ export async function runSemgrep(root: string, configDir: string): Promise<ToolR
   const r = await capture("semgrep", ["--config", configDir, "--json", "--quiet", "--metrics=off", "."], root,
     (o) => o.trim().startsWith("{"));
   if ("unavailable" in r) return { tool: "semgrep", counts: {}, findings: [], unavailable: true, detail: r.unavailable };
-  const doc = JSON.parse(r.stdout) as { results?: { check_id?: string; path?: string; start?: { line?: number }; extra?: { message?: string } }[] };
+  return parseSemgrepReport(root, r.stdout);
+}
+
+/** Reads semgrep's `--json` output. */
+export function parseSemgrepReport(root: string, text: string): ToolRunResult {
+  const doc = JSON.parse(text) as { results?: { check_id?: string; path?: string; start?: { line?: number }; extra?: { message?: string } }[] };
   const counts: Record<string, Record<string, number>> = {};
   const findings: Finding[] = [];
   for (const h of doc.results ?? []) {
@@ -378,27 +408,28 @@ export interface CoverageNumbers {
  * the number the team sees.
  */
 /**
- * The coverage report: where setup declared it (the sandbox's
- * coverage_report), else the places common tools write one.
+ * The coverage report setup declared (the sandbox's coverage_report), and
+ * nothing else: no place is guessed. When the declaration names a `convert`
+ * command, it runs first, for a tool that writes none of the three formats.
+ * With no declaration the answer is null: coverage is not measured here.
  */
 export function readCoverage(
   root: string,
-  declared?: { readonly path: string; readonly format: "lcov" | "cobertura" | "istanbul-summary" },
+  declared?: { readonly path: string; readonly format: "lcov" | "cobertura" | "istanbul-summary"; readonly convert?: string },
 ): CoverageNumbers | null {
-  if (declared !== undefined) {
-    const file = isAbsolute(declared.path) ? declared.path : join(root, declared.path);
-    if (!existsSync(file)) return null;
-    if (declared.format === "lcov") return fromLcov(root, file);
-    if (declared.format === "cobertura") return fromCoberturaish(root, file);
-    return fromIstanbulSummary(root, file);
+  if (declared === undefined) return null;
+  if (declared.convert !== undefined && declared.convert.trim() !== "") {
+    try {
+      execFileSync("bash", ["-c", declared.convert], { cwd: root, stdio: "ignore", timeout: 10 * 60_000 });
+    } catch {
+      // The report is read below; a convert that failed leaves none, which the gate says plainly.
+    }
   }
-  const summary = join(root, "coverage", "coverage-summary.json");
-  if (existsSync(summary)) return fromIstanbulSummary(root, summary);
-  const lcov = join(root, "coverage", "lcov.info");
-  if (existsSync(lcov)) return fromLcov(root, lcov);
-  const py = join(root, "coverage.xml");
-  if (existsSync(py)) return fromCoberturaish(root, py);
-  return null;
+  const file = isAbsolute(declared.path) ? declared.path : join(root, declared.path);
+  if (!existsSync(file)) return null;
+  if (declared.format === "lcov") return fromLcov(root, file);
+  if (declared.format === "cobertura") return fromCoberturaish(root, file);
+  return fromIstanbulSummary(root, file);
 }
 
 function fromIstanbulSummary(root: string, file: string): CoverageNumbers | null {
@@ -704,10 +735,15 @@ export function countSarif(root: string, text: string, tool: string): ToolRunRes
  */
 export async function runSarifCheck(
   root: string,
-  check: { readonly name: string; readonly command: string; readonly sarif: string },
+  check: { readonly name: string; readonly command: string; readonly sarif: string; readonly reader?: string },
   env?: Record<string, string>,
 ): Promise<ToolRunResult> {
   const out = isAbsolute(check.sarif) ? check.sarif : join(root, check.sarif);
+  const reader = check.reader ?? "sarif";
+  const read = READERS[reader];
+  if (read === undefined) {
+    return { tool: check.name, counts: {}, findings: [], unavailable: true, detail: `no reader named "${reader}" (known: sarif, ${Object.keys(READERS).filter((k) => k !== "sarif").join(", ")})` };
+  }
   let detail = "";
   try {
     await exec("bash", ["-c", check.command], {
@@ -719,7 +755,42 @@ export async function runSarifCheck(
     detail = `exit ${String(e.code)}: ${String(e.stderr ?? "").slice(-400)}`;
   }
   if (!existsSync(out)) {
-    return { tool: check.name, counts: {}, findings: [], unavailable: true, detail: `wrote no SARIF at ${check.sarif}${detail === "" ? "" : ` (${detail})`}` };
+    return { tool: check.name, counts: {}, findings: [], unavailable: true, detail: `wrote no ${reader === "sarif" ? "SARIF" : `${reader} report`} at ${check.sarif}${detail === "" ? "" : ` (${detail})`}` };
   }
-  return countSarif(root, readFileSync(out, "utf8"), check.name);
+  try {
+    return { ...read(root, readFileSync(out, "utf8"), check.name), tool: check.name };
+  } catch (err) {
+    return { tool: check.name, counts: {}, findings: [], unavailable: true, detail: `could not read the ${reader} report at ${check.sarif}: ${err instanceof Error ? err.message.split("\n")[0] ?? "" : String(err)}` };
+  }
 }
+
+/**
+ * Plain-text findings in the form many tools can print: `file:line:col: level: message [CODE]`
+ * (the "gcc" format of compilers and of linters such as ShellCheck). Each finding is
+ * counted under its bracketed code, or under the level when it has none.
+ */
+export function parseGccReport(root: string, out: string, tool = "gcc"): ToolRunResult {
+  const counts: Record<string, Record<string, number>> = {};
+  const findings: Finding[] = [];
+  for (const line of out.split("\n")) {
+    const m = /^(.+?):(\d+):(?:\d+:)?\s*(error|warning|note|info|style)\s*:\s*(.*?)(?:\s*\[([^\]]+)\])?\s*$/.exec(line.trim());
+    if (m?.[1] === undefined) continue;
+    const file = rel(root, m[1].replace(/^\.\//, ""));
+    const rule = m[5] ?? m[3] ?? "finding";
+    addCount(counts, rule, file);
+    findings.push({ rule, file, line: Number(m[2]), message: m[4] ?? "", severity: m[3] === "error" ? "error" : "warning" });
+  }
+  return { tool, counts, findings, unavailable: false, detail: "" };
+}
+
+/** The named readers a declared check can use. `sarif` is the default; the others are ready-made for tools with their own output. */
+export const READERS: Readonly<Record<string, (root: string, text: string, tool: string) => ToolRunResult>> = {
+  sarif: (root, text, tool) => countSarif(root, text, tool),
+  gcc: (root, text, tool) => parseGccReport(root, text, tool),
+  eslint: parseEslintReport,
+  ruff: parseRuffReport,
+  clippy: parseClippyReport,
+  "go-vet": parseGoVetReport,
+  rubocop: parseRubocopReport,
+  semgrep: parseSemgrepReport,
+};

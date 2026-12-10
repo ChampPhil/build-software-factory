@@ -514,6 +514,13 @@ jobs:
   # no. Its answer is stored with the work item's reports, bound to the commit,
   # and `record` and `decide` read it like any other report. A change that
   # touches nothing a person sees is skipped, and the PR says so.
+  #
+  # This job also holds the second reader. When the verifier answered a guardrail
+  # check "not affected", this job asks the model once, for all of them together,
+  # whether the change could affect each. A disagreement is a flag on the pull
+  # request and never fails the gate. The job runs after every agent verification
+  # that ran (the `if` below names no surface), so a "not affected" answer is
+  # always read a second time, whatever the change touched.
   acceptance:
     needs: [plan, agent-verification, agent-verification-host, agent-verification-budget, agent-verification-host-budget]
     if: >-

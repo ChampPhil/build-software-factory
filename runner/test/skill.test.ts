@@ -553,3 +553,20 @@ describe("env-screen.mjs", () => {
     }
   }, 60_000);
 });
+
+describe("the research step in the setup skill", () => {
+  const skill = readFileSync(join(REFS, "..", "SKILL.md"), "utf8");
+  it("sits between reading the repository and the private copy, and names the file and the check", () => {
+    const order = ["## 1 — Read the repository", "## 1b — Research how the product already runs", "## 2 — Private copy of the app"].map((h) => skill.indexOf(h));
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(skill).toContain(".factory/sandbox/research.md");
+    expect(skill).toContain("bsf setup research-check");
+    expect(skill).not.toMatch(/bsf consistency/);
+  });
+  it("writes a check nobody could do here as proposed, and says a product with no server is still used", () => {
+    expect(readFileSync(join(REFS, "phase-4-clean.md"), "utf8")).toMatch(/`status: proposed`, not `active`/);
+    expect(readFileSync(join(REFS, "phase-2-sandbox.md"), "utf8")).toMatch(/no server is\s+still used by someone/);
+    expect(readFileSync(join(REFS, "repair.md"), "utf8")).toMatch(/no server is still used by\s+someone/);
+  });
+});

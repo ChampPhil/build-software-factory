@@ -38,6 +38,9 @@ const LONG = 40 * 60_000;
 /** Folders a fixture copy never takes: build output and installs from a developer's machine. */
 const SKIP = new Set(["node_modules", ".next", ".venv", "target", "bin", "obj", "vendor", ".git"]);
 
+/** Folders a fixture holds as its own source even though the name is one of the build folders above. */
+const SOURCE_FOLDERS: Readonly<Record<string, readonly string[]>> = { "sh-tool": ["bin"] };
+
 /**
  * Copy a fixture to a new temp folder and lay its recipe over it.
  *
@@ -47,7 +50,7 @@ const SKIP = new Set(["node_modules", ".next", ".venv", "target", "bin", "obj", 
  */
 function lay(fixture: string, edit: (m: Record<string, unknown>) => void = () => {}): string {
   const ws = mkdtempSync(join(tmpdir(), `bsf-corpus-${fixture}-`));
-  cpSync(join(REPO, "fixtures", fixture), ws, { recursive: true, filter: (src) => !SKIP.has(src.split(/[\\/]/).pop() ?? "") });
+  cpSync(join(REPO, "fixtures", fixture), ws, { recursive: true, filter: (src) => { const name = src.split(/[\\/]/).pop() ?? ""; return !SKIP.has(name) || (SOURCE_FOLDERS[fixture] ?? []).includes(name); } });
   mkdirSync(join(ws, ".factory", "sandbox"), { recursive: true });
   for (const f of readdirSync(join(CORPUS, fixture))) {
     if (f === "manifest.json") continue;
@@ -153,6 +156,26 @@ describe.runIf(ON)("every fixture: cold, warm and restore agree", () => {
       expect(restored.steps.filter((s) => s.restored === true).map((s) => s.step)).toEqual(expect.arrayContaining(skippable(first)));
     }, LONG);
   }
+});
+
+describe.runIf(ON)("a product with no web address (a command-line tool)", () => {
+  it("sh-tool reaches the top level through its command line, and its declared ShellCheck check runs", async () => {
+    const ws = lay("sh-tool");
+    const m = JSON.parse(readFileSync(join(ws, ".factory", "sandbox", "manifest.json"), "utf8")) as { app_url: string | null; tier: string };
+    // The recipe has no web address and claims the top level.
+    expect(m.app_url).toBeNull();
+    expect(m.tier).toBe("renders");
+    const t = await trial(ws);
+    expect(t.steps.filter((s) => !s.ok).map((s) => `${s.step}: ${s.tail}`)).toEqual([]);
+    expect(t.app_url).toBeNull();
+    // Depends on the sandbox-record stream (plan part 5b): a way that is ready counts as reaching the top level.
+    expect(t.reached, t.summary).toBe("renders");
+    expect(trialMet(t), t.summary).toBe(true);
+    // Depends on the declared-checks stream: the declared check, run by the trial through its reader.
+    const shellcheck = (t.checks ?? []).find((c) => c.kind === "static" && c.name === "shellcheck");
+    expect(shellcheck?.ok, shellcheck?.detail).toBe(true);
+    expect(existsSync(join(ws, "shellcheck.txt"))).toBe(true);
+  }, LONG);
 });
 
 describe.runIf(ON)("fault cases: each fault is named in one trial", () => {

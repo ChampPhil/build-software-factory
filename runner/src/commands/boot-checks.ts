@@ -35,6 +35,7 @@ import { parse as parseYaml } from "yaml";
 import type { SandboxManifest } from "./sandbox.js";
 import { isBuiltinSkip, isClientName, scanConfigNames } from "./env-names.js";
 import { finishLineJourneys, parseDecisions } from "./env-state.js";
+import { waysOf } from "../lib/ways.js";
 import { pastedSecrets } from "../lib/placeholders.js";
 
 /**
@@ -264,18 +265,23 @@ export function loopbackPorts(value: string): readonly number[] {
  *   `port` + `extra_ports` all count as started loopback ports.
  * Returns the port numbers.
  */
-export function startedPorts(manifest: Pick<SandboxManifest, "app_url" | "app_ports" | "services">): ReadonlySet<number> {
+export function startedPorts(manifest: Pick<SandboxManifest, "app_url" | "app_ports" | "services"> & { readonly use?: SandboxManifest["use"] }): ReadonlySet<number> {
   const ports = new Set<number>();
   for (const svc of manifest.services) {
     ports.add(svc.port);
     for (const extra of svc.extra_ports ?? []) ports.add(extra);
   }
   for (const extra of manifest.app_ports ?? []) ports.add(extra);
-  try {
-    const url = new URL(manifest.app_url ?? "");
-    if (url.port !== "") ports.add(Number(url.port));
-  } catch {
-    // no app URL: only the services count
+  // Every address a way of using the product is reached at counts. A product
+  // with no address adds nothing: only the services count.
+  const addresses = [manifest.app_url ?? "", ...waysOf({ app_url: manifest.app_url ?? null, commands: { run: null }, ...(manifest.use === undefined ? {} : { use: manifest.use }) }).map((w) => w.address ?? "")];
+  for (const address of addresses) {
+    try {
+      const url = new URL(address);
+      if (url.port !== "") ports.add(Number(url.port));
+    } catch {
+      // not an address
+    }
   }
   return ports;
 }
@@ -609,7 +615,7 @@ export function droppedComposeServicesProblem(manifest: SandboxManifest, root: s
     manifest.services.map((s) => s.image.toLowerCase().split(":")[0] ?? ""),
   );
   const manifestPorts = startedPorts(manifest);
-  const runCmd = (manifest.commands.run ?? "").toLowerCase();
+  const runCmd = [manifest.commands.run ?? "", ...waysOf(manifest).map((w) => w.start ?? "")].join(" ").toLowerCase();
   const droppedEntries = manifest.dropped ?? [];
 
   const isJustifiedDropped = (serviceName: string): boolean => {

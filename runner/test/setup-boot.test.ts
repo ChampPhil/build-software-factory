@@ -14,12 +14,14 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { writeAnsweredResearch } from "./helpers/research-fixture.js";
 import {
   autoStage,
   bootDiff,
   BOOTS_DIR,
   bootReading,
   commitCommand,
+  formatBoot,
   uncommittedForBoot,
   previousVerdicts,
   recordLocalBoot,
@@ -218,6 +220,14 @@ describe("bsf setup boot from the person's machine", () => {
     expect(w.ran.some((l) => l.startsWith("gh workflow run"))).toBe(false);
   });
 
+  it("refuses to boot on research nobody has read, and dispatches nothing", async () => {
+    const root = mkdtempSync(join(tmpdir(), "bsf-noresearch-"));
+    const w = fakeWorld(root);
+    expect(await runLocalBoot(root, { stage: "boot" }, w)).toBe(1);
+    expect(w.out.join("\n")).toMatch(/no research file/);
+    expect(w.ran.some((l) => l.startsWith("gh workflow run"))).toBe(false);
+  });
+
   it("refuses a branch origin does not have", async () => {
     const root = mkdtempSync(join(tmpdir(), "bsf-unpushed-"));
     const w = fakeWorld(root, { "git rev-parse origin/": { status: 0, stdout: "0000000\n", stderr: "" } });
@@ -227,6 +237,7 @@ describe("bsf setup boot from the person's machine", () => {
 
   it("checks the recipe, dispatches with the branch as the workflow ref, finds the run, downloads, and records from the files", async () => {
     const root = mkdtempSync(join(tmpdir(), "bsf-boot-"));
+    writeAnsweredResearch(join(root, ".factory/sandbox/research.md"), join(root, ".factory/sandbox/manifest.json"));
     const w = fakeWorld(root);
     const code = await runLocalBoot(root, { stage: "boot", until: "sign_in", pollMs: 1 }, w);
     expect(code).toBe(1);
@@ -271,5 +282,23 @@ describe("--until", () => {
     expect(untilProblem("tests")).toContain("Did you mean --until test?");
     expect(untilProblem("walkthrough")).toContain("use --stage walkthrough");
     expect(untilProblem("deploy")).not.toContain("Did you mean");
+  });
+});
+
+describe("a runtime check nobody could do here", () => {
+  const files = (advisories: string[]) => ({
+    trial: null,
+    walkthrough: { ok: true, errors: [], report: null, advisories },
+    egressLines: [],
+  }) as unknown as Parameters<typeof formatBoot>[2];
+  const reading = { furthest: "walkthrough" as const, journeysOk: 1, failing: [] };
+
+  it("is told to be written as proposed, not active", () => {
+    const out = formatBoot("1", "success", files(['runtime check "x" on "y" was not checked: the recipe declares "z" not exercised']), reading).join("\n");
+    expect(out).toMatch(/status: proposed, not active/);
+  });
+
+  it("says nothing of the kind when every check was done", () => {
+    expect(formatBoot("1", "success", files([]), reading).join("\n")).not.toMatch(/proposed/);
   });
 });

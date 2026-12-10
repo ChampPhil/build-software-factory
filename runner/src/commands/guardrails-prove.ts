@@ -128,16 +128,59 @@ async function proveSemgrep(root: string, g: Guardrail, run: Run): Promise<Proof
   }
 }
 
+/**
+ * A guardrail whose tool declares its own command: the command runs on a file
+ * holding the bad example and must fail, then on a file holding the good
+ * example and must pass. A command that gives the same answer on both
+ * proves nothing, so it is refused.
+ */
+async function proveDeclared(g: Guardrail, command: string, run: Run): Promise<ProofOutcome> {
+  const ext = (g.tool?.ext ?? extname(g.scope?.[0] ?? "")) || ".txt";
+  const dotted = ext.startsWith(".") ? ext : `.${ext}`;
+  const work = mkdtempSync(join(tmpdir(), "bsf-static-"));
+  try {
+    const exits = async (name: string, src: string): Promise<{ readonly code: number | null; readonly note: string } | string> => {
+      const file = join(work, `${name}${dotted}`);
+      writeFileSync(file, src);
+      const r = await run(command.split("{file}").join(`"${file}"`), work, 120);
+      if (r.timedOut) return "the command did not finish in 120 seconds";
+      return { code: r.code, note: r.output.trim().split("\n").slice(-2).join(" | ") };
+    };
+    const bad = await exits("bad", g.bad ?? "");
+    if (typeof bad === "string") return { id: g.id, kind: "static", ok: false, why: bad };
+    const good = await exits("good", g.good ?? "");
+    if (typeof good === "string") return { id: g.id, kind: "static", ok: false, why: good };
+    if (bad.code === 0 && good.code === 0) {
+      return { id: g.id, kind: "static", ok: false, why: "the command passed the bad example as well as the good one, so it would not catch a real mistake" };
+    }
+    if (bad.code !== 0 && good.code !== 0) {
+      return { id: g.id, kind: "static", ok: false, why: `the command failed the good example as well as the bad one, so it cannot tell them apart: ${good.note}` };
+    }
+    if (bad.code === 0) return { id: g.id, kind: "static", ok: false, why: "the command passed the bad example, so it would not catch a real mistake" };
+    if (good.code !== 0) return { id: g.id, kind: "static", ok: false, why: `the command failed the good example: ${good.note}` };
+    return { id: g.id, kind: "static", ok: true };
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
 export async function proveStatic(root: string, g: Guardrail, run: Run = runCommand): Promise<ProofOutcome> {
+  // A command the guardrail declares comes first. The built-in runners below are shortcuts for tools that need none.
+  const declared = g.tool?.command;
+  if (declared !== undefined && declared.trim() !== "") return proveDeclared(g, declared, run);
   const found = packRule(root, g);
   if (found !== null) {
     const runner = runnerFor(root, found.pack, found.tool);
-    if (runner === null) return { id: g.id, kind: "static", ok: null, why: `no way to run ${found.tool.id} here` };
-    const v = await verifyRule(found.rule, runner);
-    return v.ok ? { id: g.id, kind: "static", ok: true } : { id: g.id, kind: "static", ok: false, why: `${v.reason}: ${v.detail.split("\n")[0] ?? ""}` };
+    if (runner !== null) {
+      const v = await verifyRule(found.rule, runner);
+      return v.ok ? { id: g.id, kind: "static", ok: true } : { id: g.id, kind: "static", ok: false, why: `${v.reason}: ${v.detail.split("\n")[0] ?? ""}` };
+    }
   }
   if (g.tool?.id === "semgrep") return proveSemgrep(root, g, run);
-  return { id: g.id, kind: "static", ok: null, why: `${g.tool?.id ?? "its tool"} has no way to run its examples here` };
+  return {
+    id: g.id, kind: "static", ok: false,
+    why: `${g.tool?.id ?? "its tool"} has no way to run its examples here. Give the guardrail's tool a "command" (with {file} where the file goes) and an "ext", so the factory can run it on the bad and good examples.`,
+  };
 }
 
 export async function proveProse(g: Guardrail, read: ProseReader | null): Promise<ProofOutcome> {

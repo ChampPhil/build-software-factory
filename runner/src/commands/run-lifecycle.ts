@@ -1810,7 +1810,7 @@ export async function itemsWithLiveRuns(
 /** The roles a run record names (schema/_common.json). */
 const RECORD_ROLES = new Set(["triage", "spec", "builder", "verifier", "briefer", "garden", "hardener", "scorer", "picture", "guardrail-finder", "reproduce", "brainstorm", "talk", "setup", "other"]);
 /** Budget job names that differ from their role's name. */
-const JOB_ROLE: Readonly<Record<string, string>> = { build: "builder", "agent-verification": "verifier", "runtime-audit": "verifier", score: "scorer", writer: "setup" };
+const JOB_ROLE: Readonly<Record<string, string>> = { build: "builder", "agent-verification": "verifier", "runtime-audit": "verifier", score: "scorer", writer: "setup", research: "setup" };
 
 /**
  * The role a budget step's job name stands for. Host variants, light variants

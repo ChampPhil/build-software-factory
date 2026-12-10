@@ -261,6 +261,15 @@ pre-agent-steps:
     with:
       pattern: '*-round-*'
       path: /tmp/gh-aw/agent/bsf/setup/previous
+  # The recipe step's researcher saves research.md first. The writer reads it
+  # in its output folder, and what the writer saves carries it on. Other
+  # steps have no research, so a missing artifact is fine.
+  - name: Fetch the research, if a researcher ran
+    continue-on-error: true
+    uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+    with:
+      name: setup-research
+      path: /tmp/gh-aw/agent/bsf/setup
   - name: Record the amendment request, if any
     shell: bash
     env:

@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { GUARDRAIL_CHECK_PREFIX } from "@bsf/shared";
+import { GUARDRAIL_CHECK_PREFIX, NEW_GUARDRAIL_CHECK_PREFIX } from "@bsf/shared";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { assertValid } from "./schema.js";
 import { matchesAny } from "./ui-paths.js";
@@ -34,7 +34,15 @@ export interface Guardrail {
   readonly status: "active" | "proposed";
   readonly bad?: string;
   readonly good?: string;
-  readonly tool?: { readonly id: string; readonly rule: string; readonly config?: string };
+  readonly tool?: {
+    readonly id: string;
+    readonly rule: string;
+    readonly config?: string;
+    /** Runs the checker on one file; `{file}` stands for the file. Exit non-zero means the rule is broken (2.0.4). */
+    readonly command?: string;
+    /** The extension the examples are written with, such as ".sh" (2.0.4). */
+    readonly ext?: string;
+  };
   readonly spec?: string;
   readonly covers?: readonly string[];
   readonly command?: string;
@@ -146,14 +154,13 @@ export function touchedPartNames(
     .map((p) => p.name);
 }
 
+/** One runtime check as the promise text the verifier reads: its name, what to do, and what must then be true. */
+const checkText = (g: Guardrail): string =>
+  `${g.title}. Do: ${(g.steps ?? []).join("; ")}. ` + `Then this must be true: ${(g.must_be_true ?? []).join("; ")}.`;
+
 /** The runtime checks for these parts of the product, as promise lines for the verifier. */
 export function runtimePromises(list: GuardrailList, surfaces: readonly string[]): readonly { readonly id: string; readonly text: string }[] {
-  return selectGuardrails(list, { surfaces, kinds: ["runtime"] }).map((g) => ({
-    id: g.id,
-    text:
-      `${g.title}. Do: ${(g.steps ?? []).join("; ")}. ` +
-      `Then this must be true: ${(g.must_be_true ?? []).join("; ")}.`,
-  }));
+  return selectGuardrails(list, { surfaces, kinds: ["runtime"] }).map((g) => ({ id: g.id, text: checkText(g) }));
 }
 
 /**
@@ -161,9 +168,55 @@ export function runtimePromises(list: GuardrailList, surfaces: readonly string[]
  *
  * Each is a promise like any other, marked as a guardrail check, so the same
  * code that asks for an answer to every promise asks for an answer to these.
+ * The nightly audit uses this one: it has no change, so it goes part by part.
  */
 export function guardrailChecks(list: GuardrailList, surfaces: readonly string[]): readonly string[] {
   return runtimePromises(list, surfaces).map((p) => `${GUARDRAIL_CHECK_PREFIX}${p.text}`);
+}
+
+/**
+ * Every active runtime check, as the promises a pull request owes the verifier.
+ *
+ * Which checks a change can affect is for the verifier to say, not for a
+ * guess from the names of the files it changed. So all of them are owed on
+ * every pull request. A check's `scope` is only a hint, written into the
+ * promise for the verifier to read.
+ *
+ * @param skip - ids to leave out: the checks that are new on this pull request, which are asked for separately
+ */
+export function everyRuntimeCheck(list: GuardrailList, skip: ReadonlySet<string> = new Set()): readonly string[] {
+  return activeOf(list)
+    .filter((g) => g.kind === "runtime" && !skip.has(g.id))
+    .map((g) => `${GUARDRAIL_CHECK_PREFIX}${checkText(g)}${scopeHint(g)}`);
+}
+
+/** What the scope says, as a hint: the parts of the product the check was written for. It never decides whether the check is owed. */
+const scopeHint = (g: Guardrail): string =>
+  (g.scope ?? []).length === 0 ? "" : ` (Hint: this check was written for ${(g.scope ?? []).join(", ")}. Use that to judge whether the change can affect it.)`;
+
+const sameLines = (a: readonly string[] | undefined, b: readonly string[] | undefined): boolean => JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
+
+/**
+ * The runtime checks that are new on a pull request: in the pull request's
+ * list and not in its copy at the branch point, or there with other steps or
+ * other things that must be true. A check that was only waiting (proposed) and
+ * is now active is new too. Only active checks count.
+ *
+ * @param before - the list where the branch left the default branch
+ * @param after - the list on the pull request
+ */
+export function newRuntimeChecks(before: GuardrailList, after: GuardrailList): readonly Guardrail[] {
+  const was = new Map(before.guardrails.map((g) => [g.id, g]));
+  return activeOf(after).filter((g) => {
+    if (g.kind !== "runtime") return false;
+    const b = was.get(g.id);
+    return b === undefined || b.kind !== "runtime" || b.status !== "active" || !sameLines(b.steps, g.steps) || !sameLines(b.must_be_true, g.must_be_true);
+  });
+}
+
+/** The new checks as the promises the verifier must answer: each starts "New guardrail check:". */
+export function newGuardrailChecks(before: GuardrailList, after: GuardrailList): readonly { readonly id: string; readonly promise: string }[] {
+  return newRuntimeChecks(before, after).map((g) => ({ id: g.id, promise: `${NEW_GUARDRAIL_CHECK_PREFIX}${checkText(g)}${scopeHint(g)}` }));
 }
 
 /** A formal check whose covered code changed while its proof did not. */

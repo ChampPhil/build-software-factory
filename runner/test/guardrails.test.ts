@@ -3,8 +3,8 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  checkGuardrails, guardrailChecks, parseGuardrails, renderBrief, renderGuardrailsMd, runtimePromises, selectGuardrails, unsyncedProofs,
-  GUARDRAILS_MD_PATH,
+  checkGuardrails, everyRuntimeCheck, guardrailChecks, newGuardrailChecks, newRuntimeChecks, parseGuardrails, renderBrief, renderGuardrailsMd, runtimePromises, selectGuardrails, unsyncedProofs,
+  GUARDRAILS_MD_PATH, EMPTY_LIST,
 } from "../src/lib/guardrails.js";
 import { GUARDRAIL_CHECK_PREFIX, isGuardrailCheck } from "@bsf/shared";
 import { proveFormal, proveGuardrails } from "../src/commands/guardrails-prove.js";
@@ -169,5 +169,57 @@ describe("proving formal checks", () => {
   it("proves a runtime check by shape and leaves an unreadable prose rule unproved", async () => {
     const out = await proveGuardrails({ root, list: { schema: "guardrails/1", guardrails: parseGuardrails(YAML).guardrails.filter((x) => x.kind !== "static" && x.kind !== "formal") }, run });
     expect(out.map((o) => o.ok)).toEqual([true]);
+  });
+});
+
+describe("the runtime checks that are new on a pull request", () => {
+  const runtime = (id: string, steps: string[], more = "") => `  - id: ${id}
+    kind: runtime
+    title: Check ${id}
+    rule: r
+    scope: [web app]
+    why: w
+    origin: setup
+    status: ${more === "proposed" ? "proposed" : "active"}
+    steps: [${steps.join(", ")}]
+    must_be_true: [it is true]
+`;
+  const list = (...entries: string[]) => entries.length === 0 ? EMPTY_LIST : parseGuardrails(`schema: guardrails/1\nguardrails:\n${entries.join("")}`);
+
+  it("finds a new check, a changed check and leaves an untouched check out, in one diff", () => {
+    const before = list(runtime("check-kept", ["a"]), runtime("check-edited", ["b"]));
+    const after = list(runtime("check-kept", ["a"]), runtime("check-edited", ["b", "c"]), runtime("check-added", ["d"]));
+    expect(newRuntimeChecks(before, after).map((g) => g.id)).toEqual(["check-edited", "check-added"]);
+  });
+
+  it("counts a check that changed what must be true, and one that was only proposed and is now active", () => {
+    const before = list(runtime("check-a", ["x"]), runtime("check-b", ["y"], "proposed"));
+    const after = list(runtime("check-a", ["x"]), runtime("check-b", ["y"]));
+    const mustChange = parseGuardrails(`schema: guardrails/1\nguardrails:\n${runtime("check-a", ["x"]).replace("it is true", "it is different")}${runtime("check-b", ["y"])}`);
+    expect(newRuntimeChecks(before, after).map((g) => g.id)).toEqual(["check-b"]);
+    expect(newRuntimeChecks(before, mustChange).map((g) => g.id)).toEqual(["check-a", "check-b"]);
+  });
+
+  it("never counts a check that is not runtime or not active", () => {
+    const before = list();
+    expect(newRuntimeChecks(before, list(runtime("check-p", ["x"], "proposed")))).toEqual([]);
+    expect(newRuntimeChecks(before, parseGuardrails(YAML)).every((g) => g.kind === "runtime")).toBe(true);
+  });
+
+  it("is the whole list when there was no list at the branch point", () => {
+    expect(newRuntimeChecks(list(), list(runtime("check-a", ["x"]), runtime("check-b", ["y"]))).map((g) => g.id)).toEqual(["check-a", "check-b"]);
+  });
+
+  it("gives each as a promise that starts New guardrail check, with the steps", () => {
+    const [one] = newGuardrailChecks(list(), list(runtime("check-a", ["open it"])));
+    expect(one!.promise.startsWith("New guardrail check: Check check-a. Do: open it.")).toBe(true);
+    expect(one!.promise).toContain("Then this must be true: it is true.");
+  });
+
+  it("owes every active runtime check, whatever its scope, leaving out the ones named", () => {
+    const l = list(runtime("check-a", ["x"]), runtime("check-b", ["y"]), runtime("check-c", ["z"], "proposed"));
+    expect(everyRuntimeCheck(l)).toHaveLength(2);
+    expect(everyRuntimeCheck(l, new Set(["check-a"]))).toHaveLength(1);
+    expect(everyRuntimeCheck(l).every(isGuardrailCheck)).toBe(true);
   });
 });

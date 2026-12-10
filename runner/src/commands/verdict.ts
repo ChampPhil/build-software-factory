@@ -2,8 +2,7 @@ import { decide, unexplainedEvidence, type Decision, type Problem } from "@bsf/s
 import { ACCEPTANCE_ROLE, type StoredAcceptance } from "../lib/acceptance.js";
 import { recordedNotHolding } from "../lib/evidence-manifest.js";
 import { factoryBroke, ifBroken } from "../lib/factory-fault.js";
-import { GUARDRAILS_PATH, activeOf, guardrailChecks, listFromText, touchedPartNames, type GuardrailList } from "../lib/guardrails.js";
-import { OVERRIDE_PROFILE, loadContext } from "../lib/picture.js";
+import { GUARDRAILS_PATH, activeOf, everyRuntimeCheck, guardrailChecks, listFromText, newGuardrailChecks, type GuardrailList } from "../lib/guardrails.js";
 import type { FactoryStore } from "../lib/store.js";
 import { workItemPath } from "../lib/store.js";
 import { reportPath, type Finding, type StoredReport, type Verdict } from "./pr-report.js";
@@ -55,9 +54,10 @@ export interface VerifierOutcome {
  * must still hold after the rebase.
  *
  * After those come two kinds that every piece of work gets: the standing one
- * about tests, and the guardrail checks (the repository's runtime checks) for
- * each part of the product the change touches. All of them are answered and
- * decided the same way.
+ * about tests, and the guardrail checks. Every active runtime check is owed on
+ * every pull request (the verifier says which the change cannot affect), and
+ * each one the pull request adds or changes is owed as a "new" check, which
+ * must be done. All of them are answered and decided the same way.
  *
  * @param store - the factory's data store
  * @param item - the work item
@@ -71,28 +71,53 @@ export async function promisesOf(
 }
 
 /**
- * The guardrail checks for the parts of the product a work item's pull request touches.
+ * The guardrail checks a work item's pull request owes.
  *
  * The list is read from the default branch, so a change cannot drop a check
- * from the list it is held to. The parts are the picture's surfaces whose
- * files the pull request changed. When there is no pull request yet, or the
- * list has no runtime check, there are none. A read that fails says so and
- * adds none: the other promises are still held to.
+ * from the list it is held to. Every active runtime check on it is owed: which
+ * ones the change can affect is the verifier's call, not a guess from file
+ * names. On top of those, each check the pull request adds or changes (its list
+ * against its copy at the branch point) is owed as a new check. When there is
+ * no pull request yet, there are none. A read that fails says so and adds
+ * none: the other promises are still held to.
  */
 async function guardrailChecksOf(store: FactoryStore, item: { readonly pr?: number | null }): Promise<readonly string[]> {
   if (typeof item.pr !== "number") return [];
+  const pr = item.pr;
+  let owed: readonly string[];
+  let fresh: readonly { readonly id: string; readonly promise: string }[] = [];
   try {
     const gh = store.gh;
     const branch = await gh.defaultBranch();
     const list = listFromText(await gh.fileAtRef(GUARDRAILS_PATH, branch));
-    if (!activeOf(list).some((g) => g.kind === "runtime")) return [];
-    const profile = await gh.fileAtRef(OVERRIDE_PROFILE, branch);
-    const changed = (await gh.pullFiles(item.pr)).map((f) => f.filename);
-    const ctx = await loadContext({ data: (p) => store.data.read(p), repo: (p) => (p === OVERRIDE_PROFILE ? profile : null) }, new Date().toISOString());
-    return guardrailChecks(list, touchedPartNames(list, ctx.lookAt, changed));
+    try {
+      fresh = await newChecksOn(store, pr, branch);
+    } catch (err) {
+      ifBroken("the guardrail checks this pull request adds or changes", undefined, "Its existing checks are still asked for.")(err);
+    }
+    owed = everyRuntimeCheck(list, new Set(fresh.map((f) => f.id)));
   } catch (err) {
-    return ifBroken("the repository's guardrail checks for the parts this change touches", [], "The change is held to its other promises only.")(err);
+    return ifBroken("the repository's guardrail checks", [], "The change is held to its other promises only.")(err);
   }
+  return [...owed, ...fresh.map((f) => f.promise)];
+}
+
+/**
+ * The checks a pull request adds or changes: its guardrail list against the list where its branch left the default branch.
+ * A branch point that cannot be found is replaced by where the pull request was opened from.
+ */
+async function newChecksOn(store: FactoryStore, pr: number, branch: string): Promise<readonly { readonly id: string; readonly promise: string }[]> {
+  const gh = store.gh;
+  const pull = await gh.pull(pr);
+  const head = pull.head.sha;
+  const cmp = await gh
+    .get<{ merge_base_commit?: { sha?: string } }>(`repos/${gh.repo}/compare/${encodeURIComponent(branch)}...${head}`)
+    .catch(() => null);
+  const point = cmp?.merge_base_commit?.sha ?? pull.base.sha ?? branch;
+  const after = listFromText(await gh.fileAtRef(GUARDRAILS_PATH, head));
+  if (activeOf(after).every((g) => g.kind !== "runtime")) return [];
+  const before = listFromText(await gh.fileAtRef(GUARDRAILS_PATH, point));
+  return newGuardrailChecks(before, after);
 }
 
 /**
