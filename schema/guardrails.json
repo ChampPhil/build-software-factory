@@ -108,6 +108,16 @@
                 "type": "string",
                 "minLength": 1,
                 "description": "Where the tool's own config for this rule lives."
+              },
+              "command": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Runs the checker on one file; {file} stands for the file. It must exit non-zero on the bad example and 0 on the good one."
+              },
+              "ext": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The extension the examples are written with when proving the command, such as .sh."
               }
             },
             "description": "Static: which tool enforces it and under which rule id."
