@@ -39196,6 +39196,9 @@ function openItemFor(ledger, n) {
 function retryForecast(ledger, n, issue) {
   const item = openItemFor(ledger, n);
   if (item !== null) {
+    if (item.status === "escalated" && typeof item.pr === "number" && item.pr > 0) {
+      return `#${n} is ${item.work_item}, stopped with pull request #${item.pr} open: the factory checks that change again, or hands it back to the builder if the checks rejected it.`;
+    }
     if (item.status === "escalated") return `#${n} is ${item.work_item}, stopped: the factory takes it up again from the first attempt.`;
     if (item.status === "in_conversation") return `#${n} is ${item.work_item}, being talked through: a paused or failed conversation picks up again.`;
     if (item.status === "needs_info") return `#${n} is ${item.work_item}, waiting on an answer: put the answer in --why and it carries on with it.`;
