@@ -52,6 +52,13 @@ themselves. Do not print the command as an optional follow-up.
 
 ## Steps
 
+**Which runner.** Use the newest uninstall you have. When this skill's own folder
+holds a runner (`<skill folder>/runner/bsf`, or `bsf.cmd` on Windows) newer than the
+one in the repository (`.factory/bin/VERSION`), run `uninstall` with the skill's
+runner, from the repository root, in place of `.factory/bin/bsf` below. Older
+runners miss files that newer releases learned to remove (for example the
+factory's lines in `.github/dependabot.yml` and `.gitattributes`).
+
 1. **Show them what the machinery removal will do.** From the repository
    root, before you change anything:
 
