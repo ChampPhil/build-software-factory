@@ -64,10 +64,10 @@ describe("the factory/pr-report check's findings", () => {
     const r = renderReport({ repo: "o/r", kind: "change", reports: [thin] });
     expect(r.problems).toEqual([
       "there is no proof: no screenshot, recording, log or diagram",
+      "there are no key things to focus on",
       "the factory broke: the builder did not write a technical breakdown, so the PR has none to link",
       "the factory broke: the builder did not write a conceptual breakdown, so the PR has none to link",
     ]);
-    expect(r.degraded.join("\n")).toContain("no role named key things to focus on");
     expect(renderReport({ repo: "o/r", kind: "change", reports: [] }).problems).toContain("the factory broke: no role's report was stored, so there is nothing of the change's own to show");
   });
 

@@ -31848,7 +31848,7 @@ function renderReport(input) {
     }
     tail2.push("");
   } else if (input.kind !== "escalation" && builder !== void 0) {
-    degraded.push("no role named key things to focus on, so this PR has none: nothing in it was flagged for extra attention.");
+    problems.push("there are no key things to focus on");
   }
   const more = [...(input.links ?? []).map((l) => `[${l.label}](${l.url})`)];
   if (builder !== void 0) {
@@ -31965,6 +31965,10 @@ function proofPlan(input) {
   const verifier = input.reports.find((r) => r.role === "verifier" && (r.commit === void 0 || input.head === null || r.commit === input.head));
   if (verifier === void 0 && !input.gates.done && input.gates.agentPlanned !== false) {
     return { authorRole, waitingOn: "the gates and the verifier", crashed: [] };
+  }
+  const briefed = input.reports.some((r) => r.role === "briefer" && (r.commit === void 0 || input.head === null || r.commit === input.head));
+  if (input.gates.done && input.gates.briefingPending === true && !briefed) {
+    return { authorRole, waitingOn: "the briefing", crashed: [] };
   }
   const crashed = verifier === void 0 && input.gates.done && input.gates.agentPlanned === true && input.gates.agentSkipped !== true ? ["the verifier's report was never written: its job ended without storing one, so this is a crashed step, not a finding about the change. The factory-gates run on this commit has its log."] : [];
   return { authorRole, waitingOn: null, crashed };
@@ -90116,7 +90120,7 @@ async function rejudgeWaitingReport(pr, workItem, commit, agentPlanned, agentSki
       `repos/${gh.repo}/commits/${commit}/check-runs?check_name=${encodeURIComponent(REPORT_CHECK2)}&per_page=10`
     );
     if (!runs.check_runs.some((c) => c.name === REPORT_CHECK2 && c.status !== "completed")) return;
-    const shown = await publishReport2({ gh, workItem, pr, now: nowIso(), gates: { done: true, agentPlanned, ...agentSkipped ? { agentSkipped: true } : {} } });
+    const shown = await publishReport2({ gh, workItem, pr, now: nowIso(), gates: { done: true, agentPlanned, ...agentSkipped ? { agentSkipped: true } : {}, ...agentPlanned ? { briefingPending: true } : {} } });
     process.stdout.write(shown.problems.length === 0 ? `PR #${pr} shows its proof
 ` : `PR #${pr} is missing: ${shown.problems.join("; ")}
 `);

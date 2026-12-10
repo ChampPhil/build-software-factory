@@ -37,6 +37,16 @@ describe("the PR report asks only for planned proof, and waits for planned roles
     expect(p.authorRole).toBe("hardener");
   });
 
+  it("waits for the briefing when the gates have just reported, because the briefer has not written yet (vibecoding #139)", () => {
+    const gates = { done: true, agentPlanned: true, briefingPending: true };
+    const waiting = proofPlan({ pipeline: "product_work", reports: [report("builder"), report("verifier", "h")], head: "h", gates });
+    expect(waiting.waitingOn).toBe("the briefing");
+    const done = proofPlan({ pipeline: "product_work", reports: [report("builder"), report("verifier", "h"), report("briefer", "h")], head: "h", gates });
+    expect(done.waitingOn).toBeNull();
+    // Without the flag (the run that decides, after the briefer ended) a missing briefing is judged, not waited for.
+    expect(proofPlan({ pipeline: "product_work", reports: [report("builder"), report("verifier", "h")], head: "h", gates: { done: true, agentPlanned: true } }).waitingOn).toBeNull();
+  });
+
   it("calls a planned verifier that left no report a crashed step", () => {
     const p = proofPlan({ pipeline: "product_work", reports: [report("builder")], head: "h", gates: { done: true, agentPlanned: true } });
     expect(p.waitingOn).toBeNull();

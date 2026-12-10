@@ -8,11 +8,15 @@ sees in their upgrade pull request.
 
 Fixes one wrong failure found on the first request of a fresh 2.0.4 install.
 
-- A pull request whose roles named no "key things to focus on" failed the
-  factory/pr-report check with the title "The PR does not show its proof",
-  although proof was never the problem. A small change can have nothing a
-  reviewer must look at twice, so this is now a note on the report, not a
-  failure. The check's failing title now reads "The PR report is incomplete".
+- The factory/pr-report check turned red for a few minutes on a good change,
+  with the title "The PR does not show its proof". The gates finish first and
+  the briefer, which writes the key things to focus on and the breakdowns,
+  starts after them. The check was judged in between, so it called those
+  things missing when they had not been written yet. It now waits for the
+  briefing in that gap and is judged when the briefer is done. A briefing that
+  never comes is still judged, by the step that decides the run.
+- The check's failing title now reads "The PR report is incomplete", because
+  proof was not the only thing it could be missing.
 
 ## v2.0.4
 
