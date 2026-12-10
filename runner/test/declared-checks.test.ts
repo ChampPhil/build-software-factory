@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { countSarif, readCoverage, runSarifCheck } from "../src/lib/tools.js";
 import { trialSandbox, freezeManifest } from "../src/commands/sandbox.js";
-import { ruffConfigured, runCoverageGate, runStaticGate, runStaticTools } from "../src/commands/gates-run.js";
+import { runCoverageGate, runStaticGate, runStaticTools } from "../src/commands/gates-run.js";
 
 const OWN = "test -f candidate.json";
 const sarif = (root: string) => JSON.stringify({
@@ -62,14 +62,6 @@ describe("a checker setup declares, counted from its SARIF", () => {
     expect(r.toolsRun).toContain("pmd");
     expect(r.toolsUnavailable.map((u) => u.tool)).toEqual(["spotbugs"]);
     expect(r.conclusion).toBe("failure");
-  });
-
-  it("asks for ruff only where the repo configures it", () => {
-    const dir = mkdtempSync(join(tmpdir(), "bsf-ruff-"));
-    writeFileSync(join(dir, "pyproject.toml"), "[project]\nname = 'x'\n");
-    expect(ruffConfigured(dir)).toBe(false);
-    writeFileSync(join(dir, "pyproject.toml"), "[project]\nname = 'x'\n\n[tool.ruff]\nline-length = 100\n");
-    expect(ruffConfigured(dir)).toBe(true);
   });
 });
 

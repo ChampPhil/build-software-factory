@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Baselines, Coverage, Policy } from "../lib/types.js";
 import { GUARDRAILS_PATH, checkGuardrails, loadGuardrails, toolRulesOf, type GuardrailList } from "../lib/guardrails.js";
 import {
@@ -12,18 +12,12 @@ import {
   type RuleCounts, type RatchetResult, type WeakeningFinding,
 } from "./gates.js";
 import {
-  runEslint,
-  runRuff,
-  eslintSuppressions,
   parseEslintSuppressions,
   readCoverage,
   diffCoverage, uncoveredChanged,
   countSkips,
   type Finding,
   type ToolRunResult,
-  runClippy,
-  runGoVet,
-  runRubocop,
   runSemgrep,
   runSarifCheck,
 } from "../lib/tools.js";
@@ -58,7 +52,7 @@ export interface StaticGateInput {
   /** The guardrail list at the base and in this change. */
   readonly guardrailsBefore?: GuardrailList;
   readonly guardrailsAfter?: GuardrailList;
-  /** Optional explicit before-state ESLint suppression counts (tests / caller override). */
+  /** Optional explicit before-state counts of declared ignore entries (tests / caller override). */
   readonly nativeSuppressionsBefore?: Readonly<Record<string, number>>;
 }
 
@@ -139,196 +133,138 @@ export function withIntroducedBaselines(
   return out;
 }
 
-function gemfileHas(root: string, gem: string): boolean {
-  try {
-    return new RegExp(`gem\\s+["']${gem}["']`).test(readFileSync(join(root, "Gemfile"), "utf8"));
-  } catch {
-    return false;
-  }
-}
-
-const SUBPKG_SKIP = new Set([
-  "node_modules", ".git", ".factory", "dist", "build", "out", "vendor", "target",
-  ".next", "coverage", "__pycache__", ".venv", "venv", "fixtures", "examples", "docs",
-]);
+/** Where the repo's own semgrep rules live; they run whenever a semgrep check is declared. */
+const SEMGREP_RULES_DIR = ".factory/guardrails/semgrep";
 
 /**
- * Discover monorepo subpackage directories (up to depth 2) matching a predicate.
- *
- * Allows `runStaticTools()` to run ESLint, Ruff, Clippy, or Go vet in repositories
- * whose apps live under `frontend/`, `backend/`, `apps/*`, or `packages/*` instead
- * of the repository root.
- *
- * @param root - Repository root directory.
- * @param match - Predicate returning true when a candidate directory hosts the tool.
- * @returns Absolute paths of matching subpackage directories in deterministic order.
+ * Every static check the sandbox record declares, run once: what the gate
+ * judges and what setup baselines. Nothing is found by looking for a tool's
+ * files: a check that is not declared does not run.
  */
-function findSubpackageRoots(root: string, match: (dir: string) => boolean): readonly string[] {
-  const found: string[] = [];
-  const walk = (dir: string, depth: number): void => {
-    if (depth > 2) return;
-    let entries;
-    try {
-      entries = readdirSync(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const ent of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-      if (!ent.isDirectory() || SUBPKG_SKIP.has(ent.name) || ent.name.startsWith(".")) continue;
-      const full = join(dir, ent.name);
-      if (match(full)) {
-        found.push(full);
-        continue;
-      }
-      walk(full, depth + 1);
-    }
-  };
-  walk(root, 1);
-  return found;
-}
-
-/**
- * Re-root a `ToolRunResult` from a subpackage directory back to repository-root paths.
- *
- * @param root - Repository root directory.
- * @param subRoot - Subpackage directory where the linter ran.
- * @param result - Raw tool result with paths relative to `subRoot`.
- * @returns Tool result with normalized POSIX paths relative to `root`.
- */
-function prefixToolResult(root: string, subRoot: string, result: ToolRunResult): ToolRunResult {
-  const prefix = relative(root, subRoot).replace(/\\/g, "/");
-  if (prefix === "" || prefix === ".") return result;
-  const joinRel = (file: string): string => `${prefix}/${file.replace(/^\.\//, "")}`;
-  const counts: Record<string, Record<string, number>> = {};
-  for (const [rule, byFile] of Object.entries(result.counts)) {
-    const target: Record<string, number> = {};
-    counts[rule] = target;
-    for (const [file, n] of Object.entries(byFile)) {
-      const joined = joinRel(file);
-      target[joined] = (target[joined] ?? 0) + n;
-    }
-  }
-  const findings = result.findings.map((f) => ({ ...f, file: joinRel(f.file) }));
-  return { ...result, counts, findings };
-}
-
-/**
- * Read `eslint-suppressions.json` at the comparison base ref so weakening checks
- * compare base suppressions against PR suppressions instead of self-comparing.
- *
- * @param root - Repository checkout root.
- * @param baseRef - Optional git ref to read the base suppression file from.
- * @returns Suppression counts at base, or current counts when `root` is not a git repo.
- */
-function baseEslintSuppressions(root: string, baseRef?: string): Readonly<Record<string, number>> {
-  const candidates = comparisonRefs(root, baseRef);
-  try {
-    execFileSync("git", ["rev-parse", "--git-dir"], { cwd: root, stdio: "ignore" });
-  } catch {
-    // Non-git temp fixtures fall back to current suppressions.
-    return eslintSuppressions(root);
-  }
-  for (const ref of candidates) {
-    try {
-      execFileSync("git", ["rev-parse", "--verify", "--quiet", ref], { cwd: root, stdio: "ignore" });
-    } catch {
-      continue;
-    }
-    try {
-      const raw = execFileSync("git", ["show", `${ref}:eslint-suppressions.json`], {
-        cwd: root,
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "ignore"],
-      });
-      return parseEslintSuppressions(raw);
-    } catch {
-      // File did not exist at base ref: base had 0 suppressions.
-      return {};
-    }
-  }
-  return eslintSuppressions(root);
-}
-
-/** Every static checker that applies to this repo, run once: what the gate judges and what setup baselines. */
 export async function runStaticTools(
   root: string,
   declared: { readonly checks: readonly StaticCheck[]; readonly env?: Record<string, string> } = { checks: [] },
 ): Promise<{ results: ToolRunResult[]; unavailable: { tool: string; detail: string; configured: boolean }[] }> {
   const results: ToolRunResult[] = [];
-  // `configured`: the repo or the factory asked for this tool, so its absence
-  // fails the gate. Only ruff can be found without being asked for (any
-  // pyproject.toml), so only ruff is checked for its own configuration.
+  // `configured`: the sandbox record asked for this check, so its absence fails the gate.
   const unavailable: { tool: string; detail: string; configured: boolean }[] = [];
-  // The checkers setup declared for this repo, each writing SARIF: how a
-  // language with no checker built in here (Java's PMD, C#'s analyzers) is
-  // gated at all.
   for (const check of declared.checks) {
     const r = await runSarifCheck(root, check, declared.env);
     if (r.unavailable) unavailable.push({ tool: check.name, detail: r.detail, configured: true });
     else results.push(r);
   }
-
-  const hasEslint = (dir: string): boolean => existsSync(join(dir, "node_modules", "eslint", "bin", "eslint.js"));
-  const eslintDirs = hasEslint(root) ? [root] : findSubpackageRoots(root, hasEslint);
-  for (const dir of eslintDirs) {
-    const r = await runEslint(dir);
-    if (r.unavailable) unavailable.push({ tool: "eslint", detail: r.detail, configured: true });
-    else results.push(dir === root ? r : prefixToolResult(root, dir, r));
-  }
-
-  const hasRuff = (dir: string): boolean =>
-    existsSync(join(dir, "pyproject.toml")) || existsSync(join(dir, "ruff.toml"));
-  const ruffDirs = hasRuff(root) ? [root] : findSubpackageRoots(root, hasRuff);
-  for (const dir of ruffDirs) {
-    const r = await runRuff(dir);
-    if (r.unavailable) unavailable.push({ tool: "ruff", detail: r.detail, configured: ruffConfigured(dir) });
-    else results.push(dir === root ? r : prefixToolResult(root, dir, r));
-  }
-
-  // Each language's own linter, where the repo is in that language. Before
-  // these, a Rust, Go or Ruby repo ran nothing and the gate said success.
-  const native: [string, () => Promise<ToolRunResult>][] = [];
-  const cargoDirs = existsSync(join(root, "Cargo.toml"))
-    ? [root]
-    : findSubpackageRoots(root, (d) => existsSync(join(d, "Cargo.toml")));
-  for (const dir of cargoDirs) {
-    native.push(["clippy", async () => {
-      const r = await runClippy(dir);
-      return dir === root ? r : prefixToolResult(root, dir, r);
-    }]);
-  }
-  const goDirs = existsSync(join(root, "go.mod"))
-    ? [root]
-    : findSubpackageRoots(root, (d) => existsSync(join(d, "go.mod")));
-  for (const dir of goDirs) {
-    native.push(["go-vet", async () => {
-      const r = await runGoVet(dir);
-      return dir === root ? r : prefixToolResult(root, dir, r);
-    }]);
-  }
-  if (existsSync(join(root, "Gemfile")) && (existsSync(join(root, ".rubocop.yml")) || gemfileHas(root, "rubocop"))) {
-    native.push(["rubocop", () => runRubocop(root)]);
-  }
-  // The repo's own semgrep rules — where declared practices that a pattern can
-  // check end up — run on any language.
-  const semgrepDir = join(root, ".factory/guardrails/semgrep");
-  if (existsSync(semgrepDir)) native.push(["semgrep", () => runSemgrep(root, semgrepDir)]);
-  for (const [tool, run] of native) {
-    const r = await run();
-    if (r.unavailable) unavailable.push({ tool, detail: r.detail, configured: true });
+  // The repo's own semgrep rules, where declared practices that a pattern can
+  // check end up, run whenever semgrep is one of the declared checks.
+  const semgrepDir = join(root, SEMGREP_RULES_DIR);
+  const semgrepDeclared = declared.checks.some((c) => c.reader === "semgrep");
+  const ownRulesRun = declared.checks.some((c) => c.reader === "semgrep" && c.command.includes(SEMGREP_RULES_DIR));
+  if (semgrepDeclared && !ownRulesRun && existsSync(semgrepDir)) {
+    const r = await runSemgrep(root, semgrepDir);
+    if (r.unavailable) unavailable.push({ tool: "semgrep", detail: r.detail, configured: true });
     else results.push(r);
   }
   return { results, unavailable };
 }
 
-/** Whether a directory asks for ruff: its own config file, or a [tool.ruff] table. */
-export function ruffConfigured(dir: string): boolean {
-  if (existsSync(join(dir, "ruff.toml")) || existsSync(join(dir, ".ruff.toml"))) return true;
+/**
+ * The files the declared checks say are theirs: each check's config files and
+ * its ignore file. The policy protects these like any guardrail, so a change
+ * cannot loosen a checker by editing the file that tells it what to skip.
+ */
+export function declaredConfigPaths(checks: readonly StaticCheck[]): readonly string[] {
+  const out = new Set<string>();
+  for (const c of checks) {
+    for (const f of c.config ?? []) out.add(f);
+    if (c.ignores?.file !== undefined) out.add(c.ignores.file);
+  }
+  return [...out].sort();
+}
+
+/** The policy with the declared checks' files added to its guardrail paths. The policy itself is not changed. */
+export function withDeclaredConfigs(policy: Policy, checks: readonly StaticCheck[]): Policy {
+  const extra = declaredConfigPaths(checks).filter((f) => !policy.paths.guardrails.includes(f));
+  return extra.length === 0 ? policy : { ...policy, paths: { ...policy.paths, guardrails: [...policy.paths.guardrails, ...extra] } };
+}
+
+/** A key that can never clash with a rule name. */
+const ignoreKey = (check: string, what: string): string => `${check}:${what}`;
+
+/** Counts the entries of an "ignore" file: an eslint-style suppressions file by rule, any other file by line. */
+function countIgnoreFile(check: string, raw: string): Record<string, number> {
+  const eslintShape = parseEslintSuppressions(raw);
+  if (Object.keys(eslintShape).length > 0) return { ...eslintShape };
+  const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== "" && !l.startsWith("#"));
+  return lines.length === 0 ? {} : { [ignoreKey(check, "entries")]: lines.length };
+}
+
+function gitOk(root: string, args: readonly string[]): boolean {
   try {
-    return readFileSync(join(dir, "pyproject.toml"), "utf8").includes("[tool.ruff");
+    execFileSync("git", [...args], { cwd: root, stdio: "ignore" });
+    return true;
   } catch {
     return false;
   }
+}
+
+/** Matches of an extended regular expression across the tracked and new files, at a ref or in the working tree. */
+function countPattern(root: string, pattern: string, ref: string | null): number {
+  try {
+    const out = execFileSync(
+      "git", ["grep", "-c", "-I", "-E", ...(ref === null ? ["--untracked"] : []), "-e", pattern, ...(ref === null ? [] : [ref])],
+      { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024 },
+    );
+    let total = 0;
+    for (const line of out.split("\n")) {
+      const n = Number(line.slice(line.lastIndexOf(":") + 1));
+      if (line !== "" && Number.isFinite(n)) total += n;
+    }
+    return total;
+  } catch {
+    // git grep exits 1 when nothing matches.
+    return 0;
+  }
+}
+
+/**
+ * How many "ignore this" entries each declared check has: the entries of its
+ * `ignores.file`, and the matches of its `ignores.pattern` across the tree.
+ * With a base ref, counted as the base branch has them; without, as the
+ * checkout has them now. A base that cannot be read counts as the checkout, so
+ * a repo with no history never looks like it added everything.
+ */
+export function ignoreCounts(
+  root: string,
+  checks: readonly StaticCheck[],
+  baseRef?: string,
+  useBase = false,
+): Readonly<Record<string, number>> {
+  const out: Record<string, number> = {};
+  let ref: string | null = null;
+  if (useBase && gitOk(root, ["rev-parse", "--git-dir"])) {
+    ref = comparisonRefs(root, baseRef).find((r) => gitOk(root, ["rev-parse", "--verify", "--quiet", r])) ?? null;
+  }
+  for (const check of checks) {
+    const ig = check.ignores;
+    if (ig === undefined) continue;
+    if (ig.file !== undefined) {
+      let raw: string | null = null;
+      try {
+        raw = ref === null
+          ? (existsSync(join(root, ig.file)) ? readFileSync(join(root, ig.file), "utf8") : null)
+          : execFileSync("git", ["show", `${ref}:${ig.file}`], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+      } catch {
+        raw = null; // the file did not exist at the base: 0 entries there
+      }
+      if (raw !== null) {
+        for (const [k, n] of Object.entries(countIgnoreFile(check.name, raw))) out[k] = (out[k] ?? 0) + n;
+      }
+    }
+    if (ig.pattern !== undefined) {
+      const n = countPattern(root, ig.pattern, ref);
+      if (n > 0) out[ignoreKey(check.name, "markers")] = n;
+    }
+  }
+  return out;
 }
 
 /**
@@ -369,13 +305,13 @@ export async function runStaticGate(input: StaticGateInput): Promise<StaticGateR
         baselines: input.baselineBefore,
         coverage: input.coverageBefore,
         rules: Object.keys(countsFromBaselines(input.baselineBefore)),
-        nativeSuppressions: input.nativeSuppressionsBefore ?? baseEslintSuppressions(root, input.proseBase),
+        nativeSuppressions: input.nativeSuppressionsBefore ?? ignoreCounts(root, input.declared?.checks ?? [], input.proseBase, true),
       },
       after: {
         baselines: input.baselineAfter,
         coverage: input.coverageAfter,
         rules: Object.keys(countsFromBaselines(input.baselineAfter)),
-        nativeSuppressions: eslintSuppressions(root),
+        nativeSuppressions: ignoreCounts(root, input.declared?.checks ?? []),
       },
       ...(input.guardrailsBefore === undefined || input.guardrailsAfter === undefined ? {} : { guardrails: { before: input.guardrailsBefore, after: input.guardrailsAfter } }),
     },
@@ -413,9 +349,8 @@ export async function runStaticGate(input: StaticGateInput): Promise<StaticGateR
     toolsUnavailable: unavailable,
     summary:
       nothingRan && unavailable.length === 0
-        ? "Not applicable: no static checker here applies to this repo's languages, so nothing was checked. " +
-          "Declared practices that a pattern can check are written as semgrep rules under .factory/guardrails/semgrep, " +
-          "which run on any language.\n\n" + summarizeStatic({ ratchet, weakening, guardrailProblems, prose, results, unavailable })
+        ? "No static check is declared for this repository, so nothing was checked. " +
+          "A check is declared in the sandbox record, with the command that runs it and the report it writes.\n\n" + summarizeStatic({ ratchet, weakening, guardrailProblems, prose, results, unavailable })
         : summarizeStatic({ ratchet, weakening, guardrailProblems, prose, results, unavailable }),
   };
 }
@@ -573,23 +508,16 @@ export async function runCoverageGate(args: {
     };
   }
   if (coverage === null) {
-    // No report at all. On a repo with no tests this is the expected state at
-    // setup, so it is reported rather than failed — the floor is 0% and
-    // gardening is what adds tests.
+    // No report is declared, so no number is measured, and the gate does not
+    // guess where one might be. Not measured is not failed.
     return {
-      conclusion: args.current.floor_pct === 0 ? "neutral" : "failure",
+      conclusion: "neutral",
       diff_pct: null,
       total_pct: null,
       skips,
-      failures:
-        args.current.floor_pct === 0
-          ? []
-          : [`no coverage report found, but the floor is ${args.current.floor_pct}%`],
+      failures: [],
       next: null,
-      summary:
-        args.current.floor_pct === 0
-          ? "No coverage report, and no floor to meet yet. Gardening adds tests per feature folder."
-          : `No coverage report was produced, so the ${args.current.floor_pct}% floor cannot be checked.`,
+      summary: "Coverage is not measured here: the sandbox record declares no coverage report.",
     };
   }
 

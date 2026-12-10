@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -259,7 +259,7 @@ describe("the coverage gate with no report", () => {
         changedFiles: ["a.ts"],
       });
       expect(res.conclusion).toBe("neutral");
-      expect(res.summary).toContain("Gardening adds tests");
+      expect(res.summary).toContain("Coverage is not measured here");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -285,13 +285,19 @@ describe("the coverage gate with no report", () => {
     }
   });
 
-  it("fails when a floor exists but no report was produced", async () => {
+  it("does not fail, and does not look for a report, when none is declared, even with a floor", async () => {
     const dir = mkdtempSync(join(tmpdir(), "bsf-nocov-"));
     try {
       const res = await runCoverageGate({
         root: dir, current: { ...coverage, floor_pct: 80 }, changedFiles: ["a.ts"],
       });
-      expect(res.conclusion).toBe("failure");
+      // A report is in a place tools commonly write one; with none declared it is not read.
+      mkdirSync(join(dir, "coverage"));
+      writeFileSync(join(dir, "coverage", "lcov.info"), "SF:a.ts\nDA:1,0\nLF:1\nLH:0\nend_of_record\n");
+      const again = await runCoverageGate({ root: dir, current: { ...coverage, floor_pct: 80 }, changedFiles: ["a.ts"] });
+      expect(res.conclusion).toBe("neutral");
+      expect(again.conclusion).toBe("neutral");
+      expect(again.total_pct).toBeNull();
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

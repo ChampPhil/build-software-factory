@@ -51,7 +51,16 @@ const SKIP_DIRS = new Set([
   ".factory", "coverage", "__pycache__", ".venv", "venv",
 ]);
 
-const CODE_EXT = new Set([".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".py", ".rb", ".go", ".rs", ".java", ".php"]);
+/**
+ * Extensions that are never text a person wrote: pictures, fonts, archives,
+ * compiled output, documents, prose. Every other file is read, whatever its
+ * language; the size limit and an empty read cover the rest.
+ */
+const NOT_TEXT_EXT = new Set([
+  ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".bmp", ".svg", ".woff", ".woff2", ".ttf", ".otf", ".eot",
+  ".zip", ".gz", ".tgz", ".tar", ".bz2", ".xz", ".7z", ".jar", ".war", ".class", ".o", ".a", ".so", ".dll", ".exe", ".dylib",
+  ".md", ".mdx", ".txt", ".rst", ".adoc", ".csv", ".pdf", ".mp3", ".mp4", ".mov", ".webm", ".wav", ".lock", ".map", ".wasm", ".pyc", ".bin", ".sqlite", ".db",
+]);
 
 /** Names that are the machine or the factory, not an app setting. A start, not a complete list. */
 export const BUILTIN_SKIP = new Set(["PATH", "HOME", "CI", "NODE_ENV", "PORT", "ANTHROPIC_API_KEY"]);
@@ -149,13 +158,15 @@ export function scanConfigNames(root: string): ConfigNameScan {
 }
 
 /**
- * True when this basename is something the scan reads: application source,
- * package.json (for sign-in vendors), or an env example.
+ * True when this basename may be text worth reading: anything that is not a
+ * known binary, picture, archive or lock file. No language is named here.
  *
  * name: the file's basename, including the extension.
  */
 function isScanFileName(name: string): boolean {
-  return name === "package.json" || EXAMPLE.test(name) || CODE_EXT.has(extname(name).toLowerCase());
+  if (EXAMPLE.test(name)) return true;
+  const lower = name.toLowerCase();
+  return !lower.endsWith(".min.js") && !NOT_TEXT_EXT.has(extname(lower));
 }
 
 /**
@@ -271,7 +282,6 @@ function readOne(
     });
     return;
   }
-  if (base === "package.json") return;
   if (DYNAMIC.some((r) => r.test(text))) dynamic.push(rel);
   text.split(/\r?\n/).forEach((line, i) => {
     for (const re of LITERAL) {

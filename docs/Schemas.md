@@ -82,8 +82,7 @@ paths:
   definition: [".factory/definition/**"]
   guardrails:
     - ".factory/guardrails/**"
-    - ".eslintrc*"                # existing tool configs, found at setup
-    - "pyproject.toml#tool.ruff"
+    # each declared static check's config and ignore files are added here at setup
   tests: ["**/*.test.*", "**/test_*.py", "tests/**"]
   protected: [".github/workflows/**", ".github/dependabot.yml"]   # never changed by the factory
 pipelines:                        # every pipeline may also lower counts in baselines.json and raise the floor in coverage.json

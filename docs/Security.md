@@ -218,7 +218,7 @@ Said plainly, because a review that lists only what it found is not a review.
   no penetration test has been run.
 - **The policy check's own correctness is tested against fixtures and against
   three real pull requests**, not against an adversary trying to get past it.
-- **`bsf consistency` and the rule packs are not a security boundary.** The
+- **The rule packs are not a security boundary.** The
   data-flow rules catch a shape of mistake; they are not a guarantee that no
   tainted value reaches a sink.
 - **The free-plan path cannot prevent a direct push to main.** `factory-audit`
