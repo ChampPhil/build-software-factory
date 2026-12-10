@@ -129,6 +129,15 @@ describe("where the note goes", () => {
     expect(existsSync(join(root, "AGENTS.md"))).toBe(false);
   });
 
+  it("leaves a file the note would push past the prose budget, and uses a file of its own (the first install's pull request failed on this)", () => {
+    const big = "# rules\n" + "word ".repeat(3500);
+    const root = repoWith({ "AGENTS.md": big });
+    const w = writeBlock(root, NOTE, "CLAUDE.md");
+    expect(readFileSync(join(root, "AGENTS.md"), "utf8")).toBe(big);
+    expect(w.created).toBe("CLAUDE.md");
+    expect(readFileSync(join(root, "CLAUDE.md"), "utf8")).toBe(renderBlock(NOTE));
+  });
+
   it("writes nothing on a dry run, and says what it would do", () => {
     const root = repoWith({ "AGENTS.md": "# a\n" });
     const w = writeBlock(root, NOTE, "AGENTS.md", true);

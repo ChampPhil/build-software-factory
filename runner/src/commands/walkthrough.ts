@@ -170,6 +170,8 @@ export interface RecordedRequest {
   readonly status: number;
   readonly dest: string | null;
   readonly bytes?: number;
+  /** Set when the app did not answer at all and the factory's own proxy gave the 502: the app was down or restarting, it did not fail a request. */
+  readonly unreachable?: boolean;
 }
 
 /**
@@ -227,7 +229,7 @@ export function readRequestLog(path: string): RecordedRequest[] | null {
     try {
       const o = JSON.parse(line) as Record<string, unknown>;
       if (typeof o["method"] === "string" && typeof o["path"] === "string" && typeof o["status"] === "number") {
-        out.push({ method: o["method"], path: o["path"], status: o["status"], dest: typeof o["dest"] === "string" ? o["dest"] : null });
+        out.push({ method: o["method"], path: o["path"], status: o["status"], dest: typeof o["dest"] === "string" ? o["dest"] : null, ...(o["status"] === 502 && typeof o["error"] === "string" ? { unreachable: true } : {}) });
       }
     } catch {
       /* a half-written last line */
@@ -240,7 +242,9 @@ export function readRequestLog(path: string): RecordedRequest[] | null {
  * What the recorded evidence makes the gate ask about.
  *
  * Fatal: any 5xx from the app, and any failed script or stylesheet (the page
- * cannot be what it should be without it). To be accounted for: every other
+ * cannot be what it should be without it). A 502 the factory's own proxy gave
+ * because nothing answered (the app was starting or rebuilding) is not a 5xx
+ * from the app: it has to be accounted for, and does not fail the walkthrough. To be accounted for: every other
  * distinct method, path and status of 400 or above, every refused host not
  * already in `egress` or decided in `egress_refused`, and every console error the agent reported.
  *
@@ -257,7 +261,8 @@ export function recordedItems(
   for (const r of evidence.requests ?? []) {
     if (r.status < 400) continue;
     const key = requestKey(r);
-    if (r.status >= 500 || r.dest === "script" || r.dest === "style") fatal.add(key);
+    if (r.unreachable === true) toAccount.add(key);
+    else if (r.status >= 500 || r.dest === "script" || r.dest === "style") fatal.add(key);
     else toAccount.add(key);
   }
   if (evidence.egress !== undefined && evidence.egress !== null) {

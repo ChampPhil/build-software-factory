@@ -258,3 +258,15 @@ describe("the gcc reader", () => {
     expect(r.findings[2]?.severity).toBe("error");
   });
 });
+
+describe("a declared proof command's {root}", () => {
+  it("stands for the repository, since the examples are written in a scratch folder", async () => {
+    const { proveStatic } = await import("../src/commands/guardrails-prove.js");
+    const seen: string[] = [];
+    const run = async (cmd: string) => { seen.push(cmd); return { code: seen.length === 1 ? 1 : 0, timedOut: false, output: "" }; };
+    const g = { id: "x", kind: "static", scope: ["a.py"], bad: "b", good: "g", tool: { id: "t", rule: "r", command: "lint --config {root}/cfg {file}" } } as never;
+    const r = await proveStatic("/repo", g, run);
+    expect(r.ok).toBe(true);
+    expect(seen[0]).toContain('--config "/repo"/cfg');
+  });
+});

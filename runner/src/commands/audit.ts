@@ -89,8 +89,11 @@ export interface AssociatedPr {
   readonly number: number;
   readonly merged_at: string | null;
   readonly merge_commit_sha: string | null;
-  readonly head: { readonly sha: string };
+  readonly head: { readonly sha: string; readonly ref?: string };
 }
+
+/** The pull requests that put the factory in or take it out. The gates are what they install or remove, so they cannot have run on them. */
+const BOOTSTRAP_BRANCHES: ReadonlySet<string> = new Set(["factory/install", "factory/uninstall"]);
 interface CheckRun {
   readonly name: string;
   readonly conclusion: string | null;
@@ -262,6 +265,9 @@ export async function runAuditCommand(opts: AuditOptions): Promise<AuditReport> 
       // A direct push has no pull request to link, so "not yet linked" would
       // only send a person looking for one: the direct push is the finding.
       if (findings.some((f) => f.kind === "direct_push")) continue;
+      // The install and uninstall pull requests are made by the installer and have no gates by design:
+      // the checks are what they add or take away. Not running is nothing to report on them.
+      if (mergedPrs.length > 0 && mergedPrs.every((p) => BOOTSTRAP_BRANCHES.has(p.head.ref ?? ""))) continue;
       // Only an accusation when we know where to look. If the association was
       // never resolved, or reading the head's checks failed, the audit has
       // established nothing — and saying "the gates never ran" in that case is

@@ -7798,7 +7798,9 @@ __export(github_exports, {
   effectiveAssociation: () => effectiveAssociation,
   notFound: () => notFound,
   parseConditional: () => parseConditional,
-  rateLimited: () => rateLimited
+  rateLimited: () => rateLimited,
+  safeToRepeat: () => safeToRepeat,
+  transientServerError: () => transientServerError
 });
 import { spawn } from "node:child_process";
 function apiCallCount() {
@@ -7848,6 +7850,14 @@ function rateLimited(text2) {
   if (/secondary rate limit|abuse detection/i.test(text2)) return "secondary";
   if (/API rate limit exceeded/i.test(text2)) return "primary";
   return null;
+}
+function transientServerError(text2) {
+  return /\(HTTP (500|502|503|504)\)|\bHTTP (500|502|503|504)\b/.test(text2);
+}
+function safeToRepeat(args) {
+  const at = args.findIndex((a) => a === "-X" || a === "--method");
+  const method = at >= 0 ? (args[at + 1] ?? "GET").toUpperCase() : args.some((a) => ["-f", "-F", "--field", "--raw-field", "--input"].includes(a)) ? "POST" : "GET";
+  return method !== "POST";
 }
 function notFound(e) {
   const said3 = e instanceof Error ? e.message : String(e);
@@ -7984,6 +7994,7 @@ ${detail}`);
         const set = process.env["BSF_RATE_LIMIT_WAIT_SEC"] ?? "";
         const budget = this.opts.rateLimitWaitMs ?? (set !== "" && Number.isFinite(Number(set)) ? Number(set) * 1e3 : process.env["GITHUB_ACTIONS"] === "true" ? 15 * 6e4 : 0);
         const sleep2 = this.opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+        let serverErrors = 0;
         for (let attempt = 0; ; attempt++) {
           try {
             const r = await execWithInput("gh", args, {
@@ -7995,6 +8006,15 @@ ${detail}`);
             return { stdout: String(r.stdout) };
           } catch (err) {
             const kind = rateLimited(errText(err));
+            if (kind === null && serverErrors < 3 && transientServerError(errText(err)) && safeToRepeat(args)) {
+              serverErrors += 1;
+              const ms2 = 2e3 * 2 ** (serverErrors - 1);
+              process.stderr.write(`GitHub answered with a server error; trying again in ${ms2 / 1e3}s (${serverErrors} of 3)
+`);
+              await sleep2(ms2);
+              attempt -= 1;
+              continue;
+            }
             const hourAgo = Date.now() - 36e5;
             const waited = this.waits.reduce((n, w) => n + (w.at > hourAgo ? w.ms : 0), 0);
             if (kind === null || waited >= budget || attempt >= 5) throw err;
@@ -24463,6 +24483,7 @@ function bootProblems(manifest, root, secret, fake = null) {
   const problems = [];
   problems.push(...pastedSecrets(manifest.env));
   problems.push(...staticRecipeProblems(manifest, root));
+  problems.push(...waysWithoutStart(manifest));
   const env = resolveNames(manifest, secret);
   const explicitSelfLoopback = new Set(
     manifest.env.filter((e) => e.kind === "self" && e.value !== void 0 && e.secret === void 0).map((e) => e.name)
@@ -24480,6 +24501,18 @@ function bootProblems(manifest, root, secret, fake = null) {
     if (!problems.includes(p)) problems.push(p);
   }
   return problems;
+}
+function waysWithoutStart(manifest) {
+  if (manifest.use === void 0) return [];
+  const servicePorts = new Set(manifest.services.flatMap((svc) => [svc.port, ...svc.extra_ports ?? []]));
+  const servedBy = (address) => {
+    try {
+      return servicePorts.has(Number(new URL(address).port));
+    } catch {
+      return false;
+    }
+  };
+  return waysOf(manifest).filter((w) => w.address !== null && !servedBy(w.address) && (w.start === null || w.start.trim() === "")).map((w) => `the way "${w.name}" is reached at ${w.address} but has no \`start\`, so the trial never starts anything there. Put the command that starts it in \`use.ways[].start\` (the recipe's commands.run is not used when ways are written).`);
 }
 function resolveNames(manifest, secret) {
   const env = {};
@@ -37735,7 +37768,13 @@ function stripAgentBlock(file) {
 }
 function writeBlock(root, text2, create, dryRun = false) {
   const present = ALWAYS.filter((rel2) => existsSync25(join29(root, rel2)));
-  const targets = present.length > 0 ? present : [create];
+  const fits = (rel2) => {
+    const was = readFileSync28(join29(root, rel2), "utf8");
+    return Buffer.byteLength(applyBlock(was, text2), "utf8") <= DEFAULT_BUDGET_BYTES || Buffer.byteLength(applyBlock(was, text2), "utf8") <= Buffer.byteLength(was, "utf8");
+  };
+  const room = present.filter(fits);
+  const spare = existsSync25(join29(root, create)) ? ALWAYS.find((rel2) => !existsSync25(join29(root, rel2))) ?? create : create;
+  const targets = room.length > 0 ? room : [spare];
   const changed = [];
   const same5 = [];
   for (const rel2 of targets) {
@@ -37751,7 +37790,7 @@ function writeBlock(root, text2, create, dryRun = false) {
     mkdirSync12(dirname9(path5), { recursive: true });
     writeFileSync12(path5, now);
   }
-  return { changed, same: same5, created: present.length > 0 ? null : create };
+  return { changed, same: same5, created: room.length > 0 ? null : spare };
 }
 function describeBlockWrite(w, dryRun = false) {
   const would = dryRun ? "would add" : "added";
@@ -43203,7 +43242,7 @@ function readRequestLog(path5) {
     try {
       const o = JSON.parse(line);
       if (typeof o["method"] === "string" && typeof o["path"] === "string" && typeof o["status"] === "number") {
-        out.push({ method: o["method"], path: o["path"], status: o["status"], dest: typeof o["dest"] === "string" ? o["dest"] : null });
+        out.push({ method: o["method"], path: o["path"], status: o["status"], dest: typeof o["dest"] === "string" ? o["dest"] : null, ...o["status"] === 502 && typeof o["error"] === "string" ? { unreachable: true } : {} });
       }
     } catch {
     }
@@ -43216,7 +43255,8 @@ function recordedItems(evidence, consoleErrors) {
   for (const r of evidence.requests ?? []) {
     if (r.status < 400) continue;
     const key = requestKey2(r);
-    if (r.status >= 500 || r.dest === "script" || r.dest === "style") fatal.add(key);
+    if (r.unreachable === true) toAccount.add(key);
+    else if (r.status >= 500 || r.dest === "script" || r.dest === "style") fatal.add(key);
     else toAccount.add(key);
   }
   if (evidence.egress !== void 0 && evidence.egress !== null) {
@@ -45084,8 +45124,9 @@ function sandboxCheck(opts = {}) {
       }
     }
   }
-  const problems = Object.keys(secretMap).length > 0 ? bootProblems(loaded.manifest, workspace, secretMap) : [...pastedSecrets(loaded.manifest.env), ...staticRecipeProblems(loaded.manifest, workspace)];
-  return { ok: problems.length === 0, tier: String(loaded.manifest.tier), problems };
+  const problems = Object.keys(secretMap).length > 0 ? bootProblems(loaded.manifest, workspace, secretMap) : [...pastedSecrets(loaded.manifest.env), ...staticRecipeProblems(loaded.manifest, workspace), ...waysWithoutStart(loaded.manifest)];
+  const notes = (loaded.manifest.static_checks ?? []).length === 0 ? ["no static check is declared, so the static gate will check nothing on this repository. Declare the checkers the repository already uses (static_checks), or leave it empty if it has none."] : [];
+  return { ok: problems.length === 0, tier: String(loaded.manifest.tier), problems, ...notes.length === 0 ? {} : { notes } };
 }
 var init_sandbox_check = __esm({
   "src/commands/sandbox-check.ts"() {
@@ -46105,7 +46146,7 @@ async function proveSemgrep(root, g, run5) {
     rmSync12(work, { recursive: true, force: true });
   }
 }
-async function proveDeclared(g, command, run5) {
+async function proveDeclared(g, command, run5, root) {
   const ext2 = (g.tool?.ext ?? extname8(g.scope?.[0] ?? "")) || ".txt";
   const dotted = ext2.startsWith(".") ? ext2 : `.${ext2}`;
   const work = mkdtempSync5(join67(tmpdir8(), "bsf-static-"));
@@ -46113,7 +46154,7 @@ async function proveDeclared(g, command, run5) {
     const exits = async (name, src) => {
       const file = join67(work, `${name}${dotted}`);
       writeFileSync37(file, src);
-      const r = await run5(command.split("{file}").join(`"${file}"`), work, 120);
+      const r = await run5(command.split("{file}").join(`"${file}"`).split("{root}").join(`"${root}"`), work, 120);
       if (r.timedOut) return "the command did not finish in 120 seconds";
       return { code: r.code, note: r.output.trim().split("\n").slice(-2).join(" | ") };
     };
@@ -46136,7 +46177,7 @@ async function proveDeclared(g, command, run5) {
 }
 async function proveStatic(root, g, run5 = runCommand2) {
   const declared = g.tool?.command;
-  if (declared !== void 0 && declared.trim() !== "") return proveDeclared(g, declared, run5);
+  if (declared !== void 0 && declared.trim() !== "") return proveDeclared(g, declared, run5, root);
   const found = packRule(root, g);
   if (found !== null) {
     const runner = runnerFor(root, found.pack, found.tool);
@@ -85634,6 +85675,16 @@ function factoryIssueForms(root) {
   }
   return found;
 }
+function stripFactoryGitignore(text2) {
+  const newline = text2.includes("\r\n") ? "\r\n" : "\n";
+  const flat = text2.replace(/\r\n/g, "\n");
+  const m = /\n?# >>> software factory: runner files\n[\s\S]*?# <<< software factory: runner files\n?/.exec(flat);
+  if (m === null) return { text: text2, removed: false };
+  const rest = (flat.slice(0, m.index) + "\n" + flat.slice(m.index + m[0].length)).replace(/\n{3,}/g, "\n\n").replace(/^\n+/, "").replace(/\n+$/, "\n");
+  if (rest.trim() === "") return { text: null, removed: true };
+  return { text: (rest.endsWith("\n") ? rest : `${rest}
+`).replace(/\n/g, newline), removed: true };
+}
 var GHAW_GITATTRIBUTES = /^\.github\/workflows\/\*\.lock\.yml\s+linguist-generated=true(\s+merge=ours)?\s*$/;
 function stripFactoryLineEndings(text2) {
   const newline = text2.includes("\r\n") ? "\r\n" : "\n";
@@ -85883,6 +85934,7 @@ async function planUninstall(opts) {
     if (existsSync26(join30(opts.root, GHAW_ACTIONS_LOCK))) files2.push(GHAW_ACTIONS_LOCK);
   }
   rewrite(".gitattributes", stripFactoryLineEndings);
+  rewrite(".gitignore", stripFactoryGitignore);
   rewrite(".github/dependabot.yml", stripFactoryDependabot);
   rewrite(PLAYWRIGHT_CLI_CONFIG, stripFactoryPlaywrightConfig);
   for (const path5 of ALWAYS) rewrite(path5, stripAgentBlock);
@@ -86166,6 +86218,7 @@ init_factory_fault();
 import { readFileSync as readFileSync30, existsSync as existsSync27, readdirSync as readdirSync14 } from "node:fs";
 import { join as join31 } from "node:path";
 import { createRequire } from "node:module";
+var BOOTSTRAP_BRANCHES = /* @__PURE__ */ new Set(["factory/install", "factory/uninstall"]);
 var SETTLE_DELAYS = [2e4, 3e4, 45e3, 6e4, 9e4, 12e4];
 var BLOCKING_KINDS = /* @__PURE__ */ new Set([
   "direct_push",
@@ -86261,6 +86314,7 @@ async function runAuditCommand(opts) {
     const run5 = own.find((c) => c.name === name) ?? viaPr.find((c) => c.name === name);
     if (run5 === void 0) {
       if (findings.some((f) => f.kind === "direct_push")) continue;
+      if (mergedPrs.length > 0 && mergedPrs.every((p) => BOOTSTRAP_BRANCHES.has(p.head.ref ?? ""))) continue;
       if (mergedPrs.length === 0 || headLookupFailed) {
         findings.push({
           kind: "unconfirmed",
@@ -88821,7 +88875,7 @@ function unmetNeeds(command, args, env, exists) {
 // src/cli.ts
 init_factory_fault();
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-var VERSION3 = "2.0.5";
+var VERSION3 = "2.0.6";
 var USAGE2 = `bsf ${VERSION3} \u2014 Build Software Factory runner
 
   bsf policy --pr N [--report-check NAME]
@@ -90589,6 +90643,13 @@ roles: ${roles.join(" -> ") || "(none)"}
     const sweep2 = await sweepReports2({ gh, store, ledger: await store.ledger(now), now, fits: async () => amendmentFits(gh, await factoryConfig()) });
     process.stdout.write(`${sweep2.why}
 `);
+    if (r.workItem !== null) {
+      await gh.dispatchWorkflow("factory-rollup.yml", void 0, {}).then(
+        () => process.stdout.write("asked the rollup to rebuild the index, so the dashboard shows this merge\n"),
+        (e) => process.stdout.write(`could not ask the rollup to rebuild the index (${e instanceof Error ? e.message.split("\n")[0] : String(e)}); the next one will
+`)
+      );
+    }
     return 0;
   }
   if (second === "record-incomplete") {
@@ -92596,6 +92657,8 @@ async function sandboxCommandCli(second, args, third, fourth) {
       return 1;
     }
     process.stdout.write(`valid sandbox manifest, tier ${checked.tier}
+`);
+    for (const n of checked.notes ?? []) process.stdout.write(`note: ${n}
 `);
     return 0;
   }

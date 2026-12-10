@@ -108,7 +108,11 @@ Everything below is a source of custom rules. None of it is a limit:
   part here and the rest in §5.
 
 Each entry needs a `tool` (which tool and which rule id), a `scope`, and `bad`
-and `good` examples. Write the rule into the tool's own config. Extend the tool
+and `good` examples. A rule a tool does not already have as a ready-made rule
+pack needs no pack: give the `tool` a `command` instead, with `{file}` for the
+example and `{root}` for the repository (the examples are proved in a scratch
+folder, so a command that needs the repository's own config uses `{root}`).
+The command must exit non-zero on the bad example and 0 on the good one. Write the rule into the tool's own config. Extend the tool
 the repo already runs. For a rule no tool has, write a small check under
 `.factory/guardrails/checks/` that reports in the tool format the gates read,
 or a semgrep rule under `.factory/guardrails/semgrep/`. Write the pack's

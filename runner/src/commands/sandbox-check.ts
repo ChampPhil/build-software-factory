@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { bootProblems, staticRecipeProblems } from "./boot-checks.js";
+import { bootProblems, staticRecipeProblems, waysWithoutStart } from "./boot-checks.js";
 import { pastedSecrets } from "../lib/placeholders.js";
 import { loadManifest, loadManifestAt, parseDotenv } from "./sandbox.js";
 
@@ -11,6 +11,8 @@ export interface SandboxCheck {
   readonly tier?: string;
   /** One sentence per problem. */
   readonly problems: readonly string[];
+  /** Things worth knowing that do not fail the check. */
+  readonly notes?: readonly string[];
 }
 
 /**
@@ -43,6 +45,11 @@ export function sandboxCheck(opts: { readonly file?: string | undefined; readonl
   const problems =
     Object.keys(secretMap).length > 0
       ? bootProblems(loaded.manifest, workspace, secretMap)
-      : [...pastedSecrets(loaded.manifest.env), ...staticRecipeProblems(loaded.manifest, workspace)];
-  return { ok: problems.length === 0, tier: String(loaded.manifest.tier), problems };
+      : [...pastedSecrets(loaded.manifest.env), ...staticRecipeProblems(loaded.manifest, workspace), ...waysWithoutStart(loaded.manifest)];
+  // The static gate runs only the checks the recipe declares. A recipe that declares none is valid (some
+  // repositories have no checker), but it is said here, in the agent's own turn, not found later on a pull request.
+  const notes = (loaded.manifest.static_checks ?? []).length === 0
+    ? ["no static check is declared, so the static gate will check nothing on this repository. Declare the checkers the repository already uses (static_checks), or leave it empty if it has none."]
+    : [];
+  return { ok: problems.length === 0, tier: String(loaded.manifest.tier), problems, ...(notes.length === 0 ? {} : { notes }) };
 }

@@ -82,7 +82,7 @@ import { fileURLToPath } from "node:url";
  * and can be tested without a model.
  */
 
-const VERSION = "2.0.5";
+const VERSION = "2.0.6";
 
 const USAGE = `bsf ${VERSION} — Build Software Factory runner
 
@@ -2230,6 +2230,14 @@ ${words.reason}. ${words.action}.
     const store = new FactoryStore(gh);
     const sweep = await sweepReports({ gh, store, ledger: await store.ledger(now), now, fits: async () => amendmentFits(gh, await factoryConfig()) });
     process.stdout.write(`${sweep.why}\n`);
+    // The dashboard reads the index the rollup rebuilds. Without this it was rebuilt only when a run ended and on
+    // a timer, so a merge showed as "0 merged" until the next one. The rollup workflow serialises itself.
+    if (r.workItem !== null) {
+      await gh.dispatchWorkflow("factory-rollup.yml", undefined, {}).then(
+        () => process.stdout.write("asked the rollup to rebuild the index, so the dashboard shows this merge\n"),
+        (e: unknown) => process.stdout.write(`could not ask the rollup to rebuild the index (${e instanceof Error ? e.message.split("\n")[0] : String(e)}); the next one will\n`),
+      );
+    }
     return 0;
   }
 
@@ -4470,6 +4478,7 @@ async function sandboxCommandCli(second: string | undefined, args: Args, third?:
       return 1;
     }
     process.stdout.write(`valid sandbox manifest, tier ${checked.tier}\n`);
+    for (const n of checked.notes ?? []) process.stdout.write(`note: ${n}\n`);
     return 0;
   }
   if (second === "trial") {

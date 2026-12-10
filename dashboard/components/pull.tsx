@@ -18,6 +18,46 @@ import { Check, Cross, Loading, Out, Pending, Problem, Spin, autoGrow } from "@/
 type Method = "squash" | "merge" | "rebase";
 const METHOD_WORDS: Record<Method, string> = { squash: "Squash and merge", merge: "Merge", rebase: "Rebase and merge" };
 
+/** One checklist line of the promise overview, split into what a reader sees first and what folds away. */
+function promiseRow(line: string): { readonly done: boolean; readonly title: string; readonly more: string } {
+  const m = /^- \[( |x)\] ([\s\S]*)$/.exec(line);
+  const done = m?.[1] === "x";
+  const text = (m?.[2] ?? line).replace(/\*\*/g, "");
+  const at = text.indexOf(" — ");
+  return at < 0 ? { done, title: text, more: "" } : { done, title: text.slice(0, at), more: text.slice(at + 3) };
+}
+
+/** The promises, one short line each; the evidence for a promise folds under that line. */
+function PromiseRows({ lines }: { readonly lines: readonly string[] }) {
+  return (
+    <ul className="pr-rows">
+      {lines.map((l, i) => {
+        const r = promiseRow(l);
+        return (
+          <li key={i} className={r.done ? "ok" : "open"}>
+            <span className="mark">{r.done ? <Check /> : <Cross />}</span>
+            <div>
+              <span className="row-title">{r.title}</span>
+              {r.more !== "" && (
+                <details className="row-more">
+                  <summary>{r.done ? "How it was checked" : "Why"}</summary>
+                  <p>{r.more}</p>
+                </details>
+              )}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** The places a reviewer must look, as the briefer wrote them; the other roles' only when there is no briefing. */
+function focusOf(reports: readonly { readonly role: string; readonly report: { readonly focus?: readonly { readonly title: string; readonly detail: string; readonly files?: readonly string[] }[] } | null }[]) {
+  const briefed = reports.find((r) => r.role === "briefer")?.report?.focus ?? [];
+  return briefed.length > 0 ? briefed : reports.flatMap((r) => r.report?.focus ?? []);
+}
+
 /**
  * A pull request, read and merged here rather than on GitHub.
  *
@@ -49,6 +89,7 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
   const summary = stored.length > 0 ? stored : summaryOf(p.body);
   // The same failed, not-checked and count lines the PR prints under its summary, from the same records.
   const promised = promiseOverview(proof.state === "ready" ? proof.data.map((q) => ({ role: q.role, report: q.report?.report ?? null })) : []);
+  const focus = proof.state === "ready" ? focusOf(proof.data.map((q) => ({ role: q.role, report: (q.report?.report ?? null) as never }))) : [];
   // The proof drawn once at the top; the description's own pictures and every comment repeating them are folded below.
   const seenProof = new Set<string>([...(proof.state === "ready" ? shownBefore(proof.data.map((q) => q.report)) : []), ...mediaNames(p.body)]);
   const open = p.state === "open";
@@ -97,20 +138,28 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
               <Prose text={promised.notChecked.map((l) => `- ${l}`).join("\n")} breaks={false} />
             </>
           )}
-          {promised.count !== null && <p>{promised.count}.</p>}
-          {promised.guardrailCount !== null && <p>{promised.guardrailCount}.</p>}
-          {promised.details.length > 0 && (
-            <details>
-              <summary>Each promise</summary>
-              <Prose text={promised.details.join("\n")} breaks={false} />
-            </details>
-          )}
+          {promised.count !== null && <p className="pr-count">{promised.count}.</p>}
+          {promised.details.length > 0 && <PromiseRows lines={promised.details} />}
+          {promised.guardrailCount !== null && <p className="pr-count">{promised.guardrailCount}.</p>}
           {promised.guardrailDetails.length > 0 && (
-            <details>
+            <details className="pr-fold">
               <summary>Each guardrail check</summary>
-              <Prose text={promised.guardrailDetails.join("\n")} breaks={false} />
+              <PromiseRows lines={promised.guardrailDetails} />
             </details>
           )}
+        </section>
+      )}
+      {focus.length > 0 && (
+        <section className="pr-focus" aria-label="Key things to focus on">
+          <h2 className="sect">Look at these</h2>
+          <ul>
+            {focus.map((f, i) => (
+              <li key={i}>
+                <b>{f.title}</b> <span>{f.detail}</span>
+                {(f.files ?? []).length > 0 && <small>{(f.files ?? []).join(", ")}</small>}
+              </li>
+            ))}
+          </ul>
         </section>
       )}
       {p.merged && (

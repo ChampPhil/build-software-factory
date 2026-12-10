@@ -118,6 +118,22 @@ export function rateLimited(text: string): "primary" | "secondary" | null {
   return null;
 }
 
+/** GitHub's own "something broke on our side" answers, which usually pass on the next try. */
+export function transientServerError(text: string): boolean {
+  return /\(HTTP (500|502|503|504)\)|\bHTTP (500|502|503|504)\b/.test(text);
+}
+
+/**
+ * Whether asking again could do the thing twice. A read, or a PUT, PATCH or
+ * DELETE, gives the same result the second time; a POST (a comment, a new
+ * check run) can be applied when the answer was lost, so it is never repeated here.
+ */
+export function safeToRepeat(args: readonly string[]): boolean {
+  const at = args.findIndex((a) => a === "-X" || a === "--method");
+  const method = at >= 0 ? (args[at + 1] ?? "GET").toUpperCase() : args.some((a) => ["-f", "-F", "--field", "--raw-field", "--input"].includes(a)) ? "POST" : "GET";
+  return method !== "POST";
+}
+
 /** Whether GitHub answered that the thing is not there, which is an answer; anything else is not. */
 export function notFound(e: unknown): boolean {
   const said = e instanceof Error ? e.message : String(e);
@@ -257,6 +273,7 @@ export class GitHub {
       this.opts.rateLimitWaitMs ??
       (set !== "" && Number.isFinite(Number(set)) ? Number(set) * 1000 : process.env["GITHUB_ACTIONS"] === "true" ? 15 * 60_000 : 0);
     const sleep = this.opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+    let serverErrors = 0;
     for (let attempt = 0; ; attempt++) {
       try {
         const r = await execWithInput("gh", args, {
@@ -268,6 +285,16 @@ export class GitHub {
         return { stdout: String(r.stdout) };
       } catch (err) {
         const kind = rateLimited(errText(err));
+        // GitHub itself failed (a 500 from its side): the same request, a few seconds later, almost always works.
+        // The factory's own steps used to fail on one such answer and need a person to re-run them.
+        if (kind === null && serverErrors < 3 && transientServerError(errText(err)) && safeToRepeat(args)) {
+          serverErrors += 1;
+          const ms = 2_000 * 2 ** (serverErrors - 1);
+          process.stderr.write(`GitHub answered with a server error; trying again in ${ms / 1000}s (${serverErrors} of 3)\n`);
+          await sleep(ms);
+          attempt -= 1;
+          continue;
+        }
         const hourAgo = Date.now() - 3_600_000;
         const waited = this.waits.reduce((n, w) => n + (w.at > hourAgo ? w.ms : 0), 0);
         if (kind === null || waited >= budget || attempt >= 5) throw err;

@@ -345,7 +345,11 @@ say so with `static` and null commands.
 Write `use` in the manifest: how people (or other programs) reach the product,
 found by reading it. It is `{ "how_users_reach_it": "plain words", "ways": [...] }`.
 Each way is `{ "name", "start", "ready_when", "reach", "tools", "proof" }`:
-`start` is the command that starts it, or null when nothing needs starting;
+`start` is the command that starts it, or null when nothing needs starting
+(a way reached at a web address must have one: the trial starts nothing else,
+and `commands.run` is not used once ways are written). Let it print its logs
+to the terminal, not to a file: the trial shows that output when the product
+does not come up, and cannot see a file;
 `ready_when` is a command that exits 0 once it can be used; `reach` is what
 the agent uses (an address, a command, a file); `tools` are the commands the
 agent drives it with; `proof` is what to save as proof and the command that

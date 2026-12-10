@@ -219,6 +219,16 @@ describe("a commit that arrived through a merged pull request", () => {
     expect(r.findings.some((f) => f.kind === "gate_not_run" && f.detail.startsWith("factory/gates"))).toBe(true);
   });
 
+  it("does not accuse the pull request that installed or removed the factory of having no checks (it has none by design)", async () => {
+    for (const ref of ["factory/install", "factory/uninstall"]) {
+      const prs = [{ number: 136, merged_at: "2026-11-22T00:00:00Z", merge_commit_sha: MERGE, head: { sha: HEAD, ref } }];
+      const r = await audit(gh([], { prs }));
+      expect(r.findings.filter((f) => f.kind === "gate_not_run")).toEqual([]);
+    }
+    const other = [{ number: 137, merged_at: "2026-11-22T00:00:00Z", merge_commit_sha: MERGE, head: { sha: HEAD, ref: "feature/x" } }];
+    expect((await audit(gh([], { prs: other }))).findings.some((f) => f.kind === "gate_not_run")).toBe(true);
+  });
+
   it("does not call a check that has not concluded a failure", async () => {
     // The live install's factory-audit failed on every push, six for six,
     // because factory/policy sits at in_progress forever on a private

@@ -502,6 +502,25 @@ if (!dryRun) {
   }
 }
 
+// The factory's browser keeps a settings file in the checkout (.playwright/).
+// A product that restarts itself when a file in its folder changes restarted
+// mid-test every time the runner wrote it, and the walkthrough failed on the
+// restart. Ignored files do not restart tools that honour .gitignore, and the
+// file is never part of a commit. The lines sit between markers so uninstall
+// can take exactly them out again.
+const IGNORE_BEGIN = "# >>> software factory: runner files";
+const IGNORE_END = "# <<< software factory: runner files";
+if (!dryRun) {
+  const ignore = join(into, ".gitignore");
+  const was = existsSync(ignore) ? readFileSync(ignore, "utf8") : "";
+  if (!was.includes(IGNORE_BEGIN)) {
+    const nl = was.includes("\r\n") ? "\r\n" : "\n";
+    const sep = was === "" ? "" : was.endsWith("\n") ? nl : nl + nl;
+    writeFileSync(ignore, `${was}${sep}${[IGNORE_BEGIN, "/.playwright/", IGNORE_END].join(nl)}${nl}`);
+    console.log("kept the runner's browser settings out of the product's folder watchers in .gitignore");
+  }
+}
+
 // The launcher has to be executable on GitHub's Linux runners, where every
 // pipeline step calls it. `chmod` alone is not enough: on Windows the
 // filesystem carries no execute bit for git to read, so git stages the file
