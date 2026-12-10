@@ -208,9 +208,9 @@
       }
     },
     "answers": {
-      "description": "One answer per promise you were given, in one of three shapes. The factory decides pass or fail from these; a verdict word alone is not a pass.",
+      "description": "One answer per promise you were given. The factory decides pass or fail from these; a verdict word alone is not a pass. holds, broken and not_checked fit any promise. not_affected and could_not_do fit only a promise that starts \"Guardrail check:\" or \"New guardrail check:\".",
       "type": "array",
-      "maxItems": 40,
+      "maxItems": 80,
       "items": {
         "type": "object",
         "required": [
@@ -226,11 +226,13 @@
             "maxLength": 1000
           },
           "answer": {
-            "description": "holds: it is true, and you saw it. broken: it is not true. not_checked: you could not check it.",
+            "description": "holds: it is true, and you saw it. broken: it is not true. not_checked: you could not check it (a change's own promise only). not_affected: this change cannot affect this guardrail check, and why says why (a guardrail check only, never a new one). could_not_do: you tried and the sandbox lacks something; why says what happened and missing names what was lacking (a guardrail check only).",
             "enum": [
               "holds",
               "broken",
-              "not_checked"
+              "not_checked",
+              "not_affected",
+              "could_not_do"
             ]
           },
           "seen": {
@@ -247,7 +249,7 @@
             "maxLength": 1500
           },
           "why": {
-            "description": "For broken: why it is not true. For not_checked: what was missing.",
+            "description": "For broken: why it is not true. For not_checked: what was missing. For not_affected: why this change cannot affect the check. For could_not_do: what you tried and what stopped you.",
             "type": "string",
             "minLength": 1,
             "maxLength": 1500
@@ -259,6 +261,12 @@
               "type": "string",
               "pattern": "^(?!/)(?!.*\\.\\.)[^\\s]+$"
             }
+          },
+          "missing": {
+            "description": "For could_not_do: the one thing the sandbox lacks, in the same words as the sandbox report's needs.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
           }
         },
         "allOf": [
@@ -281,7 +289,8 @@
               "properties": {
                 "seen": true,
                 "evidence": true,
-                "why": false
+                "why": false,
+                "missing": false
               }
             }
           },
@@ -303,7 +312,8 @@
               "properties": {
                 "why": true,
                 "seen": false,
-                "evidence": false
+                "evidence": false,
+                "missing": false
               }
             }
           },
@@ -324,6 +334,56 @@
               ],
               "properties": {
                 "why": true,
+                "seen": false,
+                "evidence": false,
+                "files": false,
+                "missing": false
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "answer": {
+                  "const": "not_affected"
+                }
+              },
+              "required": [
+                "answer"
+              ]
+            },
+            "then": {
+              "required": [
+                "why"
+              ],
+              "properties": {
+                "why": true,
+                "seen": false,
+                "evidence": false,
+                "files": false,
+                "missing": false
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "answer": {
+                  "const": "could_not_do"
+                }
+              },
+              "required": [
+                "answer"
+              ]
+            },
+            "then": {
+              "required": [
+                "why",
+                "missing"
+              ],
+              "properties": {
+                "why": true,
+                "missing": true,
                 "seen": false,
                 "evidence": false,
                 "files": false

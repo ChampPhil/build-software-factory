@@ -26,6 +26,7 @@ import { fingerprint, sourceKind } from "./intake.js";
 import { runCommand, type Run } from "./guardrails-prove.js";
 import { readStoredReport } from "./pr-report.js";
 import { auditPromises } from "./verdict.js";
+import { recordReport } from "./sandbox-reports.js";
 
 /**
  * `bsf garden`: the nightly run that keeps the whole codebase in full
@@ -603,7 +604,7 @@ async function fileRuntimeAudit(
     body:
       "Nothing is being changed. This is a check of the app as it is now.\n\n" +
       `For each part of the product named here, do the steps of each check in the app and say whether what must be true is true: ${names.join(", ")}.\n` +
-      "Answer holds when it is true, broken when it is not, and not checked only when you truly could not do it, saying what was missing.",
+      "Every check is done here: nothing is being changed, so no check can be \"not affected\". Answer holds when it is true and broken when it is not. If the sandbox lacks something the check needs, answer could_not_do, say what is missing, and write sandbox-report.json.",
     priority: "normal" as const,
     fingerprint: fingerprint({ title: `runtime audit ${names.join(" ")}`, body: commit }),
     status: "running" as const,
@@ -639,7 +640,8 @@ const same = (a: string, b: string): boolean => a.trim().replace(/\s+/g, " ").to
  *
  * A part whose every check holds is recorded as audited at the commit. A check
  * that is broken becomes cleanup work for the part. A check with no answer, or
- * "not checked", leaves the part unrecorded, so tomorrow's run asks again.
+ * "not checked", "could not do" (a sandbox report is filed) or "not affected" (which an
+ * audit has no meaning for), leaves the part unrecorded, so tomorrow's run asks again.
  */
 export async function runtimeResult(o: {
   readonly gh: GitHub;
@@ -657,15 +659,18 @@ export async function runtimeResult(o: {
   const held: string[] = [];
   const broken: string[] = [];
   const unanswered: string[] = [];
+  const couldNot: { id: string; missing: string; why: string }[] = [];
   const violations: Violation[] = [];
   const passing: string[] = [];
   for (const part of asked.parts) {
     let ok = true;
     for (const g of selectGuardrails(o.list, { surfaces: [part], kinds: ["runtime"] })) {
       const a = answered.find((x) => x.promise.includes(g.title) || same(x.promise, g.title));
-      if (a === undefined || a.answer === "not_checked") {
+      // not_affected has no meaning without a change to judge: the audit refuses it, so it counts as no answer too.
+      if (a === undefined || a.answer === "not_checked" || a.answer === "not_affected" || a.answer === "could_not_do") {
         ok = false;
         unanswered.push(g.id);
+        if (a?.answer === "could_not_do") couldNot.push({ id: g.id, missing: a.missing, why: a.why });
       } else if (a.answer === "broken") {
         ok = false;
         broken.push(g.id);
@@ -678,6 +683,13 @@ export async function runtimeResult(o: {
       }
     }
     if (ok) passing.push(part);
+  }
+
+  // A check the sandbox could not do is a gap in the sandbox: it is reported, so the factory repairs it on its own.
+  if (o.plan !== true) {
+    for (const c of couldNot) {
+      await recordReport(store, { role: "verifier", needs: c.missing, paths: [], why: `the nightly audit could not do the check "${c.id}": ${c.why}` }, asked.work_item, o.now);
+    }
   }
 
   const ledger = await store.ledger(o.now);

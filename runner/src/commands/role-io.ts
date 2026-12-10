@@ -95,6 +95,8 @@ export async function fetchWorkItem(opts: FetchWorkItemOptions): Promise<FetchWo
       pipeline: item.pipeline,
       title: item.title,
       promises,
+      // The nightly audit of the running app judges no change, so a check cannot be "not affected" by one.
+      ...(item.pipeline === "gardening" && (item.pr ?? null) === null ? { audit: true } : {}),
       ...leftOutOf(item),
       // Promises that failed in earlier attempts at this request, to check first.
       // If one fails again for the same reason, stop there: the attempt has failed.

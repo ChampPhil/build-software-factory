@@ -171,9 +171,9 @@ describe("guardrail checks on the PR", () => {
 
   it("shows them as their own count, apart from the promises", () => {
     expect(body).toContain("**1 of 1 promise holds: 1 observed directly, 0 from tests only.**");
-    expect(body).toContain("**Guardrail checks: 1 of 2 hold.**");
-    expect(body.indexOf("**1 of 1 promise holds")).toBeLessThan(body.indexOf("**Guardrail checks: 1 of 2 hold.**"));
-    expect(body.indexOf("**Guardrail checks: 1 of 2 hold.**")).toBeLessThan(body.indexOf("<details>"));
+    expect(body).toContain("**Guardrail checks: 1 holds. 1 is broken.**");
+    expect(body.indexOf("**1 of 1 promise holds")).toBeLessThan(body.indexOf("**Guardrail checks: 1 holds. 1 is broken.**"));
+    expect(body.indexOf("**Guardrail checks: 1 holds. 1 is broken.**")).toBeLessThan(body.indexOf("<details>"));
   });
 
   it("says a broken one at the top, and lists each in its own folded section", () => {
@@ -401,5 +401,35 @@ describe("whether the proof check passes", async () => {
   it("does not call a PR with notes alone 'missing' anything", async () => {
     const r = await check([], ["v.webm has no preview: the GIF and the still both failed"]);
     expect(r.summary).not.toMatch(/What is missing/);
+  });
+});
+
+describe("the second reader's flags and the guardrail line on the pull request", () => {
+  const withAcceptance = stored("acceptance", { schema: "pr-report/2", summary: [], blocks: [] });
+  const flag = "The verifier said this change cannot affect 'Sign-up works'. A second reader disagreed: The change edits the sign-up form. The nightly audit runs this check.";
+  const g = (n: number): string => `Guardrail check: Check ${n}. Do: x. Then this must be true: y.`;
+
+  it("puts one line for each doubted answer near the top, and none when there is nothing to doubt", () => {
+    const flagged = { ...withAcceptance, acceptance: { status: "skipped" as const, commit: "c", attempt: 1, second_reader: { status: "read" as const, asked: [], opinions: [], flags: [flag] } } };
+    const body = renderReport({ repo: "o/r", kind: "change", reports: [builder, verifier, flagged] }).body;
+    expect(body).toContain(`- ${flag}`);
+    expect(body.indexOf(flag)).toBeLessThan(body.indexOf("<details>"));
+    expect(renderReport({ repo: "o/r", kind: "change", reports: [builder, verifier, withAcceptance] }).body).not.toContain("A second reader");
+  });
+
+  it("says each kind of guardrail answer in one line, with the reasons folded underneath", () => {
+    const v = stored("verifier", {
+      schema: "pr-report/2", summary: ["Checked."], blocks: [],
+      answers: [
+        { promise: g(1), answer: "holds", seen: "directly", evidence: "did it" },
+        { promise: g(2), answer: "not_affected", why: "docs only" },
+        { promise: g(3), answer: "could_not_do", why: "no mail service", missing: "a test mail service" },
+      ],
+    });
+    const body = renderReport({ repo: "o/r", kind: "change", reports: [builder, v] }).body;
+    expect(body).toContain("**Guardrail checks: 1 holds. 1 is not affected by this change. 1 could not be run here; the factory is repairing its sandbox.**");
+    expect(body).toContain("Not affected by this change:** docs only");
+    expect(body).toContain("Could not be run here:** no mail service");
+    expect(body).not.toContain("### Failed");
   });
 });
