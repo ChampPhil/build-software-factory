@@ -4,6 +4,10 @@ Dates are the day the work landed on `main`. Each release lists the schema
 versions the runner reads and writes, because that changelog is what a user
 sees in their upgrade pull request.
 
+## v2.0.7
+
+- "Merged with no edits" showed "Not measured yet" after every merge. The measurement was given the run's actor (an object) where it needed the pull request author's login, so it failed on every merge and the failure was swallowed. It now reads the author from the pull request.
+
 ## v2.0.6
 
 Found by the first fresh install of 2.0.4 on a real repository, from the setup agent's own account of what the factory got wrong and from the dashboard.

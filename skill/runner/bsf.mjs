@@ -32495,6 +32495,7 @@ function countInteractions(input) {
 async function fetchInteractions(opts) {
   const base = `repos/${opts.gh.repo}`;
   try {
+    const prAuthor = typeof opts.prAuthor === "string" && opts.prAuthor !== "" ? opts.prAuthor : (await opts.gh.get(`${base}/pulls/${opts.pr}`)).user?.login ?? "";
     const [issueComments, reviewComments, reviews, commits] = await Promise.all([
       opts.gh.get(`${base}/issues/${opts.pr}/comments?per_page=100`, {
         paginate: true
@@ -32514,7 +32515,7 @@ async function fetchInteractions(opts) {
       reviewComments,
       reviews,
       commits,
-      prAuthor: opts.prAuthor,
+      prAuthor,
       appLogins: opts.appLogins
     });
   } catch {
@@ -33943,7 +33944,7 @@ async function prClosed(opts) {
     const run5 = await store.get(runPath(runId2), "run");
     if (run5 === null || run5.outcome !== "draft_pr") continue;
     if (typeof run5.work_item === "string" && run5.work_item !== id) continue;
-    const measured = opts.merged && run5.human_interactions === void 0 ? await (await Promise.resolve().then(() => (init_interactions(), interactions_exports))).fetchInteractions({ gh: opts.gh, pr: opts.pr, prAuthor: run5.actor ?? "", appLogins: [] }) : null;
+    const measured = opts.merged && run5.human_interactions === void 0 ? await (await Promise.resolve().then(() => (init_interactions(), interactions_exports))).fetchInteractions({ gh: opts.gh, pr: opts.pr, appLogins: [] }) : null;
     changes.push({ path: runPath(runId2), content: json({ ...run5, outcome: opts.merged ? "merged" : "rejected", ...measured === null ? {} : { human_interactions: measured } }) });
     runsUpdated.push(runId2);
   }
@@ -88875,7 +88876,7 @@ function unmetNeeds(command, args, env, exists) {
 // src/cli.ts
 init_factory_fault();
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-var VERSION3 = "2.0.6";
+var VERSION3 = "2.0.7";
 var USAGE2 = `bsf ${VERSION3} \u2014 Build Software Factory runner
 
   bsf policy --pr N [--report-check NAME]
