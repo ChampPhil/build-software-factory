@@ -4,6 +4,16 @@ Dates are the day the work landed on `main`. Each release lists the schema
 versions the runner reads and writes, because that changelog is what a user
 sees in their upgrade pull request.
 
+## v2.0.5
+
+Fixes one wrong failure found on the first request of a fresh 2.0.4 install.
+
+- A pull request whose roles named no "key things to focus on" failed the
+  factory/pr-report check with the title "The PR does not show its proof",
+  although proof was never the problem. A small change can have nothing a
+  reviewer must look at twice, so this is now a note on the report, not a
+  failure. The check's failing title now reads "The PR report is incomplete".
+
 ## v2.0.4
 
 Schemas: the sandbox record gains optional fields (`use`, `from_research`,

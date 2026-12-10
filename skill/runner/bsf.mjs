@@ -31848,7 +31848,7 @@ function renderReport(input) {
     }
     tail2.push("");
   } else if (input.kind !== "escalation" && builder !== void 0) {
-    problems.push("there are no key things to focus on");
+    degraded.push("no role named key things to focus on, so this PR has none: nothing in it was flagged for extra attention.");
   }
   const more = [...(input.links ?? []).map((l) => `[${l.label}](${l.url})`)];
   if (builder !== void 0) {
@@ -32143,7 +32143,7 @@ ${degraded.map((d) => `- ${d}`).join("\n")}`;
     name: REPORT_CHECK,
     headSha: head,
     conclusion: ok ? "success" : "failure",
-    title: ok ? degraded.length === 0 ? "The PR shows its proof" : "The PR shows its proof, with notes" : "The PR does not show its proof",
+    title: ok ? degraded.length === 0 ? "The PR shows its proof" : "The PR shows its proof, with notes" : "The PR report is incomplete",
     summary: (ok ? "Summary, proof, key things to focus on and the longer breakdowns are all on the PR." : `What is missing:
 
 ${problems.map((p) => `- ${p}`).join("\n")}`) + notes
@@ -88817,7 +88817,7 @@ function unmetNeeds(command, args, env, exists) {
 // src/cli.ts
 init_factory_fault();
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-var VERSION3 = "2.0.4";
+var VERSION3 = "2.0.5";
 var USAGE2 = `bsf ${VERSION3} \u2014 Build Software Factory runner
 
   bsf policy --pr N [--report-check NAME]

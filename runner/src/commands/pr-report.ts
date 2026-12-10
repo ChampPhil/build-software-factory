@@ -813,7 +813,8 @@ export function renderReport(input: RenderInput): Rendered {
     }
     tail.push("");
   } else if (input.kind !== "escalation" && builder !== undefined) {
-    problems.push("there are no key things to focus on");
+    // A small or routine change can have nothing a reviewer must look at twice. That is worth a note, not a failed check.
+    degraded.push("no role named key things to focus on, so this PR has none: nothing in it was flagged for extra attention.");
   }
 
   const more: string[] = [...(input.links ?? []).map((l) => `[${l.label}](${l.url})`)];
@@ -1246,7 +1247,7 @@ export async function reportCheck(
       ? degraded.length === 0
         ? "The PR shows its proof"
         : "The PR shows its proof, with notes"
-      : "The PR does not show its proof",
+      : "The PR report is incomplete",
     summary:
       (ok
         ? "Summary, proof, key things to focus on and the longer breakdowns are all on the PR."
