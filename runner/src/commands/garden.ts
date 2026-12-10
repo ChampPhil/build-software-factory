@@ -2,10 +2,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { GitHub } from "../lib/github.js";
 import { FactoryStore, LEDGER, json, workItemPath, type Ledger } from "../lib/store.js";
+import { openItemText } from "../lib/open-item-text.js";
 import type { Change } from "../lib/dataref.js";
 import { workItemId } from "../lib/ids.js";
 import { LIMITS, limit } from "../lib/limits.js";
-import { ifBroken } from "../lib/factory-fault.js";
 import { withUnplacedChecks, type PartRef } from "../lib/guardrails.js";
 export { withUnplacedChecks, type PartRef };
 import { filesNamedIn, knownScopesOverlap, scopeOf, type GardenScope } from "../lib/scope.js";
@@ -373,8 +373,7 @@ async function inFlight(store: FactoryStore, ledger: Ledger): Promise<{ scopes: 
   for (const o of ledger.open) {
     if (o.pipeline !== "gardening") continue;
     for (const c of o.fixes ?? []) classes.add(c);
-    const item = await store.get<{ body?: string }>(workItemPath(o.work_item), "work-item").catch(ifBroken("an open request's record", null, "Its text is not compared."));
-    const named = filesNamedIn(item?.body ?? "");
+    const named = filesNamedIn((await openItemText(store, o.work_item, "Its text is not compared.")) ?? "");
     for (const f of named) files.add(f);
     scopes.push(scopeOf(named));
   }

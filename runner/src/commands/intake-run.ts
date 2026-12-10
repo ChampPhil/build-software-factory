@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { effectiveAssociation, type GitHub } from "../lib/github.js";
 import { FactoryStore, CURSOR, INCOMING, LEDGER, json, workItemPath, runPath } from "../lib/store.js";
+import { openItemText } from "../lib/open-item-text.js";
 import { appendTurn } from "./brainstorm.js";
 import type { CorrectionRecord } from "./corrections.js";
 import { decideOnGitHub, proposalRequest } from "./guardrails-decide.js";
@@ -561,8 +562,8 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
   const openItemBodies: Record<string, string> = {};
   if (queued.some((e) => e.pr !== undefined && e.id > cursor)) {
     for (const o of openItems) {
-      const doc = await store.get<{ body?: string }>(workItemPath(o.work_item), "work-item").catch(ifBroken("an open request's record", null, "Its text is not compared with the new reply."));
-      if (doc?.body !== undefined) openItemBodies[o.work_item] = doc.body;
+      const text = await openItemText(store, o.work_item, "Its text is not compared with the new reply.");
+      if (text !== null) openItemBodies[o.work_item] = text;
     }
   }
 

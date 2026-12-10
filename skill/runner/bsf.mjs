@@ -35701,6 +35701,20 @@ var init_routing_run = __esm({
   }
 });
 
+// src/lib/open-item-text.ts
+async function openItemText(store, workItem, whenBroken) {
+  const doc = await store.get(workItemPath(workItem), "work-item").catch(ifBroken("an open request's record", null, whenBroken));
+  if (doc === null || doc === void 0) return null;
+  return typeof doc.body === "string" ? doc.body : "";
+}
+var init_open_item_text = __esm({
+  "src/lib/open-item-text.ts"() {
+    "use strict";
+    init_factory_fault();
+    init_store();
+  }
+});
+
 // src/commands/guardrails-decide.ts
 var guardrails_decide_exports = {};
 __export(guardrails_decide_exports, {
@@ -36312,8 +36326,8 @@ The factory weighs it when it routes new requests. Remove it from the dashboard'
   const openItemBodies = {};
   if (queued.some((e) => e.pr !== void 0 && e.id > cursor)) {
     for (const o of openItems2) {
-      const doc = await store.get(workItemPath(o.work_item), "work-item").catch(ifBroken("an open request's record", null, "Its text is not compared with the new reply."));
-      if (doc?.body !== void 0) openItemBodies[o.work_item] = doc.body;
+      const text2 = await openItemText(store, o.work_item, "Its text is not compared with the new reply.");
+      if (text2 !== null) openItemBodies[o.work_item] = text2;
     }
   }
   const settledRefs = /* @__PURE__ */ new Set();
@@ -36792,6 +36806,7 @@ var init_intake_run = __esm({
     init_policy();
     init_github();
     init_store();
+    init_open_item_text();
     init_brainstorm();
     init_guardrails_decide();
     init_intake();
@@ -37843,8 +37858,8 @@ async function runReviewRoute(opts) {
   const openBodies = /* @__PURE__ */ new Map();
   if (problems.length > 0) {
     for (const o of ledger.open) {
-      const doc = await store.get(workItemPath(o.work_item), "work-item").catch(ifBroken("an open request's record", null, "Its text is not compared."));
-      if (doc?.body !== void 0) openBodies.set(o.work_item, doc.body);
+      const text2 = await openItemText(store, o.work_item, "Its text is not compared.");
+      if (text2 !== null) openBodies.set(o.work_item, text2);
     }
   }
   for (const p of problems) {
@@ -37979,6 +37994,7 @@ var init_review = __esm({
     init_dispatch_run();
     init_scope();
     init_store();
+    init_open_item_text();
     init_rollup_run();
     init_intake();
     init_ids();
@@ -47058,8 +47074,7 @@ async function inFlight(store, ledger) {
   for (const o of ledger.open) {
     if (o.pipeline !== "gardening") continue;
     for (const c of o.fixes ?? []) classes.add(c);
-    const item = await store.get(workItemPath(o.work_item), "work-item").catch(ifBroken("an open request's record", null, "Its text is not compared."));
-    const named2 = filesNamedIn(item?.body ?? "");
+    const named2 = filesNamedIn(await openItemText(store, o.work_item, "Its text is not compared.") ?? "");
     for (const f of named2) files2.add(f);
     scopes.push(scopeOf(named2));
   }
@@ -47364,9 +47379,9 @@ var init_garden = __esm({
   "src/commands/garden.ts"() {
     "use strict";
     init_store();
+    init_open_item_text();
     init_ids();
     init_limits();
-    init_factory_fault();
     init_guardrails();
     init_scope();
     init_guardrails();

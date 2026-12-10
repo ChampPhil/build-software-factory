@@ -15,6 +15,9 @@ sees in their upgrade pull request.
 - **The briefer does not start on a pull request with no request behind it.** It
   used to start and fail on a usage error.
 
+- **A request with a title and no description no longer stops intake.** Its
+  missing text was read as text, and the crash blocked every later request.
+
 ## v2.0.1
 
 Fixes found by running 2.0.0 live on a real repository. No schema changes.
