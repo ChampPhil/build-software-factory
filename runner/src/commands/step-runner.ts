@@ -112,6 +112,8 @@ export class StepRunner {
     private readonly traceReads?: (step: CachedStep, command: string, workspace: string) => readonly string[] | null,
     private readonly timeoutMs = 30 * 60 * 1000,
     cache = true,
+    /** Home-folder download caches the sandbox record names, added to the built-in ones. */
+    private readonly extraCaches: readonly string[] = [],
   ) {
     this.cacheOn = cache;
     this.cache = null;
@@ -288,7 +290,7 @@ export class StepRunner {
               notCached = "the tracer did not report what the command read";
               forgetFrom(this.workspace, cache, cached);
             } else {
-              rememberCommand(this.workspace, cache, cached, recordFor(this.workspace, command, reads, writes, removed, first.outsideWrites ?? []));
+              rememberCommand(this.workspace, cache, cached, recordFor(this.workspace, command, reads, writes, removed, first.outsideWrites ?? [], undefined, this.extraCaches));
               for (const note of carryOutsideReads(this.workspace, cache, first.outsideReads ?? [], undefined, cached)) this.log(`cache: ${note}`);
             }
             this.lastSnapshot = afterSnap;

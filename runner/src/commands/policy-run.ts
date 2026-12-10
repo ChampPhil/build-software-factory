@@ -6,7 +6,8 @@ import { detectEnforcement } from "../lib/enforcement.js";
 import { parse as parseYaml } from "yaml";
 import { isSetupChange } from "./gates.js";
 import { prKind } from "../lib/pr-kind.js";
-import type { SandboxManifest } from "./sandbox.js";
+import type { SandboxManifest, StaticCheck } from "./sandbox.js";
+import { withDeclaredConfigs } from "./gates-run.js";
 import { runPolicy, type PolicyResult } from "./policy.js";
 import { FACTORY_YAML, GARDEN_WORKFLOW, SETTINGS_LABEL, diffSettings, onlyCronLineChanged, sandboxSettings } from "../lib/settings.js";
 import type { Association, Pipeline, PullRequestFacts } from "../lib/types.js";
@@ -311,9 +312,25 @@ export function toReview(r: ReviewResponse): PullRequestFacts["reviews"][number]
   };
 }
 
+/** The static checks the sandbox record on the default branch declares; none when it has no record. */
+async function declaredChecksOnDefault(gh: PolicyRunOptions["gh"]): Promise<readonly StaticCheck[]> {
+  const raw = await gh.fileAtRef(".factory/sandbox/manifest.json", await gh.defaultBranch()).catch(ifBroken("the sandbox record on the default branch", null, "No declared check's config files are guarded this time; the guardrail paths in the policy still are."));
+  if (raw === null || raw === undefined) return [];
+  try {
+    const m = JSON.parse(raw) as { static_checks?: readonly StaticCheck[] };
+    return Array.isArray(m.static_checks) ? (m.static_checks as readonly StaticCheck[]) : [];
+  } catch {
+    return [];
+  }
+}
+
 export async function runPolicyCommand(opts: PolicyRunOptions): Promise<PolicyResult> {
   // policy.yaml comes from the default branch, whatever the PR says.
-  const policy = await loadPolicy(opts.loader);
+  // The files each declared check reads as its config are guarded too, so no
+  // tool's files have to be named in the policy template.
+  const loaded = await loadPolicy(opts.loader);
+  const declared = await declaredChecksOnDefault(opts.gh);
+  const policy = withDeclaredConfigs(loaded, declared);
   const pr = await gatherPullFacts(opts.gh, opts.pr, policy.trust.associations);
 
   const settings = sandboxSettings(await opts.gh.fileAtRef(FACTORY_YAML, await opts.gh.defaultBranch()).catch(ifBroken("the factory's settings on the default branch", null, "The default settings are used.")));

@@ -528,7 +528,7 @@ export async function startSandbox(opts: {
     // Nothing else from the runner's environment, so a missed variable is
     // absent rather than inherited. The last trial's install is restored
     // from the command cache when its inputs are unchanged.
-    const runner = opts.runner ?? new StepRunner(opts.workspace, { ...shellBase(), ...env }, log, undefined, 30 * 60 * 1000, opts.cache ?? true);
+    const runner = opts.runner ?? new StepRunner(opts.workspace, { ...shellBase(), ...env }, log, undefined, 30 * 60 * 1000, opts.cache ?? true, m.download_caches ?? []);
     livePhase("Sandbox: installing dependencies");
     const r = await runner.run("install", m.commands.install, { cacheable: true, retry: false });
     if (r.tail !== "") log(r.tail);
@@ -950,7 +950,7 @@ export async function trialSandbox(opts: {
   const runEnv: Record<string, string> = { ...shellBase(), ...env, BSF_SIGN_IN_DIR: signInDir, ...(webAddress === null ? {} : { BSF_APP_URL: webAddress }) };
   const problems = bootProblems(m, opts.workspace, parseDotenv(opts.secretBlob ?? ""), opts.fakeKeys ?? null);
   excludeFromGit(opts.workspace, ".factory/sandbox/command-cache/");
-  const runner = new StepRunner(opts.workspace, runEnv, (l) => log(`trial ${l}`), opts.traceReads, 30 * 60 * 1000, opts.cache ?? true);
+  const runner = new StepRunner(opts.workspace, runEnv, (l) => log(`trial ${l}`), opts.traceReads, 30 * 60 * 1000, opts.cache ?? true, m.download_caches ?? []);
   runner.mark("read the recipe and check it", tRead);
 
   // Static recipe problems (thinner tests, missing NEXT_PUBLIC names) used
@@ -1926,7 +1926,7 @@ export async function serveOnHost(opts: {
     // The first build goes through the command cache, so the build the last
     // trial made is restored instead of made again. Later rebuilds, on file
     // changes, are the supervisor's as before.
-    const runner = opts.runner ?? new StepRunner(opts.workspace, { ...shellBase(), ...opts.env }, opts.log, undefined, 30 * 60 * 1000, opts.cache ?? true);
+    const runner = opts.runner ?? new StepRunner(opts.workspace, { ...shellBase(), ...opts.env }, opts.log, undefined, 30 * 60 * 1000, opts.cache ?? true, m.download_caches ?? []);
     let firstOnly: string | null = null;
     let restoredBuild = false;
     let firstBuildFailed = false;
