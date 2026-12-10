@@ -753,6 +753,12 @@ describe("installer and the harness", () => {
     expect(existsSync(join(dir, ".factory/rules/dropped.yaml"))).toBe(false);
   }, 60_000);
 
+  // Seen live: the briefer started on a pull request whose request had been stopped, and failed on a usage error.
+  it("does not start the briefer on a pull request with no request behind it", () => {
+    const gates = parseYaml(readFileSync(join(repoRoot(), "templates/workflows/factory-gates.yml"), "utf8")) as { jobs: Record<string, { if?: string }> };
+    expect(gates.jobs["briefer"]?.if).toContain("needs.plan.outputs.work_item != ''");
+  });
+
   it("replaces the runner on a second install", () => {
     const root = repoRoot();
     const dir = mkdtempSync(join(tmpdir(), "bsf-reinstall-"));

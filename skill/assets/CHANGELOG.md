@@ -12,6 +12,9 @@ sees in their upgrade pull request.
   lint rules. The next check then said those guardrails pointed at nothing.
   Now only a file an earlier release shipped is removed.
 
+- **The briefer does not start on a pull request with no request behind it.** It
+  used to start and fail on a usage error.
+
 ## v2.0.1
 
 Fixes found by running 2.0.0 live on a real repository. No schema changes.
