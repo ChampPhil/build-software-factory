@@ -64,6 +64,7 @@ const USAGE = [
   "  bsf setup finish --step journeys|recipe --from DIR [--amend TEXT] [--writer RESULT]",
   "  bsf setup boot [--until STAGE] [--stage auto|boot|walkthrough]   (from your machine: dispatch, wait, download, record)",
   "  bsf setup boot                                                    (inside the boot workflow, cloud setup)",
+  "  bsf setup research-check [--research FILE] [--manifest FILE]   (fails while the research is missing, empty or unanswered)",
   "  bsf setup pr",
   "  bsf setup status [--repo OWNER/NAME] [--json] [--local]",
 ].join("\n");
@@ -136,6 +137,13 @@ export async function setupCommand(
     const result = submitRound(text("dir"), root);
     for (const line of result.lines) process.stdout.write(`${line}\n`);
     return result.code;
+  }
+  if (second === "research-check") {
+    const { runResearchCheck } = await import("./research-check.js");
+    return runResearchCheck(root, {
+      ...(text("research") === "" ? {} : { research: text("research") }),
+      ...(text("manifest") === "" ? {} : { manifest: text("manifest") }),
+    });
   }
   if (second === "status") return statusCommand(text("repo"), args["json"] === true);
 

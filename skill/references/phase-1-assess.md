@@ -164,6 +164,13 @@ or `AGENTS.md`. `bsf assess fundamentals` refuses it when half or more of
 its long lines are copied from those files. A few shared sentences are not
 a failure.
 
+## When the survey is done: research
+
+The survey says what the code and its rules look like. It does not say how the
+product runs. That is the next step, and it is a separate agent's job
+(`phase-2-sandbox.md`, "Research first"). Do not guess at how the product is
+started, checked or reached from what you have read here.
+
 ## What to watch for
 
 - **A convention in the docs that the code does not follow** is not the

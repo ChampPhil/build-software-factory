@@ -445,6 +445,8 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf setup plan --step journeys|recipe [--amend TEXT]
   bsf setup submit --dir DIR
   bsf setup finish --step journeys|recipe --from DIR [--amend TEXT] [--writer RESULT]
+  bsf setup research-check [--research FILE] [--manifest FILE]
+      Fails while the research is missing, has an empty part, or a finding has no line in the sandbox record.
   bsf setup boot
   bsf setup pr
   bsf setup status [--repo OWNER/NAME] [--json]

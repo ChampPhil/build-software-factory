@@ -17,6 +17,17 @@ get those tests shrunk. Do not add a tool, a package manager, a framework
 flag, or a catalog of hosts because some other repo needed them. A yield is
 a line in this repo's recipe. It is not a new factory feature.
 
+## Research for the one missing thing
+
+When a role's sandbox report names something the sandbox lacked, research
+that one thing before you edit: where the repo or the open web says the product
+does it, whether a test mode exists, and what the product does without it.
+Add what you find to `.factory/sandbox/research.md`, under the section it belongs
+to. Never rewrite the file. Then answer the new finding in the record's
+`from_research` list. After setup, the recipe workflow does this with its own
+`research` job before the writer; on your machine, use a research agent the same
+way the setup does (`phase-2-sandbox.md`, "Research first").
+
 ## The questions, in order
 
 Answer these from the evidence, then edit. The evidence is `trial.json`
@@ -164,14 +175,21 @@ secret, and proves at least what the current sandbox proves, can merge on
 its own. A new configuration name waits for the person. Write the name.
 Do not invent the value.
 
-**A repo with no server.** The finish line is the repo's own tests.
+**A repo with no server.** A product with no server is still used by
+someone: a person at a command line, a program that calls a library, a job
+that runs on a schedule, a person with an app. The finish line is the repo's
+own tests, and the record's `use` field says how it is used and what to save as
+proof.
 
 Bad: invent a website, a browser journey, and a run command so the sandbox
-looks like a web app.
+looks like a web app. Equally bad: leave `use` empty because there is no
+address.
 
-Good: `commands.run` and `app_url` stay null, and the tier is
-`build_and_test`. A dependency the tests cannot reach, and that cannot
-exist here, is still one named stub. The test command stays whole.
+Good: `commands.run` and `app_url` stay null, `use` names the ways it is
+used (each with what starts it if anything, how to tell it is ready, what the
+agent uses, and what to save as proof), and the tier is `build_and_test`. A
+dependency the tests cannot reach, and that cannot exist here, is still one
+named stub. The test command stays whole.
 
 ## Factory failures are not recipe yields
 

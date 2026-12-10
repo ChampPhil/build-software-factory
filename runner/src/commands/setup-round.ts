@@ -285,6 +285,7 @@ export function acceptRound(focus: Focus, dir: string, stateDir: string, ctx: Ro
   if (focus !== "journeys") {
     copy("manifest.json");
     copy("research-domains.txt");
+    copy("research.md");
     replaceFolder(join(dir, "stubs"), join(stateDir, "stubs"));
     replaceFolder(join(dir, "report"), join(stateDir, "report"));
     const context = join(dir, "context");
