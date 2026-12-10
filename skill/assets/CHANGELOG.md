@@ -4,6 +4,21 @@ Dates are the day the work landed on `main`. Each release lists the schema
 versions the runner reads and writes, because that changelog is what a user
 sees in their upgrade pull request.
 
+## v2.0.3
+
+- **The verifier does every guardrail check.** With 45 minutes to work, it
+  spent 29 seconds and skipped three checks because "the change does not touch
+  that code", so a one-file pull request stopped for a person. Its instructions
+  now say a guardrail check is owed on every change, and a report that skips
+  one is sent back once.
+- **Retry runs the verifier again when the builder has nothing to fix.** A
+  change that stopped because it could not be fully checked was rebuilt from
+  the start. The builder changed nothing, no check ran again, and the request
+  went straight back to stopped. The builder now only gets a change the
+  verifier rejected.
+- **Checking again finds the run that judged.** A later run that only planned
+  and skipped every gate was read as "the gates already passed".
+
 ## v2.0.2
 
 - **An upgrade keeps the rule packs a repository wrote.** Installing a new

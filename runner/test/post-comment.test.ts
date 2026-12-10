@@ -42,7 +42,7 @@ describe("what a retry or a dispatch will do", () => {
 
   it("says it before posting, from the ledger", async () => {
     const { retryForecast } = await import("../src/commands/post-comment.js");
-    expect(retryForecast(ledger, 9, { state: "open", isPull: true })).toContain("wi_a, stopped");
+    expect(retryForecast(ledger, 9, { state: "open", isPull: true })).toContain("wi_a, stopped with pull request #9 open: the factory checks that change again");
     expect(retryForecast(ledger, 5, { state: "open", isPull: false })).toContain("has not stopped");
     expect(retryForecast(ledger, 6, { state: "open", isPull: false })).toContain("starts again as a new request");
     expect(retryForecast(ledger, 6, { state: "closed", isPull: false })).toContain("Reopen it");

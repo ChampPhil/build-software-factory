@@ -267,16 +267,31 @@ export async function rerunFailedGates(opts: {
     const r = await opts.gh.get<{ workflow_runs: { id: number; status: string; conclusion: string | null; created_at: string }[] }>(
       `repos/${opts.gh.repo}/actions/workflows/factory-gates.yml/runs?head_sha=${opts.sha}&per_page=10`,
     );
-    const latest = [...r.workflow_runs].sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
-    if (latest !== undefined && latest.status === "completed") {
+    const runs = [...r.workflow_runs].sort((a, b) => b.created_at.localeCompare(a.created_at));
+    if (runs[0] !== undefined && runs[0].status === "completed") {
+      // The newest run is not always the one that judged the commit. A later
+      // event on the pull request (a label, a review) starts a run that only
+      // plans, skips every gate and ends as a success. Seen live: that run was
+      // read as "the gates already passed" on a commit whose gates had failed.
+      // So the run to act on is the newest one in which a gate actually ran.
+      let latest = runs[0];
+      let jobs: { name: string; conclusion: string | null }[] = [];
+      for (const run of runs.filter((x) => x.status === "completed")) {
+        const listed = await opts.gh
+          .get<{ jobs?: { name: string; conclusion: string | null }[] }>(`repos/${opts.gh.repo}/actions/runs/${run.id}/jobs?per_page=100`)
+          .catch(() => ({ jobs: [] }));
+        const ran = (listed.jobs ?? []).filter((j) => j.name !== "plan" && j.conclusion !== "skipped" && j.conclusion !== null);
+        if (ran.length > 0) {
+          latest = run;
+          jobs = listed.jobs ?? [];
+          break;
+        }
+      }
       if (latest.conclusion === "success") return `the gates on ${opts.sha.slice(0, 7)} already passed (run ${latest.id}); nothing to run again`;
       // The failed jobs hold the verifier only when its own job failed. When
       // that job ended well without judging (its agent was refused), only the
       // whole run starts it again; gates that passed are still not repeated.
-      const listed = await opts.gh
-        .get<{ jobs?: { name: string; conclusion: string | null }[] }>(`repos/${opts.gh.repo}/actions/runs/${latest.id}/jobs?per_page=100`)
-        .catch(() => ({ jobs: [] }));
-      const verifierFailed = (listed.jobs ?? []).some(
+      const verifierFailed = jobs.some(
         (j) => /^(agent-verification(-host)?|acceptance)( \/ |$)/.test(j.name) && j.conclusion !== "success" && j.conclusion !== "skipped",
       );
       await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/runs/${latest.id}/${verifierFailed ? "rerun-failed-jobs" : "rerun"}`, {});

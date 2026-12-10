@@ -27755,8 +27755,8 @@ async function ensureMemex(home = homedir3()) {
   if (digest !== asset.sha256) {
     throw new Error(`memex archive hash is ${digest}, the release says ${asset.sha256}`);
   }
-  const { writeFileSync: writeFileSync45 } = await import("node:fs");
-  writeFileSync45(archive, bytes);
+  const { writeFileSync: writeFileSync46 } = await import("node:fs");
+  writeFileSync46(archive, bytes);
   await run3("tar", ["-xf", archive, "-C", dir]);
   const found = findBinary(dir);
   if (found === null) throw new Error(`memex archive unpacked but no binary was in ${dir}`);
@@ -32305,11 +32305,21 @@ async function rerunFailedGates(opts) {
     const r = await opts.gh.get(
       `repos/${opts.gh.repo}/actions/workflows/factory-gates.yml/runs?head_sha=${opts.sha}&per_page=10`
     );
-    const latest = [...r.workflow_runs].sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
-    if (latest !== void 0 && latest.status === "completed") {
+    const runs = [...r.workflow_runs].sort((a, b) => b.created_at.localeCompare(a.created_at));
+    if (runs[0] !== void 0 && runs[0].status === "completed") {
+      let latest = runs[0];
+      let jobs = [];
+      for (const run5 of runs.filter((x) => x.status === "completed")) {
+        const listed = await opts.gh.get(`repos/${opts.gh.repo}/actions/runs/${run5.id}/jobs?per_page=100`).catch(() => ({ jobs: [] }));
+        const ran = (listed.jobs ?? []).filter((j) => j.name !== "plan" && j.conclusion !== "skipped" && j.conclusion !== null);
+        if (ran.length > 0) {
+          latest = run5;
+          jobs = listed.jobs ?? [];
+          break;
+        }
+      }
       if (latest.conclusion === "success") return `the gates on ${opts.sha.slice(0, 7)} already passed (run ${latest.id}); nothing to run again`;
-      const listed = await opts.gh.get(`repos/${opts.gh.repo}/actions/runs/${latest.id}/jobs?per_page=100`).catch(() => ({ jobs: [] }));
-      const verifierFailed = (listed.jobs ?? []).some(
+      const verifierFailed = jobs.some(
         (j) => /^(agent-verification(-host)?|acceptance)( \/ |$)/.test(j.name) && j.conclusion !== "success" && j.conclusion !== "skipped"
       );
       await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/runs/${latest.id}/${verifierFailed ? "rerun-failed-jobs" : "rerun"}`, {});
@@ -33106,7 +33116,7 @@ async function retryReviewedItem(opts) {
   const item = await store.get(workItemPath(opts.workItem), "work-item");
   if (item === null) throw new Error(`${opts.workItem} is not on the data ref`);
   const pr = typeof item.pr === "number" && item.pr > 0 ? item.pr : null;
-  if (item.status !== "in_review" || pr === null) {
+  if (item.status !== "in_review" && item.status !== "escalated" || pr === null) {
     return { kind: "not_reviewed", reason: `${item.id} is ${item.status}${pr === null ? " and has no PR" : ""}` };
   }
   const head = (await opts.gh.pull(pr)).head.sha;
@@ -33128,9 +33138,20 @@ async function retryReviewedItem(opts) {
   const read = await verifierOutcomeOrFault(store, item.id, head);
   if (read.broke !== null) return { kind: "nothing", reason: read.broke };
   const outcome2 = read.outcome;
-  if (asked === void 0 && failureKind(agentOnlyFailure(checks), outcome2) === "infrastructure") {
+  if (asked === void 0 && failureKind(agentOnlyFailure(checks), outcome2) !== "change_rejected") {
+    if (item.status === "escalated") {
+      const at2 = opts.now();
+      const back = { ...item, status: "in_review", reverifies: 0, last_error: null };
+      await store.put(
+        [
+          { path: workItemPath(item.id), content: json(back) },
+          { path: LEDGER, content: json(withStatus(await store.ledger(at2), back, "in_review", pr, at2)) }
+        ],
+        `${item.id}: checked again after a person asked`
+      );
+    }
     await opts.gh.dispatchWorkflow("factory-reverify.yml", void 0, { pr_number: String(pr), head_sha: head });
-    return { kind: "reverified", reason: `the verifier had not judged ${head.slice(0, 7)}, so it is being run again` };
+    return { kind: "reverified", reason: `the verifier had not finished checking ${head.slice(0, 7)}, so it is being run again` };
   }
   const lastRun = (item.runs ?? []).at(-1);
   const parked = lastRun === void 0 ? null : await store.data.readJson(handoffPath(lastRun)).catch(ifBroken("the hand-over record of the last run", null, "The attempt is counted from the run's own record instead."));
@@ -36444,7 +36465,8 @@ The factory weighs it when it routes new requests. Remove it from the dashboard'
     const doc = earlier2 >= 0 ? JSON.parse(changes[earlier2].content) : await store.get(workItemPath(d.openItem), "work-item");
     if (doc === null) continue;
     if (earlier2 >= 0) changes.splice(earlier2, 1);
-    if (d.outcome === "retries_open_item" && doc.status === "in_review" && opts.plan !== true) {
+    const hasPull = typeof doc["pr"] === "number" && doc["pr"] > 0;
+    if (d.outcome === "retries_open_item" && (doc.status === "in_review" || doc.status === "escalated" && hasPull) && opts.plan !== true) {
       const { retryReviewedItem: retryReviewedItem2 } = await Promise.resolve().then(() => (init_run_lifecycle(), run_lifecycle_exports));
       const r = await retryReviewedItem2({ gh: opts.gh, workItem: d.openItem, maxAttempts: 3, now: () => opts.now }).catch(
         (e) => ({ kind: "nothing", reason: `it could not be retried (${e instanceof Error ? e.message : String(e)})` })
@@ -39174,6 +39196,9 @@ function openItemFor(ledger, n) {
 function retryForecast(ledger, n, issue) {
   const item = openItemFor(ledger, n);
   if (item !== null) {
+    if (item.status === "escalated" && typeof item.pr === "number" && item.pr > 0) {
+      return `#${n} is ${item.work_item}, stopped with pull request #${item.pr} open: the factory checks that change again, or hands it back to the builder if the checks rejected it.`;
+    }
     if (item.status === "escalated") return `#${n} is ${item.work_item}, stopped: the factory takes it up again from the first attempt.`;
     if (item.status === "in_conversation") return `#${n} is ${item.work_item}, being talked through: a paused or failed conversation picks up again.`;
     if (item.status === "needs_info") return `#${n} is ${item.work_item}, waiting on an answer: put the answer in --why and it carries on with it.`;
@@ -44593,8 +44618,16 @@ var init_spec_check = __esm({
 });
 
 // src/commands/agent-outputs.ts
-import { existsSync as existsSync60, readFileSync as readFileSync66 } from "node:fs";
+import { existsSync as existsSync60, readFileSync as readFileSync66, writeFileSync as writeFileSync35 } from "node:fs";
 import { dirname as dirname28, join as join64 } from "node:path";
+function guardrailChecksSkipped(answers, dir) {
+  const skipped2 = answers.filter((a) => a.answer === "not_checked" && isGuardrailCheck(a.promise));
+  if (skipped2.length === 0) return null;
+  const asked = join64(dir, ".guardrail-checks-asked");
+  if (existsSync60(asked)) return null;
+  writeFileSync35(asked, "");
+  return `${skipped2.length} guardrail check${skipped2.length === 1 ? " is" : "s are"} answered "not_checked". A guardrail check is owed on every change, whatever the change touched, so "this change does not touch that code" is not a reason. Do each one now in the running app, exactly as its steps say, and answer holds or broken. If something you need is truly missing after you tried, keep "not_checked", say in "why" what you did and what stopped you, and check the report again`;
+}
 async function reportRules(doc, ctx) {
   const out = [];
   const r = doc;
@@ -44625,6 +44658,10 @@ async function reportRules(doc, ctx) {
     for (const p of promises) {
       if (!said3.has(p.trim().replace(/\s+/g, " ").toLowerCase())) out.push(`the promise "${p.slice(0, 120)}" has no answer. Add one: holds, broken or not_checked`);
     }
+  }
+  if (spot?.answersEveryPromise === true) {
+    const said3 = guardrailChecksSkipped(answers, ctx.dir);
+    if (said3 !== null) out.push(said3);
   }
   if (spot?.proofSync === true) out.push(...proofSyncProblems(r.focus ?? [], ctx));
   const mode = spot?.breakdowns ?? "none";
@@ -44953,7 +44990,7 @@ __export(check_command_exports, {
   checkCommand: () => checkCommand,
   hookAnswer: () => hookAnswer
 });
-import { existsSync as existsSync61, mkdirSync as mkdirSync36, readFileSync as readFileSync67, writeFileSync as writeFileSync35 } from "node:fs";
+import { existsSync as existsSync61, mkdirSync as mkdirSync36, readFileSync as readFileSync67, writeFileSync as writeFileSync36 } from "node:fs";
 import { join as join65 } from "node:path";
 function readCounter(root) {
   const file = join65(root, COUNTER);
@@ -44979,7 +45016,7 @@ function hookAnswer(faultsText, session, root) {
   const blocks = had !== null && had.session === session ? had.blocks : 0;
   if (blocks >= MAX_BLOCKS) return null;
   mkdirSync36(root, { recursive: true });
-  writeFileSync35(join65(root, COUNTER), `${JSON.stringify({ session, blocks: blocks + 1 })}
+  writeFileSync36(join65(root, COUNTER), `${JSON.stringify({ session, blocks: blocks + 1 })}
 `);
   const reason = [
     `The files you wrote are not right yet, and the factory would throw the wrong parts away (you have been sent back ${blocks + 1} of ${MAX_BLOCKS} times).`,
@@ -45089,7 +45126,7 @@ var init_product_intent = __esm({
 // src/commands/rulepack.ts
 import { execFile as execFile9 } from "node:child_process";
 import { promisify as promisify8 } from "node:util";
-import { mkdtempSync as mkdtempSync4, writeFileSync as writeFileSync36, rmSync as rmSync11, mkdirSync as mkdirSync37 } from "node:fs";
+import { mkdtempSync as mkdtempSync4, writeFileSync as writeFileSync37, rmSync as rmSync11, mkdirSync as mkdirSync37 } from "node:fs";
 import { tmpdir as tmpdir7 } from "node:os";
 import { join as join66 } from "node:path";
 async function verifyRule(rule, runner) {
@@ -45223,8 +45260,8 @@ var init_rulepack = __esm({
         try {
           mkdirSync37(join66(dir, "src"), { recursive: true });
           const file = join66(dir, "src", `example.${this.ext}`);
-          writeFileSync36(file, source, "utf8");
-          writeFileSync36(join66(dir, "tsconfig.json"), JSON.stringify({
+          writeFileSync37(file, source, "utf8");
+          writeFileSync37(join66(dir, "tsconfig.json"), JSON.stringify({
             compilerOptions: {
               target: "ES2022",
               module: "NodeNext",
@@ -45236,7 +45273,7 @@ var init_rulepack = __esm({
             },
             include: ["src/**/*"]
           }), "utf8");
-          writeFileSync36(join66(dir, "eslint.config.mjs"), eslintConfigFor(rule, dir, this.baseConfig), "utf8");
+          writeFileSync37(join66(dir, "eslint.config.mjs"), eslintConfigFor(rule, dir, this.baseConfig), "utf8");
           const eslintBin = join66(this.repoRoot, "node_modules", "eslint", "bin", "eslint.js");
           const { stdout } = await exec7(
             process.execPath,
@@ -45269,7 +45306,7 @@ var init_rulepack = __esm({
         const dir = mkdtempSync4(join66(tmpdir7(), `bsf-rule-${rule.id}-`));
         try {
           const file = join66(dir, "example.py");
-          writeFileSync36(file, source, "utf8");
+          writeFileSync37(file, source, "utf8");
           const select = rule.config["select"] ?? [];
           if (select.length === 0) {
             throw new Error(`rule ${rule.id} has no \`select\` codes for ruff`);
@@ -45308,9 +45345,9 @@ var init_rulepack = __esm({
           }
           const config = { rules: [completeSemgrepRule(rule, this.language)] };
           const configPath = join66(dir, "rule.json");
-          writeFileSync36(configPath, JSON.stringify(config), "utf8");
+          writeFileSync37(configPath, JSON.stringify(config), "utf8");
           const file = join66(dir, `example${extensionFor(this.language)}`);
-          writeFileSync36(file, source, "utf8");
+          writeFileSync37(file, source, "utf8");
           const { stdout } = await exec7(
             "semgrep",
             ["--config", configPath, "--json", "--quiet", "--disable-version-check", "--metrics", "off", file],
@@ -45341,7 +45378,7 @@ var init_rulepack = __esm({
         const dir = mkdtempSync4(join66(tmpdir7(), `bsf-rule-${rule.id}-`));
         try {
           mkdirSync37(join66(dir, "src"), { recursive: true });
-          writeFileSync36(
+          writeFileSync37(
             join66(dir, "Cargo.toml"),
             `[package]
 name = "probe"
@@ -45349,7 +45386,7 @@ version = "0.0.0"
 edition = "2021"
 `
           );
-          writeFileSync36(join66(dir, "src/lib.rs"), `#![warn(${lint})]
+          writeFileSync37(join66(dir, "src/lib.rs"), `#![warn(${lint})]
 ${source}`, "utf8");
           const out = await capture2("cargo", ["clippy", "--quiet", "--message-format=json"], dir);
           const codes = [];
@@ -45378,8 +45415,8 @@ ${source}`, "utf8");
         if (analyser === void 0) throw new Error(`rule ${rule.id} has no \`analyser\` for go vet`);
         const dir = mkdtempSync4(join66(tmpdir7(), `bsf-rule-${rule.id}-`));
         try {
-          writeFileSync36(join66(dir, "go.mod"), "module probe\n\ngo 1.21\n");
-          writeFileSync36(join66(dir, "a.go"), source, "utf8");
+          writeFileSync37(join66(dir, "go.mod"), "module probe\n\ngo 1.21\n");
+          writeFileSync37(join66(dir, "a.go"), source, "utf8");
           const out = await capture2("go", ["vet", "./..."], dir);
           const lines = out.split("\n").filter((l) => l.trim() !== "" && !l.startsWith("#"));
           return { violates: lines.length > 0, detail: lines.slice(0, 3).join("\n") || "(vet reported nothing)" };
@@ -45395,7 +45432,7 @@ ${source}`, "utf8");
         const dir = mkdtempSync4(join66(tmpdir7(), `bsf-rule-${rule.id}-`));
         try {
           const file = join66(dir, "Probe.java");
-          writeFileSync36(file, source, "utf8");
+          writeFileSync37(file, source, "utf8");
           const out = await capture2("javac", ["-Xlint:all", "-d", join66(dir, "out"), file], dir);
           return {
             violates: out.includes(`[${category}]`),
@@ -45411,7 +45448,7 @@ ${source}`, "utf8");
 
 // src/commands/guardrails-prove.ts
 import { execFile as execFile10 } from "node:child_process";
-import { cpSync as cpSync4, existsSync as existsSync62, mkdtempSync as mkdtempSync5, readFileSync as readFileSync68, readdirSync as readdirSync30, rmSync as rmSync12, writeFileSync as writeFileSync37 } from "node:fs";
+import { cpSync as cpSync4, existsSync as existsSync62, mkdtempSync as mkdtempSync5, readFileSync as readFileSync68, readdirSync as readdirSync30, rmSync as rmSync12, writeFileSync as writeFileSync38 } from "node:fs";
 import { tmpdir as tmpdir8 } from "node:os";
 import { basename as basename4, extname as extname8, join as join67 } from "node:path";
 function runnerFor(root, pack, tool3) {
@@ -45473,7 +45510,7 @@ async function proveSemgrep(root, g, run5) {
   const work = mkdtempSync5(join67(tmpdir8(), "bsf-semgrep-"));
   try {
     const fires = async (name, src) => {
-      writeFileSync37(join67(work, `${name}${ext2}`), src);
+      writeFileSync38(join67(work, `${name}${ext2}`), src);
       const r = await run5(`semgrep --quiet --error --config "${join67(dir, file)}" "${join67(work, `${name}${ext2}`)}"`, work, 120);
       if (r.timedOut) return "semgrep timed out";
       if (r.code === 0) return false;
@@ -45588,7 +45625,7 @@ __export(guardrails_command_exports, {
   guardrailsListCommand: () => guardrailsListCommand,
   proseReader: () => proseReader
 });
-import { mkdirSync as mkdirSync38, readFileSync as readFileSync69, writeFileSync as writeFileSync38 } from "node:fs";
+import { mkdirSync as mkdirSync38, readFileSync as readFileSync69, writeFileSync as writeFileSync39 } from "node:fs";
 import { dirname as dirname29, join as join68 } from "node:path";
 function proseReader(complete) {
   return async (g) => {
@@ -45664,14 +45701,14 @@ async function guardrailsListCommand(sub, args, deps) {
     const { files: files2, surfaces } = await briefingSelection(args, { root });
     const out = typeof args["out"] === "string" ? args["out"] : BRIEF_PATH;
     mkdirSync38(dirname29(out), { recursive: true });
-    writeFileSync38(out, renderBrief(guardrails, { ...files2 === void 0 ? {} : { files: files2 }, ...surfaces === void 0 ? {} : { surfaces } }));
+    writeFileSync39(out, renderBrief(guardrails, { ...files2 === void 0 ? {} : { files: files2 }, ...surfaces === void 0 ? {} : { surfaces } }));
     process.stdout.write(`guardrails briefing for ${args["role"]} -> ${out}
 `);
     return 0;
   }
   const md = join68(root, GUARDRAILS_MD_PATH);
   mkdirSync38(dirname29(md), { recursive: true });
-  writeFileSync38(md, renderGuardrailsMd(guardrails));
+  writeFileSync39(md, renderGuardrailsMd(guardrails));
   process.stdout.write(`wrote ${GUARDRAILS_MD_PATH}
 `);
   return 0;
@@ -46533,7 +46570,7 @@ __export(budget_sweep_exports, {
   staleHolds: () => staleHolds
 });
 import { spawnSync as spawnSync11 } from "node:child_process";
-import { mkdirSync as mkdirSync39, mkdtempSync as mkdtempSync6, readFileSync as readFileSync71, existsSync as existsSync65, writeFileSync as writeFileSync39 } from "node:fs";
+import { mkdirSync as mkdirSync39, mkdtempSync as mkdtempSync6, readFileSync as readFileSync71, existsSync as existsSync65, writeFileSync as writeFileSync40 } from "node:fs";
 import { tmpdir as tmpdir9 } from "node:os";
 import { join as join71 } from "node:path";
 function runOfKey(key) {
@@ -46603,7 +46640,7 @@ function githubSweepDeps(gh, log) {
       const zip = join71(dir, "a.zip");
       const dl = spawnSync11("gh", ["api", `repos/${gh.repo}/actions/artifacts/${a.id}/zip`], { maxBuffer: 64 * 1024 * 1024 });
       if (dl.status !== 0) throw new Error(`could not download ${name}: ${String(dl.stderr).trim()}`);
-      writeFileSync39(zip, dl.stdout);
+      writeFileSync40(zip, dl.stdout);
       const out = join71(dir, "out");
       mkdirSync39(out);
       const u = spawnSync11("unzip", ["-q", "-o", zip, "-d", out]);
@@ -82920,7 +82957,7 @@ __export(local_hook_agents_exports, {
   withoutNestedHook: () => withoutNestedHook
 });
 import { spawn as spawn10 } from "node:child_process";
-import { existsSync as existsSync67, mkdirSync as mkdirSync40, readFileSync as readFileSync75, rmSync as rmSync13, writeFileSync as writeFileSync40 } from "node:fs";
+import { existsSync as existsSync67, mkdirSync as mkdirSync40, readFileSync as readFileSync75, rmSync as rmSync13, writeFileSync as writeFileSync41 } from "node:fs";
 import { homedir as homedir5 } from "node:os";
 import { delimiter, dirname as dirname31, join as join76, posix as posix2, win32 as win322 } from "node:path";
 function isHookAgent(value) {
@@ -82984,7 +83021,7 @@ function writeConsents(path5, consents) {
     return;
   }
   mkdirSync40(dirname31(path5), { recursive: true });
-  writeFileSync40(path5, `${JSON.stringify({ consents }, null, 2)}
+  writeFileSync41(path5, `${JSON.stringify({ consents }, null, 2)}
 `);
 }
 function folderKey2(folder, platform = process.platform) {
@@ -83171,7 +83208,7 @@ function installAgent(agent, a) {
         const next = withHook(readSettings2(where), hookCommand(repo));
         if (next === null) return { agent, changed: false, where, note: `${label}: already on here.` };
         mkdirSync40(dirname31(where), { recursive: true });
-        writeFileSync40(where, dump(next));
+        writeFileSync41(where, dump(next));
         return { agent, changed: true, where, note: `${label}: on, in ${where} (yours alone, not the team's).` };
       }
       case "cursor": {
@@ -83180,7 +83217,7 @@ function installAgent(agent, a) {
         record();
         if (next === null) return { agent, changed: false, where, note: `${label}: already on here.` };
         mkdirSync40(dirname31(where), { recursive: true });
-        writeFileSync40(where, dump(next));
+        writeFileSync41(where, dump(next));
         return { agent, changed: true, where, note: `${label}: on, in ${where}. It applies to this folder only.` };
       }
       case "hermes-agent": {
@@ -83191,8 +83228,8 @@ function installAgent(agent, a) {
         if (next === null) return { agent, changed: false, where, note: `${label}: already on here.` };
         mkdirSync40(dirname31(where), { recursive: true });
         const tidied = text2 !== "" && (0, import_yaml12.parseDocument)(text2).toString({ lineWidth: 0 }) !== text2;
-        if (tidied && !existsSync67(`${where}.bsf-backup`)) writeFileSync40(`${where}.bsf-backup`, text2);
-        writeFileSync40(where, next);
+        if (tidied && !existsSync67(`${where}.bsf-backup`)) writeFileSync41(`${where}.bsf-backup`, text2);
+        writeFileSync41(where, next);
         return {
           agent,
           changed: true,
@@ -83215,7 +83252,7 @@ function installAgent(agent, a) {
         record();
         if (next === null) return { agent, changed: false, where, note: `${label}: already on here.` };
         mkdirSync40(dirname31(where), { recursive: true });
-        writeFileSync40(where, dump(next));
+        writeFileSync41(where, dump(next));
         return {
           agent,
           changed: true,
@@ -83231,7 +83268,7 @@ function installAgent(agent, a) {
         record();
         if (!had) {
           mkdirSync40(dirname31(where), { recursive: true });
-          writeFileSync40(where, source);
+          writeFileSync41(where, source);
         }
         return { agent, changed: !had, where, note: `${label}: on, in ${where}. It acts only in the folders you turned it on for.` };
       }
@@ -83259,7 +83296,7 @@ function uninstallAgent(agent, a) {
         if (!existsSync67(where)) return { agent, changed: false, where, note: `${label}: not on here.` };
         const next = withoutHook(readSettings2(where));
         if (next === null) return { agent, changed: false, where, note: `${label}: not on here.` };
-        writeFileSync40(where, dump(next));
+        writeFileSync41(where, dump(next));
         return { agent, changed: true, where, note: `${label}: removed from ${where}.` };
       }
       case "cursor": {
@@ -83269,7 +83306,7 @@ function uninstallAgent(agent, a) {
         const next = withoutCursorHook(readJson2(where), repoPath, env.platform);
         if (next === null) return { agent, changed: gone > 0, where, note: `${label}: not on here.` };
         if (isBare(next)) rmSync13(where, { force: true });
-        else writeFileSync40(where, dump(next));
+        else writeFileSync41(where, dump(next));
         return { agent, changed: true, where, note: `${label}: removed from ${where}.` };
       }
       case "hermes-agent": {
@@ -83278,7 +83315,7 @@ function uninstallAgent(agent, a) {
         if (!existsSync67(where)) return { agent, changed: gone > 0, where, note: `${label}: not on here.` };
         const next = withoutHermesHook(readFileSync75(where, "utf8"), repoPath, env.platform);
         if (next === null) return { agent, changed: gone > 0, where, note: `${label}: not on here.` };
-        writeFileSync40(where, next);
+        writeFileSync41(where, next);
         return { agent, changed: true, where, note: `${label}: removed from ${where}.` };
       }
       case "codex":
@@ -83290,7 +83327,7 @@ function uninstallAgent(agent, a) {
         const next = withoutNestedHook(readJson2(where), codex ? null : "hooks", codex ? CODEX_EVENT : GEMINI_EVENT, repoPath, env.platform);
         if (next === null) return { agent, changed: gone > 0, where, note: `${label}: not on here.` };
         if (isBare(next)) rmSync13(where, { force: true });
-        else writeFileSync40(where, dump(next));
+        else writeFileSync41(where, dump(next));
         return { agent, changed: true, where, note: `${label}: removed from ${where}.` };
       }
       case "pi":
@@ -83485,7 +83522,7 @@ __export(scratch_exports, {
   readScratch: () => readScratch,
   scratchProof: () => scratchProof
 });
-import { existsSync as existsSync68, mkdirSync as mkdirSync41, readFileSync as readFileSync76, rmSync as rmSync14, writeFileSync as writeFileSync41 } from "node:fs";
+import { existsSync as existsSync68, mkdirSync as mkdirSync41, readFileSync as readFileSync76, rmSync as rmSync14, writeFileSync as writeFileSync42 } from "node:fs";
 import { dirname as dirname32, join as join77 } from "node:path";
 function noteScratch(root, added, at) {
   const text2 = added.trim();
@@ -83497,7 +83534,7 @@ function noteScratch(root, added, at) {
   };
   const path5 = join77(root, SCRATCH_PATH);
   mkdirSync41(dirname32(path5), { recursive: true });
-  writeFileSync41(path5, `${JSON.stringify(next, null, 2)}
+  writeFileSync42(path5, `${JSON.stringify(next, null, 2)}
 `);
   return next;
 }
@@ -83653,7 +83690,7 @@ __export(sandbox_settings_exports, {
   spawnControl: () => spawnControl
 });
 import { spawn as spawn12 } from "node:child_process";
-import { existsSync as existsSync69, mkdirSync as mkdirSync42, openSync as openSync5, readFileSync as readFileSync77, writeFileSync as writeFileSync42 } from "node:fs";
+import { existsSync as existsSync69, mkdirSync as mkdirSync42, openSync as openSync5, readFileSync as readFileSync77, writeFileSync as writeFileSync43 } from "node:fs";
 import { request as request2 } from "node:http";
 import { tmpdir as tmpdir12 } from "node:os";
 import { join as join79 } from "node:path";
@@ -83715,7 +83752,7 @@ async function restartApp(opts) {
   if (opts.infoFile !== void 0 && existsSync69(opts.infoFile)) {
     try {
       const info = JSON.parse(readFileSync77(opts.infoFile, "utf8"));
-      writeFileSync42(opts.infoFile, `${JSON.stringify({ ...info, settings_set: names2 }, null, 2)}
+      writeFileSync43(opts.infoFile, `${JSON.stringify({ ...info, settings_set: names2 }, null, 2)}
 `);
     } catch {
     }
@@ -83917,7 +83954,7 @@ __export(browser_session_exports, {
   playwrightHome: () => playwrightHome,
   runBrowserSession: () => runBrowserSession
 });
-import { existsSync as existsSync70, mkdirSync as mkdirSync43, mkdtempSync as mkdtempSync7, readFileSync as readFileSync78, writeFileSync as writeFileSync43 } from "node:fs";
+import { existsSync as existsSync70, mkdirSync as mkdirSync43, mkdtempSync as mkdtempSync7, readFileSync as readFileSync78, writeFileSync as writeFileSync44 } from "node:fs";
 import { homedir as homedir6, tmpdir as tmpdir13 } from "node:os";
 import { isAbsolute as isAbsolute6, join as join80, resolve as resolve10 } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -83959,7 +83996,7 @@ async function writeEvidence(page, dir) {
   const title = await page.title().catch(() => "");
   const text2 = await page.innerText("body").catch(() => "");
   await page.screenshot({ path: join80(dir, "stuck.png"), fullPage: true }).catch(() => void 0);
-  writeFileSync43(join80(dir, "stuck.json"), `${JSON.stringify({ url: url2, title, text: text2.replace(/\s+/g, " ").trim().slice(0, 2e3) }, null, 2)}
+  writeFileSync44(join80(dir, "stuck.json"), `${JSON.stringify({ url: url2, title, text: text2.replace(/\s+/g, " ").trim().slice(0, 2e3) }, null, 2)}
 `);
   return { url: url2, title };
 }
@@ -88911,7 +88948,7 @@ function toYaml(doc) {
 }
 
 // src/cli.ts
-import { readFileSync as readFileSync80, appendFileSync as appendFileSync10, writeFileSync as writeFileSync44, mkdirSync as mkdirSync44, existsSync as existsSync72, readdirSync as readdirSync32, statSync as statSync22, rmSync as rmSync15 } from "node:fs";
+import { readFileSync as readFileSync80, appendFileSync as appendFileSync10, writeFileSync as writeFileSync45, mkdirSync as mkdirSync44, existsSync as existsSync72, readdirSync as readdirSync32, statSync as statSync22, rmSync as rmSync15 } from "node:fs";
 import { dirname as dirname33, join as join82 } from "node:path";
 
 // src/lib/command-needs.ts
@@ -89105,7 +89142,7 @@ function unmetNeeds(command, args, env, exists) {
 // src/cli.ts
 init_factory_fault();
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-var VERSION3 = "2.0.2";
+var VERSION3 = "2.0.3";
 var USAGE2 = `bsf ${VERSION3} \u2014 Build Software Factory runner
 
   bsf policy --pr N [--report-check NAME]
@@ -89714,7 +89751,7 @@ async function main(argv) {
       const gh = new GitHub({ repo: requireRepo() });
       const { detectEnforcement: detectEnforcement2, withBranchProtection: withBranchProtection2 } = await Promise.resolve().then(() => (init_enforcement(), enforcement_exports));
       const value = await detectEnforcement2(gh, await gh.defaultBranch());
-      writeFileSync44(file, withBranchProtection2(readFileSync80(file, "utf8"), value));
+      writeFileSync45(file, withBranchProtection2(readFileSync80(file, "utf8"), value));
       process.stdout.write(`enforcement: branch_protection ${value}${value === "off" ? " (this plan cannot require checks; the factory audits instead)" : ""}
 `);
       return 0;
@@ -89887,7 +89924,7 @@ async function main(argv) {
       if (typeof incoming !== "string" || typeof out !== "string") die("usage: bsf context merge-intent --existing PATH --incoming PATH --out PATH");
       const existing = typeof args["existing"] === "string" && existsSync72(args["existing"]) ? readFileSync80(args["existing"], "utf8") : null;
       const { mergeProductIntent: mergeProductIntent2 } = await Promise.resolve().then(() => (init_product_intent(), product_intent_exports));
-      writeFileSync44(out, mergeProductIntent2(existing, readFileSync80(incoming, "utf8")));
+      writeFileSync45(out, mergeProductIntent2(existing, readFileSync80(incoming, "utf8")));
       return 0;
     }
     case "contribute-corrections":
@@ -89943,7 +89980,7 @@ async function main(argv) {
       const { assertValid: assertValid2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
       assertValid2("baselines", next);
       mkdirSync44(dirname33(out), { recursive: true });
-      writeFileSync44(out, `${JSON.stringify(next, null, 2)}
+      writeFileSync45(out, `${JSON.stringify(next, null, 2)}
 `);
       const total = Object.values(next.rules).reduce((a, r) => a + r.count, 0);
       process.stdout.write(
@@ -91361,7 +91398,7 @@ async function budgetMeasureCommand(args) {
     ...tokens === void 0 ? {} : { tokens }
   };
   mkdirSync44(dirname33(out), { recursive: true });
-  writeFileSync44(out, `${JSON.stringify(measure, null, 2)}
+  writeFileSync45(out, `${JSON.stringify(measure, null, 2)}
 `);
   process.stdout.write(`${key}: agent ${measure.agent_usd === null ? "not measured (the whole allowance will be charged)" : `$${measure.agent_usd.toFixed(4)}`}
 `);
@@ -91671,7 +91708,7 @@ async function gardenCommand(second, args) {
     if (typeof planFile !== "string" || typeof out !== "string") die(usage3);
     const plan = JSON.parse(readFileSync80(planFile, "utf8"));
     const checked2 = await garden.checkGarden({ root, list: list2, plan, staticTools });
-    writeFileSync44(out, `${JSON.stringify(checked2)}
+    writeFileSync45(out, `${JSON.stringify(checked2)}
 `);
     process.stdout.write(`static tools: ${checked2.static.results.reduce((n, r) => n + r.findings.length, 0)} finding(s); formal checks run: ${plan.formal.length}, failed: ${checked2.formal.failed.length}
 `);
@@ -91686,7 +91723,7 @@ async function gardenCommand(second, args) {
     const out = args["out"];
     if (typeof out !== "string") die(usage3);
     const plan = garden.planGarden(list2, await store.get(AUDIT_PATH2, "garden-audit"), root);
-    writeFileSync44(out, `${JSON.stringify(plan)}
+    writeFileSync45(out, `${JSON.stringify(plan)}
 `);
     process.stdout.write(`${plan.formal.length} formal check(s) due since ${plan.since.slice(0, 10)}
 `);
@@ -91813,9 +91850,9 @@ async function conflictsCommand(args, second, third) {
     const { rebuildContext: rebuildContext2 } = await Promise.resolve().then(() => (init_conflicts(), conflicts_exports));
     const ctx = await rebuildContext2(gh, item.pr);
     mkdirSync44(args["out"], { recursive: true });
-    writeFileSync44(join82(args["out"], "change.diff"), ctx.change);
-    writeFileSync44(join82(args["out"], "main-since.diff"), ctx.mainSince);
-    writeFileSync44(join82(args["out"], "files.txt"), `${ctx.files.join("\n")}
+    writeFileSync45(join82(args["out"], "change.diff"), ctx.change);
+    writeFileSync45(join82(args["out"], "main-since.diff"), ctx.mainSince);
+    writeFileSync45(join82(args["out"], "files.txt"), `${ctx.files.join("\n")}
 `);
     process.stdout.write(`PR #${item.pr}: ${ctx.files.length} file(s); main changed ${ctx.mainSince === "" ? "none" : "some"} of them since
 `);
@@ -91941,7 +91978,7 @@ ${invalid}
   const out = args["out"];
   if (typeof out === "string") {
     mkdirSync44(dirname33(out), { recursive: true });
-    writeFileSync44(out, `${text2}
+    writeFileSync45(out, `${text2}
 `);
   } else {
     process.stdout.write(`${text2}
@@ -92016,7 +92053,7 @@ async function brainstormCommand(id, args) {
   const out = args["out"];
   if (typeof out === "string") {
     mkdirSync44(dirname33(out), { recursive: true });
-    writeFileSync44(out, `${text2}
+    writeFileSync45(out, `${text2}
 `);
   } else {
     process.stdout.write(`${text2}
@@ -92422,7 +92459,7 @@ async function uninstallCommand(args) {
     }
     for (const r of plan.rewrites) {
       if (r.text === null) rmSync15(join82(root, r.path), { force: true });
-      else writeFileSync44(join82(root, r.path), r.text);
+      else writeFileSync45(join82(root, r.path), r.text);
     }
     const removed = removeLocalFactory(root);
     if (removed !== null) process.stdout.write(`removed ${LOCAL_FACTORY_DIR}/ on this computer
@@ -92548,7 +92585,7 @@ async function recompilePrepareCommand() {
   for (const r of rejected) process.stderr.write(`ignored, not a hostname: ${r}
 `);
   const { text: text2, added } = addAllowedHosts2(readFileSync80(spec, "utf8"), hosts);
-  if (added.length > 0) writeFileSync44(spec, text2);
+  if (added.length > 0) writeFileSync45(spec, text2);
   process.stdout.write(added.length > 0 ? `spec may now research: ${added.join(", ")}
 ` : "every research host is already allowed\n");
   setOutput("changed", String(added.length > 0));
@@ -92757,7 +92794,7 @@ async function sandboxCommandCli(second, args, third, fourth) {
       return 0;
     }
     mkdirSync44(dirname33(out), { recursive: true });
-    writeFileSync44(out, text2);
+    writeFileSync45(out, text2);
     process.stdout.write(`wrote the last ${lines} line(s) of the app's log to ${out}, secrets redacted
 `);
     return 0;
@@ -92778,7 +92815,7 @@ async function sandboxCommandCli(second, args, third, fourth) {
     const { detectUiPaths: detectUiPaths2 } = await Promise.resolve().then(() => (init_ui_paths(), ui_paths_exports));
     const manifest = JSON.parse(readFileSync80(file, "utf8"));
     const found = detectUiPaths2(process.cwd());
-    writeFileSync44(file, `${JSON.stringify({ ...manifest, ui_paths: found }, null, 2)}
+    writeFileSync45(file, `${JSON.stringify({ ...manifest, ui_paths: found }, null, 2)}
 `);
     process.stdout.write(`ui paths: ${found.length === 0 ? "none found" : found.join(", ")}
 `);
@@ -92934,7 +92971,7 @@ async function sandboxCommandCli(second, args, third, fourth) {
     const rounds = (typeof raw === "string" ? raw.split(",") : []).map((r) => r.trim().split(":")).filter((p) => p.length === 2).map(([candidate, trial]) => ({ candidate: candidate ?? "", trial: trial ?? "" }));
     if (typeof out !== "string" || rounds.length === 0) die("usage: bsf sandbox freeze --rounds CANDIDATE:TRIAL[,CANDIDATE:TRIAL...] --out PATH");
     const { manifest, chosen } = freezeManifest(rounds, nowIso());
-    writeFileSync44(out, `${JSON.stringify(manifest, null, 2)}
+    writeFileSync45(out, `${JSON.stringify(manifest, null, 2)}
 `);
     process.stdout.write(`froze round ${chosen + 1} at tier ${String(manifest["tier"])} into ${out}
 `);
@@ -93329,7 +93366,7 @@ PR #${res.pull}  ${res.url}
     mined_at: nowIso(),
     proposals
   };
-  writeFileSync44(file, `${JSON.stringify(doc, null, 2)}
+  writeFileSync45(file, `${JSON.stringify(doc, null, 2)}
 `);
   process.stdout.write(`
 ${proposals.length} idea(s), written to ${file}:
@@ -93571,7 +93608,7 @@ async function fetchGateFailuresCommand(id, args) {
       },
       (path5, bytes) => {
         mkdirSync44(dirname33(path5), { recursive: true });
-        writeFileSync44(path5, bytes);
+        writeFileSync45(path5, bytes);
       }
     );
     record = made.text;
@@ -93580,7 +93617,7 @@ async function fetchGateFailuresCommand(id, args) {
     if (made.missed.length > 0) process.stdout.write(`could not fetch: ${made.missed.join(", ")}
 `);
   }
-  writeFileSync44(out, record);
+  writeFileSync45(out, record);
   process.stdout.write(`${id}'s gate failures -> ${out}
 `);
   return 0;
@@ -93746,10 +93783,10 @@ ${problems.map((p) => `  - ${p}`).join("\n")}
       now: nowIso(),
       complete: await cheapComplete()
     });
-    writeFileSync44(out, r.body);
-    writeFileSync44(`${out}.problems.json`, JSON.stringify(r.problems));
-    writeFileSync44(`${out}.degraded.json`, JSON.stringify(r.degraded));
-    if (r.continued !== null) writeFileSync44(`${out}.continued.md`, r.continued);
+    writeFileSync45(out, r.body);
+    writeFileSync45(`${out}.problems.json`, JSON.stringify(r.problems));
+    writeFileSync45(`${out}.degraded.json`, JSON.stringify(r.degraded));
+    if (r.continued !== null) writeFileSync45(`${out}.continued.md`, r.continued);
     process.stdout.write(r.problems.length === 0 ? "rendered the setup PR\n" : `rendered the setup PR; missing: ${r.problems.join("; ")}
 `);
     return 0;
@@ -93786,7 +93823,7 @@ async function addStandingGoals(path5, lane) {
     const lines = goalLines2(activeGoals2(await readGoals2(new FactoryStore4(new GitHub({ repo: requireRepo() }))), nowIso(), lane));
     if (lines.length === 0) return;
     const doc = JSON.parse(readFileSync80(path5, "utf8"));
-    writeFileSync44(path5, `${JSON.stringify({ ...doc, standing_goals: lines }, null, 2)}
+    writeFileSync45(path5, `${JSON.stringify({ ...doc, standing_goals: lines }, null, 2)}
 `);
   } catch {
   }
@@ -94074,7 +94111,7 @@ async function scoreCommand(args) {
 `);
   }
   mkdirSync44(dirname33(out), { recursive: true });
-  writeFileSync44(out, `${JSON.stringify({ failures: report.failures }, null, 2)}
+  writeFileSync45(out, `${JSON.stringify({ failures: report.failures }, null, 2)}
 `);
   process.stdout.write(
     `${report.rows.length} grade(s), ${report.failures.length} failure(s) -> ${out}

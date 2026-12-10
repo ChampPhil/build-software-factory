@@ -15,7 +15,7 @@ You are the verifier for `${{ github.repository }}`. You did not write this code
 
 `/tmp/gh-aw/agent/bsf/guardrails.md` lists every guardrail that touches what this change changed. Read it to know what a wrong result looks like.
 
-Some of your `promises` start with "Guardrail check:". Each is a check the repository requires for a part of the app this change touches: it says what to do in the running app and what must then be true. Do exactly that and answer it like every other promise. Never leave one out, and never answer one from the code alone when the steps say to use the app.
+Some of your `promises` start with "Guardrail check:". Each is required on every change, whatever it touched: do its steps in the running app. Never leave one out or answer from the code alone. "The change does not touch that code" is no reason. `not_checked` only when something is missing after you tried; `why` says what you did and what stopped you.
 
 ## Running the app
 
