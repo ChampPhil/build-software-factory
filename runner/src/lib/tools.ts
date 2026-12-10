@@ -764,9 +764,29 @@ export async function runSarifCheck(
   }
 }
 
+/**
+ * Plain-text findings in the form many tools can print: `file:line:col: level: message [CODE]`
+ * (the "gcc" format of compilers and of linters such as ShellCheck). Each finding is
+ * counted under its bracketed code, or under the level when it has none.
+ */
+export function parseGccReport(root: string, out: string, tool = "gcc"): ToolRunResult {
+  const counts: Record<string, Record<string, number>> = {};
+  const findings: Finding[] = [];
+  for (const line of out.split("\n")) {
+    const m = /^(.+?):(\d+):(?:\d+:)?\s*(error|warning|note|info|style)\s*:\s*(.*?)(?:\s*\[([^\]]+)\])?\s*$/.exec(line.trim());
+    if (m?.[1] === undefined) continue;
+    const file = rel(root, m[1].replace(/^\.\//, ""));
+    const rule = m[5] ?? m[3] ?? "finding";
+    addCount(counts, rule, file);
+    findings.push({ rule, file, line: Number(m[2]), message: m[4] ?? "", severity: m[3] === "error" ? "error" : "warning" });
+  }
+  return { tool, counts, findings, unavailable: false, detail: "" };
+}
+
 /** The named readers a declared check can use. `sarif` is the default; the others are ready-made for tools with their own output. */
 export const READERS: Readonly<Record<string, (root: string, text: string, tool: string) => ToolRunResult>> = {
   sarif: (root, text, tool) => countSarif(root, text, tool),
+  gcc: (root, text, tool) => parseGccReport(root, text, tool),
   eslint: parseEslintReport,
   ruff: parseRuffReport,
   clippy: parseClippyReport,

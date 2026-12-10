@@ -18802,6 +18802,19 @@ async function runSarifCheck(root, check, env) {
     return { tool: check.name, counts: {}, findings: [], unavailable: true, detail: `could not read the ${reader} report at ${check.sarif}: ${err instanceof Error ? err.message.split("\n")[0] ?? "" : String(err)}` };
   }
 }
+function parseGccReport(root, out, tool3 = "gcc") {
+  const counts = {};
+  const findings = [];
+  for (const line of out.split("\n")) {
+    const m = /^(.+?):(\d+):(?:\d+:)?\s*(error|warning|note|info|style)\s*:\s*(.*?)(?:\s*\[([^\]]+)\])?\s*$/.exec(line.trim());
+    if (m?.[1] === void 0) continue;
+    const file = rel(root, m[1].replace(/^\.\//, ""));
+    const rule = m[5] ?? m[3] ?? "finding";
+    addCount(counts, rule, file);
+    findings.push({ rule, file, line: Number(m[2]), message: m[4] ?? "", severity: m[3] === "error" ? "error" : "warning" });
+  }
+  return { tool: tool3, counts, findings, unavailable: false, detail: "" };
+}
 var execFileP, exec, SKIP_DIRS, READERS;
 var init_tools = __esm({
   "src/lib/tools.ts"() {
@@ -18828,6 +18841,7 @@ var init_tools = __esm({
     ]);
     READERS = {
       sarif: (root, text2, tool3) => countSarif(root, text2, tool3),
+      gcc: (root, text2, tool3) => parseGccReport(root, text2, tool3),
       eslint: parseEslintReport,
       ruff: parseRuffReport,
       clippy: parseClippyReport,

@@ -1,5 +1,5 @@
 {
-  "frozen_at": "2026-12-09",
+  "frozen_at": "2026-12-10",
   "schema_major": 2,
   "note": "The shape of every schema at the frozen major. `bsf schema-surface --check` compares the live schemas against this and fails on a breaking change. Regenerate with `bsf schema-surface --freeze` only alongside an additive change, or alongside a major bump of the factory.",
   "surface": {
@@ -1842,7 +1842,9 @@
       "/properties/guardrails/items/properties/tool": {
         "type": "object",
         "properties": [
+          "command",
           "config",
+          "ext",
           "id",
           "rule"
         ],
@@ -1861,6 +1863,14 @@
         "minLength": 1
       },
       "/properties/guardrails/items/properties/tool/properties/config": {
+        "type": "string",
+        "minLength": 1
+      },
+      "/properties/guardrails/items/properties/tool/properties/command": {
+        "type": "string",
+        "minLength": 1
+      },
+      "/properties/guardrails/items/properties/tool/properties/ext": {
         "type": "string",
         "minLength": 1
       },
@@ -3454,7 +3464,7 @@
       },
       "/properties/answers": {
         "type": "array",
-        "maxItems": 40
+        "maxItems": 80
       },
       "/properties/answers/items": {
         "type": "object",
@@ -3462,6 +3472,7 @@
           "answer",
           "evidence",
           "files",
+          "missing",
           "promise",
           "seen",
           "why"
@@ -3480,7 +3491,9 @@
       "/properties/answers/items/properties/answer": {
         "enum": [
           "\"broken\"",
+          "\"could_not_do\"",
           "\"holds\"",
+          "\"not_affected\"",
           "\"not_checked\""
         ]
       },
@@ -3507,6 +3520,11 @@
         "type": "string",
         "pattern": "^(?!/)(?!.*\\.\\.)[^\\s]+$"
       },
+      "/properties/answers/items/properties/missing": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 500
+      },
       "/properties/answers/items/allOf/0/if": {
         "properties": [
           "answer"
@@ -3521,6 +3539,7 @@
       "/properties/answers/items/allOf/0/then": {
         "properties": [
           "evidence",
+          "missing",
           "seen",
           "why"
         ],
@@ -3543,6 +3562,7 @@
       "/properties/answers/items/allOf/1/then": {
         "properties": [
           "evidence",
+          "missing",
           "seen",
           "why"
         ],
@@ -3565,10 +3585,58 @@
         "properties": [
           "evidence",
           "files",
+          "missing",
           "seen",
           "why"
         ],
         "required": [
+          "why"
+        ]
+      },
+      "/properties/answers/items/allOf/3/if": {
+        "properties": [
+          "answer"
+        ],
+        "required": [
+          "answer"
+        ]
+      },
+      "/properties/answers/items/allOf/3/if/properties/answer": {
+        "const": "\"not_affected\""
+      },
+      "/properties/answers/items/allOf/3/then": {
+        "properties": [
+          "evidence",
+          "files",
+          "missing",
+          "seen",
+          "why"
+        ],
+        "required": [
+          "why"
+        ]
+      },
+      "/properties/answers/items/allOf/4/if": {
+        "properties": [
+          "answer"
+        ],
+        "required": [
+          "answer"
+        ]
+      },
+      "/properties/answers/items/allOf/4/if/properties/answer": {
+        "const": "\"could_not_do\""
+      },
+      "/properties/answers/items/allOf/4/then": {
+        "properties": [
+          "evidence",
+          "files",
+          "missing",
+          "seen",
+          "why"
+        ],
+        "required": [
+          "missing",
           "why"
         ]
       },
@@ -4578,11 +4646,13 @@
           "commands",
           "coverage_report",
           "dependencies",
+          "download_caches",
           "dropped",
           "egress",
           "egress_refused",
           "env",
           "episode",
+          "from_research",
           "frozen_at",
           "schema",
           "services",
@@ -4591,7 +4661,8 @@
           "stubs",
           "tier",
           "tier_reason",
-          "ui_paths"
+          "ui_paths",
+          "use"
         ],
         "required": [
           "capabilities",
@@ -4663,6 +4734,35 @@
       },
       "/properties/app_url": {
         "type": "null|string"
+      },
+      "/properties/from_research": {
+        "type": "array"
+      },
+      "/properties/from_research/items": {
+        "type": "object",
+        "properties": [
+          "finding",
+          "status",
+          "why"
+        ],
+        "required": [
+          "finding",
+          "status",
+          "why"
+        ],
+        "additionalProperties": false
+      },
+      "/properties/from_research/items/properties/finding": {
+        "type": "string"
+      },
+      "/properties/from_research/items/properties/status": {
+        "enum": [
+          "\"differs\"",
+          "\"followed\""
+        ]
+      },
+      "/properties/from_research/items/properties/why": {
+        "type": "string"
       },
       "/properties/app_ports": {
         "type": "array"
@@ -5029,6 +5129,7 @@
       "/properties/coverage_report": {
         "type": "object",
         "properties": [
+          "convert",
           "format",
           "path"
         ],
@@ -5050,6 +5151,10 @@
           "\"lcov\""
         ]
       },
+      "/properties/coverage_report/properties/convert": {
+        "type": "string",
+        "minLength": 1
+      },
       "/properties/static_checks": {
         "type": "array"
       },
@@ -5057,7 +5162,10 @@
         "type": "object",
         "properties": [
           "command",
+          "config",
+          "ignores",
           "name",
+          "reader",
           "sarif",
           "why"
         ],
@@ -5081,6 +5189,31 @@
         "minLength": 1
       },
       "/properties/static_checks/items/properties/why": {
+        "type": "string"
+      },
+      "/properties/static_checks/items/properties/reader": {
+        "type": "string",
+        "minLength": 1
+      },
+      "/properties/static_checks/items/properties/config": {
+        "type": "array"
+      },
+      "/properties/static_checks/items/properties/config/items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "/properties/static_checks/items/properties/ignores": {
+        "type": "object",
+        "properties": [
+          "file",
+          "pattern"
+        ],
+        "additionalProperties": false
+      },
+      "/properties/static_checks/items/properties/ignores/properties/file": {
+        "type": "string"
+      },
+      "/properties/static_checks/items/properties/ignores/properties/pattern": {
         "type": "string"
       },
       "/properties/dependencies": {
@@ -5211,6 +5344,73 @@
         "type": "array"
       },
       "/properties/ui_paths/items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "/properties/use": {
+        "type": "object",
+        "properties": [
+          "how_users_reach_it",
+          "ways"
+        ],
+        "required": [
+          "how_users_reach_it",
+          "ways"
+        ],
+        "additionalProperties": false
+      },
+      "/properties/use/properties/how_users_reach_it": {
+        "type": "string"
+      },
+      "/properties/use/properties/ways": {
+        "type": "array"
+      },
+      "/properties/use/properties/ways/items": {
+        "type": "object",
+        "properties": [
+          "name",
+          "proof",
+          "reach",
+          "ready_when",
+          "start",
+          "tools"
+        ],
+        "required": [
+          "name",
+          "proof",
+          "reach",
+          "ready_when",
+          "start",
+          "tools"
+        ],
+        "additionalProperties": false
+      },
+      "/properties/use/properties/ways/items/properties/name": {
+        "type": "string",
+        "minLength": 1
+      },
+      "/properties/use/properties/ways/items/properties/start": {
+        "type": "null|string"
+      },
+      "/properties/use/properties/ways/items/properties/ready_when": {
+        "type": "null|string"
+      },
+      "/properties/use/properties/ways/items/properties/reach": {
+        "type": "string"
+      },
+      "/properties/use/properties/ways/items/properties/tools": {
+        "type": "array"
+      },
+      "/properties/use/properties/ways/items/properties/tools/items": {
+        "type": "string"
+      },
+      "/properties/use/properties/ways/items/properties/proof": {
+        "type": "string"
+      },
+      "/properties/download_caches": {
+        "type": "array"
+      },
+      "/properties/download_caches/items": {
         "type": "string",
         "minLength": 1
       }

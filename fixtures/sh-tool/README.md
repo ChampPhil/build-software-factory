@@ -19,7 +19,7 @@ sh test/run.sh
 ## ShellCheck
 
 The factory's sandbox record declares ShellCheck as a static check
-(`shellcheck -f sarif bin/greet lib/*.sh > shellcheck.sarif`), and one
+(`shellcheck -f gcc bin/greet lib/*.sh > shellcheck.txt || true`), and one
 guardrail in `.factory/guardrails/guardrails.yaml` is proven by running
 `shellcheck {file}` on a bad and a good example.
 

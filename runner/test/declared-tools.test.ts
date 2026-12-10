@@ -106,7 +106,7 @@ describe("the static gate runs only what is declared", () => {
   });
 
   it("has a named reader for each built-in tool output", () => {
-    expect(Object.keys(READERS).sort()).toEqual(["clippy", "eslint", "go-vet", "rubocop", "ruff", "sarif", "semgrep"]);
+    expect(Object.keys(READERS).sort()).toEqual(["clippy", "eslint", "gcc", "go-vet", "rubocop", "ruff", "sarif", "semgrep"]);
   });
 
   it("reads the built-in readers' output shapes", () => {
@@ -238,5 +238,23 @@ describe("the setting-name scan names no language", () => {
     expect(names.has("IN_PROSE")).toBe(false);
     expect(names.has("IN_PICTURE")).toBe(false);
     rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+describe("the gcc reader", () => {
+  it("counts file:line:col: level: message [CODE] lines under their code", async () => {
+    const { parseGccReport } = await import("../src/lib/tools.js");
+    const out = [
+      "lib/a.sh:19:14: warning: WANT_HELP appears unused. [SC2034]",
+      "lib/a.sh:22:9: warning: STYLE appears unused. [SC2034]",
+      "bin/b:3:1: error: expected a command",
+      "not a finding line",
+    ].join("\n");
+    const r = parseGccReport("/repo", out, "shellcheck");
+    expect(r.tool).toBe("shellcheck");
+    expect(r.counts["SC2034"]).toEqual({ "lib/a.sh": 2 });
+    expect(r.counts["error"]).toEqual({ "bin/b": 1 });
+    expect(r.findings).toHaveLength(3);
+    expect(r.findings[2]?.severity).toBe("error");
   });
 });

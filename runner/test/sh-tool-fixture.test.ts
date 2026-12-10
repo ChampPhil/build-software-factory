@@ -72,9 +72,9 @@ describe("the sh-tool fixture's recipe", () => {
     expect(m.static_checks).toEqual([
       expect.objectContaining({
         name: "shellcheck",
-        command: "shellcheck -f sarif bin/greet lib/*.sh > shellcheck.sarif",
-        sarif: "shellcheck.sarif",
-        reader: "sarif",
+        command: "shellcheck -f gcc bin/greet lib/*.sh > shellcheck.txt || true",
+        sarif: "shellcheck.txt",
+        reader: "gcc",
         config: [".shellcheckrc"],
         ignores: { pattern: "# shellcheck disable" },
       }),

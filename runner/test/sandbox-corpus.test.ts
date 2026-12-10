@@ -174,7 +174,7 @@ describe.runIf(ON)("a product with no web address (a command-line tool)", () => 
     // Depends on the declared-checks stream: the declared check, run by the trial through its reader.
     const shellcheck = (t.checks ?? []).find((c) => c.kind === "static" && c.name === "shellcheck");
     expect(shellcheck?.ok, shellcheck?.detail).toBe(true);
-    expect(existsSync(join(ws, "shellcheck.sarif"))).toBe(true);
+    expect(existsSync(join(ws, "shellcheck.txt"))).toBe(true);
   }, LONG);
 });
 

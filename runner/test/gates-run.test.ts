@@ -22,6 +22,8 @@ function repoRoot(): string {
 const ROOT = repoRoot();
 const JS_LEGACY = join(ROOT, "fixtures/js-legacy");
 const TS_WEBAPP = join(ROOT, "fixtures/ts-webapp");
+// Coverage is read from the report the sandbox record declares, never from a guessed path.
+const TS_COVERAGE_REPORT = { path: "coverage/lcov.info", format: "lcov" } as const;
 
 /**
  * These two blocks run the real gates against the real tools in the fixture
@@ -105,7 +107,9 @@ describe.skipIf(!HAVE_JS_LEGACY)("the static gate on js-legacy", () => {
   it("passes the gate when the measured counts match the baselines exactly", async () => {
     const measured = await runEslint(JS_LEGACY, ["src"]);
     const baselines: Baselines = { schema: "baselines/1", rules: {} };
+    const report = join(tmpdir(), `bsf-eslint-${process.pid}.json`);
     const result = await runStaticGate({
+      declared: { checks: [{ name: "eslint", command: `npx eslint src -f json -o "${report}"; true`, sarif: report, reader: "eslint" }] },
       root: JS_LEGACY,
       policy,
       baselineBefore: baselines,
@@ -200,7 +204,7 @@ describe.skipIf(!HAVE_TS_COVERAGE)("the coverage gate on ts-webapp", () => {
 
   it("measures diff coverage of the changed files, which is the main check", async () => {
     const res = await runCoverageGate({
-      root: TS_WEBAPP,
+      root: TS_WEBAPP, report: TS_COVERAGE_REPORT,
       current: fixtureCoverage,
       changedFiles: ["lib/invoices.ts"],
     });
@@ -210,7 +214,7 @@ describe.skipIf(!HAVE_TS_COVERAGE)("the coverage gate on ts-webapp", () => {
 
   it("fails when diff coverage is below the minimum", async () => {
     const res = await runCoverageGate({
-      root: TS_WEBAPP,
+      root: TS_WEBAPP, report: TS_COVERAGE_REPORT,
       current: { ...fixtureCoverage, diff_min_pct: 80 },
       changedFiles: ["app/invoices/page.tsx"],
     });
@@ -222,7 +226,7 @@ describe.skipIf(!HAVE_TS_COVERAGE)("the coverage gate on ts-webapp", () => {
 
   it("treats an unmeasurable change as nothing to measure, not as zero", async () => {
     const res = await runCoverageGate({
-      root: TS_WEBAPP, current: fixtureCoverage, changedFiles: ["README.md", "package.json"],
+      root: TS_WEBAPP, report: TS_COVERAGE_REPORT, current: fixtureCoverage, changedFiles: ["README.md", "package.json"],
     });
     expect(res.diff_pct).toBeNull();
     expect(res.conclusion).toBe("success");
@@ -231,7 +235,7 @@ describe.skipIf(!HAVE_TS_COVERAGE)("the coverage gate on ts-webapp", () => {
 
   it("fails when the total is below the floor, naming both numbers", async () => {
     const res = await runCoverageGate({
-      root: TS_WEBAPP,
+      root: TS_WEBAPP, report: TS_COVERAGE_REPORT,
       current: { ...fixtureCoverage, floor_pct: fixtureCoverage.high_pct + 20 },
       changedFiles: ["lib/invoices.ts"],
     });
@@ -241,7 +245,7 @@ describe.skipIf(!HAVE_TS_COVERAGE)("the coverage gate on ts-webapp", () => {
 
   it("shows the measured and required numbers side by side", async () => {
     const res = await runCoverageGate({
-      root: TS_WEBAPP, current: fixtureCoverage, changedFiles: ["lib/invoices.ts"],
+      root: TS_WEBAPP, report: TS_COVERAGE_REPORT, current: fixtureCoverage, changedFiles: ["lib/invoices.ts"],
     });
     expect(res.summary).toContain("| diff coverage |");
     expect(res.summary).toContain("| total coverage |");

@@ -373,7 +373,8 @@ They can only measure what this repo's own toolchain reports, so tell them how:
   warnings), add `{ "name", "command", "sarif", "reader", "config", "ignores", "why" }`:
   `command` runs the checker over the repo; `sarif` is the path of the report
   it writes; `reader` is `sarif`, or the name of a built-in reader for a
-  different format; `config` lists the checker's own config files (they become
+  different format (`eslint`, `ruff`, `clippy`, `go-vet`, `rubocop`, `semgrep`, or
+  `gcc` for plain `file:line:col: level: message [CODE]` lines); `config` lists the checker's own config files (they become
   protected); `ignores` names the file, or the pattern for in-code markers,
   where findings are silenced (the gate counts them before and after). A
   finding is usually a non-zero exit; the report is what is counted. Skip a

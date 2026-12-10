@@ -25,4 +25,5 @@ parse_args() {
     esac
     shift
   done
+  export WANT_HELP STYLE NAME
 }

@@ -97,6 +97,8 @@ describe("the registry of agent outputs", () => {
 
   it("wires the Stop hook into every role and setup workflow", () => {
     for (const p of prompts) {
+      // The researcher writes one file that `bsf setup research-check` reads before every boot, so it has no output of its own to check.
+      if (p.name.includes("setup-researcher")) continue;
       expect(p.text, p.name).toContain('args: ["--settings", "/tmp/gh-aw/agent/bsf/claude-settings.json"]');
       expect(p.text, p.name).toMatch(/bsf check --role [a-z-]+ --hook/);
     }
