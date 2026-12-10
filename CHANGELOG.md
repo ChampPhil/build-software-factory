@@ -17,6 +17,9 @@ sees in their upgrade pull request.
 
 - **A request with a title and no description no longer stops intake.** Its
   missing text was read as text, and the crash blocked every later request.
+- **A request from the terminal can be answered.** `bsf request` now opens an
+  issue. Before, the request had no page, so when the factory asked a question
+  there was nowhere to answer and the request was stuck.
 
 ## v2.0.1
 

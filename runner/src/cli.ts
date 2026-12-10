@@ -291,9 +291,10 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
   bsf retry <n> [--why TEXT] [--repo owner/name]
       Say what a retry will do, then post /retry on the issue or PR through the
       API (safe from Git Bash's path rewriting).
-  bsf request --title TEXT [--body TEXT] [--kind feature|bug|tidy|harden] [--no-wait] [--repo owner/name]
-      File a request with the factory from your own computer, the way the
-      dashboard does. It says how to follow the request once it is sent.
+  bsf request --title TEXT [--body TEXT] [--kind feature|bug|tidy|harden] [--repo owner/name]
+      File a request with the factory from your own computer. It opens an
+      issue, where the factory asks its questions and you answer them, and
+      says how to follow the request.
   bsf dispatch <n> [--repo owner/name]
       Start a queued request now, without waiting for the factory to pick it up.
   bsf comment <n> (--body TEXT | --body-file FILE) [--repo owner/name]
@@ -772,22 +773,13 @@ async function main(argv: readonly string[]): Promise<number> {
       return 0;
     }
     case "request": {
-      const { requestInputs, fileRequest, openItems } = await import("./commands/request.js");
+      const { requestInputs, fileRequest } = await import("./commands/request.js");
       const { resolveRepo } = await import("./commands/post-comment.js");
       const made = requestInputs(args["title"], args["body"], args["kind"]);
       if ("why" in made) die(made.why);
       const repo = resolveRepo(typeof args["repo"] === "string" ? args["repo"] : undefined);
       if (repo === null) die("could not tell which repository: pass --repo owner/name");
-      const gh = new GitHub({ repo });
-      const { FactoryStore } = await import("./lib/store.js");
-      const store = new FactoryStore(new GitHub({ repo, ...(process.env["BSF_DATA_OVER_GIT"] === "0" ? {} : { gitRemote: `https://github.com/${repo}.git` }) }));
-      process.stdout.write(
-        `${await fileRequest(made.ok, {
-          gh,
-          open: async () => openItems(await store.ledger(nowIso())),
-          waitSeconds: args["no-wait"] === true ? 0 : 40,
-        })}\n`,
-      );
+      process.stdout.write(`${await fileRequest(made.ok, { gh: new GitHub({ repo }) })}\n`);
       return 0;
     }
     case "agent-block": {
