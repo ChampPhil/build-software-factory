@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { artifactsFromManifest, artifactsFromReports, currencyLabel, groupProof, isManifest, NOT_VIEWED_WORDS, observedWords, OTHER_CHECK, proofArtifacts, type EvidenceManifest } from "../lib/proof.js";
+import { briefedProof, artifactsFromManifest, artifactsFromReports, currencyLabel, groupProof, isManifest, NOT_VIEWED_WORDS, observedWords, OTHER_CHECK, proofArtifacts, type EvidenceManifest } from "../lib/proof.js";
 import type { StoredRoleReport } from "../lib/types.js";
 
 const report: StoredRoleReport = {
@@ -93,5 +93,42 @@ describe("observed wording", () => {
   it("treats an unknown observed value as not viewed", () => {
     const m = { ...manifest, artifacts: [{ ...manifest.artifacts[0]!, observed: "weird" as never }] };
     expect(artifactsFromManifest(m, reports)[0]!.observed).toBe("not_viewed");
+  });
+});
+
+describe("briefedProof: the dashboard shows the proof the way the pull request does", () => {
+  const briefer = {
+    role: "briefer",
+    report: {
+      role: "briefer",
+      attempt: 1,
+      media_prefix: "reports/wi-1/briefer-1",
+      report: {
+        blocks: [
+          { type: "diagram", title: "Where it sits", mermaid: "flowchart TD\n A-->B\n B-->C" },
+          { type: "file", file: "@verifier/shots/b.png", caption: "The briefer's own words" },
+          { type: "file", file: "@verifier/missing.png", caption: "Not stored" },
+        ],
+        technical: "How it works.",
+        conceptual: "Why it matters.",
+      },
+    } as unknown as StoredRoleReport,
+  };
+  const all = [...reports, briefer];
+
+  it("keeps the diagram, uses the briefer's caption for a file, and marks that file as shown", () => {
+    const b = briefedProof(all, artifactsFromReports(all));
+    expect(b.items.map((i) => i.kind)).toEqual(["diagram", "artifact"]);
+    const art = b.items[1];
+    expect(art?.kind === "artifact" && art.artifact.line).toBe("The briefer's own words");
+    expect(b.used.size).toBe(1);
+    expect(b.technical).toBe("How it works.");
+    expect(b.conceptual).toBe("Why it matters.");
+  });
+
+  it("is empty when there is no briefing", () => {
+    const b = briefedProof(reports, artifactsFromReports(reports));
+    expect(b.items).toEqual([]);
+    expect(b.technical).toBe("");
   });
 });

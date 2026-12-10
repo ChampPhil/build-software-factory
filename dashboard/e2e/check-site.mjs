@@ -552,6 +552,13 @@ try {
       "ledger.json": { schema: "ledger/1", updated_at: iso(60_000), open: [{ work_item: "wi-80", pipeline: "product_work", request_kind: "feature", status: "in_review", pr: 80, source_ref: "#79", created_at: iso(3 * H) }], recent: [], merge_queue: [] },
       "index.json": { schema: "index/1", updated_at: iso(60_000), factory: { runner: "0.4.0", harness: "claude-code" }, metrics: { window_days: 30, runs: 0, merged: 0, automation_rate: 0, spend_usd: 0 }, recent_runs: [] },
       "work-items/wi-80.json": { id: "wi-80", created_at: iso(3 * H), pipeline: "product_work", request_kind: "feature", title: "Show the invoice count", body: null, status: "in_review", pr: 80, parent: null, source: { kind: "issue", ref: "#79", actor: "maya" } },
+      "reports/wi-80/acceptance.json": { role: "acceptance", attempt: 1, media_prefix: "reports/wi-80/media", inline: {}, report: { schema: "pr-report/2", summary: [], blocks: [] }, acceptance: { status: "judged", second_reader: { status: "read", asked: [], opinions: [], flags: ["The verifier said this change cannot affect 'Loading screens match the loaded page'. A second reader disagreed: the heading moved. The nightly audit runs this check."] } } },
+      "reports/wi-80/briefer.json": {
+        role: "briefer", attempt: 1, media_prefix: "reports/wi-80/media", inline: {},
+        report: { schema: "pr-report/2", summary: ["s"], blocks: [
+          { type: "diagram", title: "Where the count comes from", mermaid: "flowchart TD\n  A[Invoice list] --> B[Count]\n  B --> C[Heading]" },
+        ], technical: "The heading reads the count from the list.", conceptual: "People see how many invoices they have." },
+      },
       "reports/wi-80/verifier.json": {
         role: "verifier", attempt: 1, media_prefix: "reports/wi-80/media", inline: {},
         videos: [{ file: "clip.mp4", seconds: 1, bytes: 5389 }],
@@ -612,6 +619,10 @@ try {
 
     await page.goto(`${base}/request/?id=wi-80&tab=pr`);
     await page.locator(".film-preview").first().waitFor({ timeout: 15000 });
+    await page.locator(".proof-briefed svg").first().waitFor({ timeout: 15000 });
+    check(/A second look/.test(await page.locator("main").innerText()) && /the heading moved/.test(await page.locator(".pr-second").innerText()), "a doubt from the second reader is shown, as on the pull request");
+    check(/Where the count comes from/.test(await page.locator(".proof-briefed").innerText()), "the proof shows the briefer's diagram, drawn, as the pull request does");
+    check((await page.getByText("Technical breakdown").count()) === 1 && (await page.getByText("Conceptual breakdown").count()) === 1, "and the two longer write-ups are there, folded");
     check((await page.locator(".proof-thumb.video").count()) === 2, "both recordings are drawn as small previews, not full-width players");
     const widths = await page.evaluate(() => [...document.querySelectorAll(".proof-thumb.video")].map((t) => t.getBoundingClientRect().width));
     check(widths.every((w) => w <= 290), `a recording preview stays small ${JSON.stringify(widths)}`);

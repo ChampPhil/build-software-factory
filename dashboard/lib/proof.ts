@@ -191,3 +191,44 @@ export function groupProof(artifacts: readonly ProofArtifact[], body: string | n
   const groups = [...byCheck.entries()].map(([check, list]) => ({ check, artifacts: list }));
   return { groups, rest, failing: artifacts.filter((a) => a.observed === "does_not_hold").length };
 }
+
+/** One thing in the briefer's own account of the proof, in the order the briefer chose. */
+export type BriefedItem =
+  | { readonly kind: "diagram"; readonly title: string; readonly source: string }
+  | { readonly kind: "artifact"; readonly artifact: ProofArtifact };
+
+export interface Briefed {
+  readonly items: readonly BriefedItem[];
+  /** The ids of the artifacts the briefer showed, so they are not listed a second time. */
+  readonly used: ReadonlySet<string>;
+  /** The briefer's two longer write-ups, as Markdown; empty when it wrote none. */
+  readonly technical: string;
+  readonly conceptual: string;
+}
+
+/**
+ * The proof as the briefer laid it out, which is what the pull request on GitHub shows: its diagrams, and the files it chose
+ * with its own caption in place of the author's line. A file it names that cannot be found is left to the grouped list below.
+ *
+ * reports: the stored role reports.
+ * artifacts: every artifact the run produced.
+ */
+export function briefedProof(reports: Reports, artifacts: readonly ProofArtifact[]): Briefed {
+  const report = reports.find((r) => r.role === "briefer")?.report.report as
+    | { blocks?: readonly { type: string; title?: string; mermaid?: string; file?: string; caption?: string }[]; technical?: string; conceptual?: string }
+    | undefined;
+  const items: BriefedItem[] = [];
+  const used = new Set<string>();
+  for (const b of report?.blocks ?? []) {
+    if (b.type === "diagram" && typeof b.mermaid === "string" && b.mermaid.trim() !== "") {
+      items.push({ kind: "diagram", title: b.title ?? "", source: b.mermaid });
+    } else if (b.type === "file" && typeof b.file === "string") {
+      const name = b.file.replace(/^@[a-z-]+\//, "");
+      const found = artifacts.find((a) => a.id === b.file || a.id === name || a.file === name);
+      if (found === undefined || used.has(found.id)) continue;
+      used.add(found.id);
+      items.push({ kind: "artifact", artifact: typeof b.caption === "string" && b.caption !== "" ? { ...found, line: b.caption } : found });
+    }
+  }
+  return { items, used, technical: report?.technical ?? "", conceptual: report?.conceptual ?? "" };
+}
