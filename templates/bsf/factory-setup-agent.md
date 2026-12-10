@@ -89,8 +89,8 @@ Then do these in order, and do not write guardrails:
    declares both a package test and pytest, run both. Do not narrow the
    command with `--`, `-k`, `-m`, `--filter`, or a path to one test file.
 3. A library, or a repo with no server, is finished when those tests run.
-   Do not invent a website for it. Leave `commands.run` and `app_url` null
-   and set `tier` to `build_and_test`.
+   Do not invent a website for it. Leave `commands.run` and `app_url` null.
+   Someone still uses it: write how in `use` (see "How the product is used").
 
 **An amendment** — `"focus":"amendment"`. Write `manifest.json`. Context files
 as needed. Do not write guardrails. The last failure, if any, is in the
@@ -98,7 +98,7 @@ amend under `last_failure`.
 
 The boot trial runs on the runner, which can reach the public internet.
 With the default open network (`sandbox.open_network` in the factory's
-settings), the app and the browser the walkthrough and builder drive run
+settings), the app and any browser the walkthrough and builder drive run
 there too, outside the agent's firewall: leave `egress` empty, and do not
 collect hosts from the firewall log, which then holds only the agent's own
 commands. Only when the owner turned the open network off do they run
@@ -140,8 +140,7 @@ missing, write the name in `episode` and do not invent the value.
 
 A value that only the owner's machine can reach (`localhost`, `127.0.0.1` for
 something this boot did not start, a file on their disk, a Windows drive path)
-is replaced by something this boot starts. Names the browser bundle reads
-(`NEXT_PUBLIC_`, `VITE_`, `PUBLIC_`, `REACT_APP_`) are set for the build, not
+is replaced by something this boot starts. Names that the code bundled for a browser reads are set for the build, not
 only for the server. `bsf sandbox check` and `bsf setup submit` refuse a
 recipe that omits those names, runs a thinner test than the repo already
 declares, starts a database service with no seeded marker, drops Compose
@@ -153,7 +152,7 @@ Do not interactively log in through an external identity provider UI (CAPTCHAs,
 MFA, personal accounts). Use `sign_in` to mint a deterministic test session
 the way the app's own auth makes one, or wire test-mode credentials from
 `FACTORY_SANDBOX_ENV`. Stage 1 verifies authenticated routes via HTTP status
-and redirect protocol checks, and Stage 2 verifies live rendering in Chromium.
+and redirect protocol checks, and Stage 2 verifies the running product.
 
 `previous/` may contain `seed-round-0`. That is an empty earlier round, not a
 design. Read `trial.json` in the amend when it is there: it is the last boot.
@@ -253,7 +252,7 @@ payments, each outside API, storage, queues — from what you read, not just
 what crashed:
 
 ```json
-{ "name": "Postgres", "kind": "database", "stand_in": "service",
+{ "name": "Database", "kind": "database", "stand_in": "service",
   "probe": { "path": "/teams/varsity-soccer", "signed_in": true, "expect_text": "Roster" },
   "why": "team pages read follows and users from it" }
 ```
@@ -262,7 +261,7 @@ what crashed:
 a `service` you run; `test_mode` (real dev key from `FACTORY_SANDBOX_ENV`);
 a `session` (sign-in, below); a stateful local `stub`; `inert` last. `probe`
 is either an app-origin request (`path`) or a direct loopback service request
-(`url`, e.g. `http://127.0.0.1:8288/health` or `http://127.0.0.1:9000/minio/health/live`)
+(`url`, e.g. `http://127.0.0.1:<port>/health`)
 that **only succeeds when that stand-in works**. The trial follows same-origin
 redirects and passes it only when the target ends on that same path with a
 2xx (and `expect_text`, if given). Runtime `service` and runtime `stub`
@@ -300,7 +299,7 @@ a session for a throwaway test user, made **the way the app's own auth makes
 one**, as JSON on its last lines:
 
 ```json
-{ "cookies": [{ "name": "authjs.session-token", "value": "…", "httpOnly": true, "sameSite": "Lax" }] }
+{ "cookies": [{ "name": "<the app's session cookie>", "value": "…", "httpOnly": true, "sameSite": "Lax" }] }
 ```
 
 Read the app's auth code and do exactly what it does after a successful
@@ -324,12 +323,10 @@ the manifest until they pass. You cannot start services here; the trial does
 that on the runner.
 
 Set `tier` to what you believe the trial will reach: `renders` if the app will
-start and show its main screen, `build_and_test` if it will build and test but
+start and show its main screen (or at least one way in `use` will be ready), `build_and_test` if it will build and test but
 not start, `static` if neither. Set `app_url` to the page a person would land
-on. Bind the server on `0.0.0.0` or `localhost` and set `app_url` to
-`http://localhost:<port>/...` — do not force `-H 127.0.0.1` (frameworks such
-as Next.js with `@clerk/nextjs` normalize request URLs to `localhost` and
-enter an infinite self-proxy loop when bound to `127.0.0.1`). Any `cd` in `commands.build` or `commands.run` sits in a
+on. Bind the server on `0.0.0.0` or `localhost`, and set `app_url` to the
+same host the app listens on, as `http://localhost:<port>/...`. Any `cd` in `commands.build` or `commands.run` sits in a
 subshell, `(cd dir && cmd)`, so the process that stays up still starts at the
 repository root. A type-check is its own command. It is not the start of the
 server command. Fill `capabilities` honestly: what verification here can exercise, and
@@ -343,6 +340,21 @@ guarded on a file the repo does not have, or an `echo` — build and test
 nothing, and the tier is `static`. When there is nothing to build or test,
 say so with `static` and null commands.
 
+## How the product is used
+
+Write `use` in the manifest: how people (or other programs) reach the product,
+found by reading it. It is `{ "how_users_reach_it": "plain words", "ways": [...] }`.
+Each way is `{ "name", "start", "ready_when", "reach", "tools", "proof" }`:
+`start` is the command that starts it, or null when nothing needs starting;
+`ready_when` is a command that exits 0 once it can be used; `reach` is what
+the agent uses (an address, a command, a file); `tools` are the commands the
+agent drives it with; `proof` is what to save as proof and the command that
+saves it. A web address with no `use` is read as one way: started by
+`commands.run`, ready when the address answers, driven with a browser, proved
+by a screenshot. Also write `.factory/sandbox/how-to-use.md`, plain steps for
+each way. When a way is a web page, start from the ready-made text in
+`skill/references/ways/web.md`.
+
 ## Coverage and checkers the gates run
 
 The gates measure diff coverage and count static findings per rule per file.
@@ -354,11 +366,20 @@ They can only measure what this repo's own toolchain reports, so tell them how:
   so it must run the same tests. Use the coverage tool the repo's ecosystem
   already has; where its native format is another one, add the step that
   converts it. Leave both out when the repo has no tests.
-- **`static_checks`** — for a language with a checker the repo uses (or a
-  compiler's own warnings) that the factory does not run itself, each entry
-  is `{ "name", "command", "sarif", "why" }`: a command that runs the checker
-  over the repo and writes SARIF at `sarif`. A finding is usually a non-zero
-  exit; the SARIF is what is counted. Skip a checker the repo does not use.
+- **`coverage_report.convert`** — optional. A command that turns the tool's
+  own report into one of those three formats, when the tool writes none of them.
+- **`static_checks`** — this is how every checker is declared; the gates run
+  only what is listed. For each checker the repo uses (or a compiler's own
+  warnings), add `{ "name", "command", "sarif", "reader", "config", "ignores", "why" }`:
+  `command` runs the checker over the repo; `sarif` is the path of the report
+  it writes; `reader` is `sarif`, or the name of a built-in reader for a
+  different format; `config` lists the checker's own config files (they become
+  protected); `ignores` names the file, or the pattern for in-code markers,
+  where findings are silenced (the gate counts them before and after). A
+  finding is usually a non-zero exit; the report is what is counted. Skip a
+  checker the repo does not use.
+- **`download_caches`** — optional. Folders where this repo's install step
+  keeps downloads, to be kept between runs, when they are not the usual ones.
 
 The trial runs each one after the tests. One that writes no report, or no
 SARIF, is dropped from the frozen sandbox and recorded under `dropped` with
@@ -403,6 +424,12 @@ report has something wrong or left undone, put it in `problems`: `what`,
 `retry` or `needs_person`, the latter with `need`).
 
 ## How a failed boot is repaired
+
+For a repair, first read `.factory/sandbox/research.md` and keep its findings.
+Then write `from_research` in the manifest: one entry for each finding in its
+sections 2 to 5, `{ "finding", "status", "why" }`. `status` is `followed` when
+the recipe does what the finding says, or `differs` when it does not, and `why`
+says why.
 
 `previous/` holds the last round's design (`setup-round-1`, `setup-round-2`)
 and what the trial measured (`trial-round-*/trial.json`): each step's command,
@@ -483,9 +510,12 @@ app calls, and that were not stubbed, go in `egress` as hostnames. Do not rerun 
 install, build, seed, test, or run command changed. CDN asset hosts stay
 real: do not stub them and do not add them to `egress`.
 
-**A repo with no server.** Bad: invent a website and a run command. Good:
-`commands.run` and `app_url` stay null and the tier is `build_and_test`.
-A dependency the tests cannot reach, and that cannot exist here, is still
+**A repo with no server.** A product with no server is still used by
+someone: a person at a command line, another program calling a library, a job
+that runs on a schedule. Bad: invent a website and a run command. Good: write
+how it is used in `use`, with each way's `start` null when nothing needs
+starting, and a `ready_when` command that shows it can be used. `commands.run`
+and `app_url` stay null. A dependency the tests cannot reach, and that cannot exist here, is still
 one named stub. The test command stays whole.
 
 ## If this is an amendment

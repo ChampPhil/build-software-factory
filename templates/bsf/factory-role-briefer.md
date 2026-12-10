@@ -35,7 +35,7 @@ Write into `/tmp/gh-aw/agent/bsf/brief/`, with `report.json` tying it together:
   "schema": "pr-report/2",
   "summary": ["What changed.", "Why.", "What a person using the product will notice."],
   "blocks": [
-    { "type": "diagram", "title": "How a request reaches the page today", "mermaid": "flowchart LR\n  A[Browser] --> B[Route]\n  B --> C[Component]" },
+    { "type": "diagram", "title": "How a request reaches the result today", "mermaid": "flowchart LR\n  A[User] --> B[Entry point]\n  B --> C[Handler]" },
     { "type": "file", "file": "@verifier/analytics-loading.png", "caption": "The analytics page while data loads: the three header placeholders are now 120 px wide and pulse, as the spec asked. Look at the top row." }
   ],
   "focus": [{ "title": "The loading state is shared", "detail": "Why it matters and where to look.", "files": ["src/components/Skeleton.tsx"] }],
