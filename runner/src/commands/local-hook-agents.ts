@@ -1,7 +1,7 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, dirname, join, posix, win32 } from "node:path";
+import { delimiter, dirname, join, posix, relative, win32 } from "node:path";
 import { isMap, isSeq, parseDocument } from "yaml";
 import { captureLocal, hookCommand, parseHookInput, readSettings, settingsPath, withHook, withoutHook, type HookInput, type LocalCapture, type SaidLine } from "./local-hook.js";
 
@@ -647,6 +647,23 @@ export interface AgentResult {
   readonly note: string;
 }
 
+/**
+ * Whether git tracks a file in a checkout. The hook sends what a person types, so it is one person's choice; a settings
+ * file the repository tracks would carry it to everyone on the next commit.
+ */
+export function trackedByGit(repoPath: string, file: string): boolean {
+  try {
+    execFileSync("git", ["-C", repoPath, "ls-files", "--error-unmatch", "--", file], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** What to say when the personal settings file is one the repository tracks. */
+export const TRACKED_NOTE = (file: string): string =>
+  ` This repository tracks ${file}, so git shows it as changed and a commit of everything would share your hook with the team. Do not commit it. To keep it yours: git rm --cached ${file}, add it to .gitignore, and commit that.`;
+
 const dump = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
 
 function readJson(path: string): unknown {
@@ -690,7 +707,13 @@ export function installAgent(agent: HookAgent, a: { readonly env: HookEnv; reado
         if (next === null) return { agent, changed: false, where, note: `${label}: already on here.` };
         mkdirSync(dirname(where), { recursive: true });
         writeFileSync(where, dump(next));
-        return { agent, changed: true, where, note: `${label}: on, in ${where} (yours alone, not the team's).` };
+        const tracked = trackedByGit(repoPath, relative(repoPath, where).split("\\").join("/"));
+        return {
+          agent,
+          changed: true,
+          where,
+          note: tracked ? `${label}: on, in ${where}.${TRACKED_NOTE(relative(repoPath, where).split("\\").join("/"))}` : `${label}: on, in ${where} (yours alone, not the team's).`,
+        };
       }
       case "cursor": {
         where = cursorFile(env);

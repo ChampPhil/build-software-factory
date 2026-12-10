@@ -12446,50 +12446,50 @@ var require_fast_uri = __commonJS({
       schemelessOptions.skipEscape = true;
       return serialize2(resolved, schemelessOptions);
     }
-    function resolveComponent(base, relative10, options, skipNormalization) {
+    function resolveComponent(base, relative11, options, skipNormalization) {
       const target = {};
       if (!skipNormalization) {
         base = parse3(serialize2(base, options), options);
-        relative10 = parse3(serialize2(relative10, options), options);
+        relative11 = parse3(serialize2(relative11, options), options);
       }
       options = options || {};
-      if (!options.tolerant && relative10.scheme) {
-        target.scheme = relative10.scheme;
-        target.userinfo = relative10.userinfo;
-        target.host = relative10.host;
-        target.port = relative10.port;
-        target.path = removeDotSegments(relative10.path || "");
-        target.query = relative10.query;
+      if (!options.tolerant && relative11.scheme) {
+        target.scheme = relative11.scheme;
+        target.userinfo = relative11.userinfo;
+        target.host = relative11.host;
+        target.port = relative11.port;
+        target.path = removeDotSegments(relative11.path || "");
+        target.query = relative11.query;
       } else {
-        if (relative10.userinfo !== void 0 || relative10.host !== void 0 || relative10.port !== void 0) {
-          target.userinfo = relative10.userinfo;
-          target.host = relative10.host;
-          target.port = relative10.port;
-          target.path = removeDotSegments(relative10.path || "");
-          target.query = relative10.query;
+        if (relative11.userinfo !== void 0 || relative11.host !== void 0 || relative11.port !== void 0) {
+          target.userinfo = relative11.userinfo;
+          target.host = relative11.host;
+          target.port = relative11.port;
+          target.path = removeDotSegments(relative11.path || "");
+          target.query = relative11.query;
         } else {
-          if (!relative10.path) {
+          if (!relative11.path) {
             target.path = base.path;
-            if (relative10.query !== void 0) {
-              target.query = relative10.query;
+            if (relative11.query !== void 0) {
+              target.query = relative11.query;
             } else {
               target.query = base.query;
             }
           } else {
-            if (relative10.path[0] === "/") {
-              target.path = removeDotSegments(relative10.path);
+            if (relative11.path[0] === "/") {
+              target.path = removeDotSegments(relative11.path);
             } else {
               const baseHasAuthority = base.userinfo !== void 0 || base.host !== void 0 || base.port !== void 0;
               if (baseHasAuthority && !base.path) {
-                target.path = "/" + relative10.path;
+                target.path = "/" + relative11.path;
               } else if (!base.path) {
-                target.path = relative10.path;
+                target.path = relative11.path;
               } else {
-                target.path = base.path.slice(0, base.path.lastIndexOf("/") + 1) + relative10.path;
+                target.path = base.path.slice(0, base.path.lastIndexOf("/") + 1) + relative11.path;
               }
               target.path = base.scheme === void 0 && !baseHasAuthority && target.path[0] !== "/" ? removeDotSegmentsRelative(target.path) : removeDotSegments(target.path);
             }
-            target.query = relative10.query;
+            target.query = relative11.query;
           }
           target.userinfo = base.userinfo;
           target.host = base.host;
@@ -12497,7 +12497,7 @@ var require_fast_uri = __commonJS({
         }
         target.scheme = base.scheme;
       }
-      target.fragment = relative10.fragment;
+      target.fragment = relative11.fragment;
       return target;
     }
     function equal(uriA, uriB, options) {
@@ -83699,6 +83699,7 @@ __export(local_hook_agents_exports, {
   HOOK_AGENTS: () => HOOK_AGENTS,
   KILO_PLUGIN_SOURCE: () => KILO_PLUGIN_SOURCE,
   PI_EXTENSION_SOURCE: () => PI_EXTENSION_SOURCE,
+  TRACKED_NOTE: () => TRACKED_NOTE,
   agentCommand: () => agentCommand,
   commandOnPath: () => commandOnPath,
   consentPath: () => consentPath,
@@ -83716,6 +83717,7 @@ __export(local_hook_agents_exports, {
   realEnv: () => realEnv,
   runHook: () => runHook,
   sayAgents: () => sayAgents,
+  trackedByGit: () => trackedByGit,
   uninstallAgent: () => uninstallAgent,
   uninstallAll: () => uninstallAll,
   withCursorHook: () => withCursorHook,
@@ -83725,10 +83727,10 @@ __export(local_hook_agents_exports, {
   withoutHermesHook: () => withoutHermesHook,
   withoutNestedHook: () => withoutNestedHook
 });
-import { spawn as spawn10 } from "node:child_process";
+import { execFileSync as execFileSync23, spawn as spawn10 } from "node:child_process";
 import { existsSync as existsSync67, mkdirSync as mkdirSync40, readFileSync as readFileSync75, rmSync as rmSync13, writeFileSync as writeFileSync40 } from "node:fs";
 import { homedir as homedir5 } from "node:os";
-import { delimiter, dirname as dirname31, join as join77, posix as posix2, win32 as win322 } from "node:path";
+import { delimiter, dirname as dirname31, join as join77, posix as posix2, relative as relative10, win32 as win322 } from "node:path";
 function isHookAgent(value) {
   return typeof value === "string" && HOOK_AGENTS.includes(value);
 }
@@ -83953,6 +83955,14 @@ function withoutHermesHook(text2, repoPath, platform = process.platform) {
   if ((0, import_yaml12.isMap)(doc.contents) && doc.contents.items.length === 0) return "";
   return doc.toString({ lineWidth: 0 });
 }
+function trackedByGit(repoPath, file) {
+  try {
+    execFileSync23("git", ["-C", repoPath, "ls-files", "--error-unmatch", "--", file], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
 function readJson2(path5) {
   return existsSync67(path5) ? JSON.parse(readFileSync75(path5, "utf8")) : {};
 }
@@ -83978,7 +83988,13 @@ function installAgent(agent, a) {
         if (next === null) return { agent, changed: false, where, note: `${label}: already on here.` };
         mkdirSync40(dirname31(where), { recursive: true });
         writeFileSync40(where, dump(next));
-        return { agent, changed: true, where, note: `${label}: on, in ${where} (yours alone, not the team's).` };
+        const tracked = trackedByGit(repoPath, relative10(repoPath, where).split("\\").join("/"));
+        return {
+          agent,
+          changed: true,
+          where,
+          note: tracked ? `${label}: on, in ${where}.${TRACKED_NOTE(relative10(repoPath, where).split("\\").join("/"))}` : `${label}: on, in ${where} (yours alone, not the team's).`
+        };
       }
       case "cursor": {
         where = cursorFile(env);
@@ -84142,7 +84158,7 @@ function deliverInBackground(runner, delivery) {
   child.stdin.end(JSON.stringify(delivery));
   child.unref();
 }
-var import_yaml12, HOOK_AGENTS, AGENT_LABEL, codexHomeOf, consentPath, CURSOR_EVENT, cursorFile, CODEX_EVENT, GEMINI_EVENT, oursNested, codexFile, geminiFile, HERMES_EVENT, hermesFile, HAND_OVER_JS, PI_EXTENSION_SOURCE, KILO_PLUGIN_SOURCE, piFile, kiloFile, dump;
+var import_yaml12, HOOK_AGENTS, AGENT_LABEL, codexHomeOf, consentPath, CURSOR_EVENT, cursorFile, CODEX_EVENT, GEMINI_EVENT, oursNested, codexFile, geminiFile, HERMES_EVENT, hermesFile, HAND_OVER_JS, PI_EXTENSION_SOURCE, KILO_PLUGIN_SOURCE, piFile, kiloFile, TRACKED_NOTE, dump;
 var init_local_hook_agents = __esm({
   "src/commands/local-hook-agents.ts"() {
     "use strict";
@@ -84236,6 +84252,7 @@ export default { id: "bsf-local-hook", server };
 `;
     piFile = (env) => join77(env.piHome, "extensions", "bsf-local-hook.js");
     kiloFile = (env) => join77(env.kiloHome, "plugin", "bsf-local-hook.js");
+    TRACKED_NOTE = (file) => ` This repository tracks ${file}, so git shows it as changed and a commit of everything would share your hook with the team. Do not commit it. To keep it yours: git rm --cached ${file}, add it to .gitignore, and commit that.`;
     dump = (value) => `${JSON.stringify(value, null, 2)}
 `;
   }
@@ -85193,7 +85210,7 @@ var init_acceptance2 = __esm({
 });
 
 // src/cli.ts
-import { execFileSync as execFileSync23 } from "node:child_process";
+import { execFileSync as execFileSync24 } from "node:child_process";
 
 // src/lib/branch-point.ts
 import { execFileSync } from "node:child_process";
@@ -88977,7 +88994,7 @@ function unmetNeeds(command, args, env, exists) {
 // src/cli.ts
 init_factory_fault();
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-var VERSION3 = "2.0.11";
+var VERSION3 = "2.0.12";
 var USAGE2 = `bsf ${VERSION3} \u2014 Build Software Factory runner
 
   bsf policy --pr N [--report-check NAME]
@@ -89462,7 +89479,7 @@ function requireRepo() {
 }
 function repoFromCheckout() {
   try {
-    const out = execFileSync23("git", ["remote", "get-url", "origin"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    const out = execFileSync24("git", ["remote", "get-url", "origin"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
     return repoSlug(out);
   } catch {
     return null;
@@ -92273,8 +92290,8 @@ async function uninstallCommand(args) {
   const root = typeof args["root"] === "string" ? args["root"] : process.cwd();
   const gh = new GitHub({ repo: requireRepo() });
   const branch = typeof args["branch"] === "string" ? args["branch"] : await gh.defaultBranch();
-  const { execFileSync: execFileSync24 } = await import("node:child_process");
-  const tracked = execFileSync24("git", ["-C", root, "ls-files"], { encoding: "utf8" }).split("\n").filter((l) => l !== "");
+  const { execFileSync: execFileSync25 } = await import("node:child_process");
+  const tracked = execFileSync25("git", ["-C", root, "ls-files"], { encoding: "utf8" }).split("\n").filter((l) => l !== "");
   const agents = await Promise.resolve().then(() => (init_local_hook_agents(), local_hook_agents_exports));
   const hookEnv = agents.realEnv();
   const hooked = agents.installedAgents(hookEnv, root);

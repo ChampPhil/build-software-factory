@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
@@ -315,6 +316,25 @@ describe("Hermes' config.yaml", () => {
 });
 
 describe("installing and removing, per agent, against a made-up home", () => {
+  it("says so when the repository tracks the settings file, so the hook is not shared by accident", () => {
+    const { env, repo } = computer();
+    const file = join(repo, ".claude", "settings.local.json");
+    put(file, "{}\n");
+    execFileSync("git", ["init", "-q"], { cwd: repo });
+    execFileSync("git", ["add", "-A"], { cwd: repo });
+    const on = installAgent("claude-code", { env, repo: "o/r", repoPath: repo, at: NOW });
+    expect(on.changed).toBe(true);
+    expect(on.note).toContain("tracks .claude/settings.local.json");
+    expect(on.note).toContain("git rm --cached");
+    expect(on.note).not.toContain("yours alone");
+  });
+
+  it("keeps saying 'yours alone' when nothing tracks the file", () => {
+    const { env, repo } = computer();
+    execFileSync("git", ["init", "-q"], { cwd: repo });
+    expect(installAgent("claude-code", { env, repo: "o/r", repoPath: repo, at: NOW }).note).toContain("yours alone");
+  });
+
   it("turns each agent on and off, leaving its settings as they were", () => {
     for (const agent of HOOK_AGENTS) {
       const { env, home, repo } = computer();
