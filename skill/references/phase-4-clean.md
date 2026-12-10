@@ -93,6 +93,12 @@ that is not `holds`. When the boot is not clean:
 - **Not checked**: the agent could not do it. If the recipe lists the reason
   under `capabilities.not_exercised`, the boot reports it and goes on. Any other
   reason is a gap in the recipe or the check: fix it and boot again.
+  A check that was not checked for a declared reason must not become a rule
+  nobody can test. In `.factory/guardrails/guardrails.yaml`, write that check
+  with `status: proposed`, not `active`. It then waits for the person on the
+  dashboard, exactly like any other proposed rule, and it is turned on only
+  after the sandbox can do it. `bsf setup boot` reminds you whenever an answer
+  was not checked for a declared reason. A check that holds is `active`.
 
 **The private copy is not finished until every runtime check holds.** A repo with
 no runtime check, or no part a walkthrough can drive (a library, or a repo with no

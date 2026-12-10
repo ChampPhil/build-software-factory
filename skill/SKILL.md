@@ -767,6 +767,23 @@ pending findings and run it again with `--classes`. A fix-commit subject is
 not a rule until a label says so. `bsf assess fundamentals` refuses a
 `fundamentals.md` that copies the README or `AGENTS.md`.
 
+## 1b — Research how the product already runs
+
+`references/phase-2-sandbox.md`, "Research first"
+
+Before anything is written for the private copy, start a separate research
+agent in the person's checkout. It is a subagent of yours, it only reads, and it
+may run the product's own start and test commands. It reads the names of
+settings, never their values. It follows `templates/bsf/factory-setup-researcher.md`
+(the installer puts that file in `.github/bsf/`) and writes
+`.factory/sandbox/research.md` in seven fixed sections. Wait for the file. Do not
+write the journeys or the sandbox record from your own reading alone: write them
+from `research.md`, and answer each of its findings in the record's
+`from_research` list. `bsf setup research-check` fails until the file is
+complete and every finding is answered, and `bsf setup boot` runs it first. Tell
+the person, in plain words, that you are finding out how their product already
+runs before you build a private copy of it.
+
 ## 2 — Private copy of the app
 
 `references/phase-2-sandbox.md`
@@ -843,7 +860,10 @@ whole sequence is:
      breaks it. You are the model that reads; it needs no cloud run.
    - **Runtime**: the boot's walkthrough does every runtime check on every part of
      the product. Fix what is broken and boot again. The private copy is not
-     finished until every runtime check holds.
+     finished until every runtime check holds. A check the walkthrough could not
+     do for a reason the sandbox record declares under `capabilities.not_exercised`
+     is written to `guardrails.yaml` as `status: proposed`, never `active`: a
+     rule nobody can test here is not switched on.
 7. **Record the audit state** with `bsf garden record-audit`, so gardening starts
    from "everything checked" and afterwards reads only what changed.
 

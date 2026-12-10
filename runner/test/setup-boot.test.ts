@@ -21,6 +21,7 @@ import {
   BOOTS_DIR,
   bootReading,
   commitCommand,
+  formatBoot,
   uncommittedForBoot,
   previousVerdicts,
   recordLocalBoot,
@@ -281,5 +282,23 @@ describe("--until", () => {
     expect(untilProblem("tests")).toContain("Did you mean --until test?");
     expect(untilProblem("walkthrough")).toContain("use --stage walkthrough");
     expect(untilProblem("deploy")).not.toContain("Did you mean");
+  });
+});
+
+describe("a runtime check nobody could do here", () => {
+  const files = (advisories: string[]) => ({
+    trial: null,
+    walkthrough: { ok: true, errors: [], report: null, advisories },
+    egressLines: [],
+  }) as unknown as Parameters<typeof formatBoot>[2];
+  const reading = { furthest: "walkthrough" as const, journeysOk: 1, failing: [] };
+
+  it("is told to be written as proposed, not active", () => {
+    const out = formatBoot("1", "success", files(['runtime check "x" on "y" was not checked: the recipe declares "z" not exercised']), reading).join("\n");
+    expect(out).toMatch(/status: proposed, not active/);
+  });
+
+  it("says nothing of the kind when every check was done", () => {
+    expect(formatBoot("1", "success", files([]), reading).join("\n")).not.toMatch(/proposed/);
   });
 });

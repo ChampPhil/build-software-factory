@@ -556,6 +556,10 @@ export function formatBoot(runId: string, conclusion: string, files: BootFiles, 
     if (w.ok) lines.push(`walkthrough passed: ${w.report?.journeys.length ?? 0} journey(s)`);
     else lines.push("walkthrough failed:", ...w.errors.map((e) => `  ${e}`));
     for (const a of w.advisories ?? []) lines.push(`walkthrough noticed (does not decide the verdict): ${a}`);
+    // A runtime check nobody could do here must not become a rule: setup writes it as proposed, not active.
+    if ((w.advisories ?? []).some((x) => / was not checked: the recipe declares /.test(x))) {
+      lines.push("A check that could not be done here is written to the guardrails list as status: proposed, not active. A rule nobody can test is not switched on.");
+    }
   }
   lines.push(...files.egressLines);
   return lines;
