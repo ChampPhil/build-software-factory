@@ -24,6 +24,11 @@ describe("the acceptance judge in the gates", () => {
     expect(needsOf(gates.jobs["record"])).toContain("acceptance");
     expect(gates.jobs["acceptance"]?.if).toContain("agent_verification == 'true'");
   });
+  it("runs after every agent verification that ran, with no condition about surfaces, so a not-affected answer is always read a second time", () => {
+    const cond = gates.jobs["acceptance"]?.if ?? "";
+    expect(cond).not.toMatch(/surface|touch|changed/i);
+    expect(read("templates/workflows/factory-gates.yml")).toContain("holds the second reader");
+  });
   it("is a code step: it runs `bsf acceptance`, with its inputs in env, and no agent", () => {
     const steps = gates.jobs["acceptance"]?.steps ?? [];
     const run = steps.find((s) => (s.run ?? "").includes("bsf acceptance"));

@@ -770,6 +770,9 @@ export function renderReport(input: RenderInput): Rendered {
   if (overview.guardrailCount !== null) head.push(`**${overview.guardrailCount}.**`, "");
   // Said once when nothing the change made was looked at, so a reader is not left wondering.
   for (const r of input.reports) if (r.acceptance?.status === "skipped" && r.acceptance.note !== undefined) head.push(r.acceptance.note, "");
+  // A "not affected" answer the second reader doubts, or could not check. It never stops the change.
+  const doubts = input.reports.flatMap((r) => r.acceptance?.second_reader?.flags ?? []);
+  if (doubts.length > 0) head.push("### A second look", "", ...doubts.map((d) => `- ${d}`), "");
 
   const proof: string[] = [];
   for (const r of briefer === undefined ? input.reports : [briefer]) {

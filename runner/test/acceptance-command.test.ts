@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { agentGate, judged } from "../src/commands/verdict.js";
 import { gateFailures, verifierSection } from "../src/commands/run-lifecycle.js";
-import { runAcceptance, withCaptureFiles, earlierFor, type AcceptanceEnv } from "../src/commands/acceptance.js";
+import { diffText, runAcceptance, withCaptureFiles, earlierFor, type AcceptanceEnv } from "../src/commands/acceptance.js";
 import type { Complete, Completion } from "../src/commands/chief-of-staff.js";
 import type { StoredReport } from "../src/commands/pr-report.js";
-import type { StoredAcceptance } from "../src/lib/acceptance.js";
+import { notAffectedOf, type StoredAcceptance } from "../src/lib/acceptance.js";
 import type { EvidenceArtifact } from "../src/lib/evidence-manifest.js";
 import type { Surface } from "../src/lib/surfaces.js";
 
@@ -312,5 +312,108 @@ describe("when the judge itself cannot run", () => {
     const out = await runAcceptance(env({ changed: null }));
     expect(out.stored.status).toBe("fault");
     expect(out.stored.note).toContain("which files the change touched");
+  });
+});
+
+describe("the second reader of the verifier's not-affected answers", () => {
+  const CHECK_A = "Guardrail check: Sign-up works. Do: Open sign-up. Then this must be true: Welcome page shows.";
+  const CHECK_B = "Guardrail check: Export works. Do: Press export. Then this must be true: A file is saved.";
+  const answers = [
+    { promise: CHECK_A, answer: "not_affected" as const, why: "The change only edits the readme." },
+    { promise: CHECK_B, answer: "not_affected" as const, why: "No export code changed." },
+    { promise: "The page lists the settings", answer: "holds" as const, seen: "directly" as const, evidence: "opened it and saw the list" },
+  ];
+  const notAffected = notAffectedOf(answers);
+  const opinions = (a: boolean, b: boolean): Completion => ({
+    text: JSON.stringify({
+      opinions: [
+        { check: "Sign-up works", could_affect: a, sentence: "The change edits the sign-up form." },
+        { check: "Export works", could_affect: b, sentence: "The change edits the export code." },
+      ],
+    }),
+    tokensIn: 10, tokensOut: 5,
+  });
+  const quiet = { changed: ["docs/readme.md"], reports: [] as StoredReport[], notAffected, diff: "--- docs/readme.md (modified)\n+hello" };
+
+  it("collects each not-affected guardrail answer once, by the check's name", () => {
+    expect(notAffected.map((n) => n.check)).toEqual(["Sign-up works", "Export works"]);
+    expect(notAffectedOf([{ promise: "plain", answer: "not_affected", why: "w" }])).toEqual([]);
+  });
+
+  it("asks the model once for all of them, and flags only the ones it disagrees with, without stopping the change", async () => {
+    const r = recorder([opinions(true, false)]);
+    const out = await runAcceptance(env({ ...quiet, complete: r.complete }));
+    expect(r.users).toHaveLength(1);
+    expect(r.users[0]).toContain("Sign-up works");
+    expect(r.users[0]).toContain("Export works");
+    expect(r.users[0]).toContain("docs/readme.md");
+    expect(out.stored.second_reader?.status).toBe("read");
+    expect(out.stored.second_reader?.flags).toEqual([
+      "The verifier said this change cannot affect 'Sign-up works'. A second reader disagreed: The change edits the sign-up form. The nightly audit runs this check.",
+    ]);
+    // The gate: nothing failed, no problem, and the report the verdict reads carries the flag.
+    expect(out.stored.status).toBe("skipped");
+    expect(out.report.report.problems).toBeUndefined();
+    expect(out.report.acceptance?.second_reader?.flags).toHaveLength(1);
+    expect(out.line).toContain("disagreed with 1 of 2");
+  });
+
+  it("adds no flag when the second reader agrees with every answer", async () => {
+    const out = await runAcceptance(env({ ...quiet, complete: recorder([opinions(false, false)]).complete }));
+    expect(out.stored.second_reader?.status).toBe("read");
+    expect(out.stored.second_reader?.flags).toEqual([]);
+    expect(out.line).toContain("agreed with all 2");
+  });
+
+  it("is a second call beside the judge's own when surfaces were touched, and the judge's result is unchanged", async () => {
+    const r = recorder([reply([YES]), opinions(false, true)]);
+    const out = await runAcceptance(env({ notAffected, diff: "d", complete: r.complete }));
+    expect(r.users).toHaveLength(2);
+    expect(out.stored.status).toBe("judged");
+    expect(out.stored.second_reader?.flags).toHaveLength(1);
+  });
+
+  it("says the second reader could not be reached, and still lets the change go ahead", async () => {
+    const out = await runAcceptance(env({ ...quiet, complete: recorder([null, null, null]).complete }));
+    expect(out.stored.second_reader?.status).toBe("unreachable");
+    expect(out.stored.second_reader?.flags).toHaveLength(2);
+    expect(out.stored.second_reader?.flags[0]).toContain("The second reader could not be reached");
+    expect(out.stored.status).toBe("skipped");
+    expect(out.report.report.problems).toBeUndefined();
+  });
+
+  it("says so too when no model key was given, and does not turn a skipped judge into a fault", async () => {
+    const out = await runAcceptance(env({ ...quiet, complete: null }));
+    expect(out.stored.second_reader?.status).toBe("unreachable");
+    expect(out.stored.status).toBe("skipped");
+  });
+
+  it("asks again with what went wrong when the answer does not fit, then gives up as unreachable", async () => {
+    const r = recorder([{ text: "no idea", tokensIn: 1, tokensOut: 1 }, { text: "still none", tokensIn: 1, tokensOut: 1 }, { text: "nope", tokensIn: 1, tokensOut: 1 }]);
+    const out = await runAcceptance(env({ ...quiet, complete: r.complete }));
+    expect(r.users).toHaveLength(3);
+    expect(r.users[1]).toContain("was not accepted");
+    expect(out.stored.second_reader?.status).toBe("unreachable");
+  });
+
+  it("does nothing when the verifier answered nothing not-affected", async () => {
+    const r = recorder([]);
+    const out = await runAcceptance(env({ ...quiet, notAffected: [], complete: r.complete }));
+    expect(r.users).toEqual([]);
+    expect(out.stored.second_reader).toBeUndefined();
+  });
+
+  it("leaves a passing verdict passing, whatever the second reader says", () => {
+    const flagged = stored("acceptance", [], { acceptance: { status: "skipped", commit: "c1", attempt: 1, note: "n", second_reader: { status: "read", asked: notAffected, opinions: [], flags: ["a flag"] } } });
+    const v = stored("verifier", [], { report: { schema: "pr-report/2", summary: [], blocks: [], answers: [...answers, { promise: "The page lists the settings", answer: "holds", seen: "directly", evidence: "e" }] } });
+    expect(judged(v, ["The page lists the settings", CHECK_A, CHECK_B], [flagged]).verdict).toBe("pass");
+  });
+});
+
+describe("the diff the second reader is shown", () => {
+  it("names each file and says so when a file has no diff", () => {
+    const text = diffText([{ filename: "a.ts", status: "modified", patch: "@@ -1 +1 @@\n-a\n+b" }, { filename: "logo.png", status: "added" }]);
+    expect(text).toContain("--- a.ts (modified)\n@@ -1 +1 @@");
+    expect(text).toContain("--- logo.png (added)\n(no diff is available for this file)");
   });
 });

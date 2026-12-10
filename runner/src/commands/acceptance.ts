@@ -1,8 +1,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import { extname, join } from "node:path";
-import { isGuardrailCheck, type Problem } from "@bsf/shared";
+import { isAnyGuardrailCheck, type Problem } from "@bsf/shared";
 import {
-  ACCEPTANCE_ROLE, MAX_RULES_TEXT, askJudge, asProblems, failedOf, faultSentence, judgeRequest, kindWords, openProblems, touchedSurfaces,
+  ACCEPTANCE_ROLE, MAX_RULES_TEXT, askJudge, asProblems, failedOf, faultSentence, judgeRequest, kindWords, notAffectedOf, openProblems, readSecondTime, touchedSurfaces,
+  type NotAffected,
   type Ask, type CaptureBody, type CaptureLocation, type EarlierProblem, type LoadedCapture, type StoredAcceptance, type SurfaceInput,
 } from "../lib/acceptance.js";
 import { DiskLoader, loadPolicy } from "../lib/config.js";
@@ -81,6 +82,10 @@ export interface AcceptanceEnv {
   /** The model, or null when no key was given. */
   readonly complete: Complete | null;
   readonly model: string;
+  /** The guardrail checks the verifier answered "not affected", for the second reader. Empty or absent: no second reading. */
+  readonly notAffected?: readonly NotAffected[];
+  /** The change's diff as text, for the second reader. */
+  readonly diff?: string;
 }
 
 export interface AcceptanceOutcome {
@@ -247,6 +252,22 @@ function reportOf(env: AcceptanceEnv, stored: StoredAcceptance, problems: readon
  * is never taken for a pass.
  */
 export async function runAcceptance(env: AcceptanceEnv): Promise<AcceptanceOutcome> {
+  const judged = await judgeChange(env);
+  const asked = env.notAffected ?? [];
+  if (asked.length === 0) return judged;
+  // The second reader never changes whether the change passes: it only adds flags, and says so when it could not be reached.
+  const second = await readSecondTime(env.complete, { diff: env.diff ?? "", asked }, (tokensIn, tokensOut) => priceRequest(env.model, { tokensIn, tokensOut, cacheRead: 0, cacheWrite: 0 }));
+  const stored: StoredAcceptance = { ...judged.stored, second_reader: second };
+  const said =
+    second.status === "unreachable"
+      ? `the second reader could not be reached, so ${asked.length} "not affected" answer${asked.length === 1 ? " was" : "s were"} not double-checked`
+      : second.flags.length === 0
+        ? `the second reader agreed with all ${asked.length} "not affected" answer${asked.length === 1 ? "" : "s"}`
+        : `the second reader disagreed with ${second.flags.length} of ${asked.length} "not affected" answer${asked.length === 1 ? "" : "s"}`;
+  return { stored, report: { ...judged.report, acceptance: stored }, line: `${judged.line}; ${said}` };
+}
+
+async function judgeChange(env: AcceptanceEnv): Promise<AcceptanceOutcome> {
   const done = (stored: StoredAcceptance, problems: readonly Problem[], line: string): AcceptanceOutcome => ({ stored, report: reportOf(env, stored, problems), line });
   const fault = (reason: string, extra: Partial<StoredAcceptance> = {}): AcceptanceOutcome => {
     const note = faultSentence(reason);
@@ -324,6 +345,11 @@ export async function runAcceptance(env: AcceptanceEnv): Promise<AcceptanceOutco
   return done(stored, asProblems(failed), `${how}${verdict}`);
 }
 
+/** The change's files as one diff text, each file under its name. A file with no diff (binary, or too big) says so. */
+export function diffText(files: readonly { readonly filename: string; readonly status?: string; readonly patch?: string }[]): string {
+  return files.map((f) => `--- ${f.filename} (${f.status ?? "changed"})\n${f.patch ?? "(no diff is available for this file)"}`).join("\n\n");
+}
+
 /** The repo's own written rules, as text, from a checkout of the default branch. */
 export async function rulesText(root: string): Promise<string> {
   let policy: Policy | null = null;
@@ -382,8 +408,11 @@ export async function acceptanceCommand(args: Readonly<Record<string, string | b
   const changed = pr === null ? null : await deps.gh.pullFiles(pr).then((f) => f.map((x) => x.filename)).catch(() => null);
   const attemptArg = Number(args["attempt"]);
   const attempt = Number.isInteger(attemptArg) && attemptArg > 0 ? attemptArg : Math.max(1, (previous?.attempt ?? 0) + (previous !== null && previous.commit !== commit ? 1 : 0));
-  const promises = item === null ? [] : (await promisesOf(store, { ...item, id: workItem }).catch(() => item.promises ?? [])).filter((p) => p !== TESTS_STILL_RUN && !isGuardrailCheck(p));
+  const promises = item === null ? [] : (await promisesOf(store, { ...item, id: workItem }).catch(() => item.promises ?? [])).filter((p) => p !== TESTS_STILL_RUN && !isAnyGuardrailCheck(p));
+  const notAffected = notAffectedOf(reports.find((r) => r.role === "verifier")?.report.answers ?? []);
+  const files = notAffected.length === 0 || pr === null ? [] : await deps.gh.pullFiles(pr).catch(() => []);
   const outcome = await runAcceptance({
+    notAffected, diff: diffText(files),
     workItem, commit, attempt, now: deps.now, item, surfaces: ctx?.lookAt ?? [], pictureUnreadable: ctx === null,
     couldNotPlace: (ctx?.picture?.unproven ?? []).filter((u) => u.kind === undefined || u.paths === undefined || u.paths.length === 0).map((u) => u.name), changed, reports, previous,
     rules: await rulesText(deps.root).catch(() => ""), promises, complete: deps.complete, model: deps.model,
