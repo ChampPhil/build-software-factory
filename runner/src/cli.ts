@@ -82,7 +82,7 @@ import { fileURLToPath } from "node:url";
  * and can be tested without a model.
  */
 
-const VERSION = "2.0.4";
+const VERSION = "2.0.5";
 
 const USAGE = `bsf ${VERSION} — Build Software Factory runner
 
@@ -1559,7 +1559,7 @@ async function rejudgeWaitingReport(pr: number, workItem: string, commit: string
       `repos/${gh.repo}/commits/${commit}/check-runs?check_name=${encodeURIComponent(REPORT_CHECK)}&per_page=10`,
     );
     if (!runs.check_runs.some((c) => c.name === REPORT_CHECK && c.status !== "completed")) return;
-    const shown = await publishReport({ gh, workItem, pr, now: nowIso(), gates: { done: true, agentPlanned, ...(agentSkipped ? { agentSkipped: true } : {}) } });
+    const shown = await publishReport({ gh, workItem, pr, now: nowIso(), gates: { done: true, agentPlanned, ...(agentSkipped ? { agentSkipped: true } : {}), ...(agentPlanned ? { briefingPending: true } : {}) } });
     process.stdout.write(shown.problems.length === 0 ? `PR #${pr} shows its proof
 ` : `PR #${pr} is missing: ${shown.problems.join("; ")}
 `);

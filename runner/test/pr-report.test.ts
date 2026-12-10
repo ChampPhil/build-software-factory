@@ -381,7 +381,7 @@ describe("whether the proof check passes", async () => {
     // The report being wrong about itself is the one thing that has to fail.
     const r = await check(["builder names recordings/run.webm, which it did not write"]);
     expect(r.conclusion).toBe("failure");
-    expect(r.title).toBe("The PR does not show its proof");
+    expect(r.title).toBe("The PR report is incomplete");
     expect(r.summary).toMatch(/What is missing/);
   });
 

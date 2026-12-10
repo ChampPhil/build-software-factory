@@ -4,6 +4,20 @@ Dates are the day the work landed on `main`. Each release lists the schema
 versions the runner reads and writes, because that changelog is what a user
 sees in their upgrade pull request.
 
+## v2.0.5
+
+Fixes one wrong failure found on the first request of a fresh 2.0.4 install.
+
+- The factory/pr-report check turned red for a few minutes on a good change,
+  with the title "The PR does not show its proof". The gates finish first and
+  the briefer, which writes the key things to focus on and the breakdowns,
+  starts after them. The check was judged in between, so it called those
+  things missing when they had not been written yet. It now waits for the
+  briefing in that gap and is judged when the briefer is done. A briefing that
+  never comes is still judged, by the step that decides the run.
+- The check's failing title now reads "The PR report is incomplete", because
+  proof was not the only thing it could be missing.
+
 ## v2.0.4
 
 Schemas: the sandbox record gains optional fields (`use`, `from_research`,

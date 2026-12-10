@@ -31966,6 +31966,10 @@ function proofPlan(input) {
   if (verifier === void 0 && !input.gates.done && input.gates.agentPlanned !== false) {
     return { authorRole, waitingOn: "the gates and the verifier", crashed: [] };
   }
+  const briefed = input.reports.some((r) => r.role === "briefer" && (r.commit === void 0 || input.head === null || r.commit === input.head));
+  if (input.gates.done && input.gates.briefingPending === true && !briefed) {
+    return { authorRole, waitingOn: "the briefing", crashed: [] };
+  }
   const crashed = verifier === void 0 && input.gates.done && input.gates.agentPlanned === true && input.gates.agentSkipped !== true ? ["the verifier's report was never written: its job ended without storing one, so this is a crashed step, not a finding about the change. The factory-gates run on this commit has its log."] : [];
   return { authorRole, waitingOn: null, crashed };
 }
@@ -32143,7 +32147,7 @@ ${degraded.map((d) => `- ${d}`).join("\n")}`;
     name: REPORT_CHECK,
     headSha: head,
     conclusion: ok ? "success" : "failure",
-    title: ok ? degraded.length === 0 ? "The PR shows its proof" : "The PR shows its proof, with notes" : "The PR does not show its proof",
+    title: ok ? degraded.length === 0 ? "The PR shows its proof" : "The PR shows its proof, with notes" : "The PR report is incomplete",
     summary: (ok ? "Summary, proof, key things to focus on and the longer breakdowns are all on the PR." : `What is missing:
 
 ${problems.map((p) => `- ${p}`).join("\n")}`) + notes
@@ -88817,7 +88821,7 @@ function unmetNeeds(command, args, env, exists) {
 // src/cli.ts
 init_factory_fault();
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-var VERSION3 = "2.0.4";
+var VERSION3 = "2.0.5";
 var USAGE2 = `bsf ${VERSION3} \u2014 Build Software Factory runner
 
   bsf policy --pr N [--report-check NAME]
@@ -90116,7 +90120,7 @@ async function rejudgeWaitingReport(pr, workItem, commit, agentPlanned, agentSki
       `repos/${gh.repo}/commits/${commit}/check-runs?check_name=${encodeURIComponent(REPORT_CHECK2)}&per_page=10`
     );
     if (!runs.check_runs.some((c) => c.name === REPORT_CHECK2 && c.status !== "completed")) return;
-    const shown = await publishReport2({ gh, workItem, pr, now: nowIso(), gates: { done: true, agentPlanned, ...agentSkipped ? { agentSkipped: true } : {} } });
+    const shown = await publishReport2({ gh, workItem, pr, now: nowIso(), gates: { done: true, agentPlanned, ...agentSkipped ? { agentSkipped: true } : {}, ...agentPlanned ? { briefingPending: true } : {} } });
     process.stdout.write(shown.problems.length === 0 ? `PR #${pr} shows its proof
 ` : `PR #${pr} is missing: ${shown.problems.join("; ")}
 `);

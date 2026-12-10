@@ -928,6 +928,12 @@ export interface GatesState {
    * failed. Its missing report is then no crash: the failing gate is the news.
    */
   readonly agentSkipped?: boolean;
+  /**
+   * The gates have just reported and the briefer, which writes the key things
+   * to focus on and the breakdowns, starts only after that. Until it has
+   * finished, those are not missing: they have not been written yet.
+   */
+  readonly briefingPending?: boolean;
 }
 
 /** Read `factory/gates` on a commit: whether it reported, and whether it planned the verifier. */
@@ -973,6 +979,10 @@ export function proofPlan(input: {
   // until factory/gates reports, a verifier may still be running.
   if (verifier === undefined && !input.gates.done && input.gates.agentPlanned !== false) {
     return { authorRole, waitingOn: "the gates and the verifier", crashed: [] };
+  }
+  const briefed = input.reports.some((r) => r.role === "briefer" && (r.commit === undefined || input.head === null || r.commit === input.head));
+  if (input.gates.done && input.gates.briefingPending === true && !briefed) {
+    return { authorRole, waitingOn: "the briefing", crashed: [] };
   }
   const crashed =
     verifier === undefined && input.gates.done && input.gates.agentPlanned === true && input.gates.agentSkipped !== true
@@ -1246,7 +1256,7 @@ export async function reportCheck(
       ? degraded.length === 0
         ? "The PR shows its proof"
         : "The PR shows its proof, with notes"
-      : "The PR does not show its proof",
+      : "The PR report is incomplete",
     summary:
       (ok
         ? "Summary, proof, key things to focus on and the longer breakdowns are all on the PR."
