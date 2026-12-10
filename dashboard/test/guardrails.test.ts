@@ -101,6 +101,7 @@ describe("the last audit", () => {
   it("counts what the run that wrote the record said was waiting", () => {
     const s = auditSummary(parseAudit({ ...raw, files_behind: 1 }));
     expect([s.files, s.current, s.parts]).toEqual([2, 1, 1]);
+    expect(s.partNames).toEqual(["Cart"]);
     expect(s.said).toBe("1 of 2 files were checked against today's list at change abcdef1. 1 is waiting for the next pass.");
   });
   it("does not call a file behind because its own version differs from the whole list's (real records always differ; this showed 0 of 1691)", () => {

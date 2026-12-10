@@ -4,6 +4,10 @@ Dates are the day the work landed on `main`. Each release lists the schema
 versions the runner reads and writes, because that changelog is what a user
 sees in their upgrade pull request.
 
+## v2.0.10
+
+- The Guardrails page said "1 part of the app was also tried by using it" without saying which part. It now names the parts the guardrails that need the app were tried on.
+
 ## v2.0.9
 
 - The Guardrails page said "0 of 1691 files were checked" when every file had been. The dashboard compared each file's own rule fingerprint with the fingerprint of the whole list, which can never match. The record now carries how many files still wait (`files_behind`), and the dashboard shows that. A record from before the count falls back to the last night's "waiting" number.
