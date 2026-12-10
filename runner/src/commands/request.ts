@@ -2,10 +2,10 @@
  * `bsf request --title T --body B [--kind K]`: file a request with the factory
  * from a person's own computer.
  *
- * It starts the same intake the dashboard starts. Nothing here makes an issue:
- * the factory makes the request's record when it picks the request up, and the
- * pull request is where the work shows. So the command's last words are how to
- * follow it.
+ * It opens an issue, the same as filling in a request form. The issue is where
+ * the request lives: the factory asks its questions there and the person
+ * answers there. A request with no issue had nowhere for either. A question
+ * told the person to reply in a comment, and there was nothing to comment on.
  */
 
 import type { GitHub } from "../lib/github.js";
@@ -50,58 +50,26 @@ export function requestInputs(
   };
 }
 
-/** The work items the ledger lists as open, for telling which one a request became. */
-export function openItems(ledger: { readonly open: readonly { readonly work_item: string }[] }): ReadonlySet<string> {
-  return new Set(ledger.open.map((o) => o.work_item));
-}
-
-/** The one item that is new since `before`. With none, or with several (someone else filed too), none can be named. */
-export function newItem(before: ReadonlySet<string>, after: ReadonlySet<string>): string | null {
-  const fresh = [...after].filter((id) => !before.has(id));
-  return fresh.length === 1 ? (fresh[0] as string) : null;
-}
-
-/** The page of the factory's intake runs, which shows the request being picked up. */
-export function intakePage(repo: string): string {
-  return `https://github.com/${repo}/actions/workflows/factory-intake.yml`;
-}
-
-/** What the person is told once the request is sent. */
-export function sentMessage(repo: string, item: string | null): string {
-  const lines = ["Your request is filed. The factory reads new requests within a minute or two."];
-  if (item !== null) {
-    lines.push(`It is now ${item}. To follow it as it is built, run: bsf watch ${item}`);
-  } else {
-    lines.push("To see it being picked up, open: " + intakePage(repo));
-    lines.push("Once it has started, follow it with: bsf watch <the request's number or name>");
-  }
-  lines.push("When it is ready, the factory opens a pull request for you to look at.");
-  return lines.join("\n");
+/** What the person is told once the request is filed. */
+export function sentMessage(issue: { readonly number: number; readonly url: string }): string {
+  return [
+    `Your request is filed as #${issue.number}: ${issue.url}`,
+    "The factory reads new requests within a minute or two.",
+    "If it has a question, it asks on that page, and you answer there in a comment.",
+    `To follow it as it is built, run: bsf watch ${issue.number}`,
+    "When it is ready, the factory opens a pull request for you to look at.",
+  ].join("\n");
 }
 
 export interface RequestDeps {
-  readonly gh: Pick<GitHub, "dispatchWorkflow" | "repo">;
-  /** The open work items now. Omitted when the factory's records cannot be read from here. */
-  readonly open?: () => Promise<ReadonlySet<string>>;
-  readonly sleep?: (ms: number) => Promise<void>;
-  /** Wait for the factory to pick the request up, in seconds. 0 sends and leaves. */
-  readonly waitSeconds?: number;
+  readonly gh: Pick<GitHub, "send" | "repo">;
 }
 
-/** Send the request. Returns what to tell the person. */
+/** File the request as an issue. Returns what to tell the person. */
 export async function fileRequest(inputs: RequestInputs, deps: RequestDeps): Promise<string> {
-  const before = deps.open === undefined ? null : await deps.open().catch(() => null);
-  await deps.gh.dispatchWorkflow("factory-intake.yml", undefined, {
+  const made = await deps.gh.send<{ number: number; html_url: string }>("POST", `repos/${deps.gh.repo}/issues`, {
     title: inputs.title,
     ...(inputs.body === undefined ? {} : { body: inputs.body }),
   });
-  let item: string | null = null;
-  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
-  const polls = Math.floor((deps.waitSeconds ?? 0) / 5);
-  for (let i = 0; before !== null && deps.open !== undefined && item === null && i < polls; i++) {
-    await sleep(5_000);
-    const after = await deps.open().catch(() => null);
-    if (after !== null) item = newItem(before, after);
-  }
-  return sentMessage(deps.gh.repo, item);
+  return sentMessage({ number: made.number, url: made.html_url });
 }

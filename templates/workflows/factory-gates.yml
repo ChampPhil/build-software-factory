@@ -659,10 +659,12 @@ jobs:
   # pass is the one a person most needs explained, and the briefer's own prompt
   # says it runs then. Only a skipped `record` (nothing was judged) or a
   # cancelled run stops it. It never holds up the verdict: `decide` runs
-  # whether or not the briefing did.
+  # whether or not the briefing did. A pull request with no request behind it
+  # (a person's own, or one whose request was stopped) has no spec and no
+  # stored reports to brief from, so the briefer does not start.
   briefer:
     needs: [plan, record]
-    if: always() && (needs.record.result == 'success' || needs.record.result == 'failure') && needs.plan.outputs.judge != 'false' && needs.plan.outputs.agent_verification == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    if: always() && (needs.record.result == 'success' || needs.record.result == 'failure') && needs.plan.outputs.judge != 'false' && needs.plan.outputs.agent_verification == 'true' && needs.plan.outputs.work_item != '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     # What the compiled role's own jobs request. A caller must grant at
     # least this, or GitHub refuses to start the run; derived from the lock
     # file and checked by a test, so a gh-aw upgrade cannot silently break it.

@@ -2,6 +2,7 @@ import { dispatchRun } from "./dispatch-run.js";
 import { knownScopesOverlap, scopeOf, filesNamedIn } from "../lib/scope.js";
 import type { GitHub } from "../lib/github.js";
 import { FactoryStore, LEDGER, json, workItemPath, reviewPath } from "../lib/store.js";
+import { openItemText } from "../lib/open-item-text.js";
 import type { Change } from "../lib/dataref.js";
 import { readAll } from "./rollup-run.js";
 import { fingerprint, sourceKind } from "./intake.js";
@@ -382,8 +383,8 @@ export async function runReviewRoute(
   const openBodies = new Map<string, string>();
   if (problems.length > 0) {
     for (const o of ledger.open) {
-      const doc = await store.get<{ body?: string }>(workItemPath(o.work_item), "work-item").catch(ifBroken("an open request's record", null, "Its text is not compared."));
-      if (doc?.body !== undefined) openBodies.set(o.work_item, doc.body);
+      const text = await openItemText(store, o.work_item, "Its text is not compared.");
+      if (text !== null) openBodies.set(o.work_item, text);
     }
   }
   for (const p of problems) {

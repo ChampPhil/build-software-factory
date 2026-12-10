@@ -247,15 +247,18 @@ function packRunner(dir) {
   return gz;
 }
 /**
- * What the factory owns outright, and so replaces whole on an upgrade:
- * anything here that the new version no longer ships is removed, or an
+ * What the factory owns, and so replaces on an upgrade: anything here that
+ * the new version no longer ships is removed (in a shared folder, only what
+ * an earlier release shipped), or an
  * upgrade would leave the old runner's JavaScript in the user's tree for
  * their tools to trip on. Everything else — the definition, the context
  * files, the guardrails — is the user's once written, and is never deleted.
  */
 const OWNED = [
   { dir: ".factory/bin", match: () => true },
-  { dir: ".factory/rules", match: (name) => /\.ya?ml$/.test(name) },
+  // The repository keeps its own rule packs beside the shipped ones, so here
+  // only a file an earlier release shipped is the factory's to remove.
+  { dir: ".factory/rules", match: (name) => /\.ya?ml$/.test(name), shared: true },
   { dir: ".github/workflows", match: (name) => /^factory-.*\.(md|ya?ml)$/.test(name) },
   { dir: ".github/bsf", match: () => true },
 ];
@@ -299,13 +302,22 @@ function isOwnedTarget(into, target) {
   });
 }
 
+// What the release installed here shipped, read before it is replaced.
+const oldManifestFile = join(into, RUNNER_DEST, MANIFEST);
+const shippedBefore = new Set(
+  existsSync(oldManifestFile)
+    ? readFileSync(oldManifestFile, "utf8").split(/\r?\n/).map((l) => /^[0-9a-f]{64}  (.+)$/.exec(l)?.[1]).filter(Boolean)
+    : [],
+);
+
 const removed = [];
-for (const { dir, match } of OWNED) {
+for (const { dir, match, shared } of OWNED) {
   const abs = join(into, dir);
   if (!existsSync(abs)) continue;
   for (const file of files(abs)) {
     const rel = relative(into, file);
     if (!match(relative(abs, file)) || shipped.has(rel)) continue;
+    if (shared && !shippedBefore.has(rel.split(sep).join("/"))) continue;
     removed.push(rel);
     if (!dryRun) rmSync(file);
   }

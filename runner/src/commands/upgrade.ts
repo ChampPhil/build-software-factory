@@ -421,8 +421,14 @@ export function applyUpgrade(opts: { readonly root: string; readonly release: st
   const putIfAbsent = (rel: string, data: Buffer): void => {
     if (!existsSync(join(root, rel))) put(rel, data);
   };
-  /** Files the factory owns outright: replaced, and removed when the release no longer ships them. */
-  const replaceFolder = (src: string, dest: string, keep: (name: string) => boolean = () => true): void => {
+  /**
+   * Files the factory ships into a folder: replaced, and removed when the
+   * release no longer ships them. `mine` says which files already there are
+   * the factory's to remove. A folder the repository also writes to (its own
+   * rule packs sit beside the shipped ones) passes one, so that a file the
+   * factory never shipped is the owner's and stays.
+   */
+  const replaceFolder = (src: string, dest: string, mine: (name: string) => boolean = () => true): void => {
     const shipped = new Set<string>();
     for (const f of filesUnder(src)) {
       shipped.add(`${dest}/${f}`);
@@ -430,7 +436,7 @@ export function applyUpgrade(opts: { readonly root: string; readonly release: st
     }
     for (const f of filesUnder(join(root, dest))) {
       const rel = `${dest}/${f}`;
-      if (shipped.has(rel) || !keep(f)) continue;
+      if (shipped.has(rel) || !mine(f)) continue;
       removed.push(rel);
       if (!dry) rmSync(join(root, rel));
     }
@@ -462,7 +468,8 @@ export function applyUpgrade(opts: { readonly root: string; readonly release: st
 
   // 2. What each agent reads, and the shipped rule packs: the factory's own, replaced whole.
   replaceFolder(join(assets, "bsf"), PROMPT_DIR);
-  replaceFolder(join(assets, "rules"), ".factory/rules", (name) => /\.ya?ml$/.test(name));
+  const shippedBefore = oldManifest === null ? new Map<string, string>() : parseManifest(oldManifest);
+  replaceFolder(join(assets, "rules"), ".factory/rules", (name) => shippedBefore.has(`.factory/rules/${name}`));
 
   // 3. The definition: the owner's files stay theirs; defaults move only where the owner never chose.
   const definition = mergeDefinition(root, assets, put);

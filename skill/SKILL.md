@@ -664,12 +664,12 @@ factory, do what follows.
 **File the request.** Run `bsf request --title "..." --body "..."`. The title
 is a few words for what they want. The body is everything they told you, in
 their words, plus what done looks like. Add `--kind feature`, `bug`, `tidy` or
-`harden` only when it is clear which one it is. It waits up to forty seconds
-for the factory to pick the request up, then says how to follow it. Tell the
-person it is filed, in one sentence.
+`harden` only when it is clear which one it is. It opens an issue for the
+request and prints its number and link. Tell the person it is filed, in one
+sentence, with the link.
 
 **Show what the factory says.** The factory writes its questions and updates on
-the pull request it opens for the request. Read them with `bsf watch`, and
+the request's issue, and later on the pull request it opens. Read them with `bsf watch`, and
 tell the person each one in plain words: what it is asking, and why it matters
 to them. Never paste the factory's text raw and never use its internal names.
 When the person answers, post their answer as a comment with

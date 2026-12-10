@@ -4,6 +4,23 @@ Dates are the day the work landed on `main`. Each release lists the schema
 versions the runner reads and writes, because that changelog is what a user
 sees in their upgrade pull request.
 
+## v2.0.2
+
+- **An upgrade keeps the rule packs a repository wrote.** Installing a new
+  release removed every rule file in `.factory/rules` that the release did not
+  ship, including the one the guardrail finder writes for the repository's own
+  lint rules. The next check then said those guardrails pointed at nothing.
+  Now only a file an earlier release shipped is removed.
+
+- **The briefer does not start on a pull request with no request behind it.** It
+  used to start and fail on a usage error.
+
+- **A request with a title and no description no longer stops intake.** Its
+  missing text was read as text, and the crash blocked every later request.
+- **A request from the terminal can be answered.** `bsf request` now opens an
+  issue. Before, the request had no page, so when the factory asked a question
+  there was nowhere to answer and the request was stuck.
+
 ## v2.0.1
 
 Fixes found by running 2.0.0 live on a real repository. No schema changes.

@@ -35087,12 +35087,12 @@ function runRollup(input) {
     if (Number.isFinite(d) && d >= 0) cycleTimes.push(Math.round(d));
   }
   cycleTimes.sort((a, b) => a - b);
-  const openItems2 = input.workItems.filter((i) => OPEN_STATUSES.has(i.status));
+  const openItems = input.workItems.filter((i) => OPEN_STATUSES.has(i.status));
   const recentItems = input.workItems.filter((i) => {
     const at = i.merged_at ?? i.closed_at;
     return at !== void 0 && !OPEN_STATUSES.has(i.status) && withinWindow(at, input.now, 30);
   });
-  const queued = openItems2.filter((i) => i.status === "queued" && !stillBlocked(i.blocked, input.now) && input.activeItems?.has(i.id) !== true).map((i) => ({ work_item: i.id, pipeline: i.pipeline, priority: i.priority, created_at: i.created_at }));
+  const queued = openItems.filter((i) => i.status === "queued" && !stillBlocked(i.blocked, input.now) && input.activeItems?.has(i.id) !== true).map((i) => ({ work_item: i.id, pipeline: i.pipeline, priority: i.priority, created_at: i.created_at }));
   const breaker = hardeningBreaker(input.runs);
   const dispatch = input.repoBlocked === true ? { dispatch: [], reason: "GitHub is not starting jobs, so nothing new is started" } : chooseDispatches(queued, {
     maxRuns: input.maxRuns,
@@ -35116,7 +35116,7 @@ function runRollup(input) {
       by_pipeline: byPipeline,
       hardening_breaker: breaker
     },
-    openItems: openItems2,
+    openItems,
     recentItems,
     dispatch: dispatch.dispatch,
     dispatchReason: dispatch.reason
@@ -35698,6 +35698,20 @@ var init_routing_run = __esm({
     init_standing_goals();
     init_chief_of_staff();
     CHANGEABLE = /* @__PURE__ */ new Set(["queued", "needs_info", "waiting_trust", "escalated", "in_conversation"]);
+  }
+});
+
+// src/lib/open-item-text.ts
+async function openItemText(store, workItem, whenBroken) {
+  const doc = await store.get(workItemPath(workItem), "work-item").catch(ifBroken("an open request's record", null, whenBroken));
+  if (doc === null || doc === void 0) return null;
+  return typeof doc.body === "string" ? doc.body : "";
+}
+var init_open_item_text = __esm({
+  "src/lib/open-item-text.ts"() {
+    "use strict";
+    init_factory_fault();
+    init_store();
   }
 });
 
@@ -36300,7 +36314,7 @@ The factory weighs it when it routes new requests. Remove it from the dashboard'
   const cursorDoc = await store.data.readJson(CURSOR);
   const cursor = cursorDoc?.cursor ?? 0;
   const ledger = await store.ledger(opts.now);
-  const openItems2 = ledger.open.map((o) => ({
+  const openItems = ledger.open.map((o) => ({
     work_item: o.work_item,
     status: o.status,
     pipeline: o.pipeline,
@@ -36311,9 +36325,9 @@ The factory weighs it when it routes new requests. Remove it from the dashboard'
   const prItems = await prItemsFor(store, ledger, queued.filter((e) => e.id > cursor));
   const openItemBodies = {};
   if (queued.some((e) => e.pr !== void 0 && e.id > cursor)) {
-    for (const o of openItems2) {
-      const doc = await store.get(workItemPath(o.work_item), "work-item").catch(ifBroken("an open request's record", null, "Its text is not compared with the new reply."));
-      if (doc?.body !== void 0) openItemBodies[o.work_item] = doc.body;
+    for (const o of openItems) {
+      const text2 = await openItemText(store, o.work_item, "Its text is not compared with the new reply.");
+      if (text2 !== null) openItemBodies[o.work_item] = text2;
     }
   }
   const settledRefs = /* @__PURE__ */ new Set();
@@ -36321,7 +36335,7 @@ The factory weighs it when it routes new requests. Remove it from the dashboard'
     for (const r of ledger.recent) {
       const doc = await store.get(workItemPath(r.work_item), "work-item").catch(ifBroken("a recent request's record", null, "Its issue is not treated as settled."));
       const ref = doc?.source?.ref;
-      if (typeof ref === "string" && ref !== "" && !openItems2.some((o) => o.source_ref === ref)) settledRefs.add(ref);
+      if (typeof ref === "string" && ref !== "" && !openItems.some((o) => o.source_ref === ref)) settledRefs.add(ref);
     }
   }
   const result = runIntake(queued, {
@@ -36331,7 +36345,7 @@ The factory weighs it when it routes new requests. Remove it from the dashboard'
     policy: opts.policy,
     triggers: opts.triggers,
     cursor,
-    openItems: openItems2,
+    openItems,
     recentlyMerged: ledger.recent.filter((r) => r.merged_at !== void 0).map((r) => ({
       work_item: r.work_item,
       ...r.fingerprint === void 0 ? {} : { fingerprint: r.fingerprint },
@@ -36792,6 +36806,7 @@ var init_intake_run = __esm({
     init_policy();
     init_github();
     init_store();
+    init_open_item_text();
     init_brainstorm();
     init_guardrails_decide();
     init_intake();
@@ -37843,8 +37858,8 @@ async function runReviewRoute(opts) {
   const openBodies = /* @__PURE__ */ new Map();
   if (problems.length > 0) {
     for (const o of ledger.open) {
-      const doc = await store.get(workItemPath(o.work_item), "work-item").catch(ifBroken("an open request's record", null, "Its text is not compared."));
-      if (doc?.body !== void 0) openBodies.set(o.work_item, doc.body);
+      const text2 = await openItemText(store, o.work_item, "Its text is not compared.");
+      if (text2 !== null) openBodies.set(o.work_item, text2);
     }
   }
   for (const p of problems) {
@@ -37979,6 +37994,7 @@ var init_review = __esm({
     init_dispatch_run();
     init_scope();
     init_store();
+    init_open_item_text();
     init_rollup_run();
     init_intake();
     init_ids();
@@ -39202,9 +39218,6 @@ var request_exports = {};
 __export(request_exports, {
   REQUEST_KINDS: () => REQUEST_KINDS,
   fileRequest: () => fileRequest,
-  intakePage: () => intakePage,
-  newItem: () => newItem,
-  openItems: () => openItems,
   requestInputs: () => requestInputs,
   requestTitle: () => requestTitle,
   sentMessage: () => sentMessage
@@ -39230,42 +39243,21 @@ function requestInputs(title, body, kind) {
     }
   };
 }
-function openItems(ledger) {
-  return new Set(ledger.open.map((o) => o.work_item));
-}
-function newItem(before, after) {
-  const fresh = [...after].filter((id) => !before.has(id));
-  return fresh.length === 1 ? fresh[0] : null;
-}
-function intakePage(repo) {
-  return `https://github.com/${repo}/actions/workflows/factory-intake.yml`;
-}
-function sentMessage(repo, item) {
-  const lines = ["Your request is filed. The factory reads new requests within a minute or two."];
-  if (item !== null) {
-    lines.push(`It is now ${item}. To follow it as it is built, run: bsf watch ${item}`);
-  } else {
-    lines.push("To see it being picked up, open: " + intakePage(repo));
-    lines.push("Once it has started, follow it with: bsf watch <the request's number or name>");
-  }
-  lines.push("When it is ready, the factory opens a pull request for you to look at.");
-  return lines.join("\n");
+function sentMessage(issue) {
+  return [
+    `Your request is filed as #${issue.number}: ${issue.url}`,
+    "The factory reads new requests within a minute or two.",
+    "If it has a question, it asks on that page, and you answer there in a comment.",
+    `To follow it as it is built, run: bsf watch ${issue.number}`,
+    "When it is ready, the factory opens a pull request for you to look at."
+  ].join("\n");
 }
 async function fileRequest(inputs, deps) {
-  const before = deps.open === void 0 ? null : await deps.open().catch(() => null);
-  await deps.gh.dispatchWorkflow("factory-intake.yml", void 0, {
+  const made = await deps.gh.send("POST", `repos/${deps.gh.repo}/issues`, {
     title: inputs.title,
     ...inputs.body === void 0 ? {} : { body: inputs.body }
   });
-  let item = null;
-  const sleep2 = deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
-  const polls = Math.floor((deps.waitSeconds ?? 0) / 5);
-  for (let i = 0; before !== null && deps.open !== void 0 && item === null && i < polls; i++) {
-    await sleep2(5e3);
-    const after = await deps.open().catch(() => null);
-    if (after !== null) item = newItem(before, after);
-  }
-  return sentMessage(deps.gh.repo, item);
+  return sentMessage({ number: made.number, url: made.html_url });
 }
 var REQUEST_KINDS, PREFIX;
 var init_request = __esm({
@@ -40348,7 +40340,7 @@ function applyUpgrade(opts) {
   const putIfAbsent = (rel2, data) => {
     if (!existsSync45(join52(root, rel2))) put2(rel2, data);
   };
-  const replaceFolder2 = (src, dest, keep = () => true) => {
+  const replaceFolder2 = (src, dest, mine = () => true) => {
     const shipped = /* @__PURE__ */ new Set();
     for (const f of filesUnder3(src)) {
       shipped.add(`${dest}/${f}`);
@@ -40356,7 +40348,7 @@ function applyUpgrade(opts) {
     }
     for (const f of filesUnder3(join52(root, dest))) {
       const rel2 = `${dest}/${f}`;
-      if (shipped.has(rel2) || !keep(f)) continue;
+      if (shipped.has(rel2) || !mine(f)) continue;
       removed.push(rel2);
       if (!dry) rmSync6(join52(root, rel2));
     }
@@ -40381,7 +40373,8 @@ function applyUpgrade(opts) {
   }
   if (!dry && process.platform !== "win32") chmodSync(join52(root, RUNNER_DIR, "bsf"), 493);
   replaceFolder2(join52(assets, "bsf"), PROMPT_DIR);
-  replaceFolder2(join52(assets, "rules"), ".factory/rules", (name) => /\.ya?ml$/.test(name));
+  const shippedBefore = oldManifest === null ? /* @__PURE__ */ new Map() : parseManifest2(oldManifest);
+  replaceFolder2(join52(assets, "rules"), ".factory/rules", (name) => shippedBefore.has(`.factory/rules/${name}`));
   const definition = mergeDefinition(root, assets, put2);
   const { moved, kept, added, policyAdded } = definition;
   problems.push(...definition.problems);
@@ -47057,8 +47050,7 @@ async function inFlight(store, ledger) {
   for (const o of ledger.open) {
     if (o.pipeline !== "gardening") continue;
     for (const c of o.fixes ?? []) classes.add(c);
-    const item = await store.get(workItemPath(o.work_item), "work-item").catch(ifBroken("an open request's record", null, "Its text is not compared."));
-    const named2 = filesNamedIn(item?.body ?? "");
+    const named2 = filesNamedIn(await openItemText(store, o.work_item, "Its text is not compared.") ?? "");
     for (const f of named2) files2.add(f);
     scopes.push(scopeOf(named2));
   }
@@ -47363,9 +47355,9 @@ var init_garden = __esm({
   "src/commands/garden.ts"() {
     "use strict";
     init_store();
+    init_open_item_text();
     init_ids();
     init_limits();
-    init_factory_fault();
     init_guardrails();
     init_scope();
     init_guardrails();
@@ -89113,7 +89105,7 @@ function unmetNeeds(command, args, env, exists) {
 // src/cli.ts
 init_factory_fault();
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-var VERSION3 = "2.0.1";
+var VERSION3 = "2.0.2";
 var USAGE2 = `bsf ${VERSION3} \u2014 Build Software Factory runner
 
   bsf policy --pr N [--report-check NAME]
@@ -89320,9 +89312,10 @@ var USAGE2 = `bsf ${VERSION3} \u2014 Build Software Factory runner
   bsf retry <n> [--why TEXT] [--repo owner/name]
       Say what a retry will do, then post /retry on the issue or PR through the
       API (safe from Git Bash's path rewriting).
-  bsf request --title TEXT [--body TEXT] [--kind feature|bug|tidy|harden] [--no-wait] [--repo owner/name]
-      File a request with the factory from your own computer, the way the
-      dashboard does. It says how to follow the request once it is sent.
+  bsf request --title TEXT [--body TEXT] [--kind feature|bug|tidy|harden] [--repo owner/name]
+      File a request with the factory from your own computer. It opens an
+      issue, where the factory asks its questions and you answer them, and
+      says how to follow the request.
   bsf dispatch <n> [--repo owner/name]
       Start a queued request now, without waiting for the factory to pick it up.
   bsf comment <n> (--body TEXT | --body-file FILE) [--repo owner/name]
@@ -89770,23 +89763,14 @@ async function main(argv) {
       return 0;
     }
     case "request": {
-      const { requestInputs: requestInputs2, fileRequest: fileRequest2, openItems: openItems2 } = await Promise.resolve().then(() => (init_request(), request_exports));
+      const { requestInputs: requestInputs2, fileRequest: fileRequest2 } = await Promise.resolve().then(() => (init_request(), request_exports));
       const { resolveRepo: resolveRepo2 } = await Promise.resolve().then(() => (init_post_comment(), post_comment_exports));
       const made = requestInputs2(args["title"], args["body"], args["kind"]);
       if ("why" in made) die(made.why);
       const repo = resolveRepo2(typeof args["repo"] === "string" ? args["repo"] : void 0);
       if (repo === null) die("could not tell which repository: pass --repo owner/name");
-      const gh = new GitHub({ repo });
-      const { FactoryStore: FactoryStore4 } = await Promise.resolve().then(() => (init_store(), store_exports));
-      const store = new FactoryStore4(new GitHub({ repo, ...process.env["BSF_DATA_OVER_GIT"] === "0" ? {} : { gitRemote: `https://github.com/${repo}.git` } }));
-      process.stdout.write(
-        `${await fileRequest2(made.ok, {
-          gh,
-          open: async () => openItems2(await store.ledger(nowIso())),
-          waitSeconds: args["no-wait"] === true ? 0 : 40
-        })}
-`
-      );
+      process.stdout.write(`${await fileRequest2(made.ok, { gh: new GitHub({ repo }) })}
+`);
       return 0;
     }
     case "agent-block": {
