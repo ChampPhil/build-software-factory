@@ -49,7 +49,14 @@ export interface SandboxManifest {
   };
   /** Globs for the UI's files; a product-work PR touching one needs a video (fix 28). */
   readonly ui_paths?: readonly string[];
-  readonly coverage_report?: { readonly path: string; readonly format: "lcov" | "cobertura" | "istanbul-summary" };
+  /** `convert`: a command that turns a tool's own report into one of the three formats, for a tool that writes none of them. */
+  readonly coverage_report?: { readonly path: string; readonly format: "lcov" | "cobertura" | "istanbul-summary"; readonly convert?: string };
+  /** How people or programs use the product, in a form that fits any product (2.0.4). A record with only `app_url` is read as one web way. */
+  readonly use?: SandboxUse;
+  /** One line per finding in the research file: followed, or differs and why (2.0.4). */
+  readonly from_research?: readonly { readonly finding: string; readonly status: "followed" | "differs"; readonly why: string }[];
+  /** Home-folder download caches, added to the built-in defaults (2.0.4). */
+  readonly download_caches?: readonly string[];
   readonly static_checks?: readonly StaticCheck[];
   readonly app_url?: string | null;
   readonly app_ports?: readonly number[];
@@ -118,12 +125,39 @@ export interface Probe {
   readonly expect_text?: string;
 }
 
-/** A checker the repo's own toolchain runs, declared by setup, writing SARIF. */
+/** A checker the repo's own toolchain runs, declared by setup, writing a report. */
 export interface StaticCheck {
   readonly name: string;
   readonly command: string;
+  /** Where the report is written. */
   readonly sarif: string;
+  /** How to read the report: "sarif" (the default) or the name of a built-in reader. */
+  readonly reader?: string;
+  /** The checker's own config files, so the policy protects them. */
+  readonly config?: readonly string[];
+  /** Where this checker's "ignore this" entries live: a file, or a pattern for in-code markers. */
+  readonly ignores?: { readonly file?: string; readonly pattern?: string };
   readonly why?: string;
+}
+
+/** One way the product is used: a command line, a web page, a desktop window, a job. */
+export interface SandboxWay {
+  readonly name: string;
+  /** Command that starts it, or null when nothing needs starting. */
+  readonly start: string | null;
+  /** Command that exits 0 once it can be used, or null when it is always ready. */
+  readonly ready_when: string | null;
+  /** What the agent uses: an address, a command, a file. */
+  readonly reach: string;
+  /** Commands the agent drives it with. */
+  readonly tools: readonly string[];
+  /** What to save as proof, and the command that saves it. */
+  readonly proof: string;
+}
+
+export interface SandboxUse {
+  readonly how_users_reach_it: string;
+  readonly ways: readonly SandboxWay[];
 }
 
 export const MANIFEST_PATH = ".factory/sandbox/manifest.json";

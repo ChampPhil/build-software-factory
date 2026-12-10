@@ -34,7 +34,15 @@ export interface Guardrail {
   readonly status: "active" | "proposed";
   readonly bad?: string;
   readonly good?: string;
-  readonly tool?: { readonly id: string; readonly rule: string; readonly config?: string };
+  readonly tool?: {
+    readonly id: string;
+    readonly rule: string;
+    readonly config?: string;
+    /** Runs the checker on one file; `{file}` stands for the file. Exit non-zero means the rule is broken (2.0.4). */
+    readonly command?: string;
+    /** The extension the examples are written with, such as ".sh" (2.0.4). */
+    readonly ext?: string;
+  };
   readonly spec?: string;
   readonly covers?: readonly string[];
   readonly command?: string;
