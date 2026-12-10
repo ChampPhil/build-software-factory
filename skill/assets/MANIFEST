@@ -1,6 +1,6 @@
-cd2ad073b96ecca975016b40ec1fd312103526d7c8ab933020700aa75f3e73c6  .factory/bin/VERSION
-bec37905a9938f3dfb6ba5cfd75cfea91ec0beeb6c7b2a2a6ba418103b4599a9  .factory/bin/bsf
-874bdcdd374551c11c295ba48a02f8ea35b135e62f5764b6dd8c4c097b42609d  .factory/bin/bsf.cmd
+188fb92597511e8383b302dbf35a3b9099d7c0d25ff9c56ef2ed42ae0f141f2d  .factory/bin/VERSION
+c0bee70498c367b5a0e761dd341505f17c45235033d7dc6090205766579b98cf  .factory/bin/bsf
+b24384cca7e3ffa7321b4e48b590748c142401ffec2aa94e46624b549a66f9eb  .factory/bin/bsf.cmd
 ce21f779cbcb91338956f804ad23db2f8b80243f5e461c41d56fc3250b977c6e  .factory/definition/context/feature-map.md
 db331e1630b169ef7d8d400cc6aa13a5510faf6b95cb3b2136f6c3f04b7322c4  .factory/definition/context/fundamentals.md
 9ee9a40822965762d1e232bc5f005bbb794c4942d4da00d3128f59716b11b227  .factory/definition/context/history.md
@@ -48,7 +48,7 @@ bdbd198548fe85accb6e7ac663109da8bc71e7583727e0f650346d69191fd66a  .github/ISSUE_
 d4d4c561ad0a38f4a3ac939473db530fa4a3816accd4bdcb38e02d1a806473cf  .github/bsf/factory-role-briefer.md
 97d99c9564efa1a42d98b0b740e9b8cc11539358a0b9ce7b5256bc4472c007f7  .github/bsf/factory-role-builder.md
 308d5e16db0e009ed57a66148e74244048b00fa454f105ceb5fa1d2c82b60d8b  .github/bsf/factory-role-guardrail-finder.md
-3fc2b630c743a2f085d1c343ec9a1fc41b688a37b0a5881f8c29f13720244d85  .github/bsf/factory-role-hardener.md
+3254b461161c0c6a231e3a6a063d25fb4ba1724793bc1941771251529a75783b  .github/bsf/factory-role-hardener.md
 8f239aca03ccb338137d8c4c8378e9678514bc1de7c5254faf404349f5787689  .github/bsf/factory-role-picture.md
 2e908ddbf46fafd8de98cf3549651944f95e137b615f655d436e1aef22bbe64d  .github/bsf/factory-role-scorer.md
 44c59f42e87c2d93c7326008d2dcaa440d3a24a81c4ee7f7a9c538683623f735  .github/bsf/factory-role-spec.md
