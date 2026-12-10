@@ -385,7 +385,7 @@ describe("a request the factory's proxy could not pass on", () => {
     const { recordedItems } = await import("../src/commands/walkthrough.js");
     const down = { method: "GET", path: "/api/health", status: 502, dest: null, unreachable: true };
     const broke = { method: "GET", path: "/api/x", status: 500, dest: null };
-    const r = recordedItems({ requests: [down, broke] } as never, []);
+    const r = recordedItems({ requests: [down, broke] }, []);
     expect(r.fatal).toHaveLength(1);
     expect(r.fatal[0]).toContain("/api/x");
     expect(r.toAccount.join(" ")).toContain("/api/health");
