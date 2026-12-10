@@ -74,6 +74,7 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
   const sha = pr.state === "ready" && pr.data !== null ? pr.data.head.sha : null;
   const checks = useCheckRuns(client, sha);
   const proof = useProofReports(client, workItem);
+  const second = useSecondLook(client, workItem);
   const comments = useIssueComments(client, number, version);
   const [method, setMethod] = useState<Method>("squash");
   const [viewed, setViewed] = useState<ReadonlySet<string>>(new Set());
@@ -89,7 +90,6 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
   const summary = stored.length > 0 ? stored : summaryOf(p.body);
   // The same failed, not-checked and count lines the PR prints under its summary, from the same records.
   const promised = promiseOverview(proof.state === "ready" ? proof.data.map((q) => ({ role: q.role, report: q.report?.report ?? null })) : []);
-  const second = useSecondLook(client, workItem);
   const focus = proof.state === "ready" ? focusOf(proof.data.map((q) => ({ role: q.role, report: (q.report?.report ?? null) as never }))) : [];
   // The proof drawn once at the top; the description's own pictures and every comment repeating them are folded below.
   const seenProof = new Set<string>([...(proof.state === "ready" ? shownBefore(proof.data.map((q) => q.report)) : []), ...mediaNames(p.body)]);
