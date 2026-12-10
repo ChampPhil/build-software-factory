@@ -31,8 +31,6 @@ import { parseYaml } from "./lib/yaml.js";
 import type { Policy } from "./lib/types.js";
 import { runDoctor, formatReport } from "./commands/doctor.js";
 import { findDashboard, serveDashboard } from "./commands/serve.js";
-import { checkConsistencyOutcomes } from "./commands/consistency.js";
-import { allFindings, describeOutcomes } from "./lib/applicability.js";
 import {
   submitContribution,
   type Contribution,
@@ -491,12 +489,6 @@ const USAGE = `bsf ${VERSION} — Build Software Factory runner
       editing any file by hand.
   bsf models
       Emit each role's model and the gardening budget from factory.yaml as step outputs.
-  bsf consistency [--root PATH] [--json]
-      Compare the artifacts that are supposed to agree: environment variables
-      the code reads against the example file, commands the README tells
-      people to run against the manifest's scripts, declared dependencies
-      against the lockfile. Each file is fine on its own, which is why no
-      linter catches these.
 
   bsf dashboard [--port N] [--dir PATH]
       Serve the dashboard from this machine, on the loopback interface only.
@@ -834,8 +826,6 @@ async function main(argv: readonly string[]): Promise<number> {
     case "live":
       return liveCommand(second, args);
 
-    case "consistency":
-      return consistencyCommand(args);
     case "models":
       return modelsCommand();
     case "settings":
@@ -4640,71 +4630,6 @@ async function modelsCommand(): Promise<number> {
   for (const r of Object.keys(STAND_INS)) setOutput(`model_${r}`, modelOrStandIn(cfg, r) ?? "");
   for (const r of roles) process.stdout.write(`${r}: ${models[r] ?? ""}\n`);
   return 0;
-}
-
-async function consistencyCommand(args: Args): Promise<number> {
-  const root = typeof args["root"] === "string" ? args["root"] : process.cwd();
-
-  // Every tracked text file, rather than a list of extensions: a list left a
-  // C++ or Swift repo invisible. git knows what is generated and vendored.
-  const files = textFiles(root, await trackedFiles(root));
-  const outcomes = checkConsistencyOutcomes({ root, files });
-  const findings = allFindings(outcomes);
-
-  if (args["json"] === true) {
-    process.stdout.write(`${JSON.stringify({ files: files.length, outcomes, findings }, null, 2)}\n`);
-  } else {
-    process.stdout.write(`${describeOutcomes(outcomes)}\n\n`);
-    for (const f of findings) {
-      process.stdout.write(`${f.check}\n  ${f.detail}\n  between ${f.between[0]} and ${f.between[1]}\n`);
-    }
-    const applied = outcomes.filter((o) => o.state !== "not_applicable").length;
-    process.stdout.write(
-      `${findings.length} inconsistency(ies) across ${files.length} file(s); ${applied} of ${outcomes.length} checks applied here\n`,
-    );
-  }
-
-  setOutput("inconsistencies", String(findings.length));
-  setOutput("checks_applied", String(outcomes.filter((o) => o.state !== "not_applicable").length));
-  // Reported, not failed: every one of these needs a person to say which of
-  // the two artifacts is the one that is wrong.
-  return 0;
-}
-
-/**
- * Tracked files that are text and not huge. Content-sniffed rather than
- * matched by extension, so every language counts.
- */
-function textFiles(root: string, tracked: readonly string[]): string[] {
-  const out: string[] = [];
-  for (const f of tracked) {
-    try {
-      const full = join(root, f);
-      const size = statSync(full).size;
-      if (size === 0 || size > 1_000_000) continue;
-      const head = readFileSync(full).subarray(0, 8000);
-      if (head.includes(0)) continue; // binary
-      out.push(f);
-    } catch {
-      /* deleted or unreadable: skip */
-    }
-  }
-  return out;
-}
-
-async function trackedFiles(root: string): Promise<readonly string[]> {
-  try {
-    const { execFile } = await import("node:child_process");
-    const { promisify } = await import("node:util");
-    const { stdout } = await promisify(execFile)("git", ["ls-files"], {
-      cwd: root,
-      encoding: "utf8",
-      maxBuffer: 64 * 1024 * 1024,
-    });
-    return String(stdout).split("\n").filter((l) => l !== "");
-  } catch {
-    return [];
-  }
 }
 
 async function dashboardCommand(args: Args): Promise<number> {
