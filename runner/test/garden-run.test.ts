@@ -319,6 +319,35 @@ describe("auditing the running app", () => {
     expect(audit().last_run?.note).toContain("go first next run");
   });
 
+  it("leaves a part unrecorded when its check was answered not affected: an audit has no change to judge", async () => {
+    const r = await run({ list, checked: checkedWith([]), surfaces: web });
+    verifierSaid(r.runtime!.workItem, r.runtime!.commit, { answer: "not_affected", why: "nothing changed" });
+    const res = await garden.runtimeResult({ gh, now: NOW, list });
+    expect(res?.unanswered).toEqual(["signup-works"]);
+    expect(res?.held).toEqual([]);
+    expect(audit().parts).toEqual({});
+  });
+
+  it("counts could not do as unanswered and files a sandbox report naming what is missing", async () => {
+    const r = await run({ list, checked: checkedWith([]), surfaces: web });
+    verifierSaid(r.runtime!.workItem, r.runtime!.commit, { answer: "could_not_do", why: "the mail service is not there", missing: "a test mail service" });
+    const res = await garden.runtimeResult({ gh, now: NOW, list });
+    expect(res?.unanswered).toEqual(["signup-works"]);
+    expect(audit().parts).toEqual({});
+    const reports = [...files.entries()].filter(([k]) => k.startsWith("sandbox-reports/"));
+    expect(reports).toHaveLength(1);
+    expect(JSON.parse(reports[0]![1])).toMatchObject({ role: "verifier", needs: "a test mail service" });
+  });
+
+  it("asks the audit's verifier to do every check and to say so when the sandbox lacks something", async () => {
+    const r = await run({ list, checked: checkedWith([]), surfaces: web });
+    const asked = JSON.parse(files.get(garden.RUNTIME_AUDIT_PATH)!) as { work_item: string };
+    const item = JSON.parse(files.get(workItemPath(asked.work_item))!) as { body: string };
+    expect(r.runtime).not.toBeNull();
+    expect(item.body).toContain("could_not_do");
+    expect(item.body).toContain("no check can be");
+  });
+
   it("does nothing when no audit was asked for", async () => {
     expect(await garden.runtimeResult({ gh, now: NOW, list })).toBeNull();
   });

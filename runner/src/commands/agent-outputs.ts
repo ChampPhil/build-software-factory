@@ -1,6 +1,6 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { contradictions, isGuardrailCheck, unexplainedEvidence, type Problem, type PromiseAnswer } from "@bsf/shared";
+import { contradictions, isGuardrailCheck, isNewGuardrailCheck, unexplainedEvidence, type Problem, type PromiseAnswer } from "@bsf/shared";
 import { validate, type SchemaName } from "../lib/schema.js";
 import { plainErrors } from "../lib/plain-errors.js";
 import { checkManifest, parseManifest, recordedNotHolding, MANIFEST_PATH } from "../lib/evidence-manifest.js";
@@ -114,7 +114,9 @@ const REPORT_SHAPE = `{
   "answers": [
     { "promise": "<copied as written>", "answer": "holds", "seen": "directly", "evidence": "what you did and saw" },
     { "promise": "<copied as written>", "answer": "broken", "why": "why it is not true" },
-    { "promise": "<copied as written>", "answer": "not_checked", "why": "what was missing" }
+    { "promise": "<copied as written>", "answer": "not_checked", "why": "what was missing" },
+    { "promise": "Guardrail check: <copied as written>", "answer": "not_affected", "why": "why this change cannot affect it" },
+    { "promise": "Guardrail check: <copied as written>", "answer": "could_not_do", "why": "what you tried and what stopped you", "missing": "what the sandbox lacks" }
   ],
   "problems": [{ "what": "...", "where": "...", "expected": "...", "observed": "...", "promise": "<if about one>", "files": ["files/x.png"], "blocks": true, "next": "retry" }],
   "technical": "technical.md",
@@ -122,7 +124,7 @@ const REPORT_SHAPE = `{
 }`;
 
 const ANSWER_HINT =
-  'Each answer is exactly one of: { "promise", "answer": "holds", "seen": "directly" or "tests", "evidence": "what you did and saw", "files"? } or { "promise", "answer": "broken", "why", "files"? } or { "promise", "answer": "not_checked", "why" }. "why" belongs to broken and not_checked; "evidence" and "seen" belong to holds.';
+  'Each answer is exactly one of: { "promise", "answer": "holds", "seen": "directly" or "tests", "evidence": "what you did and saw", "files"? } or { "promise", "answer": "broken", "why", "files"? } or { "promise", "answer": "not_checked", "why" } (only for the promises of this change) or { "promise", "answer": "not_affected", "why" } or { "promise", "answer": "could_not_do", "why", "missing" } (the last two for a guardrail check only; could_not_do needs a sandbox-report.json that names the same missing thing). "why" belongs to every answer but holds; "evidence" and "seen" belong to holds.';
 const PROBLEM_HINT =
   'Each problem is { "what", "where"?, "expected"?, "observed"?, "promise"?, "files"?, "blocks": true or false, "next": "retry" or "needs_person", "need": required when next is "needs_person" }. "next" is just the word, never an object.';
 
@@ -137,24 +139,71 @@ const readJson = (abs: string): { readonly doc: unknown } | { readonly bad: stri
   }
 };
 
+/** Words of four letters or more, lower case: what two descriptions of the same missing thing share. */
+const wordsOf = (s: string): Set<string> => new Set(s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4));
+
 /**
- * A guardrail check answered "not checked" is sent back once.
- *
- * Seen live: with 45 minutes to work, a verifier spent 29 seconds, skipped
- * three guardrail checks because "the change does not touch that code", and
- * the pull request stopped for a person. A guardrail check is owed on every
- * change, so the first report that skips one is refused with that said. The
- * second is taken as it is: by then the agent has either driven the check or
- * said what truly stopped it, and a real gap must still be able to reach a person.
+ * Whether two short descriptions name the same missing thing.
+ * Said alike (one holds the other) or sharing at least half of the shorter one's words.
  */
-export function guardrailChecksSkipped(answers: readonly PromiseAnswer[], dir: string): string | null {
-  const skipped = answers.filter((a) => a.answer === "not_checked" && isGuardrailCheck(a.promise));
-  if (skipped.length === 0) return null;
-  // Kept beside the report, so the check a later step runs on the same folder sees it was asked.
-  const asked = join(dir, ".guardrail-checks-asked");
-  if (existsSync(asked)) return null;
-  writeFileSync(asked, "");
-  return `${skipped.length} guardrail check${skipped.length === 1 ? " is" : "s are"} answered "not_checked". A guardrail check is owed on every change, whatever the change touched, so "this change does not touch that code" is not a reason. Do each one now in the running app, exactly as its steps say, and answer holds or broken. If something you need is truly missing after you tried, keep "not_checked", say in "why" what you did and what stopped you, and check the report again`;
+export function namesSameThing(a: string, b: string): boolean {
+  const x = a.trim().replace(/\s+/g, " ").toLowerCase();
+  const y = b.trim().replace(/\s+/g, " ").toLowerCase();
+  if (x === "" || y === "") return false;
+  if (x.includes(y) || y.includes(x)) return true;
+  const wa = wordsOf(x);
+  const wb = wordsOf(y);
+  const smaller = wa.size <= wb.size ? wa : wb;
+  const other = smaller === wa ? wb : wa;
+  if (smaller.size === 0) return false;
+  return [...smaller].filter((w) => other.has(w)).length * 2 >= smaller.size;
+}
+
+/**
+ * What each answer may be, by what kind of promise it answers.
+ *
+ * - A change's own promise: holds, broken or not_checked. A promise nobody checked must not merge.
+ * - A guardrail check: holds, broken, not_affected or could_not_do. Not not_checked: either it was done, or
+ *   the change cannot touch it, or the sandbox lacks something and that is said as could_not_do.
+ * - A new guardrail check (the pull request adds or changes it): holds, broken or could_not_do. A change
+ *   cannot be "not affected" by a rule it adds.
+ * - The nightly audit has no change to judge: not_affected is refused there.
+ * - could_not_do needs a sandbox report in the same folder that names the same missing thing, so
+ *   the factory repairs its sandbox without a person.
+ */
+function answerKindProblems(answers: readonly PromiseAnswer[], ctx: Ctx): string[] {
+  const out: string[] = [];
+  const audit = auditOf(ctx.root);
+  const short = (p: string): string => p.replace(/^(New guardrail check|Guardrail check): /, "").slice(0, 80);
+  let report: { needs?: unknown } | null | undefined;
+  const sandboxReport = (): { needs?: unknown } | null => {
+    if (report !== undefined) return report;
+    const file = join(ctx.root, "sandbox-report.json");
+    const read = existsSync(file) ? readJson(file) : null;
+    report = read !== null && "doc" in read && read.doc !== null && typeof read.doc === "object" ? read.doc : null;
+    return report;
+  };
+  for (const a of answers) {
+    const fresh = isNewGuardrailCheck(a.promise);
+    const guard = isGuardrailCheck(a.promise) || fresh;
+    if (a.answer === "not_checked" && guard) {
+      out.push(`the guardrail check "${short(a.promise)}" is answered "not_checked", which is not an answer for a guardrail check. Do it in the running app and answer holds or broken. If this change cannot affect it, answer "not_affected" and say why. If the sandbox lacks something it needs, answer "could_not_do", say what is missing, and write sandbox-report.json`);
+    } else if ((a.answer === "not_affected" || a.answer === "could_not_do") && !guard) {
+      out.push(`the promise "${a.promise.slice(0, 80)}" is answered "${a.answer}", which only a guardrail check may be. A promise of this change that nobody checked is "not_checked", with why`);
+    } else if (a.answer === "not_affected" && fresh) {
+      out.push(`the new guardrail check "${short(a.promise)}" is answered "not_affected". This pull request adds or changes that check, so it must be done here: answer holds or broken, or "could_not_do" if the sandbox lacks something it needs`);
+    } else if (a.answer === "not_affected" && audit) {
+      out.push(`the guardrail check "${short(a.promise)}" is answered "not_affected". This is the nightly audit, which has no change to judge, so every check is done: answer holds or broken, or "could_not_do" if the sandbox lacks something it needs`);
+    } else if (a.answer === "could_not_do") {
+      const needs = sandboxReport()?.needs;
+      if (typeof needs !== "string") {
+        out.push(`the guardrail check "${short(a.promise)}" is answered "could_not_do", and there is no sandbox-report.json that says what the sandbox lacks. Write it (shape below), then check again`);
+      } else if (!namesSameThing(needs, a.missing)) {
+        out.push(`the guardrail check "${short(a.promise)}" is answered "could_not_do" and says the missing thing is "${a.missing.slice(0, 120)}", but sandbox-report.json says it needs "${needs.slice(0, 120)}". Say the same thing in both`);
+      }
+    }
+  }
+  return out;
 }
 
 /** The checks a report gets on top of its schema. */
@@ -188,13 +237,10 @@ async function reportRules(doc: unknown, ctx: Ctx): Promise<readonly string[]> {
     const promises = promisesOf(ctx.root);
     const said = new Set(answers.map((a) => a.promise.trim().replace(/\s+/g, " ").toLowerCase()));
     for (const p of promises) {
-      if (!said.has(p.trim().replace(/\s+/g, " ").toLowerCase())) out.push(`the promise "${p.slice(0, 120)}" has no answer. Add one: holds, broken or not_checked`);
+      if (!said.has(p.trim().replace(/\s+/g, " ").toLowerCase())) out.push(`the promise "${p.slice(0, 120)}" has no answer. Add one: ${isGuardrailCheck(p) || isNewGuardrailCheck(p) ? "holds, broken, not_affected or could_not_do (a new check cannot be not_affected)" : "holds, broken or not_checked"}`);
     }
   }
-  if (spot?.answersEveryPromise === true) {
-    const said = guardrailChecksSkipped(answers, ctx.dir);
-    if (said !== null) out.push(said);
-  }
+  out.push(...answerKindProblems(answers, ctx));
   if (spot?.proofSync === true) out.push(...proofSyncProblems(r.focus ?? [], ctx));
   const mode = spot?.breakdowns ?? "none";
   if (mode === "own") for (const p of checkBreakdownDir(ctx.dir, changedSince(null))) out.push(`the breakdowns fall short: ${p}`);
@@ -240,6 +286,14 @@ function promisesOf(root: string): readonly string[] {
   if ("bad" in read) return [];
   const p = (read.doc as { promises?: unknown })?.promises;
   return Array.isArray(p) ? p.filter((x): x is string => typeof x === "string") : [];
+}
+
+/** Whether this is the nightly audit of the running app: no change is being judged. `spec.json` says so. */
+function auditOf(root: string): boolean {
+  const file = join(root, "spec.json");
+  if (!existsSync(file)) return false;
+  const read = readJson(file);
+  return "doc" in read && (read.doc as { audit?: unknown } | null)?.audit === true;
 }
 
 /** The work item's pipeline, from the input file the spec role is handed. Product work when it cannot be read. */
