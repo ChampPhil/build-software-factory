@@ -40348,7 +40348,7 @@ function applyUpgrade(opts) {
   const putIfAbsent = (rel2, data) => {
     if (!existsSync45(join52(root, rel2))) put2(rel2, data);
   };
-  const replaceFolder2 = (src, dest, keep = () => true) => {
+  const replaceFolder2 = (src, dest, mine = () => true) => {
     const shipped = /* @__PURE__ */ new Set();
     for (const f of filesUnder3(src)) {
       shipped.add(`${dest}/${f}`);
@@ -40356,7 +40356,7 @@ function applyUpgrade(opts) {
     }
     for (const f of filesUnder3(join52(root, dest))) {
       const rel2 = `${dest}/${f}`;
-      if (shipped.has(rel2) || !keep(f)) continue;
+      if (shipped.has(rel2) || !mine(f)) continue;
       removed.push(rel2);
       if (!dry) rmSync6(join52(root, rel2));
     }
@@ -40381,7 +40381,8 @@ function applyUpgrade(opts) {
   }
   if (!dry && process.platform !== "win32") chmodSync(join52(root, RUNNER_DIR, "bsf"), 493);
   replaceFolder2(join52(assets, "bsf"), PROMPT_DIR);
-  replaceFolder2(join52(assets, "rules"), ".factory/rules", (name) => /\.ya?ml$/.test(name));
+  const shippedBefore = oldManifest === null ? /* @__PURE__ */ new Map() : parseManifest2(oldManifest);
+  replaceFolder2(join52(assets, "rules"), ".factory/rules", (name) => shippedBefore.has(`.factory/rules/${name}`));
   const definition = mergeDefinition(root, assets, put2);
   const { moved, kept, added, policyAdded } = definition;
   problems.push(...definition.problems);

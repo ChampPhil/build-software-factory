@@ -198,6 +198,19 @@ describe("the pull request text", () => {
     expect(upgradeBody({ ...result({ known: true, changed: [], added: [], removed: [] }), sha: null }, [])).not.toContain(RELEASE_COMMIT_LABEL);
   });
 
+  // Seen live: an upgrade deleted the rule pack the repository wrote for its
+  // own lint rules, and the next check said those guardrails pointed at nothing.
+  it("keeps a rule pack the repository wrote, and removes one an earlier release shipped and this one dropped", () => {
+    installed("2.0.0");
+    put(".factory/rules/mine.yaml", "rules: []\n");
+    put(".factory/rules/dropped.yaml", "rules: []\n");
+    put(".factory/bin/MANIFEST", `${"a".repeat(64)}  .factory/rules/dropped.yaml\n`);
+    const dry = applyUpgrade({ root, release: REPO_ROOT, sha: NEW_SHA, dryRun: true });
+    expect(dry.status).toBe("applied");
+    expect(dry.removed).toContain(".factory/rules/dropped.yaml");
+    expect(dry.removed).not.toContain(".factory/rules/mine.yaml");
+  });
+
   it("is refused for a major jump and for a commit that is not a full hash, and writes nothing", () => {
     installed("1.0.3");
     const release = join(root, "release");

@@ -4,6 +4,14 @@ Dates are the day the work landed on `main`. Each release lists the schema
 versions the runner reads and writes, because that changelog is what a user
 sees in their upgrade pull request.
 
+## v2.0.2
+
+- **An upgrade keeps the rule packs a repository wrote.** Installing a new
+  release removed every rule file in `.factory/rules` that the release did not
+  ship, including the one the guardrail finder writes for the repository's own
+  lint rules. The next check then said those guardrails pointed at nothing.
+  Now only a file an earlier release shipped is removed.
+
 ## v2.0.1
 
 Fixes found by running 2.0.0 live on a real repository. No schema changes.

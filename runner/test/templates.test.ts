@@ -738,6 +738,21 @@ describe("installer and the harness", () => {
     expect(readFileSync(file, "utf8")).toMatch(/^  monthly_usd: 200$/m);
   }, 60_000);
 
+  it("keeps a rule pack the repository wrote, and removes one an earlier release shipped and this one dropped", () => {
+    const root = repoRoot();
+    const dir = mkdtempSync(join(tmpdir(), "bsf-own-pack-"));
+    execFileSync("git", ["init", "-q", dir]);
+    const script = join(root, "skill/scripts/install-factory.mjs");
+    execFileSync("node", [script, "--into", dir, "--no-branch"], { encoding: "utf8" });
+    writeFileSync(join(dir, ".factory/rules/mine.yaml"), "rules: []\n");
+    writeFileSync(join(dir, ".factory/rules/dropped.yaml"), "rules: []\n");
+    const manifest = join(dir, ".factory/bin/MANIFEST");
+    writeFileSync(manifest, `${readFileSync(manifest, "utf8")}${"a".repeat(64)}  .factory/rules/dropped.yaml\n`);
+    execFileSync("node", [script, "--into", dir, "--no-branch"], { encoding: "utf8" });
+    expect(existsSync(join(dir, ".factory/rules/mine.yaml"))).toBe(true);
+    expect(existsSync(join(dir, ".factory/rules/dropped.yaml"))).toBe(false);
+  }, 60_000);
+
   it("replaces the runner on a second install", () => {
     const root = repoRoot();
     const dir = mkdtempSync(join(tmpdir(), "bsf-reinstall-"));
