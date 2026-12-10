@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Policy } from "../lib/types.js";
+import { waysOf, type WayInput } from "../lib/ways.js";
 
 /**
  * What the conversation is told about the factory itself, from the files that
@@ -17,6 +18,9 @@ const NEVER_WRITABLE = ".github/workflows/";
 interface Capabilities {
   readonly tier?: string;
   readonly tier_reason?: string | null;
+  readonly app_url?: string | null;
+  readonly commands?: { readonly run?: string | null };
+  readonly use?: WayInput["use"];
   readonly capabilities?: {
     readonly exercised?: readonly string[];
     readonly not_exercised?: readonly { readonly what: string; readonly why: string }[];
@@ -64,11 +68,19 @@ export function sandboxText(m: Capabilities | null): string {
   }
   const lines: string[] = [];
   if (m.tier !== undefined) {
+    const ways = waysOf({ app_url: m.app_url ?? null, commands: { run: m.commands?.run ?? null }, ...(m.use === undefined ? {} : { use: m.use }) });
+    // A product with no address is used through its ways, not through a server.
+    const noServer = ways.length > 0 && !ways.some((w) => w.address !== null);
+    const names = ways.map((w) => w.name).filter((n) => n.trim() !== "");
     lines.push(
       m.tier === "renders"
-        ? "- The sandbox starts the app and a browser can use it, so promises about what a person sees or does can be checked on the running app."
+        ? noServer
+          ? `- The sandbox can use the product the way its users do${names.length > 0 ? ` (${names.join("; ")})` : ""}, so promises about what a person sees or does can be checked on the running app.`
+          : "- The sandbox starts the app and an agent can use it the way its users do, so promises about what a person sees or does can be checked on the running app."
         : m.tier === "build_and_test"
-          ? "- The sandbox builds the app and runs its tests, but cannot start it. Promises are checked by tests only, not on a running app."
+          ? noServer
+            ? "- The sandbox builds the product and runs its tests. This product is used through its ways, not through a server, so a promise is checked by using it that way where the sandbox can, and by its tests where it cannot."
+            : "- The sandbox builds the app and runs its tests, but cannot start it. Promises are checked by tests only, not on a running app."
           : "- The sandbox can neither build nor start the app. Promises are checked by reading the change only.",
     );
     if (typeof m.tier_reason === "string" && m.tier_reason.trim() !== "") lines.push(`  Why not further: ${m.tier_reason.trim()}`);

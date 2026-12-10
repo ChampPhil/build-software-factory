@@ -227,6 +227,9 @@ export async function runProbe(
     }
     origin = target.origin;
   } else {
+    if (appUrl.trim() === "") {
+      return { ...base, ok: false, status: "failed", detail: "this probe names a path, but this product has no web address; name the full local address of the service instead" };
+    }
     origin = new URL(appUrl).origin;
     target = new URL(probe.path!, origin);
   }
