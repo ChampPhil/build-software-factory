@@ -167,7 +167,10 @@ here. Apply what they said:
   `--agent` it installs for every agent found on this computer (Claude Code,
   Cursor, Pi, Kilo Code, Hermes Agent), each in that agent's own personal
   settings, never in a file the team shares, and only for this folder. Read
-  back what it printed and tell them which agents got it. If it says it left a
+  back what it printed and tell them which agents got it. Claude Code's file is
+  inside the repository, so the install tells git to keep it out of their
+  commits on this computer only (nothing in the repository changes); the other
+  agents keep theirs in the person's home folder. They need do nothing. If it says it left a
   settings file alone because it could not read it, say which file and move on.
   If Hermes is one of them, tell them Hermes will ask them to approve the hook
   the first time it runs.

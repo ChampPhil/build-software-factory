@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
@@ -315,6 +316,48 @@ describe("Hermes' config.yaml", () => {
 });
 
 describe("installing and removing, per agent, against a made-up home", () => {
+  const staged = (repo: string): string[] => {
+    execFileSync("git", ["add", "-A"], { cwd: repo });
+    return execFileSync("git", ["diff", "--cached", "--name-only"], { cwd: repo }).toString().split("\n").filter((l) => l !== "");
+  };
+
+  it("keeps the hook out of the team's commits when the repository tracks the settings file", () => {
+    const { env, repo } = computer();
+    const file = join(repo, ".claude", "settings.local.json");
+    put(file, "{}\n");
+    execFileSync("git", ["init", "-q"], { cwd: repo });
+    execFileSync("git", ["add", "-A"], { cwd: repo });
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "x"], { cwd: repo });
+    const on = installAgent("claude-code", { env, repo: "o/r", repoPath: repo, at: NOW });
+    expect(on.changed).toBe(true);
+    expect(readFileSync(file, "utf8")).toContain("local-hook");
+    expect(staged(repo)).toEqual([]);
+    expect(on.note).toContain("yours alone");
+    // Turning it off gives git the file back.
+    uninstallAgent("claude-code", { env, repoPath: repo });
+    put(file, '{"theme":"x"}\n');
+    expect(staged(repo)).toEqual([".claude/settings.local.json"]);
+  });
+
+  it("keeps the hook out of the team's commits when nothing tracks the file, without touching any committed file", () => {
+    const { env, repo } = computer();
+    execFileSync("git", ["init", "-q"], { cwd: repo });
+    installAgent("claude-code", { env, repo: "o/r", repoPath: repo, at: NOW });
+    expect(staged(repo)).toEqual([]);
+    expect(existsSync(join(repo, ".gitignore"))).toBe(false);
+    expect(readFileSync(join(repo, ".git", "info", "exclude"), "utf8")).toContain("/.claude/settings.local.json");
+    // Running it again adds nothing, and turning it off removes what was added.
+    installAgent("claude-code", { env, repo: "o/r", repoPath: repo, at: NOW });
+    expect(readFileSync(join(repo, ".git", "info", "exclude"), "utf8").match(/settings\.local\.json/g)).toHaveLength(1);
+    uninstallAgent("claude-code", { env, repoPath: repo });
+    expect(readFileSync(join(repo, ".git", "info", "exclude"), "utf8")).not.toContain("settings.local.json");
+  });
+
+  it("says the file is yours alone when the folder is not a git checkout", () => {
+    const { env, repo } = computer();
+    expect(installAgent("claude-code", { env, repo: "o/r", repoPath: repo, at: NOW }).note).toContain("yours alone");
+  });
+
   it("turns each agent on and off, leaving its settings as they were", () => {
     for (const agent of HOOK_AGENTS) {
       const { env, home, repo } = computer();

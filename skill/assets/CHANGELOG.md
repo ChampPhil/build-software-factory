@@ -4,6 +4,10 @@ Dates are the day the work landed on `main`. Each release lists the schema
 versions the runner reads and writes, because that changelog is what a user
 sees in their upgrade pull request.
 
+## v2.0.12
+
+- The correction hook is one person's choice (it sends what they type), but Claude Code keeps it in `.claude/settings.local.json` inside the repository. If the repository tracks that file, a commit of everything would share the hook with the team. The install now tells git to keep that file out of their commits, on this computer only: a file git does not track goes in the checkout's own exclude list (`.git/info/exclude`), and a tracked one is marked so git ignores local edits. Nothing the team sees changes, and turning the hook off undoes it. The other agents already keep their hook in the person's home folder.
+
 ## v2.0.11
 
 - A guardrail the hardener added with its own script was never run on changes. Only the checks declared in the sandbox ran, so the new rule passed every pull request, and the 40 old cases recorded for it showed up as "down by 40". Found by hardening a real repository. The static run (used by setup, the gate and the nightly check) now runs every active `script` rule's command on the files in its scope. A file it fails on is one violation. A `script` rule with no command is reported as unable to run instead of being skipped.
