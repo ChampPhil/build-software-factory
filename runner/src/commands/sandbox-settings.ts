@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { serverOf } from "../lib/ways.js";
 import { existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
@@ -107,7 +108,8 @@ export async function restartApp(opts: {
   const names = Object.keys(opts.settings).sort();
   const checked = checkSettings(m, names.map((k) => `${k}=${opts.settings[k]}`), opts.secretBlob);
   if (!checked.ok) return { ok: false, message: `not restarted: ${checked.problems.join("; ")}`, names: [] };
-  if (m.commands.run === null || m.commands.run.trim() === "" || m.app_url == null) {
+  const server = serverOf(m);
+  if (server === null) {
     return { ok: false, message: "not restarted: this sandbox has no app to run, so there is nothing to start again", names: [] };
   }
   const logDir = join(process.env["RUNNER_TEMP"] ?? tmpdir(), "bsf-app");
@@ -115,12 +117,12 @@ export async function restartApp(opts: {
   (opts.stop ?? stopApp)();
   const out = openSync(join(logDir, "app.log"), "a");
   const launched = await (opts.launch ?? launchApp)({
-    command: hostAppCommand(m.commands.build, m.commands.run),
+    command: hostAppCommand(m.commands.build, server.command),
     workspace: opts.workspace,
     first: null,
     env: { ...opts.env, ...opts.settings },
     out,
-    appUrl: m.app_url,
+    appUrl: server.address,
     patient: m.commands.build !== null,
   });
   const shown = names.length === 0 ? "its first settings" : `${names.length} setting(s) set: ${names.join(", ")}`;

@@ -135,8 +135,9 @@ export function trialReading(t: TrialReport): BootReading {
     passed.set(name, ok);
     if (s !== undefined && !s.ok) failing.push({ stage: name, tail: s.tail });
   }
-  const needsApp = t.app_url !== null;
-  const answered = t.app_status !== null;
+  // A trial that recorded its ways is read by them: at least one ready way is the run stage passed.
+  const needsApp = t.ways !== undefined ? t.ways.length > 0 : t.app_url !== null;
+  const answered = t.ways !== undefined ? t.ways.some((w) => w.ready) : t.app_status !== null;
   passed.set("run", !needsApp || answered);
   if (needsApp && !answered) failing.push({ stage: "run", tail: step("run")?.tail ?? t.summary });
   const signIn = t.sign_in;
@@ -232,6 +233,8 @@ export function readBootFiles(dir: string, root: string): BootFiles {
       ...(egress === null || openNetworkAt(root) ? {} : { egress, egressAllowed: manifest.egress, egressRefused: manifest.egressRefused }),
       notExercised: manifest.notExercised,
       runtimeChecks: expectedRuntimeChecks(loadGuardrails(root)),
+      screenshotRequired: manifest.screenshotRequired,
+      hasAddress: manifest.hasAddress,
     });
   }
   return { trial, walkthrough, egressLines: egress === null || openNetworkAt(root) ? [] : formatEgress(egress, manifest.egress) };
