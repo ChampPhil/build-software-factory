@@ -1143,11 +1143,14 @@ describe("every role that builds, plans, briefs or verifies is told what the cod
     }
   });
 
-  it("the verifier is told every guardrail check needs an answer with a reason", () => {
+  it("the verifier is told every active check is given on every change, and how to answer each", () => {
     const prompt = promptOf("factory-role-verifier.md");
     expect(prompt).toContain('start with "Guardrail check:"');
-    for (const word of ["`holds`", "`broken`", "`not_checked`"]) expect(prompt).toContain(word);
-    expect(prompt).toMatch(/Never leave one out/);
+    expect(prompt).toContain('"New guardrail check:"');
+    for (const word of ["`holds`", "`broken`", "`not_checked`", "`not_affected`", "`could_not_do`", "`missing`"]) expect(prompt).toContain(word);
+    expect(prompt).toMatch(/Every active one is given to you on every change/);
+    expect(prompt).toMatch(/Never `not_affected`/);
+    expect(prompt).toContain("sandbox-report.json");
   });
 });
 
