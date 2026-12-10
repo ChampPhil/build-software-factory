@@ -726,7 +726,7 @@ describe("installer and the harness", () => {
     expect(readFileSync(join(dir, ".github/workflows/factory-role-builder.md"), "utf8")).toContain("id: claude");
   });
 
-  it("keeps an owner's setting on a second install of the same release, even when it equals an old default", () => {
+  it("keeps an owner's setting and the repository's own rule pack on a second install of the same release", () => {
     const root = repoRoot();
     const dir = mkdtempSync(join(tmpdir(), "bsf-same-release-"));
     execFileSync("git", ["init", "-q", dir]);
@@ -734,21 +734,15 @@ describe("installer and the harness", () => {
     execFileSync("node", [script, "--into", dir, "--no-branch"], { encoding: "utf8" });
     const file = join(dir, ".factory/definition/factory.yaml");
     writeFileSync(file, readFileSync(file, "utf8").replace(/^  monthly_usd: \d+/m, "  monthly_usd: 200"));
-    execFileSync("node", [script, "--into", dir, "--no-branch"], { encoding: "utf8" });
-    expect(readFileSync(file, "utf8")).toMatch(/^  monthly_usd: 200$/m);
-  }, 60_000);
-
-  it("keeps a rule pack the repository wrote, and removes one an earlier release shipped and this one dropped", () => {
-    const root = repoRoot();
-    const dir = mkdtempSync(join(tmpdir(), "bsf-own-pack-"));
-    execFileSync("git", ["init", "-q", dir]);
-    const script = join(root, "skill/scripts/install-factory.mjs");
-    execFileSync("node", [script, "--into", dir, "--no-branch"], { encoding: "utf8" });
+    // Seen live: a second install deleted the rule pack the repository wrote for
+    // its own lint rules. Only a pack an earlier release shipped is the factory's to remove.
+    // (Checked here, on the same two installs, so the suite does not pay for two more.)
     writeFileSync(join(dir, ".factory/rules/mine.yaml"), "rules: []\n");
     writeFileSync(join(dir, ".factory/rules/dropped.yaml"), "rules: []\n");
     const manifest = join(dir, ".factory/bin/MANIFEST");
     writeFileSync(manifest, `${readFileSync(manifest, "utf8")}${"a".repeat(64)}  .factory/rules/dropped.yaml\n`);
     execFileSync("node", [script, "--into", dir, "--no-branch"], { encoding: "utf8" });
+    expect(readFileSync(file, "utf8")).toMatch(/^  monthly_usd: 200$/m);
     expect(existsSync(join(dir, ".factory/rules/mine.yaml"))).toBe(true);
     expect(existsSync(join(dir, ".factory/rules/dropped.yaml"))).toBe(false);
   }, 60_000);
