@@ -44928,6 +44928,11 @@ function briefProblems(report, read, facts) {
   const technical = report.technical === void 0 ? null : read(report.technical);
   const conceptual = report.conceptual === void 0 ? null : read(report.conceptual);
   out.push(...breakdownProblems(technical, conceptual, facts.changed));
+  const focusText = (report.focus ?? []).map((f) => `${f.title} ${f.detail}`).join("\n").toLowerCase();
+  const unfocused = (facts.doubted ?? []).filter((c) => !focusText.includes(c.toLowerCase()));
+  if (unfocused.length > 0) {
+    out.push(`a second reader doubted the verifier's "not affected" answer for ${unfocused.map((c) => `"${c}"`).join("; ")}. Add a key thing to focus on for each, naming the check exactly as written here and saying what a person should look at`);
+  }
   const prose = `${technical ?? ""}
 ${conceptual ?? ""}
 ${report.summary.join("\n")}
@@ -45068,6 +45073,14 @@ ${item.body ?? "(none)"}
     }
     roleManifests.push(stored.manifest ?? fromIndex(entries.slice(before), stored.commit === void 0 ? {} : { commit: { [role]: stored.commit } }));
   }
+  const second = (await readStoredReport(store, opts.workItem, "acceptance"))?.acceptance?.second_reader;
+  const doubted = second === void 0 ? [] : second.status === "read" ? second.opinions.filter((o) => o.could_affect).map((o) => o.check) : second.asked.map((a) => a.check);
+  if (second !== void 0 && second.flags.length > 0) {
+    writeFileSync34(join63(out, "second-look.md"), `A second reader looked again at guardrail checks the verifier called "not affected" by this change.
+
+${second.flags.map((f) => `- ${f}`).join("\n")}
+`);
+  }
   writeFileSync34(join63(out, "evidence", "index.json"), `${JSON.stringify(entries, null, 2)}
 `);
   const manifest = mergeManifests(roleManifests);
@@ -45078,7 +45091,8 @@ ${item.body ?? "(none)"}
     acceptance: item?.spec?.acceptance_checks ?? [],
     evidence: entries,
     manifest,
-    ui: opts.uiChange ?? item?.spec?.ui_change === true
+    ui: opts.uiChange ?? item?.spec?.ui_change === true,
+    ...doubted.length > 0 ? { doubted } : {}
   };
   writeFileSync34(join63(out, "facts.json"), `${JSON.stringify(facts, null, 2)}
 `);
@@ -88876,7 +88890,7 @@ function unmetNeeds(command, args, env, exists) {
 // src/cli.ts
 init_factory_fault();
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-var VERSION3 = "2.0.7";
+var VERSION3 = "2.0.8";
 var USAGE2 = `bsf ${VERSION3} \u2014 Build Software Factory runner
 
   bsf policy --pr N [--report-check NAME]

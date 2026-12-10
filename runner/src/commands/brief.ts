@@ -56,6 +56,8 @@ export interface BriefFacts {
   readonly manifest?: EvidenceManifest;
   /** The change alters what a person sees in a browser. */
   readonly ui: boolean;
+  /** Guardrail checks the verifier called "not affected" and a second reader doubted (or could not check): each needs a key thing to focus on. */
+  readonly doubted?: readonly string[];
 }
 
 const IMAGE = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"]);
@@ -90,6 +92,12 @@ export function briefProblems(report: PrReport, read: (rel: string) => string | 
   const conceptual = report.conceptual === undefined ? null : read(report.conceptual);
 
   out.push(...breakdownProblems(technical, conceptual, facts.changed));
+
+  const focusText = (report.focus ?? []).map((f) => `${f.title} ${f.detail}`).join("\n").toLowerCase();
+  const unfocused = (facts.doubted ?? []).filter((c) => !focusText.includes(c.toLowerCase()));
+  if (unfocused.length > 0) {
+    out.push(`a second reader doubted the verifier's "not affected" answer for ${unfocused.map((c) => `"${c}"`).join("; ")}. Add a key thing to focus on for each, naming the check exactly as written here and saying what a person should look at`);
+  }
 
   const prose = `${technical ?? ""}\n${conceptual ?? ""}\n${report.summary.join("\n")}\n${(report.focus ?? []).map((f) => `${f.title} ${f.detail}`).join("\n")}`.toLowerCase();
   const unaddressed = facts.acceptance.filter((a) => {
@@ -265,6 +273,12 @@ export async function writeBriefContext(opts: {
     // The role's own manifest where it wrote one; otherwise one derived from what it showed.
     roleManifests.push(stored.manifest ?? fromIndex(entries.slice(before), stored.commit === undefined ? {} : { commit: { [role]: stored.commit } }));
   }
+  // What a second reader doubted, so the briefing can point a person at it. Absent when nobody doubted anything.
+  const second = (await readStoredReport(store, opts.workItem, "acceptance"))?.acceptance?.second_reader;
+  const doubted = second === undefined ? [] : second.status === "read" ? second.opinions.filter((o) => o.could_affect).map((o) => o.check) : second.asked.map((a) => a.check);
+  if (second !== undefined && second.flags.length > 0) {
+    writeFileSync(join(out, "second-look.md"), `A second reader looked again at guardrail checks the verifier called "not affected" by this change.\n\n${second.flags.map((f) => `- ${f}`).join("\n")}\n`);
+  }
   writeFileSync(join(out, "evidence", "index.json"), `${JSON.stringify(entries, null, 2)}\n`);
   const manifest = mergeManifests(roleManifests);
   writeFileSync(join(out, "evidence", "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
@@ -275,6 +289,7 @@ export async function writeBriefContext(opts: {
     evidence: entries,
     manifest,
     ui: opts.uiChange ?? item?.spec?.ui_change === true,
+    ...(doubted.length > 0 ? { doubted } : {}),
   };
   writeFileSync(join(out, "facts.json"), `${JSON.stringify(facts, null, 2)}\n`);
   return { files: pulls.length, evidence: entries.length };

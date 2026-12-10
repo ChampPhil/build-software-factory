@@ -4,6 +4,11 @@ Dates are the day the work landed on `main`. Each release lists the schema
 versions the runner reads and writes, because that changelog is what a user
 sees in their upgrade pull request.
 
+## v2.0.8
+
+- The dashboard's Proof section was thin next to the pull request on GitHub. It only drew files. It now shows what the briefer laid out, as the pull request does: the diagrams (drawn), the files it chose with its own captions, and the technical and conceptual breakdowns, folded.
+- A second reader's doubt about a "not affected" guardrail check now shows on the dashboard ("A second look"), and the briefer is told about it, so the key things to focus on name each doubted check.
+
 ## v2.0.7
 
 - "Merged with no edits" showed "Not measured yet" after every merge. The measurement was given the run's actor (an object) where it needed the pull request author's login, so it failed on every merge and the failure was swallowed. It now reads the author from the pull request.

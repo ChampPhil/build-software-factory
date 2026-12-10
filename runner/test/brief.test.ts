@@ -57,6 +57,14 @@ describe("the rules a briefing is held to", () => {
     expect(briefProblems(report, reader(files), facts)).toEqual([]);
   });
 
+  it("asks for a key thing to focus on for every check a second reader doubted", () => {
+    const { report, files } = good();
+    const doubted = ["Loading screens match the loaded page"];
+    expect(briefProblems(report, reader(files), { ...facts, doubted }).join("\n")).toContain("Loading screens match the loaded page");
+    const withFocus = { ...report, focus: [{ title: "Loading screens match the loaded page", detail: "The skeleton moved; compare it with the loaded page." }] };
+    expect(briefProblems(withFocus, reader(files), { ...facts, doubted })).toEqual([]);
+  });
+
   it("asks for more words as the change grows, and stops at twelve files", () => {
     expect(technicalFloor(1)).toBe(520);
     expect(technicalFloor(5)).toBe(1000);

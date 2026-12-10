@@ -1320,3 +1320,9 @@ h2.part { display: flex; align-items: baseline; gap: .6rem; margin: 2.25rem 0 .9
   .proof-large-img, .proof-large-video { max-height: calc(100dvh - 5rem); }
   .film-fig, .still { max-width: 100%; }
 }
+.proof-briefed { margin-bottom: 1.25rem; }
+.proof-sub { font-size: 1.05rem; font-weight: 600; margin: 0 0 .75rem; }
+.proof-diagram { margin: 0 0 1rem; }
+.pr-second { margin: 0 0 1.25rem; }
+.pr-second ul { margin: 0; padding-left: 1.1rem; }
+.pr-second li { margin-bottom: .4rem; }

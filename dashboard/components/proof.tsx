@@ -2,10 +2,12 @@
 
 import type { GitHubClient } from "@/lib/github";
 import { useProofManifest } from "@/lib/data";
-import { currencyLabel, groupProof, NOT_VIEWED_WORDS, observedWords, proofArtifacts, type ProofArtifact } from "@/lib/proof";
+import { briefedProof, currencyLabel, groupProof, NOT_VIEWED_WORDS, observedWords, proofArtifacts, type ProofArtifact } from "@/lib/proof";
 import type { EvidenceItem } from "@/lib/evidence";
 import type { StoredRoleReport } from "@/lib/types";
 import { Document, Film, Still } from "@/components/evidence";
+import { Diagram } from "@/components/diagram";
+import { Prose } from "@/components/prose";
 
 /**
  * The Proof view: every "verified" claim opens onto its evidence. Artifacts are grouped by the acceptance check
@@ -64,11 +66,29 @@ export function Proof({ client, workItem, reports, head, body }: { client: GitHu
   const manifest = useProofManifest(client, workItem);
   if (manifest.state === "loading") return null;
   const artifacts = proofArtifacts(manifest.state === "ready" ? manifest.data : null, reports);
-  if (artifacts.length === 0) return null;
-  const { groups, rest } = groupProof(artifacts, body);
+  const briefed = briefedProof(reports, artifacts);
+  if (artifacts.length === 0 && briefed.items.length === 0) return null;
+  const { groups, rest } = groupProof(artifacts.filter((a) => !briefed.used.has(a.id)), body);
   return (
     <section className="proof">
       <h2 className="sect">Proof</h2>
+      {briefed.items.length > 0 && (
+        <div className="proof-briefed">
+          <h3 className="proof-sub">What was built, and how it was checked</h3>
+          {briefed.items.map((it, i) =>
+            it.kind === "diagram" ? (
+              <figure key={i} className="proof-diagram">
+                {it.title !== "" && <figcaption className="caption"><strong>{it.title}</strong></figcaption>}
+                <Diagram source={it.source} />
+              </figure>
+            ) : (
+              <div className="evidence" key={i}>
+                <Artifact client={client} a={it.artifact} head={head} />
+              </div>
+            ),
+          )}
+        </div>
+      )}
       {groups.map((g, i) => (
         <details key={g.check} className="proof-group" open={i === 0 || g.artifacts.some((a) => a.observed === "does_not_hold")}>
           <summary>
@@ -81,6 +101,18 @@ export function Proof({ client, workItem, reports, head, body }: { client: GitHu
           </div>
         </details>
       ))}
+      {briefed.technical !== "" && (
+        <details className="proof-group past">
+          <summary>Technical breakdown</summary>
+          <Prose text={briefed.technical} />
+        </details>
+      )}
+      {briefed.conceptual !== "" && (
+        <details className="proof-group past">
+          <summary>Conceptual breakdown</summary>
+          <Prose text={briefed.conceptual} />
+        </details>
+      )}
       {rest.length > 0 && (
         <details className="proof-group past" open={groups.length === 0}>
           <summary>

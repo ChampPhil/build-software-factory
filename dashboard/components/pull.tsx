@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useCheckRuns, useIssueComments, usePull, usePullFiles, useProofReports } from "@/lib/data";
+import { useCheckRuns, useIssueComments, usePull, usePullFiles, useProofReports, useSecondLook } from "@/lib/data";
 import type { CheckRunSummary, PullFile } from "@/lib/github";
 import { groupChecks } from "@/lib/checks";
 import { clock, summaryOf, ago } from "@/lib/view";
@@ -74,6 +74,7 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
   const sha = pr.state === "ready" && pr.data !== null ? pr.data.head.sha : null;
   const checks = useCheckRuns(client, sha);
   const proof = useProofReports(client, workItem);
+  const second = useSecondLook(client, workItem);
   const comments = useIssueComments(client, number, version);
   const [method, setMethod] = useState<Method>("squash");
   const [viewed, setViewed] = useState<ReadonlySet<string>>(new Set());
@@ -168,6 +169,17 @@ export function PullPane({ number, workItem }: { number: number; workItem: strin
         </div>
       )}
       {!open && !p.merged && <div className="callout">Closed without merging. <Out href={p.html_url}>Reopen it on GitHub</Out></div>}
+
+      {second.state === "ready" && second.data.length > 0 && (
+        <section className="pr-second">
+          <h2 className="sect">A second look</h2>
+          <ul>
+            {second.data.map((f, i) => (
+              <li key={i}>{f}</li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <Proof client={client} workItem={workItem} reports={proof.state === "ready" ? proof.data : []} head={p.head.sha} body={p.body} />
 
