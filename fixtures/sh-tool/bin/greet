@@ -1,0 +1,26 @@
+#!/bin/sh
+# greet: say hello to someone, in a chosen style.
+#
+#   bin/greet [--style plain|loud|polite] NAME
+#   bin/greet --help
+set -eu
+
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+# shellcheck source=lib/args.sh
+. "$root/lib/args.sh"
+# shellcheck source=lib/greeting.sh
+. "$root/lib/greeting.sh"
+
+parse_args "$@"
+
+if [ "$WANT_HELP" = "yes" ]; then
+  usage
+  exit 0
+fi
+
+if [ -z "$NAME" ]; then
+  usage >&2
+  exit 2
+fi
+
+make_greeting "$STYLE" "$NAME"

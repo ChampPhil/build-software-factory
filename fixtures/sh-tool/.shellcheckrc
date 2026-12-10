@@ -1,0 +1,3 @@
+# ShellCheck reads this file from the repository root.
+shell=sh
+external-sources=true
