@@ -19,7 +19,7 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { ALWAYS } from "./repo-prose.js";
+import { ALWAYS, DEFAULT_BUDGET_BYTES } from "./repo-prose.js";
 
 export const BLOCK_BEGIN = "<!-- software factory: begin. The factory replaces everything up to the end marker when it is upgraded; edit around it, not inside it. -->";
 export const BLOCK_END = "<!-- software factory: end -->";
@@ -99,12 +99,23 @@ export interface BlockWrite {
 }
 
 /**
- * Put the note in every always-read file the repo has, or create it in `create`
- * when there is none. Pass `dryRun` to learn what would change.
+ * Put the note in every always-read file the repo has that can take it, or
+ * create it when none can. Pass `dryRun` to learn what would change.
+ *
+ * A file the note would push past the prose budget is left alone. The budget
+ * fails a change that makes an over-size file bigger, so adding the note there
+ * would fail the install's own first pull request. The note goes in a file of
+ * its own instead (`create`, or the first always-read name the repo lacks).
  */
 export function writeBlock(root: string, text: string, create: string, dryRun = false): BlockWrite {
   const present = ALWAYS.filter((rel) => existsSync(join(root, rel)));
-  const targets = present.length > 0 ? present : [create];
+  const fits = (rel: string): boolean => {
+    const was = readFileSync(join(root, rel), "utf8");
+    return Buffer.byteLength(applyBlock(was, text), "utf8") <= DEFAULT_BUDGET_BYTES || Buffer.byteLength(applyBlock(was, text), "utf8") <= Buffer.byteLength(was, "utf8");
+  };
+  const room = present.filter(fits);
+  const spare = existsSync(join(root, create)) ? ALWAYS.find((rel) => !existsSync(join(root, rel))) ?? create : create;
+  const targets = room.length > 0 ? room : [spare];
   const changed: string[] = [];
   const same: string[] = [];
   for (const rel of targets) {
@@ -120,7 +131,7 @@ export function writeBlock(root: string, text: string, create: string, dryRun = 
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, now);
   }
-  return { changed, same, created: present.length > 0 ? null : create };
+  return { changed, same, created: room.length > 0 ? null : spare };
 }
 
 /** The line a person reads after the note is written. */

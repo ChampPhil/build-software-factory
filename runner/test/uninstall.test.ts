@@ -597,3 +597,13 @@ describe("what setup and gh-aw leave outside the factory's own folders", () => {
     }
   });
 });
+
+describe("the factory's .gitignore lines", () => {
+  const block = "# >>> software factory: runner files\n/.playwright/\n# <<< software factory: runner files\n";
+  it("go out with their markers and leave the owner's lines", async () => {
+    const { stripFactoryGitignore } = await import("../src/commands/uninstall.js");
+    expect(stripFactoryGitignore(`node_modules/\n\n${block}`)).toEqual({ text: "node_modules/\n", removed: true });
+    expect(stripFactoryGitignore(block)).toEqual({ text: null, removed: true });
+    expect(stripFactoryGitignore("node_modules/\n")).toEqual({ text: "node_modules/\n", removed: false });
+  });
+});

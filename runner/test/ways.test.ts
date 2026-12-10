@@ -165,3 +165,16 @@ describe("ports and evidence without a web address", () => {
     expect(r.ok).toBe(true);
   });
 });
+
+describe("a way with an address and no start", () => {
+  it("is refused, because the trial starts a way only from its own start", async () => {
+    const { waysWithoutStart } = await import("../src/commands/boot-checks.js");
+    const base = { services: [], commands: { run: "npm start" }, app_url: "http://127.0.0.1:3000" };
+    const way = (start: string | null) => ({ name: "the web page", start, ready_when: null, reach: "http://127.0.0.1:3000", tools: ["a browser"], proof: "a screenshot" });
+    const m = (start: string | null) => ({ ...base, use: { how_users_reach_it: "a browser", ways: [way(start)] } }) as never;
+    expect(waysWithoutStart(m(""))).toHaveLength(1);
+    expect(waysWithoutStart(m(null))[0]).toContain("use.ways[].start");
+    expect(waysWithoutStart(m("npm start"))).toEqual([]);
+    expect(waysWithoutStart({ ...base, services: [{ port: 3000 }], use: { how_users_reach_it: "x", ways: [way(null)] } } as never)).toEqual([]);
+  });
+});

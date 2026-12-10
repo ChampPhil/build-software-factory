@@ -4,6 +4,21 @@ Dates are the day the work landed on `main`. Each release lists the schema
 versions the runner reads and writes, because that changelog is what a user
 sees in their upgrade pull request.
 
+## v2.0.6
+
+Found by the first fresh install of 2.0.4 on a real repository, from the setup agent's own account of what the factory got wrong and from the dashboard.
+
+- The install put its note in AGENTS.md even when that file was already over the prose budget, so the install's own pull request failed the budget. A file the note would push over the budget is now left alone and the note goes in a file of its own.
+- The recipe check now refuses a way of using the product that is reached at a web address but has no `start`. It used to pass, and the trial then never started the app for three boots. Setup also tells the agent to let the start command print its logs to the terminal, where the trial shows them when the product does not come up.
+- A 502 given by the factory's own proxy because the app was down or restarting is accounted for, not counted as an error from the app, so a rebuild during the walkthrough no longer fails it.
+- Install adds `/.playwright/` to the repository's `.gitignore` (between markers; uninstall removes it), so the product's file watcher does not restart the app when the runner writes its browser settings.
+- `bsf sandbox check` says, in the agent's own turn, when no static check is declared, because the static gate then checks nothing.
+- A guardrail's proof command can use `{root}` for the repository; the examples are proved in a scratch folder with none of it around them.
+- `estimate-spend.mjs --compliance` runs the skill's own runner with node, so it works on Windows without a hand-made summary file.
+- A server error from GitHub itself (HTTP 500, 502, 503, 504) is tried again up to three times for requests that are safe to repeat. One such answer used to fail a factory step until someone re-ran it.
+- The audit no longer says "its checks never ran" about the install and uninstall pull requests, which have no checks by design.
+- Dashboard: a merge now rebuilds the index, so "Merged" on the Spend page no longer shows 0 until the next run ends. The Guardrails page rows are laid out properly. A pull request page shows the promises one per line with a mark, the key things to look at, and folds only the evidence.
+
 ## v2.0.5
 
 Fixes one wrong failure found on the first request of a fresh 2.0.4 install.

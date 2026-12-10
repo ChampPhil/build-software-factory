@@ -112,7 +112,7 @@
               "command": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Runs the checker on one file; {file} stands for the file. It must exit non-zero on the bad example and 0 on the good one."
+                "description": "Runs the checker on one file; {file} stands for the file and {root} for the repository (the file is in a scratch folder, so a command that needs the repository's own config uses {root}). It must exit non-zero on the bad example and 0 on the good one."
               },
               "ext": {
                 "type": "string",

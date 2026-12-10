@@ -321,6 +321,17 @@ export function factoryIssueForms(root: string): readonly string[] {
   return found;
 }
 
+/** Take out the block the installer adds to `.gitignore`, markers included. The file goes when nothing else was in it. */
+export function stripFactoryGitignore(text: string): { readonly text: string | null; readonly removed: boolean } {
+  const newline = text.includes("\r\n") ? "\r\n" : "\n";
+  const flat = text.replace(/\r\n/g, "\n");
+  const m = /\n?# >>> software factory: runner files\n[\s\S]*?# <<< software factory: runner files\n?/.exec(flat);
+  if (m === null) return { text, removed: false };
+  const rest = (flat.slice(0, m.index) + "\n" + flat.slice(m.index + m[0].length)).replace(/\n{3,}/g, "\n\n").replace(/^\n+/, "").replace(/\n+$/, "\n");
+  if (rest.trim() === "") return { text: null, removed: true };
+  return { text: (rest.endsWith("\n") ? rest : `${rest}\n`).replace(/\n/g, newline), removed: true };
+}
+
 /** The `.gitattributes` line `gh aw compile` adds, with or without a merge driver. */
 const GHAW_GITATTRIBUTES = /^\.github\/workflows\/\*\.lock\.yml\s+linguist-generated=true(\s+merge=ours)?\s*$/;
 
@@ -762,6 +773,7 @@ export async function planUninstall(opts: UninstallOptions & { readonly files: r
     if (existsSync(join(opts.root, GHAW_ACTIONS_LOCK))) files.push(GHAW_ACTIONS_LOCK);
   }
   rewrite(".gitattributes", stripFactoryLineEndings);
+  rewrite(".gitignore", stripFactoryGitignore);
   rewrite(".github/dependabot.yml", stripFactoryDependabot);
   rewrite(PLAYWRIGHT_CLI_CONFIG, stripFactoryPlaywrightConfig);
   // The short note the factory left in the files a coding agent reads first.

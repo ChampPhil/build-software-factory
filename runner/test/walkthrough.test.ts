@@ -379,3 +379,15 @@ describe("a journey whose dependency the recipe declares not exercised", () => {
     expect(r.errors.join("\n")).toContain("no journey was exercised and passed");
   });
 });
+
+describe("a request the factory's proxy could not pass on", () => {
+  it("is accounted for, not fatal: the app was down or restarting, it did not answer with an error", async () => {
+    const { recordedItems } = await import("../src/commands/walkthrough.js");
+    const down = { method: "GET", path: "/api/health", status: 502, dest: null, unreachable: true };
+    const broke = { method: "GET", path: "/api/x", status: 500, dest: null };
+    const r = recordedItems({ requests: [down, broke] }, []);
+    expect(r.fatal).toHaveLength(1);
+    expect(r.fatal[0]).toContain("/api/x");
+    expect(r.toAccount.join(" ")).toContain("/api/health");
+  });
+});

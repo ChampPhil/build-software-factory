@@ -32,7 +32,8 @@
 
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const FREE_PRIVATE_MINUTES = 2000;
 const DEFAULT_MONTHLY_USD = 35;
@@ -227,9 +228,14 @@ function estimate({ activity, days, isPrivate, planName, measured }) {
 function readSummary(args) {
   if (args.summary !== null) return JSON.parse(readFileSync(args.summary, "utf8"));
   const launcher = process.platform === "win32" ? "bsf.cmd" : "bsf";
-  const candidates = [args.bsf, join(args.root, ".factory", "bin", launcher), launcher].filter((c) => c !== null);
-  for (const bsf of candidates) {
-    const out = run(bsf, ["guardrails", "summary"], { allowFail: true, cwd: args.root });
+  // The skill's own runner runs with node on every machine; the launchers are shell scripts a Windows machine cannot start.
+  const own = join(dirname(fileURLToPath(import.meta.url)), "..", "runner", "bsf.mjs");
+  const candidates = [
+    ...(existsSync(own) ? [[process.execPath, [own]]] : []),
+    ...[args.bsf, join(args.root, ".factory", "bin", launcher), launcher].filter((c) => c !== null).map((c) => [c, []]),
+  ];
+  for (const [bsf, lead] of candidates) {
+    const out = run(bsf, [...lead, "guardrails", "summary"], { allowFail: true, cwd: args.root });
     if (out === null) continue;
     try {
       return JSON.parse(out);

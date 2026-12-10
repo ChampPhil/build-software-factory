@@ -134,7 +134,7 @@ async function proveSemgrep(root: string, g: Guardrail, run: Run): Promise<Proof
  * example and must pass. A command that gives the same answer on both
  * proves nothing, so it is refused.
  */
-async function proveDeclared(g: Guardrail, command: string, run: Run): Promise<ProofOutcome> {
+async function proveDeclared(g: Guardrail, command: string, run: Run, root: string): Promise<ProofOutcome> {
   const ext = (g.tool?.ext ?? extname(g.scope?.[0] ?? "")) || ".txt";
   const dotted = ext.startsWith(".") ? ext : `.${ext}`;
   const work = mkdtempSync(join(tmpdir(), "bsf-static-"));
@@ -142,7 +142,8 @@ async function proveDeclared(g: Guardrail, command: string, run: Run): Promise<P
     const exits = async (name: string, src: string): Promise<{ readonly code: number | null; readonly note: string } | string> => {
       const file = join(work, `${name}${dotted}`);
       writeFileSync(file, src);
-      const r = await run(command.split("{file}").join(`"${file}"`), work, 120);
+      // {file} is the example; {root} is the repository, because the example sits in a scratch folder with none of the repository around it.
+      const r = await run(command.split("{file}").join(`"${file}"`).split("{root}").join(`"${root}"`), work, 120);
       if (r.timedOut) return "the command did not finish in 120 seconds";
       return { code: r.code, note: r.output.trim().split("\n").slice(-2).join(" | ") };
     };
@@ -167,7 +168,7 @@ async function proveDeclared(g: Guardrail, command: string, run: Run): Promise<P
 export async function proveStatic(root: string, g: Guardrail, run: Run = runCommand): Promise<ProofOutcome> {
   // A command the guardrail declares comes first. The built-in runners below are shortcuts for tools that need none.
   const declared = g.tool?.command;
-  if (declared !== undefined && declared.trim() !== "") return proveDeclared(g, declared, run);
+  if (declared !== undefined && declared.trim() !== "") return proveDeclared(g, declared, run, root);
   const found = packRule(root, g);
   if (found !== null) {
     const runner = runnerFor(root, found.pack, found.tool);

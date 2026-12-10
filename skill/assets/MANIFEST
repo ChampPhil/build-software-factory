@@ -1,6 +1,6 @@
-d5685433c0a3319c6104086ee2916bdadf61bbd0c7bfc53ecb3080a2b4429e78  .factory/bin/VERSION
-055d382a9a544e960c4253e90de904f90f415a4803fc98b497138fdd1cc0e31b  .factory/bin/bsf
-7470b6bfbd9c662b4d2827fa8a15969b831e4cad0926e56e4464d8610537f4b2  .factory/bin/bsf.cmd
+237e50d40eee32620fdf4070aeb272e63ec316b965e8244fe0730062a912ec6a  .factory/bin/VERSION
+000b0243400959d49a9c028aa6e9d7b1b09805e3e3057cfc810604051d73a2b3  .factory/bin/bsf
+40f00d19020d5b5a91f928d37ea4f956a8855333f4c2a370ad0fa0b3449cf7a3  .factory/bin/bsf.cmd
 ce21f779cbcb91338956f804ad23db2f8b80243f5e461c41d56fc3250b977c6e  .factory/definition/context/feature-map.md
 db331e1630b169ef7d8d400cc6aa13a5510faf6b95cb3b2136f6c3f04b7322c4  .factory/definition/context/fundamentals.md
 9ee9a40822965762d1e232bc5f005bbb794c4942d4da00d3128f59716b11b227  .factory/definition/context/history.md
@@ -55,7 +55,7 @@ bdbd198548fe85accb6e7ac663109da8bc71e7583727e0f650346d69191fd66a  .github/ISSUE_
 af16ca07139ebe3a033014fd06cf2d91a14423f430a7ca6da1b7fe0f1816cd38  .github/bsf/factory-role-triage-light.md
 18f07e4e276df611385153ec9e1f785ee9c149a20ae935858d1d2acec72abbb4  .github/bsf/factory-role-triage.md
 7f03df1bdfeb2d75801d8fae6532fe47f4cee1876d66aea6826b4f9cfe753f8f  .github/bsf/factory-role-verifier.md
-f4ef8ea184a3ff0f4d7b6be980380a1bd6a9ec0246db99db0ed56bc307ff6d48  .github/bsf/factory-setup-agent.md
+7258bcacc956a5bcacae5d95b2de0d378fe48ba91fdb5ee6d964641bc6820ab4  .github/bsf/factory-setup-agent.md
 0d3841085d142c93fc570232db0bd41311e28c33a3457f6cb9eeaf720710bcde  .github/bsf/factory-setup-researcher.md
 746ef5f41dfb50185b04436071428be01111ea9ec7ac2a18a1847936d60b3d2d  .github/bsf/factory-setup-walkthrough.md
 15181ea65aea6395b1bfa5a8d7b79a233d275f7d3e624fa32bb069fbbb5eed5e  .github/workflows/factory-audit.yml

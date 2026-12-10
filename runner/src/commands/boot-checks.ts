@@ -802,6 +802,7 @@ export function bootProblems(
   const problems: string[] = [];
   problems.push(...pastedSecrets(manifest.env));
   problems.push(...staticRecipeProblems(manifest, root));
+  problems.push(...waysWithoutStart(manifest));
   const env = resolveNames(manifest, secret);
   const explicitSelfLoopback = new Set(
     manifest.env
@@ -822,6 +823,31 @@ export function bootProblems(
     if (!problems.includes(p)) problems.push(p);
   }
   return problems;
+}
+
+/**
+ * A way of using the product that is reached at a web address has to say how
+ * to start what answers there. The trial starts a way only from its own
+ * `start`; a recipe whose way has an address and an empty start passed the
+ * check and then failed three boots before anyone saw why.
+ *
+ * @param manifest The sandbox recipe.
+ * @returns One sentence per way that has an address and no start.
+ */
+export function waysWithoutStart(manifest: SandboxManifest): readonly string[] {
+  if (manifest.use === undefined) return [];
+  // An address a service answers at (a container the recipe starts) needs no start of its own.
+  const servicePorts = new Set<number>(manifest.services.flatMap((svc) => [svc.port, ...(svc.extra_ports ?? [])]));
+  const servedBy = (address: string): boolean => {
+    try {
+      return servicePorts.has(Number(new URL(address).port));
+    } catch {
+      return false;
+    }
+  };
+  return waysOf(manifest)
+    .filter((w) => w.address !== null && !servedBy(w.address) && (w.start === null || w.start.trim() === ""))
+    .map((w) => `the way "${w.name}" is reached at ${w.address} but has no \`start\`, so the trial never starts anything there. Put the command that starts it in \`use.ways[].start\` (the recipe's commands.run is not used when ways are written).`);
 }
 
 /**

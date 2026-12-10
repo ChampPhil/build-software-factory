@@ -349,6 +349,22 @@ a.tr:hover, .tr:has(a:hover) { background: color-mix(in oklab, var(--sheet) 80%,
 .pr-summary { list-style: none; margin: 0 0 2rem; padding: 0; display: grid; gap: .55rem; max-width: var(--measure); }
 .pr-summary li { font-size: 1.22rem; line-height: 1.42; letter-spacing: -0.01em; color: var(--ink-2); }
 .pr-summary li:first-child { color: var(--ink); font-weight: 600; }
+.pr-promised { max-width: var(--measure); margin: 0 0 1.75rem; display: grid; gap: .9rem; }
+.pr-promised h3 { margin: 0; font-size: 1rem; }
+.pr-count { margin: 0; font-weight: 600; font-size: 1.05rem; }
+.pr-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: .1rem; }
+.pr-rows > li { display: grid; grid-template-columns: 1.4rem minmax(0, 1fr); gap: .7rem; padding: .65rem 0; border-top: 1px solid var(--rule); align-items: start; }
+.pr-rows .mark { padding-top: .12rem; }
+.pr-rows .row-title { line-height: 1.45; }
+.pr-rows li.open .row-title { font-weight: 600; }
+.row-more { margin-top: .25rem; }
+.row-more > summary { color: var(--ink-3); font-size: .9rem; cursor: pointer; }
+.row-more > p { margin: .35rem 0 .2rem; color: var(--ink-2); line-height: 1.5; font-size: .95rem; overflow-wrap: anywhere; }
+.pr-fold > summary { cursor: pointer; font-weight: 600; padding: .4rem 0; }
+.pr-focus { max-width: var(--measure); margin: 0 0 2rem; }
+.pr-focus ul { list-style: none; margin: 0; padding: 0; display: grid; gap: .8rem; }
+.pr-focus li { line-height: 1.5; padding-left: .9rem; border-left: 3px solid var(--you); }
+.pr-focus li small { display: block; color: var(--ink-3); margin-top: .15rem; overflow-wrap: anywhere; }
 .merged-note { display: flex; gap: .6rem; align-items: center; background: var(--done-wash); color: var(--ink); padding: .9rem 1.1rem; border-radius: var(--r-ctl); margin-bottom: 1.5rem; }
 .wide-film { border-radius: var(--r-media); overflow: hidden; margin-bottom: .75rem; }
 .caption { color: var(--ink-2); font-size: 1rem; max-width: var(--measure); margin: 0 0 2.5rem; }
@@ -1126,8 +1142,12 @@ h2.part { display: flex; align-items: baseline; gap: .6rem; margin: 2.25rem 0 .9
 
 /* ---------- Guardrails ---------- */
 .guard-list { list-style: none; margin: 0 0 1.75rem; padding: 0; }
-.guard-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .2rem 1rem; align-items: baseline; padding: .7rem 0; border-top: 1px solid var(--rule); }
-.guard-name { font-weight: 620; line-height: 1.35; }
+/* One rule per row: the name, then its state and the Remove button on the same line, then each line of detail across the full width. */
+.guard-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: .25rem 1rem; align-items: center; padding: .7rem 0; border-top: 1px solid var(--rule); }
+.guard-name { grid-column: 1; font-weight: 620; line-height: 1.35; overflow-wrap: break-word; }
+.guard-row > .badge { grid-column: 2; grid-row: 1; justify-self: end; }
+.guard-row > .btn { grid-column: 3; grid-row: 1; }
+.guard-source { grid-column: 1 / -1; color: var(--ink-3); line-height: 1.45; max-width: 70ch; }
 .guard-row small { color: var(--ink-3); grid-column: 1 / -1; }
 .guard-group h3 { font-size: .95rem; margin: 1.6rem 0 .3rem; color: var(--ink-2); display: flex; gap: .6rem; align-items: baseline; }
 
