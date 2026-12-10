@@ -523,8 +523,21 @@ describe("retryReviewedItem (Retry on a draft in review)", () => {
     expect(dispatched[0]!.inputs["attempt"]).toBe("2");
   });
 
-  it("is not the path for an item that is not waiting in review", async () => {
+  // Seen live: a change stopped because the verifier could not finish checking.
+  // Retry rebuilt it from attempt 1, the builder had nothing to change, no check
+  // ran again, and the request went straight back to stopped.
+  it("runs the verifier again on a change that stopped for a person without being rejected, and puts it back in review", async () => {
     files.set(`work-items/${WI}.json`, JSON.stringify(item("escalated")));
+    const { gh, dispatched } = fakeGh(gatesFailed);
+    expect((await ask(gh)).kind).toBe("reverified");
+    expect(dispatched.map((d) => d.workflow)).toEqual(["factory-reverify.yml"]);
+    expect(JSON.parse(files.get(`work-items/${WI}.json`)!).status).toBe("in_review");
+  });
+
+  it("is not the path for an item with no pull request, or one still in the queue", async () => {
+    files.set(`work-items/${WI}.json`, JSON.stringify(item("escalated", { pr: null })));
+    expect((await ask(fakeGh(gatesFailed).gh)).kind).toBe("not_reviewed");
+    files.set(`work-items/${WI}.json`, JSON.stringify(item("queued")));
     expect((await ask(fakeGh(gatesFailed).gh)).kind).toBe("not_reviewed");
   });
 });
@@ -548,6 +561,29 @@ describe("rerunFailedGates", () => {
   const run = (status: string, conclusion: string | null, id = 77) => ({
     workflow_runs: [{ id, status, conclusion, created_at: "2026-12-01T00:00:00Z" }],
     jobs: [{ name: "agent-verification-host / agent", conclusion: "failure" }],
+  });
+
+  // Seen live: a later run that only planned and skipped every gate ended as a
+  // success, and was read as "the gates already passed" on a failed commit.
+  it("acts on the newest run in which a gate ran, not a later one that judged nothing", async () => {
+    const sent: string[] = [];
+    const get = async (path: string): Promise<unknown> => {
+      if (path.includes("/runs?")) {
+        return { workflow_runs: [
+          { id: 90, status: "completed", conclusion: "success", created_at: "2026-12-01T00:10:00Z" },
+          { id: 77, status: "completed", conclusion: "failure", created_at: "2026-12-01T00:00:00Z" },
+        ] };
+      }
+      return path.includes("/runs/90/")
+        ? { jobs: [{ name: "plan", conclusion: "success" }, { name: "static", conclusion: "skipped" }] }
+        : { jobs: [{ name: "plan", conclusion: "success" }, { name: "agent-verification-host / agent", conclusion: "failure" }] };
+    };
+    const said = await rerunFailedGates({
+      gh: { repo: "o/r", get: get as never, send: (async (_m: string, p: string) => void sent.push(p)) as never },
+      sha: HEAD, waitMs: 10, pollMs: 1, sleep: async () => undefined,
+    });
+    expect(sent).toEqual(["repos/o/r/actions/runs/77/rerun-failed-jobs"]);
+    expect(said).toContain("run 77");
   });
 
   it("re-runs only the failed jobs of a finished run", async () => {

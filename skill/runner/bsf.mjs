@@ -32305,11 +32305,21 @@ async function rerunFailedGates(opts) {
     const r = await opts.gh.get(
       `repos/${opts.gh.repo}/actions/workflows/factory-gates.yml/runs?head_sha=${opts.sha}&per_page=10`
     );
-    const latest = [...r.workflow_runs].sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
-    if (latest !== void 0 && latest.status === "completed") {
+    const runs = [...r.workflow_runs].sort((a, b) => b.created_at.localeCompare(a.created_at));
+    if (runs[0] !== void 0 && runs[0].status === "completed") {
+      let latest = runs[0];
+      let jobs = [];
+      for (const run5 of runs.filter((x) => x.status === "completed")) {
+        const listed = await opts.gh.get(`repos/${opts.gh.repo}/actions/runs/${run5.id}/jobs?per_page=100`).catch(() => ({ jobs: [] }));
+        const ran = (listed.jobs ?? []).filter((j) => j.name !== "plan" && j.conclusion !== "skipped" && j.conclusion !== null);
+        if (ran.length > 0) {
+          latest = run5;
+          jobs = listed.jobs ?? [];
+          break;
+        }
+      }
       if (latest.conclusion === "success") return `the gates on ${opts.sha.slice(0, 7)} already passed (run ${latest.id}); nothing to run again`;
-      const listed = await opts.gh.get(`repos/${opts.gh.repo}/actions/runs/${latest.id}/jobs?per_page=100`).catch(() => ({ jobs: [] }));
-      const verifierFailed = (listed.jobs ?? []).some(
+      const verifierFailed = jobs.some(
         (j) => /^(agent-verification(-host)?|acceptance)( \/ |$)/.test(j.name) && j.conclusion !== "success" && j.conclusion !== "skipped"
       );
       await opts.gh.send("POST", `repos/${opts.gh.repo}/actions/runs/${latest.id}/${verifierFailed ? "rerun-failed-jobs" : "rerun"}`, {});
@@ -33106,7 +33116,7 @@ async function retryReviewedItem(opts) {
   const item = await store.get(workItemPath(opts.workItem), "work-item");
   if (item === null) throw new Error(`${opts.workItem} is not on the data ref`);
   const pr = typeof item.pr === "number" && item.pr > 0 ? item.pr : null;
-  if (item.status !== "in_review" || pr === null) {
+  if (item.status !== "in_review" && item.status !== "escalated" || pr === null) {
     return { kind: "not_reviewed", reason: `${item.id} is ${item.status}${pr === null ? " and has no PR" : ""}` };
   }
   const head = (await opts.gh.pull(pr)).head.sha;
@@ -33128,9 +33138,20 @@ async function retryReviewedItem(opts) {
   const read = await verifierOutcomeOrFault(store, item.id, head);
   if (read.broke !== null) return { kind: "nothing", reason: read.broke };
   const outcome2 = read.outcome;
-  if (asked === void 0 && failureKind(agentOnlyFailure(checks), outcome2) === "infrastructure") {
+  if (asked === void 0 && failureKind(agentOnlyFailure(checks), outcome2) !== "change_rejected") {
+    if (item.status === "escalated") {
+      const at2 = opts.now();
+      const back = { ...item, status: "in_review", reverifies: 0, last_error: null };
+      await store.put(
+        [
+          { path: workItemPath(item.id), content: json(back) },
+          { path: LEDGER, content: json(withStatus(await store.ledger(at2), back, "in_review", pr, at2)) }
+        ],
+        `${item.id}: checked again after a person asked`
+      );
+    }
     await opts.gh.dispatchWorkflow("factory-reverify.yml", void 0, { pr_number: String(pr), head_sha: head });
-    return { kind: "reverified", reason: `the verifier had not judged ${head.slice(0, 7)}, so it is being run again` };
+    return { kind: "reverified", reason: `the verifier had not finished checking ${head.slice(0, 7)}, so it is being run again` };
   }
   const lastRun = (item.runs ?? []).at(-1);
   const parked = lastRun === void 0 ? null : await store.data.readJson(handoffPath(lastRun)).catch(ifBroken("the hand-over record of the last run", null, "The attempt is counted from the run's own record instead."));
@@ -36444,7 +36465,8 @@ The factory weighs it when it routes new requests. Remove it from the dashboard'
     const doc = earlier2 >= 0 ? JSON.parse(changes[earlier2].content) : await store.get(workItemPath(d.openItem), "work-item");
     if (doc === null) continue;
     if (earlier2 >= 0) changes.splice(earlier2, 1);
-    if (d.outcome === "retries_open_item" && doc.status === "in_review" && opts.plan !== true) {
+    const hasPull = typeof doc["pr"] === "number" && doc["pr"] > 0;
+    if (d.outcome === "retries_open_item" && (doc.status === "in_review" || doc.status === "escalated" && hasPull) && opts.plan !== true) {
       const { retryReviewedItem: retryReviewedItem2 } = await Promise.resolve().then(() => (init_run_lifecycle(), run_lifecycle_exports));
       const r = await retryReviewedItem2({ gh: opts.gh, workItem: d.openItem, maxAttempts: 3, now: () => opts.now }).catch(
         (e) => ({ kind: "nothing", reason: `it could not be retried (${e instanceof Error ? e.message : String(e)})` })

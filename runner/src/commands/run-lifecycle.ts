@@ -1121,7 +1121,9 @@ export async function retryReviewedItem(opts: {
   const item = await store.get<WorkItemDoc>(workItemPath(opts.workItem), "work-item");
   if (item === null) throw new Error(`${opts.workItem} is not on the data ref`);
   const pr = typeof item.pr === "number" && item.pr > 0 ? item.pr : null;
-  if (item.status !== "in_review" || pr === null) {
+  // A change that stopped for a person still has its pull request: retrying it
+  // is the next step on that pull request too, not a new build from attempt 1.
+  if ((item.status !== "in_review" && item.status !== "escalated") || pr === null) {
     return { kind: "not_reviewed", reason: `${item.id} is ${item.status}${pr === null ? " and has no PR" : ""}` };
   }
   const head = (await opts.gh.pull(pr)).head.sha;
@@ -1146,10 +1148,24 @@ export async function retryReviewedItem(opts: {
   const read = await verifierOutcomeOrFault(store, item.id, head);
   if (read.broke !== null) return { kind: "nothing", reason: read.broke };
   const outcome = read.outcome;
-  if (asked === undefined && failureKind(agentOnlyFailure(checks), outcome) === "infrastructure") {
-    // The verifier never judged it: run the verifier, not the builder.
+  if (asked === undefined && failureKind(agentOnlyFailure(checks), outcome) !== "change_rejected") {
+    // The builder is only handed a change the verifier rejected. Here it did
+    // not: it never judged, or it could not finish checking. A builder has
+    // nothing to fix (seen live: it made no commit, no check ran again, and the
+    // request went straight back to stopped), so the verifier runs again.
+    if (item.status === "escalated") {
+      const at = opts.now();
+      const back: WorkItemDoc = { ...item, status: "in_review", reverifies: 0, last_error: null };
+      await store.put(
+        [
+          { path: workItemPath(item.id), content: json(back) },
+          { path: LEDGER, content: json(withStatus(await store.ledger(at), back, "in_review", pr, at)) },
+        ],
+        `${item.id}: checked again after a person asked`,
+      );
+    }
     await opts.gh.dispatchWorkflow("factory-reverify.yml", undefined, { pr_number: String(pr), head_sha: head });
-    return { kind: "reverified", reason: `the verifier had not judged ${head.slice(0, 7)}, so it is being run again` };
+    return { kind: "reverified", reason: `the verifier had not finished checking ${head.slice(0, 7)}, so it is being run again` };
   }
 
   const lastRun = (item.runs ?? []).at(-1);

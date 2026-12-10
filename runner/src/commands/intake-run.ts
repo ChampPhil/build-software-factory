@@ -736,7 +736,8 @@ async function intakeImpl(opts: IntakeRunOptions): Promise<IntakeRunReport | Int
     // `/retry` on a change that is waiting in review is not a new build: it is
     // the next attempt on the same PR, with what failed handed to the builder.
     // Putting it back in the queue would start it again from attempt 1.
-    if (d.outcome === "retries_open_item" && doc.status === "in_review" && opts.plan !== true) {
+    const hasPull = typeof doc["pr"] === "number" && doc["pr"] > 0;
+    if (d.outcome === "retries_open_item" && (doc.status === "in_review" || (doc.status === "escalated" && hasPull)) && opts.plan !== true) {
       const { retryReviewedItem } = await import("./run-lifecycle.js");
       const r = await retryReviewedItem({ gh: opts.gh, workItem: d.openItem, maxAttempts: 3, now: () => opts.now }).catch(
         (e: unknown) => ({ kind: "nothing" as const, reason: `it could not be retried (${e instanceof Error ? e.message : String(e)})` }),
