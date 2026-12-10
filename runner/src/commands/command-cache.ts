@@ -353,6 +353,8 @@ export function rememberCommand(workspace: string, cache: CommandCacheFile, step
  * @param writes - Workspace-relative paths it created or rewrote.
  * @param removed - Workspace-relative paths it removed.
  * @param outsideWrites - Absolute paths it wrote outside the workspace.
+ * @param home - The home folder; defaults to the current user's.
+ * @param extraCaches - Download folders the sandbox record declares (`download_caches`), added to the built-in ones.
  * @returns The record, with entry types and hashes taken from disk now.
  */
 export function recordFor(
@@ -363,13 +365,14 @@ export function recordFor(
   removed: readonly string[],
   outsideWrites: readonly string[],
   home: string = homedir(),
+  extraCaches: readonly string[] = [],
 ): CachedCommand {
   // Everything the step installed under the home folder is part of what it
   // did, read later or not: a tool installed to ~/.local and used only by the
   // app's run command, which is not a cached step, was lost on a new runner
   // when the step was skipped. Download caches are left out: they are large,
   // and a tool fills them again when it needs to.
-  const kept = homeWritesToKeep(outsideWrites, home).filter((p) => existsSync(p));
+  const kept = homeWritesToKeep(outsideWrites, home, extraCaches).filter((p) => existsSync(p));
   const entries = [...describeEntries(workspace, writes), ...describeEntries(workspace, kept)];
   // A file the step wrote and then read back (a package manager re-reading
   // its own lockfile under node_modules) is the step's effect, checked by its
@@ -390,7 +393,11 @@ export function recordFor(
   };
 }
 
-/** Folders under the home folder that only hold downloads a tool can fetch again. */
+/**
+ * Folders under the home folder that only hold downloads a tool can fetch
+ * again. These are the defaults; the sandbox record's `download_caches` adds
+ * to them.
+ */
 export const HOME_DOWNLOAD_CACHES: readonly string[] = [
   ".npm/_cacache",
   ".npm/_logs",
@@ -410,15 +417,17 @@ export const HOME_DOWNLOAD_CACHES: readonly string[] = [
  *
  * @param outsideWrites - Absolute paths it wrote outside the workspace.
  * @param home - The home folder.
+ * @param extraCaches - Download folders the sandbox record declares, relative to the home folder.
  */
-export function homeWritesToKeep(outsideWrites: readonly string[], home: string = homedir()): string[] {
+export function homeWritesToKeep(outsideWrites: readonly string[], home: string = homedir(), extraCaches: readonly string[] = []): string[] {
+  const caches = [...HOME_DOWNLOAD_CACHES, ...extraCaches.map((c) => c.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "")).filter((c) => c !== "" && !c.startsWith(".."))];
   const root = resolve(home);
   const out: string[] = [];
   for (const p of outsideWrites) {
     const abs = resolve(p);
     const rel = relative(root, abs).split(sep).join("/");
     if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) continue;
-    if (HOME_DOWNLOAD_CACHES.some((c) => rel === c || rel.startsWith(`${c}/`))) continue;
+    if (caches.some((c) => rel === c || rel.startsWith(`${c}/`))) continue;
     out.push(p);
   }
   return [...new Set(out)].sort();

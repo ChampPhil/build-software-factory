@@ -17,14 +17,9 @@ paths:
     - ".factory/definition/**"
   guardrails:
     - ".factory/guardrails/**"
-    # Existing tool configs, found at setup. They are guardrails too.
-    - ".eslintrc*"
-    - "eslint.config.*"
-    - "eslint-suppressions.json"
-    - ".semgrep.yml"
-    - ".dependency-cruiser.js"
-    - ".gitleaks.toml"
-    - "pyproject.toml#tool.ruff"
+    # Each checker's own config files and ignore files. Setup adds them here,
+    # taken from the `config` and `ignores` of every static check the sandbox
+    # record declares, so no tool is named in this file.
   tests:
     - "**/*.test.*"
     - "**/*.spec.*"
