@@ -4,6 +4,11 @@ Dates are the day the work landed on `main`. Each release lists the schema
 versions the runner reads and writes, because that changelog is what a user
 sees in their upgrade pull request.
 
+## v2.0.9
+
+- The Guardrails page said "0 of 1691 files were checked" when every file had been. The dashboard compared each file's own rule fingerprint with the fingerprint of the whole list, which can never match. The record now carries how many files still wait (`files_behind`), and the dashboard shows that. A record from before the count falls back to the last night's "waiting" number.
+- Text in the dashboard's columns stopped at 40rem or 70ch while the rules, tables and notes beside it filled the column, so text looked pushed to the left. Text inside a column now fills it, up to 56rem.
+
 ## v2.0.8
 
 - The dashboard's Proof section was thin next to the pull request on GitHub. It only drew files. It now shows what the briefer laid out, as the pull request does: the diagrams (drawn), the files it chose with its own captions, and the technical and conceptual breakdowns, folded.

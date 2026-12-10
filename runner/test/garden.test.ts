@@ -194,6 +194,7 @@ describe("what setup records", () => {
   it("marks every file a prose rule covers and every part with runtime checks as checked at the commit", () => {
     const tracked = new Map([["src/a.ts", "h1"], ["README.md", "h2"], ["src/logo.png", "h3"]]);
     const a = auditAtCommit(list, tracked, parts, "d".repeat(40), "2026-12-09T00:00:00Z");
+    expect(a.files_behind).toBe(0);
     expect(Object.keys(a.files)).toEqual(["src/a.ts"]);
     expect(a.files["src/a.ts"]?.hash).toBe("h1");
     expect(a.parts).toEqual({ web: "d".repeat(40) });

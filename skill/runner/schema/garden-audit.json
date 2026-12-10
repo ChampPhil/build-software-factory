@@ -19,6 +19,11 @@
       "description": "A short fingerprint of the active guardrail list at the last full audit."
     },
     "audited_at": { "$ref": "_common.json#/$defs/timestamp" },
+    "files_behind": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "How many files still wait to be read against the prose rules, counted by the run that wrote this record. The dashboard shows it. Each file's own list_version covers only the rules that apply to that file, so it cannot be compared with the top-level list_version; this count is the answer."
+    },
     "files": {
       "type": "object",
       "description": "Per file read against the prose rules: the hash that was checked and the fingerprint of the prose rules that apply to the file. A file is read again only when its hash changed or its fingerprint did.",

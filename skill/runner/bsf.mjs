@@ -47906,6 +47906,7 @@ async function runGarden(opts) {
       commit: formal.failed.length === 0 ? head : sinceCommit,
       list_version: listVersion(opts.list),
       audited_at: opts.now,
+      files_behind: unread,
       last_run: { at: opts.now, found: violations.length, filed: result.filed.length, waiting, ...note === "" ? {} : { note } }
     };
     await store.put([{ path: AUDIT_PATH, content: json(next) }], "garden: audit record");
@@ -48054,6 +48055,7 @@ function auditAtCommit(list2, tracked, surfaces, commit, now) {
     commit,
     list_version: listVersion(list2),
     audited_at: now,
+    files_behind: 0,
     files: files2,
     parts: parts2,
     last_run: { at: now, found: 0, filed: 0, waiting: 0, note: "Setup checked everything and left nothing to fix." }
@@ -88890,7 +88892,7 @@ function unmetNeeds(command, args, env, exists) {
 // src/cli.ts
 init_factory_fault();
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-var VERSION3 = "2.0.8";
+var VERSION3 = "2.0.9";
 var USAGE2 = `bsf ${VERSION3} \u2014 Build Software Factory runner
 
   bsf policy --pr N [--report-check NAME]

@@ -558,6 +558,7 @@ export async function runGarden(opts: GardenOptions): Promise<GardenReport> {
       commit: formal.failed.length === 0 ? head : sinceCommit,
       list_version: listVersion(opts.list),
       audited_at: opts.now,
+      files_behind: unread,
       last_run: { at: opts.now, found: violations.length, filed: result.filed.length, waiting, ...(note === "" ? {} : { note }) },
     };
     await store.put([{ path: AUDIT_PATH, content: json(next) }], "garden: audit record");
@@ -758,6 +759,7 @@ export function auditAtCommit(
     commit,
     list_version: listVersion(list),
     audited_at: now,
+    files_behind: 0,
     files,
     parts,
     last_run: { at: now, found: 0, filed: 0, waiting: 0, note: "Setup checked everything and left nothing to fix." },
