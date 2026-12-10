@@ -1,6 +1,6 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { contradictions, unexplainedEvidence, type Problem, type PromiseAnswer } from "@bsf/shared";
+import { contradictions, isGuardrailCheck, unexplainedEvidence, type Problem, type PromiseAnswer } from "@bsf/shared";
 import { validate, type SchemaName } from "../lib/schema.js";
 import { plainErrors } from "../lib/plain-errors.js";
 import { checkManifest, parseManifest, recordedNotHolding, MANIFEST_PATH } from "../lib/evidence-manifest.js";
@@ -137,6 +137,26 @@ const readJson = (abs: string): { readonly doc: unknown } | { readonly bad: stri
   }
 };
 
+/**
+ * A guardrail check answered "not checked" is sent back once.
+ *
+ * Seen live: with 45 minutes to work, a verifier spent 29 seconds, skipped
+ * three guardrail checks because "the change does not touch that code", and
+ * the pull request stopped for a person. A guardrail check is owed on every
+ * change, so the first report that skips one is refused with that said. The
+ * second is taken as it is: by then the agent has either driven the check or
+ * said what truly stopped it, and a real gap must still be able to reach a person.
+ */
+export function guardrailChecksSkipped(answers: readonly PromiseAnswer[], dir: string): string | null {
+  const skipped = answers.filter((a) => a.answer === "not_checked" && isGuardrailCheck(a.promise));
+  if (skipped.length === 0) return null;
+  // Kept beside the report, so the check a later step runs on the same folder sees it was asked.
+  const asked = join(dir, ".guardrail-checks-asked");
+  if (existsSync(asked)) return null;
+  writeFileSync(asked, "");
+  return `${skipped.length} guardrail check${skipped.length === 1 ? " is" : "s are"} answered "not_checked". A guardrail check is owed on every change, whatever the change touched, so "this change does not touch that code" is not a reason. Do each one now in the running app, exactly as its steps say, and answer holds or broken. If something you need is truly missing after you tried, keep "not_checked", say in "why" what you did and what stopped you, and check the report again`;
+}
+
 /** The checks a report gets on top of its schema. */
 async function reportRules(doc: unknown, ctx: Ctx): Promise<readonly string[]> {
   const out: string[] = [];
@@ -170,6 +190,10 @@ async function reportRules(doc: unknown, ctx: Ctx): Promise<readonly string[]> {
     for (const p of promises) {
       if (!said.has(p.trim().replace(/\s+/g, " ").toLowerCase())) out.push(`the promise "${p.slice(0, 120)}" has no answer. Add one: holds, broken or not_checked`);
     }
+  }
+  if (spot?.answersEveryPromise === true) {
+    const said = guardrailChecksSkipped(answers, ctx.dir);
+    if (said !== null) out.push(said);
   }
   if (spot?.proofSync === true) out.push(...proofSyncProblems(r.focus ?? [], ctx));
   const mode = spot?.breakdowns ?? "none";
