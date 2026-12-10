@@ -351,8 +351,9 @@ export function sampleFactory(
     "garden/audit.json": {
       schema: "garden-audit/1",
       commit: SHA,
-      list_version: 4,
-      files: { "src/cart.ts": { hash: "a1", list_version: 4 }, "src/search.ts": { hash: "b2", list_version: 4 }, "src/receipt.ts": { hash: "c3", list_version: 3 } },
+      list_version: "35dfa2260d2eacad",
+      files_behind: 1,
+      files: { "src/cart.ts": { hash: "a1", list_version: "1cfec2486a313768" }, "src/search.ts": { hash: "b2", list_version: "1cfec2486a313768" }, "src/receipt.ts": { hash: "c3", list_version: "a022942ffe7fb10f" } },
       parts: { Cart: SHA, Checkout: SHA },
     },
     ...runDocs,
