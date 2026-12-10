@@ -131,6 +131,8 @@ export interface GardenAudit {
   readonly listVersion: string;
   /** The version of the list each file was last checked under, by path. */
   readonly files: Readonly<Record<string, string>>;
+  /** Files still waiting to be read, as the run that wrote the record counted them; null in a record that predates the count. */
+  readonly filesBehind: number | null;
   /** The commit each part of the product was last tried at, by part. */
   readonly parts: Readonly<Record<string, string>>;
 }
@@ -139,6 +141,17 @@ const stringMap = (v: unknown, pick: (x: unknown) => string): Readonly<Record<st
   if (typeof v !== "object" || v === null || Array.isArray(v)) return {};
   return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, pick(x)]));
 };
+
+/**
+ * How many files the run that wrote the record said were still waiting. A record from before the count was kept has only the
+ * last run's "waiting" (files and parts together), which setup writes as 0 and which is the best answer there is.
+ */
+function waitingFiles(a: Record<string, unknown>): number | null {
+  const own = a["files_behind"];
+  if (typeof own === "number" && own >= 0) return own;
+  const waiting = (a["last_run"] as { waiting?: unknown } | null | undefined)?.waiting;
+  return typeof waiting === "number" && waiting >= 0 ? waiting : null;
+}
 
 /** Reads `garden/audit.json` without trusting its shape. Null when it is missing or is not an audit. */
 export function parseAudit(raw: unknown): GardenAudit | null {
@@ -153,6 +166,7 @@ export function parseAudit(raw: unknown): GardenAudit | null {
       const v = (x as { list_version?: unknown } | null)?.list_version;
       return typeof v === "number" || typeof v === "string" ? String(v) : "";
     }),
+    filesBehind: waitingFiles(a),
     parts: stringMap(a["parts"], text),
   };
 }
@@ -161,9 +175,10 @@ export function parseAudit(raw: unknown): GardenAudit | null {
 export function auditSummary(audit: GardenAudit | null): { readonly said: string; readonly files: number; readonly current: number; readonly parts: number } {
   if (audit === null) return { said: "Not yet audited. The first check of the whole codebase runs with the next night's upkeep.", files: 0, current: 0, parts: 0 };
   const paths = Object.keys(audit.files);
-  const current = paths.filter((p) => audit.files[p] === audit.listVersion).length;
+  // Each file's own list_version covers only the rules that apply to that file, so it is never equal to the whole list's. The run that wrote the record counted what is still waiting.
+  const behind = Math.min(paths.length, audit.filesBehind ?? 0);
+  const current = paths.length - behind;
   const at = audit.commit === "" ? "" : ` at change ${audit.commit.slice(0, 7)}`;
-  const behind = paths.length - current;
   const said =
     paths.length === 0
       ? `The whole codebase was last checked${at}.`

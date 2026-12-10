@@ -23,6 +23,8 @@ export interface GardenAudit {
   readonly audited_at?: string;
   readonly files: Readonly<Record<string, { readonly hash: string; readonly list_version: string }>>;
   readonly parts: Readonly<Record<string, string>>;
+  /** Files still waiting to be read against the prose rules, as counted when this record was written. */
+  readonly files_behind?: number;
   readonly last_run?: {
     readonly at: string;
     readonly found: number;
