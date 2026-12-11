@@ -9,6 +9,7 @@ import {
 import { anthropicComplete, messageBody, type Complete, type Completion } from "../src/commands/chief-of-staff.js";
 import { checkRole } from "../src/commands/agent-outputs.js";
 import { addToManifestFile } from "../src/commands/evidence-command.js";
+import { recordLooks, sha256File } from "../src/lib/look.js";
 import type { EvidenceArtifact } from "../src/lib/evidence-manifest.js";
 import { validate } from "../src/lib/schema.js";
 
@@ -89,7 +90,8 @@ describe("the rule: whoever made the output looked at it", () => {
       // Nothing is recorded for a capture that does not exist yet.
       expect(addToManifestFile(dir, { role: "builder", kind: "screenshot", file: "a.png", observed: "holds", line: "The page.", surface: "site", commit: "c1", id: "a" }).ok).toBe(false);
       writeFileSync(join(dir, "a.png"), "x");
-      expect(addToManifestFile(dir, { role: "builder", kind: "screenshot", file: "a.png", observed: "holds", line: "The page.", surface: "site", commit: "c1", id: "a" }).ok).toBe(true);
+      recordLooks(dir, [sha256File(join(dir, "a.png"))], "ACDE", "2026-12-11T00:00:00Z");
+      expect(addToManifestFile(dir, { role: "builder", kind: "screenshot", file: "a.png", observed: "holds", line: "The page.", surface: "site", commit: "c1", id: "a", seen: "ACDE" }).ok).toBe(true);
       expect(await checkRole("builder", root, { touched: async () => [web] })).toEqual([]);
     });
     it("asks nothing when the change touches nothing a person sees", async () => {

@@ -9,6 +9,21 @@
   "properties": {
     "schema": { "const": "evidence-manifest/1" },
     "media_prefix": { "type": "string", "description": "Where the artifact files are on the media ref, when one prefix holds them all; otherwise each role's stored report prefix applies." },
+    "looks": {
+      "type": "array",
+      "description": "Receipts from bsf look and bsf sheet: a picture's hash was shown with a code. Only a hash of the code is kept, never the code.",
+      "items": {
+        "type": "object",
+        "required": ["sha256", "code_hash", "looked_at"],
+        "additionalProperties": false,
+        "properties": {
+          "sha256": { "type": "string", "minLength": 1, "description": "Hash of the picture file's bytes. A retaken picture has another hash and needs a new look." },
+          "code_hash": { "type": "string", "minLength": 1, "description": "Hash of the picture hash and the code." },
+          "looked_at": { "type": "string" },
+          "sheet": { "type": "string", "description": "The contact sheet that carried the code, when one did." }
+        }
+      }
+    },
     "artifacts": {
       "type": "array",
       "items": {
@@ -31,6 +46,9 @@
           "role": { "enum": ["verifier", "builder", "hardener"] },
           "poster": { "type": "string", "description": "A preview image for a recording, relative to the same media directory." },
           "surface": { "type": "string", "minLength": 1, "description": "The name of the repo-picture surface this is a capture of. A change that touches a surface needs a capture of it that someone looked at." },
+          "looked": { "type": "boolean", "description": "True when the author opened the stamped viewing copy (bsf look) and read its code back (--seen). False when it did not, and the entry is then not_viewed. Absent in older records." },
+          "looked_at": { "type": "string", "description": "When the look was recorded." },
+          "sheet": { "type": "string", "minLength": 1, "description": "A contact sheet of a recording, relative to the role's media directory." },
           "compare": { "type": "string", "minLength": 1, "description": "The id of another artifact in this record: a capture of the existing output, kept as extra context for whoever judges this one. Nothing is judged against it." }
         }
       }

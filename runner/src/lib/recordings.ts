@@ -1,7 +1,10 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, renameSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, relative } from "node:path";
 import { detectFrozen, frozenProblem } from "./artifact-honesty.js";
+import type { Look } from "./evidence-manifest.js";
+import { codeHash, encodePng, newCode, pngToRgb, sha256File, type Rgb } from "./look.js";
+import { buildVideoSheet, evenTimes, tileCountFor, type Crop } from "./sheet.js";
 
 /**
  * Screen recordings for a PR: finding what a role recorded, and making it fit.
@@ -58,6 +61,10 @@ export interface RecordedVideo {
   readonly poster: string | null;
   readonly seconds: number | null;
   readonly bytes: number;
+  /** A contact sheet of the whole recording with a stamped code, relative to the report directory; absent when none could be made. */
+  readonly sheet?: string;
+  /** Receipts for the recording's hashes (the original and the stored copy), only when the sheet covers its full length. */
+  readonly looks?: readonly Look[];
 }
 
 export interface ProcessedRecordings {
@@ -110,6 +117,13 @@ function run(cmd: string, args: readonly string[]): Ran {
 function runBytes(cmd: string, args: readonly string[]): Buffer | null {
   const r = spawnSync(cmd, [...args], { maxBuffer: 256 * 1024 * 1024, timeout: 120_000 });
   return r.status === 0 && Buffer.isBuffer(r.stdout) ? r.stdout : null;
+}
+
+/** One frame of a video as RGB, optionally cut to a crop; null when ffmpeg cannot give it. */
+export function grabFrame(file: string, seconds: number, crop?: Crop | { readonly w: number; readonly h: number; readonly x: number; readonly y: number }): Rgb | null {
+  const vf = crop === undefined ? [] : ["-vf", `crop=${crop.w}:${crop.h}:${crop.x}:${crop.y}`];
+  const out = runBytes("ffmpeg", ["-v", "error", "-ss", seconds.toFixed(2), "-i", file, ...vf, "-frames:v", "1", "-pix_fmt", "rgb24", "-f", "image2pipe", "-c:v", "png", "-"]);
+  return out === null || out.length === 0 ? null : pngToRgb(out);
 }
 
 export function hasTool(cmd: "ffmpeg" | "ffprobe"): boolean {
@@ -289,6 +303,23 @@ function encodeStill(src: string, out: string, seconds: number | null, box: Box 
   return r.status === 0 && existsSync(out);
 }
 
+/**
+ * A contact sheet of the whole recording, with a stamped code, written to `out`.
+ * Frames come from across its full length; the receipt is only given when the
+ * first and the last third both appear. Null when no frame could be read.
+ */
+function recordingSheet(src: string, stored: string, seconds: number, box: Box | null, out: string): { readonly looks: readonly Look[] } | null {
+  const code = newCode();
+  const crop = box === null ? undefined : { w: box.width, h: box.height, x: 0, y: 0 };
+  const s = buildVideoSheet(basename(src), seconds, evenTimes(seconds, tileCountFor(seconds)), (t) => grabFrame(src, t, crop), { foldSame: true, code });
+  if (s === null) return null;
+  writeFileSync(out, encodePng(s.sheet));
+  if (!s.covers) return { looks: [] };
+  const now = new Date().toISOString();
+  const hashes = [...new Set([sha256File(src), sha256File(stored)])];
+  return { looks: hashes.map((sha256) => ({ sha256, code_hash: codeHash(sha256, code), looked_at: now, sheet: basename(out) })) };
+}
+
 /* ---------------------------------------------------------------- the whole */
 
 export interface ProcessOptions {
@@ -407,6 +438,23 @@ export function processRecordings(dir: string, opts: ProcessOptions = {}): Proce
       else degraded.push(`${rel} has no preview: the GIF and the still both failed`);
     }
 
+    // A contact sheet across the whole length, so a judge can look at it in one go. Never a reason to fail.
+    let sheet: string | undefined;
+    let looks: readonly Look[] | undefined;
+    if (info.seconds !== null) {
+      try {
+        const sheetPath = join(outDir, `${slug}${STORED}.sheet.png`);
+        const made = recordingSheet(abs, mp4, info.seconds, box, sheetPath);
+        if (made !== null) {
+          const rel = relative(dir, sheetPath);
+          sheet = rel;
+          looks = made.looks.map((l) => ({ ...l, sheet: rel }));
+        }
+      } catch {
+        // no sheet; the recording stands without one
+      }
+    }
+
     mkdirSync(rawDir, { recursive: true });
     renameSync(abs, join(rawDir, `${slug}${extname(rel).toLowerCase()}`));
     items.push({
@@ -415,6 +463,7 @@ export function processRecordings(dir: string, opts: ProcessOptions = {}): Proce
       poster,
       seconds: info.seconds === null ? null : Math.min(info.seconds, lim.clipSeconds),
       bytes,
+      ...(sheet === undefined ? {} : { sheet, looks: looks ?? [] }),
     });
   }
   return { items, problems, degraded, weak };

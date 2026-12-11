@@ -9,6 +9,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { captionProblem, screenshotProblem } from "../lib/artifact-honesty.js";
+import { checkLook, conflictsWith, measure, readImage, sha256File } from "../lib/look.js";
 import {
   ARTIFACT_KINDS, MANIFEST_PATH, OBSERVED, addArtifact, emptyManifest, parseManifest,
   type ArtifactKind, type EvidenceManifest, type Observed,
@@ -25,7 +26,7 @@ export function defaultEvidenceDir(role: string | undefined): string {
 }
 
 export const EVIDENCE_USAGE =
-  "usage: bsf evidence add --role verifier|builder|hardener --kind screenshot|recording|capture|query_result|log|report --file REL --observed holds|does_not_hold|informational|not_viewed --line \"one factual sentence\" [--check TEXT] [--route R] [--viewport WxH] [--id ID] [--surface NAME] [--compare ID] [--commit SHA] [--dir REPORT_DIR]";
+  "usage: bsf evidence add --role verifier|builder|hardener --kind screenshot|recording|capture|query_result|log|report --file REL --observed holds|does_not_hold|informational|not_viewed --line \"one factual sentence\" [--seen CODE] [--check TEXT] [--route R] [--viewport WxH] [--id ID] [--surface NAME] [--compare ID] [--commit SHA] [--dir REPORT_DIR]";
 
 function str(v: unknown): string | undefined {
   return typeof v === "string" && v !== "" ? v : undefined;
@@ -41,8 +42,21 @@ function headCommit(): string {
   }
 }
 
-/** Add one artifact to the manifest under `dir`. Returns the manifest, or the reason it was refused. */
-export function addToManifestFile(dir: string, a: Record<string, unknown>): { ok: true; manifest: EvidenceManifest; id: string } | { ok: false; error: string } {
+/** Why a picture or recording is recorded as not viewed, and the one thing to do. Plain words. */
+export function notLookedSentence(kind: string, file: string, state: "no_receipt" | "no_code" | "wrong_code"): string {
+  const tool = kind === "recording" ? `bsf sheet ${file}` : `bsf look ${file}`;
+  const copy = kind === "recording" ? "the contact sheet" : "the copy";
+  if (state === "wrong_code") {
+    return `The code does not match the one stamped on ${copy} of this exact file, so it is recorded as not viewed. Open ${copy} that "${tool}" made, read the code in the black bar, and record it again with --seen CODE.`;
+  }
+  if (state === "no_code") {
+    return `No code was given with --seen, so it is recorded as not viewed. Open ${copy} that "${tool}" made, read the code in the black bar, and record it again with --seen CODE. (If you have not run "${tool}" yet, run it first.)`;
+  }
+  return `Nothing shows this was looked at, so it is recorded as not viewed. Run "${tool}", open ${copy} it makes, read the code in the black bar, then record it again with --seen CODE. (A retaken file needs a new look.)`;
+}
+
+/** Add one artifact to the manifest under `dir`. Returns the manifest and any plain-words notes, or the reason it was refused. */
+export function addToManifestFile(dir: string, a: Record<string, unknown>): { ok: true; manifest: EvidenceManifest; id: string; notes: string[] } | { ok: false; error: string } {
   const role = str(a["role"]);
   const kind = str(a["kind"]);
   const file = str(a["file"]);
@@ -70,6 +84,27 @@ export function addToManifestFile(dir: string, a: Record<string, unknown>): { ok
     if (!parsed.ok) return { ok: false, error: `${MANIFEST_PATH} is not a valid manifest: ${parsed.errors.join("; ")}` };
     manifest = parsed.manifest;
   }
+  // Looking is proven by a code that `bsf look` (or `bsf sheet`) stamped on a copy of this exact file.
+  const notes: string[] = [];
+  let observedFinal: Observed = observed as Observed;
+  let seen: { looked?: boolean; looked_at?: string } = {};
+  if (kind === "screenshot" || kind === "recording") {
+    const sha = sha256File(abs);
+    const checked = checkLook(manifest, sha, str(a["seen"]));
+    if (checked.state === "looked") {
+      seen = { looked: true, looked_at: checked.at };
+      if (kind === "screenshot") {
+        const img = readImage(abs);
+        if (img !== null) notes.push(...conflictsWith(observedFinal, measure(img, extname(file).toLowerCase() === ".png" ? 0 : 6)));
+      }
+    } else {
+      seen = { looked: false };
+      if (observedFinal !== "not_viewed") {
+        observedFinal = "not_viewed";
+        notes.push(notLookedSentence(kind, file, checked.state === "wrong_code" ? "wrong_code" : str(a["seen"]) === undefined ? "no_code" : "no_receipt"));
+      }
+    }
+  }
   const id = str(a["id"]) ?? file;
   const compare = str(a["compare"]);
   if (compare !== undefined && !manifest.artifacts.some((x) => x.role === role && x.id === compare)) {
@@ -77,16 +112,17 @@ export function addToManifestFile(dir: string, a: Record<string, unknown>): { ok
   }
   manifest = addArtifact(manifest, {
     id, kind: kind as ArtifactKind, file, commit: str(a["commit"]) ?? headCommit(), check: str(a["check"]) ?? null,
-    observed: observed as Observed, route: str(a["route"]) ?? null, viewport: str(a["viewport"]) ?? null, line, role: role,
+    observed: observedFinal, route: str(a["route"]) ?? null, viewport: str(a["viewport"]) ?? null, line, role: role,
     ...(str(a["poster"]) === undefined ? {} : { poster: str(a["poster"])! }),
     ...(compare === undefined ? {} : { compare }),
     ...(str(a["surface"]) === undefined ? {} : { surface: str(a["surface"])! }),
+    ...seen,
   });
   const checked = parseManifest(JSON.stringify(manifest));
   if (!checked.ok) return { ok: false, error: checked.errors.join("; ") };
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, `${JSON.stringify(manifest, null, 2)}\n`);
-  return { ok: true, manifest, id };
+  return { ok: true, manifest, id, notes };
 }
 
 export function evidenceCommand(second: string | undefined, args: Record<string, unknown>): number {
@@ -101,5 +137,6 @@ export function evidenceCommand(second: string | undefined, args: Record<string,
     return 2;
   }
   process.stdout.write(`recorded ${r.id} (${r.manifest.artifacts.length} artifact(s) in ${MANIFEST_PATH})\n`);
+  for (const n of r.notes) process.stdout.write(`${n}\n`);
   return 0;
 }

@@ -497,8 +497,19 @@ export async function storeReport(opts: {
     const shown = report.blocks.filter((b): b is Extract<Block, { type: "file" }> => b.type === "file");
     manifest = everyProof(manifest, shown, opts.role, opts.commit ?? "");
   }
+  // Each recording's contact sheet goes on its manifest entry, and the receipts for it join the record,
+  // so a judge or the dashboard can open the sheet and the same code check applies.
+  if (manifest !== undefined && recorded.items.some((v) => v.sheet !== undefined)) {
+    const sheets = new Map<string, string>();
+    for (const v of recorded.items) if (v.sheet !== undefined) { sheets.set(v.source, v.sheet); sheets.set(v.file, v.sheet); }
+    manifest = {
+      ...manifest,
+      artifacts: manifest.artifacts.map((a) => (sheets.has(a.file) && a.sheet === undefined ? { ...a, sheet: sheets.get(a.file)! } : a)),
+      looks: [...(manifest.looks ?? []), ...recorded.items.flatMap((v) => v.looks ?? [])],
+    };
+  }
   const reported = new Set(filesOf(report));
-  const extra = (manifest?.artifacts ?? []).map((a) => a.file).filter((f) => {
+  const extra = (manifest?.artifacts ?? []).flatMap((a) => (a.sheet === undefined ? [a.file] : [a.file, a.sheet])).filter((f) => {
     const p = inside(opts.dir, f);
     return !reported.has(f) && p !== null && existsSync(p);
   });
